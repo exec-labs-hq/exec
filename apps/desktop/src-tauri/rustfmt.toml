@@ -1,0 +1,2 @@
+# Matches the project-wide ~100-col style anchor; everything else is default.
+max_width = 100

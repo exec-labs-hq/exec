@@ -1,0 +1,34 @@
+# Vox monorepo — derived/local files. Everything here is reproducible or secret;
+# nothing here is source. See docs/ARCHITECTURE.md for what each dir is.
+
+# --- dependencies (restore: `npm install`) ---------------------------------
+node_modules/
+
+# --- build output (restore: `npm run build` / `cargo build`) ---------------
+dist/
+target/
+# TS incremental compile cache (restore: `npm run typecheck`).
+*.tsbuildinfo
+# Tauri-generated JSON schemas (restore: regenerated on `tauri build`/`dev`).
+apps/desktop/src-tauri/gen/schemas/
+
+# --- runtime / local ---------------------------------------------------------
+# NarrateBench + trace output; regenerated on every run.
+traces/
+*.log
+# npm/yarn/pnpm debug dumps.
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+# Secrets: the real .env is per-package (packages/core/.env); keep the template.
+.env
+!.env.example
+
+# --- rust scratch ------------------------------------------------------------
+**/*.rs.bk
+
+# --- os / editor -------------------------------------------------------------
+.DS_Store
+Thumbs.db
+.idea/
+*.swp

@@ -1,0 +1,305 @@
+/**
+ * overlay.css — the pill's KEPT rules after the Tailwind port. Everything
+ * static (layout, spacing, color, borders, shadows, typography) now rides
+ * utility classNames inside Pill.tsx and faces/*; this file keeps only what
+ * utilities cannot express: the window shell (html/body are outside React),
+ * the [hidden] attribute guard, every @keyframes plus the animation classes
+ * Pill.tsx replays via classList (retrigger()), and the window's `button`
+ * skin, which must stay CSS so the shared ApprovalGate's buttons (styled per
+ * window, see ApprovalGate.tsx header) pick it up without carrying overlay
+ * looks into the hub. All motion is still transform/opacity only (§10).
+ * How it fits: Pill.tsx retrigger() toggles .wake/.lock-pulse/.sweep/.face-in
+ * → these rules animate; ../styles/tailwind.css compiles the utilities.
+ */
+
+/* --- window shell ---------------------------------------------------------------
+   Kept: html/body are not React-rendered so utilities can't reach them, and
+   the vibrancy background + vendor-prefixed user-select belong to the window,
+   not to any component. */
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  font-family: var(--font-ui);
+  color: var(--text-primary);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#root {
+  width: 100%;
+  height: 100%;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* Kept: attribute guard — pill.hidden must beat any display utility on the
+   node. (Tailwind's preflight ships a layered twin; this unlayered copy also
+   beats any unlayered rule that may sneak in later.) */
+[hidden] {
+  display: none !important;
+}
+
+/* --- entry ceremonies ------------------------------------------------------------
+   Kept: Pill.tsx replays these via classList remove→reflow→add (retrigger()),
+   so they must exist as real classes with their @keyframes — utility variants
+   cannot be re-triggered that way. */
+
+/* S2 wake: scale .92→1 fade-in with the slight overshoot ease (report §10). */
+#pill.wake {
+  animation: pill-wake var(--dur-wake) var(--ease-wake) backwards;
+}
+@keyframes pill-wake {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* S4 lock ceremony — the ONE motion allowed to run 300ms (report §10). */
+#pill.lock-pulse {
+  animation: lock-pulse 300ms var(--ease-wake);
+}
+@keyframes lock-pulse {
+  40% {
+    transform: scale(1.03);
+  }
+}
+#lock-ring.sweep {
+  animation: ring-sweep 300ms var(--ease-wake);
+}
+@keyframes ring-sweep {
+  0% {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+  35% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.08);
+  }
+}
+
+/* Face swap: 120ms content cross-fade while the native window resizes (§9). */
+#content.face-in {
+  animation: face-in var(--dur-fade) var(--ease-resize);
+}
+@keyframes face-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* --- ambient loops & row entries ---------------------------------------------------
+   Kept: keyframes and their compositions (delays, stagger) stay in CSS; the
+   dots'/rows' static looks are utilities on the elements themselves. */
+
+/* Thinking shimmer (S6): opacity-only ambient loop. */
+#dots i {
+  animation: dot-shimmer 900ms var(--ease-resize) infinite;
+}
+#dots i:nth-child(2) {
+  animation-delay: 150ms;
+}
+#dots i:nth-child(3) {
+  animation-delay: 300ms;
+}
+@keyframes dot-shimmer {
+  40% {
+    opacity: 1;
+  }
+}
+
+/* Tool rows (S7): 6px slide + fade, 160ms; stagger set inline by ToolRows.tsx. */
+.tool-row {
+  animation: row-in 160ms var(--ease-resize) backwards;
+}
+@keyframes row-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* --- Cluely-inspired overlay shell -------------------------------------------
+   The native webview is already sized to the pill. This shell fills it edge to
+   edge, so there are no transparent margins where the OS/window material can
+   show as an accidental backing rectangle. */
+
+.pill-shell {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border: 1px solid #262626;
+  border-radius: var(--radius-full);
+  background: #000;
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, 0.48),
+    0 1px 0 rgba(255, 255, 255, 0.08) inset;
+}
+
+.pill-shell[data-state='error'] {
+  border-color: color-mix(in srgb, var(--color-error) 52%, var(--color-border));
+}
+
+#content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+}
+
+.pill-face {
+  display: flex !important;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  flex-direction: column;
+  justify-content: center;
+  align-items: stretch;
+  gap: var(--spacing-1-5);
+  padding: var(--spacing-1-5) var(--spacing-3);
+}
+
+.pill-main-row,
+.pill-error-row {
+  display: flex !important;
+  min-width: 0;
+  width: 100%;
+  align-items: center !important;
+  justify-content: flex-start;
+  gap: var(--spacing-2);
+}
+
+.pill-main-row {
+  min-height: var(--size-element-md);
+}
+
+.pill-primary {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  color: #fafafa;
+  font-family: var(--font-display);
+  font-size: 18px;
+  line-height: 1.1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pill-secondary,
+.pill-caption,
+.pill-hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pill-secondary {
+  color: #a3a3a3;
+}
+
+.pill-caption {
+  margin-top: -2px;
+  color: #a3a3a3;
+}
+
+.pill-hint {
+  color: var(--accent-listen);
+}
+
+.pill-wave {
+  width: 72px;
+  height: 22px;
+  flex: none;
+}
+
+.pill-actions {
+  display: flex !important;
+  flex: none;
+  align-items: center !important;
+  gap: var(--spacing-1-5);
+  margin-left: auto;
+}
+
+.pill-actions--hover {
+  opacity: 0;
+  transition: opacity var(--dur-fade) var(--ease-resize);
+}
+
+.pill-shell:hover .pill-actions--hover,
+.pill-shell:focus-within .pill-actions--hover {
+  opacity: 1;
+}
+
+.pill-action-button {
+  min-width: var(--size-element-md);
+  height: var(--size-element-md);
+  border-radius: var(--radius-full);
+  opacity: 0.9;
+  background: #0a0a0a;
+  border-color: #262626;
+}
+
+.pill-timer {
+  flex: none;
+  color: var(--color-text-secondary);
+}
+
+.pill-status-dot {
+  flex: none;
+}
+
+.pill-status-dot--listen {
+  margin-left: var(--spacing-1);
+}
+
+.pill-message,
+.pill-approval-text,
+.pill-tool-summary {
+  min-width: 0;
+  flex: 1;
+}
+
+.pill-message--error {
+  color: var(--color-error);
+}
+
+.pill-tool-icon {
+  width: 14px;
+  flex: none;
+  text-align: center;
+}
+
+.pill-tool-time {
+  flex: none;
+}
+
+.hitl {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-container);
+  padding: var(--spacing-2);
+}
+
+.pill-risk-token {
+  flex: none;
+}

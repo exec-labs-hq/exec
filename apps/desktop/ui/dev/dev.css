@@ -1,0 +1,168 @@
+/*
+ * Design-studio chrome — styling for the /dev/ launcher ONLY (not the app).
+ * Why: a neutral, pleasant desktop frame around the real windows so the pill
+ * and hub read as they would on screen (over a wallpaper) without competing
+ * with them visually. Deliberately self-contained — it does NOT import the
+ * app's tokens, so studio chrome can never be mistaken for product UI.
+ * How it fits: dev/index.html links this; dev/main.ts toggles [data-bg] on
+ * #stage and the theme on the iframes.
+ */
+
+:root {
+  --studio-fg: #e7e7ea;
+  --studio-fg-dim: #9aa0b0;
+  --studio-line: #2a2a32;
+  --studio-bar: rgba(18, 19, 24, 0.82);
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+}
+
+body {
+  font: 13px/1.4 -apple-system, BlinkMacSystemFont, 'SF Pro Text', ui-sans-serif, system-ui, sans-serif;
+  color: var(--studio-fg);
+  background: #0d0e12;
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+/* --- top control bar ------------------------------------------------------- */
+
+#bar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 16px;
+  background: var(--studio-bar);
+  backdrop-filter: blur(12px) saturate(160%);
+  border-bottom: 1px solid var(--studio-line);
+}
+
+.brand {
+  font-weight: 700;
+  letter-spacing: 0.2px;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.group label {
+  color: var(--studio-fg-dim);
+  font-size: 12px;
+}
+
+#bar button {
+  font: 12px/1 inherit;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid #3a3a44;
+  background: #1c1c22;
+  color: var(--studio-fg);
+  cursor: pointer;
+}
+
+#bar button:hover {
+  background: #24242c;
+}
+
+.links {
+  color: var(--studio-fg-dim);
+  font-size: 12px;
+}
+
+.links a {
+  color: #7aa2ff;
+  text-decoration: none;
+}
+
+.links a:hover {
+  text-decoration: underline;
+}
+
+/* --- stage (the "desktop" the windows sit on) ------------------------------ */
+
+#stage {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 28px;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 32px;
+  /* switchable wallpapers via [data-bg]; default is a calm dark gradient */
+  background:
+    radial-gradient(120% 100% at 20% 0%, #2b2f45 0%, #16171f 55%, #0c0d11 100%);
+  transition: background 0.3s ease;
+}
+
+/* Wallpaper presets — dev/main.ts cycles data-bg to eyeball vibrancy/contrast
+   against light, dark, and busy backgrounds. */
+#stage[data-bg='2'] {
+  background:
+    radial-gradient(120% 100% at 80% 0%, #e9edf5 0%, #cfd6e6 55%, #b9c2d8 100%);
+}
+#stage[data-bg='3'] {
+  background:
+    linear-gradient(135deg, #ff7a59 0%, #7a5cff 45%, #14b8c9 100%);
+}
+
+/* --- one window (title + framed iframe) ------------------------------------ */
+
+.win {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.win figcaption {
+  color: var(--studio-fg);
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.85;
+  padding-left: 2px;
+}
+
+.screen {
+  width: 960px;
+  max-width: 92vw;
+  height: 640px;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 30px 70px rgba(0, 0, 0, 0.5), 0 2px 10px rgba(0, 0, 0, 0.4);
+  background: rgba(0, 0, 0, 0.25);
+}
+
+/* The pill lives on a portrait slice of "screen" so bottom-centre reads right. */
+.screen--portrait {
+  width: 560px;
+  height: 640px;
+}
+
+.screen iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+  background: transparent;
+}

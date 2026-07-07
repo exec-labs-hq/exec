@@ -1,0 +1,5 @@
+{
+  "name": "git-insights",
+  "description": "Inspect git history: recent commits, authorship, what changed.",
+  "tools": ["tools/git_log.ts"]
+}

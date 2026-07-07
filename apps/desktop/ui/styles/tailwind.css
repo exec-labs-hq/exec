@@ -1,0 +1,92 @@
+/**
+ * tailwind.css — Tailwind v4 entry: framework import + @theme promotion of the
+ * design tokens (see tokens.css) into Tailwind's utility vocabulary.
+ * Why: converters migrate per-window CSS to utility classes; without this
+ * @theme block there are no bg-accent-listen / rounded-pill / font-display
+ * utilities and every conversion would fall back to arbitrary values.
+ * How it fits: each window's main.tsx imports this file → @tailwindcss/vite
+ * compiles it per page → utilities land alongside the page css. tokens.css is
+ * still linked by every index.html; this file MIRRORS its values (kept in
+ * lockstep — change both) so it survives whichever file the migration keeps.
+ * Note: the import below also ships Tailwind preflight (base reset), including
+ * its own [hidden] { display: none !important } — reinforcing hub.css's guard.
+ * Preflight sits in @layer base, so existing unlayered page css always wins
+ * where the two conflict.
+ */
+@import '@astryxdesign/core/reset.css';
+@import '@astryxdesign/core/astryx.css';
+@import '@astryxdesign/theme-neutral/theme.css';
+@import 'tailwindcss';
+
+/* --- theme tokens (dark default — mirrors tokens.css :root) -----------------
+   `static`: v4 prunes theme vars no utility uses yet; converters land page by
+   page, and hand-written CSS may var() these mid-migration — always emit. */
+@theme static {
+  /* surfaces sit on live wallpaper (translucent panel), so tint not paint.
+     Utilities: bg-surface-tint, border-stroke, text-text-primary/text-text-dim. */
+  --color-surface-tint: rgba(18, 16, 14, 0.55);
+  --color-stroke: rgba(255, 255, 255, 0.09);
+  --color-text-primary: #f4f1ea;
+  --color-text-dim: rgba(244, 241, 234, 0.55);
+
+  /* semantic accents — color IS the state language (report §4):
+     ember = "you are being heard", periwinkle = agent voice, amber = tools.
+     Utilities: bg-accent-listen, text-accent-agent, border-accent-act, … */
+  --color-accent-listen: #e8503a;
+  --color-accent-agent: #7b87f5;
+  --color-accent-act: #e3a63c;
+  --color-success: #4caf7d;
+  --color-danger: #e5484d;
+
+  /* radii: pill follows the capsule silhouette, cards stay quieter.
+     Utilities: rounded-pill, rounded-card. */
+  --radius-pill: 28px;
+  --radius-card: 14px;
+
+  /* floating-panel shadow (utility: shadow-panel). The 1px "inner hairline" is
+     NOT in this token: pair it with `border-stroke` (1px solid) — a light top
+     edge is what makes translucent panels read as glass on busy wallpaper. */
+  --shadow-panel: 0 12px 40px rgba(0, 0, 0, 0.35), 0 2px 8px rgba(0, 0, 0, 0.25);
+
+  /* type stacks (utilities: font-display, font-ui, font-mono): display serif
+     for the wordmark/big moments, UI sans for chrome, mono for transcripts.
+     Fallbacks are shape-matched so layout holds without the bundled fonts
+     (@font-face declarations stay in tokens.css next to the /fonts files). */
+  --font-display: 'But Head', 'Instrument Serif', Georgia, serif;
+  --font-ui: Inter, -apple-system, 'Segoe UI Variable', sans-serif;
+  --font-mono: 'Spline Sans Mono', 'JetBrains Mono', ui-monospace, monospace;
+
+  /* motion easing (utilities: ease-wake, ease-resize): wake overshoots
+     slightly (alive, not bouncy); resizes settle without overshoot so text
+     never swims. */
+  --ease-wake: cubic-bezier(0.2, 0.9, 0.25, 1.2);
+  --ease-resize: cubic-bezier(0.3, 0.8, 0.3, 1);
+
+  /* durations — Tailwind has no duration theme namespace, so these emit as
+     plain :root vars; consume via duration-(--dur-wake) / transition
+     shorthand. Kept in @theme so the whole vocabulary lives in one block. */
+  --dur-wake: 220ms;
+  --dur-resize: 180ms;
+  --dur-fade: 120ms;
+}
+
+/* --- light theme --------------------------------------------------------------
+   Mirrors tokens.css: only the neutrals flip; accents pass on both tints.
+   Unlayered, so it beats the @layer theme defaults Tailwind emits on :root. */
+:root[data-theme='light'] {
+  --color-surface-tint: rgba(250, 248, 244, 0.6);
+  --color-stroke: rgba(0, 0, 0, 0.08);
+  --color-text-primary: #1b1917;
+  --color-text-dim: rgba(27, 25, 23, 0.55);
+}
+
+/* --- reduced motion -------------------------------------------------------------
+   Mirrors tokens.css: zero the durations (state changes stay visible, just
+   instant) so utilities built on --dur-* honor the OS setting too. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-wake: 0ms;
+    --dur-resize: 0ms;
+    --dur-fade: 0ms;
+  }
+}

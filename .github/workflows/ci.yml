@@ -1,0 +1,70 @@
+# CI — the quality rails from docs/PLAN.md §6, enforced on every push/PR.
+# Two jobs: `ts` (typecheck + eslint + node:test for packages/core) and `engine`
+# (cargo fmt/clippy/test for voxd in packages/engine). The engine job provisions
+# the perception ONNX models into ~/.vox/models (cached) so the model-dependent
+# detector tests run instead of skipping. Cross-compile release artifacts are a
+# Phase 7 concern and intentionally not part of CI yet (see docs/PLAN.md).
+#
+# Monorepo note: the TS core lives in packages/core (its own package-lock.json)
+# and the Rust engine in packages/engine — so npm steps set working-directory
+# and cargo steps pass --manifest-path. See docs/ARCHITECTURE.md.
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  ts:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: packages/core/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+
+  engine:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: packages/core/package-lock.json
+      # webrtc-audio-processing builds from source (bundled) via meson/ninja;
+      # ALSA headers are cpal's linux backend requirement.
+      - run: sudo apt-get update && sudo apt-get install -y meson ninja-build cmake pkg-config libasound2-dev
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            packages/engine/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('packages/engine/voxd/Cargo.lock', 'packages/engine/Cargo.toml') }}
+      # Perception models for the detector tests (skipped when absent).
+      - uses: actions/cache@v4
+        with:
+          path: ~/.vox/models
+          key: vox-models-v1
+      - run: npm ci
+        working-directory: packages/core
+      - run: npx tsx scripts/provision-models.ts
+        working-directory: packages/core
+        name: provision perception models
+        continue-on-error: true # tests skip gracefully without models
+      - run: cargo fmt --check --manifest-path packages/engine/Cargo.toml
+      - run: cargo clippy --all-targets --manifest-path packages/engine/Cargo.toml -- -D warnings
+      - run: cargo test --manifest-path packages/engine/Cargo.toml

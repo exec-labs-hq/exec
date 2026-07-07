@@ -1,0 +1,45 @@
+# app-native — Rust shell of the voice-agent overlay (Tauri v2).
+# The shell owns tray/hotkey/windows; the brain is the TS core sidecar
+# (spawned by src/sidecar/bridge.rs — no audio/agent crates needed here).
+# See ../README.md.
+#
+# Deliberately NOT here yet (stubbed in src/, swap in later):
+#   tauri-nspanel            → true NSPanel overlay in src/overlay/panel.rs
+
+[package]
+name = "app-native"
+version = "0.1.0"
+edition = "2021"
+description = "Resident voice-agent overlay — Rust core + Tauri webview faces"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["macos-private-api", "tray-icon"] }
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-autostart = "2"
+tauri-plugin-notification = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# sync: watch channel for AppState broadcast; time: hold-timer (400 ms) +
+# the sidecar handshake timeout
+tokio = { version = "1", features = ["sync", "time", "rt-multi-thread", "macros"] }
+# translucent pill/hub material on macOS (NSVisualEffectView)
+window-vibrancy = "0.6"
+
+# SIGKILL the sidecar's whole process group on shutdown: the `tsx` wrapper
+# spawns the real `node` interpreter as a child, and std's Child::kill only
+# reaches the wrapper (bridge.rs::kill_sidecar_tree).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# fn (Globe) summon key (src/hotkey/fn_key.rs): a LISTEN-ONLY CGEventTap on
+# modifier-flag changes. Chosen over `rdev` because these are the thin
+# official Apple-framework bindings — no global grab, no input synthesis, and
+# the listen-only tap is expressible directly (rdev's listener swallows the
+# whole event stream through its own callback model and adds an unmaintained
+# dependency for what is ~80 lines of tap code here).
+[target.'cfg(target_os = "macos")'.dependencies]
+core-graphics = "0.24"
+core-foundation = "0.10"

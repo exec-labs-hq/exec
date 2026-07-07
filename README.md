@@ -1,0 +1,132 @@
+# Vox
+
+Voice-first agentic coding harness. You talk; Vox drives a real agent loop
+(Anthropic or OpenAI brains) and **narrates its reasoning and actions out loud
+in real time** in a calm terminal HUD. Barge in by just speaking — a Rust audio
+engine with real echo cancellation means Vox never hears itself. Every session
+is logged as a **NarrateBench** record — the tool is also the research
+instrument.
+
+## Repository (monorepo)
+
+```
+packages/core/     "voxy" — the TypeScript brain + Ink terminal CLI (headless)
+packages/engine/   "voxd" — the Rust audio engine (duplex, AEC, VAD, turn)
+apps/desktop/      the Tauri desktop app (React UI + thin Rust shell)
+docs/              PLAN.md (phase plan + ledger), ARCHITECTURE.md, pitch, guide
+```
+
+**New here?** Read [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — it maps every
+directory, explains how the packages wire together, and answers *"why is there a
+`node_modules` inside each package?"*. The phase plan and delete/keep ledger live
+in [`docs/PLAN.md`](docs/PLAN.md) — read it before structural changes.
+
+## Architecture
+
+```
+┌────────────── clients (disposable views) ──────────────┐
+│   Ink CLI (packages/core)     Tauri app (apps/desktop)  │
+└──────────────────┬──────────────────────────────────────┘
+      client protocol (packages/core/src/protocol/client.ts)
+┌──────────────────▼──────────────────────────────────────┐
+│  vox core (TypeScript, packages/core) — headless        │
+│  session + epoch/abort spine · kernel (agent loop) ·    │
+│  speech scheduler · narration · STT/TTS · dialogue      │
+└──────────────────┬──────────────────────────────────────┘
+      engine protocol (packages/core/src/protocol/engine.ts)
+┌──────────────────▼──────────────────────────────────────┐
+│  voxd (Rust, packages/engine) — one binary              │
+│  full-duplex audio · WebRTC echo cancellation ·         │
+│  instant-flush playback · Silero VAD + Smart Turn v3    │
+└─────────────────────────────────────────────────────────┘
+```
+
+The engine owns **mechanism and perception facts** (echo-cancelled mic frames,
+`speech_start`, `turn_end`); the core owns **decisions** (dialogue policy,
+barge-in, capture). One monotonic epoch counter is the interruption spine:
+barge-in bumps it and every stale utterance, event, and LLM call dies passively.
+
+## Quickstart
+
+```bash
+# from the repo root
+npm install                    # installs all workspaces (core + desktop)
+npm run engine:build           # build voxd — needs a Rust toolchain +
+                               # cmake/meson/ninja/pkg-config
+                               # (macOS: brew install cmake meson ninja pkg-config)
+
+# keys — the keychain wizard, or a .env file in packages/core:
+cd packages/core && npx tsx src/index.tsx setup
+#   …or:  cp packages/core/.env.example packages/core/.env   # then fill in keys
+
+npm run vox                    # talk: tap space to talk, tap again to send
+```
+
+The **terminal CLI** lives in `packages/core`; run its subcommands there:
+
+```bash
+cd packages/core
+npx tsx src/index.tsx doctor        # check keys, engine, devices, models, node
+npx tsx src/index.tsx --lock        # handsfree: just speak; Vox detects turn ends
+npm run demo                        # synthetic loop — no deps, keys, or audio
+npx tsx src/index.tsx replay f.jsonl  # narrate a recorded stream-json file
+```
+
+The **desktop app** lives in `apps/desktop` — driven by its Makefile:
+
+```bash
+cd apps/desktop
+make dev        # full stack: Tauri shell + Vite UI + TS core sidecar
+make design     # browser UI studio — pill + hub populated, no Rust/sidecar
+make ui         # overlay pill alone, with a toolbar to drive every state
+```
+
+Perception models (Silero VAD + Smart Turn v3, ~11 MB total) download to
+`~/.vox/models` automatically on the first voice run (from `packages/core`,
+`npx tsx scripts/provision-models.ts` does it explicitly, e.g. for CI).
+
+### Using the CLI
+
+Tap **space** to open the mic, tap again to finalize and send. While Vox is
+thinking or speaking, **any key barges in** — and in handsfree mode, simply
+speaking over it does the same (sustained speech, so coughs don't trigger it).
+Playback flushes to silence, the in-flight turn aborts, and your first syllables
+are kept via the preroll ring. Destructive actions pause for a spoken or
+`[y]/[n]` confirmation. Press `l` to toggle handsfree lock, `r` for raw
+reasoning, `q` to quit.
+
+### Config (`packages/core/.env`)
+
+| Var | Purpose |
+|---|---|
+| `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` | brain + narration (per provider; pick with `--brain`) |
+| `VOX_NARRATION_PROVIDER` / `VOX_NARRATION_MODEL` | narration LLM (defaults to the brain's provider) |
+| `VOX_STT` | `openai-whisper` (default) or `deepgram` |
+| `DEEPGRAM_API_KEY` | streaming STT; `DEEPGRAM_MODEL` / `DEEPGRAM_LANGUAGE` optional |
+| `ELEVENLABS_API_KEY` | TTS; `ELEVENLABS_VOICE_ID` / `ELEVENLABS_MODEL_ID` / `ELEVENLABS_OUTPUT_FORMAT` optional |
+| `VOX_ENGINE_PATH` | explicit voxd binary path (default: `packages/engine/target/{release,debug}/voxd`, then `PATH`) |
+| `VOX_LOCK_MODE` | start in handsfree mode (same as `--lock`) |
+| `VOX_LOCK_PREROLL_MS` | audio kept from before capture opens (default 500) |
+| `VOX_SILERO_VAD_CONFIDENCE` / `VOX_SILERO_VAD_START_MS` / `VOX_SILERO_VAD_STOP_MS` | engine VAD tuning |
+| `VOX_SMART_TURN_SILENCE_MS` / `VOX_SMART_TURN_FALLBACK_MS` / `VOX_SMART_TURN_PRE_SPEECH_MS` | engine turn-detection tuning |
+| `VOX_ASCII` / `NO_COLOR` | force ASCII glyphs / disable color |
+
+Missing pieces degrade instead of crash: no ElevenLabs key → answers are text
+only; no voxd binary → keyboard-only mode with a build hint; no models →
+push-to-talk works, handsfree waits for the download.
+
+## Tests & build
+
+From the repo root (workspace scripts delegate into `packages/core`):
+
+```bash
+npm run verify        # the full gate: typecheck + lint + tests + engine tests
+npm test              # TS tests only (node:test via tsx)
+npm run engine:test   # Rust tests only (cargo)
+npm run typecheck && npm run lint
+npm run engine:build  # release voxd binary
+npm run build         # emit packages/core/dist/
+```
+
+`docs/PLAN.md §8` lists the live checks only a human can run (echo cancellation
+on open speakers, barge-in feel, handsfree endpointing quality).

@@ -1,0 +1,130 @@
+/**
+ * tokens.css — the design system (report §4). Every window links this first.
+ * Why: four separate pages must look like one product; all color/type/motion
+ * decisions live here as custom properties, never inline in a window.
+ * How it fits: overlay/hub/toast/onboarding HTML → this file → per-window CSS
+ * only composes tokens. Dark is the default; [data-theme=light] overrides.
+ */
+
+/* --- fonts: drop files here -------------------------------------------------
+   Font binaries are NOT committed (But Head license unverified — report §13
+   risk 2; Inter/Spline Sans Mono kept out for repo size). Place the .woff2
+   files listed in ui/fonts/README.md into ui/fonts/ and these blocks light up.
+   font-display: block — a flash of Georgia in a 300 ms overlay reads as a
+   glitch, so we'd rather wait the (local, instant) load. Missing files simply
+   fall through to the stacks below. */
+@font-face {
+  font-family: 'But Head';
+  src: url('/fonts/but-head/web/But-Head-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-display: block;
+}
+@font-face {
+  font-family: 'Inter';
+  src: url('/fonts/inter-variable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: block;
+}
+@font-face {
+  font-family: 'Spline Sans Mono';
+  src: url('/fonts/spline-sans-mono-variable.woff2') format('woff2');
+  font-weight: 300 700;
+  font-display: block;
+}
+
+/* --- core tokens (dark default) --------------------------------------------- */
+:root {
+  /* surfaces sit on live wallpaper (translucent panel), so tint not paint */
+  --surface-tint: rgba(18, 16, 14, 0.55);
+  --stroke: rgba(255, 255, 255, 0.09);
+  --text-primary: #f4f1ea;
+  --text-dim: rgba(244, 241, 234, 0.55);
+
+  /* semantic accents — color IS the state language (report §4):
+     ember = "you are being heard", periwinkle = agent voice, amber = tools */
+  --accent-listen: #e8503a;
+  --accent-agent: #7b87f5;
+  --accent-act: #e3a63c;
+  --success: #4caf7d;
+  --danger: #e5484d;
+
+  /* radii: pill follows the capsule silhouette, cards stay quieter */
+  --r-pill: 28px;
+  --r-card: 14px;
+
+  /* floating-panel shadow. The 1px "inner hairline" is NOT in this token:
+     pair it with `border: 1px solid var(--stroke)` (or an inset box-shadow) —
+     a light top edge is what makes translucent panels read as glass instead
+     of a grey rectangle on busy wallpaper. */
+  --shadow-panel: 0 12px 40px rgba(0, 0, 0, 0.35), 0 2px 8px rgba(0, 0, 0, 0.25);
+
+  /* type stacks: display serif for the wordmark/big moments, UI sans for
+     chrome, mono for transcripts (report §4). Fallbacks are shape-matched so
+     the layout holds without the bundled fonts. */
+  --font-display: 'But Head', 'Instrument Serif', Georgia, serif;
+  --font-ui: Inter, -apple-system, 'Segoe UI Variable', sans-serif;
+  --font-mono: 'Spline Sans Mono', 'JetBrains Mono', ui-monospace, monospace;
+
+  /* motion (report §10): wake overshoots slightly (alive, not bouncy);
+     resizes settle without overshoot so text never swims */
+  --ease-wake: cubic-bezier(0.2, 0.9, 0.25, 1.2);
+  --ease-resize: cubic-bezier(0.3, 0.8, 0.3, 1);
+  --dur-wake: 220ms;
+  --dur-resize: 180ms;
+  --dur-fade: 120ms;
+}
+
+/* --- light theme -------------------------------------------------------------
+   Only the neutrals flip; accents are tuned to pass on both tints. */
+:root[data-theme='light'] {
+  --surface-tint: rgba(250, 248, 244, 0.6);
+  --stroke: rgba(0, 0, 0, 0.08);
+  --text-primary: #1b1917;
+  --text-dim: rgba(27, 25, 23, 0.55);
+}
+
+/* --- type scale (utility classes) -------------------------------------------- */
+.type-display {
+  font-family: var(--font-display);
+  font-size: 22px;
+  line-height: 1.2;
+}
+.type-transcript {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.type-caption {
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.type-hint {
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  opacity: 0.6;
+}
+.type-button {
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* --- reduced motion -----------------------------------------------------------
+   State changes must still be visible, just instant — zero durations rather
+   than removing transitions, so end states always land. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-wake: 0ms;
+    --dur-resize: 0ms;
+    --dur-fade: 0ms;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0ms !important;
+    transition-duration: 0ms !important;
+  }
+}

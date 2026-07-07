@@ -1,0 +1,407 @@
+//! Sidecar protocol v1 — host side of the NDJSON seam to the TS core sidecar.
+//!
+//! Mirror of `packages/core/src/sidecar/protocol.ts`; the two files
+//! must stay in lockstep and the TS file is the single source of truth.
+//! The host spawns the sidecar (a headless Node process wrapping VoxSession)
+//! and talks to it over pipes: one JSON object per line, host → sidecar on
+//! stdin ([`HostToSidecar`]), sidecar → host on stdout ([`SidecarToHost`]).
+//! The sidecar's stdout carries protocol ONLY; its diagnostics arrive on
+//! stderr and should be forwarded to the host's log. Data flow:
+//! `hotkey/UI intent → encode_host_msg → sidecar stdin` and
+//! `sidecar stdout line → decode_sidecar_line → AppState / webview events`.
+//!
+//! Handshake: the host writes `hello{v}` as its first line; the sidecar
+//! answers `ready{...}` once its stack is up, or `fatal{message}` and exits
+//! (version mismatch, unrecoverable boot failure). Every message carries the
+//! discriminant key `t` (matching `#[serde(tag = "t")]` below).
+//!
+//! Plain English: this file is just the dictionary of messages the desktop
+//! app and the brain-process exchange, plus two helpers that turn a message
+//! into a line of text and a line of text back into a message. No threads,
+//! no buffers, no state — the process-management code that owns the pipes
+//! lives elsewhere and merely uses these definitions so both sides always
+//! agree on spelling.
+
+// serde derives generate the JSON (de)serialization code at compile time;
+// `Serialize`/`Deserialize` below mean "this type can become JSON / be read
+// from JSON" — no hand-written parsing anywhere in this file.
+use serde::{Deserialize, Serialize};
+
+// --- protocol constants ------------------------------------------------------
+
+/// Protocol version this module speaks; sent in `hello`, echoed in `ready`.
+/// Bump on any breaking change to a message shape (keep in lockstep with
+/// `PROTOCOL_VERSION` in `src/sidecar/protocol.ts`).
+pub const PROTOCOL_VERSION: u32 = 1;
+
+// --- host → sidecar messages ---------------------------------------------------
+
+/// Every NDJSON message the host may write to the sidecar's stdin.
+/// Each variant documents when the host sends it and what the sidecar must do.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "t", rename_all = "snake_case")]
+pub enum HostToSidecar {
+    /// The host's FIRST line after spawning the sidecar. `v` is the protocol
+    /// version the host speaks; the sidecar answers `ready` on match or
+    /// `fatal` + exit on mismatch.
+    Hello {
+        /// Host's protocol version (send [`PROTOCOL_VERSION`]).
+        v: u32,
+    },
+    /// The user tapped the push-to-talk key (⌥Space quick tap). Sidecar
+    /// toggles capture: first tap opens the mic, second tap sends the turn.
+    TalkKey,
+    /// The user held the hotkey into hands-free lock. Sidecar keeps the mic
+    /// open and runs turns on voice-activity detection until `lock_stop`.
+    LockStart,
+    /// Leave hands-free lock; sidecar returns to idle push-to-talk behavior.
+    LockStop,
+    /// The user spoke/acted over vox's speech. Sidecar flushes TTS playback
+    /// immediately and reopens listening. Unlike `interrupt`, the running
+    /// turn keeps going.
+    BargeIn,
+    /// The user typed a message in the host UI instead of speaking. Sidecar
+    /// runs it as a full turn (ignored while a turn is already running —
+    /// the snapshot `state` tells the host when input is gated).
+    SendText {
+        /// The user's typed utterance, verbatim.
+        text: String,
+    },
+    /// Hard stop: abort the running turn, cancel speech, deny any open
+    /// permission prompt.
+    Interrupt,
+    /// The user answered the pending approval prompt (surfaced to the host
+    /// via a `permission_request` event / `snapshot.permission`). No-op in
+    /// the sidecar when no permission is open.
+    Permission {
+        /// true = allow the tool to run, false = deny it.
+        approved: bool,
+    },
+    /// The host is closing (quit, or replacing the sidecar). Sidecar stops
+    /// voice + session cleanly and exits 0; the host should still kill the
+    /// process after a grace period in case it is wedged.
+    Shutdown,
+}
+
+// --- sidecar → host messages ----------------------------------------------------
+
+/// Every NDJSON message the sidecar may write to its stdout.
+/// Each variant documents when it arrives and what the host must do.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "t", rename_all = "snake_case")]
+pub enum SidecarToHost {
+    /// Sent exactly once, after the sidecar's stack booted. The host must
+    /// treat the sidecar as live from this point: enable gestures, start
+    /// rendering snapshots. Degraded boots still send `ready` — the
+    /// `voice_ok` / `engine_ok` flags say what to grey out in the UI.
+    Ready {
+        /// Sidecar's protocol version (must equal the host's `hello.v`).
+        v: u32,
+        /// VoxSession's session id — tag webview events with it.
+        session_id: String,
+        /// false when STT/TTS degraded to no-ops (missing API keys);
+        /// typed input still works.
+        voice_ok: bool,
+        /// false when the voxd audio engine failed to spawn; no mic and no
+        /// speech playback, typed input still works.
+        engine_ok: bool,
+        /// Resolved brain name (e.g. "claude").
+        brain: String,
+        /// Resolved model id the brain runs.
+        model: String,
+    },
+    /// The full UI view-model, re-sent on EVERY change. The host must
+    /// replace its rendered state wholesale — snapshots are self-contained
+    /// truth, never deltas, so a dropped line only costs staleness until
+    /// the next one arrives.
+    Snapshot {
+        /// Mirror of `Snapshot` in `src/protocol/client.ts`.
+        snapshot: Snapshot,
+    },
+    /// One canonical kernel event, forwarded live as a turn runs. Used for
+    /// token-by-token streaming and tool activity that the coarser snapshot
+    /// flow would batch. Ordered by `seq` within a session; the host filters
+    /// by `session_id`.
+    Event {
+        /// Mirror of `CanonicalEvent` in `src/core/events.ts`.
+        event: CanonicalEvent,
+    },
+    /// Mic loudness for the waveform, ~30 Hz while the mic ships frames.
+    /// Render-and-forget: no buffering, no acks; silence means no frames.
+    /// NOTE: `v` here is the RMS level, not a version — the one field-name
+    /// collision in the protocol, kept for brevity on the hottest message.
+    Level {
+        /// RMS mic level, clamped to 0..1.
+        v: f64,
+    },
+    /// The sidecar cannot continue (version mismatch, boot failure it could
+    /// not degrade past, kernel death). Always the LAST line before exit.
+    /// The host must show the message verbatim (the pill's error face).
+    Fatal {
+        /// Human-readable reason; quote it exactly in logs/UI.
+        message: String,
+    },
+}
+
+// --- snapshot view-model (mirror of src/protocol/client.ts) ---------------------
+
+/// Session lifecycle state driving the pill, theme, and key handling.
+/// Mirror of `VoxState` in `src/protocol/client.ts` (JSON: lowercase words).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VoxState {
+    /// Nothing happening; mic closed.
+    Idle,
+    /// Hands-free lock engaged; mic open between turns.
+    Locked,
+    /// Capturing the user's utterance.
+    Listening,
+    /// The brain is reasoning, no tool running yet.
+    Thinking,
+    /// A tool is executing.
+    Acting,
+    /// Vox is speaking a narration line.
+    Narrating,
+    /// Blocked on a permission prompt (see `Snapshot::permission`).
+    Awaiting,
+    /// The session hit an error (see `Snapshot::error`).
+    Error,
+}
+
+/// Display status of one tool invocation (pending → ok/failed glyph).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ToolStatus {
+    /// Tool call announced, result not in yet.
+    Pending,
+    /// Tool finished successfully.
+    Ok,
+    /// Tool finished with an error.
+    Failed,
+}
+
+/// One tool invocation as the UI sees it. Mirror of `ToolLine`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ToolLine {
+    /// Stable id for list keying.
+    pub id: String,
+    /// Tool name (e.g. "Bash").
+    pub name: String,
+    /// Tool arguments for display; free-form JSON object.
+    /// (`serde_json::Value` = "any JSON shape" — deliberately untyped here.)
+    pub args: serde_json::Value,
+    /// One-line human summary of the call/result.
+    pub summary: String,
+    /// Raw result payload kept for detail views; any JSON.
+    pub raw: serde_json::Value,
+    /// pending / ok / failed.
+    pub status: ToolStatus,
+}
+
+/// A line vox spoke aloud; `divergence` is the faithfulness score
+/// (0 = the spoken claim is fully backed by confirmed events).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpokenLine {
+    /// The spoken text.
+    pub text: String,
+    /// Faithfulness divergence, 0..1 (0 = fully backed).
+    pub divergence: f64,
+}
+
+/// The in-flight turn: everything accumulated since the user's utterance.
+/// Mirror of `CurrentTurn` (JSON field names are camelCase, hence the rename).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CurrentTurn {
+    /// Monotonic turn number within the session.
+    pub turn_id: u64,
+    /// What the user said/typed to start this turn.
+    pub utterance: String,
+    /// Lines vox has spoken so far this turn.
+    pub spoken: Vec<SpokenLine>,
+    /// Tool calls so far this turn.
+    pub tools: Vec<ToolLine>,
+    /// Reasoning fragments streamed by the brain.
+    pub reasoning: Vec<String>,
+}
+
+/// A pending tool approval shown while the session is `awaiting`; the host
+/// answers it with [`HostToSidecar::Permission`]. Mirror of `PermissionView`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PermissionView {
+    /// Human description of what the tool wants to do.
+    pub action: String,
+    /// The exact command/operation awaiting approval.
+    pub command: String,
+}
+
+/// One completed turn, compressed for the history strip. Mirror of
+/// `HistoryItem` (camelCase JSON).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryItem {
+    /// Turn number this row summarizes.
+    pub turn_id: u64,
+    /// The user's utterance for that turn.
+    pub utterance: String,
+    /// How many tool actions the turn ran.
+    pub actions: u32,
+    /// One-line outcome summary.
+    pub outcome: String,
+}
+
+/// Kind of one finalized transcript row. Mirror of `TranscriptKind`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TranscriptKind {
+    /// Something the user said/typed.
+    You,
+    /// Something vox said.
+    Vox,
+    /// A tool call line.
+    Tool,
+    /// A tool result line.
+    Result,
+    /// An error line.
+    Error,
+    /// A system notice.
+    System,
+}
+
+/// One immutable row in the scrollable transcript. Mirror of `TranscriptItem`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TranscriptItem {
+    /// Stable id so UI lists can key rows.
+    pub id: String,
+    /// you / vox / tool / result / error / system.
+    pub kind: TranscriptKind,
+    /// Short label rendered before the text (speaker/tool name).
+    pub label: String,
+    /// The row's text.
+    pub text: String,
+}
+
+/// The single source of UI truth, re-published on every change. Mirror of
+/// `Snapshot` in `src/protocol/client.ts` (camelCase JSON field names).
+/// The host renders it verbatim and keeps no derived state of its own.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Snapshot {
+    /// Session lifecycle state (drives pill/orb + key handling).
+    pub state: VoxState,
+    /// Brain name in use (e.g. "claude").
+    pub brain: String,
+    /// Resolved brain model id.
+    pub model: String,
+    /// Working directory the session operates in.
+    pub cwd: String,
+    /// Live STT partial transcript ("" when none).
+    pub partial: String,
+    /// The in-flight turn, or JSON null between turns.
+    /// (`Option` = "may be null" — serde maps JSON null ↔ None.)
+    pub current_turn: Option<CurrentTurn>,
+    /// Completed turns, oldest first.
+    pub history: Vec<HistoryItem>,
+    /// Full scrollable conversation: user, vox, tools, errors.
+    pub transcript: Vec<TranscriptItem>,
+    /// Pending approval, or null when none is open.
+    pub permission: Option<PermissionView>,
+    /// Last session-level error message, or null.
+    pub error: Option<String>,
+}
+
+// --- canonical events (mirror of src/core/events.ts) ----------------------------
+
+/// Kind of one kernel event. Mirror of `EventType` (JSON: snake_case).
+/// The host must handle at minimum AssistantTextDelta, ToolCall, ToolResult,
+/// PermissionRequest, and Error; the rest may be ignored. TurnStart/TurnEnd
+/// are advisory, NOT part of the minimum: turn boundaries are fully
+/// recoverable from the snapshot flow (`current_turn` appearing/clearing,
+/// `history` growing), and this host reads TurnEnd only for its
+/// `interrupted` flag (see bridge.rs) and drops TurnStart entirely.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EventType {
+    /// Brain reasoning fragment; payload `{text}`.
+    Reasoning,
+    /// Brain wants to run a tool; payload `{name, args, toolCallId}`.
+    ToolCall,
+    /// A tool finished; payload `{toolCallId, ok, summary, raw}`.
+    ToolResult,
+    /// One streamed token of assistant text; payload `{text}`.
+    AssistantTextDelta,
+    /// Full assistant text after streaming ends; payload `{text}`.
+    AssistantTextFinal,
+    /// Non-streamed assistant text; payload `{text}`.
+    AssistantText,
+    /// A turn began; payload `{utterance}`.
+    TurnStart,
+    /// A turn ended; payload `{interrupted?}`.
+    TurnEnd,
+    /// A tool needs approval; payload `{toolCallId, action, command, risk}`.
+    /// The host surfaces it and answers with [`HostToSidecar::Permission`].
+    PermissionRequest,
+    /// Something failed; payload `{message, recoverable}`.
+    Error,
+}
+
+/// Whether an event announces intent or a confirmed action. Mirror of `Phase`;
+/// narration may only claim something is *done* on `Confirmed`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Phase {
+    /// The brain *wants* to act.
+    Intent,
+    /// The actuator actually did it.
+    Confirmed,
+}
+
+/// One canonical kernel event, forwarded verbatim by the sidecar. Mirror of
+/// `CanonicalEvent` in `src/core/events.ts` (camelCase JSON field names;
+/// `type` is a Rust keyword so the field is renamed explicitly). Payload
+/// shapes per event type are documented on [`EventType`] and deliberately
+/// kept as free-form JSON here — the envelope is the contract.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CanonicalEvent {
+    /// What happened (see [`EventType`] for per-type payload shapes).
+    #[serde(rename = "type")]
+    pub event_type: EventType,
+    /// Event payload; free-form JSON object keyed by `event_type`.
+    pub payload: serde_json::Value,
+    /// Session this event belongs to; the host filters on it.
+    pub session_id: String,
+    /// Turn number within the session.
+    pub turn_id: u64,
+    /// Monotonic event index within the session — ordering guarantee.
+    pub seq: u64,
+    /// Brain that produced the event.
+    pub brain: String,
+    /// intent vs confirmed (see [`Phase`]).
+    pub phase: Phase,
+    /// Unix time in SECONDS with fractional millis (TS `Date.now()/1000`).
+    pub ts: f64,
+    /// Extension bag; free-form JSON object, usually empty.
+    pub meta: serde_json::Value,
+}
+
+// --- line codec ------------------------------------------------------------------
+
+/// Encode a host→sidecar message as one NDJSON line (trailing `\n` included),
+/// ready to write to the sidecar's stdin.
+pub fn encode_host_msg(msg: &HostToSidecar) -> String {
+    // serde_json::to_string cannot fail for these types (no maps with
+    // non-string keys, no NaN-only floats), so unwrap-with-message is safe
+    // and keeps callers free of error plumbing.
+    let mut line = serde_json::to_string(msg).expect("HostToSidecar serializes to JSON");
+    line.push('\n');
+    line
+}
+
+/// Decode one line of sidecar stdout into a typed message. Returns `Err` with
+/// serde's description when the line is not a known message — the caller
+/// should log the line to its own diagnostics and drop it, never crash: one
+/// malformed line must not take the host offline.
+pub fn decode_sidecar_line(line: &str) -> Result<SidecarToHost, serde_json::Error> {
+    serde_json::from_str(line.trim())
+}

@@ -1,0 +1,100 @@
+/**
+ * hub.css — the hub window's KEPT rules after the Tailwind port. Everything
+ * static (layout, spacing, color, borders, shadows, typography) now rides
+ * utility classNames inside main.tsx and its components (Sidebar/SessionView/
+ * Composer/Pages); this file keeps only what utilities cannot express: the
+ * window shell (html/body/#drag-strip/#root live in index.html, outside
+ * React), the [hidden] attribute guard, the live-breathe @keyframes, and the
+ * window's #alerts button skin for the shared ApprovalGate (styled per window,
+ * see ApprovalGate.tsx header). Motion is still transform/opacity only (§10).
+ * How it fits: index.html links tokens.css then this; ../styles/tailwind.css
+ * (imported by main.tsx) compiles the utilities the components wear.
+ */
+
+/* --- window chrome ---------------------------------------------------------------
+   Kept: these elements are static index.html markup — no React element exists
+   to carry utility classNames, so their rules stay CSS. */
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+[hidden] {
+  /* React's `hidden` attr (live-card / collapse button / page sections) must
+     beat any display utility on the node (.flex on the live card, flex-1 on
+     the page sections). Tailwind's preflight ships a layered twin; this
+     unlayered copy also beats any unlayered rule that may sneak in later.
+     Same guard overlay.css carries for the pill. */
+  display: none !important;
+}
+body {
+  background: var(--surface-tint);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  overflow: hidden;
+}
+
+/* titleBarStyle Overlay: native traffic lights float over the page, so the
+   top 28px is a dedicated drag handle and content starts below it. */
+#drag-strip {
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: 28px;
+  z-index: 10;
+}
+
+/* Shell grid: 232px sidebar rail + fluid content, below the drag strip. */
+#root {
+  display: grid;
+  grid-template-columns: 232px 1fr;
+  height: 100%;
+  padding-top: 28px; /* clear the drag strip */
+  box-sizing: border-box;
+}
+
+/* --- sidebar live dot: idle breathe ------------------------------------------------
+   Kept: @keyframes stay CSS; the dot composes this via
+   animate-[live-breathe_…] in Sidebar.tsx. Opacity-only: a continuous status
+   loop, not a transition — the §10 300ms cap governs transitions;
+   reduced-motion zeroes this anyway (tokens.css). */
+
+@keyframes live-breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+/* --- #alerts: per-window skin of the shared ApprovalGate ----------------------------
+   Kept as CSS on purpose: ApprovalGate renders its Deny/Allow with NO box
+   utilities so each window can skin them — overlay.css uses a bare `button`
+   rule (dimmed-until-hover), this window uses full-opacity buttons. The error
+   banner's [Open Settings] rides the same rule, exactly as before the port. */
+
+#alerts button {
+  appearance: none;
+  font: inherit;
+  color: var(--text-primary);
+  background: none;
+  border: 1px solid var(--stroke);
+  border-radius: 8px;
+  padding: 3px 8px;
+  cursor: pointer;
+}
+#alerts button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Hub-only extension of the shared gate card: the card carries mt-2 for both
+   windows (the overlay had only a top margin), and this adds the bottom gap
+   the hub always had above the composer's border. Keys on the `hitl` class
+   the component keeps for exactly this hook. */
+#alerts .hitl {
+  margin-bottom: 8px;
+}

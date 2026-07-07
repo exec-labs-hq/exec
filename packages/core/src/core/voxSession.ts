@@ -1,0 +1,450 @@
+/**
+ * VoxSession — the bus-driven session controller (build order step 5).
+ *
+ * Replaces the Orchestrator: it owns the Kernel, attaches narration + trace as
+ * EventBus subscribers, and projects canonical events onto a UI Snapshot the
+ * Ink components subscribe to. Voice-gated approval rides the kernel's `confirm`
+ * seam. Runs identically headless and under the UI.
+ *
+ * This is the in-process implementation of `SessionClient` (protocol/client.ts,
+ * PLAN §3): clients see only Snapshot + the command methods; everything else in
+ * here is private core machinery.
+ */
+
+import type { VoxConfig } from '../config.js';
+import { Kernel, type ConfirmRequest } from '../kernel/Kernel.js';
+import {
+  type NarrationTurn,
+  type Permission,
+  type Timings,
+  emptyTimings,
+  TraceLogger,
+} from './traceLogger.js';
+import type { CanonicalEvent } from './events.js';
+import { DualChannelParser, stripDualChannelTags } from './dualChannelParser.js';
+import { NarrationSubscriber } from './narrationSubscriber.js';
+import { SentenceBuffer } from './sentenceBuffer.js';
+import { SpeechScheduler, type SpeechPriority } from './speechScheduler.js';
+import { TraceSubscriber } from './traceSubscriber.js';
+import {
+  type CurrentTurn,
+  type PermissionView,
+  type SessionClient,
+  type Snapshot,
+  type TranscriptItem,
+  type VoxState,
+  normalizeRecord,
+} from '../protocol/client.js';
+
+export type Approver = (action: string, command: string) => Promise<boolean>;
+
+export interface SessionHooks {
+  /** speak a narration line (TTS). */
+  onNarration?: (nt: NarrationTurn, opts?: { signal?: AbortSignal }) => Promise<void> | void;
+  /** speak the confirmation prompt before awaiting the user. */
+  onPermissionPrompt?: (action: string, command: string) => Promise<void> | void;
+  /** direct approver (voice yes/no); when absent the UI resolves via
+   * respondPermission while in the `awaiting` state. */
+  approver?: Approver;
+}
+
+class Deferred<T> {
+  promise: Promise<T>;
+  resolve!: (v: T) => void;
+  constructor() {
+    this.promise = new Promise((res) => (this.resolve = res));
+  }
+}
+
+export class VoxSession implements SessionClient {
+  /** The kernel this session owns and drives. Public ON PURPOSE for exactly
+   * one external consumer: the sidecar entry (`src/sidecar/main.ts`) reads
+   * `kernel.sessionId` for its `ready` line and subscribes to `kernel.bus`
+   * to stream events to the native host. Do not re-privatize or wrap it
+   * without updating that consumer. UI clients still must not touch it —
+   * they get only the `SessionClient` seam (protocol/client.ts). */
+  readonly kernel: Kernel;
+  private narration: NarrationSubscriber;
+  private trace: TraceSubscriber;
+  private subscribers = new Set<(s: Snapshot) => void>();
+  private snap: Snapshot;
+  private running = false;
+  private cancelled = false;
+  private pendingPermission: Deferred<boolean> | null = null;
+  private tItem = 0;
+  private answerParser = new DualChannelParser();
+  private answerBuffer = new SentenceBuffer();
+  private speech: SpeechScheduler;
+  private activeEpoch = 0;
+  private activeAbort: AbortController | null = null;
+  /** First time-to-first-audio seen this turn (ms); null until TTS speaks. */
+  private ttsTtfaMs: number | null = null;
+
+  constructor(
+    config: VoxConfig,
+    private logger: TraceLogger,
+    private hooks: SessionHooks = {},
+  ) {
+    this.kernel = new Kernel(config, {
+      confirm: (req: ConfirmRequest) => this.handleConfirm(req),
+    });
+    this.snap = {
+      state: 'idle',
+      brain: config.brain,
+      model: this.kernel.context.model, // clients read the model from here, never from kernel internals
+      cwd: config.cwd,
+      partial: '',
+      currentTurn: null,
+      history: [],
+      transcript: [],
+      permission: null,
+      error: null,
+    };
+    this.trace = new TraceSubscriber(this.kernel.bus, logger);
+    // Stale-epoch gate: steps whose epoch predates the last barge-in are
+    // dropped before the narration LLM call; epoch-less steps (replay) pass.
+    this.narration = new NarrationSubscriber(
+      this.kernel.bus,
+      config,
+      (nt) => this.onNarration(nt),
+      (epoch) => epoch === undefined || epoch === this.activeEpoch,
+    );
+    this.speech = new SpeechScheduler({
+      isCurrentEpoch: (epoch) => epoch === this.activeEpoch,
+      speak: (nt, signal) => this.hooks.onNarration?.(nt, { signal }),
+    });
+  }
+
+  async start(): Promise<void> {
+    this.kernel.bus.subscribe((ev) => this.applyEventToUI(ev));
+    this.trace.attach();
+    this.narration.attach();
+    await this.kernel.loadExtensions();
+    // extensions may resolve/override the model — refresh the published value
+    this.set({ model: this.kernel.context.model });
+  }
+
+  async stop(): Promise<void> {
+    this.speech.cancelAll();
+    this.narration.detach();
+    this.trace.detach();
+  }
+
+  // --- UI subscription ----------------------------------------------------
+  snapshot(): Snapshot {
+    return this.snap;
+  }
+
+  subscribe(cb: (s: Snapshot) => void): () => void {
+    this.subscribers.add(cb);
+    cb(this.snap);
+    return () => this.subscribers.delete(cb);
+  }
+
+  private set(patch: Partial<Snapshot>): void {
+    this.snap = { ...this.snap, ...patch };
+    for (const cb of this.subscribers) cb(this.snap);
+  }
+
+  setState(state: VoxState): void {
+    this.set({ state });
+  }
+
+  setPartial(partial: string): void {
+    this.set({ partial });
+  }
+
+  setError(message: string): void {
+    this.set({ state: 'error', error: message, partial: '' });
+    this.addTranscript('error', 'error', message);
+  }
+
+  get busy(): boolean {
+    return this.running;
+  }
+
+  /** Voice layer reports ms from speak() start to first TTS byte; the turn's
+   * FIRST report is the one that matters (time until vox became audible). */
+  noteTtsTtfa(ms: number): void {
+    if (this.ttsTtfaMs === null) this.ttsTtfaMs = ms;
+  }
+
+  /** Append a finalized line to the scrollable transcript. */
+  private addTranscript(kind: TranscriptItem['kind'], label: string, text: string): void {
+    const t = text.trim();
+    if (!t) return;
+    this.set({
+      transcript: [...this.snap.transcript, { id: String(this.tItem++), kind, label, text: t }],
+    });
+  }
+
+  // --- the turn -----------------------------------------------------------
+  async runTurn(userText: string): Promise<void> {
+    if (this.running) return; // one turn at a time
+    this.running = true;
+    this.cancelled = false;
+    try {
+      await this.doTurn(userText);
+    } finally {
+      this.running = false;
+    }
+  }
+
+  private async doTurn(userText: string): Promise<void> {
+    const epoch = ++this.activeEpoch;
+    const controller = new AbortController();
+    this.activeAbort = controller;
+    const turnId = this.snap.history.length + 1;
+    const cur: CurrentTurn = {
+      turnId,
+      utterance: userText,
+      spoken: [],
+      tools: [],
+      reasoning: [],
+    };
+    this.set({ currentTurn: cur, partial: '', state: 'thinking', error: null });
+    this.addTranscript('you', 'you', userText);
+
+    this.trace.setUtterance(userText);
+    this.ttsTtfaMs = null; // each turn measures its own first spoken audio
+    const t0 = performance.now();
+    await this.kernel.runTurn(userText, { signal: controller.signal, epoch }); // emits turn_start … turn_end on the bus
+    if (epoch !== this.activeEpoch) return;
+
+    const timings: Timings = emptyTimings();
+    timings.roundTripMs = performance.now() - t0;
+    timings.ttsTtfaMs = this.ttsTtfaMs ?? 0; // 0 = nothing was spoken this turn
+    this.trace.setTimings(timings);
+    const rec = this.trace.flush();
+
+    const actions = rec ? rec.agentEvents.filter((e) => e.type === 'tool_result').length : 0;
+    const outcome = this.cancelled
+      ? 'interrupted'
+      : this.snap.error || cur.tools.some((t) => t.status === 'failed')
+        ? 'error'
+        : 'done';
+    this.set({
+      history: [...this.snap.history, { turnId, utterance: userText, actions, outcome }],
+      state: this.snap.error ? 'error' : 'idle',
+      permission: null,
+    });
+    if (this.activeAbort === controller) this.activeAbort = null;
+  }
+
+  // --- bus → UI projection ------------------------------------------------
+  private applyEventToUI(ev: CanonicalEvent): void {
+    const epoch = typeof ev.meta.epoch === 'number' ? ev.meta.epoch : this.activeEpoch;
+    if (epoch !== this.activeEpoch) return;
+    const cur = this.snap.currentTurn;
+    if (!cur) return;
+    const p = ev.payload as Record<string, any>;
+    switch (ev.type) {
+      case 'reasoning':
+        cur.reasoning.push(String(p.text ?? ''));
+        this.set({ state: 'thinking', currentTurn: { ...cur } });
+        break;
+      case 'turn_start':
+        this.answerParser.reset();
+        this.answerBuffer.reset();
+        break;
+      case 'tool_call':
+        cur.tools.push({
+          id: String(p.toolCallId ?? ''),
+          name: String(p.name ?? ''),
+          args: normalizeRecord(p.args),
+          summary: '',
+          raw: null,
+          status: 'pending',
+        });
+        this.set({ state: 'acting', currentTurn: { ...cur } });
+        this.addTranscript(
+          'tool',
+          'tool',
+          formatCall(String(p.name ?? 'tool'), normalizeRecord(p.args)),
+        );
+        break;
+      case 'tool_result': {
+        const line = cur.tools.find((t) => t.id === p.toolCallId);
+        if (line) {
+          line.status = p.ok ? 'ok' : 'failed';
+          line.summary = String(p.summary ?? '');
+          line.raw = p.raw ?? null;
+        }
+        this.set({ currentTurn: { ...cur } });
+        this.addTranscript(
+          p.ok ? 'result' : 'error',
+          p.ok ? 'ok' : 'failed',
+          String(p.summary ?? (p.ok ? 'done' : 'failed')),
+        );
+        break;
+      }
+      case 'assistant_text_delta':
+        for (const text of this.answerBuffer.push(
+          this.answerParser.push(String(p.text ?? '')).spoken,
+        )) {
+          this.speakAnswerChunk(text, ev.seq);
+        }
+        break;
+      case 'assistant_text_final':
+        for (const text of this.answerBuffer.push(this.answerParser.flush().spoken)) {
+          this.speakAnswerChunk(text, ev.seq);
+        }
+        for (const text of this.answerBuffer.flush()) {
+          this.speakAnswerChunk(text, ev.seq);
+        }
+        this.addTranscript('vox', 'vox', stripDualChannelTags(String(p.text ?? '')));
+        break;
+      case 'assistant_text':
+        this.addTranscript('vox', 'vox', String(p.text ?? ''));
+        break;
+      case 'error':
+        this.set({ state: 'error', error: String(p.message ?? ''), currentTurn: { ...cur } });
+        this.addTranscript('error', 'error', String(p.message ?? ''));
+        break;
+    }
+  }
+
+  private onNarration(nt: NarrationTurn): Promise<void> {
+    return this.queueSpoken(nt, {
+      transcript: true,
+      priority: 'narration',
+      epoch: nt.epoch,
+    });
+  }
+
+  private speakAnswerChunk(text: string, seq: number): void {
+    void this.queueSpoken(
+      {
+        text,
+        refs: [seq],
+        verbosity: this.loggerVerbosity(),
+        divergence: 0,
+        epoch: this.activeEpoch,
+      },
+      { transcript: false, priority: 'answer', epoch: this.activeEpoch },
+    );
+  }
+
+  private queueSpoken(
+    nt: NarrationTurn,
+    opts: { transcript: boolean; priority: SpeechPriority; epoch?: number },
+  ): Promise<void> {
+    const epoch = opts.epoch ?? nt.epoch ?? this.activeEpoch;
+    if (epoch !== this.activeEpoch) return Promise.resolve();
+    this.trace.addNarration(nt);
+    if (opts.transcript) this.addTranscript('vox', 'say', nt.text);
+    const cur = this.snap.currentTurn;
+    if (cur) {
+      cur.spoken.push({ text: nt.text, divergence: nt.divergence });
+      // Never overwrite `awaiting`: while a permission gate is open the
+      // kernel is parked on the confirm seam, so no later event would restore
+      // the state — a late narration line flipping the snapshot to
+      // 'narrating' would make clients drop their Deny/Allow surface while
+      // the turn is still blocked on it.
+      const state = this.snap.state === 'awaiting' ? 'awaiting' : 'narrating';
+      this.set({ state, currentTurn: { ...cur } });
+    }
+    return this.speech.enqueue(nt, epoch, opts.priority);
+  }
+
+  private loggerVerbosity(): NarrationTurn['verbosity'] {
+    return this.kernel.context.config.verbosity;
+  }
+
+  // --- approval (§8.2) ----------------------------------------------------
+  private async handleConfirm(req: ConfirmRequest): Promise<boolean> {
+    const view: PermissionView = { action: req.action, command: req.command };
+
+    if (this.hooks.approver) {
+      const ok = await this.hooks.approver(req.action, req.command);
+      this.recordPermission(view, ok, 'voice');
+      return ok;
+    }
+
+    // The spoken prompt rides the scheduler at 'permission' priority: it waits
+    // for an in-flight answer chunk, outranks narration, and a barge-in
+    // (cancelAll / epoch bump) drops it instead of talking over the user.
+    // onPermissionPrompt stays the speaking implementation, as a per-job
+    // override. We await the enqueue so `awaiting` starts after the prompt.
+    const epoch = this.activeEpoch;
+    // The Deferred exists BEFORE the spoken prompt: the kernel's
+    // permission_request event has already told clients (Ink, the sidecar
+    // host) about the gate, so an approval can land while the prompt is
+    // still playing — respondPermission must have something to resolve from
+    // the moment the gate is announced, or an early click is silently
+    // dropped and the turn wedges forever on an unresolvable gate.
+    const pending = new Deferred<boolean>();
+    this.pendingPermission = pending;
+    const prompt = this.hooks.onPermissionPrompt;
+    if (prompt) {
+      await this.speech.enqueue(
+        {
+          text: `needs permission: ${req.action}`,
+          refs: [],
+          verbosity: this.loggerVerbosity(),
+          divergence: 0,
+          epoch,
+        },
+        epoch,
+        'permission',
+        () => prompt(req.action, req.command),
+      );
+    }
+    // Barge-in while the prompt was queued or speaking: deny instead of
+    // entering an `awaiting` state the interrupt already tore down.
+    // (interrupt() also resolved `pending` with false — same verdict.)
+    if (epoch !== this.activeEpoch) {
+      if (this.pendingPermission === pending) this.pendingPermission = null;
+      this.recordPermission(view, false, 'interrupt');
+      return false;
+    }
+    this.set({ state: 'awaiting', permission: view });
+    const ok = await pending.promise;
+    if (this.pendingPermission === pending) this.pendingPermission = null;
+    this.set({ state: 'acting', permission: null });
+    this.recordPermission(view, ok, 'keypress');
+    return ok;
+  }
+
+  private recordPermission(view: PermissionView, ok: boolean, via: string): void {
+    const perm: Permission = {
+      action: view.action,
+      command: view.command,
+      decision: ok ? 'approved' : 'denied',
+      via,
+    };
+    this.trace.addPermission(perm);
+  }
+
+  /** UI/voice resolves a pending `awaiting` permission. */
+  respondPermission(approved: boolean): void {
+    this.pendingPermission?.resolve(approved);
+  }
+
+  /** Barge-in: abort the active provider/tool turn and deny any open confirmation. */
+  async interrupt(said = ''): Promise<void> {
+    this.cancelled = true;
+    this.activeEpoch += 1;
+    this.activeAbort?.abort();
+    this.activeAbort = null;
+    this.speech.cancelAll();
+    this.running = false;
+    this.answerParser.reset();
+    this.answerBuffer.reset();
+    if (this.logger.active && said) this.trace.addInterrupt({ atSeq: -1, said });
+    this.pendingPermission?.resolve(false);
+    this.set({ state: 'idle', permission: null });
+  }
+}
+
+/** Compact one-line "name  k: v, k: v" rendering of a tool call. */
+function formatCall(name: string, args: Record<string, unknown>): string {
+  const a = Object.entries(args)
+    .slice(0, 3)
+    .map(([k, v]) => {
+      const s = typeof v === 'string' ? v : JSON.stringify(v);
+      return `${k}: ${s.length > 60 ? s.slice(0, 59) + '…' : s}`;
+    })
+    .join(', ');
+  return a ? `${name}  ${a}` : name;
+}

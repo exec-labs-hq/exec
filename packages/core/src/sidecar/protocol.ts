@@ -1,0 +1,518 @@
+/**
+ * Sidecar protocol v1 — NDJSON seam between the Tauri host and the vox sidecar.
+ *
+ * Mirror of `apps/desktop/src-tauri/src/sidecar/protocol.rs`; the two files must
+ * stay in lockstep and this one is the single source of truth on the TS side.
+ * The sidecar is a headless Node process wrapping VoxSession: the host writes
+ * one JSON object per line to its stdin (`HostToSidecar`), the sidecar writes
+ * one JSON object per line to its stdout (`SidecarToHost`). stdout carries
+ * protocol ONLY — sidecar diagnostics go to stderr. Data flow:
+ * `host stdin line → parseHostToSidecar → gesture/command on VoxSession` and
+ * `VoxSession snapshot/kernel events → encodeSidecarToHost → host stdout`.
+ *
+ * Handshake: the host's first line is `hello{v}`; the sidecar answers
+ * `ready{...}` once the stack is up (or `fatal` + exit on version mismatch
+ * or unrecoverable boot failure). Every message uses discriminant key `t`.
+ */
+
+import type { Snapshot, SpokenLine, ToolLine } from '../protocol/client.js';
+import type { CanonicalEvent } from '../core/events.js';
+
+// --- protocol constants ------------------------------------------------------
+
+/** Protocol version this module speaks; sent in `hello`, echoed in `ready`.
+ * Bump on any breaking change to a message shape. */
+export const PROTOCOL_VERSION = 1;
+
+// --- host → sidecar messages ---------------------------------------------------
+
+/**
+ * `hello` — the host's FIRST line after spawning the sidecar. Carries the
+ * protocol version the host speaks. The sidecar must compare `v` against
+ * {@link PROTOCOL_VERSION}: on match it proceeds to boot and eventually sends
+ * `ready`; on mismatch it sends `fatal{message}` and exits.
+ */
+export interface HelloMsg {
+  t: 'hello';
+  /** Host's protocol version (compare with PROTOCOL_VERSION). */
+  v: number;
+}
+
+/**
+ * `talk_key` — the user tapped the push-to-talk key (⌥Space quick tap).
+ * The sidecar must call `DialogueController.onTalkKey()`: first tap opens the
+ * mic and starts capture, second tap ends capture and sends the utterance.
+ */
+export interface TalkKeyMsg {
+  t: 'talk_key';
+}
+
+/**
+ * `lock_start` — the user held the hotkey into hands-free lock. The sidecar
+ * must call `DialogueController.startLock()`: mic stays open, turns run on
+ * VAD/turn-detection until `lock_stop`.
+ */
+export interface LockStartMsg {
+  t: 'lock_start';
+}
+
+/**
+ * `lock_stop` — leave hands-free lock. The sidecar must call
+ * `DialogueController.stopLock()` and return to idle push-to-talk behavior.
+ */
+export interface LockStopMsg {
+  t: 'lock_stop';
+}
+
+/**
+ * `barge_in` — the user spoke/acted over vox's speech. The sidecar must call
+ * `DialogueController.bargeIn()`: flush TTS playback immediately and reopen
+ * listening. Distinct from `interrupt`, which also aborts the running turn.
+ */
+export interface BargeInMsg {
+  t: 'barge_in';
+}
+
+/**
+ * `send_text` — the user typed a message in the host UI instead of speaking.
+ * The sidecar must run it as a full turn via `SessionClient.runTurn(text)`
+ * (ignored while a turn is already running — `Snapshot.state` tells the host
+ * when input is gated).
+ */
+export interface SendTextMsg {
+  t: 'send_text';
+  /** The user's typed utterance, verbatim. */
+  text: string;
+}
+
+/**
+ * `interrupt` — hard stop. The sidecar must call `SessionClient.interrupt()`:
+ * abort the running turn, cancel speech, deny any open permission prompt.
+ */
+export interface InterruptMsg {
+  t: 'interrupt';
+}
+
+/**
+ * `permission` — the user answered the pending approval prompt (the one the
+ * host learned about via a `permission_request` event / `Snapshot.permission`).
+ * The sidecar must call `SessionClient.respondPermission(approved)`; it is a
+ * no-op when no permission is open.
+ */
+export interface PermissionMsg {
+  t: 'permission';
+  /** true = allow the tool to run, false = deny it. */
+  approved: boolean;
+}
+
+/**
+ * `shutdown` — the host is closing (quit, or replacing the sidecar). The
+ * sidecar must stop voice + session cleanly and exit 0. The host should
+ * still SIGKILL after a grace period in case the sidecar is wedged.
+ */
+export interface ShutdownMsg {
+  t: 'shutdown';
+}
+
+/** Every NDJSON message the host may write to the sidecar's stdin. */
+export type HostToSidecar =
+  | HelloMsg
+  | TalkKeyMsg
+  | LockStartMsg
+  | LockStopMsg
+  | BargeInMsg
+  | SendTextMsg
+  | InterruptMsg
+  | PermissionMsg
+  | ShutdownMsg;
+
+// --- sidecar → host messages ----------------------------------------------------
+
+/**
+ * `ready` — sent exactly once, after the stack booted (engine spawned, voice
+ * stack started, VoxSession running). The host must treat the sidecar as live
+ * from this point: enable gestures, start rendering snapshots. Degraded boots
+ * still send `ready` (voice/engine failures are non-fatal by design) — the
+ * `voice_ok` / `engine_ok` flags tell the host what to grey out.
+ */
+export interface ReadyMsg {
+  t: 'ready';
+  /** Sidecar's protocol version (must equal the host's `hello.v`). */
+  v: number;
+  /** VoxSession's session id — the host tags UI events with it. */
+  session_id: string;
+  /** false when STT/TTS degraded to no-ops (missing keys); typing still works. */
+  voice_ok: boolean;
+  /** false when the Rust voxd audio engine failed to spawn; no mic/no playback. */
+  engine_ok: boolean;
+  /** Resolved brain name (e.g. "claude"). */
+  brain: string;
+  /** Resolved model id the brain runs. */
+  model: string;
+}
+
+/**
+ * `snapshot` — the full UI view-model, re-sent on EVERY change (VoxSession
+ * publishes fresh objects; the sidecar forwards them verbatim). The host must
+ * replace its rendered state wholesale — snapshots are self-contained truth,
+ * never deltas, so a dropped line only costs staleness until the next one.
+ */
+export interface SnapshotMsg {
+  t: 'snapshot';
+  /** The full `Snapshot` from `src/protocol/client.ts`, unmodified. */
+  snapshot: Snapshot;
+}
+
+/**
+ * `event` — one canonical kernel event, forwarded live as the turn runs. The
+ * host uses these for token-by-token streaming and tool activity that the
+ * coarser `snapshot` flow would batch: at minimum it must handle
+ * `assistant_text_delta`, `tool_call`, `tool_result`, `permission_request`,
+ * and `error`. `turn_start` and `turn_end` are advisory, NOT part of the
+ * minimum: turn boundaries are fully recoverable from the snapshot flow
+ * (`currentTurn` appearing/clearing, `history` growing), and the Tauri host
+ * deliberately consumes `turn_end` only for its `interrupted` flag — so no
+ * core behavior may depend on hosts reacting to turn boundary events.
+ * Events are ordered by `seq` within a session; the host filters by
+ * `sessionId`.
+ */
+export interface EventMsg {
+  t: 'event';
+  /** The full `CanonicalEvent` from `src/core/events.ts`, unmodified. */
+  event: CanonicalEvent;
+}
+
+/**
+ * `level` — mic loudness for the host's waveform, ~30 Hz while the mic is
+ * shipping frames. The host should render-and-forget (no buffering, no acks);
+ * silence means no frames are flowing. NOTE: `v` here is the RMS level, not a
+ * version — the one field-name collision in the protocol, kept for brevity on
+ * the hottest message.
+ */
+export interface LevelMsg {
+  t: 'level';
+  /** RMS mic level, clamped to 0..1. */
+  v: number;
+}
+
+/**
+ * `fatal` — the sidecar cannot continue (version mismatch, boot failure it
+ * couldn't degrade past, kernel death). Sent as the LAST line before exit.
+ * The host must show the message and either restart the sidecar or fall back
+ * to its native pipeline.
+ */
+export interface FatalMsg {
+  t: 'fatal';
+  /** Human-readable reason, quoted exactly in host logs/UI. */
+  message: string;
+}
+
+/** Every NDJSON message the sidecar may write to its stdout. */
+export type SidecarToHost = ReadyMsg | SnapshotMsg | EventMsg | LevelMsg | FatalMsg;
+
+// --- encoding -------------------------------------------------------------------
+
+/** Encode a sidecar→host message as one NDJSON line (trailing `\n` included).
+ * The only place sidecar stdout bytes are produced — nothing else may write
+ * to stdout in the sidecar process. */
+export function encodeSidecarToHost(msg: SidecarToHost): string {
+  return JSON.stringify(msg) + '\n';
+}
+
+/** Encode a host→sidecar message as one NDJSON line. The real host does this
+ * in Rust; this exists so tests can drive a sidecar with identical bytes. */
+export function encodeHostToSidecar(msg: HostToSidecar): string {
+  return JSON.stringify(msg) + '\n';
+}
+
+// --- decoding -------------------------------------------------------------------
+
+/**
+ * Incremental line splitter for the NDJSON stream. Feed it stdin chunks as
+ * they arrive (they split anywhere, even mid-line, mid-UTF-8 is the caller's
+ * concern — pass strings from a utf8-decoded stream or Buffers whole); it
+ * returns every completed line with the `\n` stripped. Blank lines are
+ * dropped so keep-alive newlines are harmless.
+ */
+export class NdjsonSplitter {
+  private buf = '';
+
+  /** Absorb one chunk, return all lines it completed (possibly none). */
+  push(chunk: string | Buffer): string[] {
+    this.buf += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+    const lines = this.buf.split('\n');
+    // Last element is the partial tail (or '' after a trailing \n) — keep it.
+    this.buf = lines.pop() ?? '';
+    return lines.map((l) => l.trim()).filter((l) => l.length > 0);
+  }
+}
+
+/** True when `value` is a plain (non-array, non-null) object. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** True when every element of `value` is a string. */
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((x) => typeof x === 'string');
+}
+
+/**
+ * Validate an arbitrary JSON value as a host→sidecar message. Returns null if
+ * it isn't one. This is the runtime type gate on the sidecar's stdin — nothing
+ * unvalidated flows past here (no `any`). Unknown messages should be logged to
+ * stderr and dropped, never crash the sidecar.
+ */
+export function parseHostToSidecar(value: unknown): HostToSidecar | null {
+  if (!isRecord(value)) return null;
+  switch (value.t) {
+    case 'hello':
+      return typeof value.v === 'number' ? { t: 'hello', v: value.v } : null;
+    case 'talk_key':
+      return { t: 'talk_key' };
+    case 'lock_start':
+      return { t: 'lock_start' };
+    case 'lock_stop':
+      return { t: 'lock_stop' };
+    case 'barge_in':
+      return { t: 'barge_in' };
+    case 'send_text':
+      return typeof value.text === 'string' ? { t: 'send_text', text: value.text } : null;
+    case 'interrupt':
+      return { t: 'interrupt' };
+    case 'permission':
+      return typeof value.approved === 'boolean'
+        ? { t: 'permission', approved: value.approved }
+        : null;
+    case 'shutdown':
+      return { t: 'shutdown' };
+    default:
+      return null;
+  }
+}
+
+/** VoxState values accepted by {@link parseSnapshot} (mirror of
+ * `VoxState` in `src/protocol/client.ts`). */
+const VOX_STATES = [
+  'idle',
+  'locked',
+  'listening',
+  'thinking',
+  'acting',
+  'narrating',
+  'awaiting',
+  'error',
+] as const;
+
+/** Tool status values accepted by {@link parseSnapshot}. */
+const TOOL_STATUSES = ['pending', 'ok', 'failed'] as const;
+
+/** Transcript kinds accepted by {@link parseSnapshot}. */
+const TRANSCRIPT_KINDS = ['you', 'vox', 'tool', 'result', 'error', 'system'] as const;
+
+/** Event types accepted by {@link parseCanonicalEvent} (mirror of
+ * `EventType` in `src/core/events.ts`). */
+const EVENT_TYPES = [
+  'reasoning',
+  'tool_call',
+  'tool_result',
+  'assistant_text_delta',
+  'assistant_text_final',
+  'assistant_text',
+  'turn_start',
+  'turn_end',
+  'permission_request',
+  'error',
+] as const;
+
+/** Narrow a value to one of a const list of string literals. */
+function oneOf<T extends string>(value: unknown, list: readonly T[]): value is T {
+  return typeof value === 'string' && (list as readonly string[]).includes(value);
+}
+
+/**
+ * Validate an arbitrary JSON value as a full `Snapshot`. Returns null when any
+ * field is missing or mistyped — a half-valid snapshot is worse than a dropped
+ * one because the host renders it verbatim. Used by the TS test host; the real
+ * host validates the same shape in Rust via serde.
+ */
+export function parseSnapshot(value: unknown): Snapshot | null {
+  if (!isRecord(value)) return null;
+  if (!oneOf(value.state, VOX_STATES)) return null;
+  if (typeof value.brain !== 'string') return null;
+  if (typeof value.model !== 'string') return null;
+  if (typeof value.cwd !== 'string') return null;
+  if (typeof value.partial !== 'string') return null;
+  if (!(value.error === null || typeof value.error === 'string')) return null;
+
+  // currentTurn: null or a fully-formed CurrentTurn.
+  let currentTurn: Snapshot['currentTurn'] = null;
+  if (value.currentTurn !== null) {
+    const ct = value.currentTurn;
+    if (!isRecord(ct)) return null;
+    if (typeof ct.turnId !== 'number' || typeof ct.utterance !== 'string') return null;
+    if (!Array.isArray(ct.spoken) || !Array.isArray(ct.tools)) return null;
+    if (!isStringArray(ct.reasoning)) return null;
+    const spoken: SpokenLine[] = [];
+    for (const s of ct.spoken) {
+      if (!isRecord(s) || typeof s.text !== 'string' || typeof s.divergence !== 'number') {
+        return null;
+      }
+      spoken.push({ text: s.text, divergence: s.divergence });
+    }
+    const tools: ToolLine[] = [];
+    for (const tl of ct.tools) {
+      if (
+        !isRecord(tl) ||
+        typeof tl.id !== 'string' ||
+        typeof tl.name !== 'string' ||
+        !isRecord(tl.args) ||
+        typeof tl.summary !== 'string' ||
+        !oneOf(tl.status, TOOL_STATUSES)
+      ) {
+        return null;
+      }
+      // raw is deliberately unconstrained (display-only detail payload).
+      tools.push({
+        id: tl.id,
+        name: tl.name,
+        args: tl.args,
+        summary: tl.summary,
+        raw: tl.raw,
+        status: tl.status,
+      });
+    }
+    currentTurn = {
+      turnId: ct.turnId,
+      utterance: ct.utterance,
+      spoken,
+      tools,
+      reasoning: ct.reasoning,
+    };
+  }
+
+  if (!Array.isArray(value.history)) return null;
+  const history: Snapshot['history'] = [];
+  for (const h of value.history) {
+    if (
+      !isRecord(h) ||
+      typeof h.turnId !== 'number' ||
+      typeof h.utterance !== 'string' ||
+      typeof h.actions !== 'number' ||
+      typeof h.outcome !== 'string'
+    ) {
+      return null;
+    }
+    history.push({ turnId: h.turnId, utterance: h.utterance, actions: h.actions, outcome: h.outcome });
+  }
+
+  if (!Array.isArray(value.transcript)) return null;
+  const transcript: Snapshot['transcript'] = [];
+  for (const row of value.transcript) {
+    if (
+      !isRecord(row) ||
+      typeof row.id !== 'string' ||
+      !oneOf(row.kind, TRANSCRIPT_KINDS) ||
+      typeof row.label !== 'string' ||
+      typeof row.text !== 'string'
+    ) {
+      return null;
+    }
+    transcript.push({ id: row.id, kind: row.kind, label: row.label, text: row.text });
+  }
+
+  let permission: Snapshot['permission'] = null;
+  if (value.permission !== null) {
+    const p = value.permission;
+    if (!isRecord(p) || typeof p.action !== 'string' || typeof p.command !== 'string') return null;
+    permission = { action: p.action, command: p.command };
+  }
+
+  return {
+    state: value.state,
+    brain: value.brain,
+    model: value.model,
+    cwd: value.cwd,
+    partial: value.partial,
+    currentTurn,
+    history,
+    transcript,
+    permission,
+    error: value.error,
+  };
+}
+
+/**
+ * Validate an arbitrary JSON value as a `CanonicalEvent`. Payload contents are
+ * NOT deep-validated per type (payload shapes live with the event constructors
+ * in `src/core/events.ts`); only the envelope is checked so an unknown payload
+ * field can never take the host offline.
+ */
+export function parseCanonicalEvent(value: unknown): CanonicalEvent | null {
+  if (!isRecord(value)) return null;
+  if (!oneOf(value.type, EVENT_TYPES)) return null;
+  if (!isRecord(value.payload)) return null;
+  if (typeof value.sessionId !== 'string') return null;
+  if (typeof value.turnId !== 'number') return null;
+  if (typeof value.seq !== 'number') return null;
+  if (typeof value.brain !== 'string') return null;
+  if (!(value.phase === 'intent' || value.phase === 'confirmed')) return null;
+  if (typeof value.ts !== 'number') return null;
+  if (!isRecord(value.meta)) return null;
+  return {
+    type: value.type,
+    payload: value.payload,
+    sessionId: value.sessionId,
+    turnId: value.turnId,
+    seq: value.seq,
+    brain: value.brain,
+    phase: value.phase,
+    ts: value.ts,
+    meta: value.meta,
+  };
+}
+
+/**
+ * Validate an arbitrary JSON value as a sidecar→host message. Returns null if
+ * it isn't one. The real host does this in Rust; TS tests use it to assert on
+ * exactly what a sidecar wrote.
+ */
+export function parseSidecarToHost(value: unknown): SidecarToHost | null {
+  if (!isRecord(value)) return null;
+  switch (value.t) {
+    case 'ready':
+      if (
+        typeof value.v === 'number' &&
+        typeof value.session_id === 'string' &&
+        typeof value.voice_ok === 'boolean' &&
+        typeof value.engine_ok === 'boolean' &&
+        typeof value.brain === 'string' &&
+        typeof value.model === 'string'
+      ) {
+        return {
+          t: 'ready',
+          v: value.v,
+          session_id: value.session_id,
+          voice_ok: value.voice_ok,
+          engine_ok: value.engine_ok,
+          brain: value.brain,
+          model: value.model,
+        };
+      }
+      return null;
+    case 'snapshot': {
+      const snapshot = parseSnapshot(value.snapshot);
+      return snapshot === null ? null : { t: 'snapshot', snapshot };
+    }
+    case 'event': {
+      const event = parseCanonicalEvent(value.event);
+      return event === null ? null : { t: 'event', event };
+    }
+    case 'level':
+      return typeof value.v === 'number' ? { t: 'level', v: value.v } : null;
+    case 'fatal':
+      return typeof value.message === 'string' ? { t: 'fatal', message: value.message } : null;
+    default:
+      return null;
+  }
+}

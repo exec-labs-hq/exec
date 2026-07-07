@@ -1,0 +1,151 @@
+/**
+ * Browser dev harness for the HUB (the "admin panel") — populate + drive it
+ * with no Tauri, mirroring the overlay's shared/dev-harness.ts.
+ * Why: the hub renders only what the core broadcasts (sessions, transcript,
+ * perms, gates). Under plain `vite` nothing emits, so `/hub/` shows its empty
+ * resting state — you'd have to boot Rust + the sidecar and physically
+ * fn/space-then-lock to ever see a populated hub. This seeds a realistic live
+ * session and adds a small toolbar so every hub surface is reachable instantly.
+ * How it fits: hub/main.tsx calls installHubDevControls() only when
+ * `import.meta.env.DEV` and no `__TAURI_INTERNALS__` (i.e. `npm run dev`/`design`,
+ * never the real app). Buttons call devEmit() (shared/dev-bus.ts); ipc.ts routes
+ * the hub's listeners to that same bus, so the hub reacts as if the core spoke.
+ * Nothing here ships — the call site is dead-eliminated from `vite build`.
+ */
+import { devEmit } from '../shared/dev-bus.js';
+import type { SessionState } from '../shared/events.js';
+
+// One fixed conversation id for the whole dev session, so agent:token / agent:tool
+// pass SessionView's session_id filter (it drops events from other conversations).
+const SID = 'dev-session';
+
+// The agent reply, streamed one token at a time so the transcript fills like the
+// real thing (SessionView appends tokens; it never rewrites).
+const REPLY =
+  'Done — I moved token expiry into auth/tokens.py, switched the boundary check to <=, and the suite is green now. '
+    .split(' ')
+    .map((w) => `${w} `);
+
+/** Broadcast a live FSM state for the dev session (session_id set = "a
+ * conversation is on foot", which lights the sidebar live card + session pane). */
+function setState(state: SessionState): void {
+  const mode = state === 'handsfree_locked' ? 'hands_free' : 'push_to_talk';
+  const session_id = state === 'idle' || state === 'error' ? null : SID;
+  devEmit('state:changed', { state, mode, session_id });
+}
+
+/** Stream the user's utterance, then the agent's reply + a tool row — the same
+ * event order a real turn produces, so SessionView's reducer builds a real
+ * transcript. Staggered with timeouts so each React commit lands first. */
+function seedTranscript(): void {
+  devEmit('stt:partial', { text: 'fix the failing auth test — the token expiry one' });
+  window.setTimeout(() => {
+    setState('acting');
+    devEmit('agent:tool', {
+      session_id: SID,
+      id: 'tool-1',
+      name: 'bash',
+      summary: 'pytest -k token_expiry',
+      status: 'running',
+      elapsed_ms: 0,
+    });
+  }, 350);
+  window.setTimeout(() => {
+    devEmit('agent:tool', {
+      session_id: SID,
+      id: 'tool-1',
+      name: 'bash',
+      summary: '3 failed — token expiry boundary',
+      status: 'ok',
+      elapsed_ms: 840,
+    });
+    setState('speaking');
+    REPLY.forEach((text) => devEmit('agent:token', { session_id: SID, text }));
+  }, 800);
+}
+
+/** Seed a believable populated hub: granted perms, a live session, a transcript. */
+function seedHub(): void {
+  devEmit('perms:changed', { mic: true, accessibility: true, screen: null });
+  setState('thinking');
+  window.setTimeout(seedTranscript, 250);
+}
+
+/** Build one toolbar button in the shared dev-bar style. */
+function button(label: string, onClick: () => void): HTMLButtonElement {
+  const b = document.createElement('button');
+  b.textContent = label;
+  b.onclick = onClick;
+  b.style.cssText =
+    'font:12px/1 ui-sans-serif,system-ui;padding:6px 10px;border-radius:8px;' +
+    'border:1px solid #3a3a44;background:#1c1c22;color:#e7e7ea;cursor:pointer;';
+  return b;
+}
+
+/**
+ * Mount the hub dev toolbar (top-right, clear of the left sidebar) and seed a
+ * populated session. Idempotent — StrictMode's double-invoke reuses the bar.
+ */
+export function installHubDevControls(): void {
+  if (document.getElementById('vox-hub-dev-bar')) return;
+
+  const bar = document.createElement('div');
+  bar.id = 'vox-hub-dev-bar';
+  bar.style.cssText =
+    'position:fixed;top:10px;right:10px;z-index:99999;display:flex;flex-wrap:wrap;' +
+    'gap:6px;align-items:center;max-width:60vw;justify-content:flex-end;padding:8px;' +
+    'border-radius:12px;background:rgba(20,21,27,.85);backdrop-filter:blur(8px);' +
+    'border:1px solid #2a2a32;box-shadow:0 8px 30px rgba(0,0,0,.4);';
+
+  const tag = document.createElement('span');
+  tag.textContent = 'UI-only · drive the hub →';
+  tag.style.cssText = 'font:600 12px ui-sans-serif;color:#9aa0b0;margin-right:4px;';
+  bar.appendChild(tag);
+
+  // Live states — jump the session pane between the phases of a turn.
+  bar.appendChild(button('thinking', () => setState('thinking')));
+  bar.appendChild(button('acting', () => setState('acting')));
+  bar.appendChild(button('speaking', () => setState('speaking')));
+  bar.appendChild(button('idle', () => setState('idle')));
+
+  const sep = document.createElement('span');
+  sep.style.cssText = 'width:1px;height:20px;background:#3a3a44;margin:0 2px;';
+  bar.appendChild(sep);
+
+  // Streamed content + blocking surfaces (gate/error render in #alerts).
+  bar.appendChild(button('replay transcript', seedTranscript));
+  bar.appendChild(
+    button('+ approval', () =>
+      devEmit('agent:approval_needed', {
+        id: 'gate-1',
+        description: 'Run `rm -rf ./build` in ~/project',
+        risk: 'high',
+      }),
+    ),
+  );
+  bar.appendChild(
+    button('+ error', () => {
+      setState('error');
+      devEmit('error', {
+        kind: 'sidecar',
+        message: 'Sample error — the core lost the mic device.',
+        transient: false,
+        fix_deeplink: 'x-apple.systempreferences:',
+      });
+    }),
+  );
+
+  const sep2 = document.createElement('span');
+  sep2.style.cssText = 'width:1px;height:20px;background:#3a3a44;margin:0 2px;';
+  bar.appendChild(sep2);
+
+  // Route the content pane — exercise the static pages (core relays open_hub as
+  // this event in the real app).
+  bar.appendChild(button('page: perms', () => devEmit('hub:navigate', { page: 'perms' })));
+  bar.appendChild(button('page: settings', () => devEmit('hub:navigate', { page: 'settings' })));
+  bar.appendChild(button('page: live', () => devEmit('hub:navigate', { page: 'live' })));
+
+  document.body.appendChild(bar);
+
+  seedHub();
+}

@@ -1,0 +1,51 @@
+{
+  "providers": {
+    "anthropic": {
+      "label": "Anthropic (Claude)",
+      "note": "recommended",
+      "models": [
+        {
+          "id": "claude-opus-4-8",
+          "label": "Claude Opus 4.8",
+          "note": "most capable",
+          "contextWindow": 200000
+        },
+        {
+          "id": "claude-sonnet-4-6",
+          "label": "Claude Sonnet 4.6",
+          "note": "balanced",
+          "contextWindow": 200000
+        },
+        {
+          "id": "claude-haiku-4-5-20251001",
+          "label": "Claude Haiku 4.5",
+          "note": "fastest",
+          "contextWindow": 200000
+        }
+      ]
+    },
+    "openai": {
+      "label": "OpenAI (GPT)",
+      "note": "available",
+      "models": [
+        { "id": "gpt-4o", "label": "GPT-4o", "note": "capable", "contextWindow": 128000 },
+        { "id": "gpt-4o-mini", "label": "GPT-4o mini", "note": "fast", "contextWindow": 128000 },
+        { "id": "o4-mini", "label": "o4-mini", "note": "reasoning", "contextWindow": 200000 }
+      ]
+    }
+  },
+  "anthropic": [
+    { "id": "claude-opus-4-8", "label": "Claude Opus 4.8 (most capable)", "contextWindow": 200000 },
+    { "id": "claude-sonnet-4-6", "label": "Claude Sonnet 4.6 (balanced)", "contextWindow": 200000 },
+    {
+      "id": "claude-haiku-4-5-20251001",
+      "label": "Claude Haiku 4.5 (fast)",
+      "contextWindow": 200000
+    }
+  ],
+  "openai": [
+    { "id": "gpt-4o", "label": "GPT-4o (capable)", "contextWindow": 128000 },
+    { "id": "gpt-4o-mini", "label": "GPT-4o mini (fast)", "contextWindow": 128000 },
+    { "id": "o4-mini", "label": "o4-mini (reasoning)", "contextWindow": 200000 }
+  ]
+}

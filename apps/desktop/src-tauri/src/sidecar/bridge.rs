@@ -1,0 +1,1231 @@
+//! The sidecar bridge — spawns the TS core as a child process and translates
+//! its NDJSON protocol into the app's existing event vocabulary.
+//!
+//! Why: the desktop shell already has a UI seam (ipc.rs events + the AppState
+//! watch board); the real brain — the ONLY brain — lives in the TS repo root.
+//! This file is the adapter between them, so neither side learns the other's
+//! dialect. When spawning or handshaking fails ([`SidecarBridge::spawn`]
+//! returns `Err`), the caller (`main.rs::boot_failed`) shows the error face —
+//! the app boots either way.
+//! How it fits: hotkey/UI intent → [`SidecarBridge`] methods → sidecar stdin;
+//! sidecar stdout → reader thread → `ipc::emit_all` + `AppState` watch board.
+//!
+//! Plain English: this file starts a helper program (the TypeScript brain,
+//! run with `tsx`), keeps two pipes to it — one to send short commands like
+//! "the user tapped the talk key", one to receive its running commentary —
+//! plus a third pipe whose chatter is copied into our log. One background
+//! thread reads the commentary line by line and re-announces each line in the
+//! words our windows already understand. A small shared notebook (behind a
+//! lock) remembers which gesture opened the session, whether the user said
+//! "not now", and whether they sent the work to the background. When the app
+//! closes, we ask the helper to stop politely and, after two seconds, stop
+//! it forcefully so no orphaned node process survives us.
+
+use std::collections::{HashMap, HashSet};
+use std::io::{BufRead, BufReader, Write};
+use std::path::PathBuf;
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+// Arc = shared ownership handle; Mutex = one-at-a-time lock around the shared
+// notebook; OnceLock = a slot that can be written exactly once (the ready info).
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use tauri::AppHandle;
+use tokio::sync::{oneshot, watch};
+
+use crate::ipc::{
+    emit_all, AgentToken, AgentTool, ApprovalNeeded, AudioLevel, ErrorEvent, Risk, SttText,
+    TaskUpdated, ToolStatus, EV_AGENT_APPROVAL_NEEDED, EV_AGENT_TOKEN, EV_AGENT_TOOL,
+    EV_AUDIO_LEVEL, EV_ERROR, EV_STATE_CHANGED, EV_STT_PARTIAL, EV_TASK_UPDATED, EV_TTS_FLUSHED,
+    EV_TTS_PLAYING,
+};
+use crate::state::{AppState, Mode, SessionState};
+
+use super::protocol::{
+    decode_sidecar_line, encode_host_msg, CanonicalEvent, EventType, HostToSidecar, SidecarToHost,
+    Snapshot, VoxState, PROTOCOL_VERSION,
+};
+
+// --- tuning constants ----------------------------------------------------------
+
+/// How long spawn() waits for the sidecar's `ready` line. Boot loads config,
+/// keychain secrets, STT/TTS clients and the voxd audio engine; 15 s is
+/// generous headroom over the observed few-second boot, small enough that a
+/// wedged boot still fails fast into the boot-error face. The one slow boot
+/// step that does NOT count against this budget: the sidecar defers its
+/// first-run perception-model download (~10.6 MB) until after `ready`
+/// (src/sidecar/main.ts), so a fresh install on a slow network still
+/// handshakes in seconds.
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// Grace period between the polite `shutdown` message and a hard kill.
+/// The sidecar's clean exit (stop voice, stop session) takes well under a
+/// second; two seconds means "we tried" without hanging app quit.
+const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
+
+/// Row-sized clip for tool summaries — the overlay row is the audience.
+const SUMMARY_MAX_CHARS: usize = 120;
+
+// --- state mapping (pure functions, unit-tested below) ---------------------------
+
+/// Map the sidecar's session state onto the app's existing FSM vocabulary.
+///
+/// The two vocabularies grew independently: the TS core distinguishes
+/// "listening" (capturing) from "locked" (hands-free at rest), while the
+/// app's FSM (`state.rs`) splits capture by gesture. Full table, one row per
+/// VoxState:
+///
+/// | sidecar     | app              | why                                          |
+/// |-------------|------------------|----------------------------------------------|
+/// | `idle`      | `Idle`           | nothing happening on either side              |
+/// | `listening` | `PttCapture`     | capture in progress; PTT is the default read  |
+/// | `locked`    | `HandsfreeLocked`| hands-free lock at rest between turns         |
+/// | `thinking`  | `Thinking`       | 1:1                                           |
+/// | `narrating` | `Speaking`       | TTS out loud = the app's "speaking" face      |
+/// | `acting`    | `Acting`         | 1:1                                           |
+/// | `awaiting`  | `Acting`         | a permission gate pauses a TOOL step; the app |
+/// |             |                  | has no dedicated state — the gate itself is   |
+/// |             |                  | surfaced via `agent:approval_needed`          |
+/// | `error`     | `Error`          | 1:1                                           |
+///
+/// Note `listening → PttCapture` even in a hands-free session: the pill's
+/// capture face is the right visual either way, and [`Mode`] (tracked from
+/// the opening gesture, broadcast alongside) tells the UI which flavor.
+pub(crate) fn map_vox_state(v: VoxState) -> SessionState {
+    match v {
+        VoxState::Idle => SessionState::Idle,
+        VoxState::Listening => SessionState::PttCapture,
+        VoxState::Locked => SessionState::HandsfreeLocked,
+        VoxState::Thinking => SessionState::Thinking,
+        VoxState::Narrating => SessionState::Speaking,
+        VoxState::Acting => SessionState::Acting,
+        VoxState::Awaiting => SessionState::Acting,
+        VoxState::Error => SessionState::Error,
+    }
+}
+
+/// Overlay the bridge-local "user sent this to the background" flag (Flow D).
+/// The TS core has no background concept — its pipeline just keeps running —
+/// so while the flag is set every busy state broadcasts as `Background`
+/// (overlay hidden, work continues). Three states always win through:
+/// `Idle` means the backgrounded turn finished (the caller clears the flag),
+/// an `Error` must never be hidden behind a silent Background face, and
+/// `awaiting` (mapped to `Acting`) means a permission gate has the kernel
+/// parked — masking it would leave the backgrounded task stalled forever
+/// with no visible Deny/Allow prompt, so the pill must come back for it.
+/// Takes the raw [`VoxState`] (not the mapped state) because `awaiting` and
+/// `acting` both map to `Acting` and only the former may pierce the mask.
+pub(crate) fn apply_background(vox: VoxState, backgrounded: bool) -> SessionState {
+    let mapped = map_vox_state(vox);
+    if backgrounded
+        && vox != VoxState::Awaiting
+        && !matches!(mapped, SessionState::Idle | SessionState::Error)
+    {
+        SessionState::Background
+    } else {
+        mapped
+    }
+}
+
+/// Map the TS core's two-level risk string onto the UI's three-level enum.
+/// The kernel only knows `"safe"` and `"destructive"` (permission_request
+/// payload); `Medium` is therefore never produced. Anything unrecognized maps
+/// to `High` on purpose: an unknown risk must require an explicit click,
+/// never slip through as voice-approvable.
+pub(crate) fn map_risk(risk: &str) -> Risk {
+    match risk {
+        "safe" => Risk::Low,
+        _ => Risk::High, // "destructive" and anything unknown
+    }
+}
+
+// --- ready info -------------------------------------------------------------------
+
+/// What the sidecar's `ready` line reported; pinned for the app's lifetime.
+/// main.rs's boot task logs every field at startup; a later phase can use
+/// `voice_ok`/`engine_ok` to grey out degraded features in the hub.
+#[derive(Debug, Clone)]
+pub struct ReadyInfo {
+    /// VoxSession's id; stamped on every `agent:token`/`agent:tool` emit and
+    /// broadcast as `AppState::session_id` — the UI filters on it.
+    pub session_id: String,
+    /// false = STT/TTS degraded to no-ops (missing API keys); typing works.
+    pub voice_ok: bool,
+    /// false = the voxd audio engine failed to spawn; no mic, no playback.
+    pub engine_ok: bool,
+    /// Resolved brain name (e.g. "claude").
+    pub brain: String,
+    /// Resolved model id the brain runs.
+    pub model: String,
+}
+
+// --- shared core -------------------------------------------------------------------
+
+/// Bridge-local mutable state, behind one lock. Never held across an
+/// `await` (an old async-Rust footgun: holding a plain lock while pausing a
+/// task can deadlock). One deliberate widening of that discipline: state
+/// broadcasts that DEPEND on these flags happen
+/// while the lock is held (apply_snapshot, background_current, wake_tap), so
+/// a flag flip and its broadcast are atomic — otherwise a turn-final Idle
+/// snapshot could interleave between `background_current`'s busy-check and
+/// its flag-set and strand a stale `backgrounded=true` that masks the entire
+/// NEXT session invisible. Broadcasting is synchronous and lock-free, so no
+/// deadlock is possible.
+#[derive(Default)]
+struct Inner {
+    /// Which gesture opened the current session; drives `AppState::mode`
+    /// (locked-origin = HandsFree, else PushToTalk). Cleared at idle.
+    mode: Option<Mode>,
+    /// Flow D flag: broadcast Background instead of busy states while set.
+    backgrounded: bool,
+    /// The last UN-masked state a snapshot mapped to. Lets a summon during
+    /// Flow D restore the true face (see [`SidecarBridge::wake_tap`]) instead
+    /// of guessing; `None` only before the first snapshot arrived.
+    last_unmasked: Option<SessionState>,
+    /// "Not now": wake gestures are dropped until this instant passes.
+    snoozed_until: Option<Instant>,
+    /// Set by shutdown(); tells the reader thread that EOF is expected so it
+    /// must not broadcast the 'sidecar exited' error.
+    shutting_down: bool,
+}
+
+/// Everything the command surface, the reader thread, and Drop all need.
+/// Lives in an `Arc` (a shared handle) because the reader thread outlives
+/// any single method call.
+struct Shared {
+    /// For `ipc::emit_all` — the one way UI-bound events leave the bridge.
+    app: AppHandle,
+    /// The state board every window pump subscribes to. The bridge is the
+    /// ONE emitter of `state:changed` in the app — main.rs only moves
+    /// windows in response, never re-emits.
+    state_tx: watch::Sender<AppState>,
+    /// Child's stdin, wrapped so commands can write from any thread.
+    /// `None` after shutdown closed the pipe.
+    stdin: Mutex<Option<ChildStdin>>,
+    /// The child process handle, kept so shutdown/Drop can kill it.
+    child: Mutex<Option<Child>>,
+    /// Filled by the reader thread just before it signals `ready`.
+    ready: OnceLock<ReadyInfo>,
+    /// Bridge-local flags (see [`Inner`]).
+    inner: Mutex<Inner>,
+}
+
+impl Shared {
+    /// Write one protocol line to the sidecar's stdin. Failures are logged,
+    /// never fatal: a dead pipe means the child died, and the reader thread
+    /// owns announcing that (`'sidecar exited'`).
+    fn write(&self, msg: &HostToSidecar) {
+        let mut guard = self.stdin.lock().unwrap();
+        let Some(stdin) = guard.as_mut() else {
+            eprintln!("[sidecar] dropped {msg:?}: stdin already closed");
+            return;
+        };
+        let line = encode_host_msg(msg);
+        if let Err(e) = stdin
+            .write_all(line.as_bytes())
+            .and_then(|()| stdin.flush())
+        {
+            eprintln!("[sidecar] write failed ({e}); dropping {msg:?}");
+        }
+    }
+
+    /// The session id from `ready` ("" only before the handshake completed,
+    /// which no caller can observe — spawn() returns after `ready`).
+    fn session_id(&self) -> String {
+        self.ready
+            .get()
+            .map(|r| r.session_id.clone())
+            .unwrap_or_default()
+    }
+
+    /// The ONE place the bridge changes broadcast state: update the watch
+    /// board and mirror to every window as `state:changed`. No-change calls
+    /// are swallowed so the per-keystroke snapshot stream doesn't spam
+    /// identical transitions.
+    fn broadcast(&self, state: SessionState, mode: Option<Mode>, session_id: Option<String>) {
+        let unchanged = {
+            let cur = self.state_tx.borrow();
+            cur.state == state && cur.mode == mode && cur.session_id == session_id
+        };
+        if unchanged {
+            return;
+        }
+        let snap = AppState {
+            state,
+            mode,
+            session_id,
+        };
+        self.state_tx.send_replace(snap.clone());
+        emit_all(&self.app, EV_STATE_CHANGED, snap);
+    }
+
+    /// True while a "not now" snooze is active (logs the drop); an expired
+    /// snooze is forgotten on the way through. Both wake entry points
+    /// (`wake_tap`, `lock_handsfree`) must check it.
+    fn snoozed(&self, action: &str) -> bool {
+        let mut inner = self.inner.lock().unwrap();
+        if let Some(until) = inner.snoozed_until {
+            if Instant::now() < until {
+                let left = until.saturating_duration_since(Instant::now()).as_secs();
+                eprintln!("[sidecar] {action} ignored: snoozed for another {left}s");
+                return true;
+            }
+            inner.snoozed_until = None; // snooze expired; forget it
+        }
+        false
+    }
+}
+
+// --- the bridge (public surface) ---------------------------------------------------
+
+/// One live sidecar process plus its reader thread. Construct with
+/// [`SidecarBridge::spawn`]; drop (or call [`SidecarBridge::shutdown`]) to
+/// stop the child. Not `Clone` on purpose — single owner, so Drop's
+/// kill-the-child semantics are unambiguous.
+pub struct SidecarBridge {
+    shared: Arc<Shared>,
+}
+
+impl SidecarBridge {
+    /// Spawn the TS core and complete the hello/ready handshake.
+    ///
+    /// Resolution order for the TS core package (`voxy`): `VOX_TS_ROOT` env var
+    /// wins; otherwise walk up from the executable's directory, then from the
+    /// cwd, and at each ancestor check both that dir AND its `packages/core`
+    /// subdir for a `package.json` whose `"name"` is `"voxy"`. In dev the cwd is
+    /// `apps/desktop/src-tauri`, so the walk climbs to the repo root and finds
+    /// it at `packages/core` (monorepo layout — see docs/ARCHITECTURE.md).
+    /// The child runs `<root>/node_modules/.bin/tsx src/sidecar/main.ts` with
+    /// cwd `<root>`; `VOX_ENGINE_PATH` is filled in (if unset, pointing at
+    /// `<root>/../engine/target/release/voxd`) so the core finds the engine.
+    ///
+    /// `Err` means "no sidecar": spawn failed, the handshake timed out
+    /// (15 s), the sidecar sent `fatal`, or the protocol versions disagree.
+    /// The caller (main.rs's boot task) shows the boot-error face with the
+    /// exact message — that wiring is deliberately NOT here.
+    pub async fn spawn(app: AppHandle) -> Result<SidecarBridge, String> {
+        let root = resolve_vox_root()?;
+        let tsx = root.join("node_modules/.bin/tsx");
+        let mut cmd = Command::new(&tsx);
+        cmd.arg("src/sidecar/main.ts")
+            .current_dir(&root)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped()) // protocol ONLY (per the sidecar contract)
+            .stderr(Stdio::piped()); // diagnostics; forwarded to our log below
+                                     // Point the TS core at the prebuilt audio engine unless the user
+                                     // already chose one; without this a packaged app would miss the
+                                     // dev-tree binary and boot with engine_ok=false.
+        if std::env::var_os("VOX_ENGINE_PATH").is_none() {
+            // `root` is the core package (packages/core); voxd is its SIBLING
+            // package at ../engine in the monorepo (docs/ARCHITECTURE.md).
+            let voxd = root.join("../engine/target/release/voxd");
+            if voxd.is_file() {
+                cmd.env("VOX_ENGINE_PATH", &voxd);
+            }
+        }
+        // Give the sidecar its own process group: `tsx` is a thin wrapper that
+        // spawns the real `node` interpreter as a separate child, so the
+        // SIGKILL backstop must reach the whole tree (wrapper + node + node's
+        // voxd) via killpg — killing only the wrapper would leave a headless
+        // node running forever, holding the microphone (kill_sidecar_tree).
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            cmd.process_group(0); // 0 = new group whose id is the child's pid
+        }
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| format!("failed to spawn sidecar '{}': {e}", tsx.display()))?;
+
+        // The three pipes. .take() moves each out of the Child so the reader
+        // thread, the stderr thread, and the command surface own one each.
+        let stdout = child.stdout.take().expect("stdout was piped");
+        let stderr = child.stderr.take().expect("stderr was piped");
+        let mut stdin = child.stdin.take().expect("stdin was piped");
+
+        // Handshake, host half: hello goes out before we wait for anything —
+        // the sidecar blocks on it before answering ready.
+        let hello = encode_host_msg(&HostToSidecar::Hello {
+            v: PROTOCOL_VERSION,
+        });
+        stdin
+            .write_all(hello.as_bytes())
+            .and_then(|()| stdin.flush())
+            .map_err(|e| {
+                kill_sidecar_tree(&mut child);
+                format!("failed to send hello to sidecar: {e}")
+            })?;
+
+        let shared = Arc::new(Shared {
+            app,
+            state_tx: watch::Sender::new(AppState::idle()),
+            stdin: Mutex::new(Some(stdin)),
+            child: Mutex::new(Some(child)),
+            ready: OnceLock::new(),
+            inner: Mutex::new(Inner::default()),
+        });
+
+        // Forward sidecar diagnostics into our log, line by line, until EOF.
+        // Plain std thread: it spends its life blocked on a pipe read.
+        std::thread::spawn(move || {
+            for line in BufReader::new(stderr).lines() {
+                match line {
+                    Ok(l) => eprintln!("[sidecar] {l}"),
+                    Err(_) => break, // pipe gone; the reader thread owns exit handling
+                }
+            }
+        });
+
+        // The reader thread: parses every stdout line and maps it to events.
+        // It signals handshake completion through a one-shot mailbox.
+        let (ready_tx, ready_rx) = oneshot::channel::<Result<(), String>>();
+        {
+            let shared = shared.clone();
+            std::thread::spawn(move || reader_main(&shared, stdout, ready_tx));
+        }
+
+        // Handshake, waiting half: ready within 15 s or we kill and bail so
+        // the caller can show the boot-error face.
+        let verdict = tokio::time::timeout(HANDSHAKE_TIMEOUT, ready_rx).await;
+        let failure = match verdict {
+            Ok(Ok(Ok(()))) => None,
+            Ok(Ok(Err(msg))) => Some(msg), // sidecar said fatal / version mismatch
+            Ok(Err(_)) => Some("sidecar closed before completing the handshake".to_string()),
+            Err(_) => Some(format!(
+                "sidecar handshake timed out after {}s",
+                HANDSHAKE_TIMEOUT.as_secs()
+            )),
+        };
+        if let Some(msg) = failure {
+            // Mark expected-exit BEFORE killing so the reader thread's EOF
+            // stays silent (no spurious 'sidecar exited' during a failed boot).
+            shared.inner.lock().unwrap().shutting_down = true;
+            if let Some(mut c) = shared.child.lock().unwrap().take() {
+                kill_sidecar_tree(&mut c);
+            }
+            return Err(msg);
+        }
+        Ok(SidecarBridge { shared })
+    }
+
+    // --- read accessors ------------------------------------------------------
+
+    /// Subscribe to the bridge's state board; main.rs points the window pump
+    /// at this while the sidecar is live.
+    pub fn state_rx(&self) -> watch::Receiver<AppState> {
+        self.shared.state_tx.subscribe()
+    }
+
+    /// What the sidecar reported at boot (session id, degradation flags,
+    /// brain/model). Always available: spawn() only returns after `ready`.
+    pub fn ready_info(&self) -> ReadyInfo {
+        self.shared
+            .ready
+            .get()
+            .cloned()
+            .expect("ready info is set before spawn() returns")
+    }
+
+    // --- command surface (the §9 intents, one method per intent) --------------
+    // All async so tauri command handlers and spawned tasks can call them
+    // uniformly; the bodies are short synchronous pipe writes plus flag
+    // flips, so none of them actually blocks the runtime.
+
+    /// PTT tap (⌥Space quick tap / tray Wake): first tap opens the mic,
+    /// second tap sends the turn — the sidecar owns the toggle. Dropped
+    /// while snoozed.
+    ///
+    /// One subtlety: a tap while a turn is BACKGROUNDED (Flow D)
+    /// un-backgrounds it instead of forwarding `talk_key`. The sidecar has
+    /// exactly ONE VoxSession, so `talk_key` while it is busy is a barge-in
+    /// (dialogue.ts `onTalkKey`) — it would abort the very turn the user
+    /// backgrounded to preserve. The closest safe meaning of "summon" here
+    /// is "bring the backgrounded work back on screen".
+    pub async fn wake_tap(&self) {
+        if self.shared.snoozed("wake_tap") {
+            return;
+        }
+        {
+            let mut inner = self.shared.inner.lock().unwrap();
+            if inner.backgrounded {
+                inner.backgrounded = false;
+                let state = inner.last_unmasked.unwrap_or(SessionState::Idle);
+                let (mode, sid) = {
+                    let cur = self.shared.state_tx.borrow();
+                    (cur.mode, cur.session_id.clone())
+                };
+                // Broadcast under the lock: atomic with the flag flip (see
+                // the Inner doc) so a concurrent snapshot can't interleave.
+                self.shared.broadcast(state, mode, sid);
+                return;
+            }
+            // First gesture of a session decides the broadcast Mode; a tap
+            // during an already-locked session must not demote it.
+            if inner.mode.is_none() {
+                inner.mode = Some(Mode::PushToTalk);
+            }
+        }
+        self.shared.write(&HostToSidecar::TalkKey);
+    }
+
+    /// Enter hands-free lock (400 ms hold / tray item). Marks the session
+    /// locked-origin so snapshots broadcast `Mode::HandsFree`. Snooze-gated
+    /// like `wake_tap` — the hold stopwatch reaches here without going
+    /// through a wake first.
+    pub async fn lock_handsfree(&self) {
+        if self.shared.snoozed("lock_handsfree") {
+            return;
+        }
+        {
+            let mut inner = self.shared.inner.lock().unwrap();
+            inner.mode = Some(Mode::HandsFree);
+            // Clear the Flow D mask, exactly as wake_tap does: locking into
+            // hands-free during a backgrounded turn is a summon back on screen.
+            // Without this every following snapshot would stay masked to
+            // Background and the pill would never reappear — a locked session
+            // with a hot mic and zero visible UI.
+            inner.backgrounded = false;
+        }
+        self.shared.write(&HostToSidecar::LockStart);
+    }
+
+    /// Typed input from the hub composer; runs a full turn in the sidecar
+    /// (which ignores it while a turn is already running — the snapshot
+    /// `state` tells the UI when input is gated).
+    pub async fn send_text(&self, text: String) {
+        self.shared.write(&HostToSidecar::SendText { text });
+    }
+
+    /// Abort whatever is in flight: the sidecar's `interrupt` stops the
+    /// turn, cancels speech, and denies any open permission gate.
+    pub async fn cancel(&self) {
+        self.shared.write(&HostToSidecar::Interrupt);
+    }
+
+    /// Answer the pending approval gate. Boolean-only by design: the TS core
+    /// holds at most ONE gate at a time, so there is no id to route by; the
+    /// `id` shown in `agent:approval_needed` is display/dedupe-only.
+    pub async fn approve(&self, approved: bool) {
+        self.shared.write(&HostToSidecar::Permission { approved });
+    }
+
+    /// Dismiss the session (⌥Space tap while locked / pill ✕). Chosen
+    /// semantics: `interrupt` (abort turn + speech + deny gates) then
+    /// `lock_stop` (drop hands-free), after which the sidecar parks at idle
+    /// — "tear everything down, back to warm idle". The TS core keeps its
+    /// session object alive (its transcript survives); only activity stops.
+    pub async fn end_session(&self) {
+        {
+            let mut inner = self.shared.inner.lock().unwrap();
+            inner.mode = None;
+            inner.backgrounded = false;
+        }
+        self.shared.write(&HostToSidecar::Interrupt);
+        self.shared.write(&HostToSidecar::LockStop);
+        // No local broadcast: the sidecar's idle snapshot lands within
+        // milliseconds and snapshots are the single source of board truth.
+    }
+
+    /// Flow D: bridge-local only. The TS core has no background notion and
+    /// KEEPS WORKING exactly as before — we merely flip the broadcast to
+    /// `Background` so the pill hides while the turn finishes; the flag
+    /// clears when the sidecar next reports idle. At that finish edge
+    /// `apply_snapshot` emits one `task:updated` so the top-right toast can
+    /// report the backgrounded turn is done (the only signal the user gets,
+    /// since the pill was hidden the whole time).
+    pub async fn background_current(&self) {
+        // The whole check-set-broadcast runs under the Inner lock, which
+        // apply_snapshot also holds across ITS flag reads + broadcast: this
+        // is what makes the two atomic. Without it, the turn's final Idle
+        // snapshot could land between our busy-check and flag-set — the flag
+        // would outlive the turn it referred to and mask the ENTIRE next
+        // session as Background (invisible pill, audio-only conversation).
+        let mut inner = self.shared.inner.lock().unwrap();
+        let busy = !matches!(
+            self.shared.state_tx.borrow().state,
+            SessionState::Idle | SessionState::Error | SessionState::Background
+        );
+        if !busy {
+            eprintln!("[sidecar] background_current ignored: nothing in flight");
+            return;
+        }
+        inner.backgrounded = true;
+        let (mode, sid) = {
+            let cur = self.shared.state_tx.borrow();
+            (cur.mode, cur.session_id.clone())
+        };
+        self.shared.broadcast(SessionState::Background, mode, sid);
+    }
+
+    /// "Not now": suppress wake gestures for `mins` minutes (bridge-local
+    /// flag; the sidecar never sees dropped wakes) and silence whatever is
+    /// running now.
+    pub async fn snooze(&self, mins: u64) {
+        self.shared.inner.lock().unwrap().snoozed_until =
+            Some(Instant::now() + Duration::from_secs(mins * 60));
+        self.end_session().await;
+    }
+
+    /// The user spoke over vox: flush TTS immediately, keep the turn running
+    /// (unlike `cancel`). Maps 1:1 to the sidecar's `barge_in`.
+    // No gesture routes here yet: hands-free barge-in detection (VAD while
+    // speaking) is a later phase; the protocol verb ships now so the seam is
+    // complete. Remove the allow with the first caller.
+    #[allow(dead_code)]
+    pub async fn barge_in(&self) {
+        self.shared.write(&HostToSidecar::BargeIn);
+    }
+
+    /// Reverse Flow F ("give me the pill back"): re-announce the CURRENT board
+    /// snapshot unchanged, deliberately bypassing [`Shared::broadcast`]'s
+    /// dedupe. main.rs's state pump reacts to the watch tick and re-shows the
+    /// pill; the mirrored `state:changed` keeps webviews consistent with the
+    /// board.
+    pub async fn collapse_to_pill(&self) {
+        let snap = self.shared.state_tx.borrow().clone();
+        self.shared.state_tx.send_replace(snap.clone());
+        emit_all(&self.shared.app, EV_STATE_CHANGED, snap);
+    }
+
+    /// Stop the child: polite `shutdown` line, close stdin, wait up to 2 s,
+    /// then kill — no zombie node processes. Idempotent; also runs on Drop.
+    /// Blocks the calling thread for up to the grace period, so main.rs calls
+    /// it from app-exit teardown (`RunEvent::Exit`), not from an async handler.
+    pub fn shutdown(&self) {
+        {
+            let mut inner = self.shared.inner.lock().unwrap();
+            if inner.shutting_down {
+                return; // second call (e.g. explicit shutdown then Drop)
+            }
+            inner.shutting_down = true; // reader thread: EOF is expected now
+        }
+        self.shared.write(&HostToSidecar::Shutdown);
+        // Closing stdin is a second, language-level EOF signal in case the
+        // sidecar's message loop is wedged but its stdin watcher is not.
+        *self.shared.stdin.lock().unwrap() = None;
+        let child = self.shared.child.lock().unwrap().take();
+        let Some(mut child) = child else { return };
+        let deadline = Instant::now() + SHUTDOWN_GRACE;
+        loop {
+            match child.try_wait() {
+                Ok(Some(_)) => break, // exited within the grace period
+                Ok(None) => {
+                    if Instant::now() >= deadline {
+                        eprintln!("[sidecar] no exit after {SHUTDOWN_GRACE:?}; killing");
+                        kill_sidecar_tree(&mut child);
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                Err(e) => {
+                    eprintln!("[sidecar] try_wait failed: {e}");
+                    kill_sidecar_tree(&mut child);
+                    break;
+                }
+            }
+        }
+    }
+}
+
+impl Drop for SidecarBridge {
+    /// Last line of defense against orphaned node processes: Drop funnels
+    /// into the same idempotent shutdown() the app-exit path calls.
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+// --- child process teardown -------------------------------------------------------
+
+/// Hard-kill the sidecar and everything it spawned, then reap it. On unix the
+/// child leads its own process group (`process_group(0)` in spawn), so the
+/// SIGKILL goes to the WHOLE group: the `tsx` wrapper, the `node` interpreter
+/// it spawned, and the voxd audio engine under that. `Child::kill` alone
+/// would reach only the wrapper — in the wedged-sidecar case this backstop
+/// exists for, node (and the microphone it holds) would outlive the app.
+fn kill_sidecar_tree(child: &mut Child) {
+    #[cfg(unix)]
+    // Plain English: a negative pid means "every process in the group led by
+    // |pid|" — one syscall fells the whole tree. `unsafe` only because it is
+    // a raw C call; it cannot corrupt our own process.
+    unsafe {
+        libc::kill(-(child.id() as i32), libc::SIGKILL);
+    }
+    let _ = child.kill(); // non-unix path; harmless no-op when already dead
+    let _ = child.wait(); // reap — kill alone leaves a zombie
+}
+
+// --- vox root resolution --------------------------------------------------------
+
+/// Find the TS repo root (the package named "voxy"). `VOX_TS_ROOT` wins
+/// unconditionally (dev override / packaged-app config); otherwise walk up
+/// the directory tree from the executable and from the cwd until a matching
+/// `package.json` appears.
+fn resolve_vox_root() -> Result<PathBuf, String> {
+    if let Some(root) = std::env::var_os("VOX_TS_ROOT") {
+        return Ok(PathBuf::from(root));
+    }
+    let mut starts: Vec<PathBuf> = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            starts.push(dir.to_path_buf());
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        starts.push(cwd);
+    }
+    for start in &starts {
+        let mut dir: Option<&std::path::Path> = Some(start);
+        while let Some(d) = dir {
+            // The core package is either `d` itself (old flat layout) or, in the
+            // monorepo layout, `d/packages/core` (docs/ARCHITECTURE.md). Check
+            // both at every ancestor so the walk finds voxy from anywhere — e.g.
+            // climbing from apps/desktop/src-tauri to the repo root, then down
+            // into packages/core.
+            for candidate in [d.to_path_buf(), d.join("packages/core")] {
+                if package_is_voxy(&candidate.join("package.json")) {
+                    return Ok(candidate);
+                }
+            }
+            dir = d.parent();
+        }
+    }
+    Err(format!(
+        "could not locate the vox TS root (no package.json named \"voxy\" above {:?}); \
+         set VOX_TS_ROOT",
+        starts
+    ))
+}
+
+/// True when `pkg` is a readable package.json whose "name" is "voxy".
+/// Any read/parse failure is just "not it" — the walk keeps going.
+fn package_is_voxy(pkg: &std::path::Path) -> bool {
+    let Ok(text) = std::fs::read_to_string(pkg) else {
+        return false;
+    };
+    serde_json::from_str::<serde_json::Value>(&text)
+        .ok()
+        .and_then(|v| v.get("name").and_then(|n| n.as_str()).map(str::to_owned))
+        .as_deref()
+        == Some("voxy")
+}
+
+// --- reader thread (sidecar stdout → events) ---------------------------------------
+
+/// Per-reader bookkeeping that never needs to be shared with the command
+/// surface, so it lives on the thread's stack instead of behind the lock.
+#[derive(Default)]
+struct ReaderState {
+    /// toolCallId → (tool name, start time). `tool_result` carries neither a
+    /// name nor an elapsed time, so we remember both from the `tool_call`.
+    tools: HashMap<String, (String, Instant)>,
+    /// Approval gates already announced; dedupes on toolCallId so a re-sent
+    /// snapshot/event can't stack duplicate gate rows in the UI.
+    gates_emitted: HashSet<String>,
+    /// Previous snapshot state; edge-detects "entered narrating" → tts:playing.
+    last_vox: Option<VoxState>,
+    /// Previous partial; snapshots re-send everything, so only a CHANGED
+    /// non-empty partial becomes an stt:partial event.
+    last_partial: String,
+    /// Previous session error; same dedupe reason as `last_partial`.
+    last_error: Option<String>,
+    /// A `fatal` line was seen; suppresses the follow-up 'sidecar exited'
+    /// broadcast (the fatal already put the board in Error with the reason).
+    saw_fatal: bool,
+}
+
+/// The reader thread's whole life: block on the sidecar's stdout, decode each
+/// line, map it. Runs on a plain std thread because it is 99% blocked on a
+/// pipe read; async buys nothing here.
+///
+/// Events this bridge NEVER emits, and why (the complete absence list):
+/// - `stt:final` — the TS core exposes no final-transcript moment; the
+///   finished utterance appears as `snapshot.currentTurn.utterance` /
+///   the transcript, which the snapshot-driven UI renders directly.
+/// - `session:list_updated` — one sidecar process = one VoxSession; there is
+///   no session store to list, so nothing ever emits it (name reserved for a
+///   future store).
+/// - `perms:changed` — macOS TCC grants are a native concern (context/); the
+///   TS core knows nothing about them. Unchanged ownership.
+fn reader_main(
+    shared: &Arc<Shared>,
+    stdout: ChildStdout,
+    ready_tx: oneshot::Sender<Result<(), String>>,
+) {
+    let mut ready_tx = Some(ready_tx);
+    let mut r = ReaderState::default();
+    for line in BufReader::new(stdout).lines() {
+        let Ok(line) = line else {
+            break; // pipe error = child is gone; fall through to exit handling
+        };
+        if line.trim().is_empty() {
+            continue;
+        }
+        let msg = match decode_sidecar_line(&line) {
+            Ok(m) => m,
+            Err(e) => {
+                // Contract: one malformed line must never take the host down.
+                // Log a bounded prefix only — a malformed line can also be a
+                // huge one, and it must not explode the log either.
+                let prefix: String = line.chars().take(2000).collect();
+                eprintln!("[sidecar] dropped unparseable stdout line ({e}): {prefix}");
+                continue;
+            }
+        };
+        match msg {
+            SidecarToHost::Ready {
+                v,
+                session_id,
+                voice_ok,
+                engine_ok,
+                brain,
+                model,
+            } => {
+                let Some(tx) = ready_tx.take() else {
+                    eprintln!("[sidecar] duplicate ready ignored");
+                    continue;
+                };
+                if v != PROTOCOL_VERSION {
+                    let _ = tx.send(Err(format!(
+                        "sidecar protocol version mismatch: host speaks {PROTOCOL_VERSION}, \
+                         sidecar answered {v}"
+                    )));
+                    return; // spawn() kills the child; nothing more to read
+                }
+                // Store BEFORE signaling: once spawn() returns, session_id()
+                // must already be answerable from any thread.
+                let _ = shared.ready.set(ReadyInfo {
+                    session_id,
+                    voice_ok,
+                    engine_ok,
+                    brain,
+                    model,
+                });
+                let _ = tx.send(Ok(()));
+            }
+            // fatal is matched BEFORE the pre-ready catch-all below: at
+            // handshake time it is the only failure the sidecar actually
+            // sends (version mismatch on hello, boot() rejection), and its
+            // exact message must reach spawn()'s Err — swallowed as a
+            // generic "pre-ready message", the one line explaining a broken
+            // boot would survive only as interleaved stderr noise.
+            SidecarToHost::Fatal { message } => {
+                r.saw_fatal = true;
+                eprintln!("[sidecar] fatal: {message}");
+                if let Some(tx) = ready_tx.take() {
+                    // Handshake still open: fail it with the sidecar's own
+                    // reason. spawn() kills the child; nothing more to read.
+                    let _ = tx.send(Err(message));
+                    return;
+                }
+                // Post-ready fatal (kernel death mid-run): last line before
+                // exit, by contract. Board → Error with the exact message;
+                // the EOF that follows is then expected.
+                emit_all(
+                    &shared.app,
+                    EV_ERROR,
+                    ErrorEvent {
+                        kind: "sidecar_fatal".to_string(),
+                        message,
+                        fix_deeplink: None,
+                        transient: false,
+                    },
+                );
+                let sid = shared.session_id();
+                shared.broadcast(SessionState::Error, None, Some(sid));
+            }
+            // Anything else before ready would violate the contract; skip
+            // rather than emit events carrying an empty session id.
+            _ if ready_tx.is_some() => {
+                eprintln!("[sidecar] ignoring pre-ready message: {line}");
+            }
+            SidecarToHost::Snapshot { snapshot } => apply_snapshot(shared, &snapshot, &mut r),
+            SidecarToHost::Event { event } => apply_event(shared, &event, &mut r),
+            // level → audio:level. The TS core ships a single RMS value (no
+            // spectrum), so the same value fills 8 bands: the pill's waveform
+            // still breathes with loudness, just without per-band shape.
+            SidecarToHost::Level { v } => {
+                let rms = v.clamp(0.0, 1.0) as f32;
+                emit_all(
+                    &shared.app,
+                    EV_AUDIO_LEVEL,
+                    AudioLevel {
+                        rms,
+                        peaks: vec![rms; 8],
+                    },
+                );
+            }
+        }
+    }
+    // EOF. Silent when expected (shutdown() flagged it, a handshake failure
+    // flagged it, or a fatal already put the board in Error). Otherwise the
+    // child died under us: broadcast Error + the exact message the contract
+    // pins ('sidecar exited'). Deliberately NO auto-respawn here — restart
+    // policy (backoff, user-visible retry) is a later-phase decision; a
+    // blind respawn loop could hammer a broken boot forever.
+    let expected = shared.inner.lock().unwrap().shutting_down;
+    if !expected && !r.saw_fatal && ready_tx.is_none() {
+        eprintln!("[sidecar] child exited unexpectedly");
+        emit_all(
+            &shared.app,
+            EV_ERROR,
+            ErrorEvent {
+                kind: "sidecar_exit".to_string(),
+                message: "sidecar exited".to_string(),
+                fix_deeplink: None,
+                transient: false,
+            },
+        );
+        let sid = shared.session_id();
+        shared.broadcast(SessionState::Error, None, Some(sid));
+    }
+}
+
+/// Map one full snapshot onto the board + the derived events. Snapshots are
+/// wholesale truth (never deltas), so everything here is edge-detected
+/// against [`ReaderState`] to avoid re-emitting unchanged facts.
+fn apply_snapshot(shared: &Arc<Shared>, snap: &Snapshot, r: &mut ReaderState) {
+    // narrating ENTER → tts:playing (the overlay's speaking glow). Only the
+    // edge: snapshots repeat while speech continues.
+    if snap.state == VoxState::Narrating && r.last_vox != Some(VoxState::Narrating) {
+        emit_all(&shared.app, EV_TTS_PLAYING, serde_json::json!({}));
+    }
+    r.last_vox = Some(snap.state);
+
+    // Non-empty, CHANGED partial → stt:partial (each overwrites the last in
+    // the UI, so dropping unchanged repeats is free).
+    if !snap.partial.is_empty() && snap.partial != r.last_partial {
+        emit_all(
+            &shared.app,
+            EV_STT_PARTIAL,
+            SttText {
+                text: snap.partial.clone(),
+            },
+        );
+    }
+    r.last_partial.clone_from(&snap.partial);
+
+    // Session-level error → error event (once per distinct message). The
+    // Error STATE rides the normal state mapping below.
+    if let Some(err) = &snap.error {
+        if r.last_error.as_deref() != Some(err.as_str()) {
+            emit_all(
+                &shared.app,
+                EV_ERROR,
+                ErrorEvent {
+                    kind: "session".to_string(),
+                    message: err.clone(),
+                    fix_deeplink: None,
+                    transient: false,
+                },
+            );
+        }
+    }
+    r.last_error.clone_from(&snap.error);
+
+    // snapshot.permission (the {action, command} view) carries neither a
+    // toolCallId nor a risk, so the approval EVENT is emitted from the
+    // richer `permission_request` kernel event in apply_event(); here the
+    // open gate only shows up as state `awaiting` → Acting.
+
+    // State mapping (full table on map_vox_state). Mode = opening gesture,
+    // tracked in Inner; a sidecar-side lock (e.g. lock engaged by voice)
+    // still forces HandsFree so the broadcast can never contradict the state.
+    // The broadcast stays INSIDE the lock scope on purpose: flag reads and
+    // the broadcast they feed must be atomic with background_current's
+    // check-set-broadcast (see the Inner doc) or a stale `backgrounded`
+    // flag can survive the turn it referred to.
+    {
+        let mut inner = shared.inner.lock().unwrap();
+        if snap.state == VoxState::Locked {
+            inner.mode = Some(Mode::HandsFree);
+        }
+        let mapped = map_vox_state(snap.state);
+        // Remembered so a summon during Flow D can restore the true face.
+        inner.last_unmasked = Some(mapped);
+        if mapped == SessionState::Idle {
+            // A turn that was sent to the background (Flow D) has now finished
+            // off-screen. This is the ONE moment the user gets no other signal
+            // — the pill was hidden the whole time — so surface a result toast
+            // before clearing the flag. Emitting under the Inner lock is safe:
+            // emit_all is synchronous and lock-free (see the Inner doc).
+            if inner.backgrounded {
+                emit_all(
+                    &shared.app,
+                    EV_TASK_UPDATED,
+                    TaskUpdated {
+                        session_id: shared.session_id(),
+                        status: "done".to_string(),
+                        summary: "Background task finished".to_string(),
+                    },
+                );
+            }
+            // Turn/session over: the background flag has served its purpose
+            // and the next gesture decides the next mode.
+            inner.backgrounded = false;
+            inner.mode = None;
+        }
+        let state = apply_background(snap.state, inner.backgrounded);
+        // At Idle the board carries no mode/session (`AppState::idle()`'s
+        // resting shape); everywhere else the ready session id is stamped so
+        // the UI's session filter lines up with agent:token / agent:tool.
+        let (mode, session_id) = if state == SessionState::Idle {
+            (None, None)
+        } else {
+            (
+                Some(inner.mode.unwrap_or(Mode::PushToTalk)),
+                Some(shared.session_id()),
+            )
+        };
+        shared.broadcast(state, mode, session_id);
+    }
+}
+
+/// Map one live kernel event onto the UI event vocabulary. Complete table:
+/// - `assistant_text_delta`  → `agent:token` (streaming caption)
+/// - `tool_call`             → `agent:tool` status Running
+/// - `tool_result`           → `agent:tool` status Ok/Error (name + elapsed
+///   recovered from the matching tool_call via [`ReaderState::tools`])
+/// - `permission_request`    → `agent:approval_needed` (once per toolCallId)
+/// - `turn_end{interrupted}` → `tts:flushed` (barge-in drain finished; safe
+///   to show the mic as live). Non-interrupted turn ends emit nothing — the
+///   snapshot's state change covers them.
+/// - `error`                 → `error`
+/// - `reasoning`, `assistant_text_final`, `assistant_text`, `turn_start`
+///   → intentionally dropped: the snapshot flow already carries their
+///   content (reasoning list, transcript rows, currentTurn.utterance).
+fn apply_event(shared: &Arc<Shared>, ev: &CanonicalEvent, r: &mut ReaderState) {
+    // NOTE: events are stamped with the READY session id, not ev.session_id.
+    // They are the same id today (one VoxSession per sidecar), but the board
+    // broadcasts the ready id, and the UI's filter compares against the
+    // board — using the ready id everywhere makes a mismatch impossible.
+    let sid = shared.session_id();
+    match ev.event_type {
+        EventType::AssistantTextDelta => {
+            emit_all(
+                &shared.app,
+                EV_AGENT_TOKEN,
+                AgentToken {
+                    session_id: sid,
+                    text: payload_str(&ev.payload, "text"),
+                },
+            );
+        }
+        EventType::ToolCall => {
+            let id = payload_str(&ev.payload, "toolCallId");
+            let name = payload_str(&ev.payload, "name");
+            let args = ev.payload.get("args").cloned().unwrap_or_default();
+            r.tools.insert(id.clone(), (name.clone(), Instant::now()));
+            emit_all(
+                &shared.app,
+                EV_AGENT_TOOL,
+                AgentTool {
+                    session_id: sid,
+                    id,
+                    summary: tool_summary(&name, &args),
+                    name,
+                    status: ToolStatus::Running,
+                    elapsed_ms: 0,
+                },
+            );
+        }
+        EventType::ToolResult => {
+            let id = payload_str(&ev.payload, "toolCallId");
+            // Unknown id (e.g. reader started mid-turn): name falls back to
+            // the id and elapsed to 0 — a slightly bare row beats a lost one.
+            let (name, elapsed_ms) = match r.tools.remove(&id) {
+                Some((name, started)) => (name, started.elapsed().as_millis() as u64),
+                None => (id.clone(), 0),
+            };
+            let ok = ev
+                .payload
+                .get("ok")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false);
+            emit_all(
+                &shared.app,
+                EV_AGENT_TOOL,
+                AgentTool {
+                    session_id: sid,
+                    id,
+                    name,
+                    summary: clip(&payload_str(&ev.payload, "summary")),
+                    status: if ok {
+                        ToolStatus::Ok
+                    } else {
+                        ToolStatus::Error
+                    },
+                    elapsed_ms,
+                },
+            );
+        }
+        EventType::PermissionRequest => {
+            let id = payload_str(&ev.payload, "toolCallId");
+            // Once per gate: HashSet::insert is false when already announced.
+            if !r.gates_emitted.insert(id.clone()) {
+                return;
+            }
+            let action = payload_str(&ev.payload, "action");
+            let command = payload_str(&ev.payload, "command");
+            let description = if command.is_empty() {
+                action
+            } else {
+                format!("{action}: {command}")
+            };
+            emit_all(
+                &shared.app,
+                EV_AGENT_APPROVAL_NEEDED,
+                ApprovalNeeded {
+                    id,
+                    description,
+                    risk: map_risk(&payload_str(&ev.payload, "risk")),
+                },
+            );
+        }
+        EventType::TurnEnd => {
+            let interrupted = ev
+                .payload
+                .get("interrupted")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false);
+            if interrupted {
+                emit_all(&shared.app, EV_TTS_FLUSHED, serde_json::json!({}));
+            }
+        }
+        EventType::Error => {
+            emit_all(
+                &shared.app,
+                EV_ERROR,
+                ErrorEvent {
+                    kind: "agent".to_string(),
+                    message: payload_str(&ev.payload, "message"),
+                    fix_deeplink: None,
+                    transient: ev
+                        .payload
+                        .get("recoverable")
+                        .and_then(serde_json::Value::as_bool)
+                        .unwrap_or(false),
+                },
+            );
+        }
+        // Content already carried by the snapshot flow; see the doc table.
+        EventType::Reasoning
+        | EventType::AssistantTextFinal
+        | EventType::AssistantText
+        | EventType::TurnStart => {}
+    }
+}
+
+// --- small helpers -------------------------------------------------------------
+
+/// Pull a string field out of a free-form JSON payload ("" when absent/not a
+/// string — payload shapes are documented, not statically typed).
+fn payload_str(payload: &serde_json::Value, key: &str) -> String {
+    payload
+        .get(key)
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("")
+        .to_string()
+}
+
+/// One row-sized summary for a starting tool call: the tool name plus its
+/// compact args, clipped — the overlay row is the audience, not a log.
+fn tool_summary(name: &str, args: &serde_json::Value) -> String {
+    let compact = serde_json::to_string(args).unwrap_or_default();
+    if compact.is_empty() || compact == "{}" || compact == "null" {
+        name.to_string()
+    } else {
+        clip(&format!("{name} {compact}"))
+    }
+}
+
+/// Clip to the first line, max [`SUMMARY_MAX_CHARS`] chars, with an ellipsis
+/// when anything was dropped — tool summaries must stay one row tall.
+fn clip(s: &str) -> String {
+    let first = s.lines().next().unwrap_or("");
+    let mut out: String = first.chars().take(SUMMARY_MAX_CHARS).collect();
+    if out.chars().count() < first.chars().count() || s.lines().nth(1).is_some() {
+        out.push('…');
+    }
+    out
+}
+
+// --- tests ----------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every VoxState row of the mapping table, exactly as documented.
+    #[test]
+    fn state_table_maps_every_vox_state() {
+        let table = [
+            (VoxState::Idle, SessionState::Idle),
+            (VoxState::Listening, SessionState::PttCapture),
+            (VoxState::Locked, SessionState::HandsfreeLocked),
+            (VoxState::Thinking, SessionState::Thinking),
+            (VoxState::Narrating, SessionState::Speaking),
+            (VoxState::Acting, SessionState::Acting),
+            (VoxState::Awaiting, SessionState::Acting),
+            (VoxState::Error, SessionState::Error),
+        ];
+        for (vox, expected) in table {
+            assert_eq!(map_vox_state(vox), expected, "mapping for {vox:?}");
+        }
+    }
+
+    /// Flow D: the background flag masks every busy state.
+    #[test]
+    fn background_overrides_busy_states() {
+        for busy in [
+            VoxState::Listening,
+            VoxState::Locked,
+            VoxState::Thinking,
+            VoxState::Narrating,
+            VoxState::Acting,
+        ] {
+            assert_eq!(apply_background(busy, true), SessionState::Background);
+        }
+    }
+
+    /// Idle (turn finished) and Error (must be visible) always win through
+    /// the background mask; and without the flag nothing changes.
+    #[test]
+    fn background_never_masks_idle_or_error() {
+        assert_eq!(apply_background(VoxState::Idle, true), SessionState::Idle);
+        assert_eq!(apply_background(VoxState::Error, true), SessionState::Error);
+        assert_eq!(
+            apply_background(VoxState::Thinking, false),
+            SessionState::Thinking
+        );
+    }
+
+    /// An open permission gate (`awaiting`) pierces the background mask: the
+    /// kernel is parked on it, so hiding it would stall the backgrounded
+    /// task forever with no visible prompt. Plain `acting` stays masked.
+    #[test]
+    fn background_never_masks_awaiting_gate() {
+        assert_eq!(
+            apply_background(VoxState::Awaiting, true),
+            SessionState::Acting
+        );
+        assert_eq!(
+            apply_background(VoxState::Acting, true),
+            SessionState::Background
+        );
+    }
+
+    /// The kernel's two risk strings land on the UI's Low/High rungs.
+    #[test]
+    fn risk_safe_is_low_destructive_is_high() {
+        assert_eq!(map_risk("safe"), Risk::Low);
+        assert_eq!(map_risk("destructive"), Risk::High);
+    }
+
+    /// An unknown risk string must demand a click, never a voice "yes".
+    #[test]
+    fn unknown_risk_defaults_to_high() {
+        assert_eq!(map_risk(""), Risk::High);
+        assert_eq!(map_risk("mystery"), Risk::High);
+    }
+}

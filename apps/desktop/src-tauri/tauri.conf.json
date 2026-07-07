@@ -1,0 +1,70 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "app-native",
+  "version": "0.1.0",
+  "identifier": "co.ema.voxharness",
+  "build": {
+    "frontendDist": "../dist",
+    "devUrl": "http://localhost:5173",
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build"
+  },
+  "app": {
+    "macOSPrivateApi": true,
+    "windows": [
+      {
+        "label": "overlay",
+        "url": "/overlay/",
+        "title": "Vox",
+        "width": 56,
+        "height": 36,
+        "visible": false,
+        "transparent": true,
+        "decorations": false,
+        "shadow": false,
+        "alwaysOnTop": true,
+        "resizable": false,
+        "skipTaskbar": true,
+        "focus": false,
+        "acceptFirstMouse": true
+      },
+      {
+        "label": "hub",
+        "url": "/hub/",
+        "title": "Vox Hub",
+        "width": 960,
+        "height": 640,
+        "visible": false,
+        "titleBarStyle": "Overlay"
+      },
+      {
+        "label": "toast",
+        "url": "/toast/",
+        "title": "Vox Toast",
+        "width": 320,
+        "height": 72,
+        "visible": false,
+        "transparent": true,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "focus": false
+      },
+      {
+        "label": "onboarding",
+        "url": "/onboarding/",
+        "title": "Welcome to Vox",
+        "width": 720,
+        "height": 560,
+        "visible": false,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": false
+  }
+}

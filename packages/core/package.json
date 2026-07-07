@@ -1,0 +1,43 @@
+{
+  "name": "voxy",
+  "version": "0.0.1",
+  "description": "Voice-first interaction layer for autonomous coding agents + NarrateBench (TypeScript + Ink)",
+  "type": "module",
+  "bin": {
+    "vox": "./dist/index.js"
+  },
+  "scripts": {
+    "vox": "tsx src/index.tsx",
+    "sidecar": "tsx src/sidecar/main.ts",
+    "demo": "tsx src/index.tsx demo --narrator template",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint src test --max-warnings 0 --cache --cache-location node_modules/.cache/eslint/",
+    "format": "prettier --write src test scripts eslint.config.js",
+    "test": "tsx --test test/*.test.ts",
+    "engine:build": "PATH=\"$HOME/.cargo/bin:$PATH\" cargo build --release --manifest-path ../engine/Cargo.toml",
+    "engine:test": "PATH=\"$HOME/.cargo/bin:$PATH\" cargo test --manifest-path ../engine/Cargo.toml",
+    "verify": "npm run typecheck && npm run lint && npm test && npm run engine:test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.104.2",
+    "@elevenlabs/elevenlabs-js": "^2.53.0",
+    "ink": "^5.1.0",
+    "ink-spinner": "^5.0.0",
+    "openai": "^6.42.0",
+    "react": "^18.3.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^22.0.0",
+    "@types/react": "^18.3.0",
+    "eslint": "^10.6.0",
+    "prettier": "^3.9.4",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0",
+    "typescript-eslint": "^8.62.1"
+  }
+}
