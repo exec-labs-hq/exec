@@ -2,7 +2,7 @@
 //! architecture diagram (report §5, §11.2), "one brain, one contract":
 //!
 //! ```text
-//!   ⌥Space (global hotkey) ─┐                               ┌→ overlay (the pill)
+//!   right Option key ───────┐                               ┌→ overlay (the pill)
 //!   tray menu ──────────────┼→ SidecarBridge (sidecar/) ────┤   show/hide/resize
 //!   webview invokes (×13) ──┘   ⇄ tsx src/sidecar/main.ts   ├→ hub    (on demand)
 //!                               │ AppState watch channel    └→ toast  (8 s peek)
@@ -22,42 +22,45 @@
 //! straight from the bridge's reader thread.
 //!
 //! Plain English: when the app starts, this file plugs everything in — the
-//! "which app is in front?" helper, the menu-bar icon, and the ⌥Space key
-//! first, and then the brain (the TypeScript helper program) finishes waking
-//! up in the background, so a slow brain never freezes the menu bar; presses
-//! that land in those first seconds are noted in the log and dropped. If the
+//! "which app is in front?" helper, the menu-bar icon, and the summon keys
+//! first, and then the Hub/onboarding window becomes the visible desktop app
+//! while the brain (the TypeScript helper program) finishes waking up in the
+//! background, so a slow brain never freezes the menu bar; presses that land
+//! in those first seconds are noted in the log and dropped. If the
 //! brain won't start at all, the app still boots: the pill shows an error
 //! face with the exact reason, and the log says how to fix it. Once the
 //! brain is up, little background loops run forever: one watches the
-//! situation board and shows/hides/resizes the pill to match, and one pops
-//! the top-right toast for eight seconds when a background task reports in
+//! situation board and shows/hides/resizes the pill to match. The Hub is the
+//! normal desktop control center after onboarding; the pill is the separate
+//! voice surface that appears only when summoned. A second loop pops the
+//! top-right toast for eight seconds when a background task reports in
 //! (loudness for the pill's waveform arrives straight from the brain). The
-//! trickiest piece is the ⌥Space ceremony: a stopwatch started on key-down
-//! decides whether a press was a quick tap (talk, then tap again to send) or
-//! a long hold (lock into a hands-free conversation).
+//! voice keys are physical and deterministic:
+//! hold right Option to capture, release to send, right Option + right Command
+//! for hands-free, and Escape to end voice.
 
 // Hide the console window on Windows release builds; harmless elsewhere.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod context;
-// Extra summon sources beyond the ⌥Space accelerator: the macOS fn/🌐 key.
+// Modifier-only summon source: macOS right Option key.
 mod hotkey;
 mod ipc;
 mod overlay;
+// macOS privacy-grant deep links + screen-grant detection (onboarding step 2).
+mod permissions;
 // Host↔TS-core sidecar seam: NDJSON protocol + the bridge process manager.
 mod sidecar;
 mod state;
 
-use std::str::FromStr;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use serde::Serialize;
-use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
+use tauri::menu::{Menu, MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Listener, LogicalPosition, Manager, WindowEvent};
-use tauri_plugin_global_shortcut::{Shortcut, ShortcutState};
 use tokio::sync::watch;
 
 use context::FocusedApp;
@@ -66,15 +69,6 @@ use sidecar::bridge::SidecarBridge;
 use state::{AppState, Mode, SessionState};
 
 // --- tuning constants ----------------------------------------------------------
-
-/// The mode-deciding hold threshold (report §1): released before this = Mode 1
-/// tap-toggle, still held when it elapses = Mode 2 hands-free lock.
-const HOLD_THRESHOLD: Duration = Duration::from_millis(400);
-
-/// Default summon accelerator when `VOX_HOTKEY` is unset. Configurable so a
-/// user whose ⌥Space is swallowed (the original bug report) can rebind without
-/// a rebuild; the fn/🌐 key (hotkey/fn_key.rs) is the second, always-on route.
-const DEFAULT_ACCELERATOR: &str = "Alt+Space";
 
 /// How long a background-task toast stays on screen before auto-hiding.
 const TOAST_SECS: u64 = 8;
@@ -89,7 +83,7 @@ const SNOOZE_TODAY_MINS: u64 = 12 * 60;
 /// manages it EMPTY before any window/tray exists; the async boot task fills
 /// it exactly once when the sidecar handshake completes. Why: booting the
 /// sidecar takes seconds (worst case the 15 s handshake timeout), and
-/// blocking setup on it would freeze the app UI-less — no tray, no ⌥Space,
+/// blocking setup on it would freeze the app UI-less — no tray, no hotkey,
 /// indistinguishable from a failed launch — on every slow boot. With the
 /// slot, the tray and hotkey exist immediately and any intent that arrives
 /// during the boot window is dropped with a log line instead of freezing (or
@@ -167,8 +161,8 @@ fn main() {
             None,
         ))
         .plugin(tauri_plugin_notification::init())
-        // The global-shortcut plugin registers inside setup() instead, so its
-        // handler can capture the bridge slot built there.
+        .menu(build_app_menu)
+        .on_menu_event(handle_app_menu_event)
         .invoke_handler(tauri::generate_handler![
             wake,
             send,
@@ -183,6 +177,8 @@ fn main() {
             collapse_to_pill,
             send_text,
             resize_for,
+            complete_onboarding,
+            open_permission,
             get_state
         ])
         .on_window_event(handle_window_event)
@@ -213,8 +209,9 @@ fn main() {
 /// commented inline; anything that can fail loudly should fail here, at boot,
 /// not mid-conversation.
 fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    // Accessory = no Dock icon, no app menu: the product lives in the tray and
-    // the pill — "feels like a raycast, not an app" (report §5).
+    // Start as accessory only for the short setup interval before the real
+    // desktop window (Hub/onboarding) is shown. Showing that window switches
+    // the app back to Regular so the Dock icon and native menu appear.
     #[cfg(target_os = "macos")]
     app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
@@ -222,7 +219,7 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     //    Every intent surface (tray, hotkey, the 13 webview commands, window
     //    events) reaches the brain through it and drops intents (with a log)
     //    while boot is still running. Blocking setup on the boot itself would
-    //    freeze the app UI-less — no tray, no ⌥Space — for up to the 15 s
+    //    freeze the app UI-less — no tray, no hotkey — for up to the 15 s
     //    sidecar handshake timeout on a slow launch.
     let slot = Arc::new(BridgeSlot::new());
     app.manage(slot.clone());
@@ -249,14 +246,10 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     //    app's only permanent presence and must appear instantly.
     build_tray(app, slot.clone())?;
 
-    // 5. Summon keys. One shared HoldTracker carries the tap-vs-hold decision
-    //    from press to release, and BOTH sources (the accelerator and the fn
-    //    key) write to it — so the generation-stamped stopwatch stays race-free
-    //    no matter which source armed it. The fn/🌐 key exists because the
-    //    accelerator is swallowed on some machines (the original bug report).
-    let tracker: Arc<Mutex<HoldTracker>> = Arc::default();
-    register_hotkey(app, slot.clone(), tracker.clone(), focus_rx.clone())?;
-    spawn_fn_key_source(slot.clone(), tracker, focus_rx);
+    // 5. Voice keys. Right Option is physical push-to-talk; right Option +
+    //    right Command enters hands-free; Escape ends either mode.
+    let tracker: Arc<Mutex<VoiceKeyTracker>> = Arc::default();
+    spawn_voice_key_source(app.handle().clone(), slot.clone(), tracker, focus_rx);
 
     // 6. The brain: the TS core sidecar, the ONLY brain this app has. Booted
     //    on a background task so a slow/wedged sidecar handshake never blocks
@@ -289,19 +282,139 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     });
     listen_for_toasts(app);
 
-    // 7. Latch the hub's one-time ready ack (see show_hub_then_collapse_pill):
-    //    the hub page emits `hub:ready` exactly once per webview lifetime, and
-    //    the window is created hidden at boot, so on some platforms the ack
-    //    can land before the first expand ever registers a listener.
-    app.listen_any(ipc::EV_HUB_READY, |_| {
-        HUB_ACKED.store(true, Ordering::SeqCst);
-    });
-
-    // 8. First run: surface the Flow A wizard (permission ladder + tutorial).
-    show_onboarding_on_first_run(app.handle());
+    // 7. First run gets onboarding. After setup, normal launches show the Hub
+    //    as the desktop app window; the pill remains a separate voice surface
+    //    and appears only when summoned.
+    if !show_onboarding_on_first_run(app.handle()) {
+        show_hub_window(app.handle(), Some("live".to_string()), true);
+    }
 
     Ok(())
 }
+
+// --- native app menu -------------------------------------------------------------
+
+/// Native menu bar for Hub/onboarding. Startup still uses Accessory mode, so
+/// this menu appears only when the app has a regular foreground window.
+fn build_app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let open_hub_file = MenuItemBuilder::with_id("app_open_hub_file", "Open Hub…")
+        .accelerator("CmdOrCtrl+,")
+        .build(app)?;
+    let open_hub_view = MenuItemBuilder::with_id("app_open_hub_view", "Open Hub").build(app)?;
+    let welcome = MenuItemBuilder::with_id("app_onboarding", "Welcome Tour…")
+        .accelerator("CmdOrCtrl+Shift+?")
+        .build(app)?;
+    let reload = MenuItemBuilder::with_id("app_reload", "Reload")
+        .accelerator("CmdOrCtrl+R")
+        .build(app)?;
+    let devtools = MenuItemBuilder::with_id("app_devtools", "Developer Tools")
+        .accelerator("Alt+CmdOrCtrl+I")
+        .build(app)?;
+
+    let app_menu = SubmenuBuilder::new(app, "Vox")
+        .about(None)
+        .separator()
+        .hide()
+        .hide_others()
+        .show_all()
+        .separator()
+        .quit_with_text("Quit Vox")
+        .build()?;
+    let file_menu = SubmenuBuilder::new(app, "File")
+        .item(&open_hub_file)
+        .item(&welcome)
+        .separator()
+        .close_window()
+        .build()?;
+    let edit_menu = SubmenuBuilder::new(app, "Edit")
+        .undo()
+        .redo()
+        .separator()
+        .cut()
+        .copy()
+        .paste()
+        .select_all()
+        .build()?;
+    let view_menu = SubmenuBuilder::new(app, "View")
+        .item(&open_hub_view)
+        .separator()
+        .item(&reload)
+        .item(&devtools)
+        .build()?;
+    let window_menu = SubmenuBuilder::new(app, "Window")
+        .minimize()
+        .fullscreen()
+        .separator()
+        .close_window()
+        .build()?;
+
+    MenuBuilder::new(app)
+        .item(&app_menu)
+        .item(&file_menu)
+        .item(&edit_menu)
+        .item(&view_menu)
+        .item(&window_menu)
+        .build()
+}
+
+fn handle_app_menu_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
+    match event.id().as_ref() {
+        "app_open_hub_file" | "app_open_hub_view" => show_hub_then_collapse_pill(app),
+        "app_onboarding" => {
+            show_onboarding_window(app);
+        }
+        "app_reload" => {
+            if let Some(win) = active_regular_window(app) {
+                let _ = win.reload();
+            }
+        }
+        "app_devtools" =>
+        {
+            #[cfg(debug_assertions)]
+            if let Some(win) = active_regular_window(app) {
+                if win.is_devtools_open() {
+                    win.close_devtools();
+                } else {
+                    win.open_devtools();
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn active_regular_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
+    ["hub", "onboarding"]
+        .iter()
+        .filter_map(|label| app.get_webview_window(label))
+        .find(|win| win.is_visible().unwrap_or(false))
+}
+
+#[cfg(target_os = "macos")]
+fn foreground_app_for_window(app: &AppHandle) {
+    let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
+    let _ = app.show();
+}
+
+#[cfg(not(target_os = "macos"))]
+fn foreground_app_for_window(_app: &AppHandle) {}
+
+#[cfg(target_os = "macos")]
+fn sync_activation_policy(app: &AppHandle) {
+    let regular_window_visible = ["hub", "onboarding"]
+        .iter()
+        .filter_map(|label| app.get_webview_window(label))
+        .any(|win| win.is_visible().unwrap_or(false));
+    let policy = if regular_window_visible {
+        tauri::ActivationPolicy::Regular
+    } else {
+        tauri::ActivationPolicy::Accessory
+    };
+    let _ = app.set_activation_policy(policy);
+}
+
+#[cfg(not(target_os = "macos"))]
+fn sync_activation_policy(_app: &AppHandle) {}
 
 /// Sidecar spawn/handshake failed — the app must STILL boot, just brainless.
 /// Three things, in order: log the exact cause with fix guidance (stderr is
@@ -312,8 +425,8 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 fn boot_failed(app: &AppHandle, cause: &str) {
     eprintln!("[boot] sidecar failed to start: {cause}");
     eprintln!(
-        "[boot] fix guidance: is node installed? does <voxroot>/node_modules/.bin/tsx exist? \
-         (run `npm install` at the vox repo root; set VOX_TS_ROOT if the app can't find it)"
+        "[boot] fix guidance: is node installed? does <voxroot>/packages/core/node_modules/.bin/tsx exist? \
+         (run `make install` at the vox repo root; set VOX_TS_ROOT if the app can't find it)"
     );
     let message = format!("sidecar failed to start: {cause}");
     let error = ErrorEvent {
@@ -343,31 +456,30 @@ fn boot_failed(app: &AppHandle, cause: &str) {
     apply_overlay_for_state(app, &snap);
 }
 
-/// Show the onboarding window once per install. v1 marker = an empty file in
-/// the app data dir, written immediately so a crash mid-wizard can't loop the
-/// wizard forever; the tray's "Welcome tour…" item re-opens it on demand.
-/// TODO(onboarding-complete): replace the marker with a real settings store
-/// that the wizard's "Finish setup" button writes through.
-fn show_onboarding_on_first_run(app: &AppHandle) {
-    let Some(win) = app.get_webview_window("onboarding") else {
-        return; // window missing from tauri.conf.json; nothing to show
-    };
+/// Show the onboarding window once per install. The marker is written only by
+/// `complete_onboarding`; attempting to show the wizard must not count as
+/// completion, or an interrupted first launch leaves the app background-only
+/// forever.
+fn show_onboarding_on_first_run(app: &AppHandle) -> bool {
     let Ok(dir) = app.path().app_data_dir() else {
-        return; // no data dir (sandbox oddity): skip rather than nag every boot
+        return false; // no data dir (sandbox oddity): skip rather than nag every boot
     };
     let marker = dir.join("onboarded");
     if marker.exists() {
-        return;
+        return false;
     }
-    if let Err(e) = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&marker, b"")) {
-        // Can't persist the marker; still show the wizard this launch.
-        eprintln!(
-            "[main] first-run marker failed at {}: {e}",
-            marker.display()
-        );
-    }
+    show_onboarding_window(app)
+}
+
+fn show_onboarding_window(app: &AppHandle) -> bool {
+    let Some(win) = app.get_webview_window("onboarding") else {
+        eprintln!("[main] onboarding window missing; cannot show");
+        return false;
+    };
+    foreground_app_for_window(app);
     let _ = win.show();
     let _ = win.set_focus();
+    true
 }
 
 // --- tray (report §5.2) ----------------------------------------------------------
@@ -377,11 +489,8 @@ fn show_onboarding_on_first_run(app: &AppHandle) {
 /// so the tray can exist before the brain finished booting) or a window op —
 /// no logic lives in menus.
 fn build_tray(app: &tauri::App, slot: Arc<BridgeSlot>) -> tauri::Result<()> {
-    let wake_item = MenuItemBuilder::with_id("wake", "Wake")
-        .accelerator("Alt+Space") // display hint; the real binding is the global shortcut
-        .build(app)?;
-    let handsfree_item =
-        MenuItemBuilder::with_id("handsfree", "Start hands-free (hold ⌥Space)").build(app)?;
+    let wake_item = MenuItemBuilder::with_id("wake", "Start voice").build(app)?;
+    let handsfree_item = MenuItemBuilder::with_id("handsfree", "Start hands-free").build(app)?;
     let snooze_menu = SubmenuBuilder::new(app, "Snooze")
         .text("snooze_15", "For 15 minutes")
         .text("snooze_60", "For 1 hour")
@@ -419,9 +528,8 @@ fn build_tray(app: &tauri::App, slot: Arc<BridgeSlot>) -> tauri::Result<()> {
             // items (open_hub, onboarding) never need the brain at all.
             let s = |what: &str| slot.get(what);
             match event.id().as_ref() {
-                // A menu click can't be "held", so tray Wake skips the hold
-                // ceremony and goes straight to Mode-1 capture (the sidecar's
-                // talk-key tap opens the mic).
+                // A menu click can't be held, so tray Start voice uses the
+                // legacy toggle path: click once to open capture, again to send.
                 "wake" => {
                     if let Some(s) = s("tray wake") {
                         tauri::async_runtime::spawn(async move { s.wake_tap().await });
@@ -451,18 +559,15 @@ fn build_tray(app: &tauri::App, slot: Arc<BridgeSlot>) -> tauri::Result<()> {
                 }
                 "open_hub" => show_hub_then_collapse_pill(app),
                 "onboarding" => {
-                    if let Some(win) = app.get_webview_window("onboarding") {
-                        let _ = win.show();
-                        let _ = win.set_focus();
-                    }
+                    show_onboarding_window(app);
                 }
                 // "quit" is handled by the predefined item. Anything else is
                 // a menu id we forgot to wire.
                 other => eprintln!("[tray] unhandled menu id '{other}'"),
             }
         });
-    // No bundled icon in the week-1 spike (bundle.active = false), so fall
-    // back to a text status item — invisible tray = undiscoverable app.
+    // Use the configured app icon when Tauri has one; fall back to a text
+    // status item so the tray is never invisible during development.
     tray = match app.default_window_icon() {
         Some(icon) => tray.icon(icon.clone()),
         None => tray.title("Vox"),
@@ -471,251 +576,155 @@ fn build_tray(app: &tauri::App, slot: Arc<BridgeSlot>) -> tauri::Result<()> {
     Ok(())
 }
 
-// --- ⌥Space hold ceremony (report S4 — the most important micro-interaction) -----
+// --- voice-key ceremony ----------------------------------------------------------
 
-/// What the *release* of a summon key should do, decided at press time from
-/// the FSM snapshot. One shared tracker (behind a mutex, never held across an
-/// await) carries the decision from the press event to the release event.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-enum ReleaseAction {
-    /// Nothing pending — press happened in a state the hotkey ignores.
-    #[default]
-    Nothing,
-    /// Press started the wake ceremony: whoever resolves FIRST wins — the
-    /// stopwatch (still held at 400 ms → hands-free lock) or the release
-    /// (came up first → Mode-1 tap). `resolved` records which side won.
-    WakeOrLock,
-    /// Press landed during PTT capture: this is the "second tap" → send.
-    Send,
-    /// Press landed while hands-free locked: tap = dismiss the session.
-    Dismiss,
-}
-
-/// Press/release bookkeeping shared by every summon source (the accelerator
-/// and the fn key). `generation` invalidates stale 400 ms stopwatches: EVERY
-/// press — including the inert busy-state press — bumps it, so a timer armed
-/// by an earlier press can never fire after a newer press superseded it.
 #[derive(Default)]
-struct HoldTracker {
-    /// Bumped on every press; the stopwatch only fires if this still matches.
-    generation: u64,
-    /// True between a press and its release.
-    down: bool,
-    /// The pending release action decided at press time.
-    on_release: ReleaseAction,
-    /// WakeOrLock only: set true by whichever of {stopwatch, release} acts
-    /// first, so the other becomes a no-op. This is the handshake that makes
-    /// a boundary press (release at ~400 ms) resolve to EXACTLY ONE action —
-    /// never both-nothing (a swallowed press) and never both (a double fire).
-    resolved: bool,
+struct VoiceKeyTracker {
+    /// True only when the current right Option press opened push-to-talk.
+    ptt_active: bool,
 }
 
-/// Register the summon accelerator (`VOX_HOTKEY`, default ⌥Space) and translate
-/// its raw key events into session commands via the shared [`HoldTracker`].
-///
-/// The disambiguation ceremony (report S4, §1): key-down arms a 400 ms
-/// stopwatch; if the key is still down when it elapses, the stopwatch locks
-/// hands-free; if the key comes up first, the release resolves to a Mode-1 tap.
-/// A `resolved` flag lets whichever fires first win, so the fuzzy 400 ms
-/// boundary always lands on exactly one action. The sidecar's board has no
-/// "undecided" state, so nothing is sent at key-down — the pill appears when
-/// the resolved gesture starts capture. A second tap while capturing is
-/// "send"; a tap while locked hands-free dismisses the session.
-fn register_hotkey(
-    app: &tauri::App,
+/// Wire physical voice keys into deterministic commands:
+/// right Option down/up = push-to-talk start/stop, right Option + right Command
+/// = hands-free, Escape = end/cancel.
+fn spawn_voice_key_source(
+    app: AppHandle,
     slot: Arc<BridgeSlot>,
-    tracker: Arc<Mutex<HoldTracker>>,
-    focus_rx: watch::Receiver<Option<FocusedApp>>,
-) -> Result<(), Box<dyn std::error::Error>> {
-    // Configurable so a user whose ⌥Space is swallowed can rebind without a
-    // rebuild; a bad string logs and falls back to the default rather than
-    // leaving the app with no accelerator at all.
-    let accel_str = std::env::var("VOX_HOTKEY").unwrap_or_else(|_| DEFAULT_ACCELERATOR.to_string());
-    let accelerator = Shortcut::from_str(&accel_str).unwrap_or_else(|e| {
-        eprintln!(
-            "[hotkey] VOX_HOTKEY '{accel_str}' is invalid ({e}); using {DEFAULT_ACCELERATOR}"
-        );
-        Shortcut::from_str(DEFAULT_ACCELERATOR).expect("default accelerator parses")
-    });
-    eprintln!("[hotkey] summon accelerator registered: {accel_str}");
-    let want = accelerator;
-    app.handle().plugin(
-        tauri_plugin_global_shortcut::Builder::new()
-            .with_shortcuts([accelerator])?
-            .with_handler(move |_app, shortcut, event| {
-                if *shortcut != want {
-                    return;
-                }
-                // A log line on EVERY press: the original bug was "⌥Space does
-                // nothing" with no way to tell if the press even arrived.
-                let pressed = matches!(event.state(), ShortcutState::Pressed);
-                eprintln!(
-                    "[hotkey] accelerator {}",
-                    if pressed { "pressed" } else { "released" }
-                );
-                // Brain still booting (empty slot): the press is dropped with
-                // a log — the tray is already up, so the app is visibly alive.
-                let Some(session) = slot.get("accelerator") else {
-                    return;
-                };
-                match event.state() {
-                    ShortcutState::Pressed => on_hotkey_pressed(&session, &tracker, &focus_rx),
-                    ShortcutState::Released => on_hotkey_released(&session, &tracker),
-                }
-            })
-            .build(),
-    )?;
-    Ok(())
-}
-
-/// Wire the fn/🌐 key into the SAME ceremony as the accelerator. Its press and
-/// release run [`on_hotkey_pressed`]/[`on_hotkey_released`] against the shared
-/// tracker, so tap-vs-hold and generation stamping behave identically no matter
-/// which key the user reached for.
-fn spawn_fn_key_source(
-    slot: Arc<BridgeSlot>,
-    tracker: Arc<Mutex<HoldTracker>>,
+    tracker: Arc<Mutex<VoiceKeyTracker>>,
     focus_rx: watch::Receiver<Option<FocusedApp>>,
 ) {
-    let press = {
+    let ptt_down = {
+        let app = app.clone();
         let slot = slot.clone();
         let tracker = tracker.clone();
         let focus_rx = focus_rx.clone();
         move || {
-            eprintln!("[hotkey] fn pressed");
-            if let Some(session) = slot.get("fn") {
-                on_hotkey_pressed(&session, &tracker, &focus_rx);
+            eprintln!("[hotkey] ptt down");
+            if let Some(session) = slot.get("right Option") {
+                on_ptt_down(&app, &session, &tracker, &focus_rx);
             }
         }
     };
-    let release = move || {
-        eprintln!("[hotkey] fn released");
-        if let Some(session) = slot.get("fn") {
-            on_hotkey_released(&session, &tracker);
+    let ptt_up = {
+        let slot = slot.clone();
+        let tracker = tracker.clone();
+        move || {
+            eprintln!("[hotkey] ptt up");
+            if let Some(session) = slot.get("right Option release") {
+                on_ptt_up(&session, &tracker);
+            }
         }
     };
-    hotkey::spawn_fn_key_listener(press, release);
-}
-
-/// Key-down half of the ceremony: decide (from the FSM snapshot) what this
-/// press means and arm the 400 ms stopwatch that turns a held key into a
-/// hands-free lock.
-fn on_hotkey_pressed(
-    session: &Arc<SidecarBridge>,
-    tracker: &Arc<Mutex<HoldTracker>>,
-    focus_rx: &watch::Receiver<Option<FocusedApp>>,
-) {
-    let current = session.state_rx().borrow().state;
-    match current {
-        // Idle — or Background: the detached turn keeps running on its own
-        // task (Flow D) and a summon starts a NEW session, so backgrounding
-        // work must never make the app unsummonable for the task's duration.
-        SessionState::Idle | SessionState::Background => {
-            // Never wake over a password manager / secure field (report §2.3).
-            if context::is_sensitive_context(&focus_rx.borrow()) {
-                eprintln!("[hotkey] wake suppressed: sensitive app in focus");
-                return;
+    let handsfree = {
+        let app = app.clone();
+        let slot = slot.clone();
+        let tracker = tracker.clone();
+        let focus_rx = focus_rx.clone();
+        move || {
+            eprintln!("[hotkey] handsfree start");
+            if let Some(session) = slot.get("right Option + right Command") {
+                on_handsfree_start(&app, &session, &tracker, &focus_rx);
             }
-            let generation = {
+        }
+    };
+    let escape = move || {
+        eprintln!("[hotkey] escape end");
+        if let Some(session) = slot.get("escape") {
+            {
                 let mut t = tracker.lock().unwrap();
-                t.generation += 1;
-                t.down = true;
-                t.on_release = ReleaseAction::WakeOrLock;
-                t.resolved = false; // fresh ceremony; neither side has acted yet
-                t.generation
-            };
-            // Nothing is sent at key-down: the sidecar has no "undecided"
-            // state (its board is snapshot truth), so the gesture resolves
-            // first — the quick-tap release or the stopwatch below — and the
-            // pill appears when capture actually starts.
-            // The stopwatch: if the key is still down (same press generation)
-            // and no release resolved the ceremony first, this press is a
-            // HOLD → hands-free lock. Claiming `resolved` here is what stops a
-            // near-simultaneous release from ALSO acting (double fire).
-            let s = session.clone();
-            let t = tracker.clone();
-            tauri::async_runtime::spawn(async move {
-                tokio::time::sleep(HOLD_THRESHOLD).await;
-                let lock = {
-                    let mut g = t.lock().unwrap();
-                    let win = g.down && g.generation == generation && !g.resolved;
-                    if win {
-                        g.resolved = true; // we own the decision now
-                    }
-                    win
-                };
-                if lock {
-                    s.lock_handsfree().await;
-                }
-            });
-        }
-        // Already capturing → this press is the Mode-1 "second tap". The
-        // action fires on release so a nervous long-press can't double-send.
-        SessionState::PttCapture => {
-            let mut t = tracker.lock().unwrap();
-            t.generation += 1;
-            t.down = true;
-            t.on_release = ReleaseAction::Send;
-        }
-        // Locked hands-free ("until dismissed", report §1): a tap dismisses.
-        SessionState::HandsfreeLocked => {
-            let mut t = tracker.lock().unwrap();
-            t.generation += 1;
-            t.down = true;
-            t.on_release = ReleaseAction::Dismiss;
-        }
-        // Busy states (thinking/acting/speaking/…): the hotkey stays inert —
-        // interruption belongs to barge-in and the pill's own controls, and an
-        // accidental press must never cancel a running task. Still bump the
-        // generation: a press that sets `down` without invalidating an earlier
-        // press's stopwatch would let that stale timer fire lock_handsfree from
-        // this inert press (whose contract is "do nothing").
-        _ => {
-            let mut t = tracker.lock().unwrap();
-            t.generation += 1;
-            t.down = true;
-            t.on_release = ReleaseAction::Nothing;
-        }
-    }
-}
-
-/// Key-up half of the ceremony: perform whatever the press decided.
-fn on_hotkey_released(session: &Arc<SidecarBridge>, tracker: &Arc<Mutex<HoldTracker>>) {
-    let action = {
-        let mut t = tracker.lock().unwrap();
-        if !t.down {
-            return; // stray release (press predates the app; ignore)
-        }
-        t.down = false;
-        // WakeOrLock: the release resolves to a TAP only if the stopwatch has
-        // not already locked hands-free. Whichever side gets here first sets
-        // `resolved`, so the fuzzy 400 ms boundary always yields exactly one
-        // action — the release is never silently swallowed.
-        if t.on_release == ReleaseAction::WakeOrLock {
-            if t.resolved {
-                return; // the stopwatch already locked; nothing to do
+                t.ptt_active = false;
             }
-            t.resolved = true; // we win: this is a tap
-        }
-        t.on_release
-    };
-    let s = session.clone();
-    match action {
-        ReleaseAction::WakeOrLock => {
-            // Won the race → Mode 1: the talk-key tap opens the mic and streams
-            // STT until the next tap. (A hold would have set `resolved` in the
-            // stopwatch and returned above.)
-            tauri::async_runtime::spawn(async move { s.wake_tap().await });
-        }
-        ReleaseAction::Send => {
-            // The sidecar owns the tap-toggle: "send" is simply the next tap.
-            tauri::async_runtime::spawn(async move { s.wake_tap().await });
-        }
-        ReleaseAction::Dismiss => {
+            let s = session.clone();
             tauri::async_runtime::spawn(async move { s.end_session().await });
         }
-        ReleaseAction::Nothing => {}
+    };
+    // Per-key held-state → the UI, but ONLY while onboarding is up: the wizard
+    // lights each keycap as it's pressed (one by one). Off-onboarding this is a
+    // no-op so normal use never pays for a global keypress event.
+    let keys = {
+        let app = app.clone();
+        move |right_option: bool, right_command: bool| {
+            if onboarding_is_visible(&app) {
+                ipc::emit_all(
+                    &app,
+                    ipc::EV_VOICEKEYS_CHANGED,
+                    ipc::VoiceKeys {
+                        right_option,
+                        right_command,
+                    },
+                );
+            }
+        }
+    };
+    hotkey::spawn_fn_key_listener(ptt_down, ptt_up, handsfree, escape, keys);
+}
+
+fn on_ptt_down(
+    app: &AppHandle,
+    session: &Arc<SidecarBridge>,
+    tracker: &Arc<Mutex<VoiceKeyTracker>>,
+    focus_rx: &watch::Receiver<Option<FocusedApp>>,
+) {
+    if context::is_sensitive_context(&focus_rx.borrow()) {
+        eprintln!("[hotkey] ptt suppressed: sensitive app in focus");
+        return;
     }
+    {
+        let mut t = tracker.lock().unwrap();
+        if t.ptt_active {
+            return;
+        }
+        t.ptt_active = true;
+    }
+    show_pill_for_voice(app, "ptt_capture", "ptt_down");
+    // Onboarding teaches the gesture only: capture + FSM still run (waveform,
+    // state edges), but the agent turn is suppressed so it never speaks/acts.
+    // Set per-gesture (true in the wizard, false everywhere else); the write is
+    // ordered before ptt_start on the one NDJSON channel, so no race.
+    let practice = onboarding_is_visible(app);
+    let s = session.clone();
+    tauri::async_runtime::spawn(async move {
+        s.set_practice(practice).await;
+        s.ptt_start().await;
+    });
+}
+
+fn on_ptt_up(session: &Arc<SidecarBridge>, tracker: &Arc<Mutex<VoiceKeyTracker>>) {
+    let should_stop = {
+        let mut t = tracker.lock().unwrap();
+        let active = t.ptt_active;
+        t.ptt_active = false;
+        active
+    };
+    if should_stop {
+        let s = session.clone();
+        tauri::async_runtime::spawn(async move { s.ptt_stop().await });
+    }
+}
+
+fn on_handsfree_start(
+    app: &AppHandle,
+    session: &Arc<SidecarBridge>,
+    tracker: &Arc<Mutex<VoiceKeyTracker>>,
+    focus_rx: &watch::Receiver<Option<FocusedApp>>,
+) {
+    if context::is_sensitive_context(&focus_rx.borrow()) {
+        eprintln!("[hotkey] handsfree suppressed: sensitive app in focus");
+        return;
+    }
+    {
+        let mut t = tracker.lock().unwrap();
+        t.ptt_active = false;
+    }
+    show_pill_for_voice(app, "handsfree_locked", "handsfree_start");
+    // Same as PTT: suppress the agent turn while onboarding is up, so the
+    // hands-free tutorial can show the lock engage without the agent going live.
+    let practice = onboarding_is_visible(app);
+    let s = session.clone();
+    tauri::async_runtime::spawn(async move {
+        s.set_practice(practice).await;
+        s.lock_handsfree().await;
+    });
 }
 
 // --- background pumps -------------------------------------------------------------
@@ -779,34 +788,63 @@ fn listen_for_toasts(app: &tauri::App) {
 
 // --- window management helpers ------------------------------------------------------
 
-/// One FSM snapshot → one overlay pose. Idle/Background hide the pill (S0 /
-/// Flow D); every other state shows it sized for that face. Resize happens
-/// BEFORE show so the pill never flashes at the previous state's size.
+/// One FSM snapshot → one overlay pose. Background hides immediately; Idle is
+/// debounced because the sidecar can briefly report idle between voice
+/// sub-states. Every live state shows the pill sized for that face.
 fn apply_overlay_for_state(app: &AppHandle, snap: &AppState) {
     let Some(win) = app.get_webview_window("overlay") else {
         return; // window torn down at shutdown; nothing to pose
     };
     match snap.state {
-        SessionState::Idle | SessionState::Background => {
+        SessionState::Background => {
+            OVERLAY_HIDE_GENERATION.fetch_add(1, Ordering::SeqCst);
             let _ = win.hide();
         }
+        SessionState::Idle => {
+            let my_gen = OVERLAY_HIDE_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(650)).await;
+                if OVERLAY_HIDE_GENERATION.load(Ordering::SeqCst) != my_gen {
+                    return;
+                }
+                if let Some(win) = app.get_webview_window("overlay") {
+                    let _ = win.hide();
+                }
+            });
+        }
         other => {
-            // While the hub owns the session (Flow F), mid-session transitions
-            // must not resurrect the pill; collapse_to_pill hides the hub first
-            // and then re-broadcasts, which is what brings the pill back.
-            let hub_open = app
-                .get_webview_window("hub")
-                .and_then(|h| h.is_visible().ok())
-                .unwrap_or(false);
-            if hub_open {
+            OVERLAY_HIDE_GENERATION.fetch_add(1, Ordering::SeqCst);
+            // Onboarding IS the surface during first-run: the FSM still runs so
+            // the tutorials can watch state:changed, but the pill must NOT pop
+            // over the wizard on every hold/tap gesture. Keep it hidden.
+            if onboarding_is_visible(app) {
+                let _ = win.hide();
                 return;
             }
             overlay::resize_overlay(&win, &state_name(other));
             if !win.is_visible().unwrap_or(false) {
+                eprintln!("[surface] pill show reason=state:{}", state_name(other));
                 let _ = win.show();
             }
         }
     }
+}
+
+/// True while the first-run wizard window is on screen. The wizard is its own
+/// full surface, so the pill must not also appear for the gestures the user
+/// performs inside it (push-to-talk / hands-free tutorials).
+fn onboarding_is_visible(app: &AppHandle) -> bool {
+    app.get_webview_window("onboarding")
+        .and_then(|w| w.is_visible().ok())
+        .unwrap_or(false)
+}
+
+/// Does this board need the pill if the hub is not visible? Idle and
+/// background tasks are intentionally silent; every other state needs a face
+/// for capture/progress/error/approval visibility.
+fn state_needs_pill(state: SessionState) -> bool {
+    !matches!(state, SessionState::Idle | SessionState::Background)
 }
 
 /// The serde `snake_case` name of a state ("ptt_capture", …) — derived via
@@ -820,50 +858,60 @@ fn state_name(state: SessionState) -> String {
         .unwrap_or_else(|| "unknown".to_string())
 }
 
-/// True once the hub webview has emitted `hub:ready`. Latched by a permanent
-/// listener in setup (never reset): the ack fires exactly once per page
-/// lifetime, and the hub window is created hidden at boot and only ever
-/// hidden — never destroyed — so the page can never emit it again.
-static HUB_ACKED: AtomicBool = AtomicBool::new(false);
+static OVERLAY_HIDE_GENERATION: AtomicU64 = AtomicU64::new(0);
+
+/// Show the Hub control center, optionally navigating after the webview is
+/// visible. This is not a session handoff: Hub visibility and pill visibility
+/// are independent surfaces.
+fn show_hub_window(app: &AppHandle, page: Option<String>, focus: bool) -> bool {
+    let Some(hub) = app.get_webview_window("hub") else {
+        eprintln!("[main] hub window missing; cannot show");
+        return false;
+    };
+    foreground_app_for_window(app);
+    let _ = hub.show();
+    if focus {
+        let _ = hub.set_focus();
+    }
+    if let Some(page) = page {
+        ipc::emit_all(app, ipc::EV_HUB_NAVIGATE, ipc::HubNavigate { page });
+    }
+    true
+}
 
 /// Hide the pill (the "collapse" half of the Flow F handoff). Idempotent.
 fn hide_pill(app: &AppHandle) {
     if let Some(pill) = app.get_webview_window("overlay") {
+        eprintln!("[surface] pill hide reason=explicit");
         let _ = pill.hide();
     }
 }
 
-/// Flow F (expand to hub), in the only safe order: show the hub FIRST, and
-/// collapse the pill only after the hub webview acks with `hub:ready`. The
-/// zero-gap rule: audio and session keep running through the handoff, and at
-/// no frame is *neither* face visible — collapsing before the ack would flash
-/// an empty desktop (or drop visual continuity mid-sentence).
-fn show_hub_then_collapse_pill(app: &AppHandle) {
-    let Some(hub) = app.get_webview_window("hub") else {
-        eprintln!("[main] hub window missing; cannot expand");
+fn show_pill_for_voice(app: &AppHandle, state: &str, reason: &str) {
+    // Onboarding is its own surface: the tutorials draw their own waveform/keycaps,
+    // so the pill must never flash for a gesture performed inside the wizard. (The
+    // eager show here is separate from the state-pump path, which is guarded too.)
+    if onboarding_is_visible(app) {
+        return;
+    }
+    let Some(pill) = app.get_webview_window("overlay") else {
         return;
     };
-    let _ = hub.show();
-    let _ = hub.set_focus();
-    // `hub:ready` fires exactly once per page lifetime, and closing the hub
-    // only hides it (the page stays mounted). So after the FIRST ack every
-    // open collapses immediately — waiting again would strand the pill on top
-    // of the hub forever and leak a once-listener per open. HUB_ACKED is that
-    // memory; `hub.is_visible()` is NOT a valid stand-in, because a hidden
-    // hub has usually already acked.
-    if HUB_ACKED.load(Ordering::SeqCst) {
-        hide_pill(app);
-        return;
+    OVERLAY_HIDE_GENERATION.fetch_add(1, Ordering::SeqCst);
+    overlay::resize_overlay(&pill, state);
+    if !pill.is_visible().unwrap_or(false) {
+        eprintln!("[surface] pill show reason={reason}");
+        let _ = pill.show();
     }
-    // Not acked yet: wait for the first mount. Register BEFORE re-checking the
-    // latch so an ack landing between the two can't slip past both paths (a
-    // double collapse is just a second, harmless hide()).
-    let app2 = app.clone();
-    let listener = app.once_any(ipc::EV_HUB_READY, move |_| hide_pill(&app2));
-    if HUB_ACKED.load(Ordering::SeqCst) {
-        app.unlisten(listener);
-        hide_pill(app);
-    }
+}
+
+/// Show the Hub without taking over the voice surface. Audio and session state
+/// keep running; the pill remains governed by the FSM and can be collapsed
+/// explicitly via `collapse_to_pill`/window close paths.
+fn show_hub_then_collapse_pill(app: &AppHandle) {
+    // Bool return signals whether the window existed; nothing follows either
+    // way here, so it's intentionally discarded.
+    let _ = show_hub_window(app, None, true);
 }
 
 /// Park the toast at the top-right of the primary display's usable area
@@ -897,20 +945,31 @@ fn handle_window_event(window: &tauri::Window, event: &WindowEvent) {
         WindowEvent::CloseRequested { api, .. } => {
             api.prevent_close();
             let _ = window.hide();
-            // Hub ✕ is the user's "give me the pill back" (reverse Flow F):
-            // re-announce the unchanged snapshot so the state pump re-shows
-            // the pill mid-session — plain hide() alone would strand the user
-            // faceless until the next FSM transition. The hub is already
-            // hidden above, so collapse_to_pill's own hide is a no-op.
+            // Hub ✕ is normally just "close the control center": keep the
+            // tray/hotkey daemon running and leave the pill hidden until the
+            // next summon. If the hub was currently hiding a live/error face,
+            // re-announce the board so the pill comes back immediately.
             if window.label() == "hub" {
-                if let Some(session) = window
-                    .app_handle()
+                let app = window.app_handle();
+                if let Some(session) = app
                     .try_state::<Arc<BridgeSlot>>()
-                    .and_then(|slot| slot.get("hub-close collapse"))
+                    .and_then(|slot| slot.0.get().cloned())
                 {
-                    tauri::async_runtime::spawn(async move { session.collapse_to_pill().await });
+                    if state_needs_pill(session.state_rx().borrow().state) {
+                        tauri::async_runtime::spawn(
+                            async move { session.collapse_to_pill().await },
+                        );
+                    }
+                } else if let Some(snap) = app
+                    .try_state::<Arc<AppStatus>>()
+                    .and_then(|status| status.snapshot.lock().unwrap().clone())
+                {
+                    if state_needs_pill(snap.state) {
+                        apply_overlay_for_state(app, &snap);
+                    }
                 }
             }
+            sync_activation_policy(window.app_handle());
         }
         WindowEvent::ScaleFactorChanged { .. } if window.label() == "overlay" => {
             let app = window.app_handle();
@@ -950,11 +1009,9 @@ fn handle_window_event(window: &tauri::Window, event: &WindowEvent) {
 // return Result (tauri limitation), so they all return Result<(), String>
 // even though they cannot currently fail.
 
-/// Summon: `mode` absent = key-down (undecided), "push_to_talk" | "hands_free"
-/// once resolved. Mirrors the hotkey path for UI-originated wakes.
-/// Routing: undecided = no-op (the sidecar's board has no undecided state —
-/// the pill appears when capture starts); tap → the sidecar's talk-key;
-/// hands_free → the hands-free lock.
+/// Legacy UI/tray wake command. Physical hotkeys use explicit PTT
+/// down/up handlers; this remains for click-based surfaces that cannot be
+/// held.
 #[tauri::command(rename_all = "snake_case")]
 async fn wake(slot: tauri::State<'_, Arc<BridgeSlot>>, mode: Option<Mode>) -> Result<(), String> {
     let Some(session) = slot.get("wake") else {
@@ -968,8 +1025,7 @@ async fn wake(slot: tauri::State<'_, Arc<BridgeSlot>>, mode: Option<Mode>) -> Re
     Ok(())
 }
 
-/// Mode-1 "second tap" from the UI: stop capturing and run the turn.
-/// Routing: another talk-key tap — the sidecar owns the toggle.
+/// Legacy UI send command: stop toggle-based capture and run the turn.
 #[tauri::command(rename_all = "snake_case")]
 async fn send(slot: tauri::State<'_, Arc<BridgeSlot>>) -> Result<(), String> {
     let Some(session) = slot.get("send") else {
@@ -1001,7 +1057,7 @@ async fn cancel(
     Ok(())
 }
 
-/// Enter Mode 2 directly (UI button equivalent of the 400 ms hold).
+/// Enter Mode 2 directly (UI/tray equivalent of the hands-free chord).
 /// Routing: the sidecar's `lock_start`, 1:1.
 #[tauri::command(rename_all = "snake_case")]
 async fn lock_handsfree(slot: tauri::State<'_, Arc<BridgeSlot>>) -> Result<(), String> {
@@ -1063,11 +1119,11 @@ async fn snooze(slot: tauri::State<'_, Arc<BridgeSlot>>, mins: u64) -> Result<()
     Ok(())
 }
 
-/// Open the hub window (Flow F handoff — see [`show_hub_then_collapse_pill`])
-/// and steer it to `page` — one of the hub's route keys ("live", "skills",
-/// "voice", "perms", "settings", "profile", "session:<id>"). The route rides
-/// a `hub:navigate` event because the hub webview is created once at boot and
-/// only ever hidden, so there is no URL to carry it.
+/// Open the hub window and steer it to `page` — one of the hub's route keys
+/// ("live", "skills", "voice", "perms", "settings", "profile",
+/// "session:<id>"). The route rides a `hub:navigate` event because the hub
+/// webview is created once at boot and only ever hidden, so there is no URL
+/// to carry it. Opening the Hub does not hide or steal ownership of the pill.
 /// Routing: window-only — show hub + navigate event; no FSM side effect, so
 /// the bridge is never touched.
 #[tauri::command(rename_all = "snake_case")]
@@ -1133,6 +1189,60 @@ async fn send_text(
 fn resize_for(app: AppHandle, state: String) {
     if let Some(win) = app.get_webview_window("overlay") {
         overlay::resize_overlay(&win, &state);
+    }
+}
+
+/// Persist that the first-run wizard actually finished. Showing onboarding is
+/// not completion; only the Finish button should write this marker.
+#[tauri::command(rename_all = "snake_case")]
+async fn complete_onboarding(
+    app: AppHandle,
+    slot: tauri::State<'_, Arc<BridgeSlot>>,
+) -> Result<(), String> {
+    // Leaving onboarding, definitively reset voice state: turn practice mode OFF
+    // (the agent runs normally from here), end any lingering session (the
+    // hands-free tutorial leaves the lock engaged with a hot mic — end_session =
+    // interrupt + lock_stop), and WIPE the session so the practice exchange
+    // (real text-only turns ran on this same session) leaves no trace in the
+    // user's real Live session — not its LLM memory, not its transcript.
+    if let Some(session) = slot.get("complete_onboarding") {
+        session.set_practice(false).await;
+        session.end_session().await;
+        session.reset_session().await;
+    }
+    // Clear the hub's event-mirror transcript in lockstep: it accumulated the
+    // practice turns while hidden, and the core reset alone can't unwind the
+    // events it already delivered.
+    ipc::emit_all(&app, ipc::EV_SESSION_RESET, serde_json::json!({}));
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let marker = dir.join("onboarded");
+    std::fs::create_dir_all(&dir)
+        .and_then(|()| std::fs::write(&marker, b""))
+        .map_err(|e| format!("failed to write {}: {e}", marker.display()))
+}
+
+/// Open System Settings on the Privacy pane for one grant so the onboarding
+/// ladder's button lands the user on the exact switch (`"mic"` | `"accessibility"`
+/// | `"screen"`). macOS never lets an app flip the switch itself; the wizard's
+/// live perms:changed rows confirm the grant once the user does.
+/// Routing: OS-only side effect (spawns `open` / native request) — no bridge,
+/// no window state.
+#[tauri::command(rename_all = "snake_case")]
+fn open_permission(perm: String) {
+    // Screen + Accessibility use the native request so macOS registers Vox in
+    // the list (a deep-link alone opens a pane that doesn't list the app yet).
+    // Mic has no cheap host-side request — it deep-links; the real mic prompt
+    // fires when voxd first captures during the push-to-talk tutorial.
+    match perm.as_str() {
+        "screen" => permissions::request_screen(),
+        "accessibility" => {
+            // Request first (registers Vox + prompts when undecided), THEN open
+            // the pane so the now-listed toggle is visible even if the consent
+            // prompt doesn't re-appear (e.g. the user dismissed it earlier).
+            permissions::request_accessibility();
+            permissions::open_settings(&perm);
+        }
+        _ => permissions::open_settings(&perm),
     }
 }
 

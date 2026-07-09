@@ -86,10 +86,11 @@ matrix) and the human live checklist (§8 below).
 
 ## 3. Target repo layout
 
-> **Superseded (2026-07-05):** the repo is now an npm-workspace monorepo —
-> `packages/core` (voxy), `packages/engine` (voxd), `apps/desktop` (Tauri). The
-> canonical layout map is [`ARCHITECTURE.md`](ARCHITECTURE.md). The tree below is
-> the *original* single-package plan, kept for phase history.
+> **Superseded (2026-07-05, updated 2026-07-08):** the repo is now a
+> package-local monorepo — `packages/core` (voxy), `packages/engine` (voxd),
+> `apps/desktop` (Tauri), with root commands centralized in `Makefile`. The
+> canonical layout map is [`ARCHITECTURE.md`](ARCHITECTURE.md). The tree below
+> is the *original* single-package plan, kept for phase history.
 
 ```
 vox/
@@ -268,7 +269,7 @@ traceLogger, traceSubscriber, uiState, undo, asyncQueue ·
 ## 6. Quality rails (hold every phase)
 
 - CI green required: typecheck, eslint, node:test, cargo fmt/clippy/test
-  (one command locally: `npm run verify`).
+  (root command locally: `make gates`; core-only gate: `make verify`).
 - Protocol boundaries runtime-validated (hand-rolled guards, no `any`
   crossing a seam — eslint enforces it inside `src/protocol/`).
 - Every phase lands with unit tests + a live verification script under `scripts/`.

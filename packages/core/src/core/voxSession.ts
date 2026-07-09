@@ -77,6 +77,10 @@ export class VoxSession implements SessionClient {
   private speech: SpeechScheduler;
   private activeEpoch = 0;
   private activeAbort: AbortController | null = null;
+  /** Onboarding text-only mode: run the turn but advertise no tools, so the
+   * agent replies in prose and never acts. Paired with the dialogue muting its
+   * voice, this lets the wizard demo a real reply with no audio and no actions. */
+  private practice = false;
   /** First time-to-first-audio seen this turn (ms); null until TTS speaks. */
   private ttsTtfaMs: number | null = null;
 
@@ -178,6 +182,33 @@ export class VoxSession implements SessionClient {
     });
   }
 
+  /** Toggle onboarding text-only mode: the next turns advertise no tools, so
+   * the agent replies in prose without acting. The dialogue mutes voice
+   * separately; together they make the wizard's tutorials a safe demo. */
+  setPractice(on: boolean): void {
+    this.practice = on;
+  }
+
+  /** Wipe the conversation to a clean slate: LLM context, transcript, history,
+   * and the in-flight turn. The onboarding tutorials run real (text-only) turns
+   * on THIS session; calling reset when the wizard finishes keeps the practice
+   * exchange completely out of the user's real Live session — nothing carries
+   * over, in the UI or in the model's memory. Broadcasts the cleared snapshot. */
+  reset(): void {
+    this.kernel.reset();
+    this.answerParser.reset();
+    this.answerBuffer.reset();
+    this.set({
+      currentTurn: null,
+      partial: '',
+      transcript: [],
+      history: [],
+      permission: null,
+      error: null,
+      state: 'idle',
+    });
+  }
+
   // --- the turn -----------------------------------------------------------
   async runTurn(userText: string): Promise<void> {
     if (this.running) return; // one turn at a time
@@ -208,7 +239,18 @@ export class VoxSession implements SessionClient {
     this.trace.setUtterance(userText);
     this.ttsTtfaMs = null; // each turn measures its own first spoken audio
     const t0 = performance.now();
-    await this.kernel.runTurn(userText, { signal: controller.signal, epoch }); // emits turn_start … turn_end on the bus
+    // emits turn_start … turn_end on the bus; textOnly drops tools in practice mode
+    await this.kernel.runTurn(userText, {
+      signal: controller.signal,
+      epoch,
+      textOnly: this.practice,
+    });
+    if (epoch !== this.activeEpoch) return;
+    // The kernel can finish streaming before queued answer/narration audio has
+    // actually played. Keep the snapshot in `narrating` until the speech
+    // channel drains, otherwise native clients hide the voice surface mid-reply.
+    await this.narration.whenIdle();
+    await this.speech.whenIdle();
     if (epoch !== this.activeEpoch) return;
 
     const timings: Timings = emptyTimings();

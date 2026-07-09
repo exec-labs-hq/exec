@@ -1,6 +1,6 @@
 # Vox — project conventions
 
-Vox is a voice-first agentic coding harness, structured as an npm-workspace
+Vox is a voice-first agentic coding harness, structured as a package-local
 monorepo: `packages/core` (the "voxy" TypeScript brain + Ink CLI),
 `packages/engine` (the "voxd" Rust audio engine), and `apps/desktop` (the Tauri
 app). The repo map and how the packages wire together live in
@@ -35,8 +35,8 @@ comments alone. One pattern everywhere:
 ## Style anchors
 
 - TypeScript: strict mode, ESM (`.js` import suffixes), 2-space, single quotes,
-  semicolons, ~100-col. `npm run typecheck && npm run lint && npm test` must
-  pass before any commit.
+  semicolons, ~100-col. Run root `make typecheck`, `make lint`, and `make test`
+  before any commit.
 - Rust (`packages/engine/`, `apps/desktop/src-tauri/`): `cargo fmt` +
   `cargo clippy -- -D warnings` clean.
 - No `any` crossing a protocol seam (`packages/core/src/protocol/`).

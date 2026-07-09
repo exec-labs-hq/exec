@@ -17,14 +17,15 @@ use serde::{Deserialize, Serialize};
 
 // --- interaction mode -------------------------------------------------------
 
-/// Which of the two summon gestures started this session (report §1).
-/// Mode is decided at the hotkey: released <400 ms = tap-toggle, held = locked.
+/// Which of the two summon gestures started this session.
+/// Mode is decided at the hotkey: right Option = push-to-talk, right Option +
+/// right Command = hands-free.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Mode {
-    /// Mode 1 — tap to start, tap to send. Half-duplex, one exchange.
+    /// Mode 1 — hold to talk, release to send. Half-duplex, one exchange.
     PushToTalk,
-    /// Mode 2 — held ≥400 ms; full-duplex conversation with barge-in.
+    /// Mode 2 — chorded hands-free conversation with barge-in.
     HandsFree,
 }
 
@@ -37,11 +38,11 @@ pub enum Mode {
 pub enum SessionState {
     /// Daemon warm, nothing in flight. Overlay hidden (S0/S1).
     Idle,
-    /// Hotkey down, mode not yet decided (<400 ms window). Overlay waking (S2).
+    /// Legacy warming state kept for the UI contract.
     /// Kept for the UI contract (ui/shared/events.ts mirrors it), but the
     /// sidecar board never broadcasts it — capture reports as `PttCapture`.
     Listening,
-    /// Mode 1 capture: streaming STT until the user taps send (S3).
+    /// Mode 1 capture: streaming STT until the user releases right Option (S3).
     PttCapture,
     /// Mode 2 locked: duplex loop, VAD endpoints turns, barge-in armed (S4/S5).
     HandsfreeLocked,
@@ -66,7 +67,7 @@ pub enum SessionState {
 pub struct AppState {
     /// Current FSM situation.
     pub state: SessionState,
-    /// Set once the 400 ms hold timer resolves; `None` while undecided or idle.
+    /// Set while a voice session is active; `None` when idle.
     pub mode: Option<Mode>,
     /// Stable id linking events/windows to one conversation in the session store.
     pub session_id: Option<String>,

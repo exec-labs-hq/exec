@@ -67,6 +67,13 @@ export class ContextManager implements Session {
     this.messages.push(m);
   }
 
+  /** Drop the whole conversation, keeping the system prompt/model/config. Used
+   * when a session is reset (e.g. leaving onboarding) so the next turn starts
+   * with no memory of the practice exchange. */
+  reset(): void {
+    this.messages.length = 0;
+  }
+
   addUsage(u: Partial<Usage>): void {
     this.usage.inputTokens += u.inputTokens ?? 0;
     this.usage.outputTokens += u.outputTokens ?? 0;

@@ -54,7 +54,7 @@ export function VoiceSetup({
         </Text>
         <Text color={micOk ? COLOR.primary : COLOR.warn}>
           audio engine:{' '}
-          {micOk ? 'found (voxd)' : 'not found — build it: cd engine && cargo build --release'}
+          {micOk ? 'found (voxd)' : 'not found — build it with make engine'}
         </Text>
       </Box>
       <Text color={COLOR.dim}>enter start s skip voice</Text>

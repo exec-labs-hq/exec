@@ -1,17 +1,18 @@
 # app-native — Voice Agent Harness (Tauri v2)
 
-A resident, mostly-invisible desktop voice agent. Lives in the tray, holds global
-hotkeys, and surfaces a single bottom-center overlay pill when summoned
-(Wispr-Flow-class UX). The Rust side is a **shell**: it owns the tray, hotkeys,
-and windows, but the brain — the FSM, STT/LLM/TTS, audio — lives in the **TS
-core sidecar** (see Architecture below). Every window is a disposable view onto
-the state the sidecar broadcasts.
+A resident desktop voice agent with the pill as its default surface. First run
+opens onboarding, onboarding can open the Hub once, and normal launches stay
+background-only in the tray until the user summons Vox with right Option. The
+Rust side is a **shell**: it owns the tray, hotkeys, and windows, but the brain
+— the FSM, STT/LLM/TTS, audio — lives in the **TS core sidecar** (see
+Architecture below). Every window is a disposable view onto the state the
+sidecar broadcasts.
 
 Built from the "Voice Agent Harness — End-to-End UI & Overlay Report" (v1.0, July 2026).
 
 ## Architecture (one brain, one contract; four faces)
 
-The Rust shell owns the tray, the ⌥Space hold ceremony, and the windows. The
+The Rust shell owns the tray, the right Option push-to-talk ceremony, and the windows. The
 *brain* behind them is the **TS core sidecar** — the only brain:
 
 - The shell spawns the real Vox core (`packages/core`, `src/sidecar/main.ts` via
@@ -28,14 +29,14 @@ The bridge feeds the `AppState` watch channel and the event vocabulary
 (`src-tauri/src/ipc.rs`); windows and pumps only ever see that contract.
 
 ```
-⌥Space / tray / webview invokes (×13)
+right Option / tray / webview invokes (×13)
         │
         ▼
   SidecarBridge (src-tauri/src/sidecar/) ⇄ tsx src/sidecar/main.ts ⇄ voxd
         │  broadcasts state via tauri events (see src-tauri/src/ipc.rs)
         ▼
-  [1] OVERLAY  bottom-center pill (the product)
-  [2] HUB      history / tasks / settings (rare)
+  [1] HUB      history / tasks / settings (opened from onboarding/tray/explicit UI)
+  [2] OVERLAY  bottom-center pill (background summon surface)
   [3] TOAST    top-right background-result panels
   [4] ONBOARDING  first-run wizard
 ```
@@ -45,8 +46,8 @@ the core broadcasts — it holds zero logic and can crash without killing a task
 
 ## Two interaction modes
 
-- **Mode 1 — tap-toggle:** tap `⌥Space` → speak → tap again → agent replies/acts.
-- **Mode 2 — hands-free:** hold `⌥Space` ≥400 ms → session locks → full-duplex
+- **Mode 1 — push-to-talk:** hold `right Option` → speak → release → agent replies/acts.
+- **Mode 2 — hands-free:** press `right Option` + `right Command` → session locks → full-duplex
   conversation with barge-in until dismissed.
 
 ## Layout
@@ -82,10 +83,11 @@ src-tauri/
 ## Dev
 
 ```bash
-npm install
-npm run tauri dev      # runs vite + cargo, opens the (hidden) overlay
-npm run typecheck      # tsc --noEmit
-cd src-tauri && cargo check
+# from the repo root
+make install           # installs package-local core + desktop deps
+make dev               # builds voxd first, then runs vite + cargo in background mode
+make typecheck
+cd apps/desktop/src-tauri && cargo check
 ```
 
 ## Deliberate stubs (week-1 spike honesty)

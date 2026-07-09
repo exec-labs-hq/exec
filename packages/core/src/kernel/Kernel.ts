@@ -58,6 +58,11 @@ export interface KernelOptions {
 export interface RunTurnOptions {
   signal?: AbortSignal;
   epoch?: number;
+  /** Text-only turn: advertise NO tools to the model so it can only reply in
+   * prose — no tool_call, no execution loop, no side effects. Used by the
+   * onboarding tutorials (voice muted upstream) so a practice utterance is
+   * answered but never acts on the machine. */
+  textOnly?: boolean;
 }
 
 export class Kernel {
@@ -128,6 +133,13 @@ export class Kernel {
     this.bus.emit(this.ev(type, payload, phase));
   }
 
+  /** Drop the conversation and turn counter so the next turn starts fresh (no
+   * memory of prior turns). Used when a session is reset (leaving onboarding). */
+  reset(): void {
+    this.context.reset();
+    this.turnId = 0;
+  }
+
   /** One user turn: stream the brain, run tools through the hook gate, loop
    * until the brain stops calling tools (impl guide §4). */
   async runTurn(userText: string, opts: RunTurnOptions = {}): Promise<void> {
@@ -146,7 +158,9 @@ export class Kernel {
           model: this.context.model,
           system: this.context.systemPrompt(),
           messages: this.context.window(),
-          tools: this.tools.specs(),
+          // textOnly → advertise no tools, so the model can only reply in prose
+          // (no tool_call is emitted, the loop below breaks after one text pass).
+          tools: opts.textOnly ? [] : this.tools.specs(),
           maxTokens: 4096,
           signal: opts.signal,
         });

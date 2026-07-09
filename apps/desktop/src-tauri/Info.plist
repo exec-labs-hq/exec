@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Info.plist — extra keys Tauri merges into Vox's macOS app bundle.
+  Why: macOS terminates any app that triggers the microphone prompt without a
+  usage-description string. The prompt fires when voxd first captures during the
+  push-to-talk tutorial, so this string is required for that step to work at all
+  (Screen Recording and Accessibility are TCC-only and need no plist key).
+  How it fits: Tauri v2 merges src-tauri/Info.plist into the generated bundle
+  Info.plist for both `tauri dev` and `tauri build`.
+-->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Vox listens to your voice so you can talk to the agent, hands-free.</string>
+</dict>
+</plist>

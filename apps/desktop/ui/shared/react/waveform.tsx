@@ -1,8 +1,7 @@
 /**
  * WaveformView — React face of the imperative shared/waveform.ts meter.
  * Renders: the 16-bar "I can hear you" heartbeat in the pill's listening /
- * ptt_capture / handsfree_locked / speaking faces (S2–S5) and the hub
- * composer's live-session meter.
+ * ptt_capture / handsfree_locked / speaking faces (S2–S5).
  * Why: audio:level ticks at 30 Hz — pushing that through setState would be 30
  * re-renders/sec, blowing the 60fps-on-fanless budget (report §10). So levels
  * BYPASS React entirely: the component mounts the imperative waveform once and
@@ -29,7 +28,7 @@ export interface WaveformViewProps {
    * on the container (`#wave` sizing/transitions in overlay.css) — the visual
    * contract lives on the element the caller names, not in this module. */
   id?: string;
-  /** Same passthrough for class-keyed hosts (`.composer-wave` in hub.css). */
+  /** Same passthrough for class-keyed hosts. */
   className?: string;
 }
 

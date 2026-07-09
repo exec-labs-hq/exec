@@ -50,11 +50,14 @@ pub const EV_TTS_FLUSHED: &str = "tts:flushed";
 pub const EV_ERROR: &str = "error";
 /// macOS permission grants changed; onboarding + hub badges re-check.
 pub const EV_PERMS_CHANGED: &str = "perms:changed";
-/// Hub webview finished mounting after an expand handoff (empty payload).
-/// The pill collapses only after this ack — never before, or content flashes.
-/// Emitted exactly ONCE per page lifetime (the hub window is created hidden
-/// at boot and only ever hidden, never destroyed) — main.rs latches it.
-pub const EV_HUB_READY: &str = "hub:ready";
+/// Voice modifier keys changed held-state (payload: [`VoiceKeys`]). Emitted only
+/// while onboarding is visible so the wizard can light each keycap as it's
+/// physically pressed (one by one). Carries no gesture meaning.
+pub const EV_VOICEKEYS_CHANGED: &str = "voicekeys:changed";
+/// Wipe the accumulated conversation views (empty payload). Emitted when
+/// onboarding finishes so the hub's event-mirror transcript drops the practice
+/// exchange (the core session is reset in lockstep). UI-clear signal only.
+pub const EV_SESSION_RESET: &str = "session:reset";
 /// Steer the hub's content pane to a route (payload: [`HubNavigate`]).
 /// Emitted by the `open_hub` command when a caller passes a `page` — the hub
 /// webview lives for the whole app, so deep links ride events, not URLs.
@@ -175,18 +178,30 @@ pub struct ErrorEvent {
     pub transient: bool,
 }
 
-/// `perms:changed` — snapshot of the three macOS grants the app needs.
-/// `None` (JSON `null`) = the core cannot observe that grant yet — only
-/// Accessibility is watchable today (context/focused_app.rs). Renderers must
-/// show unknown grants as pending ("…"), never as denied.
+/// `perms:changed` — snapshot of the three macOS grants the app needs. All
+/// three are observed (context/focused_app.rs). `None` (JSON `null`) = the OS
+/// hasn't decided yet — mic before its first prompt — which renderers paint as
+/// pending ("…"), never as denied.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PermsChanged {
-    /// Microphone (TCC) granted; `None` = unknown (no TCC check wired yet).
+    /// Microphone (TCC via AVFoundation authorization status); `None` =
+    /// notDetermined (the mic prompt fires when voxd first captures).
     pub mic: Option<bool>,
     /// Accessibility granted (needed for focused-app watching / typing).
     pub accessibility: bool,
-    /// Screen recording granted; `None` = unknown (no TCC check wired yet).
+    /// Screen recording granted; `None` only before the first poll answers.
     pub screen: Option<bool>,
+}
+
+/// `voicekeys:changed` — the live held-state of the two voice modifier keys, so
+/// the onboarding keycaps can light one-by-one as they're pressed. Not a
+/// gesture: `right_command` alone never means anything; the wizard reads both.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VoiceKeys {
+    /// right Option currently held down.
+    pub right_option: bool,
+    /// right Command currently held down.
+    pub right_command: bool,
 }
 
 /// `hub:navigate` — route the hub's content pane should show. Values are the

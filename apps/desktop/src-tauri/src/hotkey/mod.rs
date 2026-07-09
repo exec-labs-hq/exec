@@ -1,18 +1,15 @@
-//! Summon-key sources beyond the standard global-shortcut plugin.
+//! Modifier-only voice-key source.
 //!
-//! Why: ⌥Space does not work on every machine (the original "hotkey does
-//! nothing" report — other utilities or layouts can swallow the chord), so
-//! the app offers a second, independent way in: the macOS fn (Globe) key.
-//! The fn key is unreachable through any shortcut plugin because it is a raw
-//! modifier FLAG, not a key chord — it needs its own OS-level listener.
+//! Why: Vox uses physical modifier keys, including right Option by itself and
+//! right Option + right Command. Normal shortcut plugins cannot register
+//! modifier-only hotkeys or distinguish left/right reliably, so the app uses a
+//! listen-only OS event tap.
 //! How it fits: OS modifier-flag stream → `fn_key` CGEventTap thread →
-//! press/release callbacks → main.rs's shared hold ceremony (the same
-//! `HoldTracker` the accelerator handler uses) → `SidecarBridge`.
+//! semantic callbacks → main.rs's voice-key ceremony → `SidecarBridge`.
 //!
-//! Plain English: this folder holds the watcher for the fn (🌐) key. It runs
-//! on its own background thread, tells main.rs "fn went down" / "fn came
-//! up", and main.rs treats those exactly like the accelerator's press and
-//! release — same tap-vs-hold stopwatch, same session commands.
+//! Plain English: this folder holds the watcher for right Option, right
+//! Command, and Escape. It runs on its own background thread and tells main.rs
+//! which voice gesture happened.
 
 pub mod fn_key;
 

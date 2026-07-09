@@ -1,53 +1,73 @@
 /**
  * TutorialHold — wizard step 4 (report Flow A): the Mode 2 hands-free tutorial.
- * Renders: the hold-past-the-thunk instructions card, the lock ring that
- * lights while handsfree_locked is truly engaged, and the "Finish setup"
- * button that ends onboarding.
- * How it fits: state:changed → useAppState → lock-ring--locked class
- * (onboarding.css cross-fades the rings); done → openHub('live') then
- * hideCurrentWindow() — the core only closes the wizard on its native ✕
- * (main.rs CloseRequested), so ending the flow in-page must self-dismiss.
+ * Renders: the right-Option + right-Command keycaps (light one-by-one as you
+ * build the chord, then BOTH stay lit while hands-free is locked — until Escape,
+ * since the lock, not your fingers, holds the floor), the primary waveform, and
+ * the conversation panel for a bidirectional TEXT back-and-forth (voice muted,
+ * no actions via practice mode). Reaching handsfree_locked calls onComplete.
+ * How it fits: voicekeys:changed → useVoiceKeys → the keycaps; state:changed →
+ * useAppStateWithPrev → locked → onComplete; audio:level → WaveformView; stt:partial +
+ * agent:token → TutorialChat. completeOnboarding ends the session on Finish.
  */
-import { hideCurrentWindow, openHub } from '../../shared/ipc.js';
-import { useAppState } from '../../shared/react/index.js';
-import { BTN_PRIMARY, CARD, KBD, STEP_TITLE, stepClass } from '../classnames';
+import { useEffect, useState } from 'react';
+import { useAppStateWithPrev, useVoiceKeys, WaveformView } from '../../shared/react/index.js';
+import { CARD, KBD, STEP_LEAD, STEP_TITLE, stepClass } from '../classnames';
+import { HANDSFREE_COMBO, KeyCue } from './KeyCue';
+import { TutorialChat } from './TutorialChat';
 
-/** Step 4 panel; the ring mirrors the FSM — it lights exactly while
- * hands-free is engaged, so the user sees the lock take and release. */
-export function TutorialHold({ active }: { active: boolean }): React.JSX.Element {
-  const state = useAppState();
-  const locked = state?.state === 'handsfree_locked';
+/** Step 4 panel; the waveform mirrors live mic energy. `onComplete` fires
+ * once, the first time the lock engages. */
+export function TutorialHold({
+  active,
+  onComplete,
+}: {
+  active: boolean;
+  onComplete: () => void;
+}): React.JSX.Element {
+  const { current } = useAppStateWithPrev();
+  const held = useVoiceKeys();
+  const locked = current?.state === 'handsfree_locked';
+  const [done, setDone] = useState(false);
+
+  // The chord is a momentary press that TOGGLES a lock (not a hold), so raw
+  // key state clears the instant you let go. While hands-free is engaged, keep
+  // BOTH caps lit — the lock, not your fingers, is what's "held". Before the
+  // lock they reflect the live press so you see the one-by-one build-up; Escape
+  // ends the lock and both caps go dark.
+  const capsHeld = locked ? { right_option: true, right_command: true } : held;
+
+  // Latch success when the lock engages. The lock stays visibly engaged so the
+  // user can converse; completeOnboarding ends the session (Rust end_session →
+  // interrupt + lock_stop) when they click Finish. Practice mode keeps the whole
+  // exchange text-only — no voice, no actions.
+  useEffect(() => {
+    if (locked && !done) {
+      setDone(true);
+      onComplete();
+    }
+  }, [locked, done, onComplete]);
 
   return (
     <section className={stepClass(active)} data-step="3">
       <h2 className={STEP_TITLE}>Go hands-free</h2>
+      <p className={STEP_LEAD}>
+        Add right Command to lock Vox on, it keeps listening until you press{' '}
+        <kbd className={KBD}>Escape</kbd>
+      </p>
       <div className={CARD}>
-        <p className="type-caption">
-          hold <kbd className={KBD}>⌥Space</kbd> past the{' '}
-          <em className="italic text-accent-agent">thunk</em> — Vox locks in and keeps listening
-          until you tap again
-        </p>
-        <div
-          id="lock-ring"
-          className={locked ? 'lock-ring lock-ring--locked' : 'lock-ring'}
-          aria-hidden="true"
+        <KeyCue combo={HANDSFREE_COMBO} held={capsHeld} />
+        <WaveformView
+          id="tutorial-hold-wave"
+          className="h-6 w-full justify-center"
+          colorVar="--accent-agent"
+          active={active}
         />
-        {/* TODO(onboarding-complete): the core should persist a "first run
-            finished" flag when this fires (core-side session store); the view
-            can only navigate. */}
-        <button
-          id="done"
-          className={`${BTN_PRIMARY} type-button`}
-          onClick={() => {
-            // Hub first (zero-gap rule: some window is always visible), then
-            // dismiss this wizard — nothing else ever hides it (the core only
-            // does so for the native ✕).
-            void openHub('live');
-            void hideCurrentWindow();
-          }}
-        >
-          Finish setup
-        </button>
+        <TutorialChat active={active} hint="Talk naturally, the back-and-forth appears here." />
+        {!done && (
+          <p className="m-0 type-hint text-text-dim">
+            Hold right Option + right Command to lock in
+          </p>
+        )}
       </div>
     </section>
   );

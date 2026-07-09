@@ -36,8 +36,8 @@ use tokio::sync::{oneshot, watch};
 use crate::ipc::{
     emit_all, AgentToken, AgentTool, ApprovalNeeded, AudioLevel, ErrorEvent, Risk, SttText,
     TaskUpdated, ToolStatus, EV_AGENT_APPROVAL_NEEDED, EV_AGENT_TOKEN, EV_AGENT_TOOL,
-    EV_AUDIO_LEVEL, EV_ERROR, EV_STATE_CHANGED, EV_STT_PARTIAL, EV_TASK_UPDATED, EV_TTS_FLUSHED,
-    EV_TTS_PLAYING,
+    EV_AUDIO_LEVEL, EV_ERROR, EV_STATE_CHANGED, EV_STT_FINAL, EV_STT_PARTIAL, EV_TASK_UPDATED,
+    EV_TTS_FLUSHED, EV_TTS_PLAYING,
 };
 use crate::state::{AppState, Mode, SessionState};
 
@@ -431,9 +431,9 @@ impl SidecarBridge {
     // uniformly; the bodies are short synchronous pipe writes plus flag
     // flips, so none of them actually blocks the runtime.
 
-    /// PTT tap (⌥Space quick tap / tray Wake): first tap opens the mic,
-    /// second tap sends the turn — the sidecar owns the toggle. Dropped
-    /// while snoozed.
+    /// Legacy PTT toggle used by tray/UI buttons: first call opens the mic,
+    /// second call sends the turn. Physical right Option uses explicit
+    /// `ptt_start` / `ptt_stop` instead.
     ///
     /// One subtlety: a tap while a turn is BACKGROUNDED (Flow D)
     /// un-backgrounds it instead of forwarding `talk_key`. The sidecar has
@@ -468,10 +468,45 @@ impl SidecarBridge {
         self.shared.write(&HostToSidecar::TalkKey);
     }
 
-    /// Enter hands-free lock (400 ms hold / tray item). Marks the session
+    /// Physical push-to-talk down: open capture immediately. Unlike the old
+    /// toggle path, this never waits for a second tap to know intent.
+    pub async fn ptt_start(&self) {
+        if self.shared.snoozed("ptt_start") {
+            return;
+        }
+        {
+            let mut inner = self.shared.inner.lock().unwrap();
+            if inner.backgrounded {
+                inner.backgrounded = false;
+            }
+            inner.mode = Some(Mode::PushToTalk);
+        }
+        self.shared.write(&HostToSidecar::PttStart);
+    }
+
+    /// Physical push-to-talk up: finalize the capture and dispatch the turn.
+    pub async fn ptt_stop(&self) {
+        self.shared.write(&HostToSidecar::PttStop);
+    }
+
+    /// Toggle practice mode: while on, the sidecar captures + runs the FSM but
+    /// never dispatches the agent turn (no LLM/TTS/tools). The host sets this
+    /// per-gesture from onboarding visibility so the wizard's tutorials teach
+    /// the gesture without the agent responding in the background.
+    pub async fn set_practice(&self, on: bool) {
+        self.shared.write(&HostToSidecar::SetPractice { on });
+    }
+
+    /// Wipe the session clean (context, transcript, history). Sent when
+    /// onboarding finishes so the practice exchange never bleeds into the real
+    /// Live session.
+    pub async fn reset_session(&self) {
+        self.shared.write(&HostToSidecar::ResetSession);
+    }
+
+    /// Enter hands-free lock (right Option + right Command / tray item). Marks the session
     /// locked-origin so snapshots broadcast `Mode::HandsFree`. Snooze-gated
-    /// like `wake_tap` — the hold stopwatch reaches here without going
-    /// through a wake first.
+    /// like `wake_tap`.
     pub async fn lock_handsfree(&self) {
         if self.shared.snoozed("lock_handsfree") {
             return;
@@ -509,7 +544,7 @@ impl SidecarBridge {
         self.shared.write(&HostToSidecar::Permission { approved });
     }
 
-    /// Dismiss the session (⌥Space tap while locked / pill ✕). Chosen
+    /// Dismiss the session (right Option tap while locked / pill ✕). Chosen
     /// semantics: `interrupt` (abort turn + speech + deny gates) then
     /// `lock_stop` (drop hands-free), after which the sidecar parks at idle
     /// — "tear everything down, back to warm idle". The TS core keeps its
@@ -729,6 +764,11 @@ struct ReaderState {
     last_partial: String,
     /// Previous session error; same dedupe reason as `last_partial`.
     last_error: Option<String>,
+    /// Previous turn's finalized utterance; edge-detects a new user turn so the
+    /// committed user text becomes an `stt:final` (the core has no final-STT
+    /// moment of its own — it lands in `current_turn.utterance`, and interim
+    /// partials may be skipped entirely for short/one-shot recognitions).
+    last_utterance: Option<String>,
     /// A `fatal` line was seen; suppresses the follow-up 'sidecar exited'
     /// broadcast (the fatal already put the board in Error with the reason).
     saw_fatal: bool,
@@ -739,9 +779,6 @@ struct ReaderState {
 /// pipe read; async buys nothing here.
 ///
 /// Events this bridge NEVER emits, and why (the complete absence list):
-/// - `stt:final` — the TS core exposes no final-transcript moment; the
-///   finished utterance appears as `snapshot.currentTurn.utterance` /
-///   the transcript, which the snapshot-driven UI renders directly.
 /// - `session:list_updated` — one sidecar process = one VoxSession; there is
 ///   no session store to list, so nothing ever emits it (name reserved for a
 ///   future store).
@@ -904,6 +941,19 @@ fn apply_snapshot(shared: &Arc<Shared>, snap: &Snapshot, r: &mut ReaderState) {
         );
     }
     r.last_partial.clone_from(&snap.partial);
+
+    // New finalized user utterance → stt:final. The core has no final-STT event
+    // of its own; the committed text appears in current_turn.utterance the moment
+    // a turn begins. Interim partials can be skipped entirely (short utterances,
+    // one-shot recognition), so relying on stt:partial alone can leave the user's
+    // line blank — this guarantees the finished utterance always reaches the UI.
+    let utterance = snap.current_turn.as_ref().map(|t| t.utterance.clone());
+    if let Some(text) = &utterance {
+        if !text.is_empty() && r.last_utterance.as_deref() != Some(text.as_str()) {
+            emit_all(&shared.app, EV_STT_FINAL, SttText { text: text.clone() });
+        }
+    }
+    r.last_utterance = utterance;
 
     // Session-level error → error event (once per distinct message). The
     // Error STATE rides the normal state mapping below.

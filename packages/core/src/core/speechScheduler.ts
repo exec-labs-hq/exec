@@ -55,6 +55,7 @@ export class SpeechScheduler {
   private current: SpeechJob | null = null;
   private order = 0;
   private pumping = false;
+  private idleWaiters: Array<() => void> = [];
 
   constructor(private opts: SpeechSchedulerOptions) {}
 
@@ -100,6 +101,15 @@ export class SpeechScheduler {
       job.controller.abort();
       job.resolve();
     }
+    this.resolveIdleIfDone();
+  }
+
+  /** Resolves when no speech is active or queued. */
+  whenIdle(): Promise<void> {
+    if (!this.current && this.queue.length === 0) return Promise.resolve();
+    return new Promise((resolve) => {
+      this.idleWaiters.push(resolve);
+    });
   }
 
   private async pump(): Promise<void> {
@@ -127,6 +137,12 @@ export class SpeechScheduler {
     } finally {
       this.pumping = false;
       if (!this.current && this.queue.length > 0) void this.pump();
+      this.resolveIdleIfDone();
     }
+  }
+
+  private resolveIdleIfDone(): void {
+    if (this.current || this.queue.length > 0 || this.idleWaiters.length === 0) return;
+    for (const resolve of this.idleWaiters.splice(0)) resolve();
   }
 }

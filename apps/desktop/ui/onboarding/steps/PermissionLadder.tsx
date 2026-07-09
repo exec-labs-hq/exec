@@ -1,107 +1,128 @@
 /**
  * PermissionLadder — wizard step 2 (report Flow A): the three-permission ladder.
  * Renders: one row per macOS grant (mic / accessibility / screen) with a live
- * ✓/⚠/… status dot mirroring the core's perms:changed snapshot.
- * Why: the agent is useless without these grants; the ladder is where a new
- * user sees exactly what is missing and where to fix it.
- * How it fits: core perms watcher → perms:changed → usePerms → row dots;
- * Grant/Open Settings → openHub('perms') (view forwards intent, core routes).
+ * Astryx status icon mirroring the core's perms:changed snapshot, an "Open
+ * Settings" button that deep-links straight to that grant's System Settings
+ * pane, and a short step-by-step note on what to toggle once there.
+ * Why: the agent is useless without these grants; this is where a new user both
+ * sees what's missing AND gets one click to the exact switch. Accessibility is
+ * load-bearing — the voice-key event tap can't fire without it, so the next two
+ * (live gesture) steps are impossible until it's on. macOS never lets an app
+ * flip the switch itself, so the rows confirm each grant live once the user does.
+ * How it fits: Wizard owns the perms subscription and passes the snapshot down;
+ * each button → openPermission(perm) → the `open_permission` command → Rust
+ * spawns `open` on the pane URL (src-tauri/src/permissions.rs).
  */
-import { useState } from 'react';
-import { openHub } from '../../shared/ipc.js';
-import { usePerms } from '../../shared/react/index.js';
-import { BTN, STEP_TITLE, stepClass } from '../classnames';
+import { Icon } from '@astryxdesign/core/Icon';
+import { openPermission } from '../../shared/ipc.js';
+import { PERMS_BYPASS } from '../../shared/devFlags.js';
+import type { PermsChangedPayload } from '../../shared/events.js';
+import { BTN, STEP_LEAD, STEP_TITLE, stepClass } from '../classnames';
 
-/** Ladder-row glyph. Payload tri-state (events.ts): true ✓, false ⚠, and
- * null = the core cannot observe that grant yet (mic/screen today) → '…',
- * never a red ⚠ for a permission macOS may well have granted. */
-const glyph = (granted: boolean | null): string => (granted === null ? '…' : granted ? '✓' : '⚠');
-
-/** One ladder row: status dot + label/hint + the action button the caller
- * chooses (Grant / Open Settings / Later). */
+/** One ladder row: a fixed status slot + label/hint + the "Open Settings"
+ * button. The fixed-width icon slot is what keeps every label starting at the
+ * same x, so the column reads as one clean list. */
 function Row(props: {
   perm: 'mic' | 'accessibility' | 'screen';
   label: string;
   hint: string;
+  /** true = granted, false = denied, null = the core can't observe it yet. */
   granted: boolean | null;
-  /** "Later" view-only dim; a granted row un-dims (old --deferred/--ok pair). */
-  deferred?: boolean;
-  children: React.ReactNode;
 }): React.JSX.Element {
   const ok = props.granted === true;
-  // Hairline card row; "Later" halves its opacity until perms:changed reports
-  // the grant (deferred && !ok reproduces the old --deferred + --ok cascade).
-  const cls =
-    'flex items-center gap-3.5 rounded-card border border-stroke px-4 py-3' +
-    (props.deferred && !ok ? ' opacity-50' : '');
   return (
-    <li className={cls} data-perm={props.perm}>
-      {/* ⚠/… stay danger-red until the core's snapshot says granted (→ green). */}
-      <span
-        className={`w-5 text-center ${ok ? 'text-success' : 'text-danger'}`}
-        aria-hidden="true"
-      >
-        {glyph(props.granted)}
+    <li
+      className="flex items-center gap-3.5 rounded-card border border-stroke px-4 py-3 text-left"
+      data-perm={props.perm}
+    >
+      {/* Status slot — green check when granted, amber triangle when denied, a
+          muted dot while the grant is still unobservable (null); never a red
+          warning for a permission macOS may well already have. */}
+      <span className="flex w-5 justify-center" aria-hidden="true">
+        {ok ? (
+          <Icon icon="success" size="sm" color="success" />
+        ) : props.granted === false ? (
+          <Icon icon="warning" size="sm" color="warning" />
+        ) : (
+          <span className="size-1.5 rounded-full bg-text-dim" />
+        )}
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="type-caption">{props.label}</span>
-        <span className="type-hint">{props.hint}</span>
+        <span className="type-caption">{props.hint}</span>
       </span>
-      {props.children}
+      {/* The button always reads "Open Settings" — the OS is the source of
+          truth, so even a granted row can reopen the pane to revoke/verify. */}
+      <button className={`${BTN} type-button`} onClick={() => void openPermission(props.perm)}>
+        Open Settings
+      </button>
     </li>
   );
 }
 
-// TODO(perm-deeplink): v1 routes to the hub's permissions page. The real fix is
-// core-owned deep links to the exact System Settings pane per row, re-verified
-// on every foreground return (report Flow A) — a core concern, not a view one.
-const toPermsPage = (): void => void openHub('perms'); // hub route key
-
-/** Step 2 panel; re-renders whenever a grant flips. */
-export function PermissionLadder({ active }: { active: boolean }): React.JSX.Element {
-  const perms = usePerms();
-  // "Later" is a pure view dismissal — screen capture is optional. The core
-  // keeps broadcasting perms:changed, so the row un-dims by itself if granted.
-  const [screenDeferred, setScreenDeferred] = useState(false);
-
-  // Before the first perms:changed lands, show the old markup's resting ⚠
-  // (not '…'): the core broadcasts a snapshot promptly, and ⚠ is what this
-  // window has always shown at t=0 — zero visual diff with the vanilla page.
-  const mic = perms ? perms.mic : false;
+/** Step 2 panel. `perms` is the snapshot Wizard subscribes to (null before the
+ * first perms:changed); the rows render its tri-state grants and flip live. */
+export function PermissionLadder({
+  active,
+  perms,
+}: {
+  active: boolean;
+  perms: PermsChangedPayload | null;
+}): React.JSX.Element {
+  const mic = perms ? perms.mic : null;
   const accessibility = perms ? perms.accessibility : false;
-  const screen = perms ? perms.screen : false;
+  const screen = perms ? perms.screen : null;
+  // All three are required. Accessibility + Screen are observable, so they gate
+  // hard; mic can't be watched (null) — treat only an explicit denial as
+  // blocking so an unwatchable grant never traps the user (its real prompt
+  // fires when voxd first captures in the next step).
+  const ready = accessibility === true && screen === true && mic !== false;
 
   return (
     <section className={stepClass(active)} data-step="1">
-      <h2 className={STEP_TITLE}>Three permissions</h2>
-      <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
-        <Row perm="mic" label="Microphone" hint="so Vox can hear you" granted={mic}>
-          <button className={`${BTN} type-button`} onClick={toPermsPage}>
-            Grant
-          </button>
-        </Row>
+      <h2 className={STEP_TITLE}>Grant three permissions</h2>
+      <p className={STEP_LEAD}>So Vox can hear you, act for you, and see your screen.</p>
+
+      <ul className="m-0 flex w-full max-w-[440px] list-none flex-col gap-2.5 p-0">
+        <Row perm="mic" label="Microphone" hint="so vox can hear you" granted={mic} />
         <Row
           perm="accessibility"
           label="Accessibility"
-          hint="so Vox can type and click for you"
+          hint="so vox can type, click, and read"
           granted={accessibility}
-        >
-          <button className={`${BTN} type-button`} onClick={toPermsPage}>
-            Open Settings
-          </button>
-        </Row>
+        />
         <Row
           perm="screen"
-          label="Screen"
-          hint="so Vox can see what you see · optional"
+          label="Screen Recording"
+          hint="so vox can see what you see"
           granted={screen}
-          deferred={screenDeferred}
-        >
-          <button className={`${BTN} type-button`} onClick={() => setScreenDeferred(true)}>
-            Later
-          </button>
-        </Row>
+        />
       </ul>
+
+      {/* Readiness line: says what's needed, then flips green once the gate
+          clears. type-caption (not type-hint) so it stays sentence-case —
+          type-hint is unlayered and force-uppercases. */}
+      <p className="m-0 flex items-center gap-1.5 type-caption">
+        {ready ? (
+          <>
+            <Icon icon="success" size="sm" color="success" />
+            <span className="text-success">You&rsquo;re set — continue to try it out.</span>
+          </>
+        ) : (
+          <span className="text-balance text-text-dim">
+            Microphone, Accessibility &amp; Screen are all required
+          </span>
+        )}
+      </p>
+
+      {/* Dev-only: when the local bypass is on, Next is enabled without real
+          grants — say so, so an unexpectedly-unlocked gate isn't mistaken for a
+          bug. Absent entirely in production builds (PERMS_BYPASS is false). */}
+      {PERMS_BYPASS && (
+        <span className="type-caption text-accent-agent">
+          dev: permission gate bypassed (VITE_VOX_ENV=local)
+        </span>
+      )}
     </section>
   );
 }

@@ -43,6 +43,9 @@ export interface VoxConfig {
   // Handsfree mode (always-listening, audio barge-in) — safety-gated (§9).
   lockMode: boolean;
   lockPrerollMs: number; // audio preserved before the engine fires speech_start
+  playbackBargeInSustainMs: number; // verification window while Vox is speaking
+  playbackBargeInMinRms: number; // native AEC-cleaned event RMS required to interrupt playback
+  playbackBargeInMaxEchoCorrelation: number; // native echo-correlation rejection threshold
   // Perception tunables, forwarded to the voxd engine via its config channel
   // (Silero VAD + Smart Turn v3 run inside the engine — PLAN.md Phase 5).
   sileroVadConfidence: number;
@@ -79,6 +82,9 @@ export function defaultConfig(): VoxConfig {
     pttKey: 'space',
     lockMode: false,
     lockPrerollMs: 500,
+    playbackBargeInSustainMs: 180,
+    playbackBargeInMinRms: 0.03,
+    playbackBargeInMaxEchoCorrelation: 0.65,
     sileroVadConfidence: 0.7,
     sileroVadStartMs: 120,
     sileroVadStopMs: 250,
@@ -115,6 +121,9 @@ const PERSISTED_KEYS = [
   'pttKey',
   'lockMode',
   'lockPrerollMs',
+  'playbackBargeInSustainMs',
+  'playbackBargeInMinRms',
+  'playbackBargeInMaxEchoCorrelation',
   'sileroVadConfidence',
   'sileroVadStartMs',
   'sileroVadStopMs',
@@ -191,6 +200,14 @@ export function applyEnv(cfg: VoxConfig): VoxConfig {
   if (e.VOX_PTT_KEY) cfg.pttKey = e.VOX_PTT_KEY;
   if (e.VOX_LOCK_MODE) cfg.lockMode = e.VOX_LOCK_MODE === '1' || e.VOX_LOCK_MODE === 'true';
   if (e.VOX_LOCK_PREROLL_MS) cfg.lockPrerollMs = Number(e.VOX_LOCK_PREROLL_MS);
+  if (e.VOX_PLAYBACK_BARGE_IN_SUSTAIN_MS)
+    cfg.playbackBargeInSustainMs = Number(e.VOX_PLAYBACK_BARGE_IN_SUSTAIN_MS);
+  if (e.VOX_PLAYBACK_BARGE_IN_MIN_RMS)
+    cfg.playbackBargeInMinRms = Number(e.VOX_PLAYBACK_BARGE_IN_MIN_RMS);
+  if (e.VOX_PLAYBACK_BARGE_IN_MAX_ECHO_CORRELATION)
+    cfg.playbackBargeInMaxEchoCorrelation = Number(
+      e.VOX_PLAYBACK_BARGE_IN_MAX_ECHO_CORRELATION,
+    );
   if (e.VOX_SILERO_VAD_CONFIDENCE) cfg.sileroVadConfidence = Number(e.VOX_SILERO_VAD_CONFIDENCE);
   if (e.VOX_SILERO_VAD_START_MS) cfg.sileroVadStartMs = Number(e.VOX_SILERO_VAD_START_MS);
   if (e.VOX_SILERO_VAD_STOP_MS) cfg.sileroVadStopMs = Number(e.VOX_SILERO_VAD_STOP_MS);

@@ -146,6 +146,12 @@ export function Pill({ current, prev, initialError = null }: PillProps): JSX.Ele
     window.setTimeout(() => setFloor('listen'), 120);
   });
   useCoreEvent('error', setErr);
+  // Onboarding finished → drop any practice transcript/caption this store held
+  // (the pill is hidden then, but this guarantees no stale text on next show).
+  useCoreEvent('session:reset', () => {
+    setTranscript('');
+    setCaption('');
+  });
 
   // The get_state pull resolves after first render, so seed `err` when it lands
   // — but never clobber an error a live event already delivered.

@@ -26,6 +26,7 @@ import {
   WireFrameDecoder,
   PROTOCOL_VERSION,
   type AecKind,
+  type EchoMetrics,
   type EngineConfigPatch,
   type EngineMetrics,
   type EngineToCoreControl,
@@ -85,6 +86,8 @@ export interface EngineEvent {
   kind: 'speech_start' | 'speech_end' | 'turn_end';
   /** Detector confidence 0..1 when provided. */
   confidence?: number;
+  /** Native Rust acoustic metrics, present when live capture has a playback reference. */
+  echo?: EchoMetrics;
 }
 
 /** The audio devices the engine opened. Sent once per engine process, right
@@ -248,7 +251,7 @@ export class EngineClient {
     if (!this.available) {
       this.state = 'stopped';
       throw new Error(
-        'voxd binary not found (set VOX_ENGINE_PATH, or build it: cd engine && cargo build --release)',
+        'voxd binary not found (set VOX_ENGINE_PATH, or build it: make engine from the repo root)',
       );
     }
     this.state = 'starting';
@@ -461,7 +464,17 @@ export class EngineClient {
         this.emitError(new Error(`engine: ${msg.message}`));
         break;
       case 'event':
-        for (const cb of this.eventCbs) cb({ kind: msg.kind, confidence: msg.confidence });
+        for (const cb of this.eventCbs)
+          cb({
+            kind: msg.kind,
+            confidence: msg.confidence,
+            echo: {
+              mic_rms: msg.mic_rms,
+              far_rms: msg.far_rms,
+              aec_rms: msg.aec_rms,
+              echo_correlation: msg.echo_correlation,
+            },
+          });
         break;
       case 'devices':
         for (const cb of this.devicesCbs) cb({ input: msg.input, output: msg.output });

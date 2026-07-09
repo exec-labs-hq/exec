@@ -34,7 +34,7 @@ window-vibrancy = "0.6"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
-# fn (Globe) summon key (src/hotkey/fn_key.rs): a LISTEN-ONLY CGEventTap on
+# right Option summon key (src/hotkey/fn_key.rs): a LISTEN-ONLY CGEventTap on
 # modifier-flag changes. Chosen over `rdev` because these are the thin
 # official Apple-framework bindings — no global grab, no input synthesis, and
 # the listen-only tap is expressible directly (rdev's listener swallows the

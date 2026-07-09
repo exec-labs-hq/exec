@@ -25,7 +25,7 @@
 //! integration test without any hardware at all.
 
 use crate::aec::{create_backend, AEC_BLOCK};
-use crate::detect::{DetectConfig, DetectOut, Detector, ModelPaths};
+use crate::detect::{CaptureFrame, DetectConfig, DetectOut, Detector, ModelPaths};
 use crate::duplex::Counters;
 use crate::protocol::{ControlOut, Metrics, FRAME_SAMPLES, SAMPLE_RATE};
 use crate::resample::StreamResampler;
@@ -124,7 +124,7 @@ pub fn run_replay(path: &str, out: &mut impl Write, models: &ModelPaths) -> Resu
         aec.process_capture(&mut block);
         frame.extend_from_slice(&block);
         if frame.len() == FRAME_SAMPLES {
-            detector.process_frame(&frame, &mut det_outs);
+            detector.process_frame(&CaptureFrame::from(frame.clone()), &mut det_outs);
             write_det_outs(out, &mut det_outs, &mut frames)?;
             frame.clear();
         }
@@ -170,8 +170,17 @@ fn write_det_outs(
                 writeln!(out, "{line}").map_err(|e| e.to_string())?;
                 *frames += 1;
             }
-            DetectOut::Event { kind, confidence } => {
-                write_line(out, &ControlOut::Event { kind, confidence })?;
+            DetectOut::Event {
+                kind, confidence, ..
+            } => {
+                write_line(
+                    out,
+                    &ControlOut::Event {
+                        kind,
+                        confidence,
+                        echo: None,
+                    },
+                )?;
             }
             DetectOut::Error(message) => write_line(out, &ControlOut::Error { message })?,
         }

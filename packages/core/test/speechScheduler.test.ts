@@ -170,3 +170,36 @@ test('speech scheduler answer priority aborts active narration', async () => {
 
   assert.deepEqual(spoken, ['narration', 'answer']);
 });
+
+test('speech scheduler whenIdle waits for active and queued speech', async () => {
+  const spoken: string[] = [];
+  const resolvers = new Map<string, () => void>();
+  const scheduler = new SpeechScheduler({
+    isCurrentEpoch: () => true,
+    speak: (turn) => {
+      spoken.push(turn.text);
+      return new Promise<void>((resolve) => {
+        resolvers.set(turn.text, resolve);
+      });
+    },
+  });
+
+  const first = scheduler.enqueue(nt('first'), 1, 'answer');
+  const second = scheduler.enqueue(nt('second'), 1, 'answer');
+  await new Promise((resolve) => setImmediate(resolve));
+
+  let idle = false;
+  const idlePromise = scheduler.whenIdle().then(() => {
+    idle = true;
+  });
+
+  assert.equal(idle, false);
+  resolvers.get('first')!();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(idle, false);
+
+  resolvers.get('second')!();
+  await Promise.all([first, second, idlePromise]);
+  assert.equal(idle, true);
+  assert.deepEqual(spoken, ['first', 'second']);
+});

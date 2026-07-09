@@ -10,7 +10,7 @@ instrument.
 ## Repository (monorepo)
 
 ```
-packages/core/     "voxy" — the TypeScript brain + Ink terminal CLI (headless)
+packages/core/     "Vox" — the TypeScript brain + Ink terminal CLI (headless)
 packages/engine/   "voxd" — the Rust audio engine (duplex, AEC, VAD, turn)
 apps/desktop/      the Tauri desktop app (React UI + thin Rust shell)
 docs/              PLAN.md (phase plan + ledger), ARCHITECTURE.md, pitch, guide
@@ -50,16 +50,16 @@ barge-in bumps it and every stale utterance, event, and LLM call dies passively.
 
 ```bash
 # from the repo root
-npm install                    # installs all workspaces (core + desktop)
-npm run engine:build           # build voxd — needs a Rust toolchain +
+make install                   # installs package-local deps for core + desktop
+make engine                    # build voxd — needs a Rust toolchain +
                                # cmake/meson/ninja/pkg-config
                                # (macOS: brew install cmake meson ninja pkg-config)
 
 # keys — the keychain wizard, or a .env file in packages/core:
 cd packages/core && npx tsx src/index.tsx setup
-#   …or:  cp packages/core/.env.example packages/core/.env   # then fill in keys
+#   …or:  cp .env.example .env   # then fill in keys
 
-npm run vox                    # talk: tap space to talk, tap again to send
+make vox                       # talk: tap space to talk, tap again to send
 ```
 
 The **terminal CLI** lives in `packages/core`; run its subcommands there:
@@ -72,11 +72,12 @@ npm run demo                        # synthetic loop — no deps, keys, or audio
 npx tsx src/index.tsx replay f.jsonl  # narrate a recorded stream-json file
 ```
 
-The **desktop app** lives in `apps/desktop` — driven by its Makefile:
+The **desktop app** lives in `apps/desktop` and is driven from the root
+Makefile:
 
 ```bash
-cd apps/desktop
 make dev        # full stack: Tauri shell + Vite UI + TS core sidecar
+make run        # alias for make dev
 make design     # browser UI studio — pill + hub populated, no Rust/sidecar
 make ui         # overlay pill alone, with a toolbar to drive every state
 ```
@@ -95,7 +96,11 @@ are kept via the preroll ring. Destructive actions pause for a spoken or
 `[y]/[n]` confirmation. Press `l` to toggle handsfree lock, `r` for raw
 reasoning, `q` to quit.
 
-### Config (`packages/core/.env`)
+### Config (`.env`)
+
+Development reads a single root `.env`, discovered from both the CLI and the
+desktop sidecar. Packaged production will use the hosted Vox service for
+inference/user/session management instead of this file.
 
 | Var | Purpose |
 |---|---|
@@ -117,15 +122,16 @@ push-to-talk works, handsfree waits for the download.
 
 ## Tests & build
 
-From the repo root (workspace scripts delegate into `packages/core`):
+From the repo root:
 
 ```bash
-npm run verify        # the full gate: typecheck + lint + tests + engine tests
-npm test              # TS tests only (node:test via tsx)
-npm run engine:test   # Rust tests only (cargo)
-npm run typecheck && npm run lint
-npm run engine:build  # release voxd binary
-npm run build         # emit packages/core/dist/
+make verify      # core gate: typecheck + lint + tests + engine tests
+make test        # TS tests only (node:test via tsx)
+make engine-test # Rust engine tests only (cargo)
+make typecheck
+make lint
+make engine      # release voxd binary
+make build       # build core + desktop frontend
 ```
 
 `docs/PLAN.md §8` lists the live checks only a human can run (echo cancellation

@@ -103,8 +103,12 @@ pub fn spawn_focused_app_watcher(app: tauri::AppHandle) -> watch::Receiver<Optio
 async fn watch_loop(app: tauri::AppHandle, tx: watch::Sender<Option<FocusedApp>>) {
     // Plain words: `Option<bool>` is a three-way flag — None = "haven't asked
     // the OS yet", Some(true/false) = last known answer. We alert the UI only
-    // when the answer flips, which is what "latch" means here.
+    // when the answer flips, which is what "latch" means here. All three grants
+    // are latched so each onboarding row goes green the moment the user grants
+    // it (accessibility via osascript, screen + mic via native preflights).
     let mut accessibility_ok: Option<bool> = None;
+    let mut screen_ok: Option<bool> = None;
+    let mut mic_ok: Option<bool> = None;
 
     let mut ticker = tokio::time::interval(std::time::Duration::from_secs(1));
     // After laptop sleep, don't fire a burst of catch-up polls — one is enough.
@@ -137,20 +141,24 @@ async fn watch_loop(app: tauri::AppHandle, tx: watch::Sender<Option<FocusedApp>>
             }
         };
 
-        // Latched permission signal: emit only when granted-ness flips.
-        // Limitation (for the integrator): this module can only observe the
-        // accessibility grant; `mic`/`screen` ship as `None` = "unknown,
-        // cannot observe yet" — renderers paint them as pending ("…"), never
-        // as denied. TODO(perms): real TCC checks fill these in.
-        if accessibility_ok != Some(ok_now) {
+        // Latched permission signal: emit only when a grant flips. This module
+        // observes all three — accessibility (osascript success above), screen
+        // (cheap preflight), and mic (AVFoundation authorization status). A grant
+        // still `None` means "not asked yet" (mic before its first prompt) —
+        // renderers paint that as pending ("…"), never as denied.
+        let screen_now = crate::permissions::preflight_screen();
+        let mic_now = crate::permissions::preflight_mic();
+        if accessibility_ok != Some(ok_now) || screen_ok != screen_now || mic_ok != mic_now {
             accessibility_ok = Some(ok_now);
+            screen_ok = screen_now;
+            mic_ok = mic_now;
             crate::ipc::emit_all(
                 &app,
                 crate::ipc::EV_PERMS_CHANGED,
                 crate::ipc::PermsChanged {
-                    mic: None,
+                    mic: mic_now,
                     accessibility: ok_now,
-                    screen: None,
+                    screen: screen_now,
                 },
             );
         }

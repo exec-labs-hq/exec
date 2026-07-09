@@ -102,8 +102,8 @@ class FakeEngineClient implements DialogueEngine {
   }
 
   /** Deliver one perception event (speech_start / speech_end / turn_end). */
-  emitEvent(kind: EngineEvent['kind'], confidence?: number): void {
-    for (const cb of this.eventCbs) cb({ kind, confidence });
+  emitEvent(kind: EngineEvent['kind'], confidence?: number, echo?: EngineEvent['echo']): void {
+    for (const cb of this.eventCbs) cb({ kind, confidence, echo });
   }
 
   /** Engine reports the utterance's last sample reached the speakers. */
@@ -314,18 +314,16 @@ test('keypress barge-in while speaking flushes engine, interrupts, opens capture
   assert.equal(orch.state, 'listening');
 });
 
-test('handsfree audio barge-in: sustained speech interrupts, a blip does not', async () => {
+test('handsfree audio barge-in: sustained speech interrupts non-audible work, a blip does not', async () => {
   const engine = new FakeEngineClient();
-  const voice = new DialogueController(engine, fakeSTT(''), chunkTTS(Buffer.from([9])), {
+  const voice = new DialogueController(engine, fakeSTT(''), silentTTS(), {
     bargeInSustainMs: 20,
   });
   const orch = fakeOrch();
   voice.orch = orch;
   await voice.start();
   voice.startLock();
-
-  const speaking = voice.speak('narration in progress');
-  await until(() => engine.plays.length === 1);
+  orch.busy = true;
 
   // blip: speech_end lands inside the sustain window → not a barge-in
   engine.emitEvent('speech_start');
@@ -338,9 +336,114 @@ test('handsfree audio barge-in: sustained speech interrupts, a blip does not', a
   engine.emitEvent('speech_start');
   await sleep(50);
   assert.equal(orch.interrupts, 1);
-  assert.ok(engine.flushes >= 1);
   assert.equal(voice.isListening, true);
+});
+
+test('handsfree rejects playback speech_start without native echo metrics', async () => {
+  const engine = new FakeEngineClient();
+  let sttBytes = -1;
+  const voice = new DialogueController(
+    engine,
+    fakeSTT('after playback', (n) => (sttBytes = n)),
+    chunkTTS(Buffer.from([9])),
+    { playbackBargeInSustainMs: 20, playbackBargeInMinRms: 0.03 },
+  );
+  const orch = fakeOrch();
+  voice.orch = orch;
+  await voice.start();
+  voice.startLock();
+
+  const speaking = voice.speak('narration in progress');
+  await until(() => engine.plays.length === 1);
+  engine.emitFrame(frame(1)); // playback-era mic audio must not seed normal preroll
+
+  engine.emitEvent('speech_start');
+  await sleep(50);
+  assert.equal(orch.interrupts, 0);
+  assert.equal(voice.isListening, false);
+  assert.equal(engine.flushes, 0);
+
+  engine.finishPlay(engine.plays[0].id);
   await speaking;
+
+  engine.emitEvent('speech_start');
+  assert.equal(voice.isListening, true);
+  engine.emitFrame(frame(2));
+  engine.emitEvent('turn_end');
+
+  await until(() => sttBytes !== -1);
+  assert.equal(sttBytes, FRAME_BYTES, 'playback-era echo frame was not replayed into STT');
+});
+
+test('handsfree rejects native-correlated playback echo during playback', async () => {
+  const engine = new FakeEngineClient();
+  const voice = new DialogueController(engine, fakeSTT(''), chunkTTS(Buffer.from([7])), {
+    playbackBargeInSustainMs: 20,
+    playbackBargeInMinRms: 0.03,
+    playbackBargeInMaxEchoCorrelation: 0.65,
+  });
+  const orch = fakeOrch();
+  voice.orch = orch;
+  await voice.start();
+  voice.startLock();
+
+  const speaking = voice.speak('narration in progress');
+  await until(() => engine.plays.length === 1);
+
+  engine.emitEvent('speech_start', undefined, {
+    mic_rms: 0.12,
+    far_rms: 0.1,
+    aec_rms: 0.032,
+    echo_correlation: 0.95,
+  });
+  engine.emitFrame(frame(4)); // would pass the RMS floor without native correlation
+  await sleep(50);
+
+  assert.equal(orch.interrupts, 0);
+  assert.equal(voice.isListening, false);
+  assert.equal(engine.flushes, 0);
+
+  engine.emitEvent('speech_end');
+  engine.finishPlay(engine.plays[0].id);
+  await speaking;
+});
+
+test('handsfree accepts strong sustained user speech over playback', async () => {
+  const engine = new FakeEngineClient();
+  let sttBytes = -1;
+  const voice = new DialogueController(
+    engine,
+    fakeSTT('interrupting user', (n) => (sttBytes = n)),
+    chunkTTS(Buffer.from([8])),
+    { playbackBargeInSustainMs: 20, playbackBargeInMinRms: 0.03 },
+  );
+  const orch = fakeOrch();
+  voice.orch = orch;
+  await voice.start();
+  voice.startLock();
+
+  const speaking = voice.speak('narration in progress');
+  await until(() => engine.plays.length === 1);
+
+  engine.emitEvent('speech_start', undefined, {
+    mic_rms: 0.25,
+    far_rms: 0.04,
+    aec_rms: 0.18,
+    echo_correlation: 0.2,
+  });
+  engine.emitFrame(frame(60)); // strong cleaned mic signal: likely near-field user speech
+  await sleep(50);
+
+  await speaking;
+  assert.equal(orch.interrupts, 1);
+  assert.equal(engine.flushes, 1);
+  assert.equal(voice.isListening, true);
+  assert.equal(orch.state, 'listening');
+
+  engine.emitFrame(frame(61));
+  engine.emitEvent('turn_end');
+  await until(() => sttBytes !== -1);
+  assert.equal(sttBytes, 2 * FRAME_BYTES, 'candidate frame seeded the interrupted turn');
 });
 
 // --- speaking path -------------------------------------------------------------
@@ -413,7 +516,7 @@ test('missing engine degrades to keyboard-only: start never throws, speak is sil
   await voice.start();
 
   assert.equal(voice.micAvailable, false);
-  assert.match(voice.audioError ?? '', /cargo build/);
+  assert.match(voice.audioError ?? '', /make engine/);
   await voice.speak('hello'); // no engine: resolves without playing anything
   assert.equal(engine.plays.length, 0);
 });

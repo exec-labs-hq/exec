@@ -182,7 +182,14 @@ test('engine protocol: control messages roundtrip through the codec', () => {
     { t: 'error', message: 'boom' },
     { t: 'metrics', frames_captured: 3, ring_ms: 80 },
     { t: 'event', kind: 'turn_end', confidence: 0.9 },
-    { t: 'event', kind: 'speech_start' },
+    {
+      t: 'event',
+      kind: 'speech_start',
+      mic_rms: 0.12,
+      far_rms: 0.08,
+      aec_rms: 0.03,
+      echo_correlation: 0.72,
+    },
   ];
   for (const msg of engineMsgs) {
     assert.deepEqual(parseEngineControl(JSON.parse(JSON.stringify(msg))), msg);

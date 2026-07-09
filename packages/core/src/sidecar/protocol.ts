@@ -39,16 +39,32 @@ export interface HelloMsg {
 }
 
 /**
- * `talk_key` — the user tapped the push-to-talk key (⌥Space quick tap).
- * The sidecar must call `DialogueController.onTalkKey()`: first tap opens the
- * mic and starts capture, second tap ends capture and sends the utterance.
+ * `talk_key` — legacy toggle command used by tray/UI buttons. Physical
+ * hotkeys use `ptt_start` / `ptt_stop`.
  */
 export interface TalkKeyMsg {
   t: 'talk_key';
 }
 
 /**
- * `lock_start` — the user held the hotkey into hands-free lock. The sidecar
+ * `ptt_start` — physical push-to-talk key went down. The sidecar must open
+ * capture immediately; if vox is speaking/working this acts as barge-in and
+ * starts capture for the user's interruption.
+ */
+export interface PttStartMsg {
+  t: 'ptt_start';
+}
+
+/**
+ * `ptt_stop` — physical push-to-talk key came up. The sidecar must finalize
+ * the current capture and run the utterance if any speech was transcribed.
+ */
+export interface PttStopMsg {
+  t: 'ptt_stop';
+}
+
+/**
+ * `lock_start` — the user pressed the hands-free chord. The sidecar
  * must call `DialogueController.startLock()`: mic stays open, turns run on
  * VAD/turn-detection until `lock_stop`.
  */
@@ -62,6 +78,30 @@ export interface LockStartMsg {
  */
 export interface LockStopMsg {
   t: 'lock_stop';
+}
+
+/**
+ * `set_practice` — toggle practice mode. While `on`, the sidecar still captures
+ * audio and runs the full FSM (so the onboarding tutorials' waveform + state
+ * edges work), but the dialogue NEVER dispatches the agent turn — no LLM, no
+ * TTS, no tools. The host sets it true for gestures performed inside the
+ * onboarding wizard and false for every normal gesture, so onboarding can teach
+ * the gesture without the agent speaking or acting in the background.
+ */
+export interface SetPracticeMsg {
+  t: 'set_practice';
+  /** true = suppress agent turns; false = normal (agent runs). */
+  on: boolean;
+}
+
+/**
+ * `reset_session` — wipe the session to a clean slate (LLM context, transcript,
+ * history, in-flight turn). The host sends it when the onboarding wizard
+ * finishes so the practice exchange (real text-only turns run on this same
+ * session) never bleeds into the user's real Live session.
+ */
+export interface ResetSessionMsg {
+  t: 'reset_session';
 }
 
 /**
@@ -118,8 +158,12 @@ export interface ShutdownMsg {
 export type HostToSidecar =
   | HelloMsg
   | TalkKeyMsg
+  | PttStartMsg
+  | PttStopMsg
   | LockStartMsg
   | LockStopMsg
+  | SetPracticeMsg
+  | ResetSessionMsg
   | BargeInMsg
   | SendTextMsg
   | InterruptMsg
@@ -270,10 +314,18 @@ export function parseHostToSidecar(value: unknown): HostToSidecar | null {
       return typeof value.v === 'number' ? { t: 'hello', v: value.v } : null;
     case 'talk_key':
       return { t: 'talk_key' };
+    case 'ptt_start':
+      return { t: 'ptt_start' };
+    case 'ptt_stop':
+      return { t: 'ptt_stop' };
     case 'lock_start':
       return { t: 'lock_start' };
     case 'lock_stop':
       return { t: 'lock_stop' };
+    case 'set_practice':
+      return typeof value.on === 'boolean' ? { t: 'set_practice', on: value.on } : null;
+    case 'reset_session':
+      return { t: 'reset_session' };
     case 'barge_in':
       return { t: 'barge_in' };
     case 'send_text':

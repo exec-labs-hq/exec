@@ -24,6 +24,10 @@ const host = process.env.TAURI_DEV_HOST;
 // to that root, i.e. apps/desktop/dist at the repo level.
 export default defineConfig({
   root: 'ui',
+  // Load .env from the app dir (apps/desktop/.env), not the ui/ root — keeps the
+  // dev-only flags file (e.g. VITE_VOX_ENV=local) beside package.json, where
+  // it's expected. Only VITE_-prefixed keys reach the bundle (envPrefix below).
+  envDir: fileURLToPath(new URL('.', import.meta.url)),
   // tailwindcss(): Tailwind v4 has no config file — the vite plugin scans the
   // pages' source for class names and compiles ui/styles/tailwind.css (@theme
   // there promotes tokens.css custom properties into utility names).

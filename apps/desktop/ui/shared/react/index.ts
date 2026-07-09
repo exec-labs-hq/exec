@@ -32,5 +32,6 @@
 export { useCoreEvent } from './use-core-event.js';
 export { useAppState, useAppStateWithPrev } from './use-app-state.js';
 export { usePerms } from './use-perms.js';
+export { useVoiceKeys } from './use-voice-keys.js';
 export { WaveformView, type WaveformViewProps } from './waveform';
 export { useEmitOnceAfterPaint } from './once.js';

@@ -20,8 +20,7 @@ vox/
 │   │   ├── test/          node:test suites
 │   │   ├── scripts/       provision-models, deepgram-smoke
 │   │   ├── package.json   name: "voxy"  ← the package the desktop app spawns
-│   │   ├── node_modules/  ← its deps (see "Why node_modules lives here")
-│   │   └── .env           API keys (git-ignored; loaded from cwd at boot)
+│   │   └── node_modules/  ← its deps (see "Why node_modules lives here")
 │   └── engine/        # "voxd" — the Rust audio engine (one binary)
 │       ├── Cargo.toml     workspace manifest
 │       └── voxd/          the crate: duplex audio, AEC, VAD, turn detection
@@ -30,10 +29,11 @@ vox/
 │   └── desktop/       # the Tauri v2 desktop app (React UI + thin Rust shell)
 │       ├── ui/            React windows: overlay (pill), hub, toast, onboarding
 │       ├── src-tauri/     Rust shell: tray, hotkeys, windows, sidecar bridge
-│       ├── Makefile       dev entry point (make dev / make design / make ui)
+│       ├── package.json   name: "app-native"  ← the desktop package
 │       └── node_modules/  ← its own deps (Tauri + React)
 ├── docs/              # PLAN.md, ARCHITECTURE.md (this file), business-pitch, guide
-├── package.json       # workspace root — no source of its own; delegates scripts
+├── Makefile           # root command surface (make dev / make design / make ui)
+├── .env.example       # development env template; copy to .env locally
 ├── .gitignore
 ├── README.md
 └── CLAUDE.md          # coding conventions (read by tooling; stays at root)
@@ -72,7 +72,7 @@ and file paths at a fixed relative layout. If you move a package, update these:
    `engine:test` pass `--manifest-path ../engine/Cargo.toml`.
 5. **desktop Makefile → core.** `VOX := …/packages/core` (two up, then in).
 
-## Why `node_modules` lives *inside* each package (not just at the root)
+## Why `node_modules` lives inside each package
 
 Every JS package owns its dependencies, and npm installs them next to the
 `package.json` that declares them. There are two JS packages here —
@@ -81,11 +81,10 @@ Every JS package owns its dependencies, and npm installs them next to the
 and not a stray folder; it is the core package's dependency tree.** Deleting it
 breaks the core.
 
-This is an npm **workspace**: the root `package.json` lists the packages under
-`"workspaces"`. Run `npm install` **at the root** and npm hoists shared deps and
-symlinks the packages — you may then also see a `node_modules` at the root. That
-is normal and expected for a workspace. Either way dependencies are derived
-(git-ignored) and restored by `npm install`.
+The repo root is intentionally **not** an npm workspace package. There is no
+root `package.json`; the root `Makefile` runs package commands with
+`npm --prefix ...` so installs stay package-local. Run `make install` at the
+root, not `npm install`, to restore JS dependencies.
 
 ## Derived vs. source (what is safe to delete)
 
@@ -93,20 +92,22 @@ Everything reproducible is git-ignored and can be deleted — it comes back:
 
 | Path | Restore with |
 |---|---|
-| `**/node_modules` | `npm install` |
-| `**/dist` | `npm run build` |
-| `**/target` (Rust) | `cargo build` / `npm run engine:build` |
+| `apps/desktop/node_modules` | `make install` |
+| `packages/core/node_modules` | `make install` |
+| `**/dist` | `make build` |
+| `**/target` (Rust) | `cargo build` / `make engine` |
 | `traces/` | regenerated on every run |
-| `.env` | secret — keep your own copy (`.env.example` is the template) |
+| `.env` | secret — keep your own root copy (`.env.example` is the template) |
 
 Source is everything else.
 
 ## Where to work
 
-- **Core / CLI:** `cd packages/core` → `npm run vox`, `npm test`, `npm run verify`.
-- **Engine:** `npm run engine:build` / `npm run engine:test` (from `packages/core`
-  or the root).
-- **Desktop app:** `cd apps/desktop` → `make dev` (full stack), `make design`
-  (browser UI studio: pill + hub, no Rust/sidecar), `make ui` (overlay only).
-- **From the root**, workspace scripts delegate: `npm run vox`,
-  `npm run typecheck`, `npm run verify`, `npm run app`, `npm run design`.
+- **Core / CLI:** root `make vox`, `make test`, `make verify`; or run npm
+  package scripts from `packages/core`.
+- **Engine:** root `make engine` / `make engine-test`; or run npm package
+  scripts from `packages/core`.
+- **Desktop app:** root `make dev` (full stack), `make design` (browser UI
+  studio: pill + hub, no Rust/sidecar), `make ui` (overlay only).
+- **Dependency install:** root `make install`; do not run `npm install` at the
+  repo root because the root is not an npm package.

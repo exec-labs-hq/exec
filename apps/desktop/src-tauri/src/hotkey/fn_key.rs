@@ -1,21 +1,17 @@
-//! fn (Globe) summon key — a listen-only global watcher for the macOS fn key.
+//! Voice keys — a listen-only global watcher for right Option, right Command,
+//! and Escape.
 //!
-//! Why: the standard ⌥Space accelerator (the global-shortcut plugin) is
-//! swallowed on some machines by other utilities or keyboard layouts — the
-//! original "hotkey does nothing" bug report. The fn (🌐) key is a second,
-//! independent way to summon Vox, and it is unreachable through any shortcut
-//! plugin: fn is a raw modifier FLAG, not a key chord, so it never appears as
-//! a registrable accelerator. The only way to see it is a low-level event tap.
+//! Why: the requested summon key is one physical modifier key. Modifier-only hotkeys
+//! are not registrable through normal accelerator plugins, so the only reliable
+//! way to see right Option going down/up is a low-level event tap.
 //! How it fits: OS modifier-flag stream → this CGEventTap → the press/release
-//! closures main.rs hands us (they drive the SAME hold ceremony / `HoldTracker`
-//! the accelerator uses) → `SidecarBridge`.
+//! closures main.rs hands us → `SidecarBridge`.
 //!
 //! Plain English: this file starts one background thread that quietly watches
-//! for the fn key going down and coming up. It never blocks or eats the key
-//! (listen-only) — it just tells main.rs "fn pressed" / "fn released", and
-//! main.rs runs the exact same tap-vs-hold stopwatch it runs for ⌥Space. The
-//! tap needs macOS Accessibility permission; without it, macOS refuses to
-//! create the tap and we log one line and give up quietly (⌥Space still works).
+//! for right Option being pressed/released, right Option + right Command, and
+//! Escape. It never blocks or eats keys (listen-only); it just tells main.rs
+//! which voice gesture happened. The tap needs macOS Accessibility permission;
+//! without it, macOS refuses to create the tap and we log one line.
 
 // --- macOS implementation ------------------------------------------------------
 
@@ -27,7 +23,7 @@ mod imp {
     use core_foundation::runloop::{kCFRunLoopDefaultMode, CFRunLoop};
     use core_graphics::event::{
         CGEventFlags, CGEventTap, CGEventTapLocation, CGEventTapOptions, CGEventTapPlacement,
-        CGEventType,
+        CGEventType, EventField,
     };
 
     /// How long each runloop slice runs before we loop back and re-enable the
@@ -35,36 +31,56 @@ mod imp {
     /// once a second is a cheap, self-healing backstop (our callback only sets
     /// a flag and calls a closure, so a real timeout is unlikely).
     const RUNLOOP_SLICE: Duration = Duration::from_secs(1);
+    /// macOS virtual keycodes for the physical keys Vox cares about.
+    const ESCAPE_KEYCODE: i64 = 53;
+    const RIGHT_COMMAND_KEYCODE: i64 = 54;
+    const RIGHT_OPTION_KEYCODE: i64 = 61;
 
-    /// Start the fn-key watcher on its own thread. `on_press`/`on_release` are
-    /// invoked on the rising/falling edge of the fn flag — main.rs points them
-    /// at the shared hold ceremony. Never blocks the caller; the thread lives
-    /// for the app's lifetime.
-    pub fn spawn_fn_key_listener<P, R>(on_press: P, on_release: R)
-    where
-        P: Fn() + Send + 'static,
-        R: Fn() + Send + 'static,
+    /// Start the voice-key watcher on its own thread. `on_keys(right_option,
+    /// right_command)` fires on every change to either voice modifier with their
+    /// current held-state — the onboarding wizard uses it to light each keycap as
+    /// it's physically pressed (one by one). It carries no gesture meaning.
+    pub fn spawn_fn_key_listener<PD, PU, HF, ES, KC>(
+        on_ptt_down: PD,
+        on_ptt_up: PU,
+        on_handsfree: HF,
+        on_escape: ES,
+        on_keys: KC,
+    ) where
+        PD: Fn() + Send + 'static,
+        PU: Fn() + Send + 'static,
+        HF: Fn() + Send + 'static,
+        ES: Fn() + Send + 'static,
+        KC: Fn(bool, bool) + Send + 'static,
     {
         std::thread::Builder::new()
-            .name("fn-key-tap".into())
-            .spawn(move || run_tap(on_press, on_release))
-            .expect("spawn fn-key tap thread");
+            .name("vox-voice-key-tap".into())
+            .spawn(move || run_tap(on_ptt_down, on_ptt_up, on_handsfree, on_escape, on_keys))
+            .expect("spawn voice-key tap thread");
     }
 
     /// The thread body: build the tap, wire it to this thread's runloop, and
     /// pump the runloop forever. Returns early (thread ends) if macOS refuses
     /// the tap — almost always missing Accessibility permission.
-    fn run_tap<P, R>(on_press: P, on_release: R)
-    where
-        P: Fn() + Send + 'static,
-        R: Fn() + Send + 'static,
+    fn run_tap<PD, PU, HF, ES, KC>(
+        on_ptt_down: PD,
+        on_ptt_up: PU,
+        on_handsfree: HF,
+        on_escape: ES,
+        on_keys: KC,
+    ) where
+        PD: Fn() + Send + 'static,
+        PU: Fn() + Send + 'static,
+        HF: Fn() + Send + 'static,
+        ES: Fn() + Send + 'static,
+        KC: Fn(bool, bool) + Send + 'static,
     {
-        // Debounce the fn FLAG into press/release edges. FlagsChanged fires on
-        // every modifier change, so we compare against the last known fn state
-        // and only fire a closure when fn itself flipped. `Cell` gives the
-        // `Fn` callback interior mutability (it runs single-threaded on this
-        // runloop, so no lock is needed).
-        let fn_was_down = Cell::new(false);
+        // Debounce the physical modifiers into semantic voice gestures. The
+        // callback runs on this runloop only, so `Cell` is enough.
+        let right_option_was_down = Cell::new(false);
+        let right_command_was_down = Cell::new(false);
+        let ptt_started_this_chord = Cell::new(false);
+        let handsfree_sent_this_chord = Cell::new(false);
         let callback = move |_proxy, etype, event: &core_graphics::event::CGEvent| {
             // macOS tells us out-of-band when it disabled the tap; the outer
             // loop re-enables it, so here we just pass the notification through.
@@ -74,15 +90,59 @@ mod imp {
             ) {
                 return None;
             }
-            let fn_down = event
-                .get_flags()
-                .contains(CGEventFlags::CGEventFlagSecondaryFn);
-            if fn_down && !fn_was_down.get() {
-                fn_was_down.set(true);
-                on_press();
-            } else if !fn_down && fn_was_down.get() {
-                fn_was_down.set(false);
-                on_release();
+            let keycode = event.get_integer_value_field(EventField::KEYBOARD_EVENT_KEYCODE);
+            if matches!(etype, CGEventType::KeyDown) && keycode == ESCAPE_KEYCODE {
+                on_escape();
+                return None;
+            }
+            if !matches!(etype, CGEventType::FlagsChanged) {
+                return None;
+            }
+            let flags = event.get_flags();
+            let option_flag = flags.contains(CGEventFlags::CGEventFlagAlternate);
+            let command_flag = flags.contains(CGEventFlags::CGEventFlagCommand);
+            match keycode {
+                RIGHT_OPTION_KEYCODE => {
+                    if option_flag && !right_option_was_down.get() {
+                        right_option_was_down.set(true);
+                        if right_command_was_down.get() {
+                            handsfree_sent_this_chord.set(true);
+                            on_handsfree();
+                        } else {
+                            ptt_started_this_chord.set(true);
+                            on_ptt_down();
+                        }
+                    } else if right_option_was_down.get() && !option_flag {
+                        right_option_was_down.set(false);
+                        if ptt_started_this_chord.get() && !handsfree_sent_this_chord.get() {
+                            on_ptt_up();
+                        }
+                        if !right_command_was_down.get() {
+                            ptt_started_this_chord.set(false);
+                            handsfree_sent_this_chord.set(false);
+                        }
+                    }
+                    // Mirror the two keys' held-state to the UI (onboarding keycaps).
+                    on_keys(right_option_was_down.get(), right_command_was_down.get());
+                }
+                RIGHT_COMMAND_KEYCODE => {
+                    if command_flag && !right_command_was_down.get() {
+                        right_command_was_down.set(true);
+                        if right_option_was_down.get() && !handsfree_sent_this_chord.get() {
+                            handsfree_sent_this_chord.set(true);
+                            on_handsfree();
+                        }
+                    } else if right_command_was_down.get() && !command_flag {
+                        right_command_was_down.set(false);
+                        if !right_option_was_down.get() {
+                            ptt_started_this_chord.set(false);
+                            handsfree_sent_this_chord.set(false);
+                        }
+                    }
+                    // Mirror the two keys' held-state to the UI (onboarding keycaps).
+                    on_keys(right_option_was_down.get(), right_command_was_down.get());
+                }
+                _ => {}
             }
             None // listen-only: never swallow or rewrite the event
         };
@@ -93,14 +153,14 @@ mod imp {
             CGEventTapLocation::HID,
             CGEventTapPlacement::HeadInsertEventTap,
             CGEventTapOptions::ListenOnly,
-            vec![CGEventType::FlagsChanged],
+            vec![CGEventType::FlagsChanged, CGEventType::KeyDown],
             callback,
         ) {
             Ok(tap) => tap,
             Err(()) => {
                 eprintln!(
-                    "[hotkey] fn-key tap not created (grant Accessibility to enable the \
-                     fn/🌐 summon key); ⌥Space is unaffected"
+                    "[hotkey] voice-key tap not created (grant Accessibility to enable \
+                     right Option / right Command / Escape voice keys)"
                 );
                 return;
             }
@@ -109,7 +169,7 @@ mod imp {
         let source = match tap.mach_port.create_runloop_source(0) {
             Ok(s) => s,
             Err(()) => {
-                eprintln!("[hotkey] fn-key runloop source failed; fn summon disabled");
+                eprintln!("[hotkey] voice-key runloop source failed; voice keys disabled");
                 return;
             }
         };
@@ -120,7 +180,7 @@ mod imp {
             runloop.add_source(&source, kCFRunLoopDefaultMode);
         }
         tap.enable();
-        eprintln!("[hotkey] fn (🌐) summon key active");
+        eprintln!("[hotkey] voice keys active: hold right Option = PTT, right Option + right Command = hands-free, Escape = end");
         loop {
             // Re-enable each slice: harmless when already enabled, and the
             // self-heal if macOS ever disabled the tap after a slow callback.
@@ -136,14 +196,22 @@ mod imp {
 pub use imp::spawn_fn_key_listener;
 
 // --- non-macOS stub ------------------------------------------------------------
-// The fn/Globe key is a macOS concept; elsewhere the accelerator is the only
-// summon source. The signature matches so main.rs wires it unconditionally.
+// The raw modifier watcher is macOS-only today. The signature matches so
+// main.rs wires it unconditionally.
 
-/// No-op on non-macOS: there is no fn key to watch.
+/// No-op on non-macOS: there is no raw right Option watcher yet.
 #[cfg(not(target_os = "macos"))]
-pub fn spawn_fn_key_listener<P, R>(_on_press: P, _on_release: R)
-where
-    P: Fn() + Send + 'static,
-    R: Fn() + Send + 'static,
+pub fn spawn_fn_key_listener<PD, PU, HF, ES, KC>(
+    _on_ptt_down: PD,
+    _on_ptt_up: PU,
+    _on_handsfree: HF,
+    _on_escape: ES,
+    _on_keys: KC,
+) where
+    PD: Fn() + Send + 'static,
+    PU: Fn() + Send + 'static,
+    HF: Fn() + Send + 'static,
+    ES: Fn() + Send + 'static,
+    KC: Fn(bool, bool) + Send + 'static,
 {
 }

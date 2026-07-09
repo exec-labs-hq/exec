@@ -40,10 +40,10 @@ type Item = TurnItem | ToolItem;
 
 /** Reducer state. openUser/openAgent hold the KEY of the still-streaming turn
  * (null once committed) — turn lifecycle is driven purely by event order,
- * exactly like the pill. The sidecar emits no stt:final, so a user turn is
- * committed by the agent's RESPONSE (its first token, or a tool step), not by
- * a final transcript event: a partial opens/rewrites a user turn, and the
- * agent acting closes+commits it. */
+ * exactly like the pill. A partial opens/rewrites the user turn; stt:final
+ * commits it AND closes the open agent turn so the next reply starts a fresh
+ * row. The agent's first token (or a tool step) also commits a still-open user
+ * turn, as a fallback for any path that produced no final. */
 interface TranscriptState {
   items: Item[];
   openUser: number | null;
@@ -88,12 +88,21 @@ function reduce(s: TranscriptState, a: Action): TranscriptState {
       return { ...s, openAgent: null, openUser: s.next, next: s.next + 1, items: [...s.items, item] };
     }
     case 'stt_final': {
-      // Committed — next partial starts a fresh row.
+      // A finalized utterance closes any open agent turn (so the NEXT reply's
+      // tokens start a fresh agent row, not append to the last one) and commits
+      // the user row. Short utterances arrive as final-only with no prior
+      // partial, so this branch must reset openAgent just like stt_partial does
+      // — otherwise every reply concatenates into the first agent bubble.
       if (s.openUser !== null) {
-        return { ...s, openUser: null, items: withTurnText(s.items, s.openUser, a.text, true) };
+        return {
+          ...s,
+          openUser: null,
+          openAgent: null,
+          items: withTurnText(s.items, s.openUser, a.text, true),
+        };
       }
       const item: Item = { kind: 'turn', key: s.next, who: 'user', text: a.text, final: true };
-      return { ...s, next: s.next + 1, items: [...s.items, item] };
+      return { ...s, openAgent: null, next: s.next + 1, items: [...s.items, item] };
     }
     case 'token': {
       // The agent responding commits the user's turn (no stt:final does it).
@@ -207,6 +216,11 @@ export function SessionView({ sessionId }: { sessionId: string | null }): React.
   useEffect(() => {
     dispatch({ type: 'reset' });
   }, [sessionId]);
+
+  // Onboarding finished → drop the practice exchange this pane accumulated while
+  // hidden. The session id is unchanged (one process = one session), so the
+  // sessionId effect above can't catch it; the core clears itself in lockstep.
+  useCoreEvent('session:reset', () => dispatch({ type: 'reset' }));
 
   // The transcript is a pure event mirror — same subscriptions as the pill,
   // which is exactly what makes Flow F's zero-interruption handoff free (§9).

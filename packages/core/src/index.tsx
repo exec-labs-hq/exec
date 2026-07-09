@@ -13,7 +13,7 @@
  */
 
 import React from 'react';
-import { loadDotenv } from './env.js';
+import { loadRepoDotenv } from './env.js';
 import {
   applyEnv,
   loadConfig,
@@ -300,6 +300,9 @@ async function cmdVoice(cfg: VoxConfig): Promise<void> {
     const voice = new DialogueController(engine, stt, tts, {
       playFormat,
       prerollMs: cfg.lockPrerollMs,
+      playbackBargeInSustainMs: cfg.playbackBargeInSustainMs,
+      playbackBargeInMinRms: cfg.playbackBargeInMinRms,
+      playbackBargeInMaxEchoCorrelation: cfg.playbackBargeInMaxEchoCorrelation,
     });
     await voice.start(); // never throws — degrades to keyboard-only mode
     if (!voice.micAvailable) {
@@ -308,7 +311,7 @@ async function cmdVoice(cfg: VoxConfig): Promise<void> {
       process.stdout.write(
         `\n⚠ voice engine unavailable — ${voice.audioError ?? 'unknown error'}\n` +
           '  Vox continues in keyboard-only mode (no mic, no speech).\n' +
-          '  Build the engine with: cd engine && cargo build --release\n\n',
+          '  Build the engine with: make engine from the repo root\n\n',
       );
       await new Promise((resolve) => setTimeout(resolve, 1500)); // let it be read
     }
@@ -355,7 +358,7 @@ async function cmdDoctor(cfg: VoxConfig): Promise<void> {
 
 // --- main -----------------------------------------------------------------
 async function main(): Promise<void> {
-  loadDotenv();
+  loadRepoDotenv();
   const cfg = loadConfig(); // defaults ← ~/.vox/config.json
   applyEnv(cfg); // env overlays
   const { cmd, rest } = parseArgs(process.argv.slice(2), cfg); // flags win

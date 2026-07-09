@@ -22,7 +22,7 @@ export type SessionState =
   | 'background'
   | 'error';
 
-/** Which summon gesture started the session: tap-toggle vs held ≥400 ms. */
+/** Which summon gesture started the session: push-to-talk vs hands-free. */
 export type Mode = 'push_to_talk' | 'hands_free';
 
 /** Tool step lifecycle shown in the overlay's amber tool rows. */
@@ -59,6 +59,12 @@ export const EVENTS = {
   error: 'error',
   /** macOS permission snapshot changed; onboarding + hub re-render ladders. */
   permsChanged: 'perms:changed',
+  /** Voice modifier keys' held-state; emitted only while onboarding is visible
+   * so the wizard lights each keycap as it's physically pressed (one by one). */
+  voiceKeys: 'voicekeys:changed',
+  /** Wipe accumulated conversation views (empty payload). Fired when onboarding
+   * finishes so the hub's event-mirror transcript drops the practice exchange. */
+  sessionReset: 'session:reset',
   /** Hub finished mounting a session — only now may the pill collapse.
    * Emitted exactly once per page lifetime; the Rust side latches it. */
   hubReady: 'hub:ready',
@@ -77,7 +83,7 @@ export const EVENTS = {
 /** Snapshot broadcast on every FSM transition (mirrors Rust `AppState`). */
 export interface StateChangedPayload {
   state: SessionState;
-  /** null while the 400 ms tap-vs-hold window is still undecided, or when idle. */
+  /** null while idle. */
   mode: Mode | null;
   session_id: string | null;
 }
@@ -144,6 +150,13 @@ export interface PermsChangedPayload {
   screen: boolean | null;
 }
 
+/** Live held-state of the two voice modifier keys (mirrors Rust `VoiceKeys`).
+ * Onboarding-only: lights each keycap as it's physically pressed, one by one. */
+export interface VoiceKeysPayload {
+  right_option: boolean;
+  right_command: boolean;
+}
+
 /** Route the hub should show: 'live', a static PAGES key ('skills' | 'voice'
  * | 'perms' | 'settings' | 'profile'), or 'session:<id>'. */
 export interface HubNavigatePayload {
@@ -176,6 +189,8 @@ export interface EventPayloadMap {
   'tts:flushed': EmptyPayload;
   error: ErrorPayload;
   'perms:changed': PermsChangedPayload;
+  'voicekeys:changed': VoiceKeysPayload;
+  'session:reset': EmptyPayload;
   'hub:ready': EmptyPayload;
   'hub:navigate': HubNavigatePayload;
   'session:list_updated': EmptyPayload;

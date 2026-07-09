@@ -12,7 +12,7 @@
  */
 
 import { createInterface } from 'node:readline';
-import { loadDotenv } from '../env.js';
+import { loadRepoDotenv } from '../env.js';
 import {
   applyEnv,
   loadConfig,
@@ -167,11 +167,28 @@ function dispatch(r: Runtime, msg: HostToSidecar): void {
     case 'talk_key':
       r.voice.onTalkKey();
       break;
+    case 'ptt_start':
+      r.voice.startPushToTalk();
+      break;
+    case 'ptt_stop':
+      r.voice.stopPushToTalk();
+      break;
     case 'lock_start':
       r.voice.startLock();
       break;
     case 'lock_stop':
       r.voice.stopLock();
+      break;
+    case 'set_practice':
+      // Onboarding text-only demo: mute this controller's voice AND drop tools
+      // on the session — the agent still runs and replies in text, but plays no
+      // audio and takes no actions.
+      r.voice.setPractice(msg.on);
+      r.session.setPractice(msg.on);
+      break;
+    case 'reset_session':
+      // Onboarding finished: wipe the practice exchange so the real session is pristine.
+      r.session.reset();
       break;
     case 'barge_in':
       r.voice.bargeIn();
@@ -393,7 +410,7 @@ function forwardEventToHost(event: CanonicalEvent): void {
  * the session unusable are fatal.
  */
 async function boot(): Promise<Runtime> {
-  loadDotenv();
+  loadRepoDotenv();
   const base = applyEnv(loadConfig()); // defaults ← ~/.vox/config.json ← env
   base.voice = true;
   await loadSecretsIntoEnv();
@@ -433,6 +450,9 @@ async function boot(): Promise<Runtime> {
   const voice = new DialogueController(engine, stt, tts, {
     playFormat,
     prerollMs: cfg.lockPrerollMs,
+    playbackBargeInSustainMs: cfg.playbackBargeInSustainMs,
+    playbackBargeInMinRms: cfg.playbackBargeInMinRms,
+    playbackBargeInMaxEchoCorrelation: cfg.playbackBargeInMaxEchoCorrelation,
   });
   await voice.start(); // never throws — degrades to keyboard-only mode
   if (!voice.micAvailable) {

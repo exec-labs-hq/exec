@@ -1,45 +1,69 @@
 /**
  * classnames.ts — the onboarding window's shared Tailwind class strings.
- * Why: the four step panels, three step titles, two tutorial cards, three
- * keycaps and six buttons must stay visually identical; inlining the same long
- * utility string in five files invites drift, so each old onboarding.css rule
- * that more than one component wore lives here exactly once (values ported
- * verbatim — this was a port, not a redesign).
- * How it fits: Wizard.tsx + steps/*.tsx import these and append their
- * per-state modifiers; onboarding.css keeps only what utilities can't express
- * (html/body shell, the step-in keyframes, the lock-ring pseudo-elements).
+ * Why: the four step panels must stay visually identical — same centered
+ * column, same title/lead rhythm, same card and button silhouettes. Inlining
+ * the long utility strings in five files invites drift, so every string worn by
+ * more than one step lives here exactly once.
+ * How it fits: Wizard.tsx + steps/*.tsx import these and append per-state
+ * modifiers; onboarding.css keeps only what utilities can't express (the page
+ * shell and the step-in keyframes).
  */
 
 /**
- * One wizard step panel. Inactive panels stay mounted but display:none — their
- * in-progress view state (deferred screen row, the "you did it" check) must
- * survive Back/Next. The active panel becomes the centered flex column and
- * replays the entry animation via `step-in` (animation shorthand + keyframes
- * kept in onboarding.css — @keyframes don't port to utilities).
+ * One wizard step panel. Inactive panels stay mounted but display:none so their
+ * in-progress view state (a granted-permission row, a latched "you did it")
+ * survives Back/Next. The active panel becomes ONE centered column — every step
+ * shares this exact alignment so nothing shifts between steps — and replays the
+ * entry animation via `step-in` (@keyframes live in onboarding.css).
  */
 export function stepClass(active: boolean): string {
-  return active ? 'flex flex-1 min-h-0 flex-col justify-center gap-4 step-in' : 'hidden';
+  return active
+    ? 'flex flex-1 min-h-0 flex-col items-center justify-center gap-6 text-center step-in'
+    : 'hidden';
 }
 
-/** Step heading — the display face at conversational size (26px); the hero on
- * step 1 is the only place it goes bigger. */
-export const STEP_TITLE = 'm-0 font-display text-[26px] font-normal';
+/** Step heading — display face at conversational size (26px). The hero on step
+ * 1 is the only place it goes bigger. */
+export const STEP_TITLE = 'm-0 font-display text-[26px] font-normal leading-tight';
 
-/** Tutorial card (steps 3–4): hairline border + panel shadow makes the
- * translucent surface read as glass on busy wallpaper. */
+/** The one-line lead under a title; 46ch keeps it a comfortable measure, and
+ * text-balance evens the wrap so no word gets orphaned onto its own line. */
+export const STEP_LEAD = 'm-0 max-w-[46ch] text-balance text-text-dim type-caption';
+
+/** Interactive "stage" card (the two tutorials): a fixed-width glass panel so
+ * the keycaps / waveform / conversation panel sit in a stable frame that never
+ * reflows as text streams. Wider than the other steps to give the transcript a
+ * comfortable measure. */
 export const CARD =
-  'flex flex-col items-center gap-4.5 rounded-card border border-stroke p-6 ' +
-  'text-center shadow-panel';
+  'flex w-full max-w-[480px] flex-col items-center gap-4 rounded-card border border-stroke ' +
+  'p-6 text-center shadow-panel';
 
-/** Inline keycap (⌥Space) — mono face at 0.9em inside a hairline 6px chip. */
+/** The conversation panel inside a tutorial card: an inset, fixed-height,
+ * scrollable box holding the live transcript + AI reply. The faint inset + top
+ * hairline set it apart from the centered header, so the left/right chat bubbles
+ * read as deliberate. Fixed height range → the card never grows as text streams. */
+export const CONVO_PANEL =
+  'w-full flex flex-col gap-2 min-h-[96px] max-h-[180px] overflow-y-auto ' +
+  'rounded-xl border border-stroke bg-black/10 p-3 text-left';
+
+/** One chat bubble. `BUBBLE_USER` (right, periwinkle tint) = what you said;
+ * `BUBBLE_VOX` (left, neutral surface) = Vox's reply. Full strings, no interp. */
+const BUBBLE = 'max-w-[82%] rounded-2xl px-3 py-1.5 type-caption leading-snug text-text-primary';
+export const BUBBLE_USER = `${BUBBLE} bg-accent-agent/15 rounded-br-md`;
+export const BUBBLE_VOX = `${BUBBLE} border border-stroke bg-white/5 rounded-bl-md`;
+
+/** Empty-state hint filling the conversation panel before the first utterance. */
+export const CONVO_HINT =
+  'flex flex-1 items-center justify-center text-center type-caption text-text-dim';
+
+/** Inline keycap — mono face at 0.9em inside a hairline 6px chip (used in prose;
+ * the big lit keycaps in the tutorials are the KeyCue component). */
 export const KBD = 'rounded-md border border-stroke px-1.5 py-px font-mono text-[0.9em]';
 
 /**
- * Capsule button — same silhouette family as the pill (the old rule's
- * border-radius:999px ≈ rounded-full). Hover dims, disabled dims harder; both
- * ride --dur-fade so reduced-motion zeroes them with everything else.
- * Preflight already gives buttons font:inherit + transparent background; the
- * explicit repeats keep the old rule's contract visible at the call sites.
+ * Capsule button — same silhouette family as the pill (border-radius ≈ full).
+ * Hover dims, disabled dims harder; both ride --dur-fade so reduced-motion
+ * zeroes them with everything else.
  */
 export const BTN =
   'cursor-pointer appearance-none rounded-full border border-stroke bg-transparent ' +

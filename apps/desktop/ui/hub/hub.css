@@ -2,7 +2,7 @@
  * hub.css — the hub window's KEPT rules after the Tailwind port. Everything
  * static (layout, spacing, color, borders, shadows, typography) now rides
  * utility classNames inside main.tsx and its components (Sidebar/SessionView/
- * Composer/Pages); this file keeps only what utilities cannot express: the
+ * Pages); this file keeps only what utilities cannot express: the
  * window shell (html/body/#drag-strip/#root live in index.html, outside
  * React), the [hidden] attribute guard, the live-breathe @keyframes, and the
  * window's #alerts button skin for the shared ApprovalGate (styled per window,
@@ -93,8 +93,8 @@ body {
 
 /* Hub-only extension of the shared gate card: the card carries mt-2 for both
    windows (the overlay had only a top margin), and this adds the bottom gap
-   the hub always had above the composer's border. Keys on the `hitl` class
-   the component keeps for exactly this hook. */
+   so the gate never sits flush against the content pane's edge. Keys on the
+   `hitl` class the component keeps for exactly this hook. */
 #alerts .hitl {
   margin-bottom: 8px;
 }

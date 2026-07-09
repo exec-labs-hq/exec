@@ -1,9 +1,9 @@
-import { loadDotenv } from '../src/env.js';
+import { loadRepoDotenv } from '../src/env.js';
 import { SAMPLE_RATE } from '../src/protocol/engine.js';
 import { request } from 'node:https';
 import { randomBytes } from 'node:crypto';
 
-loadDotenv('.env');
+loadRepoDotenv();
 
 const apiKey = process.env.DEEPGRAM_API_KEY;
 if (!apiKey) {

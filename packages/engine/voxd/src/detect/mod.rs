@@ -26,7 +26,9 @@ pub mod features;
 pub mod silero;
 pub mod smart_turn;
 
-use crate::protocol::{encode_control_out, encode_mic_frame, ConfigPatch, ControlOut, EventKind};
+use crate::protocol::{
+    encode_control_out, encode_mic_frame, ConfigPatch, ControlOut, EchoMetrics, EventKind,
+};
 use silero::{SileroVad, VadTransition};
 use smart_turn::{SmartTurn, SmartTurnModel, TurnEnd};
 use std::collections::VecDeque;
@@ -120,6 +122,21 @@ pub struct ModelPaths {
     pub smart_turn: Option<String>,
 }
 
+/// One 20 ms AEC-cleaned frame plus optional native echo metrics from the
+/// capture pump. Replay paths use the `From<Vec<i16>>` fallback with no
+/// playback reference, keeping fixture behavior stable.
+#[derive(Debug, Clone)]
+pub struct CaptureFrame {
+    pub pcm: Vec<i16>,
+    pub echo: Option<EchoMetrics>,
+}
+
+impl From<Vec<i16>> for CaptureFrame {
+    fn from(pcm: Vec<i16>) -> Self {
+        Self { pcm, echo: None }
+    }
+}
+
 /// Resolve model paths from `VOX_SILERO_MODEL` / `VOX_SMART_TURN_MODEL`,
 /// falling back to `~/.vox/models/<name>` when those files exist.
 pub fn model_paths_from_env() -> ModelPaths {
@@ -170,6 +187,8 @@ pub enum DetectOut {
         kind: EventKind,
         /// Model confidence for semantic turn ends; None otherwise.
         confidence: Option<f64>,
+        /// Acoustic metrics for the frame that produced this event.
+        echo: Option<EchoMetrics>,
     },
     /// A problem worth telling the core about (model load/inference failure).
     Error(String),
@@ -278,7 +297,8 @@ impl Detector {
     /// Process one 20 ms frame (320 s16 samples). Appends, in order: VAD
     /// events, turn events, then the shipping decision for this frame
     /// (which at `speech_start` includes the whole pre-roll, oldest first).
-    pub fn process_frame(&mut self, pcm: &[i16], outs: &mut Vec<DetectOut>) {
+    pub fn process_frame(&mut self, frame: &CaptureFrame, outs: &mut Vec<DetectOut>) {
+        let pcm = frame.pcm.as_slice();
         // 1. Voice activity. An inference failure disables the VAD for the
         //    session (it will not heal by retrying) — frames keep flowing.
         let mut transitions: Vec<VadTransition> = Vec::new();
@@ -298,6 +318,7 @@ impl Detector {
                     outs.push(DetectOut::Event {
                         kind: EventKind::SpeechStart,
                         confidence: None,
+                        echo: frame.echo,
                     });
                     self.turn.on_speech_start();
                     self.tail_frames_left = 0;
@@ -313,6 +334,7 @@ impl Detector {
                     outs.push(DetectOut::Event {
                         kind: EventKind::SpeechEnd,
                         confidence: None,
+                        echo: frame.echo,
                     });
                     // Gate stays open a tail's worth past the event so a
                     // trailing soft consonant is not cut off mid-frame.
@@ -334,6 +356,7 @@ impl Detector {
                     TurnEnd::Semantic(p) => Some(p),
                     TurnEnd::Fallback => None,
                 },
+                echo: frame.echo,
             });
         }
 
@@ -379,7 +402,7 @@ impl Detector {
 /// handed to the stdout writer via `out_tx`. Exits when the frame channel
 /// disconnects (capture pump gone = engine shutting down).
 pub fn run_detector(
-    frame_rx: Receiver<Vec<i16>>,
+    frame_rx: Receiver<CaptureFrame>,
     cfg_rx: Receiver<ConfigPatch>,
     out_tx: Sender<Vec<u8>>,
 ) {
@@ -415,9 +438,15 @@ fn send_outs(out_tx: &Sender<Vec<u8>>, outs: &mut Vec<DetectOut>) -> bool {
     for out in outs.drain(..) {
         let bytes = match out {
             DetectOut::Frame(pcm) => encode_mic_frame(&pcm),
-            DetectOut::Event { kind, confidence } => {
-                encode_control_out(&ControlOut::Event { kind, confidence })
-            }
+            DetectOut::Event {
+                kind,
+                confidence,
+                echo,
+            } => encode_control_out(&ControlOut::Event {
+                kind,
+                confidence,
+                echo,
+            }),
             DetectOut::Error(message) => encode_control_out(&ControlOut::Error { message }),
         };
         if out_tx.send(bytes).is_err() {
@@ -496,7 +525,7 @@ mod tests {
         let mut all = Vec::new();
         let mut outs = Vec::new();
         for (i, frame) in frames(audio).enumerate() {
-            det.process_frame(frame, &mut outs);
+            det.process_frame(&CaptureFrame::from(frame.to_vec()), &mut outs);
             for o in outs.drain(..) {
                 all.push((i, o));
             }
@@ -507,7 +536,9 @@ mod tests {
     fn events(all: &[(usize, DetectOut)]) -> Vec<(usize, EventKind, Option<f64>)> {
         all.iter()
             .filter_map(|(i, o)| match o {
-                DetectOut::Event { kind, confidence } => Some((*i, *kind, *confidence)),
+                DetectOut::Event {
+                    kind, confidence, ..
+                } => Some((*i, *kind, *confidence)),
                 _ => None,
             })
             .collect()

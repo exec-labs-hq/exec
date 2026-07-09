@@ -299,7 +299,7 @@ fn run_engine(loopback: bool) -> i32 {
     // core (all frames, or gated around speech when config says so).
     // Config patches reach it on a side channel so model loads and
     // threshold changes never block this control loop.
-    let (det_frame_tx, det_frame_rx) = mpsc::channel::<Vec<i16>>();
+    let (det_frame_tx, det_frame_rx) = mpsc::channel::<detect::CaptureFrame>();
     let (det_cfg_tx, det_cfg_rx) = mpsc::channel::<protocol::ConfigPatch>();
     let detector = {
         let out_tx = out_tx.clone();

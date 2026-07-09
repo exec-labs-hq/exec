@@ -6,14 +6,13 @@
  * events the pill does — the streaming ones (agent:token, stt:partial,
  * agent:tool, inside SessionView) AND the two blocking ones
  * (agent:approval_needed, error — the #alerts strip below). The blocking pair
- * is mandatory here: while the hub is visible the core suppresses the pill
- * (main.rs apply_overlay_for_state early-returns), so this window is the ONLY
- * visible consumer — an unrendered gate parks the core on its approval
- * oneshot forever. Expanding a session (Flow F) therefore needs no data
- * handoff and never interrupts audio.
+ * is mandatory here because the Hub is a full control surface too; an
+ * unrendered gate can park the core on its approval oneshot forever.
+ * Expanding a session therefore needs no data handoff and never interrupts
+ * audio.
  * How it fits: core events → shared react hooks → HubApp state → components;
- * user intents → ipc wrappers; first painted frame → emitHubReady() → core
- * collapses the pill.
+ * user intents → ipc wrappers; first painted frame → emitHubReady() for any
+ * future synchronization.
  * Perf: streaming transcript events are subscribed INSIDE SessionView and
  * audio:level inside WaveformView, so this root only re-renders on the
  * low-frequency events (state:changed, perms:changed, hub:navigate).
@@ -32,7 +31,6 @@ import { useCoreEvent, useEmitOnceAfterPaint, usePerms } from '../shared/react/i
 import { ApprovalGate } from '../overlay/faces/ApprovalGate';
 import { Sidebar } from './Sidebar';
 import { SessionView } from './SessionView';
-import { Composer } from './Composer';
 import { PAGES, PermsPage, PlaceholderPage } from './Pages';
 
 // History note: turns live in the TS core sidecar (vox VoxSession), which
@@ -62,20 +60,17 @@ const LIVE_STATES: ReadonlySet<SessionState> = new Set([
 function HubApp(): React.JSX.Element {
   /** Which pane the user is looking at ('live' or a PAGES key). */
   const [route, setRoute] = useState('live');
-  /** Latest FSM state (live-card accent + composer's typing gate). */
+  /** Latest FSM state (live-card accent). */
   const [sessState, setSessState] = useState<SessionState>('idle');
   /** Session id while LIVE_STATES holds — shows/hides the sidebar live card. */
   const [liveCardId, setLiveCardId] = useState<string | null>(null);
-  /** The live session as last broadcast; null between sessions. Cleared only
-   * on idle/error (a backgrounded session keeps the composer attached). */
-  const [liveSessionId, setLiveSessionId] = useState<string | null>(null);
   /** What the transcript points at; never reset to null mid-run, so an ended
    * session stays readable until the next one starts. */
   const [viewSessionId, setViewSessionId] = useState<string | null>(null);
   /** Sessions witnessed on the event stream (id → first-seen ts, kept stable). */
   const [sessions, setSessions] = useState<ReadonlyMap<string, number>>(() => new Map());
-  // Ref mirror of liveSessionId: the event handler must compare against the
-  // value it is about to replace without depending on render timing.
+  // Tracks the live session id across events so the handler can detect a NEW
+  // session (and re-point the transcript) without depending on render timing.
   const liveIdRef = useRef<string | null>(null);
   /** Permission snapshot held at window scope (not inside the perms page):
    * events that arrive while another page shows must not be lost. */
@@ -100,10 +95,10 @@ function HubApp(): React.JSX.Element {
     });
   }, []);
 
-  // CRITICAL (Flow F handshake): the core shows this window FIRST and
-  // collapses the pill only after this ack (main.rs once_any(EV_HUB_READY)) —
-  // the zero-audio-gap rule: at no frame is neither face visible. The hook's
-  // double-rAF paint fence + ref latch = "after first paint, exactly once".
+  // Mount signal for future Hub synchronization. Voice pill visibility is
+  // independent of Hub visibility, so this no longer drives pill collapse.
+  // The hook's double-rAF paint fence + ref latch = "after first paint,
+  // exactly once".
   useEmitOnceAfterPaint(() => void emitHubReady());
 
   /** Swap the content pane. `target`: 'live' | 'session:<id>' | a PAGES key.
@@ -137,11 +132,9 @@ function HubApp(): React.JSX.Element {
     if (live && p.session_id !== liveIdRef.current) {
       // New session started while the hub is up: point the transcript at it.
       liveIdRef.current = p.session_id;
-      setLiveSessionId(p.session_id);
       setViewSessionId(p.session_id);
     } else if (!live && liveIdRef.current !== null && (p.state === 'idle' || p.state === 'error')) {
       liveIdRef.current = null;
-      setLiveSessionId(null);
     }
   });
 
@@ -161,8 +154,8 @@ function HubApp(): React.JSX.Element {
           sessions={sessions}
           activePage={isLive ? '' : route}
           onNavigate={navigate}
-          // Reverse Flow F — hand back to the pill (core hides this window and
-          // re-broadcasts the snapshot, which is what re-shows the pill).
+          // Collapse hides this window and re-broadcasts the snapshot, which
+          // re-shows the pill when a live/error face still needs it.
           onCollapse={() => void collapseToPill()}
         />
       </aside>
@@ -186,9 +179,9 @@ function HubApp(): React.JSX.Element {
             <PlaceholderPage spec={pageSpec} />
           ) : null}
         </section>
-        {/* Blocking surfaces — pill parity. The core hides the pill while this
-            window shows, so the gate and error MUST render here; outside the
-            route switch so they surface on every page, not just 'live'. */}
+        {/* Blocking surfaces — pill parity. The gate and error MUST render
+            here too; outside the route switch so they surface on every page,
+            not just 'live'. */}
         <div id="alerts" className={`px-6 ${column}`}>
           {gate && <ApprovalGate key={gate.id} gate={gate} />}
           {sessState === 'error' && err && (
@@ -208,12 +201,6 @@ function HubApp(): React.JSX.Element {
             </div>
           )}
         </div>
-        <footer
-          id="composer-host"
-          className={`composer border-t border-stroke px-6 pt-2 pb-4 ${column}`}
-        >
-          <Composer state={sessState} sessionId={liveSessionId} />
-        </footer>
       </main>
     </>
   );

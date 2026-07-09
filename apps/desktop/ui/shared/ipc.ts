@@ -114,7 +114,7 @@ export const snooze = (mins: number): Promise<void> =>
 export const openHub = (page: string): Promise<void> =>
   MOCK ? mockCmd('open_hub', { page }) : invoke('open_hub', { page });
 
-/** Hand a session to the Hub; pill collapses only after `hub:ready` comes back. */
+/** Open the Hub on a session route. Voice pill visibility is independent. */
 export const expandSession = (sessionId: string): Promise<void> =>
   MOCK
     ? mockCmd('expand_session', { session_id: sessionId })
@@ -140,6 +140,19 @@ export const sendText = (sessionId: string, text: string): Promise<void> =>
  */
 export const resizeFor = (state: string): Promise<void> =>
   MOCK ? mockCmd('resize_for', { state }) : invoke('resize_for', { state });
+
+/** Persist that first-run onboarding actually finished. */
+export const completeOnboarding = (): Promise<void> =>
+  MOCK ? mockCmd('complete_onboarding') : invoke('complete_onboarding');
+
+/**
+ * Open System Settings on the Privacy pane for one macOS grant so the user
+ * lands on the exact switch. `perm` is 'mic' | 'accessibility' | 'screen'.
+ * The OS never lets an app flip the switch itself — the perms:changed rows
+ * confirm the grant live once the user does it.
+ */
+export const openPermission = (perm: 'mic' | 'accessibility' | 'screen'): Promise<void> =>
+  MOCK ? mockCmd('open_permission', { perm }) : invoke('open_permission', { perm });
 
 // --- initial-state pull (core → window, once on mount) --------------------------
 

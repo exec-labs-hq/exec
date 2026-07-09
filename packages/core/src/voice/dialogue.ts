@@ -4,8 +4,9 @@
  * One state machine (idle | capturing | working | speaking) replaces the old
  * VoiceController's tap/lock duality. The engine's mic never closes: AEC'd
  * frames arrive in EVERY state and roll into a short preroll ring, so capture
- * can start with the audio from just BEFORE its trigger. Push-to-talk (tap
- * toggles capture) and handsfree (engine speech_start/turn_end drive capture)
+ * can start with the audio from just BEFORE its trigger. Push-to-talk
+ * (physical key down/up opens/finalizes capture) and handsfree
+ * (engine speech_start/turn_end drive capture)
  * are two input policies over the same transitions — not two code paths — and
  * keypress barge-in stays as the universal fallback in both.
  * Data flow: voxd frames/events → preroll ring/capture queue → STT →
@@ -84,9 +85,25 @@ export interface DialogueOptions {
   playFormat?: PlayFormat;
   /** How much recent audio the preroll ring keeps, in ms. Default 500. */
   prerollMs?: number;
-  /** Speech sustained this long during working/speaking triggers an audio
+  /** Speech sustained this long during working triggers an audio
    * barge-in; shorter bursts (coughs) are ignored. Default 300 ms. */
   bargeInSustainMs?: number;
+  /** While Vox is audibly speaking, candidate user speech must persist this
+   * long before automatic interruption is allowed. Default 180 ms. */
+  playbackBargeInSustainMs?: number;
+  /** Minimum native AEC-cleaned RMS for speech-over-playback to count
+   * as near-field user speech instead of weak speaker residue. Default 0.03. */
+  playbackBargeInMinRms?: number;
+  /** Maximum native mic↔playback correlation allowed for automatic
+   * speech-over-playback interruption. Default 0.65. */
+  playbackBargeInMaxEchoCorrelation?: number;
+}
+
+interface PlaybackBargeCandidate {
+  timer: NodeJS.Timeout;
+  frames: Buffer[];
+  bytes: number;
+  echo?: EngineEvent['echo'];
 }
 
 // --- controller ----------------------------------------------------------------
@@ -104,6 +121,9 @@ export class DialogueController {
   private readonly playFormat: PlayFormat;
   private readonly prerollMaxBytes: number;
   private readonly bargeInSustainMs: number;
+  private readonly playbackBargeInSustainMs: number;
+  private readonly playbackBargeInMinRms: number;
+  private readonly playbackBargeInMaxEchoCorrelation: number;
 
   /** Input policy flag: handsfree lets engine events open/close capture. */
   private handsfree = false;
@@ -120,9 +140,15 @@ export class DialogueController {
   /** Unique per engine.play call; the engine tracks plays by this id. */
   private utteranceId = 0;
   private bargeTimer: NodeJS.Timeout | null = null;
+  private playbackBarge: PlaybackBargeCandidate | null = null;
   private audioUp = false;
   private startupError: string | null = null;
   private stopped = false;
+  /** Practice mode (onboarding): the turn runs and the agent replies in TEXT,
+   * but this controller's voice is MUTED — `speak()` becomes a no-op. Tools are
+   * disabled separately on the session (textOnly), so a practice utterance is
+   * answered on screen with no audio and no actions. */
+  private practice = false;
 
   constructor(
     private engine: DialogueEngine,
@@ -133,6 +159,9 @@ export class DialogueController {
     this.playFormat = options.playFormat ?? 'mp3';
     this.prerollMaxBytes = Math.ceil((SAMPLE_RATE * 2 * (options.prerollMs ?? 500)) / 1000);
     this.bargeInSustainMs = options.bargeInSustainMs ?? 300;
+    this.playbackBargeInSustainMs = options.playbackBargeInSustainMs ?? 180;
+    this.playbackBargeInMinRms = options.playbackBargeInMinRms ?? 0.03;
+    this.playbackBargeInMaxEchoCorrelation = options.playbackBargeInMaxEchoCorrelation ?? 0.65;
     // Registered before start(): frames/events must never race the handshake.
     this.engine.onFrame((pcm) => this.handleFrame(pcm));
     this.engine.onEvent((ev) => this.handleEngineEvent(ev));
@@ -148,7 +177,7 @@ export class DialogueController {
   async start(): Promise<void> {
     if (!this.engine.available) {
       this.startupError =
-        'voxd engine binary not found — build it with `cd engine && cargo build --release` ' +
+        'voxd engine binary not found — build it with `make engine` from the repo root ' +
         '(or set VOX_ENGINE_PATH)';
       return;
     }
@@ -166,6 +195,7 @@ export class DialogueController {
     if (this.stopped) return;
     this.stopped = true;
     this.disarmBargeIn();
+    this.disarmPlaybackBargeIn();
     this.cancelCapture();
     this.handsfree = false;
     void this.engine.stop();
@@ -205,7 +235,7 @@ export class DialogueController {
   // --- input policy 1: push-to-talk -------------------------------------------
 
   /**
-   * Tap-to-toggle: first tap opens capture, second finalizes and dispatches.
+   * Legacy tap-to-toggle: first tap opens capture, second finalizes and dispatches.
    * A tap while vox is working/speaking is a barge-in (which itself opens
    * capture, so "interrupt and talk" is one gesture).
    */
@@ -229,12 +259,33 @@ export class DialogueController {
     this.openCapture(false);
   }
 
+  /** Physical push-to-talk key down: open capture deterministically. */
+  startPushToTalk(): void {
+    if (this.handsfree) return;
+    if (this.capturing) return;
+    if (this.orch.busy || this.speakingCount > 0) {
+      this.bargeIn();
+      return;
+    }
+    this.openCapture(false);
+  }
+
+  /** Physical push-to-talk key up: finalize exactly the capture this press opened. */
+  stopPushToTalk(): void {
+    if (this.handsfree) return;
+    if (!this.capturing) return;
+    this.finalizeCapture();
+  }
+
   // --- input policy 2: handsfree ------------------------------------------------
 
   /**
-   * Enable handsfree: engine speech_start opens capture, turn_end finalizes
-   * it, sustained speech barges in. Perception runs engine-side regardless —
-   * this only switches whether the events drive the machine.
+   * Enable handsfree: engine speech_start opens capture while Vox is silent,
+   * turn_end finalizes it, and sustained speech can interrupt non-speaking
+   * work. While TTS is audible, speech_start is only a candidate: it must
+   * persist briefly and pass the Rust engine's native echo metrics before it
+   * may cut off playback. Weak/correlated speaker echo is ignored; explicit
+   * key/tap barge-in remains instant.
    */
   startLock(): void {
     if (this.handsfree || this.stopped) return;
@@ -250,9 +301,18 @@ export class DialogueController {
     if (!this.handsfree) return;
     this.handsfree = false;
     this.disarmBargeIn();
+    this.disarmPlaybackBargeIn();
     this.cancelCapture();
     this.orch.setPartial('');
     if (!this.orch.busy) this.orch.setState('idle');
+  }
+
+  /** Toggle practice mode (onboarding). Only MUTES this controller's voice
+   * (`speak()` no-ops); capture, audio levels, the FSM edges the tutorials
+   * watch, the LLM turn, and the streamed answer text all still happen — the
+   * reply just shows on screen instead of being spoken. Safe to flip mid-session. */
+  setPractice(on: boolean): void {
+    this.practice = on;
   }
 
   // --- barge-in (universal) -----------------------------------------------------
@@ -264,13 +324,18 @@ export class DialogueController {
    * that triggered the barge-in lands in the new turn.
    */
   bargeIn(): void {
+    this.performBargeIn(this.preroll);
+  }
+
+  private performBargeIn(seedFrames: readonly Buffer[]): void {
     this.disarmBargeIn();
+    this.disarmPlaybackBargeIn();
     this.engine.flush();
     this.cancelCapture();
     // interrupt() is async but acts synchronously (epoch++, aborts, state
     // 'idle') — openCapture below then flips the state to 'listening'.
     void this.orch.interrupt('(barge-in)');
-    this.openCapture(true);
+    this.openCaptureWithSeed(seedFrames);
   }
 
   // --- speaking path (session hooks) ---------------------------------------------
@@ -284,9 +349,11 @@ export class DialogueController {
    */
   async speak(nt: NarrationTurn | string, opts: { signal?: AbortSignal } = {}): Promise<void> {
     const text = typeof nt === 'string' ? nt : nt.text;
-    // Keyboard-only mode skips TTS entirely — the text still reaches the
-    // transcript through VoxSession, so nothing is lost, just not spoken.
-    if (!text.trim() || opts.signal?.aborted || !this.audioUp || this.stopped) return;
+    // Keyboard-only mode AND onboarding practice mode skip TTS entirely — the
+    // text still reaches the transcript/caption through VoxSession, so nothing
+    // is lost, just not spoken.
+    if (!text.trim() || opts.signal?.aborted || !this.audioUp || this.stopped || this.practice)
+      return;
 
     const id = ++this.utteranceId;
     async function* one(): AsyncIterator<string> {
@@ -334,13 +401,14 @@ export class DialogueController {
     if (this.stopped) return;
     switch (ev.kind) {
       case 'speech_start':
-        this.handleSpeechStart();
+        this.handleSpeechStart(ev);
         break;
       case 'speech_end':
         // A burst that ends before the sustain window was a cough/blip, not
         // a barge-in. Capture itself ignores speech_end — pauses are allowed
         // mid-utterance; only turn_end (semantic completion) finalizes.
         this.disarmBargeIn();
+        this.disarmPlaybackBargeIn();
         break;
       case 'turn_end':
         if (this.handsfree && this.capturing) this.finalizeCapture();
@@ -348,11 +416,18 @@ export class DialogueController {
     }
   }
 
-  private handleSpeechStart(): void {
+  private handleSpeechStart(ev: EngineEvent): void {
     // PTT ignores perception: taps are the only capture authority there.
     if (!this.handsfree || this.capturing) return;
-    if (this.orch.busy || this.speakingCount > 0) {
-      // Vox is talking/working: require sustained speech before interrupting.
+    if (this.speakingCount > 0) {
+      // Speaker-mode guard: after AEC, leftover agent voice can still trip
+      // VAD. Treat speech_start as a candidate and require sustained,
+      // sufficiently strong cleaned mic audio before cutting off playback.
+      this.armPlaybackBargeIn(ev.echo);
+      return;
+    }
+    if (this.orch.busy) {
+      // Vox is working but not audible: require sustained speech before interrupting.
       this.armBargeIn();
       return;
     }
@@ -371,6 +446,51 @@ export class DialogueController {
     }, this.bargeInSustainMs);
   }
 
+  private armPlaybackBargeIn(echo?: EngineEvent['echo']): void {
+    if (this.playbackBarge !== null) return;
+    const candidate: PlaybackBargeCandidate = {
+      timer: setTimeout(() => this.resolvePlaybackBargeIn(), this.playbackBargeInSustainMs),
+      frames: [],
+      bytes: 0,
+      echo,
+    };
+    this.playbackBarge = candidate;
+  }
+
+  private resolvePlaybackBargeIn(): void {
+    const candidate = this.playbackBarge;
+    if (candidate === null) return;
+    this.playbackBarge = null;
+    if (!this.handsfree || this.capturing || this.stopped) return;
+    if (!this.nativeMetricsAllowPlaybackBargeIn(candidate.echo)) return;
+    if (this.speakingCount === 0) {
+      this.openCaptureWithSeed(candidate.frames);
+      return;
+    }
+    this.performBargeIn(candidate.frames);
+  }
+
+  private disarmPlaybackBargeIn(): void {
+    if (this.playbackBarge !== null) clearTimeout(this.playbackBarge.timer);
+    this.playbackBarge = null;
+  }
+
+  private nativeMetricsAllowPlaybackBargeIn(echo: EngineEvent['echo']): boolean {
+    const energy = finiteNumber(echo?.aec_rms);
+    const corr = finiteNumber(echo?.echo_correlation);
+    const far = finiteNumber(echo?.far_rms);
+    if (energy === null || corr === null || far === null) return false;
+    if (energy < this.playbackBargeInMinRms) return false;
+    if (far < 0.01) return true;
+    // Very strong cleaned mic speech can be real double-talk even if the
+    // initial event frame was correlated with playback, so only reject when
+    // the cleaned signal is still in the normal echo-residue band.
+    return !(
+      corr >= this.playbackBargeInMaxEchoCorrelation &&
+      energy < this.playbackBargeInMinRms * 2
+    );
+  }
+
   private disarmBargeIn(): void {
     if (this.bargeTimer !== null) {
       clearTimeout(this.bargeTimer);
@@ -381,8 +501,23 @@ export class DialogueController {
   // --- capture (mic → STT → turn) --------------------------------------------------
 
   private handleFrame(pcm: Buffer): void {
-    this.pushPreroll(pcm);
+    if (this.playbackBarge !== null) this.pushPlaybackBargeFrame(pcm);
+    // Do not seed future hands-free captures with frames recorded while Vox
+    // is audibly speaking. Those frames are the highest-risk source of
+    // residual TTS echo and should never be replayed into STT as "lead-in".
+    if (this.speakingCount === 0) this.pushPreroll(pcm);
     if (this.capturing) this.captureQueue?.put(pcm);
+  }
+
+  private pushPlaybackBargeFrame(pcm: Buffer): void {
+    const candidate = this.playbackBarge;
+    if (candidate === null) return;
+    candidate.frames.push(pcm);
+    candidate.bytes += pcm.length;
+    while (candidate.bytes > this.prerollMaxBytes && candidate.frames.length > 1) {
+      const first = candidate.frames.shift();
+      if (first) candidate.bytes -= first.length;
+    }
   }
 
   private pushPreroll(pcm: Buffer): void {
@@ -397,14 +532,16 @@ export class DialogueController {
   }
 
   private openCapture(seedPreroll: boolean): void {
+    this.openCaptureWithSeed(seedPreroll ? this.preroll : []);
+  }
+
+  private openCaptureWithSeed(seedFrames: readonly Buffer[]): void {
     if (this.capturing || this.stopped) return;
     this.capturing = true;
     const serial = ++this.captureSerial;
     const q = new AsyncQueue<Buffer | null>();
     this.captureQueue = q;
-    if (seedPreroll) {
-      for (const framePcm of this.preroll) q.put(framePcm);
-    }
+    for (const framePcm of seedFrames) q.put(framePcm);
     this.orch.setPartial('');
     this.orch.setState('listening');
     void this.captureAndRun(serial, q);
@@ -434,6 +571,9 @@ export class DialogueController {
     this.capturing = false;
     this.captureQueue = null;
     this.orch.setPartial('');
+    // Dispatch the turn normally — even in onboarding practice mode the agent
+    // runs and replies. Practice only mutes voice (speak() no-op) and drops
+    // tools (textOnly on the session), so the reply is text-only and inert.
     if (text && !this.orch.busy) await this.orch.runTurn(text);
     // Settle the UI unless a newer capture/barge-in took over or errored.
     if (
@@ -487,4 +627,8 @@ async function* prepend(first: Buffer, rest: AsyncIterator<Buffer>): AsyncGenera
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
+}
+
+function finiteNumber(value: number | undefined): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }

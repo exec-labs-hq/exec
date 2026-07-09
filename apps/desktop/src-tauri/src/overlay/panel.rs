@@ -49,7 +49,7 @@ fn apply_material(win: &WebviewWindow) {
         if let Err(e) = window_vibrancy::apply_vibrancy(
             win,
             window_vibrancy::NSVisualEffectMaterial::HudWindow,
-            None, // follow the window's active/inactive state
+            None,       // follow the window's active/inactive state
             Some(26.0), // clip the native vibrancy; otherwise a square HUD shows behind the CSS pill
         ) {
             eprintln!("[overlay] apply_vibrancy failed: {e}");

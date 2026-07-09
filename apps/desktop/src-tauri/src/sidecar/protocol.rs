@@ -48,14 +48,34 @@ pub enum HostToSidecar {
         /// Host's protocol version (send [`PROTOCOL_VERSION`]).
         v: u32,
     },
-    /// The user tapped the push-to-talk key (⌥Space quick tap). Sidecar
-    /// toggles capture: first tap opens the mic, second tap sends the turn.
+    /// Legacy toggle command used by tray/UI buttons. Physical hotkeys use
+    /// `ptt_start` / `ptt_stop`.
     TalkKey,
-    /// The user held the hotkey into hands-free lock. Sidecar keeps the mic
+    /// Physical push-to-talk key went down. Sidecar opens capture immediately.
+    PttStart,
+    /// Physical push-to-talk key came up. Sidecar finalizes capture and sends.
+    PttStop,
+    /// The user pressed the hands-free chord. Sidecar keeps the mic
     /// open and runs turns on voice-activity detection until `lock_stop`.
     LockStart,
     /// Leave hands-free lock; sidecar returns to idle push-to-talk behavior.
     LockStop,
+    /// Toggle "practice" mode. While `on`, the sidecar still captures audio and
+    /// runs the full FSM (so the onboarding tutorials' waveform + state edges
+    /// work), but NEVER dispatches the agent turn — no LLM, no TTS, no tools.
+    /// The host sets this true for gestures performed inside the onboarding
+    /// wizard (see `apply_overlay_for_state`'s onboarding guard) and false for
+    /// every normal gesture, so onboarding can teach the gesture without the
+    /// agent talking or acting in the background.
+    SetPractice {
+        /// true = suppress agent turns; false = normal (agent runs).
+        on: bool,
+    },
+    /// Wipe the session to a clean slate — LLM context, transcript, history, and
+    /// the in-flight turn. The host sends this when the onboarding wizard
+    /// finishes so the practice exchange (real text-only turns run on this same
+    /// session) leaves no trace in the user's real Live session.
+    ResetSession,
     /// The user spoke/acted over vox's speech. Sidecar flushes TTS playback
     /// immediately and reopens listening. Unlike `interrupt`, the running
     /// turn keeps going.

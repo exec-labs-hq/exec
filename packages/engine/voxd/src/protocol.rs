@@ -209,6 +209,23 @@ pub struct Metrics {
     pub output_underruns: u64,
 }
 
+/// Acoustic measurements for the 20 ms frame that produced a perception
+/// event. These are computed in the capture pump while both the mic samples
+/// and playback render reference are available, then attached to detector
+/// events so the core can make echo-safe barge-in decisions.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct EchoMetrics {
+    /// Raw microphone RMS before AEC, normalized 0..1.
+    pub mic_rms: f64,
+    /// Far-end/playback reference RMS, normalized 0..1.
+    pub far_rms: f64,
+    /// Echo-cancelled microphone RMS after AEC, normalized 0..1.
+    pub aec_rms: f64,
+    /// Absolute normalized correlation between raw mic and far reference.
+    /// Higher means the mic frame looks like speaker leakage.
+    pub echo_correlation: f64,
+}
+
 /// Every JSON control message the engine may send to the core.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
@@ -249,6 +266,11 @@ pub enum ControlOut {
         /// (semantic turn ends only).
         #[serde(skip_serializing_if = "Option::is_none")]
         confidence: Option<f64>,
+        /// Optional acoustic metrics for the frame that produced the event.
+        /// Present for live capture events; absent in replay/tests that do
+        /// not have a playback reference.
+        #[serde(flatten, skip_serializing_if = "Option::is_none")]
+        echo: Option<EchoMetrics>,
     },
 }
 
@@ -429,10 +451,17 @@ mod tests {
             ControlOut::Event {
                 kind: EventKind::TurnEnd,
                 confidence: Some(0.93),
+                echo: None,
             },
             ControlOut::Event {
                 kind: EventKind::SpeechStart,
                 confidence: None,
+                echo: Some(EchoMetrics {
+                    mic_rms: 0.12,
+                    far_rms: 0.08,
+                    aec_rms: 0.03,
+                    echo_correlation: 0.72,
+                }),
             },
         ];
         for msg in msgs {

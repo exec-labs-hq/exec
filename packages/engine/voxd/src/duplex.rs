@@ -29,8 +29,10 @@
 //! is lock-free rings + atomic counters only.
 
 use crate::aec::{AecBackend, AEC_BLOCK};
+use crate::detect::CaptureFrame;
 use crate::protocol::{
-    encode_control_out, encode_mic_frame, ControlOut, Metrics, FRAME_SAMPLES, SAMPLE_RATE,
+    encode_control_out, encode_mic_frame, ControlOut, EchoMetrics, Metrics, FRAME_SAMPLES,
+    SAMPLE_RATE,
 };
 use crate::resample::{downmix_to_mono, i16_to_f32, StreamResampler};
 use crate::ring::OutputRing;
@@ -288,7 +290,7 @@ pub fn run_capture_pump(
     mut in_cons: HeapCons<f32>,
     mut far_cons: HeapCons<i16>,
     mut aec: Box<dyn AecBackend>,
-    detect_tx: Option<Sender<Vec<i16>>>,
+    detect_tx: Option<Sender<CaptureFrame>>,
     out_tx: Sender<Vec<u8>>,
 ) {
     let channels = in_spec.channels;
@@ -301,8 +303,10 @@ pub fn run_capture_pump(
     let mut pend16: Vec<f32> = Vec::with_capacity(4800);
     let mut far_block = [0i16; AEC_BLOCK];
     let mut cap_block = [0i16; AEC_BLOCK];
+    let mut raw_block = [0i16; AEC_BLOCK];
     // Half a frame (one AEC block) may be pending between cycles.
     let mut frame_acc: Vec<i16> = Vec::with_capacity(FRAME_SAMPLES);
+    let mut echo_acc = EchoAccumulator::default();
     let mut frame_bytes = [0u8; FRAME_SAMPLES * 2];
     // Metrics every 250 frames = every 5 s of capture.
     const METRICS_EVERY: u64 = 250;
@@ -339,10 +343,12 @@ pub fn run_capture_pump(
             for (dst, src) in cap_block.iter_mut().zip(&pend16[off..off + AEC_BLOCK]) {
                 *dst = (src.clamp(-1.0, 1.0) * 32767.0) as i16;
             }
+            raw_block.copy_from_slice(&cap_block);
             let got = far_cons.pop_slice(&mut far_block);
             far_block[got..].fill(0); // nothing playing → silent far end
             aec.process_render(&far_block);
             aec.process_capture(&mut cap_block);
+            echo_acc.push_block(&raw_block, &far_block, &cap_block);
             frame_acc.extend_from_slice(&cap_block);
             if frame_acc.len() == FRAME_SAMPLES {
                 // Perception (VAD + turn detection + gated shipping) lives
@@ -350,7 +356,10 @@ pub fn run_capture_pump(
                 // never stall this real-time pump.
                 match &detect_tx {
                     Some(tx) => {
-                        let _ = tx.send(frame_acc.clone());
+                        let _ = tx.send(CaptureFrame {
+                            pcm: frame_acc.clone(),
+                            echo: Some(echo_acc.finish()),
+                        });
                     }
                     None => {
                         for (i, s) in frame_acc.iter().enumerate() {
@@ -360,6 +369,7 @@ pub fn run_capture_pump(
                     }
                 }
                 frame_acc.clear();
+                echo_acc = EchoAccumulator::default();
                 let frames = counters.frames_captured.fetch_add(1, Ordering::Relaxed) + 1;
                 if frames.is_multiple_of(METRICS_EVERY) {
                     let _ = out_tx.send(encode_control_out(&ControlOut::Metrics(Metrics {
@@ -375,6 +385,45 @@ pub fn run_capture_pump(
         pend16.drain(..off);
 
         std::thread::sleep(PUMP_TICK);
+    }
+}
+
+#[derive(Default)]
+struct EchoAccumulator {
+    mic_sq: f64,
+    far_sq: f64,
+    aec_sq: f64,
+    dot: f64,
+    samples: u32,
+}
+
+impl EchoAccumulator {
+    fn push_block(&mut self, mic: &[i16], far: &[i16], aec: &[i16]) {
+        for ((m, f), a) in mic.iter().zip(far.iter()).zip(aec.iter()) {
+            let m = *m as f64 / 32768.0;
+            let f = *f as f64 / 32768.0;
+            let a = *a as f64 / 32768.0;
+            self.mic_sq += m * m;
+            self.far_sq += f * f;
+            self.aec_sq += a * a;
+            self.dot += m * f;
+            self.samples += 1;
+        }
+    }
+
+    fn finish(&self) -> EchoMetrics {
+        let n = self.samples.max(1) as f64;
+        let denom = (self.mic_sq * self.far_sq).sqrt();
+        EchoMetrics {
+            mic_rms: (self.mic_sq / n).sqrt(),
+            far_rms: (self.far_sq / n).sqrt(),
+            aec_rms: (self.aec_sq / n).sqrt(),
+            echo_correlation: if denom > 1e-9 {
+                (self.dot / denom).abs().clamp(0.0, 1.0)
+            } else {
+                0.0
+            },
+        }
     }
 }
 

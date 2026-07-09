@@ -53,6 +53,19 @@ export type AecKind = 'webrtc' | 'speex' | 'none';
  * Smart Turn detectors (Phase 5 — live). */
 export type EngineEventKind = 'speech_start' | 'speech_end' | 'turn_end';
 
+/** Native acoustic metrics attached to perception events when the Rust
+ * engine has both mic samples and the playback render reference. */
+export interface EchoMetrics {
+  /** Raw microphone RMS before AEC, normalized 0..1. */
+  mic_rms?: number;
+  /** Far-end/playback reference RMS, normalized 0..1. */
+  far_rms?: number;
+  /** Echo-cancelled microphone RMS after AEC, normalized 0..1. */
+  aec_rms?: number;
+  /** Absolute normalized mic↔playback correlation; high means likely echo. */
+  echo_correlation?: number;
+}
+
 /**
  * Partial runtime configuration for the engine. Send only the keys you want
  * to change; the engine merges patches and ignores unknown keys. Perception
@@ -112,7 +125,7 @@ export type EngineToCoreControl =
   | { t: 'devices'; input: string; output: string }
   | { t: 'error'; message: string }
   | ({ t: 'metrics' } & EngineMetrics)
-  | { t: 'event'; kind: EngineEventKind; confidence?: number };
+  | ({ t: 'event'; kind: EngineEventKind; confidence?: number } & EchoMetrics);
 
 // --- encoding ---------------------------------------------------------------
 
@@ -281,6 +294,9 @@ export function parseEngineControl(value: unknown): EngineToCoreControl | null {
       if (v.kind === 'speech_start' || v.kind === 'speech_end' || v.kind === 'turn_end') {
         const ev: EngineToCoreControl = { t: 'event', kind: v.kind };
         if (typeof v.confidence === 'number') ev.confidence = v.confidence;
+        for (const key of ['mic_rms', 'far_rms', 'aec_rms', 'echo_correlation'] as const) {
+          if (typeof v[key] === 'number') ev[key] = v[key];
+        }
         return ev;
       }
       return null;

@@ -6,7 +6,7 @@
  * @keyframes, and pseudo-element tricks — everything portable was deleted with
  * its utility replacement in the same change.
  * How it fits: linked by index.html; stepClass() (classnames.ts) applies
- * .step-in on the active panel, TutorialHold.tsx flips .lock-ring--locked.
+ * .step-in on the active panel.
  * Being unlayered, these rules beat Tailwind's layered utilities on conflict.
  */
 
@@ -20,6 +20,14 @@ body {
   background: var(--surface-tint);
   font-family: var(--font-ui);
   color: var(--text-primary);
+}
+
+/* #root must carry the full window height or <main className="h-full"> collapses
+   to its content height and the wizard's justify-center can't center the step
+   vertically — the whole flow bunches at the top. The hub sets the same on its
+   own #root; onboarding needs it too. */
+#root {
+  height: 100%;
 }
 
 /* --- step entry animation --------------------------------------------------------
@@ -39,40 +47,4 @@ body {
     opacity: 1;
     transform: none;
   }
-}
-
-/* --- lock ring (step 4) ------------------------------------------------------------
-   Two stacked ::before/::after rings cross-fading (opacity/transform only) —
-   pseudo-elements can't be utilities. 300 ms is the lock-in exception, the one
-   moment allowed the full ceiling (§10). */
-
-.lock-ring {
-  position: relative;
-  width: 72px;
-  height: 72px;
-}
-.lock-ring::before,
-.lock-ring::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  transition:
-    opacity 300ms var(--ease-wake),
-    transform 300ms var(--ease-wake);
-}
-.lock-ring::before {
-  border: 2px solid var(--stroke);
-}
-.lock-ring::after {
-  border: 2px solid var(--accent-agent); /* locked = agent holds the floor */
-  opacity: 0;
-  transform: scale(0.88);
-}
-.lock-ring--locked::before {
-  opacity: 0;
-}
-.lock-ring--locked::after {
-  opacity: 1;
-  transform: scale(1);
 }

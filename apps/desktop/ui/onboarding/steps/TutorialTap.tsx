@@ -1,63 +1,65 @@
 /**
- * TutorialTap — wizard step 3 (report Flow A): the Mode 1 tap-toggle tutorial.
- * Renders: the ⌥Space instructions card, a live waveform proving the mic
- * works, and the "you did it" check once the user actually runs the ceremony.
- * How it fits: audio:level → WaveformView (imperative, bypasses React state);
- * state:changed → useAppStateWithPrev → ptt_capture→thinking edge → check.
+ * TutorialTap — wizard step 3 (report Flow A): the push-to-talk tutorial.
+ * Renders: the right-Option keycap (lights periwinkle the instant it's pressed),
+ * a compact live waveform, and the conversation panel — your words transcribed
+ * and Vox's TEXT reply — so the round-trip is visibly proven. The reply is
+ * text-only (voice muted, no actions) via the core's practice mode.
+ * How it fits: voicekeys:changed → useVoiceKeys → the keycap; audio:level →
+ * WaveformView (the pill's 16-bar meter); stt:partial + agent:token →
+ * TutorialChat; state:changed → the ptt_capture→thinking success edge → onComplete.
  */
 import { useEffect, useState } from 'react';
-import { useAppStateWithPrev, WaveformView } from '../../shared/react/index.js';
-import { CARD, KBD, STEP_TITLE, stepClass } from '../classnames';
+import { useAppStateWithPrev, useVoiceKeys, WaveformView } from '../../shared/react/index.js';
+import { CARD, STEP_LEAD, STEP_TITLE, stepClass } from '../classnames';
+import { KeyCue, PTT_COMBO } from './KeyCue';
+import { TutorialChat } from './TutorialChat';
 
-/** Step 3 panel; `active` also gates the waveform's rAF loop — only the
- * visible step's meter may burn frames (60 fps fanless budget, report §10). */
-export function TutorialTap({ active }: { active: boolean }): React.JSX.Element {
+/** Step 3 panel; `active` gates the waveform's rAF loop and the chat's
+ * accumulation — only the visible step burns frames / records. `onComplete`
+ * fires once, the first time the gesture succeeds. */
+export function TutorialTap({
+  active,
+  onComplete,
+}: {
+  active: boolean;
+  onComplete: () => void;
+}): React.JSX.Element {
   const { current, prev } = useAppStateWithPrev();
-  // Latched: once the ceremony succeeded the check never un-shows this mount.
+  const held = useVoiceKeys();
   const [done, setDone] = useState(false);
+  const capturing = current?.state === 'ptt_capture';
 
-  // Tutorial 1 succeeded when the user actually ran the ceremony: a capture
-  // ended and the agent took over (ptt_capture → thinking). Observation only —
-  // the transition itself is the core's. prev is ref-mirrored, so this edge is
-  // seen exactly once per FSM transition; re-renders can never replay it.
+  // Success = the user ran the ceremony: capture ended and the turn began
+  // (ptt_capture → thinking). Observation only; `done` guards a single fire.
+  // The reply is text-only (practice mode), so no voice/actions accompany it.
   useEffect(() => {
-    if (prev?.state === 'ptt_capture' && current?.state === 'thinking') setDone(true);
-  }, [current, prev]);
+    if (!done && prev?.state === 'ptt_capture' && current?.state === 'thinking') {
+      setDone(true);
+      onComplete();
+    }
+  }, [current, prev, done, onComplete]);
 
   return (
     <section className={stepClass(active)} data-step="2">
-      <h2 className={STEP_TITLE}>Try it</h2>
+      <h2 className={STEP_TITLE}>Try it — push to talk</h2>
+      <p className={STEP_LEAD}>Hold the key, say something out loud, then let go.</p>
       <div className={CARD}>
-        <p className="type-caption">
-          tap <kbd className={KBD}>⌥Space</kbd> → speak → tap again
-        </p>
-        {/* Mounted from page load (hidden inside an inactive step is fine —
-            bar sizing is pure CSS, height:100%); freeze/resume follows step
-            visibility, exactly the old syncWaveform behavior. 220×44 box;
-            ember = "you are being heard". */}
+        <KeyCue combo={PTT_COMBO} held={held} />
+        {/* Compact 16-bar meter (the pill's WaveformView), fed by the same live
+            audio:level stream; centered so the bar cluster reads tight. */}
         <WaveformView
           id="tutorial-wave"
-          className="h-11 w-55"
+          className="h-6 w-full justify-center"
           colorVar="--accent-listen"
           active={active}
         />
-        {/* "you did it" — invisible until the ceremony edge lands, then
-            fades/scales in on --dur-wake (the old .check/.check--done pair;
-            opacity+scale only, per the perf rules — Tailwind v4 scale-* sets the
-            standalone `scale` property, so it must be named in the transition). */}
-        <p
-          id="tutorial1-check"
-          className={
-            'm-0 flex items-center gap-1.5 transition-[opacity,scale] ' +
-            'duration-(--dur-wake) ease-wake ' +
-            (done ? 'opacity-100 scale-100' : 'opacity-0 scale-85')
-          }
-        >
-          <span className="text-success" aria-hidden="true">
-            ✓
-          </span>
-          <span className="type-hint">you did it</span>
-        </p>
+        <TutorialChat active={active} hint="Say something, your words and Vox's reply show up here." />
+        {/* Quiet prompt; hides once the gesture has been performed. */}
+        {!done && (
+          <p className="m-0 type-caption text-text-dim">
+            {capturing ? 'Listening… say something, then release' : 'Hold right option to talk'}
+          </p>
+        )}
       </div>
     </section>
   );

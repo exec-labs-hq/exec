@@ -124,7 +124,7 @@ async function checkEngine(): Promise<Line[]> {
     return [
       {
         level: 'fail',
-        text: 'voxd binary not found — build it: npm run engine:build (or set VOX_ENGINE_PATH)',
+        text: 'voxd binary not found — build it: make engine from the repo root (or set VOX_ENGINE_PATH)',
       },
     ];
   }

@@ -9,7 +9,10 @@
  * clicks call back into main.tsx's router / collapseToPill (no logic here).
  */
 import { Fragment } from 'react';
+import { Icon } from '@astryxdesign/core/Icon';
+import type { IconName, IconType } from '@astryxdesign/core/Icon';
 import type { SessionState } from '../shared/events.js';
+import { CollapseGlyph, ProfileGlyph, SettingsGlyph, SkillsGlyph } from '../shared/icons.js';
 
 /** One remembered session row; ts is when the hub first saw it (client clock —
  * good enough for grouping until the core exposes stored timestamps). */
@@ -69,23 +72,30 @@ function groupSessions(sessions: ReadonlyMap<string, number>): Array<[string, Se
 
 // --- nav items ------------------------------------------------------------------
 
-/** Sidebar destinations, in the report's order. Keys match main.tsx routes. */
-const NAV: ReadonlyArray<readonly [key: string, label: string]> = [
-  ['skills', 'Skills'],
-  ['voice', 'Voice & Audio'],
-  ['perms', 'Tools & Perms'],
-  ['settings', '⚙ Settings'],
-  ['profile', '👤 Profile'],
+/** Sidebar destinations, in the report's order. Keys match main.tsx routes.
+ * `icon` is whatever Astryx's <Icon> accepts: a semantic name it resolves from
+ * the theme registry ('microphone', 'wrench'), or an SVG component for the
+ * destinations that have no semantic name (see ../shared/icons.ts). */
+const NAV: ReadonlyArray<readonly [key: string, label: string, icon: IconName | IconType]> = [
+  ['skills', 'Skills', SkillsGlyph],
+  ['voice', 'Voice & Audio', 'microphone'],
+  ['perms', 'Tools & Perms', 'wrench'],
+  ['settings', 'Settings', SettingsGlyph],
+  ['profile', 'Profile', ProfileGlyph],
 ];
 
 // --- shared row/heading styles ------------------------------------------------------
 
 /** One skin for every clickable rail row (history rows, collapse, nav) — a
- * single string so the three call sites can never drift apart. 7px has no
- * spacing step, hence the arbitrary py. */
+ * single string so the call sites can never drift apart. 7px has no spacing
+ * step, hence the arbitrary py. Display is added per call site: history rows
+ * stay `block`, icon+label rows go `flex` (RAIL_ROW_ICON) so the icons form a
+ * single left-aligned column and every label starts at the same x. */
 const RAIL_ROW =
-  'block w-full cursor-pointer rounded-lg px-2.5 py-[7px] text-left text-text-primary ' +
-  'hover:bg-stroke';
+  'w-full cursor-pointer rounded-lg px-2.5 py-[7px] text-left text-text-primary hover:bg-stroke';
+
+/** Icon+label rows: fixed gap after the 16px icon lines the labels up. */
+const RAIL_ROW_ICON = `flex items-center gap-2.5 ${RAIL_ROW}`;
 
 /** Group headings ("Sessions", "Today", …) share one indent so the rail scans
  * as one list. */
@@ -137,11 +147,12 @@ export function Sidebar({
       {/* Shown only alongside the live card: collapsing makes sense exactly when
           a session is on foot (otherwise the hub ✕ already parks everything). */}
       <button
-        className={`collapse-pill type-button ${RAIL_ROW}`}
+        className={`collapse-pill type-button ${RAIL_ROW_ICON}`}
         hidden={liveId === null}
         onClick={onCollapse}
       >
-        ⇲ Collapse to pill
+        <Icon icon={CollapseGlyph} size="sm" color="secondary" />
+        Collapse to pill
       </button>
       <div className="side-group">
         <h2 className={GROUP_HEAD}>Sessions</h2>
@@ -155,7 +166,7 @@ export function Sidebar({
                 {entries.map((e) => (
                   <button
                     key={e.id}
-                    className={`type-caption ${RAIL_ROW}`}
+                    className={`type-caption block ${RAIL_ROW}`}
                     onClick={() => onNavigate(`session:${e.id}`)}
                   >
                     {new Date(e.ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
@@ -168,13 +179,14 @@ export function Sidebar({
       </div>
       {/* mt-auto sinks the settings cluster to the bottom of the rail */}
       <nav className="mt-auto flex flex-col gap-0.5">
-        {NAV.map(([key, label]) => (
+        {NAV.map(([key, label, icon]) => (
           <button
             key={key}
-            className={`type-button ${RAIL_ROW}${activePage === key ? ' bg-stroke' : ''}`}
+            className={`type-button ${RAIL_ROW_ICON}${activePage === key ? ' bg-stroke' : ''}`}
             data-page={key}
             onClick={() => onNavigate(key)}
           >
+            <Icon icon={icon} size="sm" color="secondary" />
             {label}
           </button>
         ))}
