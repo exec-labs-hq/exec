@@ -97,6 +97,12 @@ export interface DialogueOptions {
   /** Maximum native mic↔playback correlation allowed for automatic
    * speech-over-playback interruption. Default 0.65. */
   playbackBargeInMaxEchoCorrelation?: number;
+  /** Minimum fraction of a handsfree capture that must be voiced (per the
+   * engine's own speech_start/speech_end events) for the window to be worth
+   * transcribing. Catches a noise burst that cleared the VAD threshold long
+   * enough to open capture but was mostly silence/noise by turn_end.
+   * Default 0.15. */
+  handsfreeVoicedRatioFloor?: number;
 }
 
 interface PlaybackBargeCandidate {
@@ -104,6 +110,29 @@ interface PlaybackBargeCandidate {
   frames: Buffer[];
   bytes: number;
   echo?: EngineEvent['echo'];
+}
+
+/**
+ * Per-capture bookkeeping used only to decide, at close time, whether the
+ * window is worth handing to STT — never to delay when capture opens or
+ * closes (those stay driven purely by the key/engine trigger, unchanged).
+ * Handsfree captures only ever open on a confirmed `speech_start`, so they
+ * start this record already "speech seen" with the clock running; push-to-
+ * talk captures start blank and only flip `sawSpeech` if a `speech_start`
+ * happens to land while the key is held (VAD is listened to, not ignored,
+ * for this bookkeeping — though the key alone still owns open/close timing).
+ */
+interface VoicePresence {
+  /** True once any speech_start has been observed during this capture. */
+  sawSpeech: boolean;
+  /** Wall-clock ms accumulated across completed speech_start→speech_end
+   * pairs seen while this capture was open. */
+  voicedMs: number;
+  /** Start time of a speech_start that hasn't paired with a speech_end yet
+   * (still counts as voiced up to "now" when read). */
+  openSpeechStartTs: number | null;
+  /** Capture open time — the ratio denominator. */
+  captureOpenTs: number;
 }
 
 // --- controller ----------------------------------------------------------------
@@ -124,6 +153,7 @@ export class DialogueController {
   private readonly playbackBargeInSustainMs: number;
   private readonly playbackBargeInMinRms: number;
   private readonly playbackBargeInMaxEchoCorrelation: number;
+  private readonly handsfreeVoicedRatioFloor: number;
 
   /** Input policy flag: handsfree lets engine events open/close capture. */
   private handsfree = false;
@@ -149,6 +179,14 @@ export class DialogueController {
    * disabled separately on the session (textOnly), so a practice utterance is
    * answered on screen with no audio and no actions. */
   private practice = false;
+  /** Voice-presence record for the capture currently open, if any — reset on
+   * every open, read once at close to decide whether STT is worth calling. */
+  private voicePresence: VoicePresence | null = null;
+  /** True once any speech_start/speech_end/turn_end has ever arrived this
+   * session. Gates stay off until this is true so a session with no VAD
+   * model loaded (or one that never fires) fails open exactly like the
+   * engine's own gating does — never starves capture of a decision path. */
+  private sawAnyVadEvent = false;
 
   constructor(
     private engine: DialogueEngine,
@@ -162,6 +200,7 @@ export class DialogueController {
     this.playbackBargeInSustainMs = options.playbackBargeInSustainMs ?? 180;
     this.playbackBargeInMinRms = options.playbackBargeInMinRms ?? 0.03;
     this.playbackBargeInMaxEchoCorrelation = options.playbackBargeInMaxEchoCorrelation ?? 0.65;
+    this.handsfreeVoicedRatioFloor = options.handsfreeVoicedRatioFloor ?? 0.15;
     // Registered before start(): frames/events must never race the handshake.
     this.engine.onFrame((pcm) => this.handleFrame(pcm));
     this.engine.onEvent((ev) => this.handleEngineEvent(ev));
@@ -399,6 +438,10 @@ export class DialogueController {
 
   private handleEngineEvent(ev: EngineEvent): void {
     if (this.stopped) return;
+    // The engine is demonstrably doing perception this session — safe to
+    // gate STT on voice-presence data from here on (see sawAnyVadEvent doc).
+    this.sawAnyVadEvent = true;
+    this.updateVoicePresence(ev);
     switch (ev.kind) {
       case 'speech_start':
         this.handleSpeechStart(ev);
@@ -498,6 +541,38 @@ export class DialogueController {
     }
   }
 
+  /** Update the open capture's voice-presence record from one perception
+   * event. Runs for BOTH modes — PTT used to discard these events entirely;
+   * now it still lets the key alone own open/close, but listens in on the
+   * same VAD signal handsfree already trusts, purely for the STT gate. */
+  private updateVoicePresence(ev: EngineEvent): void {
+    const vp = this.voicePresence;
+    if (!this.capturing || vp === null) return;
+    if (ev.kind === 'speech_start') {
+      vp.sawSpeech = true;
+      if (vp.openSpeechStartTs === null) vp.openSpeechStartTs = performance.now();
+    } else if (ev.kind === 'speech_end' && vp.openSpeechStartTs !== null) {
+      vp.voicedMs += performance.now() - vp.openSpeechStartTs;
+      vp.openSpeechStartTs = null;
+    }
+  }
+
+  /** Gate read at the moment a capture would otherwise be handed to STT.
+   * Fails OPEN (returns true) whenever there is nothing to gate on — no VAD
+   * ever observed this session, or no record for this capture — so a
+   * session without perception behaves exactly as before this feature. */
+  private voicePresencePasses(): boolean {
+    if (!this.sawAnyVadEvent) return true;
+    const vp = this.voicePresence;
+    if (vp === null) return true;
+    if (!this.handsfree) return vp.sawSpeech;
+    const elapsed = performance.now() - vp.captureOpenTs;
+    if (elapsed <= 0) return true;
+    const voiced =
+      vp.voicedMs + (vp.openSpeechStartTs !== null ? performance.now() - vp.openSpeechStartTs : 0);
+    return voiced / elapsed >= this.handsfreeVoicedRatioFloor;
+  }
+
   // --- capture (mic → STT → turn) --------------------------------------------------
 
   private handleFrame(pcm: Buffer): void {
@@ -542,15 +617,36 @@ export class DialogueController {
     const q = new AsyncQueue<Buffer | null>();
     this.captureQueue = q;
     for (const framePcm of seedFrames) q.put(framePcm);
+    // Handsfree only ever opens off a confirmed speech_start, so this record
+    // starts already "speech seen" with the clock running; PTT starts blank
+    // and only earns sawSpeech if a speech_start happens to land while the
+    // key is held (see updateVoicePresence/voicePresencePasses).
+    const now = performance.now();
+    this.voicePresence = this.handsfree
+      ? { sawSpeech: true, voicedMs: 0, openSpeechStartTs: now, captureOpenTs: now }
+      : { sawSpeech: false, voicedMs: 0, openSpeechStartTs: null, captureOpenTs: now };
     this.orch.setPartial('');
     this.orch.setState('listening');
     void this.captureAndRun(serial, q);
   }
 
-  /** Close the capture normally: STT finalizes and the transcript dispatches. */
+  /** Close the capture normally: STT finalizes and the transcript dispatches
+   * — unless this window never showed real voice presence, in which case it
+   * is discarded the same way a barge-in/unlock cancel already is (orphan the
+   * in-flight STT call via a serial bump so its eventual result is ignored),
+   * and the UI settles straight back to idle/locked instead of 'thinking'. */
   private finalizeCapture(): void {
     if (!this.capturing) return;
     this.capturing = false;
+    if (!this.voicePresencePasses()) {
+      this.captureSerial += 1; // orphans the in-flight captureAndRun/STT result
+      this.captureQueue?.put(null);
+      this.captureQueue = null;
+      this.voicePresence = null;
+      this.orch.setPartial('');
+      this.orch.setState(this.handsfree ? 'locked' : 'idle');
+      return;
+    }
     this.captureQueue?.put(null); // end-of-utterance sentinel for the STT stream
     this.captureQueue = null;
     // Optimistic 'thinking' — an empty transcript settles back to idle/locked.
@@ -563,6 +659,7 @@ export class DialogueController {
     this.captureQueue?.put(null); // lets the STT stream end instead of leaking
     this.captureQueue = null;
     this.capturing = false;
+    this.voicePresence = null;
   }
 
   private async captureAndRun(serial: number, q: AsyncQueue<Buffer | null>): Promise<void> {

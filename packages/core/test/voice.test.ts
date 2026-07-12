@@ -240,6 +240,61 @@ test('push-to-talk: tap opens capture, second tap finalizes and dispatches', asy
   assert.equal(voice.isListening, false);
 });
 
+test('push-to-talk over silence discards the STT result and never dispatches a turn', async () => {
+  const engine = new FakeEngineClient();
+  let ran = '';
+  const voice = new DialogueController(
+    engine,
+    fakeSTT('hallucinated silence text'),
+    silentTTS(),
+  );
+  const orch = fakeOrch({ onRunTurn: (t) => void (ran = t) });
+  voice.orch = orch;
+  await voice.start();
+
+  // A prior handsfree round already proves VAD is active this run.
+  voice.startLock();
+  engine.emitEvent('speech_start');
+  engine.emitEvent('turn_end');
+  voice.stopLock();
+
+  // Now hold the hotkey over silence: no speech_start ever fires. The STT
+  // call still runs (transcribeOnce is already in flight from open, and the
+  // codebase has no provider-level cancellation — see Technical PRD), but
+  // its (here: hallucinated) result must never reach runTurn.
+  voice.onTalkKey();
+  assert.equal(voice.isListening, true);
+  engine.emitFrame(frame(0));
+  engine.emitFrame(frame(0));
+  voice.onTalkKey(); // finalize
+
+  await sleep(30);
+  assert.equal(ran, '', 'hallucinated STT text for a silent window was never dispatched');
+  assert.equal(voice.isListening, false);
+  assert.equal(orch.state, 'idle');
+});
+
+test('push-to-talk without any VAD activity this session still transcribes (fail open)', async () => {
+  const engine = new FakeEngineClient();
+  let ran = '';
+  const voice = new DialogueController(
+    engine,
+    fakeSTT('no vad model loaded'),
+    silentTTS(),
+  );
+  const orch = fakeOrch({ onRunTurn: (t) => void (ran = t) });
+  voice.orch = orch;
+  await voice.start();
+
+  // No speech_start/speech_end/turn_end ever arrives this session (as if no
+  // Silero model is loaded) — PTT must behave exactly as it always has.
+  voice.onTalkKey();
+  engine.emitFrame(frame(1));
+  voice.onTalkKey();
+
+  await until(() => ran === 'no vad model loaded');
+});
+
 // --- handsfree policy ---------------------------------------------------------
 
 test('handsfree: speech_start opens capture with preroll, turn_end dispatches', async () => {
@@ -291,6 +346,52 @@ test('handsfree unlock is instant and cancels the active capture', async () => {
   await sleep(20); // give the orphaned capture a chance to (wrongly) dispatch
   assert.equal(ran, '');
   assert.equal(orch.state, 'idle');
+});
+
+test('handsfree turn_end with a mostly-silent capture discards the result instead of dispatching', async () => {
+  const engine = new FakeEngineClient();
+  let ran = '';
+  const voice = new DialogueController(
+    engine,
+    fakeSTT('hallucinated noise text'),
+    silentTTS(),
+    { handsfreeVoicedRatioFloor: 0.5 },
+  );
+  const orch = fakeOrch({ onRunTurn: (t) => void (ran = t) });
+  voice.orch = orch;
+  await voice.start();
+  voice.startLock();
+
+  engine.emitEvent('speech_start'); // opens capture; clock starts as "voiced"
+  engine.emitEvent('speech_end'); // ends the (brief) voiced span almost immediately
+  await sleep(60); // most of the window elapses as silence before turn_end
+  engine.emitEvent('turn_end');
+
+  await sleep(30);
+  assert.equal(ran, '', 'a mostly-silent capture never dispatches a turn');
+  assert.equal(voice.isListening, false);
+  assert.equal(orch.state, 'locked', 'settles straight back to locked, not thinking');
+});
+
+test('handsfree turn_end with sustained speech dispatches normally', async () => {
+  const engine = new FakeEngineClient();
+  let ran = '';
+  const voice = new DialogueController(
+    engine,
+    fakeSTT('real utterance'),
+    silentTTS(),
+    { handsfreeVoicedRatioFloor: 0.5 },
+  );
+  const orch = fakeOrch({ onRunTurn: (t) => void (ran = t) });
+  voice.orch = orch;
+  await voice.start();
+  voice.startLock();
+
+  engine.emitEvent('speech_start'); // stays "voiced" all the way to turn_end
+  engine.emitFrame(frame(5));
+  engine.emitEvent('turn_end');
+
+  await until(() => ran === 'real utterance');
 });
 
 // --- barge-in -----------------------------------------------------------------
