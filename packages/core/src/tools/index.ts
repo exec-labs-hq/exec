@@ -8,7 +8,16 @@ import { fsTools } from './fs.js';
 import { bashTools } from './bash.js';
 import { searchTools } from './search.js';
 import { gitTools } from './git.js';
+import { memoryTools } from './memory.js';
+import { codeSearchTools } from './codeSearch.js';
 
-export const builtinTools: ToolSpec[] = [...fsTools, ...bashTools, ...searchTools, ...gitTools];
+export const builtinTools: ToolSpec[] = [
+  ...fsTools,
+  ...bashTools,
+  ...searchTools,
+  ...gitTools,
+  ...memoryTools,
+  ...codeSearchTools,
+];
 
 export type { ToolSpec } from './Tool.js';

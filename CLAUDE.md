@@ -7,6 +7,35 @@ app). The repo map and how the packages wire together live in
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md); the phase plan and delete/keep
 ledger live in [`docs/PLAN.md`](docs/PLAN.md) — read it before structural changes.
 
+## Spec-driven feature workflow
+
+Future feature work is planned in the root `planning/` folder. That folder is
+gitignored because feature specs, Kanban movement, and AI task plans are local
+working state. Before implementing a planned feature, read `planning/README.md`,
+`planning/AI_WORKFLOW.md`, `planning/KANBAN.md`, and the active
+feature spec. New features start from
+`planning/templates/FEATURE_SPEC.md`, get a card in
+`planning/KANBAN.md`, and must be explicitly marked `Approved` before code
+implementation begins. While executing, keep the feature task table and Kanban
+card in sync.
+
+Every planned code change needs a Technical PRD linked from the feature spec.
+The Technical PRD captures implementation flow diagrams, affected modules,
+data/control flow, APIs/protocols, code strategy, migration notes, and
+verification. Design PRDs are required only for React/UI work: screens, visual
+states, user flows, interactions, responsive behavior, or user-visible copy.
+Store them under `planning/design-prd/`. Do not create or edit design docs for
+backend-only, engine-only, protocol-only, CLI-only, test-only, or internal
+refactor work. For UI work, read/write the Design PRD first, then the Technical
+PRD that explains how code implements the design.
+
+## MCP servers
+
+DeepWiki MCP should be configured as `deepwiki` for Codex and Pi using
+`https://mcp.deepwiki.com/mcp`. Use it for public GitHub repository
+documentation and repo-grounded questions before generic web search. Its main
+tools are `read_wiki_structure`, `read_wiki_contents`, and `ask_question`.
+
 ## Code documentation standard (mandatory, TS and Rust)
 
 The maintainer does not read Rust. Every file must be understandable from its

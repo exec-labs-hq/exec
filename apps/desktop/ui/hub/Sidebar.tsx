@@ -12,7 +12,7 @@ import { Fragment } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
 import type { IconName, IconType } from '@astryxdesign/core/Icon';
 import type { SessionState } from '../shared/events.js';
-import { CollapseGlyph, ProfileGlyph, SettingsGlyph, SkillsGlyph } from '../shared/icons.js';
+import { CollapseGlyph, MemoryGlyph, ProfileGlyph, SettingsGlyph, SkillsGlyph } from '../shared/icons.js';
 
 /** One remembered session row; ts is when the hub first saw it (client clock —
  * good enough for grouping until the core exposes stored timestamps). */
@@ -77,6 +77,7 @@ function groupSessions(sessions: ReadonlyMap<string, number>): Array<[string, Se
  * the theme registry ('microphone', 'wrench'), or an SVG component for the
  * destinations that have no semantic name (see ../shared/icons.ts). */
 const NAV: ReadonlyArray<readonly [key: string, label: string, icon: IconName | IconType]> = [
+  ['memory', 'Memory', MemoryGlyph],
   ['skills', 'Skills', SkillsGlyph],
   ['voice', 'Voice & Audio', 'microphone'],
   ['perms', 'Tools & Perms', 'wrench'],

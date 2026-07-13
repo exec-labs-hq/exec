@@ -10,11 +10,15 @@
 import { resolveBrainModel, type VoxConfig } from '../config.js';
 import type { ApprovalMode, Message, Session, Usage } from './types.js';
 import type { SkillMeta } from './registries/SkillRegistry.js';
+import { NullMemoryClient, type MemoryClient } from '../memory/MemoryClient.js';
+import type { MemoryScope } from '../memory/types.js';
 
 export class ContextManager implements Session {
   readonly messages: Message[] = [];
   approvalMode: ApprovalMode;
   model: string;
+  readonly memory: MemoryClient;
+  readonly memoryScope: MemoryScope;
   private usage: Usage = {
     inputTokens: 0,
     outputTokens: 0,
@@ -27,9 +31,17 @@ export class ContextManager implements Session {
     readonly cwd: string,
     readonly config: VoxConfig,
     private contextWindow = 200_000,
+    opts: { memory?: MemoryClient; sessionId?: string } = {},
   ) {
     this.approvalMode = config.approvalMode;
     this.model = resolveBrainModel(config);
+    this.memory = opts.memory ?? new NullMemoryClient();
+    this.memoryScope = {
+      kind: 'session',
+      userId: config.memoryUserId,
+      workspaceId: cwd,
+      sessionId: opts.sessionId,
+    };
   }
 
   setSkillCatalog(skills: SkillMeta[]): void {
@@ -45,6 +57,9 @@ export class ContextManager implements Session {
       'Assert an action is done only after its tool result confirms success.',
       '',
       'Voice response contract:',
+      '- Always begin your spoken response with a single short acknowledgement',
+      '  word ("Sure", "Yes", "Got it", "Okay", "Right") as the very first token.',
+      '  This word must come before anything else — it lets audio start instantly.',
       '- Put only the short spoken lead inside <spoken>...</spoken>.',
       '- Spoken text must be one natural sentence or question, 40-80 characters when possible.',
       '- Put detailed explanations, code, commands, and lists outside <spoken> tags.',

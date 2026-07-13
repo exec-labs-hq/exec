@@ -6,6 +6,8 @@
  */
 
 import type { ApprovalMode, VoxConfig } from '../config.js';
+import type { MemoryClient } from '../memory/MemoryClient.js';
+import type { MemoryScope } from '../memory/types.js';
 
 export type { ApprovalMode };
 
@@ -57,6 +59,13 @@ export interface Session {
   readonly config: VoxConfig;
   readonly approvalMode: ApprovalMode;
   readonly messages: Message[];
+  /** Local memory engine seam (feature: local-unified-memory-engine).
+   * Defaults to a `NullMemoryClient` when memory is disabled/unavailable, so
+   * tools never need to null-check this. */
+  readonly memory: MemoryClient;
+  /** This session's default `MemoryScope` for reads/writes that don't
+   * override scope explicitly. */
+  readonly memoryScope: MemoryScope;
 }
 
 export interface Usage {

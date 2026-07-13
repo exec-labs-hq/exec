@@ -69,6 +69,16 @@ export interface DialogueSession {
    * (time-to-first-audio). The session logs the turn's first value in its
    * trace timings so the 150–300 ms budget is measured, not guessed. */
   noteTtsTtfa?(ms: number): void;
+  /** Optional safe-prefetch hook (feature spec T10): forwards every stable
+   * non-final STT partial so the session can speculatively warm memory
+   * candidates for the turn that's about to run. */
+  onStablePartial?(partial: string): void;
+  /** Speculative LLM kickoff: called at turn_end with the last Deepgram
+   * interim so Claude starts before speech_final arrives. VoxSession fires
+   * the LLM in the background and adopts it in runTurn if the final
+   * transcript is close enough. Never awaited — must never affect
+   * capture/dispatch timing or throw into the dialogue loop. */
+  startSpeculative?(lastInterim: string): void;
 }
 
 /**
@@ -103,6 +113,13 @@ export interface DialogueOptions {
    * enough to open capture but was mostly silence/noise by turn_end.
    * Default 0.15. */
   handsfreeVoicedRatioFloor?: number;
+  /** Best-effort hook for every non-final STT partial (feature spec T10 "Add
+   * safe voice prefetch"). Called with the SAME text as `orch.setPartial` —
+   * this controller does no gating/memory work itself, it only forwards; the
+   * caller (VoxSession) decides whether a partial is stable enough to prefetch
+   * (`memory/prefetch.ts#shouldPrefetch`) and with which epoch/scope. Never
+   * awaited, never allowed to affect capture/dispatch timing. */
+  onPartialTranscript?: (partial: string) => void;
 }
 
 interface PlaybackBargeCandidate {
@@ -187,6 +204,12 @@ export class DialogueController {
    * model loaded (or one that never fires) fails open exactly like the
    * engine's own gating does — never starves capture of a decision path. */
   private sawAnyVadEvent = false;
+  private readonly onPartialTranscript?: (partial: string) => void;
+  /** Most recent non-final STT result — the last thing Deepgram was showing
+   * in the UI as the user spoke. At turn_end this is extremely close to
+   * speech_final, so it is used as the speculative Claude input. Reset on
+   * every new capture so stale interims from a prior turn never leak. */
+  private lastInterim = '';
 
   constructor(
     private engine: DialogueEngine,
@@ -201,6 +224,7 @@ export class DialogueController {
     this.playbackBargeInMinRms = options.playbackBargeInMinRms ?? 0.03;
     this.playbackBargeInMaxEchoCorrelation = options.playbackBargeInMaxEchoCorrelation ?? 0.65;
     this.handsfreeVoicedRatioFloor = options.handsfreeVoicedRatioFloor ?? 0.15;
+    this.onPartialTranscript = options.onPartialTranscript;
     // Registered before start(): frames/events must never race the handshake.
     this.engine.onFrame((pcm) => this.handleFrame(pcm));
     this.engine.onEvent((ev) => this.handleEngineEvent(ev));
@@ -613,6 +637,7 @@ export class DialogueController {
   private openCaptureWithSeed(seedFrames: readonly Buffer[]): void {
     if (this.capturing || this.stopped) return;
     this.capturing = true;
+    this.lastInterim = ''; // reset: stale interim from a prior turn must never leak
     const serial = ++this.captureSerial;
     const q = new AsyncQueue<Buffer | null>();
     this.captureQueue = q;
@@ -646,6 +671,14 @@ export class DialogueController {
       this.orch.setPartial('');
       this.orch.setState(this.handsfree ? 'locked' : 'idle');
       return;
+    }
+    // Fire speculative Claude before sending the STT sentinel so Claude's
+    // HTTP request is in-flight while Deepgram computes speech_final.
+    // lastInterim is the most recent partial shown in the UI — at this
+    // point (user just stopped talking) it is extremely close to the final.
+    // startSpeculative is optional on the interface; no-op when absent.
+    if (this.lastInterim.trim()) {
+      this.orch.startSpeculative?.(this.lastInterim);
     }
     this.captureQueue?.put(null); // end-of-utterance sentinel for the STT stream
     this.captureQueue = null;
@@ -689,8 +722,15 @@ export class DialogueController {
       while (true) {
         const r = await it.next();
         if (r.done) break;
-        if (!r.value.isFinal) this.orch.setPartial(r.value.text);
-        else text = r.value.text;
+        if (!r.value.isFinal) {
+          // Track the latest interim: at turn_end this is the speculative
+          // input sent to Claude while Deepgram computes speech_final.
+          this.lastInterim = r.value.text;
+          this.orch.setPartial(r.value.text);
+          this.onPartialTranscript?.(r.value.text);
+        } else {
+          text = r.value.text;
+        }
       }
       return text.trim();
     } catch (err) {

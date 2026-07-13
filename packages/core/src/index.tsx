@@ -42,6 +42,10 @@ import {
 } from './core/events.js';
 import { TraceLogger } from './core/traceLogger.js';
 import type { NarrationTurn } from './core/traceLogger.js';
+import { VoxmClient } from './memory/voxmClient.js';
+import type { MemoryClient } from './memory/MemoryClient.js';
+import { join } from 'node:path';
+import { CONFIG_DIR } from './config.js';
 
 // --- arg parsing ----------------------------------------------------------
 function parseArgs(argv: string[], cfg: VoxConfig): { cmd: string; rest: string[] } {
@@ -297,12 +301,28 @@ async function cmdVoice(cfg: VoxConfig): Promise<void> {
       pre_speech_ms: cfg.smartTurnPreSpeechMs,
     });
 
+    let memory: MemoryClient | undefined;
+    if (cfg.memoryEnabled) {
+      const voxm = new VoxmClient({
+        dataDir: join(CONFIG_DIR, 'memory'),
+        devPlaintext: cfg.memoryDevPlaintext,
+      });
+      try {
+        await voxm.start();
+        await voxm.indexWorkspace(cfg.cwd, cfg.cwd).catch(() => 0);
+        memory = voxm;
+      } catch {
+        // Missing/broken voxm binary degrades to the default NullMemoryClient.
+      }
+    }
+
     const voice = new DialogueController(engine, stt, tts, {
       playFormat,
       prerollMs: cfg.lockPrerollMs,
       playbackBargeInSustainMs: cfg.playbackBargeInSustainMs,
       playbackBargeInMinRms: cfg.playbackBargeInMinRms,
       playbackBargeInMaxEchoCorrelation: cfg.playbackBargeInMaxEchoCorrelation,
+      onPartialTranscript: (partial) => voice.orch?.onStablePartial?.(partial),
     });
     await voice.start(); // never throws — degrades to keyboard-only mode
     if (!voice.micAvailable) {
@@ -316,10 +336,15 @@ async function cmdVoice(cfg: VoxConfig): Promise<void> {
       await new Promise((resolve) => setTimeout(resolve, 1500)); // let it be read
     }
 
-    const session = new VoxSession(cfg, logger, {
-      onNarration: (nt, opts) => voice.speak(nt, opts),
-      onPermissionPrompt: (a, c) => voice.speakPermission(a, c),
-    });
+    const session = new VoxSession(
+      cfg,
+      logger,
+      {
+        onNarration: (nt, opts) => voice.speak(nt, opts),
+        onPermissionPrompt: (a, c) => voice.speakPermission(a, c),
+      },
+      memory,
+    );
     await session.start();
     voice.orch = session;
     if (cfg.lockMode) voice.startLock();

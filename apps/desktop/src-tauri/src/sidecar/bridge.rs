@@ -531,6 +531,64 @@ impl SidecarBridge {
         self.shared.write(&HostToSidecar::SendText { text });
     }
 
+    /// Hub Memory search. This deliberately avoids `send_text`: memory UI
+    /// requests are maintenance traffic, not user turns.
+    pub async fn memory_search(&self, query: String, kind: Option<String>) {
+        self.shared
+            .write(&HostToSidecar::MemorySearch { query, kind });
+    }
+
+    /// Hub Memory full-node lookup by id.
+    pub async fn memory_get(&self, id: String) {
+        self.shared.write(&HostToSidecar::MemoryGet { id });
+    }
+
+    /// Hub Memory full-node list for management views.
+    pub async fn memory_list(
+        &self,
+        filters: Option<serde_json::Value>,
+        limit: Option<u32>,
+        cursor: Option<String>,
+    ) {
+        self.shared.write(&HostToSidecar::MemoryList {
+            filters,
+            limit,
+            cursor,
+        });
+    }
+
+    /// Hub Memory create. Results are emitted back as `memory:item`.
+    pub async fn memory_create(&self, node: serde_json::Value, edges: Vec<serde_json::Value>) {
+        self.shared
+            .write(&HostToSidecar::MemoryCreate { node, edges });
+    }
+
+    /// Hub Memory patch. Results are emitted back as `memory:item`.
+    pub async fn memory_update(&self, id: String, patch: serde_json::Value) {
+        self.shared
+            .write(&HostToSidecar::MemoryUpdate { id, patch });
+    }
+
+    /// Hub Memory delete-by-id. Results are emitted back as `memory:changed`.
+    pub async fn memory_delete(&self, id: String) {
+        self.shared.write(&HostToSidecar::MemoryDelete { id });
+    }
+
+    /// Hub Memory pin toggle. Results are emitted back as `memory:item`.
+    pub async fn memory_pin(&self, id: String, pinned: bool) {
+        self.shared.write(&HostToSidecar::MemoryPin { id, pinned });
+    }
+
+    /// Hub Memory forget-by-id. Results are emitted back as `memory:changed`.
+    pub async fn memory_forget(&self, id: String) {
+        self.shared.write(&HostToSidecar::MemoryForget { id });
+    }
+
+    /// Hub Memory resource stats. Results are emitted back as `memory:stats`.
+    pub async fn memory_get_stats(&self) {
+        self.shared.write(&HostToSidecar::MemoryGetStats);
+    }
+
     /// Abort whatever is in flight: the sidecar's `interrupt` stops the
     /// turn, cancels speech, and denies any open permission gate.
     pub async fn cancel(&self) {
@@ -1159,6 +1217,29 @@ fn apply_event(shared: &Arc<Shared>, ev: &CanonicalEvent, r: &mut ReaderState) {
             );
         }
         // Content already carried by the snapshot flow; see the doc table.
+        EventType::MemoryResult => {
+            emit_all(
+                &shared.app,
+                crate::ipc::EV_MEMORY_RESULT,
+                ev.payload.clone(),
+            );
+        }
+        EventType::MemoryItem => {
+            emit_all(&shared.app, crate::ipc::EV_MEMORY_ITEM, ev.payload.clone());
+        }
+        EventType::MemoryList => {
+            emit_all(&shared.app, crate::ipc::EV_MEMORY_LIST, ev.payload.clone());
+        }
+        EventType::MemoryStats => {
+            emit_all(&shared.app, crate::ipc::EV_MEMORY_STATS, ev.payload.clone());
+        }
+        EventType::MemoryChanged => {
+            emit_all(
+                &shared.app,
+                crate::ipc::EV_MEMORY_CHANGED,
+                ev.payload.clone(),
+            );
+        }
         EventType::Reasoning
         | EventType::AssistantTextFinal
         | EventType::AssistantText

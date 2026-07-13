@@ -22,7 +22,7 @@ import type { CanonicalEvent } from '../core/events.js';
 
 /** Protocol version this module speaks; sent in `hello`, echoed in `ready`.
  * Bump on any breaking change to a message shape. */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 3;
 
 // --- host → sidecar messages ---------------------------------------------------
 
@@ -126,6 +126,71 @@ export interface SendTextMsg {
 }
 
 /**
+ * `memory_search` — Hub-only search against local memory. Separate from
+ * `send_text` so page loads and maintenance actions cannot start agent turns.
+ */
+export interface MemorySearchMsg {
+  t: 'memory_search';
+  /** Free-text query typed in the Memory Hub search box. */
+  query: string;
+  /** Optional MemoryKind filter ('fact', 'episode', etc.). */
+  kind?: string;
+}
+
+/** `memory_get` — Hub-only full-node lookup by id. */
+export interface MemoryGetMsg {
+  t: 'memory_get';
+  id: string;
+}
+
+/** `memory_list` — Hub-only full-node list for management views. */
+export interface MemoryListMsg {
+  t: 'memory_list';
+  filters?: Record<string, unknown>;
+  limit?: number;
+  cursor?: string;
+}
+
+/** `memory_create` — Hub-only create of a local memory node. */
+export interface MemoryCreateMsg {
+  t: 'memory_create';
+  node: Record<string, unknown>;
+  edges?: Record<string, unknown>[];
+}
+
+/** `memory_update` — Hub-only patch of a local memory node. */
+export interface MemoryUpdateMsg {
+  t: 'memory_update';
+  id: string;
+  patch: Record<string, unknown>;
+}
+
+/** `memory_delete` — Hub-only delete-by-id against local memory. */
+export interface MemoryDeleteMsg {
+  t: 'memory_delete';
+  id: string;
+}
+
+/** `memory_pin` — Hub-only user-visible pinned marker toggle. */
+export interface MemoryPinMsg {
+  t: 'memory_pin';
+  id: string;
+  pinned: boolean;
+}
+
+/** `memory_forget` — Hub-only forget-by-id against local memory. */
+export interface MemoryForgetMsg {
+  t: 'memory_forget';
+  /** Memory node id to remove. */
+  id: string;
+}
+
+/** `memory_get_stats` — Hub-only resource counter request for the Memory page. */
+export interface MemoryGetStatsMsg {
+  t: 'memory_get_stats';
+}
+
+/**
  * `interrupt` — hard stop. The sidecar must call `SessionClient.interrupt()`:
  * abort the running turn, cancel speech, deny any open permission prompt.
  */
@@ -166,6 +231,15 @@ export type HostToSidecar =
   | ResetSessionMsg
   | BargeInMsg
   | SendTextMsg
+  | MemorySearchMsg
+  | MemoryGetMsg
+  | MemoryListMsg
+  | MemoryCreateMsg
+  | MemoryUpdateMsg
+  | MemoryDeleteMsg
+  | MemoryPinMsg
+  | MemoryForgetMsg
+  | MemoryGetStatsMsg
   | InterruptMsg
   | PermissionMsg
   | ShutdownMsg;
@@ -330,6 +404,45 @@ export function parseHostToSidecar(value: unknown): HostToSidecar | null {
       return { t: 'barge_in' };
     case 'send_text':
       return typeof value.text === 'string' ? { t: 'send_text', text: value.text } : null;
+    case 'memory_search':
+      return typeof value.query === 'string'
+        ? {
+            t: 'memory_search',
+            query: value.query,
+            kind: typeof value.kind === 'string' ? value.kind : undefined,
+          }
+        : null;
+    case 'memory_get':
+      return typeof value.id === 'string' ? { t: 'memory_get', id: value.id } : null;
+    case 'memory_list':
+      return {
+        t: 'memory_list',
+        filters: isRecord(value.filters) ? value.filters : undefined,
+        limit: typeof value.limit === 'number' ? value.limit : undefined,
+        cursor: typeof value.cursor === 'string' ? value.cursor : undefined,
+      };
+    case 'memory_create':
+      return isRecord(value.node)
+        ? {
+            t: 'memory_create',
+            node: value.node,
+            edges: Array.isArray(value.edges) ? value.edges.filter(isRecord) : undefined,
+          }
+        : null;
+    case 'memory_update':
+      return typeof value.id === 'string' && isRecord(value.patch)
+        ? { t: 'memory_update', id: value.id, patch: value.patch }
+        : null;
+    case 'memory_delete':
+      return typeof value.id === 'string' ? { t: 'memory_delete', id: value.id } : null;
+    case 'memory_pin':
+      return typeof value.id === 'string' && typeof value.pinned === 'boolean'
+        ? { t: 'memory_pin', id: value.id, pinned: value.pinned }
+        : null;
+    case 'memory_forget':
+      return typeof value.id === 'string' ? { t: 'memory_forget', id: value.id } : null;
+    case 'memory_get_stats':
+      return { t: 'memory_get_stats' };
     case 'interrupt':
       return { t: 'interrupt' };
     case 'permission':
@@ -375,6 +488,11 @@ const EVENT_TYPES = [
   'turn_end',
   'permission_request',
   'error',
+  'memory_result',
+  'memory_item',
+  'memory_list',
+  'memory_stats',
+  'memory_changed',
 ] as const;
 
 /** Narrow a value to one of a const list of string literals. */

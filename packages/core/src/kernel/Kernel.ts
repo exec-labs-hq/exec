@@ -32,6 +32,7 @@ import { ToolRegistry } from './registries/ToolRegistry.js';
 import { HookRegistry } from './registries/HookRegistry.js';
 import { SkillRegistry } from './registries/SkillRegistry.js';
 import type { ContentBlock, ToolCall, ToolResult } from './types.js';
+import type { ProviderEvent } from '../providers/Provider.js';
 import { builtinTools } from '../tools/index.js';
 import { makeControlTools } from '../tools/control.js';
 import { ApprovalPolicyHook } from '../hooks/builtin/ApprovalPolicy.js';
@@ -40,6 +41,12 @@ import { SecretsRedactionHook } from '../hooks/builtin/SecretsRedaction.js';
 import { makeUsageHook, type ToolActivity } from '../hooks/builtin/Usage.js';
 import { makeUndoHook } from '../hooks/builtin/Undo.js';
 import { UndoStack } from '../core/undo.js';
+import type { MemoryClient } from '../memory/MemoryClient.js';
+import { ContextBuilder } from '../memory/contextBuilder.js';
+import { MemoryWriteQueue } from '../memory/MemoryWriteQueue.js';
+import { extractEntities } from '../memory/entities.js';
+import { MeetingAssistController } from '../memory/meetingAssist.js';
+import { oneLine } from '../tools/Tool.js';
 
 export interface ConfirmRequest {
   id: string;
@@ -53,6 +60,10 @@ export interface KernelOptions {
   providerId?: string;
   sessionId?: string;
   confirm?: Confirm;
+  /** Local memory engine client (feature: local-unified-memory-engine).
+   * Defaults to a `NullMemoryClient` (always-empty, always-fast) inside
+   * `ContextManager` when omitted, so memory is fully optional. */
+  memory?: MemoryClient;
 }
 
 export interface RunTurnOptions {
@@ -63,6 +74,10 @@ export interface RunTurnOptions {
    * onboarding tutorials (voice muted upstream) so a practice utterance is
    * answered but never acts on the machine. */
   textOnly?: boolean;
+  /** Pre-opened speculative stream from openSpeculativeStream(). When
+   * provided and the first loop iteration would open a stream, this one is
+   * used instead — saving the LLM cold-start latency on adopted turns. */
+  speculativeStream?: AsyncIterable<ProviderEvent> | null;
 }
 
 export class Kernel {
@@ -75,6 +90,12 @@ export class Kernel {
   readonly activity: ToolActivity = { calls: 0, failures: 0, lastTool: '' };
   readonly undo = new UndoStack();
   readonly sessionId: string;
+  private readonly contextBuilder: ContextBuilder;
+  readonly memoryQueue: MemoryWriteQueue;
+  /** Meeting-assist infrastructure hooks (feature spec T13). Inert until a
+   * voice/UI layer calls `.start()` — no rolling buffer, no prefetch, no
+   * writes happen unless something explicitly turns it on. */
+  readonly meetingAssist: MeetingAssistController;
 
   private providerId: string;
   private confirm: Confirm;
@@ -86,7 +107,17 @@ export class Kernel {
     this.sessionId = opts.sessionId ?? newSessionId();
     this.providerId = opts.providerId ?? config.brain;
     this.confirm = opts.confirm ?? (async () => true);
-    this.context = new ContextManager(config.cwd, config);
+    this.context = new ContextManager(config.cwd, config, undefined, {
+      memory: opts.memory,
+      sessionId: this.sessionId,
+    });
+    this.contextBuilder = new ContextBuilder(this.context.memory);
+    this.memoryQueue = new MemoryWriteQueue(this.context.memory);
+    this.meetingAssist = new MeetingAssistController(
+      this.context.memory,
+      this.context.memoryScope,
+      this.memoryQueue,
+    );
   }
 
   /** Register built-in providers, tools, and hooks. User/project sources layer
@@ -140,6 +171,39 @@ export class Kernel {
     this.turnId = 0;
   }
 
+  /**
+   * Open a speculative LLM stream for `partialText` without processing
+   * any events. Returns the raw provider stream so VoxSession can adopt it
+   * in the next runTurn (if overlap passes) or cancel it (abort the signal).
+   * Returns null when the provider isn't ready — callers treat null as "no
+   * speculation available" and fall through to the normal path.
+   */
+  openSpeculativeStream(
+    partialText: string,
+    signal: AbortSignal,
+  ): AsyncIterable<ProviderEvent> | null {
+    try {
+      const provider = this.providers.get(this.providerId);
+      // Build a temporary message window with the partial as a user turn.
+      // We do NOT push this to context — only the real runTurn does that.
+      const messages = [
+        ...this.context.window(),
+        { role: 'user' as const, content: partialText },
+      ];
+      return provider.stream({
+        model: this.context.model,
+        system: this.context.systemPrompt(),
+        messages,
+        tools: this.tools.specs(),
+        maxTokens: 4096,
+        signal,
+      });
+    } catch {
+      // Provider not registered yet or context not ready — degrade silently.
+      return null;
+    }
+  }
+
   /** One user turn: stream the brain, run tools through the hook gate, loop
    * until the brain stops calling tools (impl guide §4). */
   async runTurn(userText: string, opts: RunTurnOptions = {}): Promise<void> {
@@ -147,23 +211,45 @@ export class Kernel {
     this.eventEpoch = opts.epoch ?? this.eventEpoch;
     const provider = this.providers.get(this.providerId);
     let pendingToolResults: { calls: ToolCall[]; resultBlocks: ContentBlock[] } | null = null;
+    let lastAssistantText = '';
 
     try {
       await this.hooks.run('UserPromptSubmit', { text: userText }, this.context);
       this.context.push({ role: 'user', content: userText });
       this.emit('turn_start', { utterance: userText }, 'confirmed');
 
+      // Progressive-disclosure memory context (technical PRD "Progressive
+      // Disclosure"): a small, capped block of standing context + validated
+      // voice prefetch, appended to the system prompt — never awaited past a
+      // best-effort resolve, and never a substitute for `memory.search`.
+      const memoryBlock = opts.textOnly
+        ? ''
+        : await this.contextBuilder
+            .build(userText, this.context.memoryScope, this.eventEpoch)
+            .catch(() => '');
+      const systemPrompt = memoryBlock
+        ? `${this.context.systemPrompt()}\n\n${memoryBlock}`
+        : this.context.systemPrompt();
+
       for (;;) {
-        const stream = provider.stream({
+        // First iteration: adopt the speculative stream if one was passed in
+        // (VoxSession already opened it at turn_end). Subsequent iterations
+        // (tool loops) always open a fresh stream — speculation only applies
+        // to the opening exchange.
+        const isFirstIteration = pendingToolResults === null;
+        const stream =
+          isFirstIteration && opts.speculativeStream
+            ? opts.speculativeStream
+            : provider.stream({
           model: this.context.model,
-          system: this.context.systemPrompt(),
+          system: systemPrompt,
           messages: this.context.window(),
           // textOnly → advertise no tools, so the model can only reply in prose
           // (no tool_call is emitted, the loop below breaks after one text pass).
           tools: opts.textOnly ? [] : this.tools.specs(),
           maxTokens: 4096,
           signal: opts.signal,
-        });
+            });
 
         const calls: ToolCall[] = [];
         const assistantBlocks: ContentBlock[] = [];
@@ -188,6 +274,7 @@ export class Kernel {
         if (textBuf.trim()) {
           this.emit('assistant_text_final', assistantTextFinal(textBuf), 'confirmed');
           assistantBlocks.unshift({ type: 'text', text: textBuf });
+          lastAssistantText = textBuf;
         }
         // Record the assistant turn (text + any tool_use blocks).
         this.context.push({
@@ -230,6 +317,7 @@ export class Kernel {
       }
 
       await this.hooks.run('TurnEnd', {}, this.context);
+      this.enqueueTurnMemory(userText, lastAssistantText);
       this.emit('turn_end', {}, 'confirmed');
     } catch (err: any) {
       if (isAbortError(err, opts.signal)) {
@@ -267,6 +355,34 @@ export class Kernel {
 
   private runnableCalls(calls: ToolCall[]): ToolCall[] {
     return calls;
+  }
+
+  /** Post-turn write enqueue (feature spec "enqueue memory writes after turn
+   * completion; do not await"). Fire-and-forget on purpose: this must never
+   * delay the turn returning to idle/locked, and a dropped/failed write is
+   * only ever a recall miss, never a correctness bug. */
+  private enqueueTurnMemory(userText: string, assistantText: string): void {
+    if (!userText.trim() && !assistantText.trim()) return;
+    const text = [`User: ${oneLine(userText, 400)}`, assistantText.trim() ? `Vox: ${oneLine(assistantText, 400)}` : '']
+      .filter(Boolean)
+      .join('\n');
+    const entities = extractEntities(text);
+    this.memoryQueue.enqueue({
+      id: `turn-${this.sessionId}-${this.turnId}`,
+      priority: 'low',
+      epoch: this.eventEpoch,
+      node: {
+        kind: 'trace',
+        text,
+        source: { kind: 'agent', id: this.sessionId },
+        scope: this.context.memoryScope,
+        entities,
+        tags: [],
+        importance: 0.2,
+        refs: [],
+        provenance: { turnId: String(this.turnId) },
+      },
+    });
   }
 
   /** Gate + execute a single tool call, emitting tool_result. */

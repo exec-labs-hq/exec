@@ -76,6 +76,16 @@ export const EVENTS = {
   sessionListUpdated: 'session:list_updated',
   /** Background task progress; toast window renders these. */
   taskUpdated: 'task:updated',
+  /** Memory hub search results returned from voxm (feature spec T14). */
+  memoryResult: 'memory:result',
+  /** Full memory node lookup/create/update/pin result. */
+  memoryItem: 'memory:item',
+  /** Full memory node list for Hub management. */
+  memoryList: 'memory:list',
+  /** voxm resource stats (feature spec T15 telemetry). */
+  memoryStats: 'memory:stats',
+  /** Memory store changed after a write/forget/import (feature spec T14). */
+  memoryChanged: 'memory:changed',
 } as const;
 
 // --- payload shapes ----------------------------------------------------------
@@ -170,6 +180,67 @@ export interface TaskUpdatedPayload {
   summary: string;
 }
 
+/** One compact memory hit from the Hub search (mirrors
+ * `packages/core/src/memory/types.ts#MemorySearchHit`). */
+export interface MemoryHit {
+  id: string;
+  kind: 'trace' | 'fact' | 'episode' | 'standing_context';
+  text: string;
+  summary?: string;
+  score?: number;
+  source: {
+    kind: 'agent' | 'screen' | 'meeting' | 'tool' | 'user' | 'code' | 'document' | 'import';
+    id?: string;
+  };
+  scope: {
+    kind: 'user' | 'workspace' | 'session';
+    userId: string;
+    workspaceId?: string;
+    sessionId?: string;
+  };
+  entities: string[];
+  tags: string[];
+  refs: string[];
+  provenance: Record<string, string>;
+}
+
+export type MemoryApiStatus = 'ready' | 'disabled' | 'error';
+
+export interface MemoryResultPayload {
+  hits: MemoryHit[];
+  status?: MemoryApiStatus;
+}
+
+export interface MemoryItemPayload {
+  node: MemoryHit | null;
+  status?: MemoryApiStatus;
+}
+
+export interface MemoryListPayload {
+  nodes: MemoryHit[];
+  nextCursor?: string;
+  status?: MemoryApiStatus;
+}
+
+export interface MemoryStatsPayload {
+  stats: {
+    nodeCount: number;
+    edgeCount: number;
+    walBytes: number;
+    snapshotBytes: number;
+    codeIndexWorkspaces: number;
+    queryCacheEntries: number;
+    queryCacheHits: number;
+    queryCacheMisses: number;
+  };
+  status?: MemoryApiStatus;
+}
+
+export interface MemoryChangedPayload {
+  nodeCount: number;
+  status?: MemoryApiStatus;
+}
+
 /** Events that carry no data — the name itself is the message. */
 export type EmptyPayload = Record<string, never>;
 
@@ -195,4 +266,9 @@ export interface EventPayloadMap {
   'hub:navigate': HubNavigatePayload;
   'session:list_updated': EmptyPayload;
   'task:updated': TaskUpdatedPayload;
+  'memory:result': MemoryResultPayload;
+  'memory:item': MemoryItemPayload;
+  'memory:list': MemoryListPayload;
+  'memory:stats': MemoryStatsPayload;
+  'memory:changed': MemoryChangedPayload;
 }

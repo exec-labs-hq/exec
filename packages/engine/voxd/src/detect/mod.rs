@@ -71,8 +71,8 @@ impl Default for DetectConfig {
             vad_confidence: 0.7,
             vad_start_ms: 120,
             vad_stop_ms: 250,
-            semantic_silence_ms: 450,
-            fallback_ms: 3000,
+            semantic_silence_ms: 300,
+            fallback_ms: 2000,
             pre_speech_ms: 500,
         }
     }

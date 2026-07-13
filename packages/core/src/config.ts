@@ -14,7 +14,7 @@ export type BrainKind = 'anthropic' | 'openai';
 /** Voice approval modes (impl guide §5). */
 export type ApprovalMode = 'plan' | 'assisted' | 'auto' | 'manual';
 export type STTKind = 'openai-whisper' | 'deepgram';
-export type TTSKind = 'elevenlabs';
+export type TTSKind = 'elevenlabs' | 'cartesia';
 
 export interface VoxConfig {
   cwd: string;
@@ -39,6 +39,8 @@ export interface VoxConfig {
   deepgramMipOptOut: boolean;
   elevenLabsVoiceId: string;
   elevenLabsModelId: string;
+  cartesiaVoiceId: string;
+  cartesiaModelId: string;
   pttKey: string;
   // Handsfree mode (always-listening, audio barge-in) — safety-gated (§9).
   lockMode: boolean;
@@ -56,6 +58,16 @@ export interface VoxConfig {
   smartTurnPreSpeechMs: number;
   // Action classes that ALWAYS require confirmation, any mode (§8.4).
   irreversibleAllowlist: string[];
+  // Local memory engine (planning/features/2026-07-10-local-memory-engine.md).
+  /** Opt-in: spawn the `voxm` sidecar and wire memory tools/context. Off by
+   * default until the engine has shipped through onboarding/UI review. */
+  memoryEnabled: boolean;
+  /** Stable local identity for memory scoping — not an account system, just
+   * the `MemoryScope.userId` every local node/edge is filed under. */
+  memoryUserId: string;
+  /** Dev-only: disable voxm's encryption-at-rest so local files are readable
+   * during development. Never set true in a production build. */
+  memoryDevPlaintext: boolean;
 }
 
 export function defaultConfig(): VoxConfig {
@@ -69,7 +81,7 @@ export function defaultConfig(): VoxConfig {
     narrationModel: null,
     verbosity: 'standard',
     stt: 'openai-whisper',
-    tts: 'elevenlabs',
+    tts: 'cartesia',
     voice: false,
     tracePath: 'traces/narratebench.jsonl',
     whisperModel: 'whisper-1',
@@ -79,6 +91,8 @@ export function defaultConfig(): VoxConfig {
     deepgramMipOptOut: true,
     elevenLabsVoiceId: 'EXAVITQu4vr4xnSDxMaL',
     elevenLabsModelId: 'eleven_flash_v2_5',
+    cartesiaVoiceId: '47c38ca4-5f35-497b-b1a3-415245fb35e1',
+    cartesiaModelId: 'sonic-3.5',
     pttKey: 'space',
     lockMode: false,
     lockPrerollMs: 500,
@@ -92,6 +106,9 @@ export function defaultConfig(): VoxConfig {
     smartTurnFallbackMs: 3000,
     smartTurnPreSpeechMs: 500,
     irreversibleAllowlist: ['delete', 'push', 'send', 'deploy', 'payment'],
+    memoryEnabled: false,
+    memoryUserId: 'local-user',
+    memoryDevPlaintext: false,
   };
 }
 
@@ -118,6 +135,8 @@ const PERSISTED_KEYS = [
   'deepgramMipOptOut',
   'elevenLabsVoiceId',
   'elevenLabsModelId',
+  'cartesiaVoiceId',
+  'cartesiaModelId',
   'pttKey',
   'lockMode',
   'lockPrerollMs',
@@ -130,6 +149,9 @@ const PERSISTED_KEYS = [
   'smartTurnSilenceMs',
   'smartTurnFallbackMs',
   'smartTurnPreSpeechMs',
+  'memoryEnabled',
+  'memoryUserId',
+  'memoryDevPlaintext',
 ] as const;
 
 /** Partial prefs persisted on disk (empty if none / unreadable). */
@@ -197,6 +219,9 @@ export function applyEnv(cfg: VoxConfig): VoxConfig {
     cfg.deepgramMipOptOut = e.DEEPGRAM_MIP_OPT_OUT === '1' || e.DEEPGRAM_MIP_OPT_OUT === 'true';
   if (e.ELEVENLABS_VOICE_ID) cfg.elevenLabsVoiceId = e.ELEVENLABS_VOICE_ID;
   if (e.ELEVENLABS_MODEL_ID) cfg.elevenLabsModelId = e.ELEVENLABS_MODEL_ID;
+  if (e.CARTESIA_VOICE_ID) cfg.cartesiaVoiceId = e.CARTESIA_VOICE_ID;
+  if (e.CARTESIA_MODEL_ID) cfg.cartesiaModelId = e.CARTESIA_MODEL_ID;
+  if (e.CARTESIA_API_KEY && !e.VOX_TTS) cfg.tts = 'cartesia';
   if (e.VOX_PTT_KEY) cfg.pttKey = e.VOX_PTT_KEY;
   if (e.VOX_LOCK_MODE) cfg.lockMode = e.VOX_LOCK_MODE === '1' || e.VOX_LOCK_MODE === 'true';
   if (e.VOX_LOCK_PREROLL_MS) cfg.lockPrerollMs = Number(e.VOX_LOCK_PREROLL_MS);

@@ -10,6 +10,7 @@
  * because main.tsx holds the usePerms() subscription for the whole window.
  */
 import type { PermsChangedPayload } from '../shared/events.js';
+export { MemoryPage } from './MemoryPage.js';
 
 /** "Where the display font gets room to breathe" — the one place But Head
  * renders large (the pill caps at 22px). Exported so SessionView's title is
@@ -26,8 +27,12 @@ export interface PageSpec {
   todo: string[];
 }
 
-/** The five static destinations, in sidebar order. */
+/** The six static destinations, in sidebar order. */
 export const PAGES: Record<string, PageSpec> = {
+  memory: {
+    title: 'Memory',
+    todo: [],   // MemoryPage renders its own content — not a placeholder.
+  },
   skills: {
     title: 'Skills',
     todo: [

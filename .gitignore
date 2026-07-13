@@ -16,6 +16,8 @@ apps/desktop/src-tauri/gen/schemas/
 # NarrateBench + trace output; regenerated on every run.
 traces/
 *.log
+# AI-generated spec/planning workspace; local working state.
+planning/
 # npm/yarn/pnpm debug dumps.
 npm-debug.log*
 yarn-debug.log*
@@ -23,6 +25,14 @@ yarn-error.log*
 # Secrets: root .env is development-only; keep the template.
 .env
 !.env.example
+services/api/.env
+services/api/.env.local
+services/api/.env.development
+services/api/.env.staging
+services/api/.env.production
+!services/api/.env.example
+!services/api/.env.staging.example
+!services/api/.env.production.example
 
 # --- rust scratch ------------------------------------------------------------
 **/*.rs.bk

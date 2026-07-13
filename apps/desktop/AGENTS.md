@@ -2,6 +2,12 @@
 
 Project-specific guidance for AI coding agents.
 
+## Root Planning Workflow
+
+For feature work, first follow the root [`../../AGENTS.md`](../../AGENTS.md)
+instructions and the root `planning/` workflow. Do not implement planned feature
+code until the relevant feature spec is marked `Approved`.
+
 <!-- ASTRYX:START -->
 Astryx v0.0.1 · 90+ components
 CLI: run every command as `npx astryx <cmd>` (shown below as `astryx ...`).

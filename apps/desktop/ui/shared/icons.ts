@@ -10,7 +10,20 @@
  * this module and NEVER import lucide-react directly.
  * How it fits: lucide-react → this module → <Icon icon={Glyph}/> in Sidebar.
  */
-import { Minimize2, Settings, Sparkles, User } from 'lucide-react';
+import {
+  BookOpen,
+  Database,
+  ExternalLink,
+  Minimize2,
+  Pencil,
+  Pin,
+  Search,
+  Settings,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  User,
+} from 'lucide-react';
 import type { IconType } from '@astryxdesign/core/Icon';
 
 // lucide components are ComponentType<SVGProps<SVGSVGElement>> supersets, which
@@ -25,3 +38,19 @@ export const SettingsGlyph: IconType = Settings;
 export const ProfileGlyph: IconType = User;
 /** "Collapse to pill" — shrink the hub back down to the floating pill. */
 export const CollapseGlyph: IconType = Minimize2;
+/** Memory nav destination — "remembered knowledge" reads as an open book. */
+export const MemoryGlyph: IconType = BookOpen;
+/** Memory page search field. */
+export const SearchGlyph: IconType = Search;
+/** Memory storage/status glyph. */
+export const DatabaseGlyph: IconType = Database;
+/** Local/encrypted status glyph. */
+export const ShieldGlyph: IconType = ShieldCheck;
+/** Pin action for important memories. */
+export const PinGlyph: IconType = Pin;
+/** Edit action for memory summaries. */
+export const EditGlyph: IconType = Pencil;
+/** Forget action for destructive memory removal. */
+export const ForgetGlyph: IconType = Trash2;
+/** Open source/provenance refs. */
+export const OpenRefGlyph: IconType = ExternalLink;

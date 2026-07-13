@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+.git
+tmp/
+bin/
+dist/
+coverage/
+*.test
+Dockerfile
+docker-compose.yml

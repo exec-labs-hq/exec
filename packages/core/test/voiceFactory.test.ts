@@ -10,11 +10,16 @@ import { applyEnv, defaultConfig } from '../src/config.js';
 import { createSTTConnector, createTTSConnector, createVoiceStack } from '../src/voice/factory.js';
 import { DeepgramSTT } from '../src/voice/stt/deepgramSTT.js';
 import { ElevenLabsTTS } from '../src/voice/tts/elevenLabsTTS.js';
+import { CartesiaTTS } from '../src/voice/tts/cartesiaTTS.js';
 import { OpenAISTT } from '../src/voice/stt/openaiSTT.js';
 
 test('voice factory selects configured providers', () => {
   const cfg = defaultConfig();
   assert.ok(createSTTConnector(cfg) instanceof OpenAISTT);
+  // Default TTS is now Cartesia.
+  assert.ok(createTTSConnector(cfg) instanceof CartesiaTTS);
+
+  cfg.tts = 'elevenlabs';
   assert.ok(createTTSConnector(cfg) instanceof ElevenLabsTTS);
 
   cfg.stt = 'deepgram';
@@ -49,13 +54,21 @@ test('elevenlabs output format maps to the matching engine play format', () => {
   assert.equal(new ElevenLabsTTS(undefined, undefined, 'pcm_44100').playFormat, 'mp3');
 });
 
+test('createVoiceStack default (Cartesia) uses pcm16k play format', () => {
+  // Cartesia outputs raw 16 kHz PCM — voxd skips MP3 decode entirely.
+  const cfg = defaultConfig(); // tts: 'cartesia'
+  assert.equal(createVoiceStack(cfg).playFormat, 'pcm16k');
+});
+
 test('createVoiceStack wires ELEVENLABS_OUTPUT_FORMAT into the play format', () => {
   const old = process.env.ELEVENLABS_OUTPUT_FORMAT;
   try {
     delete process.env.ELEVENLABS_OUTPUT_FORMAT;
-    assert.equal(createVoiceStack(defaultConfig()).playFormat, 'mp3');
+    const cfg = defaultConfig();
+    cfg.tts = 'elevenlabs';
+    assert.equal(createVoiceStack(cfg).playFormat, 'mp3');
     process.env.ELEVENLABS_OUTPUT_FORMAT = 'pcm_16000';
-    assert.equal(createVoiceStack(defaultConfig()).playFormat, 'pcm16k');
+    assert.equal(createVoiceStack(cfg).playFormat, 'pcm16k');
   } finally {
     if (old === undefined) delete process.env.ELEVENLABS_OUTPUT_FORMAT;
     else process.env.ELEVENLABS_OUTPUT_FORMAT = old;

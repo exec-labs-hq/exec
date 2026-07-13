@@ -32,6 +32,7 @@ import { ApprovalGate } from '../overlay/faces/ApprovalGate';
 import { Sidebar } from './Sidebar';
 import { SessionView } from './SessionView';
 import { PAGES, PermsPage, PlaceholderPage } from './Pages';
+import { MemoryPage } from './MemoryPage';
 
 // History note: turns live in the TS core sidecar (vox VoxSession), which
 // runs one session per process — there is no stored multi-session list yet,
@@ -173,7 +174,9 @@ function HubApp(): React.JSX.Element {
           <SessionView sessionId={viewSessionId} />
         </section>
         <section id="page-static" className={`min-h-0 flex-1 px-6 py-2 ${column}`} hidden={isLive}>
-          {route === 'perms' ? (
+          {route === 'memory' ? (
+            <MemoryPage />
+          ) : route === 'perms' ? (
             <PermsPage perms={perms} />
           ) : pageSpec ? (
             <PlaceholderPage spec={pageSpec} />

@@ -1,0 +1,20 @@
+//! Library entrypoint for `voxd`, Vox's realtime audio engine.
+//!
+//! The binary target stays small and calls into this library. That separates
+//! process concerns (argument parsing and the daemon control loop) from audio,
+//! decoding, perception, protocol, replay, resampling, and ring-buffer modules.
+//!
+//! Plain English: this file is the audio engine's table of contents. The
+//! executable starts here, then the daemon opens devices or replay fixtures and
+//! connects the worker threads exactly as before.
+
+mod aec;
+pub mod cli;
+pub mod daemon;
+mod decode;
+mod detect;
+mod duplex;
+mod protocol;
+mod replay;
+mod resample;
+mod ring;

@@ -214,6 +214,45 @@ pub struct HubNavigate {
     pub page: String,
 }
 
+/// `memory:result` — hub search results returned by voxm (T14).
+pub const EV_MEMORY_RESULT: &str = "memory:result";
+/// `memory:item` — full memory node returned by get/create/update/pin.
+pub const EV_MEMORY_ITEM: &str = "memory:item";
+/// `memory:list` — full memory node page for Hub management.
+pub const EV_MEMORY_LIST: &str = "memory:list";
+/// `memory:stats` — voxm resource counters (T15 telemetry).
+pub const EV_MEMORY_STATS: &str = "memory:stats";
+/// `memory:changed` — the memory engine wrote new data that the Hub's Memory
+/// page should reflect (node count, kind breakdown, last-write timestamp).
+/// Emitted by the sidecar bridge whenever a memory write/forget/import is
+/// acknowledged by `voxm`. The Hub page uses this to refresh without polling.
+pub const EV_MEMORY_CHANGED: &str = "memory:changed";
+
+/// Payload for `memory:changed`. Declared for documentation; the sidecar
+/// bridge emits the raw JSON payload directly (see bridge.rs).
+#[allow(dead_code)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MemoryChangedPayload {
+    /// Total node count as reported by the last `stats` call.
+    pub node_count: u32,
+}
+
+/// One compact memory hit for the Hub's list view. Field names must mirror
+/// `packages/core/src/memory/types.ts#MemorySearchHit`. Declared for
+/// documentation; the bridge emits raw JSON payloads from the sidecar.
+#[allow(dead_code)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MemoryHitPayload {
+    pub id: String,
+    pub kind: String,
+    pub text: String,
+    pub summary: Option<String>,
+    pub score: f64,
+    pub entities: Vec<String>,
+    pub tags: Vec<String>,
+    pub provenance: std::collections::HashMap<String, String>,
+}
+
 /// `task:updated` — a backgrounded session (Flow D) reporting in. Emitted once
 /// by the bridge when a turn that was sent to the background finishes off-screen
 /// (`sidecar/bridge.rs::apply_snapshot`), which pops the top-right toast — the

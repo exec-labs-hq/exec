@@ -32,7 +32,7 @@ use serde::{Deserialize, Serialize};
 /// Protocol version this module speaks; sent in `hello`, echoed in `ready`.
 /// Bump on any breaking change to a message shape (keep in lockstep with
 /// `PROTOCOL_VERSION` in `src/sidecar/protocol.ts`).
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 3;
 
 // --- host → sidecar messages ---------------------------------------------------
 
@@ -87,6 +87,61 @@ pub enum HostToSidecar {
         /// The user's typed utterance, verbatim.
         text: String,
     },
+    /// Hub-only memory query. Kept separate from `send_text` so page loads and
+    /// maintenance calls can never be interpreted as user prompts.
+    MemorySearch {
+        /// Free-text query typed in the Memory Hub search box.
+        query: String,
+        /// Optional MemoryKind filter ('fact', 'episode', etc.).
+        kind: Option<String>,
+    },
+    /// Hub-only full memory node lookup by id.
+    MemoryGet {
+        /// Memory node id to fetch.
+        id: String,
+    },
+    /// Hub-only list of full memory nodes for management views.
+    MemoryList {
+        /// Optional filter object matching the voxm SearchFilters shape.
+        filters: Option<serde_json::Value>,
+        /// Optional bounded page size.
+        limit: Option<u32>,
+        /// Optional cursor returned by the previous list call.
+        cursor: Option<String>,
+    },
+    /// Hub-only create of a local memory node.
+    MemoryCreate {
+        /// New node payload matching voxm NewMemoryNode.
+        node: serde_json::Value,
+        /// Optional graph edges.
+        edges: Vec<serde_json::Value>,
+    },
+    /// Hub-only patch of one memory node.
+    MemoryUpdate {
+        /// Memory node id to patch.
+        id: String,
+        /// Patch payload matching voxm MemoryPatch.
+        patch: serde_json::Value,
+    },
+    /// Hub-only delete of one memory node.
+    MemoryDelete {
+        /// Memory node id to delete.
+        id: String,
+    },
+    /// Hub-only pinned marker toggle.
+    MemoryPin {
+        /// Memory node id to update.
+        id: String,
+        /// true = pin, false = unpin.
+        pinned: bool,
+    },
+    /// Hub-only delete-by-id against the local memory engine.
+    MemoryForget {
+        /// Memory node id to remove.
+        id: String,
+    },
+    /// Hub-only resource counter request for the Memory page.
+    MemoryGetStats,
     /// Hard stop: abort the running turn, cancel speech, deny any open
     /// permission prompt.
     Interrupt,
@@ -363,6 +418,16 @@ pub enum EventType {
     PermissionRequest,
     /// Something failed; payload `{message, recoverable}`.
     Error,
+    /// Memory hub search results (feature spec T14); payload: `{hits: [...]}`.
+    MemoryResult,
+    /// Full memory node lookup/create/update/pin result; payload `{node}`.
+    MemoryItem,
+    /// Full memory node list for management views; payload `{nodes, nextCursor?}`.
+    MemoryList,
+    /// Memory engine stats (feature spec T15 telemetry); payload: `{stats: {...}}`.
+    MemoryStats,
+    /// Memory store changed (write/forget/import acknowledged); payload: `{nodeCount}`.
+    MemoryChanged,
 }
 
 /// Whether an event announces intent or a confirmed action. Mirror of `Phase`;

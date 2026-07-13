@@ -140,3 +140,22 @@ test('barge-in drops a queued permission prompt and denies without wedging', asy
   assert.notEqual(session.snapshot().state, 'awaiting');
   await answer;
 });
+
+// --- meeting assist passthrough (feature spec T13) ---------------------------
+
+test('VoxSession meeting-assist methods pass through to kernel.meetingAssist', async () => {
+  const session = makeSession({});
+  assert.equal(session.meetingAssistActive, false);
+
+  session.startMeetingAssist();
+  assert.equal(session.meetingAssistActive, true);
+
+  session.ingestMeetingPhrase('the customer asked about export controls policy today');
+  const context = await session.meetingContext();
+  assert.deepEqual(context, []); // default NullMemoryClient — no hits, but no throw either
+
+  session.commitMeetingNote('Customer asked for export controls documentation');
+
+  session.stopMeetingAssist();
+  assert.equal(session.meetingAssistActive, false);
+});

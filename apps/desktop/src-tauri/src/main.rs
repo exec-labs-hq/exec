@@ -179,7 +179,16 @@ fn main() {
             resize_for,
             complete_onboarding,
             open_permission,
-            get_state
+            get_state,
+            memory_search,
+            memory_get,
+            memory_list,
+            memory_create,
+            memory_update,
+            memory_delete,
+            memory_pin,
+            memory_forget,
+            memory_get_stats
         ])
         .on_window_event(handle_window_event)
         .setup(setup_app)
@@ -1269,4 +1278,124 @@ fn get_state(
         state,
         error: status.error.lock().unwrap().clone(),
     }
+}
+
+// --- memory hub commands (feature spec T14) ------------------------------------
+// These are domain-specific sidecar messages, not typed prompts. Results arrive
+// back as `memory:result` / `memory:stats` events via the normal
+// ipc.emit_all() mechanism the bridge already uses.
+
+/// Ask the TS sidecar to search memory and emit a `memory:result` event with
+/// the bounded hit list. The `query` field is freetext; `kind` optionally
+/// restricts to one MemoryKind ('fact', 'episode', etc.).
+#[tauri::command(rename_all = "snake_case")]
+async fn memory_search(
+    slot: tauri::State<'_, Arc<BridgeSlot>>,
+    query: String,
+    kind: Option<String>,
+) -> Result<(), String> {
+    let Some(session) = slot.get("memory_search") else {
+        return Err("sidecar not ready".into());
+    };
+    session.memory_search(query, kind).await;
+    Ok(())
+}
+
+/// Ask the TS sidecar to fetch one full memory node by id and emit a
+/// `memory:item` event.
+#[tauri::command(rename_all = "snake_case")]
+async fn memory_get(slot: tauri::State<'_, Arc<BridgeSlot>>, id: String) -> Result<(), String> {
+    let Some(session) = slot.get("memory_get") else {
+        return Err("sidecar not ready".into());
+    };
+    session.memory_get(id).await;
+    Ok(())
+}
+
+/// Ask the TS sidecar to list full memory nodes and emit a `memory:list` event.
+#[tauri::command(rename_all = "snake_case")]
+async fn memory_list(
+    slot: tauri::State<'_, Arc<BridgeSlot>>,
+    filters: Option<serde_json::Value>,
+    limit: Option<u32>,
+    cursor: Option<String>,
+) -> Result<(), String> {
+    let Some(session) = slot.get("memory_list") else {
+        return Err("sidecar not ready".into());
+    };
+    session.memory_list(filters, limit, cursor).await;
+    Ok(())
+}
+
+/// Ask the TS sidecar to create one memory node and emit a `memory:item` event.
+#[tauri::command(rename_all = "snake_case")]
+async fn memory_create(
+    slot: tauri::State<'_, Arc<BridgeSlot>>,
+    node: serde_json::Value,
+    edges: Option<Vec<serde_json::Value>>,
+) -> Result<(), String> {
+    let Some(session) = slot.get("memory_create") else {
+        return Err("sidecar not ready".into());
+    };
+    session.memory_create(node, edges.unwrap_or_default()).await;
+    Ok(())
+}
+
+/// Ask the TS sidecar to patch one memory node and emit a `memory:item` event.
+#[tauri::command(rename_all = "snake_case")]
+async fn memory_update(
+    slot: tauri::State<'_, Arc<BridgeSlot>>,
+    id: String,
+    patch: serde_json::Value,
+) -> Result<(), String> {
+    let Some(session) = slot.get("memory_update") else {
+        return Err("sidecar not ready".into());
+    };
+    session.memory_update(id, patch).await;
+    Ok(())
+}
+
+/// Ask the TS sidecar to delete one memory node and emit `memory:changed`.
+#[tauri::command(rename_all = "snake_case")]
+async fn memory_delete(slot: tauri::State<'_, Arc<BridgeSlot>>, id: String) -> Result<(), String> {
+    let Some(session) = slot.get("memory_delete") else {
+        return Err("sidecar not ready".into());
+    };
+    session.memory_delete(id).await;
+    Ok(())
+}
+
+/// Ask the TS sidecar to set or clear one memory node's pinned marker.
+#[tauri::command(rename_all = "snake_case")]
+async fn memory_pin(
+    slot: tauri::State<'_, Arc<BridgeSlot>>,
+    id: String,
+    pinned: bool,
+) -> Result<(), String> {
+    let Some(session) = slot.get("memory_pin") else {
+        return Err("sidecar not ready".into());
+    };
+    session.memory_pin(id, pinned).await;
+    Ok(())
+}
+
+/// Ask the TS sidecar to forget one memory node by id and emit a
+/// `memory:changed` event after acknowledgement.
+#[tauri::command(rename_all = "snake_case")]
+async fn memory_forget(slot: tauri::State<'_, Arc<BridgeSlot>>, id: String) -> Result<(), String> {
+    let Some(session) = slot.get("memory_forget") else {
+        return Err("sidecar not ready".into());
+    };
+    session.memory_forget(id).await;
+    Ok(())
+}
+
+/// Ask the TS sidecar to return voxm resource stats via a `memory:stats` event.
+#[tauri::command(rename_all = "snake_case")]
+async fn memory_get_stats(slot: tauri::State<'_, Arc<BridgeSlot>>) -> Result<(), String> {
+    let Some(session) = slot.get("memory_get_stats") else {
+        return Err("sidecar not ready".into());
+    };
+    session.memory_get_stats().await;
+    Ok(())
 }

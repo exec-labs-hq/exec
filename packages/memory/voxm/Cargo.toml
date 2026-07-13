@@ -1,0 +1,27 @@
+# voxm — the Vox local memory engine binary.
+#
+# What: a local sidecar that owns memory storage (WAL + snapshots), the
+# node/edge graph, lexical + code indexes, a placeholder vector index, bounded
+# caches, and encryption-at-rest, spoken as NDJSON over stdio.
+# Why: keeps the real search/index engine out of the TS hot path and gives it
+# a home suited to tight memory layout and future SIMD/index work.
+# How it fits: spawned by `packages/core/src/memory/voxmClient.ts`.
+
+[package]
+name = "voxm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Vox local memory engine: WAL, indexes, graph, and encryption-at-rest over stdio NDJSON"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+uuid = { version = "1", features = ["v4"] }
+sha2 = "0.10"
+aes-gcm = "0.10"
+rand = "0.8"
+
+[dev-dependencies]
+tempfile = "3"

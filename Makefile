@@ -12,18 +12,26 @@ CORE := $(ROOT)/packages/core
 DESKTOP := $(ROOT)/apps/desktop
 TAURI := $(DESKTOP)/src-tauri
 ENGINE := $(ROOT)/packages/engine
+MEMORY := $(ROOT)/packages/memory
+API := $(ROOT)/services/api
 
 export PATH := $(HOME)/.cargo/bin:$(PATH)
+MACOS_CLANG_RUNTIME := $(shell if [ "$$(uname -s)" = "Darwin" ] && command -v xcrun >/dev/null 2>&1; then clang_bin="$$(xcrun --find clang 2>/dev/null)"; if [ -n "$$clang_bin" ]; then clang_usr="$$(dirname "$$(dirname "$$clang_bin")")"; find "$$clang_usr/lib/clang" -path '*/lib/darwin/libclang_rt.osx.a' -print 2>/dev/null | sort | tail -n 1 | xargs dirname 2>/dev/null; fi; fi)
+export LIBRARY_PATH := $(if $(MACOS_CLANG_RUNTIME),$(MACOS_CLANG_RUNTIME)$(if $(LIBRARY_PATH),:$(LIBRARY_PATH)),$(LIBRARY_PATH))
 
 .PHONY: help install dev run design ui vox doctor demo sidecar-smoke \
-        engine engine-prereqs engine-test typecheck lint test build build-core build-desktop \
+        infra infra-check stop \
+        engine engine-prereqs engine-test memory-engine memory-engine-test \
+        typecheck lint test build build-core build-desktop \
         verify gates gates-rust gates-ts clean perms reset-onboarding
 
 help:
 	@echo "Vox — root make targets:"
 	@echo ""
 	@echo "  make install       Install package-local JS deps for core and desktop."
-	@echo "  make dev           Build voxd, then boot Tauri + Vite + TS core sidecar."
+	@echo "  make infra         Start local pgvector Postgres for API/dev work."
+	@echo "  make stop          Stop local API infra containers and remove local API images."
+	@echo "  make dev           Check infra, build voxd, then boot Tauri + Vite + TS core sidecar."
 	@echo "  make run           Alias for make dev."
 	@echo "  make design        Browser design studio: pill + hub, no Rust/sidecar."
 	@echo "  make ui            Browser overlay-only harness."
@@ -31,6 +39,8 @@ help:
 	@echo "  make doctor        Check keys, engine, devices, models, and Node."
 	@echo "  make demo          Run synthetic CLI demo."
 	@echo "  make engine        Check native tools, then build voxd release binary."
+	@echo "  make memory-engine       Build voxm (local memory engine) release binary."
+	@echo "  make memory-engine-test  Run voxm's Rust unit + protocol-smoke tests."
 	@echo "  make typecheck     Type-check core and desktop."
 	@echo "  make test          Run core TS tests."
 	@echo "  make build         Build core and desktop frontend."
@@ -44,7 +54,46 @@ install:
 	npm --prefix $(CORE) install
 	npm --prefix $(DESKTOP) install
 
-dev: engine
+infra:
+	@if ! command -v docker >/dev/null 2>&1; then \
+		echo "Docker is required for local infra."; \
+		exit 127; \
+	fi
+	cd $(API) && docker compose up -d postgres
+
+infra-check:
+	@if ! command -v docker >/dev/null 2>&1; then \
+		echo "Docker is required for local infra."; \
+		echo "Install/start Docker, then run: make infra"; \
+		exit 127; \
+	fi
+	@if ! docker info >/dev/null 2>&1; then \
+		echo "Docker daemon is not running."; \
+		echo "Start Docker, then run: make infra"; \
+		exit 1; \
+	fi
+	@cid="$$(cd $(API) && docker compose ps -q postgres 2>/dev/null)"; \
+	if [ -z "$$cid" ]; then \
+		echo "Local pgvector Postgres is not running."; \
+		echo "Run: make infra"; \
+		exit 1; \
+	fi; \
+	status="$$(docker inspect --format '{{.State.Health.Status}}' $$cid 2>/dev/null || true)"; \
+	if [ "$$status" != "healthy" ]; then \
+		echo "Local pgvector Postgres is not healthy (status: $${status:-unknown})."; \
+		echo "Run: make infra"; \
+		exit 1; \
+	fi
+
+stop:
+	@if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then \
+		cd $(API) && docker compose down --remove-orphans --rmi local; \
+		docker image rm vox-api:local >/dev/null 2>&1 || true; \
+	else \
+		echo "Docker is not running; nothing to stop."; \
+	fi
+
+dev: infra-check engine
 	npm --prefix $(DESKTOP) run tauri dev
 
 run: dev
@@ -89,6 +138,12 @@ engine-prereqs:
 engine-test:
 	npm --prefix $(CORE) run engine:test
 
+memory-engine:
+	npm --prefix $(CORE) run memory:build
+
+memory-engine-test:
+	npm --prefix $(CORE) run memory:test
+
 typecheck:
 	npm --prefix $(CORE) run typecheck
 	npm --prefix $(DESKTOP) run typecheck
@@ -121,7 +176,7 @@ gates-ts:
 	npm --prefix $(CORE) run lint
 	npm --prefix $(DESKTOP) run typecheck
 
-gates: gates-rust gates-ts build
+gates: gates-rust gates-ts memory-engine-test build
 	@echo "All gates green."
 
 clean:

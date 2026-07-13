@@ -1,0 +1,39 @@
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.1-pg16
+    container_name: vox-api-postgres
+    command: postgres -c max_connections=300
+    environment:
+      POSTGRES_USER: ${VOX_API_POSTGRES_USER:-vox}
+      POSTGRES_PASSWORD: ${VOX_API_POSTGRES_PASSWORD:-vox_dev_password}
+      POSTGRES_DB: ${VOX_API_POSTGRES_DB:-vox_dev}
+    ports:
+      - "${VOX_API_PG_PORT:-5433}:5432"
+    volumes:
+      - vox-api-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${VOX_API_POSTGRES_USER:-vox} -d ${VOX_API_POSTGRES_DB:-vox_dev}",
+        ]
+      interval: 2s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: .
+    container_name: vox-api
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      APP_ENV: ${APP_ENV:-local}
+      ADDR: ${ADDR:-:8080}
+      DATABASE_URL: ${DATABASE_URL:-postgres://vox:vox_dev_password@postgres:5432/vox_dev?sslmode=disable}
+    ports:
+      - "${VOX_API_PORT:-8080}:8080"
+
+volumes:
+  vox-api-pgdata:

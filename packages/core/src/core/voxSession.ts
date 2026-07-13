@@ -13,6 +13,9 @@
 
 import type { VoxConfig } from '../config.js';
 import { Kernel, type ConfirmRequest } from '../kernel/Kernel.js';
+import type { MemoryClient } from '../memory/MemoryClient.js';
+import { shouldPrefetch } from '../memory/prefetch.js';
+import type { MemorySearchHit } from '../memory/types.js';
 import {
   type NarrationTurn,
   type Permission,
@@ -21,6 +24,7 @@ import {
   TraceLogger,
 } from './traceLogger.js';
 import type { CanonicalEvent } from './events.js';
+import type { ProviderEvent } from '../providers/Provider.js';
 import { DualChannelParser, stripDualChannelTags } from './dualChannelParser.js';
 import { NarrationSubscriber } from './narrationSubscriber.js';
 import { SentenceBuffer } from './sentenceBuffer.js';
@@ -84,13 +88,25 @@ export class VoxSession implements SessionClient {
   /** First time-to-first-audio seen this turn (ms); null until TTS speaks. */
   private ttsTtfaMs: number | null = null;
 
+  private lastPrefetchPartial = '';
+
+  // --- speculative LLM state (Phase 4: speculative Claude kickoff) ----------
+  /** In-flight speculative stream opened at turn_end before speech_final. */
+  private speculativeStream: AsyncIterable<ProviderEvent> | null = null;
+  /** The partial text that was sent to open the speculative stream. */
+  private speculativeText = '';
+  /** AbortController to cancel a speculative stream if the overlap check fails. */
+  private speculativeAbort: AbortController | null = null;
+
   constructor(
     config: VoxConfig,
     private logger: TraceLogger,
     private hooks: SessionHooks = {},
+    memory?: MemoryClient,
   ) {
     this.kernel = new Kernel(config, {
       confirm: (req: ConfirmRequest) => this.handleConfirm(req),
+      memory,
     });
     this.snap = {
       state: 'idle',
@@ -156,6 +172,81 @@ export class VoxSession implements SessionClient {
 
   setPartial(partial: string): void {
     this.set({ partial });
+  }
+
+  /** Wired to `DialogueController`'s `onPartialTranscript` hook (feature spec
+   * T10 "Add safe voice prefetch"). Applies the stable-partial gate, then
+   * fires a best-effort `memory.prefetch` tagged with the CURRENT epoch so a
+   * barge-in (which bumps the epoch) makes any in-flight prefetch moot —
+   * `consumePrefetch` in `ContextBuilder` only ever reads the epoch the final
+   * turn actually runs under. Never awaited; never throws into the caller. */
+  onStablePartial(partial: string): void {
+    if (!shouldPrefetch(this.lastPrefetchPartial, partial)) return;
+    this.lastPrefetchPartial = partial;
+    // `doTurn`/`interrupt` both do `++this.activeEpoch` before running/
+    // invalidating a turn, so "the epoch the NEXT turn gets" is always
+    // current+1. If a barge-in lands between now and dispatch, the guess is
+    // simply wrong and `consumePrefetch` finds nothing for that epoch — a
+    // missed prefetch, never a wrong one.
+    const epoch = this.activeEpoch + 1;
+    void this.kernel.context.memory
+      .prefetch({ partial, epoch, scope: this.kernel.context.memoryScope })
+      .catch(() => {});
+  }
+
+  /**
+   * Called by DialogueController at turn_end with the last Deepgram interim.
+   * Opens an LLM stream speculatively so Claude is already running when
+   * speech_final arrives. runTurn() will adopt it (saves 100–300ms) or
+   * cancel it (overlap check failed — only input tokens wasted, no audio).
+   * Never throws — the dialogue loop must never see exceptions from here.
+   */
+  startSpeculative(lastInterim: string): void {
+    // Cancel any previous orphaned speculation (e.g. user barged in).
+    this.speculativeAbort?.abort();
+    this.speculativeAbort = new AbortController();
+    this.speculativeText = lastInterim;
+    this.speculativeStream = this.kernel.openSpeculativeStream(
+      lastInterim,
+      this.speculativeAbort.signal,
+    );
+  }
+
+  // --- meeting assist (feature spec T13 — infrastructure only) ------------
+  // Thin passthrough to `kernel.meetingAssist`: a future meeting-mode capture
+  // path (not built by this feature; see the feature spec's non-goals) will
+  // call `startMeetingAssist()`/`ingestMeetingPhrase()`/`stopMeetingAssist()`
+  // and a hotkey handler will call `meetingContext()`. None of this dispatches
+  // agent turns or touches the voice dialogue state machine.
+
+  startMeetingAssist(): void {
+    this.kernel.meetingAssist.start();
+  }
+
+  stopMeetingAssist(): void {
+    this.kernel.meetingAssist.stop();
+  }
+
+  get meetingAssistActive(): boolean {
+    return this.kernel.meetingAssist.active;
+  }
+
+  /** Feed one finalized phrase into the meeting-assist rolling buffer. A
+   * no-op unless meeting assist is active. */
+  ingestMeetingPhrase(text: string): void {
+    this.kernel.meetingAssist.ingest(text);
+  }
+
+  /** Hotkey/explicit-ask seam: bounded, validated context for what's relevant
+   * right now in the rolling buffer. */
+  async meetingContext(): Promise<MemorySearchHit[]> {
+    return this.kernel.meetingAssist.getContext();
+  }
+
+  /** Explicit opt-in durable write — the only way a meeting-assist session
+   * persists anything. */
+  commitMeetingNote(text: string, opts?: { tags?: string[]; importance?: number }): void {
+    this.kernel.meetingAssist.commitNote(text, opts);
   }
 
   setError(message: string): void {
@@ -239,11 +330,32 @@ export class VoxSession implements SessionClient {
     this.trace.setUtterance(userText);
     this.ttsTtfaMs = null; // each turn measures its own first spoken audio
     const t0 = performance.now();
+
+    // --- speculative stream adoption -------------------------------------
+    // If startSpeculative() fired at turn_end, check whether the final
+    // transcript is close enough to what we sent speculatively. If yes,
+    // adopt the already-running stream (saves 100–300ms LLM cold-start).
+    // If no, abort it and let kernel.runTurn open a fresh one.
+    let adoptedStream: AsyncIterable<ProviderEvent> | null = null;
+    if (this.speculativeStream && this.speculativeText) {
+      if (tokenOverlap(this.speculativeText, userText) >= 0.80) {
+        adoptedStream = this.speculativeStream; // adopt ✅
+      } else {
+        this.speculativeAbort?.abort();          // cancel ❌ — tokens wasted, no audio
+      }
+    }
+    // Always clear after every runTurn regardless of adoption.
+    this.speculativeStream = null;
+    this.speculativeText = '';
+    this.speculativeAbort = null;
+    // ---------------------------------------------------------------------
+
     // emits turn_start … turn_end on the bus; textOnly drops tools in practice mode
     await this.kernel.runTurn(userText, {
       signal: controller.signal,
       epoch,
       textOnly: this.practice,
+      speculativeStream: adoptedStream,
     });
     if (epoch !== this.activeEpoch) return;
     // The kernel can finish streaming before queued answer/narration audio has
@@ -489,4 +601,31 @@ function formatCall(name: string, args: Record<string, unknown>): string {
     })
     .join(', ');
   return a ? `${name}  ${a}` : name;
+}
+
+// --- speculative stream helpers ---------------------------------------------
+
+/**
+ * Jaccard-style token overlap ratio between two strings [0, 1].
+ * Used to decide whether a speculative Claude stream (opened on the last
+ * Deepgram interim) is close enough to the final transcript to adopt.
+ * Reuses the same tokenisation as memory/prefetch.ts — dependency-free.
+ */
+function tokenOverlap(a: string, b: string): number {
+  const tokensA = toTokenSet(a);
+  const tokensB = toTokenSet(b);
+  if (tokensA.size === 0 || tokensB.size === 0) return 0;
+  let overlap = 0;
+  for (const t of tokensB) if (tokensA.has(t)) overlap++;
+  const union = new Set([...tokensA, ...tokensB]).size;
+  return union === 0 ? 0 : overlap / union;
+}
+
+function toTokenSet(text: string): Set<string> {
+  return new Set(
+    text
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((t) => t.length > 1),
+  );
 }

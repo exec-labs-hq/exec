@@ -32,6 +32,11 @@ import { EngineClient } from '../audio/engineClient.js';
 import { createVoiceStack } from '../voice/factory.js';
 import { DialogueController } from '../voice/dialogue.js';
 import { VoxSession } from '../core/voxSession.js';
+import { VoxmClient } from '../memory/voxmClient.js';
+import type { MemoryClient } from '../memory/MemoryClient.js';
+import { join } from 'node:path';
+import { CONFIG_DIR } from '../config.js';
+import { SidecarMemoryService } from './memoryService.js';
 import {
   PROTOCOL_VERSION,
   encodeSidecarToHost,
@@ -98,6 +103,8 @@ interface Runtime {
   engine: EngineClient;
   voice: DialogueController;
   session: VoxSession;
+  /** Domain API for Hub memory commands. Kept separate from `send_text`. */
+  memory: SidecarMemoryService;
 }
 
 let rt: Runtime | null = null;
@@ -194,9 +201,37 @@ function dispatch(r: Runtime, msg: HostToSidecar): void {
       r.voice.bargeIn();
       break;
     case 'send_text':
-      // runTurn also self-guards on busy; the diag makes the drop observable.
+      // Typed Hub composer input. Memory Hub requests have their own messages
+      // and must never share this user-turn path.
       if (r.session.busy) diag('send_text ignored: a turn is already running');
       else void r.session.runTurn(msg.text);
+      break;
+    case 'memory_search':
+      void r.memory.search(msg.query, msg.kind);
+      break;
+    case 'memory_get':
+      void r.memory.get(msg.id);
+      break;
+    case 'memory_list':
+      void r.memory.list(msg.filters, msg.limit, msg.cursor);
+      break;
+    case 'memory_create':
+      void r.memory.create(msg.node, msg.edges);
+      break;
+    case 'memory_update':
+      void r.memory.update(msg.id, msg.patch);
+      break;
+    case 'memory_delete':
+      void r.memory.delete(msg.id);
+      break;
+    case 'memory_pin':
+      void r.memory.setPinned(msg.id, msg.pinned);
+      break;
+    case 'memory_forget':
+      void r.memory.forget(msg.id);
+      break;
+    case 'memory_get_stats':
+      void r.memory.getStats();
       break;
     case 'interrupt':
       void r.session.interrupt();
@@ -446,6 +481,26 @@ async function boot(): Promise<Runtime> {
     send({ t: 'level', v: frameRms(pcm) });
   });
 
+  // Local memory engine (planning/features/2026-07-10-local-memory-engine.md):
+  // opt-in, best-effort. A missing/broken `voxm` binary must never block boot
+  // — the session simply runs with the default `NullMemoryClient`.
+  let memory: MemoryClient | undefined;
+  let voxm: VoxmClient | undefined;
+  if (cfg.memoryEnabled) {
+    const client = new VoxmClient({
+      dataDir: join(CONFIG_DIR, 'memory'),
+      devPlaintext: cfg.memoryDevPlaintext,
+    });
+    try {
+      await client.start();
+      await client.indexWorkspace(cfg.cwd, cfg.cwd).catch(() => 0);
+      memory = client;
+      voxm = client;
+    } catch (err: any) {
+      diag(`memory engine unavailable (${err?.message ?? err}) — running without voxm`);
+    }
+  }
+
   const { stt, tts, playFormat } = createVoiceStack(cfg);
   const voice = new DialogueController(engine, stt, tts, {
     playFormat,
@@ -453,6 +508,7 @@ async function boot(): Promise<Runtime> {
     playbackBargeInSustainMs: cfg.playbackBargeInSustainMs,
     playbackBargeInMinRms: cfg.playbackBargeInMinRms,
     playbackBargeInMaxEchoCorrelation: cfg.playbackBargeInMaxEchoCorrelation,
+    onPartialTranscript: (partial) => voice.orch?.onStablePartial?.(partial),
   });
   await voice.start(); // never throws — degrades to keyboard-only mode
   if (!voice.micAvailable) {
@@ -464,13 +520,25 @@ async function boot(): Promise<Runtime> {
     brain: cfg.brain,
     voiceConfig: voiceConfig(cfg),
   });
-  const session = new VoxSession(cfg, logger, {
-    onNarration: (nt, opts) => voice.speak(nt, opts),
-    onPermissionPrompt: (a, c) => voice.speakPermission(a, c),
-  });
+  const session = new VoxSession(
+    cfg,
+    logger,
+    {
+      onNarration: (nt, opts) => voice.speak(nt, opts),
+      onPermissionPrompt: (a, c) => voice.speakPermission(a, c),
+    },
+    memory,
+  );
   await session.start();
   voice.orch = session; // session and controller reference each other
   if (cfg.lockMode) voice.startLock();
+
+  const memoryApi = new SidecarMemoryService({
+    session,
+    voxm,
+    emit: (event) => send({ t: 'event', event }),
+    diag,
+  });
 
   // ready goes out BEFORE the snapshot/event subscriptions so the host's
   // first protocol lines are always: ready, then the initial snapshot.
@@ -523,7 +591,7 @@ async function boot(): Promise<Runtime> {
     if (!shuttingDown) forwardEventToHost(event);
   });
 
-  return { engine, voice, session };
+  return { engine, voice, session, memory: memoryApi };
 }
 
 // --- shutdown --------------------------------------------------------------------

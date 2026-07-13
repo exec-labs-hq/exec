@@ -184,3 +184,46 @@ export const getState = (): Promise<InitialState> =>
  */
 export const hideCurrentWindow = (): Promise<void> =>
   MOCK ? mockCmd('hideCurrentWindow') : getCurrentWindow().hide();
+
+// --- memory hub commands (feature spec T14 / T15) -------------------------------
+
+/** Ask voxm to search memory. Results arrive as a `memory:result` event. */
+export const memorySearch = (query: string, kind?: string): Promise<void> =>
+  MOCK
+    ? mockCmd('memorySearch', { query, kind })
+    : invoke('memory_search', { query, kind });
+
+export const memoryGet = (id: string): Promise<void> =>
+  MOCK ? mockCmd('memoryGet', { id }) : invoke('memory_get', { id });
+
+export const memoryList = (
+  filters?: Record<string, unknown>,
+  limit?: number,
+  cursor?: string,
+): Promise<void> =>
+  MOCK
+    ? mockCmd('memoryList', { filters, limit, cursor })
+    : invoke('memory_list', { filters, limit, cursor });
+
+export const memoryCreate = (
+  node: Record<string, unknown>,
+  edges?: Record<string, unknown>[],
+): Promise<void> =>
+  MOCK ? mockCmd('memoryCreate', { node, edges }) : invoke('memory_create', { node, edges });
+
+export const memoryUpdate = (id: string, patch: Record<string, unknown>): Promise<void> =>
+  MOCK ? mockCmd('memoryUpdate', { id, patch }) : invoke('memory_update', { id, patch });
+
+export const memoryDelete = (id: string): Promise<void> =>
+  MOCK ? mockCmd('memoryDelete', { id }) : invoke('memory_delete', { id });
+
+export const memoryPin = (id: string, pinned: boolean): Promise<void> =>
+  MOCK ? mockCmd('memoryPin', { id, pinned }) : invoke('memory_pin', { id, pinned });
+
+/** Forget one memory node by id. A `memory:changed` event follows on success. */
+export const memoryForget = (id: string): Promise<void> =>
+  MOCK ? mockCmd('memoryForget', { id }) : invoke('memory_forget', { id });
+
+/** Request voxm resource stats. Results arrive as a `memory:stats` event. */
+export const memoryGetStats = (): Promise<void> =>
+  MOCK ? mockCmd('memoryGetStats') : invoke('memory_get_stats');

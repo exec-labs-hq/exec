@@ -17,7 +17,9 @@
     "test": "tsx --test test/*.test.ts",
     "engine:build": "PATH=\"$HOME/.cargo/bin:$PATH\" cargo build --release --manifest-path ../engine/Cargo.toml",
     "engine:test": "PATH=\"$HOME/.cargo/bin:$PATH\" cargo test --manifest-path ../engine/Cargo.toml",
-    "verify": "npm run typecheck && npm run lint && npm test && npm run engine:test"
+    "memory:build": "PATH=\"$HOME/.cargo/bin:$PATH\" cargo build --release --manifest-path ../memory/Cargo.toml",
+    "memory:test": "PATH=\"$HOME/.cargo/bin:$PATH\" cargo test --manifest-path ../memory/Cargo.toml",
+    "verify": "npm run typecheck && npm run lint && npm test && npm run engine:test && npm run memory:test"
   },
   "engines": {
     "node": ">=20"

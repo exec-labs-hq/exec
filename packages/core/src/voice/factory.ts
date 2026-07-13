@@ -14,6 +14,7 @@ import type { STTConnector } from './stt/STTConnector.js';
 import type { TTSConnector } from './tts/TTSConnector.js';
 import { DeepgramSTT } from './stt/deepgramSTT.js';
 import { ElevenLabsTTS } from './tts/elevenLabsTTS.js';
+import { CartesiaTTS } from './tts/cartesiaTTS.js';
 import { OpenAISTT } from './stt/openaiSTT.js';
 
 /** Everything the dialogue loop needs from the voice providers: the two
@@ -43,13 +44,18 @@ export function createSTTConnector(cfg: VoxConfig): STTConnector {
 }
 
 /**
- * Build the configured TTS connector. `ELEVENLABS_OUTPUT_FORMAT=pcm_16000`
- * opts into raw PCM (paid ElevenLabs tiers — skips MP3 decoding in the
- * engine); unset means the MP3 default that every tier supports. Returns the
- * concrete class so callers that need `playFormat` can read it.
+ * Build the configured TTS connector. Returns a concrete class with a
+ * `playFormat` property so the dialogue loop knows which voxd decoder to use.
+ * - cartesia: raw 16 kHz PCM (pcm16k) — zero decode work in voxd.
+ * - elevenlabs: MP3 by default, pcm_16000 on paid tiers via env override.
  */
-export function createTTSConnector(cfg: VoxConfig): ElevenLabsTTS {
+export function createTTSConnector(cfg: VoxConfig): CartesiaTTS | ElevenLabsTTS {
   switch (cfg.tts) {
+    case 'cartesia':
+      return new CartesiaTTS({
+        voiceId: cfg.cartesiaVoiceId,
+        modelId: cfg.cartesiaModelId,
+      });
     case 'elevenlabs':
       return new ElevenLabsTTS(
         cfg.elevenLabsVoiceId,
