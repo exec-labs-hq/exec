@@ -22,12 +22,19 @@
    `static`: v4 prunes theme vars no utility uses yet; converters land page by
    page, and hand-written CSS may var() these mid-migration — always emit. */
 @theme static {
-  /* surfaces sit on live wallpaper (translucent panel), so tint not paint.
-     Utilities: bg-surface-tint, border-stroke, text-text-primary/text-text-dim. */
-  --color-surface-tint: rgba(18, 16, 14, 0.55);
-  --color-stroke: rgba(255, 255, 255, 0.09);
-  --color-text-primary: #f4f1ea;
-  --color-text-dim: rgba(244, 241, 234, 0.55);
+  /* IDE redesign: complete-black IDE surfaces (mirror tokens.css).
+     Utilities: bg-surface-base/panel/elevated, bg-surface-raised(-strong),
+     border-stroke/stroke-strong, text-text-primary/text-text-dim. */
+  --color-surface-tint: #0a0a0b;
+  --color-surface-base: #0a0a0b;
+  --color-surface-panel: #0c0c0d;
+  --color-surface-elevated: #151517;
+  --color-surface-raised: rgba(255, 255, 255, 0.05);
+  --color-surface-raised-strong: rgba(255, 255, 255, 0.09);
+  --color-stroke: rgba(255, 255, 255, 0.07);
+  --color-stroke-strong: rgba(255, 255, 255, 0.12);
+  --color-text-primary: #ededed;
+  --color-text-dim: rgba(237, 237, 237, 0.46);
 
   /* semantic accents — color IS the state language (report §4):
      ember = "you are being heard", periwinkle = agent voice, amber = tools.
@@ -41,7 +48,8 @@
   /* radii: pill follows the capsule silhouette, cards stay quieter.
      Utilities: rounded-pill, rounded-card. */
   --radius-pill: 28px;
-  --radius-card: 14px;
+  --radius-card: 12px;
+  --radius-segment: 9px;
 
   /* floating-panel shadow (utility: shadow-panel). The 1px "inner hairline" is
      NOT in this token: pair it with `border-stroke` (1px solid) — a light top
@@ -61,6 +69,8 @@
      never swims. */
   --ease-wake: cubic-bezier(0.2, 0.9, 0.25, 1.2);
   --ease-resize: cubic-bezier(0.3, 0.8, 0.3, 1);
+  /* IDE redesign: switcher indicator glide (utility: ease-segment). */
+  --ease-segment: cubic-bezier(0.34, 1.3, 0.5, 1);
 
   /* durations — Tailwind has no duration theme namespace, so these emit as
      plain :root vars; consume via duration-(--dur-wake) / transition
@@ -68,16 +78,24 @@
   --dur-wake: 220ms;
   --dur-resize: 180ms;
   --dur-fade: 120ms;
+  --dur-segment: 260ms;
+  --dur-dock: 320ms;
 }
 
 /* --- light theme --------------------------------------------------------------
    Mirrors tokens.css: only the neutrals flip; accents pass on both tints.
    Unlayered, so it beats the @layer theme defaults Tailwind emits on :root. */
 :root[data-theme='light'] {
-  --color-surface-tint: rgba(250, 248, 244, 0.6);
-  --color-stroke: rgba(0, 0, 0, 0.08);
+  --color-surface-tint: #faf8f4;
+  --color-surface-base: #faf8f4;
+  --color-surface-panel: #f4f2ec;
+  --color-surface-elevated: #ffffff;
   --color-text-primary: #1b1917;
   --color-text-dim: rgba(27, 25, 23, 0.55);
+  --color-stroke: rgba(0, 0, 0, 0.08);
+  --color-stroke-strong: rgba(0, 0, 0, 0.14);
+  --color-surface-raised: rgba(0, 0, 0, 0.05);
+  --color-surface-raised-strong: rgba(0, 0, 0, 0.08);
 }
 
 /* --- reduced motion -------------------------------------------------------------
@@ -88,5 +106,7 @@
     --dur-wake: 0ms;
     --dur-resize: 0ms;
     --dur-fade: 0ms;
+    --dur-segment: 0ms;
+    --dur-dock: 0ms;
   }
 }

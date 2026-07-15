@@ -95,7 +95,7 @@ export class OpenAISTT implements STTConnector {
     if (/\b404\b|Invalid URL|audio\/transcriptions/i.test(msg)) {
       return new Error(
         `OpenAI STT endpoint rejected /audio/transcriptions at ${this.baseURL}. ` +
-          'Use VOX_STT=deepgram for Deepgram streaming STT, or set VOX_STT_BASE_URL to a real OpenAI-compatible transcription endpoint.',
+          'Use Deepgram streaming STT, or set VOX_STT_BASE_URL to a real OpenAI-compatible transcription endpoint.',
       );
     }
     return err instanceof Error ? err : new Error(msg);

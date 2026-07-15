@@ -29,7 +29,7 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      APP_ENV: ${APP_ENV:-local}
+      ENV: ${ENV:-development}
       ADDR: ${ADDR:-:8080}
       DATABASE_URL: ${DATABASE_URL:-postgres://vox:vox_dev_password@postgres:5432/vox_dev?sslmode=disable}
     ports:

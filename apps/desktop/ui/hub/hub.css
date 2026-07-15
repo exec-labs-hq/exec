@@ -30,28 +30,56 @@ body {
   display: none !important;
 }
 body {
-  background: var(--surface-tint);
+  background: var(--surface-base);
   color: var(--text-primary);
   font-family: var(--font-ui);
   overflow: hidden;
 }
 
 /* titleBarStyle Overlay: native traffic lights float over the page, so the
-   top 28px is a dedicated drag handle and content starts below it. */
+   top strip is a dedicated drag handle (no title text) and content starts
+   below it. Full width so the whole title area drags. 34px = the title-bar
+   height the window-nav header (.win-nav, h-[34px]) centers its toggle/
+   breadcrumb in, so the toggle lines up with the macOS traffic lights. Keep
+   this, the header height, and #root's padding-top IN LOCKSTEP — a mismatch
+   makes the toggle look vertically off-centre against the strip. */
 #drag-strip {
   position: fixed;
   inset: 0 0 auto 0;
-  height: 28px;
-  z-index: 10;
+  height: 34px;
+  z-index: 50;
 }
 
-/* Shell grid: 232px sidebar rail + fluid content, below the drag strip. */
+/* Shell grid (IDE redesign 2026-07-15): three columns like a modern IDE —
+   248px command rail | fluid editor | 328px right panel (files + terminal).
+   Hairline column separators come from each column's own border, not fills. */
 #root {
   display: grid;
-  grid-template-columns: 232px 1fr;
+  grid-template-columns: var(--col-side, 248px) minmax(0, 1fr) var(--col-right, 328px);
   height: 100%;
-  padding-top: 28px; /* clear the drag strip */
   box-sizing: border-box;
+  background: var(--surface-base);
+}
+
+/* Collapsing the rail / dropping the right panel just zeroes that column's
+   width; the aside stays in the grid (overflow hidden) so the layout keeps its
+   three items and can animate the column back open. --col-right is also driven
+   inline by the resizer (drag-to-resize); the data attr wins when hidden. */
+#root[data-sidebar='off'] {
+  --col-side: 0px;
+}
+#root[data-rightpanel='off'] {
+  --col-right: 0px;
+}
+
+/* The three columns all clear the drag strip. The window-nav overlay
+   (.win-nav) is excluded — it is position:fixed in the top strip and must NOT
+   be stretched to full height by this rule. */
+#root > *:not(.win-nav) {
+  padding-top: 34px;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
 }
 
 /* --- sidebar live dot: idle breathe ------------------------------------------------
@@ -67,6 +95,30 @@ body {
   }
   50% {
     opacity: 0.45;
+  }
+}
+
+/* --- workspace mode cross-fade (IDE redesign 2026-07-15) --------------------------
+   Switching Work/Code remounts the editor body under a new key; this plays a
+   short rise-and-fade so the content region transitions smoothly instead of
+   hard-cutting. Transform+opacity only (§10); reduced-motion zeroes --dur-fade
+   via tokens, and this keys off it so the animation collapses to nothing. */
+@keyframes mode-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.mode-in {
+  animation: mode-in var(--dur-resize) var(--ease-resize);
+}
+@media (prefers-reduced-motion: reduce) {
+  .mode-in {
+    animation-duration: 0ms;
   }
 }
 

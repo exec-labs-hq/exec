@@ -80,7 +80,7 @@ export function defaultConfig(): VoxConfig {
     narrationProvider: 'anthropic',
     narrationModel: null,
     verbosity: 'standard',
-    stt: 'openai-whisper',
+    stt: 'deepgram',
     tts: 'cartesia',
     voice: false,
     tracePath: 'traces/narratebench.jsonl',
@@ -211,7 +211,6 @@ export function applyEnv(cfg: VoxConfig): VoxConfig {
   if (e.VOX_NARRATION_PROVIDER)
     cfg.narrationProvider = e.VOX_NARRATION_PROVIDER as NarrationProvider;
   if (e.VOX_NARRATION_MODEL) cfg.narrationModel = e.VOX_NARRATION_MODEL;
-  if (e.VOX_STT_MODEL) cfg.whisperModel = e.VOX_STT_MODEL;
   if (e.DEEPGRAM_MODEL) cfg.deepgramModel = e.DEEPGRAM_MODEL;
   if (e.DEEPGRAM_LANGUAGE) cfg.deepgramLanguage = e.DEEPGRAM_LANGUAGE;
   if (e.DEEPGRAM_ENDPOINTING_MS) cfg.deepgramEndpointingMs = Number(e.DEEPGRAM_ENDPOINTING_MS);
@@ -222,7 +221,6 @@ export function applyEnv(cfg: VoxConfig): VoxConfig {
   if (e.CARTESIA_VOICE_ID) cfg.cartesiaVoiceId = e.CARTESIA_VOICE_ID;
   if (e.CARTESIA_MODEL_ID) cfg.cartesiaModelId = e.CARTESIA_MODEL_ID;
   if (e.CARTESIA_API_KEY && !e.VOX_TTS) cfg.tts = 'cartesia';
-  if (e.VOX_PTT_KEY) cfg.pttKey = e.VOX_PTT_KEY;
   if (e.VOX_LOCK_MODE) cfg.lockMode = e.VOX_LOCK_MODE === '1' || e.VOX_LOCK_MODE === 'true';
   if (e.VOX_LOCK_PREROLL_MS) cfg.lockPrerollMs = Number(e.VOX_LOCK_PREROLL_MS);
   if (e.VOX_PLAYBACK_BARGE_IN_SUSTAIN_MS)

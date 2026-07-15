@@ -11,22 +11,18 @@ import { createSTTConnector, createTTSConnector, createVoiceStack } from '../src
 import { DeepgramSTT } from '../src/voice/stt/deepgramSTT.js';
 import { ElevenLabsTTS } from '../src/voice/tts/elevenLabsTTS.js';
 import { CartesiaTTS } from '../src/voice/tts/cartesiaTTS.js';
-import { OpenAISTT } from '../src/voice/stt/openaiSTT.js';
 
 test('voice factory selects configured providers', () => {
   const cfg = defaultConfig();
-  assert.ok(createSTTConnector(cfg) instanceof OpenAISTT);
+  assert.ok(createSTTConnector(cfg) instanceof DeepgramSTT);
   // Default TTS is now Cartesia.
   assert.ok(createTTSConnector(cfg) instanceof CartesiaTTS);
 
   cfg.tts = 'elevenlabs';
   assert.ok(createTTSConnector(cfg) instanceof ElevenLabsTTS);
-
-  cfg.stt = 'deepgram';
-  assert.ok(createSTTConnector(cfg) instanceof DeepgramSTT);
 });
 
-test('deepgram key auto-selects deepgram when STT is not explicit', () => {
+test('deepgram remains the default STT when env does not override it', () => {
   const oldKey = process.env.DEEPGRAM_API_KEY;
   const oldStt = process.env.VOX_STT;
   delete process.env.VOX_STT;

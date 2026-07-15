@@ -70,6 +70,10 @@ export const EVENTS = {
   hubReady: 'hub:ready',
   /** Core-driven deep link: route the hub's content pane (open_hub's `page`). */
   hubNavigate: 'hub:navigate',
+  /** Shell-driven UI hint (IDE redesign): the Hub gained/lost focus, so the
+   * voice capsule should dock into the IDE / undock back to the floating pill.
+   * Emitted by the Tauri shell (main.rs), NOT the core sidecar. */
+  dockChanged: 'dock:changed',
   /** RESERVED — never emitted today. One sidecar process = one VoxSession, so
    * there is no session store to change (src-tauri/src/sidecar/bridge.rs);
    * the name stays pinned for future stored-session work. Do not subscribe. */
@@ -173,6 +177,14 @@ export interface HubNavigatePayload {
   page: string;
 }
 
+/** Hub focus state → whether the voice capsule should be docked in the IDE.
+ * docked=true when the Hub is focused (capsule slides into the IDE and the
+ * floating overlay pill hides); docked=false when focus leaves (overlay pill
+ * returns as the global voice entry point). UI-only hint from the shell. */
+export interface DockChangedPayload {
+  docked: boolean;
+}
+
 /** Progress of a backgrounded task, rendered as a toast. */
 export interface TaskUpdatedPayload {
   session_id: string;
@@ -264,6 +276,7 @@ export interface EventPayloadMap {
   'session:reset': EmptyPayload;
   'hub:ready': EmptyPayload;
   'hub:navigate': HubNavigatePayload;
+  'dock:changed': DockChangedPayload;
   'session:list_updated': EmptyPayload;
   'task:updated': TaskUpdatedPayload;
   'memory:result': MemoryResultPayload;

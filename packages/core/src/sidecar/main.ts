@@ -297,7 +297,8 @@ function resolveBrainHeadless(cfg: VoxConfig): { cfg: VoxConfig; label: string }
  * grey out voice affordances. */
 function voiceKeysPresent(cfg: VoxConfig): boolean {
   const sttKey = cfg.stt === 'deepgram' ? 'DEEPGRAM_API_KEY' : 'OPENAI_API_KEY';
-  return Boolean(process.env[sttKey]) && Boolean(process.env.ELEVENLABS_API_KEY);
+  const ttsKey = cfg.tts === 'cartesia' ? 'CARTESIA_API_KEY' : 'ELEVENLABS_API_KEY';
+  return Boolean(process.env[sttKey]) && Boolean(process.env[ttsKey]);
 }
 
 /** RMS of one 20 ms s16le mic frame, normalized to 0..1 for `level`. */

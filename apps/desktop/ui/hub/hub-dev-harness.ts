@@ -139,6 +139,21 @@ export function installHubDevControls(): void {
   sep2.style.cssText = 'width:1px;height:20px;background:#3a3a44;margin:0 2px;';
   bar.appendChild(sep2);
 
+  // Docking hand-off: toggle the voice capsule between docked (in the IDE) and
+  // undocked (handed back to the floating overlay pill). In the real app the
+  // shell emits dock:changed on Hub focus/blur.
+  let docked = true;
+  bar.appendChild(
+    button('toggle dock', () => {
+      docked = !docked;
+      devEmit('dock:changed', { docked });
+    }),
+  );
+
+  const sepDock = document.createElement('span');
+  sepDock.style.cssText = 'width:1px;height:20px;background:#3a3a44;margin:0 2px;';
+  bar.appendChild(sepDock);
+
   // Route the content pane — exercise the static pages (core relays open_hub as
   // this event in the real app).
   bar.appendChild(button('page: perms', () => devEmit('hub:navigate', { page: 'perms' })));

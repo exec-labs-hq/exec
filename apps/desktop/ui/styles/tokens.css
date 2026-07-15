@@ -32,13 +32,25 @@
   font-display: block;
 }
 
-/* --- core tokens (dark default) --------------------------------------------- */
+/* --- core tokens (dark default) ---------------------------------------------
+   IDE redesign 2026-07-15: complete-black IDE palette. The Hub is an opaque
+   near-black surface (like Conductor/modern IDEs); separation comes from
+   hairline strokes and barely-raised surfaces, NOT from fills. The floating
+   overlay pill keeps its own translucent shell in overlay.css. */
 :root {
-  /* surfaces sit on live wallpaper (translucent panel), so tint not paint */
-  --surface-tint: rgba(18, 16, 14, 0.55);
-  --stroke: rgba(255, 255, 255, 0.09);
-  --text-primary: #f4f1ea;
-  --text-dim: rgba(244, 241, 234, 0.55);
+  /* base window surface — opaque near-black (the Hub is not translucent) */
+  --surface-tint: #0a0a0b;
+  /* structural surfaces: sidebar/right-panel are one hair off base; cards and
+     the composer are a touch elevated; raised = hover/selected row wash */
+  --surface-base: #0a0a0b;
+  --surface-panel: #0c0c0d;
+  --surface-elevated: #151517;
+  --surface-raised: rgba(255, 255, 255, 0.05);
+  --surface-raised-strong: rgba(255, 255, 255, 0.09);
+  --stroke: rgba(255, 255, 255, 0.07);
+  --stroke-strong: rgba(255, 255, 255, 0.12);
+  --text-primary: #ededed;
+  --text-dim: rgba(237, 237, 237, 0.46);
 
   /* semantic accents — color IS the state language (report §4):
      ember = "you are being heard", periwinkle = agent voice, amber = tools */
@@ -48,9 +60,10 @@
   --success: #4caf7d;
   --danger: #e5484d;
 
-  /* radii: pill follows the capsule silhouette, cards stay quieter */
+  /* radii: pill follows the capsule silhouette, cards/composer stay quieter */
   --r-pill: 28px;
-  --r-card: 14px;
+  --r-card: 12px;
+  --r-segment: 9px;
 
   /* floating-panel shadow. The 1px "inner hairline" is NOT in this token:
      pair it with `border: 1px solid var(--stroke)` (or an inset box-shadow) —
@@ -72,15 +85,28 @@
   --dur-wake: 220ms;
   --dur-resize: 180ms;
   --dur-fade: 120ms;
+
+  /* IDE redesign: the segmented switcher indicator glides with a gentle
+     spring-ish ease; the pill dock/undock reuses the wake/resize pair so the
+     "travel into the IDE" motion matches the pill's existing language. */
+  --ease-segment: cubic-bezier(0.34, 1.3, 0.5, 1);
+  --dur-segment: 260ms;
+  --dur-dock: 320ms;
 }
 
 /* --- light theme -------------------------------------------------------------
    Only the neutrals flip; accents are tuned to pass on both tints. */
 :root[data-theme='light'] {
-  --surface-tint: rgba(250, 248, 244, 0.6);
+  --surface-tint: #faf8f4;
+  --surface-base: #faf8f4;
+  --surface-panel: #f4f2ec;
+  --surface-elevated: #ffffff;
   --stroke: rgba(0, 0, 0, 0.08);
+  --stroke-strong: rgba(0, 0, 0, 0.14);
   --text-primary: #1b1917;
   --text-dim: rgba(27, 25, 23, 0.55);
+  --surface-raised: rgba(0, 0, 0, 0.05);
+  --surface-raised-strong: rgba(0, 0, 0, 0.08);
 }
 
 /* --- type scale (utility classes) -------------------------------------------- */

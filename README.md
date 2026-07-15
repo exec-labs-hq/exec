@@ -106,15 +106,26 @@ inference/user/session management instead of this file.
 |---|---|
 | `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` | brain + narration (per provider; pick with `--brain`) |
 | `VOX_NARRATION_PROVIDER` / `VOX_NARRATION_MODEL` | narration LLM (defaults to the brain's provider) |
-| `VOX_STT` | `openai-whisper` (default) or `deepgram` |
-| `DEEPGRAM_API_KEY` | streaming STT; `DEEPGRAM_MODEL` / `DEEPGRAM_LANGUAGE` optional |
-| `ELEVENLABS_API_KEY` | TTS; `ELEVENLABS_VOICE_ID` / `ELEVENLABS_MODEL_ID` / `ELEVENLABS_OUTPUT_FORMAT` optional |
+| `DEEPGRAM_API_KEY` | streaming STT |
+| `DEEPGRAM_MODEL` / `DEEPGRAM_LANGUAGE` / `DEEPGRAM_ENDPOINTING_MS` / `DEEPGRAM_MIP_OPT_OUT` | Deepgram streaming STT config |
+| `CARTESIA_API_KEY` | default TTS |
+| `CARTESIA_VOICE_ID` / `CARTESIA_MODEL_ID` | Cartesia TTS config |
 | `VOX_ENGINE_PATH` | explicit voxd binary path (default: `packages/engine/target/{release,debug}/voxd`, then `PATH`) |
 | `VOX_LOCK_MODE` | start in handsfree mode (same as `--lock`) |
 | `VOX_LOCK_PREROLL_MS` | audio kept from before capture opens (default 500) |
 | `VOX_SILERO_VAD_CONFIDENCE` / `VOX_SILERO_VAD_START_MS` / `VOX_SILERO_VAD_STOP_MS` | engine VAD tuning |
 | `VOX_SMART_TURN_SILENCE_MS` / `VOX_SMART_TURN_FALLBACK_MS` / `VOX_SMART_TURN_PRE_SPEECH_MS` | engine turn-detection tuning |
 | `VOX_ASCII` / `NO_COLOR` | force ASCII glyphs / disable color |
+| `VITE_DESKTOP_PERMISSION_BYPASS` | `1` enables the dev-only desktop permission bypass under Vite dev only |
+| `VITE_GOOGLE_CLIENT_ID` / `VITE_GOOGLE_REDIRECT_URI` | public Google web OAuth starter config for `/login/` |
+| `VITE_GITHUB_CLIENT_ID` / `VITE_GITHUB_REDIRECT_URI` | public GitHub web OAuth starter config for `/login/` |
+| `VITE_VOX_APP_AUTH_CALLBACK_URI` | desktop custom-scheme callback URI used by the standalone login page |
+| `ENV` / `ADDR` / `DATABASE_URL` | local Go API runtime config |
+| `VOX_API_PORT` / `VOX_API_PG_PORT` / `VOX_API_POSTGRES_*` | local Docker Compose API/Postgres config |
+
+Only `VITE_*` variables are bundled into the desktop browser UI. Keep provider
+client secrets, backend credentials, refresh tokens, and session secrets out of
+`VITE_*`; production OAuth exchange and session issuing belong in the API.
 
 Missing pieces degrade instead of crash: no ElevenLabs key → answers are text
 only; no voxd binary → keyboard-only mode with a build hint; no models →

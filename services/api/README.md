@@ -21,10 +21,10 @@ an external API by accident.
 ## Local Run
 
 ```bash
-cp .env.example .env
+cp ../../.env.example ../../.env
 make infra
 set -a
-source services/api/.env
+source .env
 set +a
 cd services/api
 go run ./cmd/api
@@ -34,6 +34,12 @@ From `services/api` directly, the equivalent infra command is:
 
 ```bash
 docker compose up -d postgres
+```
+
+That direct command uses Compose defaults unless you pass the root env file:
+
+```bash
+docker compose --env-file ../../.env up -d postgres
 ```
 
 Then:
@@ -54,14 +60,15 @@ The service reads ordinary process environment variables:
 
 | Variable | Purpose |
 |---|---|
-| `APP_ENV` | `local`, `development`, `staging`, or `production` label for logs/config branching |
+| `ENV` | `development`, `staging`, or `production` label for logs/config branching |
 | `ADDR` | HTTP listen address, default `:8080` |
 | `PORT` | Optional container-style port; used only when `ADDR` is unset |
 | `DATABASE_URL` | Optional Postgres URL; when empty the service starts without DB handles |
 
 Recommended sources:
 
-- Local: copy `.env.example` to `.env`; never commit `.env`.
+- Local: copy the repo-root `.env.example` to repo-root `.env`; never commit
+  `.env`.
 - Staging: inject environment variables from CI/CD or the deployment platform.
 - Production: inject environment variables from the deployment platform and put
   secret values in its secret manager.

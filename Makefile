@@ -14,6 +14,8 @@ TAURI := $(DESKTOP)/src-tauri
 ENGINE := $(ROOT)/packages/engine
 MEMORY := $(ROOT)/packages/memory
 API := $(ROOT)/services/api
+COMPOSE_ENV_FILE := $(ROOT)/.env
+DOCKER_COMPOSE_ENV := $(if $(wildcard $(COMPOSE_ENV_FILE)),--env-file $(COMPOSE_ENV_FILE),)
 
 export PATH := $(HOME)/.cargo/bin:$(PATH)
 MACOS_CLANG_RUNTIME := $(shell if [ "$$(uname -s)" = "Darwin" ] && command -v xcrun >/dev/null 2>&1; then clang_bin="$$(xcrun --find clang 2>/dev/null)"; if [ -n "$$clang_bin" ]; then clang_usr="$$(dirname "$$(dirname "$$clang_bin")")"; find "$$clang_usr/lib/clang" -path '*/lib/darwin/libclang_rt.osx.a' -print 2>/dev/null | sort | tail -n 1 | xargs dirname 2>/dev/null; fi; fi)
@@ -59,7 +61,7 @@ infra:
 		echo "Docker is required for local infra."; \
 		exit 127; \
 	fi
-	cd $(API) && docker compose up -d postgres
+	cd $(API) && docker compose $(DOCKER_COMPOSE_ENV) up -d postgres
 
 infra-check:
 	@if ! command -v docker >/dev/null 2>&1; then \
@@ -72,7 +74,7 @@ infra-check:
 		echo "Start Docker, then run: make infra"; \
 		exit 1; \
 	fi
-	@cid="$$(cd $(API) && docker compose ps -q postgres 2>/dev/null)"; \
+	@cid="$$(cd $(API) && docker compose $(DOCKER_COMPOSE_ENV) ps -q postgres 2>/dev/null)"; \
 	if [ -z "$$cid" ]; then \
 		echo "Local pgvector Postgres is not running."; \
 		echo "Run: make infra"; \
@@ -87,7 +89,7 @@ infra-check:
 
 stop:
 	@if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then \
-		cd $(API) && docker compose down --remove-orphans --rmi local; \
+		cd $(API) && docker compose $(DOCKER_COMPOSE_ENV) down --remove-orphans --rmi local; \
 		docker image rm vox-api:local >/dev/null 2>&1 || true; \
 	else \
 		echo "Docker is not running; nothing to stop."; \
@@ -187,4 +189,4 @@ perms:
 	open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
 
 reset-onboarding:
-	rm -f "$(HOME)/Library/Application Support/co.ema.voxharness/onboarded"
+	rm -f "$(HOME)/Library/Application Support/com.vox.app/onboarded"

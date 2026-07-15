@@ -16,7 +16,7 @@ import { completeOnboarding, hideCurrentWindow, openHub } from '../shared/ipc.js
 import { PERMS_BYPASS } from '../shared/devFlags.js';
 import { usePerms } from '../shared/react/index.js';
 import { BTN, BTN_PRIMARY } from './classnames';
-import { Hero } from './steps/Hero';
+import { AuthHero } from './steps/AuthHero';
 import { PermissionLadder } from './steps/PermissionLadder';
 import { TutorialTap } from './steps/TutorialTap';
 import { TutorialHold } from './steps/TutorialHold';
@@ -45,6 +45,7 @@ export function Wizard(): React.JSX.Element {
   // latches drive step 3's auto-advance and step 4's Finish. Latched, never
   // reset: a user who did the gesture then stepped Back has still learned it.
   const perms = usePerms();
+  const [authDone, setAuthDone] = useState(false);
   const [pttDone, setPttDone] = useState(false);
   const [handsfreeDone, setHandsfreeDone] = useState(false);
 
@@ -55,6 +56,7 @@ export function Wizard(): React.JSX.Element {
     setStep(clamped);
   }, []);
 
+  const onAuthComplete = useCallback(() => setAuthDone(true), []);
   const onPttComplete = useCallback(() => setPttDone(true), []);
   const onHandsfreeComplete = useCallback(() => setHandsfreeDone(true), []);
 
@@ -76,8 +78,8 @@ export function Wizard(): React.JSX.Element {
   // Screen are observable and gate hard; the voice-key tap can't even fire
   // without Accessibility. Mic may be unobservable (null), so only an explicit
   // denial blocks it — its real prompt fires when voxd first captures.
-  // PERMS_BYPASS (VITE_VOX_ENV=local under `make dev`) unlocks Next without real
-  // grants, since an unsigned debug binary can't reliably hold TCC grants.
+  // PERMS_BYPASS unlocks Next without real grants under Vite dev, since an
+  // unsigned debug binary can't reliably hold TCC grants.
   const permsReady =
     PERMS_BYPASS ||
     (perms?.accessibility === true && perms.screen === true && perms.mic !== false);
@@ -85,13 +87,13 @@ export function Wizard(): React.JSX.Element {
   // Whether the nav's forward button is currently allowed. Steps 3/4 advance by
   // gesture, so their forward affordance stays locked until the latch flips.
   const canAdvance =
-    step === 0 ? true : step === 1 ? permsReady : step === 2 ? pttDone : handsfreeDone;
+    step === 0 ? authDone : step === 1 ? permsReady : step === 2 ? pttDone : handsfreeDone;
 
   return (
     /* Wizard frame: fills the window (size comes from Rust) — a centered stage
        that every step shares, with the nav row pinned at the bottom. */
     <main className="flex h-full flex-col px-11 pt-10 pb-6">
-      <Hero active={step === 0} />
+      <AuthHero active={step === 0} complete={authDone} onComplete={onAuthComplete} />
       <PermissionLadder active={step === 1} perms={perms} />
       <TutorialTap active={step === 2} onComplete={onPttComplete} />
       <TutorialHold active={step === 3} onComplete={onHandsfreeComplete} />

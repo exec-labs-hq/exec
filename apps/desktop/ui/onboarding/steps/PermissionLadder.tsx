@@ -120,7 +120,7 @@ export function PermissionLadder({
           bug. Absent entirely in production builds (PERMS_BYPASS is false). */}
       {PERMS_BYPASS && (
         <span className="type-caption text-accent-agent">
-          dev: permission gate bypassed (VITE_VOX_ENV=local)
+          dev: permission gate bypassed
         </span>
       )}
     </section>

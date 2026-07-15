@@ -79,6 +79,7 @@ function checkKeys(cfg: VoxConfig): Line[] {
     ANTHROPIC_API_KEY: [],
     OPENAI_API_KEY: [],
     DEEPGRAM_API_KEY: [],
+    CARTESIA_API_KEY: [],
     ELEVENLABS_API_KEY: [],
   };
   roles[cfg.brain === 'openai' ? 'OPENAI_API_KEY' : 'ANTHROPIC_API_KEY'].push(
@@ -88,7 +89,9 @@ function checkKeys(cfg: VoxConfig): Line[] {
     'narration',
   );
   roles[cfg.stt === 'deepgram' ? 'DEEPGRAM_API_KEY' : 'OPENAI_API_KEY'].push(`stt (${cfg.stt})`);
-  roles.ELEVENLABS_API_KEY.push(`tts (${cfg.tts})`);
+  roles[cfg.tts === 'cartesia' ? 'CARTESIA_API_KEY' : 'ELEVENLABS_API_KEY'].push(
+    `tts (${cfg.tts})`,
+  );
 
   const lines: Line[] = [];
   for (const [key, uses] of Object.entries(roles)) {

@@ -154,6 +154,13 @@ export const completeOnboarding = (): Promise<void> =>
 export const openPermission = (perm: 'mic' | 'accessibility' | 'screen'): Promise<void> =>
   MOCK ? mockCmd('open_permission', { perm }) : invoke('open_permission', { perm });
 
+/** Open an http(s) URL in the system browser. Used for OAuth provider pages so
+ * login never happens inside the Tauri onboarding webview. */
+export const openExternalUrl = (url: string): Promise<void> =>
+  MOCK
+    ? (window.open(url, '_blank', 'noopener,noreferrer'), mockCmd('open_external_url', { url }))
+    : invoke('open_external_url', { url });
+
 // --- initial-state pull (core → window, once on mount) --------------------------
 
 /** What `get_state` returns: the current board plus any sticky error. */

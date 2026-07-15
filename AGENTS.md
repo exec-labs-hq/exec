@@ -66,3 +66,41 @@ implements it.
 
 Also follow [`CLAUDE.md`](CLAUDE.md) for project conventions, documentation
 standards, style anchors, and package layout.
+
+## Desktop UI And Astryx
+
+The desktop app lives under `apps/desktop`, but UI guidance is centralized here
+so agents do not need nested instruction files.
+
+Astryx v0.0.1 is the UI component system for desktop React surfaces.
+
+Setup, once in each app entry that renders Astryx components:
+
+```ts
+import "@astryxdesign/core/reset.css";
+import "@astryxdesign/core/astryx.css";
+```
+
+Workflow before writing desktop UI:
+
+1. Run `npx astryx build "<idea>"` from `apps/desktop` to discover the closest
+   page, blocks, and components.
+2. Run `npx astryx template <name> [--skeleton]` when a reference layout is
+   useful.
+3. Run `npx astryx component <Name>` before using an unfamiliar component.
+
+Rules:
+
+- Full pages should use Astryx shells/layout primitives where they fit the
+  surface; do not invent custom layout when the component system already covers
+  it.
+- Dense data should be rows, tables, or lists edge-to-edge. Do not wrap repeated
+  list rows in cards.
+- Use `StatusDot` or `Token` for status. Use `Badge` only for counts and
+  enumerated states.
+- Prefer component props first. Use Tailwind utilities only when backed by the
+  repo's shared tokens or when matching an intentionally custom surface.
+- Keep desktop UI env in the root `.env`. Vite exposes only `VITE_*` keys to the
+  browser bundle; never put provider secrets or backend secrets in `VITE_*`.
+- Production OAuth exchange, user creation, and session issuing belong in the
+  API/desktop auth bridge, not in the standalone browser page.

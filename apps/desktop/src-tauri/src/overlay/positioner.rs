@@ -28,22 +28,22 @@ pub fn size_for(state: &str) -> (f64, f64) {
     match state {
         // Pre-summon dot / warm-idle daemon: barely-there presence.
         "dormant" | "idle" => (48.0, 32.0),
-        // Waveform pill while capturing; ptt capture shares the listening face.
-        "listening" | "ptt_capture" => (420.0, 52.0),
-        // Full conversation card: caption + transcript need real height.
-        "handsfree_locked" | "speaking" => (420.0, 104.0),
-        // Tool rows + HITL gates stack below the caption: tallest face.
-        "acting" => (420.0, 132.0),
-        // LLM shimmer reuses the listening silhouette so the pill doesn't jump.
-        "thinking" => (420.0, 52.0),
-        // The pill IS the error dialog (S8): wide enough for message + button.
-        "error" => (420.0, 52.0),
+        // The overlay now renders the shared Capsule composer, so visible
+        // states share its full composer width/height instead of the old slim
+        // pill dimensions.
+        "listening" | "ptt_capture" | "handsfree_locked" | "speaking" | "thinking" => {
+            (760.0, 144.0)
+        }
+        // Tool rows + HITL gates can add a footer below the capsule controls.
+        "acting" => (760.0, 208.0),
+        // The error footer needs room for the exact message + settings action.
+        "error" => (760.0, 184.0),
         // Backgrounded work: overlay is hidden, so shrink to the dot; the size
         // only matters for the collapse animation on the way out.
         "background" => (48.0, 32.0),
         // Unknown state → listening size: a new FSM state that we forgot to
         // size must show up big and obvious, not vanish into a 0×0 window.
-        _ => (420.0, 52.0),
+        _ => (760.0, 144.0),
     }
 }
 

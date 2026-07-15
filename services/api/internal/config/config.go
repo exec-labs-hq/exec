@@ -9,7 +9,7 @@ type Config struct {
 	Env string
 }
 
-// Load returns config from environment variables with local-development
+// Load returns config from environment variables with development
 // defaults. PORT is accepted so container platforms can set only a port number;
 // ADDR wins when both are set because it is more explicit.
 func Load() Config {
@@ -22,9 +22,9 @@ func Load() Config {
 		}
 	}
 
-	env := os.Getenv("APP_ENV")
+	env := os.Getenv("ENV")
 	if env == "" {
-		env = "local"
+		env = "development"
 	}
 
 	return Config{

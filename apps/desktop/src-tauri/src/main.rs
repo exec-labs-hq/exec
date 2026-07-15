@@ -60,7 +60,7 @@ use std::time::Duration;
 use serde::Serialize;
 use tauri::menu::{Menu, MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Listener, LogicalPosition, Manager, WindowEvent};
+use tauri::{AppHandle, Emitter, Listener, LogicalPosition, Manager, WindowEvent};
 use tokio::sync::watch;
 
 use context::FocusedApp;
@@ -179,6 +179,7 @@ fn main() {
             resize_for,
             complete_onboarding,
             open_permission,
+            open_external_url,
             get_state,
             memory_search,
             memory_get,
@@ -198,16 +199,21 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app_handle, event| {
-            if let tauri::RunEvent::Exit = event {
-                // Quit while the brain is still booting leaves the slot empty;
-                // the sidecar child (if one was spawned) still dies promptly on
-                // its own via stdin EOF when our pipes close with the process.
-                if let Some(slot) = app_handle.try_state::<Arc<BridgeSlot>>() {
-                    if let Some(bridge) = slot.get("exit shutdown") {
-                        // Blocks ≤2 s (bridge shutdown grace) — exit path only.
-                        bridge.shutdown();
+            match event {
+                tauri::RunEvent::Exit => {
+                    // Quit while the brain is still booting leaves the slot empty;
+                    // the sidecar child (if one was spawned) still dies promptly on
+                    // its own via stdin EOF when our pipes close with the process.
+                    if let Some(slot) = app_handle.try_state::<Arc<BridgeSlot>>() {
+                        if let Some(bridge) = slot.get("exit shutdown") {
+                            // Blocks ≤2 s (bridge shutdown grace) — exit path only.
+                            bridge.shutdown();
+                        }
                     }
                 }
+                #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
+                tauri::RunEvent::Opened { urls } => handle_opened_urls(app_handle, urls),
+                _ => {}
             }
         });
 }
@@ -489,6 +495,50 @@ fn show_onboarding_window(app: &AppHandle) -> bool {
     let _ = win.show();
     let _ = win.set_focus();
     true
+}
+
+/// Receive custom URL opens such as `vox://auth/google/callback?...` from the
+/// system browser. The browser owns provider login; the app owns continuation,
+/// so this pushes the callback query into the already-open onboarding webview
+/// where sessionStorage still has the original OAuth state.
+fn handle_opened_urls(app: &AppHandle, urls: Vec<tauri::Url>) {
+    for url in urls {
+        if url.scheme() != "vox" || url.host_str() != Some("auth") {
+            continue;
+        }
+        let Some(win) = app.get_webview_window("onboarding") else {
+            eprintln!("[auth] onboarding window missing; cannot receive callback");
+            continue;
+        };
+
+        let provider = if url.path().contains("/github/") {
+            "github"
+        } else {
+            "google"
+        };
+        let mut query = url.query().unwrap_or("").to_string();
+        if !query.split('&').any(|part| part.starts_with("provider=")) {
+            if query.is_empty() {
+                query = format!("provider={provider}");
+            } else {
+                query = format!("provider={provider}&{query}");
+            }
+        }
+
+        match win.url() {
+            Ok(mut target) => {
+                target.set_path("/onboarding/");
+                target.set_query(Some(&query));
+                if let Err(err) = win.navigate(target) {
+                    eprintln!("[auth] failed to navigate onboarding callback: {err}");
+                }
+            }
+            Err(err) => eprintln!("[auth] failed to read onboarding url: {err}"),
+        }
+        foreground_app_for_window(app);
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
 }
 
 // --- tray (report §5.2) ----------------------------------------------------------
@@ -980,6 +1030,41 @@ fn handle_window_event(window: &tauri::Window, event: &WindowEvent) {
             }
             sync_activation_policy(window.app_handle());
         }
+        // IDE redesign (2026-07-15): the Hub gaining/losing focus docks or
+        // undocks the voice capsule. On focus, the floating overlay pill hands
+        // off to the in-IDE docked capsule (hand-off illusion, approach B); on
+        // blur, the capsule undocks and the pill returns as the global voice
+        // entry point. We only emit the UI hint here — the webviews own the
+        // animation. The overlay is re-posed/re-shown for its FSM state on
+        // blur so a live/error face is never stranded.
+        WindowEvent::Focused(focused) if window.label() == "hub" => {
+            let app = window.app_handle();
+            // Tell the Hub (dock the capsule) and the overlay (hide/return).
+            let payload = serde_json::json!({ "docked": *focused });
+            let _ = app.emit_to("hub", "dock:changed", payload.clone());
+            let _ = app.emit_to("overlay", "dock:changed", payload);
+            if let Some(pill) = app.get_webview_window("overlay") {
+                if *focused {
+                    // Focused: the docked capsule takes over — retire the pill.
+                    let _ = pill.hide();
+                } else {
+                    // Blur: bring the pill back for whatever the FSM is showing,
+                    // re-posed bottom-center so it never returns at a stale spot.
+                    let state = app
+                        .try_state::<Arc<BridgeSlot>>()
+                        .and_then(|slot| slot.get("dock undock"))
+                        .map(|session| session.state_rx().borrow().state)
+                        .or_else(|| {
+                            app.try_state::<Arc<AppStatus>>().and_then(|s| {
+                                s.snapshot.lock().unwrap().as_ref().map(|snap| snap.state)
+                            })
+                        })
+                        .unwrap_or(SessionState::Idle);
+                    overlay::position_overlay(&pill, &state_name(state));
+                    let _ = pill.show();
+                }
+            }
+        }
         WindowEvent::ScaleFactorChanged { .. } if window.label() == "overlay" => {
             let app = window.app_handle();
             let Some(win) = app.get_webview_window("overlay") else {
@@ -1253,6 +1338,38 @@ fn open_permission(perm: String) {
         }
         _ => permissions::open_settings(&perm),
     }
+}
+
+/// Open a trusted web URL in the user's default browser. Used by onboarding
+/// OAuth starters so provider login never renders inside the Tauri webview.
+/// Routing: OS-only side effect; the callback/auth exchange remains owned by
+/// the auth bridge slice.
+#[tauri::command(rename_all = "snake_case")]
+fn open_external_url(url: String) -> Result<(), String> {
+    let trimmed = url.trim();
+    if !(trimmed.starts_with("https://") || trimmed.starts_with("http://")) {
+        return Err("only http(s) URLs can be opened externally".to_string());
+    }
+    if trimmed.chars().any(char::is_control) {
+        return Err("URL contains control characters".to_string());
+    }
+
+    #[cfg(target_os = "macos")]
+    let mut command = std::process::Command::new("open");
+    #[cfg(target_os = "windows")]
+    let mut command = {
+        let mut cmd = std::process::Command::new("cmd");
+        cmd.arg("/C").arg("start").arg("");
+        cmd
+    };
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    let mut command = std::process::Command::new("xdg-open");
+
+    command
+        .arg(trimmed)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("failed to open external URL: {e}"))
 }
 
 /// Pull the current board + any sticky error. Every webview calls this once on

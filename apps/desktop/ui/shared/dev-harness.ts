@@ -24,13 +24,13 @@ const SID = 'dev-session';
 const SIZE: Record<SessionState, [number, number]> = {
   idle: [48, 32],
   background: [48, 32],
-  listening: [420, 52],
-  ptt_capture: [420, 52],
-  thinking: [420, 52],
-  handsfree_locked: [420, 104],
-  speaking: [420, 104],
-  acting: [420, 132],
-  error: [420, 52],
+  listening: [760, 144],
+  ptt_capture: [760, 144],
+  thinking: [760, 144],
+  handsfree_locked: [760, 144],
+  speaking: [760, 144],
+  acting: [760, 208],
+  error: [760, 184],
 };
 
 // The states worth a button, in the order a real session moves through them.

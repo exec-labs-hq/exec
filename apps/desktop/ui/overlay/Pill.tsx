@@ -1,19 +1,16 @@
 /**
- * Pill.tsx — the face switcher: SessionState → one face component (S0–S8),
- * plus everything that outlives a single face: the four glow layers, the
- * hands-free floor (who is talking), the entry-edge ceremonies (wake cue,
- * lock pulse+ring+cue, send tick, error thud) and every streamed-event store
+ * Pill.tsx — overlay state owner: SessionState → shared <Capsule/> visual,
+ * plus everything that outlives one visual state: the four glow layers, the
+ * hands-free floor (who is talking), entry-edge ceremonies (wake cue, lock
+ * pulse+ring+cue, send tick, error thud), and every streamed-event store
  * (error payload, stt transcript, agent caption, tool rows, HITL gate).
- * Why: faces mount/unmount per state, so anything two faces share — or that
- * must survive a face swap — has to live one level up, here. Crucially the
- * core emits payloads BEFORE their face is up: agent:token streams during
- * 'thinking' (before the 'speaking' face mounts), and the first agent:tool
- * row / approval gate fire right at (or before) the 'acting' broadcast.
- * Tauri never replays events, so only this never-unmounting component can
- * subscribe without losing them (missing the gate would park the core on its
- * approval oneshot forever).
+ * Why: the visible surface can now be the same Capsule used by the hub, but
+ * the event stores still need to live in a window-lifetime component. The core
+ * can emit agent:token, agent:tool, and agent:approval_needed before the
+ * matching visual state paints; Tauri never replays events, so only this
+ * never-unmounting component can subscribe without losing them.
  * How it fits: main.tsx (state:changed snapshot) → <Pill current prev/> →
- * glow spans + one face under #content. Static looks are Tailwind utilities
+ * glow spans + <Capsule/> under #content. Static looks are Tailwind utilities
  * in className; overlay.css keeps only the retriggered ceremony animations
  * (.wake/.lock-pulse/.sweep/.face-in), which classList replays by name.
  * Perf: token/partial events re-render this small subtree at ~12–33 Hz —
@@ -28,11 +25,18 @@ import type {
 } from '../shared/events.js';
 import { useCoreEvent } from '../shared/react/index.js';
 import { playCue } from '../shared/sounds.js';
-import { ActingFace, useToolTheatre } from './faces/ActingFace';
-import { ConversationFace } from './faces/ConversationFace';
-import { ErrorFace } from './faces/ErrorFace';
-import { ListeningFace } from './faces/ListeningFace';
-import { ThinkingFace } from './faces/ThinkingFace';
+import {
+  backgroundCurrent,
+  cancel,
+  endSession,
+  expandSession,
+  openHub,
+  send,
+} from '../shared/ipc.js';
+import { Capsule, voiceStateOf } from './Capsule';
+import { useToolTheatre } from './faces/ActingFace';
+import { ApprovalGate } from './faces/ApprovalGate';
+import { ToolRows } from './faces/ToolRows';
 
 // --- vocabulary ---------------------------------------------------------------
 
@@ -78,6 +82,79 @@ function retrigger(node: HTMLElement | null, cls: string): void {
 
 /** S0/S9: nothing to render; the core hides the native window too. */
 const isHidden = (s: SessionState): boolean => s === 'idle' || s === 'background';
+
+/** The capsule has one prompt line, so pick the freshest useful text for the
+ * current state without throwing away the backing stores that faces used. */
+function capsuleTranscript(state: SessionState, transcript: string, caption: string): string {
+  switch (state) {
+    case 'thinking':
+    case 'speaking':
+    case 'acting':
+      return caption || transcript;
+    default:
+      return transcript;
+  }
+}
+
+/** Small overlay-only controls that replace the old face action cluster while
+ * keeping the same command semantics: acting can background, any live session
+ * can expand, and dismiss still ends locked hands-free but cancels other turns. */
+function OverlayCapsuleActions({
+  state,
+  sessionId,
+}: {
+  state: SessionState;
+  sessionId: string | null;
+}): JSX.Element {
+  const compact =
+    'flex h-6 min-w-6 items-center justify-center rounded-md px-1.5 text-[11px] ' +
+    'text-neutral-400 transition-colors duration-(--dur-fade) hover:bg-white/[0.06] hover:text-neutral-100 ' +
+    'outline-none focus-visible:outline focus-visible:outline-1 focus-visible:outline-white/40';
+  const hoverReveal = state === 'ptt_capture' || state === 'handsfree_locked';
+
+  return (
+    <div
+      className={
+        'ml-1 flex items-center gap-1 transition-opacity duration-(--dur-fade) ' +
+        (hoverReveal ? 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100' : '')
+      }
+    >
+      {state === 'acting' && (
+        <button
+          type="button"
+          className={compact}
+          aria-label="Continue in background"
+          title="Continue in background"
+          onClick={() => void backgroundCurrent()}
+        >
+          Bg
+        </button>
+      )}
+      {sessionId && (
+        <button
+          type="button"
+          className={compact}
+          aria-label="Expand to Hub"
+          title="Expand to Hub"
+          onClick={() => void expandSession(sessionId)}
+        >
+          Open
+        </button>
+      )}
+      {state !== 'listening' && (
+        <button
+          type="button"
+          className={compact}
+          aria-label="Dismiss"
+          title="Dismiss"
+          onClick={() => void (state === 'handsfree_locked' ? endSession() : cancel())}
+        >
+          Esc
+        </button>
+      )}
+    </div>
+  );
+}
 
 // --- the switcher -----------------------------------------------------------------
 
@@ -205,6 +282,31 @@ export function Pill({ current, prev, initialError = null }: PillProps): JSX.Ele
   // Thinking/acting/error pin their glow regardless of floor (old setGlow calls).
   const glow: Glow =
     state === 'thinking' ? 'agent' : state === 'acting' ? 'act' : state === 'error' ? 'danger' : floor;
+  const capsuleText = capsuleTranscript(state, transcript, caption);
+  const latestTool = toolRows.at(-1);
+  const footer =
+    state === 'error' && err ? (
+      <div className="flex min-w-0 items-center gap-2 text-[12px] text-danger">
+        <span className="min-w-0 flex-1 truncate">{err.message}</span>
+        {err.fix_deeplink && (
+          <button
+            type="button"
+            className="shrink-0 rounded-md px-2 py-1 text-neutral-200 hover:bg-white/[0.06]"
+            onClick={() => void openHub('perms')}
+          >
+            Open Settings
+          </button>
+        )}
+      </div>
+    ) : gate ? (
+      <ApprovalGate key={gate.id} gate={gate} />
+    ) : state === 'acting' && toolRows.length > 0 ? (
+      <ToolRows rows={toolRows.slice(-2)} />
+    ) : latestTool ? (
+      <div className="truncate text-[12px] text-neutral-400">
+        {latestTool.tool.summary || latestTool.tool.name}
+      </div>
+    ) : null;
 
   return (
     <div
@@ -225,7 +327,7 @@ export function Pill({ current, prev, initialError = null }: PillProps): JSX.Ele
         ref={ringRef}
         aria-hidden="true"
         className={
-          'pointer-events-none absolute -inset-[5px] rounded-[calc(var(--radius-full)+5px)] ' +
+          'pointer-events-none absolute -inset-[5px] rounded-[21px] ' +
           'border-2 border-accent-agent/85 opacity-0'
         }
       />
@@ -246,69 +348,30 @@ export function Pill({ current, prev, initialError = null }: PillProps): JSX.Ele
       ))}
       <div id="content" ref={contentRef}>
         {!hidden && (
-          <Face
-            state={state}
-            sessionId={sessionId}
-            floor={floor}
-            err={err}
-            transcript={transcript}
-            caption={caption}
-            gate={gate}
-            toolRows={toolRows}
+          <Capsule
+            voice={voiceStateOf(state)}
+            transcript={capsuleText}
+            repo={undefined}
+            workspace="Personal"
+            model="GPT-5.5"
+            reasoning={state === 'acting' ? 'Tools' : 'High'}
+            statusActions={<OverlayCapsuleActions state={state} sessionId={sessionId} />}
+            footer={footer}
+            onActivate={() => void (sessionId ? expandSession(sessionId) : openHub('live'))}
+            onRun={() => {
+              if (state === 'ptt_capture' || state === 'listening') void send();
+              else if (state === 'acting') void backgroundCurrent();
+              else if (state === 'handsfree_locked') void endSession();
+              else void (sessionId ? expandSession(sessionId) : openHub('live'));
+            }}
+            onPickRepo={() => void openHub('live')}
+            onPickWorkspace={() => void openHub('live')}
+            onPickModel={() => void openHub('settings')}
+            onPickReasoning={() => void openHub('settings')}
+            onPickContext={() => void openHub('live')}
           />
         )}
       </div>
     </div>
   );
-}
-
-// --- state → face -----------------------------------------------------------------
-
-/** One visible face per SessionState. Unmounting a face resets only its
- * private view state (timers, stagger animation); every streamed payload
- * comes down as a prop from Pill's stores, because those events can fire
- * while the face that shows them is not mounted (see file header). */
-function Face({
-  state,
-  sessionId,
-  floor,
-  err,
-  transcript,
-  caption,
-  gate,
-  toolRows,
-}: {
-  state: SessionState;
-  sessionId: string | null;
-  floor: Floor;
-  err: ErrorPayload | null;
-  transcript: string;
-  caption: string;
-  gate: ApprovalNeededPayload | null;
-  toolRows: ReturnType<typeof useToolTheatre>;
-}): JSX.Element | null {
-  switch (state) {
-    case 'listening': // S2 waking — waveform only (face hides label/transcript)
-    case 'ptt_capture': // S3 — ember capture with live transcript
-      return <ListeningFace state={state} sessionId={sessionId} transcript={transcript} />;
-    case 'handsfree_locked': // S4/S5 — full-duplex conversation
-    case 'speaking': // S5-lite — periwinkle waveform + streaming caption
-      return (
-        <ConversationFace
-          state={state}
-          sessionId={sessionId}
-          floor={floor}
-          transcript={transcript}
-          caption={caption}
-        />
-      );
-    case 'thinking': // S6 — shimmer dots + stopwatch
-      return <ThinkingFace state={state} sessionId={sessionId} />;
-    case 'acting': // S7 — amber tool theatre + HITL gate
-      return <ActingFace state={state} sessionId={sessionId} rows={toolRows} gate={gate} />;
-    case 'error': // S8 — the pill becomes the error dialog
-      return <ErrorFace state={state} sessionId={sessionId} err={err} />;
-    default:
-      return null;
-  }
 }
