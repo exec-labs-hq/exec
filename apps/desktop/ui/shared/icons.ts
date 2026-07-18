@@ -2,8 +2,8 @@
  * Shared icon glyphs for the hub/overlay windows — the ONE place UI feature
  * code pulls concrete icon components from lucide-react.
  * Why: Astryx is our icon system, but its <Icon> only resolves a fixed set of
- * *semantic* names (microphone, wrench, clock, …) from the theme's registry
- * (src/themes/neutral/icons.tsx). Sidebar destinations like Skills / Settings /
+ * *semantic* names (microphone, wrench, clock, …) from the prebuilt neutral
+ * theme registry. Sidebar destinations like Skills / Settings /
  * Profile have no semantic name, so — per the Astryx docs — we hand <Icon> an
  * SVG component instead: `<Icon icon={SettingsGlyph} />`. Parking every such
  * component here means feature files import Astryx's <Icon> plus a glyph from
@@ -18,6 +18,7 @@ import {
   Boxes,
   ChevronDown,
   ChevronRight,
+  Check,
   CircleHelp,
   Clock,
   Code2,
@@ -29,11 +30,15 @@ import {
   FolderGit2,
   GitBranch,
   History,
+  Keyboard,
   LayoutDashboard,
   ListTodo,
+  Lock,
   Map,
   Mic,
+  MicOff,
   Minimize2,
+  Maximize2,
   PanelLeft,
   PanelRight,
   Paperclip,
@@ -51,6 +56,7 @@ import {
   Trash2,
   User,
   Waypoints,
+  X,
   Zap,
 } from 'lucide-react';
 import type { IconType } from '@astryxdesign/core/Icon';
@@ -86,10 +92,12 @@ export const OpenRefGlyph: IconType = ExternalLink;
 
 // --- IDE workspace redesign glyphs (2026-07-15) ---------------------------------
 
-/** Work mode — planning/overview surface (segmented switcher left half). */
+/** Work mode — planning/overview surface in the workspace picker. */
 export const WorkGlyph: IconType = SquareChartGantt;
-/** Code mode — execution/artifact surface (segmented switcher right half). */
+/** Code mode — execution/artifact surface in the workspace picker. */
 export const CodeGlyph: IconType = Code2;
+/** Selected option marker in compact pickers and menus. */
+export const CheckGlyph: IconType = Check;
 /** "New" action at the top of the command-center rail. */
 export const NewGlyph: IconType = Plus;
 /** Projects section — grouped repositories/threads. */
@@ -108,8 +116,6 @@ export const ToolGlyph: IconType = SquareTerminal;
 export const AttachGlyph: IconType = Paperclip;
 /** Voice activation / mic button in the capsule. */
 export const MicGlyph: IconType = Mic;
-/** Repository selector in the capsule. */
-export const CapsuleRepoGlyph: IconType = GitBranch;
 /** Workspace selector in the capsule. */
 export const WorkspaceGlyph: IconType = Boxes;
 /** AI model selector in the capsule. */
@@ -124,6 +130,14 @@ export const ReasoningGlyph: IconType = SlidersHorizontal;
 export const FastGlyph: IconType = Zap;
 /** Target/scope control in the capsule. */
 export const TargetGlyph: IconType = Target;
+/** Detached voice-cluster controls. */
+export const KeyboardGlyph: IconType = Keyboard;
+export const LockGlyph: IconType = Lock;
+export const MuteGlyph: IconType = MicOff;
+export const EndGlyph: IconType = X;
+/** Increase or restore the typed composer's bounded drafting area. */
+export const ExpandComposerGlyph: IconType = Maximize2;
+export const CollapseComposerGlyph: IconType = Minimize2;
 
 // --- sidebar / right-panel glyphs -----------------------------------------------
 

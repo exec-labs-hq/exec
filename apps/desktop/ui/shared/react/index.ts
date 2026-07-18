@@ -23,7 +23,7 @@
  *       // entry edge: play the lock ceremony exactly once
  *     }
  *     return (
- *       <WaveformView id="wave" colorVar="--accent-listen"
+ *       <WaveformView id="wave" colorVar="--listen"
  *         active={current?.state !== 'thinking'} />
  *     );
  *   }

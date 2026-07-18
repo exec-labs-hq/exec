@@ -135,6 +135,8 @@ export interface AgentToolPayload {
   name: string;
   /** Human sentence for the row, e.g. "Reading ~/notes/todo.md". */
   summary: string;
+  /** Truncated terminal result body, present on settled tool events. */
+  result?: string;
   status: ToolStatus;
   elapsed_ms: number;
 }
@@ -188,8 +190,17 @@ export interface DockChangedPayload {
 /** Progress of a backgrounded task, rendered as a toast. */
 export interface TaskUpdatedPayload {
   session_id: string;
+  task_id?: string | null;
   status: string;
+  phase?: string | null;
   summary: string;
+  detail?: string | null;
+  worker_role?: string | null;
+  model_provider?: string | null;
+  model?: string | null;
+  tool_policy?: string | null;
+  merge_state?: string | null;
+  memory_used_notes?: number | null;
 }
 
 /** One compact memory hit from the Hub search (mirrors

@@ -10,7 +10,6 @@
  * renders them and calls back. It holds no state of its own.
  */
 import { Icon } from '@astryxdesign/core/Icon';
-import type { SessionState } from '../shared/events.js';
 import {
   ChevronDownGlyph,
   HelpGlyph,
@@ -29,11 +28,10 @@ export interface SidebarProps {
   onModeChange: (mode: WorkspaceMode) => void;
   workspace: Workspace;
   activeThreadId: string | null;
-  liveId: string | null;
-  state: SessionState;
   activePage: string;
+  width: number;
+  onResizeWidth: (width: number) => void;
   onNavigate: (target: string) => void;
-  onCollapse: () => void;
 }
 
 // --- shared row styles ----------------------------------------------------------
@@ -41,8 +39,8 @@ export interface SidebarProps {
 /** Top-level action row (Create/Search/Workspaces): icon + label, dim → bright. */
 const ACTION_ROW =
   'flex w-full cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 text-left ' +
-  'text-[13.5px] text-text-dim transition-colors duration-(--dur-fade) ' +
-  'hover:bg-surface-raised hover:text-text-primary';
+  'text-[13.5px] text-muted-foreground transition-colors duration-(--duration-fast) ' +
+  'hover:bg-muted hover:text-foreground';
 
 // --- projects tree --------------------------------------------------------------
 
@@ -61,10 +59,10 @@ function ThreadLeaf({
       onClick={onOpen}
       className={
         'flex w-full cursor-pointer items-center gap-2 rounded-md py-1.5 pl-7 pr-2 text-left ' +
-        'text-[13px] transition-colors duration-(--dur-fade) ' +
+        'text-[13px] transition-colors duration-(--duration-fast) ' +
         (active
-          ? 'bg-surface-raised-strong text-text-primary'
-          : 'text-text-dim hover:bg-surface-raised hover:text-text-primary')
+          ? 'bg-accent text-foreground'
+          : 'text-muted-foreground hover:bg-muted hover:text-foreground')
       }
     >
       <Icon icon={ThreadsGlyph} size="xsm" color={active ? 'primary' : 'secondary'} />
@@ -87,13 +85,13 @@ function ProjectGroup({
 }): React.JSX.Element {
   return (
     <div className="mb-1">
-      <div className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-surface-raised">
+      <div className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-muted">
         <Icon icon={ChevronDownGlyph} size="xsm" color="secondary" />
         <span
           className="h-2.5 w-2.5 shrink-0 rounded-[4px]"
           style={{ background: project.color ?? 'var(--color-text-dim)' }}
         />
-        <span className="truncate text-[13.5px] font-medium text-text-primary">{project.name}</span>
+        <span className="truncate text-[13.5px] font-medium text-foreground">{project.name}</span>
       </div>
       {threads.map((t) => (
         <ThreadLeaf
@@ -114,11 +112,10 @@ export function Sidebar({
   onModeChange,
   workspace,
   activeThreadId,
-  liveId,
-  state,
   activePage,
+  width,
+  onResizeWidth,
   onNavigate,
-  onCollapse,
 }: SidebarProps): React.JSX.Element {
   const { projects, repositories, threads } = workspace;
 
@@ -137,6 +134,23 @@ export function Sidebar({
     .filter((t) => !t.repoId || !projectRepoIds.has(t.repoId))
     .sort((a, b) => b.lastActive - a.lastActive);
 
+  /** Resize from the rail's right edge; window listeners keep drag continuity. */
+  const startWidthDrag = (event: React.PointerEvent<HTMLDivElement>): void => {
+    event.preventDefault();
+    const left = event.currentTarget.parentElement?.getBoundingClientRect().left ?? 0;
+    const onMove = (moveEvent: PointerEvent): void => {
+      onResizeWidth(Math.min(420, Math.max(220, moveEvent.clientX - left)));
+    };
+    const stop = (): void => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', stop);
+      document.body.style.cursor = '';
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', stop);
+    document.body.style.cursor = 'col-resize';
+  };
+
   return (
     // Clip container: this <aside> IS the grid column, so collapsing the rail
     // (--col-side:0) must shrink it to nothing. All chrome (padding, border,
@@ -144,11 +158,14 @@ export function Sidebar({
     // min-w-0 + overflow-hidden so a 0px column truly clips to zero (padding on
     // the aside itself would keep a ~20px sliver via border-box and leak the
     // Work/Code icon over the editor).
-    <aside className="sidebar min-w-0 overflow-hidden bg-surface-panel">
-      <div className="flex h-full min-h-0 w-[248px] flex-col gap-2 border-r border-stroke px-2.5 pb-2.5">
-        {/* 5px of breathing room so the Work/Code toggle clears the macOS
-            traffic-light band, mirroring the title-bar toggle's left inset. */}
-        <div className="mt-[5px]">
+    <aside className="sidebar relative min-w-0 overflow-hidden bg-sidebar">
+      <div
+        className="flex h-full min-h-0 flex-col gap-2 border-r border-border px-3 pb-2.5"
+        style={{ width }}
+      >
+        {/* Small clearance below the macOS traffic-light band without making
+            the Work/Code switcher feel detached from the rail. */}
+        <div className="mt-1">
           <WorkspaceSwitcher mode={mode} onChange={onModeChange} />
         </div>
 
@@ -168,36 +185,14 @@ export function Sidebar({
         </button>
       </div>
 
-      {/* Live-now chip: only while a session is on foot. */}
-      {liveId !== null && (
-        <button
-          className="group flex items-center gap-2 rounded-lg border border-stroke px-2.5 py-2 text-left"
-          data-state={state}
-          onClick={() => onNavigate('live')}
-        >
-          <span
-            className={
-              'h-2 w-2 rounded-full bg-accent-listen ' +
-              'group-data-[state=thinking]:bg-accent-agent group-data-[state=speaking]:bg-accent-agent ' +
-              'group-data-[state=acting]:bg-accent-act ' +
-              'animate-[live-breathe_1200ms_ease-in-out_infinite]'
-            }
-          />
-          <span className="text-[13px] text-text-primary">Live now</span>
-          <span className="ml-auto text-[11px] uppercase tracking-wide text-text-dim">
-            {state.replace(/_/g, ' ')}
-          </span>
-        </button>
-      )}
-
       {/* Projects tree — the scroll region. */}
-      <div className="mt-1 flex min-h-0 flex-1 flex-col overflow-y-auto">
-        <div className="mb-1 flex items-center gap-2 px-2">
-          <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-text-dim">
+      <div className="-mx-3 mt-2 flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto border-t border-border px-3 pt-3">
+        <div className="mb-2 flex h-6 items-center gap-2 px-2">
+          <span className="text-[12.5px] font-medium text-muted-foreground">
             Projects
           </span>
           <button
-            className="ml-auto text-text-dim hover:text-text-primary"
+            className="ml-auto flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
             aria-label="New project"
             onClick={() => onNavigate('live')}
           >
@@ -206,7 +201,7 @@ export function Sidebar({
         </div>
 
         {projects.length === 0 && looseThreads.length === 0 ? (
-          <p className="px-2 py-1 text-[13px] text-text-dim">Add a project to get started.</p>
+          <p className="px-2 py-1 text-[13px] text-muted-foreground">Add a project to get started.</p>
         ) : (
           <>
             {projects.map((p) => (
@@ -220,7 +215,7 @@ export function Sidebar({
             ))}
             {looseThreads.length > 0 && (
               <div className="mb-1 mt-2">
-                <span className="mb-1 flex items-center gap-2 px-2 text-[11px] font-medium uppercase tracking-[0.06em] text-text-dim">
+                <span className="mb-1 flex items-center gap-2 px-2 text-[11px] font-medium uppercase tracking-[0.06em] text-muted-foreground">
                   <Icon icon={RepoGlyph} size="xsm" color="secondary" />
                   Recent
                 </span>
@@ -238,41 +233,32 @@ export function Sidebar({
         )}
       </div>
 
-      {/* Footer: collapse-to-pill (when live), then the account row (avatar +
-          name → Profile) on the left with help + settings on the right. */}
-      <div className="flex flex-col gap-1.5 border-t border-stroke pt-2">
-        {liveId !== null && (
-          <button
-            className="self-start rounded-md px-2 py-1 text-[12px] text-text-dim hover:bg-surface-raised hover:text-text-primary"
-            onClick={onCollapse}
-          >
-            Collapse to pill
-          </button>
-        )}
+      {/* Footer account row with help + settings. */}
+      <div className="-mx-3 flex flex-col gap-1.5 border-t border-border px-3 pt-2">
         <div className="flex items-center gap-1">
           <button
             className={
               'flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-1.5 py-1 text-left ' +
-              'transition-colors duration-(--dur-fade) hover:bg-surface-raised ' +
-              (activePage === 'profile' ? 'bg-surface-raised' : '')
+              'transition-colors duration-(--duration-fast) hover:bg-muted ' +
+              (activePage === 'profile' ? 'bg-muted' : '')
             }
             aria-label="Profile"
             onClick={() => onNavigate('profile')}
           >
-            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#2f6b45] text-[11px] font-semibold text-white">
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-profile-avatar text-[11px] font-semibold text-white">
               A
             </span>
-            <span className="truncate text-[13px] font-medium text-text-primary">A Maajith</span>
+            <span className="truncate text-[13px] font-medium text-foreground">A Maajith</span>
           </button>
           <button
-            className="rounded-md p-1.5 text-text-dim hover:bg-surface-raised hover:text-text-primary"
+            className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
             aria-label="Help"
             onClick={() => onNavigate('live')}
           >
             <Icon icon={HelpGlyph} size="sm" color="secondary" />
           </button>
           <button
-            className={`rounded-md p-1.5 hover:bg-surface-raised ${activePage === 'settings' ? 'bg-surface-raised' : ''}`}
+            className={`rounded-md p-1.5 hover:bg-muted ${activePage === 'settings' ? 'bg-muted' : ''}`}
             aria-label="Settings"
             onClick={() => onNavigate('settings')}
           >
@@ -281,6 +267,23 @@ export function Sidebar({
         </div>
       </div>
       </div>
+      <div
+        role="separator"
+        aria-label="Resize sidebar"
+        aria-orientation="vertical"
+        aria-valuemin={220}
+        aria-valuemax={420}
+        aria-valuenow={Math.round(width)}
+        tabIndex={0}
+        onPointerDown={startWidthDrag}
+        onKeyDown={(event) => {
+          if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+          event.preventDefault();
+          const delta = event.key === 'ArrowRight' ? 8 : -8;
+          onResizeWidth(Math.min(420, Math.max(220, width + delta)));
+        }}
+        className="absolute right-0 top-0 z-20 h-full w-1.5 cursor-col-resize outline-none after:absolute after:content-[''] after:inset-y-0 after:left-1/2 after:w-[3px] after:-translate-x-1/2 after:bg-transparent after:transition-colors hover:after:bg-text-primary/30 focus-visible:after:bg-text-primary/40"
+      />
     </aside>
   );
 }

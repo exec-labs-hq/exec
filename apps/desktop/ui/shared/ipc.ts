@@ -133,6 +133,12 @@ export const sendText = (sessionId: string, text: string): Promise<void> =>
     ? mockCmd('send_text', { session_id: sessionId, text })
     : invoke('send_text', { session_id: sessionId, text });
 
+export type ModelProfile = 'fast' | 'balanced' | 'powerful';
+
+/** Switch the brain model within the configured provider for future turns. */
+export const setModelProfile = (profile: ModelProfile): Promise<void> =>
+  MOCK ? mockCmd('set_model_profile', { profile }) : invoke('set_model_profile', { profile });
+
 /**
  * Ask core to resize the overlay window for a visual state. The view requests
  * (rather than resizing itself) so the native panel and the CSS transition

@@ -3,7 +3,9 @@
  * Why: a neutral, pleasant desktop frame around the real windows so the pill
  * and hub read as they would on screen (over a wallpaper) without competing
  * with them visually. Deliberately self-contained — it does NOT import the
- * app's tokens, so studio chrome can never be mistaken for product UI.
+ * app's tokens, so studio chrome can never be mistaken for product UI. Its
+ * literals are an approved dev-only exception: wallpapers and preview framing
+ * are content around the app, not reusable production chrome.
  * How it fits: dev/index.html links this; dev/main.ts toggles [data-bg] on
  * #stage and the theme on the iframes.
  */

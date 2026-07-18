@@ -67,7 +67,7 @@ ui/                 React 19 + Vite; one page (index.html + main.tsx root,
                     use-core-event (subscribe + StrictMode-safe teardown),
                     use-app-state, use-perms, once.ts (hub:ready latch),
                     waveform.tsx (30 Hz audio:level → refs, never React state)
-  styles/           tokens.css (design system)
+  styles/           index.css (single-source design system + Tailwind/Astryx bridge)
   fonts/            font binaries go here (not bundled — see ui/fonts/README.md)
 src-tauri/
   src/main.rs       tray, hotkeys, window mgmt, activation policy, boot wiring
@@ -99,6 +99,6 @@ crate to swap in.
 
 ## Fonts
 
-But Head (display) is NOT bundled — license unverified (report §13 risk 2).
+Display and heading roles use the same primary Inter UI family.
 `ui/fonts/README.md` says where to get it; CSS falls back to Instrument
 Serif → Georgia so the app renders identically-shaped without it.

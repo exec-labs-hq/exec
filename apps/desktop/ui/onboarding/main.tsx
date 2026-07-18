@@ -8,11 +8,10 @@
  * shared/react hooks → ipc.ts → Rust core.
  */
 // Tailwind utilities + @theme tokens; onboarding.css itself loads via index.html <link>.
-import '../styles/tailwind.css';
+import '../styles/index.css';
 import { StrictMode } from 'react';
-import { Theme } from '@astryxdesign/core/theme';
 import { createRoot } from 'react-dom/client';
-import { neutralTheme } from '../../src/themes/neutral/neutralTheme';
+import { AppTheme } from '../shared/AppTheme.js';
 import { Wizard } from './Wizard';
 
 // Fetch the mount point or fail loudly — a silent miss renders a dead wizard.
@@ -32,8 +31,8 @@ if (import.meta.env.DEV && !('__TAURI_INTERNALS__' in window)) {
 // double-fired one-shots surface immediately (shared/react handles both).
 createRoot(root).render(
   <StrictMode>
-    <Theme theme={neutralTheme} mode="dark">
+    <AppTheme>
       <Wizard />
-    </Theme>
+    </AppTheme>
   </StrictMode>,
 );

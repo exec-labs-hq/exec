@@ -68,9 +68,8 @@ export default defineConfig({
   // source for core, sidecar, desktop UI, and OAuth starter config. Only
   // VITE_-prefixed keys reach the browser bundle (envPrefix below).
   envDir: repoRoot,
-  // tailwindcss(): Tailwind v4 has no config file — the vite plugin scans the
-  // pages' source for class names and compiles ui/styles/tailwind.css (@theme
-  // there promotes tokens.css custom properties into utility names).
+  // tailwindcss(): Tailwind v4 has no config file — the Vite plugin scans the
+  // pages and compiles ui/styles/index.css, our single token/@theme source.
   plugins: [loginCallbackRedirect(), react(), tailwindcss()],
   // Tauri prints its own build output; don't wipe it from the terminal.
   clearScreen: false,

@@ -65,6 +65,8 @@ const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 
 /// Row-sized clip for tool summaries — the overlay row is the audience.
 const SUMMARY_MAX_CHARS: usize = 120;
+/// Expanded tool-result payload bound for the desktop Turn Log.
+const TOOL_RESULT_MAX_CHARS: usize = 8_192;
 
 // --- state mapping (pure functions, unit-tested below) ---------------------------
 
@@ -531,6 +533,12 @@ impl SidecarBridge {
         self.shared.write(&HostToSidecar::SendText { text });
     }
 
+    /// Select a provider-compatible brain model tier for subsequent turns.
+    pub async fn set_model_profile(&self, profile: String) {
+        self.shared
+            .write(&HostToSidecar::SetModelProfile { profile });
+    }
+
     /// Hub Memory search. This deliberately avoids `send_text`: memory UI
     /// requests are maintenance traffic, not user turns.
     pub async fn memory_search(&self, query: String, kind: Option<String>) {
@@ -827,6 +835,9 @@ struct ReaderState {
     /// moment of its own — it lands in `current_turn.utterance`, and interim
     /// partials may be skipped entirely for short/one-shot recognitions).
     last_utterance: Option<String>,
+    /// Last emitted task event timestamp by task id. Snapshot flow is full-state,
+    /// so this prevents replaying the same recent event on every snapshot.
+    last_task_event_ts: HashMap<String, f64>,
     /// A `fatal` line was seen; suppresses the follow-up 'sidecar exited'
     /// broadcast (the fatal already put the board in Error with the reason).
     saw_fatal: bool,
@@ -1031,10 +1042,48 @@ fn apply_snapshot(shared: &Arc<Shared>, snap: &Snapshot, r: &mut ReaderState) {
     }
     r.last_error.clone_from(&snap.error);
 
-    // snapshot.permission (the {action, command} view) carries neither a
-    // toolCallId nor a risk, so the approval EVENT is emitted from the
-    // richer `permission_request` kernel event in apply_event(); here the
-    // open gate only shows up as state `awaiting` → Acting.
+    // snapshot.permission now carries task/tool ownership for task-aware
+    // approval state, but the approval EVENT is still emitted from the richer
+    // `permission_request` kernel event in apply_event(); here the open gate
+    // only shows up as state `awaiting` → Acting.
+
+    for task in &snap.tasks {
+        let Some(event) = task.recent_events.last() else {
+            continue;
+        };
+        if r.last_task_event_ts.get(&task.id).copied().unwrap_or(0.0) >= event.ts {
+            continue;
+        }
+        r.last_task_event_ts.insert(task.id.clone(), event.ts);
+        emit_all(
+            &shared.app,
+            EV_TASK_UPDATED,
+            TaskUpdated {
+                session_id: shared.session_id(),
+                task_id: Some(task.id.clone()),
+                status: task_state_label(event.state).to_string(),
+                phase: Some(task_phase_label(event.phase).to_string()),
+                summary: event.summary.clone(),
+                detail: event.detail.clone(),
+                worker_role: task.worker_role.map(worker_role_label).map(str::to_string),
+                model_provider: task
+                    .model_assignment
+                    .as_ref()
+                    .map(|assignment| assignment.provider.clone()),
+                model: task
+                    .model_assignment
+                    .as_ref()
+                    .map(|assignment| assignment.model.clone())
+                    .or_else(|| Some(task.model.clone())),
+                tool_policy: task
+                    .tool_policy
+                    .map(worker_tool_policy_label)
+                    .map(str::to_string),
+                merge_state: Some(merge_state_label(snap.merge.state).to_string()),
+                memory_used_notes: Some(snap.memory_activity.used_notes),
+            },
+        );
+    }
 
     // State mapping (full table on map_vox_state). Mode = opening gesture,
     // tracked in Inner; a sidecar-side lock (e.g. lock engaged by voice)
@@ -1063,8 +1112,17 @@ fn apply_snapshot(shared: &Arc<Shared>, snap: &Snapshot, r: &mut ReaderState) {
                     EV_TASK_UPDATED,
                     TaskUpdated {
                         session_id: shared.session_id(),
+                        task_id: None,
                         status: "done".to_string(),
+                        phase: None,
                         summary: "Background task finished".to_string(),
+                        detail: None,
+                        worker_role: None,
+                        model_provider: None,
+                        model: None,
+                        tool_policy: None,
+                        merge_state: Some(merge_state_label(snap.merge.state).to_string()),
+                        memory_used_notes: Some(snap.memory_activity.used_notes),
                     },
                 );
             }
@@ -1086,6 +1144,61 @@ fn apply_snapshot(shared: &Arc<Shared>, snap: &Snapshot, r: &mut ReaderState) {
             )
         };
         shared.broadcast(state, mode, session_id);
+    }
+}
+
+fn task_state_label(state: crate::sidecar::protocol::TaskState) -> &'static str {
+    match state {
+        crate::sidecar::protocol::TaskState::Queued => "queued",
+        crate::sidecar::protocol::TaskState::Running => "running",
+        crate::sidecar::protocol::TaskState::WaitingForPermission => "waiting_for_permission",
+        crate::sidecar::protocol::TaskState::Blocked => "blocked",
+        crate::sidecar::protocol::TaskState::Completed => "completed",
+        crate::sidecar::protocol::TaskState::Cancelled => "cancelled",
+        crate::sidecar::protocol::TaskState::Failed => "failed",
+    }
+}
+
+fn task_phase_label(phase: crate::sidecar::protocol::TaskPhase) -> &'static str {
+    match phase {
+        crate::sidecar::protocol::TaskPhase::Queued => "queued",
+        crate::sidecar::protocol::TaskPhase::Planning => "planning",
+        crate::sidecar::protocol::TaskPhase::Reading => "reading",
+        crate::sidecar::protocol::TaskPhase::Editing => "editing",
+        crate::sidecar::protocol::TaskPhase::Testing => "testing",
+        crate::sidecar::protocol::TaskPhase::Permission => "permission",
+        crate::sidecar::protocol::TaskPhase::Blocked => "blocked",
+        crate::sidecar::protocol::TaskPhase::Done => "done",
+    }
+}
+
+fn worker_role_label(role: crate::sidecar::protocol::WorkerRole) -> &'static str {
+    match role {
+        crate::sidecar::protocol::WorkerRole::Planner => "planner",
+        crate::sidecar::protocol::WorkerRole::Researcher => "researcher",
+        crate::sidecar::protocol::WorkerRole::Coder => "coder",
+        crate::sidecar::protocol::WorkerRole::Reviewer => "reviewer",
+        crate::sidecar::protocol::WorkerRole::Verifier => "verifier",
+        crate::sidecar::protocol::WorkerRole::Summarizer => "summarizer",
+    }
+}
+
+fn worker_tool_policy_label(policy: crate::sidecar::protocol::WorkerToolPolicy) -> &'static str {
+    match policy {
+        crate::sidecar::protocol::WorkerToolPolicy::ReadOnly => "read_only",
+        crate::sidecar::protocol::WorkerToolPolicy::Write => "write",
+        crate::sidecar::protocol::WorkerToolPolicy::Verify => "verify",
+        crate::sidecar::protocol::WorkerToolPolicy::NoTools => "no_tools",
+    }
+}
+
+fn merge_state_label(state: crate::sidecar::protocol::MergeState) -> &'static str {
+    match state {
+        crate::sidecar::protocol::MergeState::Idle => "idle",
+        crate::sidecar::protocol::MergeState::Merging => "merging",
+        crate::sidecar::protocol::MergeState::Recovering => "recovering",
+        crate::sidecar::protocol::MergeState::Blocked => "blocked",
+        crate::sidecar::protocol::MergeState::Done => "done",
     }
 }
 
@@ -1132,6 +1245,7 @@ fn apply_event(shared: &Arc<Shared>, ev: &CanonicalEvent, r: &mut ReaderState) {
                     id,
                     summary: tool_summary(&name, &args),
                     name,
+                    result: None,
                     status: ToolStatus::Running,
                     elapsed_ms: 0,
                 },
@@ -1158,6 +1272,7 @@ fn apply_event(shared: &Arc<Shared>, ev: &CanonicalEvent, r: &mut ReaderState) {
                     id,
                     name,
                     summary: clip(&payload_str(&ev.payload, "summary")),
+                    result: tool_result_body(&ev.payload),
                     status: if ok {
                         ToolStatus::Ok
                     } else {
@@ -1259,6 +1374,26 @@ fn payload_str(payload: &serde_json::Value, key: &str) -> String {
         .to_string()
 }
 
+/// Convert a settled tool's free-form `raw` payload into bounded display text.
+fn tool_result_body(payload: &serde_json::Value) -> Option<String> {
+    let raw = payload.get("raw")?;
+    if raw.is_null() {
+        return None;
+    }
+    let text = raw
+        .as_str()
+        .map(str::to_string)
+        .unwrap_or_else(|| serde_json::to_string_pretty(raw).unwrap_or_default());
+    if text.is_empty() {
+        return None;
+    }
+    let mut out: String = text.chars().take(TOOL_RESULT_MAX_CHARS).collect();
+    if out.chars().count() < text.chars().count() {
+        out.push_str("… [result truncated]");
+    }
+    Some(out)
+}
+
 /// One row-sized summary for a starting tool call: the tool name plus its
 /// compact args, clipped — the overlay row is the audience, not a log.
 fn tool_summary(name: &str, args: &serde_json::Value) -> String {
@@ -1358,5 +1493,13 @@ mod tests {
     fn unknown_risk_defaults_to_high() {
         assert_eq!(map_risk(""), Risk::High);
         assert_eq!(map_risk("mystery"), Risk::High);
+    }
+
+    #[test]
+    fn expanded_tool_result_is_bounded() {
+        let payload = serde_json::json!({ "raw": "x".repeat(TOOL_RESULT_MAX_CHARS + 50) });
+        let result = tool_result_body(&payload).expect("result text");
+        assert!(result.chars().count() <= TOOL_RESULT_MAX_CHARS + 21);
+        assert!(result.ends_with("… [result truncated]"));
     }
 }

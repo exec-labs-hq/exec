@@ -16,8 +16,8 @@ import { useCoreEvent } from './use-core-event.js';
 
 /** Knobs for one mounted meter — everything else arrives via audio:level. */
 export interface WaveformViewProps {
-  /** tokens.css var name tinting the bars, e.g. '--accent-listen' (ember) or
-   * '--accent-speak' — color semantics stay in CSS variables, not JS. */
+  /** index.css var name tinting the bars, e.g. '--listen' (ember) or
+   * '--agent' — color semantics stay in CSS variables, not JS. */
   colorVar: string;
   /** false freezes the rAF loop holding the last frame (thinking face,
    * barge-in flush); true/omitted keeps it animating. */

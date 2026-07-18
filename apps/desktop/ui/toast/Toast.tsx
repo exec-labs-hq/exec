@@ -44,7 +44,9 @@ export function Toast(): JSX.Element | null {
 
   if (!entry) return null;
 
-  const fail = isFailure(entry.task.status);
+  const task = entry.task;
+  const fail = isFailure(task.status);
+  const meta = [task.status, task.phase].filter(Boolean).join(' · ');
   return (
     // Keyed remount: the old vanilla code recreated the DOM node per payload
     // so toast.css's `toast-in` entry animation replayed. Keying the card by
@@ -54,14 +56,14 @@ export function Toast(): JSX.Element | null {
     // Styling: Tailwind utilities carry the card's look; the bare `toast`
     // class stays ONLY as the hook for toast.css's entry animation (keyframes
     // don't port to utilities). Values are 1:1 with the old css: gap 10px,
-    // padding 12/14px, hairline border-stroke = glass not slab (tokens.css
-    // note), backdrop-blur-xl = the original blur(24px).
+    // padding 12/14px, hairline border-border = glass not slab (index.css
+    // contract), backdrop-blur-xl = the original blur(24px).
     <div
       key={entry.seq}
-      className="toast flex items-center gap-2.5 px-3.5 py-3 bg-surface-tint border
-        border-stroke rounded-card shadow-panel backdrop-blur-xl cursor-pointer"
+      className="toast flex items-center gap-2.5 px-3.5 py-3 bg-background border
+        border-border rounded-card shadow-panel backdrop-blur-xl cursor-pointer"
       role="status"
-      onClick={() => void openHub(`session:${entry.task.session_id}`)}
+        onClick={() => void openHub(`session:${task.session_id}`)}
     >
       {/* 16px glyph, line-height 1 so it centers optically; color is the only
           success/failure signal the toast paints itself. */}
@@ -73,8 +75,8 @@ export function Toast(): JSX.Element | null {
       </span>
       {/* min-w-0 lets the title ellipsize instead of widening the card */}
       <div className="min-w-0">
-        <div className="truncate type-caption">{entry.task.summary}</div>
-        <div className="mt-0.5 type-hint">{entry.task.status}</div>
+        <div className="truncate type-caption">{task.summary}</div>
+        <div className="mt-0.5 truncate type-hint">{task.detail || meta}</div>
       </div>
     </div>
   );

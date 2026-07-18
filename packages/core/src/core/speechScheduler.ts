@@ -2,24 +2,44 @@
  * SpeechScheduler — the sole owner of the speech channel (PLAN §1).
  *
  * Every spoken line in the session flows through here; nothing else may call
- * TTS directly, or two voices talk over each other. Jobs carry a priority
- * (answer > permission > narration) and the epoch they belong to: higher
- * priorities preempt the active job via its AbortSignal, stale epochs are
- * dropped before they ever reach TTS.
- * Data flow: VoxSession (answer chunks, permission prompts, narration turns)
- * → enqueue → priority queue → speak() → TTS/playback.
+ * TTS directly, or two voices talk over each other. Jobs carry a production
+ * speech kind, an epoch, and optional dedupe/cooldown policy: the preemption
+ * matrix decides which active lines may be cut short, stale jobs are dropped
+ * before TTS, and repeated progress/backchannel lines can be suppressed.
+ * Data flow: VoxSession / Live Host → enqueue → policy queue → speak() →
+ * TTS/playback.
  */
 
 import type { NarrationTurn } from './traceLogger.js';
 
 /**
- * Speech classes, highest urgency first:
- * - `answer`     — the model replying to the user; preempts everything.
- * - `permission` — a blocking approval question; must beat ambient narration
- *                  but never talk over an in-flight answer.
- * - `narration`  — progress commentary; lowest, always preemptible.
+ * Production speech classes. The Live Host uses these instead of raw "say this"
+ * priority buckets so permission, correction, progress, and worker outcomes can
+ * coexist without collisions.
  */
-export type SpeechPriority = 'answer' | 'permission' | 'narration';
+export type SpeechKind =
+  | 'user_control'
+  | 'permission'
+  | 'clarification'
+  | 'correction'
+  | 'direct_answer'
+  | 'worker_result'
+  | 'worker_blocker'
+  | 'host_progress'
+  | 'backchannel'
+  | 'narration';
+
+export type SpeechStalePolicy = 'drop' | 'keep_if_terminal' | 'replace_same_key';
+
+export interface SpeechJobOptions {
+  kind: SpeechKind;
+  /** Coalesce equivalent queued jobs, usually per task or event family. */
+  dedupeKey?: string;
+  /** Default drops stale epoch work; terminal worker outcomes may opt to survive. */
+  stalePolicy?: SpeechStalePolicy;
+  /** Suppress repeated low-value jobs for this key/kind within the window. */
+  cooldownMs?: number;
+}
 
 /** A speaking implementation: speak `nt`, honoring `signal` for barge-in. */
 export type SpeakFn = (nt: NarrationTurn, signal: AbortSignal) => Promise<void> | void;
@@ -27,10 +47,12 @@ export type SpeakFn = (nt: NarrationTurn, signal: AbortSignal) => Promise<void> 
 interface SpeechJob {
   nt: NarrationTurn;
   epoch: number;
-  priority: number;
+  kind: SpeechKind;
   order: number;
   controller: AbortController;
   resolve: () => void;
+  dedupeKey?: string;
+  stalePolicy: SpeechStalePolicy;
   /** per-job speaking override — permission prompts speak through their own
    * hook, not the default narration voice, but still queue like everyone else. */
   speak?: SpeakFn;
@@ -41,14 +63,49 @@ export interface SpeechSchedulerOptions {
   isCurrentEpoch(epoch: number): boolean;
   /** default speaking implementation for jobs without an override. */
   speak: SpeakFn;
+  /** Test seam for cooldown behavior. */
+  now?: () => number;
 }
 
-// lower number = speaks first; keep the comment order in SpeechPriority in sync.
-const PRIORITY: Record<SpeechPriority, number> = {
-  answer: 0,
+// Lower number = speaks first when jobs are only queued. Active preemption is
+// stricter and uses PREEMPTION below so prompts do not cut off protected speech.
+const QUEUE_RANK: Record<SpeechKind, number> = {
+  user_control: 0,
   permission: 1,
-  narration: 2,
+  clarification: 2,
+  correction: 2,
+  direct_answer: 3,
+  worker_blocker: 4,
+  worker_result: 5,
+  host_progress: 6,
+  backchannel: 7,
+  narration: 8,
 };
+
+const PREEMPTION: Record<SpeechKind, readonly SpeechKind[]> = {
+  user_control: [
+    'permission',
+    'clarification',
+    'correction',
+    'direct_answer',
+    'worker_result',
+    'worker_blocker',
+    'host_progress',
+    'backchannel',
+    'narration',
+  ],
+  permission: ['host_progress', 'backchannel', 'narration'],
+  clarification: ['host_progress', 'backchannel', 'narration'],
+  correction: ['host_progress', 'backchannel', 'narration'],
+  direct_answer: ['host_progress', 'backchannel', 'narration'],
+  worker_blocker: ['host_progress', 'backchannel', 'narration'],
+  worker_result: ['host_progress', 'backchannel', 'narration'],
+  host_progress: ['backchannel', 'narration'],
+  backchannel: [],
+  narration: [],
+};
+
+const TERMINAL_KINDS = new Set<SpeechKind>(['worker_result', 'worker_blocker']);
 
 export class SpeechScheduler {
   private queue: SpeechJob[] = [];
@@ -56,6 +113,7 @@ export class SpeechScheduler {
   private order = 0;
   private pumping = false;
   private idleWaiters: Array<() => void> = [];
+  private cooldowns = new Map<string, number>();
 
   constructor(private opts: SpeechSchedulerOptions) {}
 
@@ -67,27 +125,41 @@ export class SpeechScheduler {
   enqueue(
     nt: NarrationTurn,
     epoch: number,
-    priority: SpeechPriority,
+    options: SpeechKind | SpeechJobOptions,
     speak?: SpeakFn,
   ): Promise<void> {
-    if (!this.opts.isCurrentEpoch(epoch)) return Promise.resolve();
+    const jobOptions = typeof options === 'string' ? { kind: options } : options;
+    const stalePolicy = jobOptions.stalePolicy ?? 'drop';
+    if (!this.isFreshEnough(epoch, jobOptions.kind, stalePolicy)) return Promise.resolve();
+
+    const cooldownKey = jobOptions.dedupeKey ?? jobOptions.kind;
+    if (jobOptions.cooldownMs && !this.cooldownAllows(cooldownKey, jobOptions.cooldownMs)) {
+      return Promise.resolve();
+    }
 
     return new Promise((resolve) => {
+      if (jobOptions.dedupeKey) {
+        this.replaceQueuedDuplicates(jobOptions.dedupeKey);
+      }
       const job: SpeechJob = {
         nt,
         epoch,
-        priority: PRIORITY[priority],
+        kind: jobOptions.kind,
         order: this.order++,
         controller: new AbortController(),
         resolve,
+        dedupeKey: jobOptions.dedupeKey,
+        stalePolicy,
         speak,
       };
+      if (jobOptions.cooldownMs) this.cooldowns.set(cooldownKey, this.now());
       this.queue.push(job);
-      this.queue.sort((a, b) => a.priority - b.priority || a.order - b.order);
+      this.queue.sort((a, b) => QUEUE_RANK[a.kind] - QUEUE_RANK[b.kind] || a.order - b.order);
 
-      // A more urgent arrival preempts the active job (e.g. the answer starts
-      // while narration is mid-sentence): abort it, let the pump move on.
-      if (this.current && job.priority < this.current.priority) {
+      // A permitted arrival preempts the active job (for example, a correction
+      // can cut off progress, but a permission prompt does not cut off an active
+      // direct answer).
+      if (this.current && PREEMPTION[job.kind].includes(this.current.kind)) {
         this.current.controller.abort();
       }
       void this.pump();
@@ -118,7 +190,10 @@ export class SpeechScheduler {
     try {
       while (!this.current && this.queue.length > 0) {
         const job = this.queue.shift()!;
-        if (!this.opts.isCurrentEpoch(job.epoch) || job.controller.signal.aborted) {
+        if (
+          !this.isFreshEnough(job.epoch, job.kind, job.stalePolicy) ||
+          job.controller.signal.aborted
+        ) {
           job.resolve();
           continue;
         }
@@ -144,5 +219,37 @@ export class SpeechScheduler {
   private resolveIdleIfDone(): void {
     if (this.current || this.queue.length > 0 || this.idleWaiters.length === 0) return;
     for (const resolve of this.idleWaiters.splice(0)) resolve();
+  }
+
+  private replaceQueuedDuplicates(dedupeKey: string): void {
+    const kept: SpeechJob[] = [];
+    for (const job of this.queue) {
+      if (job.dedupeKey === dedupeKey) {
+        job.controller.abort();
+        job.resolve();
+      } else {
+        kept.push(job);
+      }
+    }
+    this.queue = kept;
+  }
+
+  private isFreshEnough(
+    epoch: number,
+    kind: SpeechKind,
+    stalePolicy: SpeechStalePolicy,
+  ): boolean {
+    if (this.opts.isCurrentEpoch(epoch)) return true;
+    return stalePolicy === 'keep_if_terminal' && TERMINAL_KINDS.has(kind);
+  }
+
+  private cooldownAllows(key: string, cooldownMs: number): boolean {
+    const now = this.now();
+    const last = this.cooldowns.get(key);
+    return last === undefined || now - last >= cooldownMs;
+  }
+
+  private now(): number {
+    return this.opts.now?.() ?? Date.now();
   }
 }

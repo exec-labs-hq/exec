@@ -11,6 +11,7 @@ import { defaultConfig } from '../src/config.js';
 import { Kernel } from '../src/kernel/Kernel.js';
 import { NullMemoryClient, type MemoryClient } from '../src/memory/MemoryClient.js';
 import { MemoryWriteQueue } from '../src/memory/MemoryWriteQueue.js';
+import { MemoryOrchestrator } from '../src/memory/memoryOrchestrator.js';
 import { ContextBuilder } from '../src/memory/contextBuilder.js';
 import {
   shouldPrefetch,
@@ -167,6 +168,88 @@ test('MemoryWriteQueue drops low-priority jobs at capacity, never high-priority'
   await new Promise((r) => setTimeout(r, 10));
   assert.ok(written.includes('blocker'));
   assert.ok(written.includes('urgent'));
+});
+
+test('MemoryOrchestrator writes bounded turn traces through the queue', async () => {
+  const written: MemoryWriteJob[] = [];
+  const client = fakeMemory({
+    async enqueueWrite(j) {
+      written.push(j);
+    },
+  });
+  const orchestrator = new MemoryOrchestrator({
+    client,
+    scope: scope({ workspaceId: 'repo', sessionId: 's1' }),
+    now: () => 42,
+  });
+
+  orchestrator.recordTurnTrace({
+    userText: 'please fix auth',
+    hostText: 'Got it.',
+    outcome: 'completed',
+    taskIds: ['task-1'],
+    epoch: 7,
+  });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+
+  assert.equal(written.length, 1);
+  assert.equal(written[0].id, 'orchestration-42-1');
+  assert.equal(written[0].priority, 'low');
+  assert.equal(written[0].epoch, 7);
+  assert.equal(written[0].node.kind, 'trace');
+  assert.deepEqual(written[0].node.tags, ['turn', 'live_host']);
+  assert.deepEqual(written[0].node.refs, ['task-1']);
+});
+
+test('MemoryOrchestrator explicit facts are high priority and redact secret-like text', async () => {
+  const written: MemoryWriteJob[] = [];
+  const client = fakeMemory({
+    async enqueueWrite(j) {
+      written.push(j);
+    },
+  });
+  const orchestrator = new MemoryOrchestrator({ client, scope: scope(), now: () => 1 });
+
+  orchestrator.rememberFact({
+    text: 'Remember OPENAI_API_KEY=abc123 should not appear, but preferred provider is OpenAI',
+    tags: ['preference'],
+  });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+
+  assert.equal(written.length, 1);
+  assert.equal(written[0].priority, 'high');
+  assert.equal(written[0].node.kind, 'fact');
+  assert.match(written[0].node.text, /\[redacted\]/);
+  assert.doesNotMatch(written[0].node.text, /abc123/);
+  assert.deepEqual(written[0].node.tags, ['explicit', 'preference']);
+});
+
+test('MemoryOrchestrator retrieves bounded worker memory context', async () => {
+  const client = fakeMemory({
+    async search(input) {
+      assert.equal(input.filters?.workspaceId, 'repo');
+      assert.equal(input.filters?.sessionId, 's1');
+      return [
+        hit({
+          id: 'h1',
+          kind: 'standing_context',
+          text: 'A'.repeat(1_000),
+          summary: 'Repo uses Live Host orchestration',
+        }),
+      ];
+    },
+  });
+  const orchestrator = new MemoryOrchestrator({
+    client,
+    scope: scope({ workspaceId: 'repo', sessionId: 's1' }),
+  });
+
+  const hits = await orchestrator.searchForWorker({ query: 'auth orchestration' });
+  const block = await orchestrator.buildWorkerMemoryContext({ query: 'auth orchestration' });
+
+  assert.equal(hits[0].text.length, 800);
+  assert.match(block, /<memory_context>/);
+  assert.match(block, /Repo uses Live Host orchestration/);
 });
 
 // --- prefetch gating -----------------------------------------------------------

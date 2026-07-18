@@ -32,7 +32,7 @@ function Row(props: {
   const ok = props.granted === true;
   return (
     <li
-      className="flex items-center gap-3.5 rounded-card border border-stroke px-4 py-3 text-left"
+      className="flex items-center gap-3.5 rounded-card border border-border px-4 py-3 text-left"
       data-perm={props.perm}
     >
       {/* Status slot — green check when granted, amber triangle when denied, a
@@ -109,7 +109,7 @@ export function PermissionLadder({
             <span className="text-success">You&rsquo;re set — continue to try it out.</span>
           </>
         ) : (
-          <span className="text-balance text-text-dim">
+          <span className="text-balance text-muted-foreground">
             Microphone, Accessibility &amp; Screen are all required
           </span>
         )}
@@ -119,7 +119,7 @@ export function PermissionLadder({
           grants — say so, so an unexpectedly-unlocked gate isn't mistaken for a
           bug. Absent entirely in production builds (PERMS_BYPASS is false). */}
       {PERMS_BYPASS && (
-        <span className="type-caption text-accent-agent">
+        <span className="type-caption text-agent">
           dev: permission gate bypassed
         </span>
       )}

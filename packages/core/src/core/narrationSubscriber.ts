@@ -1,11 +1,10 @@
 /**
- * NarrationSubscriber — the narration layer as a first-class EventBus
- * subscriber (impl guide §2, §9; build order step 4).
+ * NarrationSubscriber — replay/eval EventBus narration subscriber.
  *
  * Attaches once to a bus. Per turn it spins up a fresh NarrationEngine, feeds
- * it canonical events, and streams spoken-thought turns out through
- * `onNarration` as they're produced. Faithfulness is enforced inside the
- * engine (a line claims completion only when a confirmed tool_result backs it).
+ * it canonical events, and streams faithful spoken-thought turns out through
+ * `onNarration`. Live `VoxSession` does not attach this subscriber; it is kept
+ * for replay/demo/eval paths.
  *
  * `whenIdle()` lets a caller wait until the current turn's narration has fully
  * drained — the join point a sequential runner needs before closing a trace.

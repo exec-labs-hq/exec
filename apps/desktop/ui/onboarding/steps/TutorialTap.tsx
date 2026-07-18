@@ -50,13 +50,13 @@ export function TutorialTap({
         <WaveformView
           id="tutorial-wave"
           className="h-6 w-full justify-center"
-          colorVar="--accent-listen"
+          colorVar="--listen"
           active={active}
         />
         <TutorialChat active={active} hint="Say something, your words and Vox's reply show up here." />
         {/* Quiet prompt; hides once the gesture has been performed. */}
         {!done && (
-          <p className="m-0 type-caption text-text-dim">
+          <p className="m-0 type-caption text-muted-foreground">
             {capturing ? 'Listening… say something, then release' : 'Hold right option to talk'}
           </p>
         )}

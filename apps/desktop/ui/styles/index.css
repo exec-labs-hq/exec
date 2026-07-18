@@ -1,0 +1,358 @@
+@import '@astryxdesign/core/reset.css';
+@import '@astryxdesign/core/astryx.css';
+@import '@astryxdesign/theme-neutral/theme.css';
+@import 'tailwindcss';
+
+/**
+ * index.css — the single source of truth for Vox desktop design values.
+ * It defines the product's semantic theme once, then maps that vocabulary into
+ * Tailwind and Astryx so every window resolves the same visual decisions.
+ * Window CSS may compose these values, but must not redefine the design system.
+ */
+
+/* --- fonts ------------------------------------------------------------------
+   Font files are optional local assets. Missing files fall through to the
+   shape-compatible stacks below without changing the token contract. */
+@font-face {
+  font-family: 'Inter';
+  src: url('/fonts/inter-variable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: block;
+}
+
+@font-face {
+  font-family: 'Spline Sans Mono';
+  src: url('/fonts/spline-sans-mono-variable.woff2') format('woff2');
+  font-weight: 300 700;
+  font-display: block;
+}
+
+/* The desktop contract uses data-theme consistently. Dark remains the product
+   default; this variant makes Tailwind's dark:* utilities follow the same
+   selector rather than an independent media-query decision. */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+/* --- canonical Vox theme: dark default -------------------------------------
+   Values are copied exactly from the approved pre-consolidation Vox tokens.
+   Conventional roles make the file familiar to shadcn/Tailwind users; the
+   listen/agent/act roles preserve Vox's voice-state language. */
+:root {
+  color-scheme: dark;
+
+  --background: #0a0a0b;
+  --foreground: #ededed;
+
+  --card: #151517;
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+
+  --primary: #7b87f5;
+  --primary-foreground: #0a0a0b;
+  --secondary: #0c0c0d;
+  --secondary-foreground: var(--foreground);
+  --muted: rgb(255 255 255 / 5%);
+  --muted-foreground: rgb(237 237 237 / 46%);
+  --accent: rgb(255 255 255 / 9%);
+  --accent-foreground: var(--foreground);
+  --destructive: #e5484d;
+  --destructive-foreground: #ffffff;
+
+  --border: rgb(255 255 255 / 7%);
+  --border-strong: rgb(255 255 255 / 12%);
+  --input: var(--border-strong);
+  --ring: var(--primary);
+
+  --sidebar: var(--secondary);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--muted);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+
+  --listen: #e8503a;
+  --agent: var(--primary);
+  --act: #e3a63c;
+  --success: #4caf7d;
+  --success-foreground: #0a0a0b;
+  --danger: var(--destructive);
+  --warning: var(--act);
+
+  /* Specialized application chrome. These preserve approved values that are
+     intentionally distinct from the general surface ladder. */
+  --control: #1c1c1e;
+  --control-foreground: #c7c7cc;
+  --floating-panel: #1d1d1f;
+  --aura-background: #030407;
+  --user-message: #21191a;
+  --brand-tile: #16171b;
+  --home-card: #18181a;
+  --home-card-hover: #1d1d20;
+  --profile-avatar: #2f6b45;
+  --overlay-foreground: #fafafa;
+  --overlay-muted-foreground: #a3a3a3;
+  --overlay-background: #0a0a0a;
+  --overlay-border: #262626;
+
+  --font-sans-family: Inter, -apple-system, 'Segoe UI Variable', sans-serif;
+  --font-display-family: var(--font-sans-family);
+  --font-mono-family: 'Spline Sans Mono', 'JetBrains Mono', ui-monospace, monospace;
+
+  --radius: 12px;
+  --radius-small: 9px;
+  --radius-pill-base: 28px;
+  --radius-full-value: 9999px;
+
+  --panel-shadow: 0 12px 40px rgb(0 0 0 / 35%), 0 2px 8px rgb(0 0 0 / 25%);
+  --control-shadow: 0 5px 20px rgb(0 0 0 / 32%);
+  --floating-shadow: 0 16px 48px rgb(0 0 0 / 42%);
+  --inset-hairline-shadow: inset 0 1px 0 rgb(255 255 255 / 3.5%);
+  --shadow-color: rgb(0 0 0 / 35%);
+
+  --motion-ease-standard: cubic-bezier(0.3, 0.8, 0.3, 1);
+  --motion-ease-emphasized: cubic-bezier(0.2, 0.9, 0.25, 1.2);
+  --motion-ease-segment: cubic-bezier(0.34, 1.3, 0.5, 1);
+  --duration-fast: 120ms;
+  --duration-medium: 180ms;
+  --duration-wake: 220ms;
+  --duration-segment: 260ms;
+  --duration-dock: 320ms;
+
+  --type-display-size: 22px;
+  --type-display-line-height: 1.2;
+  --type-transcript-size: 14px;
+  --type-transcript-line-height: 1.5;
+  --type-caption-size: 14px;
+  --type-caption-line-height: 1.45;
+  --type-hint-size: 11.5px;
+  --type-hint-line-height: 1.35;
+  --type-button-size: 13px;
+  --type-button-line-height: 1.2;
+  --type-hint-tracking: 0.6px;
+
+  --ptt-lock-show-ms: 2000ms;
+  --ptt-lock-at-ms: 30000ms;
+
+}
+
+/* --- light mode -------------------------------------------------------------
+   Only mode-dependent primitives change. Derived component, Tailwind, Astryx,
+   and compatibility aliases update automatically through var() references. */
+:root[data-theme='light'],
+[data-theme='light'] {
+  color-scheme: light;
+
+  --background: #faf8f4;
+  --foreground: #1b1917;
+  --card: #ffffff;
+  --popover: #ffffff;
+  --primary-foreground: #ffffff;
+  --secondary: #f4f2ec;
+  --muted: rgb(0 0 0 / 5%);
+  --muted-foreground: rgb(27 25 23 / 55%);
+  --accent: rgb(0 0 0 / 8%);
+  --border: rgb(0 0 0 / 8%);
+  --border-strong: rgb(0 0 0 / 14%);
+  --sidebar: #f4f2ec;
+  --success-foreground: #ffffff;
+
+  --control: #ffffff;
+  --control-foreground: #525252;
+  --floating-panel: #ffffff;
+  --user-message: #eee8e6;
+  --brand-tile: #ffffff;
+  --home-card: #ffffff;
+  --home-card-hover: #f4f2ec;
+  --overlay-foreground: #1b1917;
+  --overlay-muted-foreground: #737373;
+  --overlay-background: #ffffff;
+  --overlay-border: rgb(0 0 0 / 14%);
+}
+
+/* --- Tailwind v4 bridge -----------------------------------------------------
+   `inline` makes generated utilities resolve the canonical variables where
+   they are used. No design literal is repeated in this alias layer. */
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-listen: var(--listen);
+  --color-agent: var(--agent);
+  --color-act: var(--act);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-danger: var(--danger);
+  --color-warning: var(--warning);
+  --color-control: var(--control);
+  --color-control-foreground: var(--control-foreground);
+  --color-floating-panel: var(--floating-panel);
+  --color-aura-background: var(--aura-background);
+  --color-user-message: var(--user-message);
+  --color-brand-tile: var(--brand-tile);
+  --color-home-card: var(--home-card);
+  --color-home-card-hover: var(--home-card-hover);
+  --color-profile-avatar: var(--profile-avatar);
+  --color-overlay-foreground: var(--overlay-foreground);
+  --color-overlay-muted-foreground: var(--overlay-muted-foreground);
+  --color-overlay-background: var(--overlay-background);
+  --color-overlay-border: var(--overlay-border);
+
+  --font-sans: var(--font-sans-family);
+  --font-ui: var(--font-sans-family);
+  --font-display: var(--font-display-family);
+  --font-mono: var(--font-mono-family);
+
+  --radius-sm: var(--radius-small);
+  --radius-card: var(--radius);
+  --radius-segment: var(--radius-small);
+  --radius-pill: var(--radius-pill-base);
+
+  --shadow-panel: var(--panel-shadow);
+  --shadow-control: var(--control-shadow);
+  --shadow-floating: var(--floating-shadow);
+  --shadow-inset-hairline: var(--inset-hairline-shadow);
+
+  --ease-standard: var(--motion-ease-standard);
+  --ease-emphasized: var(--motion-ease-emphasized);
+  --ease-segment: var(--motion-ease-segment);
+
+  --text-display: var(--type-display-size);
+  --text-display--line-height: var(--type-display-line-height);
+  --text-transcript: var(--type-transcript-size);
+  --text-transcript--line-height: var(--type-transcript-line-height);
+  --text-caption: var(--type-caption-size);
+  --text-caption--line-height: var(--type-caption-line-height);
+  --text-hint: var(--type-hint-size);
+  --text-hint--line-height: var(--type-hint-line-height);
+  --text-button: var(--type-button-size);
+  --text-button--line-height: var(--type-button-line-height);
+}
+
+/* --- Astryx bridge ----------------------------------------------------------
+   AppTheme applies Astryx's prebuilt neutral runtime consistently to every
+   React root. This later static bridge outranks the imported package defaults,
+   so the dependency supplies component behavior while Vox owns visual values.
+   The shared wrapper is value-free and performs no runtime CSS injection. */
+:root[data-astryx-theme='neutral'],
+[data-astryx-theme='neutral'] {
+  --color-background-body: var(--background);
+  --color-background-surface: var(--card);
+  --color-background-card: var(--card);
+  --color-background-popover: var(--popover);
+  --color-background-muted: var(--muted);
+  --color-accent: var(--primary);
+  --color-accent-muted: var(--accent);
+  --color-neutral: var(--muted);
+  --color-overlay-hover: var(--muted);
+  --color-overlay-pressed: var(--accent);
+
+  --color-text-primary: var(--foreground);
+  --color-text-secondary: var(--muted-foreground);
+  --color-text-disabled: color-mix(in srgb, var(--muted-foreground) 62%, transparent);
+  --color-text-accent: var(--primary);
+  --color-icon-primary: var(--foreground);
+  --color-icon-secondary: var(--muted-foreground);
+  --color-icon-disabled: color-mix(in srgb, var(--muted-foreground) 62%, transparent);
+  --color-icon-accent: var(--primary);
+
+  --color-success: var(--success);
+  --color-error: var(--destructive);
+  --color-warning: var(--warning);
+  --color-border: var(--border);
+  --color-border-emphasized: var(--border-strong);
+  --color-shadow: var(--shadow-color);
+
+  --font-family-body: var(--font-sans-family);
+  --font-family-heading: var(--font-sans-family);
+  --font-family-code: var(--font-mono-family);
+
+  --radius-inner: var(--radius-small);
+  --radius-element: var(--radius-small);
+  --radius-container: var(--radius);
+  --radius-page: var(--radius-pill-base);
+  --radius-full: var(--radius-full-value);
+
+  --shadow-low: var(--panel-shadow);
+  --shadow-med: var(--panel-shadow);
+  --shadow-high: var(--panel-shadow);
+}
+
+/* --- product typography utilities ------------------------------------------
+   Named Tailwind utilities keep repeated role combinations consistent while
+   every underlying value remains canonical above. */
+@utility type-display {
+  font-family: var(--font-display-family);
+  font-size: var(--type-display-size);
+  line-height: var(--type-display-line-height);
+}
+
+@utility type-transcript {
+  font-family: var(--font-mono-family);
+  font-size: var(--type-transcript-size);
+  line-height: var(--type-transcript-line-height);
+}
+
+@utility type-caption {
+  font-family: var(--font-sans-family);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line-height);
+}
+
+@utility type-hint {
+  font-family: var(--font-sans-family);
+  font-size: var(--type-hint-size);
+  text-transform: uppercase;
+  letter-spacing: var(--type-hint-tracking);
+  opacity: 0.6;
+}
+
+@utility type-button {
+  font-family: var(--font-sans-family);
+  font-size: var(--type-button-size);
+  font-weight: 500;
+}
+
+/* --- accessibility --------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --duration-medium: 0ms;
+    --duration-wake: 0ms;
+    --duration-segment: 0ms;
+    --duration-dock: 0ms;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0ms !important;
+    transition-duration: 0ms !important;
+  }
+}

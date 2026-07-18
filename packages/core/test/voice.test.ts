@@ -145,6 +145,9 @@ function fakeOrch(opts: { onRunTurn?: (text: string) => Promise<void> | void } =
         this.busy = false;
       }
     },
+    async handleLiveUtterance(text: string) {
+      await this.runTurn(text);
+    },
     async interrupt() {
       this.interrupts += 1;
       this.busy = false;
@@ -367,7 +370,7 @@ test('handsfree turn_end with a mostly-silent capture discards the result instea
   await sleep(60); // most of the window elapses as silence before turn_end
   engine.emitEvent('turn_end');
 
-  await sleep(30);
+  await until(() => !voice.isListening);
   assert.equal(ran, '', 'a mostly-silent capture never dispatches a turn');
   assert.equal(voice.isListening, false);
   assert.equal(orch.state, 'locked', 'settles straight back to locked, not thinking');

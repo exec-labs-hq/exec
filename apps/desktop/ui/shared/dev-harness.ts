@@ -93,6 +93,7 @@ function injectTool(): void {
         id,
         name: 'read_file',
         summary: 'Read ~/notes/todo.md',
+        result: '- ship voice cluster\n- verify focus hand-off\n- run desktop build',
         status: 'ok',
         elapsed_ms: 840,
       }),

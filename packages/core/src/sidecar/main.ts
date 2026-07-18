@@ -203,8 +203,10 @@ function dispatch(r: Runtime, msg: HostToSidecar): void {
     case 'send_text':
       // Typed Hub composer input. Memory Hub requests have their own messages
       // and must never share this user-turn path.
-      if (r.session.busy) diag('send_text ignored: a turn is already running');
-      else void r.session.runTurn(msg.text);
+      void r.session.handleLiveUtterance(msg.text);
+      break;
+    case 'set_model_profile':
+      r.session.setModelProfile(msg.profile);
       break;
     case 'memory_search':
       void r.memory.search(msg.query, msg.kind);
@@ -526,7 +528,6 @@ async function boot(): Promise<Runtime> {
     logger,
     {
       onNarration: (nt, opts) => voice.speak(nt, opts),
-      onPermissionPrompt: (a, c) => voice.speakPermission(a, c),
     },
     memory,
   );
@@ -584,8 +585,9 @@ async function boot(): Promise<Runtime> {
     }
   });
   // Event flow: the kernel's bus is public (`session.kernel.bus`), so the
-  // sidecar subscribes exactly like the trace/narration layers do — no core
-  // changes needed. Events stream live during turns for token-level UI;
+  // sidecar subscribes like trace/UI projection does — no core changes needed.
+  // Replay/eval narration may also subscribe elsewhere, but live speech is
+  // owned by the Live Host path. Events stream live during turns for token-level UI;
   // forwardEventToHost clips oversized payloads and strips the dual-channel
   // markup from streamed deltas.
   session.kernel.bus.subscribe((event) => {

@@ -147,6 +147,10 @@ pub struct AgentTool {
     pub name: String,
     /// One human line of what this call is doing ("Reading src/main.rs").
     pub summary: String,
+    /// Settled tool output for expandable execution rows, clipped by the
+    /// bridge to keep event payloads bounded. Absent while running.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<String>,
     /// running → ok | error.
     pub status: ToolStatus,
     /// Wall time so far (running) or total (ok/error); UI shows it live.
@@ -253,18 +257,34 @@ pub struct MemoryHitPayload {
     pub provenance: std::collections::HashMap<String, String>,
 }
 
-/// `task:updated` — a backgrounded session (Flow D) reporting in. Emitted once
-/// by the bridge when a turn that was sent to the background finishes off-screen
-/// (`sidecar/bridge.rs::apply_snapshot`), which pops the top-right toast — the
-/// only completion signal the user gets while the pill is hidden.
+/// `task:updated` — background worker progress. Emitted from task snapshot
+/// deltas and also when a legacy backgrounded turn finishes off-screen.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TaskUpdated {
     /// Which conversation this task belongs to.
     pub session_id: String,
+    /// Background task id when available.
+    pub task_id: Option<String>,
     /// Coarse status string ("running", "done", "failed") for the toast badge.
     pub status: String,
+    /// User-visible worker phase when available.
+    pub phase: Option<String>,
     /// One-line human summary of where the task is.
     pub summary: String,
+    /// Optional compact detail.
+    pub detail: Option<String>,
+    /// Worker role, when the task came from routed worker orchestration.
+    pub worker_role: Option<String>,
+    /// Model provider, when known.
+    pub model_provider: Option<String>,
+    /// Model id, when known.
+    pub model: Option<String>,
+    /// Worker tool policy, when known.
+    pub tool_policy: Option<String>,
+    /// Current merge/recovery state.
+    pub merge_state: Option<String>,
+    /// Number of memory notes used for the current context.
+    pub memory_used_notes: Option<u32>,
 }
 
 // --- emit helper ---------------------------------------------------------------

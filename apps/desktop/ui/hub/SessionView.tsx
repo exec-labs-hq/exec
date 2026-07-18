@@ -13,7 +13,7 @@
  * each dispatch to a single changed row (report §10).
  */
 import { memo, useEffect, useReducer, useRef } from 'react';
-import type { AgentToolPayload } from '../shared/events.js';
+import type { AgentToolPayload, TaskUpdatedPayload } from '../shared/events.js';
 import { useCoreEvent } from '../shared/react/index.js';
 // Same 28px display title as the static pages — one exported style, no drift.
 import { PAGE_TITLE } from './Pages';
@@ -36,7 +36,14 @@ interface ToolItem {
   tool: AgentToolPayload;
 }
 
-type Item = TurnItem | ToolItem;
+/** One background worker progress row. */
+interface TaskItem {
+  kind: 'task';
+  key: number;
+  task: TaskUpdatedPayload;
+}
+
+type Item = TurnItem | ToolItem | TaskItem;
 
 /** Reducer state. openUser/openAgent hold the KEY of the still-streaming turn
  * (null once committed) — turn lifecycle is driven purely by event order,
@@ -58,7 +65,8 @@ type Action =
   | { type: 'stt_partial'; text: string }
   | { type: 'stt_final'; text: string }
   | { type: 'token'; text: string }
-  | { type: 'tool'; tool: AgentToolPayload };
+  | { type: 'tool'; tool: AgentToolPayload }
+  | { type: 'task'; task: TaskUpdatedPayload };
 
 /** Replace one turn's text (and optionally commit it) without touching the
  * other items — untouched rows keep their identity so memo() skips them. */
@@ -148,6 +156,10 @@ function reduce(s: TranscriptState, a: Action): TranscriptState {
         items: [...items0, item],
       };
     }
+    case 'task': {
+      const item: Item = { kind: 'task', key: s.next, task: a.task };
+      return { ...s, openAgent: null, next: s.next + 1, items: [...s.items, item] };
+    }
   }
 }
 
@@ -157,7 +169,7 @@ function reduce(s: TranscriptState, a: Action): TranscriptState {
  * agent — same glow language as the pill. Streaming rows sit slightly dim
  * until `final` locks them in (opacity only). */
 const TurnRow = memo(function TurnRow({ item }: { item: TurnItem }): React.JSX.Element {
-  const accent = item.who === 'user' ? 'border-accent-listen' : 'border-accent-agent';
+  const accent = item.who === 'user' ? 'border-listen' : 'border-agent';
   return (
     <div className={`border-l-2 py-0.5 pl-3.5 ${accent}`}>
       <div className="type-hint mb-1">{item.who === 'user' ? 'You' : 'Agent'}</div>
@@ -187,18 +199,39 @@ function toolGlyph(status: AgentToolPayload['status']): string {
 const ToolRow = memo(function ToolRow({ item }: { item: ToolItem }): React.JSX.Element {
   const t = item.tool;
   const glyphTint =
-    t.status === 'running' ? 'text-accent-act' : t.status === 'ok' ? 'text-success' : 'text-danger';
+    t.status === 'running' ? 'text-act' : t.status === 'ok' ? 'text-success' : 'text-danger';
   return (
     <div
       className={
-        'flex items-baseline gap-2.5 border-l-2 border-accent-act px-2.5 py-1.5 ' +
-        'font-mono text-[13px] text-text-dim' // 13px mono — hub's own scale, not a type-* class
+        'flex items-baseline gap-2.5 border-l-2 border-act px-2.5 py-1.5 ' +
+        'font-mono text-[13px] text-muted-foreground' // 13px mono — hub's own scale, not a type-* class
       }
       data-status={t.status}
     >
       <span className={glyphTint}>{toolGlyph(t.status)}</span>
-      <span className="text-text-primary">{t.summary || t.name}</span>
+      <span className="text-foreground">{t.summary || t.name}</span>
       <span className="ml-auto">{(t.elapsed_ms / 1000).toFixed(1)}s</span>
+    </div>
+  );
+});
+
+/** One background task row. It deliberately follows the transcript row rhythm:
+ * border, metadata, compact summary, optional detail. */
+const TaskRow = memo(function TaskRow({ item }: { item: TaskItem }): React.JSX.Element {
+  const t = item.task;
+  const failed = /fail|error|blocked|cancel/i.test(t.status);
+  const tint = failed ? 'border-danger' : 'border-act';
+  const glyphTint = failed ? 'text-danger' : 'text-act';
+  const meta = [t.status, t.phase].filter(Boolean).join(' · ');
+  return (
+    <div className={`border-l-2 py-1 pl-3.5 ${tint}`}>
+      <div className="type-hint mb-1 flex items-center gap-2">
+        <span className={glyphTint}>{failed ? '⚠' : '▸'}</span>
+        <span>Worker</span>
+        {meta && <span className="text-muted-foreground">{meta}</span>}
+      </div>
+      <div className="type-caption truncate text-foreground">{t.summary}</div>
+      {t.detail && <div className="type-hint mt-0.5 truncate">{t.detail}</div>}
     </div>
   );
 });
@@ -236,6 +269,9 @@ export function SessionView({ sessionId }: { sessionId: string | null }): React.
   useCoreEvent('agent:tool', (p) => {
     if (p.session_id === sessionId) dispatch({ type: 'tool', tool: p });
   });
+  useCoreEvent('task:updated', (p) => {
+    if (p.session_id === sessionId) dispatch({ type: 'task', task: p });
+  });
 
   // Keep the newest turn visible — a transcript that scrolls away from the
   // live sentence reads as frozen. But a user who scrolled up is reading:
@@ -263,10 +299,16 @@ export function SessionView({ sessionId }: { sessionId: string | null }): React.
         }}
       >
         {ts.items.map((it) =>
-          it.kind === 'turn' ? <TurnRow key={it.key} item={it} /> : <ToolRow key={it.key} item={it} />,
+          it.kind === 'turn' ? (
+            <TurnRow key={it.key} item={it} />
+          ) : it.kind === 'tool' ? (
+            <ToolRow key={it.key} item={it} />
+          ) : (
+            <TaskRow key={it.key} item={it} />
+          ),
         )}
       </div>
-      <div className="text-text-dim" style={{ display: empty ? undefined : 'none' }}>
+      <div className="text-muted-foreground" style={{ display: empty ? undefined : 'none' }}>
         {sessionId ? 'Listening — say something.' : 'Sessions appear here as you talk.'}
       </div>
     </>

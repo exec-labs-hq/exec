@@ -48,6 +48,12 @@ export interface CurrentTurn {
 export interface PermissionView {
   action: string;
   command: string;
+  /** Owning background task, when this gate came from worker execution. */
+  taskId?: string;
+  /** Kernel tool-call id this answer will resolve, when known. */
+  toolCallId?: string;
+  /** Risk class from the approval policy. */
+  risk?: 'safe' | 'reversible' | 'destructive' | 'irreversible';
 }
 
 /** One completed turn, compressed for the history strip. */
@@ -56,6 +62,88 @@ export interface HistoryItem {
   utterance: string;
   actions: number;
   outcome: string;
+}
+
+/** Fast simple/complex routing state from the Live Host. */
+export interface DelegationView {
+  mode: 'single_worker' | 'multi_worker_candidate';
+  planningRecommended: boolean;
+  confidence: number;
+  reasons: string[];
+}
+
+/** Live-host state as clients see it. The host is the conversation router
+ * between user speech and background worker tasks. */
+export interface LiveHostView {
+  state: 'idle' | 'routing' | 'working' | 'speaking';
+  activeTaskId: string | null;
+  lastIntent: string | null;
+  lastSpoken: string | null;
+  delegation: DelegationView | null;
+}
+
+/** Concrete model/provider assignment for a worker role. */
+export interface WorkerModelView {
+  provider: string;
+  model: string;
+  reasoningEffort?: 'low' | 'medium' | 'high';
+}
+
+/** One compact lifecycle event from a background worker task. */
+export interface TaskEventView {
+  taskId: string;
+  state: TaskView['state'];
+  phase: TaskView['phase'];
+  summary: string;
+  ts: number;
+  detail?: string;
+  source?: 'host' | 'worker' | 'tool' | 'permission' | 'system';
+  toolName?: string;
+  toolCallId?: string;
+  verification?: string;
+  risk?: string;
+}
+
+/** One background worker task as clients see it. */
+export interface TaskView {
+  id: string;
+  title: string;
+  instruction: string;
+  model: string;
+  workerRole?: 'planner' | 'researcher' | 'coder' | 'reviewer' | 'verifier' | 'summarizer';
+  modelAssignment?: WorkerModelView;
+  toolPolicy?: 'read_only' | 'write' | 'verify' | 'no_tools';
+  state: 'queued' | 'running' | 'waiting_for_permission' | 'blocked' | 'completed' | 'cancelled' | 'failed';
+  phase: 'queued' | 'planning' | 'reading' | 'editing' | 'testing' | 'permission' | 'blocked' | 'done';
+  summary: string;
+  detail?: string;
+  createdAt: number;
+  updatedAt: number;
+  recentEvents: TaskEventView[];
+}
+
+/** Durable user-visible session branch/worktree state when git isolation exists. */
+export interface SessionWorkspaceView {
+  sessionId: string;
+  repoRoot: string;
+  baseBranch: string;
+  sessionBranch: string;
+  sessionWorktreePath?: string;
+}
+
+/** Merge/recovery state shown at a high level, never as conflict markers. */
+export interface MergeView {
+  state: 'idle' | 'merging' | 'recovering' | 'blocked' | 'done';
+  activeWorkerId: string | null;
+  summary: string | null;
+  userActionRequired: boolean;
+}
+
+/** Memory activity summary for UI/protocol surfaces. */
+export interface MemoryActivityView {
+  lastWrite: string | null;
+  lastRead: string | null;
+  usedNotes: number;
 }
 
 /** A finalized line in the scrollable transcript (rendered once via <Static>). */
@@ -84,6 +172,16 @@ export interface Snapshot {
   history: HistoryItem[];
   /** full scrollable conversation: user, vox, tool calls + results, errors. */
   transcript: TranscriptItem[];
+  /** Real-time host routing state for live/background work. */
+  liveHost: LiveHostView;
+  /** Background worker tasks tracked independently from the voice epoch. */
+  tasks: TaskView[];
+  /** Optional git/session isolation state. */
+  sessionWorkspace: SessionWorkspaceView | null;
+  /** Optional merge/recovery state. */
+  merge: MergeView;
+  /** Optional memory read/write summary. */
+  memoryActivity: MemoryActivityView;
   permission: PermissionView | null;
   error: string | null;
 }
@@ -103,6 +201,9 @@ export interface SessionClient {
   subscribe(cb: (s: Snapshot) => void): () => void;
   /** Run one user turn to completion (ignored if a turn is already running). */
   runTurn(text: string): Promise<void>;
+  /** Route an utterance through the live-host layer. Task-like utterances
+   * enqueue background work and return without waiting for worker completion. */
+  handleLiveUtterance(text: string): Promise<void>;
   /** Barge-in: abort the running turn, cancel speech, deny open permissions.
    * `said` is what the user said over vox, kept for the trace. */
   interrupt(said?: string): Promise<void>;

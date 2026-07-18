@@ -16,6 +16,7 @@
 
 import type { Hook, HookInput, HookVerdict } from '../Hook.js';
 import type { Session } from '../../kernel/types.js';
+import { buildPermissionPrompt } from '../../prompts/index.js';
 
 const ALLOWLIST =
   /\b(rm|rmdir|unlink|delete|destroy|push|deploy|publish|send|install|npm i|pnpm add|yarn add|pip install|chmod|chown|payment|charge|sudo)\b/i;
@@ -45,10 +46,10 @@ export const ApprovalPolicyHook: Hook = {
       return { decision: 'deny', reason: 'plan mode: no actions taken' };
     }
     if (irreversible) {
-      return { decision: 'ask', prompt: `${name}: irreversible action — confirm?` };
+      return { decision: 'ask', prompt: buildPermissionPrompt({ toolName: name, irreversible }) };
     }
     if (mode === 'manual') {
-      return { decision: 'ask', prompt: `${name}: confirm?` };
+      return { decision: 'ask', prompt: buildPermissionPrompt({ toolName: name }) };
     }
     // assisted + auto: safe/reversible auto-allow.
     return { decision: 'allow' };

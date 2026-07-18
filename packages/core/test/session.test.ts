@@ -170,6 +170,7 @@ test('permission prompt speaks through the dialogue loop before awaiting', async
     name: 'bash',
     action: 'bash',
     command: 'rm -rf ./tmp',
+    risk: 'irreversible',
   });
 
   // The spoken prompt reaches the engine first…
@@ -179,7 +180,12 @@ test('permission prompt speaks through the dialogue loop before awaiting', async
 
   engine.finishPlay(engine.plays[0].id); // engine acks: prompt fully played
   await until(() => session.snapshot().state === 'awaiting');
-  assert.deepEqual(session.snapshot().permission, { action: 'bash', command: 'rm -rf ./tmp' });
+  assert.deepEqual(session.snapshot().permission, {
+    action: 'bash',
+    command: 'rm -rf ./tmp',
+    toolCallId: 't1',
+    risk: 'irreversible',
+  });
 
   session.respondPermission(true);
   assert.equal(await confirm, true);

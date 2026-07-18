@@ -14,12 +14,12 @@ export function Hero({ active }: { active: boolean }): React.JSX.Element {
       {/* 44px display face — the wizard's one big-type moment; italic accent in
           agent periwinkle = the agent's voice (report §4.2). */}
       <h1 className="m-0 font-display text-[44px] font-normal leading-[1.15]">
-        Speak. <em className="italic text-accent-agent">It does.</em>
+        Speak. <em className="italic text-agent">It does.</em>
       </h1>
       {/* Three deliberate lines (hard breaks, not auto-wrap): the pitch, the
           payoff, the promise — each on its own row. Wide measure so line 1
           doesn't itself re-wrap; STEP_LEAD's 46ch would split it. */}
-      <p className="m-0 max-w-[60ch] text-text-dim type-caption">
+      <p className="m-0 max-w-[60ch] text-muted-foreground type-caption">
         Hold <kbd className={KBD}>right Option</kbd> anywhere, say the thing, and Vox does it <br />
         you never leave what you were working on.
         Three quick steps and you&rsquo;re set.

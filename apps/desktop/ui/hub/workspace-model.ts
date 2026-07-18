@@ -108,25 +108,35 @@ export const SAMPLE_WORKSPACE: Workspace = {
 /** A file/folder node for the right-hand file panel (mirrors an IDE tree). */
 export interface FileNode {
   name: string;
+  /** Stable repository-relative identity used to deduplicate opened file tabs. */
+  path: string;
   kind: 'folder' | 'file';
   /** Language/badge hint for files (ts/js/json/git/md). */
   badge?: string;
+  /** Optional read-only design-harness preview; real file loading is still in development. */
+  content?: string;
 }
 
 /** Sample file tree for the right panel under the design harness. */
 export const SAMPLE_FILES: FileNode[] = [
-  { name: '.context', kind: 'folder' },
-  { name: 'app', kind: 'folder' },
-  { name: 'components', kind: 'folder' },
-  { name: 'hooks', kind: 'folder' },
-  { name: 'lib', kind: 'folder' },
-  { name: 'public', kind: 'folder' },
-  { name: 'types', kind: 'folder' },
-  { name: '.gitignore', kind: 'file', badge: 'git' },
-  { name: 'components.json', kind: 'file', badge: 'json' },
-  { name: 'constants.ts', kind: 'file', badge: 'ts' },
-  { name: 'eslint.config.mjs', kind: 'file', badge: 'js' },
-  { name: 'package.json', kind: 'file', badge: 'json' },
+  { name: '.context', path: '.context', kind: 'folder' },
+  { name: 'app', path: 'app', kind: 'folder' },
+  { name: 'components', path: 'components', kind: 'folder' },
+  { name: 'hooks', path: 'hooks', kind: 'folder' },
+  { name: 'lib', path: 'lib', kind: 'folder' },
+  { name: 'public', path: 'public', kind: 'folder' },
+  { name: 'types', path: 'types', kind: 'folder' },
+  { name: '.gitignore', path: '.gitignore', kind: 'file', badge: 'git' },
+  { name: 'components.json', path: 'components.json', kind: 'file', badge: 'json' },
+  {
+    name: 'constants.ts',
+    path: 'constants.ts',
+    kind: 'file',
+    badge: 'ts',
+    content: "export const APP_NAME = 'Vox';\nexport const DEFAULT_BRANCH = 'main';",
+  },
+  { name: 'eslint.config.mjs', path: 'eslint.config.mjs', kind: 'file', badge: 'js' },
+  { name: 'package.json', path: 'package.json', kind: 'file', badge: 'json' },
 ];
 
 export function getSampleFiles(): FileNode[] {

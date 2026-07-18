@@ -34,6 +34,8 @@ pub fn size_for(state: &str) -> (f64, f64) {
         "listening" | "ptt_capture" | "handsfree_locked" | "speaking" | "thinking" => {
             (760.0, 144.0)
         }
+        // Temporary room above the controls for the compact model popover.
+        "model_picker" => (760.0, 320.0),
         // Tool rows + HITL gates can add a footer below the capsule controls.
         "acting" => (760.0, 208.0),
         // The error footer needs room for the exact message + settings action.

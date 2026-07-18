@@ -115,14 +115,21 @@ export interface BargeInMsg {
 
 /**
  * `send_text` — the user typed a message in the host UI instead of speaking.
- * The sidecar must run it as a full turn via `SessionClient.runTurn(text)`
- * (ignored while a turn is already running — `Snapshot.state` tells the host
- * when input is gated).
+ * The sidecar must route it through `SessionClient.handleLiveUtterance(text)`.
+ * Until true worker execution lands, task-like utterances use the legacy
+ * foreground turn path as a temporary worker fallback.
  */
 export interface SendTextMsg {
   t: 'send_text';
   /** The user's typed utterance, verbatim. */
   text: string;
+}
+
+/** `set_model_profile` — switch the brain model without changing providers. */
+export interface SetModelProfileMsg {
+  t: 'set_model_profile';
+  /** Provider-safe model tier selected by the user. */
+  profile: 'fast' | 'balanced' | 'powerful';
 }
 
 /**
@@ -231,6 +238,7 @@ export type HostToSidecar =
   | ResetSessionMsg
   | BargeInMsg
   | SendTextMsg
+  | SetModelProfileMsg
   | MemorySearchMsg
   | MemoryGetMsg
   | MemoryListMsg
@@ -404,6 +412,10 @@ export function parseHostToSidecar(value: unknown): HostToSidecar | null {
       return { t: 'barge_in' };
     case 'send_text':
       return typeof value.text === 'string' ? { t: 'send_text', text: value.text } : null;
+    case 'set_model_profile':
+      return value.profile === 'fast' || value.profile === 'balanced' || value.profile === 'powerful'
+        ? { t: 'set_model_profile', profile: value.profile }
+        : null;
     case 'memory_search':
       return typeof value.query === 'string'
         ? {
@@ -474,6 +486,50 @@ const TOOL_STATUSES = ['pending', 'ok', 'failed'] as const;
 
 /** Transcript kinds accepted by {@link parseSnapshot}. */
 const TRANSCRIPT_KINDS = ['you', 'vox', 'tool', 'result', 'error', 'system'] as const;
+
+/** Live-host states accepted by {@link parseSnapshot}. */
+const LIVE_HOST_STATES = ['idle', 'routing', 'working', 'speaking'] as const;
+
+/** Background task states accepted by {@link parseSnapshot}. */
+const TASK_STATES = [
+  'queued',
+  'running',
+  'waiting_for_permission',
+  'blocked',
+  'completed',
+  'cancelled',
+  'failed',
+] as const;
+
+/** Background task phases accepted by {@link parseSnapshot}. */
+const TASK_PHASES = [
+  'queued',
+  'planning',
+  'reading',
+  'editing',
+  'testing',
+  'permission',
+  'blocked',
+  'done',
+] as const;
+
+/** Background task event sources accepted by {@link parseSnapshot}. */
+const TASK_EVENT_SOURCES = ['host', 'worker', 'tool', 'permission', 'system'] as const;
+
+/** Worker roles accepted by {@link parseSnapshot}. */
+const WORKER_ROLES = ['planner', 'researcher', 'coder', 'reviewer', 'verifier', 'summarizer'] as const;
+
+/** Worker tool policies accepted by {@link parseSnapshot}. */
+const WORKER_TOOL_POLICIES = ['read_only', 'write', 'verify', 'no_tools'] as const;
+
+/** Worker reasoning-effort labels accepted by {@link parseSnapshot}. */
+const REASONING_EFFORTS = ['low', 'medium', 'high'] as const;
+
+/** Delegation modes accepted by {@link parseSnapshot}. */
+const DELEGATION_MODES = ['single_worker', 'multi_worker_candidate'] as const;
+
+/** Merge states accepted by {@link parseSnapshot}. */
+const MERGE_STATES = ['idle', 'merging', 'recovering', 'blocked', 'done'] as const;
 
 /** Event types accepted by {@link parseCanonicalEvent} (mirror of
  * `EventType` in `src/core/events.ts`). */
@@ -594,8 +650,237 @@ export function parseSnapshot(value: unknown): Snapshot | null {
   let permission: Snapshot['permission'] = null;
   if (value.permission !== null) {
     const p = value.permission;
-    if (!isRecord(p) || typeof p.action !== 'string' || typeof p.command !== 'string') return null;
-    permission = { action: p.action, command: p.command };
+    if (
+      !isRecord(p) ||
+      typeof p.action !== 'string' ||
+      typeof p.command !== 'string' ||
+      !(p.taskId === undefined || typeof p.taskId === 'string') ||
+      !(p.toolCallId === undefined || typeof p.toolCallId === 'string') ||
+      !(
+        p.risk === undefined ||
+        p.risk === 'safe' ||
+        p.risk === 'reversible' ||
+        p.risk === 'destructive' ||
+        p.risk === 'irreversible'
+      )
+    ) {
+      return null;
+    }
+    permission = {
+      action: p.action,
+      command: p.command,
+      taskId: p.taskId,
+      toolCallId: p.toolCallId,
+      risk: p.risk,
+    };
+  }
+
+  let liveHost: Snapshot['liveHost'] = {
+    state: 'idle',
+    activeTaskId: null,
+    lastIntent: null,
+    lastSpoken: null,
+    delegation: null,
+  };
+  if (value.liveHost !== undefined) {
+    const lh = value.liveHost;
+    if (
+      !isRecord(lh) ||
+      !oneOf(lh.state, LIVE_HOST_STATES) ||
+      !(lh.activeTaskId === null || typeof lh.activeTaskId === 'string') ||
+      !(lh.lastIntent === null || typeof lh.lastIntent === 'string') ||
+      !(lh.lastSpoken === null || typeof lh.lastSpoken === 'string')
+    ) {
+      return null;
+    }
+    let delegation: Snapshot['liveHost']['delegation'] = null;
+    if (lh.delegation !== undefined && lh.delegation !== null) {
+      const d = lh.delegation;
+      if (
+        !isRecord(d) ||
+        !oneOf(d.mode, DELEGATION_MODES) ||
+        typeof d.planningRecommended !== 'boolean' ||
+        typeof d.confidence !== 'number' ||
+        !isStringArray(d.reasons)
+      ) {
+        return null;
+      }
+      delegation = {
+        mode: d.mode,
+        planningRecommended: d.planningRecommended,
+        confidence: d.confidence,
+        reasons: d.reasons,
+      };
+    }
+    liveHost = {
+      state: lh.state,
+      activeTaskId: lh.activeTaskId,
+      lastIntent: lh.lastIntent,
+      lastSpoken: lh.lastSpoken,
+      delegation,
+    };
+  }
+
+  const tasks: Snapshot['tasks'] = [];
+  if (value.tasks !== undefined) {
+    if (!Array.isArray(value.tasks)) return null;
+    for (const task of value.tasks) {
+      if (
+        !isRecord(task) ||
+        typeof task.id !== 'string' ||
+        typeof task.title !== 'string' ||
+        typeof task.instruction !== 'string' ||
+        typeof task.model !== 'string' ||
+        !(task.workerRole === undefined || oneOf(task.workerRole, WORKER_ROLES)) ||
+        !(
+          task.modelAssignment === undefined ||
+          (isRecord(task.modelAssignment) &&
+            typeof task.modelAssignment.provider === 'string' &&
+            typeof task.modelAssignment.model === 'string' &&
+            (task.modelAssignment.reasoningEffort === undefined ||
+              oneOf(task.modelAssignment.reasoningEffort, REASONING_EFFORTS)))
+        ) ||
+        !(task.toolPolicy === undefined || oneOf(task.toolPolicy, WORKER_TOOL_POLICIES)) ||
+        !oneOf(task.state, TASK_STATES) ||
+        !oneOf(task.phase, TASK_PHASES) ||
+        typeof task.summary !== 'string' ||
+        !(task.detail === undefined || typeof task.detail === 'string') ||
+        typeof task.createdAt !== 'number' ||
+        typeof task.updatedAt !== 'number'
+      ) {
+        return null;
+      }
+      const recentEvents: Snapshot['tasks'][number]['recentEvents'] = [];
+      if (task.recentEvents !== undefined) {
+        if (!Array.isArray(task.recentEvents)) return null;
+        for (const event of task.recentEvents) {
+          if (
+            !isRecord(event) ||
+            typeof event.taskId !== 'string' ||
+            !oneOf(event.state, TASK_STATES) ||
+            !oneOf(event.phase, TASK_PHASES) ||
+            typeof event.summary !== 'string' ||
+            typeof event.ts !== 'number' ||
+            !(event.detail === undefined || typeof event.detail === 'string') ||
+            !(event.source === undefined || oneOf(event.source, TASK_EVENT_SOURCES)) ||
+            !(event.toolName === undefined || typeof event.toolName === 'string') ||
+            !(event.toolCallId === undefined || typeof event.toolCallId === 'string') ||
+            !(event.verification === undefined || typeof event.verification === 'string') ||
+            !(event.risk === undefined || typeof event.risk === 'string')
+          ) {
+            return null;
+          }
+          recentEvents.push({
+            taskId: event.taskId,
+            state: event.state,
+            phase: event.phase,
+            summary: event.summary,
+            ts: event.ts,
+            detail: event.detail,
+            source: event.source,
+            toolName: event.toolName,
+            toolCallId: event.toolCallId,
+            verification: event.verification,
+            risk: event.risk,
+          });
+        }
+      }
+      const modelAssignment =
+        task.modelAssignment === undefined
+          ? undefined
+          : {
+              provider: task.modelAssignment.provider as string,
+              model: task.modelAssignment.model as string,
+              reasoningEffort: task.modelAssignment.reasoningEffort as
+                | NonNullable<Snapshot['tasks'][number]['modelAssignment']>['reasoningEffort']
+                | undefined,
+            };
+      tasks.push({
+        id: task.id,
+        title: task.title,
+        instruction: task.instruction,
+        model: task.model,
+        workerRole: task.workerRole,
+        modelAssignment,
+        toolPolicy: task.toolPolicy,
+        state: task.state,
+        phase: task.phase,
+        summary: task.summary,
+        detail: task.detail,
+        createdAt: task.createdAt,
+        updatedAt: task.updatedAt,
+        recentEvents,
+      });
+    }
+  }
+
+  let sessionWorkspace: Snapshot['sessionWorkspace'] = null;
+  if (value.sessionWorkspace !== undefined && value.sessionWorkspace !== null) {
+    const ws = value.sessionWorkspace;
+    if (
+      !isRecord(ws) ||
+      typeof ws.sessionId !== 'string' ||
+      typeof ws.repoRoot !== 'string' ||
+      typeof ws.baseBranch !== 'string' ||
+      typeof ws.sessionBranch !== 'string' ||
+      !(ws.sessionWorktreePath === undefined || typeof ws.sessionWorktreePath === 'string')
+    ) {
+      return null;
+    }
+    sessionWorkspace = {
+      sessionId: ws.sessionId,
+      repoRoot: ws.repoRoot,
+      baseBranch: ws.baseBranch,
+      sessionBranch: ws.sessionBranch,
+      sessionWorktreePath: ws.sessionWorktreePath,
+    };
+  }
+
+  let merge: Snapshot['merge'] = {
+    state: 'idle',
+    activeWorkerId: null,
+    summary: null,
+    userActionRequired: false,
+  };
+  if (value.merge !== undefined) {
+    const m = value.merge;
+    if (
+      !isRecord(m) ||
+      !oneOf(m.state, MERGE_STATES) ||
+      !(m.activeWorkerId === null || typeof m.activeWorkerId === 'string') ||
+      !(m.summary === null || typeof m.summary === 'string') ||
+      typeof m.userActionRequired !== 'boolean'
+    ) {
+      return null;
+    }
+    merge = {
+      state: m.state,
+      activeWorkerId: m.activeWorkerId,
+      summary: m.summary,
+      userActionRequired: m.userActionRequired,
+    };
+  }
+
+  let memoryActivity: Snapshot['memoryActivity'] = {
+    lastWrite: null,
+    lastRead: null,
+    usedNotes: 0,
+  };
+  if (value.memoryActivity !== undefined) {
+    const memory = value.memoryActivity;
+    if (
+      !isRecord(memory) ||
+      !(memory.lastWrite === null || typeof memory.lastWrite === 'string') ||
+      !(memory.lastRead === null || typeof memory.lastRead === 'string') ||
+      typeof memory.usedNotes !== 'number'
+    ) {
+      return null;
+    }
+    memoryActivity = {
+      lastWrite: memory.lastWrite,
+      lastRead: memory.lastRead,
+      usedNotes: memory.usedNotes,
+    };
   }
 
   return {
@@ -607,6 +892,11 @@ export function parseSnapshot(value: unknown): Snapshot | null {
     currentTurn,
     history,
     transcript,
+    liveHost,
+    tasks,
+    sessionWorkspace,
+    merge,
+    memoryActivity,
     permission,
     error: value.error,
   };

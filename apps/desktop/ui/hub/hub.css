@@ -7,8 +7,8 @@
  * React), the [hidden] attribute guard, the live-breathe @keyframes, and the
  * window's #alerts button skin for the shared ApprovalGate (styled per window,
  * see ApprovalGate.tsx header). Motion is still transform/opacity only (§10).
- * How it fits: index.html links tokens.css then this; ../styles/tailwind.css
- * (imported by main.tsx) compiles the utilities the components wear.
+ * How it fits: main.tsx imports ../styles/index.css as the sole global theme;
+ * index.html links this structural remainder after the shared design system.
  */
 
 /* --- window chrome ---------------------------------------------------------------
@@ -30,35 +30,33 @@ body {
   display: none !important;
 }
 body {
-  background: var(--surface-base);
-  color: var(--text-primary);
-  font-family: var(--font-ui);
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans-family);
   overflow: hidden;
 }
 
 /* titleBarStyle Overlay: native traffic lights float over the page, so the
    top strip is a dedicated drag handle (no title text) and content starts
-   below it. Full width so the whole title area drags. 34px = the title-bar
-   height the window-nav header (.win-nav, h-[34px]) centers its toggle/
-   breadcrumb in, so the toggle lines up with the macOS traffic lights. Keep
-   this, the header height, and #root's padding-top IN LOCKSTEP — a mismatch
-   makes the toggle look vertically off-centre against the strip. */
+   below it. Full width so the whole title area drags. 36px keeps the compact
+   Cursor-inspired chrome aligned with macOS traffic lights. Keep this, the
+   header height, and column padding in sync. */
 #drag-strip {
   position: fixed;
   inset: 0 0 auto 0;
-  height: 34px;
+  height: 36px;
   z-index: 50;
 }
 
 /* Shell grid (IDE redesign 2026-07-15): three columns like a modern IDE —
-   248px command rail | fluid editor | 328px right panel (files + terminal).
+   264px command rail | fluid editor | 328px right panel (files + terminal).
    Hairline column separators come from each column's own border, not fills. */
 #root {
   display: grid;
-  grid-template-columns: var(--col-side, 248px) minmax(0, 1fr) var(--col-right, 328px);
+  grid-template-columns: var(--col-side, 264px) minmax(0, 1fr) var(--col-right, 328px);
   height: 100%;
   box-sizing: border-box;
-  background: var(--surface-base);
+  background: var(--background);
 }
 
 /* Collapsing the rail / dropping the right panel just zeroes that column's
@@ -72,21 +70,47 @@ body {
   --col-right: 0px;
 }
 
+/* A narrow desktop cannot sustain both rails without crushing the chat/file
+   canvas. Hide the secondary file/terminal column automatically; its state is
+   retained and returns when the window widens. The composer lives inside main,
+   so it follows the newly available width without viewport math. */
+@media (max-width: 900px) {
+  #root {
+    grid-template-columns: var(--col-side, 264px) minmax(0, 1fr) 0;
+  }
+
+  #root > main + aside,
+  #root > [data-astryx-theme] > main + aside {
+    display: none;
+  }
+}
+
 /* The three columns all clear the drag strip. The window-nav overlay
    (.win-nav) is excluded — it is position:fixed in the top strip and must NOT
    be stretched to full height by this rule. */
-#root > *:not(.win-nav) {
-  padding-top: 34px;
+#root > *:not(.win-nav),
+#root > [data-astryx-theme] > *:not(.win-nav) {
+  padding-top: 36px;
   min-height: 0;
   height: 100%;
   overflow: hidden;
+}
+
+/* AppTheme renders a display:contents wrapper. It must remain boxless: the
+   second selector above styles its visual children, while this reset prevents
+   the structural direct-child rule from assigning geometry to the wrapper. */
+#root > [data-astryx-theme] {
+  padding-top: 0;
+  min-height: auto;
+  height: auto;
+  overflow: visible;
 }
 
 /* --- sidebar live dot: idle breathe ------------------------------------------------
    Kept: @keyframes stay CSS; the dot composes this via
    animate-[live-breathe_…] in Sidebar.tsx. Opacity-only: a continuous status
    loop, not a transition — the §10 300ms cap governs transitions;
-   reduced-motion zeroes this anyway (tokens.css). */
+   reduced-motion zeroes this through the canonical index.css contract. */
 
 @keyframes live-breathe {
   0%,
@@ -98,10 +122,27 @@ body {
   }
 }
 
-/* --- workspace mode cross-fade (IDE redesign 2026-07-15) --------------------------
-   Switching Work/Code remounts the editor body under a new key; this plays a
+/* --- workspace mode picker + content transition ----------------------------------
+   The reference-inspired mode menu enters in place (no layout shift) with the
+   same restrained transform/opacity language as the workspace content. */
+@keyframes workspace-mode-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-5px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.workspace-mode-menu {
+  transform-origin: top center;
+  animation: workspace-mode-menu-in var(--duration-medium) var(--motion-ease-standard);
+}
+
+/* Switching Work/Code remounts the editor body under a new key; this plays a
    short rise-and-fade so the content region transitions smoothly instead of
-   hard-cutting. Transform+opacity only (§10); reduced-motion zeroes --dur-fade
+   hard-cutting. Transform+opacity only (§10); reduced-motion zeroes --duration-fast
    via tokens, and this keys off it so the animation collapses to nothing. */
 @keyframes mode-in {
   from {
@@ -114,9 +155,10 @@ body {
   }
 }
 .mode-in {
-  animation: mode-in var(--dur-resize) var(--ease-resize);
+  animation: mode-in var(--duration-medium) var(--motion-ease-standard);
 }
 @media (prefers-reduced-motion: reduce) {
+  .workspace-mode-menu,
   .mode-in {
     animation-duration: 0ms;
   }
@@ -131,9 +173,9 @@ body {
 #alerts button {
   appearance: none;
   font: inherit;
-  color: var(--text-primary);
+  color: var(--foreground);
   background: none;
-  border: 1px solid var(--stroke);
+  border: 1px solid var(--border);
   border-radius: 8px;
   padding: 3px 8px;
   cursor: pointer;

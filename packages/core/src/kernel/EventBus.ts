@@ -1,8 +1,8 @@
 /**
- * Event bus — the kernel's fan-out. Producers `emit` CanonicalEvents; the
- * narration layer, UI, and trace logger subscribe. Synchronous dispatch in
- * subscription order; subscriber errors are isolated so one bad listener can't
- * stall the loop.
+ * Event bus — the kernel's fan-out. Producers `emit` CanonicalEvents; trace
+ * logging, UI/task projection, and replay/eval narration can subscribe.
+ * Synchronous dispatch in subscription order; subscriber errors are isolated so
+ * one bad listener can't stall the loop.
  */
 
 import type { CanonicalEvent } from '../core/events.js';

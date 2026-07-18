@@ -36,9 +36,9 @@ function Panel({
     <section className="mb-7">
       <header className="mb-2.5 flex items-center gap-2">
         <Icon icon={icon} size="sm" color="secondary" />
-        <h2 className="type-caption font-medium text-text-primary">{label}</h2>
+        <h2 className="type-caption font-medium text-foreground">{label}</h2>
         {count !== undefined && count > 0 && (
-          <span className="type-hint rounded-full bg-surface-raised px-1.5 py-0.5 normal-case tabular-nums">
+          <span className="type-hint rounded-full bg-muted px-1.5 py-0.5 normal-case tabular-nums">
             {count}
           </span>
         )}
@@ -50,14 +50,14 @@ function Panel({
 
 /** Dim one-line empty state for a panel with no artifacts yet. */
 function PanelEmpty({ children }: { children: string }): React.JSX.Element {
-  return <p className="type-caption text-text-dim">{children}</p>;
+  return <p className="type-caption text-muted-foreground">{children}</p>;
 }
 
 // --- Tasks panel ----------------------------------------------------------------
 
 const TASK_TOKEN: Record<TaskArtifact['status'], { glyph: string; tint: string; label: string }> = {
-  todo: { glyph: '○', tint: 'text-text-dim', label: 'To do' },
-  doing: { glyph: '◐', tint: 'text-accent-act', label: 'Doing' },
+  todo: { glyph: '○', tint: 'text-muted-foreground', label: 'To do' },
+  doing: { glyph: '◐', tint: 'text-act', label: 'Doing' },
   done: { glyph: '●', tint: 'text-success', label: 'Done' },
 };
 
@@ -70,11 +70,11 @@ function TaskRows({ tasks }: { tasks: TaskArtifact[] }): React.JSX.Element {
         return (
           <div
             key={t.id}
-            className="flex items-center gap-2.5 rounded-lg px-2 py-2 transition-colors duration-(--dur-fade) hover:bg-stroke"
+            className="flex items-center gap-2.5 rounded-lg px-2 py-2 transition-colors duration-(--duration-fast) hover:bg-border"
           >
             <span className={`${tok.tint} text-[13px]`}>{tok.glyph}</span>
             <span
-              className={`type-caption flex-1 ${t.status === 'done' ? 'text-text-dim line-through' : 'text-text-primary'}`}
+              className={`type-caption flex-1 ${t.status === 'done' ? 'text-muted-foreground line-through' : 'text-foreground'}`}
             >
               {t.title}
             </span>
@@ -93,15 +93,15 @@ function CodeCards({ code }: { code: CodeArtifact[] }): React.JSX.Element {
   return (
     <div className="flex flex-col gap-3">
       {code.map((c) => (
-        <div key={c.id} className="overflow-hidden rounded-card border border-stroke">
-          <div className="flex items-center gap-2 border-b border-stroke bg-surface-raised px-3 py-2">
+        <div key={c.id} className="overflow-hidden rounded-card border border-border">
+          <div className="flex items-center gap-2 border-b border-border bg-muted px-3 py-2">
             <Icon icon={CodeGlyph} size="xsm" color="secondary" />
-            <span className="font-mono text-[12.5px] text-text-primary">{c.path}</span>
+            <span className="font-mono text-[12.5px] text-foreground">{c.path}</span>
             <span className="type-hint ml-auto normal-case">{c.language}</span>
           </div>
           {/* Excerpt only (not the whole file). Mono, pre, horizontal-scroll so a
               long line never widens the editor column. */}
-          <pre className="overflow-x-auto px-3 py-2.5 font-mono text-[12.5px] leading-relaxed text-text-dim">
+          <pre className="overflow-x-auto px-3 py-2.5 font-mono text-[12.5px] leading-relaxed text-muted-foreground">
             {c.excerpt}
           </pre>
         </div>
@@ -135,15 +135,15 @@ const toolGlyph = (s: AgentToolPayload['status']): string =>
 const ToolExecRow = memo(function ToolExecRow({ tool }: { tool: AgentToolPayload }): React.JSX.Element {
   const tint =
     tool.status === 'running'
-      ? 'text-accent-act'
+      ? 'text-act'
       : tool.status === 'ok'
         ? 'text-success'
         : 'text-danger';
   return (
-    <div className="flex items-baseline gap-2.5 rounded-lg px-2 py-1.5 font-mono text-[13px] text-text-dim">
+    <div className="flex items-baseline gap-2.5 rounded-lg px-2 py-1.5 font-mono text-[13px] text-muted-foreground">
       <span className={tint}>{toolGlyph(tool.status)}</span>
-      <span className="text-text-dim">{tool.name}</span>
-      <span className="truncate text-text-primary">{tool.summary || ''}</span>
+      <span className="text-muted-foreground">{tool.name}</span>
+      <span className="truncate text-foreground">{tool.summary || ''}</span>
       <span className="ml-auto shrink-0">{(tool.elapsed_ms / 1000).toFixed(1)}s</span>
     </div>
   );
@@ -169,12 +169,12 @@ function timelineReduce(s: { items: Phase[]; next: number }, a: TimelineAction) 
 }
 
 const PHASE_DOT: Partial<Record<SessionState, string>> = {
-  listening: 'bg-accent-listen',
-  ptt_capture: 'bg-accent-listen',
-  handsfree_locked: 'bg-accent-listen',
-  thinking: 'bg-accent-agent',
-  speaking: 'bg-accent-agent',
-  acting: 'bg-accent-act',
+  listening: 'bg-listen',
+  ptt_capture: 'bg-listen',
+  handsfree_locked: 'bg-listen',
+  thinking: 'bg-agent',
+  speaking: 'bg-agent',
+  acting: 'bg-act',
   error: 'bg-danger',
 };
 
@@ -187,12 +187,15 @@ export interface WorkspaceEditorProps {
   artifacts: ThreadArtifacts;
   /** Session id the live panels filter on (Flow D isolation). */
   sessionId: string | null;
+  /** Host tab can request only the legacy task or code artifact panel. */
+  view?: 'all' | 'tasks' | 'code';
 }
 
 export function WorkspaceEditor({
   mode,
   artifacts,
   sessionId,
+  view = 'all',
 }: WorkspaceEditorProps): React.JSX.Element {
   const [tools, dispatchTool] = useReducer(toolReduce, { order: [], byId: {} });
   const [timeline, dispatchPhase] = useReducer(timelineReduce, { items: [], next: 0 });
@@ -240,7 +243,7 @@ export function WorkspaceEditor({
           {timeline.items.map((p) => (
             <div key={p.key} className="flex items-center gap-2.5 py-1">
               <span className={`h-2 w-2 rounded-full ${PHASE_DOT[p.state] ?? 'bg-text-dim'}`} />
-              <span className="type-caption text-text-primary">{p.state.replace(/_/g, ' ')}</span>
+              <span className="type-caption text-foreground">{p.state.replace(/_/g, ' ')}</span>
               <span className="type-hint ml-auto normal-case tabular-nums">
                 {new Date(p.ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}
               </span>
@@ -253,9 +256,13 @@ export function WorkspaceEditor({
 
   // Work leads with planning artifacts; Code leads with build/inspect artifacts.
   const panels =
-    mode === 'work'
-      ? [tasksPanel, timelinePanel, codePanel, toolsPanel]
-      : [codePanel, toolsPanel, tasksPanel, timelinePanel];
+    view === 'tasks'
+      ? [tasksPanel]
+      : view === 'code'
+        ? [codePanel]
+        : mode === 'work'
+          ? [tasksPanel, timelinePanel, codePanel, toolsPanel]
+          : [codePanel, toolsPanel, tasksPanel, timelinePanel];
 
   // Keyed on mode so switching Work/Code remounts and plays .mode-in.
   return (

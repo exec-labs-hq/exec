@@ -38,7 +38,9 @@ function setState(state: SessionState): void {
  * event order a real turn produces, so SessionView's reducer builds a real
  * transcript. Staggered with timeouts so each React commit lands first. */
 function seedTranscript(): void {
-  devEmit('stt:partial', { text: 'fix the failing auth test — the token expiry one' });
+  const utterance = 'fix the failing auth test — the token expiry one';
+  devEmit('stt:partial', { text: utterance });
+  window.setTimeout(() => devEmit('stt:final', { text: utterance }), 220);
   window.setTimeout(() => {
     setState('acting');
     devEmit('agent:tool', {
@@ -56,6 +58,7 @@ function seedTranscript(): void {
       id: 'tool-1',
       name: 'bash',
       summary: '3 failed — token expiry boundary',
+      result: 'FAILED tests/test_auth.py::test_token_expiry\nExpected token to be expired at boundary.\n3 failed, 12 passed',
       status: 'ok',
       elapsed_ms: 840,
     });
@@ -114,6 +117,14 @@ export function installHubDevControls(): void {
 
   // Streamed content + blocking surfaces (gate/error render in #alerts).
   bar.appendChild(button('replay transcript', seedTranscript));
+  bar.appendChild(
+    button('long speech', () => {
+      const text = 'Please refactor the enter submit hook, preserve shift enter for new lines, update every import, add focused tests for composing input and accessibility, then run the complete test suite and explain any failures before changing unrelated code.';
+      setState('ptt_capture');
+      devEmit('stt:partial', { text });
+      window.setTimeout(() => devEmit('stt:final', { text }), 1_200);
+    }),
+  );
   bar.appendChild(
     button('+ approval', () =>
       devEmit('agent:approval_needed', {

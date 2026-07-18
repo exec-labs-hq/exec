@@ -59,12 +59,12 @@ export function TutorialHold({
         <WaveformView
           id="tutorial-hold-wave"
           className="h-6 w-full justify-center"
-          colorVar="--accent-agent"
+          colorVar="--agent"
           active={active}
         />
         <TutorialChat active={active} hint="Talk naturally, the back-and-forth appears here." />
         {!done && (
-          <p className="m-0 type-hint text-text-dim">
+          <p className="m-0 type-hint text-muted-foreground">
             Hold right Option + right Command to lock in
           </p>
         )}

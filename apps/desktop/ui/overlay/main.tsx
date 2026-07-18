@@ -1,32 +1,26 @@
 /**
  * Overlay window root — mounts <Pill/> and owns the ONE state:changed
- * subscription so the §9 resize handshake stays auditable in a single handler.
- * Why: the native window must start resizing BEFORE React swaps faces —
- * resizeFor(state) is called synchronously inside the event handler, ahead of
- * any setState, so the panel tween and the 120ms content cross-fade animate
- * together instead of the pill clipping mid-tween. React's automatic batching
- * can only delay the render, never reorder it before the invoke.
+ * subscription so native overlay sizing stays auditable in one handler.
+ * Why: resizeFor(state) must run before React paints state-dependent content,
+ * otherwise the native window can clip captions, gates, or tool rows.
  * How it fits: core state:changed → resizeFor(state) → prev/current refs →
- * setState → <Pill current prev/> → faces render → ipc.ts commands.
+ * setState → <Pill current prev/> → shared cluster and status content.
  */
 // Tailwind/Astryx globals first; overlay.css follows so window-local chrome wins.
-import '../styles/tailwind.css';
+import '../styles/index.css';
 import './overlay.css';
 import { StrictMode, useEffect, useRef, useState, type JSX } from 'react';
-import { Theme } from '@astryxdesign/core/theme';
 import { createRoot } from 'react-dom/client';
-import { neutralTheme } from '../../src/themes/neutral/neutralTheme';
+import { AppTheme } from '../shared/AppTheme.js';
 import type { ErrorPayload, StateChangedPayload } from '../shared/events.js';
 import { getState, resizeFor } from '../shared/ipc.js';
 import { useCoreEvent } from '../shared/react/index.js';
 import { Pill } from './Pill';
 
 /**
- * Root component: mirrors the FSM into React with the resize request
- * prepended. This deliberately inlines useAppStateWithPrev's ref-mirrored
- * `prev` instead of calling it: a second, hook-owned subscription (or one
- * inside Pill — child effects register first) could not guarantee that
- * resizeFor leaves before the state listener runs. One handler, one order.
+ * Mirror the FSM into React while sending the native resize request first.
+ * One subscription preserves event order and records the previous state for
+ * transition cues without adding another state abstraction.
  */
 function OverlayRoot(): JSX.Element {
   const [current, setCurrent] = useState<StateChangedPayload | null>(null);
@@ -77,8 +71,8 @@ if (import.meta.env.DEV && !('__TAURI_INTERNALS__' in window)) {
 
 createRoot(el).render(
   <StrictMode>
-    <Theme theme={neutralTheme} mode="dark">
+    <AppTheme>
       <OverlayRoot />
-    </Theme>
+    </AppTheme>
   </StrictMode>,
 );

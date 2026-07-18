@@ -11,7 +11,7 @@
 export interface Waveform {
   /** Store the latest mic energy; drawn on the next 30fps frame, never synchronously. */
   setLevels(rms: number, peaks: number[]): void;
-  /** Tint bars via a token name (e.g. '--accent-listen') — color semantics stay in CSS vars. */
+  /** Tint bars via a token name (e.g. '--listen') — color semantics stay in CSS vars. */
   setColor(cssVarName: string): void;
   /** Stop the rAF loop, holding the current frame (thinking face, barge-in flush). */
   freeze(): void;
@@ -34,13 +34,13 @@ const FALL = 0.72;
  * Mount a scaleY-only waveform into `container` (16 bars by default — the
  * Rust side emits UP TO 16 peak bands per tick; `setLevels` pads any missing
  * bands with `rms`). Bars are styled inline so the module works in any window
- * with no CSS dependency beyond tokens.css.
+ * with no CSS dependency beyond the canonical styles/index.css.
  */
 export function createWaveform(container: HTMLElement, barCount = 16): Waveform {
   container.style.display = 'flex';
   container.style.alignItems = 'center';
   container.style.gap = '3px';
-  container.style.color = 'var(--accent-listen)'; // ember default; callers re-tint
+  container.style.color = 'var(--listen)'; // ember default; callers re-tint
 
   const bars: HTMLElement[] = [];
   for (let i = 0; i < barCount; i += 1) {

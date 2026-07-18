@@ -1,12 +1,13 @@
 /**
  * Canonical event schema — THE KEYSTONE (PRD §6.1; TS UI guide §5.1).
  *
- * The single contract that the narration layer, trace logger, and every brain
- * adapter agree on. Everything depends on this module; it has no internal deps.
+ * The single contract that trace logging, replay/eval narration, live-host task
+ * projection, and every brain adapter agree on. Everything depends on this
+ * module; it has no internal deps.
  *
- * The `phase` field is the faithfulness backbone: narration may only assert an
- * action as *done* when it has seen a `confirmed` event for it. See
- * `core/faithfulness.ts`.
+ * The `phase` field is the faithfulness backbone: replay/eval narration and
+ * Live Host summaries may only assert an action as *done* when a `confirmed`
+ * event backs it. See `core/faithfulness.ts`.
  */
 
 import { randomUUID } from 'node:crypto';

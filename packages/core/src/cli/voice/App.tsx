@@ -11,7 +11,7 @@ import { enterFullscreen, exitFullscreen } from '../shared/fullscreen.js';
 import { useTerminalSize } from '../shared/useTerminalSize.js';
 import { VoxWordmark } from '../shared/VoxWordmark.js';
 import { clipText } from '../shared/text.js';
-import { COLOR, stateStyle } from '../shared/theme.js';
+import { COLOR, GLYPH, stateStyle } from '../shared/theme.js';
 
 const HEADER_ROWS = 2;
 const COMPOSER_ROWS = 3;
@@ -41,9 +41,13 @@ export function App({
     !hasTranscript && (s.state === 'idle' || s.state === 'locked' || s.state === 'listening');
   const permissionRows = s.state === 'awaiting' && s.permission ? 6 : 0;
   const reasoningRows = s.currentTurn?.reasoning.length ? (showReasoning ? 5 : 1) : 0;
+  const visibleTasks = s.tasks
+    .filter((task) => task.state !== 'completed' || task.recentEvents.length > 0)
+    .slice(-3);
+  const taskRows = visibleTasks.length ? Math.min(5, visibleTasks.length * 2 + 1) : 0;
   const visibleMessageCount = Math.max(
     1,
-    Math.floor((bodyRows - permissionRows - reasoningRows) / 3),
+    Math.floor((bodyRows - permissionRows - reasoningRows - taskRows) / 3),
   );
   const maxScroll = Math.max(0, transcriptMessages.length - visibleMessageCount);
   const effectiveScroll = Math.min(scroll, maxScroll);
@@ -155,6 +159,7 @@ export function App({
               open={showReasoning}
               width={contentWidth}
             />
+            <TaskBlock tasks={visibleTasks} width={contentWidth} />
             {s.state === 'awaiting' && s.permission && (
               <Box marginTop={1} justifyContent="center">
                 <PermissionGate req={s.permission} />
@@ -178,6 +183,51 @@ export function App({
       />
     </Box>
   );
+}
+
+function TaskBlock({ tasks, width }: { tasks: Snapshot['tasks']; width: number }) {
+  if (tasks.length === 0) return null;
+  const contentWidth = Math.max(16, width - 6);
+  return (
+    <Box flexDirection="column" width={width} marginTop={1} marginLeft={2}>
+      <Text color={COLOR.dim}>tasks</Text>
+      {tasks.map((task) => {
+        const latest = task.recentEvents.at(-1);
+        const icon = taskIcon(task.state);
+        const summary = latest?.summary || task.summary;
+        const detail = latest?.detail || task.detail || '';
+        return (
+          <Box key={task.id} flexDirection="column" width={contentWidth} marginTop={0}>
+            <Text color={taskColor(task.state)}>
+              {icon} {task.state} · {task.phase} · {clipText(summary, Math.max(8, contentWidth - 12))}
+            </Text>
+            {detail && (
+              <Text color={COLOR.dim}>
+                {'  '}
+                {clipText(detail, Math.max(8, contentWidth - 2))}
+              </Text>
+            )}
+          </Box>
+        );
+      })}
+    </Box>
+  );
+}
+
+function taskIcon(state: Snapshot['tasks'][number]['state']): string {
+  if (state === 'completed') return GLYPH.ok;
+  if (state === 'failed' || state === 'blocked') return GLYPH.error;
+  if (state === 'cancelled') return '×';
+  if (state === 'waiting_for_permission') return GLYPH.permission;
+  return '▸';
+}
+
+function taskColor(state: Snapshot['tasks'][number]['state']): string | undefined {
+  if (state === 'completed') return COLOR.success;
+  if (state === 'failed' || state === 'blocked') return COLOR.error;
+  if (state === 'waiting_for_permission') return COLOR.warn;
+  if (state === 'cancelled') return COLOR.dim;
+  return COLOR.accent;
 }
 
 function Header({

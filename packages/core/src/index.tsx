@@ -341,7 +341,6 @@ async function cmdVoice(cfg: VoxConfig): Promise<void> {
       logger,
       {
         onNarration: (nt, opts) => voice.speak(nt, opts),
-        onPermissionPrompt: (a, c) => voice.speakPermission(a, c),
       },
       memory,
     );

@@ -12,7 +12,7 @@
  * - HARD_CHARS (220): force a break (prefer a clause boundary, then a space)
  *   so TTS never waits on unbounded output.
  * Data flow: kernel assistant_text_delta → DualChannelParser (spoken channel)
- * → here → SpeechScheduler ('answer' priority) → TTS.
+ * → here → SpeechScheduler (`direct_answer`) → TTS.
  */
 
 // sentence ends may flush short ("Done."); clause cuts below softChars sound

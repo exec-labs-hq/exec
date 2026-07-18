@@ -124,17 +124,17 @@ export function Wizard(): React.JSX.Element {
  * the row can never drift from the number of panels. */
 function Dots({ step }: { step: number }): React.JSX.Element {
   // 7px dots; the active one brightens to agent periwinkle and grows slightly,
-  // riding --dur-fade so the hop honors reduced-motion. transition-[opacity,scale]:
+  // riding --duration-fast so the hop honors reduced-motion. transition-[opacity,scale]:
   // Tailwind v4 scale-* sets the standalone `scale` property, so it must be
   // named here or the grow/shrink snaps while only opacity animates.
-  const dot = 'size-[7px] rounded-full transition-[opacity,scale] duration-(--dur-fade) ease-resize';
+  const dot = 'size-[7px] rounded-full transition-[opacity,scale] duration-(--duration-fast) ease-standard';
   return (
     <div className="flex gap-2" aria-label="Setup progress">
       {Array.from({ length: STEP_COUNT }, (_, i) => (
         <span
           key={i}
           className={`${dot} ${
-            i === step ? 'bg-accent-agent opacity-100 scale-115' : 'bg-text-dim opacity-35 scale-90'
+            i === step ? 'bg-agent opacity-100 scale-115' : 'bg-text-dim opacity-35 scale-90'
           }`}
         />
       ))}

@@ -1,15 +1,13 @@
 /**
- * Narration layer — the research core (PRD §6.3; TS UI guide §5.6).
+ * Narration layer — replay/eval narration utilities.
  *
- * Transforms canonical events → spoken-thought text, in real time, faithfully.
- * Groups the event stream into *logical steps* and emits one short spoken line
- * per step as events arrive, so narration overlaps the agent's work and kills
- * dead air.
+ * Transforms canonical events → faithful spoken-thought text for demo/replay and
+ * NarrateBench-style evaluation. Live sessions no longer attach this to the
+ * EventBus as a speech source; Live Host + WorkerEventArbiter own live speech.
  *
  * Two engines share the same lifecycle:
- * - TemplateNarrator — deterministic, rule-based (a benchmark baseline, §10.3;
- *   also the offline/no-API fallback).
- * - LLM narrators    — Haiku/gpt-4o-mini prompt-based narration (the v0 product).
+ * - TemplateNarrator — deterministic, rule-based benchmark baseline.
+ * - LLM narrators    — prompt-based replay/eval narration.
  *
  * Both run the faithfulness checker on every emitted line.
  */
@@ -18,7 +16,7 @@ import type { CanonicalEvent } from './events.js';
 import type { Verbosity, NarrationProvider } from '../config.js';
 import type { NarrationTurn } from './traceLogger.js';
 import { FaithfulnessChecker } from './faithfulness.js';
-import { SYSTEM, buildUserPrompt } from './prompts.js';
+import { NARRATION_SYSTEM_PROMPT, buildNarrationUserPrompt } from '../prompts/index.js';
 import { AsyncQueue } from './asyncQueue.js';
 import { createRequire } from 'node:module';
 
@@ -223,7 +221,10 @@ abstract class LLMNarrator extends NarrationEngine {
   async narrate(stepText: string, prior: string[]): Promise<string | null> {
     if (this.client === null) return this.fallback.narrate(stepText, prior);
     try {
-      const out = await this.complete(SYSTEM, buildUserPrompt(stepText, prior, this.verbosity));
+      const out = await this.complete(
+        NARRATION_SYSTEM_PROMPT,
+        buildNarrationUserPrompt(stepText, prior, this.verbosity),
+      );
       return (out ?? '').trim() || null;
     } catch {
       return this.fallback.narrate(stepText, prior);

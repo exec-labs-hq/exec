@@ -14,11 +14,7 @@
 import type { MemoryClient } from './MemoryClient.js';
 import { validatePrefetch } from './prefetch.js';
 import type { MemoryScope, MemorySearchHit } from './types.js';
-
-/** Hard char budget for the whole memory block appended to the system prompt
- * (feature spec "max hot-context block" bound). */
-const MAX_CONTEXT_BLOCK_CHARS = 1600;
-const MAX_SNIPPET_CHARS = 240;
+import { formatMemoryContextBlock } from '../prompts/index.js';
 
 export class ContextBuilder {
   constructor(private readonly memory: MemoryClient) {}
@@ -55,19 +51,5 @@ function dedupe(hits: MemorySearchHit[]): MemorySearchHit[] {
 }
 
 function formatMemoryBlock(hits: MemorySearchHit[]): string {
-  const lines: string[] = ['Relevant local memory (call memory.search/memory.open for more):'];
-  let budget = MAX_CONTEXT_BLOCK_CHARS - lines[0].length;
-  for (const hit of hits) {
-    const snippet = clip(hit.summary || hit.text, MAX_SNIPPET_CHARS);
-    const line = `- [${hit.kind}] ${snippet}`;
-    if (line.length > budget) break;
-    lines.push(line);
-    budget -= line.length;
-  }
-  return lines.length > 1 ? lines.join('\n') : '';
-}
-
-function clip(s: string, max: number): string {
-  const t = s.replace(/\s+/g, ' ').trim();
-  return t.length > max ? t.slice(0, max) + '…' : t;
+  return formatMemoryContextBlock(hits);
 }

@@ -1,26 +1,26 @@
 /**
- * WorkspaceSwitcher — the Claude-style segmented Work/Code control that sits at
- * the very top of the command-center rail and is the app's primary navigation.
- * Renders: two segments (Work / Code) with a single sliding "indicator" glass
- * pill that animates under the active segment.
- * Why: the redesign makes mode the top-level axis of the app (planning vs
- * execution); the switcher must read as premium and instantly legible, and the
- * indicator must GLIDE (never hard-cut) so switching feels native-macOS.
- * How it fits: Sidebar renders it; `mode` comes from HubApp state and `onChange`
- * flips it. The component holds no state — parent owns `mode` so the workspace
- * content region and the switcher stay in lockstep.
+ * WorkspaceSwitcher — the rail's compact Code/Work dropdown.
+ * It keeps the familiar single-value selector while presenting each mode with
+ * a short, useful description in a restrained menu inspired by modern IDEs.
+ * How it fits: Sidebar places it; HubApp owns the selected mode; this component
+ * owns only transient menu focus and sends the selected mode upstream.
  */
 import { Icon } from '@astryxdesign/core/Icon';
-import { CodeGlyph, WorkGlyph } from '../shared/icons.js';
+import { useEffect, useRef, useState } from 'react';
+import { CheckGlyph, ChevronDownGlyph } from '../shared/icons.js';
 
 /** The two workspace modes. Kept as a string union so HubApp can route on it. */
 export type WorkspaceMode = 'work' | 'code';
 
-/** Segment order + labels — index drives the indicator's translateX. Code is
- * first (the app opens into the execution/artifact surface). */
-const SEGMENTS: ReadonlyArray<readonly [WorkspaceMode, string, typeof WorkGlyph]> = [
-  ['code', 'Code', CodeGlyph],
-  ['work', 'Work', WorkGlyph],
+interface ModeOption {
+  mode: WorkspaceMode;
+  label: string;
+  description: string;
+}
+
+const OPTIONS: readonly ModeOption[] = [
+  { mode: 'work', label: 'Work', description: 'Plan, learn, and explore' },
+  { mode: 'code', label: 'Code', description: 'Build, debug, and ship' },
 ];
 
 export interface WorkspaceSwitcherProps {
@@ -28,66 +28,154 @@ export interface WorkspaceSwitcherProps {
   onChange: (mode: WorkspaceMode) => void;
 }
 
-/**
- * The segmented control. The track is one relative flex row; the indicator is
- * an absolutely-positioned half-width glass pill translated to the active
- * segment. Arrow keys move between segments (role=tablist) and the whole track
- * shares one focus-visible ring per segment button.
- */
+/** Small single-value selector with complete pointer and keyboard behavior. */
 export function WorkspaceSwitcher({ mode, onChange }: WorkspaceSwitcherProps): React.JSX.Element {
-  const activeIndex = SEGMENTS.findIndex(([m]) => m === mode);
+  const [isOpen, setIsOpen] = useState(false);
+  const [highlighted, setHighlighted] = useState<WorkspaceMode>(mode);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const optionRefs = useRef<Partial<Record<WorkspaceMode, HTMLButtonElement | null>>>({});
+  const current = OPTIONS.find((option) => option.mode === mode) ?? OPTIONS[0]!;
 
-  /** Left/Right arrows cycle the segments (tablist keyboard contract). */
-  const onKeyDown = (e: React.KeyboardEvent): void => {
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-    e.preventDefault();
-    const next = e.key === 'ArrowRight' ? 1 : -1;
-    const idx = (activeIndex + next + SEGMENTS.length) % SEGMENTS.length;
-    const seg = SEGMENTS[idx];
-    if (seg) onChange(seg[0]);
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const dismiss = (event: PointerEvent): void => {
+      if (!rootRef.current?.contains(event.target as Node)) setIsOpen(false);
+    };
+    document.addEventListener('pointerdown', dismiss, true);
+    return () => document.removeEventListener('pointerdown', dismiss, true);
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (isOpen) optionRefs.current[highlighted]?.focus();
+  }, [highlighted, isOpen]);
+
+  const openMenu = (initial = mode): void => {
+    setHighlighted(initial);
+    setIsOpen(true);
+  };
+
+  const closeMenu = (restoreFocus = false): void => {
+    setIsOpen(false);
+    if (restoreFocus) requestAnimationFrame(() => triggerRef.current?.focus());
+  };
+
+  const selectMode = (nextMode: WorkspaceMode): void => {
+    if (nextMode !== mode) onChange(nextMode);
+    closeMenu(true);
+  };
+
+  const moveHighlight = (direction: 1 | -1): void => {
+    const index = OPTIONS.findIndex((option) => option.mode === highlighted);
+    const next = OPTIONS[(index + direction + OPTIONS.length) % OPTIONS.length];
+    if (next) setHighlighted(next.mode);
+  };
+
+  const onTriggerKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>): void => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    event.preventDefault();
+    openMenu(event.key === 'ArrowDown' ? OPTIONS[0]!.mode : OPTIONS.at(-1)!.mode);
+  };
+
+  const onOptionKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>): void => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      moveHighlight(event.key === 'ArrowDown' ? 1 : -1);
+    } else if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault();
+      setHighlighted(event.key === 'Home' ? OPTIONS[0]!.mode : OPTIONS.at(-1)!.mode);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      closeMenu(true);
+    } else if (event.key === 'Tab') {
+      closeMenu();
+    }
   };
 
   return (
-    <div
-      role="tablist"
-      aria-label="Workspace mode"
-      onKeyDown={onKeyDown}
-      className="relative flex rounded-full border border-stroke bg-surface-raised p-[3px]"
-    >
-      {/* Sliding glass indicator: half the track minus the 3px padding on each
-          side; translateX by the active index. --ease-segment gives the gentle
-          overshoot so the swap is FELT; reduced-motion zeroes --dur-segment. */}
-      <span
-        aria-hidden="true"
+    <div ref={rootRef} className="relative z-40">
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={isOpen}
+        aria-controls="workspace-mode-options"
+        onClick={() => (isOpen ? closeMenu() : openMenu())}
+        onKeyDown={onTriggerKeyDown}
         className={
-          'pointer-events-none absolute inset-y-[3px] left-[3px] w-[calc(50%-3px)] rounded-full ' +
-          'bg-surface-raised-strong shadow-[0_1px_2px_rgba(0,0,0,0.25)] ' +
-          'border border-white/10 transition-transform duration-(--dur-segment) ease-segment'
+          'group flex h-10 w-full items-center gap-2 rounded-lg border px-3 text-left outline-none ' +
+          'transition-[background-color,border-color,color] duration-(--duration-fast) ' +
+          'focus-visible:border-border-strong focus-visible:bg-muted/80 focus-visible:text-foreground ' +
+          (isOpen
+            ? 'border-border-strong bg-muted/80 text-foreground'
+            : 'border-transparent bg-muted/45 text-muted-foreground hover:border-border hover:bg-muted/70 hover:text-foreground')
         }
-        style={{ transform: `translateX(${activeIndex * 100}%)` }}
-      />
-      {SEGMENTS.map(([m, label, glyph]) => {
-        const active = m === mode;
-        return (
-          <button
-            key={m}
-            role="tab"
-            aria-selected={active}
-            tabIndex={active ? 0 : -1}
-            onClick={() => onChange(m)}
-            className={
-              'relative z-10 flex flex-1 cursor-pointer items-center justify-center gap-1.5 ' +
-              'rounded-full py-1 text-[12.5px] font-medium transition-colors duration-(--dur-fade) ' +
-              'outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ' +
-              'focus-visible:outline-accent-agent ' +
-              (active ? 'text-text-primary' : 'text-text-dim hover:text-text-primary')
-            }
-          >
-            <Icon icon={glyph} size="sm" color={active ? 'primary' : 'secondary'} />
-            {label}
-          </button>
-        );
-      })}
+      >
+        <span className="min-w-0 flex-1 truncate text-[15px] font-semibold tracking-[-0.015em] text-inherit">
+          {current.label}
+        </span>
+        <span
+          aria-hidden="true"
+          className={
+            'flex text-inherit opacity-0 transition-[transform,opacity] duration-(--duration-fast) ' +
+            (isOpen
+              ? 'rotate-180 opacity-100'
+              : 'group-hover:opacity-100 group-focus-visible:opacity-100')
+          }
+        >
+          <Icon icon={ChevronDownGlyph} size="xsm" />
+        </span>
+      </button>
+
+      {isOpen && (
+        <div
+          id="workspace-mode-options"
+          role="listbox"
+          aria-label="Workspace mode"
+          aria-activedescendant={`workspace-mode-${highlighted}`}
+          className={
+            'workspace-mode-menu absolute inset-x-0 top-[calc(100%+6px)] overflow-hidden rounded-lg ' +
+            'border border-border-strong bg-card/98 p-1 shadow-panel backdrop-blur-xl'
+          }
+        >
+          {OPTIONS.map((option) => {
+            const selected = option.mode === mode;
+            return (
+              <button
+                key={option.mode}
+                ref={(node) => { optionRefs.current[option.mode] = node; }}
+                id={`workspace-mode-${option.mode}`}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                tabIndex={highlighted === option.mode ? 0 : -1}
+                onPointerMove={() => setHighlighted(option.mode)}
+                onClick={() => selectMode(option.mode)}
+                onKeyDown={onOptionKeyDown}
+                className={
+                  'flex min-h-[52px] w-full items-center gap-3 rounded-md px-2.5 py-1.5 text-left outline-none ' +
+                  'transition-[background,color] duration-(--duration-fast) ' +
+                  (highlighted === option.mode
+                    ? 'bg-muted/65 text-foreground'
+                    : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground focus-visible:bg-muted/40 focus-visible:text-foreground')
+                }
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[13px] font-medium leading-5 text-inherit">
+                    {option.label}
+                  </span>
+                  <span className="block truncate text-[11.5px] leading-4 text-muted-foreground">
+                    {option.description}
+                  </span>
+                </span>
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center">
+                  {selected && <Icon icon={CheckGlyph} size="sm" color="primary" />}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

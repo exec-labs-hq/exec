@@ -87,6 +87,11 @@ pub enum HostToSidecar {
         /// The user's typed utterance, verbatim.
         text: String,
     },
+    /// Switch the brain model to a provider-compatible performance tier.
+    SetModelProfile {
+        /// One of `fast`, `balanced`, or `powerful`.
+        profile: String,
+    },
     /// Hub-only memory query. Kept separate from `send_text` so page loads and
     /// maintenance calls can never be interpreted as user prompts.
     MemorySearch {
@@ -308,6 +313,30 @@ pub struct PermissionView {
     pub action: String,
     /// The exact command/operation awaiting approval.
     pub command: String,
+    /// Owning background task, when this gate came from worker execution.
+    #[serde(default)]
+    pub task_id: Option<String>,
+    /// Kernel tool-call id this answer resolves, when known.
+    #[serde(default)]
+    pub tool_call_id: Option<String>,
+    /// Risk class from the approval policy.
+    #[serde(default)]
+    pub risk: Option<PermissionRisk>,
+}
+
+/// Risk class attached to a pending tool approval. Mirror of
+/// `PermissionView.risk` in `src/protocol/client.ts`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PermissionRisk {
+    /// Reversible/safe action.
+    Safe,
+    /// Reversible action.
+    Reversible,
+    /// Destructive action requiring confirmation.
+    Destructive,
+    /// Irreversible action requiring confirmation.
+    Irreversible,
 }
 
 /// One completed turn, compressed for the history strip. Mirror of
@@ -323,6 +352,346 @@ pub struct HistoryItem {
     pub actions: u32,
     /// One-line outcome summary.
     pub outcome: String,
+}
+
+/// Live-host lifecycle state. Mirror of `LiveHostView.state`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LiveHostState {
+    /// No active routing or worker context.
+    Idle,
+    /// The host is classifying the latest utterance.
+    Routing,
+    /// One or more background tasks are active.
+    Working,
+    /// The host is speaking.
+    Speaking,
+}
+
+/// Fast delegation mode from the Live Host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DelegationMode {
+    /// Keep the safe single-worker path.
+    SingleWorker,
+    /// Future worker-pool planning may split this task.
+    MultiWorkerCandidate,
+}
+
+/// Simple/complex classification projected to clients.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DelegationView {
+    /// Chosen delegation mode.
+    pub mode: DelegationMode,
+    /// Whether planner latency is expected.
+    pub planning_recommended: bool,
+    /// Classifier confidence.
+    pub confidence: f64,
+    /// Internal, compact reasons for diagnostics.
+    #[serde(default)]
+    pub reasons: Vec<String>,
+    /// Short host line explaining planner latency.
+    #[serde(default)]
+    pub latency_speech: Option<String>,
+}
+
+/// Live-host routing state projected to clients. Mirror of `LiveHostView`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveHostView {
+    /// Current host state.
+    pub state: LiveHostState,
+    /// Active task id, if any.
+    pub active_task_id: Option<String>,
+    /// Most recent host intent.
+    pub last_intent: Option<String>,
+    /// Most recent short spoken line.
+    pub last_spoken: Option<String>,
+    /// Fast simple/complex routing state, when present.
+    #[serde(default)]
+    pub delegation: Option<DelegationView>,
+}
+
+impl Default for LiveHostView {
+    fn default() -> Self {
+        Self {
+            state: LiveHostState::Idle,
+            active_task_id: None,
+            last_intent: None,
+            last_spoken: None,
+            delegation: None,
+        }
+    }
+}
+
+/// Background task lifecycle state. Mirror of `TaskView.state`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskState {
+    /// Waiting for a worker.
+    Queued,
+    /// Worker is active.
+    Running,
+    /// Worker is parked on approval.
+    WaitingForPermission,
+    /// Worker cannot continue without input/external state.
+    Blocked,
+    /// Worker finished successfully.
+    Completed,
+    /// User/system cancelled the task.
+    Cancelled,
+    /// Worker finished unsuccessfully.
+    Failed,
+}
+
+/// User-visible background task phase. Mirror of `TaskView.phase`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TaskPhase {
+    /// Waiting to start.
+    Queued,
+    /// Planning or reasoning.
+    Planning,
+    /// Reading/searching.
+    Reading,
+    /// Editing or executing changes.
+    Editing,
+    /// Running checks.
+    Testing,
+    /// Awaiting approval.
+    Permission,
+    /// Blocked.
+    Blocked,
+    /// Terminal state.
+    Done,
+}
+
+/// Source of one background task event. Mirror of `TaskEventView.source`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TaskEventSource {
+    /// Live Host originated the event.
+    Host,
+    /// Worker model/runner originated the event.
+    Worker,
+    /// Tool execution originated the event.
+    Tool,
+    /// Permission gate originated the event.
+    Permission,
+    /// System/runtime originated the event.
+    System,
+}
+
+/// Worker role used for model/tool routing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkerRole {
+    /// Planning worker.
+    Planner,
+    /// Research/reading worker.
+    Researcher,
+    /// Code-editing worker.
+    Coder,
+    /// Review worker.
+    Reviewer,
+    /// Verification worker.
+    Verifier,
+    /// Summarization worker.
+    Summarizer,
+}
+
+/// Worker tool policy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkerToolPolicy {
+    /// Read-only tools.
+    ReadOnly,
+    /// Write-capable tools.
+    Write,
+    /// Verification/check tools.
+    Verify,
+    /// No tools.
+    NoTools,
+}
+
+/// Model reasoning-effort label.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReasoningEffort {
+    /// Low reasoning budget.
+    Low,
+    /// Medium reasoning budget.
+    Medium,
+    /// High reasoning budget.
+    High,
+}
+
+/// Concrete model/provider assignment for a worker.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkerModelView {
+    /// Provider id.
+    pub provider: String,
+    /// Model id.
+    pub model: String,
+    /// Optional reasoning effort.
+    #[serde(default)]
+    pub reasoning_effort: Option<ReasoningEffort>,
+}
+
+/// One compact lifecycle event from a background task. Mirror of
+/// `TaskEventView`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskEventView {
+    /// Owning task id.
+    pub task_id: String,
+    /// Task lifecycle state at this event.
+    pub state: TaskState,
+    /// User-visible phase at this event.
+    pub phase: TaskPhase,
+    /// Compact event summary.
+    pub summary: String,
+    /// Unix timestamp in milliseconds from the TypeScript side.
+    pub ts: f64,
+    /// Optional compact detail.
+    #[serde(default)]
+    pub detail: Option<String>,
+    /// Optional event source.
+    #[serde(default)]
+    pub source: Option<TaskEventSource>,
+    /// Tool name when tool-related.
+    #[serde(default)]
+    pub tool_name: Option<String>,
+    /// Tool-call id when tool-related.
+    #[serde(default)]
+    pub tool_call_id: Option<String>,
+    /// Verification/check label when known.
+    #[serde(default)]
+    pub verification: Option<String>,
+    /// Risk label when known.
+    #[serde(default)]
+    pub risk: Option<String>,
+}
+
+/// One background worker task as clients see it. Mirror of `TaskView`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskView {
+    /// Stable task id.
+    pub id: String,
+    /// Short task title.
+    pub title: String,
+    /// Worker instruction.
+    pub instruction: String,
+    /// Provider/model label.
+    pub model: String,
+    /// Future worker role.
+    #[serde(default)]
+    pub worker_role: Option<WorkerRole>,
+    /// Concrete provider/model assignment.
+    #[serde(default)]
+    pub model_assignment: Option<WorkerModelView>,
+    /// Tool policy for this worker.
+    #[serde(default)]
+    pub tool_policy: Option<WorkerToolPolicy>,
+    /// Lifecycle state.
+    pub state: TaskState,
+    /// User-visible phase.
+    pub phase: TaskPhase,
+    /// Compact current summary.
+    pub summary: String,
+    /// Optional compact detail.
+    #[serde(default)]
+    pub detail: Option<String>,
+    /// Created timestamp in milliseconds from the TypeScript side.
+    pub created_at: f64,
+    /// Updated timestamp in milliseconds from the TypeScript side.
+    pub updated_at: f64,
+    /// Bounded recent event timeline.
+    #[serde(default)]
+    pub recent_events: Vec<TaskEventView>,
+}
+
+/// Durable session workspace metadata, when git isolation exists.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionWorkspaceView {
+    /// Session id.
+    pub session_id: String,
+    /// Repository root.
+    pub repo_root: String,
+    /// Base branch.
+    pub base_branch: String,
+    /// User-visible session branch.
+    pub session_branch: String,
+    /// Session worktree path, hidden from primary UI.
+    #[serde(default)]
+    pub session_worktree_path: Option<String>,
+}
+
+/// Merge/recovery lifecycle state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MergeState {
+    /// Nothing merging.
+    Idle,
+    /// Applying worker changes.
+    Merging,
+    /// AI-owned conflict recovery.
+    Recovering,
+    /// Merge cannot continue.
+    Blocked,
+    /// Merge complete.
+    Done,
+}
+
+/// Merge/recovery state shown in product language.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MergeView {
+    /// Current merge state.
+    pub state: MergeState,
+    /// Active worker id, if any.
+    pub active_worker_id: Option<String>,
+    /// Compact status.
+    pub summary: Option<String>,
+    /// Whether the user must do anything.
+    pub user_action_required: bool,
+}
+
+impl Default for MergeView {
+    fn default() -> Self {
+        Self {
+            state: MergeState::Idle,
+            active_worker_id: None,
+            summary: None,
+            user_action_required: false,
+        }
+    }
+}
+
+/// Memory read/write activity summary.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryActivityView {
+    /// Most recent write label.
+    pub last_write: Option<String>,
+    /// Most recent read label.
+    pub last_read: Option<String>,
+    /// Number of notes used in the current context.
+    pub used_notes: u32,
+}
+
+impl Default for MemoryActivityView {
+    fn default() -> Self {
+        Self {
+            last_write: None,
+            last_read: None,
+            used_notes: 0,
+        }
+    }
 }
 
 /// Kind of one finalized transcript row. Mirror of `TranscriptKind`.
@@ -379,6 +748,21 @@ pub struct Snapshot {
     pub history: Vec<HistoryItem>,
     /// Full scrollable conversation: user, vox, tools, errors.
     pub transcript: Vec<TranscriptItem>,
+    /// Real-time host routing state for live/background work.
+    #[serde(default)]
+    pub live_host: LiveHostView,
+    /// Background worker tasks tracked independently from voice turns.
+    #[serde(default)]
+    pub tasks: Vec<TaskView>,
+    /// Optional git/session isolation state.
+    #[serde(default)]
+    pub session_workspace: Option<SessionWorkspaceView>,
+    /// Merge/recovery status.
+    #[serde(default)]
+    pub merge: MergeView,
+    /// Memory read/write status.
+    #[serde(default)]
+    pub memory_activity: MemoryActivityView,
     /// Pending approval, or null when none is open.
     pub permission: Option<PermissionView>,
     /// Last session-level error message, or null.

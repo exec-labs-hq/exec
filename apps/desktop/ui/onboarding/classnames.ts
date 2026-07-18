@@ -28,14 +28,14 @@ export const STEP_TITLE = 'm-0 font-display text-[26px] font-normal leading-tigh
 
 /** The one-line lead under a title; 46ch keeps it a comfortable measure, and
  * text-balance evens the wrap so no word gets orphaned onto its own line. */
-export const STEP_LEAD = 'm-0 max-w-[46ch] text-balance text-text-dim type-caption';
+export const STEP_LEAD = 'm-0 max-w-[46ch] text-balance text-muted-foreground type-caption';
 
 /** Interactive "stage" card (the two tutorials): a fixed-width glass panel so
  * the keycaps / waveform / conversation panel sit in a stable frame that never
  * reflows as text streams. Wider than the other steps to give the transcript a
  * comfortable measure. */
 export const CARD =
-  'flex w-full max-w-[480px] flex-col items-center gap-4 rounded-card border border-stroke ' +
+  'flex w-full max-w-[480px] flex-col items-center gap-4 rounded-card border border-border ' +
   'p-6 text-center shadow-panel';
 
 /** The conversation panel inside a tutorial card: an inset, fixed-height,
@@ -44,32 +44,32 @@ export const CARD =
  * read as deliberate. Fixed height range → the card never grows as text streams. */
 export const CONVO_PANEL =
   'w-full flex flex-col gap-2 min-h-[96px] max-h-[180px] overflow-y-auto ' +
-  'rounded-xl border border-stroke bg-black/10 p-3 text-left';
+  'rounded-xl border border-border bg-black/10 p-3 text-left';
 
 /** One chat bubble. `BUBBLE_USER` (right, periwinkle tint) = what you said;
  * `BUBBLE_VOX` (left, neutral surface) = Vox's reply. Full strings, no interp. */
-const BUBBLE = 'max-w-[82%] rounded-2xl px-3 py-1.5 type-caption leading-snug text-text-primary';
-export const BUBBLE_USER = `${BUBBLE} bg-accent-agent/15 rounded-br-md`;
-export const BUBBLE_VOX = `${BUBBLE} border border-stroke bg-white/5 rounded-bl-md`;
+const BUBBLE = 'max-w-[82%] rounded-2xl px-3 py-1.5 type-caption leading-snug text-foreground';
+export const BUBBLE_USER = `${BUBBLE} bg-agent/15 rounded-br-md`;
+export const BUBBLE_VOX = `${BUBBLE} border border-border bg-white/5 rounded-bl-md`;
 
 /** Empty-state hint filling the conversation panel before the first utterance. */
 export const CONVO_HINT =
-  'flex flex-1 items-center justify-center text-center type-caption text-text-dim';
+  'flex flex-1 items-center justify-center text-center type-caption text-muted-foreground';
 
 /** Inline keycap — mono face at 0.9em inside a hairline 6px chip (used in prose;
  * the big lit keycaps in the tutorials are the KeyCue component). */
-export const KBD = 'rounded-md border border-stroke px-1.5 py-px font-mono text-[0.9em]';
+export const KBD = 'rounded-md border border-border px-1.5 py-px font-mono text-[0.9em]';
 
 /**
  * Capsule button — same silhouette family as the pill (border-radius ≈ full).
- * Hover dims, disabled dims harder; both ride --dur-fade so reduced-motion
+ * Hover dims, disabled dims harder; both ride --duration-fast so reduced-motion
  * zeroes them with everything else.
  */
 export const BTN =
-  'cursor-pointer appearance-none rounded-full border border-stroke bg-transparent ' +
-  'px-4 py-[7px] text-text-primary transition-opacity duration-(--dur-fade) ease-resize ' +
+  'cursor-pointer appearance-none rounded-full border border-border bg-transparent ' +
+  'px-4 py-[7px] text-foreground transition-opacity duration-(--duration-fast) ease-standard ' +
   'hover:opacity-85 disabled:cursor-default disabled:opacity-30';
 
 /** Accent variant for the single "Finish setup" CTA — periwinkle border+text
  * because finishing hands the floor to the agent. */
-export const BTN_PRIMARY = `${BTN} border-accent-agent text-accent-agent`;
+export const BTN_PRIMARY = `${BTN} border-agent text-agent`;

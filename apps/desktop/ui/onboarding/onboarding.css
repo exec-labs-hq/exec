@@ -1,8 +1,8 @@
 /*
  * onboarding.css — what Tailwind utilities can't express for the first-run wizard.
  * Why: the wizard's layout/spacing/color/typography moved to utility classes in
- * Wizard.tsx + steps/*.tsx (shared strings in classnames.ts, tokens via
- * ui/styles/tailwind.css); this file keeps only page-shell element rules,
+ * Wizard.tsx + steps/*.tsx (shared strings in classnames.ts, tokens via the
+ * canonical ui/styles/index.css); this file keeps only page-shell rules,
  * @keyframes, and pseudo-element tricks — everything portable was deleted with
  * its utility replacement in the same change.
  * How it fits: linked by index.html; stepClass() (classnames.ts) applies
@@ -17,9 +17,9 @@ body {
   margin: 0;
   height: 100%;
   overflow: hidden;
-  background: var(--surface-tint);
-  font-family: var(--font-ui);
-  color: var(--text-primary);
+  background: var(--background);
+  font-family: var(--font-sans-family);
+  color: var(--foreground);
 }
 
 /* #root must carry the full window height or <main className="h-full"> collapses
@@ -36,7 +36,7 @@ body {
    (report §10). */
 
 .step-in {
-  animation: step-in var(--dur-fade) var(--ease-resize) both;
+  animation: step-in var(--duration-fast) var(--motion-ease-standard) both;
 }
 @keyframes step-in {
   from {

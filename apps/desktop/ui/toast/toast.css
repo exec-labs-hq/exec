@@ -9,7 +9,7 @@
  * per payload) → this file adds the base chrome and the `toast-in` slide.
  */
 
-/* --- window shell (elements outside React; vars come from tokens.css) --------- */
+/* --- window shell (outside React; values come from styles/index.css) ---------- */
 
 html,
 body {
@@ -19,8 +19,8 @@ body {
 }
 
 body {
-  font-family: var(--font-ui);
-  color: var(--text-primary);
+  font-family: var(--font-sans-family);
+  color: var(--foreground);
   padding: 8px; /* breathing room so --shadow-panel never clips at the window edge */
 }
 
@@ -29,7 +29,7 @@ body {
    Slide-in 6 px + fade, transform/opacity only (WKWebView-safe, report §10). */
 
 .toast {
-  animation: toast-in var(--dur-wake) var(--ease-wake) both;
+  animation: toast-in var(--duration-wake) var(--motion-ease-emphasized) both;
 }
 
 @keyframes toast-in {

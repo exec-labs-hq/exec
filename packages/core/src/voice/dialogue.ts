@@ -21,6 +21,8 @@ import { EngineFlushedError, type EngineEvent, type EngineInfo } from '../audio/
 import type { STTConnector } from './stt/STTConnector.js';
 import type { TTSConnector } from './tts/TTSConnector.js';
 
+const HANDSFREE_OPEN_SPEECH_TURN_END_MAX_WAIT_MS = 700;
+
 // --- seams -------------------------------------------------------------------
 
 /**
@@ -61,6 +63,8 @@ export interface DialogueSession {
   setError(message: string): void;
   /** Dispatch one finalized utterance into the agent loop. */
   runTurn(text: string): Promise<void>;
+  /** Route one finalized utterance through the live-host layer. */
+  handleLiveUtterance(text: string): Promise<void>;
   /** Barge-in: epoch++ + kernel abort + speech cancelAll inside the session. */
   interrupt(said?: string): Promise<void>;
   /** Current UI state — read to avoid clobbering an error state. */
@@ -113,6 +117,10 @@ export interface DialogueOptions {
    * enough to open capture but was mostly silence/noise by turn_end.
    * Default 0.15. */
   handsfreeVoicedRatioFloor?: number;
+  /** Delay before accepting a handsfree turn_end. Native smart-turn can fire
+   * too eagerly on partial phrases; this small debounce keeps capture open
+   * long enough to catch the rest of the sentence. Default 400 ms. */
+  handsfreeTurnEndDebounceMs?: number;
   /** Best-effort hook for every non-final STT partial (feature spec T10 "Add
    * safe voice prefetch"). Called with the SAME text as `orch.setPartial` —
    * this controller does no gating/memory work itself, it only forwards; the
@@ -171,6 +179,7 @@ export class DialogueController {
   private readonly playbackBargeInMinRms: number;
   private readonly playbackBargeInMaxEchoCorrelation: number;
   private readonly handsfreeVoicedRatioFloor: number;
+  private readonly handsfreeTurnEndDebounceMs: number;
 
   /** Input policy flag: handsfree lets engine events open/close capture. */
   private handsfree = false;
@@ -188,6 +197,8 @@ export class DialogueController {
   private utteranceId = 0;
   private bargeTimer: NodeJS.Timeout | null = null;
   private playbackBarge: PlaybackBargeCandidate | null = null;
+  private pendingTurnEndTimer: NodeJS.Timeout | null = null;
+  private pendingTurnEndStartedAt: number | null = null;
   private audioUp = false;
   private startupError: string | null = null;
   private stopped = false;
@@ -224,6 +235,7 @@ export class DialogueController {
     this.playbackBargeInMinRms = options.playbackBargeInMinRms ?? 0.03;
     this.playbackBargeInMaxEchoCorrelation = options.playbackBargeInMaxEchoCorrelation ?? 0.65;
     this.handsfreeVoicedRatioFloor = options.handsfreeVoicedRatioFloor ?? 0.15;
+    this.handsfreeTurnEndDebounceMs = options.handsfreeTurnEndDebounceMs ?? 400;
     this.onPartialTranscript = options.onPartialTranscript;
     // Registered before start(): frames/events must never race the handshake.
     this.engine.onFrame((pcm) => this.handleFrame(pcm));
@@ -259,6 +271,7 @@ export class DialogueController {
     this.stopped = true;
     this.disarmBargeIn();
     this.disarmPlaybackBargeIn();
+    this.disarmPendingTurnEnd();
     this.cancelCapture();
     this.handsfree = false;
     void this.engine.stop();
@@ -365,6 +378,7 @@ export class DialogueController {
     this.handsfree = false;
     this.disarmBargeIn();
     this.disarmPlaybackBargeIn();
+    this.disarmPendingTurnEnd();
     this.cancelCapture();
     this.orch.setPartial('');
     if (!this.orch.busy) this.orch.setState('idle');
@@ -393,6 +407,7 @@ export class DialogueController {
   private performBargeIn(seedFrames: readonly Buffer[]): void {
     this.disarmBargeIn();
     this.disarmPlaybackBargeIn();
+    this.disarmPendingTurnEnd();
     this.engine.flush();
     this.cancelCapture();
     // interrupt() is async but acts synchronously (epoch++, aborts, state
@@ -451,13 +466,6 @@ export class DialogueController {
     }
   }
 
-  /** Voice-gated approval (§8.2): speak the confirmation question. VoxSession
-   * schedules this at `permission` priority; it rides the same play path so
-   * barge-in silences it like any other speech. */
-  async speakPermission(action: string, command: string): Promise<void> {
-    await this.speak(`I'm about to run a destructive ${action}: ${command}. Confirm?`);
-  }
-
   // --- engine events (perception → policy) ---------------------------------------
 
   private handleEngineEvent(ev: EngineEvent): void {
@@ -478,14 +486,18 @@ export class DialogueController {
         this.disarmPlaybackBargeIn();
         break;
       case 'turn_end':
-        if (this.handsfree && this.capturing) this.finalizeCapture();
+        if (this.handsfree && this.capturing) this.scheduleHandsfreeFinalize();
         break;
     }
   }
 
   private handleSpeechStart(ev: EngineEvent): void {
     // PTT ignores perception: taps are the only capture authority there.
-    if (!this.handsfree || this.capturing) return;
+    if (!this.handsfree) return;
+    if (this.capturing) {
+      this.disarmPendingTurnEnd();
+      return;
+    }
     if (this.speakingCount > 0) {
       // Speaker-mode guard: after AEC, leftover agent voice can still trip
       // VAD. Treat speech_start as a candidate and require sustained,
@@ -563,6 +575,47 @@ export class DialogueController {
       clearTimeout(this.bargeTimer);
       this.bargeTimer = null;
     }
+  }
+
+  private scheduleHandsfreeFinalize(): void {
+    if (this.pendingTurnEndTimer !== null) return;
+    this.pendingTurnEndStartedAt = performance.now();
+    this.pendingTurnEndTimer = setTimeout(
+      () => this.resolveHandsfreeFinalize(),
+      this.handsfreeTurnEndDebounceMs,
+    );
+  }
+
+  private resolveHandsfreeFinalize(): void {
+    this.pendingTurnEndTimer = null;
+    if (!this.handsfree || !this.capturing || this.stopped) {
+      this.pendingTurnEndStartedAt = null;
+      return;
+    }
+
+    const waitedMs =
+      this.pendingTurnEndStartedAt === null ? 0 : performance.now() - this.pendingTurnEndStartedAt;
+    if (
+      this.voicePresence?.openSpeechStartTs !== null &&
+      waitedMs < HANDSFREE_OPEN_SPEECH_TURN_END_MAX_WAIT_MS
+    ) {
+      this.pendingTurnEndTimer = setTimeout(
+        () => this.resolveHandsfreeFinalize(),
+        this.handsfreeTurnEndDebounceMs,
+      );
+      return;
+    }
+
+    this.pendingTurnEndStartedAt = null;
+    this.finalizeCapture();
+  }
+
+  private disarmPendingTurnEnd(): void {
+    if (this.pendingTurnEndTimer !== null) {
+      clearTimeout(this.pendingTurnEndTimer);
+      this.pendingTurnEndTimer = null;
+    }
+    this.pendingTurnEndStartedAt = null;
   }
 
   /** Update the open capture's voice-presence record from one perception
@@ -662,6 +715,7 @@ export class DialogueController {
    * and the UI settles straight back to idle/locked instead of 'thinking'. */
   private finalizeCapture(): void {
     if (!this.capturing) return;
+    this.disarmPendingTurnEnd();
     this.capturing = false;
     if (!this.voicePresencePasses()) {
       this.captureSerial += 1; // orphans the in-flight captureAndRun/STT result
@@ -689,6 +743,7 @@ export class DialogueController {
   /** Kill the capture without dispatching (barge-in, unlock, shutdown). */
   private cancelCapture(): void {
     this.captureSerial += 1; // orphans the in-flight captureAndRun
+    this.disarmPendingTurnEnd();
     this.captureQueue?.put(null); // lets the STT stream end instead of leaking
     this.captureQueue = null;
     this.capturing = false;
@@ -704,7 +759,7 @@ export class DialogueController {
     // Dispatch the turn normally — even in onboarding practice mode the agent
     // runs and replies. Practice only mutes voice (speak() no-op) and drops
     // tools (textOnly on the session), so the reply is text-only and inert.
-    if (text && !this.orch.busy) await this.orch.runTurn(text);
+    if (text) await this.orch.handleLiveUtterance(text);
     // Settle the UI unless a newer capture/barge-in took over or errored.
     if (
       serial === this.captureSerial &&

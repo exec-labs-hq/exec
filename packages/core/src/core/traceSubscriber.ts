@@ -1,9 +1,9 @@
 /**
  * TraceSubscriber — the trace logger as an EventBus subscriber (impl guide §2,
  * §9; build order step 4). Accumulates each turn's canonical events from the
- * bus; narration turns are fed in by the runner (they arrive asynchronously,
- * after the events). `flush()` writes one NarrateBench JSONL record — called by
- * the runner once narration has drained, so the record is complete.
+ * bus; replay/eval narration turns may be fed in by replay runners. Live speech
+ * lines are added by VoxSession through SpeechScheduler. `flush()` writes one
+ * NarrateBench JSONL record.
  */
 
 import type { CanonicalEvent } from './events.js';

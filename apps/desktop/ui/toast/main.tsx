@@ -5,9 +5,10 @@
  * → ipc.ts → Rust core.
  */
 // Tailwind utilities + @theme tokens; toast.css itself loads via index.html <link>.
-import '../styles/tailwind.css';
+import '../styles/index.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { AppTheme } from '../shared/AppTheme.js';
 import { Toast } from './Toast';
 
 const el = document.getElementById('root');
@@ -15,6 +16,8 @@ if (!el) throw new Error('toast: #root missing');
 
 createRoot(el).render(
   <StrictMode>
-    <Toast />
+    <AppTheme>
+      <Toast />
+    </AppTheme>
   </StrictMode>,
 );

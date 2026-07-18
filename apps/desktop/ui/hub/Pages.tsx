@@ -1,7 +1,7 @@
 /**
  * Static v1 hub pages — Skills / Voice & Audio / Tools & Perms / Settings /
- * Profile. All honest placeholders (week-1 spike): a display-serif title and a
- * TODO body, sharing one renderer so the five pages cannot drift in shape.
+ * Profile. All honest placeholders (week-1 spike): a primary-family title and
+ * a TODO body, sharing one renderer so the five pages cannot drift in shape.
  * Why: the sidebar needs real destinations now so navigation ships; content
  * lands page-by-page later. Tools & Perms is the one live bit: it renders the
  * OS-permission health rows from the latest perms:changed snapshot.
@@ -12,15 +12,13 @@
 import type { PermsChangedPayload } from '../shared/events.js';
 export { MemoryPage } from './MemoryPage.js';
 
-/** "Where the display font gets room to breathe" — the one place But Head
- * renders large (the pill caps at 22px). Exported so SessionView's title is
- * the same title; 28px/1.2 have no scale steps, hence the arbitrary values. */
+/** Shared primary-family title exported so SessionView cannot drift. */
 export const PAGE_TITLE = 'mt-3 mb-5 font-display text-[28px] leading-[1.2] font-normal';
 
 /** One dim TODO row — shared by the placeholder pages and PermsPage. */
-const TODO_LINE = 'type-caption my-1 text-text-dim';
+const TODO_LINE = 'type-caption my-1 text-muted-foreground';
 
-/** What a v1 page renders: title (But Head, 28px) + honest TODO lines. */
+/** What a v1 page renders: title plus honest TODO lines. */
 export interface PageSpec {
   title: string;
   /** Each line becomes one dim TODO row — what this page will do, truthfully. */
@@ -96,8 +94,8 @@ function PermRow({ label, ok }: { label: string; ok: boolean | null | undefined 
   const glyph = ok == null ? '…' : ok ? '✓' : '⚠';
   // Unknown dims the WHOLE row (glyph + label — nothing to report yet);
   // known states color only the glyph: green = granted, amber = fix needed.
-  const rowTint = ok == null ? ' text-text-dim' : '';
-  const glyphTint = ok == null ? '' : ok ? ' text-success' : ' text-accent-act';
+  const rowTint = ok == null ? ' text-muted-foreground' : '';
+  const glyphTint = ok == null ? '' : ok ? ' text-success' : ' text-act';
   return (
     // Concatenation, not a template literal: Tailwind's scanner drops a class
     // glued to `${` (gap-2.5/text-center would vanish from the build).

@@ -160,12 +160,12 @@ function MemoryRow({
         <button type="button" onClick={onSelect} className="min-w-0 flex-1 text-left">
           <div className="mb-1 flex flex-wrap items-center gap-1.5">
             <Badge variant={kindBadge(hit.kind) as never} label={kindLabel(hit.kind)} />
-            <span className="text-[11px] text-text-dim">{compactScope(hit)}</span>
-            <span className="text-[11px] text-text-dim">source {hit.source.kind}</span>
+            <span className="text-[11px] text-muted-foreground">{compactScope(hit)}</span>
+            <span className="text-[11px] text-muted-foreground">source {hit.source.kind}</span>
           </div>
-          <p className="line-clamp-2 text-sm leading-snug text-text">{title}</p>
+          <p className="line-clamp-2 text-sm leading-snug text-foreground">{title}</p>
           {hit.refs.length > 0 && (
-            <p className="mt-1 text-[11px] text-text-dim">{hit.refs.length} refs available</p>
+            <p className="mt-1 text-[11px] text-muted-foreground">{hit.refs.length} refs available</p>
           )}
         </button>
         <div className="flex shrink-0 items-center gap-1">
@@ -194,7 +194,7 @@ function MemoryRow({
       </div>
       {confirming && (
         <div className="mt-2 flex items-center justify-end gap-2 border-t border-border pt-2">
-          <span className="text-xs text-text-dim">Forget this memory?</span>
+          <span className="text-xs text-muted-foreground">Forget this memory?</span>
           <Button
             label="Cancel"
             onClick={() => setConfirming(false)}
@@ -253,8 +253,8 @@ function MemoryDetail({
       <Card>
       <div className="mb-3 flex items-start justify-between gap-3">
         <div>
-          <p className="text-[11px] font-medium uppercase tracking-wide text-text-dim">Memory</p>
-          <h2 className="mt-1 text-base font-medium leading-snug text-text">{hit.summary || hit.text}</h2>
+          <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Memory</p>
+          <h2 className="mt-1 text-base font-medium leading-snug text-foreground">{hit.summary || hit.text}</h2>
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <IconButton
@@ -282,7 +282,7 @@ function MemoryDetail({
       </MetadataList>
 
       <section className="mt-4">
-        <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-text-dim">
+        <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
           Summary
         </p>
         {editing ? (
@@ -290,7 +290,7 @@ function MemoryDetail({
             <textarea
               value={editText}
               onChange={(event) => onEditText(event.target.value)}
-              className="min-h-[120px] w-full resize-y rounded-md border border-border bg-surface px-3 py-2 text-sm leading-relaxed text-text outline-none focus:border-accent"
+              className="min-h-[120px] w-full resize-y rounded-md border border-border bg-surface px-3 py-2 text-sm leading-relaxed text-foreground outline-none focus:border-accent"
             />
             <div className="flex justify-end gap-2">
               <Button label="Cancel" size="sm" variant="ghost" onClick={onCancelEdit} />
@@ -304,7 +304,7 @@ function MemoryDetail({
             </div>
           </div>
         ) : (
-          <p className="text-sm leading-relaxed text-text">{hit.text}</p>
+          <p className="text-sm leading-relaxed text-foreground">{hit.text}</p>
         )}
       </section>
 
@@ -328,7 +328,7 @@ function MemoryDetail({
       )}
 
       <section className="mt-4">
-        <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-text-dim">
+        <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
           Trace refs
         </p>
         {hit.refs.length > 0 ? (
@@ -336,32 +336,32 @@ function MemoryDetail({
             {hit.refs.map((ref) => (
               <li key={ref} className="flex items-center gap-2 rounded border border-border px-2 py-1.5">
                 <Icon icon={OpenRefGlyph} size="sm" />
-                <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-text">{ref}</span>
+                <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-foreground">{ref}</span>
               </li>
             ))}
           </ul>
         ) : (
-          <p className="text-xs text-text-dim">No trace refs attached.</p>
+          <p className="text-xs text-muted-foreground">No trace refs attached.</p>
         )}
       </section>
 
       {Object.keys(hit.provenance).length > 0 && (
         <section className="mt-4">
-          <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-text-dim">
+          <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
             Provenance
           </p>
           <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 text-[11px]">
             {Object.entries(hit.provenance).map(([key, value]) => (
               <Fragment key={key}>
-                <dt className="font-mono text-text-dim">{key}</dt>
-                <dd className="truncate text-text">{value}</dd>
+                <dt className="font-mono text-muted-foreground">{key}</dt>
+                <dd className="truncate text-foreground">{value}</dd>
               </Fragment>
             ))}
           </dl>
         </section>
       )}
 
-      <p className="mt-4 select-all font-mono text-[10px] text-text-dim/70">{hit.id}</p>
+      <p className="mt-4 select-all font-mono text-[10px] text-muted-foreground/70">{hit.id}</p>
       </Card>
     </aside>
   );
@@ -375,8 +375,8 @@ interface StatsCardProps {
 function StatsCard({ label, value }: StatsCardProps): React.JSX.Element {
   return (
     <Card className="px-3 py-2">
-      <p className="text-[11px] text-text-dim">{label}</p>
-      <p className="mt-0.5 font-mono text-sm text-text">{value}</p>
+      <p className="text-[11px] text-muted-foreground">{label}</p>
+      <p className="mt-0.5 font-mono text-sm text-foreground">{value}</p>
     </Card>
   );
 }
@@ -532,15 +532,15 @@ export function MemoryPage(): React.JSX.Element {
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="font-display text-[28px] font-normal leading-[1.2]">Memory</h1>
-          <p className="mt-1 text-sm text-text-dim">
+          <p className="mt-1 text-sm text-muted-foreground">
             Review, search, and remove what Vox remembers locally.
           </p>
         </div>
         <Card className="flex items-center gap-2 px-3 py-2">
           <Icon icon={status === 'ready' ? ShieldGlyph : DatabaseGlyph} size="sm" />
           <div>
-            <p className="text-xs text-text">{statusCopy(status)}</p>
-            <p className="text-[11px] text-text-dim">Local only</p>
+            <p className="text-xs text-foreground">{statusCopy(status)}</p>
+            <p className="text-[11px] text-muted-foreground">Local only</p>
           </div>
         </Card>
         <Button
@@ -682,7 +682,7 @@ export function MemoryPage(): React.JSX.Element {
         />
       </section>
 
-      <footer className="flex flex-wrap gap-x-4 gap-y-1 border-t border-border pt-3 font-mono text-[11px] text-text-dim">
+      <footer className="flex flex-wrap gap-x-4 gap-y-1 border-t border-border pt-3 font-mono text-[11px] text-muted-foreground">
         <span>{stats.edgeCount} edges</span>
         <span>snapshot {formatBytes(stats.snapshotBytes)}</span>
         <span>{stats.codeIndexWorkspaces} code indexes</span>

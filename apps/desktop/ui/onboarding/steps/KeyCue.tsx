@@ -26,12 +26,12 @@ export interface Cap {
 
 // Lit style spelled out in full (Tailwind only emits classes it can see in
 // source). Primary accent = periwinkle, the same for both tutorials.
-const LIT = 'border-accent-agent text-accent-agent bg-accent-agent/10 scale-105';
+const LIT = 'border-agent text-agent bg-agent/10 scale-105';
 
 /**
  * A row of keycaps for one gesture. Each cap lights when `held[cap.key]` is
  * true, so the hands-free chord fills in one key at a time. Smaller than a
- * physical key; the scale bump + color transition ride --dur-fade so they honor
+ * physical key; the scale bump + color transition ride --duration-fast so they honor
  * reduced-motion, and `scale` is named in the transition because Tailwind v4
  * sets the standalone `scale` property (not `transform`).
  */
@@ -44,13 +44,13 @@ export function KeyCue({
 }): JSX.Element {
   const base =
     'flex items-center gap-1.5 rounded-lg border px-2 py-1 font-mono text-xs ' +
-    'transition-[color,border-color,background-color,scale] duration-(--dur-fade) ease-resize ';
+    'transition-[color,border-color,background-color,scale] duration-(--duration-fast) ease-standard ';
   return (
     <div className="flex items-center gap-2" aria-hidden="true">
       {combo.map((c, i) => (
         <Fragment key={c.label}>
-          {i > 0 && <span className="text-text-dim">+</span>}
-          <kbd className={base + (held[c.key] ? LIT : 'border-stroke text-text-primary')}>
+          {i > 0 && <span className="text-muted-foreground">+</span>}
+          <kbd className={base + (held[c.key] ? LIT : 'border-border text-foreground')}>
             <span className="text-[1.15em] leading-none">{c.symbol}</span>
             {c.label}
           </kbd>

@@ -39,7 +39,7 @@ function theme(): Theme {
 /**
  * Push the current theme into one frame's <html data-theme>. Same-origin, so we
  * can touch the frame's document directly; 'auto' removes the attribute so the
- * app falls back to the OS (its tokens.css prefers-color-scheme block).
+ * app falls back to the canonical index.css theme contract.
  */
 function applyThemeToFrame(frame: HTMLIFrameElement): void {
   const doc = frame.contentDocument;

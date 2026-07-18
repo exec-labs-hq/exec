@@ -4,9 +4,10 @@
  * registries. Fires hooks at lifecycle points; the approval policy is just one
  * built-in PreToolUse hook.
  *
- * The kernel emits CanonicalEvents on its EventBus; narration, UI, and the
- * trace logger subscribe. Tool confirmation is delegated to an injected
- * `confirm` seam (wired by the voice/UI layer to a spoken yes/no).
+ * The kernel emits CanonicalEvents on its EventBus; trace logging, UI/task
+ * projection, and replay/eval narration can subscribe. Live speech is owned by
+ * the Live Host and SpeechScheduler. Tool confirmation is delegated to an
+ * injected `confirm` seam (wired by the voice/UI layer to a spoken yes/no).
  */
 
 import {
@@ -24,6 +25,7 @@ import {
   toolCall,
   toolResult,
 } from '../core/events.js';
+import type { Risk } from '../tools/Tool.js';
 import type { VoxConfig } from '../config.js';
 import { EventBus } from './EventBus.js';
 import { ContextManager } from './contextManager.js';
@@ -53,6 +55,7 @@ export interface ConfirmRequest {
   name: string;
   action: string;
   command: string;
+  risk: Risk;
 }
 export type Confirm = (req: ConfirmRequest) => Promise<boolean>;
 
@@ -69,6 +72,10 @@ export interface KernelOptions {
 export interface RunTurnOptions {
   signal?: AbortSignal;
   epoch?: number;
+  /** Extra metadata copied onto every event from this turn. Worker runners use
+   * this to associate kernel events with a background task without changing the
+   * canonical event schema. */
+  meta?: Record<string, unknown>;
   /** Text-only turn: advertise NO tools to the model so it can only reply in
    * prose — no tool_call, no execution loop, no side effects. Used by the
    * onboarding tutorials (voice muted upstream) so a practice utterance is
@@ -102,6 +109,7 @@ export class Kernel {
   private seq = new SeqCounter();
   private turnId = 0;
   private eventEpoch = 0;
+  private eventMeta: Record<string, unknown> = {};
 
   constructor(config: VoxConfig, opts: KernelOptions = {}) {
     this.sessionId = opts.sessionId ?? newSessionId();
@@ -156,7 +164,7 @@ export class Kernel {
       seq: this.seq.next(),
       brain: this.providerId,
       phase,
-      meta: { epoch: this.eventEpoch },
+      meta: { epoch: this.eventEpoch, ...this.eventMeta },
     });
   }
 
@@ -209,6 +217,7 @@ export class Kernel {
   async runTurn(userText: string, opts: RunTurnOptions = {}): Promise<void> {
     this.turnId += 1;
     this.eventEpoch = opts.epoch ?? this.eventEpoch;
+    this.eventMeta = opts.meta ?? {};
     const provider = this.providers.get(this.providerId);
     let pendingToolResults: { calls: ToolCall[]; resultBlocks: ContentBlock[] } | null = null;
     let lastAssistantText = '';
@@ -327,6 +336,8 @@ export class Kernel {
       }
       this.emit('error', errorPayload(err?.message ?? String(err), false), 'confirmed');
       this.emit('turn_end', {}, 'confirmed');
+    } finally {
+      this.eventMeta = {};
     }
   }
 
@@ -417,6 +428,7 @@ export class Kernel {
           name: effective.name,
           action: effective.name,
           command,
+          risk,
         }),
         signal,
       );

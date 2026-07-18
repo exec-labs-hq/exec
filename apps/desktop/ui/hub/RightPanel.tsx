@@ -39,11 +39,20 @@ function FileBadge({ badge }: { badge?: string }): React.JSX.Element {
 export interface RightPanelProps {
   files: FileNode[];
   repo: Repository | null;
+  activeFilePath?: string;
+  /** Open one file in the center workspace; folders remain tree-only rows. */
+  onOpenFile: (file: FileNode) => void;
   /** Called with a new panel width (px) while the left-edge handle is dragged. */
   onResizeWidth: (width: number) => void;
 }
 
-export function RightPanel({ files, repo, onResizeWidth }: RightPanelProps): React.JSX.Element {
+export function RightPanel({
+  files,
+  repo,
+  activeFilePath,
+  onOpenFile,
+  onResizeWidth,
+}: RightPanelProps): React.JSX.Element {
   const [tab, setTab] = useState<'all' | 'changes'>('all');
   const [bottom, setBottom] = useState<'setup' | 'run' | 'terminal'>('terminal');
   /** Bottom (Setup/Run/Terminal) panel height in px, drag-resizable. */
@@ -96,8 +105,8 @@ export function RightPanel({ files, repo, onResizeWidth }: RightPanelProps): Rea
     <button
       onClick={() => setTab(id)}
       className={
-        'rounded-md px-2.5 py-1 text-[12.5px] transition-colors duration-(--dur-fade) ' +
-        (tab === id ? 'bg-surface-raised-strong text-text-primary' : 'text-text-dim hover:text-text-primary')
+        'rounded-md px-2.5 py-1 text-[12.5px] transition-colors duration-(--duration-fast) ' +
+        (tab === id ? 'bg-accent text-foreground' : 'text-muted-foreground hover:text-foreground')
       }
     >
       {label}
@@ -108,8 +117,8 @@ export function RightPanel({ files, repo, onResizeWidth }: RightPanelProps): Rea
     <button
       onClick={() => setBottom(id)}
       className={
-        'px-1 py-0.5 text-[12.5px] transition-colors duration-(--dur-fade) ' +
-        (bottom === id ? 'text-text-primary' : 'text-text-dim hover:text-text-primary')
+        'px-1 py-0.5 text-[12.5px] transition-colors duration-(--duration-fast) ' +
+        (bottom === id ? 'text-foreground' : 'text-muted-foreground hover:text-foreground')
       }
     >
       {label}
@@ -119,7 +128,7 @@ export function RightPanel({ files, repo, onResizeWidth }: RightPanelProps): Rea
   return (
     <aside
       ref={asideRef}
-      className="relative flex min-h-0 flex-col border-l border-stroke bg-surface-panel"
+      className="relative flex min-h-0 flex-col border-l border-border bg-sidebar"
     >
       {/* Left-edge resize handle (drag to widen/narrow the whole panel). */}
       <div
@@ -127,17 +136,17 @@ export function RightPanel({ files, repo, onResizeWidth }: RightPanelProps): Rea
         aria-orientation="vertical"
         aria-label="Resize files panel"
         onPointerDown={startWidthDrag}
-        className="absolute -left-[3px] top-0 z-20 h-full w-1.5 cursor-col-resize hover:bg-accent-agent/40"
+        className="absolute -left-[3px] top-0 z-20 h-full w-1.5 cursor-col-resize after:absolute after:content-[''] after:inset-y-0 after:left-1/2 after:w-[3px] after:-translate-x-1/2 after:bg-transparent after:transition-colors hover:after:bg-text-primary/30"
       />
       {/* Files header */}
       <header className="flex items-center gap-1 px-3 py-2">
         <TabBtn id="all" label="All files" />
         <TabBtn id="changes" label="Changes" />
-        <div className="ml-auto flex items-center gap-1 text-text-dim">
-          <button className="rounded-md p-1 hover:bg-surface-raised" aria-label="Tree">
+        <div className="ml-auto flex items-center gap-1 text-muted-foreground">
+          <button className="rounded-md p-1 hover:bg-muted" aria-label="Tree">
             <Icon icon={PanelToggleGlyph} size="xsm" color="secondary" />
           </button>
-          <button className="rounded-md p-1 hover:bg-surface-raised" aria-label="Search files">
+          <button className="rounded-md p-1 hover:bg-muted" aria-label="Search files">
             <Icon icon={SearchRowGlyph} size="xsm" color="secondary" />
           </button>
         </div>
@@ -146,7 +155,7 @@ export function RightPanel({ files, repo, onResizeWidth }: RightPanelProps): Rea
       {/* File tree */}
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
         {files.length === 0 ? (
-          <p className="px-2 py-2 text-[13px] text-text-dim">
+          <p className="px-2 py-2 text-[13px] text-muted-foreground">
             {tab === 'all' ? 'Files appear here once a repo is connected.' : 'No changes yet.'}
           </p>
         ) : (
@@ -154,22 +163,29 @@ export function RightPanel({ files, repo, onResizeWidth }: RightPanelProps): Rea
             {folders.map((f) => (
               <div
                 key={f.name}
-                className="flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-[5px] text-[13px] text-text-primary hover:bg-surface-raised"
+                className="flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-[5px] text-[13px] text-foreground hover:bg-muted"
               >
                 <Icon icon={FolderGlyph} size="xsm" color="secondary" />
                 {f.name}
               </div>
             ))}
             {flat.map((f) => (
-              <div
-                key={f.name}
-                className="flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-[5px] text-[13px] text-text-primary hover:bg-surface-raised"
+              <button
+                type="button"
+                key={f.path}
+                onClick={() => onOpenFile(f)}
+                className={
+                  'flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2 py-[5px] text-left text-[13px] text-foreground ' +
+                  (activeFilePath === f.path
+                    ? 'bg-accent'
+                    : 'hover:bg-muted')
+                }
               >
                 <span className="flex w-4 justify-center">
                   <FileBadge badge={f.badge} />
                 </span>
                 {f.name}
-              </div>
+              </button>
             ))}
           </>
         )}
@@ -177,7 +193,7 @@ export function RightPanel({ files, repo, onResizeWidth }: RightPanelProps): Rea
 
       {/* Bottom: Setup / Run / Terminal — height drag-resizable via the top edge. */}
       <div
-        className="relative flex shrink-0 flex-col border-t border-stroke"
+        className="relative flex shrink-0 flex-col border-t border-border"
         style={{ height: bottomH }}
       >
         <div
@@ -185,7 +201,7 @@ export function RightPanel({ files, repo, onResizeWidth }: RightPanelProps): Rea
           aria-orientation="horizontal"
           aria-label="Resize terminal panel"
           onPointerDown={startBottomDrag}
-          className="absolute -top-[3px] left-0 z-20 h-1.5 w-full cursor-row-resize hover:bg-accent-agent/40"
+          className="absolute -top-[3px] left-0 z-20 h-1.5 w-full cursor-row-resize after:absolute after:content-[''] after:inset-x-0 after:top-1/2 after:h-[3px] after:-translate-y-1/2 after:bg-transparent after:transition-colors hover:after:bg-text-primary/30"
         />
         <div className="flex items-center gap-4 px-3 py-2">
           <BottomTab id="setup" label="Setup" />
@@ -194,16 +210,16 @@ export function RightPanel({ files, repo, onResizeWidth }: RightPanelProps): Rea
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3 font-mono text-[12px] leading-relaxed">
           {bottom === 'terminal' ? (
-            <div className="text-text-primary">
+            <div className="text-foreground">
               <span className="text-success">→</span>{' '}
-              <span className="text-accent-agent">{repo?.name ?? 'workspace'}</span>{' '}
-              <span className="text-text-dim">git:(</span>
-              <span className="text-accent-act">{branch}</span>
-              <span className="text-text-dim">)</span>{' '}
+              <span className="text-agent">{repo?.name ?? 'workspace'}</span>{' '}
+              <span className="text-muted-foreground">git:(</span>
+              <span className="text-act">{branch}</span>
+              <span className="text-muted-foreground">)</span>{' '}
               <span className="inline-block h-3.5 w-1.5 translate-y-0.5 bg-text-primary/70" />
             </div>
           ) : (
-            <div className="text-text-dim">{bottom === 'setup' ? 'No setup script configured.' : 'Nothing to run yet.'}</div>
+            <div className="text-muted-foreground">{bottom === 'setup' ? 'No setup script configured.' : 'Nothing to run yet.'}</div>
           )}
         </div>
       </div>

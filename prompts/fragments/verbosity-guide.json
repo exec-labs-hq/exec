@@ -1,0 +1,5 @@
+{
+  "terse": "One short clause. Only the single most important fact.",
+  "standard": "One crisp sentence. Confident, spoken, no preamble.",
+  "detailed": "One or two sentences; may include compressed reasoning."
+}

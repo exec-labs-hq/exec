@@ -176,6 +176,7 @@ fn main() {
             expand_session,
             collapse_to_pill,
             send_text,
+            set_model_profile,
             resize_for,
             complete_onboarding,
             open_permission,
@@ -854,6 +855,18 @@ fn apply_overlay_for_state(app: &AppHandle, snap: &AppState) {
     let Some(win) = app.get_webview_window("overlay") else {
         return; // window torn down at shutdown; nothing to pose
     };
+    // The focused Hub owns the voice surface. Showing the overlay even for one
+    // frame can steal macOS focus, emit docked=false, and make the in-Hub panel
+    // slide away before focus returns. Suppress the native overlay at source;
+    // a webview-level hidden attribute is too late to prevent focus theft.
+    let hub_focused = app
+        .get_webview_window("hub")
+        .and_then(|hub| hub.is_focused().ok())
+        .unwrap_or(false);
+    if hub_focused {
+        let _ = win.hide();
+        return;
+    }
     match snap.state {
         SessionState::Background => {
             OVERLAY_HIDE_GENERATION.fetch_add(1, Ordering::SeqCst);
@@ -948,14 +961,24 @@ fn hide_pill(app: &AppHandle) {
 
 fn show_pill_for_voice(app: &AppHandle, state: &str, reason: &str) {
     // Onboarding is its own surface: the tutorials draw their own waveform/keycaps,
-    // so the pill must never flash for a gesture performed inside the wizard. (The
-    // eager show here is separate from the state-pump path, which is guarded too.)
+    // so the pill must never flash for a gesture performed inside the wizard.
     if onboarding_is_visible(app) {
         return;
     }
     let Some(pill) = app.get_webview_window("overlay") else {
         return;
     };
+    // Hotkeys call this eager path before the sidecar broadcasts its next state.
+    // If Hub owns focus, showing the native overlay here steals focus before
+    // apply_overlay_for_state's guard can run and makes the docked panel slide.
+    let hub_focused = app
+        .get_webview_window("hub")
+        .and_then(|hub| hub.is_focused().ok())
+        .unwrap_or(false);
+    if hub_focused {
+        let _ = pill.hide();
+        return;
+    }
     OVERLAY_HIDE_GENERATION.fetch_add(1, Ordering::SeqCst);
     overlay::resize_overlay(&pill, state);
     if !pill.is_visible().unwrap_or(false) {
@@ -1273,6 +1296,22 @@ async fn send_text(
     };
     let _ = session_id; // single-session sidecar; see doc comment
     session.send_text(text).await;
+    Ok(())
+}
+
+/// Select a provider-safe model tier for subsequent turns.
+#[tauri::command(rename_all = "snake_case")]
+async fn set_model_profile(
+    slot: tauri::State<'_, Arc<BridgeSlot>>,
+    profile: String,
+) -> Result<(), String> {
+    if !matches!(profile.as_str(), "fast" | "balanced" | "powerful") {
+        return Err(format!("invalid model profile: {profile}"));
+    }
+    let Some(session) = slot.get("set_model_profile") else {
+        return Ok(());
+    };
+    session.set_model_profile(profile).await;
     Ok(())
 }
 
