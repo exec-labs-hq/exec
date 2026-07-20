@@ -37,6 +37,8 @@ export type Risk = 'low' | 'medium' | 'high';
 
 /** Every event the core emits, as `as const` literals so keys stay checkable. */
 export const EVENTS = {
+  /** Native account state changed; contains profile/status only, never credentials. */
+  authChanged: 'auth:changed',
   /** FSM transition; the only event windows are *required* to handle. */
   stateChanged: 'state:changed',
   /** Mic energy for the waveform, batched to 30 Hz so the webview never chokes. */
@@ -271,7 +273,25 @@ export type EmptyPayload = Record<string, never>;
 
 /** Event name → payload. `ipc.on()` uses this so a typo'd name or wrong handler
  * shape is a compile error instead of a silently-dead listener. */
+export interface PublicUser {
+  id: string;
+  email: string;
+  email_verified: boolean;
+  display_name: string;
+  given_name: string;
+  family_name: string;
+  avatar_url: string;
+  locale: string;
+}
+export interface AuthView {
+  phase: 'loading' | 'signed_out' | 'signing_in' | 'signed_in' | 'error';
+  reason: string;
+  user: PublicUser | null;
+  message: string | null;
+}
+
 export interface EventPayloadMap {
+  'auth:changed': AuthView;
   'state:changed': StateChangedPayload;
   'audio:level': AudioLevelPayload;
   'stt:partial': TranscriptPayload;

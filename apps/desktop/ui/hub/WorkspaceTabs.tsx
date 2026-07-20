@@ -109,7 +109,7 @@ export function WorkspaceTabs({
                   'hover:text-foreground focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-agent'
                 }
               >
-                <Icon icon={EndGlyph} size="xsm" color="secondary" />
+                <Icon icon={EndGlyph} size="xsm" color="inherit" />
               </button>
               {active && (
                 <span
@@ -130,7 +130,7 @@ export function WorkspaceTabs({
         }}
         className="ml-1 flex h-6 w-6 shrink-0 self-center items-center justify-center rounded-md text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-accent hover:text-foreground focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-agent"
       >
-        <Icon icon={NewGlyph} size="sm" color="secondary" />
+        <Icon icon={NewGlyph} size="sm" color="inherit" />
       </button>
     </div>
   );

@@ -42,6 +42,7 @@
 // Hide the console window on Windows release builds; harmless elsewhere.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod auth;
 mod context;
 // Modifier-only summon source: macOS right Option key.
 mod hotkey;
@@ -61,6 +62,7 @@ use serde::Serialize;
 use tauri::menu::{Menu, MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Listener, LogicalPosition, Manager, WindowEvent};
+use tauri_plugin_deep_link::DeepLinkExt;
 use tokio::sync::watch;
 
 use context::FocusedApp;
@@ -161,6 +163,7 @@ fn main() {
             None,
         ))
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_deep_link::init())
         .menu(build_app_menu)
         .on_menu_event(handle_app_menu_event)
         .invoke_handler(tauri::generate_handler![
@@ -190,7 +193,11 @@ fn main() {
             memory_delete,
             memory_pin,
             memory_forget,
-            memory_get_stats
+            memory_get_stats,
+            auth::get_auth_state,
+            auth::start_google_auth,
+            auth::logout,
+            auth::fetch_me
         ])
         .on_window_event(handle_window_event)
         .setup(setup_app)
@@ -212,8 +219,6 @@ fn main() {
                         }
                     }
                 }
-                #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
-                tauri::RunEvent::Opened { urls } => handle_opened_urls(app_handle, urls),
                 _ => {}
             }
         });
@@ -225,6 +230,10 @@ fn main() {
 /// commented inline; anything that can fail loudly should fail here, at boot,
 /// not mid-conversation.
 fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let deep_link_handle = app.handle().clone();
+    app.deep_link()
+        .on_open_url(move |event| handle_opened_urls(&deep_link_handle, event.urls()));
+
     // Start as accessory only for the short setup interval before the real
     // desktop window (Hub/onboarding) is shown. Showing that window switches
     // the app back to Regular so the Dock icon and native menu appear.
@@ -245,6 +254,41 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     //     boot task so a fast boot FAILURE has somewhere to record its error.
     let status = Arc::new(AppStatus::default());
     app.manage(status.clone());
+
+    // Native account authority: refresh credentials stay in the OS keychain;
+    // only safe AuthView values are emitted to webviews.
+    let api_base = option_env!("VOX_API_BASE_URL")
+        .unwrap_or("http://localhost:8080")
+        .to_string();
+    let device_id = auth::load_or_create_device_id(app.handle());
+    let auth_service = auth::AuthService::new(app.handle().clone(), api_base, device_id);
+    app.manage(auth_service.clone());
+    start_dev_auth_callback_listener(app.handle().clone())?;
+    let initial_auth_urls = app.deep_link().get_current()?;
+    let auth_route_handle = app.handle().clone();
+    app.listen("auth:changed", move |event| {
+        let signed_out = event.payload().contains("\"phase\":\"signed_out\"");
+        if !signed_out || !onboarding_marker_exists(&auth_route_handle) {
+            return;
+        }
+
+        // Manual logout stays in the window where it was requested. The Hub
+        // owns its signed-out React surface, so opening the dedicated auth
+        // window here would leave two competing screens visible.
+        if event.payload().contains("\"reason\":\"manual\"") {
+            if let Some(auth_window) = auth_route_handle.get_webview_window("auth") {
+                let _ = auth_window.hide();
+            }
+            if let Some(hub) = auth_route_handle.get_webview_window("hub") {
+                foreground_app_for_window(&auth_route_handle);
+                let _ = hub.show();
+                let _ = hub.set_focus();
+            }
+            return;
+        }
+
+        show_auth_window(&auth_route_handle);
+    });
 
     // 2. Peripheral vision: frontmost-app watcher. Keeping a receiver clone
     //    inside the hotkey closure (below) is what keeps the watcher alive.
@@ -291,6 +335,11 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                 );
                 let bridge = Arc::new(bridge);
                 boot_slot.fill(bridge.clone());
+                if let Some(auth) = handle.try_state::<Arc<auth::AuthService>>() {
+                    if let Ok((token, expires_at, generation)) = auth.ensure(120).await {
+                        bridge.update_auth(token, expires_at, generation);
+                    }
+                }
                 spawn_state_pump(handle, &bridge);
             }
             Err(e) => boot_failed(&handle, &e),
@@ -301,9 +350,23 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // 7. First run gets onboarding. After setup, normal launches show the Hub
     //    as the desktop app window; the pill remains a separate voice surface
     //    and appears only when summoned.
-    if !show_onboarding_on_first_run(app.handle()) {
-        show_hub_window(app.handle(), Some("live".to_string()), true);
-    }
+    let onboarding_shown = show_onboarding_on_first_run(app.handle());
+    let route_handle = app.handle().clone();
+    let route_auth = auth_service.clone();
+    tauri::async_runtime::spawn(async move {
+        route_auth.restore().await;
+        if let Some(urls) = initial_auth_urls {
+            handle_opened_urls(&route_handle, urls);
+        }
+        if !onboarding_shown {
+            if route_auth.is_signed_in() {
+                show_hub_window(&route_handle, Some("live".to_string()), true);
+            } else {
+                show_auth_window(&route_handle);
+            }
+        }
+        route_auth.maintain().await;
+    });
 
     Ok(())
 }
@@ -400,7 +463,7 @@ fn handle_app_menu_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
 }
 
 fn active_regular_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
-    ["hub", "onboarding"]
+    ["hub", "onboarding", "auth"]
         .iter()
         .filter_map(|label| app.get_webview_window(label))
         .find(|win| win.is_visible().unwrap_or(false))
@@ -417,7 +480,7 @@ fn foreground_app_for_window(_app: &AppHandle) {}
 
 #[cfg(target_os = "macos")]
 fn sync_activation_policy(app: &AppHandle) {
-    let regular_window_visible = ["hub", "onboarding"]
+    let regular_window_visible = ["hub", "onboarding", "auth"]
         .iter()
         .filter_map(|label| app.get_webview_window(label))
         .any(|win| win.is_visible().unwrap_or(false));
@@ -476,15 +539,29 @@ fn boot_failed(app: &AppHandle, cause: &str) {
 /// `complete_onboarding`; attempting to show the wizard must not count as
 /// completion, or an interrupted first launch leaves the app background-only
 /// forever.
+fn onboarding_marker_exists(app: &AppHandle) -> bool {
+    app.path()
+        .app_data_dir()
+        .map(|dir| dir.join("onboarded").exists())
+        .unwrap_or(false)
+}
+
 fn show_onboarding_on_first_run(app: &AppHandle) -> bool {
-    let Ok(dir) = app.path().app_data_dir() else {
-        return false; // no data dir (sandbox oddity): skip rather than nag every boot
-    };
-    let marker = dir.join("onboarded");
-    if marker.exists() {
+    if onboarding_marker_exists(app) {
         return false;
     }
     show_onboarding_window(app)
+}
+
+fn show_auth_window(app: &AppHandle) -> bool {
+    let Some(win) = app.get_webview_window("auth") else {
+        eprintln!("[auth] returning-user window missing");
+        return false;
+    };
+    foreground_app_for_window(app);
+    let _ = win.show();
+    let _ = win.set_focus();
+    true
 }
 
 fn show_onboarding_window(app: &AppHandle) -> bool {
@@ -498,47 +575,174 @@ fn show_onboarding_window(app: &AppHandle) -> bool {
     true
 }
 
-/// Receive custom URL opens such as `vox://auth/google/callback?...` from the
-/// system browser. The browser owns provider login; the app owns continuation,
-/// so this pushes the callback query into the already-open onboarding webview
-/// where sessionStorage still has the original OAuth state.
+/// Consume only the fixed one-time Vox login-code deep link. Provider codes,
+/// state, PKCE material, and tokens are never forwarded into a webview.
+const DEV_AUTH_CALLBACK_URL: &str = "http://127.0.0.1:47821/auth/complete";
+
+/// Receive the final one-time login code during `tauri dev` on macOS. A dev
+/// build is a raw executable rather than an installed app bundle, so macOS
+/// LaunchServices cannot route the production `vox://` scheme to it. Binding
+/// only the fixed loopback address preserves native credential ownership and
+/// keeps every OAuth/provider secret out of the webview.
+fn start_dev_auth_callback_listener(app: AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    if !cfg!(debug_assertions)
+        || std::env::var("VOX_APP_AUTH_CALLBACK_URL").as_deref() != Ok(DEV_AUTH_CALLBACK_URL)
+    {
+        return Ok(());
+    }
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:47821")?;
+    listener.set_nonblocking(true)?;
+
+    // `setup` runs on Tauri's main thread, outside Tokio's reactor. Convert the
+    // already-bound std listener only after entering Tauri's async runtime.
+    tauri::async_runtime::spawn(async move {
+        let Ok(listener) = tokio::net::TcpListener::from_std(listener) else {
+            eprintln!("[auth] could not initialize development callback listener");
+            return;
+        };
+        eprintln!("[auth] development callback listening on 127.0.0.1:47821");
+        loop {
+            let Ok((mut stream, _peer)) = listener.accept().await else {
+                continue;
+            };
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+                let mut request = [0_u8; 8192];
+                let read = stream.read(&mut request).await.unwrap_or(0);
+                let first_line = std::str::from_utf8(&request[..read])
+                    .ok()
+                    .and_then(|request| request.lines().next());
+                let target = first_line.and_then(|line| {
+                    let mut parts = line.split_whitespace();
+                    match (parts.next(), parts.next(), parts.next()) {
+                        (Some("GET"), Some(target), Some(_)) => Some(target),
+                        _ => None,
+                    }
+                });
+                let callback = target.and_then(dev_auth_callback_url);
+
+                let (status, body) = if let Some(callback) = callback {
+                    handle_opened_urls(&app, vec![callback]);
+                    (
+                        "200 OK",
+                        "<!doctype html><meta charset=utf-8><title>Signed in to Vox</title><style>body{font:16px system-ui;margin:0;display:grid;place-items:center;height:100vh;background:#faf8f4;color:#1b1917}main{text-align:center}p{color:#666}</style><main><h1>Signed in to Vox</h1><p>You can close this window and return to the app.</p></main><script>window.close()</script>",
+                    )
+                } else {
+                    (
+                        "400 Bad Request",
+                        "<!doctype html><meta charset=utf-8><title>Invalid sign-in callback</title><p>This sign-in callback is invalid.</p>",
+                    )
+                };
+                let response = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(response.as_bytes()).await;
+                let _ = stream.shutdown().await;
+            });
+        }
+    });
+    Ok(())
+}
+
+fn dev_auth_callback_url(target: &str) -> Option<tauri::Url> {
+    if !target.starts_with('/') {
+        return None;
+    }
+    let incoming = tauri::Url::parse(&format!("http://127.0.0.1:47821{target}")).ok()?;
+    if incoming.path() != "/auth/complete" || incoming.fragment().is_some() {
+        return None;
+    }
+    let mut callback = tauri::Url::parse("vox://auth/complete").ok()?;
+    callback.set_query(incoming.query());
+    auth::completion_code(&callback).ok()?;
+    Some(callback)
+}
+
+#[cfg(test)]
+mod dev_auth_callback_tests {
+    use super::dev_auth_callback_url;
+
+    #[test]
+    fn accepts_only_the_fixed_loopback_request_target() {
+        assert_eq!(
+            dev_auth_callback_url("/auth/complete?code=one-time-code")
+                .as_ref()
+                .map(tauri::Url::as_str),
+            Some("vox://auth/complete?code=one-time-code")
+        );
+        for invalid in [
+            "/wrong?code=x",
+            "/auth/complete",
+            "/auth/complete?code=x&code=y",
+            "https://attacker.example/auth/complete?code=x",
+        ] {
+            assert!(
+                dev_auth_callback_url(invalid).is_none(),
+                "accepted {invalid}"
+            );
+        }
+    }
+}
+
 fn handle_opened_urls(app: &AppHandle, urls: Vec<tauri::Url>) {
     for url in urls {
-        if url.scheme() != "vox" || url.host_str() != Some("auth") {
-            continue;
-        }
-        let Some(win) = app.get_webview_window("onboarding") else {
-            eprintln!("[auth] onboarding window missing; cannot receive callback");
+        let Some(service) = app.try_state::<Arc<auth::AuthService>>() else {
             continue;
         };
-
-        let provider = if url.path().contains("/github/") {
-            "github"
-        } else {
-            "google"
-        };
-        let mut query = url.query().unwrap_or("").to_string();
-        if !query.split('&').any(|part| part.starts_with("provider=")) {
-            if query.is_empty() {
-                query = format!("provider={provider}");
-            } else {
-                query = format!("provider={provider}&{query}");
+        let service = service.inner().clone();
+        let code = match auth::completion_code(&url) {
+            Ok(Some(code)) => code,
+            Ok(None) => {
+                eprintln!("[auth] provider sign-in did not complete");
+                service.fail_sign_in();
+                continue;
             }
-        }
-
-        match win.url() {
-            Ok(mut target) => {
-                target.set_path("/onboarding/");
-                target.set_query(Some(&query));
-                if let Err(err) = win.navigate(target) {
-                    eprintln!("[auth] failed to navigate onboarding callback: {err}");
+            Err(_) => {
+                eprintln!("[auth] rejected malformed completion link");
+                continue;
+            }
+        };
+        let exchange_app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if service.exchange(&code).await.is_err() {
+                eprintln!("[auth] login-code exchange failed");
+            } else {
+                eprintln!("[auth] login-code exchange completed");
+                // Returning-login navigation is native-owned so a delayed or
+                // missed webview event cannot strand a successfully signed-in
+                // user on the auth screen. First-run onboarding stays visible
+                // and advances through its normal safe-state subscription.
+                if onboarding_marker_exists(&exchange_app) {
+                    show_hub_window(&exchange_app, Some("live".to_string()), true);
+                    if let Some(auth_window) = exchange_app.get_webview_window("auth") {
+                        let _ = auth_window.hide();
+                    }
                 }
             }
-            Err(err) => eprintln!("[auth] failed to read onboarding url: {err}"),
+        });
+        // If authentication was started from the already-visible Hub (for
+        // example immediately after manual logout), keep the callback there.
+        // Showing `auth` as well would create a duplicate login window.
+        let hub_is_visible = app
+            .get_webview_window("hub")
+            .and_then(|window| window.is_visible().ok())
+            .unwrap_or(false);
+        let target = if !onboarding_marker_exists(app) {
+            "onboarding"
+        } else if hub_is_visible {
+            "hub"
+        } else {
+            "auth"
+        };
+        if let Some(win) = app.get_webview_window(target) {
+            foreground_app_for_window(app);
+            let _ = win.show();
+            let _ = win.set_focus();
         }
-        foreground_app_for_window(app);
-        let _ = win.show();
-        let _ = win.set_focus();
     }
 }
 

@@ -32,6 +32,14 @@ services:
       ENV: ${ENV:-development}
       ADDR: ${ADDR:-:8080}
       DATABASE_URL: ${DATABASE_URL:-postgres://vox:vox_dev_password@postgres:5432/vox_dev?sslmode=disable}
+      VOX_PUBLIC_URL: ${VOX_PUBLIC_URL:-http://localhost:8080}
+      VOX_APP_AUTH_CALLBACK_URL: ${VOX_APP_AUTH_CALLBACK_URL:-vox://auth/complete}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URL: ${GOOGLE_REDIRECT_URL:-http://localhost:8080/v1/auth/google/callback}
+      VOX_AUTH_JWT_SECRET: ${VOX_AUTH_JWT_SECRET:-}
+      VOX_AUTH_COOKIE_HASH_KEY: ${VOX_AUTH_COOKIE_HASH_KEY:-}
+      VOX_AUTH_COOKIE_BLOCK_KEY: ${VOX_AUTH_COOKIE_BLOCK_KEY:-}
     ports:
       - "${VOX_API_PORT:-8080}:8080"
 

@@ -76,11 +76,19 @@ The **desktop app** lives in `apps/desktop` and is driven from the root
 Makefile:
 
 ```bash
-make dev        # full stack: Tauri shell + Vite UI + TS core sidecar
+make dev        # env → ensure Postgres → migrations → API → Tauri/Vite/sidecar
 make run        # alias for make dev
+make api        # migrate, then run only the Go API
+make migrate    # apply pending forward database migrations
+make migrate-status  # inspect migration state
 make design     # browser UI studio — pill + hub populated, no Rust/sidecar
 make ui         # overlay pill alone, with a toolbar to drive every state
 ```
+
+`make dev` loads the root `.env` regardless of your current shell directory,
+idempotently starts the Postgres container, starts an API process owned by the
+command, waits for `/hello`, and stops that API when Tauri exits or you press
+Ctrl-C. Docker Desktop/the Docker daemon must already be running.
 
 Perception models (Silero VAD + Smart Turn v3, ~11 MB total) download to
 `~/.vox/models` automatically on the first voice run (from `packages/core`,
@@ -117,9 +125,10 @@ inference/user/session management instead of this file.
 | `VOX_SMART_TURN_SILENCE_MS` / `VOX_SMART_TURN_FALLBACK_MS` / `VOX_SMART_TURN_PRE_SPEECH_MS` | engine turn-detection tuning |
 | `VOX_ASCII` / `NO_COLOR` | force ASCII glyphs / disable color |
 | `VITE_DESKTOP_PERMISSION_BYPASS` | `1` enables the dev-only desktop permission bypass under Vite dev only |
-| `VITE_GOOGLE_CLIENT_ID` / `VITE_GOOGLE_REDIRECT_URI` | public Google web OAuth starter config for `/login/` |
-| `VITE_GITHUB_CLIENT_ID` / `VITE_GITHUB_REDIRECT_URI` | public GitHub web OAuth starter config for `/login/` |
-| `VITE_VOX_APP_AUTH_CALLBACK_URI` | desktop custom-scheme callback URI used by the standalone login page |
+| `VOX_API_BASE_URL` | non-secret API base URL compiled into the native desktop host |
+| `VOX_PUBLIC_URL` / `VOX_APP_AUTH_CALLBACK_URL` / `GOOGLE_REDIRECT_URL` | fixed server and desktop auth redirects; keep `VOX_APP_AUTH_CALLBACK_URL=vox://auth/complete` in `.env`—`make dev` safely overrides it with the native loopback receiver required by raw macOS dev executables |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | server-only Google OIDC credentials |
+| `VOX_AUTH_JWT_SECRET` / `VOX_AUTH_COOKIE_HASH_KEY` / `VOX_AUTH_COOKIE_BLOCK_KEY` | server-only signing/encryption secrets |
 | `ENV` / `ADDR` / `DATABASE_URL` | local Go API runtime config |
 | `VOX_API_PORT` / `VOX_API_PG_PORT` / `VOX_API_POSTGRES_*` | local Docker Compose API/Postgres config |
 

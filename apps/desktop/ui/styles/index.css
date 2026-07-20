@@ -1,3 +1,10 @@
+/* One cascade contract for both systems. Without this declaration, import
+   order makes Tailwind's base layer override Astryx component geometry
+   (padding, radii, surfaces), leaving controls partially styled. Resets and
+   document defaults run first; Astryx owns component defaults; application
+   utilities intentionally remain the final override surface. */
+@layer reset, theme, base, astryx-base, astryx-theme, components, utilities;
+
 @import '@astryxdesign/core/reset.css';
 @import '@astryxdesign/core/astryx.css';
 @import '@astryxdesign/theme-neutral/theme.css';
@@ -11,21 +18,9 @@
  */
 
 /* --- fonts ------------------------------------------------------------------
-   Font files are optional local assets. Missing files fall through to the
-   shape-compatible stacks below without changing the token contract. */
-@font-face {
-  font-family: 'Inter';
-  src: url('/fonts/inter-variable.woff2') format('woff2');
-  font-weight: 100 900;
-  font-display: block;
-}
-
-@font-face {
-  font-family: 'Spline Sans Mono';
-  src: url('/fonts/spline-sans-mono-variable.woff2') format('woff2');
-  font-weight: 300 700;
-  font-display: block;
-}
+   Use native system faces until real WOFF2 assets are shipped. Declaring
+   missing @font-face files caused WebKit to block text while those files 404'd,
+   which is unacceptable on authentication and onboarding surfaces. */
 
 /* The desktop contract uses data-theme consistently. Dark remains the product
    default; this variant makes Tailwind's dark:* utilities follow the same
@@ -96,9 +91,9 @@
   --overlay-background: #0a0a0a;
   --overlay-border: #262626;
 
-  --font-sans-family: Inter, -apple-system, 'Segoe UI Variable', sans-serif;
-  --font-display-family: var(--font-sans-family);
-  --font-mono-family: 'Spline Sans Mono', 'JetBrains Mono', ui-monospace, monospace;
+  --font-sans-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable', sans-serif;
+  --font-display-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI Variable', sans-serif;
+  --font-mono-family: 'SFMono-Regular', Menlo, Monaco, Consolas, ui-monospace, monospace;
 
   --radius: 12px;
   --radius-small: 9px;
@@ -267,9 +262,13 @@
   --color-background-card: var(--card);
   --color-background-popover: var(--popover);
   --color-background-muted: var(--muted);
+  --color-background-inverted: var(--foreground);
+  --color-background-error-inverted: var(--destructive);
   --color-accent: var(--primary);
   --color-accent-muted: var(--accent);
+  --color-on-accent: var(--primary-foreground);
   --color-neutral: var(--muted);
+  --color-overlay: rgb(0 0 0 / 60%);
   --color-overlay-hover: var(--muted);
   --color-overlay-pressed: var(--accent);
 
@@ -283,10 +282,18 @@
   --color-icon-accent: var(--primary);
 
   --color-success: var(--success);
+  --color-success-muted: color-mix(in srgb, var(--success) 18%, transparent);
+  --color-on-success: var(--success-foreground);
   --color-error: var(--destructive);
+  --color-error-muted: color-mix(in srgb, var(--destructive) 18%, transparent);
+  --color-on-error: var(--destructive-foreground);
   --color-warning: var(--warning);
+  --color-warning-muted: color-mix(in srgb, var(--warning) 18%, transparent);
+  --color-on-warning: var(--background);
   --color-border: var(--border);
   --color-border-emphasized: var(--border-strong);
+  --color-skeleton: var(--border-strong);
+  --color-track: var(--border-strong);
   --color-shadow: var(--shadow-color);
 
   --font-family-body: var(--font-sans-family);

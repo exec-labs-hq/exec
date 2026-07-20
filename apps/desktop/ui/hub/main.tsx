@@ -26,6 +26,8 @@ import {
   cancel,
   emitHubReady,
   getState,
+  isWindowFullscreen,
+  onWindowResized,
   openHub,
   sendText,
   wake,
@@ -33,6 +35,8 @@ import {
 import type { ApprovalNeededPayload, ErrorPayload, SessionState } from '../shared/events.js';
 import { useCoreEvent, useEmitOnceAfterPaint, usePerms } from '../shared/react/index.js';
 import { AppTheme } from '../shared/AppTheme.js';
+import { useAuthView } from '../shared/auth/AuthPanel.js';
+import { AuthHero } from '../onboarding/steps/AuthHero.js';
 // The HITL card is window-agnostic (shared ipc.approve + events types only);
 // it carries its own Tailwind utilities into both pages — only its Deny/Allow
 // buttons keep per-window skins (#alerts button below in hub.css).
@@ -46,6 +50,7 @@ import { TurnLog } from './turnlog/TurnLog.js';
 import { RightPanel } from './RightPanel';
 import { PAGES, PermsPage, PlaceholderPage } from './Pages';
 import { MemoryPage } from './MemoryPage';
+import { ProfilePage } from './ProfilePage';
 import type { WorkspaceMode } from './WorkspaceSwitcher';
 import {
   getInitialWorkspace,
@@ -158,6 +163,9 @@ function HubApp(): React.JSX.Element {
   const [sidebarWidth, setSidebarWidth] = useState(264);
   /** Left command-rail open/closed (top-strip toggle). */
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  // Native fullscreen hides the macOS traffic lights, so the top chrome drops
+  // its 76px light-clearance and left-aligns its controls (flex-start).
+  const [isFullscreen, setIsFullscreen] = useState(false);
   /** Voice thread the editor is pointed at (rail highlight + editor context).
    * Opens on the most-recently-active thread if any exist (null when empty). */
   const [activeThreadId, setActiveThreadId] = useState<string | null>(
@@ -215,6 +223,20 @@ function HubApp(): React.JSX.Element {
       if (state) setSessState((cur) => (cur === 'idle' ? state.state : cur));
       if (error) setErr((cur) => cur ?? error);
     });
+  }, []);
+
+  // Track native fullscreen: seed once, then re-check on every resize (macOS
+  // fires a resize when entering/leaving fullscreen). Unlisten on teardown.
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    const sync = (): void => {
+      void isWindowFullscreen().then(setIsFullscreen);
+    };
+    sync();
+    void onWindowResized(sync).then((fn) => {
+      unlisten = fn;
+    });
+    return () => unlisten?.();
   }, []);
 
   // Mount signal for future Hub synchronization. Voice pill visibility is
@@ -400,14 +422,19 @@ function HubApp(): React.JSX.Element {
       {/* Cursor-inspired first chrome row. Empty space remains a native drag
           region; controls opt into pointer events and the title is centered
           against the window rather than either mutable side panel. */}
-      <header className="win-nav pointer-events-none fixed inset-x-0 top-0 z-[55] flex h-9 items-center border-b border-border bg-sidebar/95 pl-[76px] pr-2 backdrop-blur-xl">
+      <header
+        className={
+          'win-nav pointer-events-none fixed inset-x-0 top-0 z-[55] flex h-9 items-center border-b border-border bg-sidebar/95 pr-2 backdrop-blur-xl ' +
+          (isFullscreen ? 'pl-2' : 'pl-[76px]')
+        }
+      >
         <div className="pointer-events-auto flex items-center gap-1">
           <button
             className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
             aria-label={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
             onClick={() => setSidebarOpen((v) => !v)}
           >
-            <Icon icon={SidebarToggleGlyph} size="sm" color="secondary" />
+            <Icon icon={SidebarToggleGlyph} size="sm" color="inherit" />
           </button>
           <span className="mx-1 h-4 w-px bg-border" />
           <button
@@ -416,7 +443,7 @@ function HubApp(): React.JSX.Element {
             disabled={!canBack}
             onClick={goBack}
           >
-            <Icon icon={BackGlyph} size="sm" color="secondary" />
+            <Icon icon={BackGlyph} size="sm" color="inherit" />
           </button>
           <button
             className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground disabled:opacity-25 disabled:hover:bg-transparent"
@@ -424,7 +451,7 @@ function HubApp(): React.JSX.Element {
             disabled={!canForward}
             onClick={goForward}
           >
-            <Icon icon={ForwardGlyph} size="sm" color="secondary" />
+            <Icon icon={ForwardGlyph} size="sm" color="inherit" />
           </button>
         </div>
 
@@ -440,7 +467,7 @@ function HubApp(): React.JSX.Element {
               aria-pressed={showRight}
               onClick={() => setRightPanel((v) => !v)}
             >
-              <Icon icon={PanelToggleGlyph} size="sm" color="secondary" />
+              <Icon icon={PanelToggleGlyph} size="sm" color="inherit" />
             </button>
           )}
           <button
@@ -448,7 +475,7 @@ function HubApp(): React.JSX.Element {
             aria-label="Settings"
             onClick={() => navigate('settings')}
           >
-            <Icon icon={SettingsGlyph} size="sm" color="secondary" />
+            <Icon icon={SettingsGlyph} size="sm" color="inherit" />
           </button>
         </div>
       </header>
@@ -499,6 +526,8 @@ function HubApp(): React.JSX.Element {
           <div className="mx-auto w-full max-w-[720px]">
             {route === 'settings' ? (
               <SettingsIndex onNavigate={navigate} />
+            ) : route === 'profile' ? (
+              <ProfilePage />
             ) : route === 'memory' ? (
               <MemoryPage />
             ) : route === 'perms' ? (
@@ -585,6 +614,28 @@ function HubApp(): React.JSX.Element {
 const el = document.getElementById('root');
 if (!el) throw new Error('hub: #root missing');
 
+/** Keep authentication in the currently visible Hub. A manual logout swaps
+ * the entire workspace for the returning-user screen; it never leaves stale
+ * account UI mounted underneath a second native window. */
+function HubRoot(): React.JSX.Element {
+  const auth = useAuthView();
+  const signedIn = auth.phase === 'signed_in';
+
+  if (signedIn) return <HubApp />;
+
+  return (
+    <main className="flex h-full flex-col px-11 pt-10 pb-10">
+      <AuthHero
+        active
+        complete={false}
+        context="returning"
+        authView={auth}
+        onComplete={() => undefined}
+      />
+    </main>
+  );
+}
+
 // UI-only dev (`npm run dev`/`design`): no Tauri runtime, so seed the hub with a
 // mock session and mount a toolbar that drives it — otherwise the admin panel
 // renders empty in the browser. Same guard as the overlay; dynamic import +
@@ -597,7 +648,7 @@ if (import.meta.env.DEV && !('__TAURI_INTERNALS__' in window)) {
 createRoot(el).render(
   <StrictMode>
     <AppTheme>
-      <HubApp />
+      <HubRoot />
     </AppTheme>
   </StrictMode>,
 );

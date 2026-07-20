@@ -60,10 +60,27 @@
         "height": 760,
         "visible": false,
         "center": true
+      },
+      {
+        "label": "auth",
+        "url": "/auth/",
+        "title": "Sign in to Vox",
+        "width": 1160,
+        "height": 760,
+        "visible": false,
+        "center": true,
+        "resizable": false
       }
     ],
     "security": {
       "csp": null
+    }
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["vox"]
+      }
     }
   },
   "bundle": {

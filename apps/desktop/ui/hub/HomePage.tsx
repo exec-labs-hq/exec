@@ -39,7 +39,9 @@ export function HomePage({
             onClick={card.action}
             className="group flex h-[92px] flex-col justify-between rounded-[10px] border border-white/[0.075] bg-home-card p-3.5 text-left transition-[border-color,background,transform] duration-(--duration-fast) hover:-translate-y-px hover:border-white/[0.13] hover:bg-home-card-hover"
           >
-            <Icon icon={card.icon} size="sm" color="secondary" />
+            <span className="text-muted-foreground transition-colors duration-(--duration-fast) group-hover:text-foreground">
+              <Icon icon={card.icon} size="sm" color="inherit" />
+            </span>
             <div>
               <div className="text-[12.5px] text-foreground">{card.title}</div>
               <div className="mt-0.5 text-[10.5px] text-muted-foreground">{card.detail}</div>

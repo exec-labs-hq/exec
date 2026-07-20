@@ -32,7 +32,16 @@ use serde::{Deserialize, Serialize};
 /// Protocol version this module speaks; sent in `hello`, echoed in `ready`.
 /// Bump on any breaking change to a message shape (keep in lockstep with
 /// `PROTOCOL_VERSION` in `src/sidecar/protocol.ts`).
-pub const PROTOCOL_VERSION: u32 = 3;
+pub const PROTOCOL_VERSION: u32 = 4;
+
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct SecretString(pub String);
+impl std::fmt::Debug for SecretString {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
 
 // --- host → sidecar messages ---------------------------------------------------
 
@@ -48,6 +57,14 @@ pub enum HostToSidecar {
         /// Host's protocol version (send [`PROTOCOL_VERSION`]).
         v: u32,
     },
+    /// Current short-lived Vox bearer credential; never persisted by sidecar.
+    AuthSession {
+        access_token: SecretString,
+        expires_at: i64,
+        generation: u64,
+    },
+    /// Clear all sidecar Vox account credentials immediately.
+    AuthCleared,
     /// Legacy toggle command used by tray/UI buttons. Physical hotkeys use
     /// `ptt_start` / `ptt_stop`.
     TalkKey,
@@ -163,6 +180,20 @@ pub enum HostToSidecar {
     Shutdown,
 }
 
+impl HostToSidecar {
+    /// Safe diagnostic label. Never format the complete message: auth variants
+    /// contain bearer credentials and text commands may contain user content.
+    pub fn safe_label(&self) -> &'static str {
+        match self {
+            Self::AuthSession { .. } => "auth_session",
+            Self::AuthCleared => "auth_cleared",
+            Self::Hello { .. } => "hello",
+            Self::Shutdown => "shutdown",
+            _ => "command",
+        }
+    }
+}
+
 // --- sidecar → host messages ----------------------------------------------------
 
 /// Every NDJSON message the sidecar may write to its stdout.
@@ -220,6 +251,11 @@ pub enum SidecarToHost {
     Fatal {
         /// Human-readable reason; quote it exactly in logs/UI.
         message: String,
+    },
+    /// Sidecar asks native token authority for one sufficiently valid token.
+    AuthTokenRequired {
+        min_validity_seconds: i64,
+        observed_generation: u64,
     },
 }
 
@@ -873,4 +909,26 @@ pub fn encode_host_msg(msg: &HostToSidecar) -> String {
 /// malformed line must not take the host offline.
 pub fn decode_sidecar_line(line: &str) -> Result<SidecarToHost, serde_json::Error> {
     serde_json::from_str(line.trim())
+}
+
+#[cfg(test)]
+mod auth_tests {
+    use super::*;
+    #[test]
+    fn auth_debug_is_redacted_but_wire_roundtrips() {
+        let sentinel = "sentinel-secret-token";
+        let msg = HostToSidecar::AuthSession {
+            access_token: SecretString(sentinel.into()),
+            expires_at: 42,
+            generation: 7,
+        };
+        assert!(!format!("{msg:?}").contains(sentinel));
+        let wire = encode_host_msg(&msg);
+        assert!(wire.contains(sentinel));
+        assert_eq!(
+            serde_json::from_str::<HostToSidecar>(wire.trim()).unwrap(),
+            msg
+        );
+        assert_eq!(msg.safe_label(), "auth_session");
+    }
 }

@@ -143,11 +143,11 @@ export function RightPanel({
         <TabBtn id="all" label="All files" />
         <TabBtn id="changes" label="Changes" />
         <div className="ml-auto flex items-center gap-1 text-muted-foreground">
-          <button className="rounded-md p-1 hover:bg-muted" aria-label="Tree">
-            <Icon icon={PanelToggleGlyph} size="xsm" color="secondary" />
+          <button className="rounded-md p-1 transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground" aria-label="Tree">
+            <Icon icon={PanelToggleGlyph} size="xsm" color="inherit" />
           </button>
-          <button className="rounded-md p-1 hover:bg-muted" aria-label="Search files">
-            <Icon icon={SearchRowGlyph} size="xsm" color="secondary" />
+          <button className="rounded-md p-1 transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground" aria-label="Search files">
+            <Icon icon={SearchRowGlyph} size="xsm" color="inherit" />
           </button>
         </div>
       </header>
@@ -165,7 +165,7 @@ export function RightPanel({
                 key={f.name}
                 className="flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-[5px] text-[13px] text-foreground hover:bg-muted"
               >
-                <Icon icon={FolderGlyph} size="xsm" color="secondary" />
+                <Icon icon={FolderGlyph} size="xsm" color="inherit" />
                 {f.name}
               </div>
             ))}

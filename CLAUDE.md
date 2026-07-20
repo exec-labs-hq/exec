@@ -1,80 +1,127 @@
-# Vox — project conventions
+# Claude code guide
 
-Vox is a voice-first agentic coding harness, structured as a package-local
-monorepo: `packages/core` (the "voxy" TypeScript brain + Ink CLI),
-`packages/engine` (the "voxd" Rust audio engine), and `apps/desktop` (the Tauri
-app). The repo map and how the packages wire together live in
-[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md); the phase plan and delete/keep
-ledger live in [`docs/PLAN.md`](docs/PLAN.md) — read it before structural changes.
+Project guidance for claude and other AI coding agents working in this repo.
 
-## Spec-driven feature workflow
+## Engineering Standard
 
-Future feature work is planned in the root `planning/` folder. That folder is
+Approach all work — planning, code, and review — the way a senior/staff
+engineer with 30+ years of experience at organizations like Google, OpenAI, or
+Anthropic would: pragmatic, unhurried, and allergic to unnecessary complexity.
+
+- Always start from the simplest plan that solves the actual, current problem.
+  Simplicity is the default; complexity must be justified by a concrete
+  requirement, not a hypothetical one.
+- Prefer boring, well-understood approaches over clever or novel ones. Novelty
+  is a cost, not a feature.
+- Before writing code, be able to state the plan in a few plain sentences. If
+  it takes a diagram and a list of exceptions to explain, simplify the plan
+  first.
+- Keep changes small and reviewable. Touch the minimum surface area needed to
+  ship the feature correctly.
+- Do not add abstraction, configuration, or flexibility for needs that don't
+  exist yet.
+- If a request implies unnecessary complexity, say so in the Feature Spec or
+  Technical PRD and propose the simpler alternative before implementing.
+
+## Required Planning Workflow
+
+Feature work uses the root `planning/` workspace. This folder is intentionally
 gitignored because feature specs, Kanban movement, and AI task plans are local
-working state. Before implementing a planned feature, read `planning/README.md`,
-`planning/AI_WORKFLOW.md`, `planning/KANBAN.md`, and the active
-feature spec. New features start from
-`planning/templates/FEATURE_SPEC.md`, get a card in
-`planning/KANBAN.md`, and must be explicitly marked `Approved` before code
-implementation begins. While executing, keep the feature task table and Kanban
-card in sync.
+working state.
 
-Every planned code change needs a Technical PRD linked from the feature spec.
-The Technical PRD captures implementation flow diagrams, affected modules,
-data/control flow, APIs/protocols, code strategy, migration notes, and
-verification. Design PRDs are required only for React/UI work: screens, visual
-states, user flows, interactions, responsive behavior, or user-visible copy.
-Store them under `planning/design-prd/`. Do not create or edit design docs for
-backend-only, engine-only, protocol-only, CLI-only, test-only, or internal
-refactor work. For UI work, read/write the Design PRD first, then the Technical
-PRD that explains how code implements the design.
+Before implementing a planned feature:
 
-## MCP servers
+1. Read `planning/README.md`.
+2. Read `planning/AI_WORKFLOW.md`.
+3. Read `planning/KANBAN.md`.
+4. Read the active feature spec in `planning/features/`, if one exists.
+5. Read the linked Technical PRD when code changes are required.
+6. Read the linked Design PRD only when React/UI, screen, user flow, interaction,
+   visual state, or copy changes are required.
 
-DeepWiki MCP should be configured as `deepwiki` for Codex and Pi using
-`https://mcp.deepwiki.com/mcp`. Use it for public GitHub repository
-documentation and repo-grounded questions before generic web search. Its main
-tools are `read_wiki_structure`, `read_wiki_contents`, and `ask_question`.
+If `planning/` or a feature spec does not exist, create the local planning
+workspace first, then create the feature spec and add a card to
+`planning/KANBAN.md`. Do not implement feature code until the feature spec is
+explicitly marked `Approved`.
 
-## Code documentation standard (mandatory, TS and Rust)
+During execution, move one task at a time through `Todo`, `In Progress`,
+`Review`, `Done`, or `Blocked`. Keep the feature spec and `planning/KANBAN.md`
+in sync.
 
-The maintainer does not read Rust. Every file must be understandable from its
-comments alone. One pattern everywhere:
+## MCP Servers
 
-1. **File header** (TS `/** … */`, Rust `//! …`), 2–8 lines:
-   - What this file is.
-   - Why it exists (what breaks without it).
-   - How it fits: who calls it, what it calls (one-line data flow is ideal,
-     e.g. `mic → AEC → frames → core`).
-2. **Every exported/public symbol** gets a doc comment (TS `/** … */` on
-   exports, Rust `///` on `pub` items): what it does and why — never a
-   restatement of the signature.
-3. **Section separators** in files > ~150 lines:
-   `// --- section name ---------------------------------------------------`
-4. **Inline comments explain constraints and decisions**, not mechanics.
-   Good: `// ring buffer stays ≤100ms so barge-in flush feels instant`.
-   Bad: `// increment the counter`.
-5. **Rust extra** (non-Rust readers): each module's `//!` header ends with a
-   short *Plain English* paragraph describing the moving parts (threads,
-   channels, buffers) with no Rust jargon. Prefer simple, boring Rust; when an
-   unavoidable idiom appears (lifetimes, `Arc<Mutex<…>>`, traits), one inline
-   comment says what it means in plain words.
-6. Errors quoted exactly; protocol messages documented at the definition site.
+DeepWiki MCP is expected to be available as `deepwiki` in Codex and Pi. It uses
+the remote Streamable HTTP endpoint:
 
-## Style anchors
+```json
+{
+  "mcpServers": {
+    "deepwiki": {
+      "url": "https://mcp.deepwiki.com/mcp"
+    }
+  }
+}
+```
 
-- TypeScript: strict mode, ESM (`.js` import suffixes), 2-space, single quotes,
-  semicolons, ~100-col. Run root `make typecheck`, `make lint`, and `make test`
-  before any commit.
-- Rust (`packages/engine/`, `apps/desktop/src-tauri/`): `cargo fmt` +
-  `cargo clippy -- -D warnings` clean.
-- No `any` crossing a protocol seam (`packages/core/src/protocol/`).
-- Deletions land in the same change as their replacement (docs/PLAN.md ledger).
+Use DeepWiki for public GitHub repository documentation and repo-grounded
+questions before relying on generic web search. Useful tools are
+`read_wiki_structure`, `read_wiki_contents`, and `ask_question`.
 
-## Layout (see docs/ARCHITECTURE.md for the full map)
+## PRD Requirements
 
-`packages/core/` — the "voxy" TS brain: `src/protocol/` the two seams ·
-`src/kernel/` agent loop · `src/core/` session domain · `src/audio/` engine
-client · `src/voice/` stt/tts/dialogue · `src/cli/` Ink client (imports protocol
-only). `packages/engine/` — the Rust `voxd` audio engine. `apps/desktop/` — the
-Tauri app (`ui/` React windows · `src-tauri/` Rust shell).
+The Feature Spec is the product PRD and is always required for planned feature
+work.
+
+A Technical PRD is required before any code change. It should cover the
+implementation flow, affected files/modules, data and control flow, APIs or
+protocols, code strategy, migration concerns, and verification.
+
+A Design PRD is required only for React/UI work: screens, visual states, user
+flows, interactions, responsive behavior, or user-visible copy. Store it under
+`planning/design-prd/`. Do not touch design docs for backend-only, engine-only,
+protocol-only, CLI-only, test-only, or internal refactor work. For UI work,
+write/read the Design PRD first, then the Technical PRD that explains how code
+implements it.
+
+## Repo Conventions
+
+Also follow [`CLAUDE.md`](CLAUDE.md) for project conventions, documentation
+standards, style anchors, and package layout.
+
+## Desktop UI And Astryx
+
+The desktop app lives under `apps/desktop`, but UI guidance is centralized here
+so agents do not need nested instruction files.
+
+Astryx v0.0.1 is the UI component system for desktop React surfaces.
+
+Setup, once in each app entry that renders Astryx components:
+
+```ts
+import "@astryxdesign/core/reset.css";
+import "@astryxdesign/core/astryx.css";
+```
+
+Workflow before writing desktop UI:
+
+1. Run `npx astryx build "<idea>"` from `apps/desktop` to discover the closest
+   page, blocks, and components.
+2. Run `npx astryx template <name> [--skeleton]` when a reference layout is
+   useful.
+3. Run `npx astryx component <Name>` before using an unfamiliar component.
+
+Rules:
+
+- Full pages should use Astryx shells/layout primitives where they fit the
+  surface; do not invent custom layout when the component system already covers
+  it.
+- Dense data should be rows, tables, or lists edge-to-edge. Do not wrap repeated
+  list rows in cards.
+- Use `StatusDot` or `Token` for status. Use `Badge` only for counts and
+  enumerated states.
+- Prefer component props first. Use Tailwind utilities only when backed by the
+  repo's shared tokens or when matching an intentionally custom surface.
+- Keep desktop UI env in the root `.env`. Vite exposes only `VITE_*` keys to the
+  browser bundle; never put provider secrets or backend secrets in `VITE_*`.
+- Production OAuth exchange, user creation, and session issuing belong in the
+  API/desktop auth bridge, not in the standalone browser page.

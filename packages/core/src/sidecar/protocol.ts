@@ -22,7 +22,7 @@ import type { CanonicalEvent } from '../core/events.js';
 
 /** Protocol version this module speaks; sent in `hello`, echoed in `ready`.
  * Bump on any breaking change to a message shape. */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 // --- host → sidecar messages ---------------------------------------------------
 
@@ -226,9 +226,14 @@ export interface ShutdownMsg {
   t: 'shutdown';
 }
 
+export interface AuthSessionMsg { t: 'auth_session'; access_token: string; expires_at: number; generation: number; }
+export interface AuthClearedMsg { t: 'auth_cleared'; }
+
 /** Every NDJSON message the host may write to the sidecar's stdin. */
 export type HostToSidecar =
   | HelloMsg
+  | AuthSessionMsg
+  | AuthClearedMsg
   | TalkKeyMsg
   | PttStartMsg
   | PttStopMsg
@@ -333,8 +338,10 @@ export interface FatalMsg {
   message: string;
 }
 
+export interface AuthTokenRequiredMsg { t: 'auth_token_required'; min_validity_seconds: number; observed_generation: number; }
+
 /** Every NDJSON message the sidecar may write to its stdout. */
-export type SidecarToHost = ReadyMsg | SnapshotMsg | EventMsg | LevelMsg | FatalMsg;
+export type SidecarToHost = ReadyMsg | SnapshotMsg | EventMsg | LevelMsg | FatalMsg | AuthTokenRequiredMsg;
 
 // --- encoding -------------------------------------------------------------------
 
@@ -394,6 +401,12 @@ export function parseHostToSidecar(value: unknown): HostToSidecar | null {
   switch (value.t) {
     case 'hello':
       return typeof value.v === 'number' ? { t: 'hello', v: value.v } : null;
+    case 'auth_session':
+      return typeof value.access_token === 'string' && value.access_token.length <= 8192 && typeof value.expires_at === 'number' && typeof value.generation === 'number'
+        ? { t: 'auth_session', access_token: value.access_token, expires_at: value.expires_at, generation: value.generation }
+        : null;
+    case 'auth_cleared':
+      return { t: 'auth_cleared' };
     case 'talk_key':
       return { t: 'talk_key' };
     case 'ptt_start':
@@ -972,6 +985,10 @@ export function parseSidecarToHost(value: unknown): SidecarToHost | null {
       return typeof value.v === 'number' ? { t: 'level', v: value.v } : null;
     case 'fatal':
       return typeof value.message === 'string' ? { t: 'fatal', message: value.message } : null;
+    case 'auth_token_required':
+      return typeof value.min_validity_seconds === 'number' && typeof value.observed_generation === 'number'
+        ? { t: 'auth_token_required', min_validity_seconds: value.min_validity_seconds, observed_generation: value.observed_generation }
+        : null;
     default:
       return null;
   }

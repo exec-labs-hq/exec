@@ -30,7 +30,7 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use tokio::sync::{oneshot, watch};
 
 use crate::ipc::{
@@ -42,8 +42,8 @@ use crate::ipc::{
 use crate::state::{AppState, Mode, SessionState};
 
 use super::protocol::{
-    decode_sidecar_line, encode_host_msg, CanonicalEvent, EventType, HostToSidecar, SidecarToHost,
-    Snapshot, VoxState, PROTOCOL_VERSION,
+    decode_sidecar_line, encode_host_msg, CanonicalEvent, EventType, HostToSidecar, SecretString,
+    SidecarToHost, Snapshot, VoxState, PROTOCOL_VERSION,
 };
 
 // --- tuning constants ----------------------------------------------------------
@@ -219,7 +219,10 @@ impl Shared {
     fn write(&self, msg: &HostToSidecar) {
         let mut guard = self.stdin.lock().unwrap();
         let Some(stdin) = guard.as_mut() else {
-            eprintln!("[sidecar] dropped {msg:?}: stdin already closed");
+            eprintln!(
+                "[sidecar] dropped {}: stdin already closed",
+                msg.safe_label()
+            );
             return;
         };
         let line = encode_host_msg(msg);
@@ -227,7 +230,10 @@ impl Shared {
             .write_all(line.as_bytes())
             .and_then(|()| stdin.flush())
         {
-            eprintln!("[sidecar] write failed ({e}); dropping {msg:?}");
+            eprintln!(
+                "[sidecar] write failed ({e}); dropping {}",
+                msg.safe_label()
+            );
         }
     }
 
@@ -416,6 +422,18 @@ impl SidecarBridge {
     /// at this while the sidecar is live.
     pub fn state_rx(&self) -> watch::Receiver<AppState> {
         self.shared.state_tx.subscribe()
+    }
+
+    pub fn update_auth(&self, token: String, expires_at: i64, generation: u64) {
+        self.shared.write(&HostToSidecar::AuthSession {
+            access_token: SecretString(token),
+            expires_at,
+            generation,
+        });
+    }
+
+    pub fn clear_auth(&self) {
+        self.shared.write(&HostToSidecar::AuthCleared);
     }
 
     /// What the sidecar reported at boot (session id, degradation flags,
@@ -944,6 +962,27 @@ fn reader_main(
             // rather than emit events carrying an empty session id.
             _ if ready_tx.is_some() => {
                 eprintln!("[sidecar] ignoring pre-ready message: {line}");
+            }
+            SidecarToHost::AuthTokenRequired {
+                min_validity_seconds,
+                observed_generation: _,
+            } => {
+                let Some(service) = shared.app.try_state::<Arc<crate::auth::AuthService>>() else {
+                    continue;
+                };
+                let service = service.inner().clone();
+                let shared = shared.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Ok((token, expires_at, generation)) =
+                        service.ensure(min_validity_seconds).await
+                    {
+                        shared.write(&HostToSidecar::AuthSession {
+                            access_token: SecretString(token),
+                            expires_at,
+                            generation,
+                        });
+                    }
+                });
             }
             SidecarToHost::Snapshot { snapshot } => apply_snapshot(shared, &snapshot, &mut r),
             SidecarToHost::Event { event } => apply_event(shared, &event, &mut r),

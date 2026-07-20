@@ -65,11 +65,11 @@ export function TurnGroup({ turn, latest }: { turn: ExecutionTurn; latest: boole
             aria-expanded={open}
           >
             <span className={`transition-transform duration-(--duration-fast) ${open ? 'rotate-90' : ''}`}>
-              <Icon icon={ChevronRightGlyph} size="xsm" color="secondary" />
+              <Icon icon={ChevronRightGlyph} size="xsm" color="inherit" />
             </span>
             <span>{tools.length} tool {tools.length === 1 ? 'call' : 'calls'}, {messages.length} {messages.length === 1 ? 'message' : 'messages'}</span>
-            {tools.length > 0 && <Icon icon={ToolGlyph} size="xsm" color="secondary" />}
-            {messages.length > 0 && <Icon icon={CodeGlyph} size="xsm" color="secondary" />}
+            {tools.length > 0 && <Icon icon={ToolGlyph} size="xsm" color="inherit" />}
+            {messages.length > 0 && <Icon icon={CodeGlyph} size="xsm" color="inherit" />}
             {!turn.complete && <span className="ml-1 text-act">working…</span>}
           </button>
           {open && <div className="mt-3 pl-6">{activity.map(renderEntry)}</div>}

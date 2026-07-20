@@ -12,11 +12,9 @@
 import { Icon } from '@astryxdesign/core/Icon';
 import {
   ChevronDownGlyph,
-  HelpGlyph,
   NewGlyph,
   RepoGlyph,
   SearchRowGlyph,
-  SettingsGlyph,
   ThreadsGlyph,
   WorkspacesRowGlyph,
 } from '../shared/icons.js';
@@ -65,7 +63,7 @@ function ThreadLeaf({
           : 'text-muted-foreground hover:bg-muted hover:text-foreground')
       }
     >
-      <Icon icon={ThreadsGlyph} size="xsm" color={active ? 'primary' : 'secondary'} />
+      <Icon icon={ThreadsGlyph} size="xsm" color="inherit" />
       <span className="truncate">{thread.title}</span>
     </button>
   );
@@ -85,8 +83,8 @@ function ProjectGroup({
 }): React.JSX.Element {
   return (
     <div className="mb-1">
-      <div className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-muted">
-        <Icon icon={ChevronDownGlyph} size="xsm" color="secondary" />
+      <div className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground">
+        <Icon icon={ChevronDownGlyph} size="xsm" color="inherit" />
         <span
           className="h-2.5 w-2.5 shrink-0 rounded-[4px]"
           style={{ background: project.color ?? 'var(--color-text-dim)' }}
@@ -172,15 +170,15 @@ export function Sidebar({
       {/* Primary actions. */}
       <div className="flex flex-col gap-0.5">
         <button className={ACTION_ROW} onClick={() => onNavigate('live')}>
-          <Icon icon={NewGlyph} size="sm" color="secondary" />
+          <Icon icon={NewGlyph} size="sm" color="inherit" />
           New
         </button>
         <button className={ACTION_ROW} onClick={() => onNavigate('search')}>
-          <Icon icon={SearchRowGlyph} size="sm" color="secondary" />
+          <Icon icon={SearchRowGlyph} size="sm" color="inherit" />
           Search
         </button>
         <button className={ACTION_ROW} onClick={() => onNavigate('live')}>
-          <Icon icon={WorkspacesRowGlyph} size="sm" color="secondary" />
+          <Icon icon={WorkspacesRowGlyph} size="sm" color="inherit" />
           Workspaces
         </button>
       </div>
@@ -196,7 +194,7 @@ export function Sidebar({
             aria-label="New project"
             onClick={() => onNavigate('live')}
           >
-            <Icon icon={NewGlyph} size="xsm" color="secondary" />
+            <Icon icon={NewGlyph} size="xsm" color="inherit" />
           </button>
         </div>
 
@@ -239,8 +237,7 @@ export function Sidebar({
           <button
             className={
               'flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-1.5 py-1 text-left ' +
-              'transition-colors duration-(--duration-fast) hover:bg-muted ' +
-              (activePage === 'profile' ? 'bg-muted' : '')
+              'transition-colors duration-(--duration-fast) hover:bg-muted'
             }
             aria-label="Profile"
             onClick={() => onNavigate('profile')}
@@ -249,20 +246,9 @@ export function Sidebar({
               A
             </span>
             <span className="truncate text-[13px] font-medium text-foreground">A Maajith</span>
-          </button>
-          <button
-            className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-            aria-label="Help"
-            onClick={() => onNavigate('live')}
-          >
-            <Icon icon={HelpGlyph} size="sm" color="secondary" />
-          </button>
-          <button
-            className={`rounded-md p-1.5 hover:bg-muted ${activePage === 'settings' ? 'bg-muted' : ''}`}
-            aria-label="Settings"
-            onClick={() => onNavigate('settings')}
-          >
-            <Icon icon={SettingsGlyph} size="sm" color="secondary" />
+            <span className="ml-auto flex shrink-0 items-center text-muted-foreground">
+              <Icon icon={ChevronDownGlyph} size="sm" color="inherit" />
+            </span>
           </button>
         </div>
       </div>

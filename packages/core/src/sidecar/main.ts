@@ -37,6 +37,7 @@ import type { MemoryClient } from '../memory/MemoryClient.js';
 import { join } from 'node:path';
 import { CONFIG_DIR } from '../config.js';
 import { SidecarMemoryService } from './memoryService.js';
+import { VoxAccessTokenHolder } from './voxAccessToken.js';
 import {
   PROTOCOL_VERSION,
   encodeSidecarToHost,
@@ -108,6 +109,9 @@ interface Runtime {
 }
 
 let rt: Runtime | null = null;
+const voxAccessToken = new VoxAccessTokenHolder((min_validity_seconds, observed_generation) => {
+  send({ t: 'auth_token_required', min_validity_seconds, observed_generation });
+});
 /** Commands received before boot finished; drained right after `ready`. */
 const pending: HostToSidecar[] = [];
 /** stdin closed (host died / piped input ended) before boot finished. */
@@ -126,12 +130,13 @@ rl.on('line', (raw) => {
   try {
     value = JSON.parse(line);
   } catch {
-    diag(`ignoring non-JSON stdin line: ${line.slice(0, 200)}`);
+    diag('ignoring non-JSON stdin line');
     return;
   }
   const msg = parseHostToSidecar(value);
   if (!msg) {
-    diag(`ignoring unknown/invalid message: ${line.slice(0, 200)}`);
+    const label = typeof value === 'object' && value !== null && 't' in value && typeof value.t === 'string' ? value.t : 'unknown';
+    diag(`ignoring invalid message type=${label.slice(0, 40)}`);
     return;
   }
   // hello is handled immediately (even mid-boot) so a version mismatch can
@@ -165,6 +170,12 @@ rl.on('close', () => {
  * keeps flowing (interrupt/permission must land mid-turn). */
 function dispatch(r: Runtime, msg: HostToSidecar): void {
   switch (msg.t) {
+    case 'auth_session':
+      voxAccessToken.update(msg.access_token, msg.expires_at, msg.generation);
+      break;
+    case 'auth_cleared':
+      voxAccessToken.clear();
+      break;
     case 'hello':
       // Unreachable: the rl.on('line') handler returns on EVERY hello (first,
       // duplicate, mid-boot) before anything is queued or dispatched, so no

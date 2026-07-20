@@ -21,7 +21,7 @@ export PATH := $(HOME)/.cargo/bin:$(PATH)
 MACOS_CLANG_RUNTIME := $(shell if [ "$$(uname -s)" = "Darwin" ] && command -v xcrun >/dev/null 2>&1; then clang_bin="$$(xcrun --find clang 2>/dev/null)"; if [ -n "$$clang_bin" ]; then clang_usr="$$(dirname "$$(dirname "$$clang_bin")")"; find "$$clang_usr/lib/clang" -path '*/lib/darwin/libclang_rt.osx.a' -print 2>/dev/null | sort | tail -n 1 | xargs dirname 2>/dev/null; fi; fi)
 export LIBRARY_PATH := $(if $(MACOS_CLANG_RUNTIME),$(MACOS_CLANG_RUNTIME)$(if $(LIBRARY_PATH),:$(LIBRARY_PATH)),$(LIBRARY_PATH))
 
-.PHONY: help install dev run design ui vox doctor demo sidecar-smoke \
+.PHONY: help install dev run api migrate migrate-status env-check design ui vox doctor demo sidecar-smoke \
         infra infra-check stop \
         engine engine-prereqs engine-test memory-engine memory-engine-test \
         typecheck lint test build build-core build-desktop \
@@ -33,8 +33,11 @@ help:
 	@echo "  make install       Install package-local JS deps for core and desktop."
 	@echo "  make infra         Start local pgvector Postgres for API/dev work."
 	@echo "  make stop          Stop local API infra containers and remove local API images."
-	@echo "  make dev           Check infra, build voxd, then boot Tauri + Vite + TS core sidecar."
+	@echo "  make dev           Full local stack: env + DB migration + API + Tauri/Vite/sidecar."
 	@echo "  make run           Alias for make dev."
+	@echo "  make api           Apply migrations, then run only the local Go API."
+	@echo "  make migrate       Apply all pending forward API migrations."
+	@echo "  make migrate-status  Show applied/pending API migrations."
 	@echo "  make design        Browser design studio: pill + hub, no Rust/sidecar."
 	@echo "  make ui            Browser overlay-only harness."
 	@echo "  make vox           Run the terminal Vox CLI."
@@ -95,8 +98,24 @@ stop:
 		echo "Docker is not running; nothing to stop."; \
 	fi
 
-dev: infra-check engine
-	npm --prefix $(DESKTOP) run tauri dev
+env-check:
+	@test -f "$(COMPOSE_ENV_FILE)" || { \
+		echo "Missing $(COMPOSE_ENV_FILE)"; \
+		echo "Create it with: cp .env.example .env"; \
+		exit 1; \
+	}
+
+migrate: env-check infra-check
+	@set -a; . "$(COMPOSE_ENV_FILE)"; set +a; cd "$(API)" && go run ./cmd/migrate up
+
+migrate-status: env-check infra-check
+	@set -a; . "$(COMPOSE_ENV_FILE)"; set +a; cd "$(API)" && go run ./cmd/migrate status
+
+api: migrate
+	@set -a; . "$(COMPOSE_ENV_FILE)"; set +a; cd "$(API)" && exec go run ./cmd/api
+
+dev: env-check infra engine
+	@"$(ROOT)/scripts/dev-stack.sh"
 
 run: dev
 

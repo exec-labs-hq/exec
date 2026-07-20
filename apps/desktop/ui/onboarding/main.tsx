@@ -31,7 +31,7 @@ if (import.meta.env.DEV && !('__TAURI_INTERNALS__' in window)) {
 // double-fired one-shots surface immediately (shared/react handles both).
 createRoot(root).render(
   <StrictMode>
-    <AppTheme>
+    <AppTheme mode="dark">
       <Wizard />
     </AppTheme>
   </StrictMode>,

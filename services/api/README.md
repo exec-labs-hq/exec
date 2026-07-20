@@ -11,6 +11,9 @@ cmd/api/              binary entrypoint only: config, db, router, server
 internal/config/      environment parsing
 internal/db/          pgxpool + GORM construction
 internal/http/        Chi router and HTTP handlers
+internal/users/       explicit product-user lifecycle repositories
+internal/auth/        identities, login codes, and session repositories
+migrations/           embedded, ordered Goose SQL migrations
 ```
 
 `cmd/api` should stay thin. Go convention is to put executable entrypoints under
@@ -20,15 +23,20 @@ an external API by accident.
 
 ## Local Run
 
+From the repository root, the normal path is one command after infra exists:
+
 ```bash
-cp ../../.env.example ../../.env
-make infra
-set -a
-source .env
-set +a
-cd services/api
-go run ./cmd/api
+cp .env.example .env   # first setup only; fill the required values
+make dev               # ensure DB → migrate → API readiness → desktop stack
 ```
+
+To run only the API from the root:
+
+```bash
+make api
+```
+
+Both commands load the root `.env`; you do not need to source it manually.
 
 From `services/api` directly, the equivalent infra command is:
 
@@ -41,6 +49,25 @@ That direct command uses Compose defaults unless you pass the root env file:
 ```bash
 docker compose --env-file ../../.env up -d postgres
 ```
+
+Useful root migration commands:
+
+```bash
+make migrate         # apply every pending forward migration
+make migrate-status  # show applied/pending versions
+```
+
+If you are already inside `services/api`, the root environment file is
+`../../.env`, not `.env`:
+
+```bash
+set -a; source ../../.env; set +a
+go run ./cmd/migrate status
+```
+
+`cmd/migrate` also accepts `down` and `version`, but `down` is intentionally not
+a normal Make target: rollback migrations can destroy data and require explicit
+operator judgment.
 
 Then:
 
@@ -63,7 +90,11 @@ The service reads ordinary process environment variables:
 | `ENV` | `development`, `staging`, or `production` label for logs/config branching |
 | `ADDR` | HTTP listen address, default `:8080` |
 | `PORT` | Optional container-style port; used only when `ADDR` is unset |
-| `DATABASE_URL` | Optional Postgres URL; when empty the service starts without DB handles |
+| `DATABASE_URL` | Postgres URL; optional only when auth is disabled in local scaffold mode |
+| `VOX_PUBLIC_URL` / `VOX_APP_AUTH_CALLBACK_URL` | Fixed API origin and packaged `vox://auth/complete` handoff. Root `make dev` overrides the latter with the fixed `127.0.0.1:47821` native callback because macOS cannot register a raw `tauri dev` executable with LaunchServices. |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_REDIRECT_URL` | Server-only Google OIDC configuration |
+| `VOX_AUTH_JWT_SECRET` | HS256 key, at least 32 bytes |
+| `VOX_AUTH_COOKIE_HASH_KEY` / `VOX_AUTH_COOKIE_BLOCK_KEY` | Protected flow-cookie keys; block key is exactly 32 bytes |
 
 Recommended sources:
 
@@ -88,10 +119,34 @@ only environment variables to the process.
 From the repo root:
 
 ```bash
-make infra  # starts local pgvector Postgres; safe if already running
-make dev    # requires healthy infra, then starts the desktop dev app
-make stop   # stops local API infra containers and removes local API images
+make infra           # start local pgvector Postgres; safe if already running
+make dev             # ensure DB, migrate, start/wait for API, run desktop
+make api             # migrate and run only the API
+make migrate         # forward-only local migration
+make migrate-status  # inspect local migration state
+make stop            # stop local containers and remove local API images
 ```
 
-`make dev` intentionally checks infra instead of silently recreating it. If the
-local database was removed, it prints `Run: make infra` so setup is explicit.
+`make dev` idempotently runs Compose for Postgres, so a missing local container
+or volume is created automatically; Docker itself must already be running. It
+then applies forward migrations because the local database and application are
+one developer-owned unit. Ctrl-C stops the API/desktop processes but leaves the
+Postgres container running for fast subsequent starts; `make stop` removes it.
+
+## Deployment Migration Contract
+
+Production deliberately does **not** run migrations inside API startup. Use one
+ordered deployment step:
+
+1. Build one immutable API image. It contains `/vox-api` and `/vox-migrate`.
+2. Back up the database according to the environment's normal policy.
+3. Run exactly one migration job using that image and production secrets,
+   overriding the image entrypoint/command with: `/vox-migrate up`.
+4. Require a successful exit before rolling out `/vox-api` instances.
+5. Run health/smoke checks, then complete the rollout.
+
+Write production schema changes using expand/contract compatibility: add new
+nullable/defaulted structures first, deploy code that can tolerate old and new
+rows, backfill separately when needed, and remove obsolete structures in a
+later release. Application rollback should normally roll back the API binary,
+not run `down`; destructive down migrations require an explicit incident plan.

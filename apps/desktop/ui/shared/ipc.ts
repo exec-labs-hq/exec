@@ -13,6 +13,8 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { devLastState, devOn } from './dev-bus.js';
 import {
   EVENTS,
+  type AuthView,
+  type PublicUser,
   type ErrorPayload,
   type EventPayloadMap,
   type Mode,
@@ -66,6 +68,37 @@ export function on<E extends keyof EventPayloadMap>(
  */
 export const emitHubReady = (): Promise<void> =>
   MOCK ? mockCmd('emitHubReady') : emit(EVENTS.hubReady, {});
+
+// --- native authentication ----------------------------------------------------
+
+const MOCK_ME: PublicUser = {
+  id: '00000000-0000-0000-0000-000000000000',
+  email: 'abdul@tunehq.ai',
+  email_verified: true,
+  display_name: 'A Maajith',
+  given_name: 'A',
+  family_name: 'Maajith',
+  avatar_url: '',
+  locale: 'en-US',
+};
+const MOCK_AUTH: AuthView = {
+  phase: 'signed_in',
+  reason: 'none',
+  user: MOCK_ME,
+  message: null,
+};
+export const getAuthState = (): Promise<AuthView> =>
+  MOCK ? Promise.resolve(MOCK_AUTH) : invoke<AuthView>('get_auth_state');
+export const startGoogleAuth = (): Promise<void> =>
+  MOCK ? mockCmd('start_google_auth') : invoke('start_google_auth');
+export const logoutAuth = (): Promise<void> =>
+  MOCK ? mockCmd('logout') : invoke('logout');
+/** Fetch the authoritative profile from the API (GET /v1/me). Also refreshes
+ *  the cached user so a subsequent auth:changed carries the same data. */
+export const fetchMe = (): Promise<PublicUser> =>
+  MOCK ? Promise.resolve(MOCK_ME) : invoke<PublicUser>('fetch_me');
+export const onAuthChanged = (handler: (view: AuthView) => void): Promise<UnlistenFn> =>
+  on(EVENTS.authChanged, handler);
 
 // --- commands (window → core) ------------------------------------------------
 // One camelCase function per snake_case Rust command. Argument keys are also
@@ -197,6 +230,21 @@ export const getState = (): Promise<InitialState> =>
  */
 export const hideCurrentWindow = (): Promise<void> =>
   MOCK ? mockCmd('hideCurrentWindow') : getCurrentWindow().hide();
+
+/**
+ * Whether this window is in native fullscreen. Used by the top chrome to drop
+ * the traffic-light clearance and left-align its controls once macOS hides the
+ * lights in fullscreen. Safe in the dev harness (MOCK) where tauri is absent.
+ */
+export const isWindowFullscreen = (): Promise<boolean> =>
+  MOCK ? Promise.resolve(false) : getCurrentWindow().isFullscreen();
+
+/**
+ * Subscribe to window resize (macOS fullscreen transitions fire a resize). The
+ * handler should re-read isWindowFullscreen(). Returns tauri's unlisten fn.
+ */
+export const onWindowResized = (handler: () => void): Promise<UnlistenFn> =>
+  MOCK ? Promise.resolve(() => {}) : getCurrentWindow().onResized(() => handler());
 
 // --- memory hub commands (feature spec T14 / T15) -------------------------------
 

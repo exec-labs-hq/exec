@@ -2,6 +2,27 @@
 
 Project guidance for Codex, Pi, and other AI coding agents working in this repo.
 
+## Engineering Standard
+
+Approach all work — planning, code, and review — the way a senior/staff
+engineer with 30+ years of experience at organizations like Google, OpenAI, or
+Anthropic would: pragmatic, unhurried, and allergic to unnecessary complexity.
+
+- Always start from the simplest plan that solves the actual, current problem.
+  Simplicity is the default; complexity must be justified by a concrete
+  requirement, not a hypothetical one.
+- Prefer boring, well-understood approaches over clever or novel ones. Novelty
+  is a cost, not a feature.
+- Before writing code, be able to state the plan in a few plain sentences. If
+  it takes a diagram and a list of exceptions to explain, simplify the plan
+  first.
+- Keep changes small and reviewable. Touch the minimum surface area needed to
+  ship the feature correctly.
+- Do not add abstraction, configuration, or flexibility for needs that don't
+  exist yet.
+- If a request implies unnecessary complexity, say so in the Feature Spec or
+  Technical PRD and propose the simpler alternative before implementing.
+
 ## Required Planning Workflow
 
 Feature work uses the root `planning/` workspace. This folder is intentionally

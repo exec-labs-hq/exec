@@ -9,8 +9,6 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
-import type { Plugin } from 'vite';
-import { Buffer } from 'node:buffer';
 import { fileURLToPath } from 'node:url';
 
 // package.json is "type": "module", so this config loads as ESM — no __dirname.
@@ -19,43 +17,6 @@ const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
 
 // Set when running on iOS physical devices / remote dev; Tauri injects it.
 const host = process.env.TAURI_DEV_HOST;
-
-function loginCallbackRedirect(): Plugin {
-  let latestAuthCallback: string | null = null;
-
-  return {
-    name: 'vox-login-callback-redirect',
-    configureServer(server) {
-      server.middlewares.use((req, res, next) => {
-        if (req.url?.startsWith('/__vox_auth_callback')) {
-          if (req.method === 'POST') {
-            const chunks: Buffer[] = [];
-            req.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
-            req.on('end', () => {
-              latestAuthCallback = Buffer.concat(chunks).toString('utf-8');
-              res.statusCode = 204;
-              res.end();
-            });
-            return;
-          }
-
-          res.setHeader('Content-Type', 'application/json');
-          res.end(JSON.stringify({ query: latestAuthCallback }));
-          return;
-        }
-
-        if (!req.url?.startsWith('/login/')) {
-          next();
-          return;
-        }
-        const target = req.url.replace(/^\/login\//, '/onboarding/');
-        res.statusCode = 302;
-        res.setHeader('Location', target);
-        res.end();
-      });
-    },
-  };
-}
 
 // Decision: root = 'ui'. With the project root at ui/, dev URLs are exactly
 // /overlay/, /hub/, /toast/, /onboarding/ (vite serves ui/overlay/index.html at
@@ -70,7 +31,7 @@ export default defineConfig({
   envDir: repoRoot,
   // tailwindcss(): Tailwind v4 has no config file — the Vite plugin scans the
   // pages and compiles ui/styles/index.css, our single token/@theme source.
-  plugins: [loginCallbackRedirect(), react(), tailwindcss()],
+  plugins: [react(), tailwindcss()],
   // Tauri prints its own build output; don't wipe it from the terminal.
   clearScreen: false,
   server: {
@@ -98,6 +59,7 @@ export default defineConfig({
         hub: page('hub'),
         toast: page('toast'),
         onboarding: page('onboarding'),
+        auth: page('auth'),
       },
       output: {
         // Four pages would otherwise each bundle their own React copy (~45 kB gzip ×4).

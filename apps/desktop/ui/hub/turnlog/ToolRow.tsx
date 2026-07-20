@@ -16,7 +16,7 @@ export function ToolRow({ tool }: { tool: AgentToolPayload }): React.JSX.Element
         type="button"
         disabled={!expandable}
         onClick={() => setOpen((value) => !value)}
-        className="flex w-full items-center gap-2 rounded-lg px-1.5 py-1.5 text-left hover:bg-muted disabled:cursor-default disabled:hover:bg-transparent"
+        className="group/toolrow flex w-full items-center gap-2 rounded-lg px-1.5 py-1.5 text-left hover:bg-muted disabled:cursor-default disabled:hover:bg-transparent"
         aria-expanded={expandable ? open : undefined}
       >
         <span className={`w-4 text-center text-[12px] ${tint}`}>{glyph}</span>
@@ -25,8 +25,8 @@ export function ToolRow({ tool }: { tool: AgentToolPayload }): React.JSX.Element
         <span className="min-w-0 flex-1 truncate text-[12px] text-muted-foreground">{tool.summary}</span>
         <span className="shrink-0 font-mono text-[10.5px] text-muted-foreground">{(tool.elapsed_ms / 1000).toFixed(1)}s</span>
         {expandable && (
-          <span className={`transition-transform duration-(--duration-fast) ${open ? 'rotate-90' : ''}`}>
-            <Icon icon={ChevronRightGlyph} size="xsm" color="secondary" />
+          <span className={`text-muted-foreground transition-[transform,color] duration-(--duration-fast) group-hover/toolrow:text-foreground ${open ? 'rotate-90' : ''}`}>
+            <Icon icon={ChevronRightGlyph} size="xsm" color="inherit" />
           </span>
         )}
       </button>
