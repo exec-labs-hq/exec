@@ -18,9 +18,7 @@ import type { NarrationTurn } from './traceLogger.js';
 import { FaithfulnessChecker } from './faithfulness.js';
 import { NARRATION_SYSTEM_PROMPT, buildNarrationUserPrompt } from '../prompts/index.js';
 import { AsyncQueue } from './asyncQueue.js';
-import { createRequire } from 'node:module';
-
-const require = createRequire(import.meta.url);
+import type { Provider } from '../providers/Provider.js';
 
 const FLUSH = Symbol('flush');
 const END = Symbol('end'); // sentinel on the output queue
@@ -198,95 +196,38 @@ export class TemplateNarrator extends NarrationEngine {
   }
 }
 
-/** Prompt-based narration over an API. Provider subclasses supply a `complete`
- * call. Falls back to the template narrator if the SDK / key is unavailable,
- * so the loop never stalls. */
-abstract class LLMNarrator extends NarrationEngine {
-  protected model: string;
-  protected maxTokens: number;
-  protected fallback: TemplateNarrator;
-  protected client: unknown;
-
-  constructor(verbosity: Verbosity, model: string, maxTokens = 60) {
+/** Hosted replay/eval narrator. If composition did not supply a hosted
+ * provider, narration safely falls back to the deterministic template. */
+export class HostedNarrator extends NarrationEngine {
+  private fallback: TemplateNarrator;
+  constructor(
+    verbosity: Verbosity,
+    private model: string,
+    private provider?: Provider,
+    private maxTokens = 60,
+  ) {
     super(verbosity);
-    this.model = model;
-    this.maxTokens = maxTokens;
     this.fallback = new TemplateNarrator(verbosity);
-    this.client = this.makeClient();
   }
-
-  protected abstract makeClient(): unknown;
-  protected abstract complete(system: string, user: string): Promise<string | null>;
-
   async narrate(stepText: string, prior: string[]): Promise<string | null> {
-    if (this.client === null) return this.fallback.narrate(stepText, prior);
+    if (!this.provider) return this.fallback.narrate(stepText, prior);
     try {
-      const out = await this.complete(
-        NARRATION_SYSTEM_PROMPT,
-        buildNarrationUserPrompt(stepText, prior, this.verbosity),
-      );
-      return (out ?? '').trim() || null;
+      let text = '';
+      for await (const event of this.provider.stream({
+        model: this.model,
+        system: NARRATION_SYSTEM_PROMPT,
+        messages: [
+          { role: 'user', content: buildNarrationUserPrompt(stepText, prior, this.verbosity) },
+        ],
+        tools: [],
+        maxTokens: this.maxTokens,
+      })) {
+        if (event.kind === 'text') text += event.text;
+      }
+      return text.trim() || null;
     } catch {
       return this.fallback.narrate(stepText, prior);
     }
-  }
-}
-
-export class AnthropicNarrator extends LLMNarrator {
-  constructor(verbosity: Verbosity = 'standard', model = 'claude-haiku-4-5-20251001') {
-    super(verbosity, model);
-  }
-  protected makeClient(): unknown {
-    if (!process.env.ANTHROPIC_API_KEY) return null;
-    try {
-      // Lazy require so the SDK stays optional.
-      const mod = require('@anthropic-ai/sdk');
-      const Anthropic = mod.default ?? mod;
-      return new Anthropic();
-    } catch {
-      return null;
-    }
-  }
-  protected async complete(system: string, user: string): Promise<string | null> {
-    const client = this.client as any;
-    const resp = await client.messages.create({
-      model: this.model,
-      max_tokens: this.maxTokens,
-      system,
-      messages: [{ role: 'user', content: user }],
-    });
-    return (resp.content as any[])
-      .filter((b) => b.type === 'text')
-      .map((b) => b.text)
-      .join('');
-  }
-}
-
-export class OpenAINarrator extends LLMNarrator {
-  constructor(verbosity: Verbosity = 'standard', model = 'gpt-4o-mini') {
-    super(verbosity, model);
-  }
-  protected makeClient(): unknown {
-    if (!process.env.OPENAI_API_KEY) return null;
-    try {
-      const mod = require('openai');
-      const OpenAI = mod.default ?? mod;
-      return new OpenAI();
-    } catch {
-      return null;
-    }
-  }
-  protected async complete(system: string, user: string): Promise<string | null> {
-    const client = this.client as any;
-    const resp = await client.chat.completions.create({
-      model: this.model,
-      max_tokens: this.maxTokens,
-      messages: [
-        { role: 'system', content: system },
-        { role: 'user', content: user },
-      ],
-    });
-    return resp.choices[0].message.content;
   }
 }
 
@@ -300,9 +241,9 @@ export function makeNarrator(
   provider: NarrationProvider | 'template' = 'anthropic',
   verbosity: Verbosity = 'standard',
   model: string | null = null,
+  hostedProvider?: Provider,
 ): NarrationEngine {
   if (provider === 'template') return new TemplateNarrator(verbosity);
   const mdl = model ?? DEFAULT_MODEL[provider] ?? DEFAULT_MODEL.anthropic;
-  if (provider === 'openai') return new OpenAINarrator(verbosity, mdl);
-  return new AnthropicNarrator(verbosity, mdl);
+  return new HostedNarrator(verbosity, mdl, hostedProvider);
 }

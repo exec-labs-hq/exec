@@ -21,6 +21,52 @@ services:
       timeout: 5s
       retries: 10
 
+  bifrost-db-init:
+    image: pgvector/pgvector:0.8.1-pg16
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      POSTGRES_USER: ${VOX_API_POSTGRES_USER:-vox}
+      PGPASSWORD: ${VOX_API_POSTGRES_PASSWORD:-vox_dev_password}
+    volumes:
+      - ./postgres-init/ensure-bifrost.sh:/usr/local/bin/ensure-bifrost:ro
+    entrypoint: ["/bin/sh", "/usr/local/bin/ensure-bifrost"]
+    restart: "no"
+
+  bifrost:
+    image: maximhq/bifrost:v1.6.4
+    container_name: vox-bifrost
+    depends_on:
+      bifrost-db-init:
+        condition: service_completed_successfully
+    environment:
+      APP_HOST: 0.0.0.0
+      APP_PORT: 8080
+      LOG_LEVEL: ${BIFROST_LOG_LEVEL:-info}
+      LOG_STYLE: json
+      BIFROST_PG_USER: ${VOX_API_POSTGRES_USER:-vox}
+      BIFROST_PG_PASSWORD: ${VOX_API_POSTGRES_PASSWORD:-vox_dev_password}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    expose:
+      - "8080"
+    ports:
+      - "127.0.0.1:${BIFROST_PORT:-8081}:8080"
+    volumes:
+      - ./bifrost/config.json:/app/data/config.json:ro
+      - vox-bifrost-data:/app/data/runtime
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "-O", "/dev/null", "http://localhost:8080/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+
   api:
     build:
       context: .
@@ -28,10 +74,23 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      bifrost:
+        condition: service_healthy
     environment:
       ENV: ${ENV:-development}
       ADDR: ${ADDR:-:8080}
       DATABASE_URL: ${DATABASE_URL:-postgres://vox:vox_dev_password@postgres:5432/vox_dev?sslmode=disable}
+      BIFROST_BASE_URL: ${BIFROST_BASE_URL:-http://bifrost:8080}
+      DEEPGRAM_API_KEY: ${DEEPGRAM_API_KEY:-}
+      DEEPGRAM_MODEL: ${DEEPGRAM_MODEL:-nova-3}
+      DEEPGRAM_LANGUAGE: ${DEEPGRAM_LANGUAGE:-en}
+      DEEPGRAM_ENDPOINTING_MS: ${DEEPGRAM_ENDPOINTING_MS:-300}
+      DEEPGRAM_MIP_OPT_OUT: ${DEEPGRAM_MIP_OPT_OUT:-true}
+      CARTESIA_API_KEY: ${CARTESIA_API_KEY:-}
+      CARTESIA_MODEL_ID: ${CARTESIA_MODEL_ID:-sonic-3.5}
+      CARTESIA_VOICE_ID: ${CARTESIA_VOICE_ID:-47c38ca4-5f35-497b-b1a3-415245fb35e1}
+      CARTESIA_API_VERSION: ${CARTESIA_API_VERSION:-2026-03-01}
+      DIRECT_PRICING_FILE: ${DIRECT_PRICING_FILE:-/pricing.json}
       VOX_PUBLIC_URL: ${VOX_PUBLIC_URL:-http://localhost:8080}
       VOX_APP_AUTH_CALLBACK_URL: ${VOX_APP_AUTH_CALLBACK_URL:-vox://auth/complete}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
@@ -45,3 +104,4 @@ services:
 
 volumes:
   vox-api-pgdata:
+  vox-bifrost-data:

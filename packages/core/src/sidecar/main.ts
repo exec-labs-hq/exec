@@ -19,10 +19,10 @@ import {
   resolveBrainModel,
   resolvedTracePath,
   voiceConfig,
-  type BrainKind,
   type VoxConfig,
 } from '../config.js';
-import { getSecret, SECRET } from '../secrets.js';
+import { HostedInferenceClient } from '../inference/client.js';
+import { HostedCompletionProvider } from '../inference/hostedCompletionProvider.js';
 import { newSessionId, type CanonicalEvent } from '../core/events.js';
 import { DualChannelParser } from '../core/dualChannelParser.js';
 import type { Snapshot } from '../protocol/client.js';
@@ -135,7 +135,10 @@ rl.on('line', (raw) => {
   }
   const msg = parseHostToSidecar(value);
   if (!msg) {
-    const label = typeof value === 'object' && value !== null && 't' in value && typeof value.t === 'string' ? value.t : 'unknown';
+    const label =
+      typeof value === 'object' && value !== null && 't' in value && typeof value.t === 'string'
+        ? value.t
+        : 'unknown';
     diag(`ignoring invalid message type=${label.slice(0, 40)}`);
     return;
   }
@@ -145,6 +148,16 @@ rl.on('line', (raw) => {
     if (msg.v !== PROTOCOL_VERSION) {
       fatal(`protocol version mismatch: host v${msg.v}, sidecar v${PROTOCOL_VERSION}`);
     }
+    return;
+  }
+  // Auth is runtime infrastructure, not a user command. Apply it during boot so
+  // hosted connectors are ready before the first queued turn is replayed.
+  if (msg.t === 'auth_session') {
+    voxAccessToken.update(msg.access_token, msg.expires_at, msg.generation);
+    return;
+  }
+  if (msg.t === 'auth_cleared') {
+    voxAccessToken.clear();
     return;
   }
   if (rt === null) {
@@ -260,58 +273,16 @@ function dispatch(r: Runtime, msg: HostToSidecar): void {
 
 // --- boot helpers -------------------------------------------------------------
 
-/** Keychain → env for any secret not already set. keytar is optional native
- * code; getSecret already degrades to the ~/.vox/credentials file, and this
- * wrapper makes even an unexpected store failure non-fatal (missing keys just
- * mean STT/TTS/brain run as no-ops — the ready flags say so). */
-async function loadSecretsIntoEnv(): Promise<void> {
-  for (const account of Object.values(SECRET)) {
-    if (process.env[account]) continue;
-    try {
-      const v = await getSecret(account);
-      if (v) process.env[account] = v;
-    } catch (err) {
-      diag(`secret store unavailable for ${account}: ${errorMessage(err)}`);
-    }
-  }
-}
-
-/** Brains whose API key is present in the environment, in preference order. */
-function availableBrains(): BrainKind[] {
-  const out: BrainKind[] = [];
-  if (process.env.ANTHROPIC_API_KEY) out.push('anthropic');
-  if (process.env.OPENAI_API_KEY) out.push('openai');
-  return out;
-}
-
-/**
- * Pick the brain without any UI (the sidecar must never block on a prompt,
- * unlike the CLI's Ink picker): keep the configured/persisted brain when its
- * key exists, else fall to the first provider with a key, else boot anyway —
- * the returned label carries a "(no api key)" note into `ready.brain` and
- * turns will surface provider errors when the host tries to run one.
- */
+/** Hosted inference uses the existing native, memory-only Vox access token.
+ * Provider selection remains a preference; provider credentials never enter
+ * this process. */
 function resolveBrainHeadless(cfg: VoxConfig): { cfg: VoxConfig; label: string } {
-  const avail = availableBrains();
-  if (!avail.includes(cfg.brain) && avail.length > 0) {
-    diag(`no key for configured brain '${cfg.brain}' — using '${avail[0]}'`);
-    cfg.brain = avail[0];
-  }
   cfg.brainModel = resolveBrainModel(cfg);
-  if (avail.length === 0) {
-    diag(`no brain API key found — booting anyway; turns will fail until a key exists`);
-    return { cfg, label: `${cfg.brain} (no api key)` };
-  }
   return { cfg, label: cfg.brain };
 }
 
-/** True when both voice providers have their API keys — the `ready.voice_ok`
- * flag. Missing keys are not fatal (connectors no-op) but the host should
- * grey out voice affordances. */
-function voiceKeysPresent(cfg: VoxConfig): boolean {
-  const sttKey = cfg.stt === 'deepgram' ? 'DEEPGRAM_API_KEY' : 'OPENAI_API_KEY';
-  const ttsKey = cfg.tts === 'cartesia' ? 'CARTESIA_API_KEY' : 'ELEVENLABS_API_KEY';
-  return Boolean(process.env[sttKey]) && Boolean(process.env[ttsKey]);
+function hostedAuthPresent(): boolean {
+  return voxAccessToken.get(0) !== null;
 }
 
 /** RMS of one 20 ms s16le mic frame, normalized to 0..1 for `level`. */
@@ -462,7 +433,6 @@ async function boot(): Promise<Runtime> {
   loadRepoDotenv();
   const base = applyEnv(loadConfig()); // defaults ← ~/.vox/config.json ← env
   base.voice = true;
-  await loadSecretsIntoEnv();
   const { cfg, label: brainLabel } = resolveBrainHeadless(base);
 
   const engine = new EngineClient();
@@ -515,7 +485,15 @@ async function boot(): Promise<Runtime> {
     }
   }
 
-  const { stt, tts, playFormat } = createVoiceStack(cfg);
+  const inferenceClient = new HostedInferenceClient({
+    baseURL: process.env.VOX_API_BASE_URL ?? 'http://127.0.0.1:8080',
+    tokens: voxAccessToken,
+  });
+  const providers = [
+    new HostedCompletionProvider('anthropic', inferenceClient),
+    new HostedCompletionProvider('openai', inferenceClient),
+  ];
+  const { stt, tts, playFormat } = createVoiceStack(cfg, inferenceClient);
   const voice = new DialogueController(engine, stt, tts, {
     playFormat,
     prerollMs: cfg.lockPrerollMs,
@@ -541,6 +519,7 @@ async function boot(): Promise<Runtime> {
       onNarration: (nt, opts) => voice.speak(nt, opts),
     },
     memory,
+    providers,
   );
   await session.start();
   voice.orch = session; // session and controller reference each other
@@ -559,7 +538,7 @@ async function boot(): Promise<Runtime> {
     t: 'ready',
     v: PROTOCOL_VERSION,
     session_id: session.kernel.sessionId, // the id every CanonicalEvent carries
-    voice_ok: voiceKeysPresent(cfg),
+    voice_ok: hostedAuthPresent(),
     engine_ok: voice.micAvailable,
     brain: brainLabel,
     model: session.snapshot().model,

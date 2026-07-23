@@ -14,6 +14,7 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  AudioLines,
   BookOpen,
   Boxes,
   ChevronDown,
@@ -35,10 +36,12 @@ import {
   ListTodo,
   Lock,
   Map,
+  MessageSquare,
   Mic,
   MicOff,
   Minimize2,
   Maximize2,
+  Moon,
   PanelLeft,
   PanelRight,
   Paperclip,
@@ -47,6 +50,7 @@ import {
   Plus,
   Search,
   Settings,
+  Sun,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
@@ -69,6 +73,10 @@ import type { IconType } from '@astryxdesign/core/Icon';
 export const SkillsGlyph: IconType = Sparkles;
 /** Settings nav destination. */
 export const SettingsGlyph: IconType = Settings;
+/** Theme toggle — shown while in dark mode (tap to go light). */
+export const LightModeGlyph: IconType = Sun;
+/** Theme toggle — shown while in light mode (tap to go dark). */
+export const DarkModeGlyph: IconType = Moon;
 /** Profile nav destination. */
 export const ProfileGlyph: IconType = User;
 /** "Collapse to pill" — shrink the hub back down to the floating pill. */
@@ -116,6 +124,11 @@ export const ToolGlyph: IconType = SquareTerminal;
 export const AttachGlyph: IconType = Paperclip;
 /** Voice activation / mic button in the capsule. */
 export const MicGlyph: IconType = Mic;
+/** Mode toggle shown in the text composer — switch to the voice panel. */
+export const VoiceModeGlyph: IconType = AudioLines;
+/** Mode toggle shown in the voice panel — switch to the text composer.
+ *  Distinct from the keyboard glyph, which adds context while speaking. */
+export const TextModeGlyph: IconType = MessageSquare;
 /** Workspace selector in the capsule. */
 export const WorkspaceGlyph: IconType = Boxes;
 /** AI model selector in the capsule. */

@@ -93,7 +93,7 @@ export function WorkspaceSwitcher({ mode, onChange }: WorkspaceSwitcherProps): R
   };
 
   return (
-    <div ref={rootRef} className="relative z-40">
+    <div ref={rootRef} className="relative z-40 inline-flex">
       <button
         ref={triggerRef}
         type="button"
@@ -103,7 +103,7 @@ export function WorkspaceSwitcher({ mode, onChange }: WorkspaceSwitcherProps): R
         onClick={() => (isOpen ? closeMenu() : openMenu())}
         onKeyDown={onTriggerKeyDown}
         className={
-          'group flex h-10 w-full items-center gap-2 rounded-lg border px-3 text-left outline-none ' +
+          'group flex h-10 w-auto items-center gap-2 rounded-lg border px-3 text-left outline-none ' +
           'transition-[background-color,border-color,color] duration-(--duration-fast) ' +
           'focus-visible:border-border-strong focus-visible:bg-muted/80 focus-visible:text-foreground ' +
           (isOpen
@@ -111,16 +111,18 @@ export function WorkspaceSwitcher({ mode, onChange }: WorkspaceSwitcherProps): R
             : 'border-transparent bg-muted/45 text-muted-foreground hover:border-border hover:bg-muted/70 hover:text-foreground')
         }
       >
-        <span className="min-w-0 flex-1 truncate text-[15px] font-semibold tracking-[-0.015em] text-inherit">
+        <span
+          className="min-w-0 truncate text-[13px] leading-none text-inherit"
+          style={{ fontFamily: 'var(--font-pixel-family)' }}
+        >
           {current.label}
         </span>
         <span
           aria-hidden="true"
           className={
-            'flex text-inherit opacity-0 transition-[transform,opacity] duration-(--duration-fast) ' +
-            (isOpen
-              ? 'rotate-180 opacity-100'
-              : 'group-hover:opacity-100 group-focus-visible:opacity-100')
+            'flex text-inherit opacity-70 transition-[transform,opacity] duration-(--duration-fast) ' +
+            'group-hover:opacity-100 group-focus-visible:opacity-100 ' +
+            (isOpen ? 'rotate-180 opacity-100' : '')
           }
         >
           <Icon icon={ChevronDownGlyph} size="xsm" />
@@ -134,7 +136,7 @@ export function WorkspaceSwitcher({ mode, onChange }: WorkspaceSwitcherProps): R
           aria-label="Workspace mode"
           aria-activedescendant={`workspace-mode-${highlighted}`}
           className={
-            'workspace-mode-menu absolute inset-x-0 top-[calc(100%+6px)] overflow-hidden rounded-lg ' +
+            'workspace-mode-menu absolute left-0 top-[calc(100%+6px)] w-[220px] max-w-[70vw] overflow-hidden rounded-lg ' +
             'border border-border-strong bg-card/98 p-1 shadow-panel backdrop-blur-xl'
           }
         >

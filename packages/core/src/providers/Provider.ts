@@ -31,6 +31,8 @@ export interface ChatRequest {
   tools: ToolWire[];
   thinking?: boolean;
   thinkingBudget?: number;
+  /** Opaque local conversation identifier; never an auth/device session id. */
+  threadId?: string;
   maxTokens?: number;
   signal?: AbortSignal;
 }

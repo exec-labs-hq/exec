@@ -3,8 +3,8 @@
  * Vox entrypoint + CLI — voice-first.
  *
  *   vox (voice)         tap-to-talk voice loop over the kernel (Ink orb UI)
- *   vox setup           onboarding wizard (key → models → voice)
- *   vox doctor          environment health check (keys, engine, models, node)
+ *   vox setup           preference wizard (models → voice)
+ *   vox doctor          environment health check (Vox API, engine, models, node)
  *   vox replay <file>   narrate a recorded stream-json file offline (no mic)
  *   vox demo            synthetic loop, no deps, no keys
  *
@@ -29,7 +29,8 @@ import {
   type ApprovalMode,
   type VoxConfig,
 } from './config.js';
-import { getSecret, SECRET } from './secrets.js';
+import { EnvironmentAccessTokenSource, HostedInferenceClient } from './inference/client.js';
+import { HostedCompletionProvider } from './inference/hostedCompletionProvider.js';
 import {
   type CanonicalEvent,
   makeEvent,
@@ -97,16 +98,6 @@ function parseArgs(argv: string[], cfg: VoxConfig): { cmd: string; rest: string[
   return { cmd, rest: positional };
 }
 
-/** Populate process.env from the keychain for any secret not already set. */
-async function loadSecretsIntoEnv(): Promise<void> {
-  for (const account of Object.values(SECRET)) {
-    if (!process.env[account]) {
-      const v = await getSecret(account);
-      if (v) process.env[account] = v;
-    }
-  }
-}
-
 /** Render the onboarding wizard; resolves with the finalized config. */
 async function runSetup(cfg: VoxConfig): Promise<VoxConfig> {
   const { render } = await import('ink');
@@ -122,15 +113,7 @@ async function runSetup(cfg: VoxConfig): Promise<VoxConfig> {
     />,
   );
   await waitUntilExit();
-  await loadSecretsIntoEnv();
   return out;
-}
-
-/** First-run gate: ensure the selected brain's key exists, else onboard. */
-async function ensureOnboarded(cfg: VoxConfig): Promise<VoxConfig> {
-  const account = cfg.brain === 'openai' ? SECRET.openai : SECRET.anthropic;
-  if (process.env[account]) return cfg;
-  return runSetup(cfg);
 }
 
 function buildLogger(cfg: VoxConfig, sessionId: string): TraceLogger {
@@ -187,44 +170,16 @@ async function renderBrainPicker(cfg: VoxConfig): Promise<VoxConfig> {
   return picked;
 }
 
-/** Brains whose API key is present in the environment. */
-function availableBrains(): BrainKind[] {
-  const out: BrainKind[] = [];
-  if (process.env.ANTHROPIC_API_KEY) out.push('anthropic');
-  if (process.env.OPENAI_API_KEY) out.push('openai');
-  return out;
-}
-
-/**
- * Decide the brain before launching voice — with minimal friction:
- *   --brain given            → honor it (onboard if its key is missing)
- *   no key                   → onboarding wizard
- *   remembered choice + key  → use it, no picker (pass --pick to re-choose)
- *   exactly one key          → use it
- *   several keys             → Ink brain/model picker (choice is remembered)
- */
+/** Provider credentials are server-side. Preserve the remembered preference;
+ * `--pick` explicitly reopens the model picker. */
 async function resolveBrain(cfg: VoxConfig): Promise<VoxConfig> {
-  if (process.argv.includes('--brain')) return ensureOnboarded(cfg);
-  const avail = availableBrains();
-  if (avail.length === 0) return ensureOnboarded(cfg);
-
   const remembered = loadPersisted().brain;
-  if (!process.argv.includes('--pick') && remembered && avail.includes(remembered)) {
-    cfg.brain = remembered;
-    cfg.brainModel = resolveBrainModel(cfg);
-    return cfg;
-  }
-  if (avail.length === 1) {
-    cfg.brain = avail[0];
-    cfg.brainModel = resolveBrainModel(cfg);
-    return cfg;
-  }
-  if (process.stdin.isTTY) {
+  if (!process.argv.includes('--brain') && remembered) cfg.brain = remembered;
+  if (process.argv.includes('--pick') && process.stdin.isTTY) {
     const picked = await renderBrainPicker(cfg);
-    saveConfig(picked); // remember for next launch
+    saveConfig(picked);
     return picked;
   }
-  cfg.brain = avail[0];
   cfg.brainModel = resolveBrainModel(cfg);
   return cfg;
 }
@@ -247,7 +202,14 @@ async function cmdReplay(cfg: VoxConfig, file: string, utterance: string): Promi
   const sid = newSessionId();
   const events = loadStreamJsonEvents(file, sid);
   const logger = buildLogger(cfg, sid);
-  await runReplay(cfg, logger, events, utterance, 0, { onNarration: printNarration });
+  const inferenceClient = new HostedInferenceClient({
+    baseURL: process.env.VOX_API_BASE_URL ?? 'http://127.0.0.1:8080',
+    tokens: new EnvironmentAccessTokenSource(),
+  });
+  await runReplay(cfg, logger, events, utterance, 0, {
+    onNarration: printNarration,
+    hostedNarrationProvider: new HostedCompletionProvider(cfg.narrationProvider, inferenceClient),
+  });
   process.stdout.write(`\n✓ wrote NarrateBench record → ${resolvedTracePath(cfg)}\n`);
 }
 
@@ -281,7 +243,15 @@ async function cmdVoice(cfg: VoxConfig): Promise<void> {
     backToModel = false;
     const sid = newSessionId();
     const logger = buildLogger(cfg, sid);
-    const { stt, tts, playFormat } = createVoiceStack(cfg);
+    const inferenceClient = new HostedInferenceClient({
+      baseURL: process.env.VOX_API_BASE_URL ?? 'http://127.0.0.1:8080',
+      tokens: new EnvironmentAccessTokenSource(),
+    });
+    const providers = [
+      new HostedCompletionProvider('anthropic', inferenceClient),
+      new HostedCompletionProvider('openai', inferenceClient),
+    ];
+    const { stt, tts, playFormat } = createVoiceStack(cfg, inferenceClient);
 
     // One engine per session loop: EngineClient.stop() is final, and the
     // back-to-model path re-enters this loop with a fresh session anyway.
@@ -343,6 +313,7 @@ async function cmdVoice(cfg: VoxConfig): Promise<void> {
         onNarration: (nt, opts) => voice.speak(nt, opts),
       },
       memory,
+      providers,
     );
     await session.start();
     voice.orch = session;
@@ -371,7 +342,7 @@ async function cmdVoice(cfg: VoxConfig): Promise<void> {
 
 async function cmdSetup(cfg: VoxConfig): Promise<void> {
   await runSetup(cfg);
-  process.stdout.write('\n✓ setup saved → ~/.vox/config.json (secrets → keychain)\n');
+  process.stdout.write('\n✓ preferences saved → ~/.vox/config.json\n');
 }
 
 async function cmdDoctor(cfg: VoxConfig): Promise<void> {
@@ -386,7 +357,6 @@ async function main(): Promise<void> {
   const cfg = loadConfig(); // defaults ← ~/.vox/config.json
   applyEnv(cfg); // env overlays
   const { cmd, rest } = parseArgs(process.argv.slice(2), cfg); // flags win
-  await loadSecretsIntoEnv(); // keychain → env for provider/narrator
 
   switch (cmd) {
     case 'setup':

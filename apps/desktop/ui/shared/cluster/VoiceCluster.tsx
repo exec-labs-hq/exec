@@ -18,9 +18,11 @@ import {
   ModelGlyph,
   MuteGlyph,
   RunGlyph,
+  TextModeGlyph,
 } from '../icons.js';
 import { Aura } from './Aura.js';
 import { usePttLock } from './usePttLock.js';
+import { MODEL_PROFILES, savedModelProfile } from './model-profiles.js';
 import {
   resizeFor,
   setModelProfile,
@@ -42,6 +44,9 @@ export interface VoiceClusterProps {
   onTypingChange?: (typing: boolean) => void;
   /** Immediately clear parent-owned captions/status while native Escape ends the session. */
   onEscape?: () => void;
+  /** When provided (hub only), the leftmost control switches to the text composer
+   * instead of muting. The overlay omits it and keeps mute. */
+  onSwitchToText?: () => void;
 }
 
 const STATE_LABEL: Record<SessionState, string> = {
@@ -55,41 +60,6 @@ const STATE_LABEL: Record<SessionState, string> = {
   background: 'Working in background',
   error: 'Voice error',
 };
-
-const MODEL_PROFILES: ReadonlyArray<{
-  value: ModelProfile;
-  label: string;
-  summary: string;
-  description: string;
-  bestFor: string;
-}> = [
-  {
-    value: 'fast',
-    label: 'Vox Fast',
-    summary: 'Lowest latency',
-    description: 'A lightweight model tuned for quick questions and focused edits.',
-    bestFor: 'Small changes, navigation, and rapid back-and-forth',
-  },
-  {
-    value: 'balanced',
-    label: 'Vox Pro',
-    summary: 'Recommended',
-    description: 'The best balance of coding ability, reasoning, and response speed.',
-    bestFor: 'Everyday development, debugging, and feature work',
-  },
-  {
-    value: 'powerful',
-    label: 'Vox Max',
-    summary: 'Most capable',
-    description: 'The strongest configured model for complex reasoning and larger changes.',
-    bestFor: 'Architecture, difficult bugs, and multi-file implementation',
-  },
-];
-
-function savedModelProfile(): ModelProfile {
-  const saved = window.localStorage.getItem('vox:model-profile');
-  return saved === 'fast' || saved === 'powerful' ? saved : 'balanced';
-}
 
 const controlClass =
   'flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-white/[0.045] ' +
@@ -116,6 +86,7 @@ function LockControl({
     <div
       className="relative flex h-12 w-12 shrink-0 items-center justify-center"
       aria-label={complete ? 'Hands-free locked' : 'Hold push-to-talk to lock hands-free'}
+      title="Hands-free"
     >
       <svg
         aria-hidden="true"
@@ -167,6 +138,7 @@ export function VoiceCluster({
   onSubmitText,
   onTypingChange,
   onEscape,
+  onSwitchToText,
 }: VoiceClusterProps): React.JSX.Element {
   const [typing, setTyping] = useState(false);
   const [text, setText] = useState('');
@@ -347,15 +319,28 @@ export function VoiceCluster({
       )}
 
       <div className="group/cluster flex items-center justify-center gap-3">
-        <button
-          type="button"
-          className={`${controlClass} ${ambientControl} ${muted ? 'border-danger/50 bg-danger/20 text-danger' : ''}`}
-          aria-label={muted ? 'Unmute microphone' : 'Mute microphone'}
-          aria-pressed={muted}
-          onClick={() => onMuteChange?.(!muted)}
-        >
-          <Icon icon={muted ? MuteGlyph : MicGlyph} size="sm" color="secondary" />
-        </button>
+        {onSwitchToText ? (
+          <button
+            type="button"
+            className={`${controlClass} ${ambientControl}`}
+            aria-label="Switch to text"
+            title="Text mode"
+            onClick={onSwitchToText}
+          >
+            <Icon icon={TextModeGlyph} size="sm" color="secondary" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            className={`${controlClass} ${ambientControl} ${muted ? 'border-danger/50 bg-danger/20 text-danger' : ''}`}
+            aria-label={muted ? 'Unmute microphone' : 'Mute microphone'}
+            title={muted ? 'Unmute mic' : 'Mute mic'}
+            aria-pressed={muted}
+            onClick={() => onMuteChange?.(!muted)}
+          >
+            <Icon icon={muted ? MuteGlyph : MicGlyph} size="sm" color="secondary" />
+          </button>
+        )}
 
         <LockControl state={state} enabled={enablePttLock} />
 
@@ -364,6 +349,7 @@ export function VoiceCluster({
             type="button"
             className="h-12 rounded-full outline-none transition-opacity duration-(--duration-fast) active:opacity-85 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-agent"
             aria-label={STATE_LABEL[state]}
+            title={state === 'idle' ? 'Start voice' : 'Stop voice'}
             onClick={onActivate}
           >
             <Aura state={state} muted={muted} />
@@ -374,6 +360,7 @@ export function VoiceCluster({
           type="button"
           className={`${controlClass} ${ambientControl} ${typing ? 'bg-accent text-foreground ring-1 ring-inset ring-agent/35' : ''}`}
           aria-label="Type instead"
+          title="Add context"
           aria-pressed={typing}
           onClick={() => setTyping((open) => !open)}
         >
@@ -459,7 +446,7 @@ export function VoiceCluster({
               className={`${controlClass} ${modelOpen ? 'bg-accent text-foreground' : ''}`}
               aria-label="Choose model"
               aria-pressed={modelOpen}
-              title="Model"
+              title="Choose model"
             >
               <Icon icon={ModelGlyph} size="sm" color="secondary" />
             </button>

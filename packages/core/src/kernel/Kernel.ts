@@ -34,7 +34,7 @@ import { ToolRegistry } from './registries/ToolRegistry.js';
 import { HookRegistry } from './registries/HookRegistry.js';
 import { SkillRegistry } from './registries/SkillRegistry.js';
 import type { ContentBlock, ToolCall, ToolResult } from './types.js';
-import type { ProviderEvent } from '../providers/Provider.js';
+import type { Provider, ProviderEvent } from '../providers/Provider.js';
 import { builtinTools } from '../tools/index.js';
 import { makeControlTools } from '../tools/control.js';
 import { ApprovalPolicyHook } from '../hooks/builtin/ApprovalPolicy.js';
@@ -67,6 +67,8 @@ export interface KernelOptions {
    * Defaults to a `NullMemoryClient` (always-empty, always-fast) inside
    * `ContextManager` when omitted, so memory is fully optional. */
   memory?: MemoryClient;
+  /** Hosted providers supplied by the application composition root. */
+  providers?: Provider[];
 }
 
 export interface RunTurnOptions {
@@ -110,11 +112,13 @@ export class Kernel {
   private turnId = 0;
   private eventEpoch = 0;
   private eventMeta: Record<string, unknown> = {};
+  private readonly builtinProviders: Provider[];
 
   constructor(config: VoxConfig, opts: KernelOptions = {}) {
     this.sessionId = opts.sessionId ?? newSessionId();
     this.providerId = opts.providerId ?? config.brain;
     this.confirm = opts.confirm ?? (async () => true);
+    this.builtinProviders = opts.providers ?? [];
     this.context = new ContextManager(config.cwd, config, undefined, {
       memory: opts.memory,
       sessionId: this.sessionId,
@@ -131,10 +135,7 @@ export class Kernel {
   /** Register built-in providers, tools, and hooks. User/project sources layer
    * over these (impl guide §1) — wired in later build steps. */
   async loadExtensions(): Promise<void> {
-    const { AnthropicProvider } = await import('../providers/anthropic.js');
-    const { OpenAIProvider } = await import('../providers/openai.js');
-    this.providers.register(new AnthropicProvider());
-    this.providers.register(new OpenAIProvider());
+    for (const provider of this.builtinProviders) this.providers.register(provider);
 
     this.tools.registerAll(builtinTools);
     this.tools.registerAll(makeControlTools(this.context, this.undo, this.skills)); // §6 control tools
@@ -194,15 +195,13 @@ export class Kernel {
       const provider = this.providers.get(this.providerId);
       // Build a temporary message window with the partial as a user turn.
       // We do NOT push this to context — only the real runTurn does that.
-      const messages = [
-        ...this.context.window(),
-        { role: 'user' as const, content: partialText },
-      ];
+      const messages = [...this.context.window(), { role: 'user' as const, content: partialText }];
       return provider.stream({
         model: this.context.model,
         system: this.context.systemPrompt(),
         messages,
         tools: this.tools.specs(),
+        threadId: this.sessionId,
         maxTokens: 4096,
         signal,
       });
@@ -250,15 +249,16 @@ export class Kernel {
           isFirstIteration && opts.speculativeStream
             ? opts.speculativeStream
             : provider.stream({
-          model: this.context.model,
-          system: systemPrompt,
-          messages: this.context.window(),
-          // textOnly → advertise no tools, so the model can only reply in prose
-          // (no tool_call is emitted, the loop below breaks after one text pass).
-          tools: opts.textOnly ? [] : this.tools.specs(),
-          maxTokens: 4096,
-          signal: opts.signal,
-            });
+                model: this.context.model,
+                system: systemPrompt,
+                messages: this.context.window(),
+                // textOnly → advertise no tools, so the model can only reply in prose
+                // (no tool_call is emitted, the loop below breaks after one text pass).
+                tools: opts.textOnly ? [] : this.tools.specs(),
+                threadId: this.sessionId,
+                maxTokens: 4096,
+                signal: opts.signal,
+              });
 
         const calls: ToolCall[] = [];
         const assistantBlocks: ContentBlock[] = [];
@@ -374,7 +374,10 @@ export class Kernel {
    * only ever a recall miss, never a correctness bug. */
   private enqueueTurnMemory(userText: string, assistantText: string): void {
     if (!userText.trim() && !assistantText.trim()) return;
-    const text = [`User: ${oneLine(userText, 400)}`, assistantText.trim() ? `Vox: ${oneLine(assistantText, 400)}` : '']
+    const text = [
+      `User: ${oneLine(userText, 400)}`,
+      assistantText.trim() ? `Vox: ${oneLine(assistantText, 400)}` : '',
+    ]
       .filter(Boolean)
       .join('\n');
     const entities = extractEntities(text);

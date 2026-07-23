@@ -20,6 +20,14 @@ set -a
 source "$ENV_FILE"
 set +a
 
+# The API binary is launched from the repo root by this script. Resolve the
+# versioned direct-pricing catalog relative to services/api for local runs.
+DIRECT_PRICING_FILE="${DIRECT_PRICING_FILE:-pricing.json}"
+if [[ "$DIRECT_PRICING_FILE" != /* ]]; then
+  DIRECT_PRICING_FILE="$API_DIR/$DIRECT_PRICING_FILE"
+fi
+export DIRECT_PRICING_FILE
+
 required=(DATABASE_URL VOX_PUBLIC_URL VOX_APP_AUTH_CALLBACK_URL GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GOOGLE_REDIRECT_URL VOX_AUTH_JWT_SECRET VOX_AUTH_COOKIE_HASH_KEY VOX_AUTH_COOKIE_BLOCK_KEY)
 missing=()
 for name in "${required[@]}"; do
@@ -59,7 +67,7 @@ echo "[dev] applying API migrations"
 echo "[dev] building API"
 (cd "$API_DIR" && go build -o "$API_BIN" ./cmd/api)
 
-READY_URL="${VOX_PUBLIC_URL%/}/hello"
+READY_URL="${VOX_PUBLIC_URL%/}/health"
 if curl --fail --silent "$READY_URL" >/dev/null 2>&1; then
   echo "[dev] another API is already responding at $VOX_PUBLIC_URL" >&2
   echo "[dev] stop the previous process before running make dev (inspect with: lsof -nP -iTCP:8080 -sTCP:LISTEN)" >&2

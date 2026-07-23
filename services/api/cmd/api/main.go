@@ -15,6 +15,9 @@ import (
 	"github.com/vox/api/internal/db"
 	apihttp "github.com/vox/api/internal/http"
 	"github.com/vox/api/internal/http/handlers"
+	"github.com/vox/api/internal/inference"
+	inferrec "github.com/vox/api/internal/inference/recorder"
+	"github.com/vox/api/internal/usage"
 	"github.com/vox/api/internal/users"
 )
 
@@ -38,7 +41,24 @@ func main() {
 	}
 	defer dbHandles.Close()
 
+	transport := &http.Transport{
+		Proxy: http.ProxyFromEnvironment, MaxIdleConns: 256, MaxIdleConnsPerHost: 64,
+		IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 5 * time.Second,
+		ExpectContinueTimeout: time.Second, ForceAttemptHTTP2: true,
+	}
+	bifrost, err := inference.NewClient(cfg.Inference.BifrostBaseURL, &http.Client{Transport: transport})
+	if err != nil {
+		logger.Error("Bifrost client initialization failed", "error", err)
+		os.Exit(1)
+	}
+	pricing, err := inference.LoadPricingCatalog(cfg.Inference.PricingFile)
+	if err != nil {
+		logger.Error("direct pricing initialization failed", "error", err)
+		os.Exit(1)
+	}
+
 	var httpDeps apihttp.Dependencies
+	var usageRecorder *inferrec.Recorder
 	if cfg.AuthConfigured() {
 		google, err := auth.NewGoogleClient(ctx, cfg.Auth.GoogleClientID, cfg.Auth.GoogleClientSecret, cfg.Auth.GoogleRedirectURL)
 		if err != nil {
@@ -55,6 +75,19 @@ func main() {
 		httpDeps.Sessions = &handlers.Sessions{Service: sessions}
 		httpDeps.Me = &handlers.Me{Users: userRepo}
 		httpDeps.Tokens = tokens
+		usageRecorder = inferrec.New(dbHandles.Pool, bifrost, logger, 1024, 2)
+		httpDeps.Completions = &handlers.Completions{Client: bifrost, Recorder: usageRecorder}
+		httpDeps.STT = &handlers.STT{
+			Bifrost:  bifrost,
+			Deepgram: inference.NewDeepgram(inference.DeepgramConfig{APIKey: cfg.Inference.DeepgramAPIKey, Model: cfg.Inference.DeepgramModel, Language: cfg.Inference.DeepgramLanguage, EndpointingMS: cfg.Inference.DeepgramEndpointingMS, MIPOptOut: cfg.Inference.DeepgramMIPOptOut}),
+			Recorder: usageRecorder, Pricing: pricing, DefaultModel: cfg.Inference.DeepgramModel,
+		}
+		httpDeps.TTS = &handlers.TTS{
+			Bifrost:  bifrost,
+			Cartesia: inference.NewCartesia(inference.CartesiaConfig{APIKey: cfg.Inference.CartesiaAPIKey, Model: cfg.Inference.CartesiaModelID, Voice: cfg.Inference.CartesiaVoiceID, Version: cfg.Inference.CartesiaAPIVersion, HTTP: &http.Client{Transport: transport}}),
+			Recorder: usageRecorder, Pricing: pricing, DefaultCartesiaModel: cfg.Inference.CartesiaModelID,
+		}
+		httpDeps.Usage = &handlers.Usage{Repository: usage.NewRepository(dbHandles.Pool)}
 	}
 
 	server := &http.Server{
@@ -84,6 +117,12 @@ func main() {
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		logger.Error("http shutdown failed", "error", err)
 		os.Exit(1)
+	}
+	if usageRecorder != nil {
+		if err := usageRecorder.Close(shutdownCtx); err != nil {
+			logger.Error("usage recorder shutdown failed", "error", err)
+			os.Exit(1)
+		}
 	}
 	logger.Info("vox api stopped")
 }

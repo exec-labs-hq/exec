@@ -10,6 +10,7 @@
  * renders them and calls back. It holds no state of its own.
  */
 import { Icon } from '@astryxdesign/core/Icon';
+import { useState } from 'react';
 import {
   ChevronDownGlyph,
   NewGlyph,
@@ -18,6 +19,7 @@ import {
   ThreadsGlyph,
   WorkspacesRowGlyph,
 } from '../shared/icons.js';
+import { HubCommandPalette } from './HubCommandPalette.js';
 import { WorkspaceSwitcher, type WorkspaceMode } from './WorkspaceSwitcher.js';
 import type { Project, VoiceThread, Workspace } from './workspace-model.js';
 
@@ -117,6 +119,9 @@ export function Sidebar({
 }: SidebarProps): React.JSX.Element {
   const { projects, repositories, threads } = workspace;
 
+  /** Whether the command palette launcher is open. UI-only rail state. */
+  const [paletteOpen, setPaletteOpen] = useState(false);
+
   /** Threads that belong to a project (resolved through repo.projectId). */
   const threadsFor = (projectId: string): VoiceThread[] => {
     const repoIds = new Set(repositories.filter((r) => r.projectId === projectId).map((r) => r.id));
@@ -162,10 +167,24 @@ export function Sidebar({
         style={{ width }}
       >
         {/* Small clearance below the macOS traffic-light band without making
-            the Work/Code switcher feel detached from the rail. */}
-        <div className="mt-1">
+            the Work/Code switcher feel detached from the rail. The switcher
+            stays compact on the left; the search launcher anchors the right. */}
+        <div className="mt-1 flex items-center gap-2">
           <WorkspaceSwitcher mode={mode} onChange={onModeChange} />
+          <button
+            type="button"
+            className="ml-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
+            aria-label="Search commands"
+            onClick={() => setPaletteOpen(true)}
+          >
+            <Icon icon={SearchRowGlyph} size="sm" color="inherit" />
+          </button>
         </div>
+        <HubCommandPalette
+          isOpen={paletteOpen}
+          onOpenChange={setPaletteOpen}
+          onNavigate={onNavigate}
+        />
 
       {/* Primary actions. */}
       <div className="flex flex-col gap-0.5">

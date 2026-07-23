@@ -1,8 +1,8 @@
 # Vox API
 
-Small Go API scaffold for the hosted Vox backend. It currently exposes
-`GET /hello` and initializes optional Postgres clients through `pgxpool` and
-GORM when `DATABASE_URL` is set.
+Go API for the hosted Vox backend. It initializes shared Postgres clients and
+uses an internal Bifrost service for provider-neutral cloud inference. Bifrost
+is not published to the host; provider credentials stay server-side.
 
 ## Layout
 
@@ -41,13 +41,13 @@ Both commands load the root `.env`; you do not need to source it manually.
 From `services/api` directly, the equivalent infra command is:
 
 ```bash
-docker compose up -d postgres
+docker compose up -d postgres bifrost-db-init bifrost
 ```
 
 That direct command uses Compose defaults unless you pass the root env file:
 
 ```bash
-docker compose --env-file ../../.env up -d postgres
+docker compose --env-file ../../.env up -d postgres bifrost-db-init bifrost
 ```
 
 Useful root migration commands:
@@ -72,13 +72,13 @@ operator judgment.
 Then:
 
 ```bash
-curl http://localhost:8080/hello
+curl http://localhost:8080/health
 ```
 
 Expected response:
 
 ```json
-{"message":"hi"}
+{"status":"ok"}
 ```
 
 ## Environments
@@ -91,6 +91,10 @@ The service reads ordinary process environment variables:
 | `ADDR` | HTTP listen address, default `:8080` |
 | `PORT` | Optional container-style port; used only when `ADDR` is unset |
 | `DATABASE_URL` | Postgres URL; optional only when auth is disabled in local scaffold mode |
+| `BIFROST_BASE_URL` | Internal Bifrost origin, default `http://bifrost:8080` in Compose |
+| `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` | Server-only Bifrost provider credentials |
+| `DEEPGRAM_API_KEY` / `CARTESIA_API_KEY` | Server-only direct low-latency voice credentials |
+| `DIRECT_PRICING_FILE` | Versioned exact-model pricing catalog; defaults to `pricing.json` for host runs and `/pricing.json` in the API image |
 | `VOX_PUBLIC_URL` / `VOX_APP_AUTH_CALLBACK_URL` | Fixed API origin and packaged `vox://auth/complete` handoff. Root `make dev` overrides the latter with the fixed `127.0.0.1:47821` native callback because macOS cannot register a raw `tauri dev` executable with LaunchServices. |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_REDIRECT_URL` | Server-only Google OIDC configuration |
 | `VOX_AUTH_JWT_SECRET` | HS256 key, at least 32 bytes |
@@ -107,6 +111,13 @@ Recommended sources:
 The `.env.staging.example` and `.env.production.example` files document required
 keys only. They should stay blank for secrets.
 
+Direct-provider prices live in `services/api/pricing.json`, keyed by exact model.
+Character-priced Cartesia profiles and credit-priced profiles are different
+modes and cannot share rates. For Sonic-3.5, configure the current contract's
+`credits_per_million_characters` and `effective_usd_per_credit`; until then its
+dollar cost is deliberately unavailable. Price changes require a new catalog
+`version`/`effective_at` and an API restart.
+
 ## Secrets
 
 Do not bake secrets into the Docker image or commit filled `.env` files. For
@@ -119,7 +130,7 @@ only environment variables to the process.
 From the repo root:
 
 ```bash
-make infra           # start local pgvector Postgres; safe if already running
+make infra           # start local Postgres + Bifrost; safe if already running
 make dev             # ensure DB, migrate, start/wait for API, run desktop
 make api             # migrate and run only the API
 make migrate         # forward-only local migration

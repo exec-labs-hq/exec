@@ -10,16 +10,20 @@ import (
 )
 
 type Dependencies struct {
-	Auth     *handlers.Auth
-	Sessions *handlers.Sessions
-	Me       *handlers.Me
-	Tokens   *auth.AccessTokens
+	Auth        *handlers.Auth
+	Sessions    *handlers.Sessions
+	Me          *handlers.Me
+	Tokens      *auth.AccessTokens
+	Completions *handlers.Completions
+	STT         *handlers.STT
+	TTS         *handlers.TTS
+	Usage       *handlers.Usage
 }
 
 func NewRouter(o ...Dependencies) nethttp.Handler {
 	r := chi.NewRouter()
 	r.Use(requestID)
-	r.Get("/hello", handlers.Hello)
+	r.Get("/health", handlers.Health)
 	if len(o) > 0 {
 		d := o[0]
 		if d.Auth != nil {
@@ -33,6 +37,18 @@ func NewRouter(o ...Dependencies) nethttp.Handler {
 		if d.Tokens != nil {
 			r.Group(func(p chi.Router) {
 				p.Use(authmw.Bearer(d.Tokens))
+				if d.Completions != nil {
+					p.Post("/v1/inference/completions", d.Completions.Stream)
+				}
+				if d.STT != nil {
+					p.Get("/v1/inference/stt", d.STT.Stream)
+				}
+				if d.TTS != nil {
+					p.Post("/v1/inference/tts", d.TTS.Stream)
+				}
+				if d.Usage != nil {
+					p.Get("/v1/usage", d.Usage.Get)
+				}
 				if d.Sessions != nil {
 					p.Post("/v1/auth/logout", d.Sessions.Logout)
 				}

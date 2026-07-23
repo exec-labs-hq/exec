@@ -17,11 +17,11 @@ import (
 
 type Handles struct {
 	Pool *pgxpool.Pool
-	ORM *gorm.DB
+	ORM  *gorm.DB
 }
 
 // Open initializes database clients when databaseURL is set. An empty URL is a
-// valid local scaffold mode so /hello can run before Postgres is started.
+// valid local scaffold mode so /health can run before Postgres is started.
 func Open(ctx context.Context, databaseURL string) (*Handles, error) {
 	if databaseURL == "" {
 		return &Handles{}, nil

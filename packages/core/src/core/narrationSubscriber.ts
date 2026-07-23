@@ -19,6 +19,7 @@ import type { VoxConfig } from '../config.js';
 import { makeNarrator, type NarrationEngine } from './narration.js';
 import type { NarrationTurn } from './traceLogger.js';
 import type { EventBus } from '../kernel/EventBus.js';
+import type { Provider } from '../providers/Provider.js';
 
 class Deferred<T> {
   promise: Promise<T>;
@@ -45,6 +46,7 @@ export class NarrationSubscriber {
     private onNarration: OnNarration,
     // optional so replay/demo paths (no epochs, no barge-in) stay unchanged
     private shouldEmit?: ShouldEmit,
+    private hostedProvider?: Provider,
   ) {}
 
   attach(): this {
@@ -75,7 +77,12 @@ export class NarrationSubscriber {
   private begin(): void {
     const provider =
       this.config.narrator === 'template' ? 'template' : this.config.narrationProvider;
-    const narrator = makeNarrator(provider, this.config.verbosity, this.config.narrationModel);
+    const narrator = makeNarrator(
+      provider,
+      this.config.verbosity,
+      this.config.narrationModel,
+      this.hostedProvider,
+    );
     // Each turn gets a fresh engine, so the stale-epoch gate is re-wired here.
     narrator.shouldEmit = this.shouldEmit;
     narrator.start();

@@ -55,18 +55,19 @@ make engine                    # build voxd — needs a Rust toolchain +
                                # cmake/meson/ninja/pkg-config
                                # (macOS: brew install cmake meson ninja pkg-config)
 
-# keys — the keychain wizard, or a .env file in packages/core:
+# configure model and voice preferences (provider keys remain server-only)
 cd packages/core && npx tsx src/index.tsx setup
-#   …or:  cp .env.example .env   # then fill in keys
 
-make vox                       # talk: tap space to talk, tap again to send
+make dev                       # sign in and use the authenticated desktop app
+# standalone CLI development additionally accepts a short-lived VOX_ACCESS_TOKEN
+make vox
 ```
 
 The **terminal CLI** lives in `packages/core`; run its subcommands there:
 
 ```bash
 cd packages/core
-npx tsx src/index.tsx doctor        # check keys, engine, devices, models, node
+npx tsx src/index.tsx doctor        # check Vox API/auth, engine, devices, models, node
 npx tsx src/index.tsx --lock        # handsfree: just speak; Vox detects turn ends
 npm run demo                        # synthetic loop — no deps, keys, or audio
 npx tsx src/index.tsx replay f.jsonl  # narrate a recorded stream-json file
@@ -87,7 +88,7 @@ make ui         # overlay pill alone, with a toolbar to drive every state
 
 `make dev` loads the root `.env` regardless of your current shell directory,
 idempotently starts the Postgres container, starts an API process owned by the
-command, waits for `/hello`, and stops that API when Tauri exits or you press
+command, waits for `/health`, and stops that API when Tauri exits or you press
 Ctrl-C. Docker Desktop/the Docker daemon must already be running.
 
 Perception models (Silero VAD + Smart Turn v3, ~11 MB total) download to
@@ -106,17 +107,18 @@ reasoning, `q` to quit.
 
 ### Config (`.env`)
 
-Development reads a single root `.env`, discovered from both the CLI and the
-desktop sidecar. Packaged production will use the hosted Vox service for
-inference/user/session management instead of this file.
+Development reads a single root `.env`. Provider credentials are consumed only
+by the Go API/Bifrost or its server-side voice adapters; they are never loaded
+by `packages/core` or the desktop sidecar. Packaged clients use the hosted Vox
+service and short-lived Vox access tokens.
 
 | Var | Purpose |
 |---|---|
-| `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` | brain + narration (per provider; pick with `--brain`) |
+| `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` | server-only completion credentials used by Bifrost |
 | `VOX_NARRATION_PROVIDER` / `VOX_NARRATION_MODEL` | narration LLM (defaults to the brain's provider) |
-| `DEEPGRAM_API_KEY` | streaming STT |
+| `DEEPGRAM_API_KEY` | server-only direct streaming STT credential |
 | `DEEPGRAM_MODEL` / `DEEPGRAM_LANGUAGE` / `DEEPGRAM_ENDPOINTING_MS` / `DEEPGRAM_MIP_OPT_OUT` | Deepgram streaming STT config |
-| `CARTESIA_API_KEY` | default TTS |
+| `CARTESIA_API_KEY` | server-only direct TTS credential |
 | `CARTESIA_VOICE_ID` / `CARTESIA_MODEL_ID` | Cartesia TTS config |
 | `VOX_ENGINE_PATH` | explicit voxd binary path (default: `packages/engine/target/{release,debug}/voxd`, then `PATH`) |
 | `VOX_LOCK_MODE` | start in handsfree mode (same as `--lock`) |
@@ -125,7 +127,8 @@ inference/user/session management instead of this file.
 | `VOX_SMART_TURN_SILENCE_MS` / `VOX_SMART_TURN_FALLBACK_MS` / `VOX_SMART_TURN_PRE_SPEECH_MS` | engine turn-detection tuning |
 | `VOX_ASCII` / `NO_COLOR` | force ASCII glyphs / disable color |
 | `VITE_DESKTOP_PERMISSION_BYPASS` | `1` enables the dev-only desktop permission bypass under Vite dev only |
-| `VOX_API_BASE_URL` | non-secret API base URL compiled into the native desktop host |
+| `VOX_API_BASE_URL` | non-secret API base URL used by native and standalone clients |
+| `VOX_ACCESS_TOKEN` | optional short-lived token for standalone CLI development; native desktop auth stays memory-only |
 | `VOX_PUBLIC_URL` / `VOX_APP_AUTH_CALLBACK_URL` / `GOOGLE_REDIRECT_URL` | fixed server and desktop auth redirects; keep `VOX_APP_AUTH_CALLBACK_URL=vox://auth/complete` in `.env`—`make dev` safely overrides it with the native loopback receiver required by raw macOS dev executables |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | server-only Google OIDC credentials |
 | `VOX_AUTH_JWT_SECRET` / `VOX_AUTH_COOKIE_HASH_KEY` / `VOX_AUTH_COOKIE_BLOCK_KEY` | server-only signing/encryption secrets |

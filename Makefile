@@ -64,7 +64,7 @@ infra:
 		echo "Docker is required for local infra."; \
 		exit 127; \
 	fi
-	cd $(API) && docker compose $(DOCKER_COMPOSE_ENV) up -d postgres
+	cd $(API) && docker compose $(DOCKER_COMPOSE_ENV) up -d postgres bifrost-db-init bifrost
 
 infra-check:
 	@if ! command -v docker >/dev/null 2>&1; then \

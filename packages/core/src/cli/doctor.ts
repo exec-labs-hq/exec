@@ -1,8 +1,8 @@
 /**
  * vox doctor — environment health check (PLAN.md Phase 7).
  *
- * Answers "why doesn't voice work?" in one command: verifies the API keys
- * the current config needs, the voxd engine binary (spawn + hello/ready
+ * Answers "why doesn't voice work?" in one command: verifies Vox API/auth,
+ * the voxd engine binary (spawn + hello/ready
  * handshake, reported AEC backend, opened audio devices), the perception
  * model cache, and the Node version. Read-only — it changes nothing.
  * Data flow: `index.tsx doctor → runDoctor(cfg) → checks → print lines →
@@ -32,11 +32,11 @@ const MARK: Record<Line['level'], string> = { pass: '✓', warn: '!', fail: '✗
  * not-yet-downloaded model cache) don't count as failures because the app
  * heals them on its own.
  */
-export async function runDoctor(cfg: VoxConfig, print: (line: string) => void): Promise<boolean> {
+export async function runDoctor(_cfg: VoxConfig, print: (line: string) => void): Promise<boolean> {
   print('vox doctor');
   const sections: Array<{ title: string; lines: Line[] }> = [
     { title: 'node', lines: checkNode() },
-    { title: 'api keys', lines: checkKeys(cfg) },
+    { title: 'hosted inference', lines: await checkHostedAPI() },
     { title: 'audio engine (voxd)', lines: await checkEngine() },
     { title: 'perception models', lines: checkModels() },
   ];
@@ -66,51 +66,29 @@ function checkNode(): Line[] {
     : [{ level: 'fail', text: `node v${version} is too old — vox needs >= 20` }];
 }
 
-// --- api keys ----------------------------------------------------------------
+// --- hosted inference -------------------------------------------------------
 
-/**
- * Report the four provider keys. Which ones are REQUIRED depends on the
- * active config (brain, narration provider, STT, TTS); a missing key that
- * nothing selected is informational, not a failure.
- */
-function checkKeys(cfg: VoxConfig): Line[] {
-  // key → the roles the current config assigns it (empty = unused).
-  const roles: Record<string, string[]> = {
-    ANTHROPIC_API_KEY: [],
-    OPENAI_API_KEY: [],
-    DEEPGRAM_API_KEY: [],
-    CARTESIA_API_KEY: [],
-    ELEVENLABS_API_KEY: [],
-  };
-  roles[cfg.brain === 'openai' ? 'OPENAI_API_KEY' : 'ANTHROPIC_API_KEY'].push(
-    `brain (${cfg.brain})`,
-  );
-  roles[cfg.narrationProvider === 'openai' ? 'OPENAI_API_KEY' : 'ANTHROPIC_API_KEY'].push(
-    'narration',
-  );
-  roles[cfg.stt === 'deepgram' ? 'DEEPGRAM_API_KEY' : 'OPENAI_API_KEY'].push(`stt (${cfg.stt})`);
-  roles[cfg.tts === 'cartesia' ? 'CARTESIA_API_KEY' : 'ELEVENLABS_API_KEY'].push(
-    `tts (${cfg.tts})`,
-  );
-
-  const lines: Line[] = [];
-  for (const [key, uses] of Object.entries(roles)) {
-    const present = Boolean(process.env[key]);
-    if (present) {
-      lines.push({
-        level: 'pass',
-        text: `${key} present${uses.length ? ` — ${uses.join(', ')}` : ''}`,
-      });
-    } else if (uses.length > 0) {
-      lines.push({
+async function checkHostedAPI(): Promise<Line[]> {
+  const token = process.env.VOX_ACCESS_TOKEN;
+  if (!token)
+    return [{ level: 'fail', text: 'VOX_ACCESS_TOKEN missing — sign in through Vox desktop' }];
+  const baseURL = (process.env.VOX_API_BASE_URL ?? 'http://127.0.0.1:8080').replace(/\/$/, '');
+  try {
+    const response = await fetch(`${baseURL}/v1/me`, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(5000),
+    });
+    return response.ok
+      ? [{ level: 'pass', text: `Vox API authenticated (${baseURL})` }]
+      : [{ level: 'fail', text: `Vox API rejected authentication (HTTP ${response.status})` }];
+  } catch (err) {
+    return [
+      {
         level: 'fail',
-        text: `${key} missing — needed for ${uses.join(', ')} (run \`vox setup\` or set it in .env)`,
-      });
-    } else {
-      lines.push({ level: 'warn', text: `${key} not set (unused by current config)` });
-    }
+        text: `Vox API unavailable at ${baseURL} — ${err instanceof Error ? err.message : String(err)}`,
+      },
+    ];
   }
-  return lines;
 }
 
 // --- audio engine -------------------------------------------------------------

@@ -10,9 +10,9 @@ import type { AuthView } from '../../shared/events.js';
 import { PlayablePixelTetris } from '../../shared/tetris/PlayablePixelTetris.js';
 import { startGoogleAuth } from '../../shared/ipc.js';
 // Official black `exec` pixel wordmark (transparent background). The canonical
-// brand asset pack lives in src-tauri/icons/exec-official-logo/ next to the
-// bundled app icons so every exec mark ships from one place.
-import execWordmarkBlack from '../../../src-tauri/icons/exec-official-logo/text-only-black/exec-text-only-black-512x512.png';
+// brand asset pack lives in src-tauri/icons/ next to the bundled app icons so
+// every exec mark ships from one place.
+import execWordmarkBlack from '../../../src-tauri/icons/text-only-black/exec-text-only-black-512x512.png';
 
 /** Black `exec` wordmark for light surfaces, from the official asset pack.
  * The PNG is a square canvas with the lettering centered (content ≈ 232×52 of

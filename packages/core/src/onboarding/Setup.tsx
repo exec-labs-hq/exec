@@ -1,21 +1,22 @@
 /**
- * Setup — first-run onboarding wizard (impl guide §10): key → models → voice →
- * persist. Secrets go to the keychain (secrets.ts); prefs to ~/.vox/config.json
- * (config.ts). Calls onComplete with the finalized config when done.
+ * Setup — first-run preference wizard: models → voice → persist. Vox account
+ * authentication is owned by the native host; provider keys are server-only.
  */
 
 import React, { useEffect, useState } from 'react';
 import { Box, Text } from 'ink';
 import type { VoxConfig } from '../config.js';
 import { saveConfig } from '../config.js';
-import { setSecret, SECRET } from '../secrets.js';
 import type { ModelInfo } from '../providers/Provider.js';
-import { KeyEntry } from './KeyEntry.js';
+import { listCatalogModels } from '../inference/hostedCompletionProvider.js';
 import { ModelPicker } from './ModelPicker.js';
 import { VoiceSetup } from './VoiceSetup.js';
 import { COLOR, GLYPH } from '../cli/shared/theme.js';
 
-type Step = 'models' | 'key' | 'voice' | 'saving' | 'done';
+export type SetupStep = 'models' | 'voice' | 'saving' | 'done';
+export function nextSetupStep(step: 'models' | 'voice'): SetupStep {
+  return step === 'models' ? 'voice' : 'saving';
+}
 
 export function Setup({
   cfg,
@@ -24,21 +25,16 @@ export function Setup({
   cfg: VoxConfig;
   onComplete: (cfg: VoxConfig) => void;
 }) {
-  const [step, setStep] = useState<Step>('models');
-  const [key, setKey] = useState('');
+  const [step, setStep] = useState<SetupStep>('models');
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [draft] = useState<VoxConfig>({ ...cfg });
 
   useEffect(() => {
-    void (async () => {
-      const { AnthropicProvider } = await import('../providers/anthropic.js');
-      setModels(await new AnthropicProvider().listModels());
-    })();
+    setModels(listCatalogModels('anthropic'));
   }, []);
 
   async function finish(): Promise<void> {
-    setStep('saving');
-    await setSecret(SECRET.anthropic, key);
+    setStep(nextSetupStep('voice'));
     saveConfig(draft);
     setStep('done');
     onComplete(draft);
@@ -52,19 +48,7 @@ export function Setup({
           onDone={(sel) => {
             draft.brainModel = sel.brainModel;
             draft.narrationModel = sel.narrationModel;
-            setStep('key');
-          }}
-        />
-      </Frame>
-    );
-
-  if (step === 'key')
-    return (
-      <Frame>
-        <KeyEntry
-          onDone={(k) => {
-            setKey(k);
-            setStep('voice');
+            setStep(nextSetupStep('models'));
           }}
         />
       </Frame>

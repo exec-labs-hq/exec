@@ -20,7 +20,22 @@
 /* --- fonts ------------------------------------------------------------------
    Use native system faces until real WOFF2 assets are shipped. Declaring
    missing @font-face files caused WebKit to block text while those files 404'd,
-   which is unacceptable on authentication and onboarding surfaces. */
+   which is unacceptable on authentication and onboarding surfaces.
+
+   Exception: the pixel display face below ships a real, local WOFF2 file. It is
+   used only for the compact retro wordmarks (e.g. the workspace switcher label)
+   so it never blocks primary reading surfaces. */
+@font-face {
+  font-family: 'Press Start 2P';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../fonts/press-start-2p-latin.woff2') format('woff2');
+}
+
+:root {
+  --font-pixel-family: 'Press Start 2P', 'SFMono-Regular', Consolas, monospace;
+}
 
 /* The desktop contract uses data-theme consistently. Dark remains the product
    default; this variant makes Tailwind's dark:* utilities follow the same

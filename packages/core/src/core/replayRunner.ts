@@ -10,9 +10,11 @@ import { EventBus } from '../kernel/EventBus.js';
 import { TraceLogger, type NarrationTurn, emptyTimings } from './traceLogger.js';
 import { NarrationSubscriber } from './narrationSubscriber.js';
 import { TraceSubscriber } from './traceSubscriber.js';
+import type { Provider } from '../providers/Provider.js';
 
 export interface ReplayHooks {
   onNarration?: (nt: NarrationTurn) => void | Promise<void>;
+  hostedNarrationProvider?: Provider;
 }
 
 /** Replay a single turn's events through the bus subscribers. */
@@ -26,10 +28,16 @@ export async function runReplay(
 ): Promise<void> {
   const bus = new EventBus();
   const trace = new TraceSubscriber(bus, logger);
-  const narration = new NarrationSubscriber(bus, config, async (nt) => {
-    trace.addNarration(nt);
-    await hooks.onNarration?.(nt);
-  });
+  const narration = new NarrationSubscriber(
+    bus,
+    config,
+    async (nt) => {
+      trace.addNarration(nt);
+      await hooks.onNarration?.(nt);
+    },
+    undefined,
+    hooks.hostedNarrationProvider,
+  );
   trace.attach();
   narration.attach();
   trace.setUtterance(utterance);

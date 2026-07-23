@@ -35,8 +35,6 @@ export interface VoxConfig {
   whisperModel: string; // OpenAI transcription model id
   deepgramModel: string;
   deepgramLanguage: string;
-  deepgramEndpointingMs: number;
-  deepgramMipOptOut: boolean;
   elevenLabsVoiceId: string;
   elevenLabsModelId: string;
   cartesiaVoiceId: string;
@@ -87,8 +85,6 @@ export function defaultConfig(): VoxConfig {
     whisperModel: 'whisper-1',
     deepgramModel: 'nova-3',
     deepgramLanguage: 'en',
-    deepgramEndpointingMs: 300,
-    deepgramMipOptOut: true,
     elevenLabsVoiceId: 'EXAVITQu4vr4xnSDxMaL',
     elevenLabsModelId: 'eleven_flash_v2_5',
     cartesiaVoiceId: '47c38ca4-5f35-497b-b1a3-415245fb35e1',
@@ -113,7 +109,7 @@ export function defaultConfig(): VoxConfig {
 }
 
 // --- persisted config (~/.vox/config.json) --------------------------------
-// Prefs only — never secrets (those live in the keychain, see secrets.ts).
+// Preferences only — provider secrets are owned by the hosted Vox API.
 
 export const CONFIG_DIR = join(homedir(), '.vox');
 export const CONFIG_PATH = join(CONFIG_DIR, 'config.json');
@@ -131,8 +127,6 @@ const PERSISTED_KEYS = [
   'whisperModel',
   'deepgramModel',
   'deepgramLanguage',
-  'deepgramEndpointingMs',
-  'deepgramMipOptOut',
   'elevenLabsVoiceId',
   'elevenLabsModelId',
   'cartesiaVoiceId',
@@ -203,24 +197,18 @@ export function applyEnv(cfg: VoxConfig): VoxConfig {
   const e = process.env;
   if (e.VOX_BRAIN) cfg.brain = e.VOX_BRAIN as BrainKind;
   if (e.VOX_BRAIN_MODEL) cfg.brainModel = e.VOX_BRAIN_MODEL;
-  if (e.ANTHROPIC_MODEL) cfg.brainModel = e.ANTHROPIC_MODEL;
   if (e.VOX_APPROVAL_MODE) cfg.approvalMode = e.VOX_APPROVAL_MODE as ApprovalMode;
   if (e.VOX_STT) cfg.stt = e.VOX_STT as STTKind;
-  else if (e.DEEPGRAM_API_KEY && cfg.stt === 'openai-whisper') cfg.stt = 'deepgram';
   if (e.VOX_TTS) cfg.tts = e.VOX_TTS as TTSKind;
   if (e.VOX_NARRATION_PROVIDER)
     cfg.narrationProvider = e.VOX_NARRATION_PROVIDER as NarrationProvider;
   if (e.VOX_NARRATION_MODEL) cfg.narrationModel = e.VOX_NARRATION_MODEL;
   if (e.DEEPGRAM_MODEL) cfg.deepgramModel = e.DEEPGRAM_MODEL;
   if (e.DEEPGRAM_LANGUAGE) cfg.deepgramLanguage = e.DEEPGRAM_LANGUAGE;
-  if (e.DEEPGRAM_ENDPOINTING_MS) cfg.deepgramEndpointingMs = Number(e.DEEPGRAM_ENDPOINTING_MS);
-  if (e.DEEPGRAM_MIP_OPT_OUT)
-    cfg.deepgramMipOptOut = e.DEEPGRAM_MIP_OPT_OUT === '1' || e.DEEPGRAM_MIP_OPT_OUT === 'true';
   if (e.ELEVENLABS_VOICE_ID) cfg.elevenLabsVoiceId = e.ELEVENLABS_VOICE_ID;
   if (e.ELEVENLABS_MODEL_ID) cfg.elevenLabsModelId = e.ELEVENLABS_MODEL_ID;
   if (e.CARTESIA_VOICE_ID) cfg.cartesiaVoiceId = e.CARTESIA_VOICE_ID;
   if (e.CARTESIA_MODEL_ID) cfg.cartesiaModelId = e.CARTESIA_MODEL_ID;
-  if (e.CARTESIA_API_KEY && !e.VOX_TTS) cfg.tts = 'cartesia';
   if (e.VOX_LOCK_MODE) cfg.lockMode = e.VOX_LOCK_MODE === '1' || e.VOX_LOCK_MODE === 'true';
   if (e.VOX_LOCK_PREROLL_MS) cfg.lockPrerollMs = Number(e.VOX_LOCK_PREROLL_MS);
   if (e.VOX_PLAYBACK_BARGE_IN_SUSTAIN_MS)
@@ -228,9 +216,7 @@ export function applyEnv(cfg: VoxConfig): VoxConfig {
   if (e.VOX_PLAYBACK_BARGE_IN_MIN_RMS)
     cfg.playbackBargeInMinRms = Number(e.VOX_PLAYBACK_BARGE_IN_MIN_RMS);
   if (e.VOX_PLAYBACK_BARGE_IN_MAX_ECHO_CORRELATION)
-    cfg.playbackBargeInMaxEchoCorrelation = Number(
-      e.VOX_PLAYBACK_BARGE_IN_MAX_ECHO_CORRELATION,
-    );
+    cfg.playbackBargeInMaxEchoCorrelation = Number(e.VOX_PLAYBACK_BARGE_IN_MAX_ECHO_CORRELATION);
   if (e.VOX_SILERO_VAD_CONFIDENCE) cfg.sileroVadConfidence = Number(e.VOX_SILERO_VAD_CONFIDENCE);
   if (e.VOX_SILERO_VAD_START_MS) cfg.sileroVadStartMs = Number(e.VOX_SILERO_VAD_START_MS);
   if (e.VOX_SILERO_VAD_STOP_MS) cfg.sileroVadStopMs = Number(e.VOX_SILERO_VAD_STOP_MS);

@@ -34,7 +34,7 @@ import {
 } from '../shared/ipc.js';
 import type { ApprovalNeededPayload, ErrorPayload, SessionState } from '../shared/events.js';
 import { useCoreEvent, useEmitOnceAfterPaint, usePerms } from '../shared/react/index.js';
-import { AppTheme } from '../shared/AppTheme.js';
+import { ThemeProvider, useThemeMode } from '../shared/AppTheme.js';
 import { useAuthView } from '../shared/auth/AuthPanel.js';
 import { AuthHero } from '../onboarding/steps/AuthHero.js';
 // The HITL card is window-agnostic (shared ipc.approve + events types only);
@@ -68,9 +68,12 @@ import {
 } from './workspace-tabs.js';
 import { VoiceCluster } from '../shared/cluster/VoiceCluster.js';
 import { CaptionBand } from '../shared/cluster/CaptionBand.js';
+import { Composer } from '../shared/cluster/Composer.js';
 import {
   BackGlyph,
+  DarkModeGlyph,
   ForwardGlyph,
+  LightModeGlyph,
   PanelToggleGlyph,
   SettingsGlyph,
   SidebarToggleGlyph,
@@ -141,6 +144,8 @@ function SettingsIndex({ onNavigate }: { onNavigate: (t: string) => void }): Rea
 /** The whole hub: mirrored core snapshot in, rendered panes out. All state
  * here is a render input — the core owns every transition. */
 function HubApp(): React.JSX.Element {
+  /** Light/dark appearance, owned by ThemeProvider and toggled from the top bar. */
+  const { mode: themeMode, toggle: toggleTheme } = useThemeMode();
   /** Which pane the user is looking at ('home', 'live', or a PAGES key). */
   const [route, setRoute] = useState('home');
   /** Top-level workspace mode (Work planning vs Code execution). Default Code —
@@ -193,6 +198,8 @@ function HubApp(): React.JSX.Element {
   const [capAgent, setCapAgent] = useState('');
   /** UI mute affordance; audio-device mute IPC is not yet part of the core. */
   const [muted, setMuted] = useState(false);
+  /** Input mode for the live workspace: voice panel (default) or text composer. */
+  const [voiceMode, setVoiceMode] = useState(true);
   /** Whether the voice cluster is docked in the IDE. Driven by dock:changed
    * (Hub focus/blur). Starts docked so the composer is present on open; the
    * shell flips it false when focus leaves (capsule undocks, overlay returns).
@@ -471,6 +478,14 @@ function HubApp(): React.JSX.Element {
             </button>
           )}
           <button
+            className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
+            aria-label={themeMode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            title={themeMode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            onClick={toggleTheme}
+          >
+            <Icon icon={themeMode === 'dark' ? LightModeGlyph : DarkModeGlyph} size="sm" color="inherit" />
+          </button>
+          <button
             className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground ${route === 'settings' ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}
             aria-label="Settings"
             onClick={() => navigate('settings')}
@@ -509,7 +524,8 @@ function HubApp(): React.JSX.Element {
             workspace={workspace}
             onOpenProject={() => void openHub('live')}
             onOpenGitHub={() => void openHub('live')}
-            onQuickStart={() => void wake('hands_free')}
+            onCreateTask={() => createChat()}
+            onOpenProfile={() => navigate('profile')}
             onOpenThread={(id) => navigate(`thread:${id}`)}
           />
         </section>
@@ -569,25 +585,34 @@ function HubApp(): React.JSX.Element {
               }
               aria-hidden={!docked}
             >
-              <CaptionBand
-                userText={capTranscript}
-                agentText={capAgent}
-                interruptible={sessState === 'speaking'}
-              />
-              <VoiceCluster
-                state={sessState}
-                muted={muted}
-                enablePttLock={docked}
-                onMuteChange={setMuted}
-                onActivate={() => void (sessState === 'idle' ? wake('hands_free') : cancel())}
-                onSubmitText={submitWorkspaceText}
-                onEscape={() => {
-                  setCapTranscript('');
-                  setCapAgent('');
-                  setGate(null);
-                }}
-              />
-
+              {voiceMode ? (
+                <>
+                  <CaptionBand
+                    userText={capTranscript}
+                    agentText={capAgent}
+                    interruptible={sessState === 'speaking'}
+                  />
+                  <VoiceCluster
+                    state={sessState}
+                    muted={muted}
+                    enablePttLock={docked}
+                    onMuteChange={setMuted}
+                    onActivate={() => void (sessState === 'idle' ? wake('hands_free') : cancel())}
+                    onSubmitText={submitWorkspaceText}
+                    onSwitchToText={() => setVoiceMode(false)}
+                    onEscape={() => {
+                      setCapTranscript('');
+                      setCapAgent('');
+                      setGate(null);
+                    }}
+                  />
+                </>
+              ) : (
+                <Composer
+                  onSubmitText={submitWorkspaceText}
+                  onEnterVoice={() => setVoiceMode(true)}
+                />
+              )}
             </div>
           </div>
         )}
@@ -647,8 +672,8 @@ if (import.meta.env.DEV && !('__TAURI_INTERNALS__' in window)) {
 
 createRoot(el).render(
   <StrictMode>
-    <AppTheme>
+    <ThemeProvider>
       <HubRoot />
-    </AppTheme>
+    </ThemeProvider>
   </StrictMode>,
 );

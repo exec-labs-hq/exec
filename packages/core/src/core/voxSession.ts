@@ -24,7 +24,7 @@ import {
   TraceLogger,
 } from './traceLogger.js';
 import type { CanonicalEvent } from './events.js';
-import type { ProviderEvent } from '../providers/Provider.js';
+import type { Provider, ProviderEvent } from '../providers/Provider.js';
 import { DualChannelParser, stripDualChannelTags } from './dualChannelParser.js';
 import { SentenceBuffer } from './sentenceBuffer.js';
 import { SpeechScheduler, type SpeechKind } from './speechScheduler.js';
@@ -45,10 +45,7 @@ import {
 } from '../prompts/index.js';
 import { TaskSupervisor, type TaskSnapshot } from '../workers/taskSupervisor.js';
 import type { BackgroundWorkerTaskEvent, BackgroundWorkerTaskPhase } from '../workers/task.js';
-import {
-  createDefaultWorkerModelRouter,
-  type WorkerModelRouter,
-} from '../workers/modelRouter.js';
+import { createDefaultWorkerModelRouter, type WorkerModelRouter } from '../workers/modelRouter.js';
 import {
   BackgroundWorkerRunner,
   type BackgroundWorkerRunResult,
@@ -139,10 +136,12 @@ export class VoxSession implements SessionClient {
     private logger: TraceLogger,
     private hooks: SessionHooks = {},
     memory?: MemoryClient,
+    providers?: Provider[],
   ) {
     this.kernel = new Kernel(config, {
       confirm: (req: ConfirmRequest) => this.handleConfirm(req),
       memory,
+      providers,
     });
     this.tasks = new TaskSupervisor();
     this.workerEvents = new WorkerEventArbiter();
@@ -216,17 +215,18 @@ export class VoxSession implements SessionClient {
 
   /** Switch to a provider-compatible model tier for subsequent turns. */
   setModelProfile(profile: 'fast' | 'balanced' | 'powerful'): void {
-    const models = this.snap.brain === 'anthropic'
-      ? {
-          fast: 'claude-haiku-4-5',
-          balanced: 'claude-sonnet-4-6',
-          powerful: 'claude-opus-4-6',
-        }
-      : {
-          fast: 'gpt-4o-mini',
-          balanced: 'gpt-4o',
-          powerful: 'gpt-4.1',
-        };
+    const models =
+      this.snap.brain === 'anthropic'
+        ? {
+            fast: 'claude-haiku-4-5',
+            balanced: 'claude-sonnet-4-6',
+            powerful: 'claude-opus-4-6',
+          }
+        : {
+            fast: 'gpt-4o-mini',
+            balanced: 'gpt-4o',
+            powerful: 'gpt-4.1',
+          };
     this.kernel.context.model = models[profile];
     this.set({ model: models[profile] });
   }
@@ -376,7 +376,7 @@ export class VoxSession implements SessionClient {
     );
     const decision = result.decision;
     const acceptedControl = decision.intent === frame.control.intent;
-    const spoken = acceptedControl ? frame.speech ?? undefined : undefined;
+    const spoken = acceptedControl ? (frame.speech ?? undefined) : undefined;
 
     if (
       decision.intent === 'answer_permission' &&
@@ -771,10 +771,7 @@ export class VoxSession implements SessionClient {
     }
   }
 
-  private async doTurn(
-    userText: string,
-    opts: { recordUserTranscript: boolean },
-  ): Promise<void> {
+  private async doTurn(userText: string, opts: { recordUserTranscript: boolean }): Promise<void> {
     const epoch = ++this.activeEpoch;
     const controller = new AbortController();
     this.activeAbort = controller;
@@ -800,10 +797,10 @@ export class VoxSession implements SessionClient {
     // If no, abort it and let kernel.runTurn open a fresh one.
     let adoptedStream: AsyncIterable<ProviderEvent> | null = null;
     if (this.speculativeStream && this.speculativeText) {
-      if (tokenOverlap(this.speculativeText, userText) >= 0.80) {
+      if (tokenOverlap(this.speculativeText, userText) >= 0.8) {
         adoptedStream = this.speculativeStream; // adopt ✅
       } else {
-        this.speculativeAbort?.abort();          // cancel ❌ — tokens wasted, no audio
+        this.speculativeAbort?.abort(); // cancel ❌ — tokens wasted, no audio
       }
     }
     // Always clear after every runTurn regardless of adoption.

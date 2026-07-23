@@ -16,6 +16,7 @@ FROM gcr.io/distroless/static-debian12:nonroot
 WORKDIR /
 COPY --from=build /out/vox-api /vox-api
 COPY --from=build /out/vox-migrate /vox-migrate
+COPY --from=build /src/pricing.json /pricing.json
 
 ENV ADDR=:8080
 EXPOSE 8080
