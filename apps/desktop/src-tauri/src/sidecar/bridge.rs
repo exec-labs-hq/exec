@@ -41,10 +41,8 @@ use crate::ipc::{
 };
 use crate::state::{AppState, Mode, SessionState};
 
-use super::protocol::{
-    decode_sidecar_line, encode_host_msg, CanonicalEvent, EventType, HostToSidecar, SecretString,
-    SidecarToHost, Snapshot, VoxState, PROTOCOL_VERSION,
-};
+use super::protocol::host;
+use super::protocol::*;
 
 // --- tuning constants ----------------------------------------------------------
 
@@ -186,6 +184,9 @@ struct Inner {
     last_unmasked: Option<SessionState>,
     /// "Not now": wake gestures are dropped until this instant passes.
     snoozed_until: Option<Instant>,
+    /// Chat tab selected by the hub. Used only to decide whether a completed
+    /// reply needs a background activity indicator.
+    focused_session_id: Option<String>,
     /// Set by shutdown(); tells the reader thread that EOF is expected so it
     /// must not broadcast the 'sidecar exited' error.
     shutting_down: bool,
@@ -353,9 +354,7 @@ impl SidecarBridge {
 
         // Handshake, host half: hello goes out before we wait for anything —
         // the sidecar blocks on it before answering ready.
-        let hello = encode_host_msg(&HostToSidecar::Hello {
-            v: PROTOCOL_VERSION,
-        });
+        let hello = encode_host_msg(&host::hello(PROTOCOL_VERSION));
         stdin
             .write_all(hello.as_bytes())
             .and_then(|()| stdin.flush())
@@ -425,15 +424,12 @@ impl SidecarBridge {
     }
 
     pub fn update_auth(&self, token: String, expires_at: i64, generation: u64) {
-        self.shared.write(&HostToSidecar::AuthSession {
-            access_token: SecretString(token),
-            expires_at,
-            generation,
-        });
+        self.shared
+            .write(&host::auth_session(token, expires_at, generation));
     }
 
     pub fn clear_auth(&self) {
-        self.shared.write(&HostToSidecar::AuthCleared);
+        self.shared.write(&host::auth_cleared());
     }
 
     /// What the sidecar reported at boot (session id, degradation flags,
@@ -485,7 +481,7 @@ impl SidecarBridge {
                 inner.mode = Some(Mode::PushToTalk);
             }
         }
-        self.shared.write(&HostToSidecar::TalkKey);
+        self.shared.write(&host::talk_key());
     }
 
     /// Physical push-to-talk down: open capture immediately. Unlike the old
@@ -501,12 +497,12 @@ impl SidecarBridge {
             }
             inner.mode = Some(Mode::PushToTalk);
         }
-        self.shared.write(&HostToSidecar::PttStart);
+        self.shared.write(&host::ptt_start());
     }
 
     /// Physical push-to-talk up: finalize the capture and dispatch the turn.
     pub async fn ptt_stop(&self) {
-        self.shared.write(&HostToSidecar::PttStop);
+        self.shared.write(&host::ptt_stop());
     }
 
     /// Toggle practice mode: while on, the sidecar captures + runs the FSM but
@@ -514,14 +510,14 @@ impl SidecarBridge {
     /// per-gesture from onboarding visibility so the wizard's tutorials teach
     /// the gesture without the agent responding in the background.
     pub async fn set_practice(&self, on: bool) {
-        self.shared.write(&HostToSidecar::SetPractice { on });
+        self.shared.write(&host::set_practice(on));
     }
 
     /// Wipe the session clean (context, transcript, history). Sent when
     /// onboarding finishes so the practice exchange never bleeds into the real
     /// Live session.
     pub async fn reset_session(&self) {
-        self.shared.write(&HostToSidecar::ResetSession);
+        self.shared.write(&host::reset_session());
     }
 
     /// Enter hands-free lock (right Option + right Command / tray item). Marks the session
@@ -541,32 +537,51 @@ impl SidecarBridge {
             // with a hot mic and zero visible UI.
             inner.backgrounded = false;
         }
-        self.shared.write(&HostToSidecar::LockStart);
+        self.shared.write(&host::lock_start());
     }
 
-    /// Typed input from the hub composer; runs a full turn in the sidecar
-    /// (which ignores it while a turn is already running — the snapshot
-    /// `state` tells the UI when input is gated).
-    pub async fn send_text(&self, text: String) {
-        self.shared.write(&HostToSidecar::SendText { text });
+    pub async fn open_core_session(&self, session_id: String, cwd: String, title: Option<String>) {
+        self.shared
+            .write(&host::open_session(session_id, cwd, title));
+    }
+
+    pub async fn focus_core_session(&self, session_id: String) {
+        self.shared.inner.lock().unwrap().focused_session_id = Some(session_id.clone());
+        self.shared.write(&host::focus_session(session_id));
+    }
+
+    pub async fn close_core_session(&self, session_id: String) {
+        let mut inner = self.shared.inner.lock().unwrap();
+        if inner.focused_session_id.as_deref() == Some(session_id.as_str()) {
+            inner.focused_session_id = None;
+        }
+        drop(inner);
+        self.shared.write(&host::close_session(session_id));
+    }
+
+    pub async fn release_core_voice(&self) {
+        self.shared.write(&host::release_voice());
+    }
+
+    /// Typed input from the hub composer, routed to its chat-tab session.
+    pub async fn send_text(&self, session_id: String, text: String) {
+        self.shared.write(&host::send_text(Some(session_id), text));
     }
 
     /// Select a provider-compatible brain model tier for subsequent turns.
     pub async fn set_model_profile(&self, profile: String) {
-        self.shared
-            .write(&HostToSidecar::SetModelProfile { profile });
+        self.shared.write(&host::set_model_profile(profile));
     }
 
     /// Hub Memory search. This deliberately avoids `send_text`: memory UI
     /// requests are maintenance traffic, not user turns.
     pub async fn memory_search(&self, query: String, kind: Option<String>) {
-        self.shared
-            .write(&HostToSidecar::MemorySearch { query, kind });
+        self.shared.write(&host::memory_search(query, kind));
     }
 
     /// Hub Memory full-node lookup by id.
     pub async fn memory_get(&self, id: String) {
-        self.shared.write(&HostToSidecar::MemoryGet { id });
+        self.shared.write(&host::memory_get(id));
     }
 
     /// Hub Memory full-node list for management views.
@@ -576,56 +591,51 @@ impl SidecarBridge {
         limit: Option<u32>,
         cursor: Option<String>,
     ) {
-        self.shared.write(&HostToSidecar::MemoryList {
-            filters,
-            limit,
-            cursor,
-        });
+        self.shared
+            .write(&host::memory_list(filters, limit, cursor));
     }
 
     /// Hub Memory create. Results are emitted back as `memory:item`.
     pub async fn memory_create(&self, node: serde_json::Value, edges: Vec<serde_json::Value>) {
-        self.shared
-            .write(&HostToSidecar::MemoryCreate { node, edges });
+        self.shared.write(&host::memory_create(node, edges));
     }
 
     /// Hub Memory patch. Results are emitted back as `memory:item`.
     pub async fn memory_update(&self, id: String, patch: serde_json::Value) {
-        self.shared
-            .write(&HostToSidecar::MemoryUpdate { id, patch });
+        self.shared.write(&host::memory_update(id, patch));
     }
 
     /// Hub Memory delete-by-id. Results are emitted back as `memory:changed`.
     pub async fn memory_delete(&self, id: String) {
-        self.shared.write(&HostToSidecar::MemoryDelete { id });
+        self.shared.write(&host::memory_delete(id));
     }
 
     /// Hub Memory pin toggle. Results are emitted back as `memory:item`.
     pub async fn memory_pin(&self, id: String, pinned: bool) {
-        self.shared.write(&HostToSidecar::MemoryPin { id, pinned });
+        self.shared.write(&host::memory_pin(id, pinned));
     }
 
     /// Hub Memory forget-by-id. Results are emitted back as `memory:changed`.
     pub async fn memory_forget(&self, id: String) {
-        self.shared.write(&HostToSidecar::MemoryForget { id });
+        self.shared.write(&host::memory_forget(id));
     }
 
     /// Hub Memory resource stats. Results are emitted back as `memory:stats`.
     pub async fn memory_get_stats(&self) {
-        self.shared.write(&HostToSidecar::MemoryGetStats);
+        self.shared.write(&host::memory_get_stats());
     }
 
     /// Abort whatever is in flight: the sidecar's `interrupt` stops the
     /// turn, cancels speech, and denies any open permission gate.
     pub async fn cancel(&self) {
-        self.shared.write(&HostToSidecar::Interrupt);
+        self.shared.write(&host::interrupt());
     }
 
     /// Answer the pending approval gate. Boolean-only by design: the TS core
     /// holds at most ONE gate at a time, so there is no id to route by; the
     /// `id` shown in `agent:approval_needed` is display/dedupe-only.
     pub async fn approve(&self, approved: bool) {
-        self.shared.write(&HostToSidecar::Permission { approved });
+        self.shared.write(&host::permission(approved));
     }
 
     /// Dismiss the session (right Option tap while locked / pill ✕). Chosen
@@ -639,8 +649,8 @@ impl SidecarBridge {
             inner.mode = None;
             inner.backgrounded = false;
         }
-        self.shared.write(&HostToSidecar::Interrupt);
-        self.shared.write(&HostToSidecar::LockStop);
+        self.shared.write(&host::interrupt());
+        self.shared.write(&host::lock_stop());
         // No local broadcast: the sidecar's idle snapshot lands within
         // milliseconds and snapshots are the single source of board truth.
     }
@@ -692,7 +702,7 @@ impl SidecarBridge {
     // complete. Remove the allow with the first caller.
     #[allow(dead_code)]
     pub async fn barge_in(&self) {
-        self.shared.write(&HostToSidecar::BargeIn);
+        self.shared.write(&host::barge_in());
     }
 
     /// Reverse Flow F ("give me the pill back"): re-announce the CURRENT board
@@ -718,7 +728,7 @@ impl SidecarBridge {
             }
             inner.shutting_down = true; // reader thread: EOF is expected now
         }
-        self.shared.write(&HostToSidecar::Shutdown);
+        self.shared.write(&host::shutdown());
         // Closing stdin is a second, language-level EOF signal in case the
         // sidecar's message loop is wedged but its stdin watcher is not.
         *self.shared.stdin.lock().unwrap() = None;
@@ -855,7 +865,7 @@ struct ReaderState {
     last_utterance: Option<String>,
     /// Last emitted task event timestamp by task id. Snapshot flow is full-state,
     /// so this prevents replaying the same recent event on every snapshot.
-    last_task_event_ts: HashMap<String, f64>,
+    last_task_event_ts: HashMap<String, i64>,
     /// A `fatal` line was seen; suppresses the follow-up 'sidecar exited'
     /// broadcast (the fatal already put the board in Error with the reason).
     saw_fatal: bool,
@@ -866,9 +876,8 @@ struct ReaderState {
 /// pipe read; async buys nothing here.
 ///
 /// Events this bridge NEVER emits, and why (the complete absence list):
-/// - `session:list_updated` — one sidecar process = one VoxSession; there is
-///   no session store to list, so nothing ever emits it (name reserved for a
-///   future store).
+/// - `session:list_updated` — session lifecycle is driven by chat tabs; durable
+///   conversation-list hydration lands through the SQLite store separately.
 /// - `perms:changed` — macOS TCC grants are a native concern (context/); the
 ///   TS core knows nothing about them. Unchanged ownership.
 fn reader_main(
@@ -897,19 +906,20 @@ fn reader_main(
             }
         };
         match msg {
-            SidecarToHost::Ready {
+            SidecarToHost::ReadyMsg(ReadyMsg {
                 v,
                 session_id,
                 voice_ok,
                 engine_ok,
                 brain,
                 model,
-            } => {
+                ..
+            }) => {
                 let Some(tx) = ready_tx.take() else {
                     eprintln!("[sidecar] duplicate ready ignored");
                     continue;
                 };
-                if v != PROTOCOL_VERSION {
+                if v != i64::from(PROTOCOL_VERSION) {
                     let _ = tx.send(Err(format!(
                         "sidecar protocol version mismatch: host speaks {PROTOCOL_VERSION}, \
                          sidecar answered {v}"
@@ -919,7 +929,7 @@ fn reader_main(
                 // Store BEFORE signaling: once spawn() returns, session_id()
                 // must already be answerable from any thread.
                 let _ = shared.ready.set(ReadyInfo {
-                    session_id,
+                    session_id: session_id.unwrap_or_default(),
                     voice_ok,
                     engine_ok,
                     brain,
@@ -933,7 +943,7 @@ fn reader_main(
             // exact message must reach spawn()'s Err — swallowed as a
             // generic "pre-ready message", the one line explaining a broken
             // boot would survive only as interleaved stderr noise.
-            SidecarToHost::Fatal { message } => {
+            SidecarToHost::FatalMsg(FatalMsg { message, .. }) => {
                 r.saw_fatal = true;
                 eprintln!("[sidecar] fatal: {message}");
                 if let Some(tx) = ready_tx.take() {
@@ -963,10 +973,11 @@ fn reader_main(
             _ if ready_tx.is_some() => {
                 eprintln!("[sidecar] ignoring pre-ready message: {line}");
             }
-            SidecarToHost::AuthTokenRequired {
+            SidecarToHost::AuthTokenRequiredMsg(AuthTokenRequiredMsg {
                 min_validity_seconds,
                 observed_generation: _,
-            } => {
+                ..
+            }) => {
                 let Some(service) = shared.app.try_state::<Arc<crate::auth::AuthService>>() else {
                     continue;
                 };
@@ -974,22 +985,49 @@ fn reader_main(
                 let shared = shared.clone();
                 tauri::async_runtime::spawn(async move {
                     if let Ok((token, expires_at, generation)) =
-                        service.ensure(min_validity_seconds).await
+                        service.ensure(min_validity_seconds.max(0)).await
                     {
-                        shared.write(&HostToSidecar::AuthSession {
-                            access_token: SecretString(token),
-                            expires_at,
-                            generation,
-                        });
+                        shared.write(&host::auth_session(token, expires_at, generation));
                     }
                 });
             }
-            SidecarToHost::Snapshot { snapshot } => apply_snapshot(shared, &snapshot, &mut r),
-            SidecarToHost::Event { event } => apply_event(shared, &event, &mut r),
+            SidecarToHost::SnapshotMsg(SnapshotMsg {
+                session_id,
+                snapshot,
+                ..
+            }) => apply_snapshot(shared, &session_id, &snapshot, &mut r),
+            SidecarToHost::EventMsg(EventMsg {
+                session_id, event, ..
+            }) => apply_event(shared, &session_id, &event, &mut r),
+            SidecarToHost::QueueStateMsg(QueueStateMsg {
+                session_id, queued, ..
+            }) => emit_all(
+                &shared.app,
+                EV_TASK_UPDATED,
+                TaskUpdated {
+                    session_id,
+                    task_id: None,
+                    status: if queued { "queued" } else { "running" }.to_string(),
+                    phase: Some(if queued { "queued" } else { "planning" }.to_string()),
+                    summary: if queued {
+                        "Waiting for an agent slot"
+                    } else {
+                        "Turn started"
+                    }
+                    .to_string(),
+                    detail: None,
+                    worker_role: None,
+                    model_provider: None,
+                    model: None,
+                    tool_policy: None,
+                    merge_state: None,
+                    memory_used_notes: None,
+                },
+            ),
             // level → audio:level. The TS core ships a single RMS value (no
             // spectrum), so the same value fills 8 bands: the pill's waveform
             // still breathes with loudness, just without per-band shape.
-            SidecarToHost::Level { v } => {
+            SidecarToHost::LevelMsg(LevelMsg { v, .. }) => {
                 let rms = v.clamp(0.0, 1.0) as f32;
                 emit_all(
                     &shared.app,
@@ -1029,7 +1067,7 @@ fn reader_main(
 /// Map one full snapshot onto the board + the derived events. Snapshots are
 /// wholesale truth (never deltas), so everything here is edge-detected
 /// against [`ReaderState`] to avoid re-emitting unchanged facts.
-fn apply_snapshot(shared: &Arc<Shared>, snap: &Snapshot, r: &mut ReaderState) {
+fn apply_snapshot(shared: &Arc<Shared>, session_id: &str, snap: &Snapshot, r: &mut ReaderState) {
     // narrating ENTER → tts:playing (the overlay's speaking glow). Only the
     // edge: snapshots repeat while speech continues.
     if snap.state == VoxState::Narrating && r.last_vox != Some(VoxState::Narrating) {
@@ -1090,7 +1128,7 @@ fn apply_snapshot(shared: &Arc<Shared>, snap: &Snapshot, r: &mut ReaderState) {
         let Some(event) = task.recent_events.last() else {
             continue;
         };
-        if r.last_task_event_ts.get(&task.id).copied().unwrap_or(0.0) >= event.ts {
+        if r.last_task_event_ts.get(&task.id).copied().unwrap_or(0) >= event.ts {
             continue;
         }
         r.last_task_event_ts.insert(task.id.clone(), event.ts);
@@ -1098,7 +1136,7 @@ fn apply_snapshot(shared: &Arc<Shared>, snap: &Snapshot, r: &mut ReaderState) {
             &shared.app,
             EV_TASK_UPDATED,
             TaskUpdated {
-                session_id: shared.session_id(),
+                session_id: session_id.to_string(),
                 task_id: Some(task.id.clone()),
                 status: task_state_label(event.state).to_string(),
                 phase: Some(task_phase_label(event.phase).to_string()),
@@ -1119,7 +1157,7 @@ fn apply_snapshot(shared: &Arc<Shared>, snap: &Snapshot, r: &mut ReaderState) {
                     .map(worker_tool_policy_label)
                     .map(str::to_string),
                 merge_state: Some(merge_state_label(snap.merge.state).to_string()),
-                memory_used_notes: Some(snap.memory_activity.used_notes),
+                memory_used_notes: Some(snap.memory_activity.used_notes.max(0) as u32),
             },
         );
     }
@@ -1150,7 +1188,7 @@ fn apply_snapshot(shared: &Arc<Shared>, snap: &Snapshot, r: &mut ReaderState) {
                     &shared.app,
                     EV_TASK_UPDATED,
                     TaskUpdated {
-                        session_id: shared.session_id(),
+                        session_id: session_id.to_string(),
                         task_id: None,
                         status: "done".to_string(),
                         phase: None,
@@ -1161,7 +1199,7 @@ fn apply_snapshot(shared: &Arc<Shared>, snap: &Snapshot, r: &mut ReaderState) {
                         model: None,
                         tool_policy: None,
                         merge_state: Some(merge_state_label(snap.merge.state).to_string()),
-                        memory_used_notes: Some(snap.memory_activity.used_notes),
+                        memory_used_notes: Some(snap.memory_activity.used_notes.max(0) as u32),
                     },
                 );
             }
@@ -1179,7 +1217,7 @@ fn apply_snapshot(shared: &Arc<Shared>, snap: &Snapshot, r: &mut ReaderState) {
         } else {
             (
                 Some(inner.mode.unwrap_or(Mode::PushToTalk)),
-                Some(shared.session_id()),
+                Some(session_id.to_string()),
             )
         };
         shared.broadcast(state, mode, session_id);
@@ -1254,13 +1292,16 @@ fn merge_state_label(state: crate::sidecar::protocol::MergeState) -> &'static st
 /// - `reasoning`, `assistant_text_final`, `assistant_text`, `turn_start`
 ///   → intentionally dropped: the snapshot flow already carries their
 ///   content (reasoning list, transcript rows, currentTurn.utterance).
-fn apply_event(shared: &Arc<Shared>, ev: &CanonicalEvent, r: &mut ReaderState) {
-    // NOTE: events are stamped with the READY session id, not ev.session_id.
-    // They are the same id today (one VoxSession per sidecar), but the board
-    // broadcasts the ready id, and the UI's filter compares against the
-    // board — using the ready id everywhere makes a mismatch impossible.
-    let sid = shared.session_id();
-    match ev.event_type {
+fn apply_event(shared: &Arc<Shared>, session_id: &str, ev: &CanonicalEvent, r: &mut ReaderState) {
+    // Persistence is a host-side tap: UI delivery can evolve independently,
+    // while every canonical frame is durably keyed by its conversation/session.
+    if let Err(error) = persist_event(shared, session_id, ev) {
+        eprintln!("[store] event persistence failed session={session_id}: {error}");
+    }
+    // The generated envelope is authoritative. The nested canonical event also
+    // carries an id, but routing must not depend on payload internals.
+    let sid = session_id.to_string();
+    match ev.type_ {
         EventType::AssistantTextDelta => {
             emit_all(
                 &shared.app,
@@ -1345,6 +1386,27 @@ fn apply_event(shared: &Arc<Shared>, ev: &CanonicalEvent, r: &mut ReaderState) {
             );
         }
         EventType::TurnEnd => {
+            let focused = shared.inner.lock().unwrap().focused_session_id.clone();
+            if focused.as_deref() != Some(session_id) {
+                emit_all(
+                    &shared.app,
+                    EV_TASK_UPDATED,
+                    TaskUpdated {
+                        session_id: sid.clone(),
+                        task_id: None,
+                        status: "done".to_string(),
+                        phase: None,
+                        summary: "Background reply ready".to_string(),
+                        detail: None,
+                        worker_role: None,
+                        model_provider: None,
+                        model: None,
+                        tool_policy: None,
+                        merge_state: None,
+                        memory_used_notes: None,
+                    },
+                );
+            }
             let interrupted = ev
                 .payload
                 .get("interrupted")
@@ -1403,9 +1465,157 @@ fn apply_event(shared: &Arc<Shared>, ev: &CanonicalEvent, r: &mut ReaderState) {
 
 // --- small helpers -------------------------------------------------------------
 
+const RAW_MAX_CHARS: usize = 16_384;
+
+fn persist_event(
+    shared: &Arc<Shared>,
+    session_id: &str,
+    ev: &CanonicalEvent,
+) -> Result<(), String> {
+    let store = shared
+        .app
+        .try_state::<Arc<crate::store::Store>>()
+        .ok_or_else(|| "store unavailable".to_string())?;
+    let auth = shared
+        .app
+        .try_state::<Arc<crate::auth::AuthService>>()
+        .ok_or_else(|| "auth unavailable".to_string())?;
+    let user_id = auth
+        .current_user_id()
+        .ok_or_else(|| "signed_out".to_string())?;
+    let event_type = event_type_name(ev.type_);
+    let row_id = format!("{session_id}:{}:{}:{event_type}", ev.turn_id, ev.seq);
+    let now = ev.ts;
+    let payload = bounded_json(&serde_json::to_value(ev).unwrap_or_default());
+    store.insert_event(crate::store::NewEvent {
+        id: &row_id,
+        conversation_id: session_id,
+        user_id: &user_id,
+        turn_id: Some(ev.turn_id),
+        seq: ev.seq,
+        event_type,
+        payload_json: Some(&payload),
+        now,
+    })?;
+
+    match ev.type_ {
+        EventType::TurnStart => {
+            let content = payload_str(&ev.payload, "utterance");
+            if !content.is_empty() {
+                store.insert_message(crate::store::NewMessage {
+                    id: &format!("{row_id}:message"),
+                    conversation_id: session_id,
+                    user_id: &user_id,
+                    turn_id: Some(ev.turn_id),
+                    seq: ev.seq,
+                    role: "user",
+                    content: &content,
+                    now,
+                })?;
+            }
+        }
+        EventType::AssistantTextFinal | EventType::AssistantText => {
+            let content = payload_str(&ev.payload, "text");
+            if !content.is_empty() {
+                store.insert_message(crate::store::NewMessage {
+                    id: &format!("{row_id}:message"),
+                    conversation_id: session_id,
+                    user_id: &user_id,
+                    turn_id: Some(ev.turn_id),
+                    seq: ev.seq,
+                    role: "assistant",
+                    content: &content,
+                    now,
+                })?;
+            }
+        }
+        EventType::ToolCall => {
+            let call_id = payload_str(&ev.payload, "toolCallId");
+            let args = bounded_json(ev.payload.get("args").unwrap_or(&serde_json::Value::Null));
+            store.insert_tool_call(crate::store::NewToolCall {
+                id: &format!("{row_id}:call"),
+                conversation_id: session_id,
+                message_id: None,
+                user_id: &user_id,
+                tool_call_id: Some(&call_id),
+                name: &payload_str(&ev.payload, "name"),
+                args_json: Some(&args),
+                now,
+            })?;
+        }
+        EventType::ToolResult => {
+            let call_id = payload_str(&ev.payload, "toolCallId");
+            let raw = bounded_json(ev.payload.get("raw").unwrap_or(&serde_json::Value::Null));
+            store.insert_tool_result(crate::store::NewToolResult {
+                id: &format!("{row_id}:result"),
+                tool_call_id: &call_id,
+                conversation_id: session_id,
+                user_id: &user_id,
+                ok: ev
+                    .payload
+                    .get("ok")
+                    .and_then(serde_json::Value::as_bool)
+                    .unwrap_or(false),
+                summary: Some(&payload_str(&ev.payload, "summary")),
+                raw_json: Some(&raw),
+                now,
+            })?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn bounded_json(value: &serde_json::Value) -> String {
+    let text = serde_json::to_string(value).unwrap_or_else(|_| "null".to_string());
+    let original_chars = text.chars().count();
+    if original_chars <= RAW_MAX_CHARS {
+        return text;
+    }
+
+    // Truncating serialized JSON directly can leave an invalid document. Store
+    // a valid, self-describing envelope instead. Reduce the prefix until JSON
+    // escaping also fits inside the same persistence bound.
+    let mut prefix_chars = RAW_MAX_CHARS / 2;
+    loop {
+        let prefix: String = text.chars().take(prefix_chars).collect();
+        let clipped = serde_json::json!({
+            "clipped": true,
+            "encoding": "serialized_json_prefix",
+            "originalChars": original_chars,
+            "prefix": prefix,
+        })
+        .to_string();
+        if clipped.chars().count() <= RAW_MAX_CHARS || prefix_chars == 0 {
+            return clipped;
+        }
+        prefix_chars /= 2;
+    }
+}
+
+fn event_type_name(event_type: EventType) -> &'static str {
+    match event_type {
+        EventType::Reasoning => "reasoning",
+        EventType::ToolCall => "tool_call",
+        EventType::ToolResult => "tool_result",
+        EventType::AssistantTextDelta => "assistant_text_delta",
+        EventType::AssistantTextFinal => "assistant_text_final",
+        EventType::AssistantText => "assistant_text",
+        EventType::TurnStart => "turn_start",
+        EventType::TurnEnd => "turn_end",
+        EventType::PermissionRequest => "permission_request",
+        EventType::Error => "error",
+        EventType::MemoryResult => "memory_result",
+        EventType::MemoryItem => "memory_item",
+        EventType::MemoryList => "memory_list",
+        EventType::MemoryStats => "memory_stats",
+        EventType::MemoryChanged => "memory_changed",
+    }
+}
+
 /// Pull a string field out of a free-form JSON payload ("" when absent/not a
 /// string — payload shapes are documented, not statically typed).
-fn payload_str(payload: &serde_json::Value, key: &str) -> String {
+fn payload_str(payload: &StringUnknownRecord, key: &str) -> String {
     payload
         .get(key)
         .and_then(serde_json::Value::as_str)
@@ -1414,7 +1624,7 @@ fn payload_str(payload: &serde_json::Value, key: &str) -> String {
 }
 
 /// Convert a settled tool's free-form `raw` payload into bounded display text.
-fn tool_result_body(payload: &serde_json::Value) -> Option<String> {
+fn tool_result_body(payload: &StringUnknownRecord) -> Option<String> {
     let raw = payload.get("raw")?;
     if raw.is_null() {
         return None;
@@ -1535,8 +1745,22 @@ mod tests {
     }
 
     #[test]
+    fn bounded_json_remains_valid_when_clipped() {
+        let value = serde_json::json!({ "raw": "x".repeat(RAW_MAX_CHARS * 2) });
+        let bounded = bounded_json(&value);
+        assert!(bounded.chars().count() <= RAW_MAX_CHARS);
+        let parsed: serde_json::Value = serde_json::from_str(&bounded).expect("valid JSON");
+        assert_eq!(parsed["clipped"], true);
+        assert_eq!(
+            parsed["originalChars"].as_u64(),
+            Some((RAW_MAX_CHARS * 2 + 10) as u64)
+        );
+    }
+
+    #[test]
     fn expanded_tool_result_is_bounded() {
         let payload = serde_json::json!({ "raw": "x".repeat(TOOL_RESULT_MAX_CHARS + 50) });
+        let payload = StringUnknownRecord(payload.as_object().unwrap().clone());
         let result = tool_result_body(&payload).expect("result text");
         assert!(result.chars().count() <= TOOL_RESULT_MAX_CHARS + 21);
         assert!(result.ends_with("… [result truncated]"));

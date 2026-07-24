@@ -137,8 +137,10 @@ export class VoxSession implements SessionClient {
     private hooks: SessionHooks = {},
     memory?: MemoryClient,
     providers?: Provider[],
+    sessionId?: string,
   ) {
     this.kernel = new Kernel(config, {
+      sessionId,
       confirm: (req: ConfirmRequest) => this.handleConfirm(req),
       memory,
       providers,
@@ -152,6 +154,7 @@ export class VoxSession implements SessionClient {
       workerRoute: (role) => this.workerModelRouter.resolve({ role }),
     });
     this.snap = {
+      sessionId: this.kernel.sessionId,
       state: 'idle',
       brain: config.brain,
       model: this.kernel.context.model, // clients read the model from here, never from kernel internals

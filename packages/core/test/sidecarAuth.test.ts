@@ -4,7 +4,7 @@ import { VoxAccessTokenHolder } from '../src/sidecar/voxAccessToken.js';
 import { parseHostToSidecar, PROTOCOL_VERSION } from '../src/sidecar/protocol.js';
 
 test('sidecar auth token is generation-aware, bounded, and clearable',()=>{
-  assert.equal(PROTOCOL_VERSION,4);
+  assert.ok(Number.isSafeInteger(PROTOCOL_VERSION) && PROTOCOL_VERSION > 0);
   const holder=new VoxAccessTokenHolder();
   const now=Math.floor(Date.now()/1000);
   holder.update('new',now+300,8);

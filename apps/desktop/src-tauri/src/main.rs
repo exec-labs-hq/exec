@@ -44,15 +44,19 @@
 
 mod auth;
 mod context;
+mod fs;
+mod git;
 // Modifier-only summon source: macOS right Option key.
 mod hotkey;
 mod ipc;
 mod overlay;
 // macOS privacy-grant deep links + screen-grant detection (onboarding step 2).
 mod permissions;
+mod scaffold;
 // Host↔TS-core sidecar seam: NDJSON protocol + the bridge process manager.
 mod sidecar;
 mod state;
+mod store;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -164,6 +168,7 @@ fn main() {
         ))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_deep_link::init())
+        .plugin(tauri_plugin_dialog::init())
         .menu(build_app_menu)
         .on_menu_event(handle_app_menu_event)
         .invoke_handler(tauri::generate_handler![
@@ -178,6 +183,10 @@ fn main() {
             open_hub,
             expand_session,
             collapse_to_pill,
+            open_core_session,
+            focus_core_session,
+            close_core_session,
+            release_core_voice,
             send_text,
             set_model_profile,
             resize_for,
@@ -197,7 +206,25 @@ fn main() {
             auth::get_auth_state,
             auth::start_google_auth,
             auth::logout,
-            auth::fetch_me
+            auth::fetch_me,
+            store::load_workspace,
+            store::list_conversations,
+            store::load_conversation,
+            store::delete_project,
+            store::delete_conversation,
+            fs::pick_folder,
+            fs::read_dir,
+            fs::read_file,
+            fs::write_file,
+            git::register_project,
+            git::clone_repo,
+            git::create_thread_worktree,
+            git::remove_thread_worktree,
+            git::git_status,
+            git::git_review_status,
+            git::git_file_head,
+            git::git_file_base,
+            scaffold::scaffold_project
         ])
         .on_window_event(handle_window_event)
         .setup(setup_app)
@@ -254,6 +281,12 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     //     boot task so a fast boot FAILURE has somewhere to record its error.
     let status = Arc::new(AppStatus::default());
     app.manage(status.clone());
+
+    // Rust owns the local workspace database. Open and migrate it before auth
+    // restoration so the authenticated cloud user can be mirrored immediately.
+    let database_path = app.path().app_data_dir()?.join("vox.db");
+    let workspace_store = Arc::new(store::Store::open(&database_path)?);
+    app.manage(workspace_store);
 
     // Native account authority: refresh credentials stay in the OS keychain;
     // only safe AuthView values are emitted to webviews.
@@ -1486,9 +1519,65 @@ async fn collapse_to_pill(
     Ok(())
 }
 
+#[tauri::command(rename_all = "snake_case")]
+async fn open_core_session(
+    slot: tauri::State<'_, Arc<BridgeSlot>>,
+    store: tauri::State<'_, Arc<store::Store>>,
+    auth: tauri::State<'_, Arc<auth::AuthService>>,
+    session_id: String,
+    cwd: String,
+    title: Option<String>,
+) -> Result<(), String> {
+    let user_id = auth
+        .current_user_id()
+        .ok_or_else(|| "signed_out".to_string())?;
+    store.ensure_conversation(
+        &user_id,
+        &session_id,
+        &cwd,
+        title.as_deref().unwrap_or("Untitled"),
+    )?;
+    let Some(bridge) = slot.get("open_core_session") else {
+        return Ok(());
+    };
+    bridge.open_core_session(session_id, cwd, title).await;
+    Ok(())
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn focus_core_session(
+    slot: tauri::State<'_, Arc<BridgeSlot>>,
+    session_id: String,
+) -> Result<(), String> {
+    let Some(bridge) = slot.get("focus_core_session") else {
+        return Ok(());
+    };
+    bridge.focus_core_session(session_id).await;
+    Ok(())
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn close_core_session(
+    slot: tauri::State<'_, Arc<BridgeSlot>>,
+    session_id: String,
+) -> Result<(), String> {
+    let Some(bridge) = slot.get("close_core_session") else {
+        return Ok(());
+    };
+    bridge.close_core_session(session_id).await;
+    Ok(())
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn release_core_voice(slot: tauri::State<'_, Arc<BridgeSlot>>) -> Result<(), String> {
+    let Some(bridge) = slot.get("release_core_voice") else {
+        return Ok(());
+    };
+    bridge.release_core_voice().await;
+    Ok(())
+}
+
 /// Typed input from the hub composer (replies stay text-only — no surprise audio).
-/// Routing: the sidecar runs everything in its single live VoxSession, so the
-/// `session_id` is dropped by design (documented on `SidecarBridge::send_text`).
 #[tauri::command(rename_all = "snake_case")]
 async fn send_text(
     slot: tauri::State<'_, Arc<BridgeSlot>>,
@@ -1498,8 +1587,7 @@ async fn send_text(
     let Some(session) = slot.get("send_text") else {
         return Ok(());
     };
-    let _ = session_id; // single-session sidecar; see doc comment
-    session.send_text(text).await;
+    session.send_text(session_id, text).await;
     Ok(())
 }
 

@@ -212,6 +212,37 @@ async function until(cond: () => boolean, timeoutMs = 1000): Promise<void> {
 
 // --- push-to-talk policy ------------------------------------------------------
 
+test('releaseVoice discards capture without finalizing or interrupting the session', async () => {
+  const engine = new FakeEngineClient();
+  let ran = '';
+  const voice = new DialogueController(engine, fakeSTT('must not send'), silentTTS());
+  const orch = fakeOrch({ onRunTurn: (text) => void (ran = text) });
+  voice.claimVoice('a', orch);
+  await voice.start();
+
+  voice.startPushToTalk();
+  engine.emitFrame(frame(4));
+  voice.releaseVoice();
+  voice.stopPushToTalk();
+  await sleep(20);
+
+  assert.equal(voice.isListening, false);
+  assert.equal(voice.lockEnabled, false);
+  assert.equal(ran, '');
+  assert.equal(orch.interrupts, 0);
+});
+
+test('speakFor is silent after its tab releases voice', async () => {
+  const engine = new FakeEngineClient();
+  const voice = new DialogueController(engine, fakeSTT(''), chunkTTS(Buffer.from('audio')));
+  voice.claimVoice('a', fakeOrch());
+  await voice.start();
+  voice.releaseVoice();
+
+  await voice.speakFor('a', 'background answer');
+  assert.equal(engine.plays.length, 0);
+});
+
 test('push-to-talk: tap opens capture, second tap finalizes and dispatches', async () => {
   const engine = new FakeEngineClient();
   let sttBytes = -1;

@@ -89,11 +89,15 @@ export interface WorkerModelView {
   reasoningEffort?: 'low' | 'medium' | 'high';
 }
 
-/** One compact lifecycle event from a background worker task. */
+export type TaskState = 'queued' | 'running' | 'waiting_for_permission' | 'blocked' | 'completed' | 'cancelled' | 'failed';
+export type TaskPhase = 'queued' | 'planning' | 'reading' | 'editing' | 'testing' | 'permission' | 'blocked' | 'done';
+
+/** One compact lifecycle event from a background worker task. Named aliases
+ * keep JSON Schema generators from widening indexed-access types. */
 export interface TaskEventView {
   taskId: string;
-  state: TaskView['state'];
-  phase: TaskView['phase'];
+  state: TaskState;
+  phase: TaskPhase;
   summary: string;
   ts: number;
   detail?: string;
@@ -113,8 +117,8 @@ export interface TaskView {
   workerRole?: 'planner' | 'researcher' | 'coder' | 'reviewer' | 'verifier' | 'summarizer';
   modelAssignment?: WorkerModelView;
   toolPolicy?: 'read_only' | 'write' | 'verify' | 'no_tools';
-  state: 'queued' | 'running' | 'waiting_for_permission' | 'blocked' | 'completed' | 'cancelled' | 'failed';
-  phase: 'queued' | 'planning' | 'reading' | 'editing' | 'testing' | 'permission' | 'blocked' | 'done';
+  state: TaskState;
+  phase: TaskPhase;
   summary: string;
   detail?: string;
   createdAt: number;
@@ -161,6 +165,8 @@ export interface TranscriptItem {
  * object on every change; clients render it verbatim and keep no state of
  * their own beyond scroll position. */
 export interface Snapshot {
+  /** Conversation identity; distinct tabs may share the same cwd. */
+  sessionId: string;
   state: VoxState;
   brain: string;
   /** resolved brain model id (e.g. shown in the composer) — clients must read

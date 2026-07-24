@@ -31,13 +31,15 @@ import { ensureModels } from '../audio/models.js';
 import { EngineClient } from '../audio/engineClient.js';
 import { createVoiceStack } from '../voice/factory.js';
 import { DialogueController } from '../voice/dialogue.js';
-import { VoxSession } from '../core/voxSession.js';
+import { ThreadSession } from '../core/threadSession.js';
 import { VoxmClient } from '../memory/voxmClient.js';
 import type { MemoryClient } from '../memory/MemoryClient.js';
 import { join } from 'node:path';
 import { CONFIG_DIR } from '../config.js';
 import { SidecarMemoryService } from './memoryService.js';
 import { VoxAccessTokenHolder } from './voxAccessToken.js';
+import { CoreRuntime } from './runtime.js';
+import { MAX_PARALLEL_TURNS, SessionRegistry } from './sessionRegistry.js';
 import {
   PROTOCOL_VERSION,
   encodeSidecarToHost,
@@ -101,9 +103,10 @@ process.on('unhandledRejection', (reason) => {
 /** Everything the dispatcher drives, assembled once by boot(). Null until
  * `ready` has been sent — commands that arrive earlier wait in `pending`. */
 interface Runtime {
-  engine: EngineClient;
-  voice: DialogueController;
-  session: VoxSession;
+  core: CoreRuntime;
+  registry: SessionRegistry<ThreadSession>;
+  /** Compatibility target until session-aware protocol routing lands in T20. */
+  session: ThreadSession;
   /** Domain API for Hub memory commands. Kept separate from `send_text`. */
   memory: SidecarMemoryService;
 }
@@ -181,6 +184,32 @@ rl.on('close', () => {
 /** Route one validated host command to the voice/session layer. Everything
  * here is fire-and-forget by design: turns run in the background while stdin
  * keeps flowing (interrupt/permission must land mid-turn). */
+function sessionFor(r: Runtime, sessionId?: string): ThreadSession | null {
+  return sessionId ? r.registry.get(sessionId) : r.registry.focused();
+}
+
+function claimActiveVoice(r: Runtime, sessionId?: string): boolean {
+  const session = sessionFor(r, sessionId);
+  if (!session || session !== r.registry.focused()) return false;
+  r.core.voice.claimVoice(session.sessionId, session);
+  return true;
+}
+
+function attachSession(sessionId: string, session: ThreadSession, voice: DialogueController): void {
+  session.subscribe((snapshot) => {
+    if (!shuttingDown) {
+      send({
+        t: 'snapshot',
+        session_id: sessionId,
+        snapshot: capSnapshotForHost(snapshot, voice.lockEnabled),
+      });
+    }
+  });
+  session.kernel.bus.subscribe((event) => {
+    if (!shuttingDown) forwardEventToHost(sessionId, event);
+  });
+}
+
 function dispatch(r: Runtime, msg: HostToSidecar): void {
   switch (msg.t) {
     case 'auth_session':
@@ -195,42 +224,69 @@ function dispatch(r: Runtime, msg: HostToSidecar): void {
       // hello can ever reach `pending` or this switch. The case exists only
       // to keep the switch exhaustive over HostToSidecar.
       break;
+    case 'open_session':
+      void r.registry.open({
+        sessionId: msg.session_id,
+        cwd: msg.cwd,
+        title: msg.title,
+      }).then((session) => attachSession(msg.session_id, session, r.core.voice)).catch((error) => {
+        diag(`open_session ${msg.session_id} failed: ${errorMessage(error)}`);
+      });
+      break;
+    case 'close_session':
+      captionParsers.delete(msg.session_id);
+      void r.registry.close(msg.session_id);
+      break;
+    case 'focus_session': {
+      try {
+        r.registry.focus(msg.session_id);
+      } catch (error) {
+        diag(errorMessage(error));
+      }
+      break;
+    }
+    case 'release_voice':
+      r.core.voice.releaseVoice();
+      break;
     case 'talk_key':
-      r.voice.onTalkKey();
+      if (claimActiveVoice(r, msg.session_id)) r.core.voice.onTalkKey();
       break;
     case 'ptt_start':
-      r.voice.startPushToTalk();
+      if (claimActiveVoice(r, msg.session_id)) r.core.voice.startPushToTalk();
       break;
     case 'ptt_stop':
-      r.voice.stopPushToTalk();
+      r.core.voice.stopPushToTalk();
       break;
     case 'lock_start':
-      r.voice.startLock();
+      if (claimActiveVoice(r, msg.session_id)) r.core.voice.startLock();
       break;
     case 'lock_stop':
-      r.voice.stopLock();
+      r.core.voice.releaseVoice();
       break;
     case 'set_practice':
       // Onboarding text-only demo: mute this controller's voice AND drop tools
       // on the session — the agent still runs and replies in text, but plays no
       // audio and takes no actions.
-      r.voice.setPractice(msg.on);
-      r.session.setPractice(msg.on);
+      r.core.voice.setPractice(msg.on);
+      sessionFor(r, msg.session_id)?.setPractice(msg.on);
       break;
     case 'reset_session':
       // Onboarding finished: wipe the practice exchange so the real session is pristine.
-      r.session.reset();
+      sessionFor(r, msg.session_id)?.reset();
       break;
     case 'barge_in':
-      r.voice.bargeIn();
+      if (claimActiveVoice(r, msg.session_id)) r.core.voice.bargeIn();
       break;
     case 'send_text':
       // Typed Hub composer input. Memory Hub requests have their own messages
       // and must never share this user-turn path.
-      void r.session.handleLiveUtterance(msg.text);
+      {
+        const session = sessionFor(r, msg.session_id);
+        if (session) void r.registry.enqueueTurn(session, msg.text);
+      }
       break;
     case 'set_model_profile':
-      r.session.setModelProfile(msg.profile);
+      sessionFor(r, msg.session_id)?.setModelProfile(msg.profile);
       break;
     case 'memory_search':
       void r.memory.search(msg.query, msg.kind);
@@ -260,10 +316,10 @@ function dispatch(r: Runtime, msg: HostToSidecar): void {
       void r.memory.getStats();
       break;
     case 'interrupt':
-      void r.session.interrupt();
+      void sessionFor(r, msg.session_id)?.interrupt();
       break;
     case 'permission':
-      r.session.respondPermission(msg.approved);
+      sessionFor(r, msg.session_id)?.respondPermission(msg.approved);
       break;
     case 'shutdown':
       void shutdown(r);
@@ -372,7 +428,7 @@ function capSnapshotForHost(snapshot: Snapshot, lockEngaged: boolean): Snapshot 
 
 /** Splits streamed assistant deltas into spoken vs. screen for the host's
  * caption; reset at every turn_start so tag state never leaks across turns. */
-const captionParser = new DualChannelParser();
+const captionParsers = new Map<string, DualChannelParser>();
 
 /**
  * Forward one kernel event to the host, filtered:
@@ -386,7 +442,12 @@ const captionParser = new DualChannelParser();
  *   one giant NDJSON line for a big tool output.
  * Everything else passes through verbatim.
  */
-function forwardEventToHost(event: CanonicalEvent): void {
+function forwardEventToHost(sessionId: string, event: CanonicalEvent): void {
+  let captionParser = captionParsers.get(sessionId);
+  if (!captionParser) {
+    captionParser = new DualChannelParser();
+    captionParsers.set(sessionId, captionParser);
+  }
   switch (event.type) {
     case 'turn_start':
       captionParser.reset();
@@ -394,7 +455,7 @@ function forwardEventToHost(event: CanonicalEvent): void {
     case 'assistant_text_delta': {
       const spoken = captionParser.push(String(event.payload.text ?? '')).spoken;
       if (!spoken) return; // screen-only detail: nothing for the caption
-      send({ t: 'event', event: { ...event, payload: { ...event.payload, text: spoken } } });
+      send({ t: 'event', session_id: sessionId, event: { ...event, payload: { ...event.payload, text: spoken } } });
       return;
     }
     case 'assistant_text_final': {
@@ -402,6 +463,7 @@ function forwardEventToHost(event: CanonicalEvent): void {
       if (tail) {
         send({
           t: 'event',
+          session_id: sessionId,
           event: { ...event, type: 'assistant_text_delta', payload: { text: tail } },
         });
       }
@@ -410,7 +472,7 @@ function forwardEventToHost(event: CanonicalEvent): void {
     case 'tool_result': {
       const raw = capRaw(event.payload.raw);
       if (raw !== event.payload.raw) {
-        send({ t: 'event', event: { ...event, payload: { ...event.payload, raw } } });
+        send({ t: 'event', session_id: sessionId, event: { ...event, payload: { ...event.payload, raw } } });
         return;
       }
       break;
@@ -418,7 +480,7 @@ function forwardEventToHost(event: CanonicalEvent): void {
     default:
       break;
   }
-  send({ t: 'event', event });
+  send({ t: 'event', session_id: sessionId, event });
 }
 
 // --- boot ----------------------------------------------------------------------
@@ -507,28 +569,48 @@ async function boot(): Promise<Runtime> {
     diag(`voice engine unavailable — ${voice.audioError ?? 'unknown error'} (keyboard-only)`);
   }
 
-  const logger = new TraceLogger(resolvedTracePath(cfg), {
-    sessionId: newSessionId(), // trace record id, distinct from the kernel's
-    brain: cfg.brain,
-    voiceConfig: voiceConfig(cfg),
-  });
-  const session = new VoxSession(
-    cfg,
-    logger,
-    {
-      onNarration: (nt, opts) => voice.speak(nt, opts),
-    },
+  const core = new CoreRuntime({
+    config: cfg,
+    engine,
+    voice,
+    inference: inferenceClient,
     memory,
+    memoryEngine: voxm,
     providers,
+  });
+  const registry = new SessionRegistry<ThreadSession>(
+    (input) => {
+      const logger = new TraceLogger(resolvedTracePath(cfg), {
+        sessionId: input.sessionId,
+        brain: cfg.brain,
+        voiceConfig: voiceConfig(cfg),
+      });
+      return new ThreadSession({
+        runtime: core,
+        sessionId: input.sessionId,
+        cwd: input.cwd,
+        title: input.title,
+        logger,
+        hooks: { onNarration: (nt, opts) => voice.speakFor(input.sessionId, nt, opts) },
+      });
+    },
+    MAX_PARALLEL_TURNS,
+    (sessionId, queued) => send({ t: 'queue_state', session_id: sessionId, queued }),
+    () => {},
+    () => voice.releaseVoice(),
   );
-  await session.start();
-  voice.orch = session; // session and controller reference each other
-  if (cfg.lockMode) voice.startLock();
+  const defaultSessionId = newSessionId();
+  const session = await registry.open({
+    sessionId: defaultSessionId,
+    cwd: cfg.cwd,
+    title: 'Desktop',
+  });
+  registry.focus(defaultSessionId);
 
   const memoryApi = new SidecarMemoryService({
     session,
     voxm,
-    emit: (event) => send({ t: 'event', event }),
+    emit: (event) => send({ t: 'event', session_id: defaultSessionId, event }),
     diag,
   });
 
@@ -571,7 +653,7 @@ async function boot(): Promise<Runtime> {
   // while hands-free is engaged.
   session.subscribe((snapshot) => {
     if (!shuttingDown) {
-      send({ t: 'snapshot', snapshot: capSnapshotForHost(snapshot, voice.lockEnabled) });
+      send({ t: 'snapshot', session_id: defaultSessionId, snapshot: capSnapshotForHost(snapshot, voice.lockEnabled) });
     }
   });
   // Event flow: the kernel's bus is public (`session.kernel.bus`), so the
@@ -581,10 +663,10 @@ async function boot(): Promise<Runtime> {
   // forwardEventToHost clips oversized payloads and strips the dual-channel
   // markup from streamed deltas.
   session.kernel.bus.subscribe((event) => {
-    if (!shuttingDown) forwardEventToHost(event);
+    if (!shuttingDown) forwardEventToHost(defaultSessionId, event);
   });
 
-  return { engine, voice, session, memory: memoryApi };
+  return { core, registry, session, memory: memoryApi };
 }
 
 // --- shutdown --------------------------------------------------------------------
@@ -601,12 +683,12 @@ async function shutdown(r: Runtime): Promise<void> {
   const hardExit = setTimeout(() => process.exit(0), 4000);
   hardExit.unref(); // must not keep the process alive on its own
   try {
-    r.voice.stopLock();
-    r.voice.stop(); // cancels capture; fires engine.stop() without awaiting
-    await r.session.stop();
+    r.core.voice.stopLock();
+    r.core.voice.stop(); // cancels capture; fires engine.stop() without awaiting
+    await r.registry.stopAll();
     // Await the engine exit ourselves so voxd never outlives the sidecar
     // (voice.stop's engine stop is fire-and-forget). stop() is idempotent.
-    await r.engine.stop();
+    await r.core.engine.stop();
   } catch (err) {
     diag(`teardown error (exiting anyway): ${errorMessage(err)}`);
   }

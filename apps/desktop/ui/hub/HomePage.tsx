@@ -2,14 +2,14 @@
 import { Icon } from '@astryxdesign/core/Icon';
 import execWordmarkBlack from '../../src-tauri/icons/text-only-black/exec-text-only-black-128x128.png';
 import execWordmarkWhite from '../../src-tauri/icons/text-only-white/exec-text-only-white-128x128.png';
-import { FolderGlyph, NewGlyph, RepoGlyph } from '../shared/icons.js';
+import { FolderGlyph, GitHubGlyph, ScaffoldGlyph } from '../shared/icons.js';
 import type { Workspace } from './workspace-model.js';
 
 interface HomePageProps {
   workspace: Workspace;
   onOpenProject: () => void;
   onOpenGitHub: () => void;
-  onCreateTask: () => void;
+  onStartFromScratch: () => void;
   onOpenProfile: () => void;
   onOpenThread: (id: string) => void;
 }
@@ -18,14 +18,14 @@ export function HomePage({
   workspace,
   onOpenProject,
   onOpenGitHub,
-  onCreateTask,
+  onStartFromScratch,
   onOpenProfile,
   onOpenThread,
 }: HomePageProps): React.JSX.Element {
   const actions = [
-    { title: 'Create task', detail: 'Start with Exec', icon: NewGlyph, action: onCreateTask, primary: true },
-    { title: 'Open project', detail: 'Local folder', icon: FolderGlyph, action: onOpenProject, primary: false },
-    { title: 'Clone repo', detail: 'From GitHub', icon: RepoGlyph, action: onOpenGitHub, primary: false },
+    { title: 'Start from scratch', detail: 'New project', icon: ScaffoldGlyph, action: onStartFromScratch, primary: false },
+    { title: 'Clone from GitHub', detail: 'From GitHub', icon: GitHubGlyph, action: onOpenGitHub, primary: false },
+    { title: 'Open Project', detail: 'Local folder', icon: FolderGlyph, action: onOpenProject, primary: false },
   ];
   const recent = [...workspace.threads].sort((a, b) => b.lastActive - a.lastActive).slice(0, 6);
 
@@ -88,7 +88,7 @@ export function HomePage({
         ) : (
           <div className="flex flex-col border-t border-border pt-1">
             {recent.map((thread) => {
-              const repo = workspace.repositories.find((item) => item.id === thread.repoId);
+              const project = workspace.projects.find((item) => item.id === thread.projectId);
               return (
                 <button
                   type="button"
@@ -96,9 +96,9 @@ export function HomePage({
                   onClick={() => onOpenThread(thread.id)}
                   className="group -mx-2 flex items-center rounded-md px-2 py-2 text-left text-[12.5px] text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
                 >
-                  <span className="min-w-0 flex-1 truncate">{repo?.name ?? thread.title}</span>
+                  <span className="min-w-0 flex-1 truncate">{project?.name ?? thread.title}</span>
                   <span className="ml-6 max-w-[45%] shrink-0 truncate text-[11.5px] text-muted-foreground">
-                    {repo?.branch ? `~/Desktop/${repo.name}` : 'Scratch'}
+                    {project?.path ?? thread.worktreePath}
                   </span>
                 </button>
               );

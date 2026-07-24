@@ -220,6 +220,7 @@ async function cmdVoice(cfg: VoxConfig): Promise<void> {
   const { render } = await import('ink');
   const { App } = await import('./cli/app.js');
   const { VoxSession } = await import('./core/voxSession.js');
+  const { SessionRegistry } = await import('./sidecar/sessionRegistry.js');
   const { createVoiceStack } = await import('./voice/factory.js');
   const { EngineClient } = await import('./audio/engineClient.js');
   const { DialogueController } = await import('./voice/dialogue.js');
@@ -306,17 +307,23 @@ async function cmdVoice(cfg: VoxConfig): Promise<void> {
       await new Promise((resolve) => setTimeout(resolve, 1500)); // let it be read
     }
 
-    const session = new VoxSession(
-      cfg,
-      logger,
-      {
-        onNarration: (nt, opts) => voice.speak(nt, opts),
-      },
-      memory,
-      providers,
+    // The CLI remains a single conversation, but uses the same lifecycle seam
+    // as desktop: one registry, one opened session, one focused voice target.
+    const registry = new SessionRegistry(
+      (input) => new VoxSession(
+        { ...cfg, cwd: input.cwd },
+        logger,
+        { onNarration: (nt, opts) => voice.speak(nt, opts) },
+        memory,
+        providers,
+        input.sessionId,
+      ),
+      1,
+      () => {},
+      (focused) => { voice.orch = focused; },
     );
-    await session.start();
-    voice.orch = session;
+    const session = await registry.open({ sessionId: sid, cwd: cfg.cwd, title: 'CLI' });
+    registry.focus(sid);
     if (cfg.lockMode) voice.startLock();
 
     const { waitUntilExit } = render(
@@ -331,7 +338,7 @@ async function cmdVoice(cfg: VoxConfig): Promise<void> {
     await waitUntilExit();
     voice.stopLock();
     voice.stop();
-    await session.stop();
+    await registry.stopAll();
 
     if (backToModel) {
       cfg = await renderBrainPicker(cfg);

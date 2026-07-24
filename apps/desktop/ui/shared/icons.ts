@@ -11,6 +11,7 @@
  * How it fits: lucide-react → this module → <Icon icon={Glyph}/> in Sidebar.
  */
 import {
+  Archive,
   ArrowLeft,
   ArrowRight,
   ArrowUp,
@@ -27,8 +28,10 @@ import {
   Database,
   ExternalLink,
   FileCode,
+  FilePlus2,
   Folder,
   FolderGit2,
+  Github,
   GitBranch,
   History,
   Keyboard,
@@ -112,6 +115,8 @@ export const NewGlyph: IconType = Plus;
 export const ProjectsGlyph: IconType = FolderGit2;
 /** Repositories section. */
 export const RepoGlyph: IconType = GitBranch;
+/** GitHub clone action glyph. */
+export const GitHubGlyph: IconType = Github;
 /** Voice Threads section — voice workspaces (not conversations). */
 export const ThreadsGlyph: IconType = Waypoints;
 /** Recent sessions section. */
@@ -148,6 +153,8 @@ export const KeyboardGlyph: IconType = Keyboard;
 export const LockGlyph: IconType = Lock;
 export const MuteGlyph: IconType = MicOff;
 export const EndGlyph: IconType = X;
+export const ArchiveGlyph: IconType = Archive;
+export const ScaffoldGlyph: IconType = FilePlus2;
 /** Increase or restore the typed composer's bounded drafting area. */
 export const ExpandComposerGlyph: IconType = Maximize2;
 export const CollapseComposerGlyph: IconType = Minimize2;

@@ -15,12 +15,13 @@ export type WorkspaceMode = 'work' | 'code';
 interface ModeOption {
   mode: WorkspaceMode;
   label: string;
+  short: string;
   description: string;
 }
 
 const OPTIONS: readonly ModeOption[] = [
-  { mode: 'work', label: 'Work', description: 'Plan, learn, and explore' },
-  { mode: 'code', label: 'Code', description: 'Build, debug, and ship' },
+  { mode: 'work', label: 'exec work', short: 'work', description: 'Plan, learn, and explore' },
+  { mode: 'code', label: 'exec code', short: 'code', description: 'Build, debug, and ship' },
 ];
 
 export interface WorkspaceSwitcherProps {
@@ -103,17 +104,14 @@ export function WorkspaceSwitcher({ mode, onChange }: WorkspaceSwitcherProps): R
         onClick={() => (isOpen ? closeMenu() : openMenu())}
         onKeyDown={onTriggerKeyDown}
         className={
-          'group flex h-10 w-auto items-center gap-2 rounded-lg border px-3 text-left outline-none ' +
-          'transition-[background-color,border-color,color] duration-(--duration-fast) ' +
-          'focus-visible:border-border-strong focus-visible:bg-muted/80 focus-visible:text-foreground ' +
-          (isOpen
-            ? 'border-border-strong bg-muted/80 text-foreground'
-            : 'border-transparent bg-muted/45 text-muted-foreground hover:border-border hover:bg-muted/70 hover:text-foreground')
+          'group flex h-10 w-auto items-center gap-2 rounded-lg px-2 text-left outline-none ' +
+          'transition-colors duration-(--duration-fast) ' +
+          (isOpen ? 'text-foreground' : 'text-muted-foreground hover:text-foreground')
         }
       >
         <span
-          className="min-w-0 truncate text-[13px] leading-none text-inherit"
-          style={{ fontFamily: 'var(--font-pixel-family)' }}
+          className="min-w-0 truncate text-[13px] leading-tight text-foreground opacity-100 transition-opacity duration-(--duration-fast) group-hover:opacity-70 group-focus-visible:opacity-70"
+          style={{ fontFamily: 'var(--font-pixel-family)', wordSpacing: '-0.4em' }}
         >
           {current.label}
         </span>
@@ -155,16 +153,16 @@ export function WorkspaceSwitcher({ mode, onChange }: WorkspaceSwitcherProps): R
                 onClick={() => selectMode(option.mode)}
                 onKeyDown={onOptionKeyDown}
                 className={
-                  'flex min-h-[52px] w-full items-center gap-3 rounded-md px-2.5 py-1.5 text-left outline-none ' +
-                  'transition-[background,color] duration-(--duration-fast) ' +
+                  'flex min-h-[55px] w-full items-center gap-3 rounded-md px-2.5 py-1.5 text-left outline-none ' +
+                  'transition-colors duration-(--duration-fast) ' +
                   (highlighted === option.mode
-                    ? 'bg-muted/65 text-foreground'
-                    : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground focus-visible:bg-muted/40 focus-visible:text-foreground')
+                    ? 'text-foreground'
+                    : 'text-muted-foreground hover:text-foreground focus-visible:text-foreground')
                 }
               >
                 <span className="min-w-0 flex-1">
                   <span className="block text-[13px] font-medium leading-5 text-inherit">
-                    {option.label}
+                    {option.short}
                   </span>
                   <span className="block truncate text-[11.5px] leading-4 text-muted-foreground">
                     {option.description}

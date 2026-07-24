@@ -17,12 +17,7 @@
 
 import type { Snapshot, SpokenLine, ToolLine } from '../protocol/client.js';
 import type { CanonicalEvent } from '../core/events.js';
-
-// --- protocol constants ------------------------------------------------------
-
-/** Protocol version this module speaks; sent in `hello`, echoed in `ready`.
- * Bump on any breaking change to a message shape. */
-export const PROTOCOL_VERSION = 4;
+export { PROTOCOL_VERSION } from './protocol.generated.js';
 
 // --- host → sidecar messages ---------------------------------------------------
 
@@ -44,6 +39,7 @@ export interface HelloMsg {
  */
 export interface TalkKeyMsg {
   t: 'talk_key';
+  session_id?: string;
 }
 
 /**
@@ -53,6 +49,7 @@ export interface TalkKeyMsg {
  */
 export interface PttStartMsg {
   t: 'ptt_start';
+  session_id?: string;
 }
 
 /**
@@ -61,6 +58,7 @@ export interface PttStartMsg {
  */
 export interface PttStopMsg {
   t: 'ptt_stop';
+  session_id?: string;
 }
 
 /**
@@ -70,6 +68,7 @@ export interface PttStopMsg {
  */
 export interface LockStartMsg {
   t: 'lock_start';
+  session_id?: string;
 }
 
 /**
@@ -78,6 +77,7 @@ export interface LockStartMsg {
  */
 export interface LockStopMsg {
   t: 'lock_stop';
+  session_id?: string;
 }
 
 /**
@@ -90,6 +90,7 @@ export interface LockStopMsg {
  */
 export interface SetPracticeMsg {
   t: 'set_practice';
+  session_id?: string;
   /** true = suppress agent turns; false = normal (agent runs). */
   on: boolean;
 }
@@ -102,6 +103,7 @@ export interface SetPracticeMsg {
  */
 export interface ResetSessionMsg {
   t: 'reset_session';
+  session_id?: string;
 }
 
 /**
@@ -111,6 +113,7 @@ export interface ResetSessionMsg {
  */
 export interface BargeInMsg {
   t: 'barge_in';
+  session_id?: string;
 }
 
 /**
@@ -121,6 +124,7 @@ export interface BargeInMsg {
  */
 export interface SendTextMsg {
   t: 'send_text';
+  session_id?: string;
   /** The user's typed utterance, verbatim. */
   text: string;
 }
@@ -128,6 +132,7 @@ export interface SendTextMsg {
 /** `set_model_profile` — switch the brain model without changing providers. */
 export interface SetModelProfileMsg {
   t: 'set_model_profile';
+  session_id?: string;
   /** Provider-safe model tier selected by the user. */
   profile: 'fast' | 'balanced' | 'powerful';
 }
@@ -203,6 +208,7 @@ export interface MemoryGetStatsMsg {
  */
 export interface InterruptMsg {
   t: 'interrupt';
+  session_id?: string;
 }
 
 /**
@@ -213,6 +219,7 @@ export interface InterruptMsg {
  */
 export interface PermissionMsg {
   t: 'permission';
+  session_id?: string;
   /** true = allow the tool to run, false = deny it. */
   approved: boolean;
 }
@@ -229,11 +236,28 @@ export interface ShutdownMsg {
 export interface AuthSessionMsg { t: 'auth_session'; access_token: string; expires_at: number; generation: number; }
 export interface AuthClearedMsg { t: 'auth_cleared'; }
 
-/** Every NDJSON message the host may write to the sidecar's stdin. */
+/** Open one conversation kernel at its thread worktree. Idempotent by id. */
+export interface OpenSessionMsg {
+  t: 'open_session';
+  session_id: string;
+  cwd: string;
+  title?: string;
+}
+export interface CloseSessionMsg { t: 'close_session'; session_id: string; }
+export interface FocusSessionMsg { t: 'focus_session'; session_id: string; }
+/** Release mic/TTS without interrupting any session's kernel turn. */
+export interface ReleaseVoiceMsg { t: 'release_voice'; }
+
+/** Every NDJSON message the host may write to the sidecar's stdin.
+ * @discriminator t */
 export type HostToSidecar =
   | HelloMsg
   | AuthSessionMsg
   | AuthClearedMsg
+  | OpenSessionMsg
+  | CloseSessionMsg
+  | FocusSessionMsg
+  | ReleaseVoiceMsg
   | TalkKeyMsg
   | PttStartMsg
   | PttStopMsg
@@ -260,18 +284,15 @@ export type HostToSidecar =
 // --- sidecar → host messages ----------------------------------------------------
 
 /**
- * `ready` — sent exactly once, after the stack booted (engine spawned, voice
- * stack started, VoxSession running). The host must treat the sidecar as live
- * from this point: enable gestures, start rendering snapshots. Degraded boots
- * still send `ready` (voice/engine failures are non-fatal by design) — the
- * `voice_ok` / `engine_ok` flags tell the host what to grey out.
+ * `ready` — process-level handshake after the shared runtime has booted. It
+ * does not open a conversation; the host follows with `open_session`.
  */
 export interface ReadyMsg {
   t: 'ready';
   /** Sidecar's protocol version (must equal the host's `hello.v`). */
   v: number;
-  /** VoxSession's session id — the host tags UI events with it. */
-  session_id: string;
+  /** Deprecated registry-of-one id, present only during bridge migration. */
+  session_id?: string;
   /** false when STT/TTS degraded to no-ops (missing keys); typing still works. */
   voice_ok: boolean;
   /** false when the Rust voxd audio engine failed to spawn; no mic/no playback. */
@@ -290,6 +311,7 @@ export interface ReadyMsg {
  */
 export interface SnapshotMsg {
   t: 'snapshot';
+  session_id: string;
   /** The full `Snapshot` from `src/protocol/client.ts`, unmodified. */
   snapshot: Snapshot;
 }
@@ -309,6 +331,7 @@ export interface SnapshotMsg {
  */
 export interface EventMsg {
   t: 'event';
+  session_id: string;
   /** The full `CanonicalEvent` from `src/core/events.ts`, unmodified. */
   event: CanonicalEvent;
 }
@@ -326,6 +349,13 @@ export interface LevelMsg {
   v: number;
 }
 
+/** A text turn is waiting for a process-wide execution slot. */
+export interface QueueStateMsg {
+  t: 'queue_state';
+  session_id: string;
+  queued: boolean;
+}
+
 /**
  * `fatal` — the sidecar cannot continue (version mismatch, boot failure it
  * couldn't degrade past, kernel death). Sent as the LAST line before exit.
@@ -340,8 +370,16 @@ export interface FatalMsg {
 
 export interface AuthTokenRequiredMsg { t: 'auth_token_required'; min_validity_seconds: number; observed_generation: number; }
 
-/** Every NDJSON message the sidecar may write to its stdout. */
-export type SidecarToHost = ReadyMsg | SnapshotMsg | EventMsg | LevelMsg | FatalMsg | AuthTokenRequiredMsg;
+/** Every NDJSON message the sidecar may write to its stdout.
+ * @discriminator t */
+export type SidecarToHost = ReadyMsg | SnapshotMsg | EventMsg | LevelMsg | QueueStateMsg | FatalMsg | AuthTokenRequiredMsg;
+
+/** Code-generation root. Runtime frames are one member of either union; this
+ * wrapper exists only so the schema generator can discover both directions. */
+export interface ProtocolSchema {
+  host_to_sidecar: HostToSidecar;
+  sidecar_to_host: SidecarToHost;
+}
 
 // --- encoding -------------------------------------------------------------------
 
@@ -398,6 +436,12 @@ function isStringArray(value: unknown): value is string[] {
  */
 export function parseHostToSidecar(value: unknown): HostToSidecar | null {
   if (!isRecord(value)) return null;
+  const target = value.session_id === undefined
+    ? {}
+    : typeof value.session_id === 'string' && value.session_id.length > 0 && value.session_id.length <= 128
+      ? { session_id: value.session_id }
+      : null;
+  if (target === null) return null;
   switch (value.t) {
     case 'hello':
       return typeof value.v === 'number' ? { t: 'hello', v: value.v } : null;
@@ -407,27 +451,38 @@ export function parseHostToSidecar(value: unknown): HostToSidecar | null {
         : null;
     case 'auth_cleared':
       return { t: 'auth_cleared' };
+    case 'open_session':
+      return typeof value.session_id === 'string' && typeof value.cwd === 'string' &&
+        (value.title === undefined || typeof value.title === 'string')
+        ? { t: 'open_session', session_id: value.session_id, cwd: value.cwd, title: value.title }
+        : null;
+    case 'close_session':
+      return typeof value.session_id === 'string' ? { t: 'close_session', session_id: value.session_id } : null;
+    case 'focus_session':
+      return typeof value.session_id === 'string' ? { t: 'focus_session', session_id: value.session_id } : null;
+    case 'release_voice':
+      return { t: 'release_voice' };
     case 'talk_key':
-      return { t: 'talk_key' };
+      return { t: 'talk_key', ...target };
     case 'ptt_start':
-      return { t: 'ptt_start' };
+      return { t: 'ptt_start', ...target };
     case 'ptt_stop':
-      return { t: 'ptt_stop' };
+      return { t: 'ptt_stop', ...target };
     case 'lock_start':
-      return { t: 'lock_start' };
+      return { t: 'lock_start', ...target };
     case 'lock_stop':
-      return { t: 'lock_stop' };
+      return { t: 'lock_stop', ...target };
     case 'set_practice':
-      return typeof value.on === 'boolean' ? { t: 'set_practice', on: value.on } : null;
+      return typeof value.on === 'boolean' ? { t: 'set_practice', ...target, on: value.on } : null;
     case 'reset_session':
-      return { t: 'reset_session' };
+      return { t: 'reset_session', ...target };
     case 'barge_in':
-      return { t: 'barge_in' };
+      return { t: 'barge_in', ...target };
     case 'send_text':
-      return typeof value.text === 'string' ? { t: 'send_text', text: value.text } : null;
+      return typeof value.text === 'string' ? { t: 'send_text', ...target, text: value.text } : null;
     case 'set_model_profile':
       return value.profile === 'fast' || value.profile === 'balanced' || value.profile === 'powerful'
-        ? { t: 'set_model_profile', profile: value.profile }
+        ? { t: 'set_model_profile', ...target, profile: value.profile }
         : null;
     case 'memory_search':
       return typeof value.query === 'string'
@@ -469,10 +524,10 @@ export function parseHostToSidecar(value: unknown): HostToSidecar | null {
     case 'memory_get_stats':
       return { t: 'memory_get_stats' };
     case 'interrupt':
-      return { t: 'interrupt' };
+      return { t: 'interrupt', ...target };
     case 'permission':
       return typeof value.approved === 'boolean'
-        ? { t: 'permission', approved: value.approved }
+        ? { t: 'permission', ...target, approved: value.approved }
         : null;
     case 'shutdown':
       return { t: 'shutdown' };
@@ -577,6 +632,7 @@ function oneOf<T extends string>(value: unknown, list: readonly T[]): value is T
  */
 export function parseSnapshot(value: unknown): Snapshot | null {
   if (!isRecord(value)) return null;
+  if (typeof value.sessionId !== 'string') return null;
   if (!oneOf(value.state, VOX_STATES)) return null;
   if (typeof value.brain !== 'string') return null;
   if (typeof value.model !== 'string') return null;
@@ -897,6 +953,7 @@ export function parseSnapshot(value: unknown): Snapshot | null {
   }
 
   return {
+    sessionId: value.sessionId,
     state: value.state,
     brain: value.brain,
     model: value.model,
@@ -956,7 +1013,7 @@ export function parseSidecarToHost(value: unknown): SidecarToHost | null {
     case 'ready':
       if (
         typeof value.v === 'number' &&
-        typeof value.session_id === 'string' &&
+        (value.session_id === undefined || typeof value.session_id === 'string') &&
         typeof value.voice_ok === 'boolean' &&
         typeof value.engine_ok === 'boolean' &&
         typeof value.brain === 'string' &&
@@ -965,7 +1022,7 @@ export function parseSidecarToHost(value: unknown): SidecarToHost | null {
         return {
           t: 'ready',
           v: value.v,
-          session_id: value.session_id,
+          ...(typeof value.session_id === 'string' ? { session_id: value.session_id } : {}),
           voice_ok: value.voice_ok,
           engine_ok: value.engine_ok,
           brain: value.brain,
@@ -975,14 +1032,22 @@ export function parseSidecarToHost(value: unknown): SidecarToHost | null {
       return null;
     case 'snapshot': {
       const snapshot = parseSnapshot(value.snapshot);
-      return snapshot === null ? null : { t: 'snapshot', snapshot };
+      return snapshot === null || typeof value.session_id !== 'string'
+        ? null
+        : { t: 'snapshot', session_id: value.session_id, snapshot };
     }
     case 'event': {
       const event = parseCanonicalEvent(value.event);
-      return event === null ? null : { t: 'event', event };
+      return event === null || typeof value.session_id !== 'string'
+        ? null
+        : { t: 'event', session_id: value.session_id, event };
     }
     case 'level':
       return typeof value.v === 'number' ? { t: 'level', v: value.v } : null;
+    case 'queue_state':
+      return typeof value.session_id === 'string' && typeof value.queued === 'boolean'
+        ? { t: 'queue_state', session_id: value.session_id, queued: value.queued }
+        : null;
     case 'fatal':
       return typeof value.message === 'string' ? { t: 'fatal', message: value.message } : null;
     case 'auth_token_required':

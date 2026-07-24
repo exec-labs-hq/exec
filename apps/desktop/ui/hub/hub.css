@@ -57,6 +57,13 @@ body {
   height: 100%;
   box-sizing: border-box;
   background: var(--background);
+  transition: grid-template-columns var(--duration-medium, 180ms) var(--motion-ease-emphasized, ease);
+}
+
+/* Live column resizing sets this to suppress the toggle animation so the
+   drag tracks the pointer 1:1 without easing lag. */
+#root[data-resizing='true'] {
+  transition: none;
 }
 
 /* Collapsing the rail / dropping the right panel just zeroes that column's
@@ -87,9 +94,11 @@ body {
 
 /* The three columns all clear the drag strip. The window-nav overlay
    (.win-nav) is excluded — it is position:fixed in the top strip and must NOT
-   be stretched to full height by this rule. */
-#root > *:not(.win-nav),
-#root > [data-astryx-theme] > *:not(.win-nav) {
+   be stretched to full height by this rule. <dialog> is excluded too: Astryx
+   modals render as direct children here, and stretching them to 100% breaks
+   the dialog's own height:fit-content sizing (huge empty modals). */
+#root > *:not(.win-nav):not(dialog),
+#root > [data-astryx-theme] > *:not(.win-nav):not(dialog) {
   padding-top: 36px;
   min-height: 0;
   height: 100%;
@@ -191,4 +200,59 @@ body {
    `hitl` class the component keeps for exactly this hook. */
 #alerts .hitl {
   margin-bottom: 8px;
+}
+
+/* --- Vox form modals: size to content, don't stretch to max-height ----------
+   Astryx's <Dialog> is height:fit-content, but the <Layout> it wraps keeps its
+   outer/inner wrappers at min-height:100% and the content column at
+   flex:1 / height:100%. Inside a fit-content dialog that percentage chain
+   resolves to the dialog's max-height, leaving a large empty gap below short
+   forms (Create project / Clone GitHub repo). Scoping to `.vox-modal` (set by
+   the Modal shell) collapses the layout back to its intrinsic height while
+   still allowing internal scroll if content ever exceeds max-height. */
+.vox-modal .astryx-layout,
+.vox-modal .astryx-layout > div,
+.vox-modal .astryx-layout-content {
+  height: auto !important;
+  min-height: 0 !important;
+  flex: 0 0 auto !important;
+}
+
+/* Breathing room above the modal title. Uses the Dialog component's own
+   padding custom properties (see astryx-dialog theming hooks) instead of
+   overriding layout internals. */
+.vox-modal {
+  --astryx-dialog-padding-block-start: 30px;
+  --astryx-dialog-padding-inline: 26px;
+}
+
+/* Monaco scrollbar → match the app's thin, subtle native overlay scrollbar
+   (the one on the right panel's file list) instead of Monaco's chunky default.
+   Monaco renders its own scrollbar DOM (it virtualizes scrolling and cannot
+   reuse the OS bar), so we restyle its slider: slim, pill-shaped, translucent,
+   fading in on scroll/hover. */
+.monaco-editor .scrollbar > .slider {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--foreground) 20%, transparent);
+  transition: background var(--duration-fast, 120ms) ease;
+}
+.monaco-editor .scrollbar.vertical > .slider {
+  width: 6px !important;
+  left: 4px !important;
+}
+.monaco-editor .scrollbar.horizontal > .slider {
+  height: 6px !important;
+  top: 4px !important;
+}
+.monaco-editor .scrollbar > .slider:hover,
+.monaco-editor .scrollbar:hover > .slider {
+  background: color-mix(in srgb, var(--foreground) 34%, transparent);
+}
+.monaco-editor .scrollbar > .slider.active {
+  background: color-mix(in srgb, var(--foreground) 45%, transparent);
+}
+/* No arrows/shadows on the track. */
+.monaco-editor .scrollbar .arrow,
+.monaco-editor .scrollbar .shadow {
+  display: none !important;
 }

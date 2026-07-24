@@ -85,6 +85,17 @@ export interface DialogueSession {
   startSpeculative?(lastInterim: string): void;
 }
 
+const NO_FOCUSED_SESSION: DialogueSession = {
+  busy: false,
+  setState: () => {},
+  setPartial: () => {},
+  setError: () => {},
+  runTurn: async () => {},
+  handleLiveUtterance: async () => {},
+  interrupt: async () => {},
+  snapshot: () => ({ state: 'idle' }),
+};
+
 /**
  * The four dialogue phases. `capturing` = an STT stream is open; `working` =
  * a turn is running in the session; `speaking` = engine playback in flight.
@@ -168,9 +179,41 @@ interface VoicePresence {
  * or keys interrupt the agent. Wire-up: construct, assign `orch`, `start()`.
  */
 export class DialogueController {
-  /** The session this loop drives; assigned right after construction
-   * (session and controller reference each other, so one side wires late). */
-  orch!: DialogueSession;
+  private voiceTarget: DialogueSession = NO_FOCUSED_SESSION;
+  private claimedSessionId: string | null = null;
+  private audioClaimEpoch = 0;
+
+  /** The one session receiving mic turns. Clearing focus installs a no-op
+   * target, so late audio frames cannot leak into a closed conversation. */
+  get orch(): DialogueSession {
+    return this.voiceTarget;
+  }
+  set orch(target: DialogueSession | null | undefined) {
+    this.voiceTarget = target ?? NO_FOCUSED_SESSION;
+  }
+
+  /** Claiming selects an audio target but never starts capture. */
+  claimVoice(sessionId: string, target: DialogueSession): void {
+    this.audioClaimEpoch += 1;
+    this.claimedSessionId = sessionId;
+    this.orch = target;
+  }
+
+  /** Discard capture and silence playback without interrupting the agent turn. */
+  releaseVoice(): void {
+    this.disarmBargeIn();
+    this.disarmPlaybackBargeIn();
+    this.disarmPendingTurnEnd();
+    this.cancelCapture();
+    this.handsfree = false;
+    this.audioClaimEpoch += 1;
+    if (this.speakingCount > 0) {
+      this.engine.flush();
+      void this.tts.cancel();
+    }
+    this.claimedSessionId = null;
+    this.orch = null;
+  }
 
   private readonly playFormat: PlayFormat;
   private readonly prerollMaxBytes: number;
@@ -425,7 +468,20 @@ export class DialogueController {
    * stops pulling TTS. Wired into VoxSession's `onNarration` hook; the speech
    * scheduler serializes callers, so at most one utterance plays at a time.
    */
-  async speak(nt: NarrationTurn | string, opts: { signal?: AbortSignal } = {}): Promise<void> {
+  async speakFor(
+    sessionId: string,
+    nt: NarrationTurn | string,
+    opts: { signal?: AbortSignal } = {},
+  ): Promise<void> {
+    if (sessionId !== this.claimedSessionId) return;
+    await this.speak(nt, opts, this.audioClaimEpoch);
+  }
+
+  async speak(
+    nt: NarrationTurn | string,
+    opts: { signal?: AbortSignal } = {},
+    claimEpoch?: number,
+  ): Promise<void> {
     const text = typeof nt === 'string' ? nt : nt.text;
     // Keyboard-only mode AND onboarding practice mode skip TTS entirely — the
     // text still reaches the transcript/caption through VoxSession, so nothing
@@ -452,7 +508,7 @@ export class DialogueController {
       // skipping play entirely keeps empty utterances away from the engine
       // (an empty MP3 stream is a decode error there, not silence).
       const first = await chunks.next();
-      if (first.done) return;
+      if (first.done || (claimEpoch !== undefined && claimEpoch !== this.audioClaimEpoch)) return;
       // First synthesized byte in hand = time-to-first-audio for this line.
       this.orch.noteTtsTtfa?.(performance.now() - t0);
       await this.engine.play(id, prepend(first.value, chunks), this.playFormat);

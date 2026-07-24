@@ -24,7 +24,7 @@ export LIBRARY_PATH := $(if $(MACOS_CLANG_RUNTIME),$(MACOS_CLANG_RUNTIME)$(if $(
 .PHONY: help install dev run api migrate migrate-status env-check design ui vox doctor demo sidecar-smoke \
         infra infra-check stop \
         engine engine-prereqs engine-test memory-engine memory-engine-test \
-        typecheck lint test build build-core build-desktop \
+        typecheck lint test build build-core build-desktop protocol protocol-check \
         verify gates gates-rust gates-ts clean perms reset-onboarding
 
 help:
@@ -47,6 +47,7 @@ help:
 	@echo "  make memory-engine       Build voxm (local memory engine) release binary."
 	@echo "  make memory-engine-test  Run voxm's Rust unit + protocol-smoke tests."
 	@echo "  make typecheck     Type-check core and desktop."
+	@echo "  make protocol      Regenerate the TS/Rust sidecar protocol contract."
 	@echo "  make test          Run core TS tests."
 	@echo "  make build         Build core and desktop frontend."
 	@echo "  make verify        Full core verification."
@@ -169,6 +170,12 @@ typecheck:
 	npm --prefix $(CORE) run typecheck
 	npm --prefix $(DESKTOP) run typecheck
 
+protocol:
+	npm --prefix $(CORE) run protocol
+
+protocol-check:
+	npm --prefix $(CORE) run protocol:check
+
 lint:
 	npm --prefix $(CORE) run lint
 
@@ -197,7 +204,7 @@ gates-ts:
 	npm --prefix $(CORE) run lint
 	npm --prefix $(DESKTOP) run typecheck
 
-gates: gates-rust gates-ts memory-engine-test build
+gates: protocol-check gates-rust gates-ts memory-engine-test build
 	@echo "All gates green."
 
 clean:

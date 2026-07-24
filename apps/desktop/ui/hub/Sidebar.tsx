@@ -10,9 +10,11 @@
  * renders them and calls back. It holds no state of its own.
  */
 import { Icon } from '@astryxdesign/core/Icon';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
+  ArchiveGlyph,
   ChevronDownGlyph,
+  ChevronRightGlyph,
   NewGlyph,
   RepoGlyph,
   SearchRowGlyph,
@@ -20,8 +22,9 @@ import {
   WorkspacesRowGlyph,
 } from '../shared/icons.js';
 import { HubCommandPalette } from './HubCommandPalette.js';
+import { ProjectMenu, type ProjectAction } from './modals/ProjectMenu.js';
 import { WorkspaceSwitcher, type WorkspaceMode } from './WorkspaceSwitcher.js';
-import type { Project, VoiceThread, Workspace } from './workspace-model.js';
+import type { Project, Thread, Workspace } from './workspace-model.js';
 
 export interface SidebarProps {
   mode: WorkspaceMode;
@@ -32,6 +35,9 @@ export interface SidebarProps {
   width: number;
   onResizeWidth: (width: number) => void;
   onNavigate: (target: string) => void;
+  onProjectAction: (action: ProjectAction) => void;
+  onCreateThread: (projectId: string) => void;
+  onRemoveThread: (threadId: string) => void;
 }
 
 // --- shared row styles ----------------------------------------------------------
@@ -49,25 +55,37 @@ function ThreadLeaf({
   thread,
   active,
   onOpen,
+  onRemove,
 }: {
-  thread: VoiceThread;
+  thread: Thread;
   active: boolean;
   onOpen: () => void;
+  onRemove: () => void;
 }): React.JSX.Element {
   return (
-    <button
-      onClick={onOpen}
-      className={
-        'flex w-full cursor-pointer items-center gap-2 rounded-md py-1.5 pl-7 pr-2 text-left ' +
-        'text-[13px] transition-colors duration-(--duration-fast) ' +
-        (active
-          ? 'bg-accent text-foreground'
-          : 'text-muted-foreground hover:bg-muted hover:text-foreground')
-      }
-    >
-      <Icon icon={ThreadsGlyph} size="xsm" color="inherit" />
-      <span className="truncate">{thread.title}</span>
-    </button>
+    <div className={'group/thread flex items-center rounded-md ' + (active ? 'bg-accent' : 'hover:bg-muted')}>
+      <button
+        onClick={onOpen}
+        className={'flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-1.5 pl-7 text-left text-[13px] ' +
+          (active ? 'text-foreground' : 'text-muted-foreground group-hover/thread:text-foreground')}
+      >
+        <Icon icon={ThreadsGlyph} size="xsm" color="inherit" />
+        <span className="truncate">{thread.title}</span>
+        {thread.queued ? (
+          <span className="ml-auto rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-foreground">Queued</span>
+        ) : thread.activity ? (
+          <span className="ml-auto h-2 w-2 rounded-full bg-primary" aria-label="Background reply ready" />
+        ) : null}
+      </button>
+      <button
+        type="button"
+        aria-label={`Archive ${thread.title}`}
+        onClick={onRemove}
+        className="mr-1 hidden h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-background hover:text-foreground group-hover/thread:flex focus-visible:flex"
+      >
+        <Icon icon={ArchiveGlyph} size="xsm" color="inherit" />
+      </button>
+    </div>
   );
 }
 
@@ -77,30 +95,50 @@ function ProjectGroup({
   threads,
   activeThreadId,
   onNavigate,
+  onCreateThread,
+  onRemoveThread,
 }: {
   project: Project;
-  threads: VoiceThread[];
+  threads: Thread[];
   activeThreadId: string | null;
   onNavigate: (t: string) => void;
+  onCreateThread: () => void;
+  onRemoveThread: (threadId: string) => void;
 }): React.JSX.Element {
+  const [collapsed, setCollapsed] = useState(false);
   return (
     <div className="mb-1">
       <div className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground">
-        <Icon icon={ChevronDownGlyph} size="xsm" color="inherit" />
-        <span
-          className="h-2.5 w-2.5 shrink-0 rounded-[4px]"
-          style={{ background: project.color ?? 'var(--color-text-dim)' }}
-        />
-        <span className="truncate text-[13.5px] font-medium text-foreground">{project.name}</span>
+        <button
+          type="button"
+          className="flex min-w-0 flex-1 items-center gap-2 text-left outline-none"
+          aria-expanded={!collapsed}
+          aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${project.name}`}
+          onClick={() => setCollapsed((value) => !value)}
+        >
+          <Icon icon={collapsed ? ChevronRightGlyph : ChevronDownGlyph} size="xsm" color="inherit" />
+          <Icon icon={RepoGlyph} size="xsm" color="inherit" />
+          <span className="truncate text-[13.5px] font-medium text-foreground">{project.name}</span>
+        </button>
+        <button
+          type="button"
+          className="ml-auto flex h-6 w-6 items-center justify-center rounded-md hover:bg-background"
+          aria-label={`New thread in ${project.name}`}
+          onClick={onCreateThread}
+        >
+          <Icon icon={NewGlyph} size="xsm" color="inherit" />
+        </button>
       </div>
-      {threads.map((t) => (
-        <ThreadLeaf
-          key={t.id}
-          thread={t}
-          active={t.id === activeThreadId}
-          onOpen={() => onNavigate(`thread:${t.id}`)}
-        />
-      ))}
+      {!collapsed &&
+        threads.map((t) => (
+          <ThreadLeaf
+            key={t.id}
+            thread={t}
+            active={t.id === activeThreadId}
+            onOpen={() => onNavigate(`thread:${t.id}`)}
+            onRemove={() => onRemoveThread(t.id)}
+          />
+        ))}
     </div>
   );
 }
@@ -116,31 +154,29 @@ export function Sidebar({
   width,
   onResizeWidth,
   onNavigate,
+  onProjectAction,
+  onCreateThread,
+  onRemoveThread,
 }: SidebarProps): React.JSX.Element {
-  const { projects, repositories, threads } = workspace;
+  const { projects, threads } = workspace;
 
   /** Whether the command palette launcher is open. UI-only rail state. */
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [projectMenuOpen, setProjectMenuOpen] = useState(false);
+  const projectMenuAnchor = useRef<HTMLButtonElement>(null);
 
-  /** Threads that belong to a project (resolved through repo.projectId). */
-  const threadsFor = (projectId: string): VoiceThread[] => {
-    const repoIds = new Set(repositories.filter((r) => r.projectId === projectId).map((r) => r.id));
-    return threads
-      .filter((t) => t.repoId && repoIds.has(t.repoId))
+  /** Threads point directly at projects; the old Repository hop is gone. */
+  const threadsFor = (projectId: string): Thread[] =>
+    threads
+      .filter((thread) => thread.projectId === projectId)
       .sort((a, b) => b.lastActive - a.lastActive);
-  };
-  /** Threads not tied to any project fall into a flat "Recent" list. */
-  const projectRepoIds = new Set(
-    repositories.filter((r) => r.projectId).map((r) => r.id),
-  );
-  const looseThreads = threads
-    .filter((t) => !t.repoId || !projectRepoIds.has(t.repoId))
-    .sort((a, b) => b.lastActive - a.lastActive);
 
   /** Resize from the rail's right edge; window listeners keep drag continuity. */
   const startWidthDrag = (event: React.PointerEvent<HTMLDivElement>): void => {
     event.preventDefault();
     const left = event.currentTarget.parentElement?.getBoundingClientRect().left ?? 0;
+    const root = document.getElementById('root');
+    if (root) root.dataset.resizing = 'true';
     const onMove = (moveEvent: PointerEvent): void => {
       onResizeWidth(Math.min(420, Math.max(220, moveEvent.clientX - left)));
     };
@@ -148,6 +184,7 @@ export function Sidebar({
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', stop);
       document.body.style.cursor = '';
+      if (root) delete root.dataset.resizing;
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', stop);
@@ -204,20 +241,32 @@ export function Sidebar({
 
       {/* Projects tree — the scroll region. */}
       <div className="-mx-3 mt-2 flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto border-t border-border px-3 pt-3">
-        <div className="mb-2 flex h-6 items-center gap-2 px-2">
+        <div className="relative mb-2 flex h-6 items-center gap-2 px-2">
           <span className="text-[12.5px] font-medium text-muted-foreground">
-            Projects
+            {mode === 'code' ? 'Repositories' : 'Projects'}
           </span>
           <button
-            className="ml-auto flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
-            aria-label="New project"
-            onClick={() => onNavigate('live')}
+            ref={projectMenuAnchor}
+            className="ml-auto flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground"
+            aria-label="Add project"
+            aria-haspopup="menu"
+            aria-expanded={projectMenuOpen}
+            onClick={() => setProjectMenuOpen((value) => !value)}
           >
             <Icon icon={NewGlyph} size="xsm" color="inherit" />
           </button>
+          <ProjectMenu
+            open={projectMenuOpen}
+            anchorRef={projectMenuAnchor}
+            onClose={() => setProjectMenuOpen(false)}
+            onSelect={(action) => {
+              setProjectMenuOpen(false);
+              onProjectAction(action);
+            }}
+          />
         </div>
 
-        {projects.length === 0 && looseThreads.length === 0 ? (
+        {projects.length === 0 ? (
           <p className="px-2 py-1 text-[13px] text-muted-foreground">Add a project to get started.</p>
         ) : (
           <>
@@ -228,24 +277,10 @@ export function Sidebar({
                 threads={threadsFor(p.id)}
                 activeThreadId={activeThreadId}
                 onNavigate={onNavigate}
+                onCreateThread={() => onCreateThread(p.id)}
+                onRemoveThread={onRemoveThread}
               />
             ))}
-            {looseThreads.length > 0 && (
-              <div className="mb-1 mt-2">
-                <span className="mb-1 flex items-center gap-2 px-2 text-[11px] font-medium uppercase tracking-[0.06em] text-muted-foreground">
-                  <Icon icon={RepoGlyph} size="xsm" color="secondary" />
-                  Recent
-                </span>
-                {looseThreads.map((t) => (
-                  <ThreadLeaf
-                    key={t.id}
-                    thread={t}
-                    active={t.id === activeThreadId}
-                    onOpen={() => onNavigate(`thread:${t.id}`)}
-                  />
-                ))}
-              </div>
-            )}
           </>
         )}
       </div>

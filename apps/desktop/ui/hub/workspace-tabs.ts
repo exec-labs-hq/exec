@@ -1,90 +1,189 @@
-/**
- * Pure workspace-tab state for the Hub's chat sessions and opened files.
- * Why: tabs exist before the core mints a chat session and files must dedupe by
- * path, so route strings alone cannot model the workspace safely.
- * How it fits: HubApp owns this state; WorkspaceTabs renders it; core session
- * events later bind a minted session id to the pending chat tab.
- */
-
-/** A chat tab may exist before its first message creates a core session. */
+/** Pure tab-state helpers. The invariant is simple: one active tab always
+ * exists, and the tab-strip `+` creates chat tabs only. */
 export interface ChatWorkspaceTab {
   id: string;
   kind: 'chat';
   title: string;
   sessionId: string | null;
+  threadId: string | null;
 }
 
-/** A read-only opened file, deduplicated by its repository-relative path. */
-export interface FileWorkspaceTab {
+export interface EditWorkspaceTab {
   id: string;
-  kind: 'file';
+  kind: 'edit';
   title: string;
   path: string;
+  content: string | null;
+  savedContent: string | null;
+  language: string;
+  dirty: boolean;
+  readOnly: boolean;
+  error: string | null;
 }
 
-/** Every item allowed in the workspace's dynamic tab strip. */
-export type WorkspaceTab = ChatWorkspaceTab | FileWorkspaceTab;
+export interface DiffWorkspaceTab {
+  id: string;
+  kind: 'diff';
+  title: string;
+  path: string;
+  relPath: string;
+  worktreePath: string;
+  mode: 'diff' | 'edit';
+  original: string | null;
+  content: string | null;
+  savedContent: string | null;
+  language: string;
+  dirty: boolean;
+  error: string | null;
+}
 
-/** Tab collection plus the invariant that `activeId` points at one item. */
+export interface TerminalWorkspaceTab {
+  id: string;
+  kind: 'terminal';
+  title: string;
+  /** The right-panel terminal instance this panel mirrors. */
+  terminalId: number;
+}
+
+export type WorkspaceTab =
+  | ChatWorkspaceTab
+  | EditWorkspaceTab
+  | DiffWorkspaceTab
+  | TerminalWorkspaceTab;
+
 export interface WorkspaceTabsState {
   tabs: WorkspaceTab[];
   activeId: string;
 }
 
 let fallbackId = 0;
-
-/** Produce a UI identity that is stable before a chat has a core session id. */
-function createId(prefix: 'chat' | 'file'): string {
-  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
-    return `${prefix}:${crypto.randomUUID()}`;
-  }
+function createId(prefix: 'chat' | 'edit' | 'diff' | 'terminal'): string {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return `${prefix}:${crypto.randomUUID()}`;
   fallbackId += 1;
   return `${prefix}:local-${fallbackId}`;
 }
 
-/** Create the one honest blank chat used when the workspace has no tabs. */
-export function createUntitledChat(): ChatWorkspaceTab {
-  return { id: createId('chat'), kind: 'chat', title: 'Untitled', sessionId: null };
+export function createUntitledChat(threadId: string | null = null): ChatWorkspaceTab {
+  const id = createId('chat');
+  return { id, kind: 'chat', title: 'Untitled', sessionId: id, threadId };
 }
 
-/** Initial state and last-tab fallback: the workspace is never tabless. */
 export function initialWorkspaceTabs(): WorkspaceTabsState {
   const tab = createUntitledChat();
   return { tabs: [tab], activeId: tab.id };
 }
 
-/** Append and activate a new blank chat. */
-export function addChatTab(state: WorkspaceTabsState): WorkspaceTabsState {
-  const tab = createUntitledChat();
+export function addChatTab(state: WorkspaceTabsState, threadId: string | null = null): WorkspaceTabsState {
+  const tab = createUntitledChat(threadId);
   return { tabs: [...state.tabs, tab], activeId: tab.id };
 }
 
-/** Select an existing tab; invalid ids leave state unchanged. */
+export function openStoredChatTab(
+  state: WorkspaceTabsState,
+  conversation: { id: string; threadId: string; title: string },
+): WorkspaceTabsState {
+  const existing = state.tabs.find(
+    (tab) => tab.kind === 'chat' && tab.sessionId === conversation.id,
+  );
+  if (existing) return activateTab(state, existing.id);
+  const tab: ChatWorkspaceTab = {
+    id: conversation.id,
+    kind: 'chat',
+    title: conversation.title,
+    sessionId: conversation.id,
+    threadId: conversation.threadId,
+  };
+  return { tabs: [...state.tabs, tab], activeId: tab.id };
+}
+
+/** Open (or focus) a terminal instance as an untitled center panel. */
+export function openTerminalTab(
+  state: WorkspaceTabsState,
+  input: { terminalId: number; title: string },
+): WorkspaceTabsState {
+  const existing = state.tabs.find(
+    (tab) => tab.kind === 'terminal' && tab.terminalId === input.terminalId,
+  );
+  if (existing) return activateTab(state, existing.id);
+  const tab: TerminalWorkspaceTab = {
+    id: createId('terminal'),
+    kind: 'terminal',
+    title: input.title,
+    terminalId: input.terminalId,
+  };
+  return { tabs: [...state.tabs, tab], activeId: tab.id };
+}
+
 export function activateTab(state: WorkspaceTabsState, id: string): WorkspaceTabsState {
   if (id === state.activeId || !state.tabs.some((tab) => tab.id === id)) return state;
   return { ...state, activeId: id };
 }
 
-/** Open one file per path, activating an existing tab instead of duplicating it. */
-export function openFileTab(
+/** File tabs can only enter through the right panel. A path has one edit tab. */
+export function openEditTab(
   state: WorkspaceTabsState,
   file: { name: string; path: string },
 ): WorkspaceTabsState {
-  const existing = state.tabs.find((tab) => tab.kind === 'file' && tab.path === file.path);
+  const existing = state.tabs.find((tab) => tab.kind === 'edit' && tab.path === file.path);
   if (existing) return activateTab(state, existing.id);
-  const tab: FileWorkspaceTab = {
-    id: createId('file'),
-    kind: 'file',
+  const tab: EditWorkspaceTab = {
+    id: createId('edit'),
+    kind: 'edit',
     title: file.name,
     path: file.path,
+    content: null,
+    savedContent: null,
+    language: 'plaintext',
+    dirty: false,
+    readOnly: false,
+    error: null,
   };
   return { tabs: [...state.tabs, tab], activeId: tab.id };
 }
 
-/**
- * Close a tab without losing selection. Active close prefers its right sibling,
- * then its left; removing the final tab immediately seeds a fresh Untitled.
- */
+export function openDiffTab(
+  state: WorkspaceTabsState,
+  input: { name: string; path: string; relPath: string; worktreePath: string },
+): WorkspaceTabsState {
+  const existing = state.tabs.find((tab) => tab.kind === 'diff' && tab.path === input.path);
+  if (existing) return activateTab(state, existing.id);
+  const tab: DiffWorkspaceTab = {
+    id: createId('diff'), kind: 'diff', title: input.name, path: input.path,
+    relPath: input.relPath, worktreePath: input.worktreePath, mode: 'diff',
+    original: null, content: null, savedContent: null, language: 'plaintext',
+    dirty: false, error: null,
+  };
+  return { tabs: [...state.tabs, tab], activeId: tab.id };
+}
+
+export function updateDiffTab(
+  state: WorkspaceTabsState,
+  path: string,
+  patch: Partial<Omit<DiffWorkspaceTab, 'id' | 'kind' | 'path'>>,
+): WorkspaceTabsState {
+  let changed = false;
+  const tabs = state.tabs.map((tab) => {
+    if (tab.kind !== 'diff' || tab.path !== path) return tab;
+    changed = true;
+    return { ...tab, ...patch };
+  });
+  return changed ? { ...state, tabs } : state;
+}
+
+export function updateEditTab(
+  state: WorkspaceTabsState,
+  path: string,
+  patch: Partial<Omit<EditWorkspaceTab, 'id' | 'kind' | 'path'>>,
+): WorkspaceTabsState {
+  let changed = false;
+  const tabs = state.tabs.map((tab) => {
+    if (tab.kind !== 'edit' || tab.path !== path) return tab;
+    changed = true;
+    return { ...tab, ...patch };
+  });
+  return changed ? { ...state, tabs } : state;
+}
+
 export function closeTab(state: WorkspaceTabsState, id: string): WorkspaceTabsState {
   const index = state.tabs.findIndex((tab) => tab.id === id);
   if (index < 0) return state;
@@ -95,7 +194,6 @@ export function closeTab(state: WorkspaceTabsState, id: string): WorkspaceTabsSt
   return { tabs, activeId: next?.id ?? tabs[0]!.id };
 }
 
-/** Associate the core-minted session id with the specific pending chat. */
 export function bindChatSession(
   state: WorkspaceTabsState,
   tabId: string,
@@ -106,6 +204,20 @@ export function bindChatSession(
     if (tab.id !== tabId || tab.kind !== 'chat' || tab.sessionId === sessionId) return tab;
     changed = true;
     return { ...tab, sessionId };
+  });
+  return changed ? { ...state, tabs } : state;
+}
+
+export function bindChatThread(
+  state: WorkspaceTabsState,
+  tabId: string,
+  threadId: string,
+): WorkspaceTabsState {
+  let changed = false;
+  const tabs = state.tabs.map((tab) => {
+    if (tab.id !== tabId || tab.kind !== 'chat' || tab.threadId === threadId) return tab;
+    changed = true;
+    return { ...tab, threadId };
   });
   return changed ? { ...state, tabs } : state;
 }

@@ -1,7 +1,8 @@
 mod api;
 mod keychain;
 
-use api::{ApiClient, PublicUser, TokenPair};
+pub use api::PublicUser;
+use api::{ApiClient, TokenPair};
 use chrono::{DateTime, Utc};
 use keychain::{CredentialStore, SystemKeychain};
 use serde::Serialize;
@@ -93,6 +94,13 @@ impl AuthService {
     }
     pub fn is_signed_in(&self) -> bool {
         self.access.read().unwrap().is_some()
+    }
+    pub fn current_user_id(&self) -> Option<String> {
+        self.access
+            .read()
+            .unwrap()
+            .as_ref()
+            .map(|access| access.user.id.clone())
     }
     pub async fn maintain(self: Arc<Self>) {
         let mut timer = tokio::time::interval(Duration::from_secs(30));
@@ -206,6 +214,11 @@ impl AuthService {
             user: p.user.clone(),
         };
         *self.access.write().unwrap() = Some(a);
+        if let Some(store) = self.app.try_state::<Arc<crate::store::Store>>() {
+            if let Err(error) = store.upsert_user(&p.user) {
+                eprintln!("[store] could not cache authenticated user: {error}");
+            }
+        }
         if let Some(slot) = self.app.try_state::<Arc<crate::BridgeSlot>>() {
             if let Some(bridge) = slot.get("auth update") {
                 bridge.update_auth(sidecar_token, expires, generation);
@@ -226,6 +239,11 @@ impl AuthService {
         let user = self.api.me(&token).await?;
         if let Some(a) = self.access.write().unwrap().as_mut() {
             a.user = user.clone();
+        }
+        if let Some(store) = self.app.try_state::<Arc<crate::store::Store>>() {
+            if let Err(error) = store.upsert_user(&user) {
+                eprintln!("[store] could not refresh cached user: {error}");
+            }
         }
         self.publish(AuthView {
             phase: AuthPhase::SignedIn,
@@ -346,8 +364,6 @@ pub async fn logout(service: tauri::State<'_, Arc<AuthService>>) -> Result<(), S
     Ok(())
 }
 #[tauri::command]
-pub async fn fetch_me(
-    service: tauri::State<'_, Arc<AuthService>>,
-) -> Result<PublicUser, String> {
+pub async fn fetch_me(service: tauri::State<'_, Arc<AuthService>>) -> Result<PublicUser, String> {
     service.fetch_me().await
 }

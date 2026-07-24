@@ -64,7 +64,8 @@ export function WorkspaceTabs({
       >
         {tabs.map((tab, index) => {
           const active = tab.id === activeId;
-          const typeLabel = tab.kind === 'chat' ? 'chat' : 'file';
+          const typeLabel =
+            tab.kind === 'chat' ? 'chat' : tab.kind === 'diff' ? 'diff' : tab.kind === 'terminal' ? 'terminal' : 'file';
           return (
             <div
               key={tab.id}
@@ -91,6 +92,7 @@ export function WorkspaceTabs({
                 }
               >
                 <span className="min-w-0 flex-1 truncate text-[11.5px]">
+                  {(tab.kind === 'edit' || tab.kind === 'diff') && tab.dirty && <span className="mr-1 text-primary" aria-label="Unsaved">●</span>}
                   {tab.title}
                 </span>
               </button>

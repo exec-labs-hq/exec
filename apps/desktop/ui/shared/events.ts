@@ -76,9 +76,8 @@ export const EVENTS = {
    * voice capsule should dock into the IDE / undock back to the floating pill.
    * Emitted by the Tauri shell (main.rs), NOT the core sidecar. */
   dockChanged: 'dock:changed',
-  /** RESERVED — never emitted today. One sidecar process = one VoxSession, so
-   * there is no session store to change (src-tauri/src/sidecar/bridge.rs);
-   * the name stays pinned for future stored-session work. Do not subscribe. */
+  /** RESERVED — chat tabs drive live session lifecycle directly; durable
+   * conversation-list hydration uses the SQLite store. Do not subscribe. */
   sessionListUpdated: 'session:list_updated',
   /** Background task progress; toast window renders these. */
   taskUpdated: 'task:updated',

@@ -24,12 +24,28 @@ import { StrictMode, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   cancel,
+  cloneRepository,
+  closeCoreSession,
   emitHubReady,
+  focusCoreSession,
+  getGitFileAtBase,
+  getGitFileAtHead,
   getState,
+  createThreadWorktree,
   isWindowFullscreen,
+  loadConversation,
+  loadWorkspace,
+  listConversations,
   onWindowResized,
-  openHub,
+  openCoreSession,
+  pickFolder,
+  readWorkspaceFile,
+  registerProject,
+  releaseCoreVoice,
+  removeThreadWorktree,
+  scaffoldProject,
   sendText,
+  writeWorkspaceFile,
   wake,
 } from '../shared/ipc.js';
 import type { ApprovalNeededPayload, ErrorPayload, SessionState } from '../shared/events.js';
@@ -44,27 +60,38 @@ import { ApprovalGate } from '../shared/ApprovalGate.js';
 import { Icon } from '@astryxdesign/core/Icon';
 import { Sidebar } from './Sidebar';
 import { WorkspaceTabs } from './WorkspaceTabs.js';
-import { WorkspaceFileView } from './WorkspaceFileView.js';
+import { CodeEditor } from './editor/CodeEditor.js';
+import { DiffView } from './editor/DiffView.js';
+import { TerminalView } from './editor/TerminalView.js';
 import { HomePage } from './HomePage';
 import { TurnLog } from './turnlog/TurnLog.js';
 import { RightPanel } from './RightPanel';
+import type { ProjectAction } from './modals/ProjectMenu.js';
+import { OpenGitHubModal } from './modals/OpenGitHubModal.js';
+import { QuickStartModal } from './modals/QuickStartModal.js';
 import { PAGES, PermsPage, PlaceholderPage } from './Pages';
 import { MemoryPage } from './MemoryPage';
 import { ProfilePage } from './ProfilePage';
 import type { WorkspaceMode } from './WorkspaceSwitcher';
 import {
   getInitialWorkspace,
-  getSampleFiles,
+  type ChangeEntry,
   type FileNode,
+  type Project,
 } from './workspace-model';
 import {
   activateTab,
   addChatTab,
-  bindChatSession,
+  bindChatThread,
   closeTab,
   createUntitledChat,
   initialWorkspaceTabs,
-  openFileTab,
+  openStoredChatTab,
+  openDiffTab,
+  openEditTab,
+  openTerminalTab,
+  updateDiffTab,
+  updateEditTab,
 } from './workspace-tabs.js';
 import { VoiceCluster } from '../shared/cluster/VoiceCluster.js';
 import { CaptionBand } from '../shared/cluster/CaptionBand.js';
@@ -151,15 +178,15 @@ function HubApp(): React.JSX.Element {
   /** Top-level workspace mode (Work planning vs Code execution). Default Code —
    * the app opens straight into the execution/artifact surface. */
   const [mode, setMode] = useState<WorkspaceMode>('code');
-  /** Local, in-memory workspace data (v1 shell — empty in the real app, sample
-   * data under the browser design harness). See workspace-model.ts. */
-  const [workspace] = useState(getInitialWorkspace);
-  /** Right-panel file tree (sample under the harness, empty in the real app). */
-  const [files] = useState(getSampleFiles);
+  /** SQLite-backed project/thread metadata. The browser harness resolves the
+   * same call from its in-memory fixture so both paths use one render flow. */
+  const [workspace, setWorkspace] = useState(getInitialWorkspace);
+  const [projectAction, setProjectAction] = useState<ProjectAction | null>(null);
+  const [projectFlowError, setProjectFlowError] = useState<string | null>(null);
+  const [projectFlowBusy, setProjectFlowBusy] = useState(false);
+  const [changesVersion, setChangesVersion] = useState(0);
   /** Dynamic chat/file tabs. The state helper guarantees one active tab. */
   const [workspaceTabs, setWorkspaceTabs] = useState(initialWorkspaceTabs);
-  /** Chat awaiting the core id minted by sendText('', text). Stable across tab changes. */
-  const pendingChatRef = useRef<string | null>(null);
   /** Right panel visibility (IDE file/terminal column). */
   const [rightPanel, setRightPanel] = useState(true);
   /** Right-panel width in px, driven by the drag-to-resize handle. */
@@ -199,7 +226,7 @@ function HubApp(): React.JSX.Element {
   /** UI mute affordance; audio-device mute IPC is not yet part of the core. */
   const [muted, setMuted] = useState(false);
   /** Input mode for the live workspace: voice panel (default) or text composer. */
-  const [voiceMode, setVoiceMode] = useState(true);
+  const [voiceMode, setVoiceMode] = useState(false);
   /** Whether the voice cluster is docked in the IDE. Driven by dock:changed
    * (Hub focus/blur). Starts docked so the composer is present on open; the
    * shell flips it false when focus leaves (capsule undocks, overlay returns).
@@ -214,13 +241,68 @@ function HubApp(): React.JSX.Element {
     window.setTimeout(() => setCapTranscript(''), 420);
   });
   useCoreEvent('agent:token', (p) => {
-    if (!liveIdRef.current || p.session_id === liveIdRef.current) setCapAgent((text) => text + p.text);
+    const active = workspaceTabs.tabs.find((tab) => tab.id === workspaceTabs.activeId);
+    if (active?.kind === 'chat' && p.session_id === active.sessionId) {
+      setCapAgent((text) => text + p.text);
+    }
+  });
+  useCoreEvent('task:updated', (p) => {
+    const chat = workspaceTabs.tabs.find(
+      (tab) => tab.kind === 'chat' && tab.sessionId === p.session_id,
+    );
+    if (chat?.kind !== 'chat' || !chat.threadId) return;
+    if (p.status === 'queued' || p.status === 'running') {
+      setWorkspace((current) => ({
+        ...current,
+        threads: current.threads.map((thread) =>
+          thread.id === chat.threadId ? { ...thread, queued: p.status === 'queued' } : thread,
+        ),
+      }));
+      return;
+    }
+    if (p.status !== 'done') return;
+    const active = workspaceTabs.tabs.find((tab) => tab.id === workspaceTabs.activeId);
+    if (active?.kind === 'chat' && active.sessionId === p.session_id) return;
+    setWorkspace((current) => ({
+      ...current,
+      threads: current.threads.map((thread) =>
+        thread.id === chat.threadId ? { ...thread, queued: false, activity: true } : thread,
+      ),
+    }));
   });
   useCoreEvent('session:reset', () => {
     setCapTranscript('');
     setCapAgent('');
   });
   useCoreEvent('dock:changed', (p) => setDocked(p.docked));
+
+  useEffect(() => {
+    let active = true;
+    void loadWorkspace()
+      .then((stored) => {
+        if (active) setWorkspace(stored);
+      })
+      .catch((error: unknown) => console.error('[workspace] load failed', error));
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!activeThreadId) return;
+    setWorkspace((current) => ({
+      ...current,
+      threads: current.threads.map((thread) =>
+        thread.id === activeThreadId && thread.activity ? { ...thread, activity: false } : thread,
+      ),
+    }));
+  }, [activeThreadId]);
+
+  useEffect(() => {
+    if (activeThreadId || workspace.threads.length === 0) return;
+    const mostRecent = [...workspace.threads].sort((a, b) => b.lastActive - a.lastActive)[0];
+    if (mostRecent) setActiveThreadId(mostRecent.id);
+  }, [activeThreadId, workspace.threads]);
 
   // Pull once on mount: a fast sidecar-boot FAILURE broadcasts its error before
   // any window's listeners exist and tauri never replays it. Seed only if no
@@ -354,70 +436,227 @@ function HubApp(): React.JSX.Element {
     if (p.state !== 'acting') setGate(null);
     if (p.state === 'idle') setErr(null);
     if (live && p.session_id !== liveIdRef.current) {
-      // New session started while the hub is up: point the transcript at it.
       liveIdRef.current = p.session_id;
-      const pendingChatId = pendingChatRef.current;
-      setWorkspaceTabs((current) => {
-        const active = current.tabs.find((tab) => tab.id === current.activeId);
-        const targetId = pendingChatId ??
-          (active?.kind === 'chat' && active.sessionId === null ? active.id : null);
-        return targetId ? bindChatSession(current, targetId, p.session_id!) : current;
-      });
-      pendingChatRef.current = null;
     } else if (!live && liveIdRef.current !== null && (p.state === 'idle' || p.state === 'error')) {
       liveIdRef.current = null;
     }
   });
 
+  const openProjectWithThread = async (project: Project): Promise<void> => {
+    const existing = workspace.threads
+      .filter((thread) => thread.projectId === project.id)
+      .sort((a, b) => b.lastActive - a.lastActive)[0];
+    const thread = existing ?? await createThreadWorktree(project.id, 'Untitled');
+    setWorkspace((current) => ({
+      ...current,
+      projects: [project, ...current.projects.filter((item) => item.id !== project.id)],
+      threads: [thread, ...current.threads.filter((item) => item.id !== thread.id)],
+    }));
+    setActiveThreadId(thread.id);
+    setRoute('live');
+  };
+
+  const openLocalProject = async (): Promise<void> => {
+    setProjectFlowError(null);
+    const path = await pickFolder('Open project');
+    if (!path) return;
+    setProjectFlowBusy(true);
+    try {
+      await openProjectWithThread(await registerProject(path));
+    } catch (error) {
+      setProjectFlowError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setProjectFlowBusy(false);
+    }
+  };
+
+  const createThread = async (projectId: string): Promise<void> => {
+    setProjectFlowBusy(true);
+    setProjectFlowError(null);
+    try {
+      const thread = await createThreadWorktree(projectId, 'Untitled');
+      setWorkspace((current) => ({ ...current, threads: [thread, ...current.threads] }));
+      setActiveThreadId(thread.id);
+      setRoute('live');
+    } catch (error) {
+      setProjectFlowError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setProjectFlowBusy(false);
+    }
+  };
+
+  const removeThread = async (threadId: string): Promise<void> => {
+    const thread = workspace.threads.find((item) => item.id === threadId);
+    if (!thread || !window.confirm(`Remove “${thread.title}” and its worktree?`)) return;
+    try {
+      await removeThreadWorktree(threadId);
+      const remaining = workspace.threads.filter((item) => item.id !== threadId);
+      setWorkspace((current) => ({ ...current, threads: current.threads.filter((item) => item.id !== threadId) }));
+      if (activeThreadId === threadId) setActiveThreadId(remaining[0]?.id ?? null);
+    } catch (error) {
+      setProjectFlowError(error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  const handleProjectAction = (action: ProjectAction): void => {
+    if (action === 'open') {
+      void openLocalProject();
+      return;
+    }
+    setProjectAction(action);
+  };
+
   const isHome = route === 'home';
   const isLive = route === 'live';
   const pageSpec = PAGES[route];
-  // Resolve the active thread + its repo for the editor breadcrumb/context.
+  // Resolve the active thread directly to its project (no Repository entity).
   const activeThread = workspace.threads.find((t) => t.id === activeThreadId) ?? null;
-  const activeRepo =
-    workspace.repositories.find((r) => r.id === activeThread?.repoId) ?? null;
+  const activeProject =
+    workspace.projects.find((project) => project.id === activeThread?.projectId) ?? null;
   const activeWorkspaceTab =
     workspaceTabs.tabs.find((tab) => tab.id === workspaceTabs.activeId) ?? workspaceTabs.tabs[0]!;
-  const activeFile =
-    activeWorkspaceTab.kind === 'file'
-      ? files.find((file) => file.path === activeWorkspaceTab.path) ?? null
-      : null;
-  const activeFilePath = activeWorkspaceTab.kind === 'file' ? activeWorkspaceTab.path : undefined;
+  const activeFilePath =
+    activeWorkspaceTab.kind === 'edit' || activeWorkspaceTab.kind === 'diff'
+      ? activeWorkspaceTab.path
+      : undefined;
+
+  // Restore the most recent durable conversation when a thread is revisited.
+  // The temporary Untitled tab remains available as a deliberate new chat.
+  useEffect(() => {
+    if (!activeThread) return;
+    let cancelled = false;
+    void listConversations(activeThread.id).then((conversations) => {
+      if (cancelled || conversations.length === 0) return;
+      setWorkspaceTabs((current) => {
+        const alreadyOpen = current.tabs.some(
+          (tab) => tab.kind === 'chat' && tab.threadId === activeThread.id &&
+            conversations.some((conversation) => conversation.id === tab.sessionId),
+        );
+        return alreadyOpen ? current : openStoredChatTab(current, conversations[0]!);
+      });
+    }).catch((error: unknown) => console.error('[history] list failed', error));
+    return () => { cancelled = true; };
+  }, [activeThread?.id]);
+
+  // A thread owns its chat tabs. Selecting another rail thread reuses its most
+  // recent tab or creates an idle one; it never retargets an existing session's cwd.
+  useEffect(() => {
+    if (!activeThread || activeWorkspaceTab.kind !== 'chat') return;
+    if (activeWorkspaceTab.threadId === null) {
+      setWorkspaceTabs((current) => bindChatThread(current, activeWorkspaceTab.id, activeThread.id));
+      return;
+    }
+    if (activeWorkspaceTab.threadId === activeThread.id) return;
+    setWorkspaceTabs((current) => {
+      const existing = [...current.tabs].reverse().find(
+        (tab) => tab.kind === 'chat' && tab.threadId === activeThread.id,
+      );
+      return existing ? activateTab(current, existing.id) : addChatTab(current, activeThread.id);
+    });
+  }, [activeThread?.id, activeWorkspaceTab.id, activeWorkspaceTab.kind === 'chat' ? activeWorkspaceTab.threadId : null]);
+
+  useEffect(() => {
+    if (activeWorkspaceTab.kind !== 'chat' || !activeWorkspaceTab.sessionId) return;
+    let cancelled = false;
+    void loadConversation(activeWorkspaceTab.sessionId).then((history) => {
+      if (cancelled || !history) return;
+      const lastUser = [...history.messages].reverse().find((message) => message.role === 'user');
+      const lastAssistant = [...history.messages].reverse().find((message) => message.role === 'assistant');
+      setCapTranscript(lastUser?.content ?? '');
+      setCapAgent(lastAssistant?.content ?? '');
+    }).catch((error: unknown) => console.error('[history] load failed', error));
+    return () => { cancelled = true; };
+  }, [activeWorkspaceTab.id]);
+
+  // Switching tabs/threads always discards voice first. Focusing the next chat
+  // only selects its conversation; it never claims or starts the microphone.
+  useEffect(() => {
+    setVoiceMode(false);
+    setCapTranscript('');
+    setCapAgent('');
+    let cancelled = false;
+    void releaseCoreVoice().then(async () => {
+      if (cancelled || activeWorkspaceTab.kind !== 'chat' || !activeWorkspaceTab.sessionId || !activeThread ||
+          (activeWorkspaceTab.threadId !== null && activeWorkspaceTab.threadId !== activeThread.id)) return;
+      await openCoreSession(activeWorkspaceTab.sessionId, activeThread.worktreePath, activeWorkspaceTab.title);
+      if (!cancelled) await focusCoreSession(activeWorkspaceTab.sessionId);
+    }).catch((error: unknown) => console.error('[core-session] switch failed', error));
+    return () => { cancelled = true; };
+  }, [activeThread?.id, activeWorkspaceTab.id]);
 
   /** Add a blank session tab and keep the workspace route visible. */
   const createChat = (): void => {
-    setWorkspaceTabs(addChatTab);
+    setWorkspaceTabs((current) => addChatTab(current, activeThreadId));
     setRoute('live');
   };
 
-  /** Close one tab. A pending, unsent chat must not receive a future core id. */
+  /** Close one tab and release its conversation kernel. */
   const closeWorkspaceTab = (id: string): void => {
-    if (pendingChatRef.current === id) pendingChatRef.current = null;
+    const tab = workspaceTabs.tabs.find((item) => item.id === id);
+    if ((tab?.kind === 'edit' || tab?.kind === 'diff') && tab.dirty && !window.confirm(`Discard unsaved changes to ${tab.title}?`)) return;
+    if (id === workspaceTabs.activeId) void releaseCoreVoice();
+    if (tab?.kind === 'chat' && tab.sessionId) void closeCoreSession(tab.sessionId);
     setWorkspaceTabs((current) => closeTab(current, id));
   };
 
-  /** Open/deduplicate a file tab from the right tree. */
+  /** Open/deduplicate a file tab from the right tree, then hydrate it through
+   * the worktree-scoped Rust reader. */
   const openWorkspaceFile = (file: FileNode): void => {
-    setWorkspaceTabs((current) => openFileTab(current, file));
+    const existing = workspaceTabs.tabs.find((tab) => tab.kind === 'edit' && tab.path === file.path);
+    setWorkspaceTabs((current) => openEditTab(current, file));
     setRoute('live');
+    if (existing) return;
+    void readWorkspaceFile(file.path)
+      .then((loaded) => setWorkspaceTabs((current) => updateEditTab(current, file.path, {
+        content: loaded.content,
+        savedContent: loaded.content,
+        language: loaded.language,
+        readOnly: loaded.readOnly ?? false,
+        dirty: false,
+        error: null,
+      })))
+      .catch((error: unknown) => setWorkspaceTabs((current) => updateEditTab(current, file.path, {
+        error: error instanceof Error ? error.message : String(error),
+      })));
+  };
+
+  const openWorkspaceDiff = (change: ChangeEntry, basis: 'head' | 'base' = 'head'): void => {
+    if (!activeThread) return;
+    const path = `${activeThread.worktreePath}/${change.path}`;
+    const name = change.path.split('/').at(-1) ?? change.path;
+    setWorkspaceTabs((current) => openDiffTab(current, {
+      name, path, relPath: change.path, worktreePath: activeThread.worktreePath,
+    }));
+    setRoute('live');
+    const modified = change.status === 'D'
+      ? Promise.resolve({ content: '', language: 'plaintext' })
+      : readWorkspaceFile(path);
+    const original = basis === 'base' && activeProject
+      ? getGitFileAtBase(activeThread.worktreePath, activeProject.baseBranch, change.path)
+      : getGitFileAtHead(activeThread.worktreePath, change.path);
+    void Promise.all([original, modified])
+      .then(([original, loaded]) => setWorkspaceTabs((current) => updateDiffTab(current, path, {
+        original: original ?? '', content: loaded.content, savedContent: loaded.content,
+        language: loaded.language, dirty: false, error: null,
+      })))
+      .catch((error: unknown) => setWorkspaceTabs((current) => updateDiffTab(current, path, {
+        error: error instanceof Error ? error.message : String(error),
+      })));
   };
 
   /** Route typed text to the active chat, creating one when a file is active. */
   const submitWorkspaceText = async (text: string): Promise<void> => {
-    let chat = activeWorkspaceTab.kind === 'chat' ? activeWorkspaceTab : createUntitledChat();
-    if (activeWorkspaceTab.kind === 'file') {
+    let chat = activeWorkspaceTab.kind === 'chat' ? activeWorkspaceTab : createUntitledChat(activeThreadId);
+    if (activeWorkspaceTab.kind !== 'chat') {
       setWorkspaceTabs((current) => ({
         tabs: [...current.tabs, chat],
         activeId: chat.id,
       }));
     }
-    if (chat.sessionId === null) pendingChatRef.current = chat.id;
-    try {
-      await sendText(chat.sessionId ?? '', text);
-    } catch (error) {
-      if (pendingChatRef.current === chat.id) pendingChatRef.current = null;
-      throw error;
-    }
+    if (!chat.sessionId || !activeThread) throw new Error('Select a thread before starting a chat.');
+    await openCoreSession(chat.sessionId, activeThread.worktreePath, chat.title);
+    await focusCoreSession(chat.sessionId);
+    await sendText(chat.sessionId, text);
   };
 
   // Shared reading-column shell: session pane, static pages, and alerts all
@@ -505,6 +744,37 @@ function HubApp(): React.JSX.Element {
         width={sidebarWidth}
         onResizeWidth={setSidebarWidth}
         onNavigate={navigate}
+        onProjectAction={handleProjectAction}
+        onCreateThread={(projectId) => void createThread(projectId)}
+        onRemoveThread={(threadId) => void removeThread(threadId)}
+      />
+
+      {projectFlowError && (
+        <div className="fixed left-1/2 top-12 z-[90] flex -translate-x-1/2 items-center gap-3 rounded-lg border border-danger/45 bg-card px-4 py-2 text-[13px] text-danger shadow-xl" role="alert">
+          <span>{projectFlowError}</span>
+          <button type="button" className="text-foreground" onClick={() => setProjectFlowError(null)}>Dismiss</button>
+        </div>
+      )}
+      {projectFlowBusy && <span className="sr-only" role="status">Adding project…</span>}
+      <OpenGitHubModal
+        open={projectAction === 'github'}
+        defaultLocation={workspace.projects[0]?.path.split('/').slice(0, -1).join('/') ?? ''}
+        onClose={() => setProjectAction(null)}
+        onBrowse={() => pickFolder('Choose clone location')}
+        onClone={async (url, location) => {
+          await openProjectWithThread(await cloneRepository(url, location));
+        }}
+        onConnectGitHub={() => setProjectFlowError('GitHub connection is coming in a follow-up. Clone a public URL for now.')}
+      />
+      <QuickStartModal
+        open={projectAction === 'quick-start'}
+        defaultParent={workspace.projects[0]?.path.split('/').slice(0, -1).join('/') ?? ''}
+        onClose={() => setProjectAction(null)}
+        onBrowse={() => pickFolder('Choose parent folder')}
+        onCreate={async (name, parent, template) => {
+          const operationId = crypto.randomUUID();
+          await openProjectWithThread(await scaffoldProject(name, parent, template, operationId));
+        }}
       />
 
       {/* Column 2 — the editor: breadcrumb · tabs · artifacts · composer. */}
@@ -513,7 +783,11 @@ function HubApp(): React.JSX.Element {
           <WorkspaceTabs
             tabs={workspaceTabs.tabs}
             activeId={workspaceTabs.activeId}
-            onActivate={(id) => setWorkspaceTabs((current) => activateTab(current, id))}
+            onActivate={(id) => {
+              const tab = workspaceTabs.tabs.find((item) => item.id === id);
+              if (tab?.kind === 'chat' && tab.threadId) setActiveThreadId(tab.threadId);
+              setWorkspaceTabs((current) => activateTab(current, id));
+            }}
             onClose={closeWorkspaceTab}
             onNewChat={createChat}
           />
@@ -522,9 +796,9 @@ function HubApp(): React.JSX.Element {
         <section className="min-h-0 flex-1 overflow-y-auto" hidden={!isHome}>
           <HomePage
             workspace={workspace}
-            onOpenProject={() => void openHub('live')}
-            onOpenGitHub={() => void openHub('live')}
-            onCreateTask={() => createChat()}
+            onOpenProject={() => void openLocalProject()}
+            onOpenGitHub={() => setProjectAction('github')}
+            onStartFromScratch={() => setProjectAction('quick-start')}
             onOpenProfile={() => navigate('profile')}
             onOpenThread={(id) => navigate(`thread:${id}`)}
           />
@@ -534,8 +808,48 @@ function HubApp(): React.JSX.Element {
             <div className="mx-auto h-full w-full max-w-[900px] px-8 pt-3">
               <TurnLog sessionId={activeWorkspaceTab.sessionId} state={sessState} />
             </div>
+          ) : activeWorkspaceTab.kind === 'edit' ? (
+            <CodeEditor
+              tab={activeWorkspaceTab}
+              worktreePath={activeThread?.worktreePath ?? null}
+              onChange={(content) => setWorkspaceTabs((current) => updateEditTab(current, activeWorkspaceTab.path, {
+                content,
+                dirty: content !== activeWorkspaceTab.savedContent,
+              }))}
+              onSave={async () => {
+                if (activeWorkspaceTab.content === null) return;
+                await writeWorkspaceFile(activeWorkspaceTab.path, activeWorkspaceTab.content);
+                setWorkspaceTabs((current) => updateEditTab(current, activeWorkspaceTab.path, {
+                  dirty: false,
+                  savedContent: activeWorkspaceTab.content,
+                }));
+                setChangesVersion((version) => version + 1);
+              }}
+            />
+          ) : activeWorkspaceTab.kind === 'terminal' ? (
+            <TerminalView
+              title={activeWorkspaceTab.title}
+              projectName={activeProject?.name ?? null}
+              branch={activeThread?.branch ?? activeProject?.baseBranch ?? 'main'}
+            />
           ) : (
-            <WorkspaceFileView path={activeWorkspaceTab.path} file={activeFile} />
+            <DiffView
+              tab={activeWorkspaceTab}
+              onModeChange={(mode) => setWorkspaceTabs((current) => updateDiffTab(current, activeWorkspaceTab.path, { mode }))}
+              onChange={(content) => setWorkspaceTabs((current) => updateDiffTab(current, activeWorkspaceTab.path, {
+                content,
+                dirty: content !== activeWorkspaceTab.savedContent,
+              }))}
+              onSave={async () => {
+                if (activeWorkspaceTab.content === null || activeWorkspaceTab.mode !== 'edit') return;
+                await writeWorkspaceFile(activeWorkspaceTab.path, activeWorkspaceTab.content);
+                setWorkspaceTabs((current) => updateDiffTab(current, activeWorkspaceTab.path, {
+                  dirty: false,
+                  savedContent: activeWorkspaceTab.content,
+                }));
+                setChangesVersion((version) => version + 1);
+              }}
+            />
           )}
         </section>
         <section className="min-h-0 flex-1 overflow-y-auto px-8 py-6" hidden={isHome || isLive}>
@@ -577,10 +891,16 @@ function HubApp(): React.JSX.Element {
         {/* Workspace-owned voice anchor: follows the center column as either
             side panel opens, closes, or resizes while the Hub has focus. */}
         {isLive && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex min-w-0 flex-col items-center px-4 pb-5 sm:px-6">
+          <div
+            className={
+              'pointer-events-none absolute inset-x-0 bottom-0 z-20 flex min-w-0 flex-col items-center px-4 sm:px-6 ' +
+              (voiceMode ? 'pb-5' : '')
+            }
+          >
             <div
               className={
-                'pointer-events-auto flex w-full max-w-[900px] min-w-0 flex-col items-center transition-[transform,opacity] duration-(--duration-dock) ease-emphasized ' +
+                'pointer-events-auto flex w-full min-w-0 flex-col items-center transition-[transform,opacity] duration-(--duration-dock) ease-emphasized ' +
+                'max-w-[900px] ' +
                 (docked ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-[160%] opacity-0')
               }
               aria-hidden={!docked}
@@ -599,7 +919,14 @@ function HubApp(): React.JSX.Element {
                     onMuteChange={setMuted}
                     onActivate={() => void (sessState === 'idle' ? wake('hands_free') : cancel())}
                     onSubmitText={submitWorkspaceText}
-                    onSwitchToText={() => setVoiceMode(false)}
+                    onSwitchToText={() => {
+                      setVoiceMode(false);
+                      setCapTranscript('');
+                      setCapAgent('');
+                      void releaseCoreVoice().catch((error: unknown) =>
+                        console.error('[voice] release failed', error),
+                      );
+                    }}
                     onEscape={() => {
                       setCapTranscript('');
                       setCapAgent('');
@@ -618,13 +945,22 @@ function HubApp(): React.JSX.Element {
         )}
       </main>
 
-      {/* Column 3 — files + terminal (hidden on narrow / non-workspace views). */}
-      {showRight && (
+      {/* Column 3 — files + terminal. Kept mounted while live so the grid
+          column can animate open/closed (width driven by --col-right); the
+          overflow-hidden column clips its content during the transition. */}
+      {isLive && (
         <RightPanel
-          files={files}
-          repo={activeRepo}
+          rootPath={activeThread?.worktreePath ?? null}
+          project={activeProject}
+          thread={activeThread}
+          changesVersion={changesVersion}
           activeFilePath={activeFilePath}
+          onExpandTerminal={(terminalId) =>
+            setWorkspaceTabs((current) => openTerminalTab(current, { terminalId, title: `Terminal ${terminalId}` }))
+          }
           onOpenFile={openWorkspaceFile}
+          onOpenChange={(change) => openWorkspaceDiff(change, 'head')}
+          onOpenReview={(change) => openWorkspaceDiff(change, 'base')}
           onResizeWidth={setRightWidth}
         />
       )}

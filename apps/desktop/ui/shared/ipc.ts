@@ -11,6 +11,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { emit, listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { devLastState, devOn } from './dev-bus.js';
+import type { ChangeEntry, FileContents, FileNode, Project, Thread, Workspace } from '../hub/workspace-model.js';
 import {
   EVENTS,
   type AuthView,
@@ -20,6 +21,31 @@ import {
   type Mode,
   type StateChangedPayload,
 } from './events.js';
+
+export interface ConversationSummary {
+  id: string;
+  threadId: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface StoredMessage {
+  id: string;
+  turnId: number | null;
+  seq: number;
+  role: 'user' | 'assistant' | 'system';
+  content: string;
+  createdAt: number;
+}
+
+export interface ConversationHistory {
+  conversation: ConversationSummary;
+  messages: StoredMessage[];
+  toolCalls: Array<Record<string, unknown>>;
+  toolResults: Array<Record<string, unknown>>;
+  events: Array<Record<string, unknown>>;
+}
 
 // --- UI-only dev mode ---------------------------------------------------------
 // True when the page is served by plain `vite` in a browser (no Tauri runtime),
@@ -100,6 +126,125 @@ export const fetchMe = (): Promise<PublicUser> =>
 export const onAuthChanged = (handler: (view: AuthView) => void): Promise<UnlistenFn> =>
   on(EVENTS.authChanged, handler);
 
+// --- persisted project/thread workspaces --------------------------------------
+
+let mockWorkspace: Workspace | undefined;
+const getMockWorkspace = async (): Promise<Workspace> => {
+  if (!mockWorkspace) {
+    const { SAMPLE_WORKSPACE } = await import('../hub/workspace-model.js');
+    mockWorkspace = structuredClone(SAMPLE_WORKSPACE);
+  }
+  return mockWorkspace;
+};
+
+/** Hydrates the rail from Rust-owned SQLite. For example, a native restart
+ * returns the same project paths and thread worktree pointers as the last run. */
+export const loadWorkspace = (): Promise<Workspace> =>
+  MOCK ? getMockWorkspace() : invoke<Workspace>('load_workspace');
+
+export const listConversations = (threadId: string): Promise<ConversationSummary[]> =>
+  MOCK ? Promise.resolve([]) : invoke('list_conversations', { thread_id: threadId });
+
+export const loadConversation = (conversationId: string): Promise<ConversationHistory | null> =>
+  MOCK ? Promise.resolve(null) : invoke('load_conversation', { conversation_id: conversationId });
+
+export const deleteProject = (projectId: string): Promise<void> =>
+  MOCK ? Promise.resolve() : invoke('delete_project', { project_id: projectId });
+
+export const deleteConversation = (conversationId: string): Promise<void> =>
+  MOCK ? Promise.resolve() : invoke('delete_conversation', { conversation_id: conversationId });
+
+export const pickFolder = (title?: string): Promise<string | null> =>
+  MOCK ? Promise.resolve('/mock/projects') : invoke<string | null>('pick_folder', { title });
+
+export const readDirectory = async (path: string): Promise<FileNode[]> => {
+  if (!MOCK) return invoke<FileNode[]>('read_dir', { path });
+  const { SAMPLE_FILES } = await import('../hub/workspace-model.js');
+  return structuredClone(SAMPLE_FILES);
+};
+
+export const registerProject = async (path: string): Promise<Project> => {
+  if (!MOCK) return invoke<Project>('register_project', { path });
+  const workspace = await getMockWorkspace();
+  const existing = workspace.projects.find((project) => project.path === path);
+  if (existing) return existing;
+  const now = Date.now();
+  const project: Project = {
+    id: crypto.randomUUID(), name: path.split('/').filter(Boolean).at(-1) ?? 'Project', path,
+    baseBranch: 'main', origin: 'local', color: 'var(--color-act)', createdAt: now, updatedAt: now,
+  };
+  workspace.projects.unshift(project);
+  return project;
+};
+
+export const cloneRepository = (url: string, location: string): Promise<Project> =>
+  MOCK
+    ? registerProject(`${location}/${url.replace(/\/$/, '').split('/').at(-1)?.replace(/\.git$/, '') ?? 'repo'}`)
+    : invoke<Project>('clone_repo', { url, location });
+
+export type ScaffoldTemplate = 'empty' | 'nextjs' | 'fastapi';
+export const scaffoldProject = (
+  name: string,
+  parent: string,
+  template: ScaffoldTemplate,
+  operationId: string,
+): Promise<Project> =>
+  MOCK
+    ? registerProject(`${parent}/${name}`)
+    : invoke<Project>('scaffold_project', { name, parent, template, operationId });
+
+export const createThreadWorktree = async (projectId: string, title: string): Promise<Thread> => {
+  if (!MOCK) return invoke<Thread>('create_thread_worktree', { projectId, title });
+  const workspace = await getMockWorkspace();
+  const project = workspace.projects.find((item) => item.id === projectId);
+  if (!project) throw new Error('unknown project');
+  const id = crypto.randomUUID();
+  const now = Date.now();
+  const thread: Thread = {
+    id, projectId, title: title.trim() || 'Untitled', branch: `vox/thread/${id}`,
+    worktreePath: `/mock/.vox-threads/${projectId}/${id}`, lastActive: now,
+    pinned: false, createdAt: now, updatedAt: now,
+  };
+  workspace.threads.unshift(thread);
+  return thread;
+};
+
+export const removeThreadWorktree = async (threadId: string): Promise<void> => {
+  if (!MOCK) return invoke('remove_thread_worktree', { threadId });
+  const workspace = await getMockWorkspace();
+  workspace.threads = workspace.threads.filter((thread) => thread.id !== threadId);
+};
+
+export const readWorkspaceFile = async (path: string): Promise<FileContents> => {
+  if (!MOCK) return invoke<FileContents>('read_file', { path });
+  const { SAMPLE_FILES } = await import('../hub/workspace-model.js');
+  const file = SAMPLE_FILES.find((item) => item.path === path);
+  return { content: file?.content ?? '', language: file?.badge === 'ts' ? 'typescript' : 'plaintext', readOnly: false };
+};
+
+export const writeWorkspaceFile = (path: string, content: string): Promise<void> =>
+  MOCK ? mockCmd('write_file', { path, content }) : invoke('write_file', { path, content });
+
+export const getGitStatus = (worktreePath: string): Promise<ChangeEntry[]> =>
+  MOCK
+    ? Promise.resolve([{ path: 'constants.ts', status: 'M', additions: 1, deletions: 1 }])
+    : invoke<ChangeEntry[]>('git_status', { worktreePath });
+
+export const getGitFileAtHead = (worktreePath: string, relPath: string): Promise<string | null> =>
+  MOCK
+    ? Promise.resolve("export const APP_NAME = 'Old Vox';\n")
+    : invoke<string | null>('git_file_head', { worktreePath, relPath });
+
+export const getGitReviewStatus = (worktreePath: string, baseBranch: string): Promise<ChangeEntry[]> =>
+  MOCK ? getGitStatus(worktreePath) : invoke<ChangeEntry[]>('git_review_status', { worktreePath, baseBranch });
+
+export const getGitFileAtBase = (
+  worktreePath: string,
+  baseBranch: string,
+  relPath: string,
+): Promise<string | null> =>
+  MOCK ? getGitFileAtHead(worktreePath, relPath) : invoke<string | null>('git_file_base', { worktreePath, baseBranch, relPath });
+
 // --- commands (window → core) ------------------------------------------------
 // One camelCase function per snake_case Rust command. Argument keys are also
 // snake_case, so every Rust handler must declare
@@ -158,9 +303,26 @@ export const expandSession = (sessionId: string): Promise<void> =>
 export const collapseToPill = (): Promise<void> =>
   MOCK ? mockCmd('collapse_to_pill') : invoke('collapse_to_pill');
 
-/** Type into a session from the Hub (keyboard fallback to speaking). Lands
- *  only while the core is idle — between turns; `sessionId: ''` asks the core
- *  to mint a fresh conversation. */
+export const openCoreSession = (
+  sessionId: string,
+  cwd: string,
+  title?: string,
+): Promise<void> =>
+  MOCK
+    ? mockCmd('open_core_session', { session_id: sessionId, cwd, title })
+    : invoke('open_core_session', { session_id: sessionId, cwd, title });
+
+export const focusCoreSession = (sessionId: string): Promise<void> =>
+  MOCK ? mockCmd('focus_core_session', { session_id: sessionId }) : invoke('focus_core_session', { session_id: sessionId });
+
+export const closeCoreSession = (sessionId: string): Promise<void> =>
+  MOCK ? mockCmd('close_core_session', { session_id: sessionId }) : invoke('close_core_session', { session_id: sessionId });
+
+/** Discard active capture and silence TTS without cancelling an agent turn. */
+export const releaseCoreVoice = (): Promise<void> =>
+  MOCK ? mockCmd('release_core_voice') : invoke('release_core_voice');
+
+/** Type into a chat-tab session from the Hub. */
 export const sendText = (sessionId: string, text: string): Promise<void> =>
   MOCK
     ? mockCmd('send_text', { session_id: sessionId, text })
