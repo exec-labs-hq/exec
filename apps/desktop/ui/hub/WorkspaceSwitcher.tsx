@@ -1,15 +1,8 @@
-/**
- * WorkspaceSwitcher — the rail's compact Code/Work dropdown.
- * It keeps the familiar single-value selector while presenting each mode with
- * a short, useful description in a restrained menu inspired by modern IDEs.
- * How it fits: Sidebar places it; HubApp owns the selected mode; this component
- * owns only transient menu focus and sends the selected mode upstream.
- */
+// WorkspaceSwitcher — compact Code/Work selector for the left rail.
 import { Icon } from '@astryxdesign/core/Icon';
 import { useEffect, useRef, useState } from 'react';
 import { CheckGlyph, ChevronDownGlyph } from '../shared/icons.js';
 
-/** The two workspace modes. Kept as a string union so HubApp can route on it. */
 export type WorkspaceMode = 'work' | 'code';
 
 interface ModeOption {
@@ -20,8 +13,8 @@ interface ModeOption {
 }
 
 const OPTIONS: readonly ModeOption[] = [
-  { mode: 'work', label: 'exec work', short: 'work', description: 'Plan, learn, and explore' },
   { mode: 'code', label: 'exec code', short: 'code', description: 'Build, debug, and ship' },
+  { mode: 'work', label: 'exec work', short: 'work', description: 'Plan tasks and research' },
 ];
 
 export interface WorkspaceSwitcherProps {
@@ -29,7 +22,6 @@ export interface WorkspaceSwitcherProps {
   onChange: (mode: WorkspaceMode) => void;
 }
 
-/** Small single-value selector with complete pointer and keyboard behavior. */
 export function WorkspaceSwitcher({ mode, onChange }: WorkspaceSwitcherProps): React.JSX.Element {
   const [isOpen, setIsOpen] = useState(false);
   const [highlighted, setHighlighted] = useState<WorkspaceMode>(mode);

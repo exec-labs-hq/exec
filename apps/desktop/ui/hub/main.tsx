@@ -64,11 +64,14 @@ import { CodeEditor } from './editor/CodeEditor.js';
 import { DiffView } from './editor/DiffView.js';
 import { TerminalView } from './editor/TerminalView.js';
 import { HomePage } from './HomePage';
+import { WorkHomePage } from './WorkHomePage.js';
+import { WorkProjectPage } from './WorkProjectPage.js';
 import { TurnLog } from './turnlog/TurnLog.js';
 import { RightPanel } from './RightPanel';
 import type { ProjectAction } from './modals/ProjectMenu.js';
 import { OpenGitHubModal } from './modals/OpenGitHubModal.js';
 import { QuickStartModal } from './modals/QuickStartModal.js';
+import { WorkCreateProjectModal } from './modals/WorkCreateProjectModal.js';
 import { PAGES, PermsPage, PlaceholderPage } from './Pages';
 import { MemoryPage } from './MemoryPage';
 import { ProfilePage } from './ProfilePage';
@@ -80,12 +83,20 @@ import {
   type Project,
 } from './workspace-model';
 import {
+  createWorkId,
+  emptyWorkState,
+  workTargetKey,
+  type WorkMessage,
+  type WorkProject,
+} from './work-model.js';
+import {
   activateTab,
   addChatTab,
   bindChatThread,
   closeTab,
   createUntitledChat,
   initialWorkspaceTabs,
+  initialThreadWorkspaceTabs,
   openStoredChatTab,
   openDiffTab,
   openEditTab,
@@ -178,6 +189,9 @@ function HubApp(): React.JSX.Element {
   /** Top-level workspace mode (Work planning vs Code execution). Default Code —
    * the app opens straight into the execution/artifact surface. */
   const [mode, setMode] = useState<WorkspaceMode>('code');
+  const [workState, setWorkState] = useState(emptyWorkState);
+  const [activeWorkTarget, setActiveWorkTarget] = useState<string | null>(() => workTargetKey('project', 'work-project-test'));
+  const [workCreateProjectOpen, setWorkCreateProjectOpen] = useState(false);
   /** SQLite-backed project/thread metadata. The browser harness resolves the
    * same call from its in-memory fixture so both paths use one render flow. */
   const [workspace, setWorkspace] = useState(getInitialWorkspace);
@@ -187,6 +201,7 @@ function HubApp(): React.JSX.Element {
   const [changesVersion, setChangesVersion] = useState(0);
   /** Dynamic chat/file tabs. The state helper guarantees one active tab. */
   const [workspaceTabs, setWorkspaceTabs] = useState(initialWorkspaceTabs);
+  const workspaceTabsByThreadRef = useRef<Record<string, ReturnType<typeof initialWorkspaceTabs>>>({});
   /** Right panel visibility (IDE file/terminal column). */
   const [rightPanel, setRightPanel] = useState(true);
   /** Right-panel width in px, driven by the drag-to-resize handle. */
@@ -232,6 +247,19 @@ function HubApp(): React.JSX.Element {
    * shell flips it false when focus leaves (capsule undocks, overlay returns).
    * See the pill-docking decision record (hand-off illusion, approach B). */
   const [docked, setDocked] = useState(true);
+
+  useEffect(() => {
+    if (!activeThreadId) return;
+    workspaceTabsByThreadRef.current[activeThreadId] = workspaceTabs;
+  }, [activeThreadId, workspaceTabs]);
+
+  const openThreadWorkspace = useCallback((threadId: string, fresh = false): void => {
+    setActiveThreadId(threadId);
+    setWorkspaceTabs(fresh
+      ? initialThreadWorkspaceTabs(threadId)
+      : workspaceTabsByThreadRef.current[threadId] ?? initialThreadWorkspaceTabs(threadId));
+    setRoute('live');
+  }, []);
 
   useCoreEvent('agent:approval_needed', setGate);
   useCoreEvent('error', setErr);
@@ -339,7 +367,7 @@ function HubApp(): React.JSX.Element {
   useEffect(() => {
     const root = document.getElementById('root');
     if (!root) return;
-    const showR = rightPanel && route === 'live';
+    const showR = mode === 'code' && rightPanel && route === 'live';
     root.dataset.rightpanel = showR ? 'on' : 'off';
     root.dataset.sidebar = sidebarOpen ? 'on' : 'off';
     // Inline variables drive the two resizers. Remove a hidden column's inline
@@ -348,7 +376,7 @@ function HubApp(): React.JSX.Element {
     else root.style.removeProperty('--col-side');
     if (showR) root.style.setProperty('--col-right', `${rightWidth}px`);
     else root.style.removeProperty('--col-right');
-  }, [rightPanel, route, sidebarOpen, sidebarWidth, rightWidth]);
+  }, [mode, rightPanel, route, sidebarOpen, sidebarWidth, rightWidth]);
 
   /** Swap the content pane. `target`: 'live' | 'session:<id>' | a PAGES key.
    * Stored-session routes need a session store in the TS core (history note
@@ -367,6 +395,9 @@ function HubApp(): React.JSX.Element {
   /** Apply a view without touching history (used by back/forward). */
   const applyView = useCallback((v: { route: string; threadId: string | null }) => {
     setActiveThreadId(v.threadId);
+    if (v.threadId) {
+      setWorkspaceTabs(workspaceTabsByThreadRef.current[v.threadId] ?? initialThreadWorkspaceTabs(v.threadId));
+    }
     setRoute(v.route);
   }, []);
 
@@ -385,7 +416,11 @@ function HubApp(): React.JSX.Element {
       } else {
         view = { route: target, threadId: cur.threadId };
       }
-      applyView(view);
+      if (target.startsWith('thread:') && view.threadId) {
+        openThreadWorkspace(view.threadId);
+      } else {
+        applyView(view);
+      }
       // Push onto history (truncating any forward entries), unless it's a no-op.
       if (view.route !== cur.route || view.threadId !== cur.threadId) {
         const stack = h.stack.slice(0, h.index + 1);
@@ -394,7 +429,7 @@ function HubApp(): React.JSX.Element {
         setHistVer((n) => n + 1);
       }
     },
-    [applyView],
+    [applyView, openThreadWorkspace],
   );
 
   /** Walk history back/forward by one step. */
@@ -452,8 +487,7 @@ function HubApp(): React.JSX.Element {
       projects: [project, ...current.projects.filter((item) => item.id !== project.id)],
       threads: [thread, ...current.threads.filter((item) => item.id !== thread.id)],
     }));
-    setActiveThreadId(thread.id);
-    setRoute('live');
+    openThreadWorkspace(thread.id, !existing);
   };
 
   const openLocalProject = async (): Promise<void> => {
@@ -476,8 +510,7 @@ function HubApp(): React.JSX.Element {
     try {
       const thread = await createThreadWorktree(projectId, 'Untitled');
       setWorkspace((current) => ({ ...current, threads: [thread, ...current.threads] }));
-      setActiveThreadId(thread.id);
-      setRoute('live');
+      openThreadWorkspace(thread.id, true);
     } catch (error) {
       setProjectFlowError(error instanceof Error ? error.message : String(error));
     } finally {
@@ -506,6 +539,76 @@ function HubApp(): React.JSX.Element {
     setProjectAction(action);
   };
 
+  const openWorkTarget = (target: string): void => {
+    setMode('work');
+    setActiveWorkTarget(target);
+    setRoute('live');
+  };
+
+  const createWorkProject = (input: { name: string; category: string }): void => {
+    const project: WorkProject = {
+      id: createWorkId('work-project'),
+      name: input.name,
+      category: input.category,
+      updatedAt: Date.now(),
+    };
+    const target = workTargetKey('project', project.id);
+    const welcome: WorkMessage = {
+      id: createWorkId('work-message'),
+      role: 'assistant',
+      content: `Created “${project.name}”. Tell me what you want to organize or make progress on first.`,
+      createdAt: Date.now(),
+    };
+    setWorkState((current) => ({
+      ...current,
+      projects: [project, ...current.projects],
+      messagesByTarget: { ...current.messagesByTarget, [target]: [welcome] },
+    }));
+    setWorkCreateProjectOpen(false);
+    openWorkTarget(target);
+  };
+
+  const createWorkTask = (title = 'New Task', projectId: string | null = null): string => {
+    const task = { id: createWorkId('work-task'), title, projectId, updatedAt: Date.now() };
+    const target = workTargetKey('task', task.id);
+    setWorkState((current) => ({
+      ...current,
+      tasks: [task, ...current.tasks],
+      messagesByTarget: { ...current.messagesByTarget, [target]: [] },
+    }));
+    openWorkTarget(target);
+    return target;
+  };
+
+  const submitWorkPrompt = (text: string, target = activeWorkTarget): void => {
+    const projectId = target?.startsWith('project:') ? target.slice('project:'.length) : null;
+    const resolvedTarget = projectId
+      ? createWorkTask(text.slice(0, 44) || 'New Task', projectId)
+      : target ?? createWorkTask(text.slice(0, 44) || 'New Task');
+    const createdAt = Date.now();
+    const userMessage: WorkMessage = { id: createWorkId('work-message'), role: 'user', content: text, createdAt };
+    const assistantMessage: WorkMessage = {
+      id: createWorkId('work-message'),
+      role: 'assistant',
+      content: 'Dummy response: I’ve captured this and sketched the next step. In the real flow this will become the Work agent response.',
+      createdAt: createdAt + 1,
+    };
+    setWorkState((current) => ({
+      ...current,
+      tasks: current.tasks.map((task) =>
+        resolvedTarget === workTargetKey('task', task.id) ? { ...task, title: task.title === 'New Task' ? text.slice(0, 56) || task.title : task.title, updatedAt: createdAt } : task,
+      ),
+      projects: current.projects.map((project) =>
+        resolvedTarget === workTargetKey('project', project.id) ? { ...project, updatedAt: createdAt } : project,
+      ),
+      messagesByTarget: {
+        ...current.messagesByTarget,
+        [resolvedTarget]: [...(current.messagesByTarget[resolvedTarget] ?? []), userMessage, assistantMessage],
+      },
+    }));
+    openWorkTarget(resolvedTarget);
+  };
+
   const isHome = route === 'home';
   const isLive = route === 'live';
   const pageSpec = PAGES[route];
@@ -519,6 +622,13 @@ function HubApp(): React.JSX.Element {
     activeWorkspaceTab.kind === 'edit' || activeWorkspaceTab.kind === 'diff'
       ? activeWorkspaceTab.path
       : undefined;
+  const activeWorkProject = activeWorkTarget?.startsWith('project:')
+    ? workState.projects.find((project) => project.id === activeWorkTarget.slice('project:'.length)) ?? null
+    : null;
+  const activeWorkTask = activeWorkTarget?.startsWith('task:')
+    ? workState.tasks.find((task) => task.id === activeWorkTarget.slice('task:'.length)) ?? null
+    : null;
+  const activeWorkMessages = activeWorkTarget ? workState.messagesByTarget[activeWorkTarget] ?? [] : [];
 
   // Restore the most recent durable conversation when a thread is revisited.
   // The temporary Untitled tab remains available as a deliberate new chat.
@@ -660,9 +770,11 @@ function HubApp(): React.JSX.Element {
   };
 
   // Shared reading-column shell: session pane, static pages, and alerts all
-  const workspaceTitle = activeWorkspaceTab.title;
+  const workspaceTitle = mode === 'work'
+    ? activeWorkProject?.name ?? (activeWorkTarget?.startsWith('task:') ? workState.tasks.find((task) => activeWorkTarget === workTargetKey('task', task.id))?.title : 'Work') ?? 'Work'
+    : activeWorkspaceTab.title;
   const windowTitle = isLive ? `${workspaceTitle} — Vox` : isHome ? 'Vox' : `${pageSpec?.title ?? 'Vox'} — Vox`;
-  const showRight = rightPanel && isLive;
+  const showRight = mode === 'code' && rightPanel && isLive;
   return (
     <>
       {/* Cursor-inspired first chrome row. Empty space remains a native drag
@@ -706,7 +818,7 @@ function HubApp(): React.JSX.Element {
         </div>
 
         <div className="pointer-events-auto ml-auto flex items-center gap-1">
-          {isLive && (
+          {isLive && mode === 'code' && (
             <button
               className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground ${showRight ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}
               aria-label="Toggle files panel"
@@ -747,6 +859,11 @@ function HubApp(): React.JSX.Element {
         onProjectAction={handleProjectAction}
         onCreateThread={(projectId) => void createThread(projectId)}
         onRemoveThread={(threadId) => void removeThread(threadId)}
+        workState={workState}
+        activeWorkTarget={activeWorkTarget}
+        onWorkCreateProject={() => setWorkCreateProjectOpen(true)}
+        onWorkOpenTarget={openWorkTarget}
+        onWorkNewTask={() => createWorkTask()}
       />
 
       {projectFlowError && (
@@ -776,10 +893,15 @@ function HubApp(): React.JSX.Element {
           await openProjectWithThread(await scaffoldProject(name, parent, template, operationId));
         }}
       />
+      <WorkCreateProjectModal
+        open={workCreateProjectOpen}
+        onClose={() => setWorkCreateProjectOpen(false)}
+        onCreate={createWorkProject}
+      />
 
       {/* Column 2 — the editor: breadcrumb · tabs · artifacts · composer. */}
       <main id="content" className="relative flex min-h-0 flex-col bg-background">
-        {isLive && (
+        {isLive && mode === 'code' && (
           <WorkspaceTabs
             tabs={workspaceTabs.tabs}
             activeId={workspaceTabs.activeId}
@@ -794,17 +916,33 @@ function HubApp(): React.JSX.Element {
         )}
         {/* Home and workspace canvases occupy the same editor column. */}
         <section className="min-h-0 flex-1 overflow-y-auto" hidden={!isHome}>
-          <HomePage
-            workspace={workspace}
-            onOpenProject={() => void openLocalProject()}
-            onOpenGitHub={() => setProjectAction('github')}
-            onStartFromScratch={() => setProjectAction('quick-start')}
-            onOpenProfile={() => navigate('profile')}
-            onOpenThread={(id) => navigate(`thread:${id}`)}
-          />
+          {mode === 'work' ? (
+            <WorkHomePage
+              projects={workState.projects}
+              onOpenProfile={() => navigate('profile')}
+              onCreateProject={() => setWorkCreateProjectOpen(true)}
+              onSubmitPrompt={(text, projectId) => submitWorkPrompt(text, projectId ? workTargetKey('project', projectId) : null)}
+            />
+          ) : (
+            <HomePage
+              workspace={workspace}
+              onOpenProject={() => void openLocalProject()}
+              onOpenGitHub={() => setProjectAction('github')}
+              onStartFromScratch={() => setProjectAction('quick-start')}
+              onOpenProfile={() => navigate('profile')}
+              onOpenThread={(id) => navigate(`thread:${id}`)}
+            />
+          )}
         </section>
         <section className="min-h-0 flex-1 overflow-hidden" hidden={!isLive}>
-          {activeWorkspaceTab.kind === 'chat' ? (
+          {mode === 'work' ? (
+            <WorkProjectPage
+              project={activeWorkProject}
+              taskTitle={activeWorkTask?.title ?? null}
+              messages={activeWorkMessages}
+              onSubmitPrompt={(text) => submitWorkPrompt(text)}
+            />
+          ) : activeWorkspaceTab.kind === 'chat' ? (
             <div className="mx-auto h-full w-full max-w-[900px] px-8 pt-3">
               <TurnLog sessionId={activeWorkspaceTab.sessionId} state={sessState} />
             </div>
@@ -890,7 +1028,7 @@ function HubApp(): React.JSX.Element {
 
         {/* Workspace-owned voice anchor: follows the center column as either
             side panel opens, closes, or resizes while the Hub has focus. */}
-        {isLive && (
+        {isLive && mode === 'code' && (
           <div
             className={
               'pointer-events-none absolute inset-x-0 bottom-0 z-20 flex min-w-0 flex-col items-center px-4 sm:px-6 ' +
@@ -948,7 +1086,7 @@ function HubApp(): React.JSX.Element {
       {/* Column 3 — files + terminal. Kept mounted while live so the grid
           column can animate open/closed (width driven by --col-right); the
           overflow-hidden column clips its content during the transition. */}
-      {isLive && (
+      {isLive && mode === 'code' && (
         <RightPanel
           rootPath={activeThread?.worktreePath ?? null}
           project={activeProject}

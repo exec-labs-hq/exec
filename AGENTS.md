@@ -115,6 +115,11 @@ Rules:
 - Full pages should use Astryx shells/layout primitives where they fit the
   surface; do not invent custom layout when the component system already covers
   it.
+- Desktop UI should be sleek, modern, compact, and restrained. Prefer smaller
+  typography, tight spacing, subtle borders, quiet surfaces, and lightweight
+  controls that match the existing Exec Code design language. Reference images
+  are inspiration, not a license to copy oversized spacing, random emoji,
+  decorative color dots, or divergent chrome.
 - Dense data should be rows, tables, or lists edge-to-edge. Do not wrap repeated
   list rows in cards.
 - Use `StatusDot` or `Token` for status. Use `Badge` only for counts and

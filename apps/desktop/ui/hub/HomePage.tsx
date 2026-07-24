@@ -1,8 +1,7 @@
 /** Branded start canvas. The task composer remains available below it. */
 import { Icon } from '@astryxdesign/core/Icon';
-import execWordmarkBlack from '../../src-tauri/icons/text-only-black/exec-text-only-black-128x128.png';
-import execWordmarkWhite from '../../src-tauri/icons/text-only-white/exec-text-only-white-128x128.png';
 import { FolderGlyph, GitHubGlyph, ScaffoldGlyph } from '../shared/icons.js';
+import { ExecBrandHeader } from './ExecBrandHeader.js';
 import type { Workspace } from './workspace-model.js';
 
 interface HomePageProps {
@@ -31,23 +30,7 @@ export function HomePage({
 
   return (
     <div className="mx-auto flex min-h-full w-full max-w-[720px] flex-col justify-center px-6 py-10 sm:px-10">
-      <header className="mb-6 flex flex-col items-start">
-        <div className="relative h-7 w-20 overflow-hidden">
-          <img className="absolute left-0 top-1/2 h-20 w-20 -translate-y-1/2 object-contain dark:hidden" src={execWordmarkBlack} alt="Exec" />
-          <img className="absolute left-0 top-1/2 hidden h-20 w-20 -translate-y-1/2 object-contain dark:block" src={execWordmarkWhite} alt="Exec" />
-        </div>
-        <div className="mt-1 flex items-center gap-2 pl-1 text-[12.5px] text-muted-foreground">
-          <span>Free Plan</span>
-          <span aria-hidden="true">·</span>
-          <button
-            type="button"
-            onClick={onOpenProfile}
-            className="rounded-sm text-primary transition-colors duration-(--duration-fast) hover:text-primary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
-          >
-            Upgrade plan
-          </button>
-        </div>
-      </header>
+      <ExecBrandHeader className="mb-6" onOpenProfile={onOpenProfile} />
 
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
         {actions.map((action) => (

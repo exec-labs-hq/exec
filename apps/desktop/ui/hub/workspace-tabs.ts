@@ -73,6 +73,11 @@ export function initialWorkspaceTabs(): WorkspaceTabsState {
   return { tabs: [tab], activeId: tab.id };
 }
 
+export function initialThreadWorkspaceTabs(threadId: string | null): WorkspaceTabsState {
+  const tab = createUntitledChat(threadId);
+  return { tabs: [tab], activeId: tab.id };
+}
+
 export function addChatTab(state: WorkspaceTabsState, threadId: string | null = null): WorkspaceTabsState {
   const tab = createUntitledChat(threadId);
   return { tabs: [...state.tabs, tab], activeId: tab.id };

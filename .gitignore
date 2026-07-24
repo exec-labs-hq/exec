@@ -42,3 +42,6 @@ services/api/.env.production
 Thumbs.db
 .idea/
 *.swp
+
+# Riptide artifacts (cloud-synced)
+.humanlayer/tasks/
