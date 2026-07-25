@@ -21,16 +21,16 @@
 //! closes, we ask the helper to stop politely and, after two seconds, stop
 //! it forcefully so no orphaned node process survives us.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 // Arc = shared ownership handle; Mutex = one-at-a-time lock around the shared
 // notebook; OnceLock = a slot that can be written exactly once (the ready info).
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::{oneshot, watch};
 
 use crate::ipc::{
@@ -60,6 +60,14 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
 /// The sidecar's clean exit (stop voice, stop session) takes well under a
 /// second; two seconds means "we tried" without hanging app quit.
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
+/// Normal traffic is bounded independently from critical controls. A busy
+/// agent can fill this lane without preventing interrupt/release/shutdown.
+const NORMAL_QUEUE_CAPACITY: usize = 64;
+const PRIORITY_QUEUE_CAPACITY: usize = 16;
+/// A queued or actively-writing frame must make flush progress within this
+/// window. The watchdog kills the process tree to unblock a wedged pipe.
+const WRITER_STALL_TIMEOUT: Duration = Duration::from_secs(5);
+const WRITER_WATCH_INTERVAL: Duration = Duration::from_millis(100);
 
 /// Row-sized clip for tool summaries — the overlay row is the audience.
 const SUMMARY_MAX_CHARS: usize = 120;
@@ -192,6 +200,275 @@ struct Inner {
     shutting_down: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WriteAcceptance {
+    Accepted,
+    Coalesced,
+    Rejected,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum CoalescedKey {
+    FocusSession,
+    ModelProfile,
+    Practice,
+}
+
+#[derive(Debug)]
+struct OutboundFrame {
+    line: String,
+    label: &'static str,
+}
+
+#[derive(Default)]
+struct WriterState {
+    priority: VecDeque<OutboundFrame>,
+    normal: VecDeque<OutboundFrame>,
+    coalesced: HashMap<CoalescedKey, OutboundFrame>,
+    closing: bool,
+    closed: bool,
+}
+
+impl WriterState {
+    fn depth(&self) -> usize {
+        self.priority.len() + self.normal.len() + self.coalesced.len()
+    }
+
+    fn pop_next(&mut self) -> Option<OutboundFrame> {
+        self.priority
+            .pop_front()
+            .or_else(|| self.normal.pop_front())
+            .or_else(|| {
+                self.coalesced
+                    .keys()
+                    .next()
+                    .copied()
+                    .and_then(|key| self.coalesced.remove(&key))
+            })
+    }
+}
+
+#[derive(Debug)]
+struct WriterHealth {
+    last_flush: Instant,
+    write_started: Option<Instant>,
+    rejected: u64,
+    queue_depth: usize,
+    max_queue_depth: usize,
+    unhealthy: bool,
+    watchdog_fired: bool,
+}
+
+impl Default for WriterHealth {
+    fn default() -> Self {
+        Self {
+            last_flush: Instant::now(),
+            write_started: None,
+            rejected: 0,
+            queue_depth: 0,
+            max_queue_depth: 0,
+            unhealthy: false,
+            watchdog_fired: false,
+        }
+    }
+}
+
+/// Bounded, non-blocking producer side for the sidecar pipe. Only the writer
+/// thread owns ChildStdin; callers hold this queue lock for microseconds and
+/// never across OS I/O.
+struct SidecarWriter {
+    queue: Arc<(Mutex<WriterState>, Condvar)>,
+    health: Arc<Mutex<WriterHealth>>,
+    normal_capacity: usize,
+    priority_capacity: usize,
+}
+
+impl SidecarWriter {
+    fn spawn(stdin: ChildStdin) -> Arc<Self> {
+        let writer = Arc::new(Self {
+            queue: Arc::new((Mutex::new(WriterState::default()), Condvar::new())),
+            health: Arc::new(Mutex::new(WriterHealth::default())),
+            normal_capacity: NORMAL_QUEUE_CAPACITY,
+            priority_capacity: PRIORITY_QUEUE_CAPACITY,
+        });
+        let queue = writer.queue.clone();
+        let health = writer.health.clone();
+        std::thread::Builder::new()
+            .name("sidecar-stdin-writer".into())
+            .spawn(move || writer_main(stdin, &queue, &health))
+            .expect("sidecar writer thread starts");
+        writer
+    }
+
+    fn frame(msg: &HostToSidecar) -> OutboundFrame {
+        OutboundFrame {
+            line: encode_host_msg(msg),
+            label: msg.safe_label(),
+        }
+    }
+
+    fn priority(&self, msg: &HostToSidecar) -> WriteAcceptance {
+        let (lock, wake) = &*self.queue;
+        let mut queue = lock.lock().unwrap();
+        if queue.closing || queue.closed || queue.priority.len() >= self.priority_capacity {
+            self.reject();
+            return WriteAcceptance::Rejected;
+        }
+        queue.priority.push_back(Self::frame(msg));
+        self.record_depth(queue.depth());
+        wake.notify_one();
+        WriteAcceptance::Accepted
+    }
+
+    fn normal(&self, msg: &HostToSidecar) -> WriteAcceptance {
+        let (lock, wake) = &*self.queue;
+        let mut queue = lock.lock().unwrap();
+        if queue.closing || queue.closed || queue.normal.len() >= self.normal_capacity {
+            self.reject();
+            return WriteAcceptance::Rejected;
+        }
+        queue.normal.push_back(Self::frame(msg));
+        self.record_depth(queue.depth());
+        let depth = queue.normal.len();
+        wake.notify_one();
+        drop(queue);
+        if matches!(depth, 32 | 48 | 64) {
+            eprintln!(
+                "[sidecar] normal writer queue at {depth}/{}",
+                self.normal_capacity
+            );
+        }
+        WriteAcceptance::Accepted
+    }
+
+    fn coalesced(&self, key: CoalescedKey, msg: &HostToSidecar) -> WriteAcceptance {
+        let (lock, wake) = &*self.queue;
+        let mut queue = lock.lock().unwrap();
+        if queue.closing || queue.closed {
+            self.reject();
+            return WriteAcceptance::Rejected;
+        }
+        let replaced = queue.coalesced.insert(key, Self::frame(msg)).is_some();
+        self.record_depth(queue.depth());
+        wake.notify_one();
+        if replaced {
+            WriteAcceptance::Coalesced
+        } else {
+            WriteAcceptance::Accepted
+        }
+    }
+
+    fn record_depth(&self, depth: usize) {
+        let mut health = self.health.lock().unwrap();
+        health.queue_depth = depth;
+        health.max_queue_depth = health.max_queue_depth.max(depth);
+    }
+
+    fn reject(&self) {
+        let mut health = self.health.lock().unwrap();
+        health.rejected = health.rejected.saturating_add(1);
+        health.unhealthy = true;
+    }
+
+    fn begin_close(&self) {
+        let (lock, wake) = &*self.queue;
+        lock.lock().unwrap().closing = true;
+        wake.notify_one();
+    }
+
+    fn wait_closed(&self, timeout: Duration) -> bool {
+        let deadline = Instant::now() + timeout;
+        let (lock, wake) = &*self.queue;
+        let mut queue = lock.lock().unwrap();
+        while !queue.closed {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return false;
+            }
+            let (next, result) = wake.wait_timeout(queue, remaining).unwrap();
+            queue = next;
+            if result.timed_out() && !queue.closed {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn stalled(&self, now: Instant, timeout: Duration) -> bool {
+        let health = self.health.lock().unwrap();
+        if health
+            .write_started
+            .is_some_and(|at| now.duration_since(at) >= timeout)
+        {
+            return true;
+        }
+        let last_flush = health.last_flush;
+        drop(health);
+        let queue = self.queue.0.lock().unwrap();
+        let has_queued =
+            !queue.priority.is_empty() || !queue.normal.is_empty() || !queue.coalesced.is_empty();
+        has_queued && now.duration_since(last_flush) >= timeout
+    }
+}
+
+fn writer_main<W: Write>(
+    mut stdin: W,
+    queue: &Arc<(Mutex<WriterState>, Condvar)>,
+    health: &Arc<Mutex<WriterHealth>>,
+) {
+    loop {
+        let (frame, queue_depth) = {
+            let (lock, wake) = &**queue;
+            let mut state = lock.lock().unwrap();
+            while state.priority.is_empty()
+                && state.normal.is_empty()
+                && state.coalesced.is_empty()
+                && !state.closing
+            {
+                state = wake.wait(state).unwrap();
+            }
+            let frame = state.pop_next();
+            if frame.is_none() && state.closing {
+                state.closed = true;
+                wake.notify_all();
+                return;
+            }
+            let depth = state.depth();
+            (frame, depth)
+        };
+        let Some(frame) = frame else { continue };
+        {
+            let mut status = health.lock().unwrap();
+            status.queue_depth = queue_depth;
+            status.write_started = Some(Instant::now());
+        }
+        let result = stdin
+            .write_all(frame.line.as_bytes())
+            .and_then(|()| stdin.flush());
+        let mut status = health.lock().unwrap();
+        status.write_started = None;
+        if let Err(error) = result {
+            status.unhealthy = true;
+            eprintln!(
+                "[sidecar] writer failed ({error}); dropping {}",
+                frame.label
+            );
+            drop(status);
+            let (lock, wake) = &**queue;
+            let mut state = lock.lock().unwrap();
+            state.priority.clear();
+            state.normal.clear();
+            state.coalesced.clear();
+            state.closed = true;
+            state.closing = true;
+            wake.notify_all();
+            return;
+        }
+        status.last_flush = Instant::now();
+    }
+}
+
 /// Everything the command surface, the reader thread, and Drop all need.
 /// Lives in an `Arc` (a shared handle) because the reader thread outlives
 /// any single method call.
@@ -202,9 +479,8 @@ struct Shared {
     /// ONE emitter of `state:changed` in the app — main.rs only moves
     /// windows in response, never re-emits.
     state_tx: watch::Sender<AppState>,
-    /// Child's stdin, wrapped so commands can write from any thread.
-    /// `None` after shutdown closed the pipe.
-    stdin: Mutex<Option<ChildStdin>>,
+    /// Bounded producer queues feeding the sole ChildStdin owner.
+    writer: Arc<SidecarWriter>,
     /// The child process handle, kept so shutdown/Drop can kill it.
     child: Mutex<Option<Child>>,
     /// Filled by the reader thread just before it signals `ready`.
@@ -214,37 +490,16 @@ struct Shared {
 }
 
 impl Shared {
-    /// Write one protocol line to the sidecar's stdin. Failures are logged,
-    /// never fatal: a dead pipe means the child died, and the reader thread
-    /// owns announcing that (`'sidecar exited'`).
-    fn write(&self, msg: &HostToSidecar) {
-        let mut guard = self.stdin.lock().unwrap();
-        let Some(stdin) = guard.as_mut() else {
-            eprintln!(
-                "[sidecar] dropped {}: stdin already closed",
-                msg.safe_label()
-            );
-            return;
-        };
-        let line = encode_host_msg(msg);
-        if let Err(e) = stdin
-            .write_all(line.as_bytes())
-            .and_then(|()| stdin.flush())
-        {
-            eprintln!(
-                "[sidecar] write failed ({e}); dropping {}",
-                msg.safe_label()
-            );
-        }
+    fn write_priority(&self, msg: &HostToSidecar) -> WriteAcceptance {
+        self.writer.priority(msg)
     }
 
-    /// The session id from `ready` ("" only before the handshake completed,
-    /// which no caller can observe — spawn() returns after `ready`).
-    fn session_id(&self) -> String {
-        self.ready
-            .get()
-            .map(|r| r.session_id.clone())
-            .unwrap_or_default()
+    fn write_normal(&self, msg: &HostToSidecar) -> WriteAcceptance {
+        self.writer.normal(msg)
+    }
+
+    fn write_coalesced(&self, key: CoalescedKey, msg: &HostToSidecar) -> WriteAcceptance {
+        self.writer.coalesced(key, msg)
     }
 
     /// The ONE place the bridge changes broadcast state: update the watch
@@ -363,14 +618,45 @@ impl SidecarBridge {
                 format!("failed to send hello to sidecar: {e}")
             })?;
 
+        let writer = SidecarWriter::spawn(stdin);
         let shared = Arc::new(Shared {
             app,
             state_tx: watch::Sender::new(AppState::idle()),
-            stdin: Mutex::new(Some(stdin)),
+            writer,
             child: Mutex::new(Some(child)),
             ready: OnceLock::new(),
             inner: Mutex::new(Inner::default()),
         });
+
+        // A blocked pipe write cannot observe its own timeout. This independent
+        // watchdog tears down the process tree, which unblocks the sole writer
+        // and lets the normal reader EOF path publish terminal service health.
+        {
+            let shared = Arc::downgrade(&shared);
+            std::thread::Builder::new()
+                .name("sidecar-writer-watchdog".into())
+                .spawn(move || loop {
+                    std::thread::sleep(WRITER_WATCH_INTERVAL);
+                    let Some(shared) = shared.upgrade() else { return };
+                    if shared.inner.lock().unwrap().shutting_down { return }
+                    if !shared.writer.stalled(Instant::now(), WRITER_STALL_TIMEOUT) { continue }
+                    {
+                        let mut health = shared.writer.health.lock().unwrap();
+                        if health.watchdog_fired { return }
+                        health.unhealthy = true;
+                        health.watchdog_fired = true;
+                    }
+                    eprintln!("[sidecar] writer made no progress for {WRITER_STALL_TIMEOUT:?}; terminating sidecar");
+                    // The host owns bounded recovery. Do not publish an
+                    // end-user health failure until that recovery is exhausted.
+                    emit_core_runtime_failure(&shared.app);
+                    if let Some(mut child) = shared.child.lock().unwrap().take() {
+                        kill_sidecar_tree(&mut child);
+                    }
+                    return;
+                })
+                .expect("sidecar writer watchdog starts");
+        }
 
         // Forward sidecar diagnostics into our log, line by line, until EOF.
         // Plain std thread: it spends its life blocked on a pipe read.
@@ -425,15 +711,19 @@ impl SidecarBridge {
 
     pub fn update_auth(&self, token: String, expires_at: i64, generation: u64) {
         self.shared
-            .write(&host::auth_session(token, expires_at, generation));
+            .write_priority(&host::auth_session(token, expires_at, generation));
     }
 
     pub fn clear_auth(&self) {
-        self.shared.write(&host::auth_cleared());
+        self.shared.write_priority(&host::auth_cleared());
     }
 
     /// What the sidecar reported at boot (session id, degradation flags,
     /// brain/model). Always available: spawn() only returns after `ready`.
+    pub fn transport_healthy(&self) -> bool {
+        !self.shared.writer.health.lock().unwrap().unhealthy
+    }
+
     pub fn ready_info(&self) -> ReadyInfo {
         self.shared
             .ready
@@ -457,9 +747,9 @@ impl SidecarBridge {
     /// (dialogue.ts `onTalkKey`) — it would abort the very turn the user
     /// backgrounded to preserve. The closest safe meaning of "summon" here
     /// is "bring the backgrounded work back on screen".
-    pub async fn wake_tap(&self) {
+    pub async fn wake_tap(&self) -> WriteAcceptance {
         if self.shared.snoozed("wake_tap") {
-            return;
+            return WriteAcceptance::Accepted;
         }
         {
             let mut inner = self.shared.inner.lock().unwrap();
@@ -473,7 +763,7 @@ impl SidecarBridge {
                 // Broadcast under the lock: atomic with the flag flip (see
                 // the Inner doc) so a concurrent snapshot can't interleave.
                 self.shared.broadcast(state, mode, sid);
-                return;
+                return WriteAcceptance::Accepted;
             }
             // First gesture of a session decides the broadcast Mode; a tap
             // during an already-locked session must not demote it.
@@ -481,14 +771,14 @@ impl SidecarBridge {
                 inner.mode = Some(Mode::PushToTalk);
             }
         }
-        self.shared.write(&host::talk_key());
+        self.shared.write_normal(&host::talk_key())
     }
 
     /// Physical push-to-talk down: open capture immediately. Unlike the old
     /// toggle path, this never waits for a second tap to know intent.
-    pub async fn ptt_start(&self) {
+    pub async fn ptt_start(&self) -> WriteAcceptance {
         if self.shared.snoozed("ptt_start") {
-            return;
+            return WriteAcceptance::Accepted;
         }
         {
             let mut inner = self.shared.inner.lock().unwrap();
@@ -497,35 +787,36 @@ impl SidecarBridge {
             }
             inner.mode = Some(Mode::PushToTalk);
         }
-        self.shared.write(&host::ptt_start());
+        self.shared.write_normal(&host::ptt_start())
     }
 
     /// Physical push-to-talk up: finalize the capture and dispatch the turn.
-    pub async fn ptt_stop(&self) {
-        self.shared.write(&host::ptt_stop());
+    pub async fn ptt_stop(&self) -> WriteAcceptance {
+        self.shared.write_priority(&host::ptt_stop())
     }
 
     /// Toggle practice mode: while on, the sidecar captures + runs the FSM but
     /// never dispatches the agent turn (no LLM/TTS/tools). The host sets this
     /// per-gesture from onboarding visibility so the wizard's tutorials teach
     /// the gesture without the agent responding in the background.
-    pub async fn set_practice(&self, on: bool) {
-        self.shared.write(&host::set_practice(on));
+    pub async fn set_practice(&self, on: bool) -> WriteAcceptance {
+        self.shared
+            .write_coalesced(CoalescedKey::Practice, &host::set_practice(on))
     }
 
     /// Wipe the session clean (context, transcript, history). Sent when
     /// onboarding finishes so the practice exchange never bleeds into the real
     /// Live session.
-    pub async fn reset_session(&self) {
-        self.shared.write(&host::reset_session());
+    pub async fn reset_session(&self) -> WriteAcceptance {
+        self.shared.write_priority(&host::reset_session())
     }
 
     /// Enter hands-free lock (right Option + right Command / tray item). Marks the session
     /// locked-origin so snapshots broadcast `Mode::HandsFree`. Snooze-gated
     /// like `wake_tap`.
-    pub async fn lock_handsfree(&self) {
+    pub async fn lock_handsfree(&self) -> WriteAcceptance {
         if self.shared.snoozed("lock_handsfree") {
-            return;
+            return WriteAcceptance::Accepted;
         }
         {
             let mut inner = self.shared.inner.lock().unwrap();
@@ -537,51 +828,61 @@ impl SidecarBridge {
             // with a hot mic and zero visible UI.
             inner.backgrounded = false;
         }
-        self.shared.write(&host::lock_start());
+        self.shared.write_normal(&host::lock_start())
     }
 
-    pub async fn open_core_session(&self, session_id: String, cwd: String, title: Option<String>) {
+    pub async fn open_core_session(
+        &self,
+        session_id: String,
+        cwd: String,
+        title: Option<String>,
+    ) -> WriteAcceptance {
         self.shared
-            .write(&host::open_session(session_id, cwd, title));
+            .write_normal(&host::open_session(session_id, cwd, title))
     }
 
-    pub async fn focus_core_session(&self, session_id: String) {
+    pub async fn focus_core_session(&self, session_id: String) -> WriteAcceptance {
         self.shared.inner.lock().unwrap().focused_session_id = Some(session_id.clone());
-        self.shared.write(&host::focus_session(session_id));
+        self.shared
+            .write_coalesced(CoalescedKey::FocusSession, &host::focus_session(session_id))
     }
 
-    pub async fn close_core_session(&self, session_id: String) {
+    pub async fn close_core_session(&self, session_id: String) -> WriteAcceptance {
         let mut inner = self.shared.inner.lock().unwrap();
         if inner.focused_session_id.as_deref() == Some(session_id.as_str()) {
             inner.focused_session_id = None;
         }
         drop(inner);
-        self.shared.write(&host::close_session(session_id));
+        self.shared.write_priority(&host::close_session(session_id))
     }
 
-    pub async fn release_core_voice(&self) {
-        self.shared.write(&host::release_voice());
+    pub async fn release_core_voice(&self) -> WriteAcceptance {
+        self.shared.write_priority(&host::release_voice())
     }
 
     /// Typed input from the hub composer, routed to its chat-tab session.
-    pub async fn send_text(&self, session_id: String, text: String) {
-        self.shared.write(&host::send_text(Some(session_id), text));
+    pub async fn send_text(&self, session_id: String, text: String) -> WriteAcceptance {
+        self.shared
+            .write_normal(&host::send_text(Some(session_id), text))
     }
 
     /// Select a provider-compatible brain model tier for subsequent turns.
-    pub async fn set_model_profile(&self, profile: String) {
-        self.shared.write(&host::set_model_profile(profile));
+    pub async fn set_model_profile(&self, profile: String) -> WriteAcceptance {
+        self.shared.write_coalesced(
+            CoalescedKey::ModelProfile,
+            &host::set_model_profile(profile),
+        )
     }
 
     /// Hub Memory search. This deliberately avoids `send_text`: memory UI
     /// requests are maintenance traffic, not user turns.
-    pub async fn memory_search(&self, query: String, kind: Option<String>) {
-        self.shared.write(&host::memory_search(query, kind));
+    pub async fn memory_search(&self, query: String, kind: Option<String>) -> WriteAcceptance {
+        self.shared.write_normal(&host::memory_search(query, kind))
     }
 
     /// Hub Memory full-node lookup by id.
-    pub async fn memory_get(&self, id: String) {
-        self.shared.write(&host::memory_get(id));
+    pub async fn memory_get(&self, id: String) -> WriteAcceptance {
+        self.shared.write_normal(&host::memory_get(id))
     }
 
     /// Hub Memory full-node list for management views.
@@ -590,52 +891,56 @@ impl SidecarBridge {
         filters: Option<serde_json::Value>,
         limit: Option<u32>,
         cursor: Option<String>,
-    ) {
+    ) -> WriteAcceptance {
         self.shared
-            .write(&host::memory_list(filters, limit, cursor));
+            .write_normal(&host::memory_list(filters, limit, cursor))
     }
 
     /// Hub Memory create. Results are emitted back as `memory:item`.
-    pub async fn memory_create(&self, node: serde_json::Value, edges: Vec<serde_json::Value>) {
-        self.shared.write(&host::memory_create(node, edges));
+    pub async fn memory_create(
+        &self,
+        node: serde_json::Value,
+        edges: Vec<serde_json::Value>,
+    ) -> WriteAcceptance {
+        self.shared.write_normal(&host::memory_create(node, edges))
     }
 
     /// Hub Memory patch. Results are emitted back as `memory:item`.
-    pub async fn memory_update(&self, id: String, patch: serde_json::Value) {
-        self.shared.write(&host::memory_update(id, patch));
+    pub async fn memory_update(&self, id: String, patch: serde_json::Value) -> WriteAcceptance {
+        self.shared.write_normal(&host::memory_update(id, patch))
     }
 
     /// Hub Memory delete-by-id. Results are emitted back as `memory:changed`.
-    pub async fn memory_delete(&self, id: String) {
-        self.shared.write(&host::memory_delete(id));
+    pub async fn memory_delete(&self, id: String) -> WriteAcceptance {
+        self.shared.write_normal(&host::memory_delete(id))
     }
 
     /// Hub Memory pin toggle. Results are emitted back as `memory:item`.
-    pub async fn memory_pin(&self, id: String, pinned: bool) {
-        self.shared.write(&host::memory_pin(id, pinned));
+    pub async fn memory_pin(&self, id: String, pinned: bool) -> WriteAcceptance {
+        self.shared.write_normal(&host::memory_pin(id, pinned))
     }
 
     /// Hub Memory forget-by-id. Results are emitted back as `memory:changed`.
-    pub async fn memory_forget(&self, id: String) {
-        self.shared.write(&host::memory_forget(id));
+    pub async fn memory_forget(&self, id: String) -> WriteAcceptance {
+        self.shared.write_normal(&host::memory_forget(id))
     }
 
     /// Hub Memory resource stats. Results are emitted back as `memory:stats`.
-    pub async fn memory_get_stats(&self) {
-        self.shared.write(&host::memory_get_stats());
+    pub async fn memory_get_stats(&self) -> WriteAcceptance {
+        self.shared.write_normal(&host::memory_get_stats())
     }
 
     /// Abort whatever is in flight: the sidecar's `interrupt` stops the
     /// turn, cancels speech, and denies any open permission gate.
-    pub async fn cancel(&self) {
-        self.shared.write(&host::interrupt());
+    pub async fn cancel(&self) -> WriteAcceptance {
+        self.shared.write_priority(&host::interrupt())
     }
 
     /// Answer the pending approval gate. Boolean-only by design: the TS core
     /// holds at most ONE gate at a time, so there is no id to route by; the
     /// `id` shown in `agent:approval_needed` is display/dedupe-only.
-    pub async fn approve(&self, approved: bool) {
-        self.shared.write(&host::permission(approved));
+    pub async fn approve(&self, approved: bool) -> WriteAcceptance {
+        self.shared.write_priority(&host::permission(approved))
     }
 
     /// Dismiss the session (right Option tap while locked / pill ✕). Chosen
@@ -643,16 +948,21 @@ impl SidecarBridge {
     /// `lock_stop` (drop hands-free), after which the sidecar parks at idle
     /// — "tear everything down, back to warm idle". The TS core keeps its
     /// session object alive (its transcript survives); only activity stops.
-    pub async fn end_session(&self) {
+    pub async fn end_session(&self) -> WriteAcceptance {
         {
             let mut inner = self.shared.inner.lock().unwrap();
             inner.mode = None;
             inner.backgrounded = false;
         }
-        self.shared.write(&host::interrupt());
-        self.shared.write(&host::lock_stop());
+        let interrupt = self.shared.write_priority(&host::interrupt());
+        let lock_stop = self.shared.write_priority(&host::lock_stop());
         // No local broadcast: the sidecar's idle snapshot lands within
         // milliseconds and snapshots are the single source of board truth.
+        if interrupt == WriteAcceptance::Rejected || lock_stop == WriteAcceptance::Rejected {
+            WriteAcceptance::Rejected
+        } else {
+            WriteAcceptance::Accepted
+        }
     }
 
     /// Flow D: bridge-local only. The TS core has no background notion and
@@ -702,7 +1012,7 @@ impl SidecarBridge {
     // complete. Remove the allow with the first caller.
     #[allow(dead_code)]
     pub async fn barge_in(&self) {
-        self.shared.write(&host::barge_in());
+        self.shared.write_priority(&host::barge_in());
     }
 
     /// Reverse Flow F ("give me the pill back"): re-announce the CURRENT board
@@ -728,10 +1038,15 @@ impl SidecarBridge {
             }
             inner.shutting_down = true; // reader thread: EOF is expected now
         }
-        self.shared.write(&host::shutdown());
-        // Closing stdin is a second, language-level EOF signal in case the
-        // sidecar's message loop is wedged but its stdin watcher is not.
-        *self.shared.stdin.lock().unwrap() = None;
+        self.shared.write_priority(&host::shutdown());
+        // Drain accepted priority work, then let the writer drop ChildStdin as
+        // a second EOF signal. A wedged writer is handled by the same bounded
+        // process-tree kill used below; shutdown never waits indefinitely.
+        self.shared.writer.begin_close();
+        let writer_closed = self.shared.writer.wait_closed(SHUTDOWN_GRACE);
+        if !writer_closed {
+            eprintln!("[sidecar] writer did not close within {SHUTDOWN_GRACE:?}");
+        }
         let child = self.shared.child.lock().unwrap().take();
         let Some(mut child) = child else { return };
         let deadline = Instant::now() + SHUTDOWN_GRACE;
@@ -952,21 +1267,11 @@ fn reader_main(
                     let _ = tx.send(Err(message));
                     return;
                 }
-                // Post-ready fatal (kernel death mid-run): last line before
-                // exit, by contract. Board → Error with the exact message;
-                // the EOF that follows is then expected.
-                emit_all(
-                    &shared.app,
-                    EV_ERROR,
-                    ErrorEvent {
-                        kind: "sidecar_fatal".to_string(),
-                        message,
-                        fix_deeplink: None,
-                        transient: false,
-                    },
-                );
-                let sid = shared.session_id();
-                shared.broadcast(SessionState::Error, None, Some(sid));
+                // Post-ready fatal is an internal runtime failure. The host
+                // retries it as one bounded recovery cycle and publishes a
+                // user-visible failure only if that cycle is exhausted.
+                shared.writer.health.lock().unwrap().unhealthy = true;
+                emit_core_runtime_failure(&shared.app);
             }
             // Anything else before ready would violate the contract; skip
             // rather than emit events carrying an empty session id.
@@ -987,7 +1292,7 @@ fn reader_main(
                     if let Ok((token, expires_at, generation)) =
                         service.ensure(min_validity_seconds.max(0)).await
                     {
-                        shared.write(&host::auth_session(token, expires_at, generation));
+                        shared.write_priority(&host::auth_session(token, expires_at, generation));
                     }
                 });
             }
@@ -1048,20 +1353,16 @@ fn reader_main(
     // blind respawn loop could hammer a broken boot forever.
     let expected = shared.inner.lock().unwrap().shutting_down;
     if !expected && !r.saw_fatal && ready_tx.is_none() {
+        shared.writer.health.lock().unwrap().unhealthy = true;
         eprintln!("[sidecar] child exited unexpectedly");
-        emit_all(
-            &shared.app,
-            EV_ERROR,
-            ErrorEvent {
-                kind: "sidecar_exit".to_string(),
-                message: "sidecar exited".to_string(),
-                fix_deeplink: None,
-                transient: false,
-            },
-        );
-        let sid = shared.session_id();
-        shared.broadcast(SessionState::Error, None, Some(sid));
+        emit_core_runtime_failure(&shared.app);
     }
+}
+
+/// Internal host-only signal. The UI must not see the implementation runtime
+/// fail until main.rs has exhausted its bounded recovery cycle.
+fn emit_core_runtime_failure(app: &AppHandle) {
+    let _ = app.emit("exec:core-runtime-failed", ());
 }
 
 /// Map one full snapshot onto the board + the derived events. Snapshots are
@@ -1670,6 +1971,124 @@ fn clip(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn test_writer() -> SidecarWriter {
+        SidecarWriter {
+            queue: Arc::new((Mutex::new(WriterState::default()), Condvar::new())),
+            health: Arc::new(Mutex::new(WriterHealth::default())),
+            normal_capacity: 2,
+            priority_capacity: 2,
+        }
+    }
+
+    #[test]
+    fn normal_saturation_never_consumes_reserved_priority_capacity() {
+        let writer = test_writer();
+        for index in 0..writer.normal_capacity {
+            assert_eq!(
+                writer.normal(&host::memory_get(index.to_string())),
+                WriteAcceptance::Accepted
+            );
+        }
+        assert_eq!(
+            writer.normal(&host::memory_get("overflow".into())),
+            WriteAcceptance::Rejected
+        );
+        assert_eq!(
+            writer.priority(&host::interrupt()),
+            WriteAcceptance::Accepted
+        );
+        let mut queue = writer.queue.0.lock().unwrap();
+        let first: serde_json::Value =
+            serde_json::from_str(&queue.pop_next().unwrap().line).unwrap();
+        assert_eq!(first["t"], "interrupt");
+    }
+
+    #[test]
+    fn coalesced_lane_retains_only_the_latest_state() {
+        let writer = test_writer();
+        assert_eq!(
+            writer.coalesced(
+                CoalescedKey::ModelProfile,
+                &host::set_model_profile("fast".into())
+            ),
+            WriteAcceptance::Accepted
+        );
+        assert_eq!(
+            writer.coalesced(
+                CoalescedKey::ModelProfile,
+                &host::set_model_profile("powerful".into())
+            ),
+            WriteAcceptance::Coalesced
+        );
+        let mut queue = writer.queue.0.lock().unwrap();
+        assert_eq!(queue.coalesced.len(), 1);
+        let latest: serde_json::Value =
+            serde_json::from_str(&queue.pop_next().unwrap().line).unwrap();
+        assert_eq!(latest["profile"], "powerful");
+    }
+
+    #[test]
+    fn queued_writer_stall_is_detected_without_blocking_a_caller() {
+        let writer = test_writer();
+        assert_eq!(
+            writer.normal(&host::memory_get("one".into())),
+            WriteAcceptance::Accepted
+        );
+        writer.health.lock().unwrap().last_flush = Instant::now() - Duration::from_secs(6);
+        assert!(writer.stalled(Instant::now(), Duration::from_secs(5)));
+    }
+
+    struct BlockingWriter {
+        entered: Option<std::sync::mpsc::Sender<()>>,
+        release: std::sync::mpsc::Receiver<()>,
+    }
+
+    impl Write for BlockingWriter {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            if let Some(entered) = self.entered.take() {
+                let _ = entered.send(());
+                let _ = self.release.recv();
+            }
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn blocked_os_write_is_visible_to_independent_watchdog() {
+        let writer = Arc::new(test_writer());
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let queue = writer.queue.clone();
+        let health = writer.health.clone();
+        let thread = std::thread::spawn(move || {
+            writer_main(
+                BlockingWriter {
+                    entered: Some(entered_tx),
+                    release: release_rx,
+                },
+                &queue,
+                &health,
+            );
+        });
+        assert_eq!(
+            writer.normal(&host::memory_get("blocked".into())),
+            WriteAcceptance::Accepted
+        );
+        entered_rx
+            .recv_timeout(Duration::from_secs(1))
+            .expect("writer entered OS write");
+        writer.health.lock().unwrap().write_started = Some(Instant::now() - Duration::from_secs(6));
+        assert!(writer.stalled(Instant::now(), Duration::from_secs(5)));
+        release_tx.send(()).unwrap();
+        writer.begin_close();
+        assert!(writer.wait_closed(Duration::from_secs(1)));
+        thread.join().unwrap();
+    }
 
     /// Every VoxState row of the mapping table, exactly as documented.
     #[test]

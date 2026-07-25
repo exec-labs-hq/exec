@@ -41,11 +41,19 @@ class FakeChild implements EngineChildLike {
   private stdoutListeners: Array<(chunk: Buffer) => void> = [];
   killedWith: string | null = null;
   onWrite: ((data: Buffer) => void) | null = null;
+  acceptWrites = true;
+  private drainListeners: Array<() => void> = [];
 
   stdin = {
     write: (data: Buffer): boolean => {
       this.onWrite?.(data);
-      return true;
+      return this.acceptWrites;
+    },
+    once: (_event: 'drain', listener: () => void): void => {
+      this.drainListeners.push(listener);
+    },
+    removeListener: (_event: 'drain', listener: () => void): void => {
+      this.drainListeners = this.drainListeners.filter((candidate) => candidate !== listener);
     },
   };
 
@@ -78,6 +86,12 @@ class FakeChild implements EngineChildLike {
 
   emitStdout(buf: Buffer): void {
     for (const cb of this.stdoutListeners) cb(buf);
+  }
+
+  emitDrain(): void {
+    this.acceptWrites = true;
+    const listeners = this.drainListeners.splice(0);
+    for (const listener of listeners) listener();
   }
 
   emitExit(code: number | null, signal: string | null = null): void {
@@ -141,7 +155,13 @@ async function until(cond: () => boolean, timeoutMs = 1000): Promise<void> {
 
 function clientWith(
   makeEngine: () => FakeEngine,
-  opts: { respawnDelaysMs?: number[] } = {},
+  opts: {
+    respawnDelaysMs?: number[];
+    writeTimeoutMs?: number;
+    playedTimeoutMs?: number;
+    maxPendingWriteBytes?: number;
+    engineIdleTimeoutMs?: number;
+  } = {},
 ): { client: EngineClient; engines: FakeEngine[] } {
   const engines: FakeEngine[] = [];
   const client = new EngineClient({
@@ -154,6 +174,10 @@ function clientWith(
     respawnDelaysMs: opts.respawnDelaysMs ?? [10],
     handshakeTimeoutMs: 500,
     stopGraceMs: 30, // fakes exit via kill(), no need for the polite wait
+    writeTimeoutMs: opts.writeTimeoutMs ?? 100,
+    playedTimeoutMs: opts.playedTimeoutMs ?? 500,
+    maxPendingWriteBytes: opts.maxPendingWriteBytes ?? 1024 * 1024,
+    engineIdleTimeoutMs: opts.engineIdleTimeoutMs ?? 500,
   });
   return { client, engines };
 }
@@ -283,6 +307,18 @@ test('engine client: mic frames reach onFrame intact, even split across chunks',
 
 // --- play lifecycle ------------------------------------------------------------
 
+test('engine client: sustained outbound drops surface one degradation signal', async () => {
+  const errors: string[] = [];
+  const { client, engines } = clientWith(() => new FakeEngine({ readyReply: READY }));
+  client.onError((error) => errors.push(error.message));
+  await client.start();
+  for (const outbound_drops of [1, 2, 3, 4]) {
+    engines[0]!.send({ t: 'metrics', outbound_drops });
+  }
+  assert.equal(errors.filter((message) => /persistently backpressured/.test(message)).length, 1);
+  await client.stop();
+});
+
 test('engine client: play streams begin/chunks/end and resolves on played', async () => {
   const { client, engines } = clientWith(
     () => new FakeEngine({ readyReply: READY, autoPlayed: true }),
@@ -331,6 +367,68 @@ test('engine client: flush rejects the in-flight play with EngineFlushedError', 
 });
 
 // --- crash + respawn -----------------------------------------------------------
+
+test('engine client: stdin backpressure pauses chunk production until drain', async () => {
+  const { client, engines } = clientWith(
+    () => new FakeEngine({ readyReply: READY, autoPlayed: true }),
+    { writeTimeoutMs: 200 },
+  );
+  await client.start();
+  engines[0]!.child.acceptWrites = false;
+  let requestedSecond = false;
+  async function* chunks(): AsyncGenerator<Buffer> {
+    yield Buffer.alloc(32, 1);
+    requestedSecond = true;
+    yield Buffer.alloc(32, 2);
+  }
+  const playing = client.play(70, chunks(), 'pcm16k');
+  await wait(20);
+  assert.equal(requestedSecond, false, 'producer remains paused behind stdin backpressure');
+  engines[0]!.child.emitDrain();
+  await playing;
+  assert.equal(requestedSecond, true);
+  await client.stop();
+});
+
+test('engine client: missing health heartbeat terminates and respawns engine', async () => {
+  const { client, engines } = clientWith(
+    () => new FakeEngine({ readyReply: READY }),
+    { engineIdleTimeoutMs: 25, respawnDelaysMs: [5] },
+  );
+  await client.start();
+  await until(() => engines.length >= 2);
+  assert.equal(engines[0]!.child.killedWith, 'SIGKILL');
+  await client.stop();
+});
+
+test('engine client: missing played acknowledgement terminates and respawns engine', async () => {
+  const errors: string[] = [];
+  const { client, engines } = clientWith(
+    () => new FakeEngine({ readyReply: READY }),
+    { playedTimeoutMs: 25, respawnDelaysMs: [5] },
+  );
+  client.onError((error) => errors.push(error.message));
+  await client.start();
+  async function* chunks(): AsyncGenerator<Buffer> { yield Buffer.alloc(16); }
+  await assert.rejects(() => client.play(71, chunks(), 'pcm16k'), /acknowledgement timed out/);
+  await until(() => engines.length >= 2);
+  assert.ok(errors.some((message) => /stopped responding/.test(message)));
+  await client.stop();
+});
+
+test('engine client: write timeout rejects playback and recovers the process', async () => {
+  const { client, engines } = clientWith(
+    () => new FakeEngine({ readyReply: READY }),
+    { writeTimeoutMs: 20, respawnDelaysMs: [5] },
+  );
+  await client.start();
+  engines[0]!.child.acceptWrites = false;
+  async function* chunks(): AsyncGenerator<Buffer> { yield Buffer.alloc(16); }
+  await assert.rejects(() => client.play(72, chunks(), 'pcm16k'), /stopped accepting data/);
+  // The play call owns its terminal error; config-style writes additionally
+  // route through the advisory health callback and process recovery.
+  await client.stop();
+});
 
 test('engine client: crash rejects plays, surfaces onError, respawns with config', async () => {
   const { client, engines } = clientWith(

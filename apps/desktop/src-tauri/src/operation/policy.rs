@@ -1,0 +1,57 @@
+//! Central reliability policy defaults. Policies are values (rather than
+//! scattered sleeps) so tests can inject short deterministic durations.
+
+use std::time::Duration;
+
+#[derive(Debug, Clone, Copy)]
+pub struct OperationPolicy {
+    pub inactivity_timeout: Duration,
+    pub hard_timeout: Duration,
+    pub cancel_grace: Duration,
+    pub cleanup_timeout: Duration,
+}
+
+pub const GIT_CLONE: OperationPolicy = OperationPolicy {
+    inactivity_timeout: Duration::from_secs(5 * 60),
+    hard_timeout: Duration::from_secs(30 * 60),
+    cancel_grace: Duration::from_secs(2),
+    cleanup_timeout: Duration::from_secs(5),
+};
+
+pub const SCAFFOLD: OperationPolicy = OperationPolicy {
+    inactivity_timeout: Duration::from_secs(3 * 60),
+    hard_timeout: Duration::from_secs(20 * 60),
+    cancel_grace: Duration::from_secs(2),
+    cleanup_timeout: Duration::from_secs(5),
+};
+
+pub const REGISTER_PROJECT: OperationPolicy = OperationPolicy {
+    inactivity_timeout: Duration::from_secs(60),
+    hard_timeout: Duration::from_secs(5 * 60),
+    cancel_grace: Duration::from_secs(2),
+    cleanup_timeout: Duration::from_secs(5),
+};
+
+pub const FINITE_GIT: OperationPolicy = OperationPolicy {
+    inactivity_timeout: Duration::from_secs(10),
+    hard_timeout: Duration::from_secs(30),
+    cancel_grace: Duration::from_secs(2),
+    cleanup_timeout: Duration::from_secs(5),
+};
+
+pub const WORKTREE: OperationPolicy = OperationPolicy {
+    inactivity_timeout: Duration::from_secs(60),
+    hard_timeout: Duration::from_secs(5 * 60),
+    cancel_grace: Duration::from_secs(2),
+    cleanup_timeout: Duration::from_secs(5),
+};
+
+/// Wall-clock budget for terminating owned process groups during app exit.
+/// Quit must stay responsive, so this is deliberately shorter than the
+/// per-operation `cancel_grace`: TERM is sent to every group, and anything
+/// still alive after this window is killed outright.
+pub const EXIT_TEARDOWN_GRACE: Duration = Duration::from_secs(1);
+
+pub const MAX_ACTIVE_OPERATIONS: usize = 8;
+pub const MAX_RETAINED_TERMINAL_OPERATIONS: usize = 100;
+pub const TERMINAL_RETENTION: Duration = Duration::from_secs(5 * 60);

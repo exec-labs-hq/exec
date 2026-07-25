@@ -11,9 +11,47 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
+	"time"
 )
 
-const maxUpstreamErrorBytes = 8 << 10
+const (
+	maxUpstreamErrorBytes = 8 << 10
+	upstreamIdleTimeout   = 30 * time.Second
+)
+
+type readResult struct {
+	n   int
+	err error
+}
+
+type idleReadCloser struct {
+	io.ReadCloser
+	timeout time.Duration
+	once    sync.Once
+}
+
+func (r *idleReadCloser) Read(p []byte) (int, error) {
+	result := make(chan readResult, 1)
+	go func() {
+		n, err := r.ReadCloser.Read(p)
+		result <- readResult{n: n, err: err}
+	}()
+	timer := time.NewTimer(r.timeout)
+	defer timer.Stop()
+	select {
+	case value := <-result:
+		return value.n, value.err
+	case <-timer.C:
+		r.once.Do(func() { _ = r.ReadCloser.Close() })
+		return 0, context.DeadlineExceeded
+	}
+}
+
+func withIdleDeadline(resp *http.Response) *http.Response {
+	resp.Body = &idleReadCloser{ReadCloser: resp.Body, timeout: upstreamIdleTimeout}
+	return resp
+}
 
 type Client struct {
 	baseURL *url.URL
@@ -58,7 +96,7 @@ func (c *Client) StreamCompletion(ctx context.Context, userID, requestID string,
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, maxUpstreamErrorBytes))
 		return nil, &UpstreamError{Status: resp.StatusCode, Message: publicUpstreamMessage(b)}
 	}
-	return resp, nil
+	return withIdleDeadline(resp), nil
 }
 
 func (c *Client) OpenSpeech(ctx context.Context, userID, requestID string, in TTSRequest) (*http.Response, error) {
@@ -92,7 +130,7 @@ func (c *Client) OpenSpeech(ctx context.Context, userID, requestID string, in TT
 		io.Copy(io.Discard, io.LimitReader(resp.Body, maxUpstreamErrorBytes))
 		return nil, &UpstreamError{Status: resp.StatusCode, Message: "speech provider unavailable"}
 	}
-	return resp, nil
+	return withIdleDeadline(resp), nil
 }
 
 func (c *Client) TranscribePCM(ctx context.Context, userID, requestID, provider, model, language string, pcm []byte) (string, error) {
@@ -127,6 +165,7 @@ func (c *Client) TranscribePCM(ctx context.Context, userID, requestID, provider,
 	if err != nil {
 		return "", err
 	}
+	resp = withIdleDeadline(resp)
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		io.Copy(io.Discard, io.LimitReader(resp.Body, maxUpstreamErrorBytes))

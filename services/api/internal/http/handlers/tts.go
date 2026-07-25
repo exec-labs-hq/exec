@@ -23,6 +23,9 @@ type TTS struct {
 }
 
 func (h *TTS) Stream(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+	defer cancel()
+	r = r.WithContext(ctx)
 	principal, ok := authmw.Principal(r)
 	if !ok {
 		writeError(w, r, 401, "unauthorized", "Authentication is required.")

@@ -1,43 +1,49 @@
 /**
- * git tools: status, diff, commit. Shell out to the `git` CLI in the session
- * cwd (no simple-git dep). `git_commit` is reversible (a commit can be reset);
- * pushing is left to the bash tool where the irreversible allowlist applies.
+ * git tools: status, diff, commit. Git runs non-interactively through the
+ * shared process supervisor so cancellation owns the complete process tree.
  */
 
-import { spawn } from 'node:child_process';
 import type { Session, ToolResult } from '../kernel/types.js';
+import { nonInteractiveGitEnv, runProcess } from '../reliability/processSupervisor.js';
 import { oneLine, type ToolSpec } from './Tool.js';
 
-function git(
-  args: string[],
-  cwd: string,
-  signal?: AbortSignal,
-): Promise<{ code: number; out: string; aborted?: boolean }> {
-  return new Promise((resolve) => {
-    if (signal?.aborted) {
-      resolve({ code: 1, out: 'interrupted by user', aborted: true });
-      return;
-    }
+const GIT_POLICY = {
+  inactivityTimeoutMs: 15_000,
+  hardTimeoutMs: 60_000,
+  outputLimitBytes: 1024 * 1024,
+} as const;
 
-    const child = spawn('git', args, { cwd });
-    let out = '';
-    let settled = false;
-    const finish = (result: { code: number; out: string; aborted?: boolean }) => {
-      if (settled) return;
-      settled = true;
-      signal?.removeEventListener('abort', onAbort);
-      resolve(result);
-    };
-    const onAbort = () => {
-      child.kill('SIGKILL');
-      finish({ code: 1, out: 'interrupted by user', aborted: true });
-    };
-    signal?.addEventListener('abort', onAbort, { once: true });
-    child.stdout.on('data', (d) => (out += d.toString()));
-    child.stderr.on('data', (d) => (out += d.toString()));
-    child.on('error', (e) => finish({ code: 1, out: e.message }));
-    child.on('close', (code) => finish({ code: code ?? 1, out }));
+interface GitResult {
+  code: number;
+  out: string;
+  aborted?: boolean;
+  timedOut?: boolean;
+  truncated?: boolean;
+}
+
+async function git(args: readonly string[], cwd: string, signal?: AbortSignal): Promise<GitResult> {
+  const result = await runProcess({
+    program: 'git',
+    args,
+    cwd,
+    env: nonInteractiveGitEnv,
+    signal,
+    policy: GIT_POLICY,
   });
+  const out = `${result.stdout}${result.stderr ? `\n${result.stderr}` : ''}`;
+  return {
+    code: result.exitCode ?? 1,
+    out,
+    ...(result.terminalState === 'cancelled' ? { aborted: true } : {}),
+    ...(result.terminalState === 'timed_out' ? { timedOut: true } : {}),
+    ...(result.stdoutTruncated || result.stderrTruncated ? { truncated: true } : {}),
+  };
+}
+
+function failureSummary(result: GitResult, fallback: string): string {
+  if (result.aborted) return 'interrupted by user';
+  if (result.timedOut) return 'git command timed out';
+  return oneLine(result.out || fallback);
 }
 
 const git_status: ToolSpec = {
@@ -50,15 +56,11 @@ const git_status: ToolSpec = {
     ctx: Session,
     opts?: { signal?: AbortSignal },
   ): Promise<ToolResult> {
-    const { code, out, aborted } = await git(
-      ['status', '--short', '--branch'],
-      ctx.cwd,
-      opts?.signal,
-    );
+    const result = await git(['status', '--short', '--branch'], ctx.cwd, opts?.signal);
     return {
-      ok: code === 0,
-      summary: oneLine(out || 'clean'),
-      raw: aborted ? { aborted: true } : out,
+      ok: result.code === 0 && !result.aborted && !result.timedOut,
+      summary: result.code === 0 ? oneLine(result.out || 'clean') : failureSummary(result, 'git status failed'),
+      raw: result,
     };
   },
 };
@@ -76,13 +78,15 @@ const git_diff: ToolSpec = {
     ctx: Session,
     opts?: { signal?: AbortSignal },
   ): Promise<ToolResult> {
-    const a = ['diff'];
-    if (args.staged) a.push('--staged');
-    const { code, out, aborted } = await git(a, ctx.cwd, opts?.signal);
+    const command = ['diff'];
+    if (args.staged) command.push('--staged');
+    const result = await git(command, ctx.cwd, opts?.signal);
     return {
-      ok: code === 0,
-      summary: aborted ? 'interrupted by user' : oneLine(`${out.split('\n').length} diff lines`),
-      raw: aborted ? { aborted: true } : out,
+      ok: result.code === 0 && !result.aborted && !result.timedOut,
+      summary: result.code === 0
+        ? oneLine(`${result.out.split('\n').length} diff lines`)
+        : failureSummary(result, 'git diff failed'),
+      raw: result,
     };
   },
 };
@@ -102,12 +106,14 @@ const git_commit: ToolSpec = {
     opts?: { signal?: AbortSignal },
   ): Promise<ToolResult> {
     const add = await git(['add', '-A'], ctx.cwd, opts?.signal);
-    if (add.aborted) return { ok: false, summary: 'interrupted by user', raw: { aborted: true } };
-    const { code, out, aborted } = await git(['commit', '-m', args.message], ctx.cwd, opts?.signal);
+    if (add.code !== 0 || add.aborted || add.timedOut) {
+      return { ok: false, summary: failureSummary(add, 'git add failed'), raw: add };
+    }
+    const commit = await git(['commit', '-m', args.message], ctx.cwd, opts?.signal);
     return {
-      ok: code === 0,
-      summary: aborted ? 'interrupted by user' : oneLine(out),
-      raw: aborted ? { aborted: true } : out,
+      ok: commit.code === 0 && !commit.aborted && !commit.timedOut,
+      summary: failureSummary(commit, 'git commit failed'),
+      raw: commit,
     };
   },
 };

@@ -63,6 +63,28 @@ export interface FileContents {
   readOnly?: boolean;
 }
 
+export interface FileMetadata {
+  path: string;
+  name: string;
+  size: number;
+  modifiedAt: number;
+  language: string;
+  contentKind: 'text' | 'binary';
+  mode: 'editable' | 'large-readonly' | 'metadata-only' | 'binary';
+}
+
+export interface FileChunk {
+  offset: number;
+  nextOffset: number;
+  content: string;
+  eof: boolean;
+}
+
+export interface FileSearchPage {
+  matches: Array<{ offset: number; preview: string }>;
+  nextCursor?: number;
+}
+
 export interface TaskArtifact {
   id: string;
   title: string;

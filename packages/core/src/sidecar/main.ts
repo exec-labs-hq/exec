@@ -539,7 +539,11 @@ async function boot(): Promise<Runtime> {
     });
     try {
       await client.start();
-      await client.indexWorkspace(cfg.cwd, cfg.cwd).catch(() => 0);
+      try {
+        await client.indexWorkspace(cfg.cwd, cfg.cwd);
+      } catch (error) {
+        diag(`memory code index unavailable (${errorMessage(error)}) — memory notes remain available`);
+      }
       memory = client;
       voxm = client;
     } catch (err: any) {

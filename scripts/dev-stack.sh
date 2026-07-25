@@ -7,6 +7,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ENV_FILE="$ROOT/.env"
 API_DIR="$ROOT/services/api"
 DESKTOP_DIR="$ROOT/apps/desktop"
+BOUNDED=(node "$ROOT/scripts/run-bounded.mjs")
 MODE="${1:-dev}"
 
 if [[ ! -f "$ENV_FILE" ]]; then
@@ -45,6 +46,7 @@ fi
 export VOX_APP_AUTH_CALLBACK_URL="http://127.0.0.1:47821/auth/complete"
 
 command -v go >/dev/null || { echo "Go is required." >&2; exit 127; }
+command -v node >/dev/null || { echo "Node.js is required." >&2; exit 127; }
 command -v curl >/dev/null || { echo "curl is required." >&2; exit 127; }
 
 API_BIN="$(mktemp "${TMPDIR:-/tmp}/vox-api.XXXXXX")"
@@ -53,7 +55,12 @@ cleanup() {
   local status=$?
   trap - EXIT INT TERM
   if [[ -n "$API_PID" ]] && kill -0 "$API_PID" 2>/dev/null; then
-    kill "$API_PID" 2>/dev/null || true
+    kill -TERM "$API_PID" 2>/dev/null || true
+    for _ in $(seq 1 20); do
+      kill -0 "$API_PID" 2>/dev/null || break
+      sleep 0.1
+    done
+    if kill -0 "$API_PID" 2>/dev/null; then kill -KILL "$API_PID" 2>/dev/null || true; fi
     wait "$API_PID" 2>/dev/null || true
   fi
   rm -f "$API_BIN"
@@ -62,20 +69,20 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 echo "[dev] applying API migrations"
-(cd "$API_DIR" && go run ./cmd/migrate up)
+(cd "$API_DIR" && "${BOUNDED[@]}" --timeout-ms 120000 -- go run ./cmd/migrate up)
 
 echo "[dev] building API"
-(cd "$API_DIR" && go build -o "$API_BIN" ./cmd/api)
+(cd "$API_DIR" && "${BOUNDED[@]}" --timeout-ms 180000 -- go build -o "$API_BIN" ./cmd/api)
 
 READY_URL="${VOX_PUBLIC_URL%/}/health"
-if curl --fail --silent "$READY_URL" >/dev/null 2>&1; then
+if curl --connect-timeout 1 --max-time 2 --fail --silent "$READY_URL" >/dev/null 2>&1; then
   echo "[dev] another API is already responding at $VOX_PUBLIC_URL" >&2
   echo "[dev] stop the previous process before running make dev (inspect with: lsof -nP -iTCP:8080 -sTCP:LISTEN)" >&2
   exit 1
 fi
 
 echo "[dev] starting API at $VOX_PUBLIC_URL"
-"$API_BIN" &
+"${BOUNDED[@]}" --timeout-ms 0 -- "$API_BIN" &
 API_PID=$!
 # Catch immediate bind/config failures before a stale listener can satisfy the
 # HTTP readiness probe.
@@ -93,7 +100,7 @@ for _ in $(seq 1 80); do
     echo "[dev] API exited before becoming ready" >&2
     exit 1
   fi
-  if curl --fail --silent --show-error "$READY_URL" >/dev/null 2>&1; then
+  if curl --connect-timeout 1 --max-time 2 --fail --silent --show-error "$READY_URL" >/dev/null 2>&1; then
     # Confirm the response came from the child we just launched, not a process
     # that won the port after our preflight check.
     if kill -0 "$API_PID" 2>/dev/null; then

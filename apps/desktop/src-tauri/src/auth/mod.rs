@@ -164,7 +164,15 @@ impl AuthService {
                     .ok_or_else(|| "token_too_short".into())
             }
             Err(e) if e == "invalid_refresh_token" || e == "session_absolute_expired" => {
-                let _ = self.store.delete();
+                if self.store.delete().is_err() {
+                    self.publish(AuthView {
+                        phase: AuthPhase::Error,
+                        reason: "keychain_unavailable".into(),
+                        user: None,
+                        message: Some("Vox could not clear the expired sign-in. Open Keychain Access and try again.".into()),
+                    });
+                    return Err("credential_store_unavailable".into());
+                }
                 self.signed_out(&e);
                 Err(e)
             }
@@ -196,7 +204,9 @@ impl AuthService {
             .timestamp();
         if let Err(error) = self.store.set(&p.refresh_token) {
             self.api.logout(&p.access_token).await;
-            let _ = self.store.delete();
+            if let Err(cleanup_error) = self.store.delete() {
+                eprintln!("[auth] failed to remove unusable refresh credential: {cleanup_error}");
+            }
             return Err(error);
         }
         let generation = self
@@ -253,13 +263,14 @@ impl AuthService {
         });
         Ok(user)
     }
-    pub async fn logout(&self) {
+    pub async fn logout(&self) -> Result<(), String> {
         let access = { self.access.read().unwrap().clone() };
         if let Some(a) = access {
             self.api.logout(&a.token).await
         };
-        let _ = self.store.delete();
-        self.signed_out("manual")
+        self.store.delete()?;
+        self.signed_out("manual");
+        Ok(())
     }
     fn signed_out(&self, reason: &str) {
         *self.access.write().unwrap() = None;
@@ -291,9 +302,13 @@ pub fn load_or_create_device_id(app: &AppHandle) -> String {
         }
         let value = uuid::Uuid::new_v4().to_string();
         if let Some(parent) = path.parent() {
-            let _ = std::fs::create_dir_all(parent);
+            if let Err(error) = std::fs::create_dir_all(parent) {
+                eprintln!("[auth] device id directory is unavailable: {error}");
+            }
         }
-        let _ = std::fs::write(path, &value);
+        if let Err(error) = std::fs::write(path, &value) {
+            eprintln!("[auth] device id is ephemeral because persistence failed: {error}");
+        }
         return value;
     }
     uuid::Uuid::new_v4().to_string()
@@ -360,8 +375,7 @@ pub fn start_google_auth(service: tauri::State<'_, Arc<AuthService>>) -> Result<
 }
 #[tauri::command]
 pub async fn logout(service: tauri::State<'_, Arc<AuthService>>) -> Result<(), String> {
-    service.logout().await;
-    Ok(())
+    service.logout().await
 }
 #[tauri::command]
 pub async fn fetch_me(service: tauri::State<'_, Arc<AuthService>>) -> Result<PublicUser, String> {

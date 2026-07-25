@@ -270,7 +270,7 @@ export class VoxSession implements SessionClient {
     const epoch = this.activeEpoch + 1;
     void this.kernel.context.memory
       .prefetch({ partial, epoch, scope: this.kernel.context.memoryScope })
-      .catch(() => {});
+      .catch(() => undefined);
   }
 
   /**

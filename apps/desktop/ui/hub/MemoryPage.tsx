@@ -30,6 +30,7 @@ import {
   memoryPin,
   memorySearch,
   memoryUpdate,
+  restartCoreService,
 } from '../shared/ipc.js';
 import type { MemoryApiStatus, MemoryHit, MemoryStatsPayload } from '../shared/events.js';
 import {
@@ -558,7 +559,7 @@ export function MemoryPage(): React.JSX.Element {
             value={createText}
             onChange={setCreateText}
             onEnter={() => void handleCreate()}
-            placeholder="Add a fact for Vox to remember..."
+            placeholder="Add a fact for Exec to remember..."
             width="100%"
           />
           <div className="flex justify-end">
@@ -575,9 +576,10 @@ export function MemoryPage(): React.JSX.Element {
       {status === 'error' && (
         <Banner
           status="error"
-          title="Local memory unavailable"
-          description="Memory management is separate from agent prompts, but voxm did not answer this request."
+          title="Memory is unavailable"
+          description="Exec couldn’t load saved context. Try again."
           container="section"
+          endContent={<Button label="Try again" size="sm" variant="secondary" clickAction={restartCoreService} />}
         />
       )}
 

@@ -171,6 +171,19 @@ export function installHubDevControls(): void {
   bar.appendChild(button('page: settings', () => devEmit('hub:navigate', { page: 'settings' })));
   bar.appendChild(button('page: live', () => devEmit('hub:navigate', { page: 'live' })));
 
+  const sepHealth = document.createElement('span');
+  sepHealth.style.cssText = 'width:1px;height:20px;background:#3a3a44;margin:0 2px;';
+  bar.appendChild(sepHealth);
+  bar.appendChild(button('service: down', () => devEmit('service:health', {
+    service: 'core', state: 'unavailable', message: 'Exec needs to restart.', retryable: true,
+  })));
+  bar.appendChild(button('service: recovering', () => devEmit('service:health', {
+    service: 'core', state: 'recovering', message: 'Exec is recovering.', retryable: false,
+  })));
+  bar.appendChild(button('service: ready', () => devEmit('service:health', {
+    service: 'core', state: 'healthy', message: 'Exec is ready.', retryable: false,
+  })));
+
   document.body.appendChild(bar);
 
   seedHub();

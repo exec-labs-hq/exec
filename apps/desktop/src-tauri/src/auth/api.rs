@@ -38,7 +38,12 @@ impl ApiClient {
     pub fn new(base: String) -> Self {
         Self {
             base: base.trim_end_matches('/').into(),
-            http: reqwest::Client::new(),
+            http: reqwest::Client::builder()
+                .connect_timeout(std::time::Duration::from_secs(5))
+                .timeout(std::time::Duration::from_secs(15))
+                .pool_idle_timeout(std::time::Duration::from_secs(60))
+                .build()
+                .expect("valid bounded auth HTTP client configuration"),
         }
     }
     pub fn google_start_url(&self) -> String {

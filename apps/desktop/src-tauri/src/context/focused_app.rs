@@ -188,17 +188,48 @@ fn query_frontmost() -> Result<Option<FocusedApp>, String> {
     return bid & linefeed & t
 end tell"#;
 
-    let out = std::process::Command::new("osascript")
+    use std::io::Read;
+    use std::os::unix::process::CommandExt;
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+
+    let mut command = std::process::Command::new("osascript");
+    command
         .arg("-e")
         .arg(SCRIPT)
-        .output()
-        .map_err(|e| format!("failed to run osascript: {e}"))?;
-
-    if !out.status.success() {
-        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0);
+    let mut child = command
+        .spawn()
+        .map_err(|_| "failed to start the focused-app query".to_string())?;
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
+            Ok(None) => {
+                let id = child.id();
+                unsafe { libc::kill(-(id as i32), libc::SIGKILL) };
+                let _ = child.wait();
+                return Err("focused-app query timed out".into());
+            }
+            Err(_) => return Err("focused-app query could not be monitored".into()),
+        }
+    };
+    let mut stdout = Vec::new();
+    let mut stderr = Vec::new();
+    if let Some(mut pipe) = child.stdout.take() {
+        let _ = pipe.read_to_end(&mut stdout);
+    }
+    if let Some(mut pipe) = child.stderr.take() {
+        let _ = pipe.read_to_end(&mut stderr);
+    }
+    if !status.success() {
+        return Err(String::from_utf8_lossy(&stderr).trim().to_string());
     }
 
-    let text = String::from_utf8_lossy(&out.stdout);
+    let text = String::from_utf8_lossy(&stdout);
     let mut lines = text.lines();
     let bundle_id = lines.next().unwrap_or("").trim().to_string();
     let window_title = lines.next().unwrap_or("").trim().to_string();

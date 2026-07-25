@@ -44,9 +44,11 @@ func (h *STT) Stream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer client.CloseNow()
-	ctx, cancel := context.WithCancel(r.Context())
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Minute)
 	defer cancel()
-	kind, data, err := client.Read(ctx)
+	startCtx, cancelStart := context.WithTimeout(ctx, 10*time.Second)
+	kind, data, err := client.Read(startCtx)
+	cancelStart()
 	if err != nil || kind != websocket.MessageText {
 		client.Close(websocket.StatusPolicyViolation, "start frame required")
 		return
@@ -71,7 +73,9 @@ func (h *STT) Stream(w http.ResponseWriter, r *http.Request) {
 		h.bufferedBifrost(ctx, client, principal.UserID, principal.SessionID, requestID, start)
 		return
 	}
-	upstream, err := h.Deepgram.Open(ctx, start.Model, start.Language, start.Diarization, start.Redaction, start.Keyterms)
+	openCtx, cancelOpen := context.WithTimeout(ctx, 10*time.Second)
+	upstream, err := h.Deepgram.Open(openCtx, start.Model, start.Language, start.Diarization, start.Redaction, start.Keyterms)
+	cancelOpen()
 	if err != nil {
 		writeWSJSON(ctx, client, map[string]any{"type": "error", "error": map[string]string{"code": "provider_unavailable", "message": "Transcription provider is unavailable."}})
 		client.Close(websocket.StatusInternalError, "provider unavailable")
@@ -100,7 +104,9 @@ func (h *STT) Stream(w http.ResponseWriter, r *http.Request) {
 	results := make(chan error, 2)
 	go func() {
 		for {
-			typ, p, e := client.Read(ctx)
+			readCtx, cancelRead := context.WithTimeout(ctx, 30*time.Second)
+			typ, p, e := client.Read(readCtx)
+			cancelRead()
 			if e != nil {
 				results <- e
 				return
@@ -133,7 +139,9 @@ func (h *STT) Stream(w http.ResponseWriter, r *http.Request) {
 	}()
 	go func() {
 		for {
-			_, p, e := upstream.Read(ctx)
+			readCtx, cancelRead := context.WithTimeout(ctx, 30*time.Second)
+			_, p, e := upstream.Read(readCtx)
+			cancelRead()
 			if e != nil {
 				results <- e
 				return
@@ -181,7 +189,9 @@ func (h *STT) bufferedBifrost(ctx context.Context, client *websocket.Conn, userI
 	const maxAudio = 32 << 20
 	pcm := make([]byte, 0, 256<<10)
 	for {
-		typ, p, err := client.Read(ctx)
+		readCtx, cancelRead := context.WithTimeout(ctx, 30*time.Second)
+		typ, p, err := client.Read(readCtx)
+		cancelRead()
 		if err != nil {
 			record.Status = "canceled"
 			record.ErrorCode = "canceled"

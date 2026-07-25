@@ -116,6 +116,8 @@ export interface EngineMetrics {
   input_overruns?: number;
   /** Speaker samples zero-filled because playback data arrived late. */
   output_underruns?: number;
+  /** Messages dropped because bounded engine stdout queues were saturated. */
+  outbound_drops?: number;
 }
 
 /** Every JSON control message the engine may send the core. */
@@ -285,6 +287,7 @@ export function parseEngineControl(value: unknown): EngineToCoreControl | null {
         'ring_ms',
         'input_overruns',
         'output_underruns',
+        'outbound_drops',
       ] as const) {
         if (typeof v[key] === 'number') metrics[key] = v[key];
       }

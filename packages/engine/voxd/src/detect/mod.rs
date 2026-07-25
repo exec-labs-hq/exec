@@ -26,13 +26,14 @@ pub mod features;
 pub mod silero;
 pub mod smart_turn;
 
+use crate::daemon::Outbox;
 use crate::protocol::{
     encode_control_out, encode_mic_frame, ConfigPatch, ControlOut, EchoMetrics, EventKind,
 };
 use silero::{SileroVad, VadTransition};
 use smart_turn::{SmartTurn, SmartTurnModel, TurnEnd};
 use std::collections::VecDeque;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::Duration;
 
 // --- configuration -------------------------------------------------------------
@@ -404,7 +405,7 @@ impl Detector {
 pub fn run_detector(
     frame_rx: Receiver<CaptureFrame>,
     cfg_rx: Receiver<ConfigPatch>,
-    out_tx: Sender<Vec<u8>>,
+    out_tx: Outbox,
 ) {
     let mut outs: Vec<DetectOut> = Vec::new();
     let mut detector = Detector::new(DetectConfig::default(), &mut outs);
@@ -434,7 +435,7 @@ pub fn run_detector(
 }
 
 /// Encode and send every queued output; false when the writer is gone.
-fn send_outs(out_tx: &Sender<Vec<u8>>, outs: &mut Vec<DetectOut>) -> bool {
+fn send_outs(out_tx: &Outbox, outs: &mut Vec<DetectOut>) -> bool {
     for out in outs.drain(..) {
         let bytes = match out {
             DetectOut::Frame(pcm) => encode_mic_frame(&pcm),

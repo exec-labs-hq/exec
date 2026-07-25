@@ -105,7 +105,7 @@ export class MeetingAssistController {
       this.lastPrefetchText = rolling;
       void this.memory
         .prefetch({ partial: rolling, epoch: this.epoch, scope: this.scope })
-        .catch(() => {});
+        .catch(() => undefined);
     }
   }
 

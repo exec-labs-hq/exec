@@ -13,9 +13,14 @@ import { approve } from './ipc.js';
 /** Render one gate; key by gate id so a new request resets answered state. */
 export function ApprovalGate({ gate }: { gate: ApprovalNeededPayload }): JSX.Element {
   const [answered, setAnswered] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const answer = (allow: boolean): void => {
     setAnswered(true);
-    void approve(gate.id, allow);
+    setError(null);
+    void approve(gate.id, allow).catch((reason: unknown) => {
+      setAnswered(false);
+      setError(reason instanceof Error ? reason.message : 'The response could not be sent.');
+    });
   };
 
   return (
@@ -31,6 +36,7 @@ export function ApprovalGate({ gate }: { gate: ApprovalNeededPayload }): JSX.Ele
       <Text type="body" maxLines={1} className="min-w-0 flex-1">
         {gate.description}
       </Text>
+      {error && <Text type="body" role="alert" className="text-danger">{error}</Text>}
       <HStack gap={1.5} align="center">
         <Button label="Deny" variant="ghost" size="sm" isDisabled={answered} onClick={() => answer(false)} />
         <Button label="Allow" variant="primary" size="sm" isDisabled={answered} onClick={() => answer(true)} />

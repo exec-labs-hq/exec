@@ -298,6 +298,9 @@ impl Store {
 
     fn from_connection(connection: Connection) -> Result<Self, String> {
         connection
+            .busy_timeout(std::time::Duration::from_secs(5))
+            .map_err(db_error)?;
+        connection
             .pragma_update(None, "foreign_keys", "ON")
             .map_err(db_error)?;
         connection
@@ -943,49 +946,113 @@ fn db_error(error: rusqlite::Error) -> String {
     format!("workspace database error: {error}")
 }
 
+async fn run_store_command<T, F>(work: F) -> Result<T, crate::reliability::ServiceError>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+{
+    let task = tauri::async_runtime::spawn_blocking(work);
+    tokio::time::timeout(std::time::Duration::from_secs(10), task)
+        .await
+        .map_err(|_| {
+            crate::reliability::ServiceError::new(
+                "timed_out",
+                "The local project database did not respond in time.",
+                true,
+            )
+        })?
+        .map_err(|_| crate::reliability::ServiceError::internal())?
+        .map_err(|_| {
+            crate::reliability::ServiceError::new(
+                "unavailable",
+                "The local project database is unavailable.",
+                true,
+            )
+        })
+}
+
 #[tauri::command]
-pub fn load_workspace(
+pub async fn load_workspace(
     store: tauri::State<'_, std::sync::Arc<Store>>,
     auth: tauri::State<'_, std::sync::Arc<crate::auth::AuthService>>,
-) -> Result<WorkspaceStore, String> {
-    let user_id = current_user_id(&auth)?;
-    store.load_workspace(&user_id)
+) -> Result<WorkspaceStore, crate::reliability::ServiceError> {
+    let user_id = current_user_id(&auth).map_err(|_| {
+        crate::reliability::ServiceError::new(
+            "authentication_required",
+            "Sign in to load projects.",
+            false,
+        )
+    })?;
+    let store = store.inner().clone();
+    run_store_command(move || store.load_workspace(&user_id)).await
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub fn list_conversations(
+pub async fn list_conversations(
     store: tauri::State<'_, std::sync::Arc<Store>>,
     auth: tauri::State<'_, std::sync::Arc<crate::auth::AuthService>>,
     thread_id: String,
-) -> Result<Vec<Conversation>, String> {
-    store.list_conversations(&current_user_id(&auth)?, &thread_id)
+) -> Result<Vec<Conversation>, crate::reliability::ServiceError> {
+    let user_id = current_user_id(&auth).map_err(|_| {
+        crate::reliability::ServiceError::new(
+            "authentication_required",
+            "Sign in to load conversations.",
+            false,
+        )
+    })?;
+    let store = store.inner().clone();
+    run_store_command(move || store.list_conversations(&user_id, &thread_id)).await
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub fn load_conversation(
+pub async fn load_conversation(
     store: tauri::State<'_, std::sync::Arc<Store>>,
     auth: tauri::State<'_, std::sync::Arc<crate::auth::AuthService>>,
     conversation_id: String,
-) -> Result<Option<ConversationHistory>, String> {
-    store.load_conversation(&current_user_id(&auth)?, &conversation_id)
+) -> Result<Option<ConversationHistory>, crate::reliability::ServiceError> {
+    let user_id = current_user_id(&auth).map_err(|_| {
+        crate::reliability::ServiceError::new(
+            "authentication_required",
+            "Sign in to load conversations.",
+            false,
+        )
+    })?;
+    let store = store.inner().clone();
+    run_store_command(move || store.load_conversation(&user_id, &conversation_id)).await
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub fn delete_project(
+pub async fn delete_project(
     store: tauri::State<'_, std::sync::Arc<Store>>,
     auth: tauri::State<'_, std::sync::Arc<crate::auth::AuthService>>,
     project_id: String,
-) -> Result<(), String> {
-    store.soft_delete_project(&current_user_id(&auth)?, &project_id)
+) -> Result<(), crate::reliability::ServiceError> {
+    let user_id = current_user_id(&auth).map_err(|_| {
+        crate::reliability::ServiceError::new(
+            "authentication_required",
+            "Sign in to manage projects.",
+            false,
+        )
+    })?;
+    let store = store.inner().clone();
+    run_store_command(move || store.soft_delete_project(&user_id, &project_id)).await
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub fn delete_conversation(
+pub async fn delete_conversation(
     store: tauri::State<'_, std::sync::Arc<Store>>,
     auth: tauri::State<'_, std::sync::Arc<crate::auth::AuthService>>,
     conversation_id: String,
-) -> Result<(), String> {
-    store.soft_delete_conversation(&current_user_id(&auth)?, &conversation_id)
+) -> Result<(), crate::reliability::ServiceError> {
+    let user_id = current_user_id(&auth).map_err(|_| {
+        crate::reliability::ServiceError::new(
+            "authentication_required",
+            "Sign in to manage conversations.",
+            false,
+        )
+    })?;
+    let store = store.inner().clone();
+    run_store_command(move || store.soft_delete_conversation(&user_id, &conversation_id)).await
 }
 
 fn current_user_id(auth: &crate::auth::AuthService) -> Result<String, String> {

@@ -21,7 +21,7 @@ export interface MergeOutcome {
   branch: string;
   summary: string;
   conflictHandled: boolean;
-  userActionRequired: false;
+  userActionRequired: boolean;
   verification?: 'passed' | 'failed' | 'skipped';
 }
 
@@ -86,27 +86,39 @@ export class MergeCoordinator {
       };
     } catch {
       conflictHandled = true;
-      await this.abortMerge(input.session.repoRoot);
-      await this.cleanup(input);
+      const mergeAborted = await this.abortMerge(input.session.repoRoot);
+      const workspaceCleaned = await this.cleanup(input);
+      const cleanupFailed = !mergeAborted || !workspaceCleaned;
       return {
         state: 'discarded',
         workerId: input.worker.workerId,
         branch: input.worker.branch,
-        summary: 'Worker changes conflicted; Vox discarded them for an internal retry.',
+        summary: cleanupFailed
+          ? 'Worker changes conflicted and cleanup was incomplete. Review the worktree before retrying.'
+          : 'Worker changes conflicted; Vox discarded them for an internal retry.',
         conflictHandled,
-        userActionRequired: false,
+        userActionRequired: cleanupFailed,
         verification: 'skipped',
       };
     }
   }
 
-  private async abortMerge(repoRoot: string): Promise<void> {
-    await this.opts.git.run(repoRoot, ['merge', '--abort']).catch(() => {});
+  private async abortMerge(repoRoot: string): Promise<boolean> {
+    try {
+      await this.opts.git.run(repoRoot, ['merge', '--abort']);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
-  private async cleanup(input: MergeInput): Promise<void> {
-    await this.opts
-      .cleanupWorkerWorkspace?.(input.session.repoRoot, input.worker.workerId)
-      .catch(() => {});
+  private async cleanup(input: MergeInput): Promise<boolean> {
+    if (!this.opts.cleanupWorkerWorkspace) return true;
+    try {
+      await this.opts.cleanupWorkerWorkspace(input.session.repoRoot, input.worker.workerId);
+      return true;
+    } catch {
+      return false;
+    }
   }
 }

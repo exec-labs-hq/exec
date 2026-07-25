@@ -1,80 +1,73 @@
 /**
  * bash tool: run a shell command in the session cwd. Marked `irreversible`
- * by default risk — ApprovalPolicyHook applies finer-grained allowlist checks
- * (delete/push/install/…) on top.
+ * by default risk — ApprovalPolicyHook applies finer-grained allowlist checks.
  */
 
-import { spawn } from 'node:child_process';
 import type { Session, ToolResult } from '../kernel/types.js';
+import { runProcess } from '../reliability/processSupervisor.js';
 import { oneLine, type ToolSpec } from './Tool.js';
 
 const DEFAULT_TIMEOUT_MS = 120_000;
+const MAX_TIMEOUT_MS = 10 * 60_000;
+const INACTIVITY_TIMEOUT_MS = 30_000;
+const OUTPUT_LIMIT_BYTES = 1024 * 1024;
 
-function run(
+function boundedTimeout(value: number | undefined): number {
+  if (value === undefined) return DEFAULT_TIMEOUT_MS;
+  if (!Number.isFinite(value)) return DEFAULT_TIMEOUT_MS;
+  return Math.max(1_000, Math.min(Math.floor(value), MAX_TIMEOUT_MS));
+}
+
+async function run(
   cmd: string,
   cwd: string,
   timeoutMs: number,
   signal?: AbortSignal,
 ): Promise<ToolResult> {
-  return new Promise((resolve) => {
-    if (signal?.aborted) {
-      resolve({ ok: false, summary: 'interrupted by user', raw: { aborted: true } });
-      return;
-    }
-
-    const child = spawn('bash', ['-lc', cmd], { cwd });
-    let out = '';
-    let err = '';
-    let settled = false;
-    const finish = (result: ToolResult) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      signal?.removeEventListener('abort', onAbort);
-      resolve(result);
-    };
-    const onAbort = () => {
-      child.kill('SIGKILL');
-      finish({
-        ok: false,
-        summary: 'interrupted by user',
-        raw: { code: null, stdout: out, stderr: err, aborted: true },
-      });
-    };
-    const timer = setTimeout(() => {
-      child.kill('SIGKILL');
-      finish({
-        ok: false,
-        summary: 'timed out',
-        raw: { code: null, stdout: out, stderr: err, timedOut: true },
-      });
-    }, timeoutMs);
-    signal?.addEventListener('abort', onAbort, { once: true });
-    child.stdout.on('data', (d) => (out += d.toString()));
-    child.stderr.on('data', (d) => (err += d.toString()));
-    child.on('error', (e) => {
-      finish({ ok: false, summary: `spawn failed: ${e.message}` });
-    });
-    child.on('close', (code) => {
-      const body = (out + (err ? `\n${err}` : '')).trim();
-      finish({
-        ok: code === 0,
-        summary: oneLine(body || `exit ${code}`),
-        raw: { code, stdout: out, stderr: err },
-      });
-    });
+  const result = await runProcess({
+    program: 'bash',
+    args: ['-lc', cmd],
+    cwd,
+    signal,
+    policy: {
+      inactivityTimeoutMs: Math.min(INACTIVITY_TIMEOUT_MS, timeoutMs),
+      hardTimeoutMs: timeoutMs,
+      outputLimitBytes: OUTPUT_LIMIT_BYTES,
+    },
   });
+  const body = `${result.stdout}${result.stderr ? `\n${result.stderr}` : ''}`.trim();
+  const raw = {
+    code: result.exitCode,
+    stdout: result.stdout,
+    stderr: result.stderr,
+    stdoutTruncated: result.stdoutTruncated,
+    stderrTruncated: result.stderrTruncated,
+    terminalState: result.terminalState,
+    ...(result.terminalState === 'cancelled' ? { aborted: true } : {}),
+    ...(result.terminalState === 'timed_out' ? { timedOut: true, timedOutBy: result.timedOutBy } : {}),
+  };
+  if (result.terminalState === 'cancelled') {
+    return { ok: false, summary: 'interrupted by user', raw };
+  }
+  if (result.terminalState === 'timed_out') {
+    return { ok: false, summary: result.timedOutBy === 'inactivity' ? 'stopped after no progress' : 'timed out', raw };
+  }
+  return {
+    ok: result.terminalState === 'succeeded',
+    summary: oneLine(body || `exit ${result.exitCode}`),
+    raw,
+  };
 }
 
 const bash: ToolSpec = {
   name: 'bash',
-  description: 'Run a shell command (bash) in the project root and capture output.',
+  description: 'Run a shell command (bash) in the project root and capture bounded output.',
   risk: 'irreversible',
   schema: {
     type: 'object',
     properties: {
       command: { type: 'string', description: 'the shell command' },
-      timeout_ms: { type: 'number', description: `default ${DEFAULT_TIMEOUT_MS}` },
+      timeout_ms: { type: 'number', description: `hard timeout; default ${DEFAULT_TIMEOUT_MS}` },
     },
     required: ['command'],
   },
@@ -83,7 +76,7 @@ const bash: ToolSpec = {
     ctx: Session,
     opts?: { signal?: AbortSignal },
   ): Promise<ToolResult> {
-    return run(args.command, ctx.cwd, args.timeout_ms ?? DEFAULT_TIMEOUT_MS, opts?.signal);
+    return run(args.command, ctx.cwd, boundedTimeout(args.timeout_ms), opts?.signal);
   },
 };
 

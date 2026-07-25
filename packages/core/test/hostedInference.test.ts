@@ -99,6 +99,27 @@ test('hosted completion cancellation aborts the Vox API request', async () => {
   }
 });
 
+test('hosted completion first-event deadline aborts a silent stream', async () => {
+  const { server, baseURL } = await listen((_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.flushHeaders();
+  });
+  try {
+    const client = new HostedInferenceClient({
+      baseURL, tokens, connectTimeoutMs: 100, firstEventTimeoutMs: 20, idleTimeoutMs: 20,
+    });
+    await assert.rejects(async () => {
+      for await (const event of client.completion('openai', {
+        model: 'test', system: '', messages: [], tools: [],
+      })) void event;
+    }, /first event timed out/);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+    await once(server, 'close');
+  }
+});
+
 test('hosted completion exposes only stable upstream error codes', async () => {
   const { server, baseURL } = await listen((_req, res) => {
     res.writeHead(422, { 'content-type': 'application/json' });
@@ -162,6 +183,27 @@ test('hosted STT sends auth, start metadata, PCM, and yields transcripts', async
     wss.close();
     server.close();
     await Promise.all([once(wss, 'close'), once(server, 'close')]);
+  }
+});
+
+test('hosted TTS first-audio deadline terminates a silent body', async () => {
+  const { server, baseURL } = await listen((_req, res) => {
+    res.writeHead(200, { 'content-type': 'audio/L16' });
+    res.flushHeaders();
+  });
+  try {
+    const client = new HostedInferenceClient({
+      baseURL, tokens, connectTimeoutMs: 100, firstEventTimeoutMs: 20,
+    });
+    await assert.rejects(async () => {
+      for await (const chunk of client.tts('hello', {
+        provider: 'cartesia', model: 'sonic', voice: 'v', format: 'pcm16k',
+      })) void chunk;
+    }, /first audio timed out/);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+    await once(server, 'close');
   }
 });
 

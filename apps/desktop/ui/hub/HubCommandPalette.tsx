@@ -18,9 +18,10 @@ interface Command {
 
 /** Curated, grouped destinations. `target` is what onNavigate receives. */
 const COMMANDS: readonly Command[] = [
-  { id: 'new', label: 'New session', target: 'live', auxiliaryData: { group: 'Actions' } },
+  { id: 'new', label: 'New work', target: 'new', auxiliaryData: { group: 'Actions' } },
   { id: 'search', label: 'Search', target: 'search', auxiliaryData: { group: 'Actions' } },
-  { id: 'workspaces', label: 'Workspaces', target: 'live', auxiliaryData: { group: 'Actions' } },
+  { id: 'kanban', label: 'Kanban', target: 'kanban', auxiliaryData: { group: 'Navigate' } },
+  { id: 'artifacts', label: 'Artifacts', target: 'artifacts', auxiliaryData: { group: 'Navigate' } },
   { id: 'memory', label: 'Memory', target: 'memory', auxiliaryData: { group: 'Navigate' } },
   { id: 'skills', label: 'Skills', target: 'skills', auxiliaryData: { group: 'Navigate' } },
   { id: 'profile', label: 'Profile', target: 'profile', auxiliaryData: { group: 'Navigate' } },

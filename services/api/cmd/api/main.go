@@ -34,7 +34,9 @@ func main() {
 		os.Exit(1)
 	}
 
-	dbHandles, err := db.Open(ctx, cfg.DatabaseURL)
+	dbCtx, cancelDB := context.WithTimeout(ctx, 10*time.Second)
+	dbHandles, err := db.Open(dbCtx, cfg.DatabaseURL)
+	cancelDB()
 	if err != nil {
 		logger.Error("database initialization failed", "error", err)
 		os.Exit(1)
@@ -44,7 +46,8 @@ func main() {
 	transport := &http.Transport{
 		Proxy: http.ProxyFromEnvironment, MaxIdleConns: 256, MaxIdleConnsPerHost: 64,
 		IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 5 * time.Second,
-		ExpectContinueTimeout: time.Second, ForceAttemptHTTP2: true,
+		ResponseHeaderTimeout: 10 * time.Second, ExpectContinueTimeout: time.Second,
+		ForceAttemptHTTP2: true,
 	}
 	bifrost, err := inference.NewClient(cfg.Inference.BifrostBaseURL, &http.Client{Transport: transport})
 	if err != nil {
@@ -60,7 +63,9 @@ func main() {
 	var httpDeps apihttp.Dependencies
 	var usageRecorder *inferrec.Recorder
 	if cfg.AuthConfigured() {
-		google, err := auth.NewGoogleClient(ctx, cfg.Auth.GoogleClientID, cfg.Auth.GoogleClientSecret, cfg.Auth.GoogleRedirectURL)
+		oidcCtx, cancelOIDC := context.WithTimeout(ctx, 10*time.Second)
+		google, err := auth.NewGoogleClient(oidcCtx, cfg.Auth.GoogleClientID, cfg.Auth.GoogleClientSecret, cfg.Auth.GoogleRedirectURL)
+		cancelOIDC()
 		if err != nil {
 			logger.Error("google oidc initialization failed", "error", err)
 			os.Exit(1)
@@ -94,6 +99,12 @@ func main() {
 		Addr:              cfg.Addr,
 		Handler:           apihttp.NewRouter(httpDeps),
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    1 << 20,
+		// Streaming routes own phase and idle deadlines; a global WriteTimeout
+		// would terminate healthy SSE/audio/WebSocket responses mid-stream.
+		WriteTimeout: 0,
 	}
 
 	errCh := make(chan error, 1)

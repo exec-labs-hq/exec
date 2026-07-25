@@ -13,7 +13,29 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use crate::cancel::CancelToken;
 use crate::protocol::CodeRefWire;
+
+/// Test-only fault-injection seam: slows the per-file walk so cancellation of a
+/// genuinely long index can be exercised deterministically end to end instead
+/// of racing a millisecond-scale walk. Unset in production, where the lookup
+/// happens once per build and costs nothing per file.
+const INDEX_STEP_DELAY_ENV: &str = "VOXM_TEST_INDEX_STEP_DELAY_MS";
+
+fn injected_step_delay() -> Option<std::time::Duration> {
+    std::env::var(INDEX_STEP_DELAY_ENV)
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|milliseconds| *milliseconds > 0)
+        .map(std::time::Duration::from_millis)
+}
+
+/// Result of a cancellable index build. Cancellation is a first-class outcome
+/// rather than an error: nothing failed, the user asked to stop.
+pub enum IndexOutcome {
+    Completed(CodeIndex),
+    Cancelled,
+}
 
 pub const MAX_REFS: usize = 20;
 pub const MAX_SNIPPET: usize = 240;
@@ -86,17 +108,30 @@ fn extract_symbol(line: &str) -> Option<(&'static str, String)> {
 }
 
 impl CodeIndex {
-    pub fn build(workspace_id: &str, root: &Path) -> Result<Self> {
+    /// Build an index, abandoning the walk promptly when `cancel` is raised.
+    ///
+    /// Returns [`IndexOutcome::Cancelled`] instead of a partial index: a
+    /// half-walked tree would silently answer later `code.search` calls with
+    /// missing files, which is worse than having no index for the workspace.
+    pub fn build_cancellable(
+        workspace_id: &str,
+        root: &Path,
+        cancel: &CancelToken,
+    ) -> Result<IndexOutcome> {
         let mut files = Vec::new();
         let mut symbols = Vec::new();
-        walk(root, root, &mut files, &mut symbols)?;
-        Ok(Self {
+        let step_delay = injected_step_delay();
+        walk(root, root, &mut files, &mut symbols, cancel, step_delay)?;
+        if cancel.is_cancelled() {
+            return Ok(IndexOutcome::Cancelled);
+        }
+        Ok(IndexOutcome::Completed(Self {
             workspace_id: workspace_id.to_string(),
             root: root.to_path_buf(),
             files,
             symbols,
             built_at: SystemTime::now(),
-        })
+        }))
     }
 
     /// Age of this index snapshot, in milliseconds — lets a caller decide the
@@ -231,8 +266,10 @@ fn walk(
     dir: &Path,
     files: &mut Vec<IndexedFile>,
     symbols: &mut Vec<Symbol>,
+    cancel: &CancelToken,
+    step_delay: Option<std::time::Duration>,
 ) -> Result<()> {
-    if files.len() >= MAX_FILES {
+    if files.len() >= MAX_FILES || cancel.is_cancelled() {
         return Ok(());
     }
     let entries = match fs::read_dir(dir) {
@@ -240,7 +277,9 @@ fn walk(
         Err(_) => return Ok(()),
     };
     for entry in entries.flatten() {
-        if files.len() >= MAX_FILES {
+        // Poll per directory entry: the largest unit of work between checks is
+        // one file read, which bounds cancellation latency to milliseconds.
+        if files.len() >= MAX_FILES || cancel.is_cancelled() {
             break;
         }
         let path = entry.path();
@@ -260,7 +299,7 @@ fn walk(
             Err(_) => continue,
         };
         if meta.is_dir() {
-            walk(root, &path, files, symbols)?;
+            walk(root, &path, files, symbols, cancel, step_delay)?;
             continue;
         }
         if !meta.is_file() || meta.len() > MAX_FILE_BYTES {
@@ -291,6 +330,9 @@ fn walk(
             mtime,
             lines,
         });
+        if let Some(delay) = step_delay {
+            std::thread::sleep(delay);
+        }
     }
     Ok(())
 }
@@ -301,6 +343,15 @@ mod tests {
     use std::fs;
     use tempfile::tempdir;
 
+    /// Builds with a token that is never cancelled, keeping index assertions
+    /// focused on indexing rather than cancellation plumbing.
+    fn build_for_test(workspace_id: &str, root: &Path) -> CodeIndex {
+        match CodeIndex::build_cancellable(workspace_id, root, &CancelToken::never()).unwrap() {
+            IndexOutcome::Completed(index) => index,
+            IndexOutcome::Cancelled => panic!("a never-cancelled token reported cancellation"),
+        }
+    }
+
     #[test]
     fn indexes_path_text_and_symbol_hits() {
         let dir = tempdir().unwrap();
@@ -310,7 +361,7 @@ mod tests {
             "export function transcribeOnce() {\n  // owns handsfree capture\n}\n",
         )
         .unwrap();
-        let index = CodeIndex::build("ws1", dir.path()).unwrap();
+        let index = build_for_test("ws1", dir.path());
         assert_eq!(index.file_count(), 1);
 
         let by_path = index.search("dialogue", "path", None);
@@ -336,7 +387,7 @@ mod tests {
             )
             .unwrap();
         }
-        let index = CodeIndex::build("ws1", dir.path()).unwrap();
+        let index = build_for_test("ws1", dir.path());
         let hits = index.search("vox", "hybrid", Some(100));
         assert_eq!(hits.len(), MAX_REFS);
     }
@@ -346,7 +397,7 @@ mod tests {
         let dir = tempdir().unwrap();
         let file = dir.path().join("a.ts");
         fs::write(&file, "function old() {}\n").unwrap();
-        let index = CodeIndex::build("ws1", dir.path()).unwrap();
+        let index = build_for_test("ws1", dir.path());
         // Force a later mtime deterministically.
         std::thread::sleep(std::time::Duration::from_millis(10));
         fs::write(&file, "function old() {}\nfunction added() {}\n").unwrap();
@@ -355,5 +406,24 @@ mod tests {
         assert!(filetime > SystemTime::UNIX_EPOCH);
         let hits = index.search("old", "symbol", None);
         assert_eq!(hits[0].index_freshness, "stale");
+    }
+
+    #[test]
+    fn cancelled_build_abandons_the_walk_instead_of_returning_partial_results() {
+        let dir = tempdir().unwrap();
+        for i in 0..50 {
+            fs::write(
+                dir.path().join(format!("file{i}.ts")),
+                "export function sample() {}\n",
+            )
+            .unwrap();
+        }
+        let cancel = CancelToken::new();
+        cancel.cancel();
+        let outcome = CodeIndex::build_cancellable("ws1", dir.path(), &cancel).unwrap();
+        assert!(
+            matches!(outcome, IndexOutcome::Cancelled),
+            "a cancelled walk must not produce an index"
+        );
     }
 }

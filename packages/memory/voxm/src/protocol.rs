@@ -125,6 +125,8 @@ pub enum Request {
         #[serde(default)]
         edges: Vec<crate::model::MemoryEdge>,
     },
+    #[serde(rename = "cancel")]
+    Cancel { target: String },
     #[serde(rename = "shutdown")]
     Shutdown,
 }
@@ -235,6 +237,8 @@ pub enum Response {
     },
     #[serde(rename = "import_result")]
     ImportResult { id: String, imported: usize },
+    #[serde(rename = "progress")]
+    Progress { id: String, phase: String },
     #[serde(rename = "error")]
     Error { id: String, message: String },
 }

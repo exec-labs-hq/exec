@@ -280,10 +280,14 @@ async function cmdVoice(cfg: VoxConfig): Promise<void> {
       });
       try {
         await voxm.start();
-        await voxm.indexWorkspace(cfg.cwd, cfg.cwd).catch(() => 0);
+        try {
+          await voxm.indexWorkspace(cfg.cwd, cfg.cwd);
+        } catch (error) {
+          process.stderr.write(`⚠ memory code index unavailable (${error instanceof Error ? error.message : String(error)}); memory notes remain available\n`);
+        }
         memory = voxm;
-      } catch {
-        // Missing/broken voxm binary degrades to the default NullMemoryClient.
+      } catch (error) {
+        process.stderr.write(`⚠ local memory unavailable (${error instanceof Error ? error.message : String(error)}); continuing without memory\n`);
       }
     }
 

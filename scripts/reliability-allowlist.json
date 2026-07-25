@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "description": "Exact reviewed baseline. Remove entries as supervised runners and explicit failure dispositions replace them; do not add entries without a concrete rationale.",
+  "entries": [
+    {
+      "rule": "direct-process-wait",
+      "file": "apps/desktop/src-tauri/src/context/focused_app.rs",
+      "fingerprint": "let _ = child.wait();",
+      "reason": "Bounded two-second AppleScript probe after process-group SIGKILL; wait only reaps the confirmed terminated child."
+    },
+    {
+      "rule": "direct-process-wait",
+      "file": "apps/desktop/src-tauri/src/permissions.rs",
+      "fingerprint": "let _ = child.wait();",
+      "reason": "Bounded two-second System Settings opener; wait only reaps after forced termination."
+    },
+    {
+      "rule": "direct-process-wait",
+      "file": "apps/desktop/src-tauri/src/sidecar/bridge.rs",
+      "fingerprint": "let _ = child.wait(); // reap — kill alone leaves a zombie",
+      "reason": "Intentional exit-time reap after process-group termination; T9 will retain it only behind bounded teardown."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "packages/core/src/audio/engineClient.ts",
+      "fingerprint": "import { spawn as nodeSpawn } from 'node:child_process';",
+      "reason": "Reviewed binary-protocol process owner with bounded writes, playback/heartbeat watchdogs, finite stop, degradation telemetry, and injected lifecycle tests."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "packages/core/src/memory/voxmClient.ts",
+      "fingerprint": "import { spawn as nodeSpawn } from 'node:child_process';",
+      "reason": "Reviewed NDJSON memory process owner with finite request/long-operation deadlines, stdin backpressure, progress, cooperative cancellation escalating to a bounded process-termination backstop only when the daemon does not acknowledge, bounded handshake/close, and lifecycle fault tests."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "packages/core/src/reliability/processSupervisor.ts",
+      "fingerprint": "import { spawn, type ChildProcessWithoutNullStreams, type SpawnOptionsWithoutStdio } from 'node:child_process';",
+      "reason": "Single reviewed process boundary: isolated groups, bounded output, inactivity/hard deadlines, TERM-KILL-reap, cancellation, and descendant fault tests."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/run-bounded.mjs",
+      "fingerprint": "import { spawn } from 'node:child_process';",
+      "reason": "Development-command supervisor: isolated process group, finite deadline, TERM-KILL escalation, signal forwarding, and exit-code preservation with fault tests."
+    }
+  ]
+}

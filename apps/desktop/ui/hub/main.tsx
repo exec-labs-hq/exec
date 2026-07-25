@@ -24,14 +24,16 @@ import { StrictMode, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   cancel,
-  cloneRepository,
+  cancelOperation,
+  startClone,
   closeCoreSession,
   emitHubReady,
   focusCoreSession,
+  getFileMetadata,
   getGitFileAtBase,
   getGitFileAtHead,
   getState,
-  createThreadWorktree,
+  startCreateThreadWorktree,
   isWindowFullscreen,
   loadConversation,
   loadWorkspace,
@@ -40,16 +42,21 @@ import {
   openCoreSession,
   pickFolder,
   readWorkspaceFile,
-  registerProject,
+  restartExec,
   releaseCoreVoice,
-  removeThreadWorktree,
-  scaffoldProject,
+  quitExec,
+  startRegisterProject,
+  startRemoveThreadWorktree,
+  startScaffold,
   sendText,
   writeWorkspaceFile,
+  waitForOperation,
   wake,
 } from '../shared/ipc.js';
 import type { ApprovalNeededPayload, ErrorPayload, SessionState } from '../shared/events.js';
-import { useCoreEvent, useEmitOnceAfterPaint, usePerms } from '../shared/react/index.js';
+import type { OperationSnapshot } from '../shared/operations.js';
+import { conversationFailureDisposition, maySynchronizeConversation } from '../shared/conversation-recovery.js';
+import { useCoreEvent, useEmitOnceAfterPaint, usePerms, useServiceHealth } from '../shared/react/index.js';
 import { ThemeProvider, useThemeMode } from '../shared/AppTheme.js';
 import { useAuthView } from '../shared/auth/AuthPanel.js';
 import { AuthHero } from '../onboarding/steps/AuthHero.js';
@@ -58,19 +65,29 @@ import { AuthHero } from '../onboarding/steps/AuthHero.js';
 // buttons keep per-window skins (#alerts button below in hub.css).
 import { ApprovalGate } from '../shared/ApprovalGate.js';
 import { Icon } from '@astryxdesign/core/Icon';
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
 import { Sidebar } from './Sidebar';
 import { WorkspaceTabs } from './WorkspaceTabs.js';
 import { CodeEditor } from './editor/CodeEditor.js';
 import { DiffView } from './editor/DiffView.js';
+import { LargeFileView } from './editor/LargeFileView.js';
+import { UnsupportedFileView } from './editor/UnsupportedFileView.js';
 import { TerminalView } from './editor/TerminalView.js';
 import { HomePage } from './HomePage';
 import { WorkHomePage } from './WorkHomePage.js';
 import { WorkProjectPage } from './WorkProjectPage.js';
+import { CadenceProvider, useCadence } from './cadence/CadenceProvider.js';
+import { CadenceSurface } from './cadence/CadenceSurface.js';
+import { CadencePhaseStrip } from './cadence/CadencePhaseStrip.js';
+import { parseCadenceRoute } from './cadence/cadence-model.js';
 import { TurnLog } from './turnlog/TurnLog.js';
 import { RightPanel } from './RightPanel';
 import type { ProjectAction } from './modals/ProjectMenu.js';
 import { OpenGitHubModal } from './modals/OpenGitHubModal.js';
 import { QuickStartModal } from './modals/QuickStartModal.js';
+import { OperationStatus } from './modals/OperationStatus.js';
+import { ExecRecovery } from './ExecRecovery.js';
 import { WorkCreateProjectModal } from './modals/WorkCreateProjectModal.js';
 import { PAGES, PermsPage, PlaceholderPage } from './Pages';
 import { MemoryPage } from './MemoryPage';
@@ -145,7 +162,7 @@ const LIVE_STATES: ReadonlySet<SessionState> = new Set([
 function SettingsIndex({ onNavigate }: { onNavigate: (t: string) => void }): React.JSX.Element {
   const items: Array<[key: string, label: string, desc: string]> = [
     ['profile', 'Profile', 'Account, the name the agent calls you, model credentials.'],
-    ['memory', 'Memory', 'What Vox remembers across sessions.'],
+    ['memory', 'Memory', 'What Exec remembers across sessions.'],
     ['skills', 'Skills', 'Installed capabilities and their permissions.'],
     ['voice', 'Voice & Audio', 'Devices, wake sensitivity, TTS voice.'],
     ['perms', 'Tools & Perms', 'Per-tool allow/ask/deny and OS permission health.'],
@@ -153,7 +170,7 @@ function SettingsIndex({ onNavigate }: { onNavigate: (t: string) => void }): Rea
   return (
     <>
       <h1 className="mb-1 font-display text-[26px] font-normal text-foreground">Settings</h1>
-      <p className="mb-6 text-[13px] text-muted-foreground">Preferences and everything Vox knows.</p>
+      <p className="mb-6 text-[13px] text-muted-foreground">Preferences and everything Exec knows.</p>
       <div className="flex flex-col overflow-hidden rounded-card border border-border">
         {items.map(([key, label, desc], i) => (
           <button
@@ -192,12 +209,15 @@ function HubApp(): React.JSX.Element {
   const [workState, setWorkState] = useState(emptyWorkState);
   const [activeWorkTarget, setActiveWorkTarget] = useState<string | null>(() => workTargetKey('project', 'work-project-test'));
   const [workCreateProjectOpen, setWorkCreateProjectOpen] = useState(false);
+  const { state: cadenceState } = useCadence();
   /** SQLite-backed project/thread metadata. The browser harness resolves the
    * same call from its in-memory fixture so both paths use one render flow. */
   const [workspace, setWorkspace] = useState(getInitialWorkspace);
   const [projectAction, setProjectAction] = useState<ProjectAction | null>(null);
   const [projectFlowError, setProjectFlowError] = useState<string | null>(null);
   const [projectFlowBusy, setProjectFlowBusy] = useState(false);
+  const [projectOperation, setProjectOperation] = useState<OperationSnapshot | null>(null);
+  const projectOperationRef = useRef<OperationSnapshot | null>(null);
   const [changesVersion, setChangesVersion] = useState(0);
   /** Dynamic chat/file tabs. The state helper guarantees one active tab. */
   const [workspaceTabs, setWorkspaceTabs] = useState(initialWorkspaceTabs);
@@ -227,6 +247,10 @@ function HubApp(): React.JSX.Element {
   /** Permission snapshot held at window scope (not inside the perms page):
    * events that arrive while another page shows must not be lost. */
   const perms = usePerms();
+  const { health, refresh, restartCore } = useServiceHealth();
+  const coreUnavailable = health.core?.state === 'unavailable';
+  const [conversationSyncFailed, setConversationSyncFailed] = useState(false);
+  const [conversationRetry, setConversationRetry] = useState(0);
   /** HITL gate — held at window scope like the pill holds it in <Pill/>: the
    * payload can precede (or race) the 'acting' broadcast, and the core is
    * BLOCKED on approve() from the moment it emits. */
@@ -310,7 +334,7 @@ function HubApp(): React.JSX.Element {
       .then((stored) => {
         if (active) setWorkspace(stored);
       })
-      .catch((error: unknown) => console.error('[workspace] load failed', error));
+      .catch(() => setProjectFlowError('Projects could not be loaded. Try again.'));
     return () => {
       active = false;
     };
@@ -432,6 +456,18 @@ function HubApp(): React.JSX.Element {
     [applyView, openThreadWorkspace],
   );
 
+  // Switching Code <-> Work is a full context switch: land on that mode's home
+  // page and drop any Code-only surface (cadence, live workspace) so the whole
+  // window changes, not just the sidebar.
+  const handleModeChange = useCallback(
+    (next: WorkspaceMode) => {
+      if (next === mode) return;
+      setMode(next);
+      navigate('home');
+    },
+    [mode, navigate],
+  );
+
   /** Walk history back/forward by one step. */
   const goBack = useCallback(() => {
     const h = historyRef.current;
@@ -477,11 +513,30 @@ function HubApp(): React.JSX.Element {
     }
   });
 
+  const runProjectOperation = async <T,>(accepted: OperationSnapshot<T>): Promise<T> => {
+    projectOperationRef.current = accepted;
+    setProjectOperation(accepted);
+    try {
+      return await waitForOperation(accepted, (progress) => {
+        projectOperationRef.current = progress;
+        setProjectOperation(progress);
+      });
+    } finally {
+      projectOperationRef.current = null;
+      setProjectOperation(null);
+    }
+  };
+
+  const cancelCurrentProjectOperation = async (): Promise<void> => {
+    const current = projectOperationRef.current;
+    if (current) await cancelOperation(current.id);
+  };
+
   const openProjectWithThread = async (project: Project): Promise<void> => {
     const existing = workspace.threads
       .filter((thread) => thread.projectId === project.id)
       .sort((a, b) => b.lastActive - a.lastActive)[0];
-    const thread = existing ?? await createThreadWorktree(project.id, 'Untitled');
+    const thread = existing ?? await runProjectOperation(await startCreateThreadWorktree(project.id, 'Untitled'));
     setWorkspace((current) => ({
       ...current,
       projects: [project, ...current.projects.filter((item) => item.id !== project.id)],
@@ -496,9 +551,11 @@ function HubApp(): React.JSX.Element {
     if (!path) return;
     setProjectFlowBusy(true);
     try {
-      await openProjectWithThread(await registerProject(path));
+      await openProjectWithThread(await runProjectOperation(await startRegisterProject(path)));
     } catch (error) {
-      setProjectFlowError(error instanceof Error ? error.message : String(error));
+      if (!(error instanceof Error && error.name === 'cancelled')) {
+        setProjectFlowError(error instanceof Error ? error.message : String(error));
+      }
     } finally {
       setProjectFlowBusy(false);
     }
@@ -508,11 +565,13 @@ function HubApp(): React.JSX.Element {
     setProjectFlowBusy(true);
     setProjectFlowError(null);
     try {
-      const thread = await createThreadWorktree(projectId, 'Untitled');
+      const thread = await runProjectOperation(await startCreateThreadWorktree(projectId, 'Untitled'));
       setWorkspace((current) => ({ ...current, threads: [thread, ...current.threads] }));
       openThreadWorkspace(thread.id, true);
     } catch (error) {
-      setProjectFlowError(error instanceof Error ? error.message : String(error));
+      if (!(error instanceof Error && error.name === 'cancelled')) {
+        setProjectFlowError(error instanceof Error ? error.message : String(error));
+      }
     } finally {
       setProjectFlowBusy(false);
     }
@@ -522,12 +581,14 @@ function HubApp(): React.JSX.Element {
     const thread = workspace.threads.find((item) => item.id === threadId);
     if (!thread || !window.confirm(`Remove “${thread.title}” and its worktree?`)) return;
     try {
-      await removeThreadWorktree(threadId);
+      await runProjectOperation(await startRemoveThreadWorktree(threadId));
       const remaining = workspace.threads.filter((item) => item.id !== threadId);
       setWorkspace((current) => ({ ...current, threads: current.threads.filter((item) => item.id !== threadId) }));
       if (activeThreadId === threadId) setActiveThreadId(remaining[0]?.id ?? null);
     } catch (error) {
-      setProjectFlowError(error instanceof Error ? error.message : String(error));
+      if (!(error instanceof Error && error.name === 'cancelled')) {
+        setProjectFlowError(error instanceof Error ? error.message : String(error));
+      }
     }
   };
 
@@ -611,6 +672,7 @@ function HubApp(): React.JSX.Element {
 
   const isHome = route === 'home';
   const isLive = route === 'live';
+  const cadenceRoute = parseCadenceRoute(route);
   const pageSpec = PAGES[route];
   // Resolve the active thread directly to its project (no Repository entity).
   const activeThread = workspace.threads.find((t) => t.id === activeThreadId) ?? null;
@@ -629,6 +691,7 @@ function HubApp(): React.JSX.Element {
     ? workState.tasks.find((task) => task.id === activeWorkTarget.slice('task:'.length)) ?? null
     : null;
   const activeWorkMessages = activeWorkTarget ? workState.messagesByTarget[activeWorkTarget] ?? [] : [];
+  const selectedCadenceTask = cadenceState.tasks.find((task) => task.id === cadenceState.selectedTaskId) ?? null;
 
   // Restore the most recent durable conversation when a thread is revisited.
   // The temporary Untitled tab remains available as a deliberate new chat.
@@ -644,7 +707,7 @@ function HubApp(): React.JSX.Element {
         );
         return alreadyOpen ? current : openStoredChatTab(current, conversations[0]!);
       });
-    }).catch((error: unknown) => console.error('[history] list failed', error));
+    }).catch(() => setProjectFlowError('Conversation history could not be loaded. Try again.'));
     return () => { cancelled = true; };
   }, [activeThread?.id]);
 
@@ -674,25 +737,41 @@ function HubApp(): React.JSX.Element {
       const lastAssistant = [...history.messages].reverse().find((message) => message.role === 'assistant');
       setCapTranscript(lastUser?.content ?? '');
       setCapAgent(lastAssistant?.content ?? '');
-    }).catch((error: unknown) => console.error('[history] load failed', error));
+    }).catch(() => setProjectFlowError('This conversation could not be loaded. Try another conversation.'));
     return () => { cancelled = true; };
   }, [activeWorkspaceTab.id]);
 
-  // Switching tabs/threads always discards voice first. Focusing the next chat
-  // only selects its conversation; it never claims or starts the microphone.
+  // Switching tabs/threads discards voice before focusing the next chat, but
+  // only after the internal runtime has completed its handshake. The selected
+  // tab is already the source of truth, so readiness naturally reconciles the
+  // latest selection rather than replaying stale boot-window commands.
   useEffect(() => {
+    const sessionId = activeWorkspaceTab.kind === 'chat' ? activeWorkspaceTab.sessionId : null;
+    if (!maySynchronizeConversation(health.core?.state, Boolean(sessionId), Boolean(activeThread))) return;
     setVoiceMode(false);
     setCapTranscript('');
     setCapAgent('');
     let cancelled = false;
-    void releaseCoreVoice().then(async () => {
-      if (cancelled || activeWorkspaceTab.kind !== 'chat' || !activeWorkspaceTab.sessionId || !activeThread ||
-          (activeWorkspaceTab.threadId !== null && activeWorkspaceTab.threadId !== activeThread.id)) return;
-      await openCoreSession(activeWorkspaceTab.sessionId, activeThread.worktreePath, activeWorkspaceTab.title);
-      if (!cancelled) await focusCoreSession(activeWorkspaceTab.sessionId);
-    }).catch((error: unknown) => console.error('[core-session] switch failed', error));
+    void (async () => {
+      try {
+        await releaseCoreVoice();
+        if (cancelled || activeWorkspaceTab.kind !== 'chat' || !activeWorkspaceTab.sessionId || !activeThread ||
+            (activeWorkspaceTab.threadId !== null && activeWorkspaceTab.threadId !== activeThread.id)) return;
+        await openCoreSession(activeWorkspaceTab.sessionId, activeThread.worktreePath, activeWorkspaceTab.title);
+        if (cancelled) return;
+        await focusCoreSession(activeWorkspaceTab.sessionId);
+        if (!cancelled) setConversationSyncFailed(false);
+      } catch {
+        // A rejection after healthy health can mean the runtime died between
+        // renders. Refresh once before choosing global recovery or scoped retry.
+        const health = await refresh();
+        if (!cancelled && conversationFailureDisposition(health) === 'scoped_retry') {
+          setConversationSyncFailed(true);
+        }
+      }
+    })();
     return () => { cancelled = true; };
-  }, [activeThread?.id, activeWorkspaceTab.id]);
+  }, [activeThread?.id, activeWorkspaceTab.id, conversationRetry, health.core?.state, refresh]);
 
   /** Add a blank session tab and keep the workspace route visible. */
   const createChat = (): void => {
@@ -716,15 +795,29 @@ function HubApp(): React.JSX.Element {
     setWorkspaceTabs((current) => openEditTab(current, file));
     setRoute('live');
     if (existing) return;
-    void readWorkspaceFile(file.path)
-      .then((loaded) => setWorkspaceTabs((current) => updateEditTab(current, file.path, {
-        content: loaded.content,
-        savedContent: loaded.content,
-        language: loaded.language,
-        readOnly: loaded.readOnly ?? false,
-        dirty: false,
-        error: null,
-      })))
+    void getFileMetadata(file.path)
+      .then(async (metadata) => {
+        if (metadata.mode !== 'editable') {
+          setWorkspaceTabs((current) => updateEditTab(current, file.path, {
+            metadata,
+            language: metadata.language,
+            readOnly: true,
+            dirty: false,
+            error: null,
+          }));
+          return;
+        }
+        const loaded = await readWorkspaceFile(file.path);
+        setWorkspaceTabs((current) => updateEditTab(current, file.path, {
+          content: loaded.content,
+          savedContent: loaded.content,
+          language: loaded.language,
+          readOnly: false,
+          metadata,
+          dirty: false,
+          error: null,
+        }));
+      })
       .catch((error: unknown) => setWorkspaceTabs((current) => updateEditTab(current, file.path, {
         error: error instanceof Error ? error.message : String(error),
       })));
@@ -773,7 +866,8 @@ function HubApp(): React.JSX.Element {
   const workspaceTitle = mode === 'work'
     ? activeWorkProject?.name ?? (activeWorkTarget?.startsWith('task:') ? workState.tasks.find((task) => activeWorkTarget === workTargetKey('task', task.id))?.title : 'Work') ?? 'Work'
     : activeWorkspaceTab.title;
-  const windowTitle = isLive ? `${workspaceTitle} — Vox` : isHome ? 'Vox' : `${pageSpec?.title ?? 'Vox'} — Vox`;
+  const cadenceTitle = cadenceRoute?.kind === 'kanban' ? 'Kanban' : cadenceRoute?.kind === 'artifacts' ? 'Artifacts' : cadenceRoute?.kind === 'new' ? 'New work' : cadenceRoute && 'taskId' in cadenceRoute ? cadenceState.tasks.find((task) => task.id === cadenceRoute.taskId)?.title ?? 'Cadence' : null;
+  const windowTitle = isLive ? `${workspaceTitle} - Exec` : isHome ? 'Exec' : `${cadenceTitle ?? pageSpec?.title ?? 'Exec'} - Exec`;
   const showRight = mode === 'code' && rightPanel && isLive;
   return (
     <>
@@ -849,7 +943,7 @@ function HubApp(): React.JSX.Element {
       {/* Column 1 — the command rail (Sidebar renders its own <aside>). */}
       <Sidebar
         mode={mode}
-        onModeChange={setMode}
+        onModeChange={handleModeChange}
         workspace={workspace}
         activeThreadId={activeThreadId}
         activePage={isLive ? '' : route}
@@ -864,23 +958,41 @@ function HubApp(): React.JSX.Element {
         onWorkCreateProject={() => setWorkCreateProjectOpen(true)}
         onWorkOpenTarget={openWorkTarget}
         onWorkNewTask={() => createWorkTask()}
+        cadenceTasks={cadenceState.tasks}
       />
 
       {projectFlowError && (
-        <div className="fixed left-1/2 top-12 z-[90] flex -translate-x-1/2 items-center gap-3 rounded-lg border border-danger/45 bg-card px-4 py-2 text-[13px] text-danger shadow-xl" role="alert">
-          <span>{projectFlowError}</span>
-          <button type="button" className="text-foreground" onClick={() => setProjectFlowError(null)}>Dismiss</button>
+        <div className="fixed left-1/2 top-12 z-[90] w-[min(520px,calc(100vw-32px))] -translate-x-1/2 shadow-xl">
+          <Banner
+            status="error"
+            title="Couldn’t complete that action"
+            description={projectFlowError}
+            container="card"
+            isDismissable
+            onDismiss={() => setProjectFlowError(null)}
+          />
         </div>
       )}
       {projectFlowBusy && <span className="sr-only" role="status">Adding project…</span>}
+      {projectOperation && projectAction === null && (
+        <div className="fixed left-1/2 top-12 z-[90] w-[min(520px,calc(100vw-32px))] -translate-x-1/2 rounded-lg border border-border bg-card px-4 py-3 shadow-xl">
+          <OperationStatus operation={projectOperation} />
+          {['starting', 'running'].includes(projectOperation.state) && (
+            <button type="button" className="mt-2 text-[12px] font-medium text-foreground underline-offset-2 hover:underline" onClick={() => void cancelOperation(projectOperation.id)}>
+              Cancel and close
+            </button>
+          )}
+        </div>
+      )}
       <OpenGitHubModal
         open={projectAction === 'github'}
         defaultLocation={workspace.projects[0]?.path.split('/').slice(0, -1).join('/') ?? ''}
         onClose={() => setProjectAction(null)}
         onBrowse={() => pickFolder('Choose clone location')}
-        onClone={async (url, location) => {
-          await openProjectWithThread(await cloneRepository(url, location));
-        }}
+        onStartClone={startClone}
+        onCompleted={openProjectWithThread}
+        completionOperation={projectOperation}
+        onCancelCompletion={cancelCurrentProjectOperation}
         onConnectGitHub={() => setProjectFlowError('GitHub connection is coming in a follow-up. Clone a public URL for now.')}
       />
       <QuickStartModal
@@ -888,10 +1000,10 @@ function HubApp(): React.JSX.Element {
         defaultParent={workspace.projects[0]?.path.split('/').slice(0, -1).join('/') ?? ''}
         onClose={() => setProjectAction(null)}
         onBrowse={() => pickFolder('Choose parent folder')}
-        onCreate={async (name, parent, template) => {
-          const operationId = crypto.randomUUID();
-          await openProjectWithThread(await scaffoldProject(name, parent, template, operationId));
-        }}
+        onStartCreate={startScaffold}
+        onCompleted={openProjectWithThread}
+        completionOperation={projectOperation}
+        onCancelCompletion={cancelCurrentProjectOperation}
       />
       <WorkCreateProjectModal
         open={workCreateProjectOpen}
@@ -901,18 +1013,32 @@ function HubApp(): React.JSX.Element {
 
       {/* Column 2 — the editor: breadcrumb · tabs · artifacts · composer. */}
       <main id="content" className="relative flex min-h-0 flex-col bg-background">
-        {isLive && mode === 'code' && (
-          <WorkspaceTabs
-            tabs={workspaceTabs.tabs}
-            activeId={workspaceTabs.activeId}
-            onActivate={(id) => {
-              const tab = workspaceTabs.tabs.find((item) => item.id === id);
-              if (tab?.kind === 'chat' && tab.threadId) setActiveThreadId(tab.threadId);
-              setWorkspaceTabs((current) => activateTab(current, id));
-            }}
-            onClose={closeWorkspaceTab}
-            onNewChat={createChat}
+        {health.audio?.state === 'unavailable' && health.core?.state === 'healthy' && (
+          <Banner
+            status="warning"
+            title={health.audio.message}
+            description="You can continue using text while voice is unavailable."
+            container="section"
+            endContent={<Button label="Try again" size="sm" variant="secondary" clickAction={restartCore} />}
           />
+        )}
+        {isLive && mode === 'code' && (
+          <>
+            <WorkspaceTabs
+              tabs={workspaceTabs.tabs}
+              activeId={workspaceTabs.activeId}
+              onActivate={(id) => {
+                const tab = workspaceTabs.tabs.find((item) => item.id === id);
+                if (tab?.kind === 'chat' && tab.threadId) setActiveThreadId(tab.threadId);
+                setWorkspaceTabs((current) => activateTab(current, id));
+              }}
+              onClose={closeWorkspaceTab}
+              onNewChat={createChat}
+            />
+            {selectedCadenceTask?.status === 'in_progress' && selectedCadenceTask.repositoryId === activeProject?.id && (
+              <CadencePhaseStrip task={selectedCadenceTask} onOpenPlan={() => navigate(`cadence-plan:${selectedCadenceTask.id}`)} />
+            )}
+          </>
         )}
         {/* Home and workspace canvases occupy the same editor column. */}
         <section className="min-h-0 flex-1 overflow-y-auto" hidden={!isHome}>
@@ -944,8 +1070,21 @@ function HubApp(): React.JSX.Element {
             />
           ) : activeWorkspaceTab.kind === 'chat' ? (
             <div className="mx-auto h-full w-full max-w-[900px] px-8 pt-3">
+              {conversationSyncFailed && !coreUnavailable && (
+                <Banner
+                  status="error"
+                  title="Couldn’t open this conversation"
+                  description="Try opening it again."
+                  container="card"
+                  endContent={<Button label="Try again" size="sm" variant="secondary" clickAction={() => setConversationRetry((attempt) => attempt + 1)} />}
+                />
+              )}
               <TurnLog sessionId={activeWorkspaceTab.sessionId} state={sessState} />
             </div>
+          ) : activeWorkspaceTab.kind === 'edit' && activeWorkspaceTab.metadata?.mode === 'large-readonly' ? (
+            <LargeFileView metadata={activeWorkspaceTab.metadata} />
+          ) : activeWorkspaceTab.kind === 'edit' && activeWorkspaceTab.metadata && ['metadata-only', 'binary'].includes(activeWorkspaceTab.metadata.mode) ? (
+            <UnsupportedFileView metadata={activeWorkspaceTab.metadata} />
           ) : activeWorkspaceTab.kind === 'edit' ? (
             <CodeEditor
               tab={activeWorkspaceTab}
@@ -956,10 +1095,15 @@ function HubApp(): React.JSX.Element {
               }))}
               onSave={async () => {
                 if (activeWorkspaceTab.content === null) return;
-                await writeWorkspaceFile(activeWorkspaceTab.path, activeWorkspaceTab.content);
+                const metadata = await writeWorkspaceFile(
+                  activeWorkspaceTab.path,
+                  activeWorkspaceTab.content,
+                  activeWorkspaceTab.metadata?.modifiedAt,
+                );
                 setWorkspaceTabs((current) => updateEditTab(current, activeWorkspaceTab.path, {
                   dirty: false,
                   savedContent: activeWorkspaceTab.content,
+                  metadata,
                 }));
                 setChangesVersion((version) => version + 1);
               }}
@@ -990,7 +1134,22 @@ function HubApp(): React.JSX.Element {
             />
           )}
         </section>
-        <section className="min-h-0 flex-1 overflow-y-auto px-8 py-6" hidden={isHome || isLive}>
+        <section className="min-h-0 flex-1 overflow-hidden" hidden={!cadenceRoute || mode !== 'code'}>
+          {cadenceRoute && mode === 'code' && (
+            <CadenceSurface
+              route={cadenceRoute}
+              projects={workspace.projects}
+              onNavigate={navigate}
+              onStartImplementation={(repositoryId) => {
+                const thread = workspace.threads.find((item) => item.projectId === repositoryId);
+                if (thread) navigate(`thread:${thread.id}`);
+              }}
+              onCreateProject={() => setProjectAction('quick-start')}
+              showHarnessControls={import.meta.env.DEV}
+            />
+          )}
+        </section>
+        <section className="min-h-0 flex-1 overflow-y-auto px-8 py-6" hidden={isHome || isLive || !!cadenceRoute}>
           <div className="mx-auto w-full max-w-[720px]">
             {route === 'settings' ? (
               <SettingsIndex onNavigate={navigate} />
@@ -1005,6 +1164,12 @@ function HubApp(): React.JSX.Element {
             ) : null}
           </div>
         </section>
+
+        {coreUnavailable && (
+          <div className="absolute inset-0 z-40 flex items-center justify-center bg-background/90 px-6" role="alert">
+            <ExecRecovery onRestart={restartExec} onQuit={quitExec} />
+          </div>
+        )}
 
         {/* Blocking surfaces (gate/error) — float above the composer. */}
         <div className="pointer-events-none absolute inset-x-0 bottom-[104px] z-30 px-8">
@@ -1061,8 +1226,7 @@ function HubApp(): React.JSX.Element {
                       setVoiceMode(false);
                       setCapTranscript('');
                       setCapAgent('');
-                      void releaseCoreVoice().catch((error: unknown) =>
-                        console.error('[voice] release failed', error),
+                      void releaseCoreVoice().catch(() => setProjectFlowError('Voice could not be released. Try again.'),
                       );
                     }}
                     onEscape={() => {
@@ -1120,7 +1284,17 @@ function HubRoot(): React.JSX.Element {
   const auth = useAuthView();
   const signedIn = auth.phase === 'signed_in';
 
-  if (signedIn) return <HubApp />;
+  if (signedIn) {
+    // Seed cadence fixtures in any dev build (browser harness OR Tauri dev) so
+    // the frontend-only Kanban/Artifacts surfaces are visible while iterating.
+    // Production builds have import.meta.env.DEV === false, so they stay
+    // honestly empty until real cadence data exists.
+    return (
+      <CadenceProvider fixtureRepositoryIds={import.meta.env.DEV ? ['p-vox', 'p-tune'] : null}>
+        <HubApp />
+      </CadenceProvider>
+    );
+  }
 
   return (
     <main className="flex h-full flex-col px-11 pt-10 pb-10">

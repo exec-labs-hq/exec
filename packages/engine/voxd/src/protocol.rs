@@ -207,6 +207,9 @@ pub struct Metrics {
     pub input_overruns: u64,
     /// Speaker samples zero-filled because playback data arrived late.
     pub output_underruns: u64,
+    /// Protocol messages dropped by bounded stdout queues.
+    #[serde(default)]
+    pub outbound_drops: u64,
 }
 
 /// Acoustic measurements for the 20 ms frame that produced a perception
@@ -447,6 +450,7 @@ mod tests {
                 ring_ms: 80,
                 input_overruns: 0,
                 output_underruns: 1,
+                outbound_drops: 2,
             }),
             ControlOut::Event {
                 kind: EventKind::TurnEnd,

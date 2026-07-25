@@ -30,6 +30,7 @@
  *   void StrictMode; void Pill;
  */
 export { useCoreEvent } from './use-core-event.js';
+export { useServiceHealth } from './use-service-health.js';
 export { useAppState, useAppStateWithPrev } from './use-app-state.js';
 export { usePerms } from './use-perms.js';
 export { useVoiceKeys } from './use-voice-keys.js';

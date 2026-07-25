@@ -136,6 +136,7 @@ pub fn run_replay(path: &str, out: &mut impl Write, models: &ModelPaths) -> Resu
             ring_ms: 0,
             input_overruns: 0,
             output_underruns: 0,
+            outbound_drops: 0,
         }),
     )?;
     Ok(())
@@ -501,7 +502,7 @@ mod tests {
         let counters = Arc::new(Counters::new());
         let ((in_prod, in_cons), (dev_prod, dev_cons), (far_prod, far_cons)) =
             crate::duplex::make_rings(&spec, &spec);
-        let (out_tx, out_rx) = std::sync::mpsc::channel::<Vec<u8>>();
+        let (out_tx, control_rx, realtime_rx) = crate::daemon::Outbox::test(Arc::clone(&counters));
 
         let lb = spawn_loopback(Arc::clone(&counters), dev_cons, in_prod);
         let op = {
@@ -546,17 +547,17 @@ mod tests {
         let mut played_at: Option<usize> = None;
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         while std::time::Instant::now() < deadline && played_at.is_none() {
-            match out_rx.try_recv() {
-                Ok(msg) => match msg[4] {
-                    crate::protocol::MSG_FRAME => frames.push(msg[5..].to_vec()),
-                    crate::protocol::MSG_CONTROL => {
-                        let v: serde_json::Value = serde_json::from_slice(&msg[5..]).unwrap();
-                        if v["t"] == "played" {
-                            played_at = Some(frames.len());
-                        }
+            while let Ok(msg) = realtime_rx.try_recv() {
+                assert_eq!(msg[4], crate::protocol::MSG_FRAME);
+                frames.push(msg[5..].to_vec());
+            }
+            match control_rx.try_recv() {
+                Ok(msg) => {
+                    let v: serde_json::Value = serde_json::from_slice(&msg[5..]).unwrap();
+                    if v["t"] == "played" {
+                        played_at = Some(frames.len());
                     }
-                    other => panic!("unexpected msg type {other}"),
-                },
+                }
                 Err(_) => std::thread::sleep(Duration::from_millis(5)),
             }
         }

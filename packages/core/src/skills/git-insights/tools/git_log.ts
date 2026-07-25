@@ -1,22 +1,8 @@
-/**
- * git_log — tool contributed by the git-insights skill. Registered into the
- * ToolRegistry only when the skill is activated via load_skill (impl guide §7).
- */
+/** git_log — bounded tool contributed by the git-insights skill. */
 
-import { spawn } from 'node:child_process';
 import type { Session, ToolResult } from '../../../kernel/types.js';
+import { nonInteractiveGitEnv, runProcess } from '../../../reliability/processSupervisor.js';
 import { oneLine, type ToolSpec } from '../../../tools/Tool.js';
-
-function git(args: string[], cwd: string): Promise<{ code: number; out: string }> {
-  return new Promise((resolve) => {
-    const child = spawn('git', args, { cwd });
-    let out = '';
-    child.stdout.on('data', (d) => (out += d.toString()));
-    child.stderr.on('data', (d) => (out += d.toString()));
-    child.on('error', (e) => resolve({ code: 1, out: e.message }));
-    child.on('close', (code) => resolve({ code: code ?? 1, out }));
-  });
-}
 
 const git_log: ToolSpec = {
   name: 'git_log',
@@ -26,13 +12,38 @@ const git_log: ToolSpec = {
     type: 'object',
     properties: { count: { type: 'number', description: 'how many commits (default 10)' } },
   },
-  async handler(args: { count?: number }, ctx: Session): Promise<ToolResult> {
-    const n = Math.max(1, Math.min(args.count ?? 10, 100));
-    const { code, out } = await git(['log', `-n${n}`, '--oneline'], ctx.cwd);
+  async handler(
+    args: { count?: number },
+    ctx: Session,
+    opts?: { signal?: AbortSignal },
+  ): Promise<ToolResult> {
+    const count = Math.max(1, Math.min(Math.floor(args.count ?? 10), 100));
+    const result = await runProcess({
+      program: 'git',
+      args: ['log', `-n${count}`, '--oneline'],
+      cwd: ctx.cwd,
+      env: nonInteractiveGitEnv,
+      signal: opts?.signal,
+      policy: {
+        inactivityTimeoutMs: 15_000,
+        hardTimeoutMs: 60_000,
+        outputLimitBytes: 512 * 1024,
+      },
+    });
+    const output = `${result.stdout}${result.stderr ? `\n${result.stderr}` : ''}`;
+    const summary = result.terminalState === 'cancelled'
+      ? 'interrupted by user'
+      : result.terminalState === 'timed_out'
+        ? 'git log timed out'
+        : oneLine(`${result.stdout.split('\n').filter(Boolean).length} commits`);
     return {
-      ok: code === 0,
-      summary: oneLine(`${out.split('\n').filter(Boolean).length} commits`),
-      raw: out,
+      ok: result.terminalState === 'succeeded',
+      summary,
+      raw: {
+        output,
+        terminalState: result.terminalState,
+        truncated: result.stdoutTruncated || result.stderrTruncated,
+      },
     };
   },
 };

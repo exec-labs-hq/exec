@@ -91,6 +91,12 @@ export const EVENTS = {
   memoryStats: 'memory:stats',
   /** Memory store changed after a write/forget/import (feature spec T14). */
   memoryChanged: 'memory:changed',
+  /** Persistent capability health transition from the native host. */
+  serviceHealth: 'service:health',
+  /** Managed desktop operation made meaningful progress. */
+  operationProgress: 'operation:progress',
+  /** Managed desktop operation reached its exactly-once terminal state. */
+  operationTerminal: 'operation:terminal',
 } as const;
 
 // --- payload shapes ----------------------------------------------------------
@@ -265,6 +271,15 @@ export interface MemoryChangedPayload {
   status?: MemoryApiStatus;
 }
 
+export type ServiceName = 'core' | 'audio' | 'memory' | 'auth' | 'editor';
+export type ServiceHealthState = 'healthy' | 'degraded' | 'recovering' | 'unavailable';
+export interface ServiceHealthPayload {
+  service: ServiceName;
+  state: ServiceHealthState;
+  message: string;
+  retryable: boolean;
+}
+
 /** Events that carry no data — the name itself is the message. */
 export type EmptyPayload = Record<string, never>;
 
@@ -314,4 +329,7 @@ export interface EventPayloadMap {
   'memory:list': MemoryListPayload;
   'memory:stats': MemoryStatsPayload;
   'memory:changed': MemoryChangedPayload;
+  'service:health': ServiceHealthPayload;
+  'operation:progress': import('./operations.js').OperationSnapshot;
+  'operation:terminal': import('./operations.js').OperationSnapshot;
 }

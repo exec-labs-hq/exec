@@ -1,0 +1,73 @@
+import { useEffect, useState } from 'react';
+import { Button } from '@astryxdesign/core/Button';
+import { HStack, VStack } from '@astryxdesign/core/Layout';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import {
+  openWorkspacePathExternal,
+  readWorkspaceFileRange,
+  revealWorkspacePath,
+  searchLargeWorkspaceFile,
+} from '../../shared/ipc.js';
+import type { FileChunk, FileMetadata } from '../workspace-model.js';
+
+const CHUNK_BYTES = 512 * 1024;
+
+export function LargeFileView({ metadata }: { metadata: FileMetadata }): React.JSX.Element {
+  const [chunk, setChunk] = useState<FileChunk | null>(null);
+  const [history, setHistory] = useState<number[]>([]);
+  const [query, setQuery] = useState('');
+  const [matches, setMatches] = useState<Array<{ offset: number; preview: string }>>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = (offset: number, remember = false): void => {
+    setError(null);
+    void readWorkspaceFileRange(metadata.path, offset, CHUNK_BYTES)
+      .then((next) => {
+        if (remember && chunk) setHistory((values) => [...values.slice(-99), chunk.offset]);
+        setChunk(next);
+      })
+      .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason)));
+  };
+
+  useEffect(() => { load(0); }, [metadata.path]);
+
+  const search = (): void => {
+    if (!query.trim()) return;
+    void searchLargeWorkspaceFile(metadata.path, query.trim())
+      .then((page) => setMatches(page.matches))
+      .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason)));
+  };
+
+  return (
+    <VStack gap={0} height="100%">
+      <div className="border-b border-border px-3 py-2">
+        <HStack gap={2} vAlign="end">
+          <div className="min-w-0 flex-1"><TextInput label="Search in file" value={query} onChange={setQuery} placeholder="Search bounded file chunks" /></div>
+          <Button label="Search" size="sm" variant="secondary" onClick={search} />
+          <Button label="Open externally" size="sm" variant="ghost" onClick={() => void openWorkspacePathExternal(metadata.path)} />
+        </HStack>
+        <div className="mt-2 flex items-center gap-2 text-[11px] text-muted-foreground">
+          <span>Read-only large file</span><span>·</span><span>{(metadata.size / 1024 / 1024).toFixed(1)} MiB</span>
+          {chunk && <><span>·</span><span>Bytes {chunk.offset.toLocaleString()}–{chunk.nextOffset.toLocaleString()}</span></>}
+        </div>
+      </div>
+      {error && <div role="alert" className="border-b border-destructive/30 px-3 py-2 text-[12px]">{error}</div>}
+      {matches.length > 0 && (
+        <div className="max-h-36 overflow-auto border-b border-border" aria-label="Search results">
+          {matches.map((match) => <button key={match.offset} type="button" className="block w-full border-b border-border/50 px-3 py-1.5 text-left text-[11px] hover:bg-muted" onClick={() => load(match.offset, true)}><span className="mr-2 text-muted-foreground">{match.offset}</span>{match.preview}</button>)}
+        </div>
+      )}
+      <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words p-3 font-mono text-[12px] leading-5" tabIndex={0}>{chunk?.content ?? 'Loading bounded chunk…'}</pre>
+      <div className="flex items-center justify-between border-t border-border px-3 py-2">
+        <Button label="Previous chunk" size="sm" variant="ghost" isDisabled={history.length === 0} onClick={() => {
+          const previous = history.at(-1); if (previous === undefined) return;
+          setHistory((values) => values.slice(0, -1)); load(previous);
+        }} />
+        <HStack gap={1}>
+          <Button label="Reveal in Finder" size="sm" variant="ghost" onClick={() => void revealWorkspacePath(metadata.path)} />
+          <Button label="Next chunk" size="sm" variant="secondary" isDisabled={!chunk || chunk.eof} onClick={() => chunk && load(chunk.nextOffset, true)} />
+        </HStack>
+      </div>
+    </VStack>
+  );
+}

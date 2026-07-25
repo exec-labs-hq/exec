@@ -41,7 +41,7 @@ export function Modal({
       className="vox-modal"
       isOpen={open}
       onOpenChange={(next) => {
-        if (!next && !busy) onClose();
+        if (!next) onClose();
       }}
       purpose="form"
       width={width}

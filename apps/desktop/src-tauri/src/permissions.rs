@@ -86,13 +86,48 @@ fn pane_url(perm: &str) -> Option<&'static str> {
 /// spawn is logged and swallowed — a dud deep-link must never take down the
 /// wizard. Uses the plain `open` tool (no shell plugin) so it needs no extra
 /// capability grant, matching the rest of the app's command surface.
-pub fn open_settings(perm: &str) {
+pub fn open_settings(perm: &str) -> Result<(), crate::reliability::ServiceError> {
     let Some(url) = pane_url(perm) else {
-        eprintln!("[perms] open_settings: unknown permission '{perm}'");
-        return;
+        return Err(crate::reliability::ServiceError::new(
+            "invalid_input",
+            "The requested permission is not supported.",
+            false,
+        ));
     };
-    if let Err(e) = std::process::Command::new("open").arg(url).spawn() {
-        eprintln!("[perms] failed to open Settings for '{perm}': {e}");
+    let mut child = std::process::Command::new("open")
+        .arg(url)
+        .spawn()
+        .map_err(|_| {
+            crate::reliability::ServiceError::new(
+                "unavailable",
+                "System Settings could not be opened.",
+                true,
+            )
+        })?;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => return Ok(()),
+            Ok(Some(_)) | Err(_) => {
+                return Err(crate::reliability::ServiceError::new(
+                    "unavailable",
+                    "System Settings could not be opened.",
+                    true,
+                ));
+            }
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(crate::reliability::ServiceError::new(
+                    "timed_out",
+                    "System Settings did not respond in time.",
+                    true,
+                ));
+            }
+        }
     }
 }
 
@@ -149,8 +184,8 @@ pub fn preflight_mic() -> Option<bool> {
 /// prompt, registers Vox in the Screen Recording list (which is otherwise empty
 /// for an app that never asked), and opens the pane itself when access is
 /// missing. Already-decided repeat calls just return the answer.
-pub fn request_screen() {
-    let _ = ScreenCaptureAccess.request();
+pub fn request_screen() -> bool {
+    ScreenCaptureAccess.request()
 }
 
 /// Ask macOS to trust us for Accessibility, showing the consent prompt when

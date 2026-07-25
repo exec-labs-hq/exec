@@ -1,9 +1,92 @@
 package http
 
 import (
-	"github.com/google/uuid"
+	"bufio"
+	"context"
+	"encoding/json"
+	"io"
+	"log"
+	"net"
 	nethttp "net/http"
+	"time"
+
+	"github.com/google/uuid"
 )
+
+type trackedWriter struct {
+	nethttp.ResponseWriter
+	wroteHeader bool
+}
+
+func (w *trackedWriter) WriteHeader(status int) {
+	w.wroteHeader = true
+	w.ResponseWriter.WriteHeader(status)
+}
+func (w *trackedWriter) Write(body []byte) (int, error) {
+	w.wroteHeader = true
+	return w.ResponseWriter.Write(body)
+}
+func (w *trackedWriter) Flush() {
+	w.wroteHeader = true
+	if flusher, ok := w.ResponseWriter.(nethttp.Flusher); ok {
+		flusher.Flush()
+	}
+}
+func (w *trackedWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	hijacker, ok := w.ResponseWriter.(nethttp.Hijacker)
+	if !ok {
+		return nil, nil, nethttp.ErrNotSupported
+	}
+	w.wroteHeader = true
+	return hijacker.Hijack()
+}
+func (w *trackedWriter) Push(target string, options *nethttp.PushOptions) error {
+	if pusher, ok := w.ResponseWriter.(nethttp.Pusher); ok {
+		return pusher.Push(target, options)
+	}
+	return nethttp.ErrNotSupported
+}
+func (w *trackedWriter) ReadFrom(reader io.Reader) (int64, error) {
+	w.wroteHeader = true
+	if readerFrom, ok := w.ResponseWriter.(io.ReaderFrom); ok {
+		return readerFrom.ReadFrom(reader)
+	}
+	return io.Copy(struct{ io.Writer }{w.ResponseWriter}, reader)
+}
+
+func recoverPanics(next nethttp.Handler) nethttp.Handler {
+	return nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
+		tracked := &trackedWriter{ResponseWriter: w}
+		defer func() {
+			if recover() == nil {
+				return
+			}
+			requestID := w.Header().Get("X-Request-ID")
+			log.Printf("request panic recovered request_id=%s path=%q", requestID, r.URL.Path)
+			if tracked.wroteHeader {
+				// The stream already has a status/body. A second JSON envelope would
+				// corrupt it; returning closes the response and gives the client EOF.
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Cache-Control", "no-store")
+			w.WriteHeader(nethttp.StatusInternalServerError)
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{
+				"code": "internal", "message": "The request could not be completed.",
+				"request_id": requestID, "retryable": false,
+			}})
+		}()
+		next.ServeHTTP(tracked, r)
+	})
+}
+
+func finiteRequest(next nethttp.Handler) nethttp.Handler {
+	return nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		defer cancel()
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
 
 func requestID(next nethttp.Handler) nethttp.Handler {
 	return nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {

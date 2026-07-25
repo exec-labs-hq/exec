@@ -10,6 +10,7 @@
 //! they did before the split.
 
 mod cache;
+pub mod cancel;
 pub mod cli;
 mod code_index;
 pub mod daemon;

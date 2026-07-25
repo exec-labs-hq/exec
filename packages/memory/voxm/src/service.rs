@@ -215,7 +215,7 @@ impl MemoryService {
                 created_at: full.created_at,
             })?;
         }
-        self.after_write();
+        self.after_write()?;
         Ok(full)
     }
 
@@ -266,14 +266,14 @@ impl MemoryService {
         }
         node.updated_at = now_ms();
         self.store.put_node(node.clone())?;
-        self.after_write();
+        self.after_write()?;
         Ok(node)
     }
 
     /// Delete one memory node and its edges.
     pub fn delete(&mut self, id: &str) -> Result<()> {
         self.store.forget(id)?;
-        self.after_write();
+        self.after_write()?;
         Ok(())
     }
 
@@ -293,7 +293,7 @@ impl MemoryService {
         }
         node.updated_at = now_ms();
         self.store.put_node(node.clone())?;
-        self.after_write();
+        self.after_write()?;
         Ok(node)
     }
 
@@ -330,12 +330,26 @@ impl MemoryService {
     }
 
     /// Build or replace a workspace code index.
-    pub fn index_workspace(&mut self, workspace_id: String, root: String) -> Result<usize> {
-        let idx = CodeIndex::build(&workspace_id, std::path::Path::new(&root))
-            .map_err(|e| anyhow::anyhow!("index failed: {e}"))?;
-        let count = idx.file_count();
-        self.code_indexes.insert(workspace_id, idx);
-        Ok(count)
+    ///
+    /// Returns `Ok(None)` when `cancel` was raised mid-walk: the previous index
+    /// (if any) is left untouched rather than replaced by a partial one.
+    pub fn index_workspace(
+        &mut self,
+        workspace_id: String,
+        root: String,
+        cancel: &crate::cancel::CancelToken,
+    ) -> Result<Option<usize>> {
+        let outcome =
+            CodeIndex::build_cancellable(&workspace_id, std::path::Path::new(&root), cancel)
+                .map_err(|e| anyhow::anyhow!("index failed: {e}"))?;
+        match outcome {
+            crate::code_index::IndexOutcome::Completed(index) => {
+                let count = index.file_count();
+                self.code_indexes.insert(workspace_id, index);
+                Ok(Some(count))
+            }
+            crate::code_index::IndexOutcome::Cancelled => Ok(None),
+        }
     }
 
     /// Resource counters for the Memory Hub.
@@ -407,13 +421,14 @@ impl MemoryService {
             .collect()
     }
 
-    fn after_write(&mut self) {
+    fn after_write(&mut self) -> Result<()> {
         self.query_cache.invalidate_all();
         self.writes_since_extraction += 1;
         if self.writes_since_extraction >= EXTRACTION_INTERVAL {
+            self.store.extract()?;
             self.writes_since_extraction = 0;
-            self.store.extract();
         }
+        Ok(())
     }
 }
 

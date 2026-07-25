@@ -14,7 +14,10 @@ import (
 	"github.com/vox/api/internal/inference"
 )
 
-const maxCompletionRequestBytes = 1 << 20
+const (
+	maxCompletionRequestBytes = 1 << 20
+	completionHardTimeout     = 5 * time.Minute
+)
 
 type Completions struct {
 	Client   *inference.Client
@@ -22,6 +25,9 @@ type Completions struct {
 }
 
 func (h *Completions) Stream(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), completionHardTimeout)
+	defer cancel()
+	r = r.WithContext(ctx)
 	principal, ok := authmw.Principal(r)
 	if !ok {
 		writeError(w, r, http.StatusUnauthorized, "unauthorized", "Authentication is required.")
@@ -119,8 +125,22 @@ func (h *Completions) Stream(w http.ResponseWriter, r *http.Request) {
 			record.ErrorCode = "canceled"
 			return
 		}
+		if errors.Is(r.Context().Err(), context.DeadlineExceeded) {
+			record.Status = "timed_out"
+			record.ErrorCode = "timed_out"
+			_ = writeSSE(w, "error", map[string]any{"error": map[string]any{
+				"code": "timed_out", "message": "Inference timed out.",
+				"request_id": requestID, "retryable": true,
+			}})
+			flusher.Flush()
+			return
+		}
 		record.ErrorCode = "provider_error"
-		_ = writeSSE(w, "error", map[string]any{"error": map[string]any{"code": "provider_error", "message": "Inference stream failed.", "request_id": requestID}})
+		_ = writeSSE(w, "error", map[string]any{"error": map[string]any{
+			"code": "provider_error", "message": "Inference stream failed.",
+			"request_id": requestID, "retryable": true,
+			"action": map[string]string{"kind": "retry", "label": "Try again"},
+		}})
 		flusher.Flush()
 		return
 	}

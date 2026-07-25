@@ -10,9 +10,11 @@ import (
 
 type apiError struct {
 	Error struct {
-		Code      string `json:"code"`
-		Message   string `json:"message"`
-		RequestID string `json:"request_id"`
+		Code      string         `json:"code"`
+		Message   string         `json:"message"`
+		RequestID string         `json:"request_id"`
+		Retryable bool           `json:"retryable"`
+		Action    map[string]any `json:"action,omitempty"`
 	} `json:"error"`
 }
 
@@ -27,6 +29,10 @@ func writeError(w http.ResponseWriter, r *http.Request, status int, code, msg st
 	e.Error.Code = code
 	e.Error.Message = msg
 	e.Error.RequestID = w.Header().Get("X-Request-ID")
+	e.Error.Retryable = status == http.StatusTooManyRequests || status >= 500
+	if e.Error.Retryable {
+		e.Error.Action = map[string]any{"kind": "retry", "label": "Try again"}
+	}
 	writeJSON(w, status, e)
 }
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {

@@ -11,7 +11,7 @@
 import { mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { execFile } from 'node:child_process';
+import { nonInteractiveGitEnv, runProcess } from '../reliability/processSupervisor.js';
 
 /** Durable workspace metadata for one user-visible session. */
 export interface SessionWorkspace {
@@ -46,7 +46,7 @@ export interface WorkerWorkspaceInput {
 }
 
 export interface GitRunner {
-  run(repoRoot: string, args: readonly string[]): Promise<string>;
+  run(repoRoot: string, args: readonly string[], signal?: AbortSignal): Promise<string>;
 }
 
 export interface SessionWorkspaceManagerOptions {
@@ -161,16 +161,28 @@ export class SessionWorkspaceManager {
 }
 
 class ExecFileGitRunner implements GitRunner {
-  run(repoRoot: string, args: readonly string[]): Promise<string> {
-    return new Promise((resolvePromise, reject) => {
-      execFile('git', ['-C', repoRoot, ...args], (error, stdout, stderr) => {
-        if (error) {
-          reject(new Error(stderr.trim() || error.message));
-          return;
-        }
-        resolvePromise(stdout);
-      });
+  async run(repoRoot: string, args: readonly string[], signal?: AbortSignal): Promise<string> {
+    const result = await runProcess({
+      program: 'git',
+      args: ['-C', repoRoot, ...args],
+      cwd: repoRoot,
+      env: nonInteractiveGitEnv,
+      signal,
+      policy: {
+        inactivityTimeoutMs: 15_000,
+        hardTimeoutMs: 60_000,
+        outputLimitBytes: 512 * 1024,
+      },
     });
+    if (result.terminalState !== 'succeeded') {
+      const reason = result.terminalState === 'cancelled'
+        ? 'The workspace operation was cancelled.'
+        : result.terminalState === 'timed_out'
+          ? 'The workspace operation timed out.'
+          : 'The workspace operation failed.';
+      throw new Error(reason);
+    }
+    return result.stdout;
   }
 }
 

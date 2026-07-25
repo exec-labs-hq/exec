@@ -13,6 +13,8 @@ type Sent = Record<string, unknown>;
 
 class FakeVoxm implements VoxmChildLike {
   received: Sent[] = [];
+  /** Number of times the client escalated to terminating this process. */
+  kills = 0;
   private stdoutListeners: Array<(chunk: Buffer) => void> = [];
   private exitListeners: Array<(code: number | null, signal: string | null) => void> = [];
   /** Override to script custom responses; default: auto-ack by request type. */
@@ -45,6 +47,7 @@ class FakeVoxm implements VoxmChildLike {
   }
 
   kill(): boolean {
+    this.kills += 1;
     for (const l of this.exitListeners) l(0, null);
     return true;
   }
@@ -111,12 +114,18 @@ function defaultResponse(req: Sent): Sent | null {
   }
 }
 
-async function connected(): Promise<{ client: VoxmClient; fake: FakeVoxm }> {
+const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function connected(
+  options: { requestTimeoutMs?: number; cancelGraceMs?: number } = {},
+): Promise<{ client: VoxmClient; fake: FakeVoxm }> {
   const fake = new FakeVoxm();
   const client = new VoxmClient({
     dataDir: '/tmp/voxm-test',
     binaryPath: 'voxm',
     spawnFn: () => fake,
+    requestTimeoutMs: options.requestTimeoutMs,
+    cancelGraceMs: options.cancelGraceMs,
   });
   const startP = client.start();
   fake.sendReady();
@@ -152,6 +161,63 @@ test('search sends a well-formed request and resolves with hits', async () => {
   assert.equal(hits.length, 1);
   assert.equal(fake.received[0].t, 'search');
   assert.equal(fake.received[0].query, 'payment retry');
+});
+
+test('ordinary requests time out and send a cancellation hint', async () => {
+  const { client, fake } = await connected({ requestTimeoutMs: 20 });
+  fake.onRequest = () => null;
+  await assert.rejects(client.search({ query: 'stall' }), /timed out/);
+  assert.equal(fake.received[0]?.t, 'search');
+  assert.equal(fake.received[1]?.t, 'cancel');
+  assert.equal(fake.received[1]?.target, fake.received[0]?.id);
+});
+
+test('aborted requests send exactly one cancellation', async () => {
+  const { client, fake } = await connected({ requestTimeoutMs: 500 });
+  fake.onRequest = () => null;
+  const controller = new AbortController();
+  const pending = client.search({ query: 'cancel' }, { signal: controller.signal });
+  controller.abort();
+  await assert.rejects(pending, /cancelled/);
+  assert.equal(fake.received.filter((request) => request.t === 'cancel').length, 1);
+});
+
+/**
+ * Cancelling one request must not destroy the service. The daemon cancels the
+ * operation cooperatively and answers with a terminal frame; the client must
+ * accept that as proof and leave the process running, so other requests, caches
+ * and code indexes survive.
+ */
+test('an acknowledged cancellation never terminates the daemon', async () => {
+  const { client, fake } = await connected({ requestTimeoutMs: 20, cancelGraceMs: 1_000 });
+  fake.onRequest = (req) =>
+    req.t === 'cancel' ? { t: 'error', id: req.target, message: 'cancelled' } : null;
+
+  await assert.rejects(client.search({ query: 'stall' }), /timed out/);
+
+  assert.equal(fake.received.filter((request) => request.t === 'cancel').length, 1);
+  assert.equal(fake.kills, 0, 'cooperative cancellation must not kill the service');
+  assert.equal(client.ready, true);
+
+  // The same process still serves later requests.
+  fake.onRequest = null;
+  assert.deepEqual(await client.search({ query: 'after cancellation' }), []);
+  assert.equal(fake.kills, 0);
+});
+
+/**
+ * A daemon that ignores cooperative cancellation is genuinely wedged, so
+ * process ownership remains the backstop — bounded, and exactly once.
+ */
+test('an ignored cancellation escalates to terminating the wedged daemon', async () => {
+  const { client, fake } = await connected({ requestTimeoutMs: 20, cancelGraceMs: 40 });
+  fake.onRequest = () => null;
+
+  await assert.rejects(client.search({ query: 'wedged' }), /timed out/);
+  assert.equal(fake.kills, 0, 'termination must not be immediate');
+
+  await delay(120);
+  assert.equal(fake.kills, 1, 'a wedged daemon is terminated exactly once');
 });
 
 test('enqueueWrite/forget/prefetch resolve on ack', async () => {
@@ -204,10 +270,20 @@ test('CRUD methods send typed maintenance requests', async () => {
   assert.deepEqual(fake.received[3].patch, { text: 'updated', tags: ['reviewed'] });
 });
 
-test('indexWorkspace resolves with the indexed file count', async () => {
-  const { client } = await connected();
-  const count = await client.indexWorkspace('ws1', '/tmp/repo');
+test('indexWorkspace reports progress and resolves with the indexed file count', async () => {
+  const { client, fake } = await connected();
+  fake.onRequest = (request) => request.t === 'index_workspace'
+    ? [
+        { t: 'progress', id: request.id, phase: 'running' },
+        { t: 'index_ack', id: request.id, indexed: 3 },
+      ]
+    : defaultResponse(request);
+  const progress: string[] = [];
+  const count = await client.indexWorkspace('ws1', '/tmp/repo', {
+    onProgress: (phase) => progress.push(phase),
+  });
   assert.equal(count, 3);
+  assert.deepEqual(progress, ['running']);
 });
 
 test('a rejected request surfaces the engine error message', async () => {

@@ -111,3 +111,23 @@ Source is everything else.
   studio: pill + hub, no Rust/sidecar), `make ui` (overlay only).
 - **Dependency install:** root `make install`; do not run `npm install` at the
   repo root because the root is not an npm package.
+
+## Who owns a child process
+
+Vox spawns child processes from several places, and the rule is the same everywhere: no child may outlive the process that started it.
+
+| Owner | Children | Termination |
+|---|---|---|
+| Desktop host (`apps/desktop/src-tauri`) | `git`, scaffold CLIs (`npx`, `uv`), `open`/`explorer` | `operation/process.rs` puts every child in its own process group, registers the group leader in `ChildProcessRegistry`, and escalates TERM → grace → KILL on cancellation, deadline, or app exit. |
+| Desktop host | the TS core sidecar | `sidecar/bridge.rs` spawns it in its own group and kills the tree on shutdown, so no headless `node` keeps the microphone. |
+| TS core (`packages/core`) | Bash/Git/skill/worktree tools, `voxd`, `voxm` | `reliability/processSupervisor.ts` owns isolated groups, bounded output, inactivity/hard deadlines, and TERM → KILL. |
+| Dev scripts | the whole dev stack | `scripts/run-bounded.mjs` forwards signals and reaps the group. |
+
+Two consequences are easy to get wrong and are therefore enforced by tests.
+
+A child in its own process group does **not** die when Vox dies.
+That isolation is deliberate (it lets cancellation kill a whole subtree), but it means quitting the app must explicitly drain `ChildProcessRegistry`; flipping a cancellation token is not enough, because the async runtime stops with the event loop and the owning task may never run again.
+
+Cancellation of long work is cooperative first, forceful second.
+The memory daemon (`packages/memory`) reads control frames on a dedicated thread so `cancel`/`shutdown` are never queued behind a long index, and long operations poll a cancellation token.
+Killing a service is the escalation for a process that ignores cooperative cancellation, never the everyday mechanism, because it would also destroy unrelated in-flight requests and warm caches.

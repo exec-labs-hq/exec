@@ -16,6 +16,7 @@ import { spawn as nodeSpawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ReliabilityError } from '../reliability/errors.js';
 import { NdjsonSplitter } from '../sidecar/protocol.js';
 import type { MemoryClient } from './MemoryClient.js';
 import type {
@@ -37,7 +38,11 @@ const PROTOCOL_VERSION = 1;
 // --- injectable process surface (mirrors EngineChildLike) -------------------
 
 export interface VoxmChildLike {
-  stdin: { write(data: string): boolean } | null;
+  stdin: {
+    write(data: string): boolean;
+    once?(event: 'drain', listener: () => void): void;
+    removeListener?(event: 'drain', listener: () => void): void;
+  } | null;
   stdout: { on(event: 'data', listener: (chunk: Buffer) => void): void } | null;
   on(event: 'exit', listener: (code: number | null, signal: string | null) => void): void;
   on(event: 'error', listener: (err: Error) => void): void;
@@ -54,6 +59,14 @@ export interface VoxmClientOptions {
   /** Dev-only: disables encryption-at-rest in the engine. */
   devPlaintext?: boolean;
   handshakeTimeoutMs?: number;
+  requestTimeoutMs?: number;
+  longRequestTimeoutMs?: number;
+  /**
+   * How long the daemon has to acknowledge a cancellation before the client
+   * escalates to terminating the process.
+   */
+  cancelGraceMs?: number;
+  writeTimeoutMs?: number;
 }
 
 // --- binary resolution (mirrors engineClient.ts resolveBinary) --------------
@@ -88,6 +101,9 @@ function resolveBinary(explicit?: string): { command: string; available: boolean
 interface PendingReq {
   resolve: (v: any) => void;
   reject: (err: Error) => void;
+  timer: NodeJS.Timeout;
+  onAbort?: () => void;
+  onProgress?: (phase: string) => void;
 }
 
 export class VoxmClient implements MemoryClient {
@@ -96,9 +112,19 @@ export class VoxmClient implements MemoryClient {
   private args: string[];
   private spawnFn: VoxmSpawnFn;
   private handshakeTimeoutMs: number;
+  private requestTimeoutMs: number;
+  private longRequestTimeoutMs: number;
+  private writeTimeoutMs: number;
+  private cancelGraceMs: number;
   private child: VoxmChildLike | null = null;
   private splitter = new NdjsonSplitter();
   private pending = new Map<string, PendingReq>();
+  /**
+   * Requests whose caller has gone away and whose cancellation the daemon has
+   * not acknowledged yet. Each entry holds the escalation timer that terminates
+   * the process if cooperative cancellation is ignored.
+   */
+  private cancelling = new Map<string, NodeJS.Timeout>();
   private _ready = false;
   private readyWaiter: { resolve: () => void; reject: (e: Error) => void } | null = null;
 
@@ -112,6 +138,10 @@ export class VoxmClient implements MemoryClient {
       opts.spawnFn ??
       ((command, args) => nodeSpawn(command, args, { stdio: ['pipe', 'pipe', 'ignore'] }));
     this.handshakeTimeoutMs = opts.handshakeTimeoutMs ?? 5000;
+    this.requestTimeoutMs = opts.requestTimeoutMs ?? 10_000;
+    this.longRequestTimeoutMs = opts.longRequestTimeoutMs ?? 120_000;
+    this.writeTimeoutMs = opts.writeTimeoutMs ?? 2_000;
+    this.cancelGraceMs = opts.cancelGraceMs ?? 5_000;
   }
 
   get ready(): boolean {
@@ -129,6 +159,9 @@ export class VoxmClient implements MemoryClient {
     return new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.readyWaiter = null;
+        this._ready = false;
+        try { child.kill('SIGKILL'); } catch { /* child already exited */ }
+        if (this.child === child) this.child = null;
         reject(new Error('voxm handshake timeout'));
       }, this.handshakeTimeoutMs);
       this.readyWaiter = {
@@ -166,8 +199,19 @@ export class VoxmClient implements MemoryClient {
     const id = msg.id;
     if (typeof id !== 'string') return;
     const pending = this.pending.get(id);
-    if (!pending) return;
+    if (!pending) {
+      // A terminal frame for a request whose caller already gave up proves the
+      // daemon honoured cancellation, so the process must not be terminated.
+      if (msg.t !== 'progress') this.acknowledgeCancellation(id);
+      return;
+    }
+    if (msg.t === 'progress') {
+      if (typeof msg.phase === 'string') pending.onProgress?.(msg.phase);
+      return;
+    }
     this.pending.delete(id);
+    clearTimeout(pending.timer);
+    if (pending.onAbort) pending.onAbort();
     if (msg.t === 'error') {
       pending.reject(new Error(msg.message ?? 'voxm error'));
       return;
@@ -175,39 +219,135 @@ export class VoxmClient implements MemoryClient {
     pending.resolve(msg);
   }
 
+  /**
+   * Ask the daemon to stop one request and escalate only if it does not comply.
+   *
+   * Cooperative cancellation keeps every other request, the in-memory caches and
+   * the code indexes intact. Terminating the process is reserved for a daemon
+   * that ignores cancellation altogether, which is a genuine service failure.
+   */
+  private requestCancellation(id: string): void {
+    if (this.cancelling.has(id)) return;
+    const child = this.child;
+    const terminateWedgedDaemon = (): void => {
+      this.cancelling.delete(id);
+      // Only ever terminate the process this cancellation belonged to; a
+      // restart may already have replaced it.
+      if (this.child !== child) return;
+      try { child?.kill('SIGKILL'); } catch { /* child already exited */ }
+    };
+    const timer = setTimeout(terminateWedgedDaemon, this.cancelGraceMs);
+    // A watchdog must not by itself keep the host process alive.
+    timer.unref?.();
+    this.cancelling.set(id, timer);
+    void this.send({ t: 'cancel', target: id }).catch(() => {
+      // The cancellation could not be delivered at all, so no acknowledgement
+      // can arrive: escalate now instead of waiting out the grace window.
+      const pendingTimer = this.cancelling.get(id);
+      if (pendingTimer !== undefined) clearTimeout(pendingTimer);
+      terminateWedgedDaemon();
+    });
+  }
+
+  /** Records that the daemon produced a terminal frame for a cancelled id. */
+  private acknowledgeCancellation(id: string): boolean {
+    const timer = this.cancelling.get(id);
+    if (timer === undefined) return false;
+    clearTimeout(timer);
+    this.cancelling.delete(id);
+    return true;
+  }
+
   private onExit(err?: Error): void {
     this._ready = false;
     this.readyWaiter?.reject(err ?? new Error('voxm exited'));
     this.readyWaiter = null;
-    for (const [, p] of this.pending) p.reject(err ?? new Error('voxm exited'));
+    for (const timer of this.cancelling.values()) clearTimeout(timer);
+    this.cancelling.clear();
+    for (const [, p] of this.pending) {
+      clearTimeout(p.timer);
+      if (p.onAbort) p.onAbort();
+      p.reject(err ?? new Error('voxm exited'));
+    }
     this.pending.clear();
     this.child = null;
   }
 
-  private send(payload: Record<string, unknown>): void {
-    this.child?.stdin?.write(JSON.stringify(payload) + '\n');
+  private send(payload: Record<string, unknown>): Promise<void> {
+    const child = this.child;
+    const stdin = child?.stdin;
+    if (!child || !stdin) return Promise.reject(new Error('voxm input is unavailable'));
+    const line = JSON.stringify(payload) + '\n';
+    try {
+      if (stdin.write(line)) return Promise.resolve();
+    } catch {
+      return Promise.reject(new Error('voxm input failed'));
+    }
+    if (!stdin.once) return Promise.reject(new Error('voxm input is backpressured'));
+    return new Promise<void>((resolve, reject) => {
+      const onDrain = (): void => {
+        clearTimeout(timer);
+        if (child === this.child) resolve();
+        else reject(new Error('voxm restarted while writing'));
+      };
+      const timer = setTimeout(() => {
+        stdin.removeListener?.('drain', onDrain);
+        reject(new ReliabilityError({
+          code: 'backpressure',
+          message: 'The memory service stopped accepting requests.',
+          retryable: true,
+        }));
+      }, this.writeTimeoutMs);
+      stdin.once?.('drain', onDrain);
+    });
   }
 
-  private request<T>(payload: Record<string, unknown>, opts?: { signal?: AbortSignal }): Promise<T> {
+  private request<T>(
+    payload: Record<string, unknown>,
+    opts?: { signal?: AbortSignal; timeoutMs?: number; onProgress?: (phase: string) => void },
+  ): Promise<T> {
     if (!this._ready || !this.child) return Promise.reject(new Error('voxm not ready'));
+    if (opts?.signal?.aborted) return Promise.reject(new ReliabilityError({
+      code: 'cancelled', message: 'The memory request was cancelled.', retryable: false,
+    }));
     const id = randomUUID();
+    const timeoutMs = opts?.timeoutMs ?? this.requestTimeoutMs;
     return new Promise<T>((resolve, reject) => {
-      const onAbort = () => {
+      const finishRejected = (error: Error): void => {
+        const pending = this.pending.get(id);
+        if (!pending) return;
         this.pending.delete(id);
-        reject(new Error('aborted'));
+        clearTimeout(pending.timer);
+        if (pending.onAbort) pending.onAbort();
+        reject(error);
       };
+      // Both paths settle the caller immediately, then let the daemon stop the
+      // work cooperatively. Termination is the escalation, not the mechanism.
+      const onAbort = (): void => {
+        finishRejected(new ReliabilityError({
+          code: 'cancelled', message: 'The memory request was cancelled.', retryable: false,
+        }));
+        this.requestCancellation(id);
+      };
+      const timer = setTimeout(() => {
+        finishRejected(new ReliabilityError({
+          code: 'timed_out', message: 'The memory request timed out.', retryable: true,
+        }));
+        this.requestCancellation(id);
+      }, timeoutMs);
       this.pending.set(id, {
-        resolve: (v) => {
-          opts?.signal?.removeEventListener('abort', onAbort);
-          resolve(v);
-        },
-        reject: (e) => {
-          opts?.signal?.removeEventListener('abort', onAbort);
-          reject(e);
-        },
+        resolve: (v) => resolve(v),
+        reject,
+        timer,
+        onAbort: opts?.signal
+          ? () => opts.signal?.removeEventListener('abort', onAbort)
+          : undefined,
+        onProgress: opts?.onProgress,
       });
       opts?.signal?.addEventListener('abort', onAbort, { once: true });
-      this.send({ ...payload, id });
+      void this.send({ ...payload, id }).catch((reason: unknown) => {
+        finishRejected(reason instanceof Error ? reason : new Error('voxm input failed'));
+      });
     });
   }
 
@@ -278,7 +418,7 @@ export class VoxmClient implements MemoryClient {
   }
 
   async delete(id: string): Promise<void> {
-    await this.request<{}>({ t: 'delete', target: id });
+    await this.request<Record<string, never>>({ t: 'delete', target: id });
   }
 
   async setPinned(id: string, pinned: boolean): Promise<MemoryNode> {
@@ -311,7 +451,7 @@ export class VoxmClient implements MemoryClient {
   /** Export all (or one user's) memory nodes and edges as plain JSON.
    * `truncated` is true when more than 5 000 nodes exist and the result was
    * capped — the caller should warn the user. */
-  async exportMemory(userId?: string): Promise<{
+  async exportMemory(userId?: string, opts?: { signal?: AbortSignal; onProgress?: (phase: string) => void }): Promise<{
     nodes: unknown[];
     edges: unknown[];
     truncated: boolean;
@@ -319,39 +459,39 @@ export class VoxmClient implements MemoryClient {
     const resp = await this.request<{ nodes: unknown[]; edges: unknown[]; truncated: boolean }>({
       t: 'export',
       userId,
-    });
+    }, { ...opts, timeoutMs: this.longRequestTimeoutMs });
     return { nodes: resp.nodes ?? [], edges: resp.edges ?? [], truncated: resp.truncated ?? false };
   }
 
   /** Import previously exported nodes and edges. Returns the count of nodes
    * written. Existing nodes with the same id are overwritten (WAL-safe). */
-  async importMemory(nodes: unknown[], edges?: unknown[]): Promise<number> {
+  async importMemory(nodes: unknown[], edges?: unknown[], opts?: { signal?: AbortSignal; onProgress?: (phase: string) => void }): Promise<number> {
     const resp = await this.request<{ imported: number }>({
       t: 'import',
       nodes,
       edges: edges ?? [],
-    });
+    }, { ...opts, timeoutMs: this.longRequestTimeoutMs });
     return resp.imported ?? 0;
   }
 
   /** Ask the engine to (re)build the code index for a workspace root. Not
    * part of the `MemoryClient` interface (callers only need `codeSearch`),
    * but this is how a workspace root ever gets indexed in the first place. */
-  async indexWorkspace(workspaceId: string, root: string): Promise<number> {
+  async indexWorkspace(workspaceId: string, root: string, opts?: { signal?: AbortSignal; onProgress?: (phase: string) => void }): Promise<number> {
     const resp = await this.request<{ indexed: number }>({
       t: 'index_workspace',
       workspaceId,
       root,
-    });
+    }, { ...opts, timeoutMs: this.longRequestTimeoutMs });
     return resp.indexed ?? 0;
   }
 
   async enqueueWrite(job: MemoryWriteJob): Promise<void> {
-    await this.request<{}>({ t: 'write', node: job.node, edges: job.edges ?? [] });
+    await this.request<Record<string, never>>({ t: 'write', node: job.node, edges: job.edges ?? [] });
   }
 
   async forget(id: string): Promise<void> {
-    await this.request<{}>({ t: 'forget', target: id });
+    await this.request<Record<string, never>>({ t: 'forget', target: id });
   }
 
   async standingContext(scope: MemoryScope): Promise<MemorySearchHit[]> {
@@ -363,7 +503,7 @@ export class VoxmClient implements MemoryClient {
   }
 
   async prefetch(input: { partial: string; epoch: number; scope: MemoryScope }): Promise<void> {
-    await this.request<{}>({
+    await this.request<Record<string, never>>({
       t: 'prefetch',
       partial: input.partial,
       epoch: input.epoch,
@@ -387,11 +527,7 @@ export class VoxmClient implements MemoryClient {
 
   async close(): Promise<void> {
     if (!this.child) return;
-    try {
-      this.send({ t: 'shutdown' });
-    } catch {
-      // ignore — falling through to kill below either way
-    }
+    await this.send({ t: 'shutdown' }).catch(() => undefined);
     const child = this.child;
     await new Promise<void>((resolve) => {
       const timer = setTimeout(() => {

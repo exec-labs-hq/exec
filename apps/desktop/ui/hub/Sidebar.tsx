@@ -16,10 +16,12 @@ import {
   ChevronDownGlyph,
   ChevronRightGlyph,
   ContextGlyph,
+  FileGlyph,
   FolderGlyph,
   NewGlyph,
   RepoGlyph,
   SearchRowGlyph,
+  TasksGlyph,
   ThreadsGlyph,
   WorkspacesRowGlyph,
 } from '../shared/icons.js';
@@ -28,6 +30,7 @@ import { ProjectMenu, type ProjectAction } from './modals/ProjectMenu.js';
 import { WorkspaceSwitcher, type WorkspaceMode } from './WorkspaceSwitcher.js';
 import type { Project, Thread, Workspace } from './workspace-model.js';
 import type { WorkTask, WorkProject, WorkState } from './work-model.js';
+import type { CadenceTask } from './cadence/cadence-model.js';
 
 export interface SidebarProps {
   mode: WorkspaceMode;
@@ -46,6 +49,7 @@ export interface SidebarProps {
   onWorkCreateProject?: () => void;
   onWorkOpenTarget?: (target: string) => void;
   onWorkNewTask?: () => void;
+  cadenceTasks?: CadenceTask[];
 }
 
 // --- shared row styles ----------------------------------------------------------
@@ -105,6 +109,8 @@ function ProjectGroup({
   onNavigate,
   onCreateThread,
   onRemoveThread,
+  cadenceTasks,
+  activePage,
 }: {
   project: Project;
   threads: Thread[];
@@ -112,6 +118,8 @@ function ProjectGroup({
   onNavigate: (t: string) => void;
   onCreateThread: () => void;
   onRemoveThread: (threadId: string) => void;
+  cadenceTasks: CadenceTask[];
+  activePage: string;
 }): React.JSX.Element {
   const [collapsed, setCollapsed] = useState(false);
   return (
@@ -137,16 +145,29 @@ function ProjectGroup({
           <Icon icon={NewGlyph} size="xsm" color="inherit" />
         </button>
       </div>
-      {!collapsed &&
-        threads.map((t) => (
-          <ThreadLeaf
-            key={t.id}
-            thread={t}
-            active={t.id === activeThreadId}
-            onOpen={() => onNavigate(`thread:${t.id}`)}
-            onRemove={() => onRemoveThread(t.id)}
-          />
-        ))}
+      {!collapsed && (
+        <>
+          {cadenceTasks.map((task) => {
+            const active = activePage.includes(task.id);
+            return (
+              <button key={task.id} type="button" title={`${task.title} · ${task.status.replace('_', ' ')}`} onClick={() => onNavigate(`cadence-task:${task.id}`)} className={`flex w-full min-w-0 items-center gap-2 rounded-md py-1.5 pl-7 pr-2 text-left text-[13px] transition-colors ${active ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}>
+                <span className={task.status === 'done' ? 'text-success' : task.status === 'review' ? 'text-act' : task.status === 'in_progress' ? 'text-primary' : 'text-muted-foreground'} aria-hidden="true">●</span>
+                <span className="truncate">{task.title}</span>
+                <span className="sr-only">{task.status.replace('_', ' ')}</span>
+              </button>
+            );
+          })}
+          {threads.map((t) => (
+            <ThreadLeaf
+              key={t.id}
+              thread={t}
+              active={t.id === activeThreadId}
+              onOpen={() => onNavigate(`thread:${t.id}`)}
+              onRemove={() => onRemoveThread(t.id)}
+            />
+          ))}
+        </>
+      )}
     </div>
   );
 }
@@ -239,6 +260,7 @@ export function Sidebar({
   onWorkCreateProject,
   onWorkOpenTarget,
   onWorkNewTask,
+  cadenceTasks = [],
 }: SidebarProps): React.JSX.Element {
   const { projects, threads } = workspace;
 
@@ -443,17 +465,21 @@ export function Sidebar({
 
       {/* Primary actions. */}
       <div className="flex flex-col gap-0.5">
-        <button className={ACTION_ROW} onClick={() => onNavigate('live')}>
+        <button className={`${ACTION_ROW} ${activePage === 'new' ? 'bg-accent text-foreground' : ''}`} onClick={() => onNavigate('new')}>
           <Icon icon={NewGlyph} size="sm" color="inherit" />
           New
         </button>
-        <button className={ACTION_ROW} onClick={() => onNavigate('search')}>
+        <button className={`${ACTION_ROW} ${activePage === 'search' ? 'bg-accent text-foreground' : ''}`} onClick={() => onNavigate('search')}>
           <Icon icon={SearchRowGlyph} size="sm" color="inherit" />
           Search
         </button>
-        <button className={ACTION_ROW} onClick={() => onNavigate('live')}>
-          <Icon icon={WorkspacesRowGlyph} size="sm" color="inherit" />
-          Workspaces
+        <button className={`${ACTION_ROW} ${activePage === 'kanban' ? 'bg-accent text-foreground' : ''}`} onClick={() => onNavigate('kanban')}>
+          <Icon icon={TasksGlyph} size="sm" color="inherit" />
+          Kanban
+        </button>
+        <button className={`${ACTION_ROW} ${activePage === 'artifacts' ? 'bg-accent text-foreground' : ''}`} onClick={() => onNavigate('artifacts')}>
+          <Icon icon={FileGlyph} size="sm" color="inherit" />
+          Artifacts
         </button>
       </div>
 
@@ -497,6 +523,8 @@ export function Sidebar({
                 onNavigate={onNavigate}
                 onCreateThread={() => onCreateThread(p.id)}
                 onRemoveThread={onRemoveThread}
+                cadenceTasks={cadenceTasks.filter((task) => task.repositoryId === p.id)}
+                activePage={activePage}
               />
             ))}
           </>

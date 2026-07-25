@@ -18,6 +18,7 @@ export interface EditWorkspaceTab {
   language: string;
   dirty: boolean;
   readOnly: boolean;
+  metadata: import('./workspace-model.js').FileMetadata | null;
   error: string | null;
 }
 
@@ -141,6 +142,7 @@ export function openEditTab(
     language: 'plaintext',
     dirty: false,
     readOnly: false,
+    metadata: null,
     error: null,
   };
   return { tabs: [...state.tabs, tab], activeId: tab.id };

@@ -41,7 +41,11 @@ import {
  */
 export interface EngineChildLike {
   /** Engine's stdin; protocol bytes are written here. */
-  stdin: { write(data: Buffer): boolean } | null;
+  stdin: {
+    write(data: Buffer): boolean;
+    once?(event: 'drain', listener: () => void): void;
+    removeListener?(event: 'drain', listener: () => void): void;
+  } | null;
   /** Engine's stdout; protocol bytes arrive here. */
   stdout: { on(event: 'data', listener: (chunk: Buffer) => void): void } | null;
   /** Process lifecycle events ('exit' fires once when the engine dies). */
@@ -72,6 +76,14 @@ export interface EngineClientOptions {
   respawnDelaysMs?: readonly number[];
   /** Grace between `shutdown` and SIGKILL in stop(). Default 1500 ms. */
   stopGraceMs?: number;
+  /** Maximum wait for stdin drain progress. Default 2000 ms. */
+  writeTimeoutMs?: number;
+  /** Maximum wait for `played` after play_end. Default 30000 ms. */
+  playedTimeoutMs?: number;
+  /** Bound for data waiting behind stdin backpressure. Default 4 MiB. */
+  maxPendingWriteBytes?: number;
+  /** Maximum silence from a running engine before restart. Default 10000 ms. */
+  engineIdleTimeoutMs?: number;
 }
 
 /** What a successful handshake tells us about the engine. */
@@ -107,6 +119,13 @@ export class EngineFlushedError extends Error {
   constructor(id: number) {
     super(`utterance ${id} flushed`);
     this.name = 'EngineFlushedError';
+  }
+}
+
+export class EnginePlaybackTimeoutError extends Error {
+  constructor(id: number) {
+    super(`utterance ${id} playback acknowledgement timed out`);
+    this.name = 'EnginePlaybackTimeoutError';
   }
 }
 
@@ -157,6 +176,7 @@ type State = 'idle' | 'starting' | 'running' | 'down' | 'stopped';
 interface PendingPlay {
   resolve: () => void;
   reject: (err: Error) => void;
+  timer: NodeJS.Timeout | null;
 }
 
 /**
@@ -173,6 +193,13 @@ export class EngineClient {
   private readonly handshakeTimeoutMs: number;
   private readonly respawnDelaysMs: readonly number[];
   private readonly stopGraceMs: number;
+  private readonly writeTimeoutMs: number;
+  private readonly playedTimeoutMs: number;
+  private readonly maxPendingWriteBytes: number;
+  private readonly engineIdleTimeoutMs: number;
+  private engineIdleTimer: NodeJS.Timeout | null = null;
+  private pendingWriteBytes = 0;
+  private writeTail: Promise<void> = Promise.resolve();
 
   private child: EngineChildLike | null = null;
   private decoder = new WireFrameDecoder();
@@ -196,6 +223,9 @@ export class EngineClient {
   private readonly errorCbs: Array<(err: Error) => void> = [];
   private readonly devicesCbs: Array<(d: EngineDevices) => void> = [];
   private readonly metricsCbs: Array<(m: EngineMetrics) => void> = [];
+  private lastOutboundDrops = 0;
+  private outboundDropStreak = 0;
+  private outputDegraded = false;
 
   constructor(opts: EngineClientOptions = {}) {
     const resolved = resolveBinary(opts.binaryPath);
@@ -211,6 +241,10 @@ export class EngineClient {
     this.handshakeTimeoutMs = opts.handshakeTimeoutMs ?? 5000;
     this.respawnDelaysMs = opts.respawnDelaysMs ?? DEFAULT_RESPAWN_DELAYS_MS;
     this.stopGraceMs = opts.stopGraceMs ?? 1500;
+    this.writeTimeoutMs = opts.writeTimeoutMs ?? 2000;
+    this.playedTimeoutMs = opts.playedTimeoutMs ?? 30_000;
+    this.maxPendingWriteBytes = opts.maxPendingWriteBytes ?? 4 * 1024 * 1024;
+    this.engineIdleTimeoutMs = opts.engineIdleTimeoutMs ?? 10_000;
   }
 
   /** Mic frames: one 640-byte Buffer of echo-cancelled PCM every 20 ms. */
@@ -261,7 +295,9 @@ export class EngineClient {
   /** Merge a config patch and forward it to the engine (if running). */
   config(patch: EngineConfigPatch): void {
     this.effectiveConfig = { ...this.effectiveConfig, ...patch };
-    this.write(encodeControl({ t: 'config', ...patch }));
+    void this.write(encodeControl({ t: 'config', ...patch })).catch((err: unknown) =>
+      this.handleWriteFailure(err),
+    );
   }
 
   /**
@@ -269,11 +305,12 @@ export class EngineClient {
    * in-flight play() rejects with EngineFlushedError. Safe to call anytime.
    */
   flush(): void {
-    this.write(encodeControl({ t: 'flush' }));
-    for (const [id, pending] of this.pendingPlays) {
-      pending.reject(new EngineFlushedError(id));
+    void this.write(encodeControl({ t: 'flush' })).catch((err: unknown) =>
+      this.handleWriteFailure(err),
+    );
+    for (const id of [...this.pendingPlays.keys()]) {
+      this.rejectPlay(id, new EngineFlushedError(id));
     }
-    this.pendingPlays.clear();
   }
 
   /**
@@ -290,31 +327,38 @@ export class EngineClient {
       throw new Error(`utterance id ${id} already playing`);
     }
     const done = new Promise<void>((resolve, reject) => {
-      this.pendingPlays.set(id, { resolve, reject });
+      this.pendingPlays.set(id, { resolve, reject, timer: null });
     });
     // A flush can reject `done` while we are still awaiting the next TTS
     // chunk below; this no-op handler keeps that from being reported as an
     // unhandled rejection (the caller gets the real rejection from `done`).
-    done.catch(() => {});
+    done.catch(() => undefined);
 
-    this.write(encodeControl({ t: 'play_begin', id, format }));
     try {
+      await this.write(encodeControl({ t: 'play_begin', id, format }));
       for await (const chunk of chunks) {
         // Flushed or crashed mid-utterance: sending more audio is pointless.
         if (!this.pendingPlays.has(id)) break;
-        if (chunk.length > 0) this.write(encodePlayChunk(id, chunk));
+        if (chunk.length > 0) await this.write(encodePlayChunk(id, chunk));
       }
     } catch (err) {
       // The TTS stream itself failed. Close the utterance for the engine
       // (it plays what it got) but fail the caller with the stream error.
       if (this.pendingPlays.delete(id)) {
-        this.write(encodeControl({ t: 'play_end', id }));
+        await this.write(encodeControl({ t: 'play_end', id })).catch(() => false);
         throw err instanceof Error ? err : new Error(String(err));
       }
       // Already rejected by flush/crash — that rejection wins via `done`.
     }
     if (this.pendingPlays.has(id)) {
-      this.write(encodeControl({ t: 'play_end', id }));
+      await this.write(encodeControl({ t: 'play_end', id }));
+      const pending = this.pendingPlays.get(id);
+      if (pending) {
+        pending.timer = setTimeout(() => {
+          this.rejectPlay(id, new EnginePlaybackTimeoutError(id));
+          this.terminateUnhealthyChild('audio playback stopped responding');
+        }, this.playedTimeoutMs);
+      }
     }
     return done;
   }
@@ -325,24 +369,35 @@ export class EngineClient {
    */
   async stop(): Promise<void> {
     this.state = 'stopped';
+    this.clearEngineIdleTimer();
     if (this.respawnTimer !== null) {
       clearTimeout(this.respawnTimer);
       this.respawnTimer = null;
     }
     const child = this.child;
     if (!child) return;
-    const exited = new Promise<void>((resolve) => child.on('exit', () => resolve()));
-    this.write(encodeControl({ t: 'shutdown' }));
+    let exitResolved = false;
+    const exited = new Promise<void>((resolve) => child.on('exit', () => {
+      exitResolved = true;
+      resolve();
+    }));
+    await this.write(encodeControl({ t: 'shutdown' })).catch(() => false);
     const killTimer = setTimeout(() => {
       try {
         child.kill('SIGKILL');
       } catch {
-        /* already gone */
+        // Explicitly bounded below even if the process adapter is already gone.
       }
     }, this.stopGraceMs);
-    await exited;
+    await Promise.race([
+      exited,
+      new Promise<void>((resolve) => setTimeout(resolve, this.stopGraceMs + 500)),
+    ]);
     clearTimeout(killTimer);
-    this.child = null;
+    if (!exitResolved) {
+      try { child.kill('SIGKILL'); } catch { /* terminal best effort */ }
+    }
+    if (this.child === child) this.child = null;
   }
 
   // --- internals -------------------------------------------------------------
@@ -386,15 +441,20 @@ export class EngineClient {
           reject(err);
         },
       };
-      this.write(encodeControl({ t: 'hello', v: PROTOCOL_VERSION }));
+      void this.write(encodeControl({ t: 'hello', v: PROTOCOL_VERSION })).catch((err: unknown) =>
+        this.handleWriteFailure(err),
+      );
       if (Object.keys(this.effectiveConfig).length > 0) {
-        this.write(encodeControl({ t: 'config', ...this.effectiveConfig }));
+        void this.write(encodeControl({ t: 'config', ...this.effectiveConfig })).catch(
+          (err: unknown) => this.handleWriteFailure(err),
+        );
       }
     });
   }
 
   private handleData(child: EngineChildLike, chunk: Buffer): void {
     if (child !== this.child) return; // late bytes from a replaced process
+    this.armEngineIdleTimer();
     let frames;
     try {
       frames = this.decoder.push(chunk);
@@ -446,6 +506,7 @@ export class EngineClient {
         }
         this.state = 'running';
         this.everReady = true;
+        this.armEngineIdleTimer();
         this.respawnAttempt = 0; // healthy again: backoff starts over
         const w = this.readyWaiter;
         this.readyWaiter = null;
@@ -456,6 +517,7 @@ export class EngineClient {
         const pending = this.pendingPlays.get(msg.id);
         if (pending) {
           this.pendingPlays.delete(msg.id);
+          if (pending.timer) clearTimeout(pending.timer);
           pending.resolve();
         }
         break;
@@ -482,6 +544,20 @@ export class EngineClient {
       case 'metrics': {
         // Strip the discriminant so subscribers get pure counters.
         const { t: _t, ...metrics } = msg;
+        const drops = metrics.outbound_drops;
+        if (drops !== undefined) {
+          if (drops > this.lastOutboundDrops) {
+            this.outboundDropStreak += 1;
+            if (this.outboundDropStreak >= 3 && !this.outputDegraded) {
+              this.outputDegraded = true;
+              this.emitError(new Error('Audio service output is persistently backpressured.'));
+            }
+          } else {
+            this.outboundDropStreak = 0;
+            this.outputDegraded = false;
+          }
+          this.lastOutboundDrops = drops;
+        }
         for (const cb of this.metricsCbs) cb(metrics);
         break;
       }
@@ -491,16 +567,16 @@ export class EngineClient {
   private handleChildDeath(child: EngineChildLike, reason: string): void {
     if (child !== this.child) return; // stale event from an old process
     this.child = null;
+    this.clearEngineIdleTimer();
     const err = new Error(reason);
     if (this.readyWaiter) {
       const w = this.readyWaiter;
       this.readyWaiter = null;
       w.reject(err);
     }
-    for (const [id, pending] of this.pendingPlays) {
-      pending.reject(new Error(`utterance ${id} dropped: ${reason}`));
+    for (const id of [...this.pendingPlays.keys()]) {
+      this.rejectPlay(id, new Error(`utterance ${id} dropped: ${reason}`));
     }
-    this.pendingPlays.clear();
     if (this.state === 'stopped') return; // intentional shutdown, stay quiet
     this.state = 'down';
     this.emitError(err);
@@ -544,16 +620,84 @@ export class EngineClient {
     }
   }
 
-  private write(buf: Buffer): boolean {
-    const stdin = this.child?.stdin;
-    if (!stdin) return false;
-    try {
-      stdin.write(buf);
-      return true;
-    } catch {
-      // EPIPE etc.: the exit handler owns recovery; writes just fail soft.
-      return false;
+  private write(buf: Buffer): Promise<boolean> {
+    if (this.pendingWriteBytes + buf.length > this.maxPendingWriteBytes) {
+      return Promise.reject(new Error('audio engine input queue is full'));
     }
+    this.pendingWriteBytes += buf.length;
+    const operation = this.writeTail.then(() => this.writeNow(buf));
+    this.writeTail = operation.then(
+      () => undefined,
+      () => undefined,
+    );
+    return operation.finally(() => {
+      this.pendingWriteBytes -= buf.length;
+    });
+  }
+
+  private writeNow(buf: Buffer): Promise<boolean> {
+    const child = this.child;
+    const stdin = child?.stdin;
+    if (!child || !stdin) return Promise.reject(new Error('audio engine input is unavailable'));
+    try {
+      if (stdin.write(buf)) return Promise.resolve(true);
+    } catch {
+      this.terminateUnhealthyChild('audio engine input failed');
+      return Promise.reject(new Error('audio engine input failed'));
+    }
+    if (!stdin.once) {
+      this.terminateUnhealthyChild('audio engine input is backpressured');
+      return Promise.reject(new Error('audio engine input is backpressured'));
+    }
+    return new Promise<boolean>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        stdin.removeListener?.('drain', onDrain);
+        this.terminateUnhealthyChild('audio engine input stopped accepting data');
+        reject(new Error('audio engine input stopped accepting data'));
+      }, this.writeTimeoutMs);
+      const onDrain = (): void => {
+        clearTimeout(timer);
+        if (child !== this.child) {
+          reject(new Error('audio engine restarted while writing'));
+        } else {
+          resolve(true);
+        }
+      };
+      stdin.once?.('drain', onDrain);
+    });
+  }
+
+  private armEngineIdleTimer(): void {
+    this.clearEngineIdleTimer();
+    if (this.state !== 'running') return;
+    this.engineIdleTimer = setTimeout(() => {
+      this.terminateUnhealthyChild('audio engine health heartbeat timed out');
+    }, this.engineIdleTimeoutMs);
+  }
+
+  private clearEngineIdleTimer(): void {
+    if (this.engineIdleTimer) clearTimeout(this.engineIdleTimer);
+    this.engineIdleTimer = null;
+  }
+
+  private rejectPlay(id: number, error: Error): void {
+    const pending = this.pendingPlays.get(id);
+    if (!pending) return;
+    this.pendingPlays.delete(id);
+    if (pending.timer) clearTimeout(pending.timer);
+    pending.reject(error);
+  }
+
+  private handleWriteFailure(reason: unknown): void {
+    const message = reason instanceof Error ? reason.message : 'audio engine input failed';
+    this.terminateUnhealthyChild(message);
+  }
+
+  private terminateUnhealthyChild(reason: string): void {
+    const child = this.child;
+    if (!child) return;
+    this.handleChildDeath(child, reason);
+    try { child.kill('SIGKILL'); } catch { /* child already exited */ }
   }
 
   private emitError(err: Error): void {

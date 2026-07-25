@@ -23,7 +23,7 @@ use crate::resample::{downmix_to_mono, f32_to_i16, StreamResampler};
 use crate::ring::OutputRing;
 use std::io::{Read, Seek, SeekFrom};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use symphonia::core::audio::SampleBuffer;
@@ -59,7 +59,7 @@ pub fn run_decoder(
     jobs: Receiver<PlayJob>,
     ring: Arc<OutputRing>,
     counters: Arc<Counters>,
-    errors: Sender<String>,
+    errors: SyncSender<String>,
 ) {
     while let Ok(job) = jobs.recv() {
         if counters.flush_epoch.load(Ordering::Relaxed) != job.generation {
@@ -292,12 +292,12 @@ mod tests {
         ring: &Arc<OutputRing>,
         counters: &Arc<Counters>,
     ) -> (
-        mpsc::Sender<PlayJob>,
+        mpsc::SyncSender<PlayJob>,
         Receiver<String>,
         std::thread::JoinHandle<()>,
     ) {
-        let (job_tx, job_rx) = mpsc::channel();
-        let (err_tx, err_rx) = mpsc::channel();
+        let (job_tx, job_rx) = mpsc::sync_channel(16);
+        let (err_tx, err_rx) = mpsc::sync_channel(16);
         let ring2 = Arc::clone(ring);
         let counters2 = Arc::clone(counters);
         let handle = std::thread::spawn(move || run_decoder(job_rx, ring2, counters2, err_tx));

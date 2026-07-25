@@ -23,6 +23,17 @@ export interface ExecPromptBoxProps {
   submitLabel?: string;
   layout?: 'home' | 'docked';
   autoFocus?: boolean;
+  /** Controlled prompt text. Pair with `onTextChange`. */
+  value?: string;
+  /** Initial text for the uncontrolled case. */
+  defaultValue?: string;
+  onTextChange?: (text: string) => void;
+  /** Keep the text after a successful submit (e.g. multi-step flows). */
+  preserveOnSubmit?: boolean;
+  /** Render an inline submit button inside the compact toolbar. */
+  showSubmitButton?: boolean;
+  /** Block submission even when text is present (e.g. missing project). */
+  isSubmitDisabled?: boolean;
   projectOptions?: ExecPromptProjectOption[];
   selectedProjectId?: string | null;
   onProjectChange?: (projectId: string | null) => void;
@@ -44,13 +55,25 @@ export function ExecPromptBox({
   submitLabel = 'Send',
   layout = 'home',
   autoFocus = false,
+  value,
+  defaultValue = '',
+  onTextChange,
+  preserveOnSubmit = false,
+  showSubmitButton = false,
+  isSubmitDisabled = false,
   projectOptions = [],
   selectedProjectId = null,
   onProjectChange,
   onCreateProject,
   onSubmit,
 }: ExecPromptBoxProps): React.JSX.Element {
-  const [text, setText] = useState('');
+  const controlled = value !== undefined;
+  const [internalText, setInternalText] = useState(defaultValue);
+  const text = controlled ? value : internalText;
+  const setText = (next: string): void => {
+    if (!controlled) setInternalText(next);
+    onTextChange?.(next);
+  };
   const [submitting, setSubmitting] = useState(false);
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
   const [projectSearch, setProjectSearch] = useState('');
@@ -74,14 +97,14 @@ export function ExecPromptBox({
     setSubmitting(true);
     try {
       await onSubmit(value);
-      setText('');
+      if (!preserveOnSubmit) setText('');
     } finally {
       setSubmitting(false);
       inputRef.current?.focus();
     }
   };
 
-  const canSend = !!text.trim() && !submitting;
+  const canSend = !!text.trim() && !submitting && !isSubmitDisabled;
   const selectedProject = projectOptions.find((project) => project.id === selectedProjectId) ?? null;
   const filteredProjects = projectOptions.filter((project) =>
     project.name.toLowerCase().includes(projectSearch.trim().toLowerCase()),
@@ -236,6 +259,20 @@ export function ExecPromptBox({
             <span>{modeLabel}</span>
             <Icon icon={ChevronDownGlyph} size="xsm" color="secondary" />
           </button>
+          {showSubmitButton && (
+            <button
+              type="submit"
+              disabled={!canSend}
+              className={
+                'flex h-8 items-center gap-1.5 rounded-lg px-3 text-[12.5px] font-medium transition-[background,color,opacity,transform] duration-(--duration-fast) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70 active:scale-[0.98] ' +
+                (canSend ? 'bg-primary text-primary-foreground hover:bg-primary/90' : 'bg-muted text-muted-foreground/55')
+              }
+              aria-label={submitLabel}
+            >
+              <span>{submitLabel}</span>
+              <Icon icon={RunGlyph} size="xsm" color="inherit" />
+            </button>
+          )}
         </div>
       </form>
     );

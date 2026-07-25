@@ -19,6 +19,7 @@ use std::collections::HashMap;
 
 use crate::model::{now_ms, MemoryEdge, MemoryKind, MemoryNode, MemorySource, MemorySourceKind};
 use crate::store::Store;
+use anyhow::Result;
 
 const MAX_BATCH: usize = 500;
 /// Lines containing any of these (case-insensitive) are promoted from a trace
@@ -48,13 +49,13 @@ const PROV_EPISODE_ID: &str = "episodeId";
 
 /// Run one bounded extraction pass. Safe to call on every `compact()`; a
 /// pass with nothing new to do is a no-op.
-pub fn run(store: &mut Store) {
-    extract_facts_from_traces(store);
-    cluster_facts_into_episodes(store);
-    refresh_standing_context(store);
+pub fn run(store: &mut Store) -> Result<()> {
+    extract_facts_from_traces(store)?;
+    cluster_facts_into_episodes(store)?;
+    refresh_standing_context(store)
 }
 
-fn extract_facts_from_traces(store: &mut Store) {
+fn extract_facts_from_traces(store: &mut Store) -> Result<()> {
     let traces: Vec<MemoryNode> = store
         .nodes()
         .filter(|n| n.kind == MemoryKind::Trace)
@@ -63,7 +64,7 @@ fn extract_facts_from_traces(store: &mut Store) {
         .cloned()
         .collect();
     if traces.is_empty() {
-        return;
+        return Ok(());
     }
 
     for trace in traces {
@@ -97,14 +98,14 @@ fn extract_facts_from_traces(store: &mut Store) {
                 provenance: HashMap::from([("extractedFrom".to_string(), trace.id.clone())]),
             };
             let fact_id = fact.id.clone();
-            let _ = store.put_node(fact);
-            let _ = store.put_edge(MemoryEdge {
+            store.put_node(fact)?;
+            store.put_edge(MemoryEdge {
                 from: fact_id,
                 to: trace.id.clone(),
                 relation: "derived_from".to_string(),
                 weight: 1.0,
                 created_at: now,
-            });
+            })?;
         }
         // Mark the trace processed either way \u2014 a trace that never matches a
         // fact keyword should not be re-scanned every pass forever.
@@ -114,11 +115,12 @@ fn extract_facts_from_traces(store: &mut Store) {
             if extracted_any { "1" } else { "0" }.to_string(),
         );
         updated.updated_at = now_ms();
-        let _ = store.put_node(updated);
+        store.put_node(updated)?;
     }
+    Ok(())
 }
 
-fn cluster_facts_into_episodes(store: &mut Store) {
+fn cluster_facts_into_episodes(store: &mut Store) -> Result<()> {
     let ungrouped: Vec<MemoryNode> = store
         .nodes()
         .filter(|n| n.kind == MemoryKind::Fact)
@@ -126,7 +128,7 @@ fn cluster_facts_into_episodes(store: &mut Store) {
         .cloned()
         .collect();
     if ungrouped.is_empty() {
-        return;
+        return Ok(());
     }
 
     // Group by (scope session/workspace, primary entity) \u2014 the cheapest
@@ -187,35 +189,36 @@ fn cluster_facts_into_episodes(store: &mut Store) {
             provenance: HashMap::new(),
         };
         let episode_id = episode.id.clone();
-        let _ = store.put_node(episode);
+        store.put_node(episode)?;
         for mut f in facts {
             f.provenance
                 .insert(PROV_EPISODE_ID.to_string(), episode_id.clone());
             let fact_id = f.id.clone();
-            let _ = store.put_node(f);
-            let _ = store.put_edge(MemoryEdge {
+            store.put_node(f)?;
+            store.put_edge(MemoryEdge {
                 from: episode_id.clone(),
                 to: fact_id,
                 relation: "summarizes".to_string(),
                 weight: 1.0,
                 created_at: now,
-            });
+            })?;
         }
     }
+    Ok(())
 }
 
 /// Upsert one `standing_context` node per (user, entity) once enough
 /// independent facts mention that entity. Deterministic id (not a random
 /// uuid) so re-running this is idempotent \u2014 the same entity always refreshes
 /// the same node instead of duplicating it.
-fn refresh_standing_context(store: &mut Store) {
+fn refresh_standing_context(store: &mut Store) -> Result<()> {
     let facts: Vec<MemoryNode> = store
         .nodes()
         .filter(|n| n.kind == MemoryKind::Fact || n.kind == MemoryKind::Episode)
         .cloned()
         .collect();
     if facts.is_empty() {
-        return;
+        return Ok(());
     }
 
     let mut by_entity: HashMap<(String, String), Vec<MemoryNode>> = HashMap::new();
@@ -261,8 +264,9 @@ fn refresh_standing_context(store: &mut Store) {
             refs,
             provenance: HashMap::new(),
         };
-        let _ = store.put_node(node);
+        store.put_node(node)?;
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -317,7 +321,7 @@ mod tests {
             ))
             .unwrap();
 
-        run(&mut store);
+        run(&mut store).unwrap();
 
         let facts: Vec<&MemoryNode> = store
             .nodes()
@@ -333,7 +337,7 @@ mod tests {
         );
 
         // Second pass must not re-extract the same trace.
-        run(&mut store);
+        run(&mut store).unwrap();
         let facts2: Vec<&MemoryNode> = store
             .nodes()
             .filter(|n| n.kind == MemoryKind::Fact)
@@ -348,7 +352,7 @@ mod tests {
         store
             .put_node(trace("t1", "User: hello\nVox: hi there", &[]))
             .unwrap();
-        run(&mut store);
+        run(&mut store).unwrap();
         assert_eq!(
             store.nodes().filter(|n| n.kind == MemoryKind::Fact).count(),
             0
@@ -377,7 +381,7 @@ mod tests {
                 ))
                 .unwrap();
         }
-        run(&mut store);
+        run(&mut store).unwrap();
         let episodes: Vec<&MemoryNode> = store
             .nodes()
             .filter(|n| n.kind == MemoryKind::Episode)
@@ -405,8 +409,8 @@ mod tests {
                 ))
                 .unwrap();
         }
-        run(&mut store);
-        run(&mut store); // episodes formed on pass 1 don't block standing context
+        run(&mut store).unwrap();
+        run(&mut store).unwrap(); // episodes formed on pass 1 don't block standing context
 
         let standing: Vec<&MemoryNode> = store
             .nodes()

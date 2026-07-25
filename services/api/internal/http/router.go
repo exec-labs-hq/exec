@@ -23,16 +23,17 @@ type Dependencies struct {
 func NewRouter(o ...Dependencies) nethttp.Handler {
 	r := chi.NewRouter()
 	r.Use(requestID)
+	r.Use(recoverPanics)
 	r.Get("/health", handlers.Health)
 	if len(o) > 0 {
 		d := o[0]
 		if d.Auth != nil {
-			r.Get("/v1/auth/google/start", d.Auth.GoogleStart)
-			r.Get("/v1/auth/google/callback", d.Auth.GoogleCallback)
+			r.With(finiteRequest).Get("/v1/auth/google/start", d.Auth.GoogleStart)
+			r.With(finiteRequest).Get("/v1/auth/google/callback", d.Auth.GoogleCallback)
 		}
 		if d.Sessions != nil {
-			r.Post("/v1/auth/exchange", d.Sessions.Exchange)
-			r.Post("/v1/auth/refresh", d.Sessions.Refresh)
+			r.With(finiteRequest).Post("/v1/auth/exchange", d.Sessions.Exchange)
+			r.With(finiteRequest).Post("/v1/auth/refresh", d.Sessions.Refresh)
 		}
 		if d.Tokens != nil {
 			r.Group(func(p chi.Router) {
@@ -47,15 +48,15 @@ func NewRouter(o ...Dependencies) nethttp.Handler {
 					p.Post("/v1/inference/tts", d.TTS.Stream)
 				}
 				if d.Usage != nil {
-					p.Get("/v1/usage", d.Usage.Get)
+					p.With(finiteRequest).Get("/v1/usage", d.Usage.Get)
 				}
 				if d.Sessions != nil {
-					p.Post("/v1/auth/logout", d.Sessions.Logout)
+					p.With(finiteRequest).Post("/v1/auth/logout", d.Sessions.Logout)
 				}
 				if d.Me != nil {
-					p.Get("/v1/me", d.Me.Get)
-					p.Patch("/v1/me", d.Me.Patch)
-					p.Delete("/v1/me", d.Me.Delete)
+					p.With(finiteRequest).Get("/v1/me", d.Me.Get)
+					p.With(finiteRequest).Patch("/v1/me", d.Me.Patch)
+					p.With(finiteRequest).Delete("/v1/me", d.Me.Delete)
 				}
 			})
 		}

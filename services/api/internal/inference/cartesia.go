@@ -83,7 +83,7 @@ func (c *Cartesia) Open(ctx context.Context, in TTSRequest) (*http.Response, err
 		io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		return nil, fmt.Errorf("Cartesia status %d", resp.StatusCode)
 	}
-	return resp, nil
+	return withIdleDeadline(resp), nil
 }
 
 func ParseCartesiaStream(r io.Reader, emit func([]byte) error) (int64, error) {

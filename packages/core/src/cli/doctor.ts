@@ -167,7 +167,7 @@ async function handshake(
     await engine.stop();
     return { ok: true, aec: info.aec, devices };
   } catch (err) {
-    await engine.stop().catch(() => {});
+    await engine.stop().catch(() => undefined);
     // The engine's own error message (sent before it exits) names the real
     // cause; the rejection alone is just "engine exited (code 1)".
     const detail = errors.length > 0 ? ` — ${errors[errors.length - 1]}` : '';

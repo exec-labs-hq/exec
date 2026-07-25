@@ -182,8 +182,8 @@ impl Store {
     /// entry point — decoupled from `compact()`'s WAL-size trigger — so
     /// callers (today: `main.rs`, on its own write-count cadence) can't
     /// recurse into `compact()` while already inside it.
-    pub fn extract(&mut self) {
-        crate::extraction::run(self);
+    pub fn extract(&mut self) -> Result<()> {
+        crate::extraction::run(self)
     }
 
     /// Current on-disk WAL size in bytes — a resource-visibility signal

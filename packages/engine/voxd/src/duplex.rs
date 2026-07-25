@@ -29,6 +29,7 @@
 //! is lock-free rings + atomic counters only.
 
 use crate::aec::{AecBackend, AEC_BLOCK};
+use crate::daemon::Outbox;
 use crate::detect::CaptureFrame;
 use crate::protocol::{
     encode_control_out, encode_mic_frame, ControlOut, EchoMetrics, Metrics, FRAME_SAMPLES,
@@ -42,7 +43,7 @@ use ringbuf::traits::{Consumer, Observer, Producer, Split};
 use ringbuf::{HeapCons, HeapProd, HeapRb};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::SyncSender;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -80,6 +81,8 @@ pub struct Counters {
     pub output_underruns: AtomicU64,
     /// 20 ms mic frames shipped since startup.
     pub frames_captured: AtomicU64,
+    /// Protocol messages dropped because bounded stdout lanes were saturated.
+    pub outbound_drops: AtomicU64,
     /// Global run flag; cleared on shutdown so all threads exit their loops.
     pub run: AtomicBool,
 }
@@ -99,6 +102,7 @@ impl Counters {
             input_overruns: AtomicU64::new(0),
             output_underruns: AtomicU64::new(0),
             frames_captured: AtomicU64::new(0),
+            outbound_drops: AtomicU64::new(0),
             run: AtomicBool::new(true),
         }
     }
@@ -157,7 +161,7 @@ pub fn run_output_pump(
     counters: Arc<Counters>,
     mut dev_prod: HeapProd<f32>,
     mut far_prod: HeapProd<i16>,
-    out_tx: Sender<Vec<u8>>,
+    out_tx: Outbox,
 ) {
     let channels = out_spec.channels;
     let mut resampler = StreamResampler::new(SAMPLE_RATE, out_spec.rate);
@@ -290,8 +294,8 @@ pub fn run_capture_pump(
     mut in_cons: HeapCons<f32>,
     mut far_cons: HeapCons<i16>,
     mut aec: Box<dyn AecBackend>,
-    detect_tx: Option<Sender<CaptureFrame>>,
-    out_tx: Sender<Vec<u8>>,
+    detect_tx: Option<SyncSender<CaptureFrame>>,
+    out_tx: Outbox,
 ) {
     let channels = in_spec.channels;
     let mut resampler = StreamResampler::new(in_spec.rate, SAMPLE_RATE);
@@ -356,7 +360,7 @@ pub fn run_capture_pump(
                 // never stall this real-time pump.
                 match &detect_tx {
                     Some(tx) => {
-                        let _ = tx.send(CaptureFrame {
+                        let _ = tx.try_send(CaptureFrame {
                             pcm: frame_acc.clone(),
                             echo: Some(echo_acc.finish()),
                         });
@@ -377,6 +381,7 @@ pub fn run_capture_pump(
                         ring_ms: (ring.depth_samples() as u64 * 1000) / SAMPLE_RATE as u64,
                         input_overruns: counters.input_overruns.load(Ordering::Relaxed),
                         output_underruns: counters.output_underruns.load(Ordering::Relaxed),
+                        outbound_drops: counters.outbound_drops.load(Ordering::Relaxed),
                     })));
                 }
             }
@@ -487,7 +492,7 @@ impl RealDevices {
         counters: Arc<Counters>,
         in_prod: HeapProd<f32>,
         dev_cons: HeapCons<f32>,
-        err_tx: Sender<Vec<u8>>,
+        err_tx: Outbox,
     ) -> Result<(cpal::Stream, cpal::Stream), String> {
         let in_stream = build_input_stream(
             &self.input,
@@ -537,7 +542,7 @@ fn build_input_stream(
     channels: usize,
     counters: Arc<Counters>,
     prod: HeapProd<f32>,
-    err_tx: Sender<Vec<u8>>,
+    err_tx: Outbox,
 ) -> Result<cpal::Stream, String> {
     let stream_config = config.config();
     for_sample_format!(
@@ -560,7 +565,7 @@ fn build_input_typed<T>(
     channels: usize,
     counters: Arc<Counters>,
     mut prod: HeapProd<f32>,
-    err_tx: Sender<Vec<u8>>,
+    err_tx: Outbox,
 ) -> Result<cpal::Stream, String>
 where
     T: SizedSample,
@@ -610,7 +615,7 @@ fn build_output_stream(
     channels: usize,
     counters: Arc<Counters>,
     cons: HeapCons<f32>,
-    err_tx: Sender<Vec<u8>>,
+    err_tx: Outbox,
 ) -> Result<cpal::Stream, String> {
     let stream_config = config.config();
     for_sample_format!(
@@ -635,7 +640,7 @@ fn build_output_typed<T>(
     channels: usize,
     counters: Arc<Counters>,
     mut cons: HeapCons<f32>,
-    err_tx: Sender<Vec<u8>>,
+    err_tx: Outbox,
 ) -> Result<cpal::Stream, String>
 where
     T: SizedSample + FromSample<f32>,
@@ -679,7 +684,7 @@ where
 
 /// Device errors (unplugged headset, format change) become protocol `error`
 /// messages. Allocation here is fine: this path only runs on rare failures.
-fn report_stream_error(err_tx: Sender<Vec<u8>>) -> impl FnMut(cpal::StreamError) {
+fn report_stream_error(err_tx: Outbox) -> impl FnMut(cpal::StreamError) {
     move |e| {
         let _ = err_tx.send(encode_control_out(&ControlOut::Error {
             message: format!("audio stream error: {e}"),
@@ -693,7 +698,6 @@ fn report_stream_error(err_tx: Sender<Vec<u8>>) -> impl FnMut(cpal::StreamError)
 mod tests {
     use super::*;
     use crate::aec::NoneAec;
-    use std::sync::mpsc;
 
     /// Whole-path pump test without hardware: queue PCM for two utterances,
     /// run real pump threads against a fake 16 k mono "device" (this test
@@ -710,7 +714,7 @@ mod tests {
         let counters = Arc::new(Counters::new());
         let ((mut in_prod, in_cons), (dev_prod, mut dev_cons), (far_prod, far_cons)) =
             make_rings(&spec, &spec);
-        let (out_tx, out_rx) = mpsc::channel::<Vec<u8>>();
+        let (out_tx, control_rx, realtime_rx) = crate::daemon::Outbox::test(Arc::clone(&counters));
 
         let h1 = {
             let (ring, counters, out_tx) =
@@ -779,7 +783,7 @@ mod tests {
         let mut got_played_1 = false;
         let mut got_played_2 = false;
         let mut got_frames = 0;
-        while let Ok(msg) = out_rx.try_recv() {
+        for msg in control_rx.try_iter().chain(realtime_rx.try_iter()) {
             match msg[4] {
                 crate::protocol::MSG_FRAME => got_frames += 1,
                 crate::protocol::MSG_CONTROL => {

@@ -16,15 +16,22 @@ struct Proc {
 
 impl Proc {
     fn spawn(data_dir: &std::path::Path) -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_voxm"))
+        Self::spawn_with_env(data_dir, &[])
+    }
+
+    fn spawn_with_env(data_dir: &std::path::Path, env: &[(&str, &str)]) -> Self {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_voxm"));
+        command
             .arg("--data-dir")
             .arg(data_dir)
             .arg("--dev-plaintext")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("spawn voxm");
+            .stderr(Stdio::null());
+        for (key, value) in env {
+            command.env(key, value);
+        }
+        let mut child = command.spawn().expect("spawn voxm");
         let stdin = child.stdin.take().unwrap();
         let stdout = child.stdout.take().unwrap();
         Self {
@@ -46,6 +53,27 @@ impl Proc {
             .expect("expected a line")
             .expect("io error");
         serde_json::from_str(&line).expect("valid json line")
+    }
+
+    fn recv_terminal(&mut self) -> serde_json::Value {
+        loop {
+            let value = self.recv();
+            if value["t"] != "progress" {
+                return value;
+            }
+        }
+    }
+
+    /// Block until the daemon reports it has started the given long operation.
+    /// The worker emits `progress` after registering the operation as in flight
+    /// and before doing any work, so this removes the start-up race from tests.
+    fn await_progress(&mut self, id: &str) {
+        loop {
+            let value = self.recv();
+            if value["t"] == "progress" && value["id"] == id {
+                return;
+            }
+        }
     }
 }
 
@@ -117,7 +145,7 @@ fn code_search_requires_index_workspace_first_then_finds_symbols() {
     proc.send(&format!(
         r#"{{"t":"index_workspace","id":"i1","workspaceId":"ws1","root":"{root}"}}"#
     ));
-    let index_ack = proc.recv();
+    let index_ack = proc.recv_terminal();
     assert_eq!(index_ack["t"], "index_ack");
     assert_eq!(index_ack["indexed"], 1);
 
@@ -129,6 +157,89 @@ fn code_search_requires_index_workspace_first_then_finds_symbols() {
 
     proc.send(r#"{"t":"shutdown"}"#);
     proc.child.wait().unwrap();
+}
+
+/// Cancelling a long operation must terminate that operation only — the daemon
+/// stays alive and keeps serving. Before cooperative cancellation existed the
+/// only way to stop an index was to kill the process, which destroyed every
+/// other pending request and the in-memory caches with it.
+///
+/// Deterministic by construction: whichever side of the queue the cancel lands
+/// on (already running, or still queued) the outcome is the same terminal
+/// `cancelled`, never `index_ack`.
+#[test]
+fn cancel_terminates_a_long_operation_and_leaves_the_daemon_serving() {
+    let dir = tempdir().unwrap();
+    let workspace = tempdir().unwrap();
+    for index in 0..40 {
+        std::fs::write(
+            workspace.path().join(format!("module{index}.ts")),
+            "export function sample() {}\n",
+        )
+        .unwrap();
+    }
+
+    // Inject a per-file delay so the walk is reliably long (~40 x 25ms) and the
+    // cancel lands mid-walk every time instead of racing a fast local index.
+    let mut proc = Proc::spawn_with_env(dir.path(), &[("VOXM_TEST_INDEX_STEP_DELAY_MS", "25")]);
+    let _ready = proc.recv();
+
+    // Seed a node so we can prove the store survived the cancellation.
+    proc.send(
+        r#"{"t":"write","id":"w1","node":{"kind":"fact","text":"index cancellation keeps the daemon alive","source":{"kind":"user"},"scope":{"kind":"user","userId":"u1"},"importance":0.6}}"#,
+    );
+    assert_eq!(proc.recv()["t"], "ack");
+
+    let root = workspace.path().to_string_lossy().replace('\\', "\\\\");
+    proc.send(&format!(
+        r#"{{"t":"index_workspace","id":"i1","workspaceId":"ws1","root":"{root}"}}"#
+    ));
+    // Only cancel once the daemon has actually started the operation, so this
+    // exercises in-flight cooperative cancellation rather than the queued path.
+    proc.await_progress("i1");
+    proc.send(r#"{"t":"cancel","target":"i1"}"#);
+
+    let terminal = proc.recv_terminal();
+    assert_eq!(terminal["t"], "error", "expected a terminal cancellation");
+    assert_eq!(terminal["id"], "i1");
+    assert_eq!(terminal["message"], "cancelled");
+
+    // The daemon is still the same process and still answering.
+    proc.send(r#"{"t":"search","id":"q1","query":"index cancellation","limit":8}"#);
+    let result = proc.recv();
+    assert_eq!(result["t"], "result");
+    assert_eq!(result["id"], "q1");
+    assert_eq!(result["hits"].as_array().unwrap().len(), 1);
+
+    // A cancelled index must not leave a partial index behind.
+    proc.send(
+        r#"{"t":"code_search","id":"c1","query":"sample","workspaceId":"ws1","mode":"symbol"}"#,
+    );
+    assert_eq!(proc.recv()["refs"].as_array().unwrap().len(), 0);
+
+    proc.send(r#"{"t":"shutdown"}"#);
+    assert!(proc.child.wait().unwrap().success());
+}
+
+/// A late cancel for an already-finished request is a diagnostic, not an error
+/// response, and must not disturb the request that follows it.
+#[test]
+fn late_cancel_for_a_finished_request_is_ignored() {
+    let dir = tempdir().unwrap();
+    let mut proc = Proc::spawn(dir.path());
+    let _ready = proc.recv();
+
+    proc.send(r#"{"t":"stats","id":"s1"}"#);
+    assert_eq!(proc.recv()["t"], "stats_result");
+
+    proc.send(r#"{"t":"cancel","target":"s1"}"#);
+    proc.send(r#"{"t":"stats","id":"s2"}"#);
+    let next = proc.recv();
+    assert_eq!(next["t"], "stats_result");
+    assert_eq!(next["id"], "s2");
+
+    proc.send(r#"{"t":"shutdown"}"#);
+    assert!(proc.child.wait().unwrap().success());
 }
 
 #[test]
@@ -164,7 +275,7 @@ fn export_and_import_round_trips_nodes() {
     proc.recv(); // ack
 
     proc.send(r#"{"t":"export","id":"e1"}"#);
-    let export_resp = proc.recv();
+    let export_resp = proc.recv_terminal();
     assert_eq!(export_resp["t"], "export_result");
     assert_eq!(export_resp["nodes"].as_array().unwrap().len(), 1);
     assert_eq!(export_resp["truncated"], false);
@@ -182,7 +293,7 @@ fn export_and_import_round_trips_nodes() {
         nodes
     );
     proc2.send(&import_msg);
-    let import_resp = proc2.recv();
+    let import_resp = proc2.recv_terminal();
     assert_eq!(import_resp["t"], "import_result");
     assert_eq!(import_resp["imported"], 1);
 

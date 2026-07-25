@@ -1,6 +1,12 @@
 //! Thin runtime helpers around schema-generated sidecar protocol bindings.
 //! Message structs/enums come from `protocol.schema.json` via `build.rs`.
 
+#![allow(
+    clippy::clone_on_copy,
+    clippy::enum_variant_names,
+    clippy::large_enum_variant
+)]
+
 include!(concat!(env!("OUT_DIR"), "/protocol.generated.rs"));
 include!("protocol_version.generated.rs");
 

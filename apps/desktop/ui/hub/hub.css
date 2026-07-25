@@ -256,3 +256,22 @@ body {
 .monaco-editor .scrollbar .shadow {
   display: none !important;
 }
+
+/* Sleeker controls across all cadence surfaces. Astryx Button and Selector both
+   read `var(--radius-element)`, so lowering it on the cadence root cascades to
+   every button/selector/input at once - no per-component overrides, and the
+   rest of the app keeps its default radius. */
+.cadence-root {
+  --radius-element: 5px;
+}
+
+/* Quiet filter selector (cadence Kanban/Artifacts header) — drop the emphasized
+   border and accent focus outline so it reads as a clean filled control that
+   matches the adjacent button. StyleX rules aren't `!important`, so ours win. */
+.quiet-selector button {
+  border-color: transparent !important;
+}
+.quiet-selector button:focus,
+.quiet-selector button:focus-visible {
+  outline: none !important;
+}
