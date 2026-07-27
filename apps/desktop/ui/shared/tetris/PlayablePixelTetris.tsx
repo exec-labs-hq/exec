@@ -287,10 +287,10 @@ export function PlayablePixelTetris({ className = '' }: { className?: string }):
       <header className="tetris-toolbar">
         <div className="tetris-wordmark">PIXEL / STACK</div>
         <div className="toolbar-actions">
-          <button type="button" onClick={() => dispatch({ type: 'TOGGLE_PAUSE' })}>
-            {state.status === 'paused' ? 'PLAY' : 'PAUSE'}
+          <button type="button" aria-label={state.status === 'paused' ? 'Resume' : 'Pause'} onClick={() => dispatch({ type: 'TOGGLE_PAUSE' })}>
+            {state.status === 'paused' ? '▶ resume' : '⏸ pause'}
           </button>
-          <button type="button" onClick={() => dispatch({ type: 'REQUEST_RESET' })}>RESET</button>
+          <button type="button" aria-label="Reset" onClick={() => dispatch({ type: 'REQUEST_RESET' })}>↺ reset</button>
         </div>
       </header>
 

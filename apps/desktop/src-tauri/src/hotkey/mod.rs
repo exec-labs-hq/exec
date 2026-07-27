@@ -1,6 +1,6 @@
 //! Modifier-only voice-key source.
 //!
-//! Why: Vox uses physical modifier keys, including right Option by itself and
+//! Why: Exec uses physical modifier keys, including right Option by itself and
 //! right Option + right Command. Normal shortcut plugins cannot register
 //! modifier-only hotkeys or distinguish left/right reliably, so the app uses a
 //! listen-only OS event tap.

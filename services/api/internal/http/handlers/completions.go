@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	authmw "github.com/vox/api/internal/http/middleware"
-	"github.com/vox/api/internal/inference"
+	authmw "github.com/exec/api/internal/http/middleware"
+	"github.com/exec/api/internal/inference"
 )
 
 const (

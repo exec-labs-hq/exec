@@ -82,7 +82,7 @@ test('silent process reaches inactivity timeout and is reaped', async () => {
 });
 
 test('abort terminates descendants rather than only the direct child', { skip: process.platform === 'win32' }, async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'vox-process-test-'));
+  const directory = await mkdtemp(join(tmpdir(), "exec-process-test-"));
   const marker = join(directory, 'descendant-survived');
   const controller = new AbortController();
   const script = `

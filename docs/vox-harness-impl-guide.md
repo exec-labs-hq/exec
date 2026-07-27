@@ -1,6 +1,6 @@
-# Vox — Implementation Guide
+# Exec — Implementation Guide
 
-**What this is:** a build spec for Vox, a voice-first agent harness. Scoped to **Claude (Anthropic) as the brain**; the core is composable so other providers/extensions slot in later. UI and voice details live in companion docs (`VOX_TypeScript_TUI_Design_and_Implementation.md`, `VOX_Living_Orb_Visual_Design.md`); this guide covers the harness core.
+**What this is:** a build spec for Exec, a voice-first agent harness. Scoped to **Claude (Anthropic) as the brain**; the core is composable so other providers/extensions slot in later. UI and voice details live in companion docs (`EXEC_TypeScript_TUI_Design_and_Implementation.md`, `EXEC_Living_Orb_Visual_Design.md`); this guide covers the harness core.
 
 **Core principle: a small kernel, everything else is a registered extension.** Providers, tools, skills, and hooks all plug into the kernel. The approval policy is not a special subsystem — it is one built-in hook in a composable pipeline.
 
@@ -33,9 +33,9 @@
 ```
 
 Extensions register at startup from three sources, in order, later overriding earlier:
-1. **built-in** (bundled with Vox)
-2. **user** (`~/.vox/{tools,skills,hooks}/`)
-3. **project** (`./.vox/{tools,skills,hooks}/`)
+1. **built-in** (bundled with Exec)
+2. **user** (`~/.exec/{tools,skills,hooks}/`)
+3. **project** (`./.exec/{tools,skills,hooks}/`)
 
 This single loading rule is what makes tools, skills, and hooks all composable the same way.
 
@@ -169,9 +169,9 @@ This makes the approval policy *just a hook*:
 - **UsageHook** (`PostToolUse`/stream) — feeds the usage ring + cost HUD.
 
 ### User/project hooks (composability in practice)
-Drop a module in `~/.vox/hooks/` or `./.vox/hooks/`:
+Drop a module in `~/.exec/hooks/` or `./.exec/hooks/`:
 ```ts
-// ./.vox/hooks/protect-migrations.ts  — example user hook
+// ./.exec/hooks/protect-migrations.ts  — example user hook
 export default {
   event: 'PreToolUse', priority: 50,
   async run({ call }) {
@@ -232,7 +232,7 @@ my-skill/
 - **Progressive disclosure:** the brain calls `load_skill(name)` → kernel reads that `SKILL.md` body into context and **activates** the package: its declared tools and hooks register into the kernel right then (composability — a skill can extend the agent's capabilities the moment it's used).
 - **Dependency resolution:** activating a skill activates its `dependencies` first.
 - **Override order:** project skill > user skill > built-in of the same name.
-- **Sources:** bundled `skills/`, `~/.vox/skills/`, `./.vox/skills/`, and installable packages (a skill is just a folder, so it can ship via git/npm/tarball).
+- **Sources:** bundled `skills/`, `~/.exec/skills/`, `./.exec/skills/`, and installable packages (a skill is just a folder, so it can ship via git/npm/tarball).
 
 This is the "think big" payoff: tools, hooks, and knowledge all arrive as composable skill packages, discovered the same way, layered the same way.
 
@@ -263,11 +263,11 @@ First run, no config:
 2. **Enter Anthropic API key** — masked input → `provider.validateKey()` (1-token test). On fail, clear retry. Key goes to the OS keychain; never logged or traced.
 3. **Pick models** — `listModels()`: a **brain model** (capable) + a **narration model** (fast, e.g. Haiku-class) for the voice.
 4. **Voice setup** — STT (local whisper or keyed cloud) + TTS (keyed cloud or local) + voice id; one-tap **mic test** echoing the live partial.
-5. **Persist** prefs → `~/.vox/config.json`; secrets → keychain.
+5. **Persist** prefs → `~/.exec/config.json`; secrets → keychain.
 6. **Ready** — orb idle, "tap [space] to talk."
 
 ```
-╭───────────────────────── vox setup ─────────────────────────╮
+╭───────────────────────── exec setup ─────────────────────────╮
 │   connect Claude (Anthropic)                                 │
 │   paste your API key:  ••••••••••••••••••••••••          │
 │   ⠙ verifying…                                               │
@@ -280,8 +280,8 @@ First run, no config:
 
 ## 11. Config & secrets
 
-- **Secrets:** `keytar` (OS keychain); fallback `~/.vox/credentials` `chmod 600`. Never logged, traced, or sent anywhere but the provider API. Masked entry, alt-screen (no scrollback echo).
-- **Config:** `~/.vox/config.json` — model prefs, voice prefs, default approval mode, extension paths, theme. No secrets.
+- **Secrets:** `keytar` (OS keychain); fallback `~/.exec/credentials` `chmod 600`. Never logged, traced, or sent anywhere but the provider API. Masked entry, alt-screen (no scrollback echo).
+- **Config:** `~/.exec/config.json` — model prefs, voice prefs, default approval mode, extension paths, theme. No secrets.
 
 ---
 

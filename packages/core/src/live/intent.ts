@@ -9,7 +9,7 @@
 
 import type { DelegationClassification } from './delegationClassifier.js';
 
-/** High-level meaning of a user utterance while Vox is live. */
+/** High-level meaning of a user utterance while Exec is live. */
 export type LiveHostIntent =
   | 'new_task'
   | 'modify_task'

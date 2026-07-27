@@ -1,6 +1,6 @@
 //! The session state machine — single source of truth for every window.
 //!
-//! Why: the overlay/hub/toast render whatever this broadcasts; they hold zero
+//! Why: the overlay/console/toast render whatever this broadcasts; they hold zero
 //! logic (report §8). If a webview dies, this state — and any running task —
 //! survives untouched.
 //! How it fits: the sidecar bridge (`sidecar/bridge.rs`) drives transitions

@@ -1,13 +1,13 @@
 /**
- * Model provisioning — puts the perception ONNX files where voxd can load them.
+ * Model provisioning — puts the perception ONNX files where execd can load them.
  *
  * The engine's Phase 5 perception (Silero VAD + Smart Turn v3) needs two
- * model files on disk; this module makes `~/.vox/models` exist and be
+ * model files on disk; this module makes `~/.exec/models` exist and be
  * populated, then hands back absolute paths for the engine `config`
  * message (`silero_model` / `smart_turn_model` keys). Without it, a fresh
  * install would have no VAD and no turn detection — voice input would
  * never end a turn.
- * Data flow: `ensureModels() → download-if-missing → ~/.vox/models →
+ * Data flow: `ensureModels() → download-if-missing → ~/.exec/models →
  * paths → EngineClient.config({silero_model, smart_turn_model})`.
  *
  * Sources (checked in this order, per model):
@@ -33,7 +33,7 @@ export const SILERO_VAD_URL =
 export const SMART_TURN_URL =
   'https://huggingface.co/pipecat-ai/smart-turn-v3/resolve/main/smart-turn-v3.2-cpu.onnx';
 
-/** File names inside the models directory (voxd looks these up by name too). */
+/** File names inside the models directory (execd looks these up by name too). */
 export const SILERO_FILENAME = 'silero_vad.onnx';
 export const SMART_TURN_FILENAME = 'smart-turn-v3.2-cpu.onnx';
 
@@ -54,7 +54,7 @@ export interface ModelPaths {
 
 /** Injection points so tests never touch the network or the real home dir. */
 export interface EnsureModelsOptions {
-  /** Target directory. Default: `~/.vox/models`. */
+  /** Target directory. Default: `~/.exec/models`. */
   modelsDir?: string;
   /** HTTP fetch. Default: the global fetch (Node ≥ 18 builtin). */
   fetchFn?: typeof fetch;
@@ -68,7 +68,7 @@ export interface EnsureModelsOptions {
  * surface that and run voice without perception rather than crash.
  */
 export async function ensureModels(opts: EnsureModelsOptions = {}): Promise<ModelPaths> {
-  const dir = opts.modelsDir ?? join(homedir(), '.vox', 'models');
+  const dir = opts.modelsDir ?? join(homedir(), '.exec', 'models');
   const fetchFn = opts.fetchFn ?? fetch;
   await mkdir(dir, { recursive: true });
 

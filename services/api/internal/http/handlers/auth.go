@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"net/url"
 
-	"github.com/vox/api/internal/auth"
+	"github.com/exec/api/internal/auth"
 )
 
 type Auth struct {

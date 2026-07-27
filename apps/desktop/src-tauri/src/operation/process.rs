@@ -46,7 +46,7 @@ pub type ProgressCallback = Arc<dyn Fn(ProcessProgress) + Send + Sync + 'static>
 /// exit happens on the Tauri event loop *after* async tasks stop being
 /// scheduled: a cancellation token flipped at that point may never be observed.
 /// This registry keeps the single fact exit teardown needs — the set of live
-/// process-group leaders — so quitting Vox terminates owned work synchronously
+/// process-group leaders — so quitting Exec terminates owned work synchronously
 /// instead of orphaning a clone or scaffold subtree to launchd.
 ///
 /// Children are tracked through an RAII guard, so every `run` exit path
@@ -787,14 +787,14 @@ mod tests {
         assert_eq!(failure.kind, ProcessFailureKind::HardTimeout);
     }
 
-    /// Fault scenario: the user quits Vox while a managed operation still owns a
+    /// Fault scenario: the user quits Exec while a managed operation still owns a
     /// TERM-ignoring child with its own descendant. Exit teardown runs on the
     /// event loop, so it must kill the whole group synchronously rather than
     /// relying on a cancellation token the async task may never observe.
     #[tokio::test]
     async fn exit_teardown_kills_registered_groups_without_async_progress() {
         let registry = ChildProcessRegistry::new();
-        let pid_file = std::env::temp_dir().join(format!("vox-exit-{}.pid", Uuid::new_v4()));
+        let pid_file = std::env::temp_dir().join(format!("exec-exit-{}.pid", Uuid::new_v4()));
         let script = format!(
             "trap '' TERM; (trap '' TERM; while :; do sleep 1; done) & echo $! > '{}'; while :; do sleep 1; done",
             pid_file.display()
@@ -863,7 +863,7 @@ mod tests {
             time::sleep(Duration::from_millis(60)).await;
             cancel_manager.request_cancel(&operation_id).unwrap();
         });
-        let pid_file = std::env::temp_dir().join(format!("vox-child-{}.pid", Uuid::new_v4()));
+        let pid_file = std::env::temp_dir().join(format!("exec-child-{}.pid", Uuid::new_v4()));
         let script = format!(
             "trap '' TERM; (trap '' TERM; while :; do sleep 1; done) & echo $! > '{}'; while :; do sleep 1; done",
             pid_file.display()

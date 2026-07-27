@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Text } from 'ink';
-import type { VoxState } from '../../protocol/client.js';
+import type { ExecState } from '../../protocol/client.js';
 import { colorize, renderOrb, stateAmp, stateSwirl } from './renderer.js';
 
 interface OrbProps {
-  state: VoxState;
+  state: ExecState;
   width: number;
   height: number;
   amp?: number;
@@ -27,7 +27,7 @@ export function Orb({ state, width, height, amp }: OrbProps) {
 
   useEffect(() => {
     setFrame(renderFrame(state, dims.cols, dims.rows, t.current, amp));
-    const fps = process.env.VOX_LITE === '1' ? 12 : 18;
+    const fps = process.env.EXEC_LITE === '1' ? 12 : 18;
     const interval = setInterval(() => {
       t.current += 1 / fps;
       setFrame(renderFrame(state, dims.cols, dims.rows, t.current, amp));
@@ -38,7 +38,7 @@ export function Orb({ state, width, height, amp }: OrbProps) {
   return <Text>{frame}</Text>;
 }
 
-function renderFrame(state: VoxState, cols: number, rows: number, t: number, amp?: number): string {
+function renderFrame(state: ExecState, cols: number, rows: number, t: number, amp?: number): string {
   const level = stateAmp(state, t, amp);
   const swirl = stateSwirl(state);
   const grid = renderOrb(cols, rows, t, level, swirl);

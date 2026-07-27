@@ -58,12 +58,12 @@
 }
 
 .tetris-toolbar {
-  height: 64px;
+  height: 52px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 14px 22px 10px;
+  padding: 12px 22px 8px;
 }
 
 .tetris-wordmark {
@@ -80,35 +80,36 @@
 
 .toolbar-actions button,
 .difficulty {
-  height: 30px;
+  height: 24px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0 11px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  color: var(--muted);
-  background: #fff;
+  padding: 0 9px;
+  border: 1px solid rgba(24, 24, 27, 0.11);
+  border-radius: 6px;
+  color: rgba(24, 24, 27, 0.45);
+  background: transparent;
   font: inherit;
-  font-size: 8px;
-  letter-spacing: 0.1em;
-  transition: border-color 0.15s, color 0.15s, background 0.15s;
-}
-
-.toolbar-actions button {
+  font-size: 7.5px;
+  letter-spacing: 0.07em;
+  transition: border-color 0.12s, color 0.12s, background 0.12s;
   cursor: pointer;
-  color: var(--ink);
 }
 
 .toolbar-actions button:hover,
 .toolbar-actions button:focus-visible {
-  border-color: #d4d4d8;
-  background: #f4f4f5;
+  border-color: rgba(24, 24, 27, 0.22);
+  background: rgba(24, 24, 27, 0.04);
+  color: var(--ink);
   outline: none;
 }
 
+.toolbar-actions button:active {
+  background: rgba(24, 24, 27, 0.07);
+}
+
 .tetris-layout {
-  height: calc(100% - 118px);
+  height: calc(100% - 106px);
   display: grid;
   grid-template-columns: minmax(184px, 1fr) minmax(116px, 0.52fr);
   gap: clamp(16px, 4cqw, 28px);
@@ -340,7 +341,7 @@
   right: 22px;
   bottom: 10px;
   left: 22px;
-  height: 40px;
+  height: 36px;
   display: grid;
   grid-template-columns: 42px 42px 42px 42px minmax(62px, 1fr);
   justify-content: end;
@@ -348,27 +349,32 @@
 }
 
 .touch-controls button {
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  color: var(--ink);
-  background: #fff;
+  border: 1px solid rgba(24, 24, 27, 0.11);
+  border-radius: 7px;
+  color: rgba(24, 24, 27, 0.55);
+  background: transparent;
   font: inherit;
-  font-size: 14px;
+  font-size: 13px;
   cursor: pointer;
-  transition: border-color 0.15s, background 0.15s;
+  transition: border-color 0.12s, color 0.12s, background 0.12s;
 }
 
 .touch-controls button:hover,
-.touch-controls button:focus-visible,
-.touch-controls button:active {
-  border-color: #d4d4d8;
-  background: #f4f4f5;
+.touch-controls button:focus-visible {
+  border-color: rgba(24, 24, 27, 0.22);
+  background: rgba(24, 24, 27, 0.04);
+  color: var(--ink);
   outline: none;
 }
 
+.touch-controls button:active {
+  background: rgba(24, 24, 27, 0.07);
+}
+
 .touch-controls .drop-control {
-  font-size: 8px;
-  letter-spacing: 0.12em;
+  font-size: 7.5px;
+  letter-spacing: 0.1em;
+  color: rgba(24, 24, 27, 0.45);
 }
 
 @keyframes board-out {

@@ -17,8 +17,8 @@ const sourceRoots = [
   'apps/desktop/src-tauri/src',
   'apps/desktop/ui',
   'packages/core/src',
-  'packages/engine/voxd/src',
-  'packages/memory/voxm/src',
+  'packages/engine/execd/src',
+  'packages/memory/execm/src',
   'services/api',
   'scripts',
 ];

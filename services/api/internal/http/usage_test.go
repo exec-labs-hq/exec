@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/vox/api/internal/auth"
-	"github.com/vox/api/internal/http/handlers"
+	"github.com/exec/api/internal/auth"
+	"github.com/exec/api/internal/http/handlers"
 )
 
 func TestUsageRejectsInvalidThreadID(t *testing.T) {

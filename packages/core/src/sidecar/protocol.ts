@@ -1,5 +1,5 @@
 /**
- * Sidecar protocol v1 — NDJSON seam between the Tauri host and the vox sidecar.
+ * Sidecar protocol v1 — NDJSON seam between the Tauri host and the exec sidecar.
  *
  * Mirror of `apps/desktop/src-tauri/src/sidecar/protocol.rs`; the two files must
  * stay in lockstep and this one is the single source of truth on the TS side.
@@ -44,7 +44,7 @@ export interface TalkKeyMsg {
 
 /**
  * `ptt_start` — physical push-to-talk key went down. The sidecar must open
- * capture immediately; if vox is speaking/working this acts as barge-in and
+ * capture immediately; if exec is speaking/working this acts as barge-in and
  * starts capture for the user's interruption.
  */
 export interface PttStartMsg {
@@ -107,7 +107,7 @@ export interface ResetSessionMsg {
 }
 
 /**
- * `barge_in` — the user spoke/acted over vox's speech. The sidecar must call
+ * `barge_in` — the user spoke/acted over exec's speech. The sidecar must call
  * `DialogueController.bargeIn()`: flush TTS playback immediately and reopen
  * listening. Distinct from `interrupt`, which also aborts the running turn.
  */
@@ -295,7 +295,7 @@ export interface ReadyMsg {
   session_id?: string;
   /** false when STT/TTS degraded to no-ops (missing keys); typing still works. */
   voice_ok: boolean;
-  /** false when the Rust voxd audio engine failed to spawn; no mic/no playback. */
+  /** false when the Rust execd audio engine failed to spawn; no mic/no playback. */
   engine_ok: boolean;
   /** Resolved brain name (e.g. "claude"). */
   brain: string;
@@ -536,9 +536,9 @@ export function parseHostToSidecar(value: unknown): HostToSidecar | null {
   }
 }
 
-/** VoxState values accepted by {@link parseSnapshot} (mirror of
- * `VoxState` in `src/protocol/client.ts`). */
-const VOX_STATES = [
+/** ExecState values accepted by {@link parseSnapshot} (mirror of
+ * `ExecState` in `src/protocol/client.ts`). */
+const EXEC_STATES = [
   'idle',
   'locked',
   'listening',
@@ -553,7 +553,7 @@ const VOX_STATES = [
 const TOOL_STATUSES = ['pending', 'ok', 'failed'] as const;
 
 /** Transcript kinds accepted by {@link parseSnapshot}. */
-const TRANSCRIPT_KINDS = ['you', 'vox', 'tool', 'result', 'error', 'system'] as const;
+const TRANSCRIPT_KINDS = ['you', 'exec', 'tool', 'result', 'error', 'system'] as const;
 
 /** Live-host states accepted by {@link parseSnapshot}. */
 const LIVE_HOST_STATES = ['idle', 'routing', 'working', 'speaking'] as const;
@@ -633,7 +633,7 @@ function oneOf<T extends string>(value: unknown, list: readonly T[]): value is T
 export function parseSnapshot(value: unknown): Snapshot | null {
   if (!isRecord(value)) return null;
   if (typeof value.sessionId !== 'string') return null;
-  if (!oneOf(value.state, VOX_STATES)) return null;
+  if (!oneOf(value.state, EXEC_STATES)) return null;
   if (typeof value.brain !== 'string') return null;
   if (typeof value.model !== 'string') return null;
   if (typeof value.cwd !== 'string') return null;

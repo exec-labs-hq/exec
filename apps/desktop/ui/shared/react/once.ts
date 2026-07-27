@@ -1,12 +1,12 @@
 /**
  * useEmitOnceAfterPaint — fire a one-shot emit after the component's first
  * real painted frame, exactly once per page lifetime.
- * Why: this carries the hub:ready ack of Flow F's zero-audio-gap rule
+ * Why: this carries the console:ready ack of Flow F's zero-audio-gap rule
  * (report §9): the core keeps the pill on screen and collapses it ONLY after
- * the hub confirms it has painted — at no frame mid-session is neither face
- * visible. Emitting before paint would flash an empty hub; emitting twice
- * would desync the core, which latches hub:ready once per page.
- * How it fits: hub root mounts → double rAF (paint fence) → emitHubReady() →
+ * the console confirms it has painted — at no frame mid-session is neither face
+ * visible. Emitting before paint would flash an empty console; emitting twice
+ * would desync the core, which latches console:ready once per page.
+ * How it fits: console root mounts → double rAF (paint fence) → emitConsoleReady() →
  * core swaps windows.
  */
 import { useEffect, useRef } from 'react';

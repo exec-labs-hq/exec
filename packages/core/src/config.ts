@@ -43,10 +43,10 @@ export interface VoxConfig {
   // Handsfree mode (always-listening, audio barge-in) — safety-gated (§9).
   lockMode: boolean;
   lockPrerollMs: number; // audio preserved before the engine fires speech_start
-  playbackBargeInSustainMs: number; // verification window while Vox is speaking
+  playbackBargeInSustainMs: number; // verification window while Exec is speaking
   playbackBargeInMinRms: number; // native AEC-cleaned event RMS required to interrupt playback
   playbackBargeInMaxEchoCorrelation: number; // native echo-correlation rejection threshold
-  // Perception tunables, forwarded to the voxd engine via its config channel
+  // Perception tunables, forwarded to the execd engine via its config channel
   // (Silero VAD + Smart Turn v3 run inside the engine — PLAN.md Phase 5).
   sileroVadConfidence: number;
   sileroVadStartMs: number;
@@ -57,13 +57,13 @@ export interface VoxConfig {
   // Action classes that ALWAYS require confirmation, any mode (§8.4).
   irreversibleAllowlist: string[];
   // Local memory engine (planning/features/2026-07-10-local-memory-engine.md).
-  /** Opt-in: spawn the `voxm` sidecar and wire memory tools/context. Off by
+  /** Opt-in: spawn the `execm` sidecar and wire memory tools/context. Off by
    * default until the engine has shipped through onboarding/UI review. */
   memoryEnabled: boolean;
   /** Stable local identity for memory scoping — not an account system, just
    * the `MemoryScope.userId` every local node/edge is filed under. */
   memoryUserId: string;
-  /** Dev-only: disable voxm's encryption-at-rest so local files are readable
+  /** Dev-only: disable execm's encryption-at-rest so local files are readable
    * during development. Never set true in a production build. */
   memoryDevPlaintext: boolean;
 }
@@ -108,10 +108,10 @@ export function defaultConfig(): VoxConfig {
   };
 }
 
-// --- persisted config (~/.vox/config.json) --------------------------------
-// Preferences only — provider secrets are owned by the hosted Vox API.
+// --- persisted config (~/.exec/config.json) --------------------------------
+// Preferences only — provider secrets are owned by the hosted Exec API.
 
-export const CONFIG_DIR = join(homedir(), '.vox');
+export const CONFIG_DIR = join(homedir(), '.exec');
 export const CONFIG_PATH = join(CONFIG_DIR, 'config.json');
 
 const PERSISTED_KEYS = [
@@ -195,34 +195,34 @@ export function resolvedTracePath(cfg: VoxConfig): string {
 /** Overlay environment variables (call after loadDotenv). */
 export function applyEnv(cfg: VoxConfig): VoxConfig {
   const e = process.env;
-  if (e.VOX_BRAIN) cfg.brain = e.VOX_BRAIN as BrainKind;
-  if (e.VOX_BRAIN_MODEL) cfg.brainModel = e.VOX_BRAIN_MODEL;
-  if (e.VOX_APPROVAL_MODE) cfg.approvalMode = e.VOX_APPROVAL_MODE as ApprovalMode;
-  if (e.VOX_STT) cfg.stt = e.VOX_STT as STTKind;
-  if (e.VOX_TTS) cfg.tts = e.VOX_TTS as TTSKind;
-  if (e.VOX_NARRATION_PROVIDER)
-    cfg.narrationProvider = e.VOX_NARRATION_PROVIDER as NarrationProvider;
-  if (e.VOX_NARRATION_MODEL) cfg.narrationModel = e.VOX_NARRATION_MODEL;
+  if (e.EXEC_BRAIN) cfg.brain = e.EXEC_BRAIN as BrainKind;
+  if (e.EXEC_BRAIN_MODEL) cfg.brainModel = e.EXEC_BRAIN_MODEL;
+  if (e.EXEC_APPROVAL_MODE) cfg.approvalMode = e.EXEC_APPROVAL_MODE as ApprovalMode;
+  if (e.EXEC_STT) cfg.stt = e.EXEC_STT as STTKind;
+  if (e.EXEC_TTS) cfg.tts = e.EXEC_TTS as TTSKind;
+  if (e.EXEC_NARRATION_PROVIDER)
+    cfg.narrationProvider = e.EXEC_NARRATION_PROVIDER as NarrationProvider;
+  if (e.EXEC_NARRATION_MODEL) cfg.narrationModel = e.EXEC_NARRATION_MODEL;
   if (e.DEEPGRAM_MODEL) cfg.deepgramModel = e.DEEPGRAM_MODEL;
   if (e.DEEPGRAM_LANGUAGE) cfg.deepgramLanguage = e.DEEPGRAM_LANGUAGE;
   if (e.ELEVENLABS_VOICE_ID) cfg.elevenLabsVoiceId = e.ELEVENLABS_VOICE_ID;
   if (e.ELEVENLABS_MODEL_ID) cfg.elevenLabsModelId = e.ELEVENLABS_MODEL_ID;
   if (e.CARTESIA_VOICE_ID) cfg.cartesiaVoiceId = e.CARTESIA_VOICE_ID;
   if (e.CARTESIA_MODEL_ID) cfg.cartesiaModelId = e.CARTESIA_MODEL_ID;
-  if (e.VOX_LOCK_MODE) cfg.lockMode = e.VOX_LOCK_MODE === '1' || e.VOX_LOCK_MODE === 'true';
-  if (e.VOX_LOCK_PREROLL_MS) cfg.lockPrerollMs = Number(e.VOX_LOCK_PREROLL_MS);
-  if (e.VOX_PLAYBACK_BARGE_IN_SUSTAIN_MS)
-    cfg.playbackBargeInSustainMs = Number(e.VOX_PLAYBACK_BARGE_IN_SUSTAIN_MS);
-  if (e.VOX_PLAYBACK_BARGE_IN_MIN_RMS)
-    cfg.playbackBargeInMinRms = Number(e.VOX_PLAYBACK_BARGE_IN_MIN_RMS);
-  if (e.VOX_PLAYBACK_BARGE_IN_MAX_ECHO_CORRELATION)
-    cfg.playbackBargeInMaxEchoCorrelation = Number(e.VOX_PLAYBACK_BARGE_IN_MAX_ECHO_CORRELATION);
-  if (e.VOX_SILERO_VAD_CONFIDENCE) cfg.sileroVadConfidence = Number(e.VOX_SILERO_VAD_CONFIDENCE);
-  if (e.VOX_SILERO_VAD_START_MS) cfg.sileroVadStartMs = Number(e.VOX_SILERO_VAD_START_MS);
-  if (e.VOX_SILERO_VAD_STOP_MS) cfg.sileroVadStopMs = Number(e.VOX_SILERO_VAD_STOP_MS);
-  if (e.VOX_SMART_TURN_SILENCE_MS) cfg.smartTurnSilenceMs = Number(e.VOX_SMART_TURN_SILENCE_MS);
-  if (e.VOX_SMART_TURN_FALLBACK_MS) cfg.smartTurnFallbackMs = Number(e.VOX_SMART_TURN_FALLBACK_MS);
-  if (e.VOX_SMART_TURN_PRE_SPEECH_MS)
-    cfg.smartTurnPreSpeechMs = Number(e.VOX_SMART_TURN_PRE_SPEECH_MS);
+  if (e.EXEC_LOCK_MODE) cfg.lockMode = e.EXEC_LOCK_MODE === '1' || e.EXEC_LOCK_MODE === 'true';
+  if (e.EXEC_LOCK_PREROLL_MS) cfg.lockPrerollMs = Number(e.EXEC_LOCK_PREROLL_MS);
+  if (e.EXEC_PLAYBACK_BARGE_IN_SUSTAIN_MS)
+    cfg.playbackBargeInSustainMs = Number(e.EXEC_PLAYBACK_BARGE_IN_SUSTAIN_MS);
+  if (e.EXEC_PLAYBACK_BARGE_IN_MIN_RMS)
+    cfg.playbackBargeInMinRms = Number(e.EXEC_PLAYBACK_BARGE_IN_MIN_RMS);
+  if (e.EXEC_PLAYBACK_BARGE_IN_MAX_ECHO_CORRELATION)
+    cfg.playbackBargeInMaxEchoCorrelation = Number(e.EXEC_PLAYBACK_BARGE_IN_MAX_ECHO_CORRELATION);
+  if (e.EXEC_SILERO_VAD_CONFIDENCE) cfg.sileroVadConfidence = Number(e.EXEC_SILERO_VAD_CONFIDENCE);
+  if (e.EXEC_SILERO_VAD_START_MS) cfg.sileroVadStartMs = Number(e.EXEC_SILERO_VAD_START_MS);
+  if (e.EXEC_SILERO_VAD_STOP_MS) cfg.sileroVadStopMs = Number(e.EXEC_SILERO_VAD_STOP_MS);
+  if (e.EXEC_SMART_TURN_SILENCE_MS) cfg.smartTurnSilenceMs = Number(e.EXEC_SMART_TURN_SILENCE_MS);
+  if (e.EXEC_SMART_TURN_FALLBACK_MS) cfg.smartTurnFallbackMs = Number(e.EXEC_SMART_TURN_FALLBACK_MS);
+  if (e.EXEC_SMART_TURN_PRE_SPEECH_MS)
+    cfg.smartTurnPreSpeechMs = Number(e.EXEC_SMART_TURN_PRE_SPEECH_MS);
   return cfg;
 }

@@ -1,8 +1,8 @@
 # app-native — Voice Agent Harness (Tauri v2)
 
 A resident desktop voice agent with the pill as its default surface. First run
-opens onboarding, onboarding can open the Hub once, and normal launches stay
-background-only in the tray until the user summons Vox with right Option. The
+opens onboarding, onboarding can open the Exec Console once, and normal launches stay
+background-only in the tray until the user summons Exec with right Option. The
 Rust side is a **shell**: it owns the tray, hotkeys, and windows, but the brain
 — the FSM, STT/LLM/TTS, audio — lives in the **TS core sidecar** (see
 Architecture below). Every window is a disposable view onto the state the
@@ -15,10 +15,10 @@ Built from the "Voice Agent Harness — End-to-End UI & Overlay Report" (v1.0, J
 The Rust shell owns the tray, the right Option push-to-talk ceremony, and the windows. The
 *brain* behind them is the **TS core sidecar** — the only brain:
 
-- The shell spawns the real Vox core (`packages/core`, `src/sidecar/main.ts` via
+- The shell spawns the real Exec core (`packages/core`, `src/sidecar/main.ts` via
   `tsx`) as a child process speaking NDJSON over stdio
   (`src-tauri/src/sidecar/`). Real STT/LLM/TTS; audio is owned by the TS
-  core's own `voxd` engine — the Rust side never opens a capture stream.
+  core's own `execd` engine — the Rust side never opens a capture stream.
 - If the sidecar can't spawn or handshake, the app **still boots**: it logs
   the exact error (with fix guidance — is node installed? does
   `<voxroot>/node_modules/.bin/tsx` exist?), broadcasts `SessionState::Error`
@@ -32,7 +32,7 @@ The bridge feeds the `AppState` watch channel and the event vocabulary
 right Option / tray / webview invokes (×13)
         │
         ▼
-  SidecarBridge (src-tauri/src/sidecar/) ⇄ tsx src/sidecar/main.ts ⇄ voxd
+  SidecarBridge (src-tauri/src/sidecar/) ⇄ tsx src/sidecar/main.ts ⇄ execd
         │  broadcasts state via tauri events (see src-tauri/src/ipc.rs)
         ▼
   [1] HUB      history / tasks / settings (opened from onboarding/tray/explicit UI)
@@ -57,7 +57,7 @@ ui/                 React 19 + Vite; one page (index.html + main.tsx root,
                     mounted under StrictMode) per window
   overlay/          the pill — Pill.tsx face switcher + faces/, 9 states
                     (S0–S9), waveform, tool rows
-  hub/              sidebar app: sessions, tasks, skills, settings
+  console/          Exec Console: sessions, tasks, skills, settings
   toast/            background-result toasts
   onboarding/       permission ladder + interactive tutorial (Wizard.tsx)
   shared/           events.ts (IPC contract mirror), ipc.ts helpers,
@@ -65,7 +65,7 @@ ui/                 React 19 + Vite; one page (index.html + main.tsx root,
                     there are no sound asset files anywhere)
   shared/react/     the React seam every window imports (never raw ipc.on):
                     use-core-event (subscribe + StrictMode-safe teardown),
-                    use-app-state, use-perms, once.ts (hub:ready latch),
+                    use-app-state, use-perms, once.ts (console:ready latch),
                     waveform.tsx (30 Hz audio:level → refs, never React state)
   styles/           index.css (single-source design system + Tailwind/Astryx bridge)
   fonts/            font binaries go here (not bundled — see ui/fonts/README.md)
@@ -85,7 +85,7 @@ src-tauri/
 ```bash
 # from the repo root
 make install           # installs package-local core + desktop deps
-make dev               # builds voxd first, then runs vite + cargo in background mode
+make dev               # builds execd first, then runs vite + cargo in background mode
 make typecheck
 cd apps/desktop/src-tauri && cargo check
 ```

@@ -1,5 +1,5 @@
 /**
- * Fixed-size, text-free voice presence using the Vox agent token.
+ * Fixed-size, text-free voice presence using the Exec agent token.
  * Motion stays clipped inside immutable 48×112 geometry: mic RMS adds small
  * live modulation while state-driven layers keep PTT and agent speech alive.
  */

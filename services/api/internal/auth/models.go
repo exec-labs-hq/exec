@@ -1,4 +1,4 @@
-// Package auth owns external identities and Vox session credentials.
+// Package auth owns external identities and Exec session credentials.
 package auth
 
 import (

@@ -1,0 +1,15 @@
+{
+  "model": "claude-opus-4-5",
+  "context_files": [
+    "CLAUDE.md",
+    ".agent/README.md"
+  ],
+  "ignore_patterns": [
+    "**/node_modules/**",
+    "**/target/**",
+    "**/dist/**",
+    "**/.git/**",
+    "**/*.lock",
+    "planning/**"
+  ]
+}

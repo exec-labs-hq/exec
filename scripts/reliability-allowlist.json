@@ -28,7 +28,7 @@
     },
     {
       "rule": "node-child-process-boundary",
-      "file": "packages/core/src/memory/voxmClient.ts",
+      "file": "packages/core/src/memory/execmClient.ts",
       "fingerprint": "import { spawn as nodeSpawn } from 'node:child_process';",
       "reason": "Reviewed NDJSON memory process owner with finite request/long-operation deadlines, stdin backpressure, progress, cooperative cancellation escalating to a bounded process-termination backstop only when the daemon does not acknowledge, bounded handshake/close, and lifecycle fault tests."
     },

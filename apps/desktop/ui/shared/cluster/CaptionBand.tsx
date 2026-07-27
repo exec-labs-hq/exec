@@ -1,6 +1,6 @@
 /**
  * Transient captions above VoiceCluster. Long dictation shows only its newest
- * three lines plus elapsed time. In the focused hub, stt:final animates a
+ * three lines plus elapsed time. In the focused console, stt:final animates a
  * visual clone toward the Turn Log insertion point; the overlay fades only.
  */
 import { useEffect, useRef, useState } from 'react';
@@ -21,7 +21,7 @@ export interface CaptionBandProps {
   agentText?: string;
   interruptible?: boolean;
   hidden?: boolean;
-  surface?: 'hub' | 'overlay';
+  surface?: 'console' | 'overlay';
 }
 
 function clock(seconds: number): string {
@@ -34,7 +34,7 @@ export function CaptionBand({
   agentText = '',
   interruptible = false,
   hidden = false,
-  surface = 'hub',
+  surface = 'console',
 }: CaptionBandProps): React.JSX.Element {
   const reducedMotion = useReducedMotion();
   const chipRef = useRef<HTMLParagraphElement>(null);
@@ -69,7 +69,7 @@ export function CaptionBand({
   }, [agentText]);
 
   useCoreEvent('stt:final', ({ text }) => {
-    if (surface !== 'hub' || reducedMotion) return;
+    if (surface !== 'console' || reducedMotion) return;
     window.setTimeout(() => {
       const source = chipRef.current?.getBoundingClientRect();
       const target = document.getElementById('turn-log-insertion-anchor')?.getBoundingClientRect();
@@ -118,7 +118,7 @@ export function CaptionBand({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: reducedMotion ? 0 : -7 }}
             transition={transition}
-            className="relative m-0 line-clamp-3 max-w-[560px] overflow-hidden rounded-xl border border-border-strong bg-card/90 px-4 py-1.5 text-center text-[13px] italic leading-5 text-foreground shadow-panel backdrop-blur-xl"
+            className="relative m-0 line-clamp-3 max-w-[560px] overflow-hidden rounded-card border border-border-strong bg-card/90 px-4 py-1.5 text-center text-[13px] italic leading-5 text-foreground shadow-panel backdrop-blur-xl"
           >
             {displayedUser}
             {elapsed >= 15 && <span className="ml-2 whitespace-nowrap font-mono text-[10px] not-italic text-muted-foreground">{clock(elapsed)}</span>}
@@ -132,7 +132,7 @@ export function CaptionBand({
           initial={{ x: 0, y: 0, opacity: 1, scale: 1 }}
           animate={{ x: flight.x, y: flight.y, opacity: 0, scale: 1.02 }}
           transition={{ duration: 0.32, ease: [0.3, 0.8, 0.3, 1] }}
-          className="fixed z-[100] line-clamp-3 rounded-xl border border-border-strong bg-card px-4 py-1.5 text-left text-[13px] leading-5 text-foreground shadow-panel"
+          className="fixed z-[100] line-clamp-3 rounded-card border border-border-strong bg-card px-4 py-1.5 text-left text-[13px] leading-5 text-foreground shadow-panel"
           style={{ left: flight.left, top: flight.top, width: flight.width }}
           aria-hidden="true"
         >

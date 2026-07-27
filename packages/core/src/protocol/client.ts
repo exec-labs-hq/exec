@@ -1,5 +1,5 @@
 /**
- * Client protocol — the seam between vox core and every client (PLAN §1, §3).
+ * Client protocol — the seam between exec core and every client (PLAN §1, §3).
  *
  * This file is the wall: the Ink CLI today and the Tauri panels later consume
  * ONLY these types plus the `SessionClient` interface. Nothing here may leak a
@@ -12,7 +12,7 @@
 // --- view-model types -------------------------------------------------------
 
 /** Session lifecycle state driving the orb, theme, and key handling. */
-export type VoxState =
+export type ExecState =
   'idle' | 'locked' | 'listening' | 'thinking' | 'acting' | 'narrating' | 'awaiting' | 'error';
 
 /** One tool invocation as the UI sees it — args for display, status for the
@@ -26,7 +26,7 @@ export interface ToolLine {
   status: 'pending' | 'ok' | 'failed';
 }
 
-/** A line vox spoke aloud; divergence is the faithfulness score (0 = the
+/** A line exec spoke aloud; divergence is the faithfulness score (0 = the
  * spoken claim is fully backed by confirmed events). */
 export interface SpokenLine {
   text: string;
@@ -151,7 +151,7 @@ export interface MemoryActivityView {
 }
 
 /** A finalized line in the scrollable transcript (rendered once via <Static>). */
-export type TranscriptKind = 'you' | 'vox' | 'tool' | 'result' | 'error' | 'system';
+export type TranscriptKind = 'you' | 'exec' | 'tool' | 'result' | 'error' | 'system';
 
 /** One immutable transcript row; `id` is stable so clients can key lists. */
 export interface TranscriptItem {
@@ -167,7 +167,7 @@ export interface TranscriptItem {
 export interface Snapshot {
   /** Conversation identity; distinct tabs may share the same cwd. */
   sessionId: string;
-  state: VoxState;
+  state: ExecState;
   brain: string;
   /** resolved brain model id (e.g. shown in the composer) — clients must read
    * it here, never from kernel internals. */
@@ -176,7 +176,7 @@ export interface Snapshot {
   partial: string;
   currentTurn: CurrentTurn | null;
   history: HistoryItem[];
-  /** full scrollable conversation: user, vox, tool calls + results, errors. */
+  /** full scrollable conversation: user, exec, tool calls + results, errors. */
   transcript: TranscriptItem[];
   /** Real-time host routing state for live/background work. */
   liveHost: LiveHostView;
@@ -211,7 +211,7 @@ export interface SessionClient {
    * enqueue background work and return without waiting for worker completion. */
   handleLiveUtterance(text: string): Promise<void>;
   /** Barge-in: abort the running turn, cancel speech, deny open permissions.
-   * `said` is what the user said over vox, kept for the trace. */
+   * `said` is what the user said over exec, kept for the trace. */
   interrupt(said?: string): Promise<void>;
   /** Resolve the pending `awaiting` permission (no-op when none is open). */
   respondPermission(approved: boolean): void;

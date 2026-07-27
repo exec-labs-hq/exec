@@ -44,7 +44,7 @@ export interface MemoryNode {
   text: string;
   summary?: string;
   /** Present once a vector index exists; a placeholder embedder can populate
-   * this today (see `voxm`'s deterministic hashing embedder). */
+   * this today (see `execm`'s deterministic hashing embedder). */
   embedding?: number[];
   createdAt: number;
   updatedAt: number;

@@ -25,7 +25,7 @@ type StreamSummary struct {
 type toolDelta struct{ id, name, args string }
 
 // ParseCompletionStream consumes Bifrost's OpenAI-compatible SSE stream and
-// emits Vox events. It tolerates arbitrary transport chunk boundaries because
+// emits Exec events. It tolerates arbitrary transport chunk boundaries because
 // framing is line based and bounded.
 func ParseCompletionStream(r io.Reader, emit func(CompletionEvent) error) (StreamSummary, error) {
 	s := bufio.NewScanner(r)

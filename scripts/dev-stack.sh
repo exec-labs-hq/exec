@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-command local Vox stack: env -> migrate -> API readiness -> Tauri.
+# One-command local Exec stack: env -> migrate -> API readiness -> Tauri.
 # The API is a child owned by this script and is always stopped on exit.
 set -euo pipefail
 
@@ -29,7 +29,7 @@ if [[ "$DIRECT_PRICING_FILE" != /* ]]; then
 fi
 export DIRECT_PRICING_FILE
 
-required=(DATABASE_URL VOX_PUBLIC_URL VOX_APP_AUTH_CALLBACK_URL GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GOOGLE_REDIRECT_URL VOX_AUTH_JWT_SECRET VOX_AUTH_COOKIE_HASH_KEY VOX_AUTH_COOKIE_BLOCK_KEY)
+required=(DATABASE_URL EXEC_PUBLIC_URL EXEC_APP_AUTH_CALLBACK_URL GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GOOGLE_REDIRECT_URL EXEC_AUTH_JWT_SECRET EXEC_AUTH_COOKIE_HASH_KEY EXEC_AUTH_COOKIE_BLOCK_KEY)
 missing=()
 for name in "${required[@]}"; do
   if [[ -z "${!name:-}" ]]; then missing+=("$name"); fi
@@ -40,16 +40,16 @@ if (( ${#missing[@]} > 0 )); then
 fi
 
 # `tauri dev` runs a raw executable on macOS, not an installed .app bundle, so
-# LaunchServices cannot dispatch the production vox:// callback to it. The dev
+# LaunchServices cannot dispatch the production exec:// callback to it. The dev
 # stack uses a native loopback receiver instead; release deployments retain the
-# VOX_APP_AUTH_CALLBACK_URL value from the environment.
-export VOX_APP_AUTH_CALLBACK_URL="http://127.0.0.1:47821/auth/complete"
+# EXEC_APP_AUTH_CALLBACK_URL value from the environment.
+export EXEC_APP_AUTH_CALLBACK_URL="http://127.0.0.1:47821/auth/complete"
 
 command -v go >/dev/null || { echo "Go is required." >&2; exit 127; }
 command -v node >/dev/null || { echo "Node.js is required." >&2; exit 127; }
 command -v curl >/dev/null || { echo "curl is required." >&2; exit 127; }
 
-API_BIN="$(mktemp "${TMPDIR:-/tmp}/vox-api.XXXXXX")"
+API_BIN="$(mktemp "${TMPDIR:-/tmp}/exec-api.XXXXXX")"
 API_PID=""
 cleanup() {
   local status=$?
@@ -74,14 +74,14 @@ echo "[dev] applying API migrations"
 echo "[dev] building API"
 (cd "$API_DIR" && "${BOUNDED[@]}" --timeout-ms 180000 -- go build -o "$API_BIN" ./cmd/api)
 
-READY_URL="${VOX_PUBLIC_URL%/}/health"
+READY_URL="${EXEC_PUBLIC_URL%/}/health"
 if curl --connect-timeout 1 --max-time 2 --fail --silent "$READY_URL" >/dev/null 2>&1; then
-  echo "[dev] another API is already responding at $VOX_PUBLIC_URL" >&2
+  echo "[dev] another API is already responding at $EXEC_PUBLIC_URL" >&2
   echo "[dev] stop the previous process before running make dev (inspect with: lsof -nP -iTCP:8080 -sTCP:LISTEN)" >&2
   exit 1
 fi
 
-echo "[dev] starting API at $VOX_PUBLIC_URL"
+echo "[dev] starting API at $EXEC_PUBLIC_URL"
 "${BOUNDED[@]}" --timeout-ms 0 -- "$API_BIN" &
 API_PID=$!
 # Catch immediate bind/config failures before a stale listener can satisfy the

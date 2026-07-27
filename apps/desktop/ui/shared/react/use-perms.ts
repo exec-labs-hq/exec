@@ -1,6 +1,6 @@
 /**
  * usePerms — mirror the macOS permission snapshot into React.
- * Why: onboarding's permission ladder and the hub's perms page both re-render
+ * Why: onboarding's permission ladder and the console's perms page both re-render
  * whenever a grant flips; this is the one hook they share.
  * How it fits: core perms watcher → perms:changed → useCoreEvent → setState.
  */

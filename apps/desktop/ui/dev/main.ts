@@ -1,14 +1,14 @@
 /**
  * Design-studio controller — wires the /dev/ launcher's three controls.
- * Why: one page that shows every window (pill + hub) populated, with a shared
+ * Why: one page that shows every window (pill + console) populated, with a shared
  * theme + wallpaper switch, so design iteration needs no Rust, no sidecar, and
  * no fn/space/lock ceremony — just `make design` and edit components live.
  * How it fits: dev/index.html hosts same-origin <iframe>s onto /overlay/ and
- * /hub/ (each self-seeds via its own dev-harness). Because the frames are
+ * /console/ (each self-seeds via its own dev-harness). Because the frames are
  * same-origin, this script reaches into each frame's document to set the theme,
  * so one toggle themes both real windows at once.
  *
- * Plain terms: the iframes ARE the real pill and hub pages. We just sit them on
+ * Plain terms: the iframes ARE the real pill and console pages. We just sit them on
  * a fake desktop and flip theme/wallpaper from the bar on top.
  */
 

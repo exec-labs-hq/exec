@@ -20,7 +20,7 @@ export function Hero({ active }: { active: boolean }): React.JSX.Element {
           payoff, the promise — each on its own row. Wide measure so line 1
           doesn't itself re-wrap; STEP_LEAD's 46ch would split it. */}
       <p className="m-0 max-w-[60ch] text-muted-foreground type-caption">
-        Hold <kbd className={KBD}>right Option</kbd> anywhere, say the thing, and Vox does it <br />
+        Hold <kbd className={KBD}>right Option</kbd> anywhere, say the thing, and Exec does it <br />
         you never leave what you were working on.
         Three quick steps and you&rsquo;re set.
       </p>

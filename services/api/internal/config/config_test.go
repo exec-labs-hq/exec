@@ -8,13 +8,13 @@ func TestValidAppCallback(t *testing.T) {
 		name, callback, environment string
 		want                        bool
 	}{
-		{"production custom scheme", "vox://auth/complete", "production", true},
-		{"development custom scheme", "vox://auth/complete", "development", true},
+		{"production custom scheme", "exec://auth/complete", "production", true},
+		{"development custom scheme", "exec://auth/complete", "development", true},
 		{"development fixed loopback", "http://127.0.0.1:47821/auth/complete", "development", true},
 		{"production rejects loopback", "http://127.0.0.1:47821/auth/complete", "production", false},
 		{"development rejects localhost alias", "http://localhost:47821/auth/complete", "development", false},
 		{"development rejects arbitrary port", "http://127.0.0.1:9999/auth/complete", "development", false},
-		{"custom callback rejects query", "vox://auth/complete?next=bad", "development", false},
+		{"custom callback rejects query", "exec://auth/complete?next=bad", "development", false},
 	} {
 		test := test
 		t.Run(test.name, func(t *testing.T) {

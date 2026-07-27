@@ -9,8 +9,8 @@ export interface AccessTokenSource {
 
 export class EnvironmentAccessTokenSource implements AccessTokenSource {
   async require(): Promise<{ token: string }> {
-    const token = process.env.VOX_ACCESS_TOKEN;
-    if (!token) throw new Error('VOX_ACCESS_TOKEN is required for standalone hosted inference');
+    const token = process.env.EXEC_ACCESS_TOKEN;
+    if (!token) throw new Error('EXEC_ACCESS_TOKEN is required for standalone hosted inference');
     return { token };
   }
 }

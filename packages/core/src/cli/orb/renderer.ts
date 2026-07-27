@@ -1,4 +1,4 @@
-import type { VoxState } from '../../protocol/client.js';
+import type { ExecState } from '../../protocol/client.js';
 import { NO_COLOR } from '../shared/theme.js';
 
 const RAMP = ' .:-=+*#%@';
@@ -9,7 +9,7 @@ export interface OrbCell {
   lum: number;
 }
 
-type RenderState = VoxState;
+type RenderState = ExecState;
 
 interface Theme {
   h0: number;
@@ -28,7 +28,7 @@ const THEMES: Record<RenderState, Theme> = {
   error: { h0: 0, h1: 0, sat: 0.85 },
 };
 
-export function stateAmp(state: VoxState, t: number, externalAmp?: number): number {
+export function stateAmp(state: ExecState, t: number, externalAmp?: number): number {
   if (externalAmp !== undefined) return clamp01(externalAmp);
   switch (state) {
     case 'idle':
@@ -49,7 +49,7 @@ export function stateAmp(state: VoxState, t: number, externalAmp?: number): numb
   }
 }
 
-export function stateSwirl(state: VoxState): number {
+export function stateSwirl(state: ExecState): number {
   switch (state) {
     case 'thinking':
     case 'acting':
@@ -132,7 +132,7 @@ export function renderOrb(
   return grid;
 }
 
-export function colorize(grid: OrbCell[][], state: VoxState, t: number): string {
+export function colorize(grid: OrbCell[][], state: ExecState, t: number): string {
   const visibleGrid = trimEmptyRows(grid);
   if (NO_COLOR) {
     return visibleGrid.map((row) => row.map((cell) => cell.ch).join('')).join('\n');

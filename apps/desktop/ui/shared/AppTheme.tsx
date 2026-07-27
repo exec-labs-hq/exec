@@ -1,9 +1,9 @@
 /**
  * AppTheme — the value-free runtime adapter shared by every desktop window.
  * It gives Astryx one prebuilt theme context, icon registry, and mode contract;
- * all Vox visual values come from `ui/styles/index.css`, never this component.
+ * all Exec visual values come from `ui/styles/index.css`, never this component.
  * How it fits: each React root wraps its window here → Astryx sets the shared
- * data attributes/context → index.css maps canonical Vox tokens into Astryx.
+ * data attributes/context → index.css maps canonical Exec tokens into Astryx.
  */
 import { Theme, type ThemeMode } from '@astryxdesign/core/theme';
 import { neutralTheme } from '@astryxdesign/theme-neutral/built';
@@ -38,7 +38,7 @@ interface ThemeModeValue {
 
 const ThemeModeContext = createContext<ThemeModeValue | null>(null);
 
-const STORAGE_KEY = 'vox.appearance';
+const STORAGE_KEY = 'exec.appearance';
 
 function readStoredMode(fallback: AppearanceMode): AppearanceMode {
   if (typeof localStorage === 'undefined') return fallback;

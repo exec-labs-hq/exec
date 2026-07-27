@@ -47,7 +47,7 @@ use super::protocol::*;
 // --- tuning constants ----------------------------------------------------------
 
 /// How long spawn() waits for the sidecar's `ready` line. Boot loads config,
-/// keychain secrets, STT/TTS clients and the voxd audio engine; 15 s is
+/// keychain secrets, STT/TTS clients and the execd audio engine; 15 s is
 /// generous headroom over the observed few-second boot, small enough that a
 /// wedged boot still fails fast into the boot-error face. The one slow boot
 /// step that does NOT count against this budget: the sidecar defers its
@@ -81,7 +81,7 @@ const TOOL_RESULT_MAX_CHARS: usize = 8_192;
 /// The two vocabularies grew independently: the TS core distinguishes
 /// "listening" (capturing) from "locked" (hands-free at rest), while the
 /// app's FSM (`state.rs`) splits capture by gesture. Full table, one row per
-/// VoxState:
+/// ExecState:
 ///
 /// | sidecar     | app              | why                                          |
 /// |-------------|------------------|----------------------------------------------|
@@ -99,16 +99,16 @@ const TOOL_RESULT_MAX_CHARS: usize = 8_192;
 /// Note `listening → PttCapture` even in a hands-free session: the pill's
 /// capture face is the right visual either way, and [`Mode`] (tracked from
 /// the opening gesture, broadcast alongside) tells the UI which flavor.
-pub(crate) fn map_vox_state(v: VoxState) -> SessionState {
+pub(crate) fn map_exec_state(v: ExecState) -> SessionState {
     match v {
-        VoxState::Idle => SessionState::Idle,
-        VoxState::Listening => SessionState::PttCapture,
-        VoxState::Locked => SessionState::HandsfreeLocked,
-        VoxState::Thinking => SessionState::Thinking,
-        VoxState::Narrating => SessionState::Speaking,
-        VoxState::Acting => SessionState::Acting,
-        VoxState::Awaiting => SessionState::Acting,
-        VoxState::Error => SessionState::Error,
+        ExecState::Idle => SessionState::Idle,
+        ExecState::Listening => SessionState::PttCapture,
+        ExecState::Locked => SessionState::HandsfreeLocked,
+        ExecState::Thinking => SessionState::Thinking,
+        ExecState::Narrating => SessionState::Speaking,
+        ExecState::Acting => SessionState::Acting,
+        ExecState::Awaiting => SessionState::Acting,
+        ExecState::Error => SessionState::Error,
     }
 }
 
@@ -121,12 +121,12 @@ pub(crate) fn map_vox_state(v: VoxState) -> SessionState {
 /// `awaiting` (mapped to `Acting`) means a permission gate has the kernel
 /// parked — masking it would leave the backgrounded task stalled forever
 /// with no visible Deny/Allow prompt, so the pill must come back for it.
-/// Takes the raw [`VoxState`] (not the mapped state) because `awaiting` and
+/// Takes the raw [`ExecState`] (not the mapped state) because `awaiting` and
 /// `acting` both map to `Acting` and only the former may pierce the mask.
-pub(crate) fn apply_background(vox: VoxState, backgrounded: bool) -> SessionState {
-    let mapped = map_vox_state(vox);
+pub(crate) fn apply_background(exec_state: ExecState, backgrounded: bool) -> SessionState {
+    let mapped = map_exec_state(exec_state);
     if backgrounded
-        && vox != VoxState::Awaiting
+        && exec_state != ExecState::Awaiting
         && !matches!(mapped, SessionState::Idle | SessionState::Error)
     {
         SessionState::Background
@@ -151,7 +151,7 @@ pub(crate) fn map_risk(risk: &str) -> Risk {
 
 /// What the sidecar's `ready` line reported; pinned for the app's lifetime.
 /// main.rs's boot task logs every field at startup; a later phase can use
-/// `voice_ok`/`engine_ok` to grey out degraded features in the hub.
+/// `voice_ok`/`engine_ok` to grey out degraded features in the console.
 #[derive(Debug, Clone)]
 pub struct ReadyInfo {
     /// VoxSession's id; stamped on every `agent:token`/`agent:tool` emit and
@@ -159,7 +159,7 @@ pub struct ReadyInfo {
     pub session_id: String,
     /// false = STT/TTS degraded to no-ops (missing API keys); typing works.
     pub voice_ok: bool,
-    /// false = the voxd audio engine failed to spawn; no mic, no playback.
+    /// false = the execd audio engine failed to spawn; no mic, no playback.
     pub engine_ok: bool,
     /// Resolved brain name (e.g. "claude").
     pub brain: String,
@@ -192,7 +192,7 @@ struct Inner {
     last_unmasked: Option<SessionState>,
     /// "Not now": wake gestures are dropped until this instant passes.
     snoozed_until: Option<Instant>,
-    /// Chat tab selected by the hub. Used only to decide whether a completed
+    /// Chat tab selected by the console. Used only to decide whether a completed
     /// reply needs a background activity indicator.
     focused_session_id: Option<String>,
     /// Set by shutdown(); tells the reader thread that EOF is expected so it
@@ -553,15 +553,15 @@ pub struct SidecarBridge {
 impl SidecarBridge {
     /// Spawn the TS core and complete the hello/ready handshake.
     ///
-    /// Resolution order for the TS core package (`voxy`): `VOX_TS_ROOT` env var
+    /// Resolution order for the TS core package (`voxy`): `EXEC_TS_ROOT` env var
     /// wins; otherwise walk up from the executable's directory, then from the
     /// cwd, and at each ancestor check both that dir AND its `packages/core`
-    /// subdir for a `package.json` whose `"name"` is `"voxy"`. In dev the cwd is
+    /// subdir for a `package.json` whose `"name"` is `"exec-core"`. In dev the cwd is
     /// `apps/desktop/src-tauri`, so the walk climbs to the repo root and finds
     /// it at `packages/core` (monorepo layout — see docs/ARCHITECTURE.md).
     /// The child runs `<root>/node_modules/.bin/tsx src/sidecar/main.ts` with
-    /// cwd `<root>`; `VOX_ENGINE_PATH` is filled in (if unset, pointing at
-    /// `<root>/../engine/target/release/voxd`) so the core finds the engine.
+    /// cwd `<root>`; `EXEC_ENGINE_PATH` is filled in (if unset, pointing at
+    /// `<root>/../engine/target/release/execd`) so the core finds the engine.
     ///
     /// `Err` means "no sidecar": spawn failed, the handshake timed out
     /// (15 s), the sidecar sent `fatal`, or the protocol versions disagree.
@@ -579,18 +579,18 @@ impl SidecarBridge {
                                      // Point the TS core at the prebuilt audio engine unless the user
                                      // already chose one; without this a packaged app would miss the
                                      // dev-tree binary and boot with engine_ok=false.
-        if std::env::var_os("VOX_ENGINE_PATH").is_none() {
-            // `root` is the core package (packages/core); voxd is its SIBLING
+        if std::env::var_os("EXEC_ENGINE_PATH").is_none() {
+            // `root` is the core package (packages/core); execd is its SIBLING
             // package at ../engine in the monorepo (docs/ARCHITECTURE.md).
-            let voxd = root.join("../engine/target/release/voxd");
-            if voxd.is_file() {
-                cmd.env("VOX_ENGINE_PATH", &voxd);
+            let execd = root.join("../engine/target/release/execd");
+            if execd.is_file() {
+                cmd.env("EXEC_ENGINE_PATH", &execd);
             }
         }
         // Give the sidecar its own process group: `tsx` is a thin wrapper that
         // spawns the real `node` interpreter as a separate child, so the
         // SIGKILL backstop must reach the whole tree (wrapper + node + node's
-        // voxd) via killpg — killing only the wrapper would leave a headless
+        // execd) via killpg - killing only the wrapper would leave a headless
         // node running forever, holding the microphone (kill_sidecar_tree).
         #[cfg(unix)]
         {
@@ -860,7 +860,7 @@ impl SidecarBridge {
         self.shared.write_priority(&host::release_voice())
     }
 
-    /// Typed input from the hub composer, routed to its chat-tab session.
+    /// Typed input from the console composer, routed to its chat-tab session.
     pub async fn send_text(&self, session_id: String, text: String) -> WriteAcceptance {
         self.shared
             .write_normal(&host::send_text(Some(session_id), text))
@@ -874,18 +874,18 @@ impl SidecarBridge {
         )
     }
 
-    /// Hub Memory search. This deliberately avoids `send_text`: memory UI
+    /// Exec Console Memory search. This deliberately avoids `send_text`: memory UI
     /// requests are maintenance traffic, not user turns.
     pub async fn memory_search(&self, query: String, kind: Option<String>) -> WriteAcceptance {
         self.shared.write_normal(&host::memory_search(query, kind))
     }
 
-    /// Hub Memory full-node lookup by id.
+    /// Exec Console Memory full-node lookup by id.
     pub async fn memory_get(&self, id: String) -> WriteAcceptance {
         self.shared.write_normal(&host::memory_get(id))
     }
 
-    /// Hub Memory full-node list for management views.
+    /// Exec Console Memory full-node list for management views.
     pub async fn memory_list(
         &self,
         filters: Option<serde_json::Value>,
@@ -896,7 +896,7 @@ impl SidecarBridge {
             .write_normal(&host::memory_list(filters, limit, cursor))
     }
 
-    /// Hub Memory create. Results are emitted back as `memory:item`.
+    /// Exec Console Memory create. Results are emitted back as `memory:item`.
     pub async fn memory_create(
         &self,
         node: serde_json::Value,
@@ -905,27 +905,27 @@ impl SidecarBridge {
         self.shared.write_normal(&host::memory_create(node, edges))
     }
 
-    /// Hub Memory patch. Results are emitted back as `memory:item`.
+    /// Exec Console Memory patch. Results are emitted back as `memory:item`.
     pub async fn memory_update(&self, id: String, patch: serde_json::Value) -> WriteAcceptance {
         self.shared.write_normal(&host::memory_update(id, patch))
     }
 
-    /// Hub Memory delete-by-id. Results are emitted back as `memory:changed`.
+    /// Exec Console Memory delete-by-id. Results are emitted back as `memory:changed`.
     pub async fn memory_delete(&self, id: String) -> WriteAcceptance {
         self.shared.write_normal(&host::memory_delete(id))
     }
 
-    /// Hub Memory pin toggle. Results are emitted back as `memory:item`.
+    /// Exec Console Memory pin toggle. Results are emitted back as `memory:item`.
     pub async fn memory_pin(&self, id: String, pinned: bool) -> WriteAcceptance {
         self.shared.write_normal(&host::memory_pin(id, pinned))
     }
 
-    /// Hub Memory forget-by-id. Results are emitted back as `memory:changed`.
+    /// Exec Console Memory forget-by-id. Results are emitted back as `memory:changed`.
     pub async fn memory_forget(&self, id: String) -> WriteAcceptance {
         self.shared.write_normal(&host::memory_forget(id))
     }
 
-    /// Hub Memory resource stats. Results are emitted back as `memory:stats`.
+    /// Exec Console Memory resource stats. Results are emitted back as `memory:stats`.
     pub async fn memory_get_stats(&self) -> WriteAcceptance {
         self.shared.write_normal(&host::memory_get_stats())
     }
@@ -1005,7 +1005,7 @@ impl SidecarBridge {
         self.end_session().await;
     }
 
-    /// The user spoke over vox: flush TTS immediately, keep the turn running
+    /// The user spoke over exec: flush TTS immediately, keep the turn running
     /// (unlike `cancel`). Maps 1:1 to the sidecar's `barge_in`.
     // No gesture routes here yet: hands-free barge-in detection (VAD while
     // speaking) is a later phase; the protocol verb ships now so the seam is
@@ -1084,7 +1084,7 @@ impl Drop for SidecarBridge {
 /// Hard-kill the sidecar and everything it spawned, then reap it. On unix the
 /// child leads its own process group (`process_group(0)` in spawn), so the
 /// SIGKILL goes to the WHOLE group: the `tsx` wrapper, the `node` interpreter
-/// it spawned, and the voxd audio engine under that. `Child::kill` alone
+/// it spawned, and the execd audio engine under that. `Child::kill` alone
 /// would reach only the wrapper — in the wedged-sidecar case this backstop
 /// exists for, node (and the microphone it holds) would outlive the app.
 fn kill_sidecar_tree(child: &mut Child) {
@@ -1099,14 +1099,14 @@ fn kill_sidecar_tree(child: &mut Child) {
     let _ = child.wait(); // reap — kill alone leaves a zombie
 }
 
-// --- vox root resolution --------------------------------------------------------
+// --- exec root resolution --------------------------------------------------------
 
-/// Find the TS repo root (the package named "voxy"). `VOX_TS_ROOT` wins
+/// Find the TS repo root (the package named "exec-core"). `EXEC_TS_ROOT` wins
 /// unconditionally (dev override / packaged-app config); otherwise walk up
 /// the directory tree from the executable and from the cwd until a matching
 /// `package.json` appears.
 fn resolve_vox_root() -> Result<PathBuf, String> {
-    if let Some(root) = std::env::var_os("VOX_TS_ROOT") {
+    if let Some(root) = std::env::var_os("EXEC_TS_ROOT") {
         return Ok(PathBuf::from(root));
     }
     let mut starts: Vec<PathBuf> = Vec::new();
@@ -1127,7 +1127,7 @@ fn resolve_vox_root() -> Result<PathBuf, String> {
             // climbing from apps/desktop/src-tauri to the repo root, then down
             // into packages/core.
             for candidate in [d.to_path_buf(), d.join("packages/core")] {
-                if package_is_voxy(&candidate.join("package.json")) {
+                if package_is_exec_core(&candidate.join("package.json")) {
                     return Ok(candidate);
                 }
             }
@@ -1135,15 +1135,15 @@ fn resolve_vox_root() -> Result<PathBuf, String> {
         }
     }
     Err(format!(
-        "could not locate the vox TS root (no package.json named \"voxy\" above {:?}); \
-         set VOX_TS_ROOT",
+        "could not locate the Exec TS root (no package.json named \"exec-core\" above {:?}); \
+         set EXEC_TS_ROOT",
         starts
     ))
 }
 
-/// True when `pkg` is a readable package.json whose "name" is "voxy".
+/// True when `pkg` is a readable package.json whose "name" is "exec-core".
 /// Any read/parse failure is just "not it" — the walk keeps going.
-fn package_is_voxy(pkg: &std::path::Path) -> bool {
+fn package_is_exec_core(pkg: &std::path::Path) -> bool {
     let Ok(text) = std::fs::read_to_string(pkg) else {
         return false;
     };
@@ -1151,7 +1151,7 @@ fn package_is_voxy(pkg: &std::path::Path) -> bool {
         .ok()
         .and_then(|v| v.get("name").and_then(|n| n.as_str()).map(str::to_owned))
         .as_deref()
-        == Some("voxy")
+        == Some("exec-core")
 }
 
 // --- reader thread (sidecar stdout → events) ---------------------------------------
@@ -1167,7 +1167,7 @@ struct ReaderState {
     /// snapshot/event can't stack duplicate gate rows in the UI.
     gates_emitted: HashSet<String>,
     /// Previous snapshot state; edge-detects "entered narrating" → tts:playing.
-    last_vox: Option<VoxState>,
+    last_exec: Option<ExecState>,
     /// Previous partial; snapshots re-send everything, so only a CHANGED
     /// non-empty partial becomes an stt:partial event.
     last_partial: String,
@@ -1371,10 +1371,10 @@ fn emit_core_runtime_failure(app: &AppHandle) {
 fn apply_snapshot(shared: &Arc<Shared>, session_id: &str, snap: &Snapshot, r: &mut ReaderState) {
     // narrating ENTER → tts:playing (the overlay's speaking glow). Only the
     // edge: snapshots repeat while speech continues.
-    if snap.state == VoxState::Narrating && r.last_vox != Some(VoxState::Narrating) {
+    if snap.state == ExecState::Narrating && r.last_exec != Some(ExecState::Narrating) {
         emit_all(&shared.app, EV_TTS_PLAYING, serde_json::json!({}));
     }
-    r.last_vox = Some(snap.state);
+    r.last_exec = Some(snap.state);
 
     // Non-empty, CHANGED partial → stt:partial (each overwrites the last in
     // the UI, so dropping unchanged repeats is free).
@@ -1463,7 +1463,7 @@ fn apply_snapshot(shared: &Arc<Shared>, session_id: &str, snap: &Snapshot, r: &m
         );
     }
 
-    // State mapping (full table on map_vox_state). Mode = opening gesture,
+    // State mapping (full table on map_exec_state). Mode = opening gesture,
     // tracked in Inner; a sidecar-side lock (e.g. lock engaged by voice)
     // still forces HandsFree so the broadcast can never contradict the state.
     // The broadcast stays INSIDE the lock scope on purpose: flag reads and
@@ -1472,10 +1472,10 @@ fn apply_snapshot(shared: &Arc<Shared>, session_id: &str, snap: &Snapshot, r: &m
     // flag can survive the turn it referred to.
     {
         let mut inner = shared.inner.lock().unwrap();
-        if snap.state == VoxState::Locked {
+        if snap.state == ExecState::Locked {
             inner.mode = Some(Mode::HandsFree);
         }
-        let mapped = map_vox_state(snap.state);
+        let mapped = map_exec_state(snap.state);
         // Remembered so a summon during Flow D can restore the true face.
         inner.last_unmasked = Some(mapped);
         if mapped == SessionState::Idle {
@@ -2090,21 +2090,25 @@ mod tests {
         thread.join().unwrap();
     }
 
-    /// Every VoxState row of the mapping table, exactly as documented.
+    /// Every ExecState row of the mapping table, exactly as documented.
     #[test]
     fn state_table_maps_every_vox_state() {
         let table = [
-            (VoxState::Idle, SessionState::Idle),
-            (VoxState::Listening, SessionState::PttCapture),
-            (VoxState::Locked, SessionState::HandsfreeLocked),
-            (VoxState::Thinking, SessionState::Thinking),
-            (VoxState::Narrating, SessionState::Speaking),
-            (VoxState::Acting, SessionState::Acting),
-            (VoxState::Awaiting, SessionState::Acting),
-            (VoxState::Error, SessionState::Error),
+            (ExecState::Idle, SessionState::Idle),
+            (ExecState::Listening, SessionState::PttCapture),
+            (ExecState::Locked, SessionState::HandsfreeLocked),
+            (ExecState::Thinking, SessionState::Thinking),
+            (ExecState::Narrating, SessionState::Speaking),
+            (ExecState::Acting, SessionState::Acting),
+            (ExecState::Awaiting, SessionState::Acting),
+            (ExecState::Error, SessionState::Error),
         ];
-        for (vox, expected) in table {
-            assert_eq!(map_vox_state(vox), expected, "mapping for {vox:?}");
+        for (exec_state, expected) in table {
+            assert_eq!(
+                map_exec_state(exec_state),
+                expected,
+                "mapping for {exec_state:?}"
+            );
         }
     }
 
@@ -2112,11 +2116,11 @@ mod tests {
     #[test]
     fn background_overrides_busy_states() {
         for busy in [
-            VoxState::Listening,
-            VoxState::Locked,
-            VoxState::Thinking,
-            VoxState::Narrating,
-            VoxState::Acting,
+            ExecState::Listening,
+            ExecState::Locked,
+            ExecState::Thinking,
+            ExecState::Narrating,
+            ExecState::Acting,
         ] {
             assert_eq!(apply_background(busy, true), SessionState::Background);
         }
@@ -2126,10 +2130,13 @@ mod tests {
     /// the background mask; and without the flag nothing changes.
     #[test]
     fn background_never_masks_idle_or_error() {
-        assert_eq!(apply_background(VoxState::Idle, true), SessionState::Idle);
-        assert_eq!(apply_background(VoxState::Error, true), SessionState::Error);
+        assert_eq!(apply_background(ExecState::Idle, true), SessionState::Idle);
         assert_eq!(
-            apply_background(VoxState::Thinking, false),
+            apply_background(ExecState::Error, true),
+            SessionState::Error
+        );
+        assert_eq!(
+            apply_background(ExecState::Thinking, false),
             SessionState::Thinking
         );
     }
@@ -2140,11 +2147,11 @@ mod tests {
     #[test]
     fn background_never_masks_awaiting_gate() {
         assert_eq!(
-            apply_background(VoxState::Awaiting, true),
+            apply_background(ExecState::Awaiting, true),
             SessionState::Acting
         );
         assert_eq!(
-            apply_background(VoxState::Acting, true),
+            apply_background(ExecState::Acting, true),
             SessionState::Background
         );
     }

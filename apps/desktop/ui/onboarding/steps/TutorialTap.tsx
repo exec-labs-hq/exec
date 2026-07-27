@@ -2,7 +2,7 @@
  * TutorialTap — wizard step 3 (report Flow A): the push-to-talk tutorial.
  * Renders: the right-Option keycap (lights periwinkle the instant it's pressed),
  * a compact live waveform, and the conversation panel — your words transcribed
- * and Vox's TEXT reply — so the round-trip is visibly proven. The reply is
+ * and Exec's TEXT reply — so the round-trip is visibly proven. The reply is
  * text-only (voice muted, no actions) via the core's practice mode.
  * How it fits: voicekeys:changed → useVoiceKeys → the keycap; audio:level →
  * WaveformView (the pill's 16-bar meter); stt:partial + agent:token →
@@ -53,7 +53,7 @@ export function TutorialTap({
           colorVar="--listen"
           active={active}
         />
-        <TutorialChat active={active} hint="Say something, your words and Vox's reply show up here." />
+        <TutorialChat active={active} hint="Say something, your words and Exec's reply show up here." />
         {/* Quiet prompt; hides once the gesture has been performed. */}
         {!done && (
           <p className="m-0 type-caption text-muted-foreground">

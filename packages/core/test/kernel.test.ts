@@ -38,7 +38,7 @@ test('control tools mutate context and report usage', async () => {
 });
 
 test('undo hook + undo_last revert created and edited files', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'vox-undo-'));
+  const dir = mkdtempSync(join(tmpdir(), "exec-undo-"));
   const ctx = ctxIn(dir);
   const stack = new UndoStack();
   const hook = makeUndoHook(stack);

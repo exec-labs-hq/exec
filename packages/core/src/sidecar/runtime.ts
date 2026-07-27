@@ -2,7 +2,7 @@ import type { EngineClient } from '../audio/engineClient.js';
 import type { VoxConfig } from '../config.js';
 import type { HostedInferenceClient } from '../inference/client.js';
 import type { MemoryClient } from '../memory/MemoryClient.js';
-import type { VoxmClient } from '../memory/voxmClient.js';
+import type { ExecmClient } from '../memory/execmClient.js';
 import type { Provider } from '../providers/Provider.js';
 import type { DialogueController } from '../voice/dialogue.js';
 
@@ -12,7 +12,7 @@ export interface CoreRuntimeInit {
   voice: DialogueController;
   inference: HostedInferenceClient;
   memory?: MemoryClient;
-  memoryEngine?: VoxmClient;
+  memoryEngine?: ExecmClient;
   providers: Provider[];
 }
 
@@ -24,7 +24,7 @@ export class CoreRuntime {
   readonly voice: DialogueController;
   readonly inference: HostedInferenceClient;
   readonly memory: MemoryClient | undefined;
-  readonly memoryEngine: VoxmClient | undefined;
+  readonly memoryEngine: ExecmClient | undefined;
   readonly providers: Provider[];
 
   constructor(init: CoreRuntimeInit) {

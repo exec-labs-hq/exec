@@ -1,155 +1,146 @@
-# Claude code guide
+# Exec - Claude Code Guide
 
-Project guidance for claude and other AI coding agents working in this repo.
+This file is read first by Claude on every session.
+The `.agent/` folder contains the full institutional knowledge base - read the relevant sub-document before touching any layer.
+
+## Start Here
+
+| Question | Read this first |
+|---|---|
+| Starting any feature or bug | `planning/AI_WORKFLOW.md`, `planning/KANBAN.md` |
+| Reliability, process lifecycle, cancellation | `.agent/reliability.md` |
+| Security, secrets, auth, keychain | `.agent/security.md` |
+| Desktop UI, design tokens, Astryx | `.agent/design-system.md` |
+| Error copy, recovery UX, user-facing language | `.agent/error-ux.md` |
+| Tests, verification gates, what must pass | `.agent/testing.md` |
+| Commands, env vars, toolchain, generated files | `.agent/toolchain.md` |
+| Brand naming, identifiers, copy rules | `.agent/naming.md` |
+| Recurring implementation patterns | `.agent/patterns.md` |
 
 ## Engineering Standard
 
-Approach all work — planning, code, and review — the way a senior/staff
-engineer with 30+ years of experience at organizations like Google, OpenAI, or
-Anthropic would: pragmatic, unhurried, and allergic to unnecessary complexity.
+Work the way a senior/staff engineer at a place like Google or Anthropic would: pragmatic, unhurried, allergic to unnecessary complexity.
 
-- Always start from the simplest plan that solves the actual, current problem.
-  Simplicity is the default; complexity must be justified by a concrete
-  requirement, not a hypothetical one.
-- Prefer boring, well-understood approaches over clever or novel ones. Novelty
-  is a cost, not a feature.
-- Before writing code, be able to state the plan in a few plain sentences. If
-  it takes a diagram and a list of exceptions to explain, simplify the plan
-  first.
-- Keep changes small and reviewable. Touch the minimum surface area needed to
-  ship the feature correctly.
-- Do not add abstraction, configuration, or flexibility for needs that don't
-  exist yet.
-- If a request implies unnecessary complexity, say so in the Feature Spec or
-  Technical PRD and propose the simpler alternative before implementing.
+- Start from the simplest plan that solves the actual problem.
+  Complexity must be justified by a concrete requirement, not a hypothetical one.
+- Prefer boring, well-understood approaches.
+  Novelty is a cost, not a feature.
+- State the plan in plain sentences before writing code.
+  If it takes a diagram to explain, simplify the plan first.
+- Touch the minimum surface area needed.
+  Do not add abstraction or flexibility for needs that do not exist yet.
+- If a request implies unnecessary complexity, say so and propose the simpler alternative before implementing.
 
-## Required Planning Workflow
+## Planning Workflow
 
-Feature work uses the root `planning/` workspace. This folder is intentionally
-gitignored because feature specs, Kanban movement, and AI task plans are local
-working state.
+Feature work requires the `planning/` workspace.
+That folder is gitignored - it is local working state.
 
-Before implementing a planned feature:
+Before implementing any planned feature:
 
 1. Read `planning/README.md`.
 2. Read `planning/AI_WORKFLOW.md`.
 3. Read `planning/KANBAN.md`.
-4. Read the active feature spec in `planning/features/`, if one exists.
+4. Read the active feature spec in `planning/features/`.
 5. Read the linked Technical PRD when code changes are required.
-6. Read the linked Design PRD only when React/UI, screen, user flow, interaction,
-   visual state, or copy changes are required.
+6. Read the linked Design PRD when React/UI, screen, user flow, interaction, visual state, or copy changes are required.
 
-If `planning/` or a feature spec does not exist, create the local planning
-workspace first, then create the feature spec and add a card to
-`planning/KANBAN.md`. Do not implement feature code until the feature spec is
-explicitly marked `Approved`.
+Do not write feature code until the spec is explicitly marked `Approved`.
 
-During execution, move one task at a time through `Todo`, `In Progress`,
-`Review`, `Done`, or `Blocked`. Keep the feature spec and `planning/KANBAN.md`
-in sync.
+Move one task at a time through `Todo`, `In Progress`, `Review`, `Done`, or `Blocked`.
+Keep the feature spec and `planning/KANBAN.md` in sync.
+
+## Repo Layout
+
+```
+exec/
+├── packages/core/      exec-core - TypeScript brain + Ink CLI (headless)
+├── packages/engine/    execd - Rust audio engine (full-duplex, AEC, VAD)
+├── packages/memory/    execm - Rust local memory engine (WAL, indexes, graph)
+├── apps/desktop/       Tauri v2 desktop app (React UI + thin Rust shell)
+├── services/api/       Go API (auth, inference gateway, usage)
+├── docs/               ARCHITECTURE.md, PLAN.md
+├── planning/           gitignored local planning workspace
+├── scripts/            reliability audit, fault harness, dev stack
+├── .agent/             institutional knowledge base (read sub-docs per layer)
+└── .claude/            Claude-specific settings and quick references
+```
+
+Packages wire to each other by **fixed relative file paths, not npm deps**.
+See `.agent/toolchain.md` for path contracts and `docs/ARCHITECTURE.md` for the full map.
+
+## Desktop UI and Astryx
+
+The desktop app lives under `apps/desktop`.
+UI guidance is centralized in `.agent/design-system.md` - read that before any UI work.
+
+Astryx v0.0.1 is the component system.
+Setup in each entry that renders Astryx components:
+
+```ts
+import '@astryxdesign/core/reset.css';
+import '@astryxdesign/core/astryx.css';
+```
+
+Run before writing any desktop UI:
+
+```sh
+# Discover closest page/blocks/components
+npx astryx build "<idea>" --cwd apps/desktop
+
+# Get component API
+npx astryx component <Name> --cwd apps/desktop
+```
+
+## Non-Negotiable Rules
+
+These apply to every change, regardless of scope:
+
+- Never commit secrets of any kind.
+  Never put backend or provider secrets in `VITE_*` env vars.
+- Never show developer or internal terms to users.
+  Forbidden in user-facing copy: sidecar, local service, handshake, transport, rejected, bridge.
+  See `.agent/error-ux.md`.
+- Never use raw hex colors, raw rgba(), raw shadow values, or raw border-radius values in UI code.
+  Use design system tokens. See `.agent/design-system.md`.
+- Never use `rounded-xl`, `rounded-lg`, `rounded-md`, `shadow-xl`, `shadow-2xl` as semantic choices.
+  Use `rounded-card`, `rounded-sm`, `shadow-floating`, `shadow-panel`. See `.agent/design-system.md`.
+- Every reliability fix must have a regression test proven to fail before the fix and pass after.
+  See `.agent/testing.md`.
+- Never label a task `Done` until every gate in `.agent/testing.md` passes.
+- Product name is **Exec**, surface is **Exec Console**, audio engine is **execd**, memory engine is **execm**.
+  See `.agent/naming.md`.
+- Never use the em dash character.
+  Use a plain dash instead.
+- Never auto-add agent name as co-author in commit messages.
+- Never manually edit CHANGELOG.md or any auto-generated file.
 
 ## MCP Servers
 
-DeepWiki MCP is expected to be available as `deepwiki` in Codex and Pi. It uses
-the remote Streamable HTTP endpoint:
+DeepWiki MCP is available as `deepwiki`:
 
 ```json
 {
   "mcpServers": {
-    "deepwiki": {
-      "url": "https://mcp.deepwiki.com/mcp"
-    }
+    "deepwiki": { "url": "https://mcp.deepwiki.com/mcp" }
   }
 }
 ```
 
-Use DeepWiki for public GitHub repository documentation and repo-grounded
-questions before relying on generic web search. Useful tools are
-`read_wiki_structure`, `read_wiki_contents`, and `ask_question`.
+Use `read_wiki_structure`, `read_wiki_contents`, and `ask_question` for public GitHub repo questions before generic web search.
 
-## PRD Requirements
+## General Writing Rules
 
-The Feature Spec is the product PRD and is always required for planned feature
-work.
+Put each full sentence on its own line in Markdown files.
+Preserve normal Markdown structure, but never wrap multiple sentences onto one physical line.
 
-A Technical PRD is required before any code change. It should cover the
-implementation flow, affected files/modules, data and control flow, APIs or
-protocols, code strategy, migration concerns, and verification.
+Prefer quality, simplicity, robustness, scalability, and long-term maintainability over development speed.
 
-A Design PRD is required only for React/UI work: screens, visual states, user
-flows, interactions, responsive behavior, or user-visible copy. Store it under
-`planning/design-prd/`. Do not touch design docs for backend-only, engine-only,
-protocol-only, CLI-only, test-only, or internal refactor work. For UI work,
-write/read the Design PRD first, then the Technical PRD that explains how code
-implements it.
+When fixing bugs, always reproduce the bug in an end-to-end setting first.
+That finds the real problem.
 
-## Repo Conventions
+Be obsessed with pixel perfection in UI work.
+If something looks off, fix it even if it is not the direct task.
 
-Also follow [`CLAUDE.md`](CLAUDE.md) for project conventions, documentation
-standards, style anchors, and package layout.
-
-## Desktop UI And Astryx
-
-The desktop app lives under `apps/desktop`, but UI guidance is centralized here
-so agents do not need nested instruction files.
-
-Astryx v0.0.1 is the UI component system for desktop React surfaces.
-
-Setup, once in each app entry that renders Astryx components:
-
-```ts
-import "@astryxdesign/core/reset.css";
-import "@astryxdesign/core/astryx.css";
-```
-
-Workflow before writing desktop UI:
-
-1. Run `npx astryx build "<idea>"` from `apps/desktop` to discover the closest
-   page, blocks, and components.
-2. Run `npx astryx template <name> [--skeleton]` when a reference layout is
-   useful.
-3. Run `npx astryx component <Name>` before using an unfamiliar component.
-
-Rules:
-
-- Full pages should use Astryx shells/layout primitives where they fit the
-  surface; do not invent custom layout when the component system already covers
-  it.
-- Desktop UI should be sleek, modern, compact, and restrained. Prefer smaller
-  typography, tight spacing, subtle borders, quiet surfaces, and lightweight
-  controls that match the existing Exec Code design language. Reference images
-  are inspiration, not a license to copy oversized spacing, random emoji,
-  decorative color dots, or divergent chrome.
-- Dense data should be rows, tables, or lists edge-to-edge. Do not wrap repeated
-  list rows in cards.
-- Use `StatusDot` or `Token` for status. Use `Badge` only for counts and
-  enumerated states.
-- Prefer component props first. Use Tailwind utilities only when backed by the
-  repo's shared tokens or when matching an intentionally custom surface.
-- Keep desktop UI env in the root `.env`. Vite exposes only `VITE_*` keys to the
-  browser bundle; never put provider secrets or backend secrets in `VITE_*`.
-- Production OAuth exchange, user creation, and session issuing belong in the
-  API/desktop auth bridge, not in the standalone browser page.
-## General Guidelines
-
-Never use the em dash "—".
-Use plain dash "-" instead.
-
-When writing commit messages, NEVER auto-add your agent name as co-author.
-
-Never manually modify CHANGELOG.md files or any files that are marked as auto-generated.
-
-When writing or substantially editing long Markdown files, put each full sentence on its own line.
-Preserve normal Markdown structure, but avoid wrapping multiple sentences onto one physical line.
-
-When making technical decisions, do not give much weight to development cost.
-Instead, prefer quality, simplicity, robustness, scalability, and long term maintainability.
-
-When doing bug fixes, always start with reproducing the bug in an E2E setting as closely aligned with how an end user experiences it.
-This makes sure you find the real problem so your fix will actually solve it.
-
-When end-to-end testing a product, be picky about the UI you see and be obsessed with pixel perfection.
-If something clearly looks off, even if it is not directly related to what you are doing, try to get it fixed along the way.
-
-Apply that same high standard to engineering excellence: lint, test failures, and test flakiness.
-If you see one, even if it is not caused by what you are working on right now, still get it fixed.
+Apply the same standard to engineering: lint failures, test failures, and test flakiness.
+Fix any you see, even if you did not introduce them.

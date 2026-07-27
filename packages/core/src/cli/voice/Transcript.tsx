@@ -21,7 +21,7 @@ export interface DisplayTool {
 
 export interface DisplayMessage {
   id: string;
-  role: 'you' | 'vox' | 'system';
+  role: 'you' | 'exec' | 'system';
   body: string;
   tools: DisplayTool[];
 }
@@ -38,8 +38,8 @@ export function buildTranscriptMessages(items: TranscriptItem[]): DisplayMessage
       continue;
     }
 
-    if (item.kind === 'vox') {
-      const msg: DisplayMessage = { id: item.id, role: 'vox', body: item.text, tools: [] };
+    if (item.kind === 'exec') {
+      const msg: DisplayMessage = { id: item.id, role: 'exec', body: item.text, tools: [] };
       messages.push(msg);
       activeVox = msg;
       continue;
@@ -47,7 +47,7 @@ export function buildTranscriptMessages(items: TranscriptItem[]): DisplayMessage
 
     if (item.kind === 'tool') {
       if (!activeVox) {
-        activeVox = { id: `${item.id}:vox`, role: 'vox', body: '', tools: [] };
+        activeVox = { id: `:exec`, role: 'exec', body: '', tools: [] };
         messages.push(activeVox);
       }
       activeVox.tools.push(parseTranscriptTool(item));
@@ -63,7 +63,7 @@ export function buildTranscriptMessages(items: TranscriptItem[]): DisplayMessage
       } else {
         messages.push({
           id: item.id,
-          role: 'vox',
+          role: 'exec',
           body: item.text,
           tools: [],
         });

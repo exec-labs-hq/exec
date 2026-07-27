@@ -6,9 +6,9 @@
  * one moving element at a time.
  */
 
-import type { VoxState } from '../../protocol/client.js';
+import type { ExecState } from '../../protocol/client.js';
 
-const ASCII = process.env.VOX_ASCII === '1';
+const ASCII = process.env.EXEC_ASCII === '1';
 export const NO_COLOR = process.env.NO_COLOR != null && process.env.NO_COLOR !== '';
 
 const c = (hex: string): string | undefined => (NO_COLOR ? undefined : hex);
@@ -56,7 +56,7 @@ export interface StateStyle {
   color: string | undefined;
 }
 
-export function stateStyle(state: VoxState): StateStyle {
+export function stateStyle(state: ExecState): StateStyle {
   switch (state) {
     case 'idle':
       return { glyph: GLYPH.micIdle, word: 'idle', color: COLOR.dim };

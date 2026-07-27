@@ -2,13 +2,13 @@
  * SidecarMemoryService — desktop Hub API facade for local memory.
  *
  * The native shell has commands like `memory_get_stats`; this service is the
- * only sidecar code allowed to translate those commands into `voxm` calls and
+ * only sidecar code allowed to translate those commands into `execm` calls and
  * memory events. It exists so Hub maintenance traffic never shares the
  * user-prompt `send_text` route that starts agent turns.
  */
 
 import { makeEvent, SeqCounter, type CanonicalEvent, type EventType } from '../core/events.js';
-import { VoxmClient } from '../memory/voxmClient.js';
+import { ExecmClient } from '../memory/execmClient.js';
 import type { VoxSession } from '../core/voxSession.js';
 import type {
   MemoryCreateInput,
@@ -49,7 +49,7 @@ function isMemoryKind(value: string): value is MemoryKind {
 
 export interface SidecarMemoryServiceOptions {
   session: VoxSession;
-  voxm?: VoxmClient;
+  execm?: ExecmClient;
   emit: (event: CanonicalEvent) => void;
   diag: (message: string) => void;
 }
@@ -60,7 +60,7 @@ export class SidecarMemoryService {
   constructor(private readonly opts: SidecarMemoryServiceOptions) {}
 
   private get status(): MemoryApiStatus {
-    return this.opts.voxm?.ready ? 'ready' : 'disabled';
+    return this.opts.execm?.ready ? 'ready' : 'disabled';
   }
 
   private emit(type: EventType, payload: Record<string, unknown>): void {
@@ -83,14 +83,14 @@ export class SidecarMemoryService {
       this.emit('memory_result', { hits: [], status: this.status });
       return;
     }
-    if (!this.opts.voxm?.ready) {
+    if (!this.opts.execm?.ready) {
       this.emit('memory_result', { hits: [], status: 'disabled' });
       return;
     }
 
     try {
       const filters = kind && isMemoryKind(kind) ? { kinds: [kind] } : undefined;
-      const hits = await this.opts.voxm.search({ query: q, filters, limit: 8 });
+      const hits = await this.opts.execm.search({ query: q, filters, limit: 8 });
       this.emit('memory_result', { hits, status: 'ready' });
     } catch (err) {
       this.opts.diag(`memory_search failed: ${errorMessage(err)}`);
@@ -100,13 +100,13 @@ export class SidecarMemoryService {
 
   async get(id: string): Promise<void> {
     if (id.trim().length === 0) return;
-    if (!this.opts.voxm?.ready) {
+    if (!this.opts.execm?.ready) {
       this.emit('memory_item', { node: null, status: 'disabled' });
       return;
     }
 
     try {
-      this.emit('memory_item', { node: await this.opts.voxm.get(id), status: 'ready' });
+      this.emit('memory_item', { node: await this.opts.execm.get(id), status: 'ready' });
     } catch (err) {
       this.opts.diag(`memory_get failed: ${errorMessage(err)}`);
       this.emit('memory_item', { node: null, status: 'error' });
@@ -114,7 +114,7 @@ export class SidecarMemoryService {
   }
 
   async list(filters?: Record<string, unknown>, limit?: number, cursor?: string): Promise<void> {
-    if (!this.opts.voxm?.ready) {
+    if (!this.opts.execm?.ready) {
       this.emit('memory_list', { nodes: [], status: 'disabled' });
       return;
     }
@@ -125,7 +125,7 @@ export class SidecarMemoryService {
         limit,
         cursor,
       };
-      const result = await this.opts.voxm.list(input);
+      const result = await this.opts.execm.list(input);
       this.emit('memory_list', { ...result, status: 'ready' });
     } catch (err) {
       this.opts.diag(`memory_list failed: ${errorMessage(err)}`);
@@ -134,7 +134,7 @@ export class SidecarMemoryService {
   }
 
   async create(node: Record<string, unknown>, edges?: Record<string, unknown>[]): Promise<void> {
-    if (!this.opts.voxm?.ready) {
+    if (!this.opts.execm?.ready) {
       this.emit('memory_item', { node: null, status: 'disabled' });
       return;
     }
@@ -144,7 +144,7 @@ export class SidecarMemoryService {
         node: node as MemoryCreateInput['node'],
         edges: edges as MemoryCreateInput['edges'],
       };
-      const created = await this.opts.voxm.create(input);
+      const created = await this.opts.execm.create(input);
       this.emit('memory_item', { node: created, status: 'ready' });
       await this.emitChanged();
     } catch (err) {
@@ -155,13 +155,13 @@ export class SidecarMemoryService {
 
   async update(id: string, patch: Record<string, unknown>): Promise<void> {
     if (id.trim().length === 0) return;
-    if (!this.opts.voxm?.ready) {
+    if (!this.opts.execm?.ready) {
       this.emit('memory_item', { node: null, status: 'disabled' });
       return;
     }
 
     try {
-      const node = await this.opts.voxm.update(id, patch as MemoryPatch);
+      const node = await this.opts.execm.update(id, patch as MemoryPatch);
       this.emit('memory_item', { node, status: 'ready' });
       await this.emitChanged();
     } catch (err) {
@@ -172,13 +172,13 @@ export class SidecarMemoryService {
 
   async delete(id: string): Promise<void> {
     if (id.trim().length === 0) return;
-    if (!this.opts.voxm?.ready) {
+    if (!this.opts.execm?.ready) {
       this.emit('memory_changed', { nodeCount: 0, status: 'disabled' });
       return;
     }
 
     try {
-      await this.opts.voxm.delete(id);
+      await this.opts.execm.delete(id);
       await this.emitChanged();
     } catch (err) {
       this.opts.diag(`memory_delete failed: ${errorMessage(err)}`);
@@ -188,13 +188,13 @@ export class SidecarMemoryService {
 
   async setPinned(id: string, pinned: boolean): Promise<void> {
     if (id.trim().length === 0) return;
-    if (!this.opts.voxm?.ready) {
+    if (!this.opts.execm?.ready) {
       this.emit('memory_item', { node: null, status: 'disabled' });
       return;
     }
 
     try {
-      const node = await this.opts.voxm.setPinned(id, pinned);
+      const node = await this.opts.execm.setPinned(id, pinned);
       this.emit('memory_item', { node, status: 'ready' });
       await this.emitChanged();
     } catch (err) {
@@ -205,13 +205,13 @@ export class SidecarMemoryService {
 
   async forget(id: string): Promise<void> {
     if (id.trim().length === 0) return;
-    if (!this.opts.voxm?.ready) {
+    if (!this.opts.execm?.ready) {
       this.emit('memory_changed', { nodeCount: 0, status: 'disabled' });
       return;
     }
 
     try {
-      await this.opts.voxm.forget(id);
+      await this.opts.execm.forget(id);
       await this.emitChanged();
     } catch (err) {
       this.opts.diag(`memory_forget failed: ${errorMessage(err)}`);
@@ -220,7 +220,7 @@ export class SidecarMemoryService {
   }
 
   async getStats(): Promise<void> {
-    if (!this.opts.voxm?.ready) {
+    if (!this.opts.execm?.ready) {
       this.emit('memory_stats', { stats: EMPTY_STATS, status: 'disabled' });
       return;
     }
@@ -234,8 +234,8 @@ export class SidecarMemoryService {
   }
 
   private async statsOrEmpty(): Promise<MemoryStats> {
-    if (!this.opts.voxm?.ready) return EMPTY_STATS;
-    return { ...EMPTY_STATS, ...(await this.opts.voxm.stats()) };
+    if (!this.opts.execm?.ready) return EMPTY_STATS;
+    return { ...EMPTY_STATS, ...(await this.opts.execm.stats()) };
   }
 
   private async emitChanged(): Promise<void> {

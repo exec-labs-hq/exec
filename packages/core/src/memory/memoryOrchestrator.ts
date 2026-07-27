@@ -1,11 +1,11 @@
 /**
  * MemoryOrchestrator — shared memory policy for Live Host and workers.
  *
- * `voxm` already provides storage/search. This layer defines what orchestration
+ * `execm` already provides storage/search. This layer defines what orchestration
  * is allowed to write and retrieve: bounded trace summaries, explicit facts,
  * permission decisions, and worker results. It never persists raw prompts,
  * hidden reasoning, secrets, or full tool output. Data flow: live/worker events
- * -> MemoryWriteQueue -> MemoryClient/voxm; worker queries -> bounded hits.
+ * -> MemoryWriteQueue -> MemoryClient/execm; worker queries -> bounded hits.
  */
 
 import { extractEntities } from './entities.js';
@@ -85,7 +85,7 @@ export class MemoryOrchestrator {
   recordTurnTrace(input: TurnTraceInput): void {
     const lines = [
       `User: ${input.userText}`,
-      input.hostText ? `Vox: ${input.hostText}` : '',
+      input.hostText ? `Exec: ${input.hostText}` : '',
       `Outcome: ${input.outcome}`,
       input.taskIds?.length ? `Tasks: ${input.taskIds.join(', ')}` : '',
     ].filter(Boolean);

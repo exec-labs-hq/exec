@@ -4,12 +4,12 @@ import { StrictMode, useCallback } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AppTheme } from '../shared/AppTheme.js';
 import { AuthHero } from '../onboarding/steps/AuthHero.js';
-import { hideCurrentWindow, openHub } from '../shared/ipc.js';
+import { hideCurrentWindow, openExecConsole } from '../shared/ipc.js';
 
 function AuthApp(): React.JSX.Element {
   const done = useCallback(() => {
     void (async () => {
-      await openHub('live');
+      await openExecConsole('home');
       await hideCurrentWindow();
     })();
   }, []);

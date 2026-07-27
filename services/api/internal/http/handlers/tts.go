@@ -10,8 +10,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
-	authmw "github.com/vox/api/internal/http/middleware"
-	"github.com/vox/api/internal/inference"
+	authmw "github.com/exec/api/internal/http/middleware"
+	"github.com/exec/api/internal/inference"
 )
 
 type TTS struct {
@@ -75,7 +75,7 @@ func (h *TTS) Stream(w http.ResponseWriter, r *http.Request) {
 		body = resp.Body
 		defer body.Close()
 		w.Header().Set("Content-Type", "audio/L16")
-		w.Header().Set("X-Vox-Audio-Format", format)
+		w.Header().Set("X-Exec-Audio-Format", format)
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(200)
 		first := true
@@ -124,7 +124,7 @@ func (h *TTS) Stream(w http.ResponseWriter, r *http.Request) {
 		format = in.Format
 	}
 	w.Header().Set("Content-Type", resp.Header.Get("Content-Type"))
-	w.Header().Set("X-Vox-Audio-Format", format)
+	w.Header().Set("X-Exec-Audio-Format", format)
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(200)
 	buf := make([]byte, 32<<10)

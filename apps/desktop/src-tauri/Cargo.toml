@@ -37,7 +37,11 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 # sync: watch channel for AppState broadcast; time: hold-timer (400 ms) +
 # the sidecar handshake timeout
 tokio = { version = "1", features = ["sync", "time", "rt-multi-thread", "macros", "net", "io-util", "process", "fs"] }
-# translucent pill/hub material on macOS (NSVisualEffectView)
+# Real PTY terminal: portable-pty spawns a shell in a pseudo-terminal;
+# base64 encodes the raw byte stream for the Tauri event bridge.
+portable-pty = "0.8"
+base64 = "0.22"
+# translucent pill/console material on macOS (NSVisualEffectView)
 window-vibrancy = "0.6"
 
 # SIGKILL the sidecar's whole process group on shutdown: the `tsx` wrapper

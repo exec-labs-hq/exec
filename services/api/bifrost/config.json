@@ -5,14 +5,14 @@
     "drop_excess_requests": false,
     "enable_logging": true,
     "disable_content_logging": true,
-    "logging_headers": ["X-Vox-User", "X-Request-ID"],
-    "required_headers": ["X-Vox-User", "X-Request-ID"]
+    "logging_headers": ["X-Exec-User", "X-Request-ID"],
+    "required_headers": ["X-Exec-User", "X-Request-ID"]
   },
   "providers": {
     "openai": {
       "keys": [
         {
-          "name": "vox-openai-primary",
+          "name": "exec-openai-primary",
           "value": "env.OPENAI_API_KEY",
           "models": ["*"],
           "weight": 1.0
@@ -22,7 +22,7 @@
     "anthropic": {
       "keys": [
         {
-          "name": "vox-anthropic-primary",
+          "name": "exec-anthropic-primary",
           "value": "env.ANTHROPIC_API_KEY",
           "models": ["*"],
           "weight": 1.0

@@ -17,7 +17,7 @@ const GIT_READ_OUTPUT_LIMIT: usize = 8 * 1024 * 1024;
 fn auth_error() -> ServiceError {
     ServiceError::new(
         "authentication_required",
-        "Sign in to access project files.",
+        "Sign in to access repository files.",
         false,
     )
 }
@@ -25,7 +25,7 @@ fn auth_error() -> ServiceError {
 fn db_error() -> ServiceError {
     ServiceError::new(
         "unavailable",
-        "The local project database is unavailable.",
+        "The local repository database is unavailable.",
         true,
     )
 }
@@ -33,7 +33,7 @@ fn db_error() -> ServiceError {
 fn path_error() -> ServiceError {
     ServiceError::new(
         "permission_denied",
-        "The requested path is outside the registered project.",
+        "The requested path is outside the registered repository.",
         false,
     )
 }
@@ -232,7 +232,7 @@ fn safe_relative_path(path: &str) -> Result<&Path, ServiceError> {
     } else {
         Err(ServiceError::new(
             "invalid_input",
-            "The project-relative path is invalid.",
+            "The repository-relative path is invalid.",
             false,
         ))
     }

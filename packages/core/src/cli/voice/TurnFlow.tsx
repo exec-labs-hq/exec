@@ -1,10 +1,10 @@
 import React from 'react';
 import { Box, Text } from 'ink';
-import type { CurrentTurn, ToolLine, VoxState } from '../../protocol/client.js';
+import type { CurrentTurn, ToolLine, ExecState } from '../../protocol/client.js';
 import { COLOR, GLYPH } from '../shared/theme.js';
 import { clipText } from '../shared/text.js';
 
-type FlowKind = 'you' | 'tool' | 'result' | 'vox' | 'system';
+type FlowKind = 'you' | 'tool' | 'result' | 'exec' | 'system';
 
 interface FlowLine {
   kind: FlowKind;
@@ -12,7 +12,7 @@ interface FlowLine {
   text: string;
 }
 
-export function caption(turn: CurrentTurn | null, partial: string, state: VoxState): string {
+export function caption(turn: CurrentTurn | null, partial: string, state: ExecState): string {
   if (state === 'listening') return partial || 'listening';
   const lastSpoken = turn?.spoken.at(-1)?.text;
   if (state === 'narrating' && lastSpoken) return `“${lastSpoken}”`;
@@ -30,7 +30,7 @@ export function TurnFlow({
   maxRows,
 }: {
   turn: CurrentTurn | null;
-  state: VoxState;
+  state: ExecState;
   partial: string;
   width: number;
   maxRows: number;
@@ -64,7 +64,7 @@ export function TurnFlow({
 
 function buildFlow(
   turn: CurrentTurn | null,
-  state: VoxState,
+  state: ExecState,
   partial: string,
   maxRows: number,
 ): FlowLine[] {
@@ -94,13 +94,13 @@ function buildFlow(
     }
   }
   for (const spoken of turn.spoken) {
-    lines.push({ kind: 'vox', label: 'vox', text: spoken.text });
+    lines.push({ kind: 'exec', label: 'exec', text: spoken.text });
   }
   if (lines.length <= maxRows) return lines;
   return [lines[0], ...lines.slice(-(maxRows - 1))];
 }
 
-function hasTurnFlow(turn: CurrentTurn | null, state: VoxState): boolean {
+function hasTurnFlow(turn: CurrentTurn | null, state: ExecState): boolean {
   return state === 'listening' || turn !== null;
 }
 
@@ -112,7 +112,7 @@ function flowColor(kind: FlowKind): string | undefined {
       return COLOR.warn;
     case 'result':
       return COLOR.success;
-    case 'vox':
+    case 'exec':
       return COLOR.primary;
     case 'system':
       return COLOR.dim;
@@ -127,7 +127,7 @@ function flowGlyph(kind: FlowKind): string {
       return GLYPH.tool;
     case 'result':
       return GLYPH.ok;
-    case 'vox':
+    case 'exec':
       return GLYPH.narration;
     case 'system':
       return GLYPH.pending;

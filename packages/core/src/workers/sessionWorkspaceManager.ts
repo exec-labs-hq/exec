@@ -63,7 +63,7 @@ export class SessionWorkspaceManager {
   private workerRegistry = new Map<string, WorkerWorkspace>();
 
   constructor(options: SessionWorkspaceManagerOptions = {}) {
-    this.worktreeRoot = resolve(options.worktreeRoot ?? join(tmpdir(), 'vox-worktrees'));
+    this.worktreeRoot = resolve(options.worktreeRoot ?? join(tmpdir(), "exec-worktrees"));
     this.git = options.git ?? new ExecFileGitRunner();
     this.now = options.now ?? (() => Date.now());
   }
@@ -73,7 +73,7 @@ export class SessionWorkspaceManager {
     const repoRoot = resolve(input.repoRoot);
     const sessionId = safeSegment(input.sessionId);
     const baseBranch = input.baseBranch ?? (await this.currentBranch(repoRoot));
-    const sessionBranch = `vox/session/${sessionId}`;
+    const sessionBranch = `exec/session/${sessionId}`;
     const sessionWorktreePath = join(this.worktreeRoot, 'sessions', sessionId);
     await mkdir(join(this.worktreeRoot, 'sessions'), { recursive: true });
     await this.git.run(repoRoot, [
@@ -98,7 +98,7 @@ export class SessionWorkspaceManager {
   async createWorkerWorkspace(input: WorkerWorkspaceInput): Promise<WorkerWorkspace> {
     const workerId = safeSegment(input.workerId);
     const taskId = safeSegment(input.taskId);
-    const branch = `vox/worker/${safeSegment(input.session.sessionId)}/${workerId}`;
+    const branch = `exec/worker/${safeSegment(input.session.sessionId)}/${workerId}`;
     const path = join(this.worktreeRoot, 'workers', safeSegment(input.session.sessionId), workerId);
     await mkdir(join(this.worktreeRoot, 'workers', safeSegment(input.session.sessionId)), {
       recursive: true,

@@ -47,7 +47,7 @@ export const CONVO_PANEL =
   'rounded-xl border border-border bg-black/10 p-3 text-left';
 
 /** One chat bubble. `BUBBLE_USER` (right, periwinkle tint) = what you said;
- * `BUBBLE_VOX` (left, neutral surface) = Vox's reply. Full strings, no interp. */
+ * `BUBBLE_VOX (left, neutral surface) = Exec's reply. Full strings, no interp. */
 const BUBBLE = 'max-w-[82%] rounded-2xl px-3 py-1.5 type-caption leading-snug text-foreground';
 export const BUBBLE_USER = `${BUBBLE} bg-agent/15 rounded-br-md`;
 export const BUBBLE_VOX = `${BUBBLE} border border-border bg-white/5 rounded-bl-md`;

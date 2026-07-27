@@ -1,11 +1,11 @@
 /**
  * TutorialChat — the live conversation panel shared by both tutorials.
- * Renders what the mic heard (right-aligned, periwinkle) and Vox's TEXT reply
+ * Renders what the mic heard (right-aligned, periwinkle) and Exec's TEXT reply
  * (left-aligned, neutral) as chat bubbles, proving the round-trip worked. During
  * onboarding the agent replies in text only (voice muted, tools disabled — see
  * the core's practice mode), so this panel IS the feedback.
  * How it fits: stt:partial → the current turn's user text; agent:token (filtered
- * to the live session) → the current turn's Vox text; a fresh capture edge
+ * to the live session) → the current turn's Exec text; a fresh capture edge
  * (ptt_capture / listening) starts a new turn, so push-to-talk shows one
  * exchange and hands-free accumulates a back-and-forth. Only the ACTIVE step
  * accumulates, so each tutorial keeps its own clean transcript.
@@ -14,10 +14,10 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { useAppState, useCoreEvent } from '../../shared/react/index.js';
 import { BUBBLE_USER, BUBBLE_VOX, CONVO_HINT, CONVO_PANEL } from '../classnames';
 
-/** One exchange: what you said + what Vox replied (either may still be filling). */
+/** One exchange: what you said + what Exec replied (either may still be filling). */
 interface Turn {
   you: string;
-  vox: string;
+  exec: string;
 }
 
 /** `active` gates accumulation so the hidden step never records into the shown
@@ -33,18 +33,18 @@ export function TutorialChat({ active, hint }: { active: boolean; hint: string }
   const sessionIdRef = useRef<string | null>(null);
   if (current?.session_id) sessionIdRef.current = current.session_id;
 
-  // A reply is streaming → show the typing caret on the last Vox bubble.
+  // A reply is streaming → show the typing caret on the last Exec bubble.
   const streaming = current?.state === 'thinking' || current?.state === 'speaking';
 
   // Set the current turn's user text. Turns self-segment on the speech events
   // (no reliance on FSM edges, which map differently in hands-free): if the last
-  // turn already has a Vox reply it's finished, so a fresh utterance opens a new
+  // turn already has an Exec reply it's finished, so a fresh utterance opens a new
   // turn; otherwise we're still filling the current one. `final` overwrites the
   // last partial with the committed text.
   const setUserText = (text: string): void =>
     setTurns((t) => {
       const last = t[t.length - 1];
-      if (!last || last.vox) return [...t, { you: text, vox: '' }];
+      if (!last || last.exec) return [...t, { you: text, exec: "" }];
       return [...t.slice(0, -1), { ...last, you: text }];
     });
 
@@ -58,13 +58,13 @@ export function TutorialChat({ active, hint }: { active: boolean; hint: string }
     if (activeRef.current) setUserText(pl.text);
   });
 
-  // Agent tokens append to the current turn's Vox text (session-filtered, Flow D).
+  // Agent tokens append to the current turn's Exec text (session-filtered, Flow D).
   useCoreEvent('agent:token', (pl) => {
     if (!activeRef.current || pl.session_id !== sessionIdRef.current) return;
     setTurns((t) => {
       const last = t[t.length - 1];
-      if (!last) return [{ you: '', vox: pl.text }];
-      return [...t.slice(0, -1), { ...last, vox: last.vox + pl.text }];
+      if (!last) return [{ you: "", exec: pl.text }];
+      return [...t.slice(0, -1), { ...last, exec: last.exec + pl.text }];
     });
   });
 
@@ -75,7 +75,7 @@ export function TutorialChat({ active, hint }: { active: boolean; hint: string }
     if (el) el.scrollTop = el.scrollHeight;
   }, [turns, streaming]);
 
-  const empty = turns.every((t) => !t.you && !t.vox);
+  const empty = turns.every((t) => !t.you && !t.exec);
   return (
     <div className={CONVO_PANEL} ref={panelRef} aria-live="polite">
       {empty ? (
@@ -90,10 +90,10 @@ export function TutorialChat({ active, hint }: { active: boolean; hint: string }
                   <span className={BUBBLE_USER}>{t.you}</span>
                 </div>
               )}
-              {(t.vox || (last && streaming)) && (
+              {(t.exec || (last && streaming)) && (
                 <div className="flex justify-start">
                   <span className={BUBBLE_VOX}>
-                    {t.vox}
+                    {t.exec}
                     {last && streaming && <span className="ml-0.5 animate-pulse">▍</span>}
                   </span>
                 </div>

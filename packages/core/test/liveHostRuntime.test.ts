@@ -491,7 +491,7 @@ test('WorkerEventArbiter suppresses duplicate cancel confirmations', () => {
 test('SessionWorkspaceManager creates session and worker worktrees with scoped branches', async () => {
   const git = new FakeGitRunner();
   const manager = new SessionWorkspaceManager({
-    worktreeRoot: '/tmp/vox-test-worktrees',
+    worktreeRoot: '/tmp/exec-test-worktrees',
     git,
     now: () => 123,
   });
@@ -508,22 +508,22 @@ test('SessionWorkspaceManager creates session and worker worktrees with scoped b
 
   assert.equal(session.sessionId, 'session-a');
   assert.equal(session.baseBranch, 'main');
-  assert.equal(session.sessionBranch, 'vox/session/session-a');
+  assert.equal(session.sessionBranch, 'exec/session/session-a');
   assert.equal(session.createdAt, 123);
-  assert.equal(worker.branch, 'vox/worker/session-a/worker-1');
-  assert.equal(worker.parentSessionBranch, 'vox/session/session-a');
+  assert.equal(worker.branch, 'exec/worker/session-a/worker-1');
+  assert.equal(worker.parentSessionBranch, 'exec/session/session-a');
   assert.equal(manager.pendingWorkerWorkspaces().length, 1);
   assert.deepEqual(git.commands.map((cmd) => cmd.args.slice(0, 4)), [
     ['rev-parse', '--abbrev-ref', 'HEAD'],
-    ['worktree', 'add', '-B', 'vox/session/session-a'],
-    ['worktree', 'add', '-B', 'vox/worker/session-a/worker-1'],
+    ['worktree', 'add', '-B', 'exec/session/session-a'],
+    ['worktree', 'add', '-B', 'exec/worker/session-a/worker-1'],
   ]);
 });
 
 test('SessionWorkspaceManager cleans temporary worker worktrees and records failures', async () => {
   const git = new FakeGitRunner();
   const manager = new SessionWorkspaceManager({
-    worktreeRoot: '/tmp/vox-test-worktrees',
+    worktreeRoot: '/tmp/exec-test-worktrees',
     git,
   });
   const session = await manager.createSessionWorkspace({
@@ -537,7 +537,7 @@ test('SessionWorkspaceManager cleans temporary worker worktrees and records fail
   assert.equal(cleaned?.cleanupState, 'cleaned');
   assert.equal(manager.pendingWorkerWorkspaces().length, 0);
   assert.deepEqual(git.commands.at(-2)?.args.slice(0, 3), ['worktree', 'remove', '--force']);
-  assert.deepEqual(git.commands.at(-1)?.args, ['branch', '-D', 'vox/worker/s1/w1']);
+  assert.deepEqual(git.commands.at(-1)?.args, ['branch', '-D', 'exec/worker/s1/w1']);
 
   await manager.createWorkerWorkspace({ session, workerId: 'w2', taskId: 't2' });
   git.failNext = true;
@@ -560,23 +560,23 @@ test('MergeCoordinator serializes worker merges into the session branch', async 
     sessionId: 's1',
     repoRoot: '/repo',
     baseBranch: 'main',
-    sessionBranch: 'vox/session/s1',
+    sessionBranch: 'exec/session/s1',
     sessionWorktreePath: '/tmp/session',
     createdAt: 1,
   };
   const workerA = {
     workerId: 'w1',
     taskId: 't1',
-    branch: 'vox/worker/s1/w1',
+    branch: 'exec/worker/s1/w1',
     path: '/tmp/w1',
-    parentSessionBranch: 'vox/session/s1',
+    parentSessionBranch: 'exec/session/s1',
     cleanupState: 'pending' as const,
   };
   const workerB = {
     ...workerA,
     workerId: 'w2',
     taskId: 't2',
-    branch: 'vox/worker/s1/w2',
+    branch: 'exec/worker/s1/w2',
     path: '/tmp/w2',
   };
 
@@ -592,7 +592,7 @@ test('MergeCoordinator serializes worker merges into the session branch', async 
     git.commands
       .filter((command) => command.args[0] === 'merge' && command.args[1] !== '--abort')
       .map((command) => command.args.at(-1)),
-    ['vox/worker/s1/w1', 'vox/worker/s1/w2'],
+    ['exec/worker/s1/w1', 'exec/worker/s1/w2'],
   );
 });
 
@@ -613,16 +613,16 @@ test('MergeCoordinator aborts conflicts and hides AI-written conflict handling f
       sessionId: 's1',
       repoRoot: '/repo',
       baseBranch: 'main',
-      sessionBranch: 'vox/session/s1',
+      sessionBranch: 'exec/session/s1',
       sessionWorktreePath: '/tmp/session',
       createdAt: 1,
     },
     worker: {
       workerId: 'w1',
       taskId: 't1',
-      branch: 'vox/worker/s1/w1',
+      branch: 'exec/worker/s1/w1',
       path: '/tmp/w1',
-      parentSessionBranch: 'vox/session/s1',
+      parentSessionBranch: 'exec/session/s1',
       cleanupState: 'pending',
     },
   });

@@ -1,5 +1,5 @@
 /**
- * VoiceCluster — one shared, text-free voice control for hub and overlay.
+ * VoiceCluster — one shared, text-free voice control for console and overlay.
  * Detached circular controls surround Aura; typed fallback and context menus
  * expand above the cluster so spoken/transcribed text never enters the aura.
  */
@@ -33,8 +33,8 @@ export interface VoiceClusterProps {
   state: SessionState;
   muted?: boolean;
   ambient?: boolean;
-  surface?: 'hub' | 'overlay';
-  /** True only for the surface that currently owns voice controls (docked hub
+  surface?: 'console' | 'overlay';
+  /** True only for the surface that currently owns voice controls (docked console
    * or undocked overlay), preventing a duplicate 15s lock invoke. */
   enablePttLock?: boolean;
   extraControls?: ReactNode;
@@ -44,7 +44,7 @@ export interface VoiceClusterProps {
   onTypingChange?: (typing: boolean) => void;
   /** Immediately clear parent-owned captions/status while native Escape ends the session. */
   onEscape?: () => void;
-  /** When provided (hub only), the leftmost control switches to the text composer
+  /** When provided (console only), the leftmost control switches to the text composer
    * instead of muting. The overlay omits it and keeps mute. */
   onSwitchToText?: () => void;
 }
@@ -130,7 +130,7 @@ export function VoiceCluster({
   state,
   muted = false,
   ambient = false,
-  surface = 'hub',
+  surface = 'console',
   enablePttLock = true,
   extraControls,
   onActivate,
@@ -167,7 +167,7 @@ export function VoiceCluster({
   }, [onTypingChange, typing]);
 
   // Escape is the single "back to voice-ready" gesture. Native owns ending
-  // PTT/hands-free so it still works when no Vox webview has focus; this local
+  // PTT/hands-free so it still works when no Exec webview has focus; this local
   // capture synchronously collapses transient UI that native state cannot see.
   useEffect(() => {
     const handleEscape = (event: KeyboardEvent): void => {
@@ -212,13 +212,13 @@ export function VoiceCluster({
   const selectModelProfile = async (profile: ModelProfile): Promise<void> => {
     const previous = modelProfile;
     setModelProfileState(profile);
-    window.localStorage.setItem('vox:model-profile', profile);
+    window.localStorage.setItem('exec:model-profile', profile);
     setModelOpenState(false);
     try {
       await setModelProfile(profile);
     } catch {
       setModelProfileState(previous);
-      window.localStorage.setItem('vox:model-profile', previous);
+      window.localStorage.setItem('exec:model-profile', previous);
     }
   };
 
@@ -271,7 +271,7 @@ export function VoiceCluster({
                 event.currentTarget.form?.requestSubmit();
               }
             }}
-            placeholder={live ? 'Add context while Vox listens…' : 'Type a request…'}
+            placeholder={live ? 'Add context while Exec listens…' : 'Type a request…'}
             aria-label="Type additional context"
             className={
               'block min-h-[76px] w-full resize-none bg-transparent py-4 pl-4 pr-14 text-[14px] ' +

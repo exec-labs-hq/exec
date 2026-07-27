@@ -1,4 +1,4 @@
-{"t":"hello","v":558086864}
+{"t":"hello","v":3586170593}
 {"t":"auth_session","access_token":"golden-token","expires_at":42,"generation":1}
 {"t":"auth_cleared"}
 {"t":"open_session","session_id":"s1","cwd":"/tmp/worktree","title":"Golden"}
@@ -15,7 +15,7 @@
 {"t":"barge_in","session_id":"s1"}
 {"t":"send_text","text":"hello","session_id":"s1"}
 {"t":"set_model_profile","profile":"balanced","session_id":"s1"}
-{"t":"memory_search","query":"vox","kind":"fact"}
+{"t":"memory_search","query":"exec","kind":"fact"}
 {"t":"memory_get","id":"m1"}
 {"t":"memory_list","filters":{},"limit":10,"cursor":"c1"}
 {"t":"memory_create","node":{}}
@@ -27,7 +27,7 @@
 {"t":"interrupt","session_id":"s1"}
 {"t":"permission","approved":true,"session_id":"s1"}
 {"t":"shutdown"}
-{"t":"ready","v":558086864,"session_id":"s1","voice_ok":true,"engine_ok":true,"brain":"anthropic","model":"model"}
+{"t":"ready","v":3586170593,"session_id":"s1","voice_ok":true,"engine_ok":true,"brain":"anthropic","model":"model"}
 {"t":"snapshot","snapshot":{"state":"idle","brain":"anthropic","model":"model","cwd":"/tmp/worktree","partial":"","currentTurn":null,"history":[],"transcript":[],"liveHost":{"state":"idle","activeTaskId":null,"lastIntent":null,"lastSpoken":null,"delegation":null},"tasks":[],"sessionWorkspace":null,"merge":{"state":"idle","activeWorkerId":null,"summary":null,"userActionRequired":false},"memoryActivity":{"lastWrite":null,"lastRead":null,"usedNotes":0},"permission":null,"error":null,"sessionId":"s1"},"session_id":"s1"}
 {"t":"event","event":{"type":"turn_start","payload":{},"sessionId":"s1","turnId":1,"seq":1,"brain":"anthropic","phase":"intent","ts":1,"meta":{}},"session_id":"s1"}
 {"t":"level","v":0.25}

@@ -1,4 +1,4 @@
-/** PTT hold timer shared by the focused hub cluster and floating overlay. */
+/** PTT hold timer shared by the focused console cluster and floating overlay. */
 import { useEffect, useRef, useState } from 'react';
 import type { SessionState } from '../events.js';
 import { lockHandsfree } from '../ipc.js';
@@ -13,7 +13,7 @@ export interface PttLockState {
 
 /**
  * Measures only a continuous ptt_capture state. `enabled` is controlled by the
- * dock owner so the hub and overlay cannot both invoke lock_handsfree.
+ * dock owner so the console and overlay cannot both invoke lock_handsfree.
  */
 export function usePttLock(state: SessionState, enabled = true): PttLockState {
   const [view, setView] = useState<PttLockState>({ visible: false, progress: 0 });

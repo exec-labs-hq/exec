@@ -21,7 +21,7 @@ fn current_user(auth: &AuthService) -> Result<String, ServiceError> {
     auth.current_user_id().ok_or_else(|| {
         ServiceError::new(
             "authentication_required",
-            "Sign in to access project files.",
+            "Sign in to access repository files.",
             false,
         )
     })
@@ -62,7 +62,7 @@ pub struct FileEntry {
 
 /// Opens the operating system's folder chooser. Picking does not grant broad
 /// webview filesystem access: the selected path must still be registered as a
-/// project before `read_dir` accepts it.
+/// repository before `read_dir` accepts it.
 #[tauri::command]
 pub async fn pick_folder(
     app: AppHandle,
@@ -113,7 +113,7 @@ pub async fn read_dir(
             .registered_roots(&user_id)
             .map_err(|_| ServiceError::internal())?;
         read_registered_directory(Path::new(&path), &roots)
-            .map_err(|_| fs_error("The project folder could not be read."))
+            .map_err(|_| fs_error("The repository folder could not be read."))
     })
     .await
 }
@@ -146,7 +146,7 @@ fn read_registered_directory(path: &Path, roots: &[String]) -> Result<Vec<FileEn
     for result in std::fs::read_dir(&canonical_path).map_err(|error| error.to_string())? {
         let entry = result.map_err(|error| error.to_string())?;
         let name = entry.file_name().to_string_lossy().into_owned();
-        // `.git` is implementation state rather than project content and can
+        // `.git` is implementation state rather than repository content and can
         // contain large object trees. Other dotfiles remain visible.
         if name == ".git" {
             continue;
@@ -254,16 +254,16 @@ pub struct FileContents {
 fn inspect_file(path: &Path) -> Result<FileMetadata, ServiceError> {
     let metadata = path
         .metadata()
-        .map_err(|_| fs_error("The project file is unavailable."))?;
+        .map_err(|_| fs_error("The repository file is unavailable."))?;
     if !metadata.is_file() {
         return Err(fs_error("The requested path is not a file."));
     }
-    let mut file =
-        std::fs::File::open(path).map_err(|_| fs_error("The project file could not be opened."))?;
+    let mut file = std::fs::File::open(path)
+        .map_err(|_| fs_error("The repository file could not be opened."))?;
     let mut prefix = vec![0_u8; SNIFF_BYTES.min(metadata.len() as usize)];
     let read = file
         .read(&mut prefix)
-        .map_err(|_| fs_error("The project file could not be inspected."))?;
+        .map_err(|_| fs_error("The repository file could not be inspected."))?;
     prefix.truncate(read);
     let invalid_utf8 = std::str::from_utf8(&prefix)
         .err()
@@ -322,7 +322,7 @@ async fn registered_file_path(
             .registered_roots(&user_id)
             .map_err(|_| ServiceError::internal())?;
         ensure_registered_path(Path::new(&path), &roots)
-            .map_err(|_| fs_error("The project file is unavailable."))
+            .map_err(|_| fs_error("The repository file is unavailable."))
     })
     .await
 }
@@ -340,7 +340,7 @@ pub async fn get_file_metadata(
             .registered_roots(&user_id)
             .map_err(|_| ServiceError::internal())?;
         let canonical = ensure_registered_path(Path::new(&path), &roots)
-            .map_err(|_| fs_error("The project file is unavailable."))?;
+            .map_err(|_| fs_error("The repository file is unavailable."))?;
         inspect_file(&canonical)
     })
     .await
@@ -359,7 +359,7 @@ pub async fn read_file(
             .registered_roots(&user_id)
             .map_err(|_| ServiceError::internal())?;
         let canonical = ensure_registered_path(Path::new(&path), &roots)
-            .map_err(|_| fs_error("The project file is unavailable."))?;
+            .map_err(|_| fs_error("The repository file is unavailable."))?;
         let metadata = inspect_file(&canonical)?;
         if metadata.mode != FileMode::Editable {
             return Err(ServiceError::new(
@@ -377,7 +377,7 @@ pub async fn read_file(
             ));
         }
         let bytes = std::fs::read(&canonical)
-            .map_err(|_| fs_error("The project file could not be read."))?;
+            .map_err(|_| fs_error("The repository file could not be read."))?;
         let content = String::from_utf8(bytes)
             .map_err(|_| ServiceError::new("unsupported_file", "This is a binary file.", false))?;
         Ok(FileContents {
@@ -404,7 +404,7 @@ pub async fn read_file_range(
             .registered_roots(&user_id)
             .map_err(|_| ServiceError::internal())?;
         let canonical = ensure_registered_path(Path::new(&path), &roots)
-            .map_err(|_| fs_error("The project file is unavailable."))?;
+            .map_err(|_| fs_error("The repository file is unavailable."))?;
         let metadata = inspect_file(&canonical)?;
         if metadata.mode != FileMode::LargeReadonly {
             return Err(ServiceError::new(
@@ -417,14 +417,14 @@ pub async fn read_file_range(
         let requested = max_bytes.clamp(1, MAX_CHUNK_BYTES);
         let raw_start = requested_start.saturating_sub(3);
         let mut file = std::fs::File::open(&canonical)
-            .map_err(|_| fs_error("The project file could not be opened."))?;
+            .map_err(|_| fs_error("The repository file could not be opened."))?;
         file.seek(SeekFrom::Start(raw_start))
-            .map_err(|_| fs_error("The project file could not be read."))?;
+            .map_err(|_| fs_error("The repository file could not be read."))?;
         let available = (metadata.size - raw_start) as usize;
         let mut bytes = vec![0_u8; (requested + 7).min(available)];
         let count = file
             .read(&mut bytes)
-            .map_err(|_| fs_error("The project file could not be read."))?;
+            .map_err(|_| fs_error("The repository file could not be read."))?;
         bytes.truncate(count);
         let mut skip = (requested_start - raw_start) as usize;
         while skip < bytes.len() && (bytes[skip] & 0b1100_0000) == 0b1000_0000 {
@@ -485,7 +485,7 @@ pub async fn search_large_file(
             .registered_roots(&user_id)
             .map_err(|_| ServiceError::internal())?;
         let canonical = ensure_registered_path(Path::new(&path), &roots)
-            .map_err(|_| fs_error("The project file is unavailable."))?;
+            .map_err(|_| fs_error("The repository file is unavailable."))?;
         let metadata = inspect_file(&canonical)?;
         if metadata.mode != FileMode::LargeReadonly {
             return Err(ServiceError::new(
@@ -497,10 +497,10 @@ pub async fn search_large_file(
         let needle = query.as_bytes();
         let page_limit = limit.clamp(1, 100);
         let mut file = std::fs::File::open(&canonical)
-            .map_err(|_| fs_error("The project file could not be opened."))?;
+            .map_err(|_| fs_error("The repository file could not be opened."))?;
         let start = cursor.min(metadata.size);
         file.seek(SeekFrom::Start(start))
-            .map_err(|_| fs_error("The project file could not be searched."))?;
+            .map_err(|_| fs_error("The repository file could not be searched."))?;
         let mut buffer = vec![0_u8; 256 * 1024];
         let mut carry = Vec::new();
         let mut absolute = start;
@@ -508,7 +508,7 @@ pub async fn search_large_file(
         while matches.len() < page_limit {
             let count = file
                 .read(&mut buffer)
-                .map_err(|_| fs_error("The project file could not be searched."))?;
+                .map_err(|_| fs_error("The repository file could not be searched."))?;
             if count == 0 {
                 break;
             }
@@ -556,7 +556,7 @@ pub async fn write_file(
             .registered_roots(&user_id)
             .map_err(|_| ServiceError::internal())?;
         let canonical = ensure_registered_path(Path::new(&path), &roots)
-            .map_err(|_| fs_error("The project file is unavailable."))?;
+            .map_err(|_| fs_error("The repository file is unavailable."))?;
         save_file_atomically(&canonical, &content, expected_modified_at)
     })
     .await
@@ -568,7 +568,7 @@ pub async fn write_file(
 /// on-disk change, write a same-directory temp file, flush it, copy the original
 /// permissions, atomically rename over the destination, then make the directory
 /// entry durable. Any failure removes the temp file, so a partial save is never
-/// visible and no stray `.vox-save-*.tmp` is left in the user's project.
+/// visible and no stray `.exec-save-*.tmp` is left in the user's repository.
 fn save_file_atomically(
     canonical: &Path,
     content: &str,
@@ -592,10 +592,10 @@ fn save_file_atomically(
     let parent = canonical
         .parent()
         .ok_or_else(|| fs_error("The file has no parent folder."))?;
-    let temp = parent.join(format!(".vox-save-{}.tmp", uuid::Uuid::new_v4()));
+    let temp = parent.join(format!(".exec-save-{}.tmp", uuid::Uuid::new_v4()));
     let permissions = canonical
         .metadata()
-        .map_err(|_| fs_error("The project file is unavailable."))?
+        .map_err(|_| fs_error("The repository file is unavailable."))?
         .permissions();
     let save = (|| -> Result<(), ServiceError> {
         let mut output = std::fs::OpenOptions::new()
@@ -605,14 +605,14 @@ fn save_file_atomically(
             .map_err(|_| fs_error("A temporary save file could not be created."))?;
         output
             .write_all(content.as_bytes())
-            .map_err(|_| fs_error("The project file could not be saved."))?;
+            .map_err(|_| fs_error("The repository file could not be saved."))?;
         output
             .sync_all()
-            .map_err(|_| fs_error("The project file could not be saved safely."))?;
+            .map_err(|_| fs_error("The repository file could not be saved safely."))?;
         std::fs::set_permissions(&temp, permissions)
             .map_err(|_| fs_error("File permissions could not be preserved."))?;
         std::fs::rename(&temp, canonical)
-            .map_err(|_| fs_error("The project file could not be replaced atomically."))?;
+            .map_err(|_| fs_error("The repository file could not be replaced atomically."))?;
         // The rename is atomic for consistency, but the directory entry itself is
         // only durable once the parent is synced. Without this a crash right after
         // saving can lose an acknowledged write even though the file contents
@@ -756,7 +756,7 @@ mod tests {
     use super::*;
 
     fn temp_dir(label: &str) -> PathBuf {
-        let path = std::env::temp_dir().join(format!("vox-fs-{label}-{}", uuid::Uuid::new_v4()));
+        let path = std::env::temp_dir().join(format!("exec-fs-{label}-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&path).unwrap();
         path
     }
@@ -834,7 +834,7 @@ mod tests {
         }
         assert!(
             !leftover_temp_files(&root),
-            "a completed save must leave no .vox-save temp file"
+            "a completed save must leave no .exec-save temp file"
         );
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -882,7 +882,7 @@ mod tests {
                 .unwrap()
                 .file_name()
                 .to_string_lossy()
-                .starts_with(".vox-save-")
+                .starts_with(".exec-save-")
         })
     }
 

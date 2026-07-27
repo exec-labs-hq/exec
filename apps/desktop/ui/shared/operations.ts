@@ -1,9 +1,11 @@
 export type OperationKind =
   | 'clone_repository'
-  | 'scaffold_project'
-  | 'register_project'
+  | 'scaffold_repository'
+  | 'register_repository'
   | 'create_worktree'
-  | 'remove_worktree';
+  | 'archive_worktree'
+  | 'remove_worktree'
+  | 'install_runtime';
 
 export type OperationState =
   | 'starting'
@@ -44,10 +46,19 @@ export interface OperationSnapshot<T = unknown> {
 export const isOperationActive = (operation: OperationSnapshot | null): boolean =>
   operation !== null && ['starting', 'running', 'cancelling'].includes(operation.state);
 
-export const operationErrorMessage = (reason: unknown): string => {
+export const errorMessage = (
+  reason: unknown,
+  fallback = 'The request could not be completed.',
+): string => {
+  if (reason instanceof Error && reason.message) return reason.message;
   if (typeof reason === 'object' && reason !== null) {
     const value = reason as Partial<ServiceError>;
     if (typeof value.message === 'string' && value.message) return value.message;
   }
-  return 'The operation could not be started.';
+  if (typeof reason === 'string' && reason) return reason;
+  return fallback;
+};
+
+export const operationErrorMessage = (reason: unknown): string => {
+  return errorMessage(reason, 'The operation could not be started.');
 };

@@ -1,7 +1,7 @@
-# Vox Desktop Design System
+# Exec Desktop Design System
 
-`index.css` is the single source of truth for every Vox-owned desktop visual
-value. Hub, overlay, toast, and onboarding all import it directly and render
+`index.css` is the single source of truth for every Exec-owned desktop visual
+value. Exec Console, overlay, toast, and onboarding all import it directly and render
 inside the shared value-free `ui/shared/AppTheme.tsx` Astryx adapter.
 
 ## Architecture
@@ -17,11 +17,11 @@ ui/styles/index.css
              v
 ui/shared/AppTheme.tsx (mode/context/icons only; no visual values)
              |
-   Hub · Overlay · Toast · Onboarding
+   Exec Console · Overlay · Toast · Onboarding
 ```
 
 Astryx remains the component system. Tailwind remains the component-composition
-API. They do not own separate Vox palettes: both reference variables declared in
+API. They do not own separate Exec palettes: both reference variables declared in
 `index.css`.
 
 ## Token Taxonomy
@@ -49,7 +49,7 @@ Tailwind examples:
 <p className="text-muted-foreground" />
 ```
 
-### Vox voice-state roles
+### Exec voice-state roles
 
 These meanings must remain distinct:
 
@@ -112,7 +112,7 @@ page-specific theme.
 
 - Use Astryx components before inventing equivalent controls.
 - `AppTheme.tsx` must stay value-free and import the prebuilt neutral theme.
-- Vox values override Astryx semantic variables under
+- Exec values override Astryx semantic variables under
   `[data-astryx-theme='neutral']` in `index.css`.
 - React icon registration is runtime plumbing and may remain TypeScript.
 - Never add `defineTheme()` with colors, typography, radii, shadows, or motion in
@@ -161,7 +161,7 @@ npm --prefix apps/desktop run typecheck
 npm --prefix apps/desktop run build
 ```
 
-7. Visually verify Hub, overlay, toast, onboarding, focus, and reduced motion
+7. Visually verify Exec Console, overlay, toast, onboarding, focus, and reduced motion
    when changing a shared primitive.
 
 ## Enforcement

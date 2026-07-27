@@ -1,4 +1,4 @@
-// Package inference owns the Vox-to-Bifrost inference boundary.
+// Package inference owns the Exec-to-Bifrost inference boundary.
 package inference
 
 import (
@@ -8,7 +8,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// CompletionRequest is provider-neutral at the Vox boundary. Message content is
+// CompletionRequest is provider-neutral at the Exec boundary. Message content is
 // kept as JSON because it may be a string or structured tool blocks.
 type CompletionRequest struct {
 	Provider       string     `json:"provider"`

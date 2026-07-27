@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"testing"
 
-	"github.com/vox/api/internal/inference"
+	"github.com/exec/api/internal/inference"
 )
 
 func TestRecordDropsInsteadOfBlockingWhenFull(t *testing.T) {

@@ -9,10 +9,10 @@
  * How it fits: this owns the gate state (perms snapshot + which gesture has
  * been performed) and the nav's Next/Finish enablement; step panels report
  * their live gesture success up via onComplete. The step machine is pure VIEW
- * state — the FSM stays in Rust. done → completeOnboarding → openHub('live').
+ * state - the FSM stays in Rust. done -> completeOnboarding -> openExecConsole('home').
  */
 import { useCallback, useState } from 'react';
-import { completeOnboarding, hideCurrentWindow, openHub } from '../shared/ipc.js';
+import { completeOnboarding, hideCurrentWindow, openExecConsole } from '../shared/ipc.js';
 import { PERMS_BYPASS } from '../shared/devFlags.js';
 import { usePerms } from '../shared/react/index.js';
 import { BTN, BTN_PRIMARY } from './classnames';
@@ -24,7 +24,7 @@ import { TutorialHold } from './steps/TutorialHold';
 const STEP_COUNT = 4;
 
 /** localStorage key — report Flow A: progress is saved if you quit mid-setup. */
-const STEP_KEY = 'vox.onboarding.step';
+const STEP_KEY = 'exec.onboarding.step';
 
 /** Restore the saved step, rejecting anything outside 0..STEP_COUNT-1 so a
  * corrupted value can never strand the wizard on a panel that doesn't exist. */
@@ -56,20 +56,23 @@ export function Wizard(): React.JSX.Element {
     setStep(clamped);
   }, []);
 
-  const onAuthComplete = useCallback(() => setAuthDone(true), []);
+  const onAuthComplete = useCallback(() => {
+    setAuthDone(true);
+    goTo(1); // "Continue to exec" advances the wizard — no second click needed
+  }, [goTo]);
   const onPttComplete = useCallback(() => setPttDone(true), []);
   const onHandsfreeComplete = useCallback(() => setHandsfreeDone(true), []);
 
   // No auto-advance: performing the gesture only ENABLES Next (gates below), so
-  // the user can read Vox's text reply and try again before moving on.
+  // the user can read Exec's text reply and try again before moving on.
 
   // End the flow from inside the page: the core only hides the wizard on its
-  // native ✕, so finishing must open the hub first (zero-gap rule: some window
+  // native ✕, so finishing must open the console first (zero-gap rule: some window
   // is always visible), then self-dismiss.
   const finish = useCallback(() => {
     void (async () => {
       await completeOnboarding();
-      await openHub('live');
+      await openExecConsole('home');
       await hideCurrentWindow();
     })();
   }, []);
@@ -77,7 +80,7 @@ export function Wizard(): React.JSX.Element {
   // All three grants are required (matches PermissionLadder). Accessibility +
   // Screen are observable and gate hard; the voice-key tap can't even fire
   // without Accessibility. Mic may be unobservable (null), so only an explicit
-  // denial blocks it — its real prompt fires when voxd first captures.
+  // denial blocks it — its real prompt fires when execd first captures.
   // PERMS_BYPASS unlocks Next without real grants under Vite dev, since an
   // unsigned debug binary can't reliably hold TCC grants.
   const permsReady =

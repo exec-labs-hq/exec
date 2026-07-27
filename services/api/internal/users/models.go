@@ -1,4 +1,4 @@
-// Package users owns Vox product-user lifecycle operations.
+// Package users owns Exec product-user lifecycle operations.
 package users
 
 import (

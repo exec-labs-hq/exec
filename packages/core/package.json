@@ -1,13 +1,13 @@
 {
-  "name": "voxy",
+  "name": "exec-core",
   "version": "0.0.1",
   "description": "Voice-first interaction layer for autonomous coding agents + NarrateBench (TypeScript + Ink)",
   "type": "module",
   "bin": {
-    "vox": "./dist/index.js"
+    "exec": "./dist/index.js"
   },
   "scripts": {
-    "vox": "tsx src/index.tsx",
+    "exec": "tsx src/index.tsx",
     "sidecar": "tsx src/sidecar/main.ts",
     "demo": "tsx src/index.tsx demo --narrator template",
     "build": "tsc -p tsconfig.json",

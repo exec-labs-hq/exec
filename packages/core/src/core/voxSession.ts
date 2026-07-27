@@ -59,7 +59,7 @@ import {
   type TaskEventView,
   type TaskView,
   type TranscriptItem,
-  type VoxState,
+  type ExecState,
   normalizeRecord,
 } from '../protocol/client.js';
 
@@ -245,7 +245,7 @@ export class VoxSession implements SessionClient {
     for (const cb of this.subscribers) cb(this.snap);
   }
 
-  setState(state: VoxState): void {
+  setState(state: ExecState): void {
     this.set({ state });
   }
 
@@ -701,7 +701,7 @@ export class VoxSession implements SessionClient {
   }
 
   /** Voice layer reports ms from speak() start to first TTS byte; the turn's
-   * FIRST report is the one that matters (time until vox became audible). */
+   * FIRST report is the one that matters (time until exec became audible). */
   noteTtsTtfa(ms: number): void {
     if (this.ttsTtfaMs === null) this.ttsTtfaMs = ms;
   }
@@ -907,10 +907,10 @@ export class VoxSession implements SessionClient {
         for (const text of this.answerBuffer.flush()) {
           this.speakAnswerChunk(text, ev.seq);
         }
-        this.addTranscript('vox', 'vox', stripDualChannelTags(String(p.text ?? '')));
+        this.addTranscript("exec", "exec", stripDualChannelTags(String(p.text ?? '')));
         break;
       case 'assistant_text':
-        this.addTranscript('vox', 'vox', String(p.text ?? ''));
+        this.addTranscript("exec", "exec", String(p.text ?? ''));
         break;
       case 'error':
         this.set({ state: 'error', error: String(p.message ?? ''), currentTurn: { ...cur } });
@@ -946,7 +946,7 @@ export class VoxSession implements SessionClient {
     const epoch = opts.epoch ?? nt.epoch ?? this.activeEpoch;
     if (epoch !== this.activeEpoch) return Promise.resolve();
     this.trace.addNarration(nt);
-    if (opts.transcript) this.addTranscript('vox', 'say', nt.text);
+    if (opts.transcript) this.addTranscript("exec", "say", nt.text);
     const cur = this.snap.currentTurn;
     if (cur) {
       cur.spoken.push({ text: nt.text, divergence: nt.divergence });

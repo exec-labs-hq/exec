@@ -30,7 +30,7 @@ test('brain worker prompt injects cwd and skill catalog', () => {
     skills: [{ name: 'git-insights', description: 'Inspect local git history.' }],
   });
 
-  assert.match(prompt, /You are Vox/);
+  assert.match(prompt, /You are Exec/);
   assert.match(prompt, /Runtime context:/);
   assert.match(prompt, /Working directory: \/tmp\/project/);
   assert.match(prompt, /Current date:/);
@@ -70,7 +70,7 @@ test('memory context block is bounded and formatted for prompt injection', () =>
 test('future live host and speech prompts are registered', () => {
   assert.match(LIVE_HOST_SYSTEM_PROMPT, /real-time conversation layer/);
   assert.match(SPEECH_FORMATTER_SYSTEM_PROMPT, /format text for TTS/i);
-  assert.match(COMPACTION_SYSTEM_PROMPT, /Summarize earlier Vox conversation context/);
+  assert.match(COMPACTION_SYSTEM_PROMPT, /Summarize earlier Exec conversation context/);
 });
 
 test('live host decision prompt injects state, utterance, and intent contract', () => {

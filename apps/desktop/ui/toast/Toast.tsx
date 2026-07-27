@@ -4,7 +4,7 @@
  * Why: a task sent to the background needs one glanceable "finished / broke"
  * moment without resurrecting the pill or stealing focus.
  * How it fits: core `task:updated` → useCoreEvent → this card → click →
- * openHub('session:<id>').
+ * openExecConsole('session:<id>').
  *
  * Division of labor (do not blur it): the CORE owns showing, hiding, and the
  * 8 s auto-hide timer for this window (main.rs `listen_for_toasts`). This
@@ -13,8 +13,9 @@
  */
 import { useState, type JSX } from 'react';
 import type { TaskUpdatedPayload } from '../shared/events.js';
-import { openHub } from '../shared/ipc.js';
+import { openExecConsole } from '../shared/ipc.js';
 import { useCoreEvent } from '../shared/react/index.js';
+import { shouldRenderTaskToast } from './toast-filter.js';
 
 /** Latest payload plus a monotonically increasing arrival counter (see `key`). */
 interface Entry {
@@ -37,6 +38,7 @@ export function Toast(): JSX.Element | null {
   const [entry, setEntry] = useState<Entry | null>(null);
 
   useCoreEvent('task:updated', (task) => {
+    if (!shouldRenderTaskToast(task)) return;
     // Functional update: seq counts payloads, not renders, so every new
     // payload — even one identical in content — bumps the key below.
     setEntry((prev) => ({ task, seq: (prev?.seq ?? 0) + 1 }));
@@ -63,7 +65,7 @@ export function Toast(): JSX.Element | null {
       className="toast flex items-center gap-2.5 px-3.5 py-3 bg-background border
         border-border rounded-card shadow-panel backdrop-blur-xl cursor-pointer"
       role="status"
-        onClick={() => void openHub(`session:${task.session_id}`)}
+      onClick={() => void openExecConsole(`session:${task.session_id}`)}
     >
       {/* 16px glyph, line-height 1 so it centers optically; color is the only
           success/failure signal the toast paints itself. */}

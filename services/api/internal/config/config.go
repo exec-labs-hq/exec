@@ -1,4 +1,4 @@
-// Package config reads and validates runtime settings for the Vox API.
+// Package config reads and validates runtime settings for the Exec API.
 package config
 
 import (
@@ -55,12 +55,12 @@ func Load() Config {
 		CartesiaVoiceID:    stringValue("CARTESIA_VOICE_ID", "47c38ca4-5f35-497b-b1a3-415245fb35e1"),
 		CartesiaAPIVersion: stringValue("CARTESIA_API_VERSION", "2026-03-01"),
 	}, Auth: Auth{
-		PublicURL: os.Getenv("VOX_PUBLIC_URL"), AppCallbackURL: os.Getenv("VOX_APP_AUTH_CALLBACK_URL"),
+		PublicURL: os.Getenv("EXEC_PUBLIC_URL"), AppCallbackURL: os.Getenv("EXEC_APP_AUTH_CALLBACK_URL"),
 		GoogleClientID: os.Getenv("GOOGLE_CLIENT_ID"), GoogleClientSecret: os.Getenv("GOOGLE_CLIENT_SECRET"),
-		GoogleRedirectURL: os.Getenv("GOOGLE_REDIRECT_URL"), JWTSecret: os.Getenv("VOX_AUTH_JWT_SECRET"),
-		CookieHashKey: os.Getenv("VOX_AUTH_COOKIE_HASH_KEY"), CookieBlockKey: os.Getenv("VOX_AUTH_COOKIE_BLOCK_KEY"),
-		AccessTTL: duration("VOX_ACCESS_TOKEN_TTL", 15*time.Minute), RefreshTTL: duration("VOX_REFRESH_TOKEN_TTL", 30*24*time.Hour),
-		AbsoluteTTL: duration("VOX_ABSOLUTE_SESSION_TTL", 90*24*time.Hour),
+		GoogleRedirectURL: os.Getenv("GOOGLE_REDIRECT_URL"), JWTSecret: os.Getenv("EXEC_AUTH_JWT_SECRET"),
+		CookieHashKey: os.Getenv("EXEC_AUTH_COOKIE_HASH_KEY"), CookieBlockKey: os.Getenv("EXEC_AUTH_COOKIE_BLOCK_KEY"),
+		AccessTTL: duration("EXEC_ACCESS_TOKEN_TTL", 15*time.Minute), RefreshTTL: duration("EXEC_REFRESH_TOKEN_TTL", 30*24*time.Hour),
+		AbsoluteTTL: duration("EXEC_ABSOLUTE_SESSION_TTL", 90*24*time.Hour),
 	}}
 }
 
@@ -117,7 +117,7 @@ func (c Config) Validate() error {
 	if err != nil || bifrost.Scheme == "" || bifrost.Host == "" {
 		return errors.New("BIFROST_BASE_URL is invalid")
 	}
-	pairs := map[string]string{"VOX_PUBLIC_URL": c.Auth.PublicURL, "VOX_APP_AUTH_CALLBACK_URL": c.Auth.AppCallbackURL, "GOOGLE_CLIENT_SECRET": c.Auth.GoogleClientSecret, "GOOGLE_REDIRECT_URL": c.Auth.GoogleRedirectURL, "VOX_AUTH_JWT_SECRET": c.Auth.JWTSecret, "VOX_AUTH_COOKIE_HASH_KEY": c.Auth.CookieHashKey, "VOX_AUTH_COOKIE_BLOCK_KEY": c.Auth.CookieBlockKey}
+	pairs := map[string]string{"EXEC_PUBLIC_URL": c.Auth.PublicURL, "EXEC_APP_AUTH_CALLBACK_URL": c.Auth.AppCallbackURL, "GOOGLE_CLIENT_SECRET": c.Auth.GoogleClientSecret, "GOOGLE_REDIRECT_URL": c.Auth.GoogleRedirectURL, "EXEC_AUTH_JWT_SECRET": c.Auth.JWTSecret, "EXEC_AUTH_COOKIE_HASH_KEY": c.Auth.CookieHashKey, "EXEC_AUTH_COOKIE_BLOCK_KEY": c.Auth.CookieBlockKey}
 	for k, v := range pairs {
 		if v == "" {
 			return fmt.Errorf("%s is required", k)
@@ -128,14 +128,14 @@ func (c Config) Validate() error {
 	}
 	public, err := url.Parse(c.Auth.PublicURL)
 	if err != nil || public.Host == "" {
-		return errors.New("VOX_PUBLIC_URL is invalid")
+		return errors.New("EXEC_PUBLIC_URL is invalid")
 	}
 	redirect, err := url.Parse(c.Auth.GoogleRedirectURL)
 	if err != nil || redirect.String() != c.Auth.PublicURL+"/v1/auth/google/callback" {
-		return errors.New("GOOGLE_REDIRECT_URL must equal VOX_PUBLIC_URL plus /v1/auth/google/callback")
+		return errors.New("GOOGLE_REDIRECT_URL must equal EXEC_PUBLIC_URL plus /v1/auth/google/callback")
 	}
 	if !validAppCallback(c.Auth.AppCallbackURL, c.Env) {
-		return errors.New("VOX_APP_AUTH_CALLBACK_URL must be vox://auth/complete (or the fixed loopback callback in development)")
+		return errors.New("EXEC_APP_AUTH_CALLBACK_URL must be exec://auth/complete (or the fixed loopback callback in development)")
 	}
 	if c.Env != "development" && (public.Scheme != "https" || redirect.Scheme != "https") {
 		return errors.New("production auth URLs must use HTTPS")
@@ -154,7 +154,7 @@ func validAppCallback(raw, environment string) bool {
 	if err != nil {
 		return false
 	}
-	productionCallback := app.Scheme == "vox" && app.Host == "auth" && app.Path == "/complete" && app.RawQuery == "" && app.Fragment == ""
+	productionCallback := app.Scheme == "exec" && app.Host == "auth" && app.Path == "/complete" && app.RawQuery == "" && app.Fragment == ""
 	developmentCallback := environment == "development" && app.String() == "http://127.0.0.1:47821/auth/complete"
 	return productionCallback || developmentCallback
 }

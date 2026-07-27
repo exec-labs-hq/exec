@@ -1,5 +1,5 @@
 /**
- * Shared icon glyphs for the hub/overlay windows — the ONE place UI feature
+ * Shared icon glyphs for the console/overlay windows — the ONE place UI feature
  * code pulls concrete icon components from lucide-react.
  * Why: Astryx is our icon system, but its <Icon> only resolves a fixed set of
  * *semantic* names (microphone, wrench, clock, …) from the prebuilt neutral
@@ -31,6 +31,7 @@ import {
   FilePlus2,
   Folder,
   FolderGit2,
+  FolderPlus,
   Github,
   GitBranch,
   History,
@@ -82,7 +83,7 @@ export const LightModeGlyph: IconType = Sun;
 export const DarkModeGlyph: IconType = Moon;
 /** Profile nav destination. */
 export const ProfileGlyph: IconType = User;
-/** "Collapse to pill" — shrink the hub back down to the floating pill. */
+/** "Collapse to pill" — shrink the console back down to the floating pill. */
 export const CollapseGlyph: IconType = Minimize2;
 /** Memory nav destination — "remembered knowledge" reads as an open book. */
 export const MemoryGlyph: IconType = BookOpen;
@@ -111,8 +112,10 @@ export const CodeGlyph: IconType = Code2;
 export const CheckGlyph: IconType = Check;
 /** "New" action at the top of the command-center rail. */
 export const NewGlyph: IconType = Plus;
-/** Projects section — grouped repositories/threads. */
-export const ProjectsGlyph: IconType = FolderGit2;
+/** Add/open a repository from the Repositories section. */
+export const AddRepositoryGlyph: IconType = FolderPlus;
+/** Repositories section - grouped repositories and threads. */
+export const RepositoriesGlyph: IconType = FolderGit2;
 /** Repositories section. */
 export const RepoGlyph: IconType = GitBranch;
 /** GitHub clone action glyph. */

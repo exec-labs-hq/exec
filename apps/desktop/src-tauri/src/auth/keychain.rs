@@ -10,7 +10,7 @@ pub trait CredentialStore: Send + Sync {
 pub struct SystemKeychain;
 impl SystemKeychain {
     fn entry(&self) -> Result<keyring::Entry, String> {
-        keyring::Entry::new("com.vox.app", "refresh-token")
+        keyring::Entry::new("com.exec.app", "refresh-token")
             .map_err(|_| "credential store unavailable".into())
     }
 }

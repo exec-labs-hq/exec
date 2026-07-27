@@ -1,4 +1,4 @@
-// Package db owns database client construction for the Vox API service.
+// Package db owns database client construction for the Exec API service.
 //
 // Two database surfaces are exposed intentionally: pgxpool for direct SQL,
 // health checks, and future high-throughput ingestion paths; GORM for ordinary

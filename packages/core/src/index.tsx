@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * Vox entrypoint + CLI — voice-first.
+ * Exec entrypoint + CLI — voice-first.
  *
- *   vox (voice)         tap-to-talk voice loop over the kernel (Ink orb UI)
- *   vox setup           preference wizard (models → voice)
- *   vox doctor          environment health check (Vox API, engine, models, node)
- *   vox replay <file>   narrate a recorded stream-json file offline (no mic)
- *   vox demo            synthetic loop, no deps, no keys
+ *   exec (voice)         tap-to-talk voice loop over the kernel (Ink orb UI)
+ *   exec setup           preference wizard (models → voice)
+ *   exec doctor          environment health check (Exec API, engine, models, node)
+ *   exec replay <file>   narrate a recorded stream-json file offline (no mic)
+ *   exec demo            synthetic loop, no deps, no keys
  *
  * Voice flags: --brain {anthropic,openai} --brain-model <id> --pick
  *   --approval-mode {plan,assisted,auto,manual} --lock --cwd
@@ -43,7 +43,7 @@ import {
 } from './core/events.js';
 import { TraceLogger } from './core/traceLogger.js';
 import type { NarrationTurn } from './core/traceLogger.js';
-import { VoxmClient } from './memory/voxmClient.js';
+import { ExecmClient } from './memory/execmClient.js';
 import type { MemoryClient } from './memory/MemoryClient.js';
 import { join } from 'node:path';
 import { CONFIG_DIR } from './config.js';
@@ -203,7 +203,7 @@ async function cmdReplay(cfg: VoxConfig, file: string, utterance: string): Promi
   const events = loadStreamJsonEvents(file, sid);
   const logger = buildLogger(cfg, sid);
   const inferenceClient = new HostedInferenceClient({
-    baseURL: process.env.VOX_API_BASE_URL ?? 'http://127.0.0.1:8080',
+    baseURL: process.env.EXEC_API_BASE_URL ?? 'http://127.0.0.1:8080',
     tokens: new EnvironmentAccessTokenSource(),
   });
   await runReplay(cfg, logger, events, utterance, 0, {
@@ -226,7 +226,7 @@ async function cmdVoice(cfg: VoxConfig): Promise<void> {
   const { DialogueController } = await import('./voice/dialogue.js');
   const { ensureModels } = await import('./audio/models.js');
 
-  // Perception models (Silero VAD + Smart Turn) — cached in ~/.vox/models,
+  // Perception models (Silero VAD + Smart Turn) — cached in ~/.exec/models,
   // downloaded on first run. Missing models are not fatal: the engine keeps
   // running (push-to-talk works), only handsfree endpointing is degraded.
   let models: { sileroModel: string; smartTurnModel: string } | null = null;
@@ -245,7 +245,7 @@ async function cmdVoice(cfg: VoxConfig): Promise<void> {
     const sid = newSessionId();
     const logger = buildLogger(cfg, sid);
     const inferenceClient = new HostedInferenceClient({
-      baseURL: process.env.VOX_API_BASE_URL ?? 'http://127.0.0.1:8080',
+      baseURL: process.env.EXEC_API_BASE_URL ?? 'http://127.0.0.1:8080',
       tokens: new EnvironmentAccessTokenSource(),
     });
     const providers = [
@@ -274,18 +274,18 @@ async function cmdVoice(cfg: VoxConfig): Promise<void> {
 
     let memory: MemoryClient | undefined;
     if (cfg.memoryEnabled) {
-      const voxm = new VoxmClient({
+      const execm = new ExecmClient({
         dataDir: join(CONFIG_DIR, 'memory'),
         devPlaintext: cfg.memoryDevPlaintext,
       });
       try {
-        await voxm.start();
+        await execm.start();
         try {
-          await voxm.indexWorkspace(cfg.cwd, cfg.cwd);
+          await execm.indexWorkspace(cfg.cwd, cfg.cwd);
         } catch (error) {
           process.stderr.write(`⚠ memory code index unavailable (${error instanceof Error ? error.message : String(error)}); memory notes remain available\n`);
         }
-        memory = voxm;
+        memory = execm;
       } catch (error) {
         process.stderr.write(`⚠ local memory unavailable (${error instanceof Error ? error.message : String(error)}); continuing without memory\n`);
       }
@@ -305,7 +305,7 @@ async function cmdVoice(cfg: VoxConfig): Promise<void> {
       // quit): the session still works, just without audio.
       process.stdout.write(
         `\n⚠ voice engine unavailable — ${voice.audioError ?? 'unknown error'}\n` +
-          '  Vox continues in keyboard-only mode (no mic, no speech).\n' +
+          '  Exec continues in keyboard-only mode (no mic, no speech).\n' +
           '  Build the engine with: make engine from the repo root\n\n',
       );
       await new Promise((resolve) => setTimeout(resolve, 1500)); // let it be read
@@ -353,7 +353,7 @@ async function cmdVoice(cfg: VoxConfig): Promise<void> {
 
 async function cmdSetup(cfg: VoxConfig): Promise<void> {
   await runSetup(cfg);
-  process.stdout.write('\n✓ preferences saved → ~/.vox/config.json\n');
+  process.stdout.write('\n✓ preferences saved → ~/.exec/config.json\n');
 }
 
 async function cmdDoctor(cfg: VoxConfig): Promise<void> {
@@ -365,7 +365,7 @@ async function cmdDoctor(cfg: VoxConfig): Promise<void> {
 // --- main -----------------------------------------------------------------
 async function main(): Promise<void> {
   loadRepoDotenv();
-  const cfg = loadConfig(); // defaults ← ~/.vox/config.json
+  const cfg = loadConfig(); // defaults ← ~/.exec/config.json
   applyEnv(cfg); // env overlays
   const { cmd, rest } = parseArgs(process.argv.slice(2), cfg); // flags win
 
@@ -386,7 +386,7 @@ async function main(): Promise<void> {
       await cmdVoice(cfg); // brain resolve + onboarding handled inside
       break;
     default:
-      process.stderr.write(`unknown command: ${cmd} (try: vox, vox setup, vox doctor, vox demo)\n`);
+      process.stderr.write(`unknown command: ${cmd} (try: exec, exec setup, exec doctor, exec demo)\n`);
       process.exit(1);
   }
 }

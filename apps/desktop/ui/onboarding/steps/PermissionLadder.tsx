@@ -75,26 +75,26 @@ export function PermissionLadder({
   // All three are required. Accessibility + Screen are observable, so they gate
   // hard; mic can't be watched (null) — treat only an explicit denial as
   // blocking so an unwatchable grant never traps the user (its real prompt
-  // fires when voxd first captures in the next step).
+  // fires when execd first captures in the next step).
   const ready = accessibility === true && screen === true && mic !== false;
 
   return (
     <section className={stepClass(active)} data-step="1">
       <h2 className={STEP_TITLE}>Grant three permissions</h2>
-      <p className={STEP_LEAD}>So Vox can hear you, act for you, and see your screen.</p>
+      <p className={STEP_LEAD}>So Exec can hear you, act for you, and see your screen.</p>
 
       <ul className="m-0 flex w-full max-w-[440px] list-none flex-col gap-2.5 p-0">
-        <Row perm="mic" label="Microphone" hint="so vox can hear you" granted={mic} />
+        <Row perm="mic" label="Microphone" hint="so Exec can hear you" granted={mic} />
         <Row
           perm="accessibility"
           label="Accessibility"
-          hint="so vox can type, click, and read"
+          hint="so Exec can type, click, and read"
           granted={accessibility}
         />
         <Row
           perm="screen"
           label="Screen Recording"
-          hint="so vox can see what you see"
+          hint="so Exec can see what you see"
           granted={screen}
         />
       </ul>

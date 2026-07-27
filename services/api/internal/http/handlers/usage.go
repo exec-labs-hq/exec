@@ -6,8 +6,8 @@ import (
 
 	"github.com/google/uuid"
 
-	authmw "github.com/vox/api/internal/http/middleware"
-	"github.com/vox/api/internal/usage"
+	authmw "github.com/exec/api/internal/http/middleware"
+	"github.com/exec/api/internal/usage"
 )
 
 type Usage struct{ Repository *usage.Repository }

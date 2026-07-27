@@ -404,7 +404,7 @@ function looksLikeCasualConversation(text: string): boolean {
     /\b(how are you|how are you doing|how's it going|how are things)\b/.test(normalized) ||
     /\b(who are you|what are you|introduce yourself)\b/.test(normalized) ||
     /\b(who (made|created|built) you|who are you built by|who built you)\b/.test(normalized) ||
-    /\b(what can you do|what do you do|help me understand vox)\b/.test(normalized)
+    /\b(what can you do|what do you do|help me understand exec)\b/.test(normalized)
   );
 }
 

@@ -13,7 +13,7 @@ const (
 	TimedOut  TerminalState = "timed_out"
 )
 
-// Action is a safe recovery action understood by Vox clients.
+// Action is a safe recovery action understood by Exec clients.
 type Action struct {
 	Kind  string `json:"kind"`
 	Label string `json:"label"`

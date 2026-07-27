@@ -11,7 +11,7 @@
 @import 'tailwindcss';
 
 /**
- * index.css — the single source of truth for Vox desktop design values.
+ * index.css — the single source of truth for Exec desktop design values.
  * It defines the product's semantic theme once, then maps that vocabulary into
  * Tailwind and Astryx so every window resolves the same visual decisions.
  * Window CSS may compose these values, but must not redefine the design system.
@@ -42,10 +42,10 @@
    selector rather than an independent media-query decision. */
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
-/* --- canonical Vox theme: dark default -------------------------------------
-   Values are copied exactly from the approved pre-consolidation Vox tokens.
+/* --- canonical Exec theme: dark default -------------------------------------
+   Values are copied exactly from the approved pre-consolidation Exec tokens.
    Conventional roles make the file familiar to shadcn/Tailwind users; the
-   listen/agent/act roles preserve Vox's voice-state language. */
+   listen/agent/act roles preserve Exec's voice-state language. */
 :root {
   color-scheme: dark;
 
@@ -144,6 +144,18 @@
 
   --ptt-lock-show-ms: 2000ms;
   --ptt-lock-at-ms: 30000ms;
+  --docked-composer-gap: 2rem;
+  --terminal-selection-background: color-mix(in srgb, var(--foreground) 20%, transparent);
+  --terminal-ansi-black: #1e1e2e;
+  --terminal-ansi-red: #f38ba8;
+  --terminal-ansi-green: #a6e3a1;
+  --terminal-ansi-yellow: #f9e2af;
+  --terminal-ansi-blue: #89b4fa;
+  --terminal-ansi-magenta: #cba6f7;
+  --terminal-ansi-cyan: #89dceb;
+  --terminal-ansi-white: #cdd6f4;
+  --terminal-ansi-bright-black: #585b70;
+  --terminal-ansi-bright-white: #ffffff;
 
 }
 
@@ -268,7 +280,7 @@
 /* --- Astryx bridge ----------------------------------------------------------
    AppTheme applies Astryx's prebuilt neutral runtime consistently to every
    React root. This later static bridge outranks the imported package defaults,
-   so the dependency supplies component behavior while Vox owns visual values.
+   so the dependency supplies component behavior while Exec owns visual values.
    The shared wrapper is value-free and performs no runtime CSS injection. */
 :root[data-astryx-theme='neutral'],
 [data-astryx-theme='neutral'] {

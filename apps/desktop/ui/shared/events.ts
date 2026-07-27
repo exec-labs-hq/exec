@@ -59,20 +59,20 @@ export const EVENTS = {
   ttsFlushed: 'tts:flushed',
   /** Something broke; the pill becomes the error dialog (S8). */
   error: 'error',
-  /** macOS permission snapshot changed; onboarding + hub re-render ladders. */
+  /** macOS permission snapshot changed; onboarding + console re-render ladders. */
   permsChanged: 'perms:changed',
   /** Voice modifier keys' held-state; emitted only while onboarding is visible
    * so the wizard lights each keycap as it's physically pressed (one by one). */
   voiceKeys: 'voicekeys:changed',
   /** Wipe accumulated conversation views (empty payload). Fired when onboarding
-   * finishes so the hub's event-mirror transcript drops the practice exchange. */
+   * finishes so the console's event-mirror transcript drops the practice exchange. */
   sessionReset: 'session:reset',
-  /** Hub finished mounting a session — only now may the pill collapse.
+  /** Exec Console finished mounting a session — only now may the pill collapse.
    * Emitted exactly once per page lifetime; the Rust side latches it. */
-  hubReady: 'hub:ready',
-  /** Core-driven deep link: route the hub's content pane (open_hub's `page`). */
-  hubNavigate: 'hub:navigate',
-  /** Shell-driven UI hint (IDE redesign): the Hub gained/lost focus, so the
+  consoleReady: 'console:ready',
+  /** Core-driven deep link: route the Exec Console content pane (open_exec_console's `page`). */
+  consoleNavigate: 'console:navigate',
+  /** Shell-driven UI hint (IDE redesign): the Exec Console gained/lost focus, so the
    * voice capsule should dock into the IDE / undock back to the floating pill.
    * Emitted by the Tauri shell (main.rs), NOT the core sidecar. */
   dockChanged: 'dock:changed',
@@ -81,13 +81,13 @@ export const EVENTS = {
   sessionListUpdated: 'session:list_updated',
   /** Background task progress; toast window renders these. */
   taskUpdated: 'task:updated',
-  /** Memory hub search results returned from voxm (feature spec T14). */
+  /** Memory console search results returned from execm (feature spec T14). */
   memoryResult: 'memory:result',
   /** Full memory node lookup/create/update/pin result. */
   memoryItem: 'memory:item',
-  /** Full memory node list for Hub management. */
+  /** Full memory node list for Exec Console management. */
   memoryList: 'memory:list',
-  /** voxm resource stats (feature spec T15 telemetry). */
+  /** execm resource stats (feature spec T15 telemetry). */
   memoryStats: 'memory:stats',
   /** Memory store changed after a write/forget/import (feature spec T14). */
   memoryChanged: 'memory:changed',
@@ -180,14 +180,14 @@ export interface VoiceKeysPayload {
   right_command: boolean;
 }
 
-/** Route the hub should show: 'live', a static PAGES key ('skills' | 'voice'
+/** Route the console should show: 'live', a static PAGES key ('skills' | 'voice'
  * | 'perms' | 'settings' | 'profile'), or 'session:<id>'. */
-export interface HubNavigatePayload {
+export interface ConsoleNavigatePayload {
   page: string;
 }
 
-/** Hub focus state → whether the voice capsule should be docked in the IDE.
- * docked=true when the Hub is focused (capsule slides into the IDE and the
+/** Exec Console focus state → whether the voice capsule should be docked in the IDE.
+ * docked=true when the Exec Console is focused (capsule slides into the IDE and the
  * floating overlay pill hides); docked=false when focus leaves (overlay pill
  * returns as the global voice entry point). UI-only hint from the shell. */
 export interface DockChangedPayload {
@@ -210,7 +210,7 @@ export interface TaskUpdatedPayload {
   memory_used_notes?: number | null;
 }
 
-/** One compact memory hit from the Hub search (mirrors
+/** One compact memory hit from the Exec Console search (mirrors
  * `packages/core/src/memory/types.ts#MemorySearchHit`). */
 export interface MemoryHit {
   id: string;
@@ -319,8 +319,8 @@ export interface EventPayloadMap {
   'perms:changed': PermsChangedPayload;
   'voicekeys:changed': VoiceKeysPayload;
   'session:reset': EmptyPayload;
-  'hub:ready': EmptyPayload;
-  'hub:navigate': HubNavigatePayload;
+  'console:ready': EmptyPayload;
+  'console:navigate': ConsoleNavigatePayload;
   'dock:changed': DockChangedPayload;
   'session:list_updated': EmptyPayload;
   'task:updated': TaskUpdatedPayload;

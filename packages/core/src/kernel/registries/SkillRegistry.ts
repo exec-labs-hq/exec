@@ -8,7 +8,7 @@
  * system prompt. The SKILL.md body and the skill's tools/hooks are loaded only
  * when the brain calls load_skill(name): progressive disclosure.
  *
- * Sources, later overriding earlier by name: bundled → ~/.vox → ./.vox.
+ * Sources, later overriding earlier by name: bundled → ~/.exec → ./.exec.
  */
 
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -61,7 +61,7 @@ export class SkillRegistry {
   }
 
   private sources(cwd: string): string[] {
-    return [BUNDLED, join(homedir(), '.vox', 'skills'), join(cwd, '.vox', 'skills')];
+    return [BUNDLED, join(homedir(), '.exec', 'skills'), join(cwd, '.exec', 'skills')];
   }
 
   private discoverFrom(dir: string): void {

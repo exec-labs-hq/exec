@@ -8,8 +8,8 @@ import { TraceLogger } from '../src/core/traceLogger.js';
 import { CoreRuntime } from '../src/sidecar/runtime.js';
 
 test('thread sessions isolate cwd, memory scope, snapshot identity, and trace identity', () => {
-  const cwd = join(tmpdir(), 'vox-thread-session-cwd');
-  const otherCwd = join(tmpdir(), 'vox-thread-session-other-cwd');
+  const cwd = join(tmpdir(), 'exec-thread-session-cwd');
+  const otherCwd = join(tmpdir(), 'exec-thread-session-other-cwd');
   const sessionId = 'conversation-123';
   const config = { ...defaultConfig(), cwd };
   const runtime = new CoreRuntime({
@@ -19,7 +19,7 @@ test('thread sessions isolate cwd, memory scope, snapshot identity, and trace id
     inference: {} as never,
     providers: [],
   });
-  const logger = new TraceLogger(join(tmpdir(), 'vox-thread-session-test.jsonl'), {
+  const logger = new TraceLogger(join(tmpdir(), 'exec-thread-session-test.jsonl'), {
     sessionId,
     brain: config.brain,
     voiceConfig: {},
@@ -30,7 +30,7 @@ test('thread sessions isolate cwd, memory scope, snapshot identity, and trace id
     runtime,
     sessionId: otherId,
     cwd: otherCwd,
-    logger: new TraceLogger(join(tmpdir(), 'vox-thread-session-other-test.jsonl'), {
+    logger: new TraceLogger(join(tmpdir(), 'exec-thread-session-other-test.jsonl'), {
       sessionId: otherId,
       brain: config.brain,
       voiceConfig: {},

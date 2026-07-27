@@ -1,6 +1,6 @@
 /**
  * VoiceSetup — confirm the voice stack and run a quick audio check (impl guide
- * §10 step 4). Minimal: shows the STT/TTS defaults and whether the voxd audio
+ * §10 step 4). Minimal: shows the STT/TTS defaults and whether the execd audio
  * engine binary is present; enter accepts, `s` disables voice (text-only).
  */
 
@@ -54,7 +54,7 @@ export function VoiceSetup({
         </Text>
         <Text color={micOk ? COLOR.primary : COLOR.warn}>
           audio engine:{' '}
-          {micOk ? 'found (voxd)' : 'not found — build it with make engine'}
+          {micOk ? 'found (execd)' : 'not found — build it with make engine'}
         </Text>
       </Box>
       <Text color={COLOR.dim}>enter start s skip voice</Text>

@@ -1,0 +1,180 @@
+# Design System Contract
+
+Rules derived from the Exec desktop design system audit.
+The single source of truth is `apps/desktop/ui/styles/index.css`.
+Every visual decision must trace to a token defined there.
+
+## The Token Contract
+
+**One source of truth.**
+`apps/desktop/ui/styles/index.css` defines all design values once as CSS custom properties.
+These are bridged into Tailwind utilities and Astryx variables in the same file.
+No component, utility, or CSS file may redefine these values.
+
+**Use tokens, not literals.**
+If a token exists for a value, use it.
+If no token exists, add one to `index.css` before using the value in a component.
+Never hardcode a raw color, shadow, or border-radius that has a token equivalent.
+
+## Radius Tokens
+
+Three semantic radius tokens. Use only these - never geometric Tailwind aliases.
+
+| Token | Value | Use |
+|---|---|---|
+| `rounded-card` | 12px (`--radius`) | Surface containers: modals, cards, dropdowns, popovers, bordered section panels |
+| `rounded-sm` | 9px (`--radius-small`) | Element controls: buttons, rows, pills, inputs, icon buttons, alerts |
+| `rounded-pill` | 28px (`--radius-pill-base`) | Pill-shaped elements |
+
+**Forbidden aliases** (break the single-token contract - changing `--radius` won't cascade):
+- `rounded-xl` - same computed value as `rounded-card` but not token-linked
+- `rounded-lg` - 8px, close to `rounded-sm` but not the token value
+- `rounded-md` - 6px, used for controls but not aligned to `--radius-small`
+- `rounded-2xl` - 16px, only acceptable as an intentional design exception with a comment
+
+**Intentional exceptions** (document these with a comment):
+- `rounded-[24px]` on `ExecPromptBox` wide input - pill geometry intentional
+- `rounded-[3px]` on micro-badges in RightPanel - too small for any semantic token
+- `rounded-t-2xl` on docked `ExecPromptBox` - intentional shape for the docked variant
+
+## Shadow Tokens
+
+| Token | Use |
+|---|---|
+| `shadow-floating` | Overlays, menus, progress modals, floating cards - `--floating-shadow` |
+| `shadow-panel` | Secondary surfaces, sticky bars, caption tooltips - `--panel-shadow` |
+| `shadow-inset-hairline` | Inset top highlight on interactive surfaces - `--inset-hairline-shadow` |
+| `shadow-control` | Controls with elevation - `--control-shadow` |
+
+**Forbidden aliases:**
+- `shadow-xl` - use `shadow-floating` for overlays, `shadow-panel` for surfaces
+- `shadow-2xl` - use `shadow-floating`
+- `shadow-lg` - use `shadow-panel`
+- Raw `shadow-[...]` with `rgba()` values - only acceptable for unique design effects with no token equivalent
+
+## Color Tokens
+
+Always use Tailwind tokens that resolve through the bridge in `index.css`.
+Never use raw hex values or `rgba()` for values that have token equivalents.
+
+**Core tokens:**
+
+| Token | Dark value | Light value | Use |
+|---|---|---|---|
+| `bg-background` | `#0a0a0b` | `#faf8f4` | Window/page background |
+| `bg-card` | `#151517` | `#ffffff` | Card and modal surfaces |
+| `bg-muted` | `rgb(255 255 255 / 5%)` | `rgb(0 0 0 / 5%)` | Subtle surface, hover state |
+| `bg-accent` | `rgb(255 255 255 / 9%)` | `rgb(0 0 0 / 8%)` | Selected state, stronger hover |
+| `text-foreground` | `#ededed` | `#1b1917` | Primary text |
+| `text-muted-foreground` | ~46% foreground | ~55% foreground | Secondary text, labels |
+| `border-border` | `rgb(255 255 255 / 7%)` | `rgb(0 0 0 / 8%)` | Standard border |
+| `border-border-strong` | `rgb(255 255 255 / 12%)` | `rgb(0 0 0 / 14%)` | Emphasized border, focus ring |
+| `text-destructive` | `#e5484d` | same | Error color |
+| `bg-primary` | `#7b87f5` | same | Accent, interactive indicator |
+| `bg-user-message` | `#21191a` | `#eee8e6` | User message bubble |
+
+**Specialised tokens:**
+
+| Token | Use |
+|---|---|
+| `bg-floating-panel` | Floating panels (distinct from card) |
+| `bg-home-card` | Homepage project cards |
+| `bg-home-card-hover` | Homepage card hover |
+| `text-agent` | Agent/voice state: periwinkle |
+| `text-listen` | Listening state: warm red |
+| `text-act` | Acting state: amber |
+| `text-success` | Success state: green |
+
+**Forbidden:** Raw hex colors like `#0a0a0a`, `#71717a`, `#18181b`. Use the semantic token.
+
+**Acceptable exceptions** (surface-specific palettes):
+- `AuthHero.tsx` uses `#0a0a0a` and `#fff` intentionally for its light-card-on-dark surface. This is a deliberate design choice for the auth branding surface.
+
+## Typography Tokens
+
+| Utility | Use |
+|---|---|
+| `type-display` | Display headings, 22px display face |
+| `type-transcript` | Monospace transcript content, 14px |
+| `type-caption` | Body labels, 14px |
+| `type-hint` | Uppercase fine print, 11.5px |
+| `type-button` | Button labels, 13px medium |
+
+For sizes not covered by utilities, use the CSS custom properties directly:
+- `text-[var(--type-hint-size)]` not `text-[11.5px]`
+
+## Duration Tokens
+
+| Token | Value | Use |
+|---|---|---|
+| `duration-(--duration-fast)` | 120ms | Hover states, icon button transitions |
+| `duration-(--duration-medium)` | 180ms | Surface transitions, progress bars |
+| `duration-(--duration-wake)` | 220ms | Panel animations |
+| `duration-(--duration-segment)` | 260ms | Segment/mode switches |
+| `duration-(--duration-dock)` | 320ms | Dock/undock animations |
+
+**Forbidden:** Raw `duration-150`, `duration-200`, `duration-300`. Use the named tokens so `prefers-reduced-motion` zeroes them automatically through the `index.css` contract.
+
+## Progress Bars
+
+**Fill color:** `bg-primary` (periwinkle `#7b87f5`).
+Not `bg-foreground/55` or `bg-foreground/50`. The accent color is the canonical interactive indicator.
+
+**Track color:** `bg-muted`.
+
+**Indeterminate animation:** `w-1/3 animate-pulse` (or `w-2/5`).
+
+**Transition duration:** `duration-(--duration-medium)` (180ms). Not raw `duration-300`.
+
+**Height:** 3px (`h-[3px]`) for compact progress bars in modals.
+
+## Astryx Component System
+
+Astryx owns: Button, Dialog, Layout, LayoutContent, LayoutFooter, DialogHeader, TextInput, VStack, HStack, Badge, Icon, Banner, Markdown, Selector, Spinner, StatusDot, Token.
+
+**Before using a component:**
+```sh
+npx astryx component <Name> --cwd apps/desktop
+```
+
+**Component props first.**
+Always try to use the component's own props before reaching for Tailwind utilities.
+
+**Astryx + custom surfaces:**
+When wrapping Astryx `Dialog` in a custom shell, apply the `.exec-modal` class.
+This triggers the height-fix rules in `hub.css` that prevent the Astryx Layout from inflating to `max-height`.
+
+```tsx
+<Dialog className="exec-modal" ...>
+```
+
+## Modal Patterns
+
+**Form modals:** Use the `Modal` component from `hub/modals/Modal.tsx`.
+It wraps Astryx `Dialog + Layout + DialogHeader` and applies the `.exec-modal` height fix.
+
+**Loading/progress state:** Never show the full form Modal during an active operation.
+Use `ProgressModal` from `hub/modals/ProgressModal.tsx` instead.
+The ProgressModal bypasses the Astryx Layout chain entirely so its height is governed only by its content.
+
+**Why separate components:**
+The Astryx `Dialog → Layout → LayoutContent` chain has internal flex/height rules that inflate to `max-height` when content is short. The CSS workaround in `.exec-modal` works for the form case but fails under the loading state because the Dialog still contains the full header + footer chrome. A compact, self-contained `ProgressModal` avoids this entirely.
+
+## Design Audit Commands
+
+```sh
+# Find radius token violations
+grep -rn 'rounded-xl\|rounded-lg\|rounded-md\|rounded-2xl' apps/desktop/ui/ --include='*.tsx' | grep -v node_modules | grep -v 'AuthHero\|intentional'
+
+# Find shadow violations
+grep -rn 'shadow-xl\|shadow-2xl' apps/desktop/ui/ --include='*.tsx' | grep -v node_modules
+
+# Find raw color violations
+grep -rn 'bg-\[#\|text-\[#\|border-\[#' apps/desktop/ui/ --include='*.tsx' | grep -v node_modules | grep -v 'AuthHero'
+
+# Find raw rgba violations
+grep -rn 'rgba(' apps/desktop/ui/ --include='*.tsx' | grep -v node_modules | grep -v 'AuthHero\|ExecPromptBox\|Aura\|VoiceCluster\|Composer'
+
+# Find raw duration violations
+grep -rn 'duration-[0-9]' apps/desktop/ui/ --include='*.tsx' | grep -v node_modules
+```

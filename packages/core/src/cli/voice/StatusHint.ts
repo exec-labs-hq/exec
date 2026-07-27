@@ -1,7 +1,7 @@
-import type { VoxState } from '../../protocol/client.js';
+import type { ExecState } from '../../protocol/client.js';
 import { GLYPH } from '../shared/theme.js';
 
-export function statusHint(state: VoxState): string {
+export function statusHint(state: ExecState): string {
   switch (state) {
     case 'idle':
       return `${GLYPH.micIdle} idle   [space] talk   [r] reasoning   [q] quit`;

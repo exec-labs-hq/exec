@@ -1,6 +1,6 @@
-# Vox repository architecture
+# Exec repository architecture
 
-Vox is a **monorepo of three packages** plus shared docs. This file is the map:
+Exec is a **monorepo of three packages** plus shared docs. This file is the map:
 what each directory is, how the packages find each other, and why some things
 live where they do — including the recurring *"why is there a `node_modules`
 inside a package?"* question.
@@ -11,19 +11,19 @@ inside a package?"* question.
 ## The tree
 
 ```
-vox/
+exec/
 ├── packages/
-│   ├── core/          # "voxy" — the TypeScript brain (headless) + Ink CLI
+│   ├── core/          # "exec-core" — the TypeScript brain (headless) + Ink CLI
 │   │   ├── src/           kernel (agent loop), core (session/epoch spine),
-│   │   │                  audio (voxd client), voice (stt/tts/dialogue),
+│   │   │                  audio (execd client), voice (stt/tts/dialogue),
 │   │   │                  protocol (the two seams), cli (Ink), sidecar, …
 │   │   ├── test/          node:test suites
 │   │   ├── scripts/       provision-models, deepgram-smoke
-│   │   ├── package.json   name: "voxy"  ← the package the desktop app spawns
+│   │   ├── package.json   name: "exec-core"  ← the package the desktop app spawns
 │   │   └── node_modules/  ← its deps (see "Why node_modules lives here")
-│   └── engine/        # "voxd" — the Rust audio engine (one binary)
+│   └── engine/        # "execd" — the Rust audio engine (one binary)
 │       ├── Cargo.toml     workspace manifest
-│       └── voxd/          the crate: duplex audio, AEC, VAD, turn detection
+│       └── execd/          the crate: duplex audio, AEC, VAD, turn detection
 │           └── tests/fixtures/   golden .wav test data (engine-owned)
 ├── apps/
 │   └── desktop/       # the Tauri v2 desktop app (React UI + thin Rust shell)
@@ -43,12 +43,12 @@ vox/
 
 | Package | Path | Language | What it is |
 |---|---|---|---|
-| **voxy** (core) | `packages/core` | TypeScript | The brain: agent loop, session/epoch spine, STT/TTS/dialogue, and the Ink terminal CLI. Runs headless; every UI is a disposable view onto it. |
-| **voxd** (engine) | `packages/engine` | Rust | One binary owning mechanism + perception: full-duplex audio, WebRTC echo cancellation, Silero VAD, Smart Turn v3. |
+| **exec-core** (core) | `packages/core` | TypeScript | The brain: agent loop, session/epoch spine, STT/TTS/dialogue, and the Ink terminal CLI. Runs headless; every UI is a disposable view onto it. |
+| **execd** (engine) | `packages/engine` | Rust | One binary owning mechanism + perception: full-duplex audio, WebRTC echo cancellation, Silero VAD, Smart Turn v3. |
 | **desktop** | `apps/desktop` | TS + Rust | Tauri app. The Rust shell (tray / hotkeys / windows) is thin; the brain is the core, spawned as a sidecar child process. |
 
 Convention: `packages/` holds libraries and engines; `apps/` holds shippable
-end-user apps. The terminal CLI ships *inside* voxy (`packages/core/src/cli`),
+end-user apps. The terminal CLI ships *inside* exec-core (`packages/core/src/cli`),
 so it is not a separate `apps/` entry.
 
 ## How the packages find each other (the path contract)
@@ -59,15 +59,15 @@ and file paths at a fixed relative layout. If you move a package, update these:
 1. **desktop → core (spawn the brain).**
    `apps/desktop/src-tauri/src/sidecar/bridge.rs` finds the core by walking up
    from the executable/cwd, checking each ancestor **and its `packages/core`
-   subdir** for a `package.json` named `"voxy"`. It then runs
+   subdir** for a `package.json` named `"exec-core"`. It then runs
    `<core>/node_modules/.bin/tsx src/sidecar/main.ts` with cwd `<core>`.
-   Override with the `VOX_TS_ROOT` env var.
-2. **core → engine (find voxd).**
+   Override with the `EXEC_TS_ROOT` env var.
+2. **core → engine (find execd).**
    `packages/core/src/audio/engineClient.ts` resolves the binary relative to
    itself: from `packages/core`, the sibling engine is at
-   `../engine/target/{release,debug}/voxd`. Override with `VOX_ENGINE_PATH`.
-3. **desktop → engine.** `bridge.rs` sets `VOX_ENGINE_PATH` for the core it
-   spawns, pointing at `<core>/../engine/target/release/voxd`.
+   `../engine/target/{release,debug}/execd`. Override with `EXEC_ENGINE_PATH`.
+3. **desktop → engine.** `bridge.rs` sets `EXEC_ENGINE_PATH` for the core it
+   spawns, pointing at `<core>/../engine/target/release/execd`.
 4. **core scripts → engine.** `packages/core/package.json`'s `engine:build` /
    `engine:test` pass `--manifest-path ../engine/Cargo.toml`.
 5. **desktop Makefile → core.** `VOX := …/packages/core` (two up, then in).
@@ -103,7 +103,7 @@ Source is everything else.
 
 ## Where to work
 
-- **Core / CLI:** root `make vox`, `make test`, `make verify`; or run npm
+- **Core / CLI:** root `make exec`, `make test`, `make verify`; or run npm
   package scripts from `packages/core`.
 - **Engine:** root `make engine` / `make engine-test`; or run npm package
   scripts from `packages/core`.
@@ -114,18 +114,18 @@ Source is everything else.
 
 ## Who owns a child process
 
-Vox spawns child processes from several places, and the rule is the same everywhere: no child may outlive the process that started it.
+Exec spawns child processes from several places, and the rule is the same everywhere: no child may outlive the process that started it.
 
 | Owner | Children | Termination |
 |---|---|---|
 | Desktop host (`apps/desktop/src-tauri`) | `git`, scaffold CLIs (`npx`, `uv`), `open`/`explorer` | `operation/process.rs` puts every child in its own process group, registers the group leader in `ChildProcessRegistry`, and escalates TERM → grace → KILL on cancellation, deadline, or app exit. |
 | Desktop host | the TS core sidecar | `sidecar/bridge.rs` spawns it in its own group and kills the tree on shutdown, so no headless `node` keeps the microphone. |
-| TS core (`packages/core`) | Bash/Git/skill/worktree tools, `voxd`, `voxm` | `reliability/processSupervisor.ts` owns isolated groups, bounded output, inactivity/hard deadlines, and TERM → KILL. |
+| TS core (`packages/core`) | Bash/Git/skill/worktree tools, `execd`, `execm` | `reliability/processSupervisor.ts` owns isolated groups, bounded output, inactivity/hard deadlines, and TERM → KILL. |
 | Dev scripts | the whole dev stack | `scripts/run-bounded.mjs` forwards signals and reaps the group. |
 
 Two consequences are easy to get wrong and are therefore enforced by tests.
 
-A child in its own process group does **not** die when Vox dies.
+A child in its own process group does **not** die when Exec dies.
 That isolation is deliberate (it lets cancellation kill a whole subtree), but it means quitting the app must explicitly drain `ChildProcessRegistry`; flipping a cancellation token is not enough, because the async runtime stops with the event loop and the owning task may never run again.
 
 Cancellation of long work is cooperative first, forceful second.

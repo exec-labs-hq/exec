@@ -8,7 +8,7 @@ import (
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
-	"github.com/vox/api/migrations"
+	"github.com/exec/api/migrations"
 )
 
 func main() {

@@ -132,7 +132,7 @@ function toggleLevels(btn: HTMLButtonElement): void {
  * calling twice (React StrictMode double-invoke) reuses the existing bar.
  */
 export function installOverlayDevControls(): void {
-  if (document.getElementById('vox-dev-bar')) return;
+  if (document.getElementById('exec-dev-bar')) return;
 
   // Neutral desktop-ish backdrop so the translucent pill is visible, and a hint
   // line marking the screen bottom the OS window would sit above.
@@ -149,7 +149,7 @@ export function installOverlayDevControls(): void {
   }
 
   const bar = document.createElement('div');
-  bar.id = 'vox-dev-bar';
+  bar.id = 'exec-dev-bar';
   bar.style.cssText =
     'position:fixed;top:12px;left:12px;right:12px;z-index:99999;display:flex;' +
     'flex-wrap:wrap;gap:6px;align-items:center;padding:10px;border-radius:12px;' +
@@ -176,7 +176,7 @@ export function installOverlayDevControls(): void {
     button('+ approval', () =>
       devEmit('agent:approval_needed', {
         id: 'gate-1',
-        description: 'Run `rm -rf ./build` in ~/project',
+        description: 'Run `rm -rf ./build` in ~/repository',
         risk: 'high',
       }),
     ),

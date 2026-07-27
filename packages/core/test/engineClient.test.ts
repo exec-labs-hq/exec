@@ -1,10 +1,10 @@
 /**
- * EngineClient tests — drive the client against a fake voxd child process.
+ * EngineClient tests — drive the client against a fake execd child process.
  *
  * No real binary is spawned: a FakeEngine implements the byte-level wire
  * protocol on injected stdin/stdout, which also cross-checks that the TS
  * codec in src/protocol/engine.ts is self-consistent (the Rust side pins
- * the same shapes in engine/voxd/src/protocol.rs tests).
+ * the same shapes in engine/execd/src/protocol.rs tests).
  */
 
 import { test } from 'node:test';
@@ -34,7 +34,7 @@ import {
 type Received =
   { kind: 'control'; msg: CoreToEngineControl } | { kind: 'chunk'; id: number; audio: Buffer };
 
-/** Minimal stand-in for a spawned voxd process. */
+/** Minimal stand-in for a spawned execd process. */
 class FakeChild implements EngineChildLike {
   private exitListeners: Array<(code: number | null, signal: string | null) => void> = [];
   private errorListeners: Array<(err: Error) => void> = [];
@@ -165,7 +165,7 @@ function clientWith(
 ): { client: EngineClient; engines: FakeEngine[] } {
   const engines: FakeEngine[] = [];
   const client = new EngineClient({
-    binaryPath: 'fake-voxd',
+    binaryPath: 'fake-execd',
     spawnFn: () => {
       const engine = makeEngine();
       engines.push(engine);
@@ -272,15 +272,15 @@ test('engine client: version mismatch is fatal — start rejects, no respawn', a
 });
 
 test('engine client: missing binary makes start reject and available false', async () => {
-  const saved = process.env.VOX_ENGINE_PATH;
-  process.env.VOX_ENGINE_PATH = '/definitely/not/a/real/voxd';
+  const saved = process.env.EXEC_ENGINE_PATH;
+  process.env.EXEC_ENGINE_PATH = '/definitely/not/a/real/execd';
   try {
     const client = new EngineClient();
     assert.equal(client.available, false);
-    await assert.rejects(() => client.start(), /voxd binary not found/);
+    await assert.rejects(() => client.start(), /execd binary not found/);
   } finally {
-    if (saved === undefined) delete process.env.VOX_ENGINE_PATH;
-    else process.env.VOX_ENGINE_PATH = saved;
+    if (saved === undefined) delete process.env.EXEC_ENGINE_PATH;
+    else process.env.EXEC_ENGINE_PATH = saved;
   }
 });
 

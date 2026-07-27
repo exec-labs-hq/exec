@@ -3,7 +3,7 @@
  *
  * One adapter per provider so providers swap freely behind the dialogue loop.
  * Data flow: narration/answer text → synthesizeStream → encoded audio chunks
- * → engine.play (voxd decodes and plays them).
+ * → engine.play (execd decodes and plays them).
  */
 
 export interface TTSConnector {

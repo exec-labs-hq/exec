@@ -63,7 +63,7 @@
     },
     "BargeInMsg": {
       "additionalProperties": false,
-      "description": "`barge_in` — the user spoke/acted over vox's speech. The sidecar must call `DialogueController.bargeIn()`: flush TTS playback immediately and reopen listening. Distinct from `interrupt`, which also aborts the running turn.",
+      "description": "`barge_in` — the user spoke/acted over exec's speech. The sidecar must call `DialogueController.bargeIn()`: flush TTS playback immediately and reopen listening. Distinct from `interrupt`, which also aborts the running turn.",
       "properties": {
         "session_id": {
           "type": "string"
@@ -249,6 +249,20 @@
         "memory_list",
         "memory_stats",
         "memory_changed"
+      ],
+      "type": "string"
+    },
+    "ExecState": {
+      "description": "Session lifecycle state driving the orb, theme, and key handling.",
+      "enum": [
+        "idle",
+        "locked",
+        "listening",
+        "thinking",
+        "acting",
+        "narrating",
+        "awaiting",
+        "error"
       ],
       "type": "string"
     },
@@ -909,7 +923,7 @@
     },
     "PttStartMsg": {
       "additionalProperties": false,
-      "description": "`ptt_start` — physical push-to-talk key went down. The sidecar must open capture immediately; if vox is speaking/working this acts as barge-in and starts capture for the user's interruption.",
+      "description": "`ptt_start` — physical push-to-talk key went down. The sidecar must open capture immediately; if exec is speaking/working this acts as barge-in and starts capture for the user's interruption.",
       "properties": {
         "session_id": {
           "type": "string"
@@ -972,7 +986,7 @@
           "type": "string"
         },
         "engine_ok": {
-          "description": "false when the Rust voxd audio engine failed to spawn; no mic/no playback.",
+          "description": "false when the Rust execd audio engine failed to spawn; no mic/no playback.",
           "type": "boolean"
         },
         "model": {
@@ -1260,7 +1274,7 @@
           "description": "Optional git/session isolation state."
         },
         "state": {
-          "$ref": "#/definitions/VoxState"
+          "$ref": "#/definitions/ExecState"
         },
         "tasks": {
           "description": "Background worker tasks tracked independently from the voice epoch.",
@@ -1270,7 +1284,7 @@
           "type": "array"
         },
         "transcript": {
-          "description": "full scrollable conversation: user, vox, tool calls + results, errors.",
+          "description": "full scrollable conversation: user, exec, tool calls + results, errors.",
           "items": {
             "$ref": "#/definitions/TranscriptItem"
           },
@@ -1322,7 +1336,7 @@
     },
     "SpokenLine": {
       "additionalProperties": false,
-      "description": "A line vox spoke aloud; divergence is the faithfulness score (0 = the spoken claim is fully backed by confirmed events).",
+      "description": "A line exec spoke aloud; divergence is the faithfulness score (0 = the spoken claim is fully backed by confirmed events).",
       "properties": {
         "divergence": {
           "type": "number"
@@ -1580,25 +1594,11 @@
       "description": "A finalized line in the scrollable transcript (rendered once via <Static>).",
       "enum": [
         "you",
-        "vox",
+        "exec",
         "tool",
         "result",
         "error",
         "system"
-      ],
-      "type": "string"
-    },
-    "VoxState": {
-      "description": "Session lifecycle state driving the orb, theme, and key handling.",
-      "enum": [
-        "idle",
-        "locked",
-        "listening",
-        "thinking",
-        "acting",
-        "narrating",
-        "awaiting",
-        "error"
       ],
       "type": "string"
     },
@@ -1642,6 +1642,6 @@
     "sidecar_to_host"
   ],
   "type": "object",
-  "x-protocol-hash": "2143bad003669d7f6e4eed02323e786979f4867299e86189c4dac4045c1e1b59",
-  "x-protocol-version": 558086864
+  "x-protocol-hash": "d5c09ee19de4a35c68b194b944bf1ea60fbc3e9ce00b09fd2999f7a8ee9d15db",
+  "x-protocol-version": 3586170593
 }

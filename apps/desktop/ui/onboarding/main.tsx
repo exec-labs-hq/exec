@@ -22,7 +22,7 @@ if (!root) throw new Error('onboarding: missing element #root');
 // live gesture steps have nothing to react to. This mounts a toolbar that fakes
 // perms + drives the FSM so the whole flow is walkable in a browser. Dynamic
 // import + this guard keep the harness out of the shipped bundle (same pattern
-// as the overlay/hub), and __TAURI_INTERNALS__ keeps it off under `make dev`.
+// as the overlay/console), and __TAURI_INTERNALS__ keeps it off under `make dev`.
 if (import.meta.env.DEV && !('__TAURI_INTERNALS__' in window)) {
   void import('./onboarding-dev-harness.js').then((m) => m.installOnboardingDevControls());
 }

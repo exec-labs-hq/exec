@@ -31,7 +31,7 @@ mod imp {
     /// once a second is a cheap, self-healing backstop (our callback only sets
     /// a flag and calls a closure, so a real timeout is unlikely).
     const RUNLOOP_SLICE: Duration = Duration::from_secs(1);
-    /// macOS virtual keycodes for the physical keys Vox cares about.
+    /// macOS virtual keycodes for the physical keys Exec cares about.
     const ESCAPE_KEYCODE: i64 = 53;
     const RIGHT_COMMAND_KEYCODE: i64 = 54;
     const RIGHT_OPTION_KEYCODE: i64 = 61;
@@ -54,7 +54,7 @@ mod imp {
         KC: Fn(bool, bool) + Send + 'static,
     {
         std::thread::Builder::new()
-            .name("vox-voice-key-tap".into())
+            .name("exec-voice-key-tap".into())
             .spawn(move || run_tap(on_ptt_down, on_ptt_up, on_handsfree, on_escape, on_keys))
             .expect("spawn voice-key tap thread");
     }

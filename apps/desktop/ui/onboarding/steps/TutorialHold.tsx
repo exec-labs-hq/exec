@@ -51,7 +51,7 @@ export function TutorialHold({
     <section className={stepClass(active)} data-step="3">
       <h2 className={STEP_TITLE}>Go hands-free</h2>
       <p className={STEP_LEAD}>
-        Add right Command to lock Vox on, it keeps listening until you press{' '}
+        Add right Command to lock Exec on, it keeps listening until you press{' '}
         <kbd className={KBD}>Escape</kbd>
       </p>
       <div className={CARD}>

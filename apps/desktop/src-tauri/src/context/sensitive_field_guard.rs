@@ -115,7 +115,7 @@ mod tests {
     fn ordinary_apps_are_not_sensitive() {
         assert!(!is_sensitive_context(&app(
             "com.apple.Terminal",
-            "zsh — vox"
+            "zsh — exec"
         )));
         assert!(!is_sensitive_context(&app(
             "com.microsoft.VSCode",

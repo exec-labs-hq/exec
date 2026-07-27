@@ -1,6 +1,6 @@
-# Vox API
+# Exec API
 
-Go API for the hosted Vox backend. It initializes shared Postgres clients and
+Go API for the hosted Exec backend. It initializes shared Postgres clients and
 uses an internal Bifrost service for provider-neutral cloud inference. Bifrost
 is not published to the host; provider credentials stay server-side.
 
@@ -95,10 +95,10 @@ The service reads ordinary process environment variables:
 | `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` | Server-only Bifrost provider credentials |
 | `DEEPGRAM_API_KEY` / `CARTESIA_API_KEY` | Server-only direct low-latency voice credentials |
 | `DIRECT_PRICING_FILE` | Versioned exact-model pricing catalog; defaults to `pricing.json` for host runs and `/pricing.json` in the API image |
-| `VOX_PUBLIC_URL` / `VOX_APP_AUTH_CALLBACK_URL` | Fixed API origin and packaged `vox://auth/complete` handoff. Root `make dev` overrides the latter with the fixed `127.0.0.1:47821` native callback because macOS cannot register a raw `tauri dev` executable with LaunchServices. |
+| `EXEC_EXEC_PUBLIC_URL` / `EXEC_EXEC_APP_AUTH_CALLBACK_URL` | Fixed API origin and packaged `exec://auth/complete` handoff. Root `make dev` overrides the latter with the fixed `127.0.0.1:47821` native callback because macOS cannot register a raw `tauri dev` executable with LaunchServices. |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_REDIRECT_URL` | Server-only Google OIDC configuration |
-| `VOX_AUTH_JWT_SECRET` | HS256 key, at least 32 bytes |
-| `VOX_AUTH_COOKIE_HASH_KEY` / `VOX_AUTH_COOKIE_BLOCK_KEY` | Protected flow-cookie keys; block key is exactly 32 bytes |
+| `EXEC_EXEC_AUTH_JWT_SECRET` | HS256 key, at least 32 bytes |
+| `EXEC_EXEC_AUTH_COOKIE_HASH_KEY` / `EXEC_EXEC_AUTH_COOKIE_BLOCK_KEY` | Protected flow-cookie keys; block key is exactly 32 bytes |
 
 Recommended sources:
 
@@ -149,11 +149,11 @@ Postgres container running for fast subsequent starts; `make stop` removes it.
 Production deliberately does **not** run migrations inside API startup. Use one
 ordered deployment step:
 
-1. Build one immutable API image. It contains `/vox-api` and `/vox-migrate`.
+1. Build one immutable API image. It contains `/exec-api` and `/exec-migrate`.
 2. Back up the database according to the environment's normal policy.
 3. Run exactly one migration job using that image and production secrets,
-   overriding the image entrypoint/command with: `/vox-migrate up`.
-4. Require a successful exit before rolling out `/vox-api` instances.
+   overriding the image entrypoint/command with: `/exec-migrate up`.
+4. Require a successful exit before rolling out `/exec-api` instances.
 5. Run health/smoke checks, then complete the rollout.
 
 Write production schema changes using expand/contract compatibility: add new

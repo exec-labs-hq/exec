@@ -2,7 +2,7 @@
  * TS-side memory tests: `NullMemoryClient`, `MemoryWriteQueue` bounds/drop
  * policy, prefetch gating, `ContextBuilder`, and the `memory_search`/
  * `memory_open`/`code_search` tool contracts. The real engine's own tests
- * live in `packages/memory/voxm` (Rust unit + protocol-smoke tests).
+ * live in `packages/memory/execm` (Rust unit + protocol-smoke tests).
  */
 
 import { test } from 'node:test';

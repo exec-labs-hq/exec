@@ -1,5 +1,5 @@
 /**
- * code.search — fast local repo orientation over `voxm`'s path/text/symbol
+ * code.search — fast local repo orientation over `execm`'s path/text/symbol
  * index (feature spec T8 / technical PRD "Codebase Index"). This is an
  * accelerator, not a source of truth: the agent must still `read`/`grep`
  * before editing, and every hit carries `indexFreshness` so a stale index

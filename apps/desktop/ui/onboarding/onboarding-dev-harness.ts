@@ -1,6 +1,6 @@
 /**
  * Browser dev harness for the ONBOARDING wizard — walk the whole flow with no
- * Tauri, mirroring shared/dev-harness.ts (overlay) and hub-dev-harness.ts.
+ * Tauri, mirroring shared/dev-harness.ts (overlay) and console-dev-harness.ts.
  * Why: the permission ladder and the two live gesture steps render only what
  * the core broadcasts (perms:changed, state:changed, audio:level). Under plain
  * `vite` nothing emits, so you can't grant a permission or "perform" a gesture
@@ -68,7 +68,7 @@ function fakeUserSpeech(text: string, startMs: number): void {
   window.setTimeout(() => devEmit('stt:final', { text }), startMs + words.length * 170);
 }
 
-/** Stream a Vox reply as agent:token deltas, session-tagged like the real core. */
+/** Stream an Exec reply as agent:token deltas, session-tagged like the real core. */
 function fakeReply(text: string, startMs: number): void {
   const chunks = text.match(/\S+\s*/g) ?? [text];
   chunks.forEach((c, i) =>
@@ -130,10 +130,10 @@ function button(label: string, onClick: () => void): HTMLButtonElement {
  * snapshot. Idempotent — StrictMode's double-invoke reuses the bar.
  */
 export function installOnboardingDevControls(): void {
-  if (document.getElementById('vox-onb-dev-bar')) return;
+  if (document.getElementById('exec-onb-dev-bar')) return;
 
   const bar = document.createElement('div');
-  bar.id = 'vox-onb-dev-bar';
+  bar.id = 'exec-onb-dev-bar';
   bar.style.cssText =
     'position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:99999;display:flex;' +
     'flex-wrap:wrap;gap:6px;align-items:center;max-width:92vw;justify-content:center;padding:8px;' +

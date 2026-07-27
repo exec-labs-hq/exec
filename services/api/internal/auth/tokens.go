@@ -23,7 +23,7 @@ type claims struct {
 }
 
 func NewAccessTokens(secret string, ttl time.Duration) *AccessTokens {
-	return &AccessTokens{secret: []byte(secret), issuer: "vox-api", audience: "vox-desktop", ttl: ttl, now: time.Now}
+	return &AccessTokens{secret: []byte(secret), issuer: "exec-api", audience: "exec-desktop", ttl: ttl, now: time.Now}
 }
 func (t *AccessTokens) Issue(userID, sessionID uuid.UUID, absolute time.Time) (string, time.Time, error) {
 	now := t.now().UTC()

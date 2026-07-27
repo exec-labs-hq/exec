@@ -1,7 +1,7 @@
 /**
  * DialogueController tests — drive the always-listening dialogue loop
  * (PLAN Phase 6) against a FakeEngineClient: an in-test event emitter that
- * implements the DialogueEngine surface, so no voxd binary, audio hardware,
+ * implements the DialogueEngine surface, so no execd binary, audio hardware,
  * or network is needed. Covers both input policies (push-to-talk and
  * handsfree), keypress + sustained-audio barge-in, the played-ack speaking
  * path, and keyboard-only degradation.
@@ -96,7 +96,7 @@ class FakeEngineClient implements DialogueEngine {
     return done;
   }
 
-  /** Deliver one 20 ms mic frame, exactly like voxd's frame messages. */
+  /** Deliver one 20 ms mic frame, exactly like execd's frame messages. */
   emitFrame(pcm: Buffer): void {
     for (const cb of this.frameCbs) cb(pcm);
   }

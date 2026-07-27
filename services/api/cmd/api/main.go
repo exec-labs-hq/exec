@@ -10,15 +10,15 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/vox/api/internal/auth"
-	"github.com/vox/api/internal/config"
-	"github.com/vox/api/internal/db"
-	apihttp "github.com/vox/api/internal/http"
-	"github.com/vox/api/internal/http/handlers"
-	"github.com/vox/api/internal/inference"
-	inferrec "github.com/vox/api/internal/inference/recorder"
-	"github.com/vox/api/internal/usage"
-	"github.com/vox/api/internal/users"
+	"github.com/exec/api/internal/auth"
+	"github.com/exec/api/internal/config"
+	"github.com/exec/api/internal/db"
+	apihttp "github.com/exec/api/internal/http"
+	"github.com/exec/api/internal/http/handlers"
+	"github.com/exec/api/internal/inference"
+	inferrec "github.com/exec/api/internal/inference/recorder"
+	"github.com/exec/api/internal/usage"
+	"github.com/exec/api/internal/users"
 )
 
 const shutdownTimeout = 10 * time.Second
@@ -109,7 +109,7 @@ func main() {
 
 	errCh := make(chan error, 1)
 	go func() {
-		logger.Info("starting vox api", "addr", cfg.Addr, "env", cfg.Env, "db_configured", cfg.DatabaseURL != "")
+		logger.Info("starting exec api", "addr", cfg.Addr, "env", cfg.Env, "db_configured", cfg.DatabaseURL != "")
 		errCh <- server.ListenAndServe()
 	}()
 
@@ -135,5 +135,5 @@ func main() {
 			os.Exit(1)
 		}
 	}
-	logger.Info("vox api stopped")
+	logger.Info("exec api stopped")
 }

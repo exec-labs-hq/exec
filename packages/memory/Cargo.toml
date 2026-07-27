@@ -1,16 +1,16 @@
-# Cargo workspace for the Vox local memory engine (planning/features/
+# Cargo workspace for the Exec local memory engine (planning/features/
 # 2026-07-10-local-memory-engine.md).
 #
-# What: builds `voxm`, the local-first memory/index sidecar — WAL, node/edge
+# What: builds `execm`, the local-first memory/index sidecar - WAL, node/edge
 # store, lexical + code indexes, a placeholder vector index, graph edges, and
 # encryption-at-rest, spoken over stdio NDJSON.
 # Why: the TypeScript core must not own the real search/index engine (hot-path
-# latency, future SIMD/index work) — it only hosts thin adapters/tools/tests.
-# How it fits: spawned as a child process by `packages/core/src/memory/voxmClient.ts`,
-# analogous to how `packages/engine` (`voxd`) is spawned for audio.
+# latency, future SIMD/index work) - it only hosts thin adapters/tools/tests.
+# How it fits: spawned as a child process by `packages/core/src/memory/execmClient.ts`,
+# analogous to how `packages/engine` (`execd`) is spawned for audio.
 
 [workspace]
-members = ["voxm"]
+members = ["execm"]
 resolver = "2"
 
 [workspace.package]

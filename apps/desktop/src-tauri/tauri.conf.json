@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Vox",
+  "productName": "Exec",
   "version": "0.1.0",
-  "identifier": "com.vox.app",
+  "identifier": "com.exec.app",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:5173",
@@ -15,7 +15,7 @@
       {
         "label": "overlay",
         "url": "/overlay/",
-        "title": "Vox",
+        "title": "Exec",
         "width": 56,
         "height": 36,
         "visible": false,
@@ -29,8 +29,8 @@
         "acceptFirstMouse": true
       },
       {
-        "label": "hub",
-        "url": "/hub/",
+        "label": "console",
+        "url": "/console/",
         "title": "",
         "width": 1320,
         "height": 860,
@@ -42,7 +42,7 @@
       {
         "label": "toast",
         "url": "/toast/",
-        "title": "Vox Toast",
+        "title": "Exec Toast",
         "width": 320,
         "height": 72,
         "visible": false,
@@ -55,7 +55,7 @@
       {
         "label": "onboarding",
         "url": "/onboarding/",
-        "title": "Welcome to Vox",
+        "title": "Welcome to Exec",
         "width": 1160,
         "height": 760,
         "visible": false,
@@ -64,7 +64,7 @@
       {
         "label": "auth",
         "url": "/auth/",
-        "title": "Sign in to Vox",
+        "title": "Sign in to Exec",
         "width": 1160,
         "height": 760,
         "visible": false,
@@ -79,7 +79,7 @@
   "plugins": {
     "deep-link": {
       "desktop": {
-        "schemes": ["vox"]
+        "schemes": ["exec"]
       }
     }
   },

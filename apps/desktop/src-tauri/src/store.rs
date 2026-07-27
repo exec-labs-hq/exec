@@ -75,6 +75,15 @@ CREATE TABLE messages(
 CREATE INDEX messages_conversation_idx ON messages(conversation_id, seq);
 "#;
 
+const MIGRATION_V3: &str = r#"
+ALTER TABLE projects RENAME TO repositories;
+ALTER TABLE threads RENAME COLUMN project_id TO repository_id;
+DROP INDEX projects_user_idx;
+DROP INDEX threads_project_idx;
+CREATE INDEX repositories_user_idx ON repositories(user_id, deleted_at, updated_at);
+CREATE INDEX threads_repository_idx ON threads(repository_id, deleted_at, last_active);
+"#;
+
 const MIGRATION_V2: &str = r#"
 CREATE TABLE tool_calls(
   id TEXT PRIMARY KEY,
@@ -113,9 +122,17 @@ CREATE TABLE events(
 CREATE UNIQUE INDEX events_conversation_seq_idx ON events(conversation_id, seq);
 "#;
 
+const MIGRATION_V4: &str = r#"
+ALTER TABLE threads ADD COLUMN state TEXT NOT NULL DEFAULT 'active'
+  CHECK(state IN ('active', 'archiving', 'archived'));
+ALTER TABLE threads ADD COLUMN archive_commit TEXT;
+ALTER TABLE threads ADD COLUMN archived_at INTEGER;
+CREATE INDEX threads_active_idx ON threads(user_id, repository_id, state, deleted_at, last_active);
+"#;
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-pub struct Project {
+pub struct Repository {
     pub id: String,
     pub name: String,
     pub path: String,
@@ -132,7 +149,7 @@ pub struct Project {
 #[serde(rename_all = "camelCase")]
 pub struct Thread {
     pub id: String,
-    pub project_id: String,
+    pub repository_id: String,
     pub title: String,
     pub branch: String,
     pub worktree_path: String,
@@ -140,13 +157,16 @@ pub struct Thread {
     pub pinned: bool,
     pub created_at: i64,
     pub updated_at: i64,
+    pub state: String,
+    pub archive_commit: Option<String>,
+    pub archived_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceStore {
     pub version: i64,
-    pub projects: Vec<Project>,
+    pub repositories: Vec<Repository>,
     pub threads: Vec<Thread>,
 }
 
@@ -321,7 +341,12 @@ impl Store {
                 |row| row.get::<_, i64>(0),
             )
             .map_err(db_error)?;
-        for (migration_version, sql) in [(1, MIGRATION_V1), (2, MIGRATION_V2)] {
+        for (migration_version, sql) in [
+            (1, MIGRATION_V1),
+            (2, MIGRATION_V2),
+            (3, MIGRATION_V3),
+            (4, MIGRATION_V4),
+        ] {
             if version >= migration_version {
                 continue;
             }
@@ -371,28 +396,28 @@ impl Store {
         Ok(())
     }
 
-    // Example: T4 registers `/Users/me/code/vox`, then persists that absolute
+    // Example: T4 registers `/Users/me/code/exec`, then persists that absolute
     // path here. The path is machine-local; sync copies only portable metadata.
-    pub fn insert_project(&self, user_id: &str, project: &Project) -> Result<(), String> {
+    pub fn insert_repository(&self, user_id: &str, repository: &Repository) -> Result<(), String> {
         self.connection
             .lock()
             .map_err(|_| "workspace store lock poisoned".to_string())?
             .execute(
-                "INSERT INTO projects( \
+                "INSERT INTO repositories( \
                    id,user_id,name,remote_url,origin,color,avatar_url,created_at,updated_at,path,base_branch \
                  ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
                 params![
-                    project.id,
+                    repository.id,
                     user_id,
-                    project.name,
-                    project.remote_url,
-                    project.origin,
-                    project.color,
-                    project.avatar_url,
-                    project.created_at,
-                    project.updated_at,
-                    project.path,
-                    project.base_branch
+                    repository.name,
+                    repository.remote_url,
+                    repository.origin,
+                    repository.color,
+                    repository.avatar_url,
+                    repository.created_at,
+                    repository.updated_at,
+                    repository.path,
+                    repository.base_branch
                 ],
             )
             .map_err(db_error)?;
@@ -405,11 +430,11 @@ impl Store {
             .map_err(|_| "workspace store lock poisoned".to_string())?
             .execute(
                 "INSERT INTO threads( \
-                   id,project_id,user_id,title,pinned,last_active,created_at,updated_at,branch,worktree_path \
-                 ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+                   id,repository_id,user_id,title,pinned,last_active,created_at,updated_at,branch,worktree_path,state,archive_commit,archived_at \
+                 ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
                 params![
                     thread.id,
-                    thread.project_id,
+                    thread.repository_id,
                     user_id,
                     thread.title,
                     thread.pinned,
@@ -417,7 +442,10 @@ impl Store {
                     thread.created_at,
                     thread.updated_at,
                     thread.branch,
-                    thread.worktree_path
+                    thread.worktree_path,
+                    thread.state,
+                    thread.archive_commit,
+                    thread.archived_at
                 ],
             )
             .map_err(db_error)?;
@@ -442,7 +470,7 @@ impl Store {
         let mut statement = connection
             .prepare(
                 "SELECT id,worktree_path FROM threads \
-                 WHERE user_id=?1 AND deleted_at IS NULL",
+                 WHERE user_id=?1 AND deleted_at IS NULL AND state='active'",
             )
             .map_err(db_error)?;
         let candidates = statement
@@ -624,29 +652,37 @@ impl Store {
         Ok(())
     }
 
-    pub fn project(&self, user_id: &str, project_id: &str) -> Result<Option<Project>, String> {
+    pub fn repository(
+        &self,
+        user_id: &str,
+        repository_id: &str,
+    ) -> Result<Option<Repository>, String> {
         self.connection
             .lock()
             .map_err(|_| "workspace store lock poisoned".to_string())?
             .query_row(
                 "SELECT id,name,path,base_branch,origin,remote_url,color,avatar_url,created_at,updated_at \
-                 FROM projects WHERE id=?1 AND user_id=?2 AND deleted_at IS NULL",
-                params![project_id, user_id],
-                project_from_row,
+                 FROM repositories WHERE id=?1 AND user_id=?2 AND deleted_at IS NULL",
+                params![repository_id, user_id],
+                repository_from_row,
             )
             .optional()
             .map_err(db_error)
     }
 
-    pub fn project_by_path(&self, user_id: &str, path: &str) -> Result<Option<Project>, String> {
+    pub fn repository_by_path(
+        &self,
+        user_id: &str,
+        path: &str,
+    ) -> Result<Option<Repository>, String> {
         self.connection
             .lock()
             .map_err(|_| "workspace store lock poisoned".to_string())?
             .query_row(
                 "SELECT id,name,path,base_branch,origin,remote_url,color,avatar_url,created_at,updated_at \
-                 FROM projects WHERE path=?1 AND user_id=?2 AND deleted_at IS NULL",
+                 FROM repositories WHERE path=?1 AND user_id=?2 AND deleted_at IS NULL",
                 params![path, user_id],
-                project_from_row,
+                repository_from_row,
             )
             .optional()
             .map_err(db_error)
@@ -657,8 +693,8 @@ impl Store {
             .lock()
             .map_err(|_| "workspace store lock poisoned".to_string())?
             .query_row(
-                "SELECT id,project_id,title,branch,worktree_path,last_active,pinned,created_at,updated_at \
-                 FROM threads WHERE id=?1 AND user_id=?2 AND deleted_at IS NULL",
+                "SELECT id,repository_id,title,branch,worktree_path,last_active,pinned,created_at,updated_at,state,archive_commit,archived_at \
+                 FROM threads WHERE id=?1 AND user_id=?2 AND deleted_at IS NULL AND state='active'",
                 params![thread_id, user_id],
                 thread_from_row,
             )
@@ -666,19 +702,58 @@ impl Store {
             .map_err(db_error)
     }
 
-    pub fn soft_delete_thread(&self, user_id: &str, thread_id: &str) -> Result<(), String> {
+    pub fn mark_thread_archiving(&self, user_id: &str, thread_id: &str) -> Result<(), String> {
         let now = chrono::Utc::now().timestamp();
         let changed = self
             .connection
             .lock()
             .map_err(|_| "workspace store lock poisoned".to_string())?
             .execute(
-                "UPDATE threads SET deleted_at=?1,updated_at=?1 WHERE id=?2 AND user_id=?3 AND deleted_at IS NULL",
+                "UPDATE threads SET state='archiving',updated_at=?1 WHERE id=?2 AND user_id=?3 AND deleted_at IS NULL AND state='active'",
                 params![now, thread_id, user_id],
             )
             .map_err(db_error)?;
         if changed == 0 {
-            return Err("unknown thread".into());
+            return Err("unknown active thread".into());
+        }
+        Ok(())
+    }
+
+    pub fn restore_thread_active(&self, user_id: &str, thread_id: &str) -> Result<(), String> {
+        let now = chrono::Utc::now().timestamp();
+        let changed = self
+            .connection
+            .lock()
+            .map_err(|_| "workspace store lock poisoned".to_string())?
+            .execute(
+                "UPDATE threads SET state='active',updated_at=?1 WHERE id=?2 AND user_id=?3 AND deleted_at IS NULL AND state='archiving'",
+                params![now, thread_id, user_id],
+            )
+            .map_err(db_error)?;
+        if changed == 0 {
+            return Err("unknown archiving thread".into());
+        }
+        Ok(())
+    }
+
+    pub fn finish_thread_archive(
+        &self,
+        user_id: &str,
+        thread_id: &str,
+        archive_commit: &str,
+        archived_at: i64,
+    ) -> Result<(), String> {
+        let changed = self
+            .connection
+            .lock()
+            .map_err(|_| "workspace store lock poisoned".to_string())?
+            .execute(
+                "UPDATE threads SET state='archived',archive_commit=?1,archived_at=?2,updated_at=?2 WHERE id=?3 AND user_id=?4 AND deleted_at IS NULL AND state='archiving'",
+                params![archive_commit, archived_at, thread_id, user_id],
+            )
+            .map_err(db_error)?;
+        if changed == 0 {
+            return Err("unknown archiving thread".into());
         }
         Ok(())
     }
@@ -690,9 +765,9 @@ impl Store {
             .map_err(|_| "workspace store lock poisoned".to_string())?;
         let mut statement = connection
             .prepare(
-                "SELECT path FROM projects WHERE user_id=?1 AND deleted_at IS NULL \
+                "SELECT path FROM repositories WHERE user_id=?1 AND deleted_at IS NULL \
                  UNION \
-                 SELECT worktree_path FROM threads WHERE user_id=?1 AND deleted_at IS NULL",
+                 SELECT worktree_path FROM threads WHERE user_id=?1 AND deleted_at IS NULL AND state='active'",
             )
             .map_err(db_error)?;
         let roots = statement
@@ -708,22 +783,22 @@ impl Store {
             .connection
             .lock()
             .map_err(|_| "workspace store lock poisoned".to_string())?;
-        let mut projects_statement = connection
+        let mut repositories_statement = connection
             .prepare(
                 "SELECT id,name,path,base_branch,origin,remote_url,color,avatar_url,created_at,updated_at \
-                 FROM projects WHERE user_id=?1 AND deleted_at IS NULL ORDER BY updated_at DESC",
+                 FROM repositories WHERE user_id=?1 AND deleted_at IS NULL ORDER BY updated_at DESC",
             )
             .map_err(db_error)?;
-        let projects = projects_statement
-            .query_map([user_id], project_from_row)
+        let repositories = repositories_statement
+            .query_map([user_id], repository_from_row)
             .map_err(db_error)?
             .collect::<Result<Vec<_>, _>>()
             .map_err(db_error)?;
 
         let mut threads_statement = connection
             .prepare(
-                "SELECT id,project_id,title,branch,worktree_path,last_active,pinned,created_at,updated_at \
-                 FROM threads WHERE user_id=?1 AND deleted_at IS NULL ORDER BY last_active DESC",
+                "SELECT id,repository_id,title,branch,worktree_path,last_active,pinned,created_at,updated_at,state,archive_commit,archived_at \
+                 FROM threads WHERE user_id=?1 AND deleted_at IS NULL AND state='active' ORDER BY last_active DESC",
             )
             .map_err(db_error)?;
         let threads = threads_statement
@@ -734,7 +809,7 @@ impl Store {
 
         Ok(WorkspaceStore {
             version: 2,
-            projects,
+            repositories,
             threads,
         })
     }
@@ -806,8 +881,37 @@ impl Store {
         self.soft_delete("conversations", user_id, conversation_id)
     }
 
-    pub fn soft_delete_project(&self, user_id: &str, project_id: &str) -> Result<(), String> {
-        self.soft_delete("projects", user_id, project_id)
+    /// Soft-delete a repository and every workspace/conversation it owns in one
+    /// transaction so a deleted repository cannot reappear through stale threads.
+    pub fn soft_delete_repository(&self, user_id: &str, repository_id: &str) -> Result<(), String> {
+        let now = chrono::Utc::now().timestamp();
+        let mut connection = self
+            .connection
+            .lock()
+            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let transaction = connection.transaction().map_err(db_error)?;
+        let changed = transaction
+            .execute(
+                "UPDATE repositories SET deleted_at=?1,updated_at=?1 WHERE id=?2 AND user_id=?3 AND deleted_at IS NULL",
+                params![now, repository_id, user_id],
+            )
+            .map_err(db_error)?;
+        if changed == 0 {
+            return Err("unknown repositories".into());
+        }
+        transaction
+            .execute(
+                "UPDATE threads SET deleted_at=?1,updated_at=?1 WHERE repository_id=?2 AND user_id=?3 AND deleted_at IS NULL",
+                params![now, repository_id, user_id],
+            )
+            .map_err(db_error)?;
+        transaction
+            .execute(
+                "UPDATE conversations SET deleted_at=?1,updated_at=?1 WHERE user_id=?2 AND deleted_at IS NULL AND thread_id IN (SELECT id FROM threads WHERE repository_id=?3 AND user_id=?2)",
+                params![now, user_id, repository_id],
+            )
+            .map_err(db_error)?;
+        transaction.commit().map_err(db_error)
     }
 
     fn soft_delete(&self, table: &str, user_id: &str, id: &str) -> Result<(), String> {
@@ -913,8 +1017,8 @@ fn event_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredEvent> {
     })
 }
 
-fn project_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Project> {
-    Ok(Project {
+fn repository_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Repository> {
+    Ok(Repository {
         id: row.get(0)?,
         name: row.get(1)?,
         path: row.get(2)?,
@@ -931,7 +1035,7 @@ fn project_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Project> {
 fn thread_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Thread> {
     Ok(Thread {
         id: row.get(0)?,
-        project_id: row.get(1)?,
+        repository_id: row.get(1)?,
         title: row.get(2)?,
         branch: row.get(3)?,
         worktree_path: row.get(4)?,
@@ -939,6 +1043,9 @@ fn thread_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Thread> {
         pinned: row.get(6)?,
         created_at: row.get(7)?,
         updated_at: row.get(8)?,
+        state: row.get(9)?,
+        archive_commit: row.get(10)?,
+        archived_at: row.get(11)?,
     })
 }
 
@@ -957,7 +1064,7 @@ where
         .map_err(|_| {
             crate::reliability::ServiceError::new(
                 "timed_out",
-                "The local project database did not respond in time.",
+                "The local repository database did not respond in time.",
                 true,
             )
         })?
@@ -965,7 +1072,7 @@ where
         .map_err(|_| {
             crate::reliability::ServiceError::new(
                 "unavailable",
-                "The local project database is unavailable.",
+                "The local repository database is unavailable.",
                 true,
             )
         })
@@ -979,7 +1086,7 @@ pub async fn load_workspace(
     let user_id = current_user_id(&auth).map_err(|_| {
         crate::reliability::ServiceError::new(
             "authentication_required",
-            "Sign in to load projects.",
+            "Sign in to load repositories.",
             false,
         )
     })?;
@@ -1022,20 +1129,20 @@ pub async fn load_conversation(
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn delete_project(
+pub async fn delete_repository(
     store: tauri::State<'_, std::sync::Arc<Store>>,
     auth: tauri::State<'_, std::sync::Arc<crate::auth::AuthService>>,
-    project_id: String,
+    repository_id: String,
 ) -> Result<(), crate::reliability::ServiceError> {
     let user_id = current_user_id(&auth).map_err(|_| {
         crate::reliability::ServiceError::new(
             "authentication_required",
-            "Sign in to manage projects.",
+            "Sign in to manage repositories.",
             false,
         )
     })?;
     let store = store.inner().clone();
-    run_store_command(move || store.soft_delete_project(&user_id, &project_id)).await
+    run_store_command(move || store.soft_delete_repository(&user_id, &repository_id)).await
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -1082,10 +1189,10 @@ mod tests {
     fn migrates_and_round_trips_workspace_and_conversation_rows() {
         let store = Store::open_in_memory().unwrap();
         store.upsert_user(&user()).unwrap();
-        let project = Project {
-            id: "project-1".into(),
-            name: "vox".into(),
-            path: "/tmp/vox".into(),
+        let repository = Repository {
+            id: "repository-1".into(),
+            name: "exec".into(),
+            path: "/tmp/exec".into(),
             base_branch: "main".into(),
             origin: "local".into(),
             remote_url: None,
@@ -1096,16 +1203,19 @@ mod tests {
         };
         let thread = Thread {
             id: "thread-1".into(),
-            project_id: project.id.clone(),
+            repository_id: repository.id.clone(),
             title: "First thread".into(),
-            branch: "vox/thread/thread-1".into(),
-            worktree_path: "/tmp/.vox-threads/vox/thread-1".into(),
+            branch: "exec/thread/thread-1".into(),
+            worktree_path: "/tmp/.exec-threads/exec/thread-1".into(),
             last_active: 11,
             pinned: false,
             created_at: 11,
             updated_at: 11,
+            state: "active".into(),
+            archive_commit: None,
+            archived_at: None,
         };
-        store.insert_project("user-1", &project).unwrap();
+        store.insert_repository("user-1", &repository).unwrap();
         store.insert_thread("user-1", &thread).unwrap();
         store
             .insert_conversation(NewConversation {
@@ -1170,7 +1280,7 @@ mod tests {
         }
 
         let workspace = store.load_workspace("user-1").unwrap();
-        assert_eq!(workspace.projects, vec![project]);
+        assert_eq!(workspace.repositories, vec![repository]);
         assert_eq!(workspace.threads, vec![thread]);
         assert_eq!(
             store.message_content("message-1").unwrap().as_deref(),
@@ -1200,18 +1310,98 @@ mod tests {
     }
 
     #[test]
+    fn archived_threads_leave_history_but_not_active_workspace_roots() {
+        let store = Store::open_in_memory().unwrap();
+        store.upsert_user(&user()).unwrap();
+        let repository = Repository {
+            id: "repository-archive".into(),
+            name: "exec".into(),
+            path: "/tmp/exec".into(),
+            base_branch: "main".into(),
+            origin: "local".into(),
+            remote_url: None,
+            color: None,
+            avatar_url: None,
+            created_at: 10,
+            updated_at: 10,
+        };
+        let thread = Thread {
+            id: "wt-11111".into(),
+            repository_id: repository.id.clone(),
+            title: "Archive me".into(),
+            branch: "vox/thread/wt-11111".into(),
+            worktree_path: "/tmp/exec/worktrees/exec/wt-11111".into(),
+            last_active: 11,
+            pinned: false,
+            created_at: 11,
+            updated_at: 11,
+            state: "active".into(),
+            archive_commit: None,
+            archived_at: None,
+        };
+        store.insert_repository("user-1", &repository).unwrap();
+        store.insert_thread("user-1", &thread).unwrap();
+        store
+            .insert_conversation(NewConversation {
+                id: "archive-conversation",
+                thread_id: &thread.id,
+                user_id: "user-1",
+                title: "Archive chat",
+                now: 12,
+            })
+            .unwrap();
+
+        store.mark_thread_archiving("user-1", &thread.id).unwrap();
+        store
+            .finish_thread_archive("user-1", &thread.id, "abc123", 13)
+            .unwrap();
+
+        assert!(store.load_workspace("user-1").unwrap().threads.is_empty());
+        assert_eq!(store.thread("user-1", &thread.id).unwrap(), None);
+        assert_eq!(
+            store
+                .registered_roots("user-1")
+                .unwrap()
+                .into_iter()
+                .filter(|root| root == &thread.worktree_path)
+                .count(),
+            0
+        );
+        assert_eq!(
+            store
+                .list_conversations("user-1", &thread.id)
+                .unwrap()
+                .len(),
+            1
+        );
+
+        let connection = store.connection.lock().unwrap();
+        let persisted: (String, Option<String>, Option<i64>) = connection
+            .query_row(
+                "SELECT state,archive_commit,archived_at FROM threads WHERE id=?1",
+                [&thread.id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            persisted,
+            ("archived".into(), Some("abc123".into()), Some(13))
+        );
+    }
+
+    #[test]
     fn conversation_worktree_lookup_accepts_equivalent_paths() {
         let store = Store::open_in_memory().unwrap();
         store.upsert_user(&user()).unwrap();
-        let root = std::env::temp_dir().join(format!("vox-store-{}", uuid::Uuid::new_v4()));
-        let project_path = root.join("project");
+        let root = std::env::temp_dir().join(format!("exec-store-{}", uuid::Uuid::new_v4()));
+        let repository_path = root.join("repository");
         let worktree_path = root.join("worktree");
         std::fs::create_dir_all(worktree_path.join("nested")).unwrap();
-        std::fs::create_dir_all(&project_path).unwrap();
-        let project = Project {
-            id: "canonical-project".into(),
-            name: "project".into(),
-            path: project_path.to_string_lossy().into_owned(),
+        std::fs::create_dir_all(&repository_path).unwrap();
+        let repository = Repository {
+            id: "canonical-repository".into(),
+            name: "repository".into(),
+            path: repository_path.to_string_lossy().into_owned(),
             base_branch: "main".into(),
             origin: "local".into(),
             remote_url: None,
@@ -1222,16 +1412,19 @@ mod tests {
         };
         let thread = Thread {
             id: "canonical-thread".into(),
-            project_id: project.id.clone(),
+            repository_id: repository.id.clone(),
             title: "Thread".into(),
-            branch: "vox/thread/canonical".into(),
+            branch: "exec/thread/canonical".into(),
             worktree_path: worktree_path.to_string_lossy().into_owned(),
             last_active: 1,
             pinned: false,
             created_at: 1,
             updated_at: 1,
+            state: "active".into(),
+            archive_commit: None,
+            archived_at: None,
         };
-        store.insert_project("user-1", &project).unwrap();
+        store.insert_repository("user-1", &repository).unwrap();
         store.insert_thread("user-1", &thread).unwrap();
 
         let equivalent = worktree_path.join("nested").join("..");
@@ -1255,12 +1448,14 @@ mod tests {
         second_user.id = "user-2".into();
         second_user.email = "other@example.com".into();
         store.upsert_user(&second_user).unwrap();
-        let mut second_project = project.clone();
-        second_project.id = "canonical-project-2".into();
-        store.insert_project("user-2", &second_project).unwrap();
+        let mut second_repository = repository.clone();
+        second_repository.id = "canonical-repository-2".into();
+        store
+            .insert_repository("user-2", &second_repository)
+            .unwrap();
         let mut second_thread = thread.clone();
         second_thread.id = "canonical-thread-2".into();
-        second_thread.project_id = second_project.id;
+        second_thread.repository_id = second_repository.id;
         store.insert_thread("user-2", &second_thread).unwrap();
         assert_eq!(
             store
@@ -1277,7 +1472,7 @@ mod tests {
     }
 
     #[test]
-    fn upgrades_an_existing_v1_database() {
+    fn upgrades_an_existing_project_database_to_repositories_without_losing_rows() {
         let connection = Connection::open_in_memory().unwrap();
         connection
             .execute_batch(
@@ -1291,17 +1486,47 @@ mod tests {
                 [],
             )
             .unwrap();
+        connection
+            .execute(
+                "INSERT INTO users(id,email,updated_at,last_seen_at) VALUES('user-1','dev@example.com',1,1)",
+                [],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO projects(id,user_id,name,origin,created_at,updated_at,path,base_branch) VALUES('repository-1','user-1','exec','local',1,1,'/tmp/exec','main')",
+                [],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO threads(id,project_id,user_id,title,last_active,created_at,updated_at,branch,worktree_path) VALUES('thread-1','repository-1','user-1','Thread',1,1,1,'thread-1','/tmp/thread-1')",
+                [],
+            )
+            .unwrap();
 
         let store = Store::from_connection(connection).unwrap();
-        let version: i64 = store
-            .connection
-            .lock()
-            .unwrap()
+        let connection = store.connection.lock().unwrap();
+        let version: i64 = connection
             .query_row("SELECT MAX(version) FROM schema_migrations", [], |row| {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 2);
+        assert_eq!(version, 4);
+        let persisted: (String, String) = connection
+            .query_row(
+                "SELECT r.name,t.repository_id FROM repositories r JOIN threads t ON t.repository_id=r.id",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(persisted, ("exec".into(), "repository-1".into()));
+        let foreign_key_errors: i64 = connection
+            .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(foreign_key_errors, 0);
     }
 
     #[test]
@@ -1312,6 +1537,10 @@ mod tests {
         second.email = "other@example.com".into();
         store.upsert_user(&user()).unwrap();
         store.upsert_user(&second).unwrap();
-        assert!(store.load_workspace("user-2").unwrap().projects.is_empty());
+        assert!(store
+            .load_workspace("user-2")
+            .unwrap()
+            .repositories
+            .is_empty());
     }
 }

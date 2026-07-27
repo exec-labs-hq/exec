@@ -15,7 +15,7 @@ export type Cue = 'wake' | 'lock' | 'send' | 'error';
 let enabled = true;
 let ctx: AudioContext | null = null; // lazy: don't spin up audio before the first cue
 
-/** Hub "sounds" setting lands here; when off, playCue() is a silent no-op. */
+/** Exec Console "sounds" setting lands here; when off, playCue() is a silent no-op. */
 export function setSoundsEnabled(on: boolean): void {
   enabled = on;
 }

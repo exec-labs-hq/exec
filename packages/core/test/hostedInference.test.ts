@@ -15,14 +15,14 @@ async function listen(handler: Parameters<typeof createServer>[0]) {
 }
 const tokens = {
   async require() {
-    return { token: 'vox-token' };
+    return { token: 'exec-token' };
   },
 };
 
 test('hosted completion maps the neutral request and parses fragmented SSE', async () => {
   let body: any;
   const { server, baseURL } = await listen((req, res) => {
-    assert.equal(req.headers.authorization, 'Bearer vox-token');
+    assert.equal(req.headers.authorization, 'Bearer exec-token');
     const chunks: Buffer[] = [];
     req.on('data', (c) => chunks.push(c));
     req.on('end', () => {
@@ -63,7 +63,7 @@ test('hosted completion maps the neutral request and parses fragmented SSE', asy
   }
 });
 
-test('hosted completion cancellation aborts the Vox API request', async () => {
+test('hosted completion cancellation aborts the Exec API request', async () => {
   let canceled!: () => void;
   const canceledRequest = new Promise<void>((resolve) => (canceled = resolve));
   const { server, baseURL } = await listen((req, res) => {
@@ -153,7 +153,7 @@ test('hosted STT sends auth, start metadata, PCM, and yields transcripts', async
   const wss = new WebSocketServer({ server, path: '/v1/inference/stt' });
   let binary = false;
   wss.on('connection', (socket, request) => {
-    assert.equal(request.headers.authorization, 'Bearer vox-token');
+    assert.equal(request.headers.authorization, 'Bearer exec-token');
     socket.on('message', (raw, isBinary) => {
       if (isBinary) {
         binary = true;
@@ -163,7 +163,7 @@ test('hosted STT sends auth, start metadata, PCM, and yields transcripts', async
       if (event.type === 'start') assert.equal(event.model, 'nova-3');
       if (event.type === 'input_end') {
         socket.send(
-          JSON.stringify({ type: 'transcript', text: 'hello vox', final: true, confidence: 0.9 }),
+          JSON.stringify({ type: 'transcript', text: 'hello exec', final: true, confidence: 0.9 }),
         );
         socket.send(JSON.stringify({ type: 'done' }));
       }
@@ -178,7 +178,7 @@ test('hosted STT sends auth, start metadata, PCM, and yields transcripts', async
     for await (const transcript of client.stt(pcm(), 'deepgram', 'nova-3', 'en'))
       out.push(transcript);
     assert.equal(binary, true);
-    assert.deepEqual(out, [{ text: 'hello vox', isFinal: true, confidence: 0.9 }]);
+    assert.deepEqual(out, [{ text: 'hello exec', isFinal: true, confidence: 0.9 }]);
   } finally {
     wss.close();
     server.close();
@@ -209,7 +209,7 @@ test('hosted TTS first-audio deadline terminates a silent body', async () => {
 
 test('hosted TTS streams binary response bytes', async () => {
   const { server, baseURL } = await listen((req, res) => {
-    assert.equal(req.headers.authorization, 'Bearer vox-token');
+    assert.equal(req.headers.authorization, 'Bearer exec-token');
     res.writeHead(200, { 'content-type': 'audio/L16' });
     res.write(Buffer.from([1, 2]));
     res.end(Buffer.from([3, 4]));

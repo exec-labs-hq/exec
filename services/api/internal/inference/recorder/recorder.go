@@ -11,7 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/vox/api/internal/inference"
+	"github.com/exec/api/internal/inference"
 )
 
 const (

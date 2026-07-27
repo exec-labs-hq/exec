@@ -2,7 +2,7 @@
  * Prompt management for the core package.
  *
  * The canonical prompt contracts live in the repo-root `prompts/` workspace so
- * every Vox surface can share the same role and policy language. This adapter
+ * every Exec surface can share the same role and policy language. This adapter
  * keeps `packages/core` build-safe by centralizing all prompt rendering in one
  * adapter. Prompt wording lives in root `prompts/`; this file owns only typed
  * inputs, template lookup, and placeholder rendering.

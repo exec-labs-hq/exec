@@ -1,5 +1,5 @@
 /**
- * Shared human-approval card used by both Hub and overlay.
+ * Shared human-approval card used by both Exec Console and overlay.
  * It disables both choices before sending the single allowed response.
  */
 import { useState, type JSX } from 'react';

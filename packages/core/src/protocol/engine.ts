@@ -1,12 +1,12 @@
 /**
- * Engine protocol v1 — the TypeScript side of the voxd wire format.
+ * Engine protocol v1 — the TypeScript side of the execd wire format.
  *
- * Mirror of `engine/voxd/src/protocol.rs`; the two files must stay in
+ * Mirror of `engine/execd/src/protocol.rs`; the two files must stay in
  * lockstep and this one is the single source of truth on the TS side.
- * Everything that crosses the voxd child process's stdin/stdout is encoded
+ * Everything that crosses the execd child process's stdin/stdout is encoded
  * or decoded here, and nowhere else. Data flow:
- * `core → encodeControl/encodePlayChunk → voxd stdin` and
- * `voxd stdout → WireFrameDecoder → decodeEngineMessage → core`.
+ * `core → encodeControl/encodePlayChunk → execd stdin` and
+ * `execd stdout → WireFrameDecoder → decodeEngineMessage → core`.
  *
  * Wire format (little-endian): every message is
  * `[u32 len][u8 type][payload]` where `len = 1 + payload length`.

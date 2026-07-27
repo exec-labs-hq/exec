@@ -9,13 +9,13 @@
  * (engine speech_start/turn_end drive capture)
  * are two input policies over the same transitions — not two code paths — and
  * keypress barge-in stays as the universal fallback in both.
- * Data flow: voxd frames/events → preroll ring/capture queue → STT →
+ * Data flow: execd frames/events → preroll ring/capture queue → STT →
  * VoxSession.runTurn; VoxSession speech hooks → TTS chunks → engine.play.
  */
 
 import { AsyncQueue } from '../core/asyncQueue.js';
 import type { NarrationTurn } from '../core/traceLogger.js';
-import type { VoxState } from '../protocol/client.js';
+import type { ExecState } from '../protocol/client.js';
 import { SAMPLE_RATE, type PlayFormat } from '../protocol/engine.js';
 import { EngineFlushedError, type EngineEvent, type EngineInfo } from '../audio/engineClient.js';
 import type { STTConnector } from './stt/STTConnector.js';
@@ -28,7 +28,7 @@ const HANDSFREE_OPEN_SPEECH_TURN_END_MAX_WAIT_MS = 700;
 /**
  * The slice of `EngineClient` the dialogue loop actually drives. Typed as an
  * interface so tests can inject an in-process fake engine — the loop's logic
- * is then testable without a voxd binary or real audio hardware.
+ * is then testable without a execd binary or real audio hardware.
  */
 export interface DialogueEngine {
   /** True if an engine binary was found; false means keyboard-only mode. */
@@ -56,7 +56,7 @@ export interface DialogueSession {
   /** True while a turn is running — gates dispatch and barge-in decisions. */
   readonly busy: boolean;
   /** Publish a UI state (the existing orb/theme vocabulary is preserved). */
-  setState(state: VoxState): void;
+  setState(state: ExecState): void;
   /** Publish an interim STT transcript for the composer line. */
   setPartial(partial: string): void;
   /** Surface a voice-layer failure (STT transport errors and the like). */
@@ -68,7 +68,7 @@ export interface DialogueSession {
   /** Barge-in: epoch++ + kernel abort + speech cancelAll inside the session. */
   interrupt(said?: string): Promise<void>;
   /** Current UI state — read to avoid clobbering an error state. */
-  snapshot(): { state: VoxState };
+  snapshot(): { state: ExecState };
   /** Optional latency report: ms from speak() start to the first TTS byte
    * (time-to-first-audio). The session logs the turn's first value in its
    * trace timings so the 150–300 ms budget is measured, not guessed. */
@@ -113,7 +113,7 @@ export interface DialogueOptions {
   /** Speech sustained this long during working triggers an audio
    * barge-in; shorter bursts (coughs) are ignored. Default 300 ms. */
   bargeInSustainMs?: number;
-  /** While Vox is audibly speaking, candidate user speech must persist this
+  /** While Exec is audibly speaking, candidate user speech must persist this
    * long before automatic interruption is allowed. Default 180 ms. */
   playbackBargeInSustainMs?: number;
   /** Minimum native AEC-cleaned RMS for speech-over-playback to count
@@ -234,7 +234,7 @@ export class DialogueController {
    * the user's first syllables (before the trigger fired) aren't lost. */
   private preroll: Buffer[] = [];
   private prerollBytes = 0;
-  /** Active engine plays — >0 means vox is audibly speaking. */
+  /** Active engine plays — >0 means exec is audibly speaking. */
   private speakingCount = 0;
   /** Unique per engine.play call; the engine tracks plays by this id. */
   private utteranceId = 0;
@@ -295,8 +295,8 @@ export class DialogueController {
   async start(): Promise<void> {
     if (!this.engine.available) {
       this.startupError =
-        'voxd engine binary not found — build it with `make engine` from the repo root ' +
-        '(or set VOX_ENGINE_PATH)';
+        'execd engine binary not found — build it with `make engine` from the repo root ' +
+        '(or set EXEC_ENGINE_PATH)';
       return;
     }
     try {
@@ -355,7 +355,7 @@ export class DialogueController {
 
   /**
    * Legacy tap-to-toggle: first tap opens capture, second finalizes and dispatches.
-   * A tap while vox is working/speaking is a barge-in (which itself opens
+   * A tap while exec is working/speaking is a barge-in (which itself opens
    * capture, so "interrupt and talk" is one gesture).
    */
   onTalkKey(): void {
@@ -399,7 +399,7 @@ export class DialogueController {
   // --- input policy 2: handsfree ------------------------------------------------
 
   /**
-   * Enable handsfree: engine speech_start opens capture while Vox is silent,
+   * Enable handsfree: engine speech_start opens capture while Exec is silent,
    * turn_end finalizes it, and sustained speech can interrupt non-speaking
    * work. While TTS is audible, speech_start is only a candidate: it must
    * persist briefly and pass the Rust engine's native echo metrics before it
@@ -438,7 +438,7 @@ export class DialogueController {
   // --- barge-in (universal) -----------------------------------------------------
 
   /**
-   * Interrupt vox and start listening: flush the engine first (silence is
+   * Interrupt exec and start listening: flush the engine first (silence is
    * the latency-critical part, budget <150 ms), then abort the session's
    * turn/speech, then open capture seeded with the preroll ring so speech
    * that triggered the barge-in lands in the new turn.
@@ -562,7 +562,7 @@ export class DialogueController {
       return;
     }
     if (this.orch.busy) {
-      // Vox is working but not audible: require sustained speech before interrupting.
+      // Exec is working but not audible: require sustained speech before interrupting.
       this.armBargeIn();
       return;
     }
@@ -575,7 +575,7 @@ export class DialogueController {
     if (this.bargeTimer !== null) return;
     this.bargeTimer = setTimeout(() => {
       this.bargeTimer = null;
-      // Re-check: vox may have finished while we waited for the sustain.
+      // Re-check: exec may have finished while we waited for the sustain.
       if (this.orch.busy || this.speakingCount > 0) this.bargeIn();
       else if (!this.capturing) this.openCapture(true);
     }, this.bargeInSustainMs);
@@ -710,7 +710,7 @@ export class DialogueController {
 
   private handleFrame(pcm: Buffer): void {
     if (this.playbackBarge !== null) this.pushPlaybackBargeFrame(pcm);
-    // Do not seed future hands-free captures with frames recorded while Vox
+    // Do not seed future hands-free captures with frames recorded while Exec
     // is audibly speaking. Those frames are the highest-risk source of
     // residual TTS echo and should never be replayed into STT as "lead-in".
     if (this.speakingCount === 0) this.pushPreroll(pcm);

@@ -1,6 +1,6 @@
 /**
  * Design-system drift guard for the desktop UI.
- * It enforces one Vox visual-value source, one global import per window, and an
+ * It enforces one Exec visual-value source, one global import per window, and an
  * explicit allowlist for content/art colors that are intentionally not tokens.
  * Run through `npm run design:check`; it reads source only and changes nothing.
  */
@@ -51,7 +51,7 @@ for (const match of canonicalSource.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) {
   if (value.includes(`var(${name})`)) fail(`self-referencing token in index.css: ${name}`);
 }
 
-for (const windowName of ['hub', 'overlay', 'toast', 'onboarding']) {
+for (const windowName of ['console', 'overlay', 'toast', 'onboarding']) {
   const entry = join(uiRoot, windowName, 'main.tsx');
   const source = readFileSync(entry, 'utf8');
   const imports = source.match(/import ['"]\.\.\/styles\/index\.css['"];?/g) ?? [];
@@ -68,11 +68,11 @@ const literalAllowlist = new Set([
   'ui/styles/index.css',
   'ui/dev/dev.css',
   'ui/shared/dev-harness.ts',
-  'ui/hub/hub-dev-harness.ts',
+  'ui/console/console-dev-harness.ts',
   'ui/onboarding/onboarding-dev-harness.ts',
   'ui/onboarding/steps/AuthHero.tsx',
-  'ui/hub/RightPanel.tsx',
-  'ui/hub/workspace-model.ts',
+  'ui/console/RightPanel.tsx',
+  'ui/console/workspace-model.ts',
   'ui/shared/cluster/Aura.tsx',
 ]);
 const visualLiteralPattern = /#[\da-fA-F]{3,8}\b|rgba?\s*\(/;
@@ -101,5 +101,5 @@ if (failures.length > 0) {
   failures.forEach((message) => console.error(`  - ${message}`));
   process.exitCode = 1;
 } else {
-  console.log('Design-system check passed: index.css is the single Vox visual-value source.');
+  console.log('Design-system check passed: index.css is the single Exec visual-value source.');
 }

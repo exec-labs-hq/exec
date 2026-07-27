@@ -25,7 +25,7 @@ pub const SCAFFOLD: OperationPolicy = OperationPolicy {
     cleanup_timeout: Duration::from_secs(5),
 };
 
-pub const REGISTER_PROJECT: OperationPolicy = OperationPolicy {
+pub const REGISTER_REPOSITORY: OperationPolicy = OperationPolicy {
     inactivity_timeout: Duration::from_secs(60),
     hard_timeout: Duration::from_secs(5 * 60),
     cancel_grace: Duration::from_secs(2),

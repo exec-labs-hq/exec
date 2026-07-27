@@ -1,4 +1,4 @@
-# Vox monorepo command surface.
+# Exec monorepo command surface.
 #
 # The repo root is not an npm package. JS dependencies live beside the package
 # that declares them:
@@ -16,14 +16,14 @@ MEMORY := $(ROOT)/packages/memory
 API := $(ROOT)/services/api
 COMPOSE_ENV_FILE := $(ROOT)/.env
 DOCKER_COMPOSE_ENV := $(if $(wildcard $(COMPOSE_ENV_FILE)),--env-file $(COMPOSE_ENV_FILE),)
-SQLITE_DB ?= $(HOME)/Library/Application Support/com.vox.app/vox.db
-SQLITE_SNAPSHOT ?= /tmp/vox-snapshot.db
+SQLITE_DB ?= $(HOME)/Library/Application Support/com.exec.app/exec.db
+SQLITE_SNAPSHOT ?= /tmp/exec-snapshot.db
 
 export PATH := $(HOME)/.cargo/bin:$(PATH)
 MACOS_CLANG_RUNTIME := $(shell if [ "$$(uname -s)" = "Darwin" ] && command -v xcrun >/dev/null 2>&1; then clang_bin="$$(xcrun --find clang 2>/dev/null)"; if [ -n "$$clang_bin" ]; then clang_usr="$$(dirname "$$(dirname "$$clang_bin")")"; find "$$clang_usr/lib/clang" -path '*/lib/darwin/libclang_rt.osx.a' -print 2>/dev/null | sort | tail -n 1 | xargs dirname 2>/dev/null; fi; fi)
 export LIBRARY_PATH := $(if $(MACOS_CLANG_RUNTIME),$(MACOS_CLANG_RUNTIME)$(if $(LIBRARY_PATH),:$(LIBRARY_PATH)),$(LIBRARY_PATH))
 
-.PHONY: help install dev run api migrate migrate-status env-check design ui vox doctor demo sidecar-smoke \
+.PHONY: help install dev run api migrate migrate-status env-check design ui exec doctor demo sidecar-smoke \
         sqlite-db sqlite-db-path sqlite-db-snapshot sqlite-db-check \
         infra infra-check stop \
         engine engine-prereqs engine-test memory-engine memory-engine-test \
@@ -31,7 +31,7 @@ export LIBRARY_PATH := $(if $(MACOS_CLANG_RUNTIME),$(MACOS_CLANG_RUNTIME)$(if $(
         verify reliability-check reliability-faults gates gates-rust gates-ts gates-go clean perms reset-onboarding
 
 help:
-	@echo "Vox — root make targets:"
+	@echo "Exec — root make targets:"
 	@echo ""
 	@echo "  make install       Install package-local JS deps for core and desktop."
 	@echo "  make infra         Start local pgvector Postgres for API/dev work."
@@ -43,15 +43,15 @@ help:
 	@echo "  make migrate-status  Show applied/pending API migrations."
 	@echo "  make sqlite-db-path Print the local desktop SQLite DB path."
 	@echo "  make sqlite-db      Open the local desktop SQLite DB read-only."
-	@echo "  make sqlite-db-snapshot  Copy SQLite DB to /tmp/vox-snapshot.db for DBeaver."
+	@echo "  make sqlite-db-snapshot  Copy SQLite DB to /tmp/exec-snapshot.db for DBeaver."
 	@echo "  make design        Browser design studio: pill + hub, no Rust/sidecar."
 	@echo "  make ui            Browser overlay-only harness."
-	@echo "  make vox           Run the terminal Vox CLI."
+	@echo "  make exec           Run the terminal Exec CLI."
 	@echo "  make doctor        Check keys, engine, devices, models, and Node."
 	@echo "  make demo          Run synthetic CLI demo."
-	@echo "  make engine        Check native tools, then build voxd release binary."
-	@echo "  make memory-engine       Build voxm (local memory engine) release binary."
-	@echo "  make memory-engine-test  Run voxm's Rust unit + protocol-smoke tests."
+	@echo "  make engine        Check native tools, then build execd release binary."
+	@echo "  make memory-engine       Build execm (local memory engine) release binary."
+	@echo "  make memory-engine-test  Run execm's Rust unit + protocol-smoke tests."
 	@echo "  make typecheck     Type-check core and desktop."
 	@echo "  make protocol      Regenerate the TS/Rust sidecar protocol contract."
 	@echo "  make test          Run core TS tests."
@@ -102,7 +102,7 @@ infra-check:
 stop:
 	@if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then \
 		cd $(API) && docker compose $(DOCKER_COMPOSE_ENV) down --remove-orphans --rmi local; \
-		docker image rm vox-api:local >/dev/null 2>&1 || true; \
+		docker image rm exec-api:local >/dev/null 2>&1 || true; \
 	else \
 		echo "Docker is not running; nothing to stop."; \
 	fi
@@ -156,8 +156,8 @@ design:
 ui:
 	npm --prefix $(DESKTOP) run ui
 
-vox:
-	npm --prefix $(CORE) run vox
+exec:
+	npm --prefix $(CORE) run exec
 
 doctor:
 	cd $(CORE) && npx tsx src/index.tsx doctor
@@ -255,4 +255,4 @@ perms:
 	open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
 
 reset-onboarding:
-	rm -f "$(HOME)/Library/Application Support/com.vox.app/onboarded"
+	rm -f "$(HOME)/Library/Application Support/com.exec.app/onboarded"

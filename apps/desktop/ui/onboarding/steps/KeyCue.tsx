@@ -60,7 +60,7 @@ export function KeyCue({
   );
 }
 
-/** The two gestures Vox teaches, spelled once so both tutorials and any future
+/** The two gestures Exec teaches, spelled once so both tutorials and any future
  * cheat-sheet read from the same source. */
 export const PTT_COMBO: Cap[] = [{ symbol: '⌥', label: 'right Option', key: 'right_option' }];
 export const HANDSFREE_COMBO: Cap[] = [

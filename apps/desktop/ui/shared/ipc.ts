@@ -2,7 +2,7 @@
  * Typed helpers over the Tauri bridge — the only place windows touch @tauri-apps/api.
  * Why: keeps `any` out of the protocol seam; every listener and command call is
  * checked against events.ts, so contract drift fails at compile time.
- * How it fits: React components/roots (ui/{overlay,hub,toast,onboarding}/*.tsx)
+ * How it fits: React components/roots (ui/{overlay,console,toast,onboarding}/*.tsx)
  * → the ui/shared/react hooks (useCoreEvent/useAppState/usePerms) → these
  * wrappers → tauri invoke/listen → Rust core. Only the hooks layer calls
  * `on()`; components call the command wrappers directly.
@@ -11,8 +11,14 @@ import { invoke } from '@tauri-apps/api/core';
 import { emit, listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { devLastState, devOn } from './dev-bus.js';
-import type { ChangeEntry, FileChunk, FileContents, FileMetadata, FileNode, FileSearchPage, Project, Thread, Workspace } from '../hub/workspace-model.js';
+import type { ChangeEntry, FileChunk, FileContents, FileMetadata, FileNode, FileSearchPage, Repository, Thread, Workspace } from '../console/workspace-model.js';
 import type { OperationSnapshot } from './operations.js';
+import {
+  gitFileAtBaseArgs,
+  gitFileAtHeadArgs,
+  gitReviewStatusArgs,
+  gitStatusArgs,
+} from './ipc-contracts.js';
 import { callFinite, FINITE_COMMAND_TIMEOUT_MS } from './finite-call.js';
 import {
   EVENTS,
@@ -117,13 +123,13 @@ export function on<E extends keyof EventPayloadMap>(
 // --- emitting (window → core, event not command) ------------------------------
 
 /**
- * hub:ready ack — the one event a window *emits* (everything else it only
- * hears). Flow F's zero-audio-gap rule (report §9): the core shows the hub
+ * console:ready ack — the one event a window *emits* (everything else it only
+ * hears). Flow F's zero-audio-gap rule (report §9): the core shows the console
  * first and collapses the pill ONLY after this ack, so at no frame is neither
  * face visible mid-session. Payload is EmptyPayload — the name is the message.
  */
-export const emitHubReady = (): Promise<void> =>
-  MOCK ? mockCmd('emitHubReady') : emit(EVENTS.hubReady, {});
+export const emitConsoleReady = (): Promise<void> =>
+  MOCK ? mockCmd('emitConsoleReady') : emit(EVENTS.consoleReady, {});
 
 // --- native authentication ----------------------------------------------------
 
@@ -145,6 +151,11 @@ const MOCK_AUTH: AuthView = {
 };
 export const getAuthState = (): Promise<AuthView> =>
   MOCK ? Promise.resolve(MOCK_AUTH) : invokeFinite<AuthView>('get_auth_state');
+/** A user-selected retry of OS credential access. This intentionally has no
+ * watchdog because macOS may wait for the user to enter their Keychain password
+ * and choose Allow or Deny. The command returns the authoritative safe view. */
+export const retryKeychainAccess = (): Promise<AuthView> =>
+  MOCK ? Promise.resolve(MOCK_AUTH) : invoke<AuthView>('retry_keychain_access');
 /** Interactive OAuth: deliberately NOT watchdogged — it waits on a human in a
  *  browser. The auth state machine owns its own expiry. */
 export const startGoogleAuth = (): Promise<void> =>
@@ -176,21 +187,36 @@ export const quitExec = (): Promise<void> =>
 export const restartCoreService = (): Promise<void> =>
   MOCK ? mockCmd('restart_core_service') : invokeFinite('restart_core_service');
 
-// --- persisted project/thread workspaces --------------------------------------
+// --- persisted repository/thread workspaces --------------------------------------
 
 let mockWorkspace: Workspace | undefined;
 const getMockWorkspace = async (): Promise<Workspace> => {
   if (!mockWorkspace) {
-    const { SAMPLE_WORKSPACE } = await import('../hub/workspace-model.js');
+    const { SAMPLE_WORKSPACE } = await import('../console/workspace-model.js');
     mockWorkspace = structuredClone(SAMPLE_WORKSPACE);
   }
   return mockWorkspace;
 };
 
 /** Hydrates the rail from Rust-owned SQLite. For example, a native restart
- * returns the same project paths and thread worktree pointers as the last run. */
+ * returns the same repository paths and thread worktree pointers as the last run. */
 export const loadWorkspace = (): Promise<Workspace> =>
-  MOCK ? getMockWorkspace() : invokeFinite<Workspace>('load_workspace');
+  MOCK
+    ? getMockWorkspace().then((workspace) => ({
+        ...workspace,
+        threads: workspace.threads.filter((thread) => thread.state === 'active'),
+      }))
+    : invokeFinite<Workspace>('load_workspace');
+
+export interface RepositoryDefaults {
+  repositoriesRoot: string;
+}
+
+/** The Rust host resolves this path so the WebView never guesses a platform home directory. */
+export const getRepositoryDefaults = (): Promise<RepositoryDefaults> =>
+  MOCK
+    ? Promise.resolve({ repositoriesRoot: '/mock/exec/repositories' })
+    : invokeFinite<RepositoryDefaults>('get_repository_defaults');
 
 export const listConversations = (threadId: string): Promise<ConversationSummary[]> =>
   MOCK ? Promise.resolve([]) : invokeFinite('list_conversations', { thread_id: threadId });
@@ -198,8 +224,8 @@ export const listConversations = (threadId: string): Promise<ConversationSummary
 export const loadConversation = (conversationId: string): Promise<ConversationHistory | null> =>
   MOCK ? Promise.resolve(null) : invokeFinite('load_conversation', { conversation_id: conversationId });
 
-export const deleteProject = (projectId: string): Promise<void> =>
-  MOCK ? Promise.resolve() : invokeFinite('delete_project', { project_id: projectId });
+export const deleteRepository = (repositoryId: string): Promise<void> =>
+  MOCK ? Promise.resolve() : invokeFinite('delete_repository', { repository_id: repositoryId });
 
 export const deleteConversation = (conversationId: string): Promise<void> =>
   MOCK ? Promise.resolve() : invokeFinite('delete_conversation', { conversation_id: conversationId });
@@ -208,71 +234,89 @@ export const pickFolder = (title?: string): Promise<string | null> =>
   // Interactive native dialog: no wall-clock deadline, because the user may take
   // arbitrarily long to choose. The host settles the promise on both selection
   // and cancellation, which is what prevents the original hang.
-  MOCK ? Promise.resolve('/mock/projects') : invoke<string | null>('pick_folder', { title });
+  MOCK ? Promise.resolve('/mock/repositories') : invoke<string | null>('pick_folder', { title });
 
 export const readDirectory = async (path: string): Promise<FileNode[]> => {
   if (!MOCK) return invokeFinite<FileNode[]>('read_dir', { path });
-  const { SAMPLE_FILES } = await import('../hub/workspace-model.js');
+  const { SAMPLE_FILES } = await import('../console/workspace-model.js');
   return structuredClone(SAMPLE_FILES);
 };
 
-const registerMockProject = async (path: string): Promise<Project> => {
+const registerMockRepository = async (path: string): Promise<Repository> => {
   const workspace = await getMockWorkspace();
-  const existing = workspace.projects.find((project) => project.path === path);
+  const existing = workspace.repositories.find((repository) => repository.path === path);
   if (existing) return existing;
   const now = Date.now();
-  const project: Project = {
-    id: crypto.randomUUID(), name: path.split('/').filter(Boolean).at(-1) ?? 'Project', path,
+  const repository: Repository = {
+    id: crypto.randomUUID(), name: path.split('/').filter(Boolean).at(-1) ?? 'Repository', path,
     baseBranch: 'main', origin: 'local', color: 'var(--color-act)', createdAt: now, updatedAt: now,
   };
-  workspace.projects.unshift(project);
-  return project;
+  workspace.repositories.unshift(repository);
+  return repository;
 };
 
-export const startClone = (url: string, location: string): Promise<OperationSnapshot<Project>> =>
+export const startClone = (url: string, location: string): Promise<OperationSnapshot<Repository>> =>
   MOCK
-    ? registerMockProject(`${location}/${url.replace(/\/$/, '').split('/').at(-1)?.replace(/\.git$/, '') ?? 'repo'}`).then((project) => ({
+    ? registerMockRepository(`${location}/${url.replace(/\/$/, '').split('/').at(-1)?.replace(/\.git$/, '') ?? 'repo'}`).then((repository) => ({
         id: crypto.randomUUID(), kind: 'clone_repository', state: 'succeeded', phase: 'complete',
-        message: 'Repository cloned.', startedAtMs: Date.now(), lastProgressAtMs: Date.now(), result: project,
+        message: 'Repository cloned.', startedAtMs: Date.now(), lastProgressAtMs: Date.now(), result: repository,
       }))
-    : invokeFinite<OperationSnapshot<Project>>('start_clone', { url, location });
+    : invokeFinite<OperationSnapshot<Repository>>('start_clone', { url, location });
 
 export type ScaffoldTemplate = 'empty' | 'nextjs' | 'fastapi';
+export interface ScaffoldRequirements {
+  nodeAvailable: boolean;
+  pythonAvailable: boolean;
+  installer: 'homebrew' | 'winget' | null;
+}
+export const checkScaffoldRequirements = (template: ScaffoldTemplate): Promise<ScaffoldRequirements> =>
+  MOCK
+    ? Promise.resolve({ nodeAvailable: true, pythonAvailable: true, installer: 'homebrew' })
+    : invokeFinite<ScaffoldRequirements>('check_scaffold_requirements', { template });
+
+export const startInstallScaffoldRequirement = (
+  requirement: 'node' | 'python',
+  installer: 'homebrew' | 'winget',
+): Promise<OperationSnapshot> =>
+  MOCK
+    ? Promise.resolve({ id: crypto.randomUUID(), kind: 'install_runtime', state: 'succeeded', phase: 'complete', message: 'Installation complete.', startedAtMs: Date.now(), lastProgressAtMs: Date.now() })
+    : invokeFinite<OperationSnapshot>('start_install_scaffold_requirement', { requirement, installer });
+
 export const startScaffold = (
   name: string,
   parent: string,
   template: ScaffoldTemplate,
-): Promise<OperationSnapshot<Project>> =>
+): Promise<OperationSnapshot<Repository>> =>
   MOCK
-    ? registerMockProject(`${parent}/${name}`).then((project) => ({
-        id: crypto.randomUUID(), kind: 'scaffold_project', state: 'succeeded', phase: 'complete',
-        message: 'Project created.', startedAtMs: Date.now(), lastProgressAtMs: Date.now(), result: project,
+    ? registerMockRepository(`${parent}/${name}`).then((repository) => ({
+        id: crypto.randomUUID(), kind: 'scaffold_repository', state: 'succeeded', phase: 'complete',
+        message: 'Repository created.', startedAtMs: Date.now(), lastProgressAtMs: Date.now(), result: repository,
       }))
-    : invokeFinite<OperationSnapshot<Project>>('start_scaffold', { name, parent, template });
+    : invokeFinite<OperationSnapshot<Repository>>('start_scaffold', { name, parent, template });
 
-export const startRegisterProject = (path: string): Promise<OperationSnapshot<Project>> =>
+export const startRegisterRepository = (path: string): Promise<OperationSnapshot<Repository>> =>
   MOCK
-    ? registerMockProject(path).then((project) => ({
-        id: crypto.randomUUID(), kind: 'register_project', state: 'succeeded', phase: 'complete',
-        message: 'Project opened.', startedAtMs: Date.now(), lastProgressAtMs: Date.now(), result: project,
+    ? registerMockRepository(path).then((repository) => ({
+        id: crypto.randomUUID(), kind: 'register_repository', state: 'succeeded', phase: 'complete',
+        message: 'Repository opened.', startedAtMs: Date.now(), lastProgressAtMs: Date.now(), result: repository,
       }))
-    : invokeFinite<OperationSnapshot<Project>>('start_register_project', { path });
+    : invokeFinite<OperationSnapshot<Repository>>('start_register_repository', { path });
 
-export const startCreateThreadWorktree = (projectId: string, title: string): Promise<OperationSnapshot<Thread>> =>
+export const startCreateThreadWorktree = (repositoryId: string, title: string): Promise<OperationSnapshot<Thread>> =>
   MOCK
-    ? createMockThreadWorktree(projectId, title).then((thread) => ({
+    ? createMockThreadWorktree(repositoryId, title).then((thread) => ({
         id: crypto.randomUUID(), kind: 'create_worktree', state: 'succeeded', phase: 'complete',
         message: 'Thread workspace created.', startedAtMs: Date.now(), lastProgressAtMs: Date.now(), result: thread,
       }))
-    : invokeFinite<OperationSnapshot<Thread>>('start_create_worktree', { project_id: projectId, title });
+    : invokeFinite<OperationSnapshot<Thread>>('start_create_worktree', { repository_id: repositoryId, title });
 
-export const startRemoveThreadWorktree = (threadId: string): Promise<OperationSnapshot<{ threadId: string }>> =>
+export const startArchiveThreadWorktree = (threadId: string): Promise<OperationSnapshot<{ threadId: string }>> =>
   MOCK
-    ? removeMockThreadWorktree(threadId).then(() => ({
-        id: crypto.randomUUID(), kind: 'remove_worktree', state: 'succeeded', phase: 'complete',
-        message: 'Thread workspace removed.', startedAtMs: Date.now(), lastProgressAtMs: Date.now(), result: { threadId },
+    ? archiveMockThreadWorktree(threadId).then(() => ({
+        id: crypto.randomUUID(), kind: 'archive_worktree', state: 'succeeded', phase: 'complete',
+        message: 'Thread workspace archived.', startedAtMs: Date.now(), lastProgressAtMs: Date.now(), result: { threadId },
       }))
-    : invokeFinite<OperationSnapshot<{ threadId: string }>>('start_remove_worktree', { thread_id: threadId });
+    : invokeFinite<OperationSnapshot<{ threadId: string }>>('start_archive_worktree', { thread_id: threadId });
 
 export const cancelOperation = (operationId: string): Promise<OperationSnapshot> =>
   MOCK ? Promise.resolve({ id: operationId, kind: 'clone_repository', state: 'cancelled', phase: 'cancelled', message: 'Cancelled.', startedAtMs: Date.now(), lastProgressAtMs: Date.now() }) : invokeFinite('cancel_operation', { operation_id: operationId });
@@ -317,36 +361,51 @@ export async function waitForOperation<T>(
   });
 }
 
-const createMockThreadWorktree = async (projectId: string, title: string): Promise<Thread> => {
+const createMockThreadWorktree = async (repositoryId: string, title: string): Promise<Thread> => {
   const workspace = await getMockWorkspace();
-  const project = workspace.projects.find((item) => item.id === projectId);
-  if (!project) throw new Error('unknown project');
-  const id = crypto.randomUUID();
+  const repository = workspace.repositories.find((item) => item.id === repositoryId);
+  if (!repository) throw new Error('unknown repository');
+  const existingIds = new Set(workspace.threads.map((t) => t.id));
+  const alphabet = '0123456789abcdefghijklmnopqrstuvwxyz';
+  let id: string;
+  do {
+    const slug = Array.from({ length: 5 }, () => alphabet[Math.floor(Math.random() * 36)]).join('');
+    id = `wt-${slug}`;
+  } while (existingIds.has(id));
   const now = Date.now();
   const thread: Thread = {
-    id, projectId, title: title.trim() || 'Untitled', branch: `vox/thread/${id}`,
-    worktreePath: `/mock/.vox-threads/${projectId}/${id}`, lastActive: now,
+    id, repositoryId, title: title.trim() || 'Untitled', branch: id,
+    worktreePath: `/mock/.exec-threads/${repositoryId}/${id}`,
+    state: 'active',
+    archiveCommit: null,
+    archivedAt: null,
+    lastActive: now,
     pinned: false, createdAt: now, updatedAt: now,
   };
   workspace.threads.unshift(thread);
   return thread;
 };
 
-const removeMockThreadWorktree = async (threadId: string): Promise<void> => {
+const archiveMockThreadWorktree = async (threadId: string): Promise<void> => {
   const workspace = await getMockWorkspace();
-  workspace.threads = workspace.threads.filter((thread) => thread.id !== threadId);
+  const now = Date.now();
+  workspace.threads = workspace.threads.map((thread) =>
+    thread.id === threadId
+      ? { ...thread, state: 'archived', archiveCommit: 'mock-archive', archivedAt: now, updatedAt: now }
+      : thread,
+  );
 };
 
 export const getFileMetadata = async (path: string): Promise<FileMetadata> => {
   if (!MOCK) return invokeFinite<FileMetadata>('get_file_metadata', { path });
-  const { SAMPLE_FILES } = await import('../hub/workspace-model.js');
+  const { SAMPLE_FILES } = await import('../console/workspace-model.js');
   const file = SAMPLE_FILES.find((item) => item.path === path);
   return { path, name: file?.name ?? 'File', size: file?.content?.length ?? 0, modifiedAt: Date.now(), language: file?.badge === 'ts' ? 'typescript' : 'plaintext', contentKind: 'text', mode: 'editable' };
 };
 
 export const readWorkspaceFile = async (path: string): Promise<FileContents> => {
   if (!MOCK) return invokeFinite<FileContents>('read_file', { path });
-  const { SAMPLE_FILES } = await import('../hub/workspace-model.js');
+  const { SAMPLE_FILES } = await import('../console/workspace-model.js');
   const file = SAMPLE_FILES.find((item) => item.path === path);
   return { content: file?.content ?? '', language: file?.badge === 'ts' ? 'typescript' : 'plaintext', readOnly: false };
 };
@@ -369,22 +428,22 @@ export const openWorkspacePathExternal = (path: string): Promise<void> =>
 export const getGitStatus = (worktreePath: string): Promise<ChangeEntry[]> =>
   MOCK
     ? Promise.resolve([{ path: 'constants.ts', status: 'M', additions: 1, deletions: 1 }])
-    : invokeFinite<ChangeEntry[]>('git_status', { worktreePath });
+    : invokeFinite<ChangeEntry[]>('git_status', gitStatusArgs(worktreePath));
 
 export const getGitFileAtHead = (worktreePath: string, relPath: string): Promise<string | null> =>
   MOCK
     ? Promise.resolve("export const APP_NAME = 'Old Exec';\n")
-    : invokeFinite<string | null>('git_file_head', { worktreePath, relPath });
+    : invokeFinite<string | null>('git_file_head', gitFileAtHeadArgs(worktreePath, relPath));
 
 export const getGitReviewStatus = (worktreePath: string, baseBranch: string): Promise<ChangeEntry[]> =>
-  MOCK ? getGitStatus(worktreePath) : invokeFinite<ChangeEntry[]>('git_review_status', { worktreePath, baseBranch });
+  MOCK ? getGitStatus(worktreePath) : invokeFinite<ChangeEntry[]>('git_review_status', gitReviewStatusArgs(worktreePath, baseBranch));
 
 export const getGitFileAtBase = (
   worktreePath: string,
   baseBranch: string,
   relPath: string,
 ): Promise<string | null> =>
-  MOCK ? getGitFileAtHead(worktreePath, relPath) : invokeFinite<string | null>('git_file_base', { worktreePath, baseBranch, relPath });
+  MOCK ? getGitFileAtHead(worktreePath, relPath) : invokeFinite<string | null>('git_file_base', gitFileAtBaseArgs(worktreePath, baseBranch, relPath));
 
 // --- commands (window → core) ------------------------------------------------
 // One camelCase function per snake_case Rust command. Argument keys are also
@@ -430,22 +489,22 @@ export const snooze = (mins: number): Promise<void> =>
   MOCK ? mockCmd('snooze', { mins }) : invokeFinite('snooze', { mins });
 
 /**
- * Open the Hub window on a route — one of the hub's own route keys ('live' |
+ * Open the Exec Console window on a route — one of the console's own route keys ('live' |
  * 'skills' | 'voice' | 'perms' | 'settings' | 'profile' | 'session:<id>',
- * see ui/hub/main.tsx `navigate`). Core relays the route back to the hub
- * webview as a `hub:navigate` event.
+ * see ui/console/main.tsx `navigate`). Core relays the route back to the console
+ * webview as a `console:navigate` event.
  */
-export const openHub = (page: string): Promise<void> =>
-  MOCK ? mockCmd('open_hub', { page }) : invokeFinite('open_hub', { page });
+export const openExecConsole = (page: string): Promise<void> =>
+  MOCK ? mockCmd('open_exec_console', { page }) : invokeFinite('open_exec_console', { page });
 
-/** Open the Hub on a session route. Voice pill visibility is independent. */
+/** Open the Exec Console on a session route. Voice pill visibility is independent. */
 export const expandSession = (sessionId: string): Promise<void> =>
   MOCK
     ? mockCmd('expand_session', { session_id: sessionId })
     : invokeFinite('expand_session', { session_id: sessionId });
 
-/** Reverse Flow F: hide the hub, bring back the resting pill (hub sidebar
- *  button; the hub's native ✕ takes the same path core-side). */
+/** Reverse Flow F: hide the console, bring back the resting pill (console sidebar
+ *  button; the console's native ✕ takes the same path core-side). */
 export const collapseToPill = (): Promise<void> =>
   MOCK ? mockCmd('collapse_to_pill') : invokeFinite('collapse_to_pill');
 
@@ -464,7 +523,7 @@ export const closeCoreSession = (sessionId: string): Promise<void> =>
 /** Discard active capture and silence TTS without cancelling an agent turn. */
 export const releaseCoreVoice = (): Promise<void> => invokeSidecar('release_core_voice');
 
-/** Type into a chat-tab session from the Hub. */
+/** Type into a chat-tab session from the Exec Console. */
 export const sendText = (sessionId: string, text: string): Promise<void> =>
   invokeSidecar('send_text', { session_id: sessionId, text });
 
@@ -528,7 +587,7 @@ export const getState = (): Promise<InitialState> =>
  * Hide the window this code runs in. Used by onboarding's "Finish setup":
  * the core only hides the wizard on its native ✕ (main.rs CloseRequested),
  * so a flow that ends INSIDE the page must dismiss its own window or it
- * stays open behind the hub. Allowed by capabilities/default.json
+ * stays open behind the console. Allowed by capabilities/default.json
  * (core:window:allow-hide).
  */
 export const hideCurrentWindow = (): Promise<void> =>
@@ -549,9 +608,62 @@ export const isWindowFullscreen = (): Promise<boolean> =>
 export const onWindowResized = (handler: () => void): Promise<UnlistenFn> =>
   MOCK ? Promise.resolve(() => {}) : getCurrentWindow().onResized(() => handler());
 
-// --- memory hub commands (feature spec T14 / T15) -------------------------------
+// --- PTY terminal commands -------------------------------------------------------
 
-/** Ask voxm to search memory. Results arrive as a `memory:result` event. */
+/**
+ * Spawn a new interactive shell at `cwd` in a PTY sized to `cols` × `rows`.
+ * Returns a numeric PTY id.  The shell immediately starts streaming output as
+ * `pty-data-{id}` Tauri events (base64-encoded byte chunks).  Call
+ * `onPtyData` to subscribe and `ptyClose` to clean up when the terminal
+ * component unmounts.
+ */
+/** Rust derives cwd from the authenticated thread record. The WebView never supplies a terminal path. */
+export const ptyCreate = (id: string, threadId: string, cols: number, rows: number): Promise<void> =>
+  MOCK ? Promise.resolve() : invokeFinite('pty_create', { id, thread_id: threadId, cols, rows });
+
+/** Send raw input (keystrokes, paste, control sequences) to a PTY. */
+export const ptyWrite = (id: string, data: string): Promise<void> =>
+  MOCK ? Promise.resolve() : invokeFinite('pty_write', { id, data });
+
+/** Notify a PTY of a terminal resize so the shell reflows its output. */
+export const ptyResize = (id: string, cols: number, rows: number): Promise<void> =>
+  MOCK ? Promise.resolve() : invokeFinite('pty_resize', { id, cols, rows });
+
+/** Kill the shell and release all PTY resources. */
+export const ptyClose = (id: string): Promise<void> =>
+  MOCK ? Promise.resolve() : invokeFinite('pty_close', { id });
+
+/**
+ * Listen for raw output from a PTY.  The payload is a base64 string; decode
+ * it to a Uint8Array before passing to xterm:
+ *   `Uint8Array.from(atob(payload), c => c.charCodeAt(0))`
+ * Returns an unlisten function — call it on teardown.
+ */
+export const onPtyData = (
+  id: string,
+  handler: (base64Chunk: string) => void,
+): Promise<UnlistenFn> =>
+  MOCK
+    ? Promise.resolve(() => {})
+    : listen<string>(`pty-data-${id}`, (e) => handler(e.payload));
+
+export interface PtyExitPayload {
+  id: string;
+  reason: string;
+}
+
+/** Listen for PTY process exit/EOF. */
+export const onPtyExit = (
+  id: string,
+  handler: (payload: PtyExitPayload) => void,
+): Promise<UnlistenFn> =>
+  MOCK
+    ? Promise.resolve(() => {})
+    : listen<PtyExitPayload>(`pty-exit-${id}`, (e) => handler(e.payload));
+
+// --- memory console commands (feature spec T14 / T15) -------------------------------
+
+/** Ask execm to search memory. Results arrive as a `memory:result` event. */
 export const memorySearch = (query: string, kind?: string): Promise<void> =>
   invokeSidecar('memory_search', { query, kind });
 
@@ -582,5 +694,5 @@ export const memoryPin = (id: string, pinned: boolean): Promise<void> =>
 export const memoryForget = (id: string): Promise<void> =>
   invokeSidecar('memory_forget', { id });
 
-/** Request voxm resource stats. Results arrive as a `memory:stats` event. */
+/** Request execm resource stats. Results arrive as a `memory:stats` event. */
 export const memoryGetStats = (): Promise<void> => invokeSidecar('memory_get_stats');

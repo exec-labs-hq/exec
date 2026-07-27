@@ -1,5 +1,5 @@
 /**
- * waveform.ts — the shared 16-bar level meter (overlay pill + hub session view).
+ * waveform.ts — the shared 16-bar level meter (overlay pill + console session view).
  * Why: the waveform is the product's "I can hear you" heartbeat; one
  * implementation keeps the hard motion rule (transform: scaleY ONLY, report
  * §10, WKWebView-safe) enforced in a single place instead of copies drifting.

@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::Mutex;
 
-#[derive(Clone, Serialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum AuthPhase {
     Loading,
@@ -27,6 +27,54 @@ pub struct AuthView {
     pub user: Option<PublicUser>,
     pub message: Option<String>,
 }
+
+fn unavailable_keychain_view() -> AuthView {
+    AuthView {
+        phase: AuthPhase::Error,
+        reason: "keychain_unavailable".into(),
+        user: None,
+        message: Some("Sign-in is not available right now.".into()),
+    }
+}
+
+enum StoredCredential {
+    Present(String),
+    Missing,
+    Unavailable,
+}
+
+fn classify_stored_credential(result: Result<Option<String>, String>) -> StoredCredential {
+    match result {
+        Ok(Some(credential)) => StoredCredential::Present(credential),
+        Ok(None) => StoredCredential::Missing,
+        Err(_) => StoredCredential::Unavailable,
+    }
+}
+
+async fn keychain_task<T: Send + 'static>(task: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    // Keychain access may display a password dialog. It is user-paced and must
+    // not time out while the user is entering their password or choosing Allow.
+    tokio::task::spawn_blocking(task).await.ok()
+}
+
+async fn read_stored_credential(store: Arc<dyn CredentialStore>) -> StoredCredential {
+    keychain_task(move || classify_stored_credential(store.get()))
+        .await
+        .unwrap_or(StoredCredential::Unavailable)
+}
+
+async fn store_refresh_credential(store: Arc<dyn CredentialStore>, value: String) -> bool {
+    keychain_task(move || store.set(&value).is_ok())
+        .await
+        .unwrap_or(false)
+}
+
+async fn delete_stored_credential(store: Arc<dyn CredentialStore>) -> bool {
+    keychain_task(move || store.delete().is_ok())
+        .await
+        .unwrap_or(false)
+}
+
 #[derive(Clone)]
 struct Access {
     token: String,
@@ -120,31 +168,51 @@ impl AuthService {
             }
         }
     }
-    pub async fn restore(&self) {
-        match self.store.get() {
-            Ok(Some(_)) => {
-                let _ = self.ensure(120).await;
+    /// Restore the session as one serialized credential lifecycle: read once,
+    /// refresh once, then save the rotated credential once. The returned view
+    /// is authoritative for the command that initiated this attempt.
+    pub async fn restore(&self) -> AuthView {
+        let _guard = self.refresh_lock.lock().await;
+        if self.cached(120).is_none() {
+            self.restore_locked().await;
+        }
+        self.view()
+    }
+
+    async fn restore_locked(&self) {
+        match read_stored_credential(self.store.clone()).await {
+            StoredCredential::Present(refresh) => {
+                match self.refresh_with_credential(refresh, 120).await {
+                    Ok(_) => {}
+                    Err(error) if error == "credential_store_unavailable" => {}
+                    Err(error) if error == "signed_out" => self.signed_out("none"),
+                    Err(_) => self.publish(AuthView {
+                        phase: AuthPhase::Error,
+                        reason: "network".into(),
+                        user: None,
+                        message: Some("Sign-in is not available right now.".into()),
+                    }),
+                }
             }
-            Ok(None) => self.signed_out("none"),
-            Err(_) => self.publish(AuthView {
-                phase: AuthPhase::Error,
-                reason: "keychain_unavailable".into(),
-                user: None,
-                message: Some("Sign-in is not available right now.".into()),
-            }),
+            StoredCredential::Missing => self.signed_out("none"),
+            StoredCredential::Unavailable => self.publish_keychain_unavailable("startup read"),
         }
     }
+
     pub async fn exchange(&self, code: &str) -> Result<(), String> {
+        let _guard = self.refresh_lock.lock().await;
         let result = match self
             .api
-            .exchange(code, &self.device_id, "Vox desktop")
+            .exchange(code, &self.device_id, "Exec desktop")
             .await
         {
             Ok(pair) => self.commit(pair).await,
             Err(error) => Err(error),
         };
-        if result.is_err() {
-            self.fail_sign_in();
+        if let Err(error) = &result {
+            if error != "credential_store_unavailable" {
+                self.fail_sign_in();
+            }
         }
         result
     }
@@ -156,7 +224,24 @@ impl AuthService {
         if let Some(v) = self.cached(min_seconds) {
             return Ok(v);
         };
-        let refresh = self.store.get()?.ok_or_else(|| "signed_out".to_string())?;
+        let refresh = match read_stored_credential(self.store.clone()).await {
+            StoredCredential::Present(refresh) => refresh,
+            StoredCredential::Missing => return Err("signed_out".into()),
+            StoredCredential::Unavailable => {
+                self.publish_keychain_unavailable("secure-session read");
+                return Err("credential_store_unavailable".into());
+            }
+        };
+        self.refresh_with_credential(refresh, min_seconds).await
+    }
+
+    /// Caller holds `refresh_lock`, so no other read, rotation, save, or delete
+    /// can overlap this refresh transaction.
+    async fn refresh_with_credential(
+        &self,
+        refresh: String,
+        min_seconds: i64,
+    ) -> Result<(String, i64, u64), String> {
         match self.api.refresh(&refresh).await {
             Ok(pair) => {
                 self.commit(pair).await?;
@@ -164,13 +249,8 @@ impl AuthService {
                     .ok_or_else(|| "token_too_short".into())
             }
             Err(e) if e == "invalid_refresh_token" || e == "session_absolute_expired" => {
-                if self.store.delete().is_err() {
-                    self.publish(AuthView {
-                        phase: AuthPhase::Error,
-                        reason: "keychain_unavailable".into(),
-                        user: None,
-                        message: Some("Vox could not clear the expired sign-in. Open Keychain Access and try again.".into()),
-                    });
+                if !delete_stored_credential(self.store.clone()).await {
+                    self.publish_keychain_unavailable("expired sign-in cleanup");
                     return Err("credential_store_unavailable".into());
                 }
                 self.signed_out(&e);
@@ -187,6 +267,24 @@ impl AuthService {
             }
         }
     }
+    fn publish_keychain_unavailable(&self, operation: &str) {
+        // macOS returns its detailed keychain status through a native API. Do
+        // not expose it to logs or the WebView, but record only the safe
+        // operation category so development QA can locate the failure boundary.
+        eprintln!("[auth] secure-session credential store unavailable during {operation}");
+        self.clear_access();
+        self.publish(unavailable_keychain_view());
+    }
+
+    fn clear_access(&self) {
+        *self.access.write().unwrap() = None;
+        if let Some(slot) = self.app.try_state::<Arc<crate::BridgeSlot>>() {
+            if let Some(bridge) = slot.get("auth clear") {
+                bridge.clear_auth();
+            }
+        }
+    }
+
     fn cached(&self, min: i64) -> Option<(String, i64, u64)> {
         let now = Utc::now().timestamp();
         self.access
@@ -202,12 +300,11 @@ impl AuthService {
         let absolute = DateTime::parse_from_rfc3339(&p.absolute_session_expires_at)
             .map_err(|_| "invalid_server_response")?
             .timestamp();
-        if let Err(error) = self.store.set(&p.refresh_token) {
+        if !store_refresh_credential(self.store.clone(), p.refresh_token.clone()).await {
             self.api.logout(&p.access_token).await;
-            if let Err(cleanup_error) = self.store.delete() {
-                eprintln!("[auth] failed to remove unusable refresh credential: {cleanup_error}");
-            }
-            return Err(error);
+            let _ = delete_stored_credential(self.store.clone()).await;
+            self.publish_keychain_unavailable("rotated-session save");
+            return Err("credential_store_unavailable".into());
         }
         let generation = self
             .access
@@ -264,21 +361,20 @@ impl AuthService {
         Ok(user)
     }
     pub async fn logout(&self) -> Result<(), String> {
+        let _guard = self.refresh_lock.lock().await;
         let access = { self.access.read().unwrap().clone() };
         if let Some(a) = access {
             self.api.logout(&a.token).await
         };
-        self.store.delete()?;
+        if !delete_stored_credential(self.store.clone()).await {
+            self.publish_keychain_unavailable("sign-out cleanup");
+            return Err("credential_store_unavailable".into());
+        }
         self.signed_out("manual");
         Ok(())
     }
     fn signed_out(&self, reason: &str) {
-        *self.access.write().unwrap() = None;
-        if let Some(slot) = self.app.try_state::<Arc<crate::BridgeSlot>>() {
-            if let Some(bridge) = slot.get("auth clear") {
-                bridge.clear_auth();
-            }
-        }
+        self.clear_access();
         self.publish(AuthView {
             phase: AuthPhase::SignedOut,
             reason: reason.into(),
@@ -315,7 +411,7 @@ pub fn load_or_create_device_id(app: &AppHandle) -> String {
 }
 
 pub fn completion_code(url: &tauri::Url) -> Result<Option<String>, String> {
-    if url.scheme() != "vox" || url.host_str() != Some("auth") || url.path() != "/complete" {
+    if url.scheme() != "exec" || url.host_str() != Some("auth") || url.path() != "/complete" {
         return Err("unexpected auth callback".into());
     }
     let codes: Vec<_> = url.query_pairs().filter(|(key, _)| key == "code").collect();
@@ -334,18 +430,60 @@ pub fn completion_code(url: &tauri::Url) -> Result<Option<String>, String> {
 
 #[cfg(test)]
 mod callback_tests {
-    use super::completion_code;
+    use super::{
+        classify_stored_credential, unavailable_keychain_view, AuthPhase, CredentialStore,
+        StoredCredential,
+    };
+
+    struct DeniedKeychain;
+
+    impl CredentialStore for DeniedKeychain {
+        fn get(&self) -> Result<Option<String>, String> {
+            Err("denied".into())
+        }
+
+        fn set(&self, _: &str) -> Result<(), String> {
+            unreachable!("test only exercises reads")
+        }
+
+        fn delete(&self) -> Result<(), String> {
+            unreachable!("test only exercises reads")
+        }
+    }
+    #[test]
+    fn second_credential_read_denial_is_classified_as_unavailable() {
+        assert!(matches!(
+            classify_stored_credential(DeniedKeychain.get()),
+            StoredCredential::Unavailable
+        ));
+    }
+
+    #[test]
+    fn unavailable_credential_store_publishes_safe_recovery_reason() {
+        let view = unavailable_keychain_view();
+        assert_eq!(view.phase, AuthPhase::Error);
+        assert_eq!(view.reason, "keychain_unavailable");
+        assert!(view.user.is_none());
+        assert_eq!(
+            view.message.as_deref(),
+            Some("Sign-in is not available right now.")
+        );
+    }
+
     #[test]
     fn accepts_only_fixed_bounded_shape() {
-        let ok = tauri::Url::parse("vox://auth/complete?code=fake-code").unwrap();
-        assert_eq!(completion_code(&ok).unwrap().as_deref(), Some("fake-code"));
+        let ok = tauri::Url::parse("exec://auth/complete?code=fake-code").unwrap();
+        assert_eq!(
+            super::completion_code(&ok).unwrap().as_deref(),
+            Some("fake-code")
+        );
         for bad in [
-            "vox://auth/other?code=x",
-            "vox://auth/complete?code=x&code=y",
-            "vox://auth/complete?code=x&error=sign_in_failed",
+            "exec://auth/other?code=x",
+            "exec://auth/complete?code=x&code=y",
+            "exec://auth/complete?code=x&error=sign_in_failed",
             "https://auth/complete?code=x",
         ] {
-            assert!(completion_code(&tauri::Url::parse(bad).unwrap()).is_err());
+            assert!(super::completion_code(&tauri::Url::parse(bad).unwrap()).is_err());
         }
     }
 }
@@ -354,6 +492,19 @@ mod callback_tests {
 pub fn get_auth_state(service: tauri::State<'_, Arc<AuthService>>) -> AuthView {
     service.view()
 }
+
+/// Re-attempt a user-authorized read of the OS credential store.
+///
+/// This command is intentionally only invoked by an explicit recovery action.
+/// A failed attempt publishes the same safe unavailable state without polling or
+/// exposing platform keychain details to the WebView.
+#[tauri::command]
+pub async fn retry_keychain_access(
+    service: tauri::State<'_, Arc<AuthService>>,
+) -> Result<AuthView, String> {
+    Ok(service.restore().await)
+}
+
 #[tauri::command]
 pub fn start_google_auth(service: tauri::State<'_, Arc<AuthService>>) -> Result<(), String> {
     let url = service.start_url()?;

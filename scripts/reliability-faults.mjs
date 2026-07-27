@@ -5,7 +5,7 @@ import { runBounded } from './run-bounded.mjs';
 const root = path.resolve(import.meta.dirname, '..');
 const checks = [
   ['orchestrator supervision', process.execPath, ['--test', 'scripts/run-bounded.test.mjs'], 30_000],
-  ['core process/audio/memory/provider faults', 'npx', ['tsx', '--test', 'test/processSupervisor.test.ts', 'test/engineClient.test.ts', 'test/voxmClient.test.ts', 'test/hostedInference.test.ts'], 180_000, 'packages/core'],
+  ['core process/audio/memory/provider faults', 'npx', ['tsx', '--test', 'test/processSupervisor.test.ts', 'test/engineClient.test.ts', 'test/execmClient.test.ts', 'test/hostedInference.test.ts'], 180_000, 'packages/core'],
   ['desktop finite IPC watchdog', 'npx', ['tsx', '--test', 'test/finite-call.test.ts'], 60_000, 'apps/desktop'],
   ['desktop operation/transport/file faults', 'cargo', ['test'], 300_000, 'apps/desktop/src-tauri'],
   ['audio realtime saturation policy', 'cargo', ['test', '--manifest-path', 'packages/engine/Cargo.toml', 'daemon::tests::realtime_saturation_is_lossy_and_preserves_control_capacity'], 120_000],

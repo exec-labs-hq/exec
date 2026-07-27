@@ -85,7 +85,7 @@ func (c *Client) StreamCompletion(ctx context.Context, userID, requestID string,
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
-	req.Header.Set("X-Vox-User", userID)
+	req.Header.Set("X-Exec-User", userID)
 	req.Header.Set("X-Request-ID", requestID)
 	resp, err := c.http.Do(req)
 	if err != nil {
@@ -119,7 +119,7 @@ func (c *Client) OpenSpeech(ctx context.Context, userID, requestID string, in TT
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Vox-User", userID)
+	req.Header.Set("X-Exec-User", userID)
 	req.Header.Set("X-Request-ID", requestID)
 	resp, err := c.http.Do(req)
 	if err != nil {
@@ -159,7 +159,7 @@ func (c *Client) TranscribePCM(ctx context.Context, userID, requestID, provider,
 		return "", err
 	}
 	req.Header.Set("Content-Type", mw.FormDataContentType())
-	req.Header.Set("X-Vox-User", userID)
+	req.Header.Set("X-Exec-User", userID)
 	req.Header.Set("X-Request-ID", requestID)
 	resp, err := c.http.Do(req)
 	if err != nil {

@@ -14,21 +14,21 @@ export const MODEL_PROFILES: ReadonlyArray<{
 }> = [
   {
     value: 'fast',
-    label: 'Vox Fast',
+    label: 'Exec Fast',
     summary: 'Lowest latency',
     description: 'A lightweight model tuned for quick questions and focused edits.',
     bestFor: 'Small changes, navigation, and rapid back-and-forth',
   },
   {
     value: 'balanced',
-    label: 'Vox Pro',
+    label: 'Exec Pro',
     summary: 'Recommended',
     description: 'The best balance of coding ability, reasoning, and response speed.',
     bestFor: 'Everyday development, debugging, and feature work',
   },
   {
     value: 'powerful',
-    label: 'Vox Max',
+    label: 'Exec Max',
     summary: 'Most capable',
     description: 'The strongest configured model for complex reasoning and larger changes.',
     bestFor: 'Architecture, difficult bugs, and multi-file implementation',
@@ -36,6 +36,6 @@ export const MODEL_PROFILES: ReadonlyArray<{
 ];
 
 export function savedModelProfile(): ModelProfile {
-  const saved = window.localStorage.getItem('vox:model-profile');
+  const saved = window.localStorage.getItem('exec:model-profile');
   return saved === 'fast' || saved === 'powerful' ? saved : 'balanced';
 }

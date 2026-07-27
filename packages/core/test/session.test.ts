@@ -45,7 +45,7 @@ function events(sid: string): CanonicalEvent[] {
 
 test('bus subscribers write one faithful record', async () => {
   const sid = 'sess';
-  const dir = mkdtempSync(join(tmpdir(), 'vox-'));
+  const dir = mkdtempSync(join(tmpdir(), 'exec-'));
   const trace = join(dir, 'out.jsonl');
   const cfg = defaultConfig();
   cfg.narrator = 'template';
@@ -134,7 +134,7 @@ type ConfirmSeam = {
 };
 
 function makeSession(hooks: SessionHooks): VoxSession {
-  const dir = mkdtempSync(join(tmpdir(), 'vox-session-'));
+  const dir = mkdtempSync(join(tmpdir(), 'exec-session-'));
   const cfg = defaultConfig();
   cfg.narrator = 'template';
   const logger = new TraceLogger(join(dir, 'trace.jsonl'), {

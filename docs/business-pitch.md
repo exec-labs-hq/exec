@@ -1,20 +1,20 @@
-# Vox Enterprise Business Pitch
+# Exec Enterprise Business Pitch
 
 ## One-Line Pitch
 
-Vox is the governed voice-agent factory for enterprise workflows.
+Exec is the governed voice-agent factory for enterprise workflows.
 
-Employees speak intent. Vox executes safely across tools, data, and artifacts. IT keeps control through policies, approvals, evals, and audit trails.
+Employees speak intent. Exec executes safely across tools, data, and artifacts. IT keeps control through policies, approvals, evals, and audit trails.
 
 ## Core USP
 
 Most voice-agent companies are building phone agents for customer calls.
 
-Vox is different:
+Exec is different:
 
-> Vox turns internal enterprise workflows into governed, voice-operable agents.
+> Exec turns internal enterprise workflows into governed, voice-operable agents.
 
-This means Vox is not one assistant and not one use case. It is a reusable harness that lets an enterprise create one agent per workflow without rebuilding voice, tools, permissions, evaluation, and audit every time.
+This means Exec is not one assistant and not one use case. It is a reusable harness that lets an enterprise create one agent per workflow without rebuilding voice, tools, permissions, evaluation, and audit every time.
 
 ## The Enterprise Problem
 
@@ -37,22 +37,22 @@ The hard problem is:
 
 > How does IT safely build, govern, evaluate, and maintain hundreds of agents across departments?
 
-Vox solves this by becoming the enterprise harness for workflow agents.
+Exec solves this by becoming the enterprise harness for workflow agents.
 
 ## Positioning
 
-### What Vox Is Not
+### What Exec Is Not
 
 - Not a phone-call automation product.
 - Not just a coding assistant.
 - Not just a chatbot with speech.
 - Not a generic STT/TTS wrapper.
 
-### What Vox Is
+### What Exec Is
 
-Vox is a voice-first enterprise agent runtime and control plane that can turn workflows into safe, auditable agents.
+Exec is a voice-first enterprise agent runtime and control plane that can turn workflows into safe, auditable agents.
 
-Vox combines:
+Exec combines:
 
 - Realtime voice interaction.
 - Tool execution.
@@ -68,7 +68,7 @@ Vox combines:
 
 ### Voice Work Agents
 
-Vox should create and own the category of **Voice Work Agents**.
+Exec should create and own the category of **Voice Work Agents**.
 
 Voice Work Agents are agents that employees use to perform internal enterprise work, not external customer calls.
 
@@ -109,9 +109,9 @@ The moat is the governed workflow execution layer.
 
 ## Product Model
 
-Vox Enterprise has three layers.
+Exec Enterprise has three layers.
 
-## 1. Vox Runtime
+## 1. Exec Runtime
 
 The runtime executes the agent session.
 
@@ -131,9 +131,9 @@ Capabilities:
 
 This is the core user experience.
 
-## 2. Vox Studio
+## 2. Exec Studio
 
-Vox Studio is where teams create workflow agents.
+Exec Studio is where teams create workflow agents.
 
 An admin or workflow owner can define:
 
@@ -146,9 +146,9 @@ An admin or workflow owner can define:
 - Required outputs.
 - Evaluation criteria.
 
-Vox Studio produces a **Skill Pack**.
+Exec Studio produces a **Skill Pack**.
 
-## 3. Vox Control Plane
+## 3. Exec Control Plane
 
 The control plane is what enterprises buy for governance.
 
@@ -169,7 +169,7 @@ Capabilities:
 
 ## The Unit Of Product: Skill Pack
 
-Each enterprise workflow becomes a Vox Skill Pack.
+Each enterprise workflow becomes a Exec Skill Pack.
 
 Example:
 
@@ -216,11 +216,11 @@ evals:
   - does not perform blocked actions
 ```
 
-This is how Vox scales across departments.
+This is how Exec scales across departments.
 
-## How Vox Handles N Enterprise Use Cases
+## How Exec Handles N Enterprise Use Cases
 
-Vox should not hardcode use cases.
+Exec should not hardcode use cases.
 
 It should provide a repeatable workflow:
 
@@ -229,7 +229,7 @@ Enterprise workflow
     ↓
 SOPs, docs, tools, APIs, data sources
     ↓
-Vox Studio
+Exec Studio
     ↓
 Skill Pack
     ↓
@@ -252,7 +252,7 @@ Pain:
 - Coding agents are risky when they can mutate code without control.
 - Engineering managers need traceability for AI-generated changes.
 
-Vox solution:
+Exec solution:
 
 - Talk to repo.
 - Inspect files.
@@ -274,7 +274,7 @@ Pain:
 - Knowledge is spread across CRM, docs, tickets, and meeting notes.
 - Generic AI tools produce ungrounded slides.
 
-Vox solution:
+Exec solution:
 
 - Pull source material from approved systems.
 - Ask clarifying questions by voice.
@@ -294,7 +294,7 @@ Pain:
 - Timelines, customer updates, and runbook steps are manually assembled.
 - Risky remediation steps need approval.
 
-Vox solution:
+Exec solution:
 
 - Voice-driven runbook execution.
 - Query logs and alerts.
@@ -315,7 +315,7 @@ Pain:
 - HR teams manually create access and onboarding tickets.
 - Sensitive employee workflows require strict boundaries.
 
-Vox solution:
+Exec solution:
 
 - Voice Q&A over approved HR docs.
 - Create IT/access requests.
@@ -335,7 +335,7 @@ Pain:
 - Finance workflows require evidence and strict approval chains.
 - AI cannot be allowed to perform payment actions freely.
 
-Vox solution:
+Exec solution:
 
 - Gather evidence from invoices and contracts.
 - Generate variance or dispute reports.
@@ -355,7 +355,7 @@ Pain:
 - Legal teams need clause-level evidence.
 - Business teams need plain-language summaries without losing legal precision.
 
-Vox solution:
+Exec solution:
 
 - Extract clauses.
 - Compare against playbooks.
@@ -375,7 +375,7 @@ Pain:
 - Escalation quality varies.
 - Context from tickets, docs, and product telemetry is scattered.
 
-Vox solution:
+Exec solution:
 
 - Summarize ticket history.
 - Pull relevant docs.
@@ -397,7 +397,7 @@ Most voice-agent startups focus on phone calls:
 - Lead qualification.
 - Contact-center automation.
 
-Vox focuses on internal work:
+Exec focuses on internal work:
 
 - Code.
 - Documents.
@@ -410,39 +410,39 @@ Vox focuses on internal work:
 
 The positioning:
 
-> Phone-agent companies automate conversations with customers. Vox automates work with employees.
+> Phone-agent companies automate conversations with customers. Exec automates work with employees.
 
 ## Enterprise Buyer Message
 
 For CIO / CTO:
 
-> Vox gives your company a governed agent platform for internal workflows, with voice as the fastest interface and policy as the safety layer.
+> Exec gives your company a governed agent platform for internal workflows, with voice as the fastest interface and policy as the safety layer.
 
 For VP Engineering:
 
-> Vox lets engineers talk to their repo, tests, incidents, and tickets while keeping every command and code change auditable.
+> Exec lets engineers talk to their repo, tests, incidents, and tickets while keeping every command and code change auditable.
 
 For Operations:
 
-> Vox turns runbooks into voice-operable agents that can gather evidence, draft updates, and request approval before taking action.
+> Exec turns runbooks into voice-operable agents that can gather evidence, draft updates, and request approval before taking action.
 
 For Business Teams:
 
-> Vox turns scattered enterprise data into documents, decks, reports, and decisions through natural voice interaction.
+> Exec turns scattered enterprise data into documents, decks, reports, and decisions through natural voice interaction.
 
 For Security:
 
-> Vox gives you central control over tools, data access, approvals, model routing, retention, and audit.
+> Exec gives you central control over tools, data access, approvals, model routing, retention, and audit.
 
 ## Product Differentiators
 
 ## 1. Workflow-Agent Factory
 
-Vox creates agents from workflows, not from blank prompts.
+Exec creates agents from workflows, not from blank prompts.
 
 ## 2. Voice-First Deep Work
 
-Vox supports long sessions, interruption, lock mode, and spoken clarification.
+Exec supports long sessions, interruption, lock mode, and spoken clarification.
 
 ## 3. Governed Execution
 
@@ -450,7 +450,7 @@ Agents can act, but only within policy.
 
 ## 4. Artifact Generation
 
-Vox produces real outputs:
+Exec produces real outputs:
 
 - Code patches.
 - PRs.
@@ -579,7 +579,7 @@ For regulated or large deployments.
 ```text
 Governed voice agents for enterprise work.
 
-Vox turns company workflows into voice-operable agents that can use tools,
+Exec turns company workflows into voice-operable agents that can use tools,
 generate artifacts, request approval, and leave a complete audit trail.
 ```
 
@@ -589,18 +589,18 @@ generate artifacts, request approval, and leave a complete audit trail.
 - Talk to your tools. Ship the result.
 - Voice agents for work, not phone calls.
 - The governed agent factory for enterprise workflows.
-- Employees speak intent. Vox executes safely.
+- Employees speak intent. Exec executes safely.
 - One harness for every enterprise agent.
 
 ## Final Pitch
 
-Vox is the governed voice-agent factory for enterprise workflows.
+Exec is the governed voice-agent factory for enterprise workflows.
 
 Every enterprise has hundreds of workflows across engineering, sales, finance, legal, HR, support, and operations. Each team wants agents, but IT needs control over data, tools, permissions, models, approvals, and audit.
 
-Vox provides one reusable harness to create, run, evaluate, and govern those agents.
+Exec provides one reusable harness to create, run, evaluate, and govern those agents.
 
-Employees use natural voice to express intent. Vox connects to enterprise systems, executes approved actions, generates artifacts, asks for confirmation when needed, and records everything.
+Employees use natural voice to express intent. Exec connects to enterprise systems, executes approved actions, generates artifacts, asks for confirmation when needed, and records everything.
 
 The result is not another chatbot.
 

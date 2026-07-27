@@ -11,9 +11,9 @@ import (
 )
 
 func TestSummaryIsScopedToUser(t *testing.T) {
-	url := os.Getenv("VOX_TEST_DATABASE_URL")
+	url := os.Getenv("EXEC_TEST_DATABASE_URL")
 	if url == "" {
-		t.Skip("VOX_TEST_DATABASE_URL is not set")
+		t.Skip("EXEC_TEST_DATABASE_URL is not set")
 	}
 	ctx := context.Background()
 	pool, err := pgxpool.New(ctx, url)

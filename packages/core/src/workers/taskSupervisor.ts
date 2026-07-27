@@ -1,5 +1,5 @@
 /**
- * TaskSupervisor — background task lifecycle state for Vox.
+ * TaskSupervisor — background task lifecycle state for Exec.
  *
  * This is the core layer that lets the Live Host talk about work without
  * coupling conversation epochs to long-running worker jobs. It owns task ids,

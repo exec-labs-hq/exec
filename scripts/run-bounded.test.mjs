@@ -8,7 +8,7 @@ test('preserves successful and failed command exit codes', async () => {
 });
 
 test('missing executable fails once instead of waiting for the deadline', async () => {
-  const result = await runBounded({ command: '/definitely/missing/vox-command', timeoutMs: 10_000, stdio: 'ignore' });
+  const result = await runBounded({ command: '/definitely/missing/exec-command', timeoutMs: 10_000, stdio: 'ignore' });
   assert.equal(result.code, 127);
 });
 

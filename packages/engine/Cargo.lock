@@ -300,6 +300,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "execd"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "cpal",
+ "hound",
+ "ort",
+ "ringbuf",
+ "rubato",
+ "rustfft",
+ "serde",
+ "serde_json",
+ "symphonia",
+ "webrtc-audio-processing",
+ "webrtc-audio-processing-config",
+]
+
+[[package]]
 name = "fastrand"
 version = "2.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1367,24 +1385,6 @@ name = "vcpkg"
 version = "0.2.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
-
-[[package]]
-name = "voxd"
-version = "0.1.0"
-dependencies = [
- "base64",
- "cpal",
- "hound",
- "ort",
- "ringbuf",
- "rubato",
- "rustfft",
- "serde",
- "serde_json",
- "symphonia",
- "webrtc-audio-processing",
- "webrtc-audio-processing-config",
-]
 
 [[package]]
 name = "walkdir"

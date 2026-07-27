@@ -25,10 +25,12 @@ pub const OPERATION_TERMINAL_EVENT: &str = "operation:terminal";
 #[serde(rename_all = "snake_case")]
 pub enum OperationKind {
     CloneRepository,
-    ScaffoldProject,
-    RegisterProject,
+    ScaffoldRepository,
+    RegisterRepository,
     CreateWorktree,
+    ArchiveWorktree,
     RemoveWorktree,
+    InstallRuntime,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -178,7 +180,7 @@ impl OperationManager {
             if registry.active_targets.contains_key(target) {
                 return Err(ServiceError::new(
                     "conflict",
-                    "Another operation is already using this project.",
+                    "Another operation is already using this repository.",
                     true,
                 ));
             }
@@ -267,7 +269,7 @@ impl OperationManager {
             }
             record.snapshot.state = OperationState::Cancelling;
             record.snapshot.phase = "cancelling".to_string();
-            record.snapshot.message = "Stopping because Vox is closing…".to_string();
+            record.snapshot.message = "Stopping because Exec is closing…".to_string();
             record.snapshot.last_progress_at_ms = now;
             let _already_cancelled = record.cancel_sender.send_replace(true);
             snapshots.push(record.snapshot.clone());
@@ -438,14 +440,14 @@ mod tests {
         let first = manager
             .start(
                 OperationKind::CloneRepository,
-                Some("/project".into()),
+                Some("/repository".into()),
                 "starting",
                 "Starting clone…",
             )
             .unwrap();
         let conflict = manager.start(
-            OperationKind::RegisterProject,
-            Some("/project".into()),
+            OperationKind::RegisterRepository,
+            Some("/repository".into()),
             "starting",
             "Starting registration…",
         );
@@ -463,8 +465,8 @@ mod tests {
             .unwrap();
         assert!(manager
             .start(
-                OperationKind::RegisterProject,
-                Some("/project".into()),
+                OperationKind::RegisterRepository,
+                Some("/repository".into()),
                 "starting",
                 "Starting registration…",
             )
@@ -476,7 +478,7 @@ mod tests {
         let manager = manager();
         let started = manager
             .start(
-                OperationKind::ScaffoldProject,
+                OperationKind::ScaffoldRepository,
                 None,
                 "starting",
                 "Starting…",
@@ -584,10 +586,10 @@ mod tests {
             .start(OperationKind::CloneRepository, None, "starting", "One")
             .unwrap();
         manager
-            .start(OperationKind::ScaffoldProject, None, "starting", "Two")
+            .start(OperationKind::ScaffoldRepository, None, "starting", "Two")
             .unwrap();
         let error = manager
-            .start(OperationKind::RegisterProject, None, "starting", "Three")
+            .start(OperationKind::RegisterRepository, None, "starting", "Three")
             .unwrap_err();
         assert_eq!(error.code, "resource_busy");
     }

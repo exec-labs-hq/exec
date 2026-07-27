@@ -95,7 +95,7 @@ export class MergeCoordinator {
         branch: input.worker.branch,
         summary: cleanupFailed
           ? 'Worker changes conflicted and cleanup was incomplete. Review the worktree before retrying.'
-          : 'Worker changes conflicted; Vox discarded them for an internal retry.',
+          : 'Worker changes conflicted; Exec discarded them for an internal retry.',
         conflictHandled,
         userActionRequired: cleanupFailed,
         verification: 'skipped',

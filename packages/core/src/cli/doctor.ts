@@ -1,8 +1,8 @@
 /**
- * vox doctor — environment health check (PLAN.md Phase 7).
+ * exec doctor — environment health check (PLAN.md Phase 7).
  *
- * Answers "why doesn't voice work?" in one command: verifies Vox API/auth,
- * the voxd engine binary (spawn + hello/ready
+ * Answers "why doesn't voice work?" in one command: verifies Exec API/auth,
+ * the execd engine binary (spawn + hello/ready
  * handshake, reported AEC backend, opened audio devices), the perception
  * model cache, and the Node version. Read-only — it changes nothing.
  * Data flow: `index.tsx doctor → runDoctor(cfg) → checks → print lines →
@@ -33,11 +33,11 @@ const MARK: Record<Line['level'], string> = { pass: '✓', warn: '!', fail: '✗
  * heals them on its own.
  */
 export async function runDoctor(_cfg: VoxConfig, print: (line: string) => void): Promise<boolean> {
-  print('vox doctor');
+  print('exec doctor');
   const sections: Array<{ title: string; lines: Line[] }> = [
     { title: 'node', lines: checkNode() },
     { title: 'hosted inference', lines: await checkHostedAPI() },
-    { title: 'audio engine (voxd)', lines: await checkEngine() },
+    { title: 'audio engine (execd)', lines: await checkEngine() },
     { title: 'perception models', lines: checkModels() },
   ];
 
@@ -51,7 +51,7 @@ export async function runDoctor(_cfg: VoxConfig, print: (line: string) => void):
     }
   }
   print('');
-  print(healthy ? '✓ everything vox needs is in place' : '✗ problems found — see ✗ lines above');
+  print(healthy ? '✓ everything exec needs is in place' : '✗ problems found — see ✗ lines above');
   return healthy;
 }
 
@@ -63,29 +63,29 @@ function checkNode(): Line[] {
   const major = Number(version.split('.')[0]);
   return major >= 20
     ? [{ level: 'pass', text: `node v${version} (>= 20 required)` }]
-    : [{ level: 'fail', text: `node v${version} is too old — vox needs >= 20` }];
+    : [{ level: 'fail', text: `node v${version} is too old — exec needs >= 20` }];
 }
 
 // --- hosted inference -------------------------------------------------------
 
 async function checkHostedAPI(): Promise<Line[]> {
-  const token = process.env.VOX_ACCESS_TOKEN;
+  const token = process.env.EXEC_ACCESS_TOKEN;
   if (!token)
-    return [{ level: 'fail', text: 'VOX_ACCESS_TOKEN missing — sign in through Vox desktop' }];
-  const baseURL = (process.env.VOX_API_BASE_URL ?? 'http://127.0.0.1:8080').replace(/\/$/, '');
+    return [{ level: 'fail', text: 'EXEC_ACCESS_TOKEN missing — sign in through Exec desktop' }];
+  const baseURL = (process.env.EXEC_API_BASE_URL ?? 'http://127.0.0.1:8080').replace(/\/$/, '');
   try {
     const response = await fetch(`${baseURL}/v1/me`, {
       headers: { Authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(5000),
     });
     return response.ok
-      ? [{ level: 'pass', text: `Vox API authenticated (${baseURL})` }]
-      : [{ level: 'fail', text: `Vox API rejected authentication (HTTP ${response.status})` }];
+      ? [{ level: 'pass', text: `Exec API authenticated (${baseURL})` }]
+      : [{ level: 'fail', text: `Exec API rejected authentication (HTTP ${response.status})` }];
   } catch (err) {
     return [
       {
         level: 'fail',
-        text: `Vox API unavailable at ${baseURL} — ${err instanceof Error ? err.message : String(err)}`,
+        text: `Exec API unavailable at ${baseURL} — ${err instanceof Error ? err.message : String(err)}`,
       },
     ];
   }
@@ -105,7 +105,7 @@ async function checkEngine(): Promise<Line[]> {
     return [
       {
         level: 'fail',
-        text: 'voxd binary not found — build it: make engine from the repo root (or set VOX_ENGINE_PATH)',
+        text: 'execd binary not found — build it: make engine from the repo root (or set EXEC_ENGINE_PATH)',
       },
     ];
   }
@@ -113,7 +113,7 @@ async function checkEngine(): Promise<Line[]> {
   const real = await handshake([]);
   if (real.ok) {
     const lines: Line[] = [
-      { level: 'pass', text: 'voxd found, hello/ready handshake ok' },
+      { level: 'pass', text: 'execd found, hello/ready handshake ok' },
       {
         level: real.aec === 'none' ? 'warn' : 'pass',
         text:
@@ -137,17 +137,17 @@ async function checkEngine(): Promise<Line[]> {
   const fake = await handshake(['--loopback']);
   if (fake.ok) {
     return [
-      { level: 'pass', text: `voxd binary + protocol ok (loopback handshake, aec: ${fake.aec})` },
+      { level: 'pass', text: `execd binary + protocol ok (loopback handshake, aec: ${fake.aec})` },
       {
         level: 'fail',
         text: `real audio devices unavailable — ${real.error} (check mic/speaker presence and OS microphone permission)`,
       },
     ];
   }
-  return [{ level: 'fail', text: `voxd engine failed to start — ${real.error}` }];
+  return [{ level: 'fail', text: `execd engine failed to start — ${real.error}` }];
 }
 
-/** One spawn → handshake → stop cycle against the resolved voxd binary. */
+/** One spawn → handshake → stop cycle against the resolved execd binary. */
 async function handshake(
   args: readonly string[],
 ): Promise<
@@ -177,10 +177,10 @@ async function handshake(
 
 // --- model cache ---------------------------------------------------------------
 
-/** Look for the two ONNX models in ~/.vox/models. Missing is a warning, not
- * a failure: `vox` downloads them automatically on the next voice run. */
+/** Look for the two ONNX models in ~/.exec/models. Missing is a warning, not
+ * a failure: `exec` downloads them automatically on the next voice run. */
 function checkModels(): Line[] {
-  const dir = join(homedir(), '.vox', 'models');
+  const dir = join(homedir(), ".exec", "models");
   const lines: Line[] = [];
   for (const [label, file] of [
     ['silero vad', SILERO_FILENAME],
@@ -193,7 +193,7 @@ function checkModels(): Line[] {
     } else {
       lines.push({
         level: 'warn',
-        text: `${label}: not cached (${path}) — downloads automatically on the next \`vox\` run`,
+        text: `${label}: not cached (${path}) - downloads automatically on the next \`exec\` run`,
       });
     }
   }

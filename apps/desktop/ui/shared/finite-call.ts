@@ -35,7 +35,7 @@ export const HOST_UNRESPONSIVE_CODE = 'host_unresponsive';
  */
 export const hostUnresponsiveError = (): ServiceError => ({
   code: HOST_UNRESPONSIVE_CODE,
-  message: 'Vox stopped responding to this request. Reopen or retry to resync.',
+  message: 'Exec stopped responding to this request. Reopen or retry to resync.',
   retryable: true,
   suggestedAction: { kind: 'retry', label: 'Try again' },
 });

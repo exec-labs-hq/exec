@@ -376,7 +376,7 @@ export class Kernel {
     if (!userText.trim() && !assistantText.trim()) return;
     const text = [
       `User: ${oneLine(userText, 400)}`,
-      assistantText.trim() ? `Vox: ${oneLine(assistantText, 400)}` : '',
+      assistantText.trim() ? `Exec: ${oneLine(assistantText, 400)}` : '',
     ]
       .filter(Boolean)
       .join('\n');

@@ -1,9 +1,9 @@
 /**
- * MemoryClient — the core-side seam to the local memory engine (`voxm`).
+ * MemoryClient — the core-side seam to the local memory engine (`execm`).
  *
  * Kept as a small async interface so the kernel never depends on how memory is
  * actually implemented: today `NullMemoryClient` (always-empty, always-fast)
- * and `VoxmClient` (real Rust sidecar, `packages/memory/voxm`) both satisfy it.
+ * and `ExecmClient` (real Rust sidecar, `packages/memory/execm`) both satisfy it.
  * Every method must be safe to call speculatively — callers `.catch(() => [])`
  * rather than let a memory outage break a voice turn (see Kernel/ContextBuilder).
  */
@@ -50,9 +50,9 @@ export interface MemoryClient {
 
 /**
  * Safe default adapter: every call resolves immediately with an empty/no-op
- * result. This is what boots the agent when `voxm` is disabled or missing —
+ * result. This is what boots the agent when `execm` is disabled or missing —
  * the product contract (feature spec "Migration / Compatibility") requires
- * Vox to run with bounded context and empty memory results, never to block
+ * Exec to run with bounded context and empty memory results, never to block
  * or crash because memory is unavailable.
  */
 export class NullMemoryClient implements MemoryClient {

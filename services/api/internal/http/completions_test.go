@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/vox/api/internal/auth"
-	"github.com/vox/api/internal/http/handlers"
-	"github.com/vox/api/internal/inference"
+	"github.com/exec/api/internal/auth"
+	"github.com/exec/api/internal/http/handlers"
+	"github.com/exec/api/internal/inference"
 )
 
 type captureRecorder struct{ records []inference.UsageRecord }
@@ -23,7 +23,7 @@ func (r *captureRecorder) Record(v inference.UsageRecord) { r.records = append(r
 func TestCompletionRouteRequiresAuthAndStreams(t *testing.T) {
 	userID, sessionID := uuid.New(), uuid.New()
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("X-Vox-User") != userID.String() || r.Header.Get("X-Request-ID") == "" {
+		if r.Header.Get("X-Exec-User") != userID.String() || r.Header.Get("X-Request-ID") == "" {
 			t.Errorf("missing attribution headers")
 		}
 		w.Header().Set("Content-Type", "text/event-stream")

@@ -1,7 +1,7 @@
 export interface VoxAccessToken { token: string; expiresAt: number; generation: number }
 type Waiter={min:number;resolve:(value:VoxAccessToken)=>void;reject:(error:Error)=>void;timer:NodeJS.Timeout};
 
-/** Short-lived, memory-only Vox bearer gate. Concurrent callers wait for the
+/** Short-lived, memory-only Exec bearer gate. Concurrent callers wait for the
  * native authority; the host itself coalesces them into one refresh. */
 export class VoxAccessTokenHolder {
   #current: VoxAccessToken | null = null;

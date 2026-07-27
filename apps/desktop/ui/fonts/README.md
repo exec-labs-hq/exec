@@ -1,6 +1,6 @@
 # Fonts
 
-Vox currently uses native system font stacks declared in `ui/styles/index.css`.
+Exec currently uses native system font stacks declared in `ui/styles/index.css`.
 This keeps authentication, onboarding, and app chrome immediately readable on
 first paint without depending on font downloads or missing local assets.
 

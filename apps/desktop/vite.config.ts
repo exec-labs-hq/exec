@@ -1,6 +1,6 @@
 /**
  * Vite config — multi-page React build, one HTML entry per window
- * (overlay/hub/toast/onboarding), tuned for Tauri per the official Vite guide.
+ * (overlay/console/toast/onboarding), tuned for Tauri per the official Vite guide.
  * Why: Tauri opens each window at a plain URL; there is no client router, so
  * every window must be its own page in both dev and production builds.
  * How it fits: `npm run tauri dev` starts this server; tauri.conf.json points
@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 // Material Icon Theme ships ~1250 tiny SVGs. Rather than feeding them all
 // through Rollup (an asset per file), we serve them verbatim under
 // /material-icons/ — from node_modules in dev, and copied into dist at build.
-// The UI fetches only the icons it actually renders (see ui/hub/material-icons).
+// The UI fetches only the icons it actually renders (see ui/console/material-icons).
 function materialIcons(): Plugin {
   const iconsDir = fileURLToPath(new URL('node_modules/material-icon-theme/icons', import.meta.url));
   const prefix = '/material-icons/';
@@ -50,7 +50,7 @@ const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
 const host = process.env.TAURI_DEV_HOST;
 
 // Decision: root = 'ui'. With the project root at ui/, dev URLs are exactly
-// /overlay/, /hub/, /toast/, /onboarding/ (vite serves ui/overlay/index.html at
+// /overlay/, /console/, /toast/, /onboarding/ (vite serves ui/overlay/index.html at
 // /overlay/) — identical to the relative paths in the built dist/, so Tauri's
 // window URLs never change between dev and release. outDir is ../dist relative
 // to that root, i.e. apps/desktop/dist at the repo level.
@@ -87,7 +87,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         overlay: page('overlay'),
-        hub: page('hub'),
+        console: page('console'),
         toast: page('toast'),
         onboarding: page('onboarding'),
         auth: page('auth'),

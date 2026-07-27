@@ -2,7 +2,7 @@ package middleware
 
 import (
 	"context"
-	"github.com/vox/api/internal/auth"
+	"github.com/exec/api/internal/auth"
 	"net/http"
 	"strings"
 )

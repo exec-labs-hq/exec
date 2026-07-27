@@ -3,19 +3,19 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Vox — Design Studio</title>
+    <title>Exec - Design Studio</title>
     <link rel="stylesheet" href="./dev.css" />
   </head>
   <body>
     <!--
       Design studio: every window (pill + admin panel) on ONE page, populated,
       no Rust and no sidecar. This is what `make design` opens. Each window is a
-      same-origin <iframe> onto its real page (/overlay/, /hub/, …), so it renders
+      same-origin <iframe> onto its real page (/overlay/, /console/, …), so it renders
       the actual components with live HMR — edit any component and the frame
       hot-reloads. See dev/main.ts.
     -->
     <header id="bar">
-      <span class="brand">Vox · Design Studio</span>
+      <span class="brand">Exec · Design Studio</span>
       <span class="spacer"></span>
       <div class="group">
         <label>Theme</label>
@@ -29,17 +29,17 @@
       <span class="links">
         open in tab:
         <a href="/overlay/" target="_blank" rel="noreferrer">pill</a> ·
-        <a href="/hub/" target="_blank" rel="noreferrer">hub</a> ·
+        <a href="/console/" target="_blank" rel="noreferrer">console</a> ·
         <a href="/toast/" target="_blank" rel="noreferrer">toast</a> ·
         <a href="/onboarding/" target="_blank" rel="noreferrer">onboarding</a>
       </span>
     </header>
 
     <main id="stage">
-      <figure class="win win--hub">
-        <figcaption>Admin panel — Hub</figcaption>
+      <figure class="win win--console">
+        <figcaption>Admin panel — Exec Console</figcaption>
         <div class="screen">
-          <iframe data-frame title="Hub" src="/hub/"></iframe>
+          <iframe data-frame title="Exec Console" src="/console/"></iframe>
         </div>
       </figure>
 

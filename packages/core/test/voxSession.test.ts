@@ -37,7 +37,7 @@ type ConfirmSeam = {
 };
 
 function makeSession(hooks: SessionHooks): VoxSession {
-  const dir = mkdtempSync(join(tmpdir(), 'vox-session-'));
+  const dir = mkdtempSync(join(tmpdir(), 'exec-session-'));
   const cfg = defaultConfig();
   cfg.narrator = 'template';
   const logger = new TraceLogger(join(dir, 'trace.jsonl'), {
@@ -138,7 +138,7 @@ test('live host greetings use the direct-answer prompt instead of canned speech'
   assert.notEqual(spoken[0], 'Hey, I am here.');
 });
 
-test('noteTtsTtfa keeps only the first report (time until vox became audible)', () => {
+test('noteTtsTtfa keeps only the first report (time until exec became audible)', () => {
   const session = makeSession({});
   session.noteTtsTtfa(180);
   session.noteTtsTtfa(20); // later, faster chunks must not overwrite the first

@@ -1,5 +1,5 @@
 /**
- * Setup — first-run preference wizard: models → voice → persist. Vox account
+ * Setup — first-run preference wizard: models → voice → persist. Exec account
  * authentication is owned by the native host; provider keys are server-only.
  */
 

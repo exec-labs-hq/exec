@@ -5,10 +5,14 @@
  * pixel Tetris panel filling the card's right side (edge-to-edge, no border).
  */
 import { useCallback, useState } from "react";
-import { useAuthView } from "../../shared/auth/AuthPanel.js";
+import { useAuthController } from "../../shared/auth/AuthPanel.js";
 import type { AuthView } from "../../shared/events.js";
 import { PlayablePixelTetris } from "../../shared/tetris/PlayablePixelTetris.js";
-import { startGoogleAuth } from "../../shared/ipc.js";
+import { quitExec, startGoogleAuth } from "../../shared/ipc.js";
+import {
+  KEYCHAIN_RECOVERY_COPY,
+  needsKeychainAccessRecovery,
+} from "../../shared/auth/recovery.js";
 // Official black `exec` pixel wordmark (transparent background). The canonical
 // brand asset pack lives in src-tauri/icons/ next to the bundled app icons so
 // every exec mark ships from one place.
@@ -34,7 +38,7 @@ function ExecWordmark(): React.JSX.Element {
 
 function GoogleLogo(): React.JSX.Element {
   return (
-    <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+    <svg width="16" height="16" viewBox="0 0 48 48" aria-hidden="true">
       <path
         fill="#EA4335"
         d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
@@ -58,8 +62,8 @@ function GoogleLogo(): React.JSX.Element {
 function GithubLogo(): React.JSX.Element {
   return (
     <svg
-      width="18"
-      height="18"
+      width="16"
+      height="16"
       viewBox="0 0 16 16"
       fill="#0a0a0a"
       aria-hidden="true"
@@ -153,7 +157,69 @@ function SuccessCard({
 }
 
 const PROVIDER_BTN =
-  "group flex h-[52px] flex-1 items-center justify-center gap-[10px] rounded-[12px] border border-[#e7e7ea] bg-white text-[14px] font-medium text-[#18181b] shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-all duration-150 hover:border-[#d4d4d8] hover:shadow-[0_2px_10px_-2px_rgba(0,0,0,0.12)] hover:-translate-y-px active:translate-y-0 disabled:cursor-default disabled:opacity-55 disabled:shadow-none disabled:hover:translate-y-0";
+  "group flex h-[38px] w-full items-center justify-center gap-[8px] rounded-[8px] border border-[#e4e4e7] bg-white text-[13px] font-medium text-[#18181b] tracking-[-0.01em] transition-all duration-150 hover:border-[#c8c8d0] hover:bg-[#fafafa] active:scale-[0.99] active:bg-[#f4f4f5] disabled:cursor-default disabled:opacity-40";
+
+/** A denied credential-store request is not ordinary sign-in failure.
+ * Keep the user in this blocking surface until they explicitly retry or quit. */
+function KeychainRecoveryCard({
+  onRetryKeychain,
+}: {
+  onRetryKeychain: () => Promise<AuthView>;
+}): React.JSX.Element {
+  const [retrying, setRetrying] = useState(false);
+
+  const retry = async (): Promise<void> => {
+    setRetrying(true);
+    try {
+      await onRetryKeychain();
+    } catch {
+      // The native auth service republishes the safe recovery state on failure.
+    } finally {
+      setRetrying(false);
+    }
+  };
+
+  return (
+    <section className="flex min-h-0 flex-col px-10 py-9 sm:px-12" aria-live="polite">
+      <ExecWordmark />
+      <div className="my-auto w-full max-w-[400px] pb-10 pt-8">
+        <span className="grid size-[34px] place-items-center rounded-full bg-[#0a0a0a] text-white">!</span>
+        <h1
+          className="mt-6 text-[36px] font-medium leading-[1.06] tracking-[-0.02em] text-[#0a0a0a]"
+          style={{
+            fontFamily:
+              "'Iowan Old Style', 'Palatino', Georgia, 'Times New Roman', serif",
+          }}
+        >
+          {KEYCHAIN_RECOVERY_COPY.title}
+        </h1>
+        <p className="mt-3 max-w-[340px] text-[13.5px] leading-[1.55] text-[#71717a]">
+          {KEYCHAIN_RECOVERY_COPY.description}
+        </p>
+        <div className="mt-7 flex gap-2">
+          <button
+            type="button"
+            className="flex h-[42px] flex-1 items-center justify-center rounded-[8px] bg-[#0a0a0a] text-[13px] font-medium text-white transition-all duration-150 hover:bg-[#1a1a1a] disabled:cursor-default disabled:opacity-50"
+            disabled={retrying}
+            onClick={() => void retry()}
+          >
+            {retrying ? "Checking access…" : KEYCHAIN_RECOVERY_COPY.retry}
+          </button>
+          <button
+            type="button"
+            className="flex h-[42px] flex-1 items-center justify-center rounded-[8px] border border-[#e4e4e7] bg-white text-[13px] font-medium text-[#18181b] transition-all duration-150 hover:bg-[#fafafa]"
+            onClick={() => void quitExec()}
+          >
+            {KEYCHAIN_RECOVERY_COPY.quit}
+          </button>
+        </div>
+      </div>
+      <p className="text-[12.5px] leading-[1.6] text-[#a1a1aa]">
+        Your information stays protected on this device.
+      </p>
+    </section>
+  );
+}
 
 /** The white sign-in card: heading, provider buttons, status, fine print. */
 function SignInCard({
@@ -180,7 +246,7 @@ function SignInCard({
 
       <div className="my-auto w-full max-w-[400px] pb-10 pt-8">
         <h1
-          className="text-[40px] font-medium leading-[1.05] tracking-[-0.015em] text-[#0a0a0a]"
+          className="text-[36px] font-medium leading-[1.06] tracking-[-0.02em] text-[#0a0a0a]"
           style={{
             fontFamily:
               "'Iowan Old Style', 'Palatino', Georgia, 'Times New Roman', serif",
@@ -189,13 +255,13 @@ function SignInCard({
           {heading}
         </h1>
         <p
-          className="mt-3.5 text-[14.5px] leading-[1.55] text-[#71717a]"
+          className="mt-3 text-[13.5px] leading-[1.55] text-[#71717a]"
           aria-live="polite"
         >
           {sub}
         </p>
 
-        <div className="mt-8 flex gap-3">
+        <div className="mt-7 flex flex-col gap-2">
           <button
             type="button"
             className={PROVIDER_BTN}
@@ -206,25 +272,28 @@ function SignInCard({
             }}
           >
             <GoogleLogo />
-            {signing ? "Waiting for Google…" : "Google"}
+            {signing ? "Waiting for Google…" : "Continue with Google"}
           </button>
           <button
             type="button"
-            className={PROVIDER_BTN}
+            className={`${PROVIDER_BTN} relative`}
             disabled={signing}
-            onClick={() => setGithubNotice(true)}
+            onClick={() => setGithubNotice((v) => !v)}
           >
             <GithubLogo />
-            GitHub
+            Continue with GitHub
+            <span className="absolute right-3 rounded-[4px] bg-[#f4f4f5] px-[5px] py-[1.5px] text-[10px] font-medium tracking-wide text-[#a1a1aa]">
+              soon
+            </span>
           </button>
         </div>
 
         {githubNotice && (
           <p
-            className="mt-4 text-[13.5px] font-medium text-[#71717a]"
+            className="mt-3 text-[12.5px] text-[#71717a]"
             role="status"
           >
-            GitHub sign-in is coming soon — use Google for now.
+            GitHub sign-in is coming soon - use Google for now.
           </p>
         )}
         {view.phase === "error" && (
@@ -298,7 +367,7 @@ function AuthStage({
   context: "onboarding" | "returning";
   onSignedIn: () => void;
 }): React.JSX.Element {
-  const liveView = useAuthView();
+  const { view: liveView, retryKeychainAccess } = useAuthController();
   const view = authView ?? liveView;
 
   return (
@@ -308,10 +377,13 @@ function AuthStage({
     // because the <main> flex-column ancestor leaves widths indefinite.
     <div className="absolute inset-0 flex min-h-0 items-stretch overflow-hidden rounded-[18px] bg-black p-3 sm:p-4">
       {view.phase === "loading" ? (
-        <div className="flex flex-1 items-center justify-center">
-          <p className="rounded-full bg-white/10 px-5 py-2.5 text-[14px] font-medium text-white/80">
-            Checking your secure session…
-          </p>
+        // Credential restoration is intentionally silent. Any terminal
+        // keychain failure replaces this surface with explicit recovery actions.
+        <div className="flex flex-1" aria-live="polite" />
+      ) : needsKeychainAccessRecovery(view) ? (
+        <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 overflow-hidden rounded-[12px] bg-white shadow-[0_30px_70px_-24px_rgba(0,0,0,0.9)] lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+          <KeychainRecoveryCard onRetryKeychain={retryKeychainAccess} />
+          <GamePanel />
         </div>
       ) : view.phase === "signed_in" ? (
         <div className="grid min-h-0 min-w-0 flex-1 place-items-center overflow-hidden rounded-[12px] bg-white shadow-[0_30px_70px_-24px_rgba(0,0,0,0.9)]">

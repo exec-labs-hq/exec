@@ -4,10 +4,10 @@
 //! ```text
 //!   right Option key ───────┐                               ┌→ overlay (the pill)
 //!   tray menu ──────────────┼→ SidecarBridge (sidecar/) ────┤   show/hide/resize
-//!   webview invokes (×13) ──┘   ⇄ tsx src/sidecar/main.ts   ├→ hub    (on demand)
+//!   webview invokes (×13) ──┘   ⇄ tsx src/sidecar/main.ts   ├→ console    (on demand)
 //!                               │ AppState watch channel    └→ toast  (8 s peek)
 //!                               ▼
-//!     audio: voxd (the TS core's own engine) — the bridge forwards `audio:level`
+//!     audio: execd (the TS core's own engine) — the bridge forwards `audio:level`
 //!     plus:  context/ focused-app watcher — "don't wake over password managers"
 //! ```
 //!
@@ -23,14 +23,14 @@
 //!
 //! Plain English: when the app starts, this file plugs everything in — the
 //! "which app is in front?" helper, the menu-bar icon, and the summon keys
-//! first, and then the Hub/onboarding window becomes the visible desktop app
+//! first, and then the Exec Console/onboarding window becomes the visible desktop app
 //! while the brain (the TypeScript helper program) finishes waking up in the
 //! background, so a slow brain never freezes the menu bar; presses that land
 //! in those first seconds are noted in the log and dropped. If the
 //! brain won't start at all, the app still boots: the pill shows an error
 //! face with the exact reason, and the log says how to fix it. Once the
 //! brain is up, little background loops run forever: one watches the
-//! situation board and shows/hides/resizes the pill to match. The Hub is the
+//! situation board and shows/hides/resizes the pill to match. The Exec Console is the
 //! normal desktop control center after onboarding; the pill is the separate
 //! voice surface that appears only when summoned. A second loop pops the
 //! top-right toast for eight seconds when a background task reports in
@@ -53,8 +53,10 @@ mod operation;
 mod overlay;
 // macOS privacy-grant deep links + screen-grant detection (onboarding step 2).
 mod permissions;
-mod project_operations;
+mod pty;
 pub mod reliability;
+mod repository_operations;
+mod workspace_paths;
 // Host↔TS-core sidecar seam: NDJSON protocol + the bridge process manager.
 mod sidecar;
 mod state;
@@ -305,7 +307,7 @@ fn recover_core_service(app: AppHandle, slot: Arc<BridgeSlot>) {
 
 fn main() {
     tauri::Builder::default()
-        // Autostart via launch agent; actual enable/disable is a hub setting later.
+        // Autostart via launch agent; actual enable/disable is a console setting later.
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             None,
@@ -324,7 +326,7 @@ fn main() {
             background_current,
             approve,
             snooze,
-            open_hub,
+            open_exec_console,
             expand_session,
             collapse_to_pill,
             open_core_session,
@@ -354,14 +356,16 @@ fn main() {
             memory_forget,
             memory_get_stats,
             auth::get_auth_state,
+            auth::retry_keychain_access,
             auth::start_google_auth,
             auth::logout,
             auth::fetch_me,
             store::load_workspace,
             store::list_conversations,
             store::load_conversation,
-            store::delete_project,
+            store::delete_repository,
             store::delete_conversation,
+            workspace_paths::get_repository_defaults,
             fs::pick_folder,
             fs::read_dir,
             fs::get_file_metadata,
@@ -375,11 +379,17 @@ fn main() {
             git::git_review_status,
             git::git_file_head,
             git::git_file_base,
-            project_operations::start_clone,
-            project_operations::start_register_project,
-            project_operations::start_scaffold,
-            project_operations::start_create_worktree,
-            project_operations::start_remove_worktree
+            repository_operations::start_clone,
+            repository_operations::start_register_repository,
+            repository_operations::check_scaffold_requirements,
+            repository_operations::start_install_scaffold_requirement,
+            repository_operations::start_scaffold,
+            repository_operations::start_create_worktree,
+            repository_operations::start_archive_worktree,
+            pty::pty_create,
+            pty::pty_write,
+            pty::pty_resize,
+            pty::pty_close
         ])
         .on_window_event(handle_window_event)
         .setup(setup_app)
@@ -405,13 +415,16 @@ fn main() {
                 // in their OWN process groups precisely so they do not die with
                 // ours. Terminate the registered groups synchronously and
                 // bounded, or a `git clone`/scaffold subtree is reparented to
-                // launchd and keeps running after Vox quits.
+                // launchd and keeps running after Exec quits.
                 let terminated = operation::process::ChildProcessRegistry::global()
                     .terminate_all(operation::policy::EXIT_TEARDOWN_GRACE);
                 if terminated > 0 {
                     eprintln!(
                         "[operation] terminated {terminated} owned process group(s) during exit"
                     );
+                }
+                if let Some(ptys) = app_handle.try_state::<Arc<pty::PtyManager>>() {
+                    ptys.close_all();
                 }
                 // Quit while the brain is still booting leaves the slot empty;
                 // the sidecar child (if one was spawned) still dies promptly on
@@ -437,7 +450,7 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .on_open_url(move |event| handle_opened_urls(&deep_link_handle, event.urls()));
 
     // Start as accessory only for the short setup interval before the real
-    // desktop window (Hub/onboarding) is shown. Showing that window switches
+    // desktop window (Exec Console/onboarding) is shown. Showing that window switches
     // the app back to Regular so the Dock icon and native menu appear.
     #[cfg(target_os = "macos")]
     app.set_activation_policy(tauri::ActivationPolicy::Accessory);
@@ -457,20 +470,23 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let status = Arc::new(AppStatus::default());
     app.manage(status.clone());
 
-    // Long user-owned project operations live only for this desktop process.
+    // PTY manager: one map of live shell processes for the console terminal strip.
+    app.manage(pty::PtyManager::new());
+
+    // Long user-owned repository operations live only for this desktop process.
     // The manager is intentionally in-memory: closing an operation cancels it,
     // and app exit never leaves resumable/background work behind.
     app.manage(operation::OperationManager::default());
 
     // Rust owns the local workspace database. Open and migrate it before auth
     // restoration so the authenticated cloud user can be mirrored immediately.
-    let database_path = app.path().app_data_dir()?.join("vox.db");
+    let database_path = app.path().app_data_dir()?.join("exec.db");
     let workspace_store = Arc::new(store::Store::open(&database_path)?);
     app.manage(workspace_store);
 
     // Native account authority: refresh credentials stay in the OS keychain;
     // only safe AuthView values are emitted to webviews.
-    let api_base = option_env!("VOX_API_BASE_URL")
+    let api_base = option_env!("EXEC_API_BASE_URL")
         .unwrap_or("http://localhost:8080")
         .to_string();
     let device_id = auth::load_or_create_device_id(app.handle());
@@ -480,22 +496,35 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let initial_auth_urls = app.deep_link().get_current()?;
     let auth_route_handle = app.handle().clone();
     app.listen("auth:changed", move |event| {
+        let signed_in = event.payload().contains("\"phase\":\"signed_in\"");
         let signed_out = event.payload().contains("\"phase\":\"signed_out\"");
-        if !signed_out || !onboarding_marker_exists(&auth_route_handle) {
+        let onboarded = onboarding_marker_exists(&auth_route_handle);
+
+        // Native auth owns returning-user routing. A successful retry must not
+        // rely on a WebView event arriving after the auth window mounted.
+        if signed_in && onboarded {
+            show_exec_console_window(&auth_route_handle, Some("home".to_string()), true);
+            if let Some(auth_window) = auth_route_handle.get_webview_window("auth") {
+                let _ = auth_window.hide();
+            }
             return;
         }
 
-        // Manual logout stays in the window where it was requested. The Hub
+        if !signed_out || !onboarded {
+            return;
+        }
+
+        // Manual logout stays in the window where it was requested. The Exec Console
         // owns its signed-out React surface, so opening the dedicated auth
         // window here would leave two competing screens visible.
         if event.payload().contains("\"reason\":\"manual\"") {
             if let Some(auth_window) = auth_route_handle.get_webview_window("auth") {
                 let _ = auth_window.hide();
             }
-            if let Some(hub) = auth_route_handle.get_webview_window("hub") {
+            if let Some(console) = auth_route_handle.get_webview_window("console") {
                 foreground_app_for_window(&auth_route_handle);
-                let _ = hub.show();
-                let _ = hub.set_focus();
+                let _ = console.show();
+                let _ = console.set_focus();
             }
             return;
         }
@@ -527,7 +556,7 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // 6. The brain: the TS core sidecar, the ONLY brain this app has. Booted
     //    on a background task so a slow/wedged sidecar handshake never blocks
     //    the tray/hotkey above. No audio engine is built host-side: the TS
-    //    core's voxd owns the microphone, and the bridge's reader thread
+    //    core's execd owns the microphone, and the bridge's reader thread
     //    emits `audio:level` itself from the sidecar's `level` lines. The
     //    state pump attaches here too — before the brain exists there is no
     //    state to mirror. If spawn/handshake fails the app STILL boots:
@@ -544,7 +573,7 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     spawn_core_service(app.handle().clone(), slot.clone());
     listen_for_toasts(app);
 
-    // 7. First run gets onboarding. After setup, normal launches show the Hub
+    // 7. First run gets onboarding. After setup, normal launches show the Exec Console
     //    as the desktop app window; the pill remains a separate voice surface
     //    and appears only when summoned.
     let onboarding_shown = show_onboarding_on_first_run(app.handle());
@@ -557,7 +586,7 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         }
         if !onboarding_shown {
             if route_auth.is_signed_in() {
-                show_hub_window(&route_handle, Some("live".to_string()), true);
+                show_exec_console_window(&route_handle, Some("live".to_string()), true);
             } else {
                 show_auth_window(&route_handle);
             }
@@ -570,13 +599,15 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 
 // --- native app menu -------------------------------------------------------------
 
-/// Native menu bar for Hub/onboarding. Startup still uses Accessory mode, so
+/// Native menu bar for Exec Console/onboarding. Startup still uses Accessory mode, so
 /// this menu appears only when the app has a regular foreground window.
 fn build_app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
-    let open_hub_file = MenuItemBuilder::with_id("app_open_hub_file", "Open Hub…")
-        .accelerator("CmdOrCtrl+,")
-        .build(app)?;
-    let open_hub_view = MenuItemBuilder::with_id("app_open_hub_view", "Open Hub").build(app)?;
+    let open_exec_console_file =
+        MenuItemBuilder::with_id("app_open_exec_console_file", "Open Exec Console…")
+            .accelerator("CmdOrCtrl+,")
+            .build(app)?;
+    let open_exec_console_view =
+        MenuItemBuilder::with_id("app_open_exec_console_view", "Open Exec Console").build(app)?;
     let welcome = MenuItemBuilder::with_id("app_onboarding", "Welcome Tour…")
         .accelerator("CmdOrCtrl+Shift+?")
         .build(app)?;
@@ -597,7 +628,7 @@ fn build_app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         .quit_with_text("Quit Exec")
         .build()?;
     let file_menu = SubmenuBuilder::new(app, "File")
-        .item(&open_hub_file)
+        .item(&open_exec_console_file)
         .item(&welcome)
         .separator()
         .close_window()
@@ -612,7 +643,7 @@ fn build_app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         .select_all()
         .build()?;
     let view_menu = SubmenuBuilder::new(app, "View")
-        .item(&open_hub_view)
+        .item(&open_exec_console_view)
         .separator()
         .item(&reload)
         .item(&devtools)
@@ -635,7 +666,9 @@ fn build_app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 
 fn handle_app_menu_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
     match event.id().as_ref() {
-        "app_open_hub_file" | "app_open_hub_view" => show_hub_then_collapse_pill(app),
+        "app_open_exec_console_file" | "app_open_exec_console_view" => {
+            show_exec_console_then_collapse_pill(app)
+        }
         "app_onboarding" => {
             show_onboarding_window(app);
         }
@@ -660,7 +693,7 @@ fn handle_app_menu_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
 }
 
 fn active_regular_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
-    ["hub", "onboarding", "auth"]
+    ["console", "onboarding", "auth"]
         .iter()
         .filter_map(|label| app.get_webview_window(label))
         .find(|win| win.is_visible().unwrap_or(false))
@@ -677,7 +710,7 @@ fn foreground_app_for_window(_app: &AppHandle) {}
 
 #[cfg(target_os = "macos")]
 fn sync_activation_policy(app: &AppHandle) {
-    let regular_window_visible = ["hub", "onboarding", "auth"]
+    let regular_window_visible = ["console", "onboarding", "auth"]
         .iter()
         .filter_map(|label| app.get_webview_window(label))
         .any(|win| win.is_visible().unwrap_or(false));
@@ -702,7 +735,7 @@ fn boot_failed(app: &AppHandle, cause: &str) {
     eprintln!("[boot] sidecar failed to start: {cause}");
     eprintln!(
         "[boot] fix guidance: is node installed? does <voxroot>/packages/core/node_modules/.bin/tsx exist? \
-         (run `make install` at the vox repo root; set VOX_TS_ROOT if the app can't find it)"
+         (run `make install` at the exec repo root; set EXEC_TS_ROOT if the app can't find it)"
     );
     let error = ErrorEvent {
         kind: "sidecar_boot".to_string(),
@@ -771,18 +804,18 @@ fn show_onboarding_window(app: &AppHandle) -> bool {
     true
 }
 
-/// Consume only the fixed one-time Vox login-code deep link. Provider codes,
+/// Consume only the fixed one-time Exec login-code deep link. Provider codes,
 /// state, PKCE material, and tokens are never forwarded into a webview.
 const DEV_AUTH_CALLBACK_URL: &str = "http://127.0.0.1:47821/auth/complete";
 
 /// Receive the final one-time login code during `tauri dev` on macOS. A dev
 /// build is a raw executable rather than an installed app bundle, so macOS
-/// LaunchServices cannot route the production `vox://` scheme to it. Binding
+/// LaunchServices cannot route the production `exec://` scheme to it. Binding
 /// only the fixed loopback address preserves native credential ownership and
 /// keeps every OAuth/provider secret out of the webview.
 fn start_dev_auth_callback_listener(app: AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     if !cfg!(debug_assertions)
-        || std::env::var("VOX_APP_AUTH_CALLBACK_URL").as_deref() != Ok(DEV_AUTH_CALLBACK_URL)
+        || std::env::var("EXEC_APP_AUTH_CALLBACK_URL").as_deref() != Ok(DEV_AUTH_CALLBACK_URL)
     {
         return Ok(());
     }
@@ -852,7 +885,7 @@ fn dev_auth_callback_url(target: &str) -> Option<tauri::Url> {
     if incoming.path() != "/auth/complete" || incoming.fragment().is_some() {
         return None;
     }
-    let mut callback = tauri::Url::parse("vox://auth/complete").ok()?;
+    let mut callback = tauri::Url::parse("exec://auth/complete").ok()?;
     callback.set_query(incoming.query());
     auth::completion_code(&callback).ok()?;
     Some(callback)
@@ -868,7 +901,7 @@ mod dev_auth_callback_tests {
             dev_auth_callback_url("/auth/complete?code=one-time-code")
                 .as_ref()
                 .map(tauri::Url::as_str),
-            Some("vox://auth/complete?code=one-time-code")
+            Some("exec://auth/complete?code=one-time-code")
         );
         for invalid in [
             "/wrong?code=x",
@@ -913,24 +946,24 @@ fn handle_opened_urls(app: &AppHandle, urls: Vec<tauri::Url>) {
                 // user on the auth screen. First-run onboarding stays visible
                 // and advances through its normal safe-state subscription.
                 if onboarding_marker_exists(&exchange_app) {
-                    show_hub_window(&exchange_app, Some("live".to_string()), true);
+                    show_exec_console_window(&exchange_app, Some("live".to_string()), true);
                     if let Some(auth_window) = exchange_app.get_webview_window("auth") {
                         let _ = auth_window.hide();
                     }
                 }
             }
         });
-        // If authentication was started from the already-visible Hub (for
+        // If authentication was started from the already-visible Exec Console (for
         // example immediately after manual logout), keep the callback there.
         // Showing `auth` as well would create a duplicate login window.
-        let hub_is_visible = app
-            .get_webview_window("hub")
+        let console_is_visible = app
+            .get_webview_window("console")
             .and_then(|window| window.is_visible().ok())
             .unwrap_or(false);
         let target = if !onboarding_marker_exists(app) {
             "onboarding"
-        } else if hub_is_visible {
-            "hub"
+        } else if console_is_visible {
+            "console"
         } else {
             "auth"
         };
@@ -956,15 +989,16 @@ fn build_tray(app: &tauri::App, slot: Arc<BridgeSlot>) -> tauri::Result<()> {
         .text("snooze_60", "For 1 hour")
         .text("snooze_today", "For the rest of today")
         .build()?;
-    let open_hub_item = MenuItemBuilder::with_id("open_hub", "Open Hub…")
-        .accelerator("CmdOrCtrl+,")
-        .build(app)?;
+    let open_exec_console_item =
+        MenuItemBuilder::with_id("open_exec_console", "Open Exec Console…")
+            .accelerator("CmdOrCtrl+,")
+            .build(app)?;
     // Re-entry to the first-run wizard (it auto-shows once per install; this
     // is the only way back to the permission ladder / hotkey tutorial after).
     let onboarding_item = MenuItemBuilder::with_id("onboarding", "Welcome tour…").build(app)?;
     // Permission health deliberately has NO tray entry: the only honest
     // snapshot lives on the perms:changed stream (context/focused_app.rs),
-    // rendered in the hub PermsPage and the onboarding permission ladder.
+    // rendered in the console PermsPage and the onboarding permission ladder.
     // A tray submenu would need that same live feed wired in; hardcoded
     // rows here previously claimed ✓ regardless of the real TCC state.
     let menu = MenuBuilder::new(app)
@@ -972,20 +1006,20 @@ fn build_tray(app: &tauri::App, slot: Arc<BridgeSlot>) -> tauri::Result<()> {
         .item(&handsfree_item)
         .separator()
         .item(&snooze_menu)
-        .item(&open_hub_item)
+        .item(&open_exec_console_item)
         .item(&onboarding_item)
         .separator()
         .item(&PredefinedMenuItem::quit(app, Some("Quit Exec"))?)
         .build()?;
 
-    let mut tray = TrayIconBuilder::with_id("vox-tray")
+    let mut tray = TrayIconBuilder::with_id("exec-tray")
         .menu(&menu)
         .show_menu_on_left_click(true)
         .tooltip("Exec - voice agent")
         .on_menu_event(move |app, event| {
             // Session items resolve the brain per-click: an empty slot (still
             // booting) drops the click with a log instead of blocking. Window
-            // items (open_hub, onboarding) never need the brain at all.
+            // items (open_exec_console, onboarding) never need the brain at all.
             let s = |what: &str| slot.get(what);
             match event.id().as_ref() {
                 // A menu click can't be held, so tray Start voice uses the
@@ -1017,7 +1051,7 @@ fn build_tray(app: &tauri::App, slot: Arc<BridgeSlot>) -> tauri::Result<()> {
                         );
                     }
                 }
-                "open_hub" => show_hub_then_collapse_pill(app),
+                "open_exec_console" => show_exec_console_then_collapse_pill(app),
                 "onboarding" => {
                     show_onboarding_window(app);
                 }
@@ -1199,7 +1233,7 @@ fn spawn_state_pump(app: AppHandle, session: &Arc<SidecarBridge>) {
         loop {
             let snap = rx.borrow_and_update().clone();
             // Keep the initial-state notebook current so a late-mounting webview
-            // (or a hub opened mid-session) pulls the true board via get_state.
+            // (or a console opened mid-session) pulls the true board via get_state.
             // A live non-error snapshot also clears any stale sticky error.
             if let Some(status) = app.try_state::<Arc<AppStatus>>() {
                 *status.snapshot.lock().unwrap() = Some(snap.clone());
@@ -1218,7 +1252,7 @@ fn spawn_state_pump(app: AppHandle, session: &Arc<SidecarBridge>) {
 
 // No level pump here: mic loudness (`audio:level`) is emitted by the bridge's
 // reader thread straight from the sidecar's `level` lines — the TS core's
-// voxd owns the microphone and the host never opens a capture stream.
+// execd owns the microphone and the host never opens a capture stream.
 
 /// Show the toast window for [`TOAST_SECS`] whenever a background task
 /// reports in (`task:updated`). The toast webview renders the payload itself
@@ -1227,7 +1261,10 @@ fn spawn_state_pump(app: AppHandle, session: &Arc<SidecarBridge>) {
 fn listen_for_toasts(app: &tauri::App) {
     let generation = Arc::new(AtomicU64::new(0));
     let handle = app.handle().clone();
-    app.listen_any(ipc::EV_TASK_UPDATED, move |_event| {
+    app.listen_any(ipc::EV_TASK_UPDATED, move |event| {
+        if !should_show_task_toast(event.payload()) {
+            return;
+        }
         let my_gen = generation.fetch_add(1, Ordering::SeqCst) + 1;
         if let Some(toast) = handle.get_webview_window("toast") {
             position_toast(&toast);
@@ -1246,6 +1283,20 @@ fn listen_for_toasts(app: &tauri::App) {
     });
 }
 
+fn should_show_task_toast(payload: &str) -> bool {
+    let Ok(task) = serde_json::from_str::<ipc::TaskUpdated>(payload) else {
+        return true;
+    };
+    !is_synthetic_turn_started_task(&task)
+}
+
+fn is_synthetic_turn_started_task(task: &ipc::TaskUpdated) -> bool {
+    task.task_id.is_none()
+        && task.status == "running"
+        && task.phase.as_deref() == Some("planning")
+        && task.summary == "Turn started"
+}
+
 // --- window management helpers ------------------------------------------------------
 
 /// One FSM snapshot → one overlay pose. Background hides immediately; Idle is
@@ -1255,15 +1306,15 @@ fn apply_overlay_for_state(app: &AppHandle, snap: &AppState) {
     let Some(win) = app.get_webview_window("overlay") else {
         return; // window torn down at shutdown; nothing to pose
     };
-    // The focused Hub owns the voice surface. Showing the overlay even for one
-    // frame can steal macOS focus, emit docked=false, and make the in-Hub panel
+    // The focused Exec Console owns the voice surface. Showing the overlay even for one
+    // frame can steal macOS focus, emit docked=false, and make the in-Exec Console panel
     // slide away before focus returns. Suppress the native overlay at source;
     // a webview-level hidden attribute is too late to prevent focus theft.
-    let hub_focused = app
-        .get_webview_window("hub")
-        .and_then(|hub| hub.is_focused().ok())
+    let console_focused = app
+        .get_webview_window("console")
+        .and_then(|console| console.is_focused().ok())
         .unwrap_or(false);
-    if hub_focused {
+    if console_focused {
         let _ = win.hide();
         return;
     }
@@ -1312,7 +1363,7 @@ fn onboarding_is_visible(app: &AppHandle) -> bool {
         .unwrap_or(false)
 }
 
-/// Does this board need the pill if the hub is not visible? Idle and
+/// Does this board need the pill if the console is not visible? Idle and
 /// background tasks are intentionally silent; every other state needs a face
 /// for capture/progress/error/approval visibility.
 fn state_needs_pill(state: SessionState) -> bool {
@@ -1332,21 +1383,21 @@ fn state_name(state: SessionState) -> String {
 
 static OVERLAY_HIDE_GENERATION: AtomicU64 = AtomicU64::new(0);
 
-/// Show the Hub control center, optionally navigating after the webview is
-/// visible. This is not a session handoff: Hub visibility and pill visibility
+/// Show the Exec Console control center, optionally navigating after the webview is
+/// visible. This is not a session handoff: Exec Console visibility and pill visibility
 /// are independent surfaces.
-fn show_hub_window(app: &AppHandle, page: Option<String>, focus: bool) -> bool {
-    let Some(hub) = app.get_webview_window("hub") else {
-        eprintln!("[main] hub window missing; cannot show");
+fn show_exec_console_window(app: &AppHandle, page: Option<String>, focus: bool) -> bool {
+    let Some(console) = app.get_webview_window("console") else {
+        eprintln!("[main] console window missing; cannot show");
         return false;
     };
     foreground_app_for_window(app);
-    let _ = hub.show();
+    let _ = console.show();
     if focus {
-        let _ = hub.set_focus();
+        let _ = console.set_focus();
     }
     if let Some(page) = page {
-        ipc::emit_all(app, ipc::EV_HUB_NAVIGATE, ipc::HubNavigate { page });
+        ipc::emit_all(app, ipc::EV_CONSOLE_NAVIGATE, ipc::ConsoleNavigate { page });
     }
     true
 }
@@ -1369,13 +1420,13 @@ fn show_pill_for_voice(app: &AppHandle, state: &str, reason: &str) {
         return;
     };
     // Hotkeys call this eager path before the sidecar broadcasts its next state.
-    // If Hub owns focus, showing the native overlay here steals focus before
+    // If Exec Console owns focus, showing the native overlay here steals focus before
     // apply_overlay_for_state's guard can run and makes the docked panel slide.
-    let hub_focused = app
-        .get_webview_window("hub")
-        .and_then(|hub| hub.is_focused().ok())
+    let console_focused = app
+        .get_webview_window("console")
+        .and_then(|console| console.is_focused().ok())
         .unwrap_or(false);
-    if hub_focused {
+    if console_focused {
         let _ = pill.hide();
         return;
     }
@@ -1387,13 +1438,13 @@ fn show_pill_for_voice(app: &AppHandle, state: &str, reason: &str) {
     }
 }
 
-/// Show the Hub without taking over the voice surface. Audio and session state
+/// Show the Exec Console without taking over the voice surface. Audio and session state
 /// keep running; the pill remains governed by the FSM and can be collapsed
 /// explicitly via `collapse_to_pill`/window close paths.
-fn show_hub_then_collapse_pill(app: &AppHandle) {
+fn show_exec_console_then_collapse_pill(app: &AppHandle) {
     // Bool return signals whether the window existed; nothing follows either
     // way here, so it's intentionally discarded.
-    let _ = show_hub_window(app, None, true);
+    let _ = show_exec_console_window(app, None, true);
 }
 
 /// Park the toast at the top-right of the primary display's usable area
@@ -1427,15 +1478,15 @@ fn handle_window_event(window: &tauri::Window, event: &WindowEvent) {
         WindowEvent::CloseRequested { api, .. } => {
             api.prevent_close();
             let _ = window.hide();
-            // Hub ✕ is normally just "close the control center": keep the
+            // Exec Console ✕ is normally just "close the control center": keep the
             // tray/hotkey daemon running and leave the pill hidden until the
-            // next summon. If the hub was currently hiding a live/error face,
+            // next summon. If the console was currently hiding a live/error face,
             // re-announce the board so the pill comes back immediately.
-            if window.label() == "hub" {
+            if window.label() == "console" {
                 let app = window.app_handle();
                 if let Some(session) = app
                     .try_state::<Arc<BridgeSlot>>()
-                    .and_then(|slot| slot.get("hub close"))
+                    .and_then(|slot| slot.get("console close"))
                 {
                     if state_needs_pill(session.state_rx().borrow().state) {
                         tauri::async_runtime::spawn(
@@ -1453,18 +1504,18 @@ fn handle_window_event(window: &tauri::Window, event: &WindowEvent) {
             }
             sync_activation_policy(window.app_handle());
         }
-        // IDE redesign (2026-07-15): the Hub gaining/losing focus docks or
+        // IDE redesign (2026-07-15): the Exec Console gaining/losing focus docks or
         // undocks the voice capsule. On focus, the floating overlay pill hands
         // off to the in-IDE docked capsule (hand-off illusion, approach B); on
         // blur, the capsule undocks and the pill returns as the global voice
         // entry point. We only emit the UI hint here — the webviews own the
         // animation. The overlay is re-posed/re-shown for its FSM state on
         // blur so a live/error face is never stranded.
-        WindowEvent::Focused(focused) if window.label() == "hub" => {
+        WindowEvent::Focused(focused) if window.label() == "console" => {
             let app = window.app_handle();
-            // Tell the Hub (dock the capsule) and the overlay (hide/return).
+            // Tell the Exec Console (dock the capsule) and the overlay (hide/return).
             let payload = serde_json::json!({ "docked": *focused });
-            let _ = app.emit_to("hub", "dock:changed", payload.clone());
+            let _ = app.emit_to("console", "dock:changed", payload.clone());
             let _ = app.emit_to("overlay", "dock:changed", payload);
             if let Some(pill) = app.get_webview_window("overlay") {
                 if *focused {
@@ -1635,44 +1686,48 @@ async fn snooze(slot: tauri::State<'_, Arc<BridgeSlot>>, mins: u64) -> Result<()
     Ok(())
 }
 
-/// Open the hub window and steer it to `page` — one of the hub's route keys
+/// Open the console window and steer it to `page` — one of the console's route keys
 /// ("live", "skills", "voice", "perms", "settings", "profile",
-/// "session:<id>"). The route rides a `hub:navigate` event because the hub
+/// "session:<id>"). The route rides a `console:navigate` event because the console
 /// webview is created once at boot and only ever hidden, so there is no URL
-/// to carry it. Opening the Hub does not hide or steal ownership of the pill.
-/// Routing: window-only — show hub + navigate event; no FSM side effect, so
+/// to carry it. Opening the Exec Console does not hide or steal ownership of the pill.
+/// Routing: window-only — show console + navigate event; no FSM side effect, so
 /// the bridge is never touched.
 #[tauri::command(rename_all = "snake_case")]
-fn open_hub(app: AppHandle, page: Option<String>) {
-    show_hub_then_collapse_pill(&app);
+fn open_exec_console(app: AppHandle, page: Option<String>) {
+    show_exec_console_then_collapse_pill(&app);
     if let Some(page) = page {
-        ipc::emit_all(&app, ipc::EV_HUB_NAVIGATE, ipc::HubNavigate { page });
+        ipc::emit_all(
+            &app,
+            ipc::EV_CONSOLE_NAVIGATE,
+            ipc::ConsoleNavigate { page },
+        );
     }
 }
 
-/// Point the app at one stored session and open the hub on it (Flow F).
+/// Point the app at one stored session and open the console on it (Flow F).
 /// Routing: window-only today — one sidecar process = one live VoxSession
 /// whose id is already stamped on the board, so there is no session store to
-/// point at; showing the hub is the whole job and the id is logged + dropped.
+/// point at; showing the console is the whole job and the id is logged + dropped.
 #[tauri::command(rename_all = "snake_case")]
 async fn expand_session(app: AppHandle, session_id: String) -> Result<(), String> {
-    // Hub first, collapse on ack — same zero-gap rule as open_hub.
-    show_hub_then_collapse_pill(&app);
+    // Exec Console first, collapse on ack - same zero-gap rule as open_exec_console.
+    show_exec_console_then_collapse_pill(&app);
     eprintln!("[main] expand_session('{session_id}') ignored: the sidecar has no session store");
     Ok(())
 }
 
-/// Reverse of Flow F: hide the hub; the re-broadcast state snapshot makes the
+/// Reverse of Flow F: hide the console; the re-broadcast state snapshot makes the
 /// state pump re-show the pill if a session is still live.
-/// Routing: window logic (hide hub) here; the FSM nudge (re-announce the
+/// Routing: window logic (hide console) here; the FSM nudge (re-announce the
 /// unchanged snapshot) goes through the bridge.
 #[tauri::command(rename_all = "snake_case")]
 async fn collapse_to_pill(
     app: AppHandle,
     slot: tauri::State<'_, Arc<BridgeSlot>>,
 ) -> Result<(), String> {
-    if let Some(hub) = app.get_webview_window("hub") {
-        let _ = hub.hide();
+    if let Some(console) = app.get_webview_window("console") {
+        let _ = console.hide();
     }
     let Some(session) = slot.get("collapse_to_pill") else {
         return Ok(());
@@ -1737,7 +1792,7 @@ async fn release_core_voice(
     Ok(bridge.release_core_voice().await)
 }
 
-/// Typed input from the hub composer (replies stay text-only — no surprise audio).
+/// Typed input from the console composer (replies stay text-only — no surprise audio).
 #[tauri::command(rename_all = "snake_case")]
 async fn send_text(
     slot: tauri::State<'_, Arc<BridgeSlot>>,
@@ -1793,7 +1848,7 @@ async fn complete_onboarding(
         session.end_session().await;
         session.reset_session().await;
     }
-    // Clear the hub's event-mirror transcript in lockstep: it accumulated the
+    // Clear the console's event-mirror transcript in lockstep: it accumulated the
     // practice turns while hidden, and the core reset alone can't unwind the
     // events it already delivered.
     ipc::emit_all(&app, ipc::EV_SESSION_RESET, serde_json::json!({}));
@@ -2020,7 +2075,7 @@ fn quit_exec(app: AppHandle) {
     app.exit(0);
 }
 
-// --- memory hub commands (feature spec T14) ------------------------------------
+// --- memory console commands (feature spec T14) ------------------------------------
 // These are domain-specific sidecar messages, not typed prompts. Results arrive
 // back as `memory:result` / `memory:stats` events via the normal
 // ipc.emit_all() mechanism the bridge already uses.
@@ -2131,7 +2186,7 @@ async fn memory_forget(
     Ok(session.memory_forget(id).await)
 }
 
-/// Ask the TS sidecar to return voxm resource stats via a `memory:stats` event.
+/// Ask the TS sidecar to return execm resource stats via a `memory:stats` event.
 #[tauri::command(rename_all = "snake_case")]
 async fn memory_get_stats(
     slot: tauri::State<'_, Arc<BridgeSlot>>,

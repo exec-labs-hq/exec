@@ -1,11 +1,11 @@
-// Package http builds the Vox API HTTP surface.
+// Package http builds the Exec API HTTP surface.
 package http
 
 import (
 	"github.com/go-chi/chi/v5"
-	"github.com/vox/api/internal/auth"
-	"github.com/vox/api/internal/http/handlers"
-	authmw "github.com/vox/api/internal/http/middleware"
+	"github.com/exec/api/internal/auth"
+	"github.com/exec/api/internal/http/handlers"
+	authmw "github.com/exec/api/internal/http/middleware"
 	nethttp "net/http"
 )
 

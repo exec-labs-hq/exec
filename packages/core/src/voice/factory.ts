@@ -1,4 +1,4 @@
-/** Hosted voice connector factory. Provider credentials and transport live in the Vox API. */
+/** Hosted voice connector factory. Provider credentials and transport live in the Exec API. */
 import type { VoxConfig } from '../config.js';
 import type { PlayFormat } from '../protocol/engine.js';
 import type { STTConnector } from './stt/STTConnector.js';

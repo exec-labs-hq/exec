@@ -1,7 +1,7 @@
 /**
  * Offline stream-json parser — the `Translator` for recorded Claude Code
  * stream-json files, a benchmark/replay tool independent of any live brain.
- * `vox replay` and `vox demo` feed the resulting canonical events through the
+ * `exec replay` and `exec demo` feed the resulting canonical events through the
  * same EventBus subscribers the live kernel uses (see core/replayRunner).
  */
 

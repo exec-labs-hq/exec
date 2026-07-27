@@ -8,13 +8,13 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/vox/api/internal/users"
+	"github.com/exec/api/internal/users"
 )
 
 func TestRepositoryLifecycle(t *testing.T) {
-	url := os.Getenv("VOX_TEST_DATABASE_URL")
+	url := os.Getenv("EXEC_TEST_DATABASE_URL")
 	if url == "" {
-		t.Skip("VOX_TEST_DATABASE_URL is not set")
+		t.Skip("EXEC_TEST_DATABASE_URL is not set")
 	}
 	ctx := context.Background()
 	pool, err := pgxpool.New(ctx, url)

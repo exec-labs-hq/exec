@@ -1,4 +1,4 @@
-# Vox — End-to-End Re-Architecture Plan
+# Exec — End-to-End Re-Architecture Plan
 
 Voice-first agentic coding harness. CLI first (npm), Tauri desktop shells later.
 This document is the single source of truth for the rebuild: target architecture,
@@ -14,7 +14,7 @@ file-level delete/keep ledger, phases with exit criteria, protocols, quality rai
 └──────────────────┬──────────────────────────────────────┘
           client protocol (Snapshot + commands, typed)
 ┌──────────────────▼──────────────────────────────────────┐
-│  vox core (TypeScript, headless, zero native deps)      │
+│  exec-core (TypeScript, headless, zero native deps)      │
 │  · session state machine + epoch/abort spine            │
 │  · Kernel (agent loop) · providers · tools · hooks      │
 │  · SpeechScheduler (sole speech owner, priorities)      │
@@ -24,7 +24,7 @@ file-level delete/keep ledger, phases with exit criteria, protocols, quality rai
 └──────────────────┬──────────────────────────────────────┘
           engine protocol (length-prefixed binary, versioned)
 ┌──────────────────▼──────────────────────────────────────┐
-│  voxd (Rust, one binary per platform)                   │
+│  execd (Rust, one binary per platform)                   │
 │  · cpal full duplex — mic + speaker on one clock        │
 │  · WebRTC AEC3 + NS + AGC (webrtc-audio-processing)     │
 │  · output ring buffer with instant flush                │
@@ -68,15 +68,15 @@ What exists now:
   flush at ~80 chars (220 hard cap) for low time-to-first-audio, which is
   now measured per turn into trace `timings.ttsTtfaMs`.
 - Client seam: `src/cli` imports only `protocol/client.ts` (`SessionClient`);
-  engine seam: `src/protocol/engine.ts` mirrors `engine/voxd/src/protocol.rs`.
-- voxd (Rust): cpal full duplex, WebRTC AEC3 + NS + AGC2, flushable output
+  engine seam: `src/protocol/engine.ts` mirrors `engine/execd/src/protocol.rs`.
+- execd (Rust): cpal full duplex, WebRTC AEC3 + NS + AGC2, flushable output
   ring, streaming MP3/PCM decode, Silero VAD v5 + Smart Turn v3 in-process
   via ort, gated frame shipping, `--replay` / `--loopback` for CI.
 - `DialogueController`: one always-listening state machine; push-to-talk and
   handsfree are input policies over the same transitions; keypress barge-in
   universal, sustained-speech barge-in in handsfree.
-- `vox doctor`: keys / engine handshake + AEC + devices / model cache / node.
-- Model bootstrap: `~/.vox/models` auto-provisioned on first run
+- `exec doctor`: keys / engine handshake + AEC + devices / model cache / node.
+- Model bootstrap: `~/.exec/models` auto-provisioned on first run
   (src/audio/models.ts; `scripts/provision-models.ts` for CI).
 
 What remains is Phase 7 packaging (rename, npm publish, engine artifact
@@ -87,25 +87,25 @@ matrix) and the human live checklist (§8 below).
 ## 3. Target repo layout
 
 > **Superseded (2026-07-05, updated 2026-07-08):** the repo is now a
-> package-local monorepo — `packages/core` (voxy), `packages/engine` (voxd),
+> package-local monorepo — `packages/core` (exec-core), `packages/engine` (execd),
 > `apps/desktop` (Tauri), with root commands centralized in `Makefile`. The
 > canonical layout map is [`ARCHITECTURE.md`](ARCHITECTURE.md). The tree below
 > is the *original* single-package plan, kept for phase history.
 
 ```
-vox/
+exec/
 ├── PLAN.md
-├── package.json                # rename voxy → final npm name at Phase 7
+├── package.json                # rename exec-core → final npm name at Phase 7
 ├── tsconfig.json
 ├── .github/workflows/ci.yml    # typecheck + lint + test (+ cargo later)
 ├── engine/                     # NEW — Rust cargo workspace
 │   ├── Cargo.toml
-│   └── voxd/                   # binary crate: duplex + AEC + detect + protocol
+│   └── execd/                   # binary crate: duplex + AEC + detect + protocol
 ├── src/
 │   ├── index.tsx               # entry (thin: parse args → start core → mount CLI)
 │   ├── config.ts · env.ts · secrets.ts
 │   ├── protocol/               # NEW — the two seams, runtime-validated, versioned
-│   │   ├── engine.ts           # wire messages to/from voxd
+│   │   ├── engine.ts           # wire messages to/from execd
 │   │   └── client.ts           # Snapshot + session commands (formalized)
 │   ├── kernel/                 # KEEP as-is (abort already threaded)
 │   ├── providers/              # KEEP
@@ -115,7 +115,7 @@ vox/
 │   ├── core/                   # KEEP — session domain (voxSession, events,
 │   │                           #   speechScheduler, dualChannelParser,
 │   │                           #   sentenceBuffer, narration*, trace*, uiState…)
-│   ├── audio/                  # NEW (P4) — EngineClient: spawn voxd, speak the
+│   ├── audio/                  # NEW (P4) — EngineClient: spawn execd, speak the
 │   │                           #   engine protocol; replaces voice/audio.ts
 │   ├── voice/
 │   │   ├── stt/                # MOVE deepgramSTT, openaiSTT, STTConnector here
@@ -139,23 +139,23 @@ vox/
 | `_uisnap.tsx` (repo root) | scratch file at root |
 
 `src/core/replayRunner.ts` and `src/core/streamJson.ts` were audited and
-KEPT — `vox demo` and `vox replay` run through them.
+KEPT — `exec demo` and `exec replay` run through them.
 
-### Delete at Phase 4 (voxd replaces sox audio) — done
+### Delete at Phase 4 (execd replaces sox audio) — done
 | File | Replaced by |
 |---|---|
 | `src/voice/audio.ts` (sox MicCapture + Playback) | `src/audio/engineClient.ts` |
 | `SpeakPipe.suppressUntil` / `outputActive` logic in `src/voice/session.ts` | AEC — no suppression concept |
 
-### Delete at Phase 5 (perception moves into voxd) — done
+### Delete at Phase 5 (perception moves into execd) — done
 | File | Replaced by |
 |---|---|
-| `src/voice/vad.ts` (RMS VAD) | Silero in voxd |
-| `src/voice/turn/rmsTurnDetector.ts` | voxd events |
-| `src/voice/turn/pipecatSmartTurnDetector.ts` | voxd events |
+| `src/voice/vad.ts` (RMS VAD) | Silero in execd |
+| `src/voice/turn/rmsTurnDetector.ts` | execd events |
+| `src/voice/turn/pipecatSmartTurnDetector.ts` | execd events |
 | `src/voice/turn/factory.ts` | protocol config |
-| `turn-detector/` entire Python project (401 MB venv, pipecat, uv) | ort inside voxd |
-| `scripts/turn-detector-smoke.ts` | `voxd --replay` smoke |
+| `turn-detector/` entire Python project (401 MB venv, pipecat, uv) | ort inside execd |
+| `scripts/turn-detector-smoke.ts` | `execd --replay` smoke |
 | `package.json` scripts `turn:sync`, `turn:smoke` | `engine:build` / `engine:test` / `verify` |
 | config keys `turnDetector`, `turnDetectorRunner`, `vadThreshold`, `vadSilenceMs` | engine config channel (`sileroVad*` / `smartTurn*` keys) |
 
@@ -185,7 +185,7 @@ traceLogger, traceSubscriber, uiState, undo, asyncQueue ·
 - [x] `src/protocol/client.ts`: Snapshot + `SessionClient` commands, runtime-
       validated at the seams (hand-rolled guards; zod unnecessary at this size).
 - [x] STT/TTS files live in `voice/stt/`, `voice/tts/`.
-- Exit met: gates green; `npm run vox` behavior unchanged.
+- Exit met: gates green; `npm run exec` behavior unchanged.
 
 ### Phase 2.5 — speech polish — ✅ done 2026-07-04
 - [x] `permission` priority in SpeechScheduler (answer > permission > narration);
@@ -201,8 +201,8 @@ traceLogger, traceSubscriber, uiState, undo, asyncQueue ·
       zero `src/cli` imports from `src/kernel` or `src/core`.
 - Exit met: CLI compiles against the interface alone.
 
-### Phase 4 — voxd: Rust engine, duplex + AEC — ✅ done 2026-07-04
-- [x] `engine/voxd`: cpal full duplex at native device rate/format, resampled
+### Phase 4 — execd: Rust engine, duplex + AEC — ✅ done 2026-07-04
+- [x] `engine/execd`: cpal full duplex at native device rate/format, resampled
       to 16 kHz mono s16le wire PCM (rubato windowed-sinc, anti-aliased).
 - [x] **AEC shipped: WebRTC AEC3 + noise suppression + AGC2 via
       `webrtc-audio-processing` 2.1 (bundled build, meson/ninja), ~54 dB echo
@@ -225,7 +225,7 @@ traceLogger, traceSubscriber, uiState, undo, asyncQueue ·
 - Exit milestone (speak over TTS on real speakers): implemented + loopback-
   verified; the on-hardware pass is in §8 Live verification below.
 
-### Phase 5 — perception into voxd — ✅ done 2026-07-04
+### Phase 5 — perception into execd — ✅ done 2026-07-04
 - [x] Silero VAD v5 + Smart Turn v3 in-engine via ort; pipecat's Whisper
       log-mel front-end ported to Rust and pinned by a golden fixture (≤1e-4).
 - [x] Events `speech_start` / `speech_end` / `turn_end {confidence}`;
@@ -234,7 +234,7 @@ traceLogger, traceSubscriber, uiState, undo, asyncQueue ·
 - [x] Golden fixtures in `test/fixtures/` asserted via `--replay` (semantic
       turn end, fallback turn end, tone/noise non-trigger). Synthetic audio
       validates timing/plumbing — NOT endpointing quality (see §8).
-- [x] Models auto-provisioned to `~/.vox/models` (src/audio/models.ts,
+- [x] Models auto-provisioned to `~/.exec/models` (src/audio/models.ts,
       `scripts/provision-models.ts` for CI) and passed via `config`.
 - [x] Deleted: `turn-detector/` (401 MB), `voice/vad.ts`, `voice/turn/*`,
       turn scripts + legacy config keys.
@@ -256,11 +256,11 @@ traceLogger, traceSubscriber, uiState, undo, asyncQueue ·
 - Exit checklist = §8 Live verification (needs a human at the machine).
 
 ### Phase 7 — ship CLI (2–3 days) — remaining work
-- [ ] Rename package (`voxy` → final name); `vox` = pure TS + `@vox/engine-*`
+- [ ] Rename package (`exec-core` → final name); `exec` = pure TS + `/engine-*`
       optionalDependencies (esbuild pattern), binary resolved at runtime.
 - [ ] Release CI: tag → cargo cross-compile matrix (darwin-arm64/x64,
       win32-x64, linux-x64/arm64) → publish engine packages → publish main.
-- [x] `vox doctor`: keys per config, engine handshake + AEC backend + devices,
+- [x] `exec doctor`: keys per config, engine handshake + AEC backend + devices,
       model cache, node version (`src/cli/doctor.ts`) — done 2026-07-04.
 - [x] README quickstart — done 2026-07-04. Tauri shells start after publish.
 
@@ -284,8 +284,8 @@ traceLogger, traceSubscriber, uiState, undo, asyncQueue ·
 | 0 rails + cleanup | ½–1 d | ✅ 2026-07-04 |
 | 2.5 speech polish | 1 d | ✅ 2026-07-04 |
 | 3 client seam | 1 d | ✅ 2026-07-04 |
-| 4 voxd duplex + AEC | 1–2 wk | ✅ 2026-07-04 |
-| 5 perception in voxd | 3–5 d | ✅ 2026-07-04 |
+| 4 execd duplex + AEC | 1–2 wk | ✅ 2026-07-04 |
+| 5 perception in execd | 3–5 d | ✅ 2026-07-04 |
 | 6 dialogue loop | 1 wk | ✅ 2026-07-04 |
 | 7 packaging | 2–3 d | doctor + README done; rename/publish open |
 
@@ -297,13 +297,13 @@ Critical path: 4 → 5 → 6. Phases 0–3 are prep that makes the substrate swa
 
 Everything below needs a person at a real machine — microphone, speakers,
 ears. CI covers the same code paths through `--loopback`/`--replay` fakes,
-but cannot judge how it *feels* or how CoreAudio behaves. Run `vox doctor`
+but cannot judge how it *feels* or how CoreAudio behaves. Run `exec doctor`
 first (it validates keys, engine handshake, AEC backend, devices, models),
-then walk this list with `npm run vox`:
+then walk this list with `npm run exec`:
 
 1. **Echo cancellation on speakers (Phase 4 exit milestone).** Ask something
    with a long spoken answer, talk over it on open speakers (no headphones):
-   STT must transcribe only you — no fragments of Vox's own TTS in your
+   STT must transcribe only you — no fragments of Exec's own TTS in your
    transcript, no self-triggered turns.
 2. **Barge-in latency.** Interrupt a long narration mid-sentence by key and
    (in handsfree) by just speaking: audio should cut to silence in well under
@@ -324,8 +324,8 @@ then walk this list with `npm run vox`:
 6. **Dialogue feel.** An ambiguous ask should get one short spoken question
    back, not a monologue; long answers should lead with a short spoken
    summary while the full text stays on screen.
-7. **Degraded modes.** Unplug the mic / revoke mic permission → Vox says the
-   engine is unavailable and continues keyboard-only; `vox doctor` names the
+7. **Degraded modes.** Unplug the mic / revoke mic permission → Exec says the
+   engine is unavailable and continues keyboard-only; `exec doctor` names the
    device problem while the loopback handshake still passes.
 8. **Latency sanity over a session.** Watch `timings` in the trace JSONL
    (`ttsTtfaMs`, `roundTripMs`): time-to-first-audio should sit in the

@@ -24,7 +24,7 @@ body {
 
 /* #root must carry the full window height or <main className="h-full"> collapses
    to its content height and the wizard's justify-center can't center the step
-   vertically — the whole flow bunches at the top. The hub sets the same on its
+   vertically — the whole flow bunches at the top. The console sets the same on its
    own #root; onboarding needs it too. */
 #root {
   height: 100%;

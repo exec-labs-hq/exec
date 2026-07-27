@@ -1,7 +1,7 @@
 /**
- * Sidecar entry — the headless vox core for the native (Tauri) shell.
+ * Sidecar entry — the headless exec core for the native (Tauri) shell.
  *
- * Boots the same stack as `vox voice` (engine → voice → session) but with no
+ * Boots the same stack as `exec voice` (engine → voice → session) but with no
  * Ink UI and no interactivity: the native app is the face, this process is the
  * brain. It exists so the Tauri shell can drive the real agent/voice pipeline
  * instead of its fake native one. stdout carries the NDJSON protocol ONLY
@@ -32,7 +32,7 @@ import { EngineClient } from '../audio/engineClient.js';
 import { createVoiceStack } from '../voice/factory.js';
 import { DialogueController } from '../voice/dialogue.js';
 import { ThreadSession } from '../core/threadSession.js';
-import { VoxmClient } from '../memory/voxmClient.js';
+import { ExecmClient } from '../memory/execmClient.js';
 import type { MemoryClient } from '../memory/MemoryClient.js';
 import { join } from 'node:path';
 import { CONFIG_DIR } from '../config.js';
@@ -171,7 +171,7 @@ rl.on('line', (raw) => {
 });
 
 // stdin EOF means the host is gone (or a test's piped input ended): treat it
-// exactly like a shutdown command so voxd never outlives its host.
+// exactly like a shutdown command so execd never outlives its host.
 rl.on('close', () => {
   if (rt === null) {
     stdinClosedEarly = true;
@@ -329,7 +329,7 @@ function dispatch(r: Runtime, msg: HostToSidecar): void {
 
 // --- boot helpers -------------------------------------------------------------
 
-/** Hosted inference uses the existing native, memory-only Vox access token.
+/** Hosted inference uses the existing native, memory-only Exec access token.
  * Provider selection remains a preference; provider credentials never enter
  * this process. */
 function resolveBrainHeadless(cfg: VoxConfig): { cfg: VoxConfig; label: string } {
@@ -433,7 +433,7 @@ const captionParsers = new Map<string, DualChannelParser>();
 /**
  * Forward one kernel event to the host, filtered:
  * - `assistant_text_delta`: raw deltas carry the dual-channel markup
- *   (`<spoken>`/`<screen>`) that no vox UI ever shows verbatim — the host
+ *   (`<spoken>`/`<screen>`) that no exec UI ever shows verbatim — the host
  *   caption must not either. Only the spoken channel is forwarded; deltas
  *   that were entirely screen detail (diffs, listings) are dropped.
  * - `assistant_text_final`: anything the splitter still buffers is released
@@ -493,7 +493,7 @@ function forwardEventToHost(sessionId: string, event: CanonicalEvent): void {
  */
 async function boot(): Promise<Runtime> {
   loadRepoDotenv();
-  const base = applyEnv(loadConfig()); // defaults ← ~/.vox/config.json ← env
+  const base = applyEnv(loadConfig()); // defaults ← ~/.exec/config.json ← env
   base.voice = true;
   const { cfg, label: brainLabel } = resolveBrainHeadless(base);
 
@@ -528,12 +528,12 @@ async function boot(): Promise<Runtime> {
   });
 
   // Local memory engine (planning/features/2026-07-10-local-memory-engine.md):
-  // opt-in, best-effort. A missing/broken `voxm` binary must never block boot
+  // opt-in, best-effort. A missing/broken `execm` binary must never block boot
   // — the session simply runs with the default `NullMemoryClient`.
   let memory: MemoryClient | undefined;
-  let voxm: VoxmClient | undefined;
+  let execm: ExecmClient | undefined;
   if (cfg.memoryEnabled) {
-    const client = new VoxmClient({
+    const client = new ExecmClient({
       dataDir: join(CONFIG_DIR, 'memory'),
       devPlaintext: cfg.memoryDevPlaintext,
     });
@@ -545,14 +545,14 @@ async function boot(): Promise<Runtime> {
         diag(`memory code index unavailable (${errorMessage(error)}) — memory notes remain available`);
       }
       memory = client;
-      voxm = client;
+      execm = client;
     } catch (err: any) {
-      diag(`memory engine unavailable (${err?.message ?? err}) — running without voxm`);
+      diag(`memory engine unavailable (${err?.message ?? err}) — running without execm`);
     }
   }
 
   const inferenceClient = new HostedInferenceClient({
-    baseURL: process.env.VOX_API_BASE_URL ?? 'http://127.0.0.1:8080',
+    baseURL: process.env.EXEC_API_BASE_URL ?? 'http://127.0.0.1:8080',
     tokens: voxAccessToken,
   });
   const providers = [
@@ -579,7 +579,7 @@ async function boot(): Promise<Runtime> {
     voice,
     inference: inferenceClient,
     memory,
-    memoryEngine: voxm,
+    memoryEngine: execm,
     providers,
   });
   const registry = new SessionRegistry<ThreadSession>(
@@ -613,7 +613,7 @@ async function boot(): Promise<Runtime> {
 
   const memoryApi = new SidecarMemoryService({
     session,
-    voxm,
+    execm,
     emit: (event) => send({ t: 'event', session_id: defaultSessionId, event }),
     diag,
   });
@@ -690,7 +690,7 @@ async function shutdown(r: Runtime): Promise<void> {
     r.core.voice.stopLock();
     r.core.voice.stop(); // cancels capture; fires engine.stop() without awaiting
     await r.registry.stopAll();
-    // Await the engine exit ourselves so voxd never outlives the sidecar
+    // Await the engine exit ourselves so execd never outlives the sidecar
     // (voice.stop's engine stop is fire-and-forget). stop() is idempotent.
     await r.core.engine.stop();
   } catch (err) {

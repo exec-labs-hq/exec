@@ -48,27 +48,27 @@ pub const EV_TTS_PLAYING: &str = "tts:playing";
 pub const EV_TTS_FLUSHED: &str = "tts:flushed";
 /// Something broke; the pill becomes the error dialog (S8).
 pub const EV_ERROR: &str = "error";
-/// macOS permission grants changed; onboarding + hub badges re-check.
+/// macOS permission grants changed; onboarding + console badges re-check.
 pub const EV_PERMS_CHANGED: &str = "perms:changed";
 /// Voice modifier keys changed held-state (payload: [`VoiceKeys`]). Emitted only
 /// while onboarding is visible so the wizard can light each keycap as it's
 /// physically pressed (one by one). Carries no gesture meaning.
 pub const EV_VOICEKEYS_CHANGED: &str = "voicekeys:changed";
 /// Wipe the accumulated conversation views (empty payload). Emitted when
-/// onboarding finishes so the hub's event-mirror transcript drops the practice
+/// onboarding finishes so the console's event-mirror transcript drops the practice
 /// exchange (the core session is reset in lockstep). UI-clear signal only.
 pub const EV_SESSION_RESET: &str = "session:reset";
-/// Steer the hub's content pane to a route (payload: [`HubNavigate`]).
-/// Emitted by the `open_hub` command when a caller passes a `page` — the hub
+/// Steer the console's content pane to a route (payload: [`ConsoleNavigate`]).
+/// Emitted by the `open_exec_console` command when a caller passes a `page` — the console
 /// webview lives for the whole app, so deep links ride events, not URLs.
-pub const EV_HUB_NAVIGATE: &str = "hub:navigate";
-/// Session store changed (empty payload); hub should refetch its list.
+pub const EV_CONSOLE_NAVIGATE: &str = "console:navigate";
+/// Session store changed (empty payload); console should refetch its list.
 /// RESERVED: one sidecar process = one live VoxSession, so there is no
 /// session store yet and nothing emits this — the name stays pinned because
 /// ui/shared/events.ts mirrors it (future stored-session work).
 #[allow(dead_code)]
 pub const EV_SESSION_LIST_UPDATED: &str = "session:list_updated";
-/// A backgrounded task progressed/finished; toast + hub row update.
+/// A backgrounded task progressed/finished; toast + console row update.
 pub const EV_TASK_UPDATED: &str = "task:updated";
 
 // --- payload enums -----------------------------------------------------------
@@ -100,7 +100,7 @@ pub enum Risk {
 
 // --- payload structs -----------------------------------------------------------
 // One struct per event. `state:changed` reuses `crate::state::AppState`;
-// empty-payload events (tts:*, hub:ready, session:list_updated) must emit
+// empty-payload events (tts:*, console:ready, session:list_updated) must emit
 // `serde_json::json!({})` — NOT `()`, which serializes to `null` and breaks
 // the TS `EmptyPayload` ({}) shape in ui/shared/events.ts.
 
@@ -189,7 +189,7 @@ pub struct ErrorEvent {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PermsChanged {
     /// Microphone (TCC via AVFoundation authorization status); `None` =
-    /// notDetermined (the mic prompt fires when voxd first captures).
+    /// notDetermined (the mic prompt fires when execd first captures).
     pub mic: Option<bool>,
     /// Accessibility granted (needed for focused-app watching / typing).
     pub accessibility: bool,
@@ -208,28 +208,28 @@ pub struct VoiceKeys {
     pub right_command: bool,
 }
 
-/// `hub:navigate` — route the hub's content pane should show. Values are the
-/// hub's own route keys (ui/hub/main.tsx `navigate`): "live", "skills",
+/// `console:navigate` — route the console's content pane should show. Values are the
+/// console's own route keys (ui/console/main.tsx `navigate`): "live", "skills",
 /// "voice", "perms", "settings", "profile", or "session:<id>" (coerced to
-/// "live" until the stored-session hub commands land).
+/// "live" until the stored-session console commands land).
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct HubNavigate {
+pub struct ConsoleNavigate {
     /// Target route key.
     pub page: String,
 }
 
-/// `memory:result` — hub search results returned by voxm (T14).
+/// `memory:result` — console search results returned by execm (T14).
 pub const EV_MEMORY_RESULT: &str = "memory:result";
 /// `memory:item` — full memory node returned by get/create/update/pin.
 pub const EV_MEMORY_ITEM: &str = "memory:item";
-/// `memory:list` — full memory node page for Hub management.
+/// `memory:list` — full memory node page for Exec Console management.
 pub const EV_MEMORY_LIST: &str = "memory:list";
-/// `memory:stats` — voxm resource counters (T15 telemetry).
+/// `memory:stats` — execm resource counters (T15 telemetry).
 pub const EV_MEMORY_STATS: &str = "memory:stats";
-/// `memory:changed` — the memory engine wrote new data that the Hub's Memory
+/// `memory:changed` — the memory engine wrote new data that the Exec Console's Memory
 /// page should reflect (node count, kind breakdown, last-write timestamp).
 /// Emitted by the sidecar bridge whenever a memory write/forget/import is
-/// acknowledged by `voxm`. The Hub page uses this to refresh without polling.
+/// acknowledged by `execm`. The Exec Console page uses this to refresh without polling.
 pub const EV_MEMORY_CHANGED: &str = "memory:changed";
 
 /// Payload for `memory:changed`. Declared for documentation; the sidecar
@@ -241,7 +241,7 @@ pub struct MemoryChangedPayload {
     pub node_count: u32,
 }
 
-/// One compact memory hit for the Hub's list view. Field names must mirror
+/// One compact memory hit for the Exec Console's list view. Field names must mirror
 /// `packages/core/src/memory/types.ts#MemorySearchHit`. Declared for
 /// documentation; the bridge emits raw JSON payloads from the sidecar.
 #[allow(dead_code)]

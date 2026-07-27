@@ -1,7 +1,7 @@
 /**
  * Floating overlay state owner for the shared VoiceCluster.
  *
- * The overlay and focused hub render the same cluster. This component keeps
+ * The overlay and focused console render the same cluster. This component keeps
  * only window-lifetime event stores and cue edges; text stays in CaptionBand
  * above the text-free aura. `dock:changed` gives hold-to-lock to
  * exactly one surface, preventing duplicate lock_handsfree invokes.
@@ -19,7 +19,7 @@ import {
   backgroundCurrent,
   cancel,
   expandSession,
-  openHub,
+  openExecConsole,
   sendText,
 } from '../shared/ipc.js';
 import { VoiceCluster } from '../shared/cluster/VoiceCluster.js';
@@ -140,7 +140,7 @@ export function Pill({ current, prev, initialError = null }: PillProps): JSX.Ele
     state === 'error' && err ? (
       <div className="mb-2 flex max-w-[620px] items-center gap-2 rounded-xl border border-danger/35 bg-card/95 px-3 py-2 text-[12px] text-danger shadow-panel backdrop-blur-xl">
         <span className="min-w-0 flex-1 truncate">{err.message}</span>
-        {err.fix_deeplink && <button onClick={() => void openHub('perms')}>Open Settings</button>}
+        {err.fix_deeplink && <button onClick={() => void openExecConsole('perms')}>Open Settings</button>}
       </div>
     ) : gate ? (
       <div className="mb-2 w-[min(620px,calc(100vw-24px))]"><ApprovalGate key={gate.id} gate={gate} /></div>
@@ -175,7 +175,7 @@ export function Pill({ current, prev, initialError = null }: PillProps): JSX.Ele
           onActivate={() => {
             if (state === 'speaking') void cancel();
             else if (sessionId) void expandSession(sessionId);
-            else void openHub('home');
+            else void openExecConsole('home');
           }}
           onSubmitText={(text) => void sendText(sessionId ?? '', text)}
           onEscape={() => {

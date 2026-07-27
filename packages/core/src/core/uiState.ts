@@ -17,5 +17,5 @@ export {
   type ToolLine,
   type TranscriptItem,
   type TranscriptKind,
-  type VoxState,
+  type ExecState,
 } from '../protocol/client.js';

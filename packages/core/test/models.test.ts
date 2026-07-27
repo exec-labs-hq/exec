@@ -36,7 +36,7 @@ function fakeFetch(bodies: Record<string, Buffer>): { fn: typeof fetch; calls: s
 }
 
 async function withTempDir(run: (dir: string) => Promise<void>): Promise<void> {
-  const dir = await mkdtemp(join(tmpdir(), 'vox-models-'));
+  const dir = await mkdtemp(join(tmpdir(), "exec-models-"));
   try {
     await run(dir);
   } finally {

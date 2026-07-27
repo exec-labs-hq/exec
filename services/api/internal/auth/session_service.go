@@ -5,7 +5,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"github.com/google/uuid"
-	"github.com/vox/api/internal/users"
+	"github.com/exec/api/internal/users"
 	"strings"
 	"time"
 )

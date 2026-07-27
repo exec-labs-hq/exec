@@ -1,7 +1,7 @@
 /*
  * Design-studio chrome — styling for the /dev/ launcher ONLY (not the app).
  * Why: a neutral, pleasant desktop frame around the real windows so the pill
- * and hub read as they would on screen (over a wallpaper) without competing
+ * and console read as they would on screen (over a wallpaper) without competing
  * with them visually. Deliberately self-contained — it does NOT import the
  * app's tokens, so studio chrome can never be mistaken for product UI. Its
  * literals are an approved dev-only exception: wallpapers and preview framing

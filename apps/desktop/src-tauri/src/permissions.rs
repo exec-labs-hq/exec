@@ -3,7 +3,7 @@
 //! straight to the exact System Settings ▸ Privacy pane for a given grant — and
 //! peeks at whether Screen Recording is already on, so the ladder can flip that
 //! row green the moment the user grants it.
-//! Why: before this, the buttons only opened the hub's read-only health page,
+//! Why: before this, the buttons only opened the console's read-only health page,
 //! so a new user had no way to actually reach the toggle. The agent is dead
 //! without Microphone + Accessibility, so landing the user on the exact switch,
 //! fast, is the whole job of onboarding step 2.
@@ -137,7 +137,7 @@ pub fn open_settings(perm: &str) -> Result<(), crate::reliability::ServiceError>
 /// never shows a prompt or opens a window (safe to call once per second from the
 /// focused-app poll). `Some(true/false)` is the OS answer; the mic grant has no
 /// equally cheap peek (it needs an AVFoundation probe), so that one stays
-/// unobservable (`None`) and the mic prompt fires when voxd first captures.
+/// unobservable (`None`) and the mic prompt fires when execd first captures.
 pub fn preflight_screen() -> Option<bool> {
     // `ScreenCaptureAccess` is a zero-field marker; the value is the type name.
     Some(ScreenCaptureAccess.preflight())
@@ -145,12 +145,12 @@ pub fn preflight_screen() -> Option<bool> {
 
 /// Read the microphone authorization status, mapped to the tri-state the UI
 /// uses. Pure query — never prompts or opens the mic, so it is safe to poll.
-/// macOS attributes the mic grant to the app bundle, which the voxd sidecar (a
+/// macOS attributes the mic grant to the app bundle, which the execd sidecar (a
 /// child process) inherits, so the host's answer is the meaningful one.
 ///   authorized (3)             → `Some(true)`
 ///   denied (2) / restricted (1)→ `Some(false)`
 ///   notDetermined (0)          → `None` (never asked; the real prompt fires
-///                                 when voxd first captures in the next step)
+///                                 when execd first captures in the next step)
 pub fn preflight_mic() -> Option<bool> {
     // SAFETY: one Objective-C class message with a stable, documented signature
     // (`+[AVCaptureDevice authorizationStatusForMediaType:]` → NSInteger). We
@@ -181,7 +181,7 @@ pub fn preflight_mic() -> Option<bool> {
 // --- requests --------------------------------------------------------------------
 
 /// Ask macOS for Screen Recording. Unlike a deep-link, this shows the first-run
-/// prompt, registers Vox in the Screen Recording list (which is otherwise empty
+/// prompt, registers Exec in the Screen Recording list (which is otherwise empty
 /// for an app that never asked), and opens the pane itself when access is
 /// missing. Already-decided repeat calls just return the answer.
 pub fn request_screen() -> bool {
@@ -189,7 +189,7 @@ pub fn request_screen() -> bool {
 }
 
 /// Ask macOS to trust us for Accessibility, showing the consent prompt when
-/// we're not yet trusted. The prompt is what registers Vox in the Accessibility
+/// we're not yet trusted. The prompt is what registers Exec in the Accessibility
 /// list and offers an "Open System Settings" button — so it replaces the plain
 /// deep-link, which would otherwise land on a pane that doesn't list the app.
 /// Returns the current trust state (unused today; the poll confirms the grant).

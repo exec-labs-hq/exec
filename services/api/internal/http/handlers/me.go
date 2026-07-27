@@ -1,8 +1,8 @@
 package handlers
 
 import (
-	authmw "github.com/vox/api/internal/http/middleware"
-	"github.com/vox/api/internal/users"
+	authmw "github.com/exec/api/internal/http/middleware"
+	"github.com/exec/api/internal/users"
 	"golang.org/x/text/language"
 	"net/http"
 	"strings"

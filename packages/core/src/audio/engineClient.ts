@@ -1,12 +1,12 @@
 /**
- * EngineClient — owns the voxd child process (PLAN.md Phase 4).
+ * EngineClient — owns the execd child process (PLAN.md Phase 4).
  *
  * Spawns the Rust audio engine, performs the hello/ready handshake, and
  * exposes typed audio I/O to the rest of the core: echo-cancelled mic
  * frames come out, TTS utterances go in, `flush()` is barge-in. This is
  * the only process boundary between the TS core and real audio hardware.
- * Data flow: `voxd stdout → WireFrameDecoder → onFrame/onEvent/play
- * resolution` and `play()/config()/flush() → encode → voxd stdin`.
+ * Data flow: `execd stdout → WireFrameDecoder → onFrame/onEvent/play
+ * resolution` and `play()/config()/flush() → encode → execd stdin`.
  *
  * Crash policy: after the first successful handshake, an unexpected exit
  * is surfaced via onError and the engine is respawned with capped backoff
@@ -134,7 +134,7 @@ const DEFAULT_RESPAWN_DELAYS_MS: readonly number[] = [250, 500, 1000, 2000, 5000
 // --- binary resolution ---------------------------------------------------------
 
 /**
- * Locate the voxd binary. Order: VOX_ENGINE_PATH env var, the repo's
+ * Locate the execd binary. Order: EXEC_ENGINE_PATH env var, the repo's
  * release build, the repo's debug build, then a PATH lookup — so a dev
  * checkout "just works" after `cargo build` and a packaged install can
  * ship the binary anywhere and point at it.
@@ -143,17 +143,17 @@ function resolveBinary(explicit?: string): { command: string; available: boolean
   if (explicit !== undefined) {
     return { command: explicit, available: true }; // caller takes responsibility
   }
-  const env = process.env.VOX_ENGINE_PATH;
+  const env = process.env.EXEC_ENGINE_PATH;
   if (env !== undefined && env.length > 0) {
     // An explicit env path is intent: never fall through past it.
     return { command: env, available: existsSync(env) };
   }
   // This file lives at packages/core/src/audio/ (or .../dist/audio/); `../..`
-  // is the core package root. voxd is a SIBLING package at ../engine in the
+  // is the core package root. execd is a SIBLING package at ../engine in the
   // monorepo layout, so its binaries sit under ../engine/target (see
   // docs/ARCHITECTURE.md).
   const root = fileURLToPath(new URL('../..', import.meta.url));
-  const exe = process.platform === 'win32' ? 'voxd.exe' : 'voxd';
+  const exe = process.platform === 'win32' ? 'execd.exe' : 'execd';
   for (const rel of [
     join('..', 'engine', 'target', 'release', exe),
     join('..', 'engine', 'target', 'debug', exe),
@@ -180,11 +180,11 @@ interface PendingPlay {
 }
 
 /**
- * Typed client for one voxd process. One instance per session; create,
+ * Typed client for one execd process. One instance per session; create,
  * `start()`, then use `play`/`flush`/`onFrame` until `stop()`.
  */
 export class EngineClient {
-  /** True if a voxd binary was found (or injected); start() fails otherwise. */
+  /** True if a execd binary was found (or injected); start() fails otherwise. */
   readonly available: boolean;
 
   private readonly command: string;
@@ -235,7 +235,7 @@ export class EngineClient {
     this.spawnFn =
       opts.spawnFn ??
       ((command, args) =>
-        // stderr ignored: the CLI owns the terminal (Ink) and voxd only
+        // stderr ignored: the CLI owns the terminal (Ink) and execd only
         // writes rare diagnostics there.
         nodeSpawn(command, args, { stdio: ['pipe', 'pipe', 'ignore'] }));
     this.handshakeTimeoutMs = opts.handshakeTimeoutMs ?? 5000;
@@ -285,7 +285,7 @@ export class EngineClient {
     if (!this.available) {
       this.state = 'stopped';
       throw new Error(
-        'voxd binary not found (set VOX_ENGINE_PATH, or build it: make engine from the repo root)',
+        'execd binary not found (set EXEC_ENGINE_PATH, or build it: make engine from the repo root)',
       );
     }
     this.state = 'starting';

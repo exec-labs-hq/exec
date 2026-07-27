@@ -2,8 +2,8 @@ package handlers
 
 import (
 	"errors"
-	"github.com/vox/api/internal/auth"
-	authmw "github.com/vox/api/internal/http/middleware"
+	"github.com/exec/api/internal/auth"
+	authmw "github.com/exec/api/internal/http/middleware"
 	"net/http"
 )
 
