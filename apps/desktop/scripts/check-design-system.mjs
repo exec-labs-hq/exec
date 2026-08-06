@@ -34,6 +34,9 @@ for (const removed of [
 }
 
 const canonicalSource = existsSync(canonical) ? readFileSync(canonical, 'utf8') : '';
+const definedColorUtilities = new Set(
+  [...canonicalSource.matchAll(/--color-([\w-]+)\s*:/g)].map((match) => match[1]),
+);
 for (const contract of [
   "@import 'tailwindcss'",
   '@theme inline',
@@ -51,7 +54,7 @@ for (const match of canonicalSource.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) {
   if (value.includes(`var(${name})`)) fail(`self-referencing token in index.css: ${name}`);
 }
 
-for (const windowName of ['console', 'overlay', 'toast', 'onboarding']) {
+for (const windowName of ['auth', 'console', 'overlay']) {
   const entry = join(uiRoot, windowName, 'main.tsx');
   const source = readFileSync(entry, 'utf8');
   const imports = source.match(/import ['"]\.\.\/styles\/index\.css['"];?/g) ?? [];
@@ -69,8 +72,7 @@ const literalAllowlist = new Set([
   'ui/dev/dev.css',
   'ui/shared/dev-harness.ts',
   'ui/console/console-dev-harness.ts',
-  'ui/onboarding/onboarding-dev-harness.ts',
-  'ui/onboarding/steps/AuthHero.tsx',
+  'ui/console/editor/monacoTheme.ts',
   'ui/console/RightPanel.tsx',
   'ui/console/workspace-model.ts',
   'ui/shared/cluster/Aura.tsx',
@@ -85,6 +87,26 @@ for (const path of walk(uiRoot)) {
   }
   if (visualLiteralPattern.test(source) && !literalAllowlist.has(rel)) {
     fail(`undocumented visual literal outside index.css: ${rel}`);
+  }
+
+  if (extname(path) === '.tsx') {
+    const nonColorUtilities = new Set([
+      '0', '2', '4', '8', 'auto', 'base', 'black', 'block', 'center', 'clip', 'current',
+      'dashed', 'dotted', 'double', 'ellipsis', 'end', 'inherit', 'inline', 'justify',
+      'left', 'lg', 'none', 'normal', 'pill', 'right', 'sm', 'solid', 'start',
+      'transcript', 'transparent', 'truncate', 'white', 'wrap', 'xl', 'xs',
+    ]);
+    const classValuePattern = /className\s*=\s*(?:"([^"]*)"|'([^']*)'|\{`([^`]*)`\})/gs;
+    const semanticUtilityPattern = /(?:^|\s)(?:[\w-]+:)*(bg|text|border)-([a-z][\w-]*)/g;
+    for (const classValue of source.matchAll(classValuePattern)) {
+      const classes = classValue[1] ?? classValue[2] ?? classValue[3] ?? '';
+      for (const match of classes.matchAll(semanticUtilityPattern)) {
+        const [, family, name] = match;
+        if (definedColorUtilities.has(name) || nonColorUtilities.has(name) || /^\d+xl$/.test(name)) continue;
+        if (family === 'border' && /^(?:x|y|t|r|b|l)(?:-\d+)?$/.test(name)) continue;
+        fail(`undefined semantic color utility in ${rel}: ${family}-${name}`);
+      }
+    }
   }
 }
 

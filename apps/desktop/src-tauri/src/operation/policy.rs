@@ -46,6 +46,18 @@ pub const WORKTREE: OperationPolicy = OperationPolicy {
     cleanup_timeout: Duration::from_secs(5),
 };
 
+/// One vendor-owned browser or device authorization flow.
+///
+/// It is intentionally separate from finite file operations: a person may need
+/// several minutes to finish consent in their browser, but the process remains
+/// fully supervised and is still terminated when Exec exits.
+pub const HARNESS_AUTH: OperationPolicy = OperationPolicy {
+    inactivity_timeout: Duration::from_secs(10 * 60),
+    hard_timeout: Duration::from_secs(15 * 60),
+    cancel_grace: Duration::from_secs(2),
+    cleanup_timeout: Duration::from_secs(5),
+};
+
 /// Wall-clock budget for terminating owned process groups during app exit.
 /// Quit must stay responsive, so this is deliberately shorter than the
 /// per-operation `cancel_grace`: TERM is sent to every group, and anything

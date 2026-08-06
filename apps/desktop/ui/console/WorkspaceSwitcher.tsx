@@ -103,7 +103,7 @@ export function WorkspaceSwitcher({ mode, onChange }: WorkspaceSwitcherProps): R
       >
         <span
           className="min-w-0 truncate text-[13px] leading-tight text-foreground opacity-100 transition-opacity duration-(--duration-fast) group-hover:opacity-70 group-focus-visible:opacity-70"
-          style={{ fontFamily: 'var(--font-pixel-family)', wordSpacing: '-0.4em' }}
+          style={{ fontFamily: 'var(--font-pixel-family)' }}
         >
           {current.label}
         </span>

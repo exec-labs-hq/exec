@@ -4,10 +4,8 @@
 //! Replay pushes a WAV file through the full capture pipeline (downmix →
 //! resample → AEC → 20 ms frames → perception) and prints JSON lines
 //! describing what came out — including real `speech_start` / `speech_end`
-//! / `turn_end` events when VAD/turn models are available (env vars
-//! `EXEC_SILERO_MODEL` / `EXEC_SMART_TURN_MODEL`, or the `~/.exec/models`
-//! cache). Loopback swaps the sound card for a fake one whose speaker
-//! feeds straight back into its microphone.
+//! / `turn_end` events when VAD is available. Loopback swaps the sound card
+//! for a fake one whose speaker feeds straight back into its microphone.
 //! Why: CI machines have no microphones. Replay lets golden-audio fixtures
 //! assert on perception behavior; loopback exercises the full duplex + AEC
 //! path shape end-to-end.
@@ -99,7 +97,6 @@ pub fn run_replay(path: &str, out: &mut impl Write, models: &ModelPaths) -> Resu
     let mut detector = Detector::new(
         DetectConfig {
             silero_model: models.silero.clone(),
-            smart_turn_model: models.smart_turn.clone(),
             ..Default::default()
         },
         &mut det_outs,
@@ -313,10 +310,7 @@ mod tests {
         w.finalize().unwrap();
 
         let mut out = Vec::new();
-        let no_models = ModelPaths {
-            silero: None,
-            smart_turn: None,
-        };
+        let no_models = ModelPaths { silero: None };
         run_replay(path.to_str().unwrap(), &mut out, &no_models).unwrap();
         let text = String::from_utf8(out).unwrap();
         let lines: Vec<serde_json::Value> = text
@@ -325,7 +319,7 @@ mod tests {
             .collect();
 
         assert_eq!(lines[0]["t"], "ready");
-        assert_eq!(lines[0]["v"], 1);
+        assert_eq!(lines[0]["v"], crate::protocol::PROTOCOL_VERSION);
         assert_eq!(lines[1]["t"], "devices");
         assert!(lines[1]["input"].as_str().unwrap().starts_with("replay:"));
         let frames: Vec<&serde_json::Value> = lines.iter().filter(|l| l["t"] == "frame").collect();
@@ -335,7 +329,7 @@ mod tests {
             "got {} frames",
             frames.len()
         );
-        assert!(frames.iter().all(|f| f["bytes"] == 640));
+        assert!(frames.iter().all(|f| f["bytes"] == 960));
         // The tone half must be much louder than the silent half.
         let rms_of = |f: &&serde_json::Value| f["rms"].as_f64().unwrap();
         let quiet = frames[..20].iter().map(rms_of).sum::<f64>() / 20.0;
@@ -353,14 +347,9 @@ mod tests {
 
     /// Replay a fixture wav through the full pipeline (with real models
     /// when available) and return its parsed JSON lines. None = skipped.
-    fn replay_fixture(name: &str, with_smart_turn: bool) -> Option<Vec<serde_json::Value>> {
-        use crate::detect::test_models::{silero_model_path, smart_turn_model_path};
+    fn replay_fixture(name: &str) -> Option<Vec<serde_json::Value>> {
+        use crate::detect::test_models::silero_model_path;
         let silero = silero_model_path()?;
-        let smart_turn = if with_smart_turn {
-            Some(smart_turn_model_path()?)
-        } else {
-            None
-        };
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures")
             .join(name);
@@ -370,7 +359,6 @@ mod tests {
             &mut out,
             &ModelPaths {
                 silero: Some(silero),
-                smart_turn,
             },
         )
         .unwrap();
@@ -404,16 +392,16 @@ mod tests {
 
     /// Full-pipeline perception over the synthetic speech fixture: exactly
     /// speech_start → speech_end → turn_end. The buzz is semantically
-    /// meaningless, so the turn model must reject it and the fallback
-    /// ceiling (3 s) must close the turn (no confidence on the event).
+    /// meaningless, so this default replay path uses Silero plus fallback
+    /// timing only (no confidence on the event).
     ///
     /// These replay tests validate VAD timing and event plumbing on
     /// synthetic audio only — real semantic endpointing quality needs a
     /// human live test. Skipped when the ONNX models are not available.
     #[test]
     fn replay_speech_burst_emits_event_sequence() {
-        let Some(lines) = replay_fixture("speech_burst.wav", true) else {
-            eprintln!("skipping: perception models not found");
+        let Some(lines) = replay_fixture("speech_burst.wav") else {
+            eprintln!("skipping: Silero model not found");
             return;
         };
         assert!(
@@ -437,46 +425,40 @@ mod tests {
         );
         assert_eq!(evs[2].1, "turn_end");
         assert!(
-            (225..=270).contains(&evs[2].0),
+            (185..=215).contains(&evs[2].0),
             "fallback turn_end near frame {}",
             evs[2].0
         );
         assert_eq!(evs[2].2, None, "fallback carries no confidence");
     }
 
-    /// A real spoken sentence (synthesized TTS in the fixture) must end its
-    /// turn *semantically*: turn_end fires at the semantic silence
-    /// threshold (~450 ms after the voice stops, far sooner than the 3 s
-    /// fallback) and carries a confidence above the completion threshold.
+    /// A real spoken sentence (synthesized fixture audio) still closes via
+    /// the local fallback when provider-side endpointing is unavailable.
     #[test]
-    fn replay_spoken_sentence_ends_turn_semantically() {
-        let Some(lines) = replay_fixture("turn_question.wav", true) else {
-            eprintln!("skipping: perception models not found");
+    fn replay_spoken_sentence_ends_turn_with_fallback() {
+        let Some(lines) = replay_fixture("turn_question.wav") else {
+            eprintln!("skipping: Silero model not found");
             return;
         };
         let evs = events_with_frame_index(&lines);
         let kinds: Vec<&str> = evs.iter().map(|(_, k, _)| k.as_str()).collect();
         assert_eq!(kinds, ["speech_start", "speech_end", "turn_end"], "{evs:?}");
         let (turn_frame, _, confidence) = &evs[2];
-        // Speech ends ≈ frame 170 (3.4 s); semantic close ≈ +450 ms ≈ frame
-        // 192 — crucially before the fallback would fire (≈ frame 320).
+        // Speech ends around frame 170 (3.4 s); default fallback closes about
+        // 2 s later.
         assert!(
-            (180..=230).contains(turn_frame),
-            "semantic turn_end near frame {turn_frame}"
+            (260..=310).contains(turn_frame),
+            "fallback turn_end near frame {turn_frame}"
         );
-        let confidence = confidence.expect("semantic turn_end carries confidence");
-        assert!(
-            confidence > 0.5,
-            "completion probability {confidence} above threshold"
-        );
+        assert_eq!(*confidence, None, "fallback carries no confidence");
     }
 
     /// Tones and noise floor must produce zero perception events — the
     /// cough/beep non-trigger guarantee.
     #[test]
     fn replay_tone_bursts_emit_no_events() {
-        let Some(lines) = replay_fixture("tone_bursts.wav", true) else {
-            eprintln!("skipping: perception models not found");
+        let Some(lines) = replay_fixture("tone_bursts.wav") else {
+            eprintln!("skipping: Silero model not found");
             return;
         };
         assert!(

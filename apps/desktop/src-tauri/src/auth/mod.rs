@@ -1,534 +1,873 @@
-mod api;
-mod keychain;
+pub mod browser;
 
-pub use api::PublicUser;
-use api::{ApiClient, TokenPair};
-use chrono::{DateTime, Utc};
-use keychain::{CredentialStore, SystemKeychain};
-use serde::Serialize;
-use std::sync::{Arc, RwLock};
-use std::time::{Duration, Instant};
+use base64::{
+    engine::general_purpose::{STANDARD, STANDARD_NO_PAD},
+    Engine as _,
+};
+use chrono::Utc;
+use serde::{Deserialize, Serialize};
+use std::sync::{Arc, OnceLock, RwLock};
+use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
-use tokio::sync::Mutex;
 
-#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum AuthPhase {
-    Loading,
-    SignedOut,
-    SigningIn,
-    SignedIn,
-    Error,
-}
-#[derive(Clone, Serialize)]
-pub struct AuthView {
-    pub phase: AuthPhase,
-    pub reason: String,
-    pub user: Option<PublicUser>,
-    pub message: Option<String>,
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct NativeSession {
+    pub token: String,
+    pub expires_at: i64,
+    pub generation: u64,
 }
 
-fn unavailable_keychain_view() -> AuthView {
-    AuthView {
-        phase: AuthPhase::Error,
-        reason: "keychain_unavailable".into(),
-        user: None,
-        message: Some("Sign-in is not available right now.".into()),
-    }
-}
+const CLERK_CLIENT_TOKEN_KEY: &str = "__clerk_client_jwt";
+const CLERK_CLIENT_TOKEN_ACCOUNT: &str = "clerk-client-jwt";
+const CLERK_CLIENT_TOKEN_MAX_BYTES: usize = 64 * 1024;
+const CLERK_FAPI_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const CLERK_FAPI_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+const CLERK_FAPI_REQUEST_MAX_BYTES: usize = 1024 * 1024;
+const CLERK_FAPI_MAX_HEADERS: usize = 64;
+const CLERK_FAPI_MAX_HEADER_BYTES: usize = 64 * 1024;
+const CLERK_FAPI_RESPONSE_MAX_BYTES: usize = 2 * 1024 * 1024;
 
-enum StoredCredential {
-    Present(String),
-    Missing,
-    Unavailable,
-}
-
-fn classify_stored_credential(result: Result<Option<String>, String>) -> StoredCredential {
-    match result {
-        Ok(Some(credential)) => StoredCredential::Present(credential),
-        Ok(None) => StoredCredential::Missing,
-        Err(_) => StoredCredential::Unavailable,
-    }
-}
-
-async fn keychain_task<T: Send + 'static>(task: impl FnOnce() -> T + Send + 'static) -> Option<T> {
-    // Keychain access may display a password dialog. It is user-paced and must
-    // not time out while the user is entering their password or choosing Allow.
-    tokio::task::spawn_blocking(task).await.ok()
-}
-
-async fn read_stored_credential(store: Arc<dyn CredentialStore>) -> StoredCredential {
-    keychain_task(move || classify_stored_credential(store.get()))
-        .await
-        .unwrap_or(StoredCredential::Unavailable)
-}
-
-async fn store_refresh_credential(store: Arc<dyn CredentialStore>, value: String) -> bool {
-    keychain_task(move || store.set(&value).is_ok())
-        .await
-        .unwrap_or(false)
-}
-
-async fn delete_stored_credential(store: Arc<dyn CredentialStore>) -> bool {
-    keychain_task(move || store.delete().is_ok())
-        .await
-        .unwrap_or(false)
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct PublicUser {
+    pub id: String,
+    pub email: String,
+    pub email_verified: bool,
+    pub display_name: String,
+    pub given_name: String,
+    pub family_name: String,
+    pub avatar_url: String,
 }
 
 #[derive(Clone)]
-struct Access {
+struct ClerkSession {
     token: String,
     expires_at: i64,
-    absolute_at: i64,
     generation: u64,
     user: PublicUser,
 }
+
+/// In-memory bridge from Clerk's web session to native services.
+///
+/// Clerk owns credential refresh inside the webview. Native code receives the
+/// current short-lived session token and public user mirror. The opaque native
+/// client JWT is cached in the OS keychain with an in-memory fallback so Clerk's
+/// two first-party webviews share one client. Short-lived session JWTs and
+/// provider credentials are never persisted.
 pub struct AuthService {
-    api: ApiClient,
-    store: Arc<dyn CredentialStore>,
-    access: RwLock<Option<Access>>,
-    view: RwLock<AuthView>,
-    refresh_lock: Mutex<()>,
-    device_id: String,
-    flow_started: RwLock<Option<Instant>>,
-    app: AppHandle,
+    session: RwLock<Option<ClerkSession>>,
+    pending_oauth_callback: RwLock<Option<String>>,
+    client_token: RwLock<Option<String>>,
+    clerk_fapi_host: RwLock<Option<String>>,
 }
+
 impl AuthService {
-    pub fn new(app: AppHandle, base: String, device_id: String) -> Arc<Self> {
+    pub fn new() -> Arc<Self> {
         Arc::new(Self {
-            api: ApiClient::new(base),
-            store: Arc::new(SystemKeychain),
-            access: RwLock::new(None),
-            view: RwLock::new(AuthView {
-                phase: AuthPhase::Loading,
-                reason: "none".into(),
-                user: None,
-                message: None,
-            }),
-            refresh_lock: Mutex::new(()),
-            device_id,
-            flow_started: RwLock::new(None),
-            app,
+            session: RwLock::new(None),
+            pending_oauth_callback: RwLock::new(None),
+            client_token: RwLock::new(None),
+            clerk_fapi_host: RwLock::new(None),
         })
     }
-    pub fn view(&self) -> AuthView {
-        self.view.read().unwrap().clone()
-    }
-    fn publish(&self, v: AuthView) {
-        *self.view.write().unwrap() = v.clone();
-        let _ = self.app.emit("auth:changed", v);
-    }
-    pub fn fail_sign_in(&self) {
-        *self.flow_started.write().unwrap() = None;
-        self.publish(AuthView {
-            phase: AuthPhase::Error,
-            reason: "sign_in_failed".into(),
-            user: None,
-            message: Some("Sign-in couldn't be completed. Please try again.".into()),
-        });
-    }
-    pub fn start_url(&self) -> Result<String, String> {
-        if self.view.read().unwrap().phase == AuthPhase::SigningIn {
-            return Err("sign in already active".into());
-        }
-        *self.flow_started.write().unwrap() = Some(Instant::now());
-        self.publish(AuthView {
-            phase: AuthPhase::SigningIn,
-            reason: "none".into(),
-            user: None,
-            message: None,
-        });
-        Ok(self.api.google_start_url())
-    }
-    pub fn is_signed_in(&self) -> bool {
-        self.access.read().unwrap().is_some()
-    }
+
     pub fn current_user_id(&self) -> Option<String> {
-        self.access
+        self.session
             .read()
-            .unwrap()
+            .expect("auth session lock poisoned")
             .as_ref()
-            .map(|access| access.user.id.clone())
-    }
-    pub async fn maintain(self: Arc<Self>) {
-        let mut timer = tokio::time::interval(Duration::from_secs(30));
-        loop {
-            timer.tick().await;
-            let flow_timed_out = self
-                .flow_started
-                .read()
-                .unwrap()
-                .is_some_and(|started| started.elapsed() >= Duration::from_secs(600));
-            if flow_timed_out {
-                self.fail_sign_in();
-            }
-            let has_access = self.access.read().unwrap().is_some();
-            if has_access {
-                let _ = self.ensure(120).await;
-            }
-        }
-    }
-    /// Restore the session as one serialized credential lifecycle: read once,
-    /// refresh once, then save the rotated credential once. The returned view
-    /// is authoritative for the command that initiated this attempt.
-    pub async fn restore(&self) -> AuthView {
-        let _guard = self.refresh_lock.lock().await;
-        if self.cached(120).is_none() {
-            self.restore_locked().await;
-        }
-        self.view()
+            .map(|session| session.user.id.clone())
     }
 
-    async fn restore_locked(&self) {
-        match read_stored_credential(self.store.clone()).await {
-            StoredCredential::Present(refresh) => {
-                match self.refresh_with_credential(refresh, 120).await {
-                    Ok(_) => {}
-                    Err(error) if error == "credential_store_unavailable" => {}
-                    Err(error) if error == "signed_out" => self.signed_out("none"),
-                    Err(_) => self.publish(AuthView {
-                        phase: AuthPhase::Error,
-                        reason: "network".into(),
-                        user: None,
-                        message: Some("Sign-in is not available right now.".into()),
-                    }),
-                }
-            }
-            StoredCredential::Missing => self.signed_out("none"),
-            StoredCredential::Unavailable => self.publish_keychain_unavailable("startup read"),
-        }
-    }
-
-    pub async fn exchange(&self, code: &str) -> Result<(), String> {
-        let _guard = self.refresh_lock.lock().await;
-        let result = match self
-            .api
-            .exchange(code, &self.device_id, "Exec desktop")
-            .await
-        {
-            Ok(pair) => self.commit(pair).await,
-            Err(error) => Err(error),
-        };
-        if let Err(error) = &result {
-            if error != "credential_store_unavailable" {
-                self.fail_sign_in();
-            }
-        }
-        result
-    }
-    pub async fn ensure(&self, min_seconds: i64) -> Result<(String, i64, u64), String> {
-        if let Some(v) = self.cached(min_seconds) {
-            return Ok(v);
-        };
-        let _guard = self.refresh_lock.lock().await;
-        if let Some(v) = self.cached(min_seconds) {
-            return Ok(v);
-        };
-        let refresh = match read_stored_credential(self.store.clone()).await {
-            StoredCredential::Present(refresh) => refresh,
-            StoredCredential::Missing => return Err("signed_out".into()),
-            StoredCredential::Unavailable => {
-                self.publish_keychain_unavailable("secure-session read");
-                return Err("credential_store_unavailable".into());
-            }
-        };
-        self.refresh_with_credential(refresh, min_seconds).await
-    }
-
-    /// Caller holds `refresh_lock`, so no other read, rotation, save, or delete
-    /// can overlap this refresh transaction.
-    async fn refresh_with_credential(
-        &self,
-        refresh: String,
-        min_seconds: i64,
-    ) -> Result<(String, i64, u64), String> {
-        match self.api.refresh(&refresh).await {
-            Ok(pair) => {
-                self.commit(pair).await?;
-                self.cached(min_seconds)
-                    .ok_or_else(|| "token_too_short".into())
-            }
-            Err(e) if e == "invalid_refresh_token" || e == "session_absolute_expired" => {
-                if !delete_stored_credential(self.store.clone()).await {
-                    self.publish_keychain_unavailable("expired sign-in cleanup");
-                    return Err("credential_store_unavailable".into());
-                }
-                self.signed_out(&e);
-                Err(e)
-            }
-            Err(e) => {
-                self.publish(AuthView {
-                    phase: AuthPhase::Error,
-                    reason: "network".into(),
-                    user: self.access.read().unwrap().as_ref().map(|a| a.user.clone()),
-                    message: Some("Sign-in is not available right now.".into()),
-                });
-                Err(e)
-            }
-        }
-    }
-    fn publish_keychain_unavailable(&self, operation: &str) {
-        // macOS returns its detailed keychain status through a native API. Do
-        // not expose it to logs or the WebView, but record only the safe
-        // operation category so development QA can locate the failure boundary.
-        eprintln!("[auth] secure-session credential store unavailable during {operation}");
-        self.clear_access();
-        self.publish(unavailable_keychain_view());
-    }
-
-    fn clear_access(&self) {
-        *self.access.write().unwrap() = None;
-        if let Some(slot) = self.app.try_state::<Arc<crate::BridgeSlot>>() {
-            if let Some(bridge) = slot.get("auth clear") {
-                bridge.clear_auth();
-            }
-        }
-    }
-
-    fn cached(&self, min: i64) -> Option<(String, i64, u64)> {
-        let now = Utc::now().timestamp();
-        self.access
+    pub async fn ensure(&self, min_seconds: i64) -> Result<NativeSession, String> {
+        let session = self
+            .session
             .read()
-            .unwrap()
-            .as_ref()
-            .filter(|a| a.expires_at - now >= min && a.absolute_at > now)
-            .map(|a| (a.token.clone(), a.expires_at, a.generation))
-    }
-    async fn commit(&self, p: TokenPair) -> Result<(), String> {
-        *self.flow_started.write().unwrap() = None;
-        let expires = Utc::now().timestamp() + p.expires_in;
-        let absolute = DateTime::parse_from_rfc3339(&p.absolute_session_expires_at)
-            .map_err(|_| "invalid_server_response")?
-            .timestamp();
-        if !store_refresh_credential(self.store.clone(), p.refresh_token.clone()).await {
-            self.api.logout(&p.access_token).await;
-            let _ = delete_stored_credential(self.store.clone()).await;
-            self.publish_keychain_unavailable("rotated-session save");
-            return Err("credential_store_unavailable".into());
+            .map_err(|_| "auth_unavailable".to_string())?;
+        let session = session.as_ref().ok_or_else(|| "signed_out".to_string())?;
+        if session.expires_at <= Utc::now().timestamp() + min_seconds {
+            return Err("session_expiring".to_string());
         }
-        let generation = self
-            .access
-            .read()
-            .unwrap()
-            .as_ref()
-            .map_or(1, |a| a.generation + 1);
-        let sidecar_token = p.access_token.clone();
-        let a = Access {
-            token: p.access_token,
-            expires_at: expires,
-            absolute_at: absolute,
-            generation,
-            user: p.user.clone(),
-        };
-        *self.access.write().unwrap() = Some(a);
-        if let Some(store) = self.app.try_state::<Arc<crate::store::Store>>() {
-            if let Err(error) = store.upsert_user(&p.user) {
-                eprintln!("[store] could not cache authenticated user: {error}");
-            }
-        }
-        if let Some(slot) = self.app.try_state::<Arc<crate::BridgeSlot>>() {
-            if let Some(bridge) = slot.get("auth update") {
-                bridge.update_auth(sidecar_token, expires, generation);
-            }
-        }
-        self.publish(AuthView {
-            phase: AuthPhase::SignedIn,
-            reason: "none".into(),
-            user: Some(p.user),
-            message: None,
-        });
-        Ok(())
-    }
-    /// Fetch the authoritative profile from GET /v1/me, refresh the cached
-    /// user, and republish auth:changed so every window sees the same truth.
-    pub async fn fetch_me(&self) -> Result<PublicUser, String> {
-        let (token, _, _) = self.ensure(30).await?;
-        let user = self.api.me(&token).await?;
-        if let Some(a) = self.access.write().unwrap().as_mut() {
-            a.user = user.clone();
-        }
-        if let Some(store) = self.app.try_state::<Arc<crate::store::Store>>() {
-            if let Err(error) = store.upsert_user(&user) {
-                eprintln!("[store] could not refresh cached user: {error}");
-            }
-        }
-        self.publish(AuthView {
-            phase: AuthPhase::SignedIn,
-            reason: "none".into(),
-            user: Some(user.clone()),
-            message: None,
-        });
-        Ok(user)
-    }
-    pub async fn logout(&self) -> Result<(), String> {
-        let _guard = self.refresh_lock.lock().await;
-        let access = { self.access.read().unwrap().clone() };
-        if let Some(a) = access {
-            self.api.logout(&a.token).await
-        };
-        if !delete_stored_credential(self.store.clone()).await {
-            self.publish_keychain_unavailable("sign-out cleanup");
-            return Err("credential_store_unavailable".into());
-        }
-        self.signed_out("manual");
-        Ok(())
-    }
-    fn signed_out(&self, reason: &str) {
-        self.clear_access();
-        self.publish(AuthView {
-            phase: AuthPhase::SignedOut,
-            reason: reason.into(),
-            user: None,
-            message: None,
+        Ok(NativeSession {
+            token: session.token.clone(),
+            expires_at: session.expires_at,
+            generation: session.generation,
         })
     }
-}
 
-pub fn load_or_create_device_id(app: &AppHandle) -> String {
-    let path = app
-        .path()
-        .app_data_dir()
-        .ok()
-        .map(|dir| dir.join("device-id"));
-    if let Some(path) = path {
-        if let Ok(value) = std::fs::read_to_string(&path) {
-            if !value.trim().is_empty() {
-                return value.trim().to_string();
+    fn should_upsert_user(&self, user: &PublicUser) -> Result<bool, String> {
+        let current = self
+            .session
+            .read()
+            .map_err(|_| "auth_unavailable".to_string())?;
+        Ok(current.as_ref().is_none_or(|session| session.user != *user))
+    }
+
+    fn synchronize(
+        &self,
+        token: String,
+        expires_at: i64,
+        user: PublicUser,
+    ) -> Result<(u64, bool), String> {
+        Self::validate(&token, expires_at, &user)?;
+
+        let mut current = self
+            .session
+            .write()
+            .map_err(|_| "auth_unavailable".to_string())?;
+        let became_signed_in = current.is_none();
+        let generation = current
+            .as_ref()
+            .map_or(1, |session| session.generation.saturating_add(1));
+        *current = Some(ClerkSession {
+            token,
+            expires_at,
+            generation,
+            user,
+        });
+        Ok((generation, became_signed_in))
+    }
+
+    fn validate(token: &str, expires_at: i64, user: &PublicUser) -> Result<(), String> {
+        if token.trim().is_empty() || user.id.trim().is_empty() {
+            return Err("invalid_session".to_string());
+        }
+        if expires_at <= Utc::now().timestamp() {
+            return Err("expired_session".to_string());
+        }
+        Ok(())
+    }
+
+    fn clear(&self) -> Result<bool, String> {
+        let mut current = self
+            .session
+            .write()
+            .map_err(|_| "auth_unavailable".to_string())?;
+        let was_signed_in = current.is_some();
+        *current = None;
+        Ok(was_signed_in)
+    }
+
+    fn record_oauth_callback(&self, callback: String) -> Result<(), String> {
+        *self
+            .pending_oauth_callback
+            .write()
+            .map_err(|_| "auth_unavailable".to_string())? = Some(callback);
+        Ok(())
+    }
+
+    fn take_oauth_callback(&self) -> Result<Option<String>, String> {
+        Ok(self
+            .pending_oauth_callback
+            .write()
+            .map_err(|_| "auth_unavailable".to_string())?
+            .take())
+    }
+
+    fn client_token(&self) -> Result<Option<String>, String> {
+        self.client_token
+            .read()
+            .map(|token| token.clone())
+            .map_err(|_| "auth_unavailable".to_string())
+    }
+
+    fn remember_client_token(&self, token: String) -> Result<(), String> {
+        *self
+            .client_token
+            .write()
+            .map_err(|_| "auth_unavailable".to_string())? = Some(token);
+        Ok(())
+    }
+
+    fn forget_client_token(&self) -> Result<(), String> {
+        *self
+            .client_token
+            .write()
+            .map_err(|_| "auth_unavailable".to_string())? = None;
+        Ok(())
+    }
+
+    fn bind_clerk_fapi_host(&self, host: &str) -> Result<bool, String> {
+        let mut configured = self
+            .clerk_fapi_host
+            .write()
+            .map_err(|_| "auth_unavailable".to_string())?;
+        match configured.as_deref() {
+            Some(existing) => Ok(existing == host),
+            None => {
+                *configured = Some(host.to_string());
+                Ok(true)
             }
         }
-        let value = uuid::Uuid::new_v4().to_string();
-        if let Some(parent) = path.parent() {
-            if let Err(error) = std::fs::create_dir_all(parent) {
-                eprintln!("[auth] device id directory is unavailable: {error}");
-            }
-        }
-        if let Err(error) = std::fs::write(path, &value) {
-            eprintln!("[auth] device id is ephemeral because persistence failed: {error}");
-        }
-        return value;
     }
-    uuid::Uuid::new_v4().to_string()
 }
 
-pub fn completion_code(url: &tauri::Url) -> Result<Option<String>, String> {
-    if url.scheme() != "exec" || url.host_str() != Some("auth") || url.path() != "/complete" {
-        return Err("unexpected auth callback".into());
+async fn ensure_or_request_refresh_with<F>(
+    service: &AuthService,
+    min_seconds: i64,
+    request_refresh: F,
+) -> Result<Option<NativeSession>, String>
+where
+    F: FnOnce(&str) -> Result<(), String>,
+{
+    match service.ensure(min_seconds).await {
+        Ok(session) => Ok(Some(session)),
+        Err(error) if error == "session_expiring" => {
+            request_refresh(crate::ipc::EV_AUTH_REFRESH_REQUIRED)?;
+            Ok(None)
+        }
+        Err(error) => Err(error),
     }
-    let codes: Vec<_> = url.query_pairs().filter(|(key, _)| key == "code").collect();
-    let errors: Vec<_> = url
-        .query_pairs()
-        .filter(|(key, _)| key == "error")
+}
+
+/// Return a sufficiently fresh native session, or ask Clerk's webview bridge
+/// to refresh an expiring token before the caller retries.
+pub async fn ensure_or_request_refresh(
+    app: &AppHandle,
+    service: &AuthService,
+    min_seconds: i64,
+) -> Result<Option<NativeSession>, String> {
+    ensure_or_request_refresh_with(service, min_seconds, |event| {
+        app.emit(event, serde_json::json!({}))
+            .map_err(|error| format!("auth_refresh_request_failed: {error}"))
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn clerk_oauth_callback_url() -> &'static str {
+    browser::callback_url()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClerkFapiRequest {
+    method: String,
+    url: String,
+    publishable_key: String,
+    headers: Vec<(String, String)>,
+    body: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct ClerkFapiResponse {
+    status: u16,
+    headers: Vec<(String, String)>,
+    body: String,
+}
+
+fn clerk_frontend_api_host(publishable_key: &str) -> Option<String> {
+    let encoded = publishable_key
+        .trim()
+        .strip_prefix("pk_test_")
+        .or_else(|| publishable_key.trim().strip_prefix("pk_live_"))?;
+    let decoded = STANDARD
+        .decode(encoded)
+        .or_else(|_| STANDARD_NO_PAD.decode(encoded))
+        .ok()?;
+    let decoded = std::str::from_utf8(&decoded).ok()?;
+    let host = decoded.strip_suffix('$')?;
+    let probe = reqwest::Url::parse(&format!("https://{host}/")).ok()?;
+    (probe.host_str() == Some(host)
+        && probe.port().is_none()
+        && probe.username().is_empty()
+        && probe.password().is_none())
+    .then(|| host.to_string())
+}
+
+/// Permit only the exact Frontend API host encoded by Clerk's configured
+/// publishable key. The first valid request binds the process to that host so a
+/// later webview cannot retarget the native proxy with a different public key.
+fn is_clerk_frontend_api_url(
+    service: &AuthService,
+    url: &reqwest::Url,
+    publishable_key: &str,
+) -> bool {
+    let Some(expected_host) = clerk_frontend_api_host(publishable_key) else {
+        return false;
+    };
+    url.scheme() == "https"
+        && url.host_str() == Some(expected_host.as_str())
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.fragment().is_none()
+        && service
+            .bind_clerk_fapi_host(&expected_host)
+            .unwrap_or(false)
+}
+
+fn clerk_fapi_error(code: &str, retryable: bool) -> crate::reliability::ServiceError {
+    crate::reliability::ServiceError::new(
+        code,
+        "Sign-in is temporarily unavailable. Please try again.",
+        retryable,
+    )
+}
+
+fn validate_clerk_fapi_request_size(
+    request: &ClerkFapiRequest,
+) -> Result<(), crate::reliability::ServiceError> {
+    if request
+        .body
+        .as_ref()
+        .is_some_and(|body| body.len() > CLERK_FAPI_REQUEST_MAX_BYTES)
+    {
+        return Err(clerk_fapi_error("clerk_fapi_request_too_large", false));
+    }
+    if request.headers.len() > CLERK_FAPI_MAX_HEADERS {
+        return Err(clerk_fapi_error("clerk_fapi_headers_too_large", false));
+    }
+    let header_bytes = request.headers.iter().fold(0usize, |total, (name, value)| {
+        total.saturating_add(name.len()).saturating_add(value.len())
+    });
+    if header_bytes > CLERK_FAPI_MAX_HEADER_BYTES {
+        return Err(clerk_fapi_error("clerk_fapi_headers_too_large", false));
+    }
+    Ok(())
+}
+
+fn clerk_fapi_client() -> Result<&'static reqwest::Client, crate::reliability::ServiceError> {
+    static CLIENT: OnceLock<Result<reqwest::Client, ()>> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .connect_timeout(CLERK_FAPI_CONNECT_TIMEOUT)
+                .timeout(CLERK_FAPI_REQUEST_TIMEOUT)
+                .pool_idle_timeout(Duration::from_secs(90))
+                .pool_max_idle_per_host(8)
+                .build()
+                .map_err(|_| ())
+        })
+        .as_ref()
+        .map_err(|_| clerk_fapi_error("clerk_fapi_unavailable", true))
+}
+
+fn append_fapi_response_chunk(
+    body: &mut Vec<u8>,
+    chunk: &[u8],
+) -> Result<(), crate::reliability::ServiceError> {
+    if body.len().saturating_add(chunk.len()) > CLERK_FAPI_RESPONSE_MAX_BYTES {
+        return Err(clerk_fapi_error("clerk_fapi_response_too_large", false));
+    }
+    body.extend_from_slice(chunk);
+    Ok(())
+}
+
+/// Response headers that describe a wire encoding reqwest has already resolved.
+/// Forwarding them onto a locally constructed `Response` would misdescribe the
+/// decoded body, so they are dropped.
+fn is_hop_by_hop_header(name: &str) -> bool {
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "content-encoding" | "content-length" | "transfer-encoding" | "connection"
+    )
+}
+
+/// Proxy a single Clerk Frontend API request through reqwest so it carries the
+/// native `Authorization` bearer without a browser `Origin` header. Clerk's FAPI
+/// rejects requests that present both. The host is locked to Clerk's Frontend
+/// API to keep this from becoming a general-purpose fetch for the webview.
+#[tauri::command]
+pub async fn clerk_fapi_request(
+    service: tauri::State<'_, Arc<AuthService>>,
+    request: ClerkFapiRequest,
+) -> Result<ClerkFapiResponse, crate::reliability::ServiceError> {
+    validate_clerk_fapi_request_size(&request)?;
+    let url = reqwest::Url::parse(&request.url)
+        .map_err(|_| clerk_fapi_error("clerk_fapi_invalid_url", false))?;
+    if !is_clerk_frontend_api_url(&service, &url, &request.publishable_key) {
+        return Err(clerk_fapi_error("clerk_fapi_forbidden_host", false));
+    }
+    let method = reqwest::Method::from_bytes(request.method.as_bytes())
+        .map_err(|_| clerk_fapi_error("clerk_fapi_invalid_method", false))?;
+
+    let mut headers = reqwest::header::HeaderMap::new();
+    for (name, value) in &request.headers {
+        // `Origin` and `Host` are set by the transport; never forward them.
+        if name.eq_ignore_ascii_case("origin") || name.eq_ignore_ascii_case("host") {
+            continue;
+        }
+        let header_name = reqwest::header::HeaderName::from_bytes(name.as_bytes())
+            .map_err(|_| clerk_fapi_error("clerk_fapi_invalid_header", false))?;
+        let header_value = reqwest::header::HeaderValue::from_str(value)
+            .map_err(|_| clerk_fapi_error("clerk_fapi_invalid_header", false))?;
+        headers.append(header_name, header_value);
+    }
+
+    let client = clerk_fapi_client()?;
+    let mut outgoing = client.request(method, url).headers(headers);
+    if let Some(body) = request.body {
+        outgoing = outgoing.body(body);
+    }
+
+    let mut response = outgoing
+        .send()
+        .await
+        .map_err(|_| clerk_fapi_error("clerk_fapi_unavailable", true))?;
+    let status = response.status().as_u16();
+    let response_headers = response
+        .headers()
+        .iter()
+        .filter(|(name, _)| !is_hop_by_hop_header(name.as_str()))
+        .map(|(name, value)| {
+            (
+                name.as_str().to_string(),
+                value.to_str().unwrap_or_default().to_string(),
+            )
+        })
         .collect();
-    if codes.len() == 1 && errors.is_empty() && !codes[0].1.is_empty() && codes[0].1.len() <= 128 {
-        return Ok(Some(codes[0].1.to_string()));
+    let mut body = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|_| clerk_fapi_error("clerk_fapi_unavailable", true))?
+    {
+        append_fapi_response_chunk(&mut body, &chunk)?;
     }
-    if errors.len() == 1 && codes.is_empty() && errors[0].1 == "sign_in_failed" {
-        return Ok(None);
+    let body = String::from_utf8(body)
+        .map_err(|_| clerk_fapi_error("clerk_fapi_invalid_response", false))?;
+
+    Ok(ClerkFapiResponse {
+        status,
+        headers: response_headers,
+        body,
+    })
+}
+
+#[tauri::command]
+pub fn take_clerk_oauth_callback(
+    service: tauri::State<'_, Arc<AuthService>>,
+) -> Result<Option<String>, String> {
+    service.take_oauth_callback()
+}
+
+fn validate_client_token_input(key: &str, value: Option<&str>) -> Result<(), String> {
+    if key != CLERK_CLIENT_TOKEN_KEY {
+        return Err("auth_storage_key_invalid".into());
     }
-    Err("malformed auth callback".into())
+    if let Some(value) = value {
+        if value.is_empty() || value.len() > CLERK_CLIENT_TOKEN_MAX_BYTES {
+            return Err("auth_storage_value_invalid".into());
+        }
+    }
+    Ok(())
+}
+
+fn clerk_client_token_entry() -> Result<keyring::Entry, String> {
+    keyring::Entry::new("com.exec.app", CLERK_CLIENT_TOKEN_ACCOUNT)
+        .map_err(|_| "auth_storage_unavailable".into())
+}
+
+fn load_client_token_with<F>(service: &AuthService, read: F) -> Result<Option<String>, String>
+where
+    F: FnOnce() -> Result<Option<String>, ()>,
+{
+    if let Some(token) = service.client_token()? {
+        return Ok(Some(token));
+    }
+    match read() {
+        Ok(Some(token)) => {
+            service.remember_client_token(token.clone())?;
+            Ok(Some(token))
+        }
+        Ok(None) => Ok(None),
+        Err(()) => {
+            eprintln!("[auth] Clerk client-token persistence is unavailable; using memory only");
+            Ok(None)
+        }
+    }
+}
+
+fn save_client_token_with<F>(service: &AuthService, value: String, persist: F) -> Result<(), String>
+where
+    F: FnOnce(&str) -> Result<(), ()>,
+{
+    service.remember_client_token(value.clone())?;
+    if persist(&value).is_err() {
+        eprintln!("[auth] Clerk client-token persistence is unavailable; using memory only");
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn get_clerk_client_token(
+    service: tauri::State<'_, Arc<AuthService>>,
+    key: String,
+) -> Result<Option<String>, String> {
+    validate_client_token_input(&key, None)?;
+    load_client_token_with(&service, || {
+        let entry = clerk_client_token_entry().map_err(|_| ())?;
+        match entry.get_password() {
+            Ok(value) => Ok(Some(value)),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(_) => Err(()),
+        }
+    })
+}
+
+#[tauri::command]
+pub fn save_clerk_client_token(
+    service: tauri::State<'_, Arc<AuthService>>,
+    key: String,
+    value: String,
+) -> Result<(), String> {
+    validate_client_token_input(&key, Some(&value))?;
+    save_client_token_with(&service, value, |value| {
+        clerk_client_token_entry()
+            .map_err(|_| ())?
+            .set_password(value)
+            .map_err(|_| ())
+    })
+}
+
+#[tauri::command]
+pub fn clear_clerk_client_token(
+    service: tauri::State<'_, Arc<AuthService>>,
+    key: String,
+) -> Result<(), String> {
+    validate_client_token_input(&key, None)?;
+    service.forget_client_token()?;
+    let Ok(entry) = clerk_client_token_entry() else {
+        eprintln!("[auth] Clerk client-token persistence is unavailable; cleared memory only");
+        return Ok(());
+    };
+    match entry.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => {}
+        Err(_) => {
+            eprintln!("[auth] Clerk client-token persistence is unavailable; cleared memory only");
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn sync_clerk_session(
+    app: AppHandle,
+    service: tauri::State<'_, Arc<AuthService>>,
+    bridge_slot: tauri::State<'_, Arc<crate::BridgeSlot>>,
+    store: tauri::State<'_, Arc<crate::store::Store>>,
+    token: String,
+    expires_at: i64,
+    user: PublicUser,
+) -> Result<(), String> {
+    // Trust boundary: this command is exposed only to bundled first-party Exec
+    // webviews. The Go API remains the authority that cryptographically verifies
+    // the Clerk JWT before accepting any protected request.
+    AuthService::validate(&token, expires_at, &user)?;
+    if service.should_upsert_user(&user)? {
+        store.upsert_user(&user)?;
+    }
+    let (generation, became_signed_in) = service.synchronize(token.clone(), expires_at, user)?;
+    crate::usage_sync::schedule(app.clone());
+    if let Some(bridge) = bridge_slot.get("sync_clerk_session") {
+        bridge.update_auth(token, expires_at, generation);
+    }
+    if became_signed_in {
+        // Each window runs its own Clerk instance over one shared native client.
+        // Broadcasting the transition lets every window reload and reflect this
+        // session, so the Console renders Home instead of the signed-out
+        // placeholder. Reloading the initiating window is idempotent.
+        let _ = app.emit(crate::ipc::EV_AUTH_SESSION_CHANGED, ());
+        if let Some(console) = app.get_webview_window("console") {
+            let _ = console.show();
+            let _ = console.set_focus();
+        }
+        if let Some(auth) = app.get_webview_window("auth") {
+            let _ = auth.hide();
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn clear_clerk_session(
+    app: AppHandle,
+    service: tauri::State<'_, Arc<AuthService>>,
+    bridge_slot: tauri::State<'_, Arc<crate::BridgeSlot>>,
+) -> Result<(), String> {
+    let was_signed_in = service.clear()?;
+    if was_signed_in {
+        if let Some(bridge) = bridge_slot.get("clear_clerk_session") {
+            bridge.clear_auth();
+        }
+        // Broadcast so the auth window's stale Clerk instance reloads and shows
+        // the sign-in screen instead of its prior signed-in state.
+        let _ = app.emit(crate::ipc::EV_AUTH_SESSION_CHANGED, ());
+        if let Some(console) = app.get_webview_window("console") {
+            let _ = console.hide();
+        }
+        if let Some(auth) = app.get_webview_window("auth") {
+            let _ = auth.show();
+            let _ = auth.set_focus();
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
-mod callback_tests {
+mod tests {
     use super::{
-        classify_stored_credential, unavailable_keychain_view, AuthPhase, CredentialStore,
-        StoredCredential,
+        append_fapi_response_chunk, clerk_fapi_client, ensure_or_request_refresh_with,
+        is_clerk_frontend_api_url, load_client_token_with, save_client_token_with,
+        validate_clerk_fapi_request_size, validate_client_token_input, AuthService,
+        ClerkFapiRequest, PublicUser, CLERK_CLIENT_TOKEN_KEY, CLERK_CLIENT_TOKEN_MAX_BYTES,
+        CLERK_FAPI_MAX_HEADERS, CLERK_FAPI_MAX_HEADER_BYTES, CLERK_FAPI_REQUEST_MAX_BYTES,
+        CLERK_FAPI_RESPONSE_MAX_BYTES,
     };
 
-    struct DeniedKeychain;
+    const DEV_PUBLISHABLE_KEY: &str = concat!(
+        "pk_",
+        "test_",
+        "cHJvdWQtcmF5LTYwLmNsZXJrLmFjY291bnRzLmRldiQ="
+    );
+    const LIVE_PUBLISHABLE_KEY: &str = concat!("pk_", "live_", "Y2xlcmsuZXhlYy5jb20k");
 
-    impl CredentialStore for DeniedKeychain {
-        fn get(&self) -> Result<Option<String>, String> {
-            Err("denied".into())
-        }
-
-        fn set(&self, _: &str) -> Result<(), String> {
-            unreachable!("test only exercises reads")
-        }
-
-        fn delete(&self) -> Result<(), String> {
-            unreachable!("test only exercises reads")
-        }
-    }
     #[test]
-    fn second_credential_read_denial_is_classified_as_unavailable() {
-        assert!(matches!(
-            classify_stored_credential(DeniedKeychain.get()),
-            StoredCredential::Unavailable
+    fn clerk_fapi_host_is_derived_exactly_from_development_and_live_keys() {
+        let development = AuthService::new();
+        assert!(is_clerk_frontend_api_url(
+            &development,
+            &reqwest::Url::parse("https://proud-ray-60.clerk.accounts.dev/v1/client").unwrap(),
+            DEV_PUBLISHABLE_KEY,
+        ));
+        let production = AuthService::new();
+        assert!(is_clerk_frontend_api_url(
+            &production,
+            &reqwest::Url::parse("https://clerk.exec.com/v1/client?rotating_token_nonce=redacted")
+                .unwrap(),
+            LIVE_PUBLISHABLE_KEY,
         ));
     }
 
     #[test]
-    fn unavailable_credential_store_publishes_safe_recovery_reason() {
-        let view = unavailable_keychain_view();
-        assert_eq!(view.phase, AuthPhase::Error);
-        assert_eq!(view.reason, "keychain_unavailable");
-        assert!(view.user.is_none());
+    fn clerk_fapi_host_rejects_unrelated_insecure_and_key_mismatched_urls() {
+        let service = AuthService::new();
+        assert!(!is_clerk_frontend_api_url(
+            &service,
+            &reqwest::Url::parse("https://attacker.example/v1/client").unwrap(),
+            LIVE_PUBLISHABLE_KEY,
+        ));
+        assert!(!is_clerk_frontend_api_url(
+            &service,
+            &reqwest::Url::parse("http://clerk.exec.com/v1/client").unwrap(),
+            LIVE_PUBLISHABLE_KEY,
+        ));
+
+        let bound = AuthService::new();
+        assert!(is_clerk_frontend_api_url(
+            &bound,
+            &reqwest::Url::parse("https://clerk.exec.com/v1/client").unwrap(),
+            LIVE_PUBLISHABLE_KEY,
+        ));
+        assert!(!is_clerk_frontend_api_url(
+            &bound,
+            &reqwest::Url::parse("https://proud-ray-60.clerk.accounts.dev/v1/client").unwrap(),
+            DEV_PUBLISHABLE_KEY,
+        ));
+    }
+
+    #[test]
+    fn clerk_fapi_response_body_is_bounded() {
+        let mut body = Vec::new();
+        append_fapi_response_chunk(&mut body, &[0; 8]).expect("small chunk");
+        let oversized = vec![0; CLERK_FAPI_RESPONSE_MAX_BYTES];
+        assert!(append_fapi_response_chunk(&mut body, &oversized).is_err());
+        assert_eq!(body.len(), 8, "rejected chunks must not be appended");
+    }
+
+    #[test]
+    fn clerk_fapi_request_body_and_headers_are_bounded() {
+        let request = |headers, body| ClerkFapiRequest {
+            method: "POST".into(),
+            url: "https://clerk.exec.com/v1/client".into(),
+            publishable_key: LIVE_PUBLISHABLE_KEY.into(),
+            headers,
+            body,
+        };
+
+        validate_clerk_fapi_request_size(&request(
+            vec![("authorization".into(), "Bearer redacted".into())],
+            Some("x".repeat(CLERK_FAPI_REQUEST_MAX_BYTES)),
+        ))
+        .expect("boundary-sized request");
+
+        let oversized_body = request(
+            Vec::new(),
+            Some("x".repeat(CLERK_FAPI_REQUEST_MAX_BYTES + 1)),
+        );
         assert_eq!(
-            view.message.as_deref(),
-            Some("Sign-in is not available right now.")
+            validate_clerk_fapi_request_size(&oversized_body)
+                .expect_err("oversized body")
+                .code,
+            "clerk_fapi_request_too_large"
+        );
+
+        let too_many_headers = request(
+            (0..=CLERK_FAPI_MAX_HEADERS)
+                .map(|index| (format!("x-test-{index}"), "value".into()))
+                .collect(),
+            None,
+        );
+        assert_eq!(
+            validate_clerk_fapi_request_size(&too_many_headers)
+                .expect_err("too many headers")
+                .code,
+            "clerk_fapi_headers_too_large"
+        );
+
+        let oversized_headers = request(
+            vec![("x-test".into(), "x".repeat(CLERK_FAPI_MAX_HEADER_BYTES))],
+            None,
+        );
+        assert_eq!(
+            validate_clerk_fapi_request_size(&oversized_headers)
+                .expect_err("oversized headers")
+                .code,
+            "clerk_fapi_headers_too_large"
         );
     }
 
     #[test]
-    fn accepts_only_fixed_bounded_shape() {
-        let ok = tauri::Url::parse("exec://auth/complete?code=fake-code").unwrap();
+    fn clerk_fapi_client_is_process_shared() {
+        let first = clerk_fapi_client().expect("client");
+        let second = clerk_fapi_client().expect("client");
+        assert!(std::ptr::eq(first, second));
+    }
+
+    #[test]
+    fn clerk_client_token_cache_accepts_only_its_bounded_fixed_key() {
         assert_eq!(
-            super::completion_code(&ok).unwrap().as_deref(),
-            Some("fake-code")
+            validate_client_token_input(CLERK_CLIENT_TOKEN_KEY, Some("client-token")),
+            Ok(())
         );
-        for bad in [
-            "exec://auth/other?code=x",
-            "exec://auth/complete?code=x&code=y",
-            "exec://auth/complete?code=x&error=sign_in_failed",
-            "https://auth/complete?code=x",
-        ] {
-            assert!(super::completion_code(&tauri::Url::parse(bad).unwrap()).is_err());
+        assert_eq!(
+            validate_client_token_input("another-key", Some("client-token")),
+            Err("auth_storage_key_invalid".into())
+        );
+        assert_eq!(
+            validate_client_token_input(CLERK_CLIENT_TOKEN_KEY, Some("")),
+            Err("auth_storage_value_invalid".into())
+        );
+        let oversized = "x".repeat(CLERK_CLIENT_TOKEN_MAX_BYTES + 1);
+        assert_eq!(
+            validate_client_token_input(CLERK_CLIENT_TOKEN_KEY, Some(&oversized)),
+            Err("auth_storage_value_invalid".into())
+        );
+    }
+
+    #[test]
+    fn clerk_client_token_remains_shared_in_memory_when_persistence_is_unavailable() {
+        let service = AuthService::new();
+
+        assert_eq!(
+            load_client_token_with(&service, || Err(())),
+            Ok(None),
+            "an unavailable Keychain must behave like a cold cache"
+        );
+        save_client_token_with(&service, "rotated-client-token".into(), |_| Err(()))
+            .expect("memory fallback must accept the rotated token");
+        assert_eq!(
+            load_client_token_with(&service, || panic!("memory must be checked first")),
+            Ok(Some("rotated-client-token".into()))
+        );
+    }
+
+    fn user() -> PublicUser {
+        PublicUser {
+            id: "user_test123".into(),
+            email: "person@example.com".into(),
+            email_verified: true,
+            display_name: "Test Person".into(),
+            given_name: "Test".into(),
+            family_name: "Person".into(),
+            avatar_url: String::new(),
         }
     }
-}
 
-#[tauri::command]
-pub fn get_auth_state(service: tauri::State<'_, Arc<AuthService>>) -> AuthView {
-    service.view()
-}
+    #[tokio::test]
+    async fn synchronized_clerk_session_is_available_to_native_services() {
+        let service = AuthService::new();
+        let expires_at = chrono::Utc::now().timestamp() + 600;
+        assert_eq!(
+            service.synchronize("token".into(), expires_at, user()),
+            Ok((1, true))
+        );
+        assert_eq!(service.current_user_id().as_deref(), Some("user_test123"));
+        let session = service.ensure(120).await.expect("valid session");
+        assert_eq!(
+            (
+                session.token.as_str(),
+                session.expires_at,
+                session.generation,
+            ),
+            ("token", expires_at, 1)
+        );
+    }
 
-/// Re-attempt a user-authorized read of the OS credential store.
-///
-/// This command is intentionally only invoked by an explicit recovery action.
-/// A failed attempt publishes the same safe unavailable state without polling or
-/// exposing platform keychain details to the WebView.
-#[tauri::command]
-pub async fn retry_keychain_access(
-    service: tauri::State<'_, Arc<AuthService>>,
-) -> Result<AuthView, String> {
-    Ok(service.restore().await)
-}
+    #[tokio::test]
+    async fn expired_or_cleared_sessions_are_not_usable() {
+        let service = AuthService::new();
+        let expired = chrono::Utc::now().timestamp() - 1;
+        assert_eq!(
+            service.synchronize("token".into(), expired, user()),
+            Err("expired_session".into())
+        );
+        let valid = chrono::Utc::now().timestamp() + 600;
+        service
+            .synchronize("token".into(), valid, user())
+            .expect("valid session");
+        assert!(service.clear().expect("clear session"));
+        assert_eq!(service.ensure(0).await, Err("signed_out".into()));
+    }
 
-#[tauri::command]
-pub fn start_google_auth(service: tauri::State<'_, Arc<AuthService>>) -> Result<(), String> {
-    let url = service.start_url()?;
-    #[cfg(target_os = "macos")]
-    let mut command = std::process::Command::new("open");
-    #[cfg(target_os = "windows")]
-    let mut command = {
-        let mut c = std::process::Command::new("cmd");
-        c.arg("/C").arg("start").arg("");
-        c
-    };
-    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
-    let mut command = std::process::Command::new("xdg-open");
-    command
-        .arg(url)
-        .spawn()
-        .map(|_| ())
-        .map_err(|_| "could not open browser".into())
-}
-#[tauri::command]
-pub async fn logout(service: tauri::State<'_, Arc<AuthService>>) -> Result<(), String> {
-    service.logout().await
-}
-#[tauri::command]
-pub async fn fetch_me(service: tauri::State<'_, Arc<AuthService>>) -> Result<PublicUser, String> {
-    service.fetch_me().await
+    #[test]
+    fn repeated_sync_and_clear_do_not_repeat_window_routing_transitions() {
+        let service = AuthService::new();
+        let expires_at = chrono::Utc::now().timestamp() + 600;
+        assert_eq!(
+            service.synchronize("token-1".into(), expires_at, user()),
+            Ok((1, true))
+        );
+        assert_eq!(
+            service.synchronize("token-2".into(), expires_at, user()),
+            Ok((2, false))
+        );
+        assert!(service.clear().expect("first clear is a transition"));
+        assert!(!service.clear().expect("second clear is a no-op"));
+    }
+
+    #[test]
+    fn browser_callback_is_consumed_exactly_once() {
+        let service = AuthService::new();
+        let callback = "exec://auth/callback?state=test".to_string();
+        service
+            .record_oauth_callback(callback.clone())
+            .expect("record callback");
+
+        assert_eq!(service.take_oauth_callback(), Ok(Some(callback)));
+        assert_eq!(service.take_oauth_callback(), Ok(None));
+    }
+
+    #[tokio::test]
+    async fn expiring_session_requests_clerk_refresh_with_the_auth_event() {
+        let service = AuthService::new();
+        let expires_at = chrono::Utc::now().timestamp() + 5;
+        service
+            .synchronize("token".into(), expires_at, user())
+            .expect("unexpired session");
+        let mut emitted_event = None;
+
+        let session = ensure_or_request_refresh_with(&service, 10, |event| {
+            emitted_event = Some(event.to_string());
+            Ok(())
+        })
+        .await
+        .expect("refresh request");
+
+        assert!(session.is_none());
+        assert_eq!(
+            emitted_event.as_deref(),
+            Some(crate::ipc::EV_AUTH_REFRESH_REQUIRED)
+        );
+    }
 }

@@ -1,7 +1,7 @@
 /**
  * Design-studio controller — wires the /dev/ launcher's three controls.
  * Why: one page that shows every window (pill + console) populated, with a shared
- * theme + wallpaper switch, so design iteration needs no Rust, no sidecar, and
+ * theme + wallpaper switch, so design iteration needs no Rust, Voice Input Host, and
  * no fn/space/lock ceremony — just `make design` and edit components live.
  * How it fits: dev/index.html hosts same-origin <iframe>s onto /overlay/ and
  * /console/ (each self-seeds via its own dev-harness). Because the frames are

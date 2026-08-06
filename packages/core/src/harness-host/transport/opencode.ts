@@ -1,0 +1,367 @@
+/**
+ * Supervised OpenCode loopback server and its narrow HTTP/SSE client.
+ *
+ * OpenCode's documented integration surface is a local HTTP server, not ACP.
+ * This transport keeps that port and its per-launch basic-auth secret inside the
+ * Harness Host process. The renderer never receives either value.
+ */
+
+import { randomBytes, randomInt } from 'node:crypto';
+import { spawn, type ChildProcess } from 'node:child_process';
+
+import { allowlistedEnvironment, type SpawnFn } from './childProcessChannel.js';
+
+const LOOPBACK_HOST = '127.0.0.1';
+const DEFAULT_START_TIMEOUT_MS = 5_000;
+const DEFAULT_REQUEST_TIMEOUT_MS = 10_000;
+const MAX_SSE_EVENT_BYTES = 512 * 1024;
+
+export interface OpenCodeServerOptions {
+  readonly command: string;
+  readonly cwd: string;
+  readonly logTag: string;
+  readonly spawnFn?: SpawnFn;
+  readonly log?: (message: string) => void;
+  readonly portAttempts?: number;
+  readonly startTimeoutMs?: number;
+  readonly password?: string;
+  readonly onClosed?: () => void;
+}
+
+/** A small, explicit representation of the OpenCode endpoints this product uses. */
+export interface OpenCodeConnection {
+  health(): Promise<{ healthy: boolean; version?: string }>;
+  createSession(): Promise<OpenCodeSession>;
+  getSession(sessionId: string): Promise<OpenCodeSession>;
+  listCommands(): Promise<OpenCodeCommand[]>;
+  listModels(): Promise<OpenCodeProvider[]>;
+  prompt(sessionId: string, body: OpenCodePrompt): Promise<void>;
+  command(sessionId: string, body: OpenCodeCommandRequest): Promise<void>;
+  abort(sessionId: string): Promise<void>;
+  respondPermission(sessionId: string, permissionId: string, response: OpenCodePermissionResponse): Promise<void>;
+  events(signal: AbortSignal, onEvent: (event: unknown) => void): Promise<void>;
+  close(): Promise<void>;
+}
+
+export interface OpenCodeSession {
+  readonly id: string;
+}
+
+export interface OpenCodeCommand {
+  readonly name: string;
+  readonly description?: string;
+}
+
+export interface OpenCodeProvider {
+  readonly id: string;
+  readonly name?: string;
+  readonly models?: Readonly<Record<string, { readonly id?: string; readonly name?: string }>>;
+}
+
+export interface OpenCodePrompt {
+  readonly parts: readonly [{ readonly type: 'text'; readonly text: string }];
+  readonly model?: { readonly providerID: string; readonly modelID: string };
+}
+
+export interface OpenCodeCommandRequest {
+  readonly command: string;
+  readonly arguments: string;
+  readonly model?: string;
+}
+
+export interface OpenCodePermissionResponse {
+  readonly response: 'once' | 'always' | 'reject';
+}
+
+export type FetchFn = typeof fetch;
+
+/**
+ * A one-conversation OpenCode server.
+ *
+ * A fresh random high port is attempted each time. Basic authentication makes a
+ * same-machine port race harmless, and bounded retries turn a collision into a
+ * controlled start failure instead of an indefinite wait.
+ */
+export class OpenCodeServer implements OpenCodeConnection {
+  private readonly child: ChildProcess;
+  private readonly client: OpenCodeHttpClient;
+  private readonly logSink: (message: string) => void;
+  private closed = false;
+  private active = false;
+
+  private constructor(
+    private readonly options: OpenCodeServerOptions,
+    port: number,
+    password: string,
+  ) {
+    this.logSink = options.log ?? ((message) => process.stderr.write(`${message}\n`));
+    const spawnFn = options.spawnFn ?? spawn;
+    this.child = spawnFn(options.command, ['serve', '--hostname', LOOPBACK_HOST, '--port', String(port)], {
+      cwd: options.cwd,
+      env: {
+        ...allowlistedEnvironment(),
+        OPENCODE_SERVER_USERNAME: 'exec',
+        OPENCODE_SERVER_PASSWORD: password,
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+      detached: false,
+    });
+    this.client = new OpenCodeHttpClient(`http://${LOOPBACK_HOST}:${port}`, password);
+    this.child.stdout?.on('data', (chunk: Buffer | string) => this.logOutput('stdout', chunk));
+    this.child.stderr?.on('data', (chunk: Buffer | string) => this.logOutput('stderr', chunk));
+    this.child.on('error', (error) => this.finish(`could not start OpenCode: ${error.message}`));
+    this.child.on('exit', (code, signal) => {
+      this.finish(signal ? `OpenCode stopped (${signal})` : `OpenCode exited (code ${code ?? 0})`);
+    });
+  }
+
+  static async start(options: OpenCodeServerOptions): Promise<OpenCodeServer> {
+    const attempts = options.portAttempts ?? 3;
+    let lastError: unknown;
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
+      const server = new OpenCodeServer(
+        options,
+        randomInt(49_152, 65_535),
+        options.password ?? randomBytes(32).toString('base64url'),
+      );
+      try {
+        await server.waitForHealthy(options.startTimeoutMs ?? DEFAULT_START_TIMEOUT_MS);
+        server.activate();
+        return server;
+      } catch (error) {
+        lastError = error;
+        await server.close();
+      }
+    }
+    throw new OpenCodeTransportError(
+      lastError instanceof Error ? lastError.message : 'OpenCode did not become ready.',
+    );
+  }
+
+  health(): Promise<{ healthy: boolean; version?: string }> { return this.client.health(); }
+  createSession(): Promise<OpenCodeSession> { return this.client.createSession(); }
+  getSession(sessionId: string): Promise<OpenCodeSession> { return this.client.getSession(sessionId); }
+  listCommands(): Promise<OpenCodeCommand[]> { return this.client.listCommands(); }
+  listModels(): Promise<OpenCodeProvider[]> { return this.client.listModels(); }
+  prompt(sessionId: string, body: OpenCodePrompt): Promise<void> { return this.client.prompt(sessionId, body); }
+  command(sessionId: string, body: OpenCodeCommandRequest): Promise<void> { return this.client.command(sessionId, body); }
+  abort(sessionId: string): Promise<void> { return this.client.abort(sessionId); }
+  respondPermission(sessionId: string, permissionId: string, response: OpenCodePermissionResponse): Promise<void> {
+    return this.client.respondPermission(sessionId, permissionId, response);
+  }
+  events(signal: AbortSignal, onEvent: (event: unknown) => void): Promise<void> {
+    return this.client.events(signal, onEvent);
+  }
+
+  async close(): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
+    if (!hasExited(this.child)) this.child.kill('SIGTERM');
+    await waitForExit(this.child, 2_000);
+    if (!hasExited(this.child)) {
+      this.child.kill('SIGKILL');
+      await waitForExit(this.child, 500);
+    }
+  }
+
+  private async waitForHealthy(timeoutMs: number): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+    let lastError: unknown;
+    while (Date.now() < deadline) {
+      try {
+        const health = await this.client.health(400);
+        if (health.healthy) return;
+      } catch (error) {
+        lastError = error;
+      }
+      await delay(50);
+    }
+    throw new OpenCodeTransportError(
+      lastError instanceof Error ? lastError.message : 'OpenCode did not become ready.',
+    );
+  }
+
+  private finish(message: string): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.log(message);
+    // A failed startup attempt is discarded and retried internally. It must
+    // not poison the adapter session that will use a later successful server.
+    if (this.active) this.options.onClosed?.();
+  }
+
+  private activate(): void {
+    this.active = true;
+  }
+
+  private logOutput(source: 'stdout' | 'stderr', chunk: Buffer | string): void {
+    const text = String(chunk).trim();
+    if (text !== '') this.log(`${source}: ${text}`);
+  }
+
+  private log(message: string): void {
+    this.logSink(`[${this.options.logTag}] ${message}`);
+  }
+}
+
+/** Host-only HTTP client. It carries the loopback credential on every request. */
+export class OpenCodeHttpClient implements OpenCodeConnection {
+  constructor(
+    private readonly baseUrl: string,
+    password: string,
+    private readonly fetchFn: FetchFn = fetch,
+  ) {
+    this.authorization = `Basic ${Buffer.from(`exec:${password}`).toString('base64')}`;
+  }
+
+  private readonly authorization: string;
+
+  async health(timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS): Promise<{ healthy: boolean; version?: string }> {
+    return this.request('/global/health', { method: 'GET' }, timeoutMs);
+  }
+
+  async createSession(): Promise<OpenCodeSession> {
+    return this.request('/session', { method: 'POST', body: JSON.stringify({}) });
+  }
+
+  async getSession(sessionId: string): Promise<OpenCodeSession> {
+    return this.request(`/session/${encodeURIComponent(sessionId)}`, { method: 'GET' });
+  }
+
+  async listCommands(): Promise<OpenCodeCommand[]> {
+    return this.request('/command', { method: 'GET' });
+  }
+
+  async listModels(): Promise<OpenCodeProvider[]> {
+    const result = await this.request<{ all?: OpenCodeProvider[] }>('/provider', { method: 'GET' });
+    return result.all ?? [];
+  }
+
+  async prompt(sessionId: string, body: OpenCodePrompt): Promise<void> {
+    await this.request(`/session/${encodeURIComponent(sessionId)}/prompt_async`, {
+      method: 'POST', body: JSON.stringify(body),
+    });
+  }
+
+  async command(sessionId: string, body: OpenCodeCommandRequest): Promise<void> {
+    await this.request(`/session/${encodeURIComponent(sessionId)}/command`, {
+      method: 'POST', body: JSON.stringify(body),
+    });
+  }
+
+  async abort(sessionId: string): Promise<void> {
+    await this.request(`/session/${encodeURIComponent(sessionId)}/abort`, { method: 'POST' });
+  }
+
+  async respondPermission(
+    sessionId: string,
+    permissionId: string,
+    response: OpenCodePermissionResponse,
+  ): Promise<void> {
+    await this.request(
+      `/session/${encodeURIComponent(sessionId)}/permissions/${encodeURIComponent(permissionId)}`,
+      { method: 'POST', body: JSON.stringify(response) },
+    );
+  }
+
+  async events(signal: AbortSignal, onEvent: (event: unknown) => void): Promise<void> {
+    const response = await this.fetchFn(`${this.baseUrl}/event`, {
+      method: 'GET',
+      headers: { Authorization: this.authorization, Accept: 'text/event-stream' },
+      signal,
+    });
+    if (!response.ok || !response.body) throw new OpenCodeTransportError('OpenCode could not open its event stream.');
+    for await (const data of parseSse(response.body, signal)) {
+      try {
+        onEvent(JSON.parse(data));
+      } catch {
+        // A malformed event from a vendor server is never allowed to tear down
+        // every active conversation. Ignore it and keep the authoritative
+        // stream alive.
+      }
+    }
+  }
+
+  async close(): Promise<void> {}
+
+  private async request<T>(path: string, init: RequestInit, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS): Promise<T> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await this.fetchFn(`${this.baseUrl}${path}`, {
+        ...init,
+        headers: {
+          Authorization: this.authorization,
+          ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+          ...init.headers,
+        },
+        signal: controller.signal,
+      });
+      if (!response.ok) throw new OpenCodeTransportError('OpenCode rejected a local request.');
+      if (response.status === 204) return undefined as T;
+      return await response.json() as T;
+    } catch (error) {
+      if (error instanceof OpenCodeTransportError) throw error;
+      throw new OpenCodeTransportError('OpenCode did not respond to a local request.');
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+
+/** Parse a bounded UTF-8 Server-Sent Event stream into `data:` payloads. */
+export async function* parseSse(stream: ReadableStream<Uint8Array>, signal?: AbortSignal): AsyncGenerator<string> {
+  const reader = stream.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let dataLines: string[] = [];
+  try {
+    while (!signal?.aborted) {
+      const { done, value } = await reader.read();
+      buffer += decoder.decode(value, { stream: !done });
+      if (buffer.length > MAX_SSE_EVENT_BYTES) throw new OpenCodeTransportError('OpenCode sent an oversized event.');
+      let newline = buffer.indexOf('\n');
+      while (newline >= 0) {
+        const line = buffer.slice(0, newline).replace(/\r$/, '');
+        buffer = buffer.slice(newline + 1);
+        if (line === '') {
+          if (dataLines.length > 0) yield dataLines.join('\n');
+          dataLines = [];
+        } else if (line.startsWith('data:')) {
+          dataLines.push(line.slice(5).replace(/^ /, ''));
+        }
+        newline = buffer.indexOf('\n');
+      }
+      if (done) break;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+/** User-safe transport error. It never contains a local port, URL, or password. */
+export class OpenCodeTransportError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'OpenCodeTransportError';
+  }
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function waitForExit(child: ChildProcess, timeoutMs: number): Promise<void> {
+  if (hasExited(child)) return Promise.resolve();
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, timeoutMs);
+    child.once('exit', () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
+
+function hasExited(child: ChildProcess): boolean {
+  return child.exitCode !== null || child.signalCode !== null;
+}

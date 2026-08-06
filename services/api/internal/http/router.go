@@ -2,22 +2,17 @@
 package http
 
 import (
-	"github.com/go-chi/chi/v5"
-	"github.com/exec/api/internal/auth"
-	"github.com/exec/api/internal/http/handlers"
-	authmw "github.com/exec/api/internal/http/middleware"
 	nethttp "net/http"
+
+	"github.com/exec/api/internal/http/handlers"
+	"github.com/go-chi/chi/v5"
 )
 
 type Dependencies struct {
-	Auth        *handlers.Auth
-	Sessions    *handlers.Sessions
-	Me          *handlers.Me
-	Tokens      *auth.AccessTokens
-	Completions *handlers.Completions
-	STT         *handlers.STT
-	TTS         *handlers.TTS
-	Usage       *handlers.Usage
+	Authenticate func(nethttp.Handler) nethttp.Handler
+	Webhook      *handlers.ClerkWebhook
+	Usage        *handlers.Usage
+	Realtime     *handlers.Realtime
 }
 
 func NewRouter(o ...Dependencies) nethttp.Handler {
@@ -27,36 +22,18 @@ func NewRouter(o ...Dependencies) nethttp.Handler {
 	r.Get("/health", handlers.Health)
 	if len(o) > 0 {
 		d := o[0]
-		if d.Auth != nil {
-			r.With(finiteRequest).Get("/v1/auth/google/start", d.Auth.GoogleStart)
-			r.With(finiteRequest).Get("/v1/auth/google/callback", d.Auth.GoogleCallback)
+		if d.Webhook != nil {
+			r.With(finiteRequest).Post("/v1/webhooks/clerk", d.Webhook.Handle)
 		}
-		if d.Sessions != nil {
-			r.With(finiteRequest).Post("/v1/auth/exchange", d.Sessions.Exchange)
-			r.With(finiteRequest).Post("/v1/auth/refresh", d.Sessions.Refresh)
-		}
-		if d.Tokens != nil {
+		if d.Authenticate != nil {
 			r.Group(func(p chi.Router) {
-				p.Use(authmw.Bearer(d.Tokens))
-				if d.Completions != nil {
-					p.Post("/v1/inference/completions", d.Completions.Stream)
-				}
-				if d.STT != nil {
-					p.Get("/v1/inference/stt", d.STT.Stream)
-				}
-				if d.TTS != nil {
-					p.Post("/v1/inference/tts", d.TTS.Stream)
-				}
+				p.Use(d.Authenticate)
 				if d.Usage != nil {
 					p.With(finiteRequest).Get("/v1/usage", d.Usage.Get)
+					p.With(finiteRequest).Post("/v1/usage/events", d.Usage.Record)
 				}
-				if d.Sessions != nil {
-					p.With(finiteRequest).Post("/v1/auth/logout", d.Sessions.Logout)
-				}
-				if d.Me != nil {
-					p.With(finiteRequest).Get("/v1/me", d.Me.Get)
-					p.With(finiteRequest).Patch("/v1/me", d.Me.Patch)
-					p.With(finiteRequest).Delete("/v1/me", d.Me.Delete)
+				if d.Realtime != nil {
+					p.With(finiteRequest).Post("/v1/realtime/client_secret", d.Realtime.ClientSecret)
 				}
 			})
 		}

@@ -2,12 +2,10 @@
 CREATE TABLE inference_requests (
     id uuid PRIMARY KEY,
     request_id text NOT NULL UNIQUE CHECK (length(request_id) BETWEEN 1 AND 255),
-    bifrost_request_id text NOT NULL DEFAULT '' CHECK (length(bifrost_request_id) <= 255),
-    user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    session_id uuid REFERENCES auth_sessions(id) ON DELETE SET NULL,
+    user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     thread_id uuid,
     capability text NOT NULL CHECK (capability IN ('completion', 'stt', 'tts')),
-    path text NOT NULL CHECK (path IN ('bifrost', 'direct')),
+    path text NOT NULL CHECK (path IN ('direct')),
     provider text NOT NULL CHECK (length(provider) BETWEEN 1 AND 100),
     model_requested text NOT NULL DEFAULT '' CHECK (length(model_requested) <= 255),
     model_resolved text NOT NULL DEFAULT '' CHECK (length(model_resolved) <= 255),
@@ -15,7 +13,7 @@ CREATE TABLE inference_requests (
     error_code text NOT NULL DEFAULT '' CHECK (length(error_code) <= 100),
 
     cost_source text NOT NULL DEFAULT ''
-        CHECK (cost_source IN ('', 'bifrost', 'local')),
+        CHECK (cost_source IN ('', 'local')),
     cost_accuracy text NOT NULL DEFAULT 'unknown'
         CHECK (cost_accuracy IN ('provider_reported', 'contract_calculated', 'estimated', 'unknown')),
     cost_status text NOT NULL DEFAULT 'final'
@@ -69,7 +67,7 @@ CREATE INDEX inference_requests_thread_idx
     WHERE thread_id IS NOT NULL;
 CREATE INDEX inference_requests_pending_cost_idx
     ON inference_requests(created_at)
-    WHERE path = 'bifrost' AND cost_status = 'pending';
+    WHERE cost_status = 'pending';
 CREATE INDEX inference_requests_created_brin
     ON inference_requests USING brin(created_at);
 

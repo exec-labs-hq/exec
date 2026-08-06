@@ -1,5 +1,5 @@
 /**
- * Engine protocol v1 — the TypeScript side of the execd wire format.
+ * Engine protocol v2 — the TypeScript side of the execd wire format.
  *
  * Mirror of `engine/execd/src/protocol.rs`; the two files must stay in
  * lockstep and this one is the single source of truth on the TS side.
@@ -11,23 +11,26 @@
  * Wire format (little-endian): every message is
  * `[u32 len][u8 type][payload]` where `len = 1 + payload length`.
  * Type 0x01 = UTF-8 JSON control object (both directions, discriminant "t").
- * Type 0x02 = engine→core mic audio: 20 ms of 16 kHz mono s16le (640 bytes).
+ * Type 0x02 = engine→core mic audio: 20 ms of 24 kHz mono s16le (960 bytes).
  * Type 0x03 = core→engine playback audio: `[u32 utterance id][audio bytes]`.
  */
 
 // --- protocol constants ----------------------------------------------------
 
 /** Protocol version this module speaks; sent in `hello`, checked in `ready`. */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
-/** All wire PCM is 16 kHz mono s16le; the engine converts device rates. */
+/** Internal execd AEC/VAD sample rate. Provider uplink frames use 24 kHz. */
 export const SAMPLE_RATE = 16_000;
 
-/** Samples per mic frame: 20 ms at 16 kHz. */
-export const FRAME_SAMPLES = 320;
+/** PCM sample rate of engine-to-core microphone frames. */
+export const UPLINK_SAMPLE_RATE = 24_000;
 
-/** Byte length of one mic frame payload (320 samples × 2 bytes). */
-export const FRAME_BYTES = 640;
+/** Samples per exported mic frame: 20 ms at 24 kHz. */
+export const FRAME_SAMPLES = 480;
+
+/** Byte length of one mic frame payload (480 samples × 2 bytes). */
+export const FRAME_BYTES = 960;
 
 /** Message type byte: JSON control object (both directions). */
 export const MSG_CONTROL = 0x01;
@@ -44,13 +47,13 @@ export const MAX_MSG_LEN = 16 * 1024 * 1024;
 // --- control message types ---------------------------------------------------
 
 /** Encoding of one utterance's playback audio, declared in `play_begin`. */
-export type PlayFormat = 'pcm16k' | 'mp3';
+export type PlayFormat = 'pcm16k' | 'pcm24k';
 
 /** Which echo-cancellation backend the engine runs (reported in `ready`). */
 export type AecKind = 'webrtc' | 'speex' | 'none';
 
-/** Perception event kinds, emitted by the engine's in-process Silero VAD +
- * Smart Turn detectors (Phase 5 — live). */
+/** Perception event kinds emitted by the engine's in-process Silero VAD
+ * and local silence fallback. */
 export type EngineEventKind = 'speech_start' | 'speech_end' | 'turn_end';
 
 /** Native acoustic metrics attached to perception events when the Rust
@@ -75,18 +78,16 @@ export interface EngineConfigPatch {
   /** Ship every mic frame (default true); false gates shipping to speech
    * (speech_start minus preroll … speech_end plus tail). */
   ship_all?: boolean;
+  /** Hard privacy stop at the execd boundary. */
+  muted?: boolean;
   /** Path to the Silero VAD ONNX model (see src/audio/models.ts). */
   silero_model?: string;
-  /** Path to the Smart Turn v3 ONNX model (see src/audio/models.ts). */
-  smart_turn_model?: string;
   /** Silero speech probability threshold, 0..1. */
   vad_confidence?: number;
   /** Sustained speech before `speech_start`, in ms. */
   vad_start_ms?: number;
   /** Sustained silence before `speech_end`, in ms. */
   vad_stop_ms?: number;
-  /** Silence after semantic completion before `turn_end`, in ms. */
-  semantic_silence_ms?: number;
   /** Hard silence fallback that forces `turn_end`, in ms. */
   fallback_ms?: number;
   /** Audio to keep from before `speech_start`, in ms. */
@@ -166,7 +167,7 @@ export function encodePlayChunk(id: number, audio: Buffer): Buffer {
 
 /**
  * Encode a mic frame (type 0x02). Engine→core direction — used by test
- * fakes; `pcm` must be exactly {@link FRAME_BYTES} of 16 kHz mono s16le.
+ * fakes; `pcm` must be exactly {@link FRAME_BYTES} of 24 kHz mono s16le.
  */
 export function encodeMicFrame(pcm: Buffer): Buffer {
   if (pcm.length !== FRAME_BYTES) {
@@ -322,13 +323,12 @@ export function parseCoreControl(value: unknown): CoreToEngineControl | null {
     case 'config': {
       const patch: { t: 'config' } & EngineConfigPatch = { t: 'config' };
       if (typeof v.ship_all === 'boolean') patch.ship_all = v.ship_all;
+      if (typeof v.muted === 'boolean') patch.muted = v.muted;
       if (typeof v.silero_model === 'string') patch.silero_model = v.silero_model;
-      if (typeof v.smart_turn_model === 'string') patch.smart_turn_model = v.smart_turn_model;
       for (const key of [
         'vad_confidence',
         'vad_start_ms',
         'vad_stop_ms',
-        'semantic_silence_ms',
         'fallback_ms',
         'pre_speech_ms',
       ] as const) {
@@ -341,7 +341,10 @@ export function parseCoreControl(value: unknown): CoreToEngineControl | null {
     case 'shutdown':
       return { t: 'shutdown' };
     case 'play_begin':
-      return typeof v.id === 'number' && (v.format === 'pcm16k' || v.format === 'mp3')
+      return (
+        typeof v.id === 'number' &&
+        (v.format === 'pcm16k' || v.format === 'pcm24k')
+      )
         ? { t: 'play_begin', id: v.id, format: v.format }
         : null;
     case 'play_end':

@@ -96,9 +96,9 @@ test('structured host errors pass through unchanged', async () => {
 });
 
 test('unstructured failures are normalized without losing the reason', () => {
-  assert.deepEqual(normalizeCommandError(new Error('sidecar not ready')), {
+  assert.deepEqual(normalizeCommandError(new Error('host not ready')), {
     code: 'internal',
-    message: 'sidecar not ready',
+    message: 'host not ready',
     retryable: false,
   });
   assert.equal(normalizeCommandError(undefined).message, 'The request could not be completed.');

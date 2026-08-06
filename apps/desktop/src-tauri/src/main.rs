@@ -1,40 +1,39 @@
 //! Composition root — the only file that knows every module. This IS the
-//! architecture diagram (report §5, §11.2), "one brain, one contract":
+//! architecture diagram: one voice host and one coding host.
 //!
 //! ```text
 //!   right Option key ───────┐                               ┌→ overlay (the pill)
-//!   tray menu ──────────────┼→ SidecarBridge (sidecar/) ────┤   show/hide/resize
-//!   webview invokes (×13) ──┘   ⇄ tsx src/sidecar/main.ts   ├→ console    (on demand)
-//!                               │ AppState watch channel    └→ toast  (8 s peek)
+//!   tray menu ──────────────┼→ VoiceInputBridge ───────────┤   show/hide/resize
+//!   webview invokes ────────┘   ⇄ Voice Input Host          ├→ console    (on demand)
+//!                               │ AppState watch channel
 //!                               ▼
-//!     audio: execd (the TS core's own engine) — the bridge forwards `audio:level`
-//!     plus:  context/ focused-app watcher — "don't wake over password managers"
+//!     audio: execd (the Voice Input Host engine) - the bridge forwards `audio:level`
+//!     plus:  context/ focused-app watcher - "don't wake over password managers"
 //! ```
 //!
 //! Why: every other module is deliberately ignorant of its neighbors (the
-//! bridge knows nothing about windows, the tray nothing about the sidecar's
+//! bridge knows nothing about windows, and the tray knows nothing about the Voice Input Host's
 //! pipes). This file is the switchboard: delete it and the app is four
 //! modules staring at each other in silence. All wiring changes happen here,
 //! in exactly one place.
-//! How it fits: OS + webview inputs → `SidecarBridge` methods (the ONLY
-//! brain — the TS core child process) → `AppState` watch channel → this file
+//! How it fits: OS + webview inputs → `VoiceInputBridge` methods → `AppState`
+//! watch channel → this file
 //! moves windows to match; data events (`ipc.rs`) flow to the webviews
 //! straight from the bridge's reader thread.
 //!
 //! Plain English: when the app starts, this file plugs everything in — the
 //! "which app is in front?" helper, the menu-bar icon, and the summon keys
-//! first, and then the Exec Console/onboarding window becomes the visible desktop app
-//! while the brain (the TypeScript helper program) finishes waking up in the
-//! background, so a slow brain never freezes the menu bar; presses that land
+//! first, and then the Exec Console becomes the visible desktop app
+//! while Voice Input Host finishes waking up in the background, so a slow voice
+//! host never freezes the menu bar; presses that land
 //! in those first seconds are noted in the log and dropped. If the
-//! brain won't start at all, the app still boots: the pill shows an error
+//! Voice Input Host won't start at all, the app still boots: the pill shows an error
 //! face with the exact reason, and the log says how to fix it. Once the
-//! brain is up, little background loops run forever: one watches the
+//! voice host is up, little background loops run forever: one watches the
 //! situation board and shows/hides/resizes the pill to match. The Exec Console is the
-//! normal desktop control center after onboarding; the pill is the separate
-//! voice surface that appears only when summoned. A second loop pops the
-//! top-right toast for eight seconds when a background task reports in
-//! (loudness for the pill's waveform arrives straight from the brain). The
+//! normal desktop control center; the pill is the separate
+//! voice surface that appears only when summoned. Loudness for the pill's
+//! waveform arrives straight from the voice host. The
 //! voice keys are physical and deterministic:
 //! hold right Option to capture, release to send, right Option + right Command
 //! for hands-free, and Escape to end voice.
@@ -47,20 +46,26 @@ mod context;
 mod fs;
 mod git;
 // Modifier-only summon source: macOS right Option key.
+mod harness_host;
 mod hotkey;
+// Shared bounded NDJSON writer for supervised child processes.
 mod ipc;
+mod ndjson;
 mod operation;
 mod overlay;
-// macOS privacy-grant deep links + screen-grant detection (onboarding step 2).
+// macOS privacy-grant deep links + screen-grant detection.
 mod permissions;
 mod pty;
 pub mod reliability;
 mod repository_operations;
+#[cfg(target_os = "windows")]
+mod windows_shell;
 mod workspace_paths;
-// Host↔TS-core sidecar seam: NDJSON protocol + the bridge process manager.
-mod sidecar;
+// Host↔Voice Input Host seam: NDJSON protocol + the bridge process manager.
 mod state;
 mod store;
+mod usage_sync;
+mod voice_input;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -69,26 +74,24 @@ use std::time::Duration;
 use serde::Serialize;
 use tauri::menu::{Menu, MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Emitter, Listener, LogicalPosition, Manager, WindowEvent};
+use tauri::{AppHandle, Emitter, Listener, Manager, WindowEvent};
 use tauri_plugin_deep_link::DeepLinkExt;
 use tokio::sync::watch;
 
 use context::FocusedApp;
 use ipc::ErrorEvent;
 use reliability::ServiceError;
-use sidecar::bridge::{SidecarBridge, WriteAcceptance};
 use state::{AppState, Mode, SessionState};
+use voice_input::bridge::{VoiceInputBridge, WriteAcceptance};
 
 // --- tuning constants ----------------------------------------------------------
-
-/// How long a background-task toast stays on screen before auto-hiding.
-const TOAST_SECS: u64 = 8;
 
 /// Exec keeps its runtime implementation detail invisible while it makes a
 /// small, bounded recovery attempt. An exhausted cycle is surfaced as an Exec
 /// recovery state, not as a stream of technical startup failures.
-const CORE_START_ATTEMPTS: u8 = 3;
-const CORE_RETRY_BACKOFF: [Duration; 2] = [Duration::from_millis(300), Duration::from_secs(1)];
+const VOICE_INPUT_START_ATTEMPTS: u8 = 3;
+const VOICE_INPUT_RETRY_BACKOFF: [Duration; 2] =
+    [Duration::from_millis(300), Duration::from_secs(1)];
 
 /// "Snooze for the rest of today", approximated as 12 h — std has no local
 /// calendar, and a timezone crate isn't worth adding for a menu item yet.
@@ -96,23 +99,23 @@ const SNOOZE_TODAY_MINS: u64 = 12 * 60;
 
 // --- the brain slot ---------------------------------------------------------------
 
-/// Late-binding holder for the sidecar bridge (the one brain). setup()
+/// Late-binding holder for the Voice Input Host bridge. setup()
 /// manages it EMPTY before any window/tray exists; the async boot task fills
-/// it exactly once when the sidecar handshake completes. Why: booting the
-/// sidecar takes seconds (worst case the 15 s handshake timeout), and
-/// blocking setup on it would freeze the app UI-less — no tray, no hotkey,
-/// indistinguishable from a failed launch — on every slow boot. With the
+/// it exactly once when the Voice Input Host handshake completes. Booting the
+/// host takes seconds (worst case the 15 s handshake timeout), and blocking
+/// setup on it would freeze the app UI-less - no tray, no hotkey, and no
+/// distinction from a failed launch - on every slow boot. With the
 /// slot, the tray and hotkey exist immediately and any intent that arrives
 /// during the boot window is dropped with a log line instead of freezing (or
-/// crashing on unmanaged state). If the sidecar fails to boot the slot stays
-/// empty forever — the error face (see `boot_failed`) tells the user why.
+/// crashing on unmanaged state). If the host fails to boot the slot stays
+/// empty forever - the error face (see `boot_failed`) tells the user why.
 ///
 /// Plain English: a labelled empty box put on the shelf the moment the app
-/// starts. The brain is assembled in a back room and placed into the box
-/// when ready; until then anyone reaching for the brain finds the box empty
+/// starts. The voice host is assembled in a back room and placed into the box
+/// when ready; until then anyone reaching for the host finds the box empty
 /// and simply notes it in the log instead of waiting at the shelf.
 pub struct BridgeSlot {
-    bridge: Mutex<Option<Arc<SidecarBridge>>>,
+    bridge: Mutex<Option<Arc<VoiceInputBridge>>>,
     booting: AtomicBool,
 }
 
@@ -127,19 +130,21 @@ impl BridgeSlot {
 
     /// Install the one currently-owned bridge. Replacement is used only by
     /// the explicit recovery command after the previous bridge is stopped.
-    fn fill(&self, bridge: Arc<SidecarBridge>) {
+    fn fill(&self, bridge: Arc<VoiceInputBridge>) {
         *self.bridge.lock().unwrap() = Some(bridge);
     }
 
-    fn take(&self) -> Option<Arc<SidecarBridge>> {
+    fn take(&self) -> Option<Arc<VoiceInputBridge>> {
         self.bridge.lock().unwrap().take()
     }
 
     /// The bridge, or `None` while boot is still running (or after it failed).
-    fn get(&self, what: &str) -> Option<Arc<SidecarBridge>> {
+    fn get(&self, what: &str) -> Option<Arc<VoiceInputBridge>> {
         let bridge = self.bridge.lock().unwrap().clone();
         if bridge.is_none() {
-            eprintln!("[bridge] {what} ignored: sidecar still booting (or failed to start)");
+            eprintln!(
+                "[bridge] {what} ignored: Voice Input Host is still booting (or failed to start)"
+            );
         }
         bridge
     }
@@ -159,8 +164,8 @@ impl BridgeSlot {
 
 /// Last snapshot + last error the host broadcast, kept so a webview that
 /// mounts AFTER a broadcast can still pull the current picture. Why: tauri
-/// never replays events, and a fast sidecar boot FAILURE fires its `error` +
-/// `state:changed` within milliseconds — before the overlay's React listeners
+/// never replays events, and a fast Voice Input Host boot failure fires its `error` +
+/// `state:changed` within milliseconds - before the overlay's React listeners
 /// register. Without a pull the pill would sit as a blank frosted rectangle
 /// with the real error lost forever. Every window calls `get_state` on mount.
 ///
@@ -184,6 +189,8 @@ struct InitialState {
     state: Option<AppState>,
     /// Sticky error to show (boot failure / fatal), or `None`.
     error: Option<ErrorEvent>,
+    /// Latest engine-boundary microphone privacy state.
+    muted: bool,
 }
 
 #[derive(Serialize, Clone)]
@@ -207,15 +214,15 @@ fn emit_service_health(app: &AppHandle, health: ServiceHealth) {
 /// recovered silently. Only an exhausted cycle becomes an end-user Exec
 /// recovery state, which prevents transient boot/restart races from becoming
 /// alarming, technical UI.
-fn spawn_core_service(app: AppHandle, slot: Arc<BridgeSlot>) {
+fn spawn_voice_input_service(app: AppHandle, slot: Arc<BridgeSlot>) {
     tauri::async_runtime::spawn(async move {
-        for attempt in 1..=CORE_START_ATTEMPTS {
-            match SidecarBridge::spawn(app.clone()).await {
+        for attempt in 1..=VOICE_INPUT_START_ATTEMPTS {
+            match VoiceInputBridge::spawn(app.clone()).await {
                 Ok(bridge) => {
                     let info = bridge.ready_info();
                     eprintln!(
-                        "[boot] TS core ready: session={} brain={} model={} voice_ok={} engine_ok={}",
-                        info.session_id, info.brain, info.model, info.voice_ok, info.engine_ok
+                        "[boot] Voice Input Host ready: realtime_model={} voice_ok={} engine_ok={}",
+                        info.realtime_model, info.voice_ok, info.engine_ok
                     );
                     let bridge = Arc::new(bridge);
                     slot.fill(bridge.clone());
@@ -248,19 +255,25 @@ fn spawn_core_service(app: AppHandle, slot: Arc<BridgeSlot>) {
                         },
                     );
                     if let Some(auth) = app.try_state::<Arc<auth::AuthService>>() {
-                        if let Ok((token, expires_at, generation)) = auth.ensure(120).await {
-                            bridge.update_auth(token, expires_at, generation);
+                        if let Ok(Some(session)) =
+                            auth::ensure_or_request_refresh(&app, auth.inner(), 10).await
+                        {
+                            bridge.update_auth(
+                                session.token,
+                                session.expires_at,
+                                session.generation,
+                            );
                         }
                     }
                     spawn_state_pump(app, &bridge);
                     return;
                 }
-                Err(error) if attempt < CORE_START_ATTEMPTS => {
-                    eprintln!("[boot] runtime start attempt {attempt}/{CORE_START_ATTEMPTS} failed: {error}");
-                    tokio::time::sleep(CORE_RETRY_BACKOFF[(attempt - 1) as usize]).await;
+                Err(error) if attempt < VOICE_INPUT_START_ATTEMPTS => {
+                    eprintln!("[boot] Voice Input Host start attempt {attempt}/{VOICE_INPUT_START_ATTEMPTS} failed: {error}");
+                    tokio::time::sleep(VOICE_INPUT_RETRY_BACKOFF[(attempt - 1) as usize]).await;
                 }
                 Err(error) => {
-                    eprintln!("[boot] runtime recovery exhausted after {CORE_START_ATTEMPTS} attempts: {error}");
+                    eprintln!("[boot] Voice Input Host recovery exhausted after {VOICE_INPUT_START_ATTEMPTS} attempts: {error}");
                     slot.boot_finished();
                     emit_service_health(
                         &app,
@@ -282,7 +295,7 @@ fn spawn_core_service(app: AppHandle, slot: Arc<BridgeSlot>) {
 /// A bridge reader reports this internal event when a ready child dies.
 /// Claiming the slot makes concurrent fatal/EOF/watchdog notifications collapse
 /// into one recovery cycle.
-fn recover_core_service(app: AppHandle, slot: Arc<BridgeSlot>) {
+fn recover_voice_input_service(app: AppHandle, slot: Arc<BridgeSlot>) {
     if !slot.begin_restart() {
         return;
     }
@@ -299,7 +312,7 @@ fn recover_core_service(app: AppHandle, slot: Arc<BridgeSlot>) {
         if let Some(bridge) = slot.take() {
             let _ = tauri::async_runtime::spawn_blocking(move || bridge.shutdown()).await;
         }
-        spawn_core_service(app, slot);
+        spawn_voice_input_service(app, slot);
     });
 }
 
@@ -315,30 +328,26 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .menu(build_app_menu)
         .on_menu_event(handle_app_menu_event)
         .invoke_handler(tauri::generate_handler![
             wake,
             send,
             cancel,
+            set_voice_muted,
+            retry_voice,
             lock_handsfree,
             end_session,
-            background_current,
-            approve,
             snooze,
             open_exec_console,
             expand_session,
             collapse_to_pill,
-            open_core_session,
-            focus_core_session,
-            close_core_session,
-            release_core_voice,
-            send_text,
-            set_model_profile,
+            bind_voice_conversation,
+            unbind_voice_conversation,
+            release_voice_input,
             resize_for,
-            complete_onboarding,
             open_permission,
-            open_external_url,
             get_state,
             get_service_health,
             restart_core_service,
@@ -355,16 +364,34 @@ fn main() {
             memory_pin,
             memory_forget,
             memory_get_stats,
-            auth::get_auth_state,
-            auth::retry_keychain_access,
-            auth::start_google_auth,
-            auth::logout,
-            auth::fetch_me,
+            auth::sync_clerk_session,
+            auth::clear_clerk_session,
+            auth::get_clerk_client_token,
+            auth::save_clerk_client_token,
+            auth::clear_clerk_client_token,
+            auth::clerk_oauth_callback_url,
+            auth::take_clerk_oauth_callback,
+            auth::clerk_fapi_request,
+            harness_host::runtime::harness_inventory,
+            harness_host::runtime::harness_set_executable_path,
+            harness_host::runtime::harness_open_configuration,
+            harness_host::runtime::harness_set_api_key,
+            harness_host::runtime::harness_start_sign_in,
+            harness_host::runtime::harness_session_create,
+            harness_host::runtime::harness_session_resume,
+            harness_host::runtime::harness_session_send,
+            harness_host::runtime::harness_session_interrupt,
+            harness_host::runtime::harness_session_close,
+            harness_host::runtime::harness_session_invoke_command,
+            harness_host::runtime::harness_session_respond,
+            harness_host::runtime::harness_conversation_snapshot,
+            harness_host::runtime::harness_thread_conversations,
+            harness_host::runtime::harness_thread_restore,
             store::load_workspace,
-            store::list_conversations,
-            store::load_conversation,
             store::delete_repository,
-            store::delete_conversation,
+            store::collection_repository_sharing_statuses,
+            store::collection_enable_repository_sharing,
+            store::collection_disable_repository_sharing,
             workspace_paths::get_repository_defaults,
             fs::pick_folder,
             fs::read_dir,
@@ -394,7 +421,7 @@ fn main() {
         .on_window_event(handle_window_event)
         .setup(setup_app)
         // build+run (instead of the one-shot run) so the exit event is
-        // observable: the sidecar child MUST be stopped and reaped on quit or
+        // observable: the Voice Input Host child MUST be stopped and reaped on quit or
         // a headless node process outlives the app.
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
@@ -426,8 +453,13 @@ fn main() {
                 if let Some(ptys) = app_handle.try_state::<Arc<pty::PtyManager>>() {
                     ptys.close_all();
                 }
-                // Quit while the brain is still booting leaves the slot empty;
-                // the sidecar child (if one was spawned) still dies promptly on
+                if let Some(runtime) =
+                    app_handle.try_state::<Arc<harness_host::runtime::HarnessHostRuntime>>()
+                {
+                    runtime.shutdown();
+                }
+                // Quit while Voice Input Host is still booting leaves the slot empty;
+                // the child (if one was spawned) still dies promptly on
                 // its own via stdin EOF when our pipes close with the process.
                 if let Some(slot) = app_handle.try_state::<Arc<BridgeSlot>>() {
                     if let Some(bridge) = slot.get("exit shutdown") {
@@ -445,22 +477,18 @@ fn main() {
 /// commented inline; anything that can fail loudly should fail here, at boot,
 /// not mid-conversation.
 fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    let deep_link_handle = app.handle().clone();
-    app.deep_link()
-        .on_open_url(move |event| handle_opened_urls(&deep_link_handle, event.urls()));
-
     // Start as accessory only for the short setup interval before the real
-    // desktop window (Exec Console/onboarding) is shown. Showing that window switches
+    // desktop window is shown. Showing that window switches
     // the app back to Regular so the Dock icon and native menu appear.
     #[cfg(target_os = "macos")]
     app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
     // 1. The bridge SLOT — managed empty, filled by the boot task in step 6.
     //    Every intent surface (tray, hotkey, the 13 webview commands, window
-    //    events) reaches the brain through it and drops intents (with a log)
+    //    events) reaches Voice Input Host through it and drops intents (with a log)
     //    while boot is still running. Blocking setup on the boot itself would
     //    freeze the app UI-less — no tray, no hotkey — for up to the 15 s
-    //    sidecar handshake timeout on a slow launch.
+    //    Voice Input Host handshake timeout on a slow launch.
     let slot = Arc::new(BridgeSlot::new());
     app.manage(slot.clone());
 
@@ -482,55 +510,34 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // restoration so the authenticated cloud user can be mirrored immediately.
     let database_path = app.path().app_data_dir()?.join("exec.db");
     let workspace_store = Arc::new(store::Store::open(&database_path)?);
-    app.manage(workspace_store);
+    app.manage(workspace_store.clone());
 
-    // Native account authority: refresh credentials stay in the OS keychain;
-    // only safe AuthView values are emitted to webviews.
-    let api_base = option_env!("EXEC_API_BASE_URL")
-        .unwrap_or("http://localhost:8080")
-        .to_string();
-    let device_id = auth::load_or_create_device_id(app.handle());
-    let auth_service = auth::AuthService::new(app.handle().clone(), api_base, device_id);
+    // Coding harnesses are optional and start only when a desktop surface asks
+    // for their inventory or opens a harness-bound conversation.
+    app.manage(Arc::new(harness_host::runtime::HarnessHostRuntime::new(
+        workspace_store,
+    )));
+
+    // Clerk owns sign-in and refresh in the webview. Native services receive
+    // only the current short-lived token through the explicit IPC bridge.
+    let auth_service = auth::AuthService::new();
     app.manage(auth_service.clone());
-    start_dev_auth_callback_listener(app.handle().clone())?;
-    let initial_auth_urls = app.deep_link().get_current()?;
-    let auth_route_handle = app.handle().clone();
-    app.listen("auth:changed", move |event| {
-        let signed_in = event.payload().contains("\"phase\":\"signed_in\"");
-        let signed_out = event.payload().contains("\"phase\":\"signed_out\"");
-        let onboarded = onboarding_marker_exists(&auth_route_handle);
-
-        // Native auth owns returning-user routing. A successful retry must not
-        // rely on a WebView event arriving after the auth window mounted.
-        if signed_in && onboarded {
-            show_exec_console_window(&auth_route_handle, Some("home".to_string()), true);
-            if let Some(auth_window) = auth_route_handle.get_webview_window("auth") {
-                let _ = auth_window.hide();
+    let callback_app = app.handle().clone();
+    app.deep_link().on_open_url(move |event| {
+        for url in event.urls() {
+            if let Err(error) = auth::browser::receive_callback(&callback_app, &url) {
+                eprintln!("[auth] ignored browser callback: {error}");
             }
-            return;
         }
-
-        if !signed_out || !onboarded {
-            return;
-        }
-
-        // Manual logout stays in the window where it was requested. The Exec Console
-        // owns its signed-out React surface, so opening the dedicated auth
-        // window here would leave two competing screens visible.
-        if event.payload().contains("\"reason\":\"manual\"") {
-            if let Some(auth_window) = auth_route_handle.get_webview_window("auth") {
-                let _ = auth_window.hide();
-            }
-            if let Some(console) = auth_route_handle.get_webview_window("console") {
-                foreground_app_for_window(&auth_route_handle);
-                let _ = console.show();
-                let _ = console.set_focus();
-            }
-            return;
-        }
-
-        show_auth_window(&auth_route_handle);
     });
+    if let Some(urls) = app.deep_link().get_current()? {
+        for url in urls {
+            if let Err(error) = auth::browser::receive_callback(app.handle(), &url) {
+                eprintln!("[auth] ignored startup browser callback: {error}");
+            }
+        }
+    }
+    auth::browser::start_development_listener(app.handle().clone())?;
 
     // 2. Peripheral vision: frontmost-app watcher. Keeping a receiver clone
     //    inside the hotkey closure (below) is what keeps the watcher alive.
@@ -544,7 +551,7 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     overlay::setup_overlay_window(&overlay_win);
     overlay::position_overlay(&overlay_win, "dormant");
 
-    // 4. Tray status item (report §5.2). Before the brain: the tray is the
+    // 4. Tray status item. Before Voice Input Host: the tray is the
     //    app's only permanent presence and must appear instantly.
     build_tray(app, slot.clone())?;
 
@@ -553,12 +560,11 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let tracker: Arc<Mutex<VoiceKeyTracker>> = Arc::default();
     spawn_voice_key_source(app.handle().clone(), slot.clone(), tracker, focus_rx);
 
-    // 6. The brain: the TS core sidecar, the ONLY brain this app has. Booted
-    //    on a background task so a slow/wedged sidecar handshake never blocks
-    //    the tray/hotkey above. No audio engine is built host-side: the TS
-    //    core's execd owns the microphone, and the bridge's reader thread
-    //    emits `audio:level` itself from the sidecar's `level` lines. The
-    //    state pump attaches here too — before the brain exists there is no
+    // 6. Voice Input Host. It is booted on a background task so a slow or
+    //    wedged handshake never blocks the tray or hotkey above. No audio
+    //    engine is built host-side: execd owns the microphone, and the bridge's
+    //    reader thread emits `audio:level` from the host's `level` frames. The
+    //    state pump attaches here too - before the host exists there is no
     //    state to mirror. If spawn/handshake fails the app STILL boots:
     //    `boot_failed` puts the pill on its error face with the exact reason
     //    (the slot stays empty, so later intents are dropped with a log).
@@ -567,39 +573,21 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // become user-visible technical errors.
     let recovery_app = app.handle().clone();
     let recovery_slot = slot.clone();
-    app.listen("exec:core-runtime-failed", move |_| {
-        recover_core_service(recovery_app.clone(), recovery_slot.clone());
+    app.listen("exec:voice-input-runtime-failed", move |_| {
+        recover_voice_input_service(recovery_app.clone(), recovery_slot.clone());
     });
-    spawn_core_service(app.handle().clone(), slot.clone());
-    listen_for_toasts(app);
+    spawn_voice_input_service(app.handle().clone(), slot.clone());
 
-    // 7. First run gets onboarding. After setup, normal launches show the Exec Console
-    //    as the desktop app window; the pill remains a separate voice surface
-    //    and appears only when summoned.
-    let onboarding_shown = show_onboarding_on_first_run(app.handle());
-    let route_handle = app.handle().clone();
-    let route_auth = auth_service.clone();
-    tauri::async_runtime::spawn(async move {
-        route_auth.restore().await;
-        if let Some(urls) = initial_auth_urls {
-            handle_opened_urls(&route_handle, urls);
-        }
-        if !onboarding_shown {
-            if route_auth.is_signed_in() {
-                show_exec_console_window(&route_handle, Some("live".to_string()), true);
-            } else {
-                show_auth_window(&route_handle);
-            }
-        }
-        route_auth.maintain().await;
-    });
+    // Clerk restores any existing browser session after the auth window loads.
+    // Its session bridge then opens the console and hides this window.
+    show_auth_window(app.handle());
 
     Ok(())
 }
 
 // --- native app menu -------------------------------------------------------------
 
-/// Native menu bar for Exec Console/onboarding. Startup still uses Accessory mode, so
+/// Native menu bar for Exec Console. Startup still uses Accessory mode, so
 /// this menu appears only when the app has a regular foreground window.
 fn build_app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let open_exec_console_file =
@@ -608,9 +596,6 @@ fn build_app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             .build(app)?;
     let open_exec_console_view =
         MenuItemBuilder::with_id("app_open_exec_console_view", "Open Exec Console").build(app)?;
-    let welcome = MenuItemBuilder::with_id("app_onboarding", "Welcome Tour…")
-        .accelerator("CmdOrCtrl+Shift+?")
-        .build(app)?;
     let reload = MenuItemBuilder::with_id("app_reload", "Reload")
         .accelerator("CmdOrCtrl+R")
         .build(app)?;
@@ -629,8 +614,6 @@ fn build_app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         .build()?;
     let file_menu = SubmenuBuilder::new(app, "File")
         .item(&open_exec_console_file)
-        .item(&welcome)
-        .separator()
         .close_window()
         .build()?;
     let edit_menu = SubmenuBuilder::new(app, "Edit")
@@ -669,9 +652,6 @@ fn handle_app_menu_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
         "app_open_exec_console_file" | "app_open_exec_console_view" => {
             show_exec_console_then_collapse_pill(app)
         }
-        "app_onboarding" => {
-            show_onboarding_window(app);
-        }
         "app_reload" => {
             if let Some(win) = active_regular_window(app) {
                 let _ = win.reload();
@@ -693,7 +673,7 @@ fn handle_app_menu_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
 }
 
 fn active_regular_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
-    ["console", "onboarding", "auth"]
+    ["console", "auth"]
         .iter()
         .filter_map(|label| app.get_webview_window(label))
         .find(|win| win.is_visible().unwrap_or(false))
@@ -710,7 +690,7 @@ fn foreground_app_for_window(_app: &AppHandle) {}
 
 #[cfg(target_os = "macos")]
 fn sync_activation_policy(app: &AppHandle) {
-    let regular_window_visible = ["console", "onboarding", "auth"]
+    let regular_window_visible = ["console", "auth"]
         .iter()
         .filter_map(|label| app.get_webview_window(label))
         .any(|win| win.is_visible().unwrap_or(false));
@@ -725,20 +705,20 @@ fn sync_activation_policy(app: &AppHandle) {
 #[cfg(not(target_os = "macos"))]
 fn sync_activation_policy(_app: &AppHandle) {}
 
-/// Sidecar spawn/handshake failed — the app must STILL boot, just brainless.
+/// Voice Input Host spawn or handshake failed. The app must still boot.
 /// Three things, in order: log the exact cause with fix guidance (stderr is
 /// the support channel), tell every webview via a stable safe `error` event,
 /// and put the board on `SessionState::Error` so
 /// the pill shows its error face (S8) instead of sitting silently idle. The
 /// slot stays empty forever after this — no panic, no fake Idle.
 fn boot_failed(app: &AppHandle, cause: &str) {
-    eprintln!("[boot] sidecar failed to start: {cause}");
+    eprintln!("[boot] Voice Input Host failed to start: {cause}");
     eprintln!(
         "[boot] fix guidance: is node installed? does <voxroot>/packages/core/node_modules/.bin/tsx exist? \
          (run `make install` at the exec repo root; set EXEC_TS_ROOT if the app can't find it)"
     );
     let error = ErrorEvent {
-        kind: "sidecar_boot".to_string(),
+        kind: "voice_input_boot".to_string(),
         message: "Exec couldn’t start. Restart Exec to continue.".into(),
         fix_deeplink: None,
         transient: false, // needs the user (install node / npm install)
@@ -764,24 +744,6 @@ fn boot_failed(app: &AppHandle, cause: &str) {
     apply_overlay_for_state(app, &snap);
 }
 
-/// Show the onboarding window once per install. The marker is written only by
-/// `complete_onboarding`; attempting to show the wizard must not count as
-/// completion, or an interrupted first launch leaves the app background-only
-/// forever.
-fn onboarding_marker_exists(app: &AppHandle) -> bool {
-    app.path()
-        .app_data_dir()
-        .map(|dir| dir.join("onboarded").exists())
-        .unwrap_or(false)
-}
-
-fn show_onboarding_on_first_run(app: &AppHandle) -> bool {
-    if onboarding_marker_exists(app) {
-        return false;
-    }
-    show_onboarding_window(app)
-}
-
 fn show_auth_window(app: &AppHandle) -> bool {
     let Some(win) = app.get_webview_window("auth") else {
         eprintln!("[auth] returning-user window missing");
@@ -793,192 +755,10 @@ fn show_auth_window(app: &AppHandle) -> bool {
     true
 }
 
-fn show_onboarding_window(app: &AppHandle) -> bool {
-    let Some(win) = app.get_webview_window("onboarding") else {
-        eprintln!("[main] onboarding window missing; cannot show");
-        return false;
-    };
-    foreground_app_for_window(app);
-    let _ = win.show();
-    let _ = win.set_focus();
-    true
-}
-
-/// Consume only the fixed one-time Exec login-code deep link. Provider codes,
-/// state, PKCE material, and tokens are never forwarded into a webview.
-const DEV_AUTH_CALLBACK_URL: &str = "http://127.0.0.1:47821/auth/complete";
-
-/// Receive the final one-time login code during `tauri dev` on macOS. A dev
-/// build is a raw executable rather than an installed app bundle, so macOS
-/// LaunchServices cannot route the production `exec://` scheme to it. Binding
-/// only the fixed loopback address preserves native credential ownership and
-/// keeps every OAuth/provider secret out of the webview.
-fn start_dev_auth_callback_listener(app: AppHandle) -> Result<(), Box<dyn std::error::Error>> {
-    if !cfg!(debug_assertions)
-        || std::env::var("EXEC_APP_AUTH_CALLBACK_URL").as_deref() != Ok(DEV_AUTH_CALLBACK_URL)
-    {
-        return Ok(());
-    }
-
-    let listener = std::net::TcpListener::bind("127.0.0.1:47821")?;
-    listener.set_nonblocking(true)?;
-
-    // `setup` runs on Tauri's main thread, outside Tokio's reactor. Convert the
-    // already-bound std listener only after entering Tauri's async runtime.
-    tauri::async_runtime::spawn(async move {
-        let Ok(listener) = tokio::net::TcpListener::from_std(listener) else {
-            eprintln!("[auth] could not initialize development callback listener");
-            return;
-        };
-        eprintln!("[auth] development callback listening on 127.0.0.1:47821");
-        loop {
-            let Ok((mut stream, _peer)) = listener.accept().await else {
-                continue;
-            };
-            let app = app.clone();
-            tauri::async_runtime::spawn(async move {
-                use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-                let mut request = [0_u8; 8192];
-                let read = stream.read(&mut request).await.unwrap_or(0);
-                let first_line = std::str::from_utf8(&request[..read])
-                    .ok()
-                    .and_then(|request| request.lines().next());
-                let target = first_line.and_then(|line| {
-                    let mut parts = line.split_whitespace();
-                    match (parts.next(), parts.next(), parts.next()) {
-                        (Some("GET"), Some(target), Some(_)) => Some(target),
-                        _ => None,
-                    }
-                });
-                let callback = target.and_then(dev_auth_callback_url);
-
-                let (status, body) = if let Some(callback) = callback {
-                    handle_opened_urls(&app, vec![callback]);
-                    (
-                        "200 OK",
-                        "<!doctype html><meta charset=utf-8><title>Signed in to Exec</title><style>body{font:16px system-ui;margin:0;display:grid;place-items:center;height:100vh;background:#faf8f4;color:#1b1917}main{text-align:center}p{color:#666}</style><main><h1>Signed in to Exec</h1><p>You can close this window and return to the app.</p></main><script>window.close()</script>",
-                    )
-                } else {
-                    (
-                        "400 Bad Request",
-                        "<!doctype html><meta charset=utf-8><title>Invalid sign-in callback</title><p>This sign-in callback is invalid.</p>",
-                    )
-                };
-                let response = format!(
-                    "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                let _ = stream.write_all(response.as_bytes()).await;
-                let _ = stream.shutdown().await;
-            });
-        }
-    });
-    Ok(())
-}
-
-fn dev_auth_callback_url(target: &str) -> Option<tauri::Url> {
-    if !target.starts_with('/') {
-        return None;
-    }
-    let incoming = tauri::Url::parse(&format!("http://127.0.0.1:47821{target}")).ok()?;
-    if incoming.path() != "/auth/complete" || incoming.fragment().is_some() {
-        return None;
-    }
-    let mut callback = tauri::Url::parse("exec://auth/complete").ok()?;
-    callback.set_query(incoming.query());
-    auth::completion_code(&callback).ok()?;
-    Some(callback)
-}
-
-#[cfg(test)]
-mod dev_auth_callback_tests {
-    use super::dev_auth_callback_url;
-
-    #[test]
-    fn accepts_only_the_fixed_loopback_request_target() {
-        assert_eq!(
-            dev_auth_callback_url("/auth/complete?code=one-time-code")
-                .as_ref()
-                .map(tauri::Url::as_str),
-            Some("exec://auth/complete?code=one-time-code")
-        );
-        for invalid in [
-            "/wrong?code=x",
-            "/auth/complete",
-            "/auth/complete?code=x&code=y",
-            "https://attacker.example/auth/complete?code=x",
-        ] {
-            assert!(
-                dev_auth_callback_url(invalid).is_none(),
-                "accepted {invalid}"
-            );
-        }
-    }
-}
-
-fn handle_opened_urls(app: &AppHandle, urls: Vec<tauri::Url>) {
-    for url in urls {
-        let Some(service) = app.try_state::<Arc<auth::AuthService>>() else {
-            continue;
-        };
-        let service = service.inner().clone();
-        let code = match auth::completion_code(&url) {
-            Ok(Some(code)) => code,
-            Ok(None) => {
-                eprintln!("[auth] provider sign-in did not complete");
-                service.fail_sign_in();
-                continue;
-            }
-            Err(_) => {
-                eprintln!("[auth] rejected malformed completion link");
-                continue;
-            }
-        };
-        let exchange_app = app.clone();
-        tauri::async_runtime::spawn(async move {
-            if service.exchange(&code).await.is_err() {
-                eprintln!("[auth] login-code exchange failed");
-            } else {
-                eprintln!("[auth] login-code exchange completed");
-                // Returning-login navigation is native-owned so a delayed or
-                // missed webview event cannot strand a successfully signed-in
-                // user on the auth screen. First-run onboarding stays visible
-                // and advances through its normal safe-state subscription.
-                if onboarding_marker_exists(&exchange_app) {
-                    show_exec_console_window(&exchange_app, Some("live".to_string()), true);
-                    if let Some(auth_window) = exchange_app.get_webview_window("auth") {
-                        let _ = auth_window.hide();
-                    }
-                }
-            }
-        });
-        // If authentication was started from the already-visible Exec Console (for
-        // example immediately after manual logout), keep the callback there.
-        // Showing `auth` as well would create a duplicate login window.
-        let console_is_visible = app
-            .get_webview_window("console")
-            .and_then(|window| window.is_visible().ok())
-            .unwrap_or(false);
-        let target = if !onboarding_marker_exists(app) {
-            "onboarding"
-        } else if console_is_visible {
-            "console"
-        } else {
-            "auth"
-        };
-        if let Some(win) = app.get_webview_window(target) {
-            foreground_app_for_window(app);
-            let _ = win.show();
-            let _ = win.set_focus();
-        }
-    }
-}
-
 // --- tray (report §5.2) ----------------------------------------------------------
 
 /// Status-bar item: the app's only permanent visible presence. Every entry is
-/// a thin jump into the [`SidecarBridge`] (resolved through the [`BridgeSlot`]
+/// a thin jump into [`VoiceInputBridge`] (resolved through [`BridgeSlot`]
 /// so the tray can exist before the brain finished booting) or a window op —
 /// no logic lives in menus.
 fn build_tray(app: &tauri::App, slot: Arc<BridgeSlot>) -> tauri::Result<()> {
@@ -993,12 +773,9 @@ fn build_tray(app: &tauri::App, slot: Arc<BridgeSlot>) -> tauri::Result<()> {
         MenuItemBuilder::with_id("open_exec_console", "Open Exec Console…")
             .accelerator("CmdOrCtrl+,")
             .build(app)?;
-    // Re-entry to the first-run wizard (it auto-shows once per install; this
-    // is the only way back to the permission ladder / hotkey tutorial after).
-    let onboarding_item = MenuItemBuilder::with_id("onboarding", "Welcome tour…").build(app)?;
     // Permission health deliberately has NO tray entry: the only honest
     // snapshot lives on the perms:changed stream (context/focused_app.rs),
-    // rendered in the console PermsPage and the onboarding permission ladder.
+    // rendered in the console PermsPage.
     // A tray submenu would need that same live feed wired in; hardcoded
     // rows here previously claimed ✓ regardless of the real TCC state.
     let menu = MenuBuilder::new(app)
@@ -1007,7 +784,6 @@ fn build_tray(app: &tauri::App, slot: Arc<BridgeSlot>) -> tauri::Result<()> {
         .separator()
         .item(&snooze_menu)
         .item(&open_exec_console_item)
-        .item(&onboarding_item)
         .separator()
         .item(&PredefinedMenuItem::quit(app, Some("Quit Exec"))?)
         .build()?;
@@ -1019,7 +795,7 @@ fn build_tray(app: &tauri::App, slot: Arc<BridgeSlot>) -> tauri::Result<()> {
         .on_menu_event(move |app, event| {
             // Session items resolve the brain per-click: an empty slot (still
             // booting) drops the click with a log instead of blocking. Window
-            // items (open_exec_console, onboarding) never need the brain at all.
+            // window items never need the brain at all.
             let s = |what: &str| slot.get(what);
             match event.id().as_ref() {
                 // A menu click can't be held, so tray Start voice uses the
@@ -1052,9 +828,6 @@ fn build_tray(app: &tauri::App, slot: Arc<BridgeSlot>) -> tauri::Result<()> {
                     }
                 }
                 "open_exec_console" => show_exec_console_then_collapse_pill(app),
-                "onboarding" => {
-                    show_onboarding_window(app);
-                }
                 // "quit" is handled by the predefined item. Anything else is
                 // a menu id we forgot to wire.
                 other => eprintln!("[tray] unhandled menu id '{other}'"),
@@ -1132,30 +905,12 @@ fn spawn_voice_key_source(
             tauri::async_runtime::spawn(async move { s.end_session().await });
         }
     };
-    // Per-key held-state → the UI, but ONLY while onboarding is up: the wizard
-    // lights each keycap as it's pressed (one by one). Off-onboarding this is a
-    // no-op so normal use never pays for a global keypress event.
-    let keys = {
-        let app = app.clone();
-        move |right_option: bool, right_command: bool| {
-            if onboarding_is_visible(&app) {
-                ipc::emit_all(
-                    &app,
-                    ipc::EV_VOICEKEYS_CHANGED,
-                    ipc::VoiceKeys {
-                        right_option,
-                        right_command,
-                    },
-                );
-            }
-        }
-    };
-    hotkey::spawn_fn_key_listener(ptt_down, ptt_up, handsfree, escape, keys);
+    hotkey::spawn_fn_key_listener(ptt_down, ptt_up, handsfree, escape);
 }
 
 fn on_ptt_down(
     app: &AppHandle,
-    session: &Arc<SidecarBridge>,
+    session: &Arc<VoiceInputBridge>,
     tracker: &Arc<Mutex<VoiceKeyTracker>>,
     focus_rx: &watch::Receiver<Option<FocusedApp>>,
 ) {
@@ -1171,19 +926,11 @@ fn on_ptt_down(
         t.ptt_active = true;
     }
     show_pill_for_voice(app, "ptt_capture", "ptt_down");
-    // Onboarding teaches the gesture only: capture + FSM still run (waveform,
-    // state edges), but the agent turn is suppressed so it never speaks/acts.
-    // Set per-gesture (true in the wizard, false everywhere else); the write is
-    // ordered before ptt_start on the one NDJSON channel, so no race.
-    let practice = onboarding_is_visible(app);
     let s = session.clone();
-    tauri::async_runtime::spawn(async move {
-        s.set_practice(practice).await;
-        s.ptt_start().await;
-    });
+    tauri::async_runtime::spawn(async move { s.ptt_start().await });
 }
 
-fn on_ptt_up(session: &Arc<SidecarBridge>, tracker: &Arc<Mutex<VoiceKeyTracker>>) {
+fn on_ptt_up(session: &Arc<VoiceInputBridge>, tracker: &Arc<Mutex<VoiceKeyTracker>>) {
     let should_stop = {
         let mut t = tracker.lock().unwrap();
         let active = t.ptt_active;
@@ -1198,7 +945,7 @@ fn on_ptt_up(session: &Arc<SidecarBridge>, tracker: &Arc<Mutex<VoiceKeyTracker>>
 
 fn on_handsfree_start(
     app: &AppHandle,
-    session: &Arc<SidecarBridge>,
+    session: &Arc<VoiceInputBridge>,
     tracker: &Arc<Mutex<VoiceKeyTracker>>,
     focus_rx: &watch::Receiver<Option<FocusedApp>>,
 ) {
@@ -1211,23 +958,17 @@ fn on_handsfree_start(
         t.ptt_active = false;
     }
     show_pill_for_voice(app, "handsfree_locked", "handsfree_start");
-    // Same as PTT: suppress the agent turn while onboarding is up, so the
-    // hands-free tutorial can show the lock engage without the agent going live.
-    let practice = onboarding_is_visible(app);
     let s = session.clone();
-    tauri::async_runtime::spawn(async move {
-        s.set_practice(practice).await;
-        s.lock_handsfree().await;
-    });
+    tauri::async_runtime::spawn(async move { s.lock_handsfree().await });
 }
 
 // --- background pumps -------------------------------------------------------------
 
 /// Mirror the FSM board into window management: hide the pill at rest, show
-/// and reshape it for every live state. Window ops ONLY — the sidecar bridge
+/// and reshape it for every live state. Window ops only - Voice Input Host
 /// is the single emitter of `state:changed`; emitting it here too would
 /// double-fire every transition in the UI.
-fn spawn_state_pump(app: AppHandle, session: &Arc<SidecarBridge>) {
+fn spawn_state_pump(app: AppHandle, session: &Arc<VoiceInputBridge>) {
     let mut rx = session.state_rx();
     tauri::async_runtime::spawn(async move {
         loop {
@@ -1251,56 +992,13 @@ fn spawn_state_pump(app: AppHandle, session: &Arc<SidecarBridge>) {
 }
 
 // No level pump here: mic loudness (`audio:level`) is emitted by the bridge's
-// reader thread straight from the sidecar's `level` lines — the TS core's
-// execd owns the microphone and the host never opens a capture stream.
-
-/// Show the toast window for [`TOAST_SECS`] whenever a background task
-/// reports in (`task:updated`). The toast webview renders the payload itself
-/// (it receives the same broadcast); this only manages the window. A newer
-/// toast restarts the clock: only the latest timer is allowed to hide.
-fn listen_for_toasts(app: &tauri::App) {
-    let generation = Arc::new(AtomicU64::new(0));
-    let handle = app.handle().clone();
-    app.listen_any(ipc::EV_TASK_UPDATED, move |event| {
-        if !should_show_task_toast(event.payload()) {
-            return;
-        }
-        let my_gen = generation.fetch_add(1, Ordering::SeqCst) + 1;
-        if let Some(toast) = handle.get_webview_window("toast") {
-            position_toast(&toast);
-            let _ = toast.show();
-        }
-        let handle = handle.clone();
-        let generation = generation.clone();
-        tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(Duration::from_secs(TOAST_SECS)).await;
-            if generation.load(Ordering::SeqCst) == my_gen {
-                if let Some(toast) = handle.get_webview_window("toast") {
-                    let _ = toast.hide();
-                }
-            }
-        });
-    });
-}
-
-fn should_show_task_toast(payload: &str) -> bool {
-    let Ok(task) = serde_json::from_str::<ipc::TaskUpdated>(payload) else {
-        return true;
-    };
-    !is_synthetic_turn_started_task(&task)
-}
-
-fn is_synthetic_turn_started_task(task: &ipc::TaskUpdated) -> bool {
-    task.task_id.is_none()
-        && task.status == "running"
-        && task.phase.as_deref() == Some("planning")
-        && task.summary == "Turn started"
-}
+// reader thread straight from Voice Input Host `level` frames. execd owns the
+// microphone and the desktop host never opens a capture stream.
 
 // --- window management helpers ------------------------------------------------------
 
 /// One FSM snapshot → one overlay pose. Background hides immediately; Idle is
-/// debounced because the sidecar can briefly report idle between voice
+/// debounced because Voice Input Host can briefly report idle between voice
 /// sub-states. Every live state shows the pill sized for that face.
 fn apply_overlay_for_state(app: &AppHandle, snap: &AppState) {
     let Some(win) = app.get_webview_window("overlay") else {
@@ -1338,13 +1036,6 @@ fn apply_overlay_for_state(app: &AppHandle, snap: &AppState) {
         }
         other => {
             OVERLAY_HIDE_GENERATION.fetch_add(1, Ordering::SeqCst);
-            // Onboarding IS the surface during first-run: the FSM still runs so
-            // the tutorials can watch state:changed, but the pill must NOT pop
-            // over the wizard on every hold/tap gesture. Keep it hidden.
-            if onboarding_is_visible(app) {
-                let _ = win.hide();
-                return;
-            }
             overlay::resize_overlay(&win, &state_name(other));
             if !win.is_visible().unwrap_or(false) {
                 eprintln!("[surface] pill show reason=state:{}", state_name(other));
@@ -1352,15 +1043,6 @@ fn apply_overlay_for_state(app: &AppHandle, snap: &AppState) {
             }
         }
     }
-}
-
-/// True while the first-run wizard window is on screen. The wizard is its own
-/// full surface, so the pill must not also appear for the gestures the user
-/// performs inside it (push-to-talk / hands-free tutorials).
-fn onboarding_is_visible(app: &AppHandle) -> bool {
-    app.get_webview_window("onboarding")
-        .and_then(|w| w.is_visible().ok())
-        .unwrap_or(false)
 }
 
 /// Does this board need the pill if the console is not visible? Idle and
@@ -1411,15 +1093,10 @@ fn hide_pill(app: &AppHandle) {
 }
 
 fn show_pill_for_voice(app: &AppHandle, state: &str, reason: &str) {
-    // Onboarding is its own surface: the tutorials draw their own waveform/keycaps,
-    // so the pill must never flash for a gesture performed inside the wizard.
-    if onboarding_is_visible(app) {
-        return;
-    }
     let Some(pill) = app.get_webview_window("overlay") else {
         return;
     };
-    // Hotkeys call this eager path before the sidecar broadcasts its next state.
+    // Hotkeys call this eager path before Voice Input Host broadcasts its next state.
     // If Exec Console owns focus, showing the native overlay here steals focus before
     // apply_overlay_for_state's guard can run and makes the docked panel slide.
     let console_focused = app
@@ -1447,26 +1124,6 @@ fn show_exec_console_then_collapse_pill(app: &AppHandle) {
     let _ = show_exec_console_window(app, None, true);
 }
 
-/// Park the toast at the top-right of the primary display's usable area
-/// (16 px margins). Re-run on every show: displays move between toasts.
-fn position_toast(win: &tauri::WebviewWindow) {
-    let Ok(Some(monitor)) = win.primary_monitor() else {
-        return; // headless; leave it wherever the OS put it
-    };
-    let scale = monitor.scale_factor();
-    let pos = monitor.work_area().position.to_logical::<f64>(scale);
-    let size = monitor.work_area().size.to_logical::<f64>(scale);
-    // Physical → logical before the math, same retina pitfall as the pill.
-    let width = win
-        .outer_size()
-        .map(|s| s.to_logical::<f64>(scale).width)
-        .unwrap_or(320.0);
-    let _ = win.set_position(LogicalPosition::new(
-        pos.x + size.width - width - 16.0,
-        pos.y + 16.0,
-    ));
-}
-
 /// Window lifecycle rules: windows are faces, never processes. Closing any of
 /// them just hides it — a running task must survive every ✕ button. Also
 /// re-runs the pill's dock-relative math when its display's scale changes
@@ -1489,9 +1146,8 @@ fn handle_window_event(window: &tauri::Window, event: &WindowEvent) {
                     .and_then(|slot| slot.get("console close"))
                 {
                     if state_needs_pill(session.state_rx().borrow().state) {
-                        tauri::async_runtime::spawn(
-                            async move { session.collapse_to_pill().await },
-                        );
+                        let snapshot = session.state_rx().borrow().clone();
+                        apply_overlay_for_state(app, &snapshot);
                     }
                 } else if let Some(snap) = app
                     .try_state::<Arc<AppStatus>>()
@@ -1566,14 +1222,14 @@ fn handle_window_event(window: &tauri::Window, event: &WindowEvent) {
 }
 
 // --- §9 command surface (webview → core) ---------------------------------------------
-// All thin: parse → SidecarBridge / window op. Agent-loop commands reach the
-// bridge per-call through the BridgeSlot — an intent that lands during the
+// All thin: parse → VoiceInputBridge / window op. Voice commands reach the
+// bridge per-call through the BridgeSlot - an intent that lands during the
 // boot window (or after a failed boot) is dropped with a log (slot.get)
 // instead of crashing on unmanaged state. Window commands keep their window
 // logic HERE and push only FSM side effects through the bridge.
 // `rename_all = "snake_case"` is MANDATORY — the TS side (ui/shared/ipc.ts)
 // passes snake_case keys; the seam was pinned in Phase 0 and silently breaks
-// if an arg name converts to camelCase. Sidecar-backed fire-and-forget calls
+// if an arg name converts to camelCase. Voice-host fire-and-forget calls
 // return immediate accepted/coalesced/rejected transport status; completion
 // still arrives through domain events.
 
@@ -1605,7 +1261,7 @@ async fn send(slot: tauri::State<'_, Arc<BridgeSlot>>) -> Result<WriteAcceptance
 }
 
 /// Abort whatever is in flight (escape hatch on every overlay face).
-/// Routing: the sidecar's `interrupt` (stops turn, speech, and open gates).
+/// Routing: stop microphone capture and return Voice Input Host to idle.
 /// Boot-failed special case: with no bridge there is nothing to interrupt, but
 /// the error pill's ✕ still routes here — so dismiss it by hand (hide the
 /// overlay + clear the sticky error) instead of dead-ending on an empty slot.
@@ -1622,11 +1278,11 @@ async fn cancel(
         *status.error.lock().unwrap() = None;
         return Ok(WriteAcceptance::Accepted);
     };
-    Ok(session.cancel().await)
+    Ok(session.cancel_capture().await)
 }
 
 /// Enter Mode 2 directly (UI/tray equivalent of the hands-free chord).
-/// Routing: the sidecar's `lock_start`, 1:1.
+/// Routing: Voice Input Host `handsfree_start`, 1:1.
 #[tauri::command(rename_all = "snake_case")]
 async fn lock_handsfree(
     slot: tauri::State<'_, Arc<BridgeSlot>>,
@@ -1638,41 +1294,13 @@ async fn lock_handsfree(
 }
 
 /// Tear the whole session down and park at warm idle.
-/// Routing: `interrupt` + `lock_stop` (see `SidecarBridge::end_session`).
+/// Routing: Voice Input Host `barge_in` + `handsfree_stop`.
 #[tauri::command(rename_all = "snake_case")]
 async fn end_session(slot: tauri::State<'_, Arc<BridgeSlot>>) -> Result<WriteAcceptance, String> {
     let Some(session) = slot.get("end_session") else {
         return Ok(WriteAcceptance::Rejected);
     };
     Ok(session.end_session().await)
-}
-
-/// Flow D: hide the overlay, let the running turn finish in the background.
-/// Routing: bridge-local broadcast mask — the sidecar itself keeps working.
-#[tauri::command(rename_all = "snake_case")]
-async fn background_current(slot: tauri::State<'_, Arc<BridgeSlot>>) -> Result<(), String> {
-    let Some(session) = slot.get("background_current") else {
-        return Ok(());
-    };
-    session.background_current().await;
-    Ok(())
-}
-
-/// Resolve a human-in-the-loop gate; `id` echoes `agent:approval_needed`.
-/// Routing: boolean-only — the sidecar holds AT MOST ONE gate at a time, so
-/// its protocol has no id to route by; the `id` here is display/dedupe-only
-/// and dropped by design (see `SidecarBridge::approve`).
-#[tauri::command(rename_all = "snake_case")]
-async fn approve(
-    slot: tauri::State<'_, Arc<BridgeSlot>>,
-    id: String,
-    allow: bool,
-) -> Result<WriteAcceptance, String> {
-    let Some(session) = slot.get("approve") else {
-        return Ok(WriteAcceptance::Rejected);
-    };
-    let _ = id; // single-gate protocol; see doc comment
-    Ok(session.approve(allow).await)
 }
 
 /// "Not now": suppress wakes for `mins` minutes and silence anything running.
@@ -1706,14 +1334,12 @@ fn open_exec_console(app: AppHandle, page: Option<String>) {
 }
 
 /// Point the app at one stored session and open the console on it (Flow F).
-/// Routing: window-only today — one sidecar process = one live VoxSession
-/// whose id is already stamped on the board, so there is no session store to
-/// point at; showing the console is the whole job and the id is logged + dropped.
+/// Open the workspace. Conversation restoration is handled by Harness Host's
+/// thread ledger, so this command does not interpret a conversation id.
 #[tauri::command(rename_all = "snake_case")]
-async fn expand_session(app: AppHandle, session_id: String) -> Result<(), String> {
+async fn expand_session(app: AppHandle, _session_id: String) -> Result<(), String> {
     // Exec Console first, collapse on ack - same zero-gap rule as open_exec_console.
     show_exec_console_then_collapse_pill(&app);
-    eprintln!("[main] expand_session('{session_id}') ignored: the sidecar has no session store");
     Ok(())
 }
 
@@ -1722,102 +1348,104 @@ async fn expand_session(app: AppHandle, session_id: String) -> Result<(), String
 /// Routing: window logic (hide console) here; the FSM nudge (re-announce the
 /// unchanged snapshot) goes through the bridge.
 #[tauri::command(rename_all = "snake_case")]
-async fn collapse_to_pill(
-    app: AppHandle,
-    slot: tauri::State<'_, Arc<BridgeSlot>>,
-) -> Result<(), String> {
+async fn collapse_to_pill(app: AppHandle) -> Result<(), String> {
     if let Some(console) = app.get_webview_window("console") {
         let _ = console.hide();
     }
-    let Some(session) = slot.get("collapse_to_pill") else {
-        return Ok(());
-    };
-    session.collapse_to_pill().await;
     Ok(())
 }
 
 #[tauri::command(rename_all = "snake_case")]
-async fn open_core_session(
+async fn bind_voice_conversation(
     slot: tauri::State<'_, Arc<BridgeSlot>>,
     store: tauri::State<'_, Arc<store::Store>>,
     auth: tauri::State<'_, Arc<auth::AuthService>>,
-    session_id: String,
-    cwd: String,
-    title: Option<String>,
+    conversation_id: String,
 ) -> Result<WriteAcceptance, String> {
     let user_id = auth
         .current_user_id()
         .ok_or_else(|| "signed_out".to_string())?;
-    store.ensure_conversation(
-        &user_id,
-        &session_id,
-        &cwd,
-        title.as_deref().unwrap_or("Untitled"),
-    )?;
-    let Some(bridge) = slot.get("open_core_session") else {
+    let Some(bridge) = slot.get("bind_voice_conversation") else {
         return Ok(WriteAcceptance::Rejected);
     };
-    Ok(bridge.open_core_session(session_id, cwd, title).await)
+    let (realtime_model, realtime_voice) = resolve_voice_model_profile(&store, &user_id)?;
+    Ok(bridge
+        .bind_conversation(conversation_id, realtime_model, realtime_voice)
+        .await)
+}
+
+fn resolve_voice_model_profile(
+    store: &store::Store,
+    user_id: &str,
+) -> Result<(Option<String>, Option<String>), String> {
+    let env_model = non_empty_env("EXEC_REALTIME_MODEL");
+    let env_voice = non_empty_env("EXEC_REALTIME_VOICE");
+    let Some(profile) = store.default_model_profile(user_id, "voice")? else {
+        return Ok((env_model, env_voice));
+    };
+    let model = non_empty(profile.model_id).or(env_model);
+    let voice = serde_json::from_str::<serde_json::Value>(&profile.params_json)
+        .ok()
+        .and_then(|value| {
+            value
+                .get("voice")
+                .and_then(|voice| voice.as_str())
+                .map(str::to_string)
+        })
+        .and_then(non_empty)
+        .or(env_voice);
+    Ok((model, voice))
+}
+
+fn non_empty(value: String) -> Option<String> {
+    let trimmed = value.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_string())
+}
+
+fn non_empty_env(key: &str) -> Option<String> {
+    std::env::var(key).ok().and_then(non_empty)
 }
 
 #[tauri::command(rename_all = "snake_case")]
-async fn focus_core_session(
+async fn unbind_voice_conversation(
     slot: tauri::State<'_, Arc<BridgeSlot>>,
-    session_id: String,
+    conversation_id: String,
 ) -> Result<WriteAcceptance, String> {
-    let Some(bridge) = slot.get("focus_core_session") else {
+    let Some(bridge) = slot.get("unbind_voice_conversation") else {
         return Ok(WriteAcceptance::Rejected);
     };
-    Ok(bridge.focus_core_session(session_id).await)
+    Ok(bridge.unbind_conversation(conversation_id).await)
 }
 
 #[tauri::command(rename_all = "snake_case")]
-async fn close_core_session(
+async fn release_voice_input(
     slot: tauri::State<'_, Arc<BridgeSlot>>,
-    session_id: String,
 ) -> Result<WriteAcceptance, String> {
-    let Some(bridge) = slot.get("close_core_session") else {
+    let Some(bridge) = slot.get("release_voice_input") else {
         return Ok(WriteAcceptance::Rejected);
     };
-    Ok(bridge.close_core_session(session_id).await)
+    Ok(bridge.release_voice().await)
 }
 
+/// Toggle microphone privacy at the execd boundary.
 #[tauri::command(rename_all = "snake_case")]
-async fn release_core_voice(
+async fn set_voice_muted(
     slot: tauri::State<'_, Arc<BridgeSlot>>,
+    muted: bool,
 ) -> Result<WriteAcceptance, String> {
-    let Some(bridge) = slot.get("release_core_voice") else {
+    let Some(bridge) = slot.get("set_voice_muted") else {
         return Ok(WriteAcceptance::Rejected);
     };
-    Ok(bridge.release_core_voice().await)
+    Ok(bridge.set_voice_muted(muted).await)
 }
 
-/// Typed input from the console composer (replies stay text-only — no surprise audio).
+/// Retry the current voice connection without restarting Exec or losing text work.
 #[tauri::command(rename_all = "snake_case")]
-async fn send_text(
-    slot: tauri::State<'_, Arc<BridgeSlot>>,
-    session_id: String,
-    text: String,
-) -> Result<WriteAcceptance, String> {
-    let Some(session) = slot.get("send_text") else {
+async fn retry_voice(slot: tauri::State<'_, Arc<BridgeSlot>>) -> Result<WriteAcceptance, String> {
+    let Some(bridge) = slot.get("retry_voice") else {
         return Ok(WriteAcceptance::Rejected);
     };
-    Ok(session.send_text(session_id, text).await)
-}
-
-/// Select a provider-safe model tier for subsequent turns.
-#[tauri::command(rename_all = "snake_case")]
-async fn set_model_profile(
-    slot: tauri::State<'_, Arc<BridgeSlot>>,
-    profile: String,
-) -> Result<WriteAcceptance, String> {
-    if !matches!(profile.as_str(), "fast" | "balanced" | "powerful") {
-        return Err(format!("invalid model profile: {profile}"));
-    }
-    let Some(session) = slot.get("set_model_profile") else {
-        return Ok(WriteAcceptance::Rejected);
-    };
-    Ok(session.set_model_profile(profile).await)
+    Ok(bridge.retry_voice().await)
 }
 
 /// §9 resize handshake: the overlay webview asks the core to resize its own
@@ -1830,46 +1458,9 @@ fn resize_for(app: AppHandle, state: String) {
     }
 }
 
-/// Persist that the first-run wizard actually finished. Showing onboarding is
-/// not completion; only the Finish button should write this marker.
-#[tauri::command(rename_all = "snake_case")]
-async fn complete_onboarding(
-    app: AppHandle,
-    slot: tauri::State<'_, Arc<BridgeSlot>>,
-) -> Result<(), String> {
-    // Leaving onboarding, definitively reset voice state: turn practice mode OFF
-    // (the agent runs normally from here), end any lingering session (the
-    // hands-free tutorial leaves the lock engaged with a hot mic — end_session =
-    // interrupt + lock_stop), and WIPE the session so the practice exchange
-    // (real text-only turns ran on this same session) leaves no trace in the
-    // user's real Live session — not its LLM memory, not its transcript.
-    if let Some(session) = slot.get("complete_onboarding") {
-        session.set_practice(false).await;
-        session.end_session().await;
-        session.reset_session().await;
-    }
-    // Clear the console's event-mirror transcript in lockstep: it accumulated the
-    // practice turns while hidden, and the core reset alone can't unwind the
-    // events it already delivered.
-    ipc::emit_all(&app, ipc::EV_SESSION_RESET, serde_json::json!({}));
-    let dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|_| "The onboarding marker location is unavailable.".to_string())?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let marker = dir.join("onboarded");
-        std::fs::create_dir_all(&dir)
-            .and_then(|()| std::fs::write(&marker, b""))
-            .map_err(|_| "The onboarding completion marker could not be saved.".to_string())
-    })
-    .await
-    .map_err(|_| "The onboarding completion marker could not be saved.".to_string())?
-}
-
-/// Open System Settings on the Privacy pane for one grant so the onboarding
-/// ladder's button lands the user on the exact switch (`"mic"` | `"accessibility"`
-/// | `"screen"`). macOS never lets an app flip the switch itself; the wizard's
-/// live perms:changed rows confirm the grant once the user does.
+/// Open System Settings on the Privacy pane for one grant so the permissions
+/// button lands the user on the exact switch (`"mic"` | `"accessibility"`
+/// | `"screen"`). macOS never lets an app flip the switch itself.
 /// Routing: OS-only side effect (spawns `open` / native request) — no bridge,
 /// no window state.
 #[tauri::command(rename_all = "snake_case")]
@@ -1892,55 +1483,9 @@ async fn open_permission(perm: String) -> Result<(), reliability::ServiceError> 
     .map_err(|_| reliability::ServiceError::internal())?
 }
 
-/// Open a trusted web URL in the user's default browser. Used by onboarding
-/// OAuth starters so provider login never renders inside the Tauri webview.
-/// Routing: OS-only side effect; the callback/auth exchange remains owned by
-/// the auth bridge slice.
-#[tauri::command(rename_all = "snake_case")]
-async fn open_external_url(url: String) -> Result<(), reliability::ServiceError> {
-    let trimmed = url.trim();
-    if !(trimmed.starts_with("https://") || trimmed.starts_with("http://")) {
-        return Err(reliability::ServiceError::new(
-            "invalid_input",
-            "Only HTTP or HTTPS links can be opened externally.",
-            false,
-        ));
-    }
-    if trimmed.chars().any(char::is_control) {
-        return Err(reliability::ServiceError::new(
-            "invalid_input",
-            "The link contains invalid control characters.",
-            false,
-        ));
-    }
-
-    #[cfg(target_os = "macos")]
-    let (program, args) = ("open", vec![trimmed]);
-    #[cfg(target_os = "windows")]
-    let (program, args) = ("cmd", vec!["/C", "start", "", trimmed]);
-    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
-    let (program, args) = ("xdg-open", vec![trimmed]);
-
-    operation::process::run(
-        operation::process::ProcessSpec::new(program, operation::policy::FINITE_GIT)
-            .args(args)
-            .output_limit_bytes(64 * 1024),
-        None,
-    )
-    .await
-    .map(|_| ())
-    .map_err(|failure| {
-        reliability::ServiceError::new(
-            failure.error.code,
-            "The link could not be opened in the default browser.",
-            true,
-        )
-    })
-}
-
 /// Pull the current board + any sticky error. Every webview calls this once on
 /// mount because tauri never replays events: a broadcast that fired before the
-/// window's listeners registered (notably a fast sidecar-boot FAILURE, which
+/// window's listeners registered (notably a fast Voice Input Host boot failure, which
 /// happens within milliseconds of setup) would otherwise be lost, leaving the
 /// pill a blank frosted rectangle with the real error gone. The live bridge
 /// board wins when present; otherwise the boot notebook ([`AppStatus`]) answers.
@@ -1959,9 +1504,17 @@ fn get_state(
         .as_ref()
         .map(|bridge| bridge.state_rx().borrow().clone())
         .or_else(|| status.snapshot.lock().unwrap().clone());
+    let muted = slot
+        .bridge
+        .lock()
+        .unwrap()
+        .as_ref()
+        .map(|bridge| bridge.voice_muted())
+        .unwrap_or(false);
     InitialState {
         state,
         error: status.error.lock().unwrap().clone(),
+        muted,
     }
 }
 
@@ -2057,7 +1610,7 @@ async fn restart_core_service(
             ));
         }
     }
-    spawn_core_service(app, owned_slot);
+    spawn_voice_input_service(app, owned_slot);
     Ok(())
 }
 
@@ -2076,11 +1629,11 @@ fn quit_exec(app: AppHandle) {
 }
 
 // --- memory console commands (feature spec T14) ------------------------------------
-// These are domain-specific sidecar messages, not typed prompts. Results arrive
+// These are Voice Input Host memory messages, not coding prompts. Results arrive
 // back as `memory:result` / `memory:stats` events via the normal
 // ipc.emit_all() mechanism the bridge already uses.
 
-/// Ask the TS sidecar to search memory and emit a `memory:result` event with
+/// Ask Voice Input Host to search memory and emit a `memory:result` event with
 /// the bounded hit list. The `query` field is freetext; `kind` optionally
 /// restricts to one MemoryKind ('fact', 'episode', etc.).
 #[tauri::command(rename_all = "snake_case")]
@@ -2090,12 +1643,12 @@ async fn memory_search(
     kind: Option<String>,
 ) -> Result<WriteAcceptance, String> {
     let Some(session) = slot.get("memory_search") else {
-        return Err("sidecar not ready".into());
+        return Err("Voice Input Host is not ready".into());
     };
     Ok(session.memory_search(query, kind).await)
 }
 
-/// Ask the TS sidecar to fetch one full memory node by id and emit a
+/// Ask Voice Input Host to fetch one full memory node by id and emit a
 /// `memory:item` event.
 #[tauri::command(rename_all = "snake_case")]
 async fn memory_get(
@@ -2103,12 +1656,12 @@ async fn memory_get(
     id: String,
 ) -> Result<WriteAcceptance, String> {
     let Some(session) = slot.get("memory_get") else {
-        return Err("sidecar not ready".into());
+        return Err("Voice Input Host is not ready".into());
     };
     Ok(session.memory_get(id).await)
 }
 
-/// Ask the TS sidecar to list full memory nodes and emit a `memory:list` event.
+/// Ask Voice Input Host to list full memory nodes and emit a `memory:list` event.
 #[tauri::command(rename_all = "snake_case")]
 async fn memory_list(
     slot: tauri::State<'_, Arc<BridgeSlot>>,
@@ -2117,12 +1670,12 @@ async fn memory_list(
     cursor: Option<String>,
 ) -> Result<WriteAcceptance, String> {
     let Some(session) = slot.get("memory_list") else {
-        return Err("sidecar not ready".into());
+        return Err("Voice Input Host is not ready".into());
     };
     Ok(session.memory_list(filters, limit, cursor).await)
 }
 
-/// Ask the TS sidecar to create one memory node and emit a `memory:item` event.
+/// Ask Voice Input Host to create one memory node and emit a `memory:item` event.
 #[tauri::command(rename_all = "snake_case")]
 async fn memory_create(
     slot: tauri::State<'_, Arc<BridgeSlot>>,
@@ -2130,12 +1683,12 @@ async fn memory_create(
     edges: Option<Vec<serde_json::Value>>,
 ) -> Result<WriteAcceptance, String> {
     let Some(session) = slot.get("memory_create") else {
-        return Err("sidecar not ready".into());
+        return Err("Voice Input Host is not ready".into());
     };
     Ok(session.memory_create(node, edges.unwrap_or_default()).await)
 }
 
-/// Ask the TS sidecar to patch one memory node and emit a `memory:item` event.
+/// Ask Voice Input Host to patch one memory node and emit a `memory:item` event.
 #[tauri::command(rename_all = "snake_case")]
 async fn memory_update(
     slot: tauri::State<'_, Arc<BridgeSlot>>,
@@ -2143,24 +1696,24 @@ async fn memory_update(
     patch: serde_json::Value,
 ) -> Result<WriteAcceptance, String> {
     let Some(session) = slot.get("memory_update") else {
-        return Err("sidecar not ready".into());
+        return Err("Voice Input Host is not ready".into());
     };
     Ok(session.memory_update(id, patch).await)
 }
 
-/// Ask the TS sidecar to delete one memory node and emit `memory:changed`.
+/// Ask Voice Input Host to delete one memory node and emit `memory:changed`.
 #[tauri::command(rename_all = "snake_case")]
 async fn memory_delete(
     slot: tauri::State<'_, Arc<BridgeSlot>>,
     id: String,
 ) -> Result<WriteAcceptance, String> {
     let Some(session) = slot.get("memory_delete") else {
-        return Err("sidecar not ready".into());
+        return Err("Voice Input Host is not ready".into());
     };
     Ok(session.memory_delete(id).await)
 }
 
-/// Ask the TS sidecar to set or clear one memory node's pinned marker.
+/// Ask Voice Input Host to set or clear one memory node's pinned marker.
 #[tauri::command(rename_all = "snake_case")]
 async fn memory_pin(
     slot: tauri::State<'_, Arc<BridgeSlot>>,
@@ -2168,12 +1721,12 @@ async fn memory_pin(
     pinned: bool,
 ) -> Result<WriteAcceptance, String> {
     let Some(session) = slot.get("memory_pin") else {
-        return Err("sidecar not ready".into());
+        return Err("Voice Input Host is not ready".into());
     };
     Ok(session.memory_pin(id, pinned).await)
 }
 
-/// Ask the TS sidecar to forget one memory node by id and emit a
+/// Ask Voice Input Host to forget one memory node by id and emit a
 /// `memory:changed` event after acknowledgement.
 #[tauri::command(rename_all = "snake_case")]
 async fn memory_forget(
@@ -2181,25 +1734,25 @@ async fn memory_forget(
     id: String,
 ) -> Result<WriteAcceptance, String> {
     let Some(session) = slot.get("memory_forget") else {
-        return Err("sidecar not ready".into());
+        return Err("Voice Input Host is not ready".into());
     };
     Ok(session.memory_forget(id).await)
 }
 
-/// Ask the TS sidecar to return execm resource stats via a `memory:stats` event.
+/// Ask Voice Input Host to return execm resource stats via a `memory:stats` event.
 #[tauri::command(rename_all = "snake_case")]
 async fn memory_get_stats(
     slot: tauri::State<'_, Arc<BridgeSlot>>,
 ) -> Result<WriteAcceptance, String> {
     let Some(session) = slot.get("memory_get_stats") else {
-        return Err("sidecar not ready".into());
+        return Err("Voice Input Host is not ready".into());
     };
     Ok(session.memory_get_stats().await)
 }
 
 #[cfg(test)]
 mod reliability_tests {
-    use super::{BridgeSlot, CORE_RETRY_BACKOFF, CORE_START_ATTEMPTS};
+    use super::{BridgeSlot, VOICE_INPUT_RETRY_BACKOFF, VOICE_INPUT_START_ATTEMPTS};
 
     #[test]
     fn service_restart_has_one_owner() {
@@ -2213,9 +1766,12 @@ mod reliability_tests {
 
     #[test]
     fn runtime_recovery_is_bounded_and_backoff_is_monotonic() {
-        assert_eq!(CORE_START_ATTEMPTS, 3);
-        assert_eq!(CORE_RETRY_BACKOFF.len(), (CORE_START_ATTEMPTS - 1) as usize);
-        assert!(CORE_RETRY_BACKOFF
+        assert_eq!(VOICE_INPUT_START_ATTEMPTS, 3);
+        assert_eq!(
+            VOICE_INPUT_RETRY_BACKOFF.len(),
+            (VOICE_INPUT_START_ATTEMPTS - 1) as usize
+        );
+        assert!(VOICE_INPUT_RETRY_BACKOFF
             .windows(2)
             .all(|window| window[0] <= window[1]));
     }

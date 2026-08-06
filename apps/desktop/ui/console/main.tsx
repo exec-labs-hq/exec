@@ -1,34 +1,28 @@
 /**
- * Exec Console window root — mounts <ExecConsoleApp/> (sidebar + content pane) under React
+ * Exec Console window root - mounts <ExecConsoleApp/> (sidebar + content pane) under React
  * StrictMode, routes between pages, and mirrors the core's event stream into
  * props for the components (report §5.3).
- * Why: the console is a second, bigger face on the same brain; it renders the SAME
- * events the pill does — the streaming ones (agent:token, stt:partial,
- * agent:tool, inside SessionView) AND the two blocking ones
- * (agent:approval_needed, error — the #alerts strip below). The blocking pair
- * is mandatory here because the Exec Console is a full control surface too; an
- * unrendered gate can park the core on its approval oneshot forever.
- * Expanding a session therefore needs no data handoff and never interrupts
- * audio.
- * How it fits: core events → shared react hooks → ExecConsoleApp state → components;
- * user intents → ipc wrappers; first painted frame → emitConsoleReady() for any
- * future synchronization.
- * Perf: streaming transcript events are subscribed INSIDE SessionView and
- * audio:level inside WaveformView, so this root only re-renders on the
+ * Why: the console is the coding workspace.  Harness Host owns every coding
+ * turn, approval, activity record, and restored conversation, while Voice Input
+ * Host only contributes finalized user transcripts.
+ * How it fits: native events -> shared react hooks -> ExecConsoleApp state ->
+ * components; user intents -> typed IPC -> Harness Host.
+ * Perf: high-frequency audio levels are subscribed inside WaveformView, so this root only re-renders on the
  * low-frequency events (state:changed, perms:changed, console:navigate).
  */
 // Tailwind utilities + @theme tokens; console.css (residual chrome + keyframes +
 // the shared-gate button skin) still loads via index.html <link>.
 import '../styles/index.css';
+import { Show, useClerk } from '@clerk/react';
 import { StrictMode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   cancel,
+  closeHarnessSession,
   cancelOperation,
   startClone,
-  closeCoreSession,
+  bindVoiceConversation,
   emitConsoleReady,
-  focusCoreSession,
   getFileMetadata,
   getGitFileAtBase,
   getRepositoryDefaults,
@@ -37,35 +31,36 @@ import {
   startCreateThreadWorktree,
   startArchiveThreadWorktree,
   isWindowFullscreen,
-  loadConversation,
   loadWorkspace,
-  listConversations,
+  listHarnessConversations,
+  restoreHarnessConversation,
   onWindowResized,
-  openCoreSession,
   pickFolder,
   readWorkspaceFile,
   restartExec,
-  releaseCoreVoice,
+  releaseVoiceInput,
+  unbindVoiceConversation,
   quitExec,
   startRegisterRepository,
   deleteRepository,
   startScaffold,
-  sendText,
+  createHarnessSession,
+  invokeHarnessCommand,
+  interruptHarnessSession,
+  resumeHarnessSession,
+  sendHarnessText,
+  setVoiceMuted,
+  retryVoice,
   writeWorkspaceFile,
   waitForOperation,
   wake,
 } from '../shared/ipc.js';
-import type { ApprovalNeededPayload, ErrorPayload, SessionState } from '../shared/events.js';
+import type { HarnessConversationSnapshot } from '../shared/ipc.js';
+import type { ErrorPayload, SessionState } from '../shared/events.js';
 import type { OperationSnapshot } from '../shared/operations.js';
 import { conversationFailureDisposition, maySynchronizeConversation } from '../shared/conversation-recovery.js';
 import { useCoreEvent, useEmitOnceAfterPaint, usePerms, useServiceHealth } from '../shared/react/index.js';
 import { ThemeProvider, useThemeMode } from '../shared/AppTheme.js';
-import { useAuthView } from '../shared/auth/AuthPanel.js';
-import { AuthHero } from '../onboarding/steps/AuthHero.js';
-// The HITL card is window-agnostic (shared ipc.approve + events types only);
-// it carries its own Tailwind utilities into both pages — only its Deny/Allow
-// buttons keep per-window skins (#alerts button below in console.css).
-import { ApprovalGate } from '../shared/ApprovalGate.js';
 import { Icon } from '@astryxdesign/core/Icon';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
@@ -83,7 +78,8 @@ import { CadenceProvider, useCadence } from './cadence/CadenceProvider.js';
 import { CadenceSurface } from './cadence/CadenceSurface.js';
 import { CadencePhaseStrip } from './cadence/CadencePhaseStrip.js';
 import { parseCadenceRoute } from './cadence/cadence-model.js';
-import { TurnLog } from './turnlog/TurnLog.js';
+import { HarnessThreadView } from './HarnessThreadView.js';
+import { HarnessComposer } from './HarnessComposer.js';
 import { RightPanel } from './RightPanel';
 import type { RepositoryAction } from './modals/RepositoryMenu.js';
 import { OpenGitHubModal } from './modals/OpenGitHubModal.js';
@@ -91,9 +87,8 @@ import { QuickStartModal } from './modals/QuickStartModal.js';
 import { ProgressModal } from './modals/ProgressModal.js';
 import { ExecRecovery } from './ExecRecovery.js';
 import { WorkCreateRepositoryModal } from './modals/WorkCreateRepositoryModal.js';
-import { PAGES, PermsPage, PlaceholderPage } from './Pages';
-import { MemoryPage } from './MemoryPage';
-import { ProfilePage } from './ProfilePage';
+import { MemoryPage, PAGES, PlaceholderPage } from './Pages';
+import { SettingsPage, routeForSettingsTab, settingsTabForRoute } from './SettingsPage.js';
 import type { WorkspaceMode } from './WorkspaceSwitcher';
 import {
   getInitialWorkspace,
@@ -111,6 +106,8 @@ import {
 import {
   activateTab,
   addChatTab,
+  addHarnessDraftChat,
+  bindHarnessChat,
   bindChatThread,
   closeTab,
   createUntitledChat,
@@ -123,14 +120,15 @@ import {
   getUnsavedWorkspaceChanges,
   updateDiffTab,
   updateEditTab,
-  type ChatWorkspaceTab,
   type DiffWorkspaceTab,
   type EditWorkspaceTab,
   type UnsavedWorkspaceChange,
 } from './workspace-tabs.js';
 import { VoiceCluster } from '../shared/cluster/VoiceCluster.js';
-import { CaptionBand } from '../shared/cluster/CaptionBand.js';
-import { Composer } from '../shared/cluster/Composer.js';
+import { ClerkSessionBridge } from '../shared/ClerkSessionBridge.js';
+import { installClerkDesktopBridge } from '../shared/clerk-desktop-bridge.js';
+import { installClerkFapiTransport } from '../shared/clerk-fapi-transport.js';
+import { TauriClerkProvider } from '../shared/TauriClerkProvider.js';
 import {
   BackGlyph,
   DarkModeGlyph,
@@ -141,17 +139,9 @@ import {
   SidebarToggleGlyph,
 } from '../shared/icons';
 
-// History note: turns live in the TS core sidecar (exec ExecSession), which
-// runs one session per process — there is no stored multi-session list yet,
-// so the sidebar renders only sessions witnessed on the live event stream
-// ('session:list_updated' is reserved but never emitted; see
-// src-tauri/src/sidecar/bridge.rs). A future session store in the TS core
-// would feed real history rows here.
-
 // --- live-state vocabulary -----------------------------------------------------
 
-/** States that mean "a conversation is on foot" — everything except idle,
- * error, and backgrounded work (background sessions live in toasts, Flow D). */
+/** States that mean voice capture is active. */
 const LIVE_STATES: ReadonlySet<SessionState> = new Set([
   'listening',
   'ptt_capture',
@@ -161,57 +151,23 @@ const LIVE_STATES: ReadonlySet<SessionState> = new Set([
   'acting',
 ]);
 
-// --- settings index --------------------------------------------------------------
-
-/** Settings console: the destinations moved OUT of the rail (Memory, Skills, Voice,
- * Tools & Perms) live here now, plus Profile. Keeps the rail clean while every
- * destination stays one click from the gear. */
-function SettingsIndex({ onNavigate }: { onNavigate: (t: string) => void }): React.JSX.Element {
-  const items: Array<[key: string, label: string, desc: string]> = [
-    ['profile', 'Profile', 'Account, the name the agent calls you, model credentials.'],
-    ['memory', 'Memory', 'What Exec remembers across sessions.'],
-    ['skills', 'Skills', 'Installed capabilities and their permissions.'],
-    ['voice', 'Voice & Audio', 'Devices, wake sensitivity, TTS voice.'],
-    ['perms', 'Tools & Perms', 'Per-tool allow/ask/deny and OS permission health.'],
-  ];
-  return (
-    <>
-      <h1 className="mb-1 font-display text-[26px] font-normal text-foreground">Settings</h1>
-      <p className="mb-6 text-[13px] text-muted-foreground">Preferences and everything Exec knows.</p>
-      <div className="flex flex-col overflow-hidden rounded-card border border-border">
-        {items.map(([key, label, desc], i) => (
-          <button
-            key={key}
-            onClick={() => onNavigate(key)}
-            className={
-              'flex items-center gap-3 px-4 py-3 text-left transition-colors duration-(--duration-fast) ' +
-              'hover:bg-muted ' +
-              (i > 0 ? 'border-t border-border' : '')
-            }
-          >
-            <div className="flex flex-col">
-              <span className="text-[14px] text-foreground">{label}</span>
-              <span className="text-[12.5px] text-muted-foreground">{desc}</span>
-            </div>
-            <span className="ml-auto text-muted-foreground">›</span>
-          </button>
-        ))}
-      </div>
-    </>
-  );
-}
-
 // --- app component ---------------------------------------------------------------
 
 /** The whole console: mirrored core snapshot in, rendered panes out. All state
  * here is a render input — the core owns every transition. */
 function ExecConsoleApp(): React.JSX.Element {
+  const { openUserProfile } = useClerk();
   /** Light/dark appearance, owned by ThemeProvider and toggled from the top bar. */
   const { mode: themeMode, toggle: toggleTheme } = useThemeMode();
   /** Which pane the user is looking at ('home', 'live', or a PAGES key). */
   const [route, setRoute] = useState('home');
   const isHome = route === 'home';
   const isLive = route === 'live';
+  const isSettingsRoute = route === 'settings'
+    || route === 'skills'
+    || route === 'voice'
+    || route === 'perms'
+    || route.startsWith('settings:');
   /** Top-level workspace mode (Work planning vs Code execution). Default Code —
    * the app opens straight into the execution/artifact surface. */
   const [mode, setMode] = useState<WorkspaceMode>('code');
@@ -231,8 +187,12 @@ function ExecConsoleApp(): React.JSX.Element {
   const [changesVersion, setChangesVersion] = useState(0);
   /** Dynamic chat/file tabs. The state helper guarantees one active tab. */
   const [workspaceTabs, setWorkspaceTabs] = useState(initialWorkspaceTabs);
+  const [restoredConversationSnapshots, setRestoredConversationSnapshots] = useState<Record<string, HarnessConversationSnapshot>>({});
+  const [harnessConversationStates, setHarnessConversationStates] = useState<Record<string, string>>({});
+  const [conversationResumeStates, setConversationResumeStates] = useState<Record<string, 'resuming' | 'failed'>>({});
   const workspaceTabsByThreadRef = useRef<Record<string, ReturnType<typeof initialWorkspaceTabs>>>({});
-  const [composerTargetSessionId, setComposerTargetSessionId] = useState<string | null>(null);
+  const harnessReadyByConversation = useRef<Record<string, Awaited<ReturnType<typeof createHarnessSession>>>>({});
+  const resumedConversationIds = useRef(new Set<string>());
   /** Right panel visibility (IDE file/terminal column). */
   const [rightPanel, setRightPanel] = useState(true);
   /** Right-panel width in px, driven by the drag-to-resize handle. */
@@ -248,8 +208,9 @@ function ExecConsoleApp(): React.JSX.Element {
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   /** Latest FSM state (live-card accent). */
   const [sessState, setSessState] = useState<SessionState>('idle');
+  const [liveSessionId, setLiveSessionId] = useState<string | null>(null);
   // Tracks the live session id across events so the handler can detect a NEW
-  // session (and re-point the transcript) without depending on render timing.
+  // session without depending on render timing.
   const liveIdRef = useRef<string | null>(null);
   /** Permission snapshot held at window scope (not inside the perms page):
    * events that arrive while another page shows must not be lost. */
@@ -258,18 +219,10 @@ function ExecConsoleApp(): React.JSX.Element {
   const coreUnavailable = health.core?.state === 'unavailable';
   const [conversationSyncFailed, setConversationSyncFailed] = useState(false);
   const [conversationRetry, setConversationRetry] = useState(0);
-  /** HITL gate — held at window scope like the pill holds it in <Pill/>: the
-   * payload can precede (or race) the 'acting' broadcast, and the core is
-   * BLOCKED on approve() from the moment it emits. */
-  const [gate, setGate] = useState<ApprovalNeededPayload | null>(null);
   /** Error payload store; the banner shows while the FSM sits in 'error'. */
   const [err, setErr] = useState<ErrorPayload | null>(null);
-  /** Live transcription mirrored into the docked capsule (stt:partial rewrites
-   * it; reset when the core resets). */
-  const [capTranscript, setCapTranscript] = useState('');
-  /** Agent caption is transient canvas copy above the cluster, never in it. */
-  const [capAgent, setCapAgent] = useState('');
-  /** UI mute affordance; audio-device mute IPC is not yet part of the core. */
+  const voiceUnavailable = err?.message === "Voice isn't available right now. You can keep using text.";
+  /** Mirrored engine-boundary microphone privacy state. */
   const [muted, setMuted] = useState(false);
   /** Input mode for the live workspace: voice panel (default) or text composer. */
   const [voiceMode, setVoiceMode] = useState(false);
@@ -323,48 +276,9 @@ function ExecConsoleApp(): React.JSX.Element {
     setRoute('live');
   }, []);
 
-  useCoreEvent('agent:approval_needed', setGate);
   useCoreEvent('error', setErr);
-  useCoreEvent('stt:partial', (p) => setCapTranscript(p.text));
-  useCoreEvent('stt:final', (p) => {
-    setCapTranscript(p.text);
-    window.setTimeout(() => setCapTranscript(''), 420);
-  });
-  useCoreEvent('agent:token', (p) => {
-    const active = workspaceTabs.tabs.find((tab) => tab.id === workspaceTabs.activeId);
-    if (active?.kind === 'chat' && p.session_id === active.sessionId) {
-      setCapAgent((text) => text + p.text);
-    }
-  });
-  useCoreEvent('task:updated', (p) => {
-    const chat = workspaceTabs.tabs.find(
-      (tab) => tab.kind === 'chat' && tab.sessionId === p.session_id,
-    );
-    if (chat?.kind !== 'chat' || !chat.threadId) return;
-    if (p.status === 'queued' || p.status === 'running') {
-      setWorkspace((current) => ({
-        ...current,
-        threads: current.threads.map((thread) =>
-          thread.id === chat.threadId ? { ...thread, queued: p.status === 'queued' } : thread,
-        ),
-      }));
-      return;
-    }
-    if (p.status !== 'done') return;
-    const active = workspaceTabs.tabs.find((tab) => tab.id === workspaceTabs.activeId);
-    if (active?.kind === 'chat' && active.sessionId === p.session_id) return;
-    setWorkspace((current) => ({
-      ...current,
-      threads: current.threads.map((thread) =>
-        thread.id === chat.threadId ? { ...thread, queued: false, activity: true } : thread,
-      ),
-    }));
-  });
-  useCoreEvent('session:reset', () => {
-    setCapTranscript('');
-    setCapAgent('');
-  });
   useCoreEvent('dock:changed', (p) => setDocked(p.docked));
+  useCoreEvent('voice:muted', ({ muted: next }) => setMuted(next));
 
   useEffect(() => {
     let active = true;
@@ -393,13 +307,14 @@ function ExecConsoleApp(): React.JSX.Element {
     }));
   }, [activeThreadId]);
 
-  // Pull once on mount: a fast sidecar-boot FAILURE broadcasts its error before
+  // Pull once on mount: a fast Voice Input Host boot failure broadcasts its error before
   // any window's listeners exist and tauri never replays it. Seed only if no
   // live event has moved us off idle yet, so a real transition always wins.
   useEffect(() => {
-    void getState().then(({ state, error }) => {
+    void getState().then(({ state, error, muted: nextMuted }) => {
       if (state) setSessState((cur) => (cur === 'idle' ? state.state : cur));
       if (error) setErr((cur) => cur ?? error);
+      setMuted(nextMuted);
     });
   }, []);
 
@@ -471,6 +386,17 @@ function ExecConsoleApp(): React.JSX.Element {
 
   const navigate = useCallback(
     (target: string) => {
+      if (target === 'profile') {
+        openUserProfile();
+        return;
+      }
+      if (target === 'work') {
+        setMode('work');
+        historiesRef.current.work = { stack: [{ route: 'home', threadId: null }], index: 0 };
+        applyView({ route: 'home', threadId: null });
+        setHistVer((n) => n + 1);
+        return;
+      }
       // Resolve the target into a concrete view. Opening a voice thread points
       // the editor at it; legacy 'session:<id>' keeps the current thread; a page
       // key routes the content pane and keeps the current thread.
@@ -497,7 +423,7 @@ function ExecConsoleApp(): React.JSX.Element {
         setHistVer((n) => n + 1);
       }
     },
-    [applyView, historyFor, mode, openThreadWorkspace],
+    [applyView, historyFor, mode, openThreadWorkspace, openUserProfile],
   );
 
   // Switching Code <-> Work is a full context switch: land on that mode's home
@@ -537,7 +463,7 @@ function ExecConsoleApp(): React.JSX.Element {
   const canForward = activeHistory.index < activeHistory.stack.length - 1;
 
   // Core-driven deep links: `open_exec_console` callers pass a route (pill "Fix it" ->
-  // 'perms', toast click -> 'session:<id>') and the core relays it here -
+  // 'perms' and other native navigation requests. The shell relays it here -
   // the invoke itself can't reach this webview.
   useCoreEvent('console:navigate', (p) => navigate(p.page));
 
@@ -545,19 +471,14 @@ function ExecConsoleApp(): React.JSX.Element {
     const live = p.session_id !== null && LIVE_STATES.has(p.state);
     setSessState(p.state);
     if (live) setRoute((currentRoute) => (currentRoute === 'home' ? 'live' : currentRoute));
-    if (p.state === 'listening' || p.state === 'ptt_capture') {
-      setCapAgent('');
-      setCapTranscript('');
-    }
-    // Gate clears when the turn moves ON from acting — never on entry, or a
-    // gate that beat the 'acting' broadcast would be dropped (same rule as
-    // the pill). Error payload clears once the core returns to idle.
-    if (p.state !== 'acting') setGate(null);
+    // Voice errors clear once capture returns to idle.
     if (p.state === 'idle') setErr(null);
     if (live && p.session_id !== liveIdRef.current) {
       liveIdRef.current = p.session_id;
+      setLiveSessionId(p.session_id);
     } else if (!live && liveIdRef.current !== null && (p.state === 'idle' || p.state === 'error')) {
       liveIdRef.current = null;
+      setLiveSessionId(null);
     }
   });
 
@@ -630,11 +551,9 @@ function ExecConsoleApp(): React.JSX.Element {
     if (!thread || !window.confirm(`Archive "${thread.title}" and remove its active worktree folder?`)) return;
     try {
       const threadTabs = (workspaceTabsByThreadRef.current[threadId] ?? (activeThreadId === threadId ? workspaceTabs : null))?.tabs ?? [];
-      const sessionIds = new Set(
-        threadTabs.flatMap((tab) => tab.kind === 'chat' && tab.sessionId ? [tab.sessionId] : []),
-      );
-      for (const sessionId of sessionIds) void closeCoreSession(sessionId);
-      if (activeThreadId === threadId) void releaseCoreVoice();
+      const sessionIds = new Set(threadTabs.flatMap((tab) => tab.kind === 'chat' && tab.sessionId ? [tab.sessionId] : []));
+      for (const conversationId of sessionIds) void unbindVoiceConversation(conversationId);
+      if (activeThreadId === threadId) void releaseVoiceInput();
 
       await runRepositoryOperation(await startArchiveThreadWorktree(threadId));
       const remaining = workspace.threads.filter((item) => item.id !== threadId);
@@ -669,11 +588,9 @@ function ExecConsoleApp(): React.JSX.Element {
           .filter(([threadId]) => removedThreadIds.has(threadId))
           .map(([, tabs]) => tabs),
       ].flatMap((tabs) => tabs.tabs);
-      const repositorySessionIds = new Set(
-        repositoryTabs.flatMap((tab) => tab.kind === 'chat' && tab.sessionId ? [tab.sessionId] : []),
-      );
-      for (const sessionId of repositorySessionIds) void closeCoreSession(sessionId);
-      void releaseCoreVoice();
+      const repositorySessionIds = new Set(repositoryTabs.flatMap((tab) => tab.kind === 'chat' && tab.sessionId ? [tab.sessionId] : []));
+      for (const conversationId of repositorySessionIds) void unbindVoiceConversation(conversationId);
+      void releaseVoiceInput();
       for (const threadId of removedThreadIds) delete workspaceTabsByThreadRef.current[threadId];
 
       setWorkspace((current) => ({
@@ -682,7 +599,6 @@ function ExecConsoleApp(): React.JSX.Element {
         threads: current.threads.filter((item) => item.repositoryId !== repositoryId),
       }));
       setActiveThreadId(null);
-      setComposerTargetSessionId(null);
       setWorkspaceTabs(initialWorkspaceTabs());
       setRoute('home');
     } catch (error) {
@@ -780,13 +696,6 @@ function ExecConsoleApp(): React.JSX.Element {
     activeWorkspaceTab.kind === 'edit' || activeWorkspaceTab.kind === 'diff'
       ? activeWorkspaceTab.path
       : undefined;
-  const composerChatTabs = workspaceTabs.tabs.filter(
-    (tab): tab is ChatWorkspaceTab =>
-      tab.kind === 'chat' && tab.threadId === activeThreadId && !!tab.sessionId,
-  );
-  const effectiveComposerTargetSessionId = activeWorkspaceTab.kind === 'chat'
-    ? activeWorkspaceTab.sessionId
-    : composerTargetSessionId ?? composerChatTabs.at(-1)?.sessionId ?? null;
   const activeWorkRepository = activeWorkTarget?.startsWith('repository:')
     ? workState.repositories.find((repository) => repository.id === activeWorkTarget.slice('repository:'.length)) ?? null
     : null;
@@ -794,30 +703,47 @@ function ExecConsoleApp(): React.JSX.Element {
     ? workState.tasks.find((task) => task.id === activeWorkTarget.slice('task:'.length)) ?? null
     : null;
 
-  useEffect(() => {
-    if (activeWorkspaceTab.kind === 'chat') {
-      setComposerTargetSessionId(activeWorkspaceTab.sessionId);
-      return;
-    }
-    if (composerTargetSessionId && composerChatTabs.some((tab) => tab.sessionId === composerTargetSessionId)) return;
-    setComposerTargetSessionId(composerChatTabs.at(-1)?.sessionId ?? null);
-  }, [activeWorkspaceTab.id, activeWorkspaceTab.kind, composerChatTabs.length, composerTargetSessionId]);
   const activeWorkMessages = activeWorkTarget ? workState.messagesByTarget[activeWorkTarget] ?? [] : [];
   const selectedCadenceTask = cadenceState.tasks.find((task) => task.id === cadenceState.selectedTaskId) ?? null;
 
-  // Restore the most recent durable conversation when a thread is revisited.
-  // The temporary Untitled tab remains available as a deliberate new chat.
+  // Restore the durable pointer, not a timestamp-sorted approximation. The
+  // local snapshot paints before a best-effort native resume, so a slow or
+  // failed process never hides durable history. The temporary Untitled tab
+  // remains available as a deliberate new chat.
   useEffect(() => {
     if (!activeThread) return;
     let cancelled = false;
-    void listConversations(activeThread.id).then((conversations) => {
-      if (cancelled || conversations.length === 0) return;
-      setWorkspaceTabs((current) => {
-        const alreadyOpen = current.tabs.some(
-          (tab) => tab.kind === 'chat' && tab.threadId === activeThread.id &&
-            conversations.some((conversation) => conversation.id === tab.sessionId),
-        );
-        return alreadyOpen ? current : openStoredChatTab(current, conversations[0]!);
+    void listHarnessConversations(activeThread.id).then((conversations) => {
+      if (cancelled) return;
+      setWorkspaceTabs((current) => conversations.reduce(
+        (tabs, conversation) => openStoredChatTab(tabs, conversation, { activate: false }),
+        current,
+      ));
+    }).catch(() => {
+      // The selected restore still gives the person their most recent chat.
+    });
+    void restoreHarnessConversation(activeThread.id).then((snapshot) => {
+      if (cancelled || !snapshot) return;
+      const conversation = snapshot.binding;
+      setRestoredConversationSnapshots((current) => ({ ...current, [conversation.id]: snapshot }));
+      setWorkspaceTabs((current) => openStoredChatTab(current, conversation));
+
+      if (resumedConversationIds.current.has(conversation.id)) return;
+      resumedConversationIds.current.add(conversation.id);
+      setConversationResumeStates((current) => ({ ...current, [conversation.id]: 'resuming' }));
+      void resumeHarnessSession(conversation.id).then((ready) => {
+        harnessReadyByConversation.current[conversation.id] = ready;
+        if (!cancelled) {
+          setConversationResumeStates((current) => {
+            const next = { ...current };
+            delete next[conversation.id];
+            return next;
+          });
+        }
+      }).catch(() => {
+        if (!cancelled) {
+          setConversationResumeStates((current) => ({ ...current, [conversation.id]: 'failed' }));
+        }
       });
     }).catch(() => setRepositoryFlowError('Conversation history could not be loaded. Try again.'));
     return () => { cancelled = true; };
@@ -840,38 +766,22 @@ function ExecConsoleApp(): React.JSX.Element {
     });
   }, [activeThread?.id, activeWorkspaceTab.id, activeWorkspaceTab.kind === 'chat' ? activeWorkspaceTab.threadId : null]);
 
-  useEffect(() => {
-    if (activeWorkspaceTab.kind !== 'chat' || !activeWorkspaceTab.sessionId) return;
-    let cancelled = false;
-    void loadConversation(activeWorkspaceTab.sessionId).then((history) => {
-      if (cancelled || !history) return;
-      const lastUser = [...history.messages].reverse().find((message) => message.role === 'user');
-      const lastAssistant = [...history.messages].reverse().find((message) => message.role === 'assistant');
-      setCapTranscript(lastUser?.content ?? '');
-      setCapAgent(lastAssistant?.content ?? '');
-    }).catch(() => setRepositoryFlowError('This conversation could not be loaded. Try another conversation.'));
-    return () => { cancelled = true; };
-  }, [activeWorkspaceTab.id]);
-
-  // Switching tabs/threads discards voice before focusing the next chat, but
-  // only after the internal runtime has completed its handshake. The selected
-  // tab is already the source of truth, so readiness naturally reconciles the
-  // latest selection rather than replaying stale boot-window commands.
+  // Voice has no coding path of its own. Switching chats binds the input
+  // runtime to the active conversation only after that conversation already
+  // exists, so a final transcript can be delivered to its selected harness.
+  // The selected tab remains the source of truth across boot/recovery.
   useEffect(() => {
     const sessionId = activeWorkspaceTab.kind === 'chat' ? activeWorkspaceTab.sessionId : null;
+    if (activeWorkspaceTab.kind !== 'chat') return;
     if (!maySynchronizeConversation(health.core?.state, Boolean(sessionId), Boolean(activeThread))) return;
     setVoiceMode(false);
-    setCapTranscript('');
-    setCapAgent('');
     let cancelled = false;
     void (async () => {
       try {
-        await releaseCoreVoice();
+        await releaseVoiceInput();
         if (cancelled || activeWorkspaceTab.kind !== 'chat' || !activeWorkspaceTab.sessionId || !activeThread ||
             (activeWorkspaceTab.threadId !== null && activeWorkspaceTab.threadId !== activeThread.id)) return;
-        await openCoreSession(activeWorkspaceTab.sessionId, activeThread.worktreePath, activeWorkspaceTab.title);
-        if (cancelled) return;
-        await focusCoreSession(activeWorkspaceTab.sessionId);
+        await bindVoiceConversation(activeWorkspaceTab.sessionId);
         if (!cancelled) setConversationSyncFailed(false);
       } catch {
         // A rejection after healthy health can mean the runtime died between
@@ -891,12 +801,32 @@ function ExecConsoleApp(): React.JSX.Element {
     setRoute('live');
   };
 
-  /** Close one tab and release its conversation kernel. */
+  /** Native-session recovery is explicit. The replacement keeps the selected
+   * harness/model but never transfers old conversation text into it. */
+  const startNewHarnessChat = (harnessId: string, selectedModelId: string | null): void => {
+    if (!activeThread) return;
+    setWorkspaceTabs((current) => addHarnessDraftChat(current, {
+      threadId: activeThread.id,
+      harnessId,
+      selectedModelId,
+    }));
+    setRoute('live');
+  };
+
+  /** Close one tab and release both its voice claim and native harness session. */
   const closeWorkspaceTab = (id: string): void => {
     const tab = workspaceTabs.tabs.find((item) => item.id === id);
     if ((tab?.kind === 'edit' || tab?.kind === 'diff') && tab.dirty && !window.confirm(`Discard unsaved changes to ${tab.title}?`)) return;
-    if (id === workspaceTabs.activeId) void releaseCoreVoice();
-    if (tab?.kind === 'chat' && tab.sessionId) void closeCoreSession(tab.sessionId);
+    if (tab?.kind === 'chat' && tab.sessionId && harnessConversationStates[tab.sessionId] === 'working'
+      && !window.confirm('This task is still running. Stop and close this chat?')) return;
+    if (id === workspaceTabs.activeId) void releaseVoiceInput();
+    if (tab?.kind === 'chat' && tab.sessionId) {
+      void unbindVoiceConversation(tab.sessionId);
+      void closeHarnessSession(tab.sessionId).catch(() => {
+        // The durable close command is best effort on tab dismissal. It owns
+        // recovery and terminal state even if the vendor process already exited.
+      });
+    }
     setWorkspaceTabs((current) => closeTab(current, id));
   };
 
@@ -985,30 +915,94 @@ function ExecConsoleApp(): React.JSX.Element {
     setRoute('live');
   };
 
-  /** Route typed text to the visible chat, or the composer-selected chat when a file/terminal is active. */
-  const submitWorkspaceText = async (text: string): Promise<void> => {
+  /** Final voice transcript events may be replayed while the audio boundary
+   * reconnects. Keep a small in-memory idempotency window so one spoken task
+   * produces at most one harness turn in this renderer lifetime. */
+  const deliveredVoiceTranscriptIds = useRef(new Set<string>());
+
+  /** Ensure the visible worktree has one real Harness Host conversation.
+   * A renderer never supplies a worktree path: the Tauri command derives it
+   * from this thread id and the signed-in user before it starts a harness. */
+  const ensureHarnessSession = async (harnessId: string, modelId: string | null) => {
+    if (!activeThread) throw new Error('Choose an active worktree before starting a coding conversation.');
     let chat = activeWorkspaceTab.kind === 'chat'
       ? activeWorkspaceTab
-      : composerChatTabs.find((tab) => tab.sessionId === effectiveComposerTargetSessionId) ?? createUntitledChat(activeThreadId);
-    if (activeWorkspaceTab.kind !== 'chat' && !composerChatTabs.some((tab) => tab.id === chat.id)) {
-      setWorkspaceTabs((current) => ({
-        tabs: [...current.tabs, chat],
-        activeId: current.activeId,
-      }));
-      setComposerTargetSessionId(chat.sessionId);
+      : createUntitledChat(activeThread.id);
+    if (chat.threadId !== activeThread.id) chat = { ...chat, threadId: activeThread.id };
+
+    if (chat.sessionId && chat.harnessId === harnessId && chat.selectedModelId === modelId) {
+      const cached = harnessReadyByConversation.current[chat.sessionId];
+      if (cached) return cached;
+      const ready = await resumeHarnessSession(chat.sessionId);
+      harnessReadyByConversation.current[chat.sessionId] = ready;
+      return ready;
     }
-    if (!chat.sessionId || !activeThread) throw new Error('Select a thread before starting a chat.');
-    await openCoreSession(chat.sessionId, activeThread.worktreePath, chat.title);
-    await focusCoreSession(chat.sessionId);
-    await sendText(chat.sessionId, text);
+
+    // A bound conversation is immutable. Choosing another harness or a
+    // new-session-only model starts a separate tab, never a silent rebind or
+    // context transfer of the conversation the person was viewing.
+    if (chat.sessionId) chat = createUntitledChat(activeThread.id);
+
+    const ready = await createHarnessSession(activeThread.id, harnessId, modelId);
+    harnessReadyByConversation.current[ready.binding.sessionId] = ready;
+    setWorkspaceTabs((current) => {
+      const hasChat = current.tabs.some((tab) => tab.id === chat.id);
+      const withChat = hasChat
+        ? current
+        : { tabs: [...current.tabs, chat], activeId: chat.id };
+      return bindHarnessChat(withChat, chat.id, {
+        id: ready.binding.sessionId,
+        harnessId: ready.binding.harnessId,
+        modelId: ready.binding.modelId,
+      });
+    });
+    return ready;
   };
+
+  /** Send an exact user task to the selected harness after its native session
+   * has been created or resumed through the Rust-owned lifecycle boundary. */
+  const submitHarnessText = async (text: string, ready: Awaited<ReturnType<typeof ensureHarnessSession>>): Promise<void> => {
+    await sendHarnessText(ready.binding.sessionId, text);
+  };
+
+  const submitVoiceHarnessText = async (text: string, harnessId: string, modelId: string | null): Promise<void> => {
+    const ready = await ensureHarnessSession(harnessId, modelId);
+    await submitHarnessText(text, ready);
+  };
+
+  // Voice carries task text only. Harness and model remain explicit workspace
+  // controls, so no spoken phrase can change a coding agent or session.
+  useCoreEvent('voice:transcript', ({ messageId, text }) => {
+    if (!text.trim()) return;
+    if (activeWorkspaceTab.kind !== 'chat') return;
+    if (!activeWorkspaceTab.harnessId) return;
+
+    const delivered = deliveredVoiceTranscriptIds.current;
+    if (delivered.has(messageId)) return;
+    delivered.add(messageId);
+    if (delivered.size > 256) {
+      const oldest = delivered.values().next().value;
+      if (oldest) delivered.delete(oldest);
+    }
+
+    void submitVoiceHarnessText(
+      text,
+      activeWorkspaceTab.harnessId,
+      activeWorkspaceTab.selectedModelId,
+    ).catch(() => {
+      // The transcript remains durable in the voice history. The person can
+      // retry its task from the harness conversation rather than losing speech.
+    });
+  });
 
   // Shared reading-column shell: session pane, static pages, and alerts all
   const workspaceTitle = mode === 'work'
     ? activeWorkRepository?.name ?? (activeWorkTarget?.startsWith('task:') ? workState.tasks.find((task) => activeWorkTarget === workTargetKey('task', task.id))?.title : 'Work') ?? 'Work'
     : activeWorkspaceTab.title;
   const cadenceTitle = cadenceRoute?.kind === 'kanban' ? 'Kanban' : cadenceRoute?.kind === 'artifacts' ? 'Artifacts' : cadenceRoute?.kind === 'new' ? 'New work' : cadenceRoute && 'taskId' in cadenceRoute ? cadenceState.tasks.find((task) => task.id === cadenceRoute.taskId)?.title ?? 'Cadence' : null;
-  const windowTitle = isLive ? `${workspaceTitle} - Exec` : isHome ? 'Exec' : `${cadenceTitle ?? pageSpec?.title ?? 'Exec'} - Exec`;
+  const windowTitle = isSettingsRoute
+    ? 'Settings - Exec'
+    : isLive ? `${workspaceTitle} - Exec` : isHome ? 'Exec' : `${cadenceTitle ?? pageSpec?.title ?? 'Exec'} - Exec`;
   const showRight = mode === 'code' && rightPanel && isLive;
   const unsavedWorkspaceChanges = getUnsavedWorkspaceChanges(workspaceTabs, activeThread?.worktreePath ?? null);
   return (
@@ -1076,7 +1070,7 @@ function ExecConsoleApp(): React.JSX.Element {
             <Icon icon={themeMode === 'dark' ? LightModeGlyph : DarkModeGlyph} size="sm" color="inherit" />
           </button>
           <button
-            className={`flex h-7 w-7 items-center justify-center rounded-sm transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground ${route === 'settings' ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}
+            className={`flex h-7 w-7 items-center justify-center rounded-sm transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground ${isSettingsRoute ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}
             aria-label="Settings"
             onClick={() => navigate('settings')}
           >
@@ -1217,16 +1211,26 @@ function ExecConsoleApp(): React.JSX.Element {
             />
           ) : activeWorkspaceTab.kind === 'chat' ? (
             <div className="mx-auto h-full w-full max-w-[900px] px-8 pt-3">
-              {conversationSyncFailed && !coreUnavailable && (
-                <Banner
-                  status="error"
-                  title="Couldn’t open this conversation"
-                  description="Try opening it again."
-                  container="card"
-                  endContent={<Button label="Try again" size="sm" variant="secondary" clickAction={() => setConversationRetry((attempt) => attempt + 1)} />}
+              {activeWorkspaceTab.sessionId ? (
+                <HarnessThreadView
+                  key={activeWorkspaceTab.sessionId}
+                  conversationId={activeWorkspaceTab.sessionId}
+                  initialSnapshot={restoredConversationSnapshots[activeWorkspaceTab.sessionId]}
+                  resumeState={conversationResumeStates[activeWorkspaceTab.sessionId]}
+                  onStartNewChat={() => {
+                    if (!activeWorkspaceTab.harnessId) return;
+                    startNewHarnessChat(activeWorkspaceTab.harnessId, activeWorkspaceTab.selectedModelId);
+                  }}
+                  onStateChange={(state) => setHarnessConversationStates((current) => {
+                    const conversationId = activeWorkspaceTab.sessionId!;
+                    return current[conversationId] === state ? current : { ...current, [conversationId]: state };
+                  })}
                 />
+              ) : (
+                <div className="flex h-full items-center justify-center text-center">
+                  <p className="type-caption text-muted-foreground">Choose a coding agent and send a task to start this conversation.</p>
+                </div>
               )}
-              <TurnLog sessionId={activeWorkspaceTab.sessionId} state={sessState} />
             </div>
           ) : activeWorkspaceTab.kind === 'edit' && activeWorkspaceTab.metadata?.mode === 'large-readonly' ? (
             <LargeFileView metadata={activeWorkspaceTab.metadata} />
@@ -1300,20 +1304,24 @@ function ExecConsoleApp(): React.JSX.Element {
             />
           )}
         </section>
-        <section className="min-h-0 flex-1 overflow-y-auto px-8 py-6" hidden={isHome || isLive || !!cadenceRoute}>
-          <div className="mx-auto w-full max-w-[720px]">
-            {route === 'settings' ? (
-              <SettingsIndex onNavigate={navigate} />
-            ) : route === 'profile' ? (
-              <ProfilePage />
-            ) : route === 'memory' ? (
-              <MemoryPage />
-            ) : route === 'perms' ? (
-              <PermsPage perms={perms} />
-            ) : pageSpec ? (
-              <PlaceholderPage spec={pageSpec} />
-            ) : null}
-          </div>
+        <section className="min-h-0 flex-1 overflow-hidden" hidden={isHome || isLive || !!cadenceRoute}>
+          {isSettingsRoute ? (
+            <SettingsPage
+              activeTab={settingsTabForRoute(route)}
+              onTabChange={(tab) => setRoute(routeForSettingsTab(tab))}
+              perms={perms}
+            />
+          ) : route === 'memory' ? (
+            <div className="h-full overflow-y-auto px-8 py-6"><MemoryPage /></div>
+          ) : (
+            <div className="h-full overflow-y-auto px-8 py-6">
+              <div className="mx-auto w-full max-w-[720px]">
+                {pageSpec ? (
+                  <PlaceholderPage spec={pageSpec} />
+                ) : null}
+              </div>
+            </div>
+          )}
         </section>
 
         {coreUnavailable && (
@@ -1325,13 +1333,17 @@ function ExecConsoleApp(): React.JSX.Element {
         {/* Blocking surfaces (gate/error) — float above the composer. */}
         <div className="pointer-events-none absolute inset-x-0 bottom-[104px] z-30 px-8">
           <div className="pointer-events-auto mx-auto w-full max-w-[720px]">
-            {gate && <ApprovalGate key={gate.id} gate={gate} />}
             {sessState === 'error' && err && (
               <div
                 className="error-banner my-2 flex items-center gap-2.5 rounded-card border border-danger/45 bg-card px-2.5 py-2"
                 role="alert"
               >
                 <span className="type-caption flex-1 text-danger">{err.message}</span>
+                {voiceUnavailable && (
+                  <button type="button" className="type-button" onClick={() => void retryVoice()}>
+                    Try again
+                  </button>
+                )}
                 {err.fix_deeplink && (
                   <button className="type-button" onClick={() => navigate('perms')}>
                     Open Settings
@@ -1361,40 +1373,42 @@ function ExecConsoleApp(): React.JSX.Element {
               aria-hidden={!docked}
             >
               {voiceMode ? (
-                <>
-                  <CaptionBand
-                    userText={capTranscript}
-                    agentText={capAgent}
-                    interruptible={sessState === 'speaking'}
-                  />
-                  <VoiceCluster
-                    state={sessState}
-                    muted={muted}
-                    enablePttLock={docked}
-                    onMuteChange={setMuted}
-                    onActivate={() => void (sessState === 'idle' ? wake('hands_free') : cancel())}
-                    onSubmitText={submitWorkspaceText}
-                    onSwitchToText={() => {
-                      setVoiceMode(false);
-                      setCapTranscript('');
-                      setCapAgent('');
-                      void releaseCoreVoice().catch(() => setRepositoryFlowError('Voice could not be released. Try again.'),
-                      );
-                    }}
-                    onEscape={() => {
-                      setCapTranscript('');
-                      setCapAgent('');
-                      setGate(null);
-                    }}
-                  />
-                </>
+                <VoiceCluster
+                  state={sessState}
+                  sessionId={liveSessionId}
+                  muted={muted}
+                  onMuteChange={(next) => {
+                    setMuted(next);
+                    void setVoiceMuted(next).catch(() => {
+                      setMuted((current) => (current === next ? !next : current));
+                    });
+                  }}
+                  onActivate={() => void (
+                    sessState === 'error' && voiceUnavailable
+                      ? retryVoice()
+                      : sessState === 'idle'
+                        ? wake('hands_free')
+                        : cancel()
+                  )}
+                  onOpenWork={() => handleModeChange('work')}
+                  onEscape={() => undefined}
+                />
               ) : (
-                <Composer
-                  onSubmitText={submitWorkspaceText}
+                <HarnessComposer
+                  activeHarnessId={activeWorkspaceTab.kind === 'chat' ? activeWorkspaceTab.harnessId : null}
+                  activeModelId={activeWorkspaceTab.kind === 'chat' ? activeWorkspaceTab.selectedModelId : null}
+                  activeConversationId={activeWorkspaceTab.kind === 'chat' ? activeWorkspaceTab.sessionId : null}
+                  isWorking={activeWorkspaceTab.kind === 'chat' && (harnessConversationStates[activeWorkspaceTab.sessionId ?? ''] === 'working' || harnessConversationStates[activeWorkspaceTab.sessionId ?? ''] === 'creating')}
+                  onEnsureSession={ensureHarnessSession}
+                  onSubmitText={submitHarnessText}
+                  onInvokeCommand={async (conversationId, commandId, commandSlash, argumentText) => {
+                    await invokeHarnessCommand(conversationId, commandId, commandSlash, argumentText);
+                  }}
+                  onInterrupt={async (conversationId) => {
+                    await interruptHarnessSession(conversationId);
+                  }}
                   onEnterVoice={() => setVoiceMode(true)}
-                  targetOptions={composerChatTabs.map((tab) => ({ id: tab.sessionId!, title: tab.title }))}
-                  selectedTargetId={effectiveComposerTargetSessionId}
-                  onTargetChange={setComposerTargetSessionId}
+                  onOpenAgentSettings={() => navigate('settings:agents')}
                 />
               )}
             </div>
@@ -1436,46 +1450,48 @@ function ExecConsoleApp(): React.JSX.Element {
 // would still ack console:ready and strand the user on a blank window.
 const el = document.getElementById('root');
 if (!el) throw new Error('console: #root missing');
+installClerkDesktopBridge();
+if (import.meta.env.VITE_CLERK_PUBLISHABLE_KEY) {
+  installClerkFapiTransport(import.meta.env.VITE_CLERK_PUBLISHABLE_KEY);
+}
 
 /** Keep authentication in the currently visible Exec Console. A manual logout swaps
  * the entire workspace for the returning-user screen; it never leaves stale
  * account UI mounted underneath a second native window. */
 function HubRoot(): React.JSX.Element {
-  const auth = useAuthView();
-  const signedIn = auth.phase === 'signed_in';
-
-  if (signedIn) {
-    // Seed cadence fixtures in any dev build (browser harness OR Tauri dev) so
-    // the frontend-only Kanban/Artifacts surfaces are visible while iterating.
-    // Production builds have import.meta.env.DEV === false, so they stay
-    // honestly empty until real cadence data exists.
-    return (
-      <CadenceProvider fixtureRepositoryIds={import.meta.env.DEV ? ['p-exec', 'p-tune'] : null}>
-        <ExecConsoleApp />
-      </CadenceProvider>
-    );
+  const publishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
+  if (!publishableKey) {
+    console.error("[auth] VITE_CLERK_PUBLISHABLE_KEY is not configured");
+    return <main className="grid h-full place-items-center text-sm text-muted-foreground">Sign-in isn't available right now. Please try again.</main>;
   }
 
   return (
-    <main className="flex h-full flex-col px-11 pt-10 pb-10">
-      <AuthHero
-        active
-        complete={false}
-        context="returning"
-        authView={auth}
-        onComplete={() => undefined}
-      />
-    </main>
+    <>
+      <ReloadOnAuthSessionChange />
+      <TauriClerkProvider publishableKey={publishableKey} signInFallbackRedirectUrl="/auth/">
+        <ClerkSessionBridge continuous />
+      {/* Keep the signed-in boundary boxless. #root owns the Console grid, so
+          a DOM wrapper would place the entire shell in the sidebar column. */}
+        <Show when="signed-in">
+          <CadenceProvider fixtureRepositoryIds={import.meta.env.DEV ? ['p-exec', 'p-tune'] : null}>
+            <ExecConsoleApp />
+          </CadenceProvider>
+        </Show>
+        <Show when="signed-out">
+          <main className="grid h-full place-items-center text-sm text-muted-foreground">Sign in to continue.</main>
+        </Show>
+      </TauriClerkProvider>
+    </>
   );
 }
 
-// UI-only dev (`npm run dev`/`design`): no Tauri runtime, so seed the console with a
-// mock session and mount a toolbar that drives it — otherwise the admin panel
-// renders empty in the browser. Same guard as the overlay; dynamic import +
-// `import.meta.env.DEV` keep the harness out of the shipped bundle, and
-// __TAURI_INTERNALS__ keeps it off under `make dev`/Tauri.
-if (import.meta.env.DEV && !('__TAURI_INTERNALS__' in window)) {
-  void import('./console-dev-harness.js').then((m) => m.installConsoleDevControls());
+/** Reload the Console so its Clerk instance re-reads the shared native client
+ * whenever the native session signs in or out. The Console preloads signed-out
+ * at startup and shares one Clerk client across windows, so a reload is the
+ * reliable way to reflect a sign-in that completed in the auth window. */
+function ReloadOnAuthSessionChange(): null {
+  useCoreEvent('auth:session-changed', () => window.location.reload());
+  return null;
 }
 
 createRoot(el).render(

@@ -662,22 +662,20 @@ async fn open_registered_path(
         ("open", vec![canonical.as_os_str().to_owned()])
     };
     #[cfg(target_os = "windows")]
-    let (program, args): (&str, Vec<OsString>) = if reveal {
-        (
-            "explorer",
-            vec!["/select,".into(), canonical.as_os_str().to_owned()],
-        )
-    } else {
-        (
-            "cmd",
-            vec![
-                "/C".into(),
-                "start".into(),
-                "".into(),
-                canonical.as_os_str().to_owned(),
-            ],
-        )
-    };
+    if !reveal {
+        return crate::windows_shell::open_path(canonical.as_os_str()).map_err(|_| {
+            ServiceError::new(
+                "unavailable",
+                "The file could not be opened externally.",
+                true,
+            )
+        });
+    }
+    #[cfg(target_os = "windows")]
+    let (program, args): (&str, Vec<OsString>) = (
+        "explorer",
+        vec!["/select,".into(), canonical.as_os_str().to_owned()],
+    );
     #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
     let (program, args): (&str, Vec<OsString>) = if reveal {
         (

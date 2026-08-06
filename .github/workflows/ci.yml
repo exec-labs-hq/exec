@@ -1,7 +1,5 @@
 # CI - the quality rails from docs/PLAN.md §6, enforced on every push/PR.
-# Three jobs: `ts` (typecheck + eslint + node:test for packages/core), `engine`
-# (cargo fmt/clippy/test for execd in packages/engine), and `memory`
-# (cargo fmt/clippy/test for execm in packages/memory).
+# CI mirrors the repository gates for core, desktop, API, engine, and memory.
 # The engine job provisions the perception ONNX models into ~/.exec/models
 # (cached) so the model-dependent detector tests run instead of skipping.
 # Cross-compile release artifacts are a Phase 7 concern and intentionally not
@@ -35,6 +33,79 @@ jobs:
       - run: npm run lint
       - run: npm run protocol:check
       - run: npm test
+
+  desktop-ts:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run design:check
+      - run: npm run build
+      - run: node scripts/check-auth-release-safety.mjs
+        working-directory: ${{ github.workspace }}
+
+  desktop-rust:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: apps/desktop/src-tauri
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            apps/desktop/src-tauri/target
+          key: cargo-desktop-${{ runner.os }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.toml', 'apps/desktop/src-tauri/Cargo.lock') }}
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+
+  api-go:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: exec
+          POSTGRES_PASSWORD: exec
+          POSTGRES_DB: exec_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U exec -d exec_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: services/api
+    env:
+      DATABASE_URL: postgres://exec:exec@127.0.0.1:5432/exec_test?sslmode=disable
+      EXEC_TEST_DATABASE_URL: postgres://exec:exec@127.0.0.1:5432/exec_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: services/api/go.mod
+          cache-dependency-path: services/api/go.sum
+      - run: go run ./cmd/migrate up
+      - run: go vet ./...
+      - run: go test ./...
 
   engine:
     runs-on: ubuntu-latest

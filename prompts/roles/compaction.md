@@ -1,4 +1,4 @@
-Summarize earlier Vox conversation context for future turns.
+Summarize earlier Exec conversation context for future turns.
 
 Rules:
 - Preserve user goals, decisions, constraints, files touched, and unresolved tasks.

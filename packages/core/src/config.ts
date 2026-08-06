@@ -1,228 +1,94 @@
 /**
- * Runtime configuration (PRD §11 tech stack; TS UI guide Part 4/7).
+ * Local configuration retained after the Harness Host cutover.
+ *
+ * Harness credentials, models, slash commands, and coding policies belong to
+ * their individual harnesses.  This file contains only local audio and Memory
+ * Hub preferences used by the desktop-owned Voice Input Host.
  */
 
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-export type Verbosity = 'terse' | 'standard' | 'detailed';
-export type NarratorKind = 'llm' | 'template';
-export type NarrationProvider = 'anthropic' | 'openai';
-/** Brain provider id (impl guide §3). */
-export type BrainKind = 'anthropic' | 'openai';
-/** Voice approval modes (impl guide §5). */
-export type ApprovalMode = 'plan' | 'assisted' | 'auto' | 'manual';
-export type STTKind = 'openai-whisper' | 'deepgram';
-export type TTSKind = 'elevenlabs' | 'cartesia';
-
 export interface VoxConfig {
   cwd: string;
-  brain: BrainKind;
-  /** capable model that drives the agent loop. */
-  brainModel: string;
-  /** tool-approval policy enforced by ApprovalPolicyHook. */
-  approvalMode: ApprovalMode;
-  narrator: NarratorKind;
-  narrationProvider: NarrationProvider;
-  narrationModel: string | null;
-  verbosity: Verbosity;
-  stt: STTKind;
-  tts: TTSKind;
-  voice: boolean;
-  tracePath: string;
-  // Voice layer
-  whisperModel: string; // OpenAI transcription model id
-  deepgramModel: string;
-  deepgramLanguage: string;
-  elevenLabsVoiceId: string;
-  elevenLabsModelId: string;
-  cartesiaVoiceId: string;
-  cartesiaModelId: string;
-  pttKey: string;
-  // Handsfree mode (always-listening, audio barge-in) — safety-gated (§9).
-  lockMode: boolean;
-  lockPrerollMs: number; // audio preserved before the engine fires speech_start
-  playbackBargeInSustainMs: number; // verification window while Exec is speaking
-  playbackBargeInMinRms: number; // native AEC-cleaned event RMS required to interrupt playback
-  playbackBargeInMaxEchoCorrelation: number; // native echo-correlation rejection threshold
-  // Perception tunables, forwarded to the execd engine via its config channel
-  // (Silero VAD + Smart Turn v3 run inside the engine — PLAN.md Phase 5).
+  memoryEnabled: boolean;
+  memoryDevPlaintext: boolean;
+  voiceHost: 'gpt';
+  realtimeModel: string;
+  realtimeVoice: string;
+  turnDetection: 'server_vad' | 'semantic_vad';
   sileroVadConfidence: number;
   sileroVadStartMs: number;
   sileroVadStopMs: number;
-  smartTurnSilenceMs: number;
-  smartTurnFallbackMs: number;
-  smartTurnPreSpeechMs: number;
-  // Action classes that ALWAYS require confirmation, any mode (§8.4).
-  irreversibleAllowlist: string[];
-  // Local memory engine (planning/features/2026-07-10-local-memory-engine.md).
-  /** Opt-in: spawn the `execm` sidecar and wire memory tools/context. Off by
-   * default until the engine has shipped through onboarding/UI review. */
-  memoryEnabled: boolean;
-  /** Stable local identity for memory scoping — not an account system, just
-   * the `MemoryScope.userId` every local node/edge is filed under. */
-  memoryUserId: string;
-  /** Dev-only: disable execm's encryption-at-rest so local files are readable
-   * during development. Never set true in a production build. */
-  memoryDevPlaintext: boolean;
+  turnFallbackMs: number;
+  turnPreSpeechMs: number;
 }
-
-export function defaultConfig(): VoxConfig {
-  return {
-    cwd: '.',
-    brain: 'anthropic',
-    brainModel: 'claude-sonnet-4-6',
-    approvalMode: 'assisted',
-    narrator: 'llm',
-    narrationProvider: 'anthropic',
-    narrationModel: null,
-    verbosity: 'standard',
-    stt: 'deepgram',
-    tts: 'cartesia',
-    voice: false,
-    tracePath: 'traces/narratebench.jsonl',
-    whisperModel: 'whisper-1',
-    deepgramModel: 'nova-3',
-    deepgramLanguage: 'en',
-    elevenLabsVoiceId: 'EXAVITQu4vr4xnSDxMaL',
-    elevenLabsModelId: 'eleven_flash_v2_5',
-    cartesiaVoiceId: '47c38ca4-5f35-497b-b1a3-415245fb35e1',
-    cartesiaModelId: 'sonic-3.5',
-    pttKey: 'space',
-    lockMode: false,
-    lockPrerollMs: 500,
-    playbackBargeInSustainMs: 180,
-    playbackBargeInMinRms: 0.03,
-    playbackBargeInMaxEchoCorrelation: 0.65,
-    sileroVadConfidence: 0.7,
-    sileroVadStartMs: 120,
-    sileroVadStopMs: 250,
-    smartTurnSilenceMs: 450,
-    smartTurnFallbackMs: 3000,
-    smartTurnPreSpeechMs: 500,
-    irreversibleAllowlist: ['delete', 'push', 'send', 'deploy', 'payment'],
-    memoryEnabled: false,
-    memoryUserId: 'local-user',
-    memoryDevPlaintext: false,
-  };
-}
-
-// --- persisted config (~/.exec/config.json) --------------------------------
-// Preferences only — provider secrets are owned by the hosted Exec API.
 
 export const CONFIG_DIR = join(homedir(), '.exec');
 export const CONFIG_PATH = join(CONFIG_DIR, 'config.json');
 
 const PERSISTED_KEYS = [
-  'brain',
-  'brainModel',
-  'approvalMode',
-  'narrator',
-  'narrationProvider',
-  'narrationModel',
-  'verbosity',
-  'stt',
-  'tts',
-  'whisperModel',
-  'deepgramModel',
-  'deepgramLanguage',
-  'elevenLabsVoiceId',
-  'elevenLabsModelId',
-  'cartesiaVoiceId',
-  'cartesiaModelId',
-  'pttKey',
-  'lockMode',
-  'lockPrerollMs',
-  'playbackBargeInSustainMs',
-  'playbackBargeInMinRms',
-  'playbackBargeInMaxEchoCorrelation',
+  'memoryEnabled',
+  'memoryDevPlaintext',
+  'voiceHost',
+  'realtimeModel',
+  'realtimeVoice',
+  'turnDetection',
   'sileroVadConfidence',
   'sileroVadStartMs',
   'sileroVadStopMs',
-  'smartTurnSilenceMs',
-  'smartTurnFallbackMs',
-  'smartTurnPreSpeechMs',
-  'memoryEnabled',
-  'memoryUserId',
-  'memoryDevPlaintext',
+  'turnFallbackMs',
+  'turnPreSpeechMs',
 ] as const;
 
-/** Partial prefs persisted on disk (empty if none / unreadable). */
+export function defaultConfig(): VoxConfig {
+  return {
+    cwd: '.',
+    memoryEnabled: false,
+    memoryDevPlaintext: false,
+    voiceHost: 'gpt',
+    realtimeModel: 'gpt-realtime',
+    realtimeVoice: 'ash',
+    turnDetection: 'server_vad',
+    sileroVadConfidence: 0.7,
+    sileroVadStartMs: 120,
+    sileroVadStopMs: 250,
+    turnFallbackMs: 3000,
+    turnPreSpeechMs: 500,
+  };
+}
+
 export function loadPersisted(): Partial<VoxConfig> {
   try {
-    return JSON.parse(readFileSync(CONFIG_PATH, 'utf-8')) as Partial<VoxConfig>;
+    return JSON.parse(readFileSync(CONFIG_PATH, 'utf8')) as Partial<VoxConfig>;
   } catch {
     return {};
   }
 }
 
-/** Defaults ← persisted prefs (env + flags overlay later). */
 export function loadConfig(): VoxConfig {
   return { ...defaultConfig(), ...loadPersisted() };
 }
 
-/** Write the persistable subset (no secrets, no runtime fields). */
-export function saveConfig(cfg: VoxConfig): void {
+export function saveConfig(config: VoxConfig): void {
   mkdirSync(CONFIG_DIR, { recursive: true });
-  const out: Record<string, unknown> = {};
-  for (const k of PERSISTED_KEYS) out[k] = cfg[k];
-  writeFileSync(CONFIG_PATH, JSON.stringify(out, null, 2));
+  const persisted: Record<string, unknown> = {};
+  for (const key of PERSISTED_KEYS) persisted[key] = config[key];
+  writeFileSync(CONFIG_PATH, JSON.stringify(persisted, null, 2));
 }
 
-export function voiceConfig(cfg: VoxConfig): Record<string, string> {
-  return { stt: cfg.stt, tts: cfg.tts };
-}
-
-const DEFAULT_BRAIN_MODEL: Record<BrainKind, string> = {
-  anthropic: 'claude-sonnet-4-6',
-  openai: 'gpt-4o',
-};
-
-/** Resolve the brain model for the selected provider, swapping in a sane
- * default when the configured model belongs to the other provider. */
-export function resolveBrainModel(cfg: VoxConfig): string {
-  const m = cfg.brainModel;
-  if (cfg.brain === 'openai' && /^claude/i.test(m)) return DEFAULT_BRAIN_MODEL.openai;
-  if (cfg.brain === 'anthropic' && /^(gpt|o\d)/i.test(m)) return DEFAULT_BRAIN_MODEL.anthropic;
-  return m;
-}
-
-export function resolvedTracePath(cfg: VoxConfig): string {
-  return join(cfg.cwd, cfg.tracePath);
-}
-
-/** Overlay environment variables (call after loadDotenv). */
-export function applyEnv(cfg: VoxConfig): VoxConfig {
-  const e = process.env;
-  if (e.EXEC_BRAIN) cfg.brain = e.EXEC_BRAIN as BrainKind;
-  if (e.EXEC_BRAIN_MODEL) cfg.brainModel = e.EXEC_BRAIN_MODEL;
-  if (e.EXEC_APPROVAL_MODE) cfg.approvalMode = e.EXEC_APPROVAL_MODE as ApprovalMode;
-  if (e.EXEC_STT) cfg.stt = e.EXEC_STT as STTKind;
-  if (e.EXEC_TTS) cfg.tts = e.EXEC_TTS as TTSKind;
-  if (e.EXEC_NARRATION_PROVIDER)
-    cfg.narrationProvider = e.EXEC_NARRATION_PROVIDER as NarrationProvider;
-  if (e.EXEC_NARRATION_MODEL) cfg.narrationModel = e.EXEC_NARRATION_MODEL;
-  if (e.DEEPGRAM_MODEL) cfg.deepgramModel = e.DEEPGRAM_MODEL;
-  if (e.DEEPGRAM_LANGUAGE) cfg.deepgramLanguage = e.DEEPGRAM_LANGUAGE;
-  if (e.ELEVENLABS_VOICE_ID) cfg.elevenLabsVoiceId = e.ELEVENLABS_VOICE_ID;
-  if (e.ELEVENLABS_MODEL_ID) cfg.elevenLabsModelId = e.ELEVENLABS_MODEL_ID;
-  if (e.CARTESIA_VOICE_ID) cfg.cartesiaVoiceId = e.CARTESIA_VOICE_ID;
-  if (e.CARTESIA_MODEL_ID) cfg.cartesiaModelId = e.CARTESIA_MODEL_ID;
-  if (e.EXEC_LOCK_MODE) cfg.lockMode = e.EXEC_LOCK_MODE === '1' || e.EXEC_LOCK_MODE === 'true';
-  if (e.EXEC_LOCK_PREROLL_MS) cfg.lockPrerollMs = Number(e.EXEC_LOCK_PREROLL_MS);
-  if (e.EXEC_PLAYBACK_BARGE_IN_SUSTAIN_MS)
-    cfg.playbackBargeInSustainMs = Number(e.EXEC_PLAYBACK_BARGE_IN_SUSTAIN_MS);
-  if (e.EXEC_PLAYBACK_BARGE_IN_MIN_RMS)
-    cfg.playbackBargeInMinRms = Number(e.EXEC_PLAYBACK_BARGE_IN_MIN_RMS);
-  if (e.EXEC_PLAYBACK_BARGE_IN_MAX_ECHO_CORRELATION)
-    cfg.playbackBargeInMaxEchoCorrelation = Number(e.EXEC_PLAYBACK_BARGE_IN_MAX_ECHO_CORRELATION);
-  if (e.EXEC_SILERO_VAD_CONFIDENCE) cfg.sileroVadConfidence = Number(e.EXEC_SILERO_VAD_CONFIDENCE);
-  if (e.EXEC_SILERO_VAD_START_MS) cfg.sileroVadStartMs = Number(e.EXEC_SILERO_VAD_START_MS);
-  if (e.EXEC_SILERO_VAD_STOP_MS) cfg.sileroVadStopMs = Number(e.EXEC_SILERO_VAD_STOP_MS);
-  if (e.EXEC_SMART_TURN_SILENCE_MS) cfg.smartTurnSilenceMs = Number(e.EXEC_SMART_TURN_SILENCE_MS);
-  if (e.EXEC_SMART_TURN_FALLBACK_MS) cfg.smartTurnFallbackMs = Number(e.EXEC_SMART_TURN_FALLBACK_MS);
-  if (e.EXEC_SMART_TURN_PRE_SPEECH_MS)
-    cfg.smartTurnPreSpeechMs = Number(e.EXEC_SMART_TURN_PRE_SPEECH_MS);
-  return cfg;
+export function applyEnv(config: VoxConfig): VoxConfig {
+  const next = { ...config };
+  if (process.env.EXEC_REALTIME_MODEL) next.realtimeModel = process.env.EXEC_REALTIME_MODEL;
+  if (process.env.EXEC_REALTIME_VOICE) next.realtimeVoice = process.env.EXEC_REALTIME_VOICE;
+  if (process.env.EXEC_TURN_DETECTION === 'server_vad' || process.env.EXEC_TURN_DETECTION === 'semantic_vad') {
+    next.turnDetection = process.env.EXEC_TURN_DETECTION;
+  }
+  if (process.env.EXEC_SILERO_VAD_CONFIDENCE) next.sileroVadConfidence = Number(process.env.EXEC_SILERO_VAD_CONFIDENCE);
+  if (process.env.EXEC_SILERO_VAD_START_MS) next.sileroVadStartMs = Number(process.env.EXEC_SILERO_VAD_START_MS);
+  if (process.env.EXEC_SILERO_VAD_STOP_MS) next.sileroVadStopMs = Number(process.env.EXEC_SILERO_VAD_STOP_MS);
+  if (process.env.EXEC_TURN_FALLBACK_MS) next.turnFallbackMs = Number(process.env.EXEC_TURN_FALLBACK_MS);
+  if (process.env.EXEC_TURN_PRE_SPEECH_MS) next.turnPreSpeechMs = Number(process.env.EXEC_TURN_PRE_SPEECH_MS);
+  return next;
 }

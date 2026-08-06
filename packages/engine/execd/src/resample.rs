@@ -21,6 +21,64 @@ use rubato::{
     WindowFunction,
 };
 
+/// Stateful 16 kHz to 24 kHz PCM converter for the provider uplink.
+/// Keeping one instance for the life of capture preserves filter phase across
+/// 20 ms frames and avoids the audible seam introduced by per-frame endpoint
+/// interpolation.
+pub struct UplinkResampler {
+    inner: StreamResampler,
+    input: Vec<f32>,
+    output: Vec<f32>,
+    pending: Vec<f32>,
+}
+
+impl UplinkResampler {
+    pub fn new() -> Self {
+        Self {
+            inner: StreamResampler::new(
+                crate::protocol::SAMPLE_RATE,
+                crate::protocol::UPLINK_SAMPLE_RATE,
+            ),
+            input: Vec::with_capacity(320),
+            output: Vec::with_capacity(480),
+            pending: Vec::with_capacity(960),
+        }
+    }
+
+    /// Convert exactly one 20 ms detector frame into one 20 ms provider frame.
+    pub fn process_frame(&mut self, input: &[i16]) -> Option<Vec<u8>> {
+        debug_assert_eq!(input.len(), 320);
+        self.input.clear();
+        i16_to_f32(input, &mut self.input);
+        self.output.clear();
+        self.inner.process(&self.input, &mut self.output);
+        self.pending.extend_from_slice(&self.output);
+        if self.pending.len() < 480 {
+            return None;
+        }
+        let samples_f32: Vec<f32> = self.pending.drain(..480).collect();
+        let mut samples = Vec::with_capacity(samples_f32.len());
+        f32_to_i16(&samples_f32, &mut samples);
+        let mut bytes = Vec::with_capacity(samples.len() * 2);
+        for sample in samples {
+            bytes.extend_from_slice(&sample.to_le_bytes());
+        }
+        Some(bytes)
+    }
+
+    /// Discard filter history at a privacy boundary. Audio captured before a
+    /// mute must never influence the first frame after unmute.
+    pub fn reset(&mut self) {
+        self.inner = StreamResampler::new(
+            crate::protocol::SAMPLE_RATE,
+            crate::protocol::UPLINK_SAMPLE_RATE,
+        );
+        self.input.clear();
+        self.output.clear();
+        self.pending.clear();
+    }
+}
+
 /// Streaming mono resampler with internal buffering. Feed any number of
 /// samples; matching output accumulates into the caller's `Vec`.
 pub struct StreamResampler {
@@ -100,8 +158,7 @@ impl StreamResampler {
 
     /// Flush the pipeline at end-of-stream: pads the tail with silence so the
     /// filter's ~2 ms of internal delay drains out instead of being cut off.
-    /// Only call once, when no more input will ever arrive (e.g. the last
-    /// MP3 packet of an utterance was decoded).
+    /// Only call once, when no more input will ever arrive.
     pub fn finish(&mut self, out: &mut Vec<f32>) {
         if self.inner.is_none() {
             return;
@@ -203,6 +260,32 @@ mod tests {
         let secs = core.len() as f32 / 44_100.0;
         let hz = zero_crossings(core) as f32 / 2.0 / secs;
         assert!((hz - 300.0).abs() < 5.0, "freq {hz}");
+    }
+
+    #[test]
+    fn uplink_resampler_keeps_phase_across_adjacent_frames() {
+        let input: Vec<i16> = (0..640).map(|n| n as i16).collect();
+        let mut together = UplinkResampler::new();
+        assert!(together.process_frame(&input[..320]).is_none());
+        let first = together
+            .process_frame(&input[320..])
+            .expect("the buffered stream emits one exact 20 ms frame");
+
+        let mut continuous = StreamResampler::new(16_000, 24_000);
+        let source: Vec<f32> = input
+            .iter()
+            .map(|sample| *sample as f32 / 32768.0)
+            .collect();
+        let mut expected = Vec::new();
+        continuous.process(&source, &mut expected);
+        let mut expected_i16 = Vec::new();
+        f32_to_i16(&expected, &mut expected_i16);
+        let expected_bytes: Vec<u8> = expected_i16
+            .iter()
+            .flat_map(|sample| sample.to_le_bytes())
+            .collect();
+
+        assert_eq!(first, expected_bytes[..960]);
     }
 
     #[test]

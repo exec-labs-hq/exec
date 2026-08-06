@@ -4,8 +4,8 @@
 //! the WebRTC AEC3 implementation (echo cancellation + noise suppression +
 //! automatic gain control) and a pass-through fallback.
 //! Why: Exec speaks through the speakers while listening on the mic. Without
-//! AEC every TTS word comes right back in the mic frames, the STT
-//! transcribes Exec's own voice, and the assistant talks to itself forever.
+//! AEC every playback word comes right back in the mic frames, the recognizer
+//! hears Exec's own voice, and the assistant talks to itself forever.
 //! Data flow: `duplex.rs feeds each 10 ms of speaker audio to
 //! process_render() and each 10 ms of mic audio through process_capture(),
 //! which rewrites the mic audio with the speaker sound subtracted`.
@@ -115,9 +115,9 @@ mod webrtc {
                 echo_canceller: Some(EchoCanceller::Full {
                     stream_delay_ms: None,
                 }),
-                // Moderate NS keeps fan hum out of STT without robotizing speech.
+                // Moderate NS keeps fan hum out of captured speech without robotizing it.
                 noise_suppression: Some(NoiseSuppression::default()),
-                // AGC2 adaptive digital: normalizes quiet talkers so STT
+                // AGC2 adaptive digital: normalizes quiet talkers so realtime input
                 // sees stable levels. Applied after AEC+NS, with a −50 dBFS
                 // noise ceiling so it never pumps up echo residue.
                 gain_controller: Some(GainController::GainController2(GainController2 {

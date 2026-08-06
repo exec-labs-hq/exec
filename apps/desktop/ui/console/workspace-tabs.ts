@@ -6,6 +6,9 @@ export interface ChatWorkspaceTab {
   title: string;
   sessionId: string | null;
   threadId: string | null;
+  /** Every coding chat is a native Harness Host conversation. */
+  harnessId: string | null;
+  selectedModelId: string | null;
 }
 
 export interface EditWorkspaceTab {
@@ -81,7 +84,15 @@ function createId(prefix: 'chat' | 'edit' | 'diff' | 'terminal'): string {
 
 export function createUntitledChat(threadId: string | null = null): ChatWorkspaceTab {
   const id = createId('chat');
-  return { id, kind: 'chat', title: 'Untitled', sessionId: id, threadId };
+  return {
+    id,
+    kind: 'chat',
+    title: 'Untitled',
+    sessionId: null,
+    threadId,
+    harnessId: null,
+    selectedModelId: null,
+  };
 }
 
 export function initialWorkspaceTabs(): WorkspaceTabsState {
@@ -99,22 +110,46 @@ export function addChatTab(state: WorkspaceTabsState, threadId: string | null = 
   return { tabs: [...state.tabs, tab], activeId: tab.id };
 }
 
+/** Start a deliberately fresh harness conversation without carrying over the
+ * old native session or transcript. The selected harness and model are kept so
+ * recovery needs no repeated picker interaction. */
+export function addHarnessDraftChat(
+  state: WorkspaceTabsState,
+  input: { threadId: string; harnessId: string; selectedModelId: string | null },
+): WorkspaceTabsState {
+  const tab: ChatWorkspaceTab = {
+    ...createUntitledChat(input.threadId),
+    harnessId: input.harnessId,
+    selectedModelId: input.selectedModelId,
+  };
+  return { tabs: [...state.tabs, tab], activeId: tab.id };
+}
+
 export function openStoredChatTab(
   state: WorkspaceTabsState,
-  conversation: { id: string; threadId: string; title: string },
+  conversation: {
+    id: string;
+    threadId: string;
+    title: string;
+    harnessId: string;
+    selectedModelId: string | null;
+  },
+  options: { activate?: boolean } = {},
 ): WorkspaceTabsState {
   const existing = state.tabs.find(
     (tab) => tab.kind === 'chat' && tab.sessionId === conversation.id,
   );
-  if (existing) return activateTab(state, existing.id);
+  if (existing) return options.activate === false ? state : activateTab(state, existing.id);
   const tab: ChatWorkspaceTab = {
     id: conversation.id,
     kind: 'chat',
     title: conversation.title,
     sessionId: conversation.id,
     threadId: conversation.threadId,
+    harnessId: conversation.harnessId,
+    selectedModelId: conversation.selectedModelId,
   };
-  return { tabs: [...state.tabs, tab], activeId: tab.id };
+  return { tabs: [...state.tabs, tab], activeId: options.activate === false ? state.activeId : tab.id };
 }
 
 /** Open (or focus) a terminal instance as an untitled center panel. */
@@ -229,6 +264,25 @@ export function bindChatSession(
     if (tab.id !== tabId || tab.kind !== 'chat' || tab.sessionId === sessionId) return tab;
     changed = true;
     return { ...tab, sessionId };
+  });
+  return changed ? { ...state, tabs } : state;
+}
+
+export function bindHarnessChat(
+  state: WorkspaceTabsState,
+  tabId: string,
+  session: { id: string; harnessId: string; modelId: string | null },
+): WorkspaceTabsState {
+  let changed = false;
+  const tabs = state.tabs.map((tab) => {
+    if (tab.id !== tabId || tab.kind !== 'chat') return tab;
+    changed = true;
+    return {
+      ...tab,
+      sessionId: session.id,
+      harnessId: session.harnessId,
+      selectedModelId: session.modelId,
+    };
   });
   return changed ? { ...state, tabs } : state;
 }

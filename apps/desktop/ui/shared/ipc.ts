@@ -2,7 +2,7 @@
  * Typed helpers over the Tauri bridge — the only place windows touch @tauri-apps/api.
  * Why: keeps `any` out of the protocol seam; every listener and command call is
  * checked against events.ts, so contract drift fails at compile time.
- * How it fits: React components/roots (ui/{overlay,console,toast,onboarding}/*.tsx)
+ * How it fits: React components/roots (ui/{overlay,console,auth}/*.tsx)
  * → the ui/shared/react hooks (useCoreEvent/useAppState/usePerms) → these
  * wrappers → tauri invoke/listen → Rust core. Only the hooks layer calls
  * `on()`; components call the command wrappers directly.
@@ -10,8 +10,15 @@
 import { invoke } from '@tauri-apps/api/core';
 import { emit, listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { openUrl } from '@tauri-apps/plugin-opener';
 import { devLastState, devOn } from './dev-bus.js';
 import type { ChangeEntry, FileChunk, FileContents, FileMetadata, FileNode, FileSearchPage, Repository, Thread, Workspace } from '../console/workspace-model.js';
+import type {
+  AcknowledgedResult,
+  HarnessEventEnvelope,
+  HarnessInventoryItem,
+  SessionReadyResult,
+} from '../../../../packages/core/src/harness-host/protocol.js';
 import type { OperationSnapshot } from './operations.js';
 import {
   gitFileAtBaseArgs,
@@ -22,7 +29,6 @@ import {
 import { callFinite, FINITE_COMMAND_TIMEOUT_MS } from './finite-call.js';
 import {
   EVENTS,
-  type AuthView,
   type PublicUser,
   type ErrorPayload,
   type ServiceHealthPayload,
@@ -31,29 +37,50 @@ import {
   type StateChangedPayload,
 } from './events.js';
 
-export interface ConversationSummary {
+export interface HarnessLedgerItem {
+  id: string;
+  sequence: number;
+  source: 'user' | 'harness' | 'host';
+  kind: string;
+  turnId: string | null;
+  parentItemId: string | null;
+  textContent: string | null;
+  payloadJson: string | null;
+  contentSha256: string | null;
+  createdAt: number;
+}
+
+export interface HarnessConversationBinding {
   id: string;
   threadId: string;
   title: string;
+  harnessId: string;
+  nativeSessionId: string | null;
+  selectedModelId: string | null;
+  adapterVersion: string | null;
+  state: string;
+  lastSequence: number;
   createdAt: number;
   updatedAt: number;
 }
 
-export interface StoredMessage {
-  id: string;
-  turnId: number | null;
-  seq: number;
-  role: 'user' | 'assistant' | 'system';
-  content: string;
-  createdAt: number;
+export interface HarnessConversationSnapshot {
+  binding: HarnessConversationBinding;
+  items: HarnessLedgerItem[];
 }
 
-export interface ConversationHistory {
-  conversation: ConversationSummary;
-  messages: StoredMessage[];
-  toolCalls: Array<Record<string, unknown>>;
-  toolResults: Array<Record<string, unknown>>;
-  events: Array<Record<string, unknown>>;
+/** The vendor-native inventory returned by the Rust-owned Harness Host. */
+export interface HarnessInventory {
+  op: 'inventory.refresh';
+  items: HarnessInventoryItem[];
+}
+
+/** One repository's explicit local data-sharing state. */
+export interface RepositorySharingStatus {
+  repositoryId: string;
+  mode: 'local_only' | 'share_for_improvement';
+  policyId: string | null;
+  effectiveAt: number | null;
 }
 
 // --- UI-only dev mode ---------------------------------------------------------
@@ -131,43 +158,49 @@ export function on<E extends keyof EventPayloadMap>(
 export const emitConsoleReady = (): Promise<void> =>
   MOCK ? mockCmd('emitConsoleReady') : emit(EVENTS.consoleReady, {});
 
-// --- native authentication ----------------------------------------------------
+// --- Clerk to native authentication bridge -----------------------------------
 
-const MOCK_ME: PublicUser = {
-  id: '00000000-0000-0000-0000-000000000000',
-  email: 'abdul@tunehq.ai',
-  email_verified: true,
-  display_name: 'A Maajith',
-  given_name: 'A',
-  family_name: 'Maajith',
-  avatar_url: '',
-  locale: 'en-US',
+export const syncClerkSession = ({ token, expiresAt, user }: {
+  token: string;
+  expiresAt: number;
+  user: PublicUser;
+}): Promise<void> => MOCK
+  ? Promise.resolve()
+  : invokeFinite('sync_clerk_session', { token, expires_at: expiresAt, user });
+
+export const clearClerkSession = (): Promise<void> => MOCK
+  ? Promise.resolve()
+  : invokeFinite('clear_clerk_session');
+
+export const clerkOAuthCallbackUrl = (): Promise<string> => MOCK
+  ? Promise.resolve('exec://auth/callback')
+  : invokeFinite('clerk_oauth_callback_url');
+
+export const takeClerkOAuthCallback = (): Promise<string | null> => MOCK
+  ? Promise.resolve(null)
+  : invokeFinite('take_clerk_oauth_callback');
+
+let mockClerkClientToken: string | null = null;
+
+export const getClerkClientToken = (key: string): Promise<string | null> => MOCK
+  ? Promise.resolve(mockClerkClientToken)
+  : invokeFinite('get_clerk_client_token', { key });
+
+export const saveClerkClientToken = (key: string, value: string): Promise<void> => {
+  if (MOCK) {
+    mockClerkClientToken = value;
+    return Promise.resolve();
+  }
+  return invokeFinite('save_clerk_client_token', { key, value });
 };
-const MOCK_AUTH: AuthView = {
-  phase: 'signed_in',
-  reason: 'none',
-  user: MOCK_ME,
-  message: null,
+
+export const clearClerkClientToken = (key: string): Promise<void> => {
+  if (MOCK) {
+    mockClerkClientToken = null;
+    return Promise.resolve();
+  }
+  return invokeFinite('clear_clerk_client_token', { key });
 };
-export const getAuthState = (): Promise<AuthView> =>
-  MOCK ? Promise.resolve(MOCK_AUTH) : invokeFinite<AuthView>('get_auth_state');
-/** A user-selected retry of OS credential access. This intentionally has no
- * watchdog because macOS may wait for the user to enter their Keychain password
- * and choose Allow or Deny. The command returns the authoritative safe view. */
-export const retryKeychainAccess = (): Promise<AuthView> =>
-  MOCK ? Promise.resolve(MOCK_AUTH) : invoke<AuthView>('retry_keychain_access');
-/** Interactive OAuth: deliberately NOT watchdogged — it waits on a human in a
- *  browser. The auth state machine owns its own expiry. */
-export const startGoogleAuth = (): Promise<void> =>
-  MOCK ? mockCmd('start_google_auth') : invoke('start_google_auth');
-export const logoutAuth = (): Promise<void> =>
-  MOCK ? mockCmd('logout') : invokeFinite('logout');
-/** Fetch the authoritative profile from the API (GET /v1/me). Also refreshes
- *  the cached user so a subsequent auth:changed carries the same data. */
-export const fetchMe = (): Promise<PublicUser> =>
-  MOCK ? Promise.resolve(MOCK_ME) : invokeFinite<PublicUser>('fetch_me');
-export const onAuthChanged = (handler: (view: AuthView) => void): Promise<UnlistenFn> =>
-  on(EVENTS.authChanged, handler);
 
 export const getServiceHealth = (): Promise<ServiceHealthPayload[]> =>
   MOCK ? Promise.resolve([
@@ -218,17 +251,167 @@ export const getRepositoryDefaults = (): Promise<RepositoryDefaults> =>
     ? Promise.resolve({ repositoriesRoot: '/mock/exec/repositories' })
     : invokeFinite<RepositoryDefaults>('get_repository_defaults');
 
-export const listConversations = (threadId: string): Promise<ConversationSummary[]> =>
-  MOCK ? Promise.resolve([]) : invokeFinite('list_conversations', { thread_id: threadId });
+/** List durable Harness Host conversations for one worktree. */
+export const listHarnessConversations = (threadId: string): Promise<HarnessConversationBinding[]> =>
+  MOCK
+    ? Promise.resolve([])
+    : invokeFinite<{ conversations: HarnessConversationBinding[] }>('harness_thread_conversations', { thread_id: threadId })
+        .then(({ conversations }) => conversations);
 
-export const loadConversation = (conversationId: string): Promise<ConversationHistory | null> =>
-  MOCK ? Promise.resolve(null) : invokeFinite('load_conversation', { conversation_id: conversationId });
+/** Read the exact conversation selected by a worktree's durable restore
+ * pointer. The timeline is local history and may render before the native
+ * harness is asked to reconnect. */
+export const restoreHarnessConversation = (threadId: string): Promise<HarnessConversationSnapshot | null> =>
+  MOCK
+    ? Promise.resolve(null)
+    : invokeFinite<{ conversation: HarnessConversationSnapshot | null }>('harness_thread_restore', { thread_id: threadId })
+        .then(({ conversation }) => conversation);
+
+/** Refresh all installed coding harnesses without exposing process details to React. */
+export const getHarnessInventory = (harnessId?: string): Promise<HarnessInventory> =>
+  MOCK
+    ? Promise.resolve({ op: 'inventory.refresh', items: [] })
+    : invokeFinite<HarnessInventory>('harness_inventory', harnessId ? { harness_id: harnessId } : undefined);
+
+/** Persist a validated executable override, restart the managed host, and return fresh inventory. */
+export const setHarnessExecutablePath = (
+  harnessId: string,
+  targetId: string,
+  executablePath?: string | null,
+): Promise<HarnessInventory> =>
+  MOCK
+    ? Promise.resolve({ op: 'inventory.refresh', items: [] })
+    : invokeFinite<HarnessInventory>('harness_set_executable_path', {
+      harness_id: harnessId,
+      target_id: targetId,
+      executable_path: executablePath ?? null,
+    });
+
+/** Open an adapter-declared local configuration file, never a renderer path. */
+export const openHarnessConfiguration = (harnessId: string, targetId: string): Promise<void> =>
+  MOCK
+    ? mockCmd('harness_open_configuration', { harnessId, targetId })
+    : invokeFinite('harness_open_configuration', { harness_id: harnessId, target_id: targetId });
+
+/** Store a harness-specific API key in the OS keychain and return fresh inventory. */
+export const setHarnessApiKey = (
+  harnessId: string,
+  targetId: string,
+  apiKey?: string | null,
+): Promise<HarnessInventory> =>
+  MOCK
+    ? Promise.resolve({ op: 'inventory.refresh', items: [] })
+    : invokeFinite<HarnessInventory>('harness_set_api_key', {
+      harness_id: harnessId,
+      target_id: targetId,
+      api_key: apiKey ?? null,
+    });
+
+/** Start a vendor-owned sign-in flow for the selected harness. */
+export const startHarnessSignIn = (harnessId: string, targetId: string): Promise<void> =>
+  MOCK
+    ? mockCmd('harness_start_sign_in', { harnessId, targetId })
+    : invoke('harness_start_sign_in', { harness_id: harnessId, target_id: targetId });
+
+/** Read repository-scoped collection states. No status implies no sharing. */
+export const getRepositorySharingStatuses = (): Promise<RepositorySharingStatus[]> =>
+  MOCK
+    ? Promise.resolve([])
+    : invokeFinite<RepositorySharingStatus[]>('collection_repository_sharing_statuses');
+
+/** Explicitly opt one repository into future eligible collection. */
+export const enableRepositorySharing = (repositoryId: string): Promise<RepositorySharingStatus> =>
+  MOCK
+    ? Promise.resolve({ repositoryId, mode: 'share_for_improvement', policyId: 'preview', effectiveAt: Date.now() })
+    : invokeFinite<RepositorySharingStatus>('collection_enable_repository_sharing', { repository_id: repositoryId });
+
+/** Stop new records from entering the repository's collection outbox. */
+export const disableRepositorySharing = (repositoryId: string): Promise<boolean> =>
+  MOCK
+    ? Promise.resolve(true)
+    : invokeFinite<boolean>('collection_disable_repository_sharing', { repository_id: repositoryId });
+
+/** Subscribe to validated native harness events for the active conversation. */
+export const onHarnessEvent = (handler: (event: HarnessEventEnvelope) => void): Promise<UnlistenFn> =>
+  MOCK ? Promise.resolve(() => {}) : listen<HarnessEventEnvelope>('harness:event', (event) => handler(event.payload));
+
+/** Reload one conversation after the native event stream reported a gap. */
+export const onHarnessResynchronise = (handler: (conversationId: string) => void): Promise<UnlistenFn> =>
+  MOCK ? Promise.resolve(() => {}) : listen<string>('harness:resynchronise', (event) => handler(event.payload));
+
+export const createHarnessSession = (
+  threadId: string,
+  harnessId: string,
+  modelId?: string | null,
+): Promise<SessionReadyResult> =>
+  MOCK
+    ? Promise.reject(new Error('Coding agents are unavailable in the browser preview.'))
+    : invokeFinite('harness_session_create', { thread_id: threadId, harness_id: harnessId, model_id: modelId ?? null });
+
+export const resumeHarnessSession = (conversationId: string): Promise<SessionReadyResult> =>
+  MOCK
+    ? Promise.reject(new Error('Coding agents are unavailable in the browser preview.'))
+    : invokeFinite('harness_session_resume', { conversation_id: conversationId });
+
+export const sendHarnessText = (conversationId: string, text: string): Promise<AcknowledgedResult> =>
+  MOCK
+    ? Promise.reject(new Error('Coding agents are unavailable in the browser preview.'))
+    : invokeFinite('harness_session_send', { conversation_id: conversationId, text });
+
+/** Cooperatively stop the active native turn without closing its chat. */
+export const interruptHarnessSession = (conversationId: string): Promise<AcknowledgedResult> =>
+  MOCK
+    ? Promise.reject(new Error('Coding agents are unavailable in the browser preview.'))
+    : invokeFinite('harness_session_interrupt', { conversation_id: conversationId });
+
+/** Close a native chat and release its adapter-side resources. */
+export const closeHarnessSession = (conversationId: string): Promise<AcknowledgedResult> =>
+  MOCK
+    ? Promise.resolve({ op: 'acknowledged' })
+    : invokeFinite('harness_session_close', { conversation_id: conversationId });
+
+export const invokeHarnessCommand = (
+  conversationId: string,
+  commandId: string,
+  commandSlash: string,
+  argumentText?: string | null,
+): Promise<AcknowledgedResult> =>
+  MOCK
+    ? Promise.reject(new Error('Coding agents are unavailable in the browser preview.'))
+    : invokeFinite('harness_session_invoke_command', {
+      conversation_id: conversationId,
+      command_id: commandId,
+      command_slash: commandSlash,
+      argument_text: argumentText ?? null,
+    });
+
+/** Reply to a pending native approval or question for one owned conversation. */
+export const respondToHarnessRequest = (
+  conversationId: string,
+  nativeRequestId: string,
+  response: Record<string, unknown>,
+): Promise<AcknowledgedResult> =>
+  MOCK
+    ? Promise.reject(new Error('Coding agents are unavailable in the browser preview.'))
+    : invokeFinite('harness_session_respond', {
+      conversation_id: conversationId,
+      native_request_id: nativeRequestId,
+      response,
+    });
+
+export const getHarnessConversationSnapshot = (
+  conversationId: string,
+  afterSequence?: number,
+): Promise<HarnessConversationSnapshot> =>
+  MOCK
+    ? Promise.reject(new Error('Coding agents are unavailable in the browser preview.'))
+    : invokeFinite('harness_conversation_snapshot', {
+      conversation_id: conversationId,
+      ...(afterSequence === undefined ? {} : { after_sequence: afterSequence }),
+    });
 
 export const deleteRepository = (repositoryId: string): Promise<void> =>
   MOCK ? Promise.resolve() : invokeFinite('delete_repository', { repository_id: repositoryId });
-
-export const deleteConversation = (conversationId: string): Promise<void> =>
-  MOCK ? Promise.resolve() : invokeFinite('delete_conversation', { conversation_id: conversationId });
 
 export const pickFolder = (title?: string): Promise<string | null> =>
   // Interactive native dialog: no wall-clock deadline, because the user may take
@@ -450,39 +633,31 @@ export const getGitFileAtBase = (
 // snake_case, so every Rust handler must declare
 // #[tauri::command(rename_all = "snake_case")] (tauri v2 defaults to camelCase).
 // Long-running results come back as events. The immediate return only confirms
-// whether the bounded host→sidecar transport accepted the command.
-export type SidecarAcceptance = 'accepted' | 'coalesced' | 'rejected';
+// whether the bounded Voice Input Host transport accepted the command.
+export type VoiceInputAcceptance = 'accepted' | 'coalesced' | 'rejected';
 
-const invokeSidecar = async (command: string, args?: Record<string, unknown>): Promise<void> => {
+const invokeVoiceInput = async (command: string, args?: Record<string, unknown>): Promise<void> => {
   if (MOCK) return mockCmd(command, args);
-  const acceptance = await invokeFinite<SidecarAcceptance>(command, args);
+  const acceptance = await invokeFinite<VoiceInputAcceptance>(command, args);
   if (acceptance === 'rejected') {
     throw new Error('Exec couldn’t complete that action. Try again.');
   }
 };
 
 /** Start a session; `mode` is the summon gesture the hotkey layer resolved. */
-export const wake = (mode: Mode): Promise<void> => invokeSidecar('wake', { mode });
+export const wake = (mode: Mode): Promise<void> => invokeVoiceInput('wake', { mode });
 
 /** Mode 1 second tap: commit the captured utterance and let the agent run. */
-export const send = (): Promise<void> => invokeSidecar('send');
+export const send = (): Promise<void> => invokeVoiceInput('send');
 
-/** Abort whatever is in flight (STT, LLM, TTS) and return to idle. */
-export const cancel = (): Promise<void> => invokeSidecar('cancel');
+/** Abort the active turn and return to idle. */
+export const cancel = (): Promise<void> => invokeVoiceInput('cancel');
 
 /** Upgrade the current session to Mode 2 (locked, full-duplex). */
-export const lockHandsfree = (): Promise<void> => invokeSidecar('lock_handsfree');
+export const lockHandsfree = (): Promise<void> => invokeVoiceInput('lock_handsfree');
 
-/** Finish the session and hide the overlay; transcript goes to the store. */
-export const endSession = (): Promise<void> => invokeSidecar('end_session');
-
-/** Detach the running task from the overlay; a toast reports when it finishes. */
-export const backgroundCurrent = (): Promise<void> =>
-  MOCK ? mockCmd('background_current') : invokeFinite('background_current');
-
-/** Answer a HITL gate. `id` must echo the `agent:approval_needed` event's id. */
-export const approve = (id: string, allow: boolean): Promise<void> =>
-  invokeSidecar('approve', { id, allow });
+/** Finish the session and hide the overlay. */
+export const endSession = (): Promise<void> => invokeVoiceInput('end_session');
 
 /** Silence wake/summon for `mins` minutes (meetings, screen shares). */
 export const snooze = (mins: number): Promise<void> =>
@@ -508,30 +683,22 @@ export const expandSession = (sessionId: string): Promise<void> =>
 export const collapseToPill = (): Promise<void> =>
   MOCK ? mockCmd('collapse_to_pill') : invokeFinite('collapse_to_pill');
 
-export const openCoreSession = (
-  sessionId: string,
-  cwd: string,
-  title?: string,
-): Promise<void> => invokeSidecar('open_core_session', { session_id: sessionId, cwd, title });
+/** Bind voice capture to an already-created Harness Host conversation. */
+export const bindVoiceConversation = (conversationId: string): Promise<void> =>
+  invokeVoiceInput('bind_voice_conversation', { conversation_id: conversationId });
 
-export const focusCoreSession = (sessionId: string): Promise<void> =>
-  invokeSidecar('focus_core_session', { session_id: sessionId });
+export const unbindVoiceConversation = (conversationId: string): Promise<void> =>
+  invokeVoiceInput('unbind_voice_conversation', { conversation_id: conversationId });
 
-export const closeCoreSession = (sessionId: string): Promise<void> =>
-  invokeSidecar('close_core_session', { session_id: sessionId });
+/** Release microphone capture without affecting the Harness Host session. */
+export const releaseVoiceInput = (): Promise<void> => invokeVoiceInput('release_voice_input');
 
-/** Discard active capture and silence TTS without cancelling an agent turn. */
-export const releaseCoreVoice = (): Promise<void> => invokeSidecar('release_core_voice');
+/** Toggle the execd-owned microphone privacy gate. */
+export const setVoiceMuted = (muted: boolean): Promise<void> =>
+  invokeVoiceInput('set_voice_muted', { muted });
 
-/** Type into a chat-tab session from the Exec Console. */
-export const sendText = (sessionId: string, text: string): Promise<void> =>
-  invokeSidecar('send_text', { session_id: sessionId, text });
-
-export type ModelProfile = 'fast' | 'balanced' | 'powerful';
-
-/** Switch the brain model within the configured provider for future turns. */
-export const setModelProfile = (profile: ModelProfile): Promise<void> =>
-  invokeSidecar('set_model_profile', { profile });
+/** Retry the current voice connection while preserving the active conversation. */
+export const retryVoice = (): Promise<void> => invokeVoiceInput('retry_voice');
 
 /**
  * Ask core to resize the overlay window for a visual state. The view requests
@@ -540,10 +707,6 @@ export const setModelProfile = (profile: ModelProfile): Promise<void> =>
  */
 export const resizeFor = (state: string): Promise<void> =>
   MOCK ? mockCmd('resize_for', { state }) : invokeFinite('resize_for', { state });
-
-/** Persist that first-run onboarding actually finished. */
-export const completeOnboarding = (): Promise<void> =>
-  MOCK ? mockCmd('complete_onboarding') : invokeFinite('complete_onboarding');
 
 /**
  * Open System Settings on the Privacy pane for one macOS grant so the user
@@ -555,12 +718,11 @@ export const openPermission = (perm: 'mic' | 'accessibility' | 'screen'): Promis
   // Interactive native permission prompt: user-paced, so intentionally unbounded.
   MOCK ? mockCmd('open_permission', { perm }) : invoke('open_permission', { perm });
 
-/** Open an http(s) URL in the system browser. Used for OAuth provider pages so
- * login never happens inside the Tauri onboarding webview. */
+/** Open a trusted http(s) URL in the system browser. */
 export const openExternalUrl = (url: string): Promise<void> =>
   MOCK
-    ? (window.open(url, '_blank', 'noopener,noreferrer'), mockCmd('open_external_url', { url }))
-    : invokeFinite('open_external_url', { url });
+    ? (window.open(url, '_blank', 'noopener,noreferrer'), mockCmd('openUrl', { url }))
+    : openUrl(url);
 
 // --- initial-state pull (core → window, once on mount) --------------------------
 
@@ -570,28 +732,20 @@ export interface InitialState {
   state: StateChangedPayload | null;
   /** Sticky error to paint (boot failure / fatal), or null. */
   error: ErrorPayload | null;
+  /** Latest engine-boundary microphone privacy state. */
+  muted: boolean;
 }
 
 /**
  * Pull the current state on mount. Tauri never replays events, and a fast
- * sidecar-boot FAILURE fires its `error` + `state:changed` within milliseconds
+ * Voice Input Host boot failure fires its `error` + `state:changed` within milliseconds
  * — before a window's listeners register. Every window calls this once so a
  * missed broadcast (notably the boot-error face) is still painted.
  */
 export const getState = (): Promise<InitialState> =>
-  MOCK ? Promise.resolve({ state: devLastState(), error: null }) : invokeFinite('get_state');
+  MOCK ? Promise.resolve({ state: devLastState(), error: null, muted: false }) : invokeFinite('get_state');
 
 // --- window self-management -----------------------------------------------------
-
-/**
- * Hide the window this code runs in. Used by onboarding's "Finish setup":
- * the core only hides the wizard on its native ✕ (main.rs CloseRequested),
- * so a flow that ends INSIDE the page must dismiss its own window or it
- * stays open behind the console. Allowed by capabilities/default.json
- * (core:window:allow-hide).
- */
-export const hideCurrentWindow = (): Promise<void> =>
-  MOCK ? mockCmd('hideCurrentWindow') : getCurrentWindow().hide();
 
 /**
  * Whether this window is in native fullscreen. Used by the top chrome to drop
@@ -665,34 +819,34 @@ export const onPtyExit = (
 
 /** Ask execm to search memory. Results arrive as a `memory:result` event. */
 export const memorySearch = (query: string, kind?: string): Promise<void> =>
-  invokeSidecar('memory_search', { query, kind });
+  invokeVoiceInput('memory_search', { query, kind });
 
 export const memoryGet = (id: string): Promise<void> =>
-  invokeSidecar('memory_get', { id });
+  invokeVoiceInput('memory_get', { id });
 
 export const memoryList = (
   filters?: Record<string, unknown>,
   limit?: number,
   cursor?: string,
-): Promise<void> => invokeSidecar('memory_list', { filters, limit, cursor });
+): Promise<void> => invokeVoiceInput('memory_list', { filters, limit, cursor });
 
 export const memoryCreate = (
   node: Record<string, unknown>,
   edges?: Record<string, unknown>[],
-): Promise<void> => invokeSidecar('memory_create', { node, edges });
+): Promise<void> => invokeVoiceInput('memory_create', { node, edges });
 
 export const memoryUpdate = (id: string, patch: Record<string, unknown>): Promise<void> =>
-  invokeSidecar('memory_update', { id, patch });
+  invokeVoiceInput('memory_update', { id, patch });
 
 export const memoryDelete = (id: string): Promise<void> =>
-  invokeSidecar('memory_delete', { id });
+  invokeVoiceInput('memory_delete', { id });
 
 export const memoryPin = (id: string, pinned: boolean): Promise<void> =>
-  invokeSidecar('memory_pin', { id, pinned });
+  invokeVoiceInput('memory_pin', { id, pinned });
 
 /** Forget one memory node by id. A `memory:changed` event follows on success. */
 export const memoryForget = (id: string): Promise<void> =>
-  invokeSidecar('memory_forget', { id });
+  invokeVoiceInput('memory_forget', { id });
 
 /** Request execm resource stats. Results arrive as a `memory:stats` event. */
-export const memoryGetStats = (): Promise<void> => invokeSidecar('memory_get_stats');
+export const memoryGetStats = (): Promise<void> => invokeVoiceInput('memory_get_stats');

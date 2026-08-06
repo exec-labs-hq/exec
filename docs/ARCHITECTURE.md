@@ -1,133 +1,90 @@
 # Exec repository architecture
 
-Exec is a **monorepo of three packages** plus shared docs. This file is the map:
-what each directory is, how the packages find each other, and why some things
-live where they do — including the recurring *"why is there a `node_modules`
-inside a package?"* question.
+Exec is a desktop workspace that hosts external coding harnesses.
+It deliberately does not contain a second coding-agent loop.
 
-> Migrated to this layout on 2026-07-05 from a flat layout where the repo root
-> doubled as the TS core package (which is what made the old root confusing).
+## Runtime ownership
 
-## The tree
-
-```
-exec/
-├── packages/
-│   ├── core/          # "exec-core" — the TypeScript brain (headless) + Ink CLI
-│   │   ├── src/           kernel (agent loop), core (session/epoch spine),
-│   │   │                  audio (execd client), voice (stt/tts/dialogue),
-│   │   │                  protocol (the two seams), cli (Ink), sidecar, …
-│   │   ├── test/          node:test suites
-│   │   ├── scripts/       provision-models, deepgram-smoke
-│   │   ├── package.json   name: "exec-core"  ← the package the desktop app spawns
-│   │   └── node_modules/  ← its deps (see "Why node_modules lives here")
-│   └── engine/        # "execd" — the Rust audio engine (one binary)
-│       ├── Cargo.toml     workspace manifest
-│       └── execd/          the crate: duplex audio, AEC, VAD, turn detection
-│           └── tests/fixtures/   golden .wav test data (engine-owned)
-├── apps/
-│   └── desktop/       # the Tauri v2 desktop app (React UI + thin Rust shell)
-│       ├── ui/            React windows: overlay (pill), hub, toast, onboarding
-│       ├── src-tauri/     Rust shell: tray, hotkeys, windows, sidecar bridge
-│       ├── package.json   name: "app-native"  ← the desktop package
-│       └── node_modules/  ← its own deps (Tauri + React)
-├── docs/              # PLAN.md, ARCHITECTURE.md (this file), business-pitch, guide
-├── Makefile           # root command surface (make dev / make design / make ui)
-├── .env.example       # development env template; copy to .env locally
-├── .gitignore
-├── README.md
-└── CLAUDE.md          # coding conventions (read by tooling; stays at root)
+```text
+React windows
+  │  typed commands and events
+  ▼
+Rust desktop host
+  ├─ SQLite ledger, keychain, worktree validation, process supervision
+  ├─ Harness Host bridge ── TypeScript Harness Host ── coding-harness packs
+  └─ Voice Input bridge ── TypeScript Voice Input Host ── execd and realtime voice
 ```
 
-## The three packages
+The Rust desktop host is the trust boundary.
+It owns local persistence, executable paths, secrets, and child process trees.
+The TypeScript hosts never receive Tauri authority and never open SQLite directly.
 
-| Package | Path | Language | What it is |
-|---|---|---|---|
-| **exec-core** (core) | `packages/core` | TypeScript | The brain: agent loop, session/epoch spine, STT/TTS/dialogue, and the Ink terminal CLI. Runs headless; every UI is a disposable view onto it. |
-| **execd** (engine) | `packages/engine` | Rust | One binary owning mechanism + perception: full-duplex audio, WebRTC echo cancellation, Silero VAD, Smart Turn v3. |
-| **desktop** | `apps/desktop` | TS + Rust | Tauri app. The Rust shell (tray / hotkeys / windows) is thin; the brain is the core, spawned as a sidecar child process. |
+Harness Host owns vendor protocol integration.
+Each pack may expose its own models, slash commands, settings targets, native approval flow, and event stream.
+The host normalizes reliable transport and durable event data without flattening vendor semantics.
 
-Convention: `packages/` holds libraries and engines; `apps/` holds shippable
-end-user apps. The terminal CLI ships *inside* exec-core (`packages/core/src/cli`),
-so it is not a separate `apps/` entry.
+Voice Input Host owns microphone capture, audio playback coordination, realtime transport, final transcription, and local-memory calls.
+It has no coding-session, tool, model-selection, slash-command, or approval API.
+The desktop console delivers a final transcript to the selected Harness Host conversation.
 
-## How the packages find each other (the path contract)
+## Repository map
 
-There is **no npm dependency between them** — they wire up by process spawning
-and file paths at a fixed relative layout. If you move a package, update these:
+```text
+packages/
+  core/        TypeScript Harness Host and Voice Input Host
+  engine/      execd Rust audio engine
+  memory/      execm Rust local-memory engine
+apps/
+  desktop/     React windows, Tauri shell, host bridges, SQLite ledger
+services/
+  api/         authentication and hosted services
+planning/      local feature specs, technical PRDs, design PRDs, and Kanban
+```
 
-1. **desktop → core (spawn the brain).**
-   `apps/desktop/src-tauri/src/sidecar/bridge.rs` finds the core by walking up
-   from the executable/cwd, checking each ancestor **and its `packages/core`
-   subdir** for a `package.json` named `"exec-core"`. It then runs
-   `<core>/node_modules/.bin/tsx src/sidecar/main.ts` with cwd `<core>`.
-   Override with the `EXEC_TS_ROOT` env var.
-2. **core → engine (find execd).**
-   `packages/core/src/audio/engineClient.ts` resolves the binary relative to
-   itself: from `packages/core`, the sibling engine is at
-   `../engine/target/{release,debug}/execd`. Override with `EXEC_ENGINE_PATH`.
-3. **desktop → engine.** `bridge.rs` sets `EXEC_ENGINE_PATH` for the core it
-   spawns, pointing at `<core>/../engine/target/release/execd`.
-4. **core scripts → engine.** `packages/core/package.json`'s `engine:build` /
-   `engine:test` pass `--manifest-path ../engine/Cargo.toml`.
-5. **desktop Makefile → core.** `VOX := …/packages/core` (two up, then in).
+Each JavaScript package owns its own `node_modules` directory because the repository root is intentionally not an npm workspace package.
+Run `make install` from the root to install both JavaScript dependency trees.
 
-## Why `node_modules` lives inside each package
+## Durable conversation data
 
-Every JS package owns its dependencies, and npm installs them next to the
-`package.json` that declares them. There are two JS packages here —
-`packages/core` (Anthropic / OpenAI / ElevenLabs / ink SDKs) and `apps/desktop`
-(Tauri / React) — so each has its own `node_modules`. **It is not "for the TUI"
-and not a stray folder; it is the core package's dependency tree.** Deleting it
-breaks the core.
+The desktop SQLite ledger is the single local source of truth for conversations.
+A repository contains worktrees.
+Each worktree may contain many harness-bound conversations.
+Each conversation stores an append-only stream of human messages, harness messages, tool activity, approvals, artifacts, and resume metadata.
 
-The repo root is intentionally **not** an npm workspace package. There is no
-root `package.json`; the root `Makefile` runs package commands with
-`npm --prefix ...` so installs stay package-local. Run `make install` at the
-root, not `npm install`, to restore JS dependencies.
+Large immutable artifacts remain in the application-managed `exec` artifact directory and are referenced by content-addressed metadata in SQLite.
+The database stays local unless a person explicitly enables a future repository-sharing policy.
 
-## Derived vs. source (what is safe to delete)
+## UI boundaries
 
-Everything reproducible is git-ignored and can be deleted — it comes back:
+The renderer uses typed Tauri commands for operations and typed events for updates.
+It does not start child processes, read the keychain, write SQLite, or call coding vendors directly.
+The console has the workspace, thread, composer, harness selector, model selector, and harness-specific slash-command palette.
+The overlay is the compact voice surface.
+Authentication uses a full desktop sign-in window, sends provider verification to the system browser through Tauri's scoped Opener plugin, and returns through a validated native callback.
+The auth WebView remains on Exec throughout the provider flow.
+Signed-in work remains in Exec Console.
 
-| Path | Restore with |
-|---|---|
-| `apps/desktop/node_modules` | `make install` |
-| `packages/core/node_modules` | `make install` |
-| `**/dist` | `make build` |
-| `**/target` (Rust) | `cargo build` / `make engine` |
-| `traces/` | regenerated on every run |
-| `.env` | secret — keep your own root copy (`.env.example` is the template) |
+The design system is defined in `apps/desktop/ui/styles/index.css` and imported once by each window.
+Run `npm --prefix apps/desktop run design:check` after UI changes.
 
-Source is everything else.
+## Process lifecycle
 
-## Where to work
+The Rust host starts each TypeScript host as a supervised process group.
+Shutdown sends a bounded polite request first and terminates the complete process group if the request does not finish.
+Outbound NDJSON uses bounded queues with a dedicated priority lane for cancellation and shutdown.
+Inbound frames are versioned, size-limited, validated, ordered per scope, and rejected before they reach the renderer or ledger.
 
-- **Core / CLI:** root `make exec`, `make test`, `make verify`; or run npm
-  package scripts from `packages/core`.
-- **Engine:** root `make engine` / `make engine-test`; or run npm package
-  scripts from `packages/core`.
-- **Desktop app:** root `make dev` (full stack), `make design` (browser UI
-  studio: pill + hub, no Rust/sidecar), `make ui` (overlay only).
-- **Dependency install:** root `make install`; do not run `npm install` at the
-  repo root because the root is not an npm package.
+## Development commands
 
-## Who owns a child process
+```bash
+make install
+make engine
+make dev
+make design
+make ui
+make voice-input-smoke
+make harness-check
+```
 
-Exec spawns child processes from several places, and the rule is the same everywhere: no child may outlive the process that started it.
-
-| Owner | Children | Termination |
-|---|---|---|
-| Desktop host (`apps/desktop/src-tauri`) | `git`, scaffold CLIs (`npx`, `uv`), `open`/`explorer` | `operation/process.rs` puts every child in its own process group, registers the group leader in `ChildProcessRegistry`, and escalates TERM → grace → KILL on cancellation, deadline, or app exit. |
-| Desktop host | the TS core sidecar | `sidecar/bridge.rs` spawns it in its own group and kills the tree on shutdown, so no headless `node` keeps the microphone. |
-| TS core (`packages/core`) | Bash/Git/skill/worktree tools, `execd`, `execm` | `reliability/processSupervisor.ts` owns isolated groups, bounded output, inactivity/hard deadlines, and TERM → KILL. |
-| Dev scripts | the whole dev stack | `scripts/run-bounded.mjs` forwards signals and reaps the group. |
-
-Two consequences are easy to get wrong and are therefore enforced by tests.
-
-A child in its own process group does **not** die when Exec dies.
-That isolation is deliberate (it lets cancellation kill a whole subtree), but it means quitting the app must explicitly drain `ChildProcessRegistry`; flipping a cancellation token is not enough, because the async runtime stops with the event loop and the owning task may never run again.
-
-Cancellation of long work is cooperative first, forceful second.
-The memory daemon (`packages/memory`) reads control frames on a dedicated thread so `cancel`/`shutdown` are never queued behind a long index, and long operations poll a cancellation token.
-Killing a service is the escalation for a process that ignores cooperative cancellation, never the everyday mechanism, because it would also destroy unrelated in-flight requests and warm caches.
+Run `npm --prefix packages/core run protocol:check` after changing either host protocol.
+Run the desktop TypeScript and Rust checks before merging changes to the host boundary.

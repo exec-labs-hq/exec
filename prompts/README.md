@@ -1,6 +1,6 @@
-# Vox Prompt Workspace
+# Exec Prompt Workspace
 
-This folder is the root prompt workspace for Vox. Prompt contracts live here so
+This folder is the root prompt workspace for Exec. Prompt contracts live here so
 core, desktop, sidecars, and future workers share one vocabulary instead of
 hardcoding separate system prompts in package-local modules.
 
@@ -15,9 +15,7 @@ templates in a checkout and falls back to embedded defaults in packaged builds.
 - `roles/narration-system.md`: replay/eval-only faithful narration prompt.
 - `roles/live-host-runtime.md`: model-authored Live Host speech/control frame prompt.
 - `roles/live-host-runtime-user.md`: runtime state/event/user prompt for one host frame.
-- `roles/speech-formatter.md`: future TTS-facing speech rewrite prompt.
 - `roles/background-worker-task.md`: deep worker task prompt.
-- `roles/speech-format-user.md`: event-to-speech user prompt.
 - `roles/compaction.md`: future conversation summary prompt.
 - `fragments/`: small reusable prompt fragments for replay narration prompts,
   permission prompts, memory context, skill catalogs, and verbosity guidance.

@@ -290,21 +290,11 @@ fn run_engine(loopback: bool) -> i32 {
         }
     }
 
-    // Decoder worker + a forwarder that turns its error strings into
-    // protocol error messages.
+    // Decoder worker for playback PCM chunk pairing and resampling.
     let (job_tx, job_rx) = mpsc::sync_channel::<PlayJob>(16);
-    let (dec_err_tx, dec_err_rx) = mpsc::sync_channel::<String>(16);
     let decoder = {
         let (ring, counters) = (Arc::clone(&ring), Arc::clone(&counters));
-        std::thread::spawn(move || crate::decode::run_decoder(job_rx, ring, counters, dec_err_tx))
-    };
-    let err_forwarder = {
-        let out_tx = out_tx.clone();
-        std::thread::spawn(move || {
-            while let Ok(message) = dec_err_rx.recv() {
-                let _ = out_tx.send(encode_control_out(&ControlOut::Error { message }));
-            }
-        })
+        std::thread::spawn(move || crate::decode::run_decoder(job_rx, ring, counters))
     };
 
     // Ready goes out before the pumps start so the first thing the core
@@ -451,7 +441,6 @@ fn run_engine(loopback: bool) -> i32 {
     drop(det_cfg_tx);
     let _ = detector.join();
     let _ = decoder.join();
-    let _ = err_forwarder.join();
     if let Some(lb) = loopback_thread {
         let _ = lb.join();
     }

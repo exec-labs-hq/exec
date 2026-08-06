@@ -3,7 +3,7 @@
  *
  * Review and manage local memories without touching the voice turn path. The
  * page owns only Exec Console state; data arrives through `memory:*` events emitted by
- * the sidecar MemoryService after it talks to `execm`.
+ * Voice Input Host memory service after it talks to `execm`.
  *
  * Engine support: list, search, stats, create, edit, pin, delete/forget, and
  * provenance display.
@@ -291,7 +291,7 @@ function MemoryDetail({
             <textarea
               value={editText}
               onChange={(event) => onEditText(event.target.value)}
-              className="min-h-[120px] w-full resize-y rounded-sm border border-border bg-surface px-3 py-2 text-sm leading-relaxed text-foreground outline-none focus:border-accent"
+              className="min-h-[120px] w-full resize-y rounded-sm border border-border bg-card px-3 py-2 text-sm leading-relaxed text-foreground outline-none focus:border-accent"
             />
             <div className="flex justify-end gap-2">
               <Button label="Cancel" size="sm" variant="ghost" onClick={onCancelEdit} />

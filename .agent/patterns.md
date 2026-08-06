@@ -56,10 +56,6 @@ export const someCommand = (input: Payload): Promise<Result> =>
 
 Exceptions that legitimately need no timeout (use raw `invoke` with a comment):
 ```ts
-// OAuth browser redirect - user paces this
-export const startGoogleAuth = (): Promise<void> =>
-  MOCK ? mockCmd('start_google_auth') : invoke('start_google_auth');
-
 // Native folder picker - user paces this
 export const pickFolder = (title: string): Promise<string | null> =>
   invoke('pick_folder', { title });
@@ -189,36 +185,43 @@ The helper in `apps/desktop/src-tauri/src/fs.rs`:
 
 ## Pattern: Auth Navigation
 
-**Problem:** After sign-in or onboarding completion, the app was routing to `'live'` which auto-creates an untitled thread. The home page is the correct landing.
+**Problem:** Background session refresh can accidentally repeat the same window-routing side effects as an interactive sign-in.
 
-**Solution:** Always use `openExecConsole('home')` after auth events.
+**Solution:** Keep Clerk token synchronization separate from native window routing.
+Route to Console only when native auth state changes from signed out to signed in.
+Route to Auth only when native auth state changes from signed in to signed out.
 
-```tsx
-// After onboarding finishes
-await completeOnboarding();
-await openExecConsole('home'); // NOT 'live'
-await hideCurrentWindow();
-
-// After auth window sign-in
-await openExecConsole('home'); // NOT 'live'
-await hideCurrentWindow();
+```rust
+let (generation, became_signed_in) = service.synchronize(token, expires_at, user)?;
+bridge.update_auth(token, expires_at, generation);
+if became_signed_in {
+    show_console_home();
+    hide_auth();
+}
 ```
 
-Also: when the "Continue to Exec" button is clicked in the success card, auto-advance the wizard. Do not require a separate "Next" click.
+Schedule the next webview synchronization from the JWT `exp` claim with a small skew.
+Do not use a fixed polling interval or Clerk's longer-lived session expiry as the bearer-token expiry.
 
-```tsx
-// CORRECT
-const onAuthComplete = useCallback(() => {
-  setAuthDone(true);
-  goTo(1); // advance automatically
-}, [goTo]);
+Source: `apps/desktop/ui/shared/ClerkSessionBridge.tsx`, `apps/desktop/src-tauri/src/auth/mod.rs`
 
-// WRONG
-const onAuthComplete = useCallback(() => setAuthDone(true), []);
-// ^ user must click Next separately
-```
+## Pattern: Clerk Frontend API Transport
 
-Source: `apps/desktop/ui/onboarding/Wizard.tsx`, `apps/desktop/ui/auth/main.tsx`
+Clerk's native client bearer conflicts with WebKit's automatic cross-origin `Origin` header.
+Both desktop webviews therefore install one process-wide `fetch` wrapper before Clerk initializes.
+The wrapper intercepts only requests whose host exactly matches the Frontend API host encoded in the configured Clerk publishable key.
+All other requests continue through the original WebKit `fetch` implementation.
+
+The wrapper is intentionally permanent for the lifetime of each webview because Clerk can refresh its client at any time.
+Installation is idempotent so React Strict Mode and hot reload cannot wrap `fetch` twice.
+The Rust command independently derives and binds the exact host from the publishable key, strips `Origin` and `Host`, uses one pooled finite client, and caps response bodies.
+Never log Frontend API URLs, query strings, request bodies, response bodies, or serialized Clerk errors.
+
+The pinned `@clerk/react` 6.12.10 and ClerkJS 6.25.13 runtime must use `useSignIn` from `@clerk/react/legacy` with `authenticateWithRedirect()` because the non-legacy `signIn.sso()` path bypasses the desktop transport and navigates the WebView.
+Treat any Clerk package upgrade as the trigger to re-evaluate this boundary.
+Move to a supported non-legacy API only after its installed implementation delegates to the desktop transport and real system-browser sign-in passes in both development and packaged callback flows.
+
+Source: `apps/desktop/ui/shared/clerk-fapi-transport.ts`, `apps/desktop/src-tauri/src/auth/mod.rs`
 
 ## Pattern: Exec Console Navigation
 

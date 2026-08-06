@@ -1,0 +1,869 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "AuthClearedMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "auth_cleared",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "type": "object"
+    },
+    "AuthSessionMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "access_token": {
+          "type": "string"
+        },
+        "expires_at": {
+          "type": "integer"
+        },
+        "generation": {
+          "type": "integer"
+        },
+        "t": {
+          "const": "auth_session",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "access_token",
+        "expires_at",
+        "generation"
+      ],
+      "type": "object"
+    },
+    "AuthTokenRequiredMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "min_validity_seconds": {
+          "type": "integer"
+        },
+        "observed_generation": {
+          "type": "integer"
+        },
+        "t": {
+          "const": "auth_token_required",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "min_validity_seconds",
+        "observed_generation"
+      ],
+      "type": "object"
+    },
+    "BargeInMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "barge_in",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "type": "object"
+    },
+    "BindConversationMessage": {
+      "additionalProperties": false,
+      "description": "Bind microphone input to an existing Harness Host conversation.",
+      "properties": {
+        "conversation_id": {
+          "type": "string"
+        },
+        "realtime_model": {
+          "type": "string"
+        },
+        "realtime_voice": {
+          "type": "string"
+        },
+        "t": {
+          "const": "bind_conversation",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "conversation_id"
+      ],
+      "type": "object"
+    },
+    "FatalMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "message": {
+          "type": "string"
+        },
+        "t": {
+          "const": "fatal",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "message"
+      ],
+      "type": "object"
+    },
+    "HandsfreeStartMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "handsfree_start",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "type": "object"
+    },
+    "HandsfreeStopMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "handsfree_stop",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "type": "object"
+    },
+    "HelloMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "hello",
+          "type": "string"
+        },
+        "v": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "t",
+        "v"
+      ],
+      "type": "object"
+    },
+    "HostToVoiceInput": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/HelloMessage"
+        },
+        {
+          "$ref": "#/definitions/AuthSessionMessage"
+        },
+        {
+          "$ref": "#/definitions/AuthClearedMessage"
+        },
+        {
+          "$ref": "#/definitions/BindConversationMessage"
+        },
+        {
+          "$ref": "#/definitions/UnbindConversationMessage"
+        },
+        {
+          "$ref": "#/definitions/ReleaseVoiceMessage"
+        },
+        {
+          "$ref": "#/definitions/ToggleCaptureMessage"
+        },
+        {
+          "$ref": "#/definitions/PttStartMessage"
+        },
+        {
+          "$ref": "#/definitions/PttStopMessage"
+        },
+        {
+          "$ref": "#/definitions/HandsfreeStartMessage"
+        },
+        {
+          "$ref": "#/definitions/HandsfreeStopMessage"
+        },
+        {
+          "$ref": "#/definitions/BargeInMessage"
+        },
+        {
+          "$ref": "#/definitions/SetVoiceMutedMessage"
+        },
+        {
+          "$ref": "#/definitions/RetryVoiceMessage"
+        },
+        {
+          "$ref": "#/definitions/MemorySearchMessage"
+        },
+        {
+          "$ref": "#/definitions/MemoryGetMessage"
+        },
+        {
+          "$ref": "#/definitions/MemoryListMessage"
+        },
+        {
+          "$ref": "#/definitions/MemoryCreateMessage"
+        },
+        {
+          "$ref": "#/definitions/MemoryUpdateMessage"
+        },
+        {
+          "$ref": "#/definitions/MemoryDeleteMessage"
+        },
+        {
+          "$ref": "#/definitions/MemoryPinMessage"
+        },
+        {
+          "$ref": "#/definitions/MemoryForgetMessage"
+        },
+        {
+          "$ref": "#/definitions/MemoryGetStatsMessage"
+        },
+        {
+          "$ref": "#/definitions/ShutdownMessage"
+        }
+      ]
+    },
+    "LevelMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "level",
+          "type": "string"
+        },
+        "v": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "t",
+        "v"
+      ],
+      "type": "object"
+    },
+    "MemoryCreateMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "edges": {
+          "items": {
+            "$ref": "#/definitions/StringUnknownRecord"
+          },
+          "type": "array"
+        },
+        "node": {
+          "$ref": "#/definitions/StringUnknownRecord"
+        },
+        "t": {
+          "const": "memory_create",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "node"
+      ],
+      "type": "object"
+    },
+    "MemoryDeleteMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "t": {
+          "const": "memory_delete",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "id"
+      ],
+      "type": "object"
+    },
+    "MemoryEventMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "conversation_id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/definitions/VoiceMemoryEventKind"
+        },
+        "payload": {
+          "$ref": "#/definitions/StringUnknownRecord"
+        },
+        "t": {
+          "const": "memory_event",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "conversation_id",
+        "kind",
+        "payload"
+      ],
+      "type": "object"
+    },
+    "MemoryForgetMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "t": {
+          "const": "memory_forget",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "id"
+      ],
+      "type": "object"
+    },
+    "MemoryGetMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "t": {
+          "const": "memory_get",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "id"
+      ],
+      "type": "object"
+    },
+    "MemoryGetStatsMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "memory_get_stats",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "type": "object"
+    },
+    "MemoryListMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "cursor": {
+          "type": "string"
+        },
+        "filters": {
+          "$ref": "#/definitions/StringUnknownRecord"
+        },
+        "limit": {
+          "type": "integer"
+        },
+        "t": {
+          "const": "memory_list",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "type": "object"
+    },
+    "MemoryPinMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "pinned": {
+          "type": "boolean"
+        },
+        "t": {
+          "const": "memory_pin",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "id",
+        "pinned"
+      ],
+      "type": "object"
+    },
+    "MemorySearchMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "query": {
+          "type": "string"
+        },
+        "t": {
+          "const": "memory_search",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "query"
+      ],
+      "type": "object"
+    },
+    "MemoryUpdateMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "patch": {
+          "$ref": "#/definitions/StringUnknownRecord"
+        },
+        "t": {
+          "const": "memory_update",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "id",
+        "patch"
+      ],
+      "type": "object"
+    },
+    "PttStartMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "ptt_start",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "type": "object"
+    },
+    "PttStopMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "ptt_stop",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "type": "object"
+    },
+    "ReadyMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "engine_ok": {
+          "type": "boolean"
+        },
+        "realtime_model": {
+          "type": "string"
+        },
+        "t": {
+          "const": "ready",
+          "type": "string"
+        },
+        "v": {
+          "type": "integer"
+        },
+        "voice_ok": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "t",
+        "v",
+        "voice_ok",
+        "engine_ok",
+        "realtime_model"
+      ],
+      "type": "object"
+    },
+    "RealtimeSessionEndedMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "ended_at": {
+          "type": "integer"
+        },
+        "realtime_session_id": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "t": {
+          "const": "realtime_session_ended",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "realtime_session_id",
+        "reason",
+        "ended_at"
+      ],
+      "type": "object"
+    },
+    "RealtimeSessionStartedMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "conversation_id": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "predecessor_id": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "realtime_session_id": {
+          "type": "string"
+        },
+        "started_at": {
+          "type": "integer"
+        },
+        "surface": {
+          "type": "string"
+        },
+        "t": {
+          "const": "realtime_session_started",
+          "type": "string"
+        },
+        "voice": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "conversation_id",
+        "realtime_session_id",
+        "provider",
+        "model",
+        "voice",
+        "surface",
+        "started_at"
+      ],
+      "type": "object"
+    },
+    "RealtimeTranscriptMessage": {
+      "additionalProperties": false,
+      "description": "A finalized, user-authored transcript.  It has not been persisted yet.",
+      "properties": {
+        "conversation_id": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "integer"
+        },
+        "message_id": {
+          "type": "string"
+        },
+        "realtime_session_id": {
+          "type": "string"
+        },
+        "t": {
+          "const": "realtime_transcript",
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "conversation_id",
+        "realtime_session_id",
+        "message_id",
+        "text",
+        "created_at"
+      ],
+      "type": "object"
+    },
+    "RealtimeUsageMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "audio_input_tokens": {
+          "type": "integer"
+        },
+        "audio_output_tokens": {
+          "type": "integer"
+        },
+        "cached_read_tokens": {
+          "type": "integer"
+        },
+        "created_at": {
+          "type": "integer"
+        },
+        "input_tokens": {
+          "type": "integer"
+        },
+        "model": {
+          "type": "string"
+        },
+        "output_tokens": {
+          "type": "integer"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "realtime_session_id": {
+          "type": "string"
+        },
+        "request_id": {
+          "type": "string"
+        },
+        "t": {
+          "const": "realtime_usage",
+          "type": "string"
+        },
+        "total_tokens": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "t",
+        "realtime_session_id",
+        "request_id",
+        "provider",
+        "model",
+        "input_tokens",
+        "output_tokens",
+        "cached_read_tokens",
+        "audio_input_tokens",
+        "audio_output_tokens",
+        "total_tokens",
+        "created_at"
+      ],
+      "type": "object"
+    },
+    "ReleaseVoiceMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "release_voice",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "type": "object"
+    },
+    "RetryVoiceMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "retry_voice",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "type": "object"
+    },
+    "SetVoiceMutedMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "muted": {
+          "type": "boolean"
+        },
+        "t": {
+          "const": "set_voice_muted",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "muted"
+      ],
+      "type": "object"
+    },
+    "ShutdownMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "shutdown",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "type": "object"
+    },
+    "StringUnknownRecord": {
+      "additionalProperties": {},
+      "type": "object"
+    },
+    "ToggleCaptureMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "const": "toggle_capture",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "type": "object"
+    },
+    "UnbindConversationMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "conversation_id": {
+          "type": "string"
+        },
+        "t": {
+          "const": "unbind_conversation",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "conversation_id"
+      ],
+      "type": "object"
+    },
+    "VoiceInputProtocolSchema": {
+      "additionalProperties": false,
+      "description": "Code-generation root.  Runtime frames are one member of either union.",
+      "properties": {
+        "host_to_voice_input": {
+          "$ref": "#/definitions/HostToVoiceInput"
+        },
+        "voice_input_to_host": {
+          "$ref": "#/definitions/VoiceInputToHost"
+        }
+      },
+      "required": [
+        "host_to_voice_input",
+        "voice_input_to_host"
+      ],
+      "type": "object"
+    },
+    "VoiceInputState": {
+      "enum": [
+        "idle",
+        "listening",
+        "locked",
+        "error"
+      ],
+      "type": "string"
+    },
+    "VoiceInputToHost": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/ReadyMessage"
+        },
+        {
+          "$ref": "#/definitions/VoiceSnapshotMessage"
+        },
+        {
+          "$ref": "#/definitions/LevelMessage"
+        },
+        {
+          "$ref": "#/definitions/RealtimeSessionStartedMessage"
+        },
+        {
+          "$ref": "#/definitions/RealtimeSessionEndedMessage"
+        },
+        {
+          "$ref": "#/definitions/RealtimeTranscriptMessage"
+        },
+        {
+          "$ref": "#/definitions/RealtimeUsageMessage"
+        },
+        {
+          "$ref": "#/definitions/MemoryEventMessage"
+        },
+        {
+          "$ref": "#/definitions/FatalMessage"
+        },
+        {
+          "$ref": "#/definitions/AuthTokenRequiredMessage"
+        }
+      ]
+    },
+    "VoiceMemoryEventKind": {
+      "enum": [
+        "memory_result",
+        "memory_item",
+        "memory_list",
+        "memory_stats",
+        "memory_changed"
+      ],
+      "type": "string"
+    },
+    "VoiceSnapshotMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "conversation_id": {
+          "type": "string"
+        },
+        "error": {
+          "type": "string"
+        },
+        "muted": {
+          "type": "boolean"
+        },
+        "state": {
+          "$ref": "#/definitions/VoiceInputState"
+        },
+        "t": {
+          "const": "voice_snapshot",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "state",
+        "muted"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "Code-generation root.  Runtime frames are one member of either union.",
+  "properties": {
+    "host_to_voice_input": {
+      "$ref": "#/definitions/HostToVoiceInput"
+    },
+    "voice_input_to_host": {
+      "$ref": "#/definitions/VoiceInputToHost"
+    }
+  },
+  "required": [
+    "host_to_voice_input",
+    "voice_input_to_host"
+  ],
+  "type": "object",
+  "x-protocol-hash": "f904628ba8a4dab8434698f01d5f752d38e44cc98fa312542d00c14940f643c0",
+  "x-protocol-version": 4177814155
+}

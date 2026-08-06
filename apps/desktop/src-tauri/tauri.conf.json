@@ -40,36 +40,15 @@
         "minHeight": 680
       },
       {
-        "label": "toast",
-        "url": "/toast/",
-        "title": "Exec Toast",
-        "width": 320,
-        "height": 72,
-        "visible": false,
-        "transparent": true,
-        "decorations": false,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
-        "focus": false
-      },
-      {
-        "label": "onboarding",
-        "url": "/onboarding/",
-        "title": "Welcome to Exec",
-        "width": 1160,
-        "height": 760,
-        "visible": false,
-        "center": true
-      },
-      {
         "label": "auth",
         "url": "/auth/",
-        "title": "Sign in to Exec",
+        "title": "",
         "width": 1160,
         "height": 760,
         "visible": false,
         "center": true,
-        "resizable": false
+        "titleBarStyle": "Overlay",
+        "resizable": true
       }
     ],
     "security": {

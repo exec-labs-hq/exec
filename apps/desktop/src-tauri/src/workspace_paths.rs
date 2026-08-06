@@ -17,6 +17,13 @@ pub struct ExecWorkspaceRoots {
     pub repositories: PathBuf,
     pub worktrees: PathBuf,
     pub archived: PathBuf,
+    /// Content-addressed immutable payloads too large for a SQLite row
+    /// (patches, tool output, snapshots). Private Exec data: never inside a
+    /// repository worktree, never added to a Git index.
+    pub artifacts: PathBuf,
+    /// Explicit, quiesced database + artifact backup bundles. Never live
+    /// database files -- copying a `.db` without its WAL is how backups rot.
+    pub backups: PathBuf,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -32,6 +39,8 @@ impl ExecWorkspaceRoots {
             repositories: root.join("repositories"),
             worktrees: root.join("worktrees"),
             archived: root.join("archived"),
+            artifacts: root.join("artifacts"),
+            backups: root.join("backups"),
             root,
         }
     }
@@ -130,6 +139,24 @@ mod tests {
             roots.archived,
             PathBuf::from("/Users/example/exec/archived")
         );
+        assert_eq!(
+            roots.artifacts,
+            PathBuf::from("/Users/example/exec/artifacts")
+        );
+        assert_eq!(roots.backups, PathBuf::from("/Users/example/exec/backups"));
+    }
+
+    /// Artifacts and backups are Exec-private. A path that resolved inside a
+    /// user's repository or worktree would leak product data into their Git
+    /// history.
+    #[test]
+    fn artifact_and_backup_roots_never_sit_inside_a_repository_or_worktree() {
+        let roots = ExecWorkspaceRoots::from_home(Path::new("/Users/example"));
+        for private_root in [&roots.artifacts, &roots.backups] {
+            assert!(!private_root.starts_with(&roots.repositories));
+            assert!(!private_root.starts_with(&roots.worktrees));
+            assert!(private_root.starts_with(&roots.root));
+        }
     }
 
     #[test]

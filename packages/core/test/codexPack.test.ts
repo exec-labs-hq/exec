@@ -1,0 +1,875 @@
+/**
+ * The Codex pack, driven by protocol captured from a real `codex app-server`.
+ *
+ * Feature: `planning/features/2026-07-30-harness-host.md` (T4).
+ *
+ * `test/golden/codex/*.ndjson` was recorded from codex-cli 0.145.0 and then
+ * redacted and trimmed to the fields the adapter reads. Replaying real vendor
+ * bytes is what makes these tests evidence rather than a restatement of the
+ * adapter's own assumptions: a hand-written stub would agree with whatever the
+ * adapter happens to do.
+ */
+
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+
+import { CodexAdapter, CODEX_ADAPTER_VERSION } from '../src/harness-host/packs/codex/index.js';
+import { AdapterError, type AdapterSession } from '../src/harness-host/adapter.js';
+import type { HarnessEvent } from '../src/harness-host/protocol.js';
+import type { JsonRpcChannel } from '../src/harness-host/transport/jsonRpc.js';
+import type { CodexDetection } from '../src/harness-host/packs/codex/settings.js';
+
+const GOLDEN = join(import.meta.dirname, 'golden/codex');
+const HANDSHAKE = readFileSync(join(GOLDEN, 'handshake.ndjson'), 'utf8').trim().split('\n');
+const TURN = readFileSync(join(GOLDEN, 'turn.ndjson'), 'utf8').trim().split('\n');
+const THREAD_ID = '019fb364-8600-7862-b1ad-a44ef2f2d260';
+const WORKTREE = '/tmp/exec-worktree';
+
+/**
+ * A channel that answers requests from the recorded capture.
+ *
+ * Replies are keyed by method rather than by arrival order, so a change in how
+ * many calls the adapter makes does not silently shift the fixture alignment.
+ */
+class ReplayChannel implements JsonRpcChannel {
+  readonly sent: Array<Record<string, unknown>> = [];
+  readonly logs: string[] = [];
+  private lineHandler: ((line: string) => void) | null = null;
+  private exitHandler: ((reason: string) => void) | null = null;
+  private readonly repliesByMethod = new Map<string, Record<string, unknown>>();
+  /** Methods to answer with an error instead of the recorded result. */
+  readonly failMethods = new Map<string, { code: number; message: string }>();
+  autoReply = true;
+
+  constructor(captures: string[][]) {
+    // Map recorded replies onto the request ids the fixture used.
+    const idToMethod = new Map<number, string>([
+      [1, 'initialize'],
+      [2, 'thread/start'],
+      [3, 'model/list'],
+    ]);
+    for (const capture of captures) {
+      for (const line of capture) {
+        const frame = JSON.parse(line) as Record<string, unknown>;
+        if (typeof frame.id === 'number' && frame.result !== undefined) {
+          // `turn/start` also used id 3 in its own capture; disambiguate by shape.
+          const result = frame.result as Record<string, unknown>;
+          const method =
+            'turn' in result ? 'turn/start' : (idToMethod.get(frame.id) ?? `id:${frame.id}`);
+          this.repliesByMethod.set(method, result);
+          // `ThreadResumeResponse` and `ThreadStartResponse` are the same shape in
+          // the generated schema, so one capture serves both.
+          if (method === 'thread/start') this.repliesByMethod.set('thread/resume', result);
+        }
+      }
+    }
+  }
+
+  write(line: string): void {
+    const frame = JSON.parse(line) as Record<string, unknown>;
+    this.sent.push(frame);
+    if (!this.autoReply) return;
+    const method = frame.method as string | undefined;
+    if (method === undefined || frame.id === undefined) return; // notification or reply
+
+    const failure = this.failMethods.get(method);
+    if (failure) {
+      this.emitRaw({ id: frame.id, error: failure });
+      return;
+    }
+    const result = this.repliesByMethod.get(method);
+    // A method with no recorded reply gets an empty result, which is what
+    // `turn/interrupt` actually returns.
+    this.emitRaw({ id: frame.id, result: result ?? {} });
+  }
+
+  onLine(handler: (line: string) => void): void {
+    this.lineHandler = handler;
+  }
+  onExit(handler: (reason: string) => void): void {
+    this.exitHandler = handler;
+  }
+  log(message: string): void {
+    this.logs.push(message);
+  }
+
+  /** Replay one recorded server line verbatim. */
+  replay(line: string): void {
+    this.lineHandler?.(line);
+  }
+  emitRaw(value: unknown): void {
+    this.lineHandler?.(JSON.stringify(value));
+  }
+  exit(reason = 'the agent process exited (code 0)'): void {
+    this.exitHandler?.(reason);
+  }
+  requestsFor(method: string): Array<Record<string, unknown>> {
+    return this.sent.filter((frame) => frame.method === method);
+  }
+}
+
+interface Recorded {
+  sessionId: string | null;
+  eventId: string;
+  event: HarnessEvent;
+}
+
+function setup(detection?: Partial<CodexDetection>) {
+  const events: Recorded[] = [];
+  let channel!: ReplayChannel;
+  const adapter = new CodexAdapter({
+    emit: (sessionId, { eventId, event }) => events.push({ sessionId, eventId, event }),
+    channelFactory: () => {
+      channel = new ReplayChannel([HANDSHAKE, TURN]);
+      return channel;
+    },
+    detectFn: async () => ({
+      installed: true,
+      version: '0.145.0',
+      versionSupported: true,
+      signedIn: true,
+      authMode: 'chatgpt',
+      codexHome: '/Users/example/.codex',
+      configPath: '/Users/example/.codex/config.toml',
+      configPresent: true,
+      ...detection,
+    }),
+  });
+  return {
+    adapter,
+    events,
+    get channel() {
+      return channel;
+    },
+  };
+}
+
+async function open(harness: ReturnType<typeof setup>, sessionId = 'conversation-1') {
+  return harness.adapter.create({ sessionId, threadId: 'thread-1', worktreePath: WORKTREE });
+}
+
+function kinds(events: Recorded[]): string[] {
+  return events.map((entry) => entry.event.kind);
+}
+
+// --- lifecycle ---------------------------------------------------------------
+
+test('creating a session performs the real Codex handshake in the given worktree', async () => {
+  const harness = setup();
+
+  const ready = await open(harness);
+
+  const methods = harness.channel.sent.map((frame) => frame.method);
+  assert.deepEqual(
+    methods,
+    ['initialize', 'initialized', 'thread/start', 'model/list'],
+    'the handshake order Codex documents must be followed exactly',
+  );
+  const initialize = harness.channel.requestsFor('initialize')[0];
+  assert.deepEqual((initialize.params as Record<string, unknown>).clientInfo, {
+    name: 'exec',
+    title: 'Exec',
+    version: CODEX_ADAPTER_VERSION,
+  });
+  const start = harness.channel.requestsFor('thread/start')[0];
+  assert.deepEqual(start.params, { cwd: WORKTREE }, 'the agent runs only in the validated worktree');
+  assert.equal(ready.session.nativeSessionId, THREAD_ID);
+  assert.equal(ready.session.worktreePath, WORKTREE);
+});
+
+/**
+ * `initialized` is a notification. Sending it as a request would leave the
+ * adapter waiting for a reply Codex never sends.
+ */
+test('initialized is sent as a notification, never as a request', async () => {
+  const harness = setup();
+
+  await open(harness);
+
+  const initialized = harness.channel.sent.find((frame) => frame.method === 'initialized');
+  assert.ok(initialized, 'initialized must be sent');
+  assert.ok(!('id' in initialized), 'initialized must carry no id');
+});
+
+test('the model Codex actually chose is recorded, not the one Exec asked for', async () => {
+  const harness = setup();
+
+  const ready = await harness.adapter.create({
+    sessionId: 'conversation-1',
+    threadId: 'thread-1',
+    worktreePath: WORKTREE,
+    modelId: 'gpt-5.6-sol',
+  });
+
+  // The recorded thread/start reply says gpt-5.6-terra.
+  assert.equal(
+    ready.session.modelId,
+    'gpt-5.6-terra',
+    "provenance must reflect Codex's answer, not Exec's request",
+  );
+  const start = harness.channel.requestsFor('thread/start')[0];
+  assert.equal((start.params as Record<string, unknown>).model, 'gpt-5.6-sol');
+});
+
+test('the model catalog comes from Codex and hides what Codex hides', async () => {
+  const harness = setup();
+
+  const ready = await open(harness);
+
+  assert.ok(ready.models.length >= 1);
+  assert.equal(ready.models[0].id, 'gpt-5.6-sol');
+  assert.equal(ready.models[0].displayName, 'GPT-5.6-Sol');
+  assert.equal(ready.models[0].isDefault, true);
+});
+
+/**
+ * Codex exposes no slash commands through the app-server. Shipping a hard-coded
+ * list would be inventing a capability the protocol does not have.
+ */
+test('no commands are advertised, and the capability declaration says so', async () => {
+  const harness = setup();
+
+  const ready = await open(harness);
+
+  assert.deepEqual(ready.commands, []);
+  assert.equal(ready.capabilities.commandDiscovery, 'none');
+  assert.equal(ready.capabilities.executableCommands, false);
+});
+
+test('a session whose model catalog fails is still usable', async () => {
+  const probe = new ReplayChannel([HANDSHAKE, TURN]);
+  probe.failMethods.set('model/list', { code: -32_603, message: 'catalog unavailable' });
+  const adapter = new CodexAdapter({
+    emit: () => {},
+    channelFactory: () => probe,
+  });
+
+  const ready = await adapter.create({
+    sessionId: 'conversation-1',
+    threadId: 'thread-1',
+    worktreePath: WORKTREE,
+  });
+
+  assert.deepEqual(ready.models, [], 'an empty selector beats refusing to open the session');
+  assert.equal(ready.session.nativeSessionId, THREAD_ID);
+});
+
+test('a failed handshake surfaces user-safe copy and leaves no session behind', async () => {
+  const probe = new ReplayChannel([HANDSHAKE, TURN]);
+  probe.failMethods.set('thread/start', { code: -32_602, message: 'cwd is not a git repository' });
+  const adapter = new CodexAdapter({ emit: () => {}, channelFactory: () => probe });
+
+  const error = await adapter
+    .create({ sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: WORKTREE })
+    .then(
+      () => assert.fail('must reject'),
+      (reason: unknown) => reason as AdapterError,
+    );
+
+  assert.ok(error instanceof AdapterError);
+  assert.equal(error.code, 'native_protocol_error');
+  await assert.rejects(
+    () => adapter.send({ sessionId: 'conversation-1' } as AdapterSession, 'hello'),
+    /no longer connected/,
+  );
+});
+
+/**
+ * A thread Codex has forgotten must not silently become a new one: the user would
+ * believe their history was still attached.
+ */
+test('a resume Codex rejects fails instead of silently starting a new thread', async () => {
+  const probe = new ReplayChannel([HANDSHAKE, TURN]);
+  probe.failMethods.set('thread/resume', { code: -32_602, message: 'no such thread' });
+  const adapter = new CodexAdapter({ emit: () => {}, channelFactory: () => probe });
+
+  const error = await adapter
+    .resume({
+      sessionId: 'conversation-1',
+      threadId: 'thread-1',
+      worktreePath: WORKTREE,
+      nativeSessionId: 'forgotten-thread',
+    })
+    .then(
+      () => assert.fail('must reject'),
+      (reason: unknown) => reason as AdapterError,
+    );
+
+  assert.equal(error.code, 'unknown_session');
+  assert.match(error.message, /Start a new one/);
+  assert.deepEqual(
+    probe.sent.filter((frame) => frame.method === 'thread/start'),
+    [],
+    'a rejected resume must never fall back to thread/start',
+  );
+});
+
+test('resume reattaches to the recorded vendor thread id', async () => {
+  const harness = setup();
+
+  const ready = await harness.adapter.resume({
+    sessionId: 'conversation-1',
+    threadId: 'thread-1',
+    worktreePath: WORKTREE,
+    nativeSessionId: THREAD_ID,
+  });
+
+  const resume = harness.channel.requestsFor('thread/resume')[0];
+  assert.equal((resume.params as Record<string, unknown>).threadId, THREAD_ID);
+  assert.equal(ready.session.nativeSessionId, THREAD_ID);
+});
+
+// --- the product promise -----------------------------------------------------
+
+/** The one assertion the whole "Exec is a host, not an agent" decision rests on. */
+test('the user text reaches turn/start byte for byte', async () => {
+  const harness = setup();
+  const ready = await open(harness);
+  const exact = '  Fix /auth   and keep\nthe tests green. \u{1F600} <no rewriting>';
+
+  await harness.adapter.send(ready.session, exact);
+
+  const turn = harness.channel.requestsFor('turn/start')[0];
+  const params = turn.params as { threadId: string; input: Array<{ type: string; text: string }> };
+  assert.equal(params.threadId, THREAD_ID);
+  assert.deepEqual(params.input, [{ type: 'text', text: exact }]);
+});
+
+// --- event mapping -----------------------------------------------------------
+
+test('a real recorded turn maps to ordered Exec events', async () => {
+  const harness = setup();
+  const ready = await open(harness);
+  harness.events.length = 0;
+  await harness.adapter.send(ready.session, 'Reply with exactly the word: acknowledged.');
+  harness.events.length = 0;
+
+  for (const line of TURN) {
+    const frame = JSON.parse(line) as Record<string, unknown>;
+    if (frame.method !== undefined) harness.channel.replay(line);
+  }
+
+  assert.deepEqual(kinds(harness.events), [
+    'turn',
+    'phase_changed',
+    'message_delta',
+    'message_delta',
+    'message_delta',
+    'message_completed',
+    'turn',
+    'phase_changed',
+  ]);
+  const deltas = harness.events
+    .filter((entry) => entry.event.kind === 'message_delta')
+    .map((entry) => (entry.event as { text: string }).text);
+  assert.equal(deltas.join(''), 'acknowledged');
+  const completed = harness.events.find((entry) => entry.event.kind === 'message_completed');
+  assert.equal((completed?.event as { text: string }).text, 'acknowledged');
+});
+
+/**
+ * The ledger deduplicates on event id. Two identical deltas in one turn must not
+ * collapse, or the assistant message silently loses text.
+ */
+test('every event id is unique, including repeated identical deltas', async () => {
+  const harness = setup();
+  const ready = await open(harness);
+  harness.events.length = 0;
+
+  const delta = JSON.stringify({
+    method: 'item/agentMessage/delta',
+    params: { threadId: THREAD_ID, turnId: 'turn-1', itemId: 'agent-item-1', delta: 'ha' },
+  });
+  harness.channel.replay(delta);
+  harness.channel.replay(delta);
+  harness.channel.replay(delta);
+
+  const ids = harness.events.map((entry) => entry.eventId);
+  assert.equal(new Set(ids).size, 3, `ids collided: ${ids.join(', ')}`);
+  assert.ok(
+    ids.every((id) => id.startsWith(`${ready.session.sessionId}:`)),
+    'an event id must be namespaced by its conversation',
+  );
+});
+
+test('a user message item produces no event because the ledger already has it', async () => {
+  const harness = setup();
+  await open(harness);
+  harness.events.length = 0;
+
+  harness.channel.replay(
+    JSON.stringify({
+      method: 'item/completed',
+      params: {
+        threadId: THREAD_ID,
+        turnId: 'turn-1',
+        item: { type: 'userMessage', id: 'user-item-1' },
+      },
+    }),
+  );
+
+  assert.deepEqual(harness.events, [], "Exec must not echo the user's own message back");
+});
+
+test("reasoning is not surfaced as work performed", async () => {
+  const harness = setup();
+  await open(harness);
+  harness.events.length = 0;
+
+  harness.channel.replay(
+    JSON.stringify({
+      method: 'item/completed',
+      params: {
+        threadId: THREAD_ID,
+        turnId: 'turn-1',
+        item: { type: 'reasoning', id: 'r1', text: 'thinking privately' },
+      },
+    }),
+  );
+
+  assert.deepEqual(harness.events, []);
+});
+
+test('tool activity is labelled in Codex own vocabulary', async () => {
+  const harness = setup();
+  await open(harness);
+  harness.events.length = 0;
+
+  for (const item of [
+    { type: 'commandExecution', id: 'c1', command: ['npm', 'test'], status: 'completed', exitCode: 0 },
+    { type: 'commandExecution', id: 'c2', command: 'npm run lint', status: 'failed', exitCode: 1 },
+    { type: 'fileChange', id: 'f1', status: 'completed', changes: { 'a.ts': 1, 'b.ts': 1 } },
+    { type: 'mcpToolCall', id: 'm1', tool: 'read_wiki', server: 'deepwiki', status: 'completed' },
+    { type: 'webSearch', id: 'w1', query: 'sqlite wal checkpoint', status: 'completed' },
+  ]) {
+    harness.channel.replay(
+      JSON.stringify({
+        method: 'item/completed',
+        params: { threadId: THREAD_ID, turnId: 'turn-1', item },
+      }),
+    );
+  }
+
+  const activities = harness.events.map((entry) => entry.event as { label: string; status: string; detail?: string });
+  assert.deepEqual(
+    activities.map((activity) => activity.label),
+    ['Ran npm test', 'Ran npm run lint', 'Edited files', 'Called read_wiki', 'Searched the web'],
+  );
+  assert.equal(activities[1].status, 'failed');
+  assert.equal(activities[1].detail, 'exit 1');
+  assert.equal(activities[2].detail, '2 files');
+  assert.equal(activities[3].detail, 'via deepwiki');
+});
+
+/** A newer Codex adding an item type must not produce a silent gap. */
+test('an unknown item type is named plainly rather than dropped', async () => {
+  const harness = setup();
+  await open(harness);
+  harness.events.length = 0;
+
+  harness.channel.replay(
+    JSON.stringify({
+      method: 'item/completed',
+      params: {
+        threadId: THREAD_ID,
+        turnId: 'turn-1',
+        item: { type: 'quantumEntanglement', id: 'q1', status: 'completed' },
+      },
+    }),
+  );
+
+  assert.equal(harness.events.length, 1);
+  assert.equal((harness.events[0].event as { label: string }).label, 'Performed quantum entanglement');
+});
+
+test('an unmapped notification is ignored without noise', async () => {
+  const harness = setup();
+  await open(harness);
+  harness.events.length = 0;
+
+  harness.channel.replay(JSON.stringify({ method: 'account/rateLimits/updated', params: {} }));
+  harness.channel.replay(JSON.stringify({ method: 'thread/status/changed', params: {} }));
+
+  assert.deepEqual(harness.events, []);
+});
+
+test("a Codex error notification keeps Codex own words", async () => {
+  const harness = setup();
+  await open(harness);
+  harness.events.length = 0;
+
+  harness.channel.replay(
+    JSON.stringify({ method: 'error', params: { message: 'Your usage limit was reached.' } }),
+  );
+
+  const failure = harness.events[0].event as { failure: { message: string; retryable: boolean } };
+  assert.equal(failure.failure.message, 'Your usage limit was reached.');
+  assert.equal(failure.failure.retryable, true);
+});
+
+// --- approvals ---------------------------------------------------------------
+
+test('a blocking approval request becomes an approval card', async () => {
+  const harness = setup();
+  await open(harness);
+  harness.events.length = 0;
+
+  harness.channel.replay(
+    JSON.stringify({
+      id: 42,
+      method: 'item/commandExecution/requestApproval',
+      params: { command: ['rm', '-rf', 'build'], cwd: WORKTREE },
+    }),
+  );
+
+  const event = harness.events[0].event as {
+    kind: string;
+    nativeRequestId: string;
+    title: string;
+    summary: string;
+    options: Array<{ id: string; allows: boolean }>;
+  };
+  assert.equal(event.kind, 'approval_request');
+  assert.equal(event.title, 'Run this command?');
+  assert.equal(event.summary, 'rm -rf build');
+  assert.deepEqual(
+    event.options.map((option) => [option.id, option.allows]),
+    [['allow_once', true], ['deny', false]],
+  );
+});
+
+test('an approved decision is sent back on the blocking request id', async () => {
+  const harness = setup();
+  const ready = await open(harness);
+  harness.channel.replay(
+    JSON.stringify({
+      id: 42,
+      method: 'item/commandExecution/requestApproval',
+      params: { command: 'npm test' },
+    }),
+  );
+
+  await harness.adapter.respond(ready.session, 'approval-42', { decision: 'accept' });
+
+  const reply = harness.channel.sent.at(-1) as { id: number; result: { decision: string } };
+  assert.equal(reply.id, 42);
+  assert.deepEqual(reply.result, { decision: 'accept' });
+});
+
+/**
+ * Anything that is not an explicit allow must never widen access.
+ *
+ * The denial is `decline`, not `cancel`: the user refused one action, and the
+ * agent should keep working on the task rather than have its turn interrupted.
+ */
+test('a malformed or absent decision is treated as a denial', async () => {
+  for (const response of [{}, { decision: 'maybe' }, { allow: false }, { decision: null }]) {
+    const harness = setup();
+    const ready = await open(harness);
+    harness.channel.replay(
+      JSON.stringify({ id: 7, method: 'item/fileChange/requestApproval', params: {} }),
+    );
+
+    await harness.adapter.respond(ready.session, 'approval-7', response as Record<string, unknown>);
+
+    const reply = harness.channel.sent.at(-1) as { result: { decision: string } };
+    assert.equal(reply.result.decision, 'decline', `${JSON.stringify(response)} must not allow`);
+  }
+});
+
+test('answering the same approval twice is ignored rather than replied to twice', async () => {
+  const harness = setup();
+  const ready = await open(harness);
+  harness.channel.replay(
+    JSON.stringify({ id: 7, method: 'item/fileChange/requestApproval', params: {} }),
+  );
+  await harness.adapter.respond(ready.session, 'approval-7', { decision: 'accept' });
+  const afterFirst = harness.channel.sent.length;
+
+  await harness.adapter.respond(ready.session, 'approval-7', { decision: 'accept' });
+
+  assert.equal(harness.channel.sent.length, afterFirst, 'a duplicate answer must not be resent');
+});
+
+/**
+ * A request Exec cannot honour must still be answered, or Codex blocks forever
+ * and the user sees a task that never finishes.
+ */
+test('an unsupported server request is declined rather than left hanging', async () => {
+  const harness = setup();
+  await open(harness);
+
+  harness.channel.replay(
+    JSON.stringify({ id: 9, method: 'item/tool/requestUserInput', params: {} }),
+  );
+
+  const reply = harness.channel.sent.at(-1) as { id: number; error: { code: number } };
+  assert.equal(reply.id, 9);
+  assert.equal(reply.error.code, -32_601);
+});
+
+/** Closing while Codex waits must unblock it, not orphan a waiting process. */
+test('closing a session denies every approval Codex is still blocked on', async () => {
+  const harness = setup();
+  const ready = await open(harness);
+  harness.channel.replay(
+    JSON.stringify({ id: 11, method: 'item/commandExecution/requestApproval', params: {} }),
+  );
+  harness.channel.replay(
+    JSON.stringify({ id: 12, method: 'item/fileChange/requestApproval', params: {} }),
+  );
+
+  await harness.adapter.close(ready.session);
+
+  // `cancel`, not `decline`: the turn is going away with the session, so there is
+  // nothing left for the agent to continue.
+  const denials = harness.channel.sent.filter(
+    (frame) => (frame.result as { decision?: string } | undefined)?.decision === 'cancel',
+  );
+  assert.equal(denials.length, 2, 'every blocked request must be released');
+});
+
+// --- interrupt and teardown --------------------------------------------------
+
+test('interrupt targets the turn Codex said it started', async () => {
+  const harness = setup();
+  const ready = await open(harness);
+  harness.channel.replay(
+    JSON.stringify({
+      method: 'turn/started',
+      params: { threadId: THREAD_ID, turn: { id: 'turn-live' } },
+    }),
+  );
+
+  await harness.adapter.interrupt(ready.session);
+
+  const interrupt = harness.channel.requestsFor('turn/interrupt')[0];
+  assert.deepEqual(interrupt.params, { threadId: THREAD_ID, turnId: 'turn-live' });
+});
+
+/** The user asked for the work to stop, and nothing is running. That is success. */
+test('interrupt with nothing running succeeds quietly', async () => {
+  const harness = setup();
+  const ready = await open(harness);
+  const before = harness.channel.sent.length;
+
+  await harness.adapter.interrupt(ready.session);
+
+  assert.equal(harness.channel.sent.length, before, 'no turn means nothing to interrupt');
+});
+
+/**
+ * Observed against codex-cli 0.145.0: the turn finished between the user pressing
+ * stop and the interrupt landing, and Codex answered `no active turn to
+ * interrupt`. Reporting that as a failure tells the user their stop did not work
+ * when the work is, in fact, stopped.
+ */
+test('an interrupt Codex refuses because the turn already ended is not an error', async () => {
+  const harness = setup();
+  const ready = await open(harness);
+  harness.channel.replay(
+    JSON.stringify({ method: 'turn/started', params: { threadId: THREAD_ID, turn: { id: 't1' } } }),
+  );
+  harness.channel.failMethods.set('turn/interrupt', {
+    code: -32_603,
+    message: 'no active turn to interrupt',
+  });
+
+  await harness.adapter.interrupt(ready.session);
+
+  // And the target is cleared, so a second stop does not re-ask.
+  const before = harness.channel.sent.length;
+  await harness.adapter.interrupt(ready.session);
+  assert.equal(harness.channel.sent.length, before);
+});
+
+/** Losing the connection is different: the session is gone and the UI must know. */
+test('an interrupt that fails because the process died does propagate', async () => {
+  const harness = setup();
+  const ready = await open(harness);
+  harness.channel.replay(
+    JSON.stringify({ method: 'turn/started', params: { threadId: THREAD_ID, turn: { id: 't1' } } }),
+  );
+  harness.channel.autoReply = false;
+  harness.channel.exit('the agent process stopped (SIGKILL)');
+
+  await assert.rejects(() => harness.adapter.interrupt(ready.session), /no longer connected/);
+});
+
+test('a completed turn clears the interrupt target', async () => {
+  const harness = setup();
+  const ready = await open(harness);
+  harness.channel.replay(
+    JSON.stringify({ method: 'turn/started', params: { threadId: THREAD_ID, turn: { id: 't9' } } }),
+  );
+  harness.channel.replay(
+    JSON.stringify({
+      method: 'turn/completed',
+      params: { threadId: THREAD_ID, turn: { id: 't9', status: 'completed' } },
+    }),
+  );
+  const before = harness.channel.sent.length;
+
+  await harness.adapter.interrupt(ready.session);
+
+  assert.equal(harness.channel.sent.length, before);
+});
+
+test('turn status maps onto the ledger terminal states', async () => {
+  for (const [codexStatus, expected] of [
+    ['completed', 'completed'],
+    ['interrupted', 'interrupted'],
+    ['failed', 'failed'],
+    ['cancelled', 'cancelled'],
+  ] as const) {
+    const harness = setup();
+    await open(harness);
+    harness.events.length = 0;
+
+    harness.channel.replay(
+      JSON.stringify({
+        method: 'turn/completed',
+        params: { threadId: THREAD_ID, turn: { id: 't1', status: codexStatus } },
+      }),
+    );
+
+    const turnEvent = harness.events.find((entry) => entry.event.kind === 'turn');
+    assert.equal((turnEvent?.event as { status: string }).status, expected);
+  }
+});
+
+/**
+ * Without a terminal phase the UI keeps a conversation looking busy forever after
+ * its agent died.
+ */
+test('an unexpected process exit reports a failure and a terminal phase', async () => {
+  const harness = setup();
+  await open(harness);
+  harness.events.length = 0;
+
+  harness.channel.exit('the agent process stopped (SIGKILL)');
+
+  assert.deepEqual(kinds(harness.events), ['error', 'phase_changed']);
+  const failure = harness.events[0].event as { failure: { message: string; retryable: boolean } };
+  assert.match(failure.failure.message, /Codex stopped unexpectedly/);
+  assert.equal(failure.failure.retryable, true);
+  assert.equal((harness.events[1].event as { phase: string }).phase, 'failed');
+});
+
+test('close is idempotent and a closed session refuses further work', async () => {
+  const harness = setup();
+  const ready = await open(harness);
+
+  await harness.adapter.close(ready.session);
+  await harness.adapter.close(ready.session);
+
+  await assert.rejects(() => harness.adapter.send(ready.session, 'hello'), /no longer connected/);
+  await assert.rejects(() => harness.adapter.interrupt(ready.session), /no longer connected/);
+});
+
+test('two conversations get independent Codex processes and event streams', async () => {
+  const events: Recorded[] = [];
+  const channels: ReplayChannel[] = [];
+  const adapter = new CodexAdapter({
+    emit: (sessionId, { eventId, event }) => events.push({ sessionId, eventId, event }),
+    channelFactory: () => {
+      const channel = new ReplayChannel([HANDSHAKE, TURN]);
+      channels.push(channel);
+      return channel;
+    },
+  });
+
+  const first = await adapter.create({
+    sessionId: 'conversation-1',
+    threadId: 'thread-1',
+    worktreePath: WORKTREE,
+  });
+  const second = await adapter.create({
+    sessionId: 'conversation-2',
+    threadId: 'thread-1',
+    worktreePath: WORKTREE,
+  });
+  events.length = 0;
+  channels[0].replay(
+    JSON.stringify({ method: 'error', params: { message: 'only the first conversation' } }),
+  );
+
+  assert.equal(channels.length, 2, 'each conversation owns its own agent process');
+  assert.notEqual(first.session.sessionId, second.session.sessionId);
+  assert.deepEqual(
+    events.map((entry) => entry.sessionId),
+    ['conversation-1'],
+    'one conversation\u2019s failure must not appear in another',
+  );
+});
+
+// --- detection ---------------------------------------------------------------
+
+test('detection reports each unmet requirement with a single next action', async () => {
+  const cases = [
+    [{ installed: false }, 'not_installed', /Install the Codex/],
+    [{ versionSupported: false, version: '0.100.0' }, 'incompatible', /Update Codex to 0\.145\.0/],
+    [{ signedIn: false }, 'needs_sign_in', /Sign in to Codex/],
+  ] as const;
+
+  for (const [overrides, readiness, copy] of cases) {
+    const harness = setup(overrides as Partial<CodexDetection>);
+    const item = await harness.adapter.detect({});
+    assert.equal(item.readiness, readiness);
+    assert.match(String(item.readinessDetail), copy);
+    assert.deepEqual(item.models, [], 'an unusable harness must not advertise models');
+  }
+});
+
+test('a ready Codex is reported with its version and configuration targets', async () => {
+  const harness = setup();
+
+  const item = await harness.adapter.detect({});
+
+  assert.equal(item.readiness, 'ready');
+  assert.equal(item.detected, true);
+  assert.equal(item.version, '0.145.0');
+  assert.equal(item.tier, 'A');
+  assert.equal(item.adapterVersion, CODEX_ADAPTER_VERSION);
+  assert.deepEqual(
+    item.configuration.map((target) => target.id),
+    ['executable_path', 'sign_in', 'config_file'],
+  );
+  assert.ok(item.configuration.every((target) => target.satisfied));
+});
+
+/** A settings row must never render a credential. */
+test('no configuration detail leaks a credential', async () => {
+  const harness = setup();
+
+  const item = await harness.adapter.detect({});
+
+  for (const target of item.configuration) {
+    const text = `${target.title} ${target.description ?? ''} ${target.detail ?? ''}`;
+    assert.doesNotMatch(text, /sk-|Bearer|token|OPENAI_API_KEY/i, `leak in ${target.id}`);
+  }
+});
+
+test('invoking a command is refused as unsupported, not as broken', async () => {
+  const harness = setup();
+  const ready = await open(harness);
+
+  const error = await harness.adapter
+    .invokeCommand(ready.session, { id: 'x', slash: '/x', title: 'X', executable: true })
+    .then(
+      () => assert.fail('must reject'),
+      (reason: unknown) => reason as AdapterError,
+    );
+
+  assert.equal(error.code, 'unsupported_capability');
+});
+
+test('probing an unknown configuration target is refused', async () => {
+  const harness = setup();
+
+  await assert.rejects(() => harness.adapter.probeConfiguration('nope'), /not available/);
+  const target = await harness.adapter.probeConfiguration('sign_in');
+  assert.equal(target.satisfied, true);
+});

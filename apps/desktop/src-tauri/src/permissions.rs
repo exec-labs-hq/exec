@@ -1,4 +1,4 @@
-//! permissions.rs — macOS privacy-grant helpers for the onboarding ladder.
+//! macOS privacy-grant helpers for the permissions settings page.
 //! What: turns the wizard's permission buttons into a real action — deep-links
 //! straight to the exact System Settings ▸ Privacy pane for a given grant — and
 //! peeks at whether Screen Recording is already on, so the ladder can flip that
@@ -6,7 +6,7 @@
 //! Why: before this, the buttons only opened the console's read-only health page,
 //! so a new user had no way to actually reach the toggle. The agent is dead
 //! without Microphone + Accessibility, so landing the user on the exact switch,
-//! fast, is the whole job of onboarding step 2.
+//! fast, is the whole job of this module.
 //! How it fits: main.rs registers the `open_permission` command (called by the
 //! wizard through ui/shared/ipc.ts); context/focused_app.rs calls
 //! `preflight_screen` on each poll so perms:changed carries a real screen value
@@ -145,7 +145,7 @@ pub fn preflight_screen() -> Option<bool> {
 
 /// Read the microphone authorization status, mapped to the tri-state the UI
 /// uses. Pure query — never prompts or opens the mic, so it is safe to poll.
-/// macOS attributes the mic grant to the app bundle, which the execd sidecar (a
+/// macOS attributes the mic grant to the app bundle, which execd (a
 /// child process) inherits, so the host's answer is the meaningful one.
 ///   authorized (3)             → `Some(true)`
 ///   denied (2) / restricted (1)→ `Some(false)`

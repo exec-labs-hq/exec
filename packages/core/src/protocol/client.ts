@@ -53,7 +53,7 @@ export interface PermissionView {
   /** Kernel tool-call id this answer will resolve, when known. */
   toolCallId?: string;
   /** Risk class from the approval policy. */
-  risk?: 'safe' | 'reversible' | 'destructive' | 'irreversible';
+  risk?: 'safe' | 'reversible' | 'irreversible';
 }
 
 /** One completed turn, compressed for the history strip. */
@@ -121,6 +121,10 @@ export interface TaskView {
   phase: TaskPhase;
   summary: string;
   detail?: string;
+  /** Why a queued task has not started, in plain language, for example another
+   * task holding the workspace. Absent when the task is not waiting. Carried
+   * separately from `summary` so a wait never hides what the task is for. */
+  blockedReason?: string;
   createdAt: number;
   updatedAt: number;
   recentEvents: TaskEventView[];
@@ -168,6 +172,9 @@ export interface Snapshot {
   /** Conversation identity; distinct tabs may share the same cwd. */
   sessionId: string;
   state: ExecState;
+  /** Engine-boundary microphone privacy gate. This is the shared display truth
+   * for every window, not a per-surface preference. */
+  muted: boolean;
   brain: string;
   /** resolved brain model id (e.g. shown in the composer) — clients must read
    * it here, never from kernel internals. */
@@ -207,14 +214,11 @@ export interface SessionClient {
   subscribe(cb: (s: Snapshot) => void): () => void;
   /** Run one user turn to completion (ignored if a turn is already running). */
   runTurn(text: string): Promise<void>;
-  /** Route an utterance through the live-host layer. Task-like utterances
-   * enqueue background work and return without waiting for worker completion. */
-  handleLiveUtterance(text: string): Promise<void>;
   /** Barge-in: abort the running turn, cancel speech, deny open permissions.
    * `said` is what the user said over exec, kept for the trace. */
   interrupt(said?: string): Promise<void>;
   /** Resolve the pending `awaiting` permission (no-op when none is open). */
-  respondPermission(approved: boolean): void;
+  respondPermission(approved: boolean, taskId?: string): boolean | void;
   /** True while a turn is running — clients gate input on it. */
   readonly busy: boolean;
 }

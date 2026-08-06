@@ -1,10 +1,10 @@
 //! Playback decoding — turns `play` audio chunks into ring-ready PCM.
 //!
 //! What: a worker that takes utterances (id + format + a stream of byte
-//! chunks), decodes MP3 via symphonia or passes raw PCM through, converts
-//! everything to 16 kHz mono s16le, and pushes it into the output ring.
-//! Why: TTS providers ship MP3 (ElevenLabs) or raw PCM (OpenAI); the core
-//! forwards whatever it got and the engine owns making it playable.
+//! chunks), passes raw PCM through or resamples realtime 24 kHz PCM, and
+//! pushes 16 kHz mono s16le into the output ring.
+//! Why: realtime hosts now emit PCM directly; execd owns the small sample-rate
+//! conversion needed for playback.
 //! Data flow: `control loop → PlayJob{chunks} → decode/resample →
 //! OutputRing.push()/finish()`.
 //!
@@ -19,20 +19,12 @@
 
 use crate::duplex::Counters;
 use crate::protocol::PlayFormat;
-use crate::resample::{downmix_to_mono, f32_to_i16, StreamResampler};
+use crate::resample::{f32_to_i16, i16_to_f32, StreamResampler};
 use crate::ring::OutputRing;
-use std::io::{Read, Seek, SeekFrom};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender};
-use std::sync::{Arc, Mutex};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::sync::Arc;
 use std::time::Duration;
-use symphonia::core::audio::SampleBuffer;
-use symphonia::core::codecs::DecoderOptions;
-use symphonia::core::errors::Error as SymError;
-use symphonia::core::formats::FormatOptions;
-use symphonia::core::io::{MediaSource, MediaSourceStream};
-use symphonia::core::meta::MetadataOptions;
-use symphonia::core::probe::Hint;
 
 /// How often blocked chunk-waits re-check the flush counter. Bounds how
 /// stale a decode can run after a flush: well under barge-in's 150 ms budget.
@@ -52,15 +44,10 @@ pub struct PlayJob {
 }
 
 /// Worker entry point: decode jobs until the job channel closes (engine
-/// shutdown). Runs on its own thread — decoding MP3 must never delay the
-/// audio pumps or the control loop. Only `counters.flush_epoch` is read
+/// shutdown). Runs on its own thread so chunk pairing/resampling never delay
+/// the audio pumps or the control loop. Only `counters.flush_epoch` is read
 /// from the shared state.
-pub fn run_decoder(
-    jobs: Receiver<PlayJob>,
-    ring: Arc<OutputRing>,
-    counters: Arc<Counters>,
-    errors: SyncSender<String>,
-) {
+pub fn run_decoder(jobs: Receiver<PlayJob>, ring: Arc<OutputRing>, counters: Arc<Counters>) {
     while let Ok(job) = jobs.recv() {
         if counters.flush_epoch.load(Ordering::Relaxed) != job.generation {
             continue; // flushed while waiting in line — skip untouched
@@ -69,15 +56,7 @@ pub fn run_decoder(
         let generation = job.generation;
         let completed = match job.format {
             PlayFormat::Pcm16k => decode_pcm(job, &ring, &counters.flush_epoch),
-            PlayFormat::Mp3 => match decode_mp3(job, &ring, &counters) {
-                Ok(done) => done,
-                Err(e) => {
-                    // A bad MP3 must not kill the engine: report and finish
-                    // the utterance so the core's play() still resolves.
-                    let _ = errors.send(format!("utterance {id}: {e}"));
-                    true
-                }
-            },
+            PlayFormat::Pcm24k => decode_pcm_resampled(job, &ring, &counters.flush_epoch, 24_000),
         };
         if completed && counters.flush_epoch.load(Ordering::Relaxed) == generation {
             ring.finish(id); // all audio queued → ring will report "played"
@@ -122,163 +101,65 @@ fn decode_pcm(job: PlayJob, ring: &OutputRing, flush_epoch: &AtomicU64) -> bool 
     }
 }
 
-// --- MP3 path ---------------------------------------------------------------
-
-/// Adapts the chunk channel into the blocking byte stream symphonia reads.
-/// Reports end-of-file both on a real `play_end` (channel closed) and on
-/// flush — EOF is the cleanest way to make symphonia unwind promptly.
-struct ChunkReader {
-    /// Mutex only because symphonia's MediaSource trait demands Sync (usable
-    /// from several threads); the decoder is the sole reader in practice,
-    /// so the lock is never contended.
-    rx: Mutex<Receiver<Vec<u8>>>,
-    current: Vec<u8>,
-    pos: usize,
-    /// Shared pointer (`Arc` = one value, many owners) to the engine-wide
-    /// counters, so a blocked read can notice a barge-in via `flush_epoch`.
-    counters: Arc<Counters>,
-    generation: u64,
-}
-
-impl Read for ChunkReader {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        loop {
-            if self.pos < self.current.len() {
-                let n = buf.len().min(self.current.len() - self.pos);
-                buf[..n].copy_from_slice(&self.current[self.pos..self.pos + n]);
-                self.pos += n;
-                return Ok(n);
-            }
-            if self.counters.flush_epoch.load(Ordering::Relaxed) != self.generation {
-                return Ok(0); // flushed: pretend the stream ended
-            }
-            match self.rx.lock().unwrap().recv_timeout(FLUSH_POLL) {
-                Ok(chunk) => {
-                    self.current = chunk;
-                    self.pos = 0;
-                }
-                Err(RecvTimeoutError::Timeout) => continue, // re-check flush
-                Err(RecvTimeoutError::Disconnected) => return Ok(0),
-            }
-        }
-    }
-}
-
-impl Seek for ChunkReader {
-    fn seek(&mut self, _pos: SeekFrom) -> std::io::Result<u64> {
-        // Live streams cannot rewind; symphonia respects is_seekable=false
-        // and never calls this in practice.
-        Err(std::io::Error::new(
-            std::io::ErrorKind::Unsupported,
-            "chunk stream is not seekable",
-        ))
-    }
-}
-
-impl MediaSource for ChunkReader {
-    fn is_seekable(&self) -> bool {
-        false
-    }
-    fn byte_len(&self) -> Option<u64> {
-        None // length unknown while streaming
-    }
-}
-
-/// Streaming MP3 decode: probe the container, then decode packet by packet,
-/// downmixing + resampling each one straight into the ring so playback can
-/// begin while later chunks are still arriving over the network.
-/// Returns Ok(true) if the utterance fully decoded, Ok(false) if flushed.
-fn decode_mp3(job: PlayJob, ring: &OutputRing, counters: &Arc<Counters>) -> Result<bool, String> {
-    let generation = job.generation;
-    let flush_epoch = &counters.flush_epoch;
-    let reader = ChunkReader {
-        rx: Mutex::new(job.chunks),
-        current: Vec::new(),
-        pos: 0,
-        counters: Arc::clone(counters),
-        generation,
-    };
-    let mss = MediaSourceStream::new(Box::new(reader), Default::default());
-    let mut hint = Hint::new();
-    hint.with_extension("mp3");
-    let probed = symphonia::default::get_probe()
-        .format(
-            &hint,
-            mss,
-            &FormatOptions::default(),
-            &MetadataOptions::default(),
-        )
-        .map_err(|e| format!("mp3 probe failed: {e}"))?;
-    let mut format = probed.format;
-    let track = format
-        .default_track()
-        .ok_or("mp3 stream has no audio track")?;
-    let track_id = track.id;
-    let mut decoder = symphonia::default::get_codecs()
-        .make(&track.codec_params, &DecoderOptions::default())
-        .map_err(|e| format!("mp3 decoder init failed: {e}"))?;
-
-    // Created lazily on the first decoded packet, when the real sample rate
-    // and channel count are known (TTS MP3s are typically 44.1 kHz).
-    let mut resampler: Option<(StreamResampler, usize)> = None;
-    let mut sample_buf: Option<SampleBuffer<f32>> = None;
-    let mut mono = Vec::with_capacity(4096);
-    let mut at_16k = Vec::with_capacity(4096);
-    let mut pcm = Vec::with_capacity(4096);
-
+/// Raw PCM at a source rate that differs from the wire rate (e.g. the 24 kHz
+/// realtime downlink). Same byte-pairing and flush handling as `decode_pcm`,
+/// but each block is resampled `src_hz -> SAMPLE_RATE` before it reaches the
+/// ring, so execd owns the resample rather than the core. Returns false if
+/// flushed.
+fn decode_pcm_resampled(
+    job: PlayJob,
+    ring: &OutputRing,
+    flush_epoch: &AtomicU64,
+    src_hz: u32,
+) -> bool {
+    let mut resampler = StreamResampler::new(src_hz, crate::protocol::SAMPLE_RATE);
+    let mut carry: Option<u8> = None;
+    let mut samples: Vec<i16> = Vec::with_capacity(4096);
+    let mut as_f32: Vec<f32> = Vec::with_capacity(4096);
+    let mut resampled: Vec<f32> = Vec::with_capacity(4096);
+    let mut out: Vec<i16> = Vec::with_capacity(4096);
     loop {
-        if flush_epoch.load(Ordering::Relaxed) != generation {
-            return Ok(false);
+        match job.chunks.recv_timeout(FLUSH_POLL) {
+            Ok(chunk) => {
+                samples.clear();
+                let mut bytes = chunk.as_slice();
+                if let Some(low) = carry.take() {
+                    if bytes.is_empty() {
+                        carry = Some(low);
+                        continue;
+                    }
+                    samples.push(i16::from_le_bytes([low, bytes[0]]));
+                    bytes = &bytes[1..];
+                }
+                let pairs = bytes.chunks_exact(2);
+                if let [low] = pairs.remainder() {
+                    carry = Some(*low);
+                }
+                samples.extend(pairs.map(|p| i16::from_le_bytes([p[0], p[1]])));
+                as_f32.clear();
+                i16_to_f32(&samples, &mut as_f32);
+                resampled.clear();
+                resampler.process(&as_f32, &mut resampled);
+                out.clear();
+                f32_to_i16(&resampled, &mut out);
+                ring.push(job.id, &out);
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => {
+                // play_end: drain the resampler tail so the final syllable is
+                // not clipped, then finish.
+                resampled.clear();
+                resampler.finish(&mut resampled);
+                out.clear();
+                f32_to_i16(&resampled, &mut out);
+                ring.push(job.id, &out);
+                return true;
+            }
         }
-        let packet = match format.next_packet() {
-            Ok(p) => p,
-            // UnexpectedEof = normal end of a live stream (play_end/flush).
-            Err(SymError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
-            Err(SymError::ResetRequired) => break, // stream params changed mid-flight: treat as end
-            Err(e) => return Err(format!("mp3 read failed: {e}")),
-        };
-        if packet.track_id() != track_id {
-            continue;
+        if flush_epoch.load(Ordering::Relaxed) != job.generation {
+            return false;
         }
-        let decoded = match decoder.decode(&packet) {
-            Ok(d) => d,
-            // A corrupt frame (e.g. a chunk boundary hit a bad spot) is
-            // skippable; losing 26 ms beats killing the whole utterance.
-            Err(SymError::DecodeError(_)) => continue,
-            Err(SymError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
-            Err(e) => return Err(format!("mp3 decode failed: {e}")),
-        };
-        let spec = *decoded.spec();
-        let (rs, channels) = resampler.get_or_insert_with(|| {
-            (
-                StreamResampler::new(spec.rate, crate::protocol::SAMPLE_RATE),
-                spec.channels.count(),
-            )
-        });
-        let buf = sample_buf
-            .get_or_insert_with(|| SampleBuffer::<f32>::new(decoded.capacity() as u64, spec));
-        buf.copy_interleaved_ref(decoded);
-        mono.clear();
-        downmix_to_mono(buf.samples(), *channels, &mut mono);
-        at_16k.clear();
-        rs.process(&mono, &mut at_16k);
-        pcm.clear();
-        f32_to_i16(&at_16k, &mut pcm);
-        ring.push(job.id, &pcm);
     }
-    if flush_epoch.load(Ordering::Relaxed) != generation {
-        return Ok(false);
-    }
-    // Drain the resampler's ~2 ms internal tail so the utterance does not
-    // end a syllable early.
-    if let Some((rs, _)) = resampler.as_mut() {
-        at_16k.clear();
-        rs.finish(&mut at_16k);
-        pcm.clear();
-        f32_to_i16(&at_16k, &mut pcm);
-        ring.push(job.id, &pcm);
-    }
-    Ok(true)
 }
 
 // --- tests ----------------------------------------------------------------
@@ -291,24 +172,19 @@ mod tests {
     fn spawn_worker(
         ring: &Arc<OutputRing>,
         counters: &Arc<Counters>,
-    ) -> (
-        mpsc::SyncSender<PlayJob>,
-        Receiver<String>,
-        std::thread::JoinHandle<()>,
-    ) {
+    ) -> (mpsc::SyncSender<PlayJob>, std::thread::JoinHandle<()>) {
         let (job_tx, job_rx) = mpsc::sync_channel(16);
-        let (err_tx, err_rx) = mpsc::sync_channel(16);
         let ring2 = Arc::clone(ring);
         let counters2 = Arc::clone(counters);
-        let handle = std::thread::spawn(move || run_decoder(job_rx, ring2, counters2, err_tx));
-        (job_tx, err_rx, handle)
+        let handle = std::thread::spawn(move || run_decoder(job_rx, ring2, counters2));
+        (job_tx, handle)
     }
 
     #[test]
     fn pcm_passthrough_handles_split_samples_and_finishes() {
         let ring = Arc::new(OutputRing::new());
         let counters = Arc::new(Counters::new());
-        let (jobs, _errs, worker) = spawn_worker(&ring, &counters);
+        let (jobs, worker) = spawn_worker(&ring, &counters);
 
         let (chunk_tx, chunk_rx) = mpsc::channel();
         ring.begin(1);
@@ -340,10 +216,57 @@ mod tests {
     }
 
     #[test]
+    fn pcm24k_downlink_is_resampled_to_the_wire_rate_and_finishes() {
+        // The realtime model emits 24 kHz PCM; execd resamples to 16 kHz. A
+        // 24000-sample block (1 s) must land as ~16000 samples (2:3 ratio).
+        let ring = Arc::new(OutputRing::new());
+        let counters = Arc::new(Counters::new());
+        let (jobs, worker) = spawn_worker(&ring, &counters);
+
+        let (chunk_tx, chunk_rx) = mpsc::channel();
+        ring.begin(7);
+        jobs.send(PlayJob {
+            id: 7,
+            format: PlayFormat::Pcm24k,
+            chunks: chunk_rx,
+            generation: 0,
+        })
+        .unwrap();
+
+        // 24000 samples of a low-frequency tone (well below Nyquist so the
+        // resample is clean), streamed as s16le bytes.
+        let samples: Vec<i16> = (0..24_000)
+            .map(|i| ((i as f32 / 24_000.0 * 50.0 * std::f32::consts::TAU).sin() * 8000.0) as i16)
+            .collect();
+        let bytes: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+        chunk_tx.send(bytes).unwrap();
+        drop(chunk_tx); // play_end
+        drop(jobs);
+        worker.join().unwrap();
+
+        let mut total = 0usize;
+        let mut buf = [0i16; 4096];
+        loop {
+            let n = ring.pull(&mut buf);
+            if n == 0 {
+                break;
+            }
+            total += n;
+        }
+        // 24000 @ 24k -> ~16000 @ 16k. Allow a small tolerance for the
+        // resampler's transient tail.
+        assert!(
+            (15_500..=16_500).contains(&total),
+            "expected ~16000 wire samples, got {total}"
+        );
+        assert_eq!(ring.take_finished(), vec![7]);
+    }
+
+    #[test]
     fn flush_mid_stream_kills_utterance_without_finish() {
         let ring = Arc::new(OutputRing::new());
         let counters = Arc::new(Counters::new());
-        let (jobs, _errs, worker) = spawn_worker(&ring, &counters);
+        let (jobs, worker) = spawn_worker(&ring, &counters);
 
         let (chunk_tx, chunk_rx) = mpsc::channel();
         ring.begin(7);
@@ -372,7 +295,7 @@ mod tests {
         let ring = Arc::new(OutputRing::new());
         let counters = Arc::new(Counters::new());
         counters.flush_epoch.store(5, Ordering::Relaxed);
-        let (jobs, _errs, worker) = spawn_worker(&ring, &counters);
+        let (jobs, worker) = spawn_worker(&ring, &counters);
         let (chunk_tx, chunk_rx) = mpsc::channel();
         chunk_tx.send(vec![1u8, 0, 2, 0]).unwrap();
         drop(chunk_tx);
@@ -387,31 +310,5 @@ mod tests {
         worker.join().unwrap();
         assert_eq!(ring.depth_samples(), 0);
         assert!(ring.take_finished().is_empty());
-    }
-
-    #[test]
-    fn bad_mp3_reports_error_but_still_completes() {
-        let ring = Arc::new(OutputRing::new());
-        let counters = Arc::new(Counters::new());
-        let (jobs, errs, worker) = spawn_worker(&ring, &counters);
-        let (chunk_tx, chunk_rx) = mpsc::channel();
-        ring.begin(9);
-        jobs.send(PlayJob {
-            id: 9,
-            format: PlayFormat::Mp3,
-            chunks: chunk_rx,
-            generation: 0,
-        })
-        .unwrap();
-        chunk_tx
-            .send(b"definitely not an mp3 file".to_vec())
-            .unwrap();
-        drop(chunk_tx);
-        drop(jobs);
-        worker.join().unwrap();
-        let err = errs.try_recv().expect("an error should be reported");
-        assert!(err.contains("utterance 9"), "got: {err}");
-        // The utterance still resolves so the core's play() is not stranded.
-        assert_eq!(ring.take_finished(), vec![9]);
     }
 }

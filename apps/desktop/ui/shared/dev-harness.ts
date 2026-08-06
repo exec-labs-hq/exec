@@ -1,6 +1,6 @@
 /**
  * Browser dev toolbar for the overlay — drive every pill face by hand, no Tauri.
- * Why: iterating on the pill normally means booting Rust + the sidecar and
+ * Why: iterating on the pill normally means booting Rust + Voice Input Host and
  * physically talking to trigger each state. `npm run ui` skips all that; this
  * harness renders a control strip that fires the same core events the real app
  * would, and pins the pill bottom-centre (where the OS window puts it) on a
@@ -14,8 +14,8 @@
 import { devEmit } from './dev-bus.js';
 import type { SessionState } from './events.js';
 
-// One fixed conversation id for the whole session, so caption/tool events pass
-// the Pill's session_id filter (it drops events from other conversations).
+// One fixed conversation id for the session, so the state shape matches the
+// native event stream.
 const SID = 'dev-session';
 
 // The pill's on-screen size per state — mirrors src-tauri/src/overlay/
@@ -67,38 +67,6 @@ function button(label: string, onClick: () => void): HTMLButtonElement {
     'font:12px/1 ui-sans-serif,system-ui;padding:6px 10px;border-radius:8px;' +
     'border:1px solid #3a3a44;background:#1c1c22;color:#e7e7ea;cursor:pointer;';
   return b;
-}
-
-// A streaming caption faked one token at a time, so ConversationFace shows text.
-const REPLY =
-  'Sure — I checked the three files you mentioned and the change looks safe to apply. '
-    .split(' ')
-    .map((w) => `${w} `);
-
-/** Fire a tool row that starts running then flips to ok after a beat. */
-function injectTool(): void {
-  const id = `tool-${STATES.length}-${REPLY.length}`; // stable-ish, no Date/random
-  devEmit('agent:tool', {
-    session_id: SID,
-    id,
-    name: 'read_file',
-    summary: 'Reading ~/notes/todo.md',
-    status: 'running',
-    elapsed_ms: 0,
-  });
-  window.setTimeout(
-    () =>
-      devEmit('agent:tool', {
-        session_id: SID,
-        id,
-        name: 'read_file',
-        summary: 'Read ~/notes/todo.md',
-        result: '- ship voice cluster\n- verify focus hand-off\n- run desktop build',
-        status: 'ok',
-        elapsed_ms: 840,
-      }),
-    900,
-  );
 }
 
 // Handle for the mic-level animation so the toggle can stop it.
@@ -163,29 +131,16 @@ export function installOverlayDevControls(): void {
 
   STATES.forEach((s) => bar.appendChild(button(s, () => setState(s))));
 
-  // Separator, then event injectors that layer on top of the current state.
+  // Separator, then voice-only event injectors that layer on top of the current state.
   const sep = document.createElement('span');
   sep.style.cssText = 'width:1px;height:20px;background:#3a3a44;margin:0 4px;';
   bar.appendChild(sep);
 
   bar.appendChild(
-    button('+ caption', () => REPLY.forEach((text) => devEmit('agent:token', { session_id: SID, text }))),
-  );
-  bar.appendChild(button('+ tool row', injectTool));
-  bar.appendChild(
-    button('+ approval', () =>
-      devEmit('agent:approval_needed', {
-        id: 'gate-1',
-        description: 'Run `rm -rf ./build` in ~/repository',
-        risk: 'high',
-      }),
-    ),
-  );
-  bar.appendChild(
     button('+ error', () =>
       devEmit('error', {
-        kind: 'sidecar',
-        message: 'Sample error — the core lost the mic device.',
+        kind: 'voice_input',
+        message: 'Sample error: Voice Input Host lost the microphone device.',
         transient: false,
       }),
     ),

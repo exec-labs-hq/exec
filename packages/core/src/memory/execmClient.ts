@@ -1,6 +1,6 @@
 /**
  * ExecmClient - owns the `execm` local memory engine child process (feature
- * spec T6 "Scaffold Rust memory sidecar"). Same shape as `EngineClient`
+ * spec T6 "Scaffold Rust local-memory process"). Same shape as `EngineClient`
  * (`packages/core/src/audio/engineClient.ts`): resolve a sibling-package
  * binary, spawn it, speak its stdio protocol, expose a typed async API.
  * `execm` speaks NDJSON (one JSON object per line) rather than the binary
@@ -17,7 +17,7 @@ import { existsSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ReliabilityError } from '../reliability/errors.js';
-import { NdjsonSplitter } from '../sidecar/protocol.js';
+import { NdjsonSplitter } from '../core/ndjson.js';
 import type { MemoryClient } from './MemoryClient.js';
 import type {
   CodeRef,

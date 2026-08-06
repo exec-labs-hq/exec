@@ -2,9 +2,9 @@
  * Overlay window root — mounts <Pill/> and owns the ONE state:changed
  * subscription so native overlay sizing stays auditable in one handler.
  * Why: resizeFor(state) must run before React paints state-dependent content,
- * otherwise the native window can clip captions, gates, or tool rows.
- * How it fits: core state:changed → resizeFor(state) → prev/current refs →
- * setState → <Pill current prev/> → shared cluster and status content.
+ * otherwise the native window can clip its voice controls.
+ * How it fits: Voice Input Host state:changed → resizeFor(state) →
+ * prev/current refs → setState → <Pill current prev/>.
  */
 // Tailwind/Astryx globals first; overlay.css follows so window-local chrome wins.
 import '../styles/index.css';
@@ -40,7 +40,7 @@ function OverlayRoot(): JSX.Element {
     setCurrent(p);
   });
 
-  // Pull once on mount: tauri never replays events, and a fast sidecar-boot
+  // Pull once on mount: Tauri never replays events, and a fast Voice Input Host
   // FAILURE broadcasts its error/state before these listeners register. Only
   // seed if no live event has landed yet (currentRef still null), so a race
   // where state:changed arrives first never gets overwritten by stale pull data.

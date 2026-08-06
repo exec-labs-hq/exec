@@ -23,12 +23,13 @@ export PATH := $(HOME)/.cargo/bin:$(PATH)
 MACOS_CLANG_RUNTIME := $(shell if [ "$$(uname -s)" = "Darwin" ] && command -v xcrun >/dev/null 2>&1; then clang_bin="$$(xcrun --find clang 2>/dev/null)"; if [ -n "$$clang_bin" ]; then clang_usr="$$(dirname "$$(dirname "$$clang_bin")")"; find "$$clang_usr/lib/clang" -path '*/lib/darwin/libclang_rt.osx.a' -print 2>/dev/null | sort | tail -n 1 | xargs dirname 2>/dev/null; fi; fi)
 export LIBRARY_PATH := $(if $(MACOS_CLANG_RUNTIME),$(MACOS_CLANG_RUNTIME)$(if $(LIBRARY_PATH),:$(LIBRARY_PATH)),$(LIBRARY_PATH))
 
-.PHONY: help install dev run api migrate migrate-status env-check design ui exec doctor demo sidecar-smoke \
+.PHONY: help install dev run api migrate migrate-status env-check design ui voice-input-smoke \
+        harness-check harness-map \
         sqlite-db sqlite-db-path sqlite-db-snapshot sqlite-db-check \
         infra infra-check stop \
         engine engine-prereqs engine-test memory-engine memory-engine-test \
         typecheck lint test build build-core build-desktop protocol protocol-check \
-        verify reliability-check reliability-faults gates gates-rust gates-ts gates-go clean perms reset-onboarding
+        verify reliability-check reliability-faults auth-release-check gates gates-rust gates-ts gates-go clean perms
 
 help:
 	@echo "Exec — root make targets:"
@@ -36,7 +37,7 @@ help:
 	@echo "  make install       Install package-local JS deps for core and desktop."
 	@echo "  make infra         Start local pgvector Postgres for API/dev work."
 	@echo "  make stop          Stop local API infra containers and remove local API images."
-	@echo "  make dev           Full local stack: env + DB migration + API + Tauri/Vite/sidecar."
+	@echo "  make dev           Full local stack: env + DB migration + API + Tauri/Vite."
 	@echo "  make run           Alias for make dev."
 	@echo "  make api           Apply migrations, then run only the local Go API."
 	@echo "  make migrate       Apply all pending forward API migrations."
@@ -44,25 +45,24 @@ help:
 	@echo "  make sqlite-db-path Print the local desktop SQLite DB path."
 	@echo "  make sqlite-db      Open the local desktop SQLite DB read-only."
 	@echo "  make sqlite-db-snapshot  Copy SQLite DB to /tmp/exec-snapshot.db for DBeaver."
-	@echo "  make design        Browser design studio: pill + hub, no Rust/sidecar."
+	@echo "  make design        Browser design studio: pill + console, no Rust host."
 	@echo "  make ui            Browser overlay-only harness."
-	@echo "  make exec           Run the terminal Exec CLI."
-	@echo "  make doctor        Check keys, engine, devices, models, and Node."
-	@echo "  make demo          Run synthetic CLI demo."
+	@echo "  make voice-input-smoke  Verify the narrow Voice Input Host handshake."
 	@echo "  make engine        Check native tools, then build execd release binary."
 	@echo "  make memory-engine       Build execm (local memory engine) release binary."
 	@echo "  make memory-engine-test  Run execm's Rust unit + protocol-smoke tests."
 	@echo "  make typecheck     Type-check core and desktop."
-	@echo "  make protocol      Regenerate the TS/Rust sidecar protocol contract."
+	@echo "  make protocol      Regenerate the TypeScript/Rust host protocol contracts."
 	@echo "  make test          Run core TS tests."
 	@echo "  make build         Build core and desktop frontend."
 	@echo "  make verify        Full core verification."
 	@echo "  make reliability-check  Audit reviewed blocking/process/failure boundaries."
 	@echo "  make reliability-faults Run bounded cross-layer fault-injection suites."
+	@echo "  make harness-check  Gate: no clean entry point reaches the legacy coding loop."
+	@echo "  make harness-map    Print the Harness Host cutover dependency map."
 	@echo "  make gates         Reliability + Rust + TS + desktop build gates."
 	@echo "  make clean         Remove build artifacts."
 	@echo "  make perms         Open macOS Accessibility settings."
-	@echo "  make reset-onboarding  Show first-run onboarding again on next launch."
 
 install:
 	npm --prefix $(CORE) install
@@ -73,7 +73,7 @@ infra:
 		echo "Docker is required for local infra."; \
 		exit 127; \
 	fi
-	cd $(API) && docker compose $(DOCKER_COMPOSE_ENV) up -d postgres bifrost-db-init bifrost
+	cd $(API) && docker compose $(DOCKER_COMPOSE_ENV) up -d postgres
 
 infra-check:
 	@if ! command -v docker >/dev/null 2>&1; then \
@@ -156,17 +156,8 @@ design:
 ui:
 	npm --prefix $(DESKTOP) run ui
 
-exec:
-	npm --prefix $(CORE) run exec
-
-doctor:
-	cd $(CORE) && npx tsx src/index.tsx doctor
-
-demo:
-	npm --prefix $(CORE) run demo
-
-sidecar-smoke:
-	cd $(CORE) && printf '{"t":"hello","v":1}\n{"t":"shutdown"}\n' | node_modules/.bin/tsx src/sidecar/main.ts
+voice-input-smoke:
+	cd $(CORE) && printf '{"t":"hello","v":2442192319}\n{"t":"shutdown"}\n' | node_modules/.bin/tsx src/voice-input/main.ts
 
 engine: engine-prereqs
 	npm --prefix $(CORE) run engine:build
@@ -229,9 +220,20 @@ reliability-check:
 reliability-faults:
 	node scripts/reliability-faults.mjs
 
+auth-release-check:
+	node scripts/check-auth-release-safety.mjs
+
+# Harness Host cutover: fail if an entry point declared clean still reaches the
+# legacy coding loop. See planning/features/2026-07-30-harness-host.md (T1/T10).
+harness-check:
+	node scripts/audit-harness-cutover.mjs --gate
+
+harness-map:
+	node scripts/audit-harness-cutover.mjs
+
 gates-rust:
 	cd $(TAURI) && cargo check
-	cd $(TAURI) && cargo clippy -- -D warnings
+	cd $(TAURI) && cargo clippy --all-targets -- -D warnings
 	cd $(TAURI) && cargo fmt --check
 	cd $(TAURI) && cargo test
 
@@ -239,12 +241,14 @@ gates-ts:
 	npm --prefix $(CORE) run typecheck
 	npm --prefix $(CORE) run lint
 	npm --prefix $(DESKTOP) run typecheck
+	npm --prefix $(DESKTOP) test
+	npm --prefix $(DESKTOP) run design:check
 
 gates-go:
 	cd $(API) && go vet ./...
 	cd $(API) && go test ./...
 
-gates: reliability-check protocol-check gates-rust gates-ts gates-go memory-engine-test build
+gates: reliability-check auth-release-check harness-check protocol-check gates-rust gates-ts gates-go memory-engine-test build
 	@echo "All gates green."
 
 clean:
@@ -253,6 +257,3 @@ clean:
 
 perms:
 	open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
-
-reset-onboarding:
-	rm -f "$(HOME)/Library/Application Support/com.exec.app/onboarded"

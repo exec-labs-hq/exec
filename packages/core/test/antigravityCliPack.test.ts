@@ -1,0 +1,114 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import type { ProcessResult } from '../src/reliability/processSupervisor.js';
+import { AntigravityCliAdapter } from '../src/harness-host/packs/antigravity_cli/index.js';
+import type { BatchProcessRequest } from '../src/harness-host/transport/batch.js';
+import type { HarnessEvent } from '../src/harness-host/protocol.js';
+
+interface Recorded {
+  readonly eventId: string;
+  readonly event: HarnessEvent;
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((resolvePromise) => { resolve = resolvePromise; });
+  return { promise, resolve };
+}
+
+function result(overrides: Partial<ProcessResult> = {}): ProcessResult {
+  return {
+    terminalState: 'succeeded',
+    exitCode: 0,
+    signal: null,
+    stdout: 'The requested review is complete.',
+    stderr: '',
+    stdoutTruncated: false,
+    stderrTruncated: false,
+    durationMs: 15,
+    ...overrides,
+  };
+}
+
+function setup() {
+  const events: Recorded[] = [];
+  const requests: BatchProcessRequest[] = [];
+  const run = deferred<ProcessResult>();
+  const adapter = new AntigravityCliAdapter({
+    emit: (_sessionId, payload) => events.push(payload),
+    detectFn: async () => ({
+      installed: true,
+      version: '1.2.3',
+      settingsPath: '/home/example/.gemini/antigravity-cli/settings.json',
+      settingsPresent: true,
+    }),
+    runBatch: async (request) => {
+      requests.push(request);
+      return run.promise;
+    },
+  });
+  return { adapter, events, requests, run };
+}
+
+test('Antigravity sends exact task text through documented one-shot mode without weakening permissions', async () => {
+  const harness = setup();
+  const ready = await harness.adapter.create({
+    sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
+  });
+  await harness.adapter.send(ready.session, 'Review the login redirect behavior.');
+
+  const request = harness.requests[0];
+  assert.ok(request);
+  assert.equal(request.command, 'agy');
+  assert.deepEqual(request.args, [
+    '-p', 'Review the login redirect behavior.', '--cwd', '/tmp/exec-worktree',
+  ]);
+  assert.equal(request.cwd, '/tmp/exec-worktree');
+  assert.equal(request.args.includes('--sandbox'), false);
+  assert.equal(request.args.includes('--dangerously-skip-permissions'), false);
+  assert.equal(request.args.includes('--always-approve'), false);
+
+  harness.run.resolve(result({ stdout: '\u001B[32mReview complete\u001B[0m' }));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(harness.events.map((entry) => entry.event.kind), [
+    'turn', 'phase_changed', 'message_delta', 'message_completed', 'turn', 'phase_changed',
+  ]);
+  assert.equal((harness.events[2]?.event as { text: string }).text, 'Review complete');
+});
+
+test('Antigravity owns one bounded task and safely cancels it', async () => {
+  const harness = setup();
+  const ready = await harness.adapter.create({
+    sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
+  });
+  await harness.adapter.send(ready.session, 'Inspect the patch.');
+  await assert.rejects(harness.adapter.send(ready.session, 'Inspect another patch.'), /still working/);
+  await harness.adapter.interrupt(ready.session);
+  assert.equal(harness.requests[0]?.signal.aborted, true);
+  harness.run.resolve(result({ terminalState: 'cancelled', exitCode: null, signal: 'SIGTERM' }));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal((harness.events[2]?.event as { status: string }).status, 'cancelled');
+});
+
+test('Antigravity does not invent resumes, models, commands, or structured approval controls', async () => {
+  const harness = setup();
+  const item = await harness.adapter.detect({});
+  assert.equal(item.tier, 'B');
+  assert.equal(item.capabilities.persistentSessions, false);
+  assert.equal(item.capabilities.commandDiscovery, 'none');
+  assert.equal(item.capabilities.approvals, 'run_scoped');
+  assert.deepEqual(item.configuration.map((target) => target.id), ['executable_path', 'settings_file']);
+  await assert.rejects(
+    harness.adapter.create({
+      sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree', modelId: 'any-model',
+    }),
+    /native configuration/,
+  );
+  await assert.rejects(
+    harness.adapter.resume({
+      sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree', nativeSessionId: 'native-1',
+    }),
+    /cannot resume/,
+  );
+});

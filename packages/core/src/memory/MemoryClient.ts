@@ -3,7 +3,7 @@
  *
  * Kept as a small async interface so the kernel never depends on how memory is
  * actually implemented: today `NullMemoryClient` (always-empty, always-fast)
- * and `ExecmClient` (real Rust sidecar, `packages/memory/execm`) both satisfy it.
+ * and `ExecmClient` (the real Rust local-memory process, `packages/memory/execm`) both satisfy it.
  * Every method must be safe to call speculatively — callers `.catch(() => [])`
  * rather than let a memory outage break a voice turn (see Kernel/ContextBuilder).
  */

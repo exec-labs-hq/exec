@@ -1,21 +1,16 @@
 /**
  * Model provisioning — puts the perception ONNX files where execd can load them.
  *
- * The engine's Phase 5 perception (Silero VAD + Smart Turn v3) needs two
- * model files on disk; this module makes `~/.exec/models` exist and be
- * populated, then hands back absolute paths for the engine `config`
- * message (`silero_model` / `smart_turn_model` keys). Without it, a fresh
- * install would have no VAD and no turn detection — voice input would
- * never end a turn.
+ * The engine needs a Silero VAD model on disk; this module makes
+ * `~/.exec/models` exist and be populated, then hands back the absolute path
+ * for the engine `config` message (`silero_model`).
  * Data flow: `ensureModels() → download-if-missing → ~/.exec/models →
- * paths → EngineClient.config({silero_model, smart_turn_model})`.
+ * paths → EngineClient.config({silero_model})`.
  *
  * Sources (checked in this order, per model):
  * 1. Already cached in the models directory → reuse as-is.
  * 2. Download. Silero v5 comes from the snakers4/silero-vad GitHub repo
- *    (raw file, the same one pipecat bundles). Smart Turn v3.2 comes from
- *    the pipecat-ai/smart-turn-v3 HuggingFace repo — the exact artifact
- *    pipecat ships inside its wheel; the resolve URL below is that file.
+ *    (raw file, the same one pipecat bundles).
  *
  * Node stdlib only (fs/path/os + global fetch) — this must run before any
  * dependency has a reason to exist.
@@ -29,13 +24,8 @@ import { join } from 'node:path';
 export const SILERO_VAD_URL =
   'https://raw.githubusercontent.com/snakers4/silero-vad/master/src/silero_vad/data/silero_vad.onnx';
 
-/** Where the Smart Turn v3.2 CPU ONNX model is downloaded from (~8.3 MB). */
-export const SMART_TURN_URL =
-  'https://huggingface.co/pipecat-ai/smart-turn-v3/resolve/main/smart-turn-v3.2-cpu.onnx';
-
-/** File names inside the models directory (execd looks these up by name too). */
+/** File name inside the models directory (execd looks it up by name too). */
 export const SILERO_FILENAME = 'silero_vad.onnx';
-export const SMART_TURN_FILENAME = 'smart-turn-v3.2-cpu.onnx';
 
 /**
  * Sanity floor for a "real" model file, in bytes. Catches truncated
@@ -48,8 +38,6 @@ const MIN_MODEL_BYTES = 1_000_000;
 export interface ModelPaths {
   /** Silero VAD v5 model (config key `silero_model`). */
   sileroModel: string;
-  /** Smart Turn v3.2 model (config key `smart_turn_model`). */
-  smartTurnModel: string;
 }
 
 /** Injection points so tests never touch the network or the real home dir. */
@@ -61,9 +49,9 @@ export interface EnsureModelsOptions {
 }
 
 /**
- * Ensure both perception models exist locally and return their absolute
- * paths. Idempotent and cheap when already provisioned (two stat calls);
- * downloads happen at most once per file. Throws with a descriptive
+ * Ensure required perception models exist locally and return their absolute
+ * path. Idempotent and cheap when already provisioned (one stat call);
+ * downloads happen at most once. Throws with a descriptive
  * message when a model can neither be found nor fetched — callers should
  * surface that and run voice without perception rather than crash.
  */
@@ -77,12 +65,7 @@ export async function ensureModels(opts: EnsureModelsOptions = {}): Promise<Mode
     await download(fetchFn, SILERO_VAD_URL, sileroModel);
   }
 
-  const smartTurnModel = join(dir, SMART_TURN_FILENAME);
-  if (!(await isPlausibleModel(smartTurnModel))) {
-    await download(fetchFn, SMART_TURN_URL, smartTurnModel);
-  }
-
-  return { sileroModel, smartTurnModel };
+  return { sileroModel };
 }
 
 /** True when `path` exists and is large enough to be a real model file. */

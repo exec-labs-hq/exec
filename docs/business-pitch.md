@@ -46,7 +46,7 @@ Exec solves this by becoming the enterprise harness for workflow agents.
 - Not a phone-call automation product.
 - Not just a coding assistant.
 - Not just a chatbot with speech.
-- Not a generic STT/TTS wrapper.
+- Not a generic speech API wrapper.
 
 ### What Exec Is
 
@@ -86,7 +86,7 @@ Competitors can copy basic voice interaction.
 
 They can copy:
 
-- STT/TTS pipelines.
+- Provider-specific speech pipelines.
 - Low-latency streaming.
 - Simple tool calling.
 - A voice UI.
@@ -120,8 +120,7 @@ Capabilities:
 - Push-to-talk mode.
 - Hands-free lock mode.
 - Realtime interruption and barge-in.
-- STT provider abstraction.
-- TTS provider abstraction.
+- Realtime voice host abstraction.
 - LLM provider abstraction.
 - Tool calling.
 - Permission prompts.

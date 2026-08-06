@@ -1,0 +1,259 @@
+/**
+ * Command Code's documented safe headless integration.
+ *
+ * This is deliberately a task runner, not a synthetic persistent chat. Each
+ * task starts one bounded `cmd --print` invocation in plan mode. The vendor
+ * does not provide an interactive event or approval protocol for this path,
+ * so Exec records only the visible final response and terminal turn state.
+ */
+
+import type { ProcessResult } from '../../../reliability/processSupervisor.js';
+import { AdapterError } from '../../adapter.js';
+import type {
+  AdapterEventSink,
+  AdapterSession,
+  AdapterSessionReady,
+  CreateSessionRequest,
+  DetectRequest,
+  HarnessAdapter,
+  ResumeSessionRequest,
+} from '../../adapter.js';
+import type {
+  HarnessCommand,
+  HarnessConfigurationTarget,
+  HarnessEvent,
+  HarnessInventoryItem,
+} from '../../protocol.js';
+import { runBatchProcess, type BatchProcessRunner } from '../../transport/batch.js';
+import { COMMAND_CODE_CAPABILITIES } from './capabilities.js';
+import {
+  COMMAND_CODE_ADAPTER_VERSION,
+  COMMAND_CODE_HARNESS_ID,
+  COMMAND_CODE_SAFE_ARGS,
+} from './protocol.js';
+import {
+  commandCodeConfigurationTargets,
+  detectCommandCode,
+  type CommandCodeDetection,
+} from './settings.js';
+
+const BATCH_POLICY = {
+  inactivityTimeoutMs: 120_000,
+  hardTimeoutMs: 15 * 60_000,
+  cancelGraceMs: 2_000,
+  reapTimeoutMs: 2_000,
+  outputLimitBytes: 256 * 1024,
+} as const;
+const MAX_VISIBLE_OUTPUT_CHARS = 120_000;
+const ANSI_ESCAPE_SEQUENCE = new RegExp(`${String.fromCharCode(27)}\\[[0-?]*[ -/]*[@-~]`, 'g');
+
+interface CommandCodeSession extends AdapterSession {
+  nativeSessionId: string | null;
+  modelId: string | null;
+  activeRun: Promise<void> | null;
+  abort: AbortController | null;
+  eventCounter: number;
+  closed: boolean;
+}
+
+export interface CommandCodeAdapterOptions {
+  readonly emit: AdapterEventSink;
+  readonly executablePath?: string;
+  readonly detectFn?: (request: DetectRequest) => Promise<CommandCodeDetection>;
+  readonly runBatch?: BatchProcessRunner;
+}
+
+export class CommandCodeAdapter implements HarnessAdapter {
+  readonly harnessId = COMMAND_CODE_HARNESS_ID;
+  readonly adapterVersion = COMMAND_CODE_ADAPTER_VERSION;
+
+  private readonly sessions = new Map<string, CommandCodeSession>();
+
+  constructor(private readonly options: CommandCodeAdapterOptions) {}
+
+  async detect(request: DetectRequest): Promise<HarnessInventoryItem> {
+    const detection = await (this.options.detectFn ?? detectCommandCode)({
+      executablePath: request.executablePath ?? this.options.executablePath,
+    });
+    const base = {
+      harnessId: COMMAND_CODE_HARNESS_ID,
+      displayName: 'Command Code',
+      tier: 'B' as const,
+      adapterVersion: COMMAND_CODE_ADAPTER_VERSION,
+      capabilities: COMMAND_CODE_CAPABILITIES,
+      configuration: commandCodeConfigurationTargets(detection),
+    };
+    if (!detection.installed) {
+      return {
+        ...base,
+        detected: false,
+        readiness: detection.failure ? 'error' : 'not_installed',
+        readinessDetail: detection.failure ?? 'Install Command Code to use it in Exec.',
+        models: [],
+      };
+    }
+    return {
+      ...base,
+      detected: true,
+      ...(detection.version ? { version: detection.version } : {}),
+      readiness: 'ready',
+      models: [],
+    };
+  }
+
+  async create(request: CreateSessionRequest): Promise<AdapterSessionReady> {
+    if (request.modelId) {
+      throw new AdapterError('unsupported_capability', 'Command Code chooses its native configuration for this task.');
+    }
+    const session: CommandCodeSession = {
+      sessionId: request.sessionId,
+      nativeSessionId: null,
+      worktreePath: request.worktreePath,
+      modelId: null,
+      activeRun: null,
+      abort: null,
+      eventCounter: 0,
+      closed: false,
+    };
+    this.sessions.set(session.sessionId, session);
+    return { session, capabilities: COMMAND_CODE_CAPABILITIES, models: [], commands: [] };
+  }
+
+  async resume(_request: ResumeSessionRequest): Promise<AdapterSessionReady> {
+    throw new AdapterError(
+      'unsupported_capability',
+      'Command Code compatibility mode cannot resume a previous conversation.',
+    );
+  }
+
+  async send(session: AdapterSession, exactText: string): Promise<void> {
+    const bound = this.require(session);
+    if (bound.activeRun) {
+      throw new AdapterError('invalid_request', 'Command Code is still working on the current task.', true);
+    }
+    const abort = new AbortController();
+    const turnId = this.nextEventId(bound, 'turn');
+    bound.abort = abort;
+    this.emit(bound, `${turnId}:started`, { kind: 'turn', nativeTurnId: turnId, status: 'started' });
+    this.emit(bound, this.nextEventId(bound, 'phase-working'), { kind: 'phase_changed', phase: 'working' });
+    const run = this.runTask(bound, exactText, turnId, abort);
+    bound.activeRun = run;
+    void run.finally(() => {
+      if (bound.activeRun === run) {
+        bound.activeRun = null;
+        bound.abort = null;
+      }
+    });
+  }
+
+  async invokeCommand(_session: AdapterSession, _command: HarnessCommand, _argumentText?: string): Promise<void> {
+    throw new AdapterError('unsupported_capability', 'Command Code commands are not available in compatibility mode.');
+  }
+
+  async respond(_session: AdapterSession, _nativeRequestId: string, _response: Record<string, unknown>): Promise<void> {
+    throw new AdapterError('unsupported_capability', 'Command Code compatibility mode has no native approval response.');
+  }
+
+  async interrupt(session: AdapterSession): Promise<void> {
+    const bound = this.require(session);
+    bound.abort?.abort();
+  }
+
+  async close(session: AdapterSession): Promise<void> {
+    const bound = this.sessions.get(session.sessionId);
+    if (!bound || bound.closed) return;
+    bound.closed = true;
+    this.sessions.delete(bound.sessionId);
+    bound.abort?.abort();
+    await bound.activeRun;
+  }
+
+  async probeConfiguration(targetId: string): Promise<HarnessConfigurationTarget> {
+    const detection = await (this.options.detectFn ?? detectCommandCode)({ executablePath: this.options.executablePath });
+    const target = commandCodeConfigurationTargets(detection).find((candidate) => candidate.id === targetId);
+    if (!target) throw new AdapterError('invalid_request', 'That Command Code setting is not available.');
+    return target;
+  }
+
+  private async runTask(
+    session: CommandCodeSession,
+    exactText: string,
+    turnId: string,
+    abort: AbortController,
+  ): Promise<void> {
+    try {
+      const result = await (this.options.runBatch ?? runBatchProcess)({
+        command: this.options.executablePath ?? 'cmd',
+        args: [...COMMAND_CODE_SAFE_ARGS, exactText],
+        cwd: session.worktreePath,
+        signal: abort.signal,
+        policy: BATCH_POLICY,
+      });
+      this.finishRun(session, turnId, result);
+    } catch {
+      this.failRun(session, turnId, 'Command Code could not complete that task.');
+    }
+  }
+
+  private finishRun(session: CommandCodeSession, turnId: string, result: ProcessResult): void {
+    if (session.closed) return;
+    if (result.terminalState === 'succeeded') {
+      const output = visibleOutput(result.stdout);
+      if (output) {
+        const itemId = `${turnId}:response`;
+        this.emit(session, `${itemId}:delta`, { kind: 'message_delta', itemId, text: output });
+        this.emit(session, `${itemId}:completed`, { kind: 'message_completed', itemId, text: output });
+      }
+      this.emit(session, `${turnId}:completed`, { kind: 'turn', nativeTurnId: turnId, status: 'completed' });
+      this.emit(session, this.nextEventId(session, 'phase-idle'), { kind: 'phase_changed', phase: 'idle' });
+      return;
+    }
+    if (result.terminalState === 'cancelled') {
+      this.emit(session, `${turnId}:cancelled`, { kind: 'turn', nativeTurnId: turnId, status: 'cancelled' });
+      this.emit(session, this.nextEventId(session, 'phase-idle'), { kind: 'phase_changed', phase: 'idle' });
+      return;
+    }
+    const message = result.terminalState === 'timed_out'
+      ? 'Command Code took too long to complete that task.'
+      : 'Command Code could not complete that task.';
+    this.failRun(session, turnId, message, result.terminalState === 'timed_out' ? 'timeout' : 'native_protocol_error');
+  }
+
+  private failRun(
+    session: CommandCodeSession,
+    turnId: string,
+    message: string,
+    code: 'timeout' | 'native_protocol_error' = 'native_protocol_error',
+  ): void {
+    if (session.closed) return;
+    this.emit(session, `${turnId}:failed`, { kind: 'turn', nativeTurnId: turnId, status: 'failed' });
+    this.emit(session, this.nextEventId(session, 'error'), {
+      kind: 'error', failure: { code, message, retryable: true },
+    });
+    this.emit(session, this.nextEventId(session, 'phase-failed'), { kind: 'phase_changed', phase: 'failed' });
+  }
+
+  private require(session: AdapterSession): CommandCodeSession {
+    const bound = this.sessions.get(session.sessionId);
+    if (!bound || bound.closed) {
+      throw new AdapterError('unknown_session', 'This Command Code conversation is no longer connected.', true);
+    }
+    return bound;
+  }
+
+  private emit(session: CommandCodeSession, eventId: string, event: HarnessEvent): void {
+    this.options.emit(session.sessionId, { eventId: `${session.sessionId}:${eventId}`, event });
+  }
+
+  private nextEventId(session: CommandCodeSession, prefix: string): string {
+    session.eventCounter += 1;
+    return `${prefix}:${session.eventCounter}`;
+  }
+}
+
+function visibleOutput(output: string): string {
+  const normalized = output.replace(ANSI_ESCAPE_SEQUENCE, '').trim();
+  return normalized.length <= MAX_VISIBLE_OUTPUT_CHARS
+    ? normalized
+    : `${normalized.slice(0, MAX_VISIBLE_OUTPUT_CHARS - 1)}…`;
+}

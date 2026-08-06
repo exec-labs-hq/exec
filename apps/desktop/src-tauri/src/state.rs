@@ -1,10 +1,10 @@
 //! The session state machine — single source of truth for every window.
 //!
-//! Why: the overlay/console/toast render whatever this broadcasts; they hold zero
-//! logic (report §8). If a webview dies, this state — and any running task —
+//! Why: the overlay and console render whatever this broadcasts; they hold zero
+//! logic. If a webview dies, this state - and any active voice capture -
 //! survives untouched.
-//! How it fits: the sidecar bridge (`sidecar/bridge.rs`) drives transitions
-//! from the TS core's snapshots → publishes the `AppState` snapshot on a
+//! How it fits: the Voice Input Host bridge (`voice_input/bridge.rs`) drives transitions
+//! from host snapshots → publishes the `AppState` snapshot on a
 //! `tokio::sync::watch` channel → `ipc.rs` mirrors every change to all
 //! webviews as a `state:changed` event; `main.rs` moves windows to match.
 //!
@@ -40,15 +40,15 @@ pub enum SessionState {
     Idle,
     /// Legacy warming state kept for the UI contract.
     /// Kept for the UI contract (ui/shared/events.ts mirrors it), but the
-    /// sidecar board never broadcasts it — capture reports as `PttCapture`.
+    /// Voice Input Host never broadcasts it - capture reports as `PttCapture`.
     Listening,
-    /// Mode 1 capture: streaming STT until the user releases right Option (S3).
+    /// Mode 1 capture: realtime mic capture until the user releases right Option (S3).
     PttCapture,
     /// Mode 2 locked: duplex loop, VAD endpoints turns, barge-in armed (S4/S5).
     HandsfreeLocked,
     /// Waiting on the LLM; shimmer in the pill (S6).
     Thinking,
-    /// TTS streaming out; periwinkle glow, caption streams (S5-lite).
+    /// Realtime audio output; periwinkle glow (S5-lite).
     Speaking,
     /// Executing tool calls; amber glow, tool rows, HITL gates (S7).
     Acting,
@@ -61,7 +61,7 @@ pub enum SessionState {
 // --- broadcast snapshot ------------------------------------------------------
 
 /// The one struct every window subscribes to. Kept tiny on purpose: heavy data
-/// (transcripts, tool logs) flows as separate events; this is just "who has
+/// (tool logs and task updates) flows as separate events; this is just "who has
 /// the floor right now".
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppState {

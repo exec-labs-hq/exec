@@ -1,5 +1,5 @@
 //! Bounded hot caches (feature spec "cache" in the local engine shape):
-//! per-epoch prefetch candidates from stable STT partials. Bounded by both
+//! per-epoch prefetch candidates from stable voice query partials. Bounded by both
 //! entry count per epoch and number of live epochs, so a runaway voice
 //! session cannot grow this without limit — old epochs are evicted as new
 //! ones arrive (barge-in naturally produces a new epoch).

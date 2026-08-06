@@ -16,7 +16,6 @@ FROM gcr.io/distroless/static-debian12:nonroot
 WORKDIR /
 COPY --from=build /out/exec-api /exec-api
 COPY --from=build /out/exec-migrate /exec-migrate
-COPY --from=build /src/pricing.json /pricing.json
 
 ENV ADDR=:8080
 EXPOSE 8080

@@ -1,6 +1,6 @@
-# app-native — Rust shell of the voice-agent overlay (Tauri v2).
-# The shell owns tray/hotkey/windows; the brain is the TS core sidecar
-# (spawned by src/sidecar/bridge.rs — no audio/agent crates needed here).
+# app-native - Rust shell of the Exec desktop app (Tauri v2).
+# The shell owns tray, hotkeys, windows, durable history, and supervised
+# Voice Input Host and Harness Host processes.
 # See ../README.md.
 #
 # Deliberately NOT here yet (stubbed in src/, swap in later):
@@ -25,17 +25,26 @@ tauri = { version = "2", features = ["macos-private-api", "tray-icon"] }
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-autostart = "2"
 tauri-plugin-notification = "2"
-tauri-plugin-deep-link = "2"
 tauri-plugin-dialog = "2"
+tauri-plugin-deep-link = "2"
+tauri-plugin-opener = "2"
+# Clerk's native request contract forbids a browser `Origin` header alongside the
+# `Authorization` bearer. WebKit fetch (and tauri-plugin-http) always attach
+# Origin, so Clerk Frontend API calls are proxied through reqwest, which sends
+# only the headers we set. See src/auth/mod.rs::clerk_fapi_request and
+# ui/shared/clerk-fapi-transport.ts.
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync-secret-service"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 uuid = { version = "1", features = ["v4"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
-# sync: watch channel for AppState broadcast; time: hold-timer (400 ms) +
-# the sidecar handshake timeout
+# Content addressing for the conversation ledger: item content hashes and
+# content-addressed artifact paths (feature 2026-07-30-worktree-conversation-ledger).
+sha2 = "0.10"
+# sync: watch channel for AppState broadcast; time: hold timer (400 ms) and
+# the Voice Input Host handshake timeout
 tokio = { version = "1", features = ["sync", "time", "rt-multi-thread", "macros", "net", "io-util", "process", "fs"] }
 # Real PTY terminal: portable-pty spawns a shell in a pseudo-terminal;
 # base64 encodes the raw byte stream for the Tauri event bridge.
@@ -44,9 +53,9 @@ base64 = "0.22"
 # translucent pill/console material on macOS (NSVisualEffectView)
 window-vibrancy = "0.6"
 
-# SIGKILL the sidecar's whole process group on shutdown: the `tsx` wrapper
-# spawns the real `node` interpreter as a child, and std's Child::kill only
-# reaches the wrapper (bridge.rs::kill_sidecar_tree).
+# Kill a supervised host's whole process group on shutdown: the `tsx` wrapper
+# spawns the real `node` interpreter as a child, while std's Child::kill only
+# reaches the wrapper.
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
@@ -59,3 +68,6 @@ libc = "0.2"
 [target.'cfg(target_os = "macos")'.dependencies]
 core-graphics = "0.24"
 core-foundation = "0.10"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

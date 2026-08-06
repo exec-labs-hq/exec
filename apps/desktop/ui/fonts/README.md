@@ -1,7 +1,7 @@
 # Fonts
 
 Exec currently uses native system font stacks declared in `ui/styles/index.css`.
-This keeps authentication, onboarding, and app chrome immediately readable on
+This keeps authentication and app chrome immediately readable on
 first paint without depending on font downloads or missing local assets.
 
 If branded fonts are introduced later, ship actual WOFF2 files in this folder

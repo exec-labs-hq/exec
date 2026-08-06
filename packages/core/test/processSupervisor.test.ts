@@ -50,11 +50,14 @@ test('drains unlimited producer output while retaining only bounded tails', asyn
 test('meaningful output refreshes inactivity but hard deadline remains authoritative', async () => {
   const result = await runProcess({
     program: process.execPath,
-    args: ['-e', 'setInterval(() => process.stdout.write("."), 20)'],
+    // Write immediately so process startup cannot consume the complete
+    // inactivity budget on a loaded machine. The larger gap also keeps this
+    // contract test about timer semantics rather than event-loop scheduling.
+    args: ['-e', 'process.stdout.write("."); setInterval(() => process.stdout.write("."), 25)'],
     cwd,
     policy: {
-      inactivityTimeoutMs: 100,
-      hardTimeoutMs: 260,
+      inactivityTimeoutMs: 300,
+      hardTimeoutMs: 800,
       cancelGraceMs: 25,
       reapTimeoutMs: 250,
       outputLimitBytes: 128,

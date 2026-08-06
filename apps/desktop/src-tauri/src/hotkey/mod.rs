@@ -5,7 +5,7 @@
 //! modifier-only hotkeys or distinguish left/right reliably, so the app uses a
 //! listen-only OS event tap.
 //! How it fits: OS modifier-flag stream → `fn_key` CGEventTap thread →
-//! semantic callbacks → main.rs's voice-key ceremony → `SidecarBridge`.
+//! semantic callbacks → main.rs's voice-key ceremony → `VoiceInputBridge`.
 //!
 //! Plain English: this folder holds the watcher for right Option, right
 //! Command, and Escape. It runs on its own background thread and tells main.rs

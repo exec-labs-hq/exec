@@ -104,7 +104,7 @@ async fn watch_loop(app: tauri::AppHandle, tx: watch::Sender<Option<FocusedApp>>
     // Plain words: `Option<bool>` is a three-way flag — None = "haven't asked
     // the OS yet", Some(true/false) = last known answer. We alert the UI only
     // when the answer flips, which is what "latch" means here. All three grants
-    // are latched so each onboarding row goes green the moment the user grants
+    // are latched so each permissions row updates the moment the user grants
     // it (accessibility via osascript, screen + mic via native preflights).
     let mut accessibility_ok: Option<bool> = None;
     let mut screen_ok: Option<bool> = None;
@@ -121,9 +121,9 @@ async fn watch_loop(app: tauri::AppHandle, tx: watch::Sender<Option<FocusedApp>>
         }
 
         // osascript takes ~50–100 ms; run it on a blocking thread so the other
-        // tasks sharing this runtime (the state pump, toast timers, the hold
-        // stopwatch) never stall behind it. Audio lives in the TS-core sidecar,
-        // not here — no host-side capture task shares this runtime.
+        // tasks sharing this runtime (the state pump and hold stopwatch) never
+        // stall behind it. Audio lives in Voice Input Host, not here - no
+        // host-side capture task shares this runtime.
         let result = tauri::async_runtime::spawn_blocking(query_frontmost)
             .await
             .unwrap_or_else(|e| Err(format!("focused-app poll task died: {e}")));

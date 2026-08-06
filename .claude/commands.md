@@ -3,6 +3,13 @@
 Slash commands and quick references for Claude sessions on this repo.
 Run from repo root unless noted.
 
+## Evidence-First Engineering Rule
+
+- Reproduce user-reported bugs through the closest available end-to-end path before changing code.
+- Record the observed failing boundary and distinguish evidence from inference.
+- Never ship a speculative fix. Validate the cause, fix the root cause, and prove fail-before and pass-after regression coverage.
+- Review every fix for reliability, security, readability, maintainability, and scalability.
+
 ## Verification Gates (run in this order before marking anything Done)
 
 ```sh
@@ -120,3 +127,8 @@ grep -rn 'rounded-xl\|rounded-lg\|rounded-md\|shadow-xl\|shadow-2xl' apps/deskto
 # Check for hardcoded colors
 grep -rn 'bg-\[#\|text-\[#\|border-\[#\|rgba(' apps/desktop/ui/ --include='*.tsx' | grep -v node_modules | grep -v 'dev-harness\|AuthHero'
 ```
+
+## Browser Test Cleanup
+
+- Close every browser, tab, window, or browser session launched solely for testing immediately after the test.
+- Do not close the user's pre-existing browser windows or tabs.

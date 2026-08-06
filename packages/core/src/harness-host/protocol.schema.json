@@ -1,0 +1,1346 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "AcknowledgedResult": {
+      "additionalProperties": false,
+      "description": "Result of an operation whose only outcome is acceptance.",
+      "properties": {
+        "op": {
+          "const": "acknowledged",
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "op"
+      ],
+      "type": "object"
+    },
+    "ActivityEvent": {
+      "additionalProperties": false,
+      "description": "Something the harness did, in its own vocabulary.\n\n`label` is the harness's own words. Exec does not translate one harness's tool name into another's.",
+      "properties": {
+        "detail": {
+          "description": "Bounded, redacted detail for the activity row.",
+          "type": "string"
+        },
+        "itemId": {
+          "type": "string"
+        },
+        "kind": {
+          "const": "activity",
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "started",
+            "succeeded",
+            "failed",
+            "cancelled"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "itemId",
+        "label",
+        "status"
+      ],
+      "type": "object"
+    },
+    "ApprovalRequestEvent": {
+      "additionalProperties": false,
+      "description": "The harness is asking permission. Answer with `session.respond`.",
+      "properties": {
+        "kind": {
+          "const": "approval_request",
+          "type": "string"
+        },
+        "nativeRequestId": {
+          "type": "string"
+        },
+        "options": {
+          "description": "Options exactly as the harness offers them.",
+          "items": {
+            "$ref": "#/definitions/HarnessApprovalOption"
+          },
+          "type": "array"
+        },
+        "summary": {
+          "description": "Bounded description of what would happen. Never a raw command line.",
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "nativeRequestId",
+        "title",
+        "summary",
+        "options"
+      ],
+      "type": "object"
+    },
+    "CommandsChangedEvent": {
+      "additionalProperties": false,
+      "description": "The executable command list changed, for example after a plugin loaded.",
+      "properties": {
+        "commands": {
+          "items": {
+            "$ref": "#/definitions/HarnessCommand"
+          },
+          "type": "array"
+        },
+        "kind": {
+          "const": "commands_changed",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "commands"
+      ],
+      "type": "object"
+    },
+    "ConfigurationProbeRequest": {
+      "additionalProperties": false,
+      "description": "Re-check one configuration target's health.\n\nOpening a file, running a vendor sign-in, or revealing a path is the *host's* job, not the Harness Host's; this only reports state.",
+      "properties": {
+        "harnessId": {
+          "$ref": "#/definitions/HarnessId"
+        },
+        "op": {
+          "const": "configuration.probe",
+          "type": "string"
+        },
+        "targetId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "harnessId",
+        "targetId"
+      ],
+      "type": "object"
+    },
+    "ConfigurationProbeResult": {
+      "additionalProperties": false,
+      "description": "Result of `configuration.probe`.",
+      "properties": {
+        "harnessId": {
+          "$ref": "#/definitions/HarnessId"
+        },
+        "op": {
+          "const": "configuration.probe",
+          "type": "string"
+        },
+        "target": {
+          "$ref": "#/definitions/HarnessConfigurationTarget"
+        }
+      },
+      "required": [
+        "op",
+        "harnessId",
+        "target"
+      ],
+      "type": "object"
+    },
+    "HarnessApprovalOption": {
+      "additionalProperties": false,
+      "properties": {
+        "allows": {
+          "description": "True when choosing this option lets the harness proceed.",
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "allows"
+      ],
+      "type": "object"
+    },
+    "HarnessBinding": {
+      "additionalProperties": false,
+      "description": "The durable facts about one bound conversation.",
+      "properties": {
+        "adapterVersion": {
+          "type": "string"
+        },
+        "harnessId": {
+          "$ref": "#/definitions/HarnessId"
+        },
+        "modelId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "nativeSessionId": {
+          "description": "Vendor session id, null while creating or when the vendor has none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "phase": {
+          "$ref": "#/definitions/SessionPhase"
+        },
+        "sessionId": {
+          "description": "Exec's conversation id from the durable ledger.",
+          "type": "string"
+        },
+        "threadId": {
+          "type": "string"
+        },
+        "worktreePath": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sessionId",
+        "threadId",
+        "harnessId",
+        "nativeSessionId",
+        "modelId",
+        "worktreePath",
+        "adapterVersion",
+        "phase"
+      ],
+      "type": "object"
+    },
+    "HarnessCapabilities": {
+      "additionalProperties": false,
+      "description": "What a harness can actually do, as declared by its own adapter.\n\nThe renderer builds its controls from this and nothing else. An absent capability renders as absent, not as a disabled version of someone else's feature.",
+      "properties": {
+        "approvals": {
+          "description": "How the harness asks permission, if at all.",
+          "enum": [
+            "native_interactive",
+            "run_scoped",
+            "none"
+          ],
+          "type": "string"
+        },
+        "authentication": {
+          "description": "Where credentials live. `none` means the harness needs no sign-in.",
+          "enum": [
+            "native_cli",
+            "api_key",
+            "both",
+            "none"
+          ],
+          "type": "string"
+        },
+        "commandDiscovery": {
+          "description": "Whether the command list is discovered live, fixed, or absent.",
+          "enum": [
+            "dynamic",
+            "static",
+            "none"
+          ],
+          "type": "string"
+        },
+        "executableCommands": {
+          "description": "Whether discovered commands can actually be executed through this seam.",
+          "type": "boolean"
+        },
+        "interrupt": {
+          "description": "Whether an in-flight turn can be interrupted.",
+          "type": "boolean"
+        },
+        "modelSelection": {
+          "description": "When a model may be chosen, if at all.",
+          "enum": [
+            "new_session",
+            "in_session",
+            "native_default_only",
+            "none"
+          ],
+          "type": "string"
+        },
+        "persistentSessions": {
+          "description": "Whether a session survives a process restart and can be resumed.",
+          "type": "boolean"
+        },
+        "pluginsOrExtensions": {
+          "description": "Whether the harness exposes plugins, extensions, or MCP configuration.",
+          "type": "boolean"
+        },
+        "questions": {
+          "description": "Whether the harness can ask the user a free-form question.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "authentication",
+        "modelSelection",
+        "commandDiscovery",
+        "executableCommands",
+        "approvals",
+        "persistentSessions",
+        "interrupt",
+        "questions",
+        "pluginsOrExtensions"
+      ],
+      "type": "object"
+    },
+    "HarnessCommand": {
+      "additionalProperties": false,
+      "description": "One command the active harness has declared executable through this seam.\n\nTerminal-only commands are reported with `executable: false` so the composer can explain rather than pretend.",
+      "properties": {
+        "argumentHint": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "executable": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "slash": {
+          "description": "The literal native token, including its leading slash.",
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "slash",
+        "title",
+        "executable"
+      ],
+      "type": "object"
+    },
+    "HarnessConfigurationTarget": {
+      "additionalProperties": false,
+      "description": "One place a person can configure this harness.\n\nTargets are declared per harness so a vendor-specific setting can never appear as a generic cross-harness option.",
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "detail": {
+          "description": "User-safe detail. Never a command line, path secret, or credential.",
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "description": "`file` a config file to reveal, `native_command` a vendor command to run, `api_key` a key Exec stores in the OS keychain, `sign_in` a vendor auth flow, `executable_path` the binary to use, `integration` an optional vendor add-on.",
+          "enum": [
+            "file",
+            "native_command",
+            "api_key",
+            "sign_in",
+            "executable_path",
+            "integration"
+          ],
+          "type": "string"
+        },
+        "location": {
+          "description": "A host-only location for a file-backed setting.\n\nThis crosses the Harness Host seam so Rust can open an adapter-declared configuration file, but React must never use it as a pathname or display it as an editable value. It is absent for every other target kind.",
+          "type": "string"
+        },
+        "satisfied": {
+          "description": "True when Exec has everything it needs for this target.",
+          "type": "boolean"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "kind",
+        "satisfied"
+      ],
+      "type": "object"
+    },
+    "HarnessEvent": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/MessageDeltaEvent"
+        },
+        {
+          "$ref": "#/definitions/MessageCompletedEvent"
+        },
+        {
+          "$ref": "#/definitions/ActivityEvent"
+        },
+        {
+          "$ref": "#/definitions/ApprovalRequestEvent"
+        },
+        {
+          "$ref": "#/definitions/QuestionEvent"
+        },
+        {
+          "$ref": "#/definitions/UsageEvent"
+        },
+        {
+          "$ref": "#/definitions/SessionErrorEvent"
+        },
+        {
+          "$ref": "#/definitions/PhaseChangedEvent"
+        },
+        {
+          "$ref": "#/definitions/TurnEvent"
+        },
+        {
+          "$ref": "#/definitions/CommandsChangedEvent"
+        },
+        {
+          "$ref": "#/definitions/ModelsChangedEvent"
+        },
+        {
+          "$ref": "#/definitions/InventoryChangedEvent"
+        }
+      ]
+    },
+    "HarnessEventEnvelope": {
+      "additionalProperties": false,
+      "description": "One streamed fact about a session or the host.\n\n`sequence` is monotonic within `sessionId`, or within the host scope when `sessionId` is null. `detail` is bounded and redacted; it exists for support, not for reconstructing a vendor transcript.",
+      "properties": {
+        "at": {
+          "description": "Unix milliseconds when the adapter observed the event.",
+          "type": "integer"
+        },
+        "event": {
+          "$ref": "#/definitions/HarnessEvent"
+        },
+        "eventId": {
+          "description": "Stable identity for this event. When the vendor supplies one it is used verbatim; otherwise the adapter supplies a stable fingerprint. The ledger deduplicates on it, which is what makes replay after a restart safe.",
+          "type": "string"
+        },
+        "sequence": {
+          "type": "integer"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "eventId",
+        "sessionId",
+        "sequence",
+        "at",
+        "event"
+      ],
+      "type": "object"
+    },
+    "HarnessEventMsg": {
+      "additionalProperties": false,
+      "description": "`event` — an unsolicited notification. Never a reply to a request.",
+      "properties": {
+        "envelope": {
+          "$ref": "#/definitions/HarnessEventEnvelope"
+        },
+        "t": {
+          "const": "event",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "envelope"
+      ],
+      "type": "object"
+    },
+    "HarnessFailure": {
+      "additionalProperties": false,
+      "description": "Why an operation failed, in a form the host can act on.\n\n`retryable` drives whether the UI offers a retry. `message` is user-safe: no command lines, credentials, or absolute vendor paths.",
+      "properties": {
+        "code": {
+          "enum": [
+            "unknown_harness",
+            "not_installed",
+            "needs_sign_in",
+            "incompatible_version",
+            "unknown_session",
+            "unsupported_capability",
+            "invalid_request",
+            "native_protocol_error",
+            "timeout",
+            "internal_error"
+          ],
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "retryable": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "retryable"
+      ],
+      "type": "object"
+    },
+    "HarnessFatalMsg": {
+      "additionalProperties": false,
+      "description": "`fatal` — unrecoverable boot failure or version mismatch; the process exits.",
+      "properties": {
+        "message": {
+          "type": "string"
+        },
+        "t": {
+          "const": "fatal",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "message"
+      ],
+      "type": "object"
+    },
+    "HarnessHelloMsg": {
+      "additionalProperties": false,
+      "description": "`hello` — the host's first line. The Harness Host compares `v` with  {@link  HARNESS_PROTOCOL_VERSION  }  and answers `ready`, or `fatal` and exits.",
+      "properties": {
+        "t": {
+          "const": "hello",
+          "type": "string"
+        },
+        "v": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "t",
+        "v"
+      ],
+      "type": "object"
+    },
+    "HarnessHostToHost": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/HarnessReadyMsg"
+        },
+        {
+          "$ref": "#/definitions/HarnessFatalMsg"
+        },
+        {
+          "$ref": "#/definitions/HarnessResponseMsg"
+        },
+        {
+          "$ref": "#/definitions/HarnessEventMsg"
+        }
+      ]
+    },
+    "HarnessId": {
+      "description": "A harness identifier, for example `codex`, `pi`, or `claude_code`.\n\nDeliberately an open string rather than a closed union: adding an audited pack must not require a protocol version bump, and the renderer derives its controls from declared capabilities rather than from a hard-coded list of vendors.",
+      "type": "string"
+    },
+    "HarnessInventoryItem": {
+      "additionalProperties": false,
+      "description": "One harness as the Agents settings page and the composer see it.",
+      "properties": {
+        "adapterVersion": {
+          "description": "The adapter build that produced this item, for compatibility pinning.",
+          "type": "string"
+        },
+        "capabilities": {
+          "$ref": "#/definitions/HarnessCapabilities"
+        },
+        "configuration": {
+          "items": {
+            "$ref": "#/definitions/HarnessConfigurationTarget"
+          },
+          "type": "array"
+        },
+        "detected": {
+          "description": "Whether the executable or SDK was found at all.",
+          "type": "boolean"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "harnessId": {
+          "$ref": "#/definitions/HarnessId"
+        },
+        "models": {
+          "description": "Models this harness advertises, empty when it exposes no catalog.",
+          "items": {
+            "$ref": "#/definitions/HarnessModel"
+          },
+          "type": "array"
+        },
+        "readiness": {
+          "$ref": "#/definitions/HarnessReadiness"
+        },
+        "readinessDetail": {
+          "description": "User-safe reason when readiness is not `ready`.",
+          "type": "string"
+        },
+        "tier": {
+          "$ref": "#/definitions/HarnessTier"
+        },
+        "version": {
+          "description": "Detected version, when the harness reports one.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "harnessId",
+        "displayName",
+        "tier",
+        "detected",
+        "readiness",
+        "capabilities",
+        "configuration",
+        "adapterVersion",
+        "models"
+      ],
+      "type": "object"
+    },
+    "HarnessModel": {
+      "additionalProperties": false,
+      "description": "One model a harness advertises. Always a vendor-native identifier.",
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "isDefault": {
+          "description": "True when the harness would pick this model on its own.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "displayName",
+        "isDefault"
+      ],
+      "type": "object"
+    },
+    "HarnessProtocolSchema": {
+      "additionalProperties": false,
+      "description": "The generated contract root. Both directions in one type so a single schema, a single hash, and a single version cover the whole seam.",
+      "properties": {
+        "harnessHostToHost": {
+          "$ref": "#/definitions/HarnessHostToHost"
+        },
+        "hostToHarnessHost": {
+          "$ref": "#/definitions/HostToHarnessHost"
+        }
+      },
+      "required": [
+        "hostToHarnessHost",
+        "harnessHostToHost"
+      ],
+      "type": "object"
+    },
+    "HarnessReadiness": {
+      "description": "Whether a harness can be used right now, and if not, why not.",
+      "enum": [
+        "ready",
+        "not_installed",
+        "needs_sign_in",
+        "incompatible",
+        "error"
+      ],
+      "type": "string"
+    },
+    "HarnessReadyMsg": {
+      "additionalProperties": false,
+      "description": "`ready` — the Harness Host booted and agrees on the protocol version.",
+      "properties": {
+        "hostVersion": {
+          "description": "Build identifier of the Harness Host itself, for diagnostics.",
+          "type": "string"
+        },
+        "packs": {
+          "description": "Packs compiled into this build, whether or not they are installed.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "t": {
+          "const": "ready",
+          "type": "string"
+        },
+        "v": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "t",
+        "v",
+        "hostVersion",
+        "packs"
+      ],
+      "type": "object"
+    },
+    "HarnessRequest": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/InventoryRefreshRequest"
+        },
+        {
+          "$ref": "#/definitions/SessionCreateRequest"
+        },
+        {
+          "$ref": "#/definitions/SessionResumeRequest"
+        },
+        {
+          "$ref": "#/definitions/SessionSendRequest"
+        },
+        {
+          "$ref": "#/definitions/SessionInvokeCommandRequest"
+        },
+        {
+          "$ref": "#/definitions/SessionRespondRequest"
+        },
+        {
+          "$ref": "#/definitions/SessionInterruptRequest"
+        },
+        {
+          "$ref": "#/definitions/SessionCloseRequest"
+        },
+        {
+          "$ref": "#/definitions/ConfigurationProbeRequest"
+        }
+      ]
+    },
+    "HarnessRequestMsg": {
+      "additionalProperties": false,
+      "description": "`request` — one correlated operation. Exactly one `response` must follow.",
+      "properties": {
+        "id": {
+          "description": "Correlation id chosen by the host. Unique for the process lifetime.",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/definitions/HarnessRequest"
+        },
+        "t": {
+          "const": "request",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "id",
+        "payload"
+      ],
+      "type": "object"
+    },
+    "HarnessResponse": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/InventoryResult"
+        },
+        {
+          "$ref": "#/definitions/SessionReadyResult"
+        },
+        {
+          "$ref": "#/definitions/AcknowledgedResult"
+        },
+        {
+          "$ref": "#/definitions/ConfigurationProbeResult"
+        }
+      ]
+    },
+    "HarnessResponseMsg": {
+      "additionalProperties": false,
+      "description": "`response` — the correlated reply to exactly one `request`.",
+      "properties": {
+        "error": {
+          "$ref": "#/definitions/HarnessFailure",
+          "description": "Present when `ok` is false."
+        },
+        "id": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "payload": {
+          "$ref": "#/definitions/HarnessResponse",
+          "description": "Present when `ok` is true."
+        },
+        "t": {
+          "const": "response",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "id",
+        "ok"
+      ],
+      "type": "object"
+    },
+    "HarnessShutdownMsg": {
+      "additionalProperties": false,
+      "description": "`shutdown` — stop accepting work, close every adapter session, then exit.",
+      "properties": {
+        "t": {
+          "const": "shutdown",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "type": "object"
+    },
+    "HarnessTier": {
+      "description": "How complete an integration is allowed to claim to be. `A` structured protocol or SDK, `B` documented but reduced fidelity, `C` launch/reveal only and never presented as a rich integration.",
+      "enum": [
+        "A",
+        "B",
+        "C"
+      ],
+      "type": "string"
+    },
+    "HostToHarnessHost": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/HarnessHelloMsg"
+        },
+        {
+          "$ref": "#/definitions/HarnessShutdownMsg"
+        },
+        {
+          "$ref": "#/definitions/HarnessRequestMsg"
+        }
+      ]
+    },
+    "InventoryChangedEvent": {
+      "additionalProperties": false,
+      "description": "Detection, readiness, or configuration state changed for one or more harnesses.",
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/definitions/HarnessInventoryItem"
+          },
+          "type": "array"
+        },
+        "kind": {
+          "const": "inventory_changed",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "items"
+      ],
+      "type": "object"
+    },
+    "InventoryRefreshRequest": {
+      "additionalProperties": false,
+      "description": "Re-read detection state for one harness, or all of them.",
+      "properties": {
+        "harnessId": {
+          "$ref": "#/definitions/HarnessId"
+        },
+        "op": {
+          "const": "inventory.refresh",
+          "type": "string"
+        }
+      },
+      "required": [
+        "op"
+      ],
+      "type": "object"
+    },
+    "InventoryResult": {
+      "additionalProperties": false,
+      "description": "Result of `inventory.refresh`.",
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/definitions/HarnessInventoryItem"
+          },
+          "type": "array"
+        },
+        "op": {
+          "const": "inventory.refresh",
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "items"
+      ],
+      "type": "object"
+    },
+    "MessageCompletedEvent": {
+      "additionalProperties": false,
+      "description": "A completed assistant message. Authoritative over any accumulated deltas.",
+      "properties": {
+        "itemId": {
+          "type": "string"
+        },
+        "kind": {
+          "const": "message_completed",
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "itemId",
+        "text"
+      ],
+      "type": "object"
+    },
+    "MessageDeltaEvent": {
+      "additionalProperties": false,
+      "description": "Incremental assistant text. Deltas are appended in `sequence` order.",
+      "properties": {
+        "itemId": {
+          "description": "Native item id, so deltas of concurrent items never interleave wrongly.",
+          "type": "string"
+        },
+        "kind": {
+          "const": "message_delta",
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "itemId",
+        "text"
+      ],
+      "type": "object"
+    },
+    "ModelsChangedEvent": {
+      "additionalProperties": false,
+      "description": "The advertised model catalog changed.",
+      "properties": {
+        "kind": {
+          "const": "models_changed",
+          "type": "string"
+        },
+        "models": {
+          "items": {
+            "$ref": "#/definitions/HarnessModel"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind",
+        "models"
+      ],
+      "type": "object"
+    },
+    "PhaseChangedEvent": {
+      "additionalProperties": false,
+      "description": "The session's lifecycle changed.",
+      "properties": {
+        "kind": {
+          "const": "phase_changed",
+          "type": "string"
+        },
+        "phase": {
+          "$ref": "#/definitions/SessionPhase"
+        }
+      },
+      "required": [
+        "kind",
+        "phase"
+      ],
+      "type": "object"
+    },
+    "QuestionEvent": {
+      "additionalProperties": false,
+      "description": "The harness is asking a free-form question. Answer with `session.respond`.",
+      "properties": {
+        "choices": {
+          "description": "Suggested answers when the harness offers them.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "kind": {
+          "const": "question",
+          "type": "string"
+        },
+        "nativeRequestId": {
+          "type": "string"
+        },
+        "prompt": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "nativeRequestId",
+        "prompt"
+      ],
+      "type": "object"
+    },
+    "SessionCloseRequest": {
+      "additionalProperties": false,
+      "description": "Close the native session. Idempotent.",
+      "properties": {
+        "op": {
+          "const": "session.close",
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "sessionId"
+      ],
+      "type": "object"
+    },
+    "SessionCreateRequest": {
+      "additionalProperties": false,
+      "description": "Create a native session for an already-committed ledger conversation.\n\n`worktreePath` is validated by Rust before this is sent. The Harness Host treats it as the only directory the harness may run in.",
+      "properties": {
+        "harnessId": {
+          "$ref": "#/definitions/HarnessId"
+        },
+        "modelId": {
+          "type": "string"
+        },
+        "op": {
+          "const": "session.create",
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": "string"
+        },
+        "worktreePath": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "sessionId",
+        "threadId",
+        "harnessId",
+        "worktreePath"
+      ],
+      "type": "object"
+    },
+    "SessionErrorEvent": {
+      "additionalProperties": false,
+      "description": "A recoverable or terminal failure inside a session.",
+      "properties": {
+        "failure": {
+          "$ref": "#/definitions/HarnessFailure"
+        },
+        "kind": {
+          "const": "error",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "failure"
+      ],
+      "type": "object"
+    },
+    "SessionInterruptRequest": {
+      "additionalProperties": false,
+      "description": "Interrupt the in-flight turn. Only sent when `capabilities.interrupt`.",
+      "properties": {
+        "op": {
+          "const": "session.interrupt",
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "sessionId"
+      ],
+      "type": "object"
+    },
+    "SessionInvokeCommandRequest": {
+      "additionalProperties": false,
+      "description": "Execute one native command the adapter previously declared executable.",
+      "properties": {
+        "argumentText": {
+          "type": "string"
+        },
+        "commandId": {
+          "type": "string"
+        },
+        "commandSlash": {
+          "description": "The native token selected from the host-declared command list.",
+          "type": "string"
+        },
+        "op": {
+          "const": "session.invoke_command",
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "sessionId",
+        "commandId",
+        "commandSlash"
+      ],
+      "type": "object"
+    },
+    "SessionPhase": {
+      "description": "The lifecycle of one bound conversation.\n\nTokens match `conversations.state` in the durable ledger exactly. `waiting` means the harness is blocked on the user (an approval or a question).",
+      "enum": [
+        "creating",
+        "ready",
+        "working",
+        "waiting",
+        "idle",
+        "failed",
+        "closed"
+      ],
+      "type": "string"
+    },
+    "SessionReadyResult": {
+      "additionalProperties": false,
+      "description": "Result of `session.create` or `session.resume`.\n\nThe binding is only committed as ready once this arrives, so the UI can never show a live session that has no native counterpart.",
+      "properties": {
+        "binding": {
+          "$ref": "#/definitions/HarnessBinding"
+        },
+        "capabilities": {
+          "$ref": "#/definitions/HarnessCapabilities"
+        },
+        "commands": {
+          "items": {
+            "$ref": "#/definitions/HarnessCommand"
+          },
+          "type": "array"
+        },
+        "models": {
+          "items": {
+            "$ref": "#/definitions/HarnessModel"
+          },
+          "type": "array"
+        },
+        "op": {
+          "const": "session.ready",
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "binding",
+        "capabilities",
+        "models",
+        "commands"
+      ],
+      "type": "object"
+    },
+    "SessionRespondRequest": {
+      "additionalProperties": false,
+      "description": "Answer a native approval request or question, keyed by its native id.",
+      "properties": {
+        "nativeRequestId": {
+          "type": "string"
+        },
+        "op": {
+          "const": "session.respond",
+          "type": "string"
+        },
+        "response": {
+          "$ref": "#/definitions/StringUnknownRecord",
+          "description": "Bounded, adapter-specific answer. Validated by the adapter."
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "sessionId",
+        "nativeRequestId",
+        "response"
+      ],
+      "type": "object"
+    },
+    "SessionResumeRequest": {
+      "additionalProperties": false,
+      "description": "Reattach to a vendor session recorded in the ledger.",
+      "properties": {
+        "harnessId": {
+          "$ref": "#/definitions/HarnessId"
+        },
+        "modelId": {
+          "type": "string"
+        },
+        "nativeSessionId": {
+          "type": "string"
+        },
+        "op": {
+          "const": "session.resume",
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": "string"
+        },
+        "worktreePath": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "sessionId",
+        "threadId",
+        "harnessId",
+        "worktreePath",
+        "nativeSessionId"
+      ],
+      "type": "object"
+    },
+    "SessionSendRequest": {
+      "additionalProperties": false,
+      "description": "Send the user's exact task text.\n\n`text` is passed through byte for byte. There is no prompt assembly, no memory injection, and no rewriting anywhere in this seam.",
+      "properties": {
+        "op": {
+          "const": "session.send",
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "sessionId",
+        "text"
+      ],
+      "type": "object"
+    },
+    "StringUnknownRecord": {
+      "additionalProperties": {},
+      "type": "object"
+    },
+    "TurnEvent": {
+      "additionalProperties": false,
+      "description": "The turn boundary the harness reports, used to open and close a ledger turn.",
+      "properties": {
+        "kind": {
+          "const": "turn",
+          "type": "string"
+        },
+        "nativeTurnId": {
+          "description": "Native turn identity, so a resumed session does not double-count a turn.",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "started",
+            "completed",
+            "interrupted",
+            "failed",
+            "cancelled"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "nativeTurnId",
+        "status"
+      ],
+      "type": "object"
+    },
+    "UsageEvent": {
+      "additionalProperties": false,
+      "description": "Token or cost accounting the harness reported. Never inferred by Exec.",
+      "properties": {
+        "cachedReadTokens": {
+          "type": "integer"
+        },
+        "inputTokens": {
+          "type": "integer"
+        },
+        "kind": {
+          "const": "usage",
+          "type": "string"
+        },
+        "outputTokens": {
+          "type": "integer"
+        },
+        "totalTokens": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "The generated contract root. Both directions in one type so a single schema, a single hash, and a single version cover the whole seam.",
+  "properties": {
+    "harnessHostToHost": {
+      "$ref": "#/definitions/HarnessHostToHost"
+    },
+    "hostToHarnessHost": {
+      "$ref": "#/definitions/HostToHarnessHost"
+    }
+  },
+  "required": [
+    "hostToHarnessHost",
+    "harnessHostToHost"
+  ],
+  "type": "object",
+  "x-protocol-hash": "1bb5eb33af7c24829a22da8ad1b3abf02a967b3192ee4e3b0cc69b83d9428863",
+  "x-protocol-version": 464907059
+}

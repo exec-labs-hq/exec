@@ -35,7 +35,7 @@ use crate::protocol::{
     encode_control_out, encode_mic_frame, ControlOut, EchoMetrics, Metrics, FRAME_SAMPLES,
     SAMPLE_RATE,
 };
-use crate::resample::{downmix_to_mono, i16_to_f32, StreamResampler};
+use crate::resample::{downmix_to_mono, i16_to_f32, StreamResampler, UplinkResampler};
 use crate::ring::OutputRing;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, Sample, SizedSample};
@@ -310,8 +310,8 @@ pub fn run_capture_pump(
     let mut raw_block = [0i16; AEC_BLOCK];
     // Half a frame (one AEC block) may be pending between cycles.
     let mut frame_acc: Vec<i16> = Vec::with_capacity(FRAME_SAMPLES);
+    let mut uplink_resampler = UplinkResampler::new();
     let mut echo_acc = EchoAccumulator::default();
-    let mut frame_bytes = [0u8; FRAME_SAMPLES * 2];
     // Metrics every 250 frames = every 5 s of capture.
     const METRICS_EVERY: u64 = 250;
 
@@ -366,10 +366,9 @@ pub fn run_capture_pump(
                         });
                     }
                     None => {
-                        for (i, s) in frame_acc.iter().enumerate() {
-                            frame_bytes[i * 2..i * 2 + 2].copy_from_slice(&s.to_le_bytes());
+                        if let Some(frame) = uplink_resampler.process_frame(&frame_acc) {
+                            let _ = out_tx.send(encode_mic_frame(&frame));
                         }
-                        let _ = out_tx.send(encode_mic_frame(&frame_bytes));
                     }
                 }
                 frame_acc.clear();

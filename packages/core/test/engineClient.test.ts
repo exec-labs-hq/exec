@@ -17,9 +17,11 @@ import {
   parseEngineControl,
   WireFrameDecoder,
   FRAME_BYTES,
+  PROTOCOL_VERSION,
   MSG_CONTROL,
   MSG_PLAY_CHUNK,
   SAMPLE_RATE,
+  UPLINK_SAMPLE_RATE,
   type CoreToEngineControl,
   type EngineToCoreControl,
 } from '../src/protocol/engine.js';
@@ -182,17 +184,17 @@ function clientWith(
   return { client, engines };
 }
 
-const READY: EngineToCoreControl = { t: 'ready', v: 1, aec: 'webrtc' };
+const READY: EngineToCoreControl = { t: 'ready', v: PROTOCOL_VERSION, aec: 'webrtc' };
 
 // --- protocol codec ----------------------------------------------------------
 
 test('engine protocol: control messages roundtrip through the codec', () => {
   const coreMsgs: CoreToEngineControl[] = [
-    { t: 'hello', v: 1 },
+    { t: 'hello', v: PROTOCOL_VERSION },
     { t: 'config', ship_all: false, vad_confidence: 0.6, silero_model: '/m.onnx' },
     { t: 'flush' },
     { t: 'shutdown' },
-    { t: 'play_begin', id: 9, format: 'mp3' },
+    { t: 'play_begin', id: 9, format: 'pcm24k' },
     { t: 'play_begin', id: 10, format: 'pcm16k' },
     { t: 'play_end', id: 9 },
   ];
@@ -200,7 +202,7 @@ test('engine protocol: control messages roundtrip through the codec', () => {
     assert.deepEqual(parseCoreControl(JSON.parse(JSON.stringify(msg))), msg);
   }
   const engineMsgs: EngineToCoreControl[] = [
-    { t: 'ready', v: 1, aec: 'webrtc' },
+    { t: 'ready', v: PROTOCOL_VERSION, aec: 'webrtc' },
     { t: 'played', id: 4 },
     { t: 'devices', input: 'Mic', output: 'Speakers' },
     { t: 'error', message: 'boom' },
@@ -223,7 +225,8 @@ test('engine protocol: control messages roundtrip through the codec', () => {
   assert.equal(parseCoreControl({ t: 'mystery' }), null);
   // Constants the whole audio stack hangs off.
   assert.equal(SAMPLE_RATE, 16_000);
-  assert.equal(FRAME_BYTES, 640);
+  assert.equal(UPLINK_SAMPLE_RATE, 24_000);
+  assert.equal(FRAME_BYTES, 960);
 });
 
 test('engine protocol: decoder reassembles messages split at any byte', () => {
@@ -249,18 +252,18 @@ test('engine protocol: decoder reassembles messages split at any byte', () => {
 
 // --- handshake ---------------------------------------------------------------
 
-test('engine client: handshake sends hello v1 and resolves with engine info', async () => {
+test('engine client: handshake sends the current protocol version and resolves with engine info', async () => {
   const { client, engines } = clientWith(() => new FakeEngine({ readyReply: READY }));
   assert.equal(client.available, true);
   const info = await client.start();
   assert.deepEqual(info, { aec: 'webrtc' });
-  assert.deepEqual(engines[0].controls()[0], { t: 'hello', v: 1 });
+  assert.deepEqual(engines[0].controls()[0], { t: 'hello', v: PROTOCOL_VERSION });
   await client.stop();
 });
 
 test('engine client: version mismatch is fatal — start rejects, no respawn', async () => {
   const { client, engines } = clientWith(
-    () => new FakeEngine({ readyReply: { t: 'ready', v: 2, aec: 'webrtc' } }),
+    () => new FakeEngine({ readyReply: { t: 'ready', v: PROTOCOL_VERSION - 1, aec: 'webrtc' } }),
   );
   const errors: Error[] = [];
   client.onError((e) => errors.push(e));
@@ -355,7 +358,7 @@ test('engine client: flush rejects the in-flight play with EngineFlushedError', 
     yield Buffer.from([9, 9]);
   }
   // No autoPlayed: the play stays pending until barge-in kills it.
-  const playing = client.play(7, chunks(), 'mp3');
+  const playing = client.play(7, chunks(), 'pcm16k');
   await until(() => engines[0].controls().some((m) => m.t === 'play_end' && m.id === 7));
   client.flush();
   await assert.rejects(() => playing, EngineFlushedError);

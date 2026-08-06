@@ -1,7 +1,7 @@
 /**
  * devFlags.ts — compile-time local-dev feature flags, read once from Vite env.
  * Why: `make dev` runs an unsigned debug binary that can't reliably hold macOS
- * TCC grants, so the onboarding permission gate would trap you on step 2 with no
+ * TCC grants, so the permissions UI would otherwise be unusable with no
  * way forward. Setting `VITE_DESKTOP_PERMISSION_BYPASS=1` in the repo-root
  * `.env` flips PERMS_BYPASS so the wizard's Next button is enabled without the
  * grants — for UI iteration only.

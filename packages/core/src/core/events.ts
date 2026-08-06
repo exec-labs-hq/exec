@@ -32,7 +32,9 @@ export type EventType =
 /** `intent` = the brain *wants* to act. `confirmed` = the actuator did it. */
 export type Phase = 'intent' | 'confirmed';
 
-export type Risk = 'safe' | 'destructive';
+/** Reversibility a tool declares about itself, mirrored onto the wire so a
+ * client can label the prompt. Same values as `ToolSpec.risk`. */
+export type Risk = 'safe' | 'reversible' | 'irreversible';
 
 export interface CanonicalEvent {
   type: EventType;
@@ -112,7 +114,7 @@ export function permissionRequest(
   toolCallId: string,
   action: string,
   command: string,
-  risk: Risk = 'destructive',
+  risk: Risk,
 ): Record<string, unknown> {
   return { toolCallId, action, command, risk };
 }

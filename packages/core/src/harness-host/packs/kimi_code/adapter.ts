@@ -1,0 +1,606 @@
+/**
+ * Kimi Code ACP pack.
+ *
+ * Each Exec conversation owns one `kimi acp` child process.  Kimi owns its
+ * native session and permission semantics; Exec maps only documented ACP facts
+ * into the durable Harness Host vocabulary.
+ */
+
+import * as acp from '@agentclientprotocol/sdk';
+
+import { AdapterError } from '../../adapter.js';
+import type {
+  AdapterEventSink,
+  AdapterSession,
+  AdapterSessionReady,
+  CreateSessionRequest,
+  DetectRequest,
+  HarnessAdapter,
+  ResumeSessionRequest,
+} from '../../adapter.js';
+import type {
+  HarnessCommand,
+  HarnessConfigurationTarget,
+  HarnessEvent,
+  HarnessInventoryItem,
+  HarnessModel,
+} from '../../protocol.js';
+import { AcpChildProcess, AcpClient, AcpTransportError } from '../../transport/acp.js';
+import { KIMI_CODE_CAPABILITIES } from './capabilities.js';
+import { KIMI_CODE_ADAPTER_VERSION, KIMI_CODE_HARNESS_ID, KIMI_ACP_COMMAND } from './protocol.js';
+import { detectKimiCode, kimiCodeConfigurationTargets, type KimiCodeDetection } from './settings.js';
+
+interface KimiConnection {
+  readonly client: Pick<AcpClient, 'newSession' | 'resumeSession' | 'prompt' | 'cancel' | 'close' | 'setConfigOption'>;
+  close(): Promise<void>;
+}
+
+interface KimiSession extends AdapterSession {
+  nativeSessionId: string | null;
+  modelId: string | null;
+  connection: KimiConnection | null;
+  readonly commands: Map<string, HarnessCommand>;
+  readonly models: Map<string, HarnessModel>;
+  readonly assistantText: Map<string, string>;
+  readonly toolLabels: Map<string, string>;
+  readonly pendingPermissions: Map<string, PendingPermission>;
+  readonly pendingEvents: Array<{ eventId: string; event: HarnessEvent }>;
+  readyForEvents: boolean;
+  activeTurnId: string | null;
+  eventCounter: number;
+  prompting: boolean;
+  closed: boolean;
+}
+
+interface PendingPermission {
+  readonly optionIds: Set<string>;
+  readonly resolve: (response: acp.RequestPermissionResponse) => void;
+}
+
+export interface KimiCodeAdapterOptions {
+  readonly emit: AdapterEventSink;
+  readonly executablePath?: string;
+  readonly detectFn?: (request: DetectRequest) => Promise<KimiCodeDetection>;
+  readonly connectionFactory?: (
+    request: CreateSessionRequest,
+    callbacks: KimiConnectionCallbacks,
+  ) => Promise<KimiConnection>;
+}
+
+interface KimiConnectionCallbacks {
+  readonly onSessionUpdate: (update: acp.SessionNotification) => void;
+  readonly onPermissionRequest: (
+    request: acp.RequestPermissionRequest,
+  ) => Promise<acp.RequestPermissionResponse>;
+  readonly onClosed: () => void;
+}
+
+export class KimiCodeAdapter implements HarnessAdapter {
+  readonly harnessId = KIMI_CODE_HARNESS_ID;
+  readonly adapterVersion = KIMI_CODE_ADAPTER_VERSION;
+
+  private readonly sessions = new Map<string, KimiSession>();
+
+  constructor(private readonly options: KimiCodeAdapterOptions) {}
+
+  async detect(request: DetectRequest): Promise<HarnessInventoryItem> {
+    const detection = await (this.options.detectFn ?? detectKimiCode)({
+      executablePath: request.executablePath ?? this.options.executablePath,
+    });
+    const base = {
+      harnessId: KIMI_CODE_HARNESS_ID,
+      displayName: 'Kimi Code',
+      tier: 'A' as const,
+      adapterVersion: KIMI_CODE_ADAPTER_VERSION,
+      capabilities: KIMI_CODE_CAPABILITIES,
+      configuration: kimiCodeConfigurationTargets(detection),
+    };
+    if (!detection.installed) {
+      return {
+        ...base,
+        detected: false,
+        readiness: detection.failure ? 'error' : 'not_installed',
+        readinessDetail: detection.failure ?? 'Install Kimi Code to use it in Exec.',
+        models: [],
+      };
+    }
+    return {
+      ...base,
+      detected: true,
+      ...(detection.version ? { version: detection.version } : {}),
+      readiness: 'ready',
+      models: [],
+    };
+  }
+
+  async create(request: CreateSessionRequest): Promise<AdapterSessionReady> {
+    return this.open(request, null);
+  }
+
+  async resume(request: ResumeSessionRequest): Promise<AdapterSessionReady> {
+    return this.open(request, request.nativeSessionId);
+  }
+
+  private async open(
+    request: CreateSessionRequest,
+    nativeSessionId: string | null,
+  ): Promise<AdapterSessionReady> {
+    const session: KimiSession = {
+      sessionId: request.sessionId,
+      nativeSessionId,
+      worktreePath: request.worktreePath,
+      modelId: request.modelId ?? null,
+      connection: null,
+      commands: new Map(),
+      models: new Map(),
+      assistantText: new Map(),
+      toolLabels: new Map(),
+      pendingPermissions: new Map(),
+      pendingEvents: [],
+      readyForEvents: false,
+      activeTurnId: null,
+      eventCounter: 0,
+      prompting: false,
+      closed: false,
+    };
+    const callbacks: KimiConnectionCallbacks = {
+      onSessionUpdate: (update) => this.onSessionUpdate(session, update),
+      onPermissionRequest: (permission) => this.onPermissionRequest(session, permission),
+      onClosed: () => this.onClosed(session),
+    };
+
+    try {
+      const connection = await this.openConnection(request, callbacks);
+      session.connection = connection;
+      const configOptions = nativeSessionId === null
+        ? await this.createNativeSession(session, request)
+        : await this.resumeNativeSession(session, request, nativeSessionId);
+      const models = modelsFromConfig(configOptions);
+      for (const model of models) session.models.set(model.id, model);
+      if (request.modelId) await this.selectModel(session, configOptions, request.modelId);
+      session.modelId = request.modelId ?? selectedModelId(configOptions) ?? null;
+      // A child can stop while its initial session/configuration RPC is still
+      // resolving. Do not return a session that the host can bind but never
+      // use. `onClosed` has already released any pending native callbacks.
+      if (session.closed) {
+        throw new AcpTransportError('Kimi Code stopped while the conversation was starting.');
+      }
+      this.sessions.set(session.sessionId, session);
+      return {
+        session,
+        capabilities: KIMI_CODE_CAPABILITIES,
+        models: [...session.models.values()],
+        commands: [],
+      };
+    } catch (error) {
+      await this.closeUnregistered(session);
+      throw this.toAdapterError(error, 'Exec could not start a Kimi Code conversation.');
+    }
+  }
+
+  private async createNativeSession(
+    session: KimiSession,
+    request: CreateSessionRequest,
+  ): Promise<acp.SessionConfigOption[]> {
+    const result = await session.connection?.client.newSession({
+      cwd: request.worktreePath,
+      mcpServers: [],
+    });
+    if (!result) throw new AcpTransportError('Kimi Code did not create a conversation.');
+    session.nativeSessionId = result.sessionId;
+    return result.configOptions ?? [];
+  }
+
+  private async resumeNativeSession(
+    session: KimiSession,
+    request: CreateSessionRequest,
+    nativeSessionId: string,
+  ): Promise<acp.SessionConfigOption[]> {
+    const result = await session.connection?.client.resumeSession({
+      sessionId: nativeSessionId,
+      cwd: request.worktreePath,
+      mcpServers: [],
+    });
+    if (!result) throw new AcpTransportError('Kimi Code did not reopen this conversation.');
+    return result.configOptions ?? [];
+  }
+
+  async send(session: AdapterSession, exactText: string): Promise<void> {
+    await this.startPrompt(this.require(session), exactText);
+  }
+
+  bound(session: AdapterSession): void {
+    // See OpenCode's equivalent path: a structured child can stop between
+    // `open` resolving and Harness Host committing the routing entry. Flush
+    // the already-queued terminal failure from the returned session instead of
+    // dropping it merely because `onClosed` removed the live map entry.
+    const bound = this.sessions.get(session.sessionId) ?? session as KimiSession;
+    if (bound.readyForEvents) return;
+    bound.readyForEvents = true;
+    for (const pending of bound.pendingEvents.splice(0)) {
+      this.options.emit(bound.sessionId, {
+        eventId: `${bound.sessionId}:${pending.eventId}`,
+        event: pending.event,
+      });
+    }
+  }
+
+  async invokeCommand(
+    session: AdapterSession,
+    command: HarnessCommand,
+    argumentText?: string,
+  ): Promise<void> {
+    const bound = this.require(session);
+    const native = bound.commands.get(command.id);
+    if (!native || !native.executable) {
+      throw new AdapterError('unsupported_capability', 'That Kimi Code command is no longer available.');
+    }
+    const text = argumentText === undefined || argumentText === ''
+      ? native.slash
+      : `${native.slash} ${argumentText}`;
+    await this.startPrompt(bound, text);
+  }
+
+  async respond(
+    session: AdapterSession,
+    nativeRequestId: string,
+    response: Record<string, unknown>,
+  ): Promise<void> {
+    const bound = this.require(session);
+    const pending = bound.pendingPermissions.get(nativeRequestId);
+    if (!pending) {
+      throw new AdapterError('invalid_request', 'That Kimi Code approval is no longer pending.');
+    }
+    bound.pendingPermissions.delete(nativeRequestId);
+    const selected = typeof response.decision === 'string' ? response.decision : null;
+    pending.resolve(
+      selected && pending.optionIds.has(selected) && response.allow === true
+        ? { outcome: { outcome: 'selected', optionId: selected } }
+        : { outcome: { outcome: 'cancelled' } },
+    );
+  }
+
+  async interrupt(session: AdapterSession): Promise<void> {
+    const bound = this.require(session);
+    if (!bound.nativeSessionId) {
+      throw new AdapterError('unknown_session', 'This Kimi Code conversation is not ready yet.', true);
+    }
+    try {
+      await bound.connection?.client.cancel(bound.nativeSessionId);
+    } catch (error) {
+      throw this.toAdapterError(error, 'Kimi Code could not stop the current task.');
+    }
+  }
+
+  async close(session: AdapterSession): Promise<void> {
+    const bound = this.sessions.get(session.sessionId);
+    if (!bound || bound.closed) return;
+    bound.closed = true;
+    this.sessions.delete(bound.sessionId);
+    this.resolvePendingPermissions(bound);
+    await this.closeUnregistered(bound);
+  }
+
+  async probeConfiguration(targetId: string): Promise<HarnessConfigurationTarget> {
+    const detection = await (this.options.detectFn ?? detectKimiCode)({
+      executablePath: this.options.executablePath,
+    });
+    const target = kimiCodeConfigurationTargets(detection).find((candidate) => candidate.id === targetId);
+    if (!target) throw new AdapterError('invalid_request', 'That Kimi Code setting is not available.');
+    return target;
+  }
+
+  private async openConnection(
+    request: CreateSessionRequest,
+    callbacks: KimiConnectionCallbacks,
+  ): Promise<KimiConnection> {
+    if (this.options.connectionFactory) return this.options.connectionFactory(request, callbacks);
+    const process = new AcpChildProcess({
+      command: this.options.executablePath ?? 'kimi',
+      args: KIMI_ACP_COMMAND.start,
+      cwd: request.worktreePath,
+      logTag: KIMI_CODE_HARNESS_ID,
+    });
+    try {
+      const client = await AcpClient.connect({
+        stream: process.stream,
+        onSessionUpdate: callbacks.onSessionUpdate,
+        onPermissionRequest: callbacks.onPermissionRequest,
+        onClosed: callbacks.onClosed,
+      });
+      return {
+        client,
+        close: async () => {
+          client.close();
+          await process.close();
+        },
+      };
+    } catch (error) {
+      await process.close();
+      throw error;
+    }
+  }
+
+  private async selectModel(
+    session: KimiSession,
+    options: readonly acp.SessionConfigOption[],
+    selectedModelId: string,
+  ): Promise<void> {
+    const modelOption = findModelOption(options);
+    if (!modelOption || !selectOptions(modelOption).some((option) => option.value === selectedModelId)) {
+      throw new AdapterError('invalid_request', 'Choose a Kimi Code model from the Kimi Code model list.');
+    }
+    await session.connection?.client.setConfigOption({
+      sessionId: session.nativeSessionId ?? '',
+      configId: modelOption.id,
+      value: selectedModelId,
+    });
+  }
+
+  private async startPrompt(session: KimiSession, exactText: string): Promise<void> {
+    if (session.prompting) {
+      throw new AdapterError('invalid_request', 'Kimi Code is still working on the current task.', true);
+    }
+    if (!session.connection || !session.nativeSessionId) {
+      throw new AdapterError('unknown_session', 'This Kimi Code conversation is not ready yet.', true);
+    }
+    session.prompting = true;
+    const turnId = this.nextEventId(session, 'turn');
+    session.activeTurnId = turnId;
+    this.emit(session, `${turnId}:started`, { kind: 'turn', nativeTurnId: turnId, status: 'started' });
+    this.emit(session, this.nextEventId(session, 'phase-working'), { kind: 'phase_changed', phase: 'working' });
+    void session.connection.client.prompt({
+      sessionId: session.nativeSessionId,
+      prompt: [{ type: 'text', text: exactText }],
+    }).then(
+      (result) => this.finishPrompt(session, result.stopReason),
+      (error: unknown) => this.failPrompt(session, error),
+    );
+  }
+
+  private finishPrompt(session: KimiSession, stopReason: string): void {
+    if (session.closed) return;
+    session.prompting = false;
+    const turnId = session.activeTurnId ?? this.nextEventId(session, 'turn');
+    session.activeTurnId = null;
+    const status = stopReason === 'cancelled' ? 'cancelled' : 'completed';
+    this.completeStreamedMessages(session);
+    this.emit(session, `${turnId}:${status}`, { kind: 'turn', nativeTurnId: turnId, status });
+    this.emit(session, this.nextEventId(session, 'phase-idle'), { kind: 'phase_changed', phase: 'idle' });
+  }
+
+  private failPrompt(session: KimiSession, error: unknown): void {
+    if (session.closed) return;
+    session.prompting = false;
+    const failure = this.toAdapterError(error, 'Kimi Code could not complete that task.');
+    const turnId = session.activeTurnId ?? this.nextEventId(session, 'turn');
+    session.activeTurnId = null;
+    this.emit(session, `${turnId}:failed`, { kind: 'turn', nativeTurnId: turnId, status: 'failed' });
+    this.emit(session, this.nextEventId(session, 'error'), { kind: 'error', failure: toFailure(failure) });
+    this.emit(session, this.nextEventId(session, 'phase-failed'), { kind: 'phase_changed', phase: 'failed' });
+  }
+
+  private onSessionUpdate(session: KimiSession, notification: acp.SessionNotification): void {
+    if (session.closed) return;
+    // Kimi may publish its first command snapshot immediately after responding
+    // to `session/new`.  The callback can win that tiny race, before the result
+    // has assigned `nativeSessionId`, so accept that first id for this fresh,
+    // one-session ACP process.  Every later update must match exactly.
+    if (session.nativeSessionId === null) session.nativeSessionId = notification.sessionId;
+    if (notification.sessionId !== session.nativeSessionId) return;
+    const update = notification.update;
+    switch (update.sessionUpdate) {
+      case 'agent_message_chunk':
+        if (update.content.type === 'text' && update.messageId) {
+          session.assistantText.set(
+            update.messageId,
+            `${session.assistantText.get(update.messageId) ?? ''}${update.content.text}`,
+          );
+          this.emit(session, this.nextEventId(session, `delta:${update.messageId}`), {
+            kind: 'message_delta', itemId: update.messageId, text: update.content.text,
+          });
+        }
+        return;
+      case 'tool_call':
+        session.toolLabels.set(update.toolCallId, update.title);
+        this.emitToolActivity(session, update.toolCallId, update.title, update.status);
+        return;
+      case 'tool_call_update': {
+        const label = update.title ?? session.toolLabels.get(update.toolCallId) ?? 'Kimi Code tool';
+        session.toolLabels.set(update.toolCallId, label);
+        this.emitToolActivity(session, update.toolCallId, label, update.status ?? undefined);
+        return;
+      }
+      case 'available_commands_update': {
+        const commands = commandsFromAcp(update.availableCommands);
+        session.commands.clear();
+        for (const command of commands) session.commands.set(command.id, command);
+        this.emit(session, this.nextEventId(session, 'commands-changed'), {
+          kind: 'commands_changed', commands,
+        });
+        return;
+      }
+      case 'config_option_update': {
+        const models = modelsFromConfig(update.configOptions);
+        session.models.clear();
+        for (const model of models) session.models.set(model.id, model);
+        this.emit(session, this.nextEventId(session, 'models-changed'), {
+          kind: 'models_changed', models,
+        });
+        return;
+      }
+      default:
+        return;
+    }
+  }
+
+  private emitToolActivity(
+    session: KimiSession,
+    itemId: string,
+    label: string,
+    status: acp.ToolCallStatus | undefined | null,
+  ): void {
+    const mapped = status === 'completed' ? 'succeeded'
+      : status === 'failed' ? 'failed'
+        : 'started';
+    this.emit(session, this.nextEventId(session, `tool:${itemId}`), {
+      kind: 'activity', itemId, label, status: mapped,
+    });
+  }
+
+  private completeStreamedMessages(session: KimiSession): void {
+    for (const [itemId, text] of session.assistantText) {
+      this.emit(session, `message:${itemId}:completed`, {
+        kind: 'message_completed', itemId, text,
+      });
+    }
+    session.assistantText.clear();
+  }
+
+  private onPermissionRequest(
+    session: KimiSession,
+    request: acp.RequestPermissionRequest,
+  ): Promise<acp.RequestPermissionResponse> {
+    if (session.closed || request.sessionId !== session.nativeSessionId) {
+      return Promise.resolve({ outcome: { outcome: 'cancelled' } });
+    }
+    const nativeRequestId = request.toolCall.toolCallId;
+    if (session.pendingPermissions.has(nativeRequestId)) {
+      return Promise.resolve({ outcome: { outcome: 'cancelled' } });
+    }
+    const options = request.options.map((option) => ({
+      id: option.optionId,
+      label: option.name,
+      allows: option.kind === 'allow_once' || option.kind === 'allow_always',
+    }));
+    this.emit(session, `approval:${nativeRequestId}`, {
+      kind: 'approval_request',
+      nativeRequestId,
+      title: limitText(request.toolCall.title ?? 'Kimi Code needs approval', 160),
+      summary: limitText(request.toolCall.title ?? 'Kimi Code needs approval', 400),
+      options,
+    });
+    return new Promise((resolve) => {
+      session.pendingPermissions.set(nativeRequestId, {
+        optionIds: new Set(request.options.map((option) => option.optionId)),
+        resolve,
+      });
+      this.emit(session, this.nextEventId(session, 'phase-waiting'), { kind: 'phase_changed', phase: 'waiting' });
+    });
+  }
+
+  private onClosed(session: KimiSession): void {
+    if (session.closed) return;
+    session.closed = true;
+    session.prompting = false;
+    this.sessions.delete(session.sessionId);
+    this.resolvePendingPermissions(session);
+    this.emit(session, this.nextEventId(session, 'error'), {
+      kind: 'error',
+      failure: {
+        code: 'native_protocol_error',
+        message: 'Kimi Code stopped unexpectedly. Send your task again to restart it.',
+        retryable: true,
+      },
+    });
+    this.emit(session, this.nextEventId(session, 'phase-failed'), { kind: 'phase_changed', phase: 'failed' });
+  }
+
+  private resolvePendingPermissions(session: KimiSession): void {
+    for (const pending of session.pendingPermissions.values()) pending.resolve({ outcome: { outcome: 'cancelled' } });
+    session.pendingPermissions.clear();
+  }
+
+  private async closeUnregistered(session: KimiSession): Promise<void> {
+    const connection = session.connection;
+    session.connection = null;
+    connection?.client.close();
+    await connection?.close();
+  }
+
+  private require(session: AdapterSession): KimiSession {
+    const bound = this.sessions.get(session.sessionId);
+    if (!bound || bound.closed) {
+      throw new AdapterError('unknown_session', 'This conversation is no longer connected to Kimi Code.', true);
+    }
+    return bound;
+  }
+
+  private emit(session: KimiSession, eventId: string, event: HarnessEvent): void {
+    if (!session.readyForEvents) {
+      session.pendingEvents.push({ eventId, event });
+      return;
+    }
+    this.options.emit(session.sessionId, { eventId: `${session.sessionId}:${eventId}`, event });
+  }
+
+  private nextEventId(session: KimiSession, prefix: string): string {
+    session.eventCounter += 1;
+    return `${prefix}:${session.eventCounter}`;
+  }
+
+  private toAdapterError(error: unknown, fallback: string): AdapterError {
+    if (error instanceof AdapterError) return error;
+    if (error instanceof AcpTransportError) return new AdapterError('native_protocol_error', error.message, true);
+    if (error instanceof acp.RequestError) {
+      return error.code === -32000
+        ? new AdapterError('needs_sign_in', 'Sign in to Kimi Code, then try again.', true)
+        : new AdapterError('native_protocol_error', fallback, true);
+    }
+    return new AdapterError('native_protocol_error', fallback, true);
+  }
+}
+
+function commandsFromAcp(commands: readonly acp.AvailableCommand[]): HarnessCommand[] {
+  return commands
+    .filter((command) => command.name !== '')
+    .map((command) => ({
+      id: `kimi_code:${command.name}`,
+      slash: command.name.startsWith('/') ? command.name : `/${command.name}`,
+      title: command.name.startsWith('/') ? command.name : `/${command.name}`,
+      ...(command.description ? { description: command.description } : {}),
+      ...(command.input?.hint ? { argumentHint: command.input.hint } : {}),
+      executable: true,
+    }));
+}
+
+function modelsFromConfig(options: readonly acp.SessionConfigOption[]): HarnessModel[] {
+  const model = findModelOption(options);
+  if (!model) return [];
+  return selectOptions(model).map((option) => ({
+    id: option.value,
+    displayName: option.name,
+    isDefault: option.value === model.currentValue,
+    ...(option.description ? { description: option.description } : {}),
+  }));
+}
+
+function selectedModelId(options: readonly acp.SessionConfigOption[]): string | null {
+  const model = findModelOption(options);
+  return model?.currentValue ?? null;
+}
+
+function findModelOption(
+  options: readonly acp.SessionConfigOption[],
+): Extract<acp.SessionConfigOption, { type: 'select' }> | undefined {
+  return options.find(
+    (option): option is Extract<acp.SessionConfigOption, { type: 'select' }> =>
+      option.type === 'select' && isModelOption(option),
+  );
+}
+
+function isModelOption(option: acp.SessionConfigOption): boolean {
+  return option.category === 'model' || option.id === 'model';
+}
+
+function selectOptions(option: Extract<acp.SessionConfigOption, { type: 'select' }>): acp.SessionConfigSelectOption[] {
+  return option.options.flatMap((entry) => 'options' in entry ? entry.options : [entry]);
+}
+
+function limitText(text: string, maximum: number): string {
+  return text.length <= maximum ? text : `${text.slice(0, maximum - 1)}…`;
+}
+
+function toFailure(error: AdapterError): { code: AdapterError['code']; message: string; retryable: boolean } {
+  return { code: error.code, message: error.message, retryable: error.retryable };
+}

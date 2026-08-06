@@ -128,6 +128,23 @@ Not `bg-foreground/55` or `bg-foreground/50`. The accent color is the canonical 
 
 **Height:** 3px (`h-[3px]`) for compact progress bars in modals.
 
+## Thread Transcript Primitives
+
+The center thread panel uses the reusable components in `apps/desktop/ui/console/turnlog/ThreadPrimitives.tsx`.
+These primitives are the visual contract for structured coding-harness events.
+
+| Component | Use | Constraint |
+|---|---|---|
+| `ThreadLoadingIndicator` | Accepted work with no useful event yet. | The pixel grid is decorative, while the label and elapsed time are readable text. |
+| `ThreadActivityTrace` | Tool progress, task state, and other visible harness activity. | Keep it as a compact inline trace, not a card per row. |
+| `ThreadAssistantMessage` | Visible assistant output. | Never use it for hidden reasoning, private deliberation, or internal prompts. |
+| `ThreadApprovalRequest` | A focused native decision. | Use only supplied actions and explicit user submission. |
+| `ThreadCodeArtifact` | Bounded generated or referenced code. | Use monospace text, a copy action, and a scrollable code body. |
+
+All thread primitives must use the existing semantic color, radius, shadow, typography, and duration tokens.
+They must not define a local palette or duplicate light and dark theme rules.
+Future harness adapters map structured visible events to these components, but the components do not import adapter, IPC, process, or vendor SDK code.
+
 ## Astryx Component System
 
 Astryx owns: Button, Dialog, Layout, LayoutContent, LayoutFooter, DialogHeader, TextInput, VStack, HStack, Badge, Icon, Banner, Markdown, Selector, Spinner, StatusDot, Token.

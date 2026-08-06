@@ -102,7 +102,7 @@ export function Aura({ state, muted = false, className = '' }: AuraProps): React
         />
       </span>
 
-      {/* Dark cap preserves the Gemini-Live-style black-to-energy silhouette. */}
+      {/* Dark cap preserves the compact black-to-energy silhouette. */}
       <span className="absolute inset-x-0 top-0 h-[54%] bg-[linear-gradient(to_bottom,#020204_8%,rgba(2,3,7,.84)_48%,transparent)]" />
       <span className="absolute inset-0 rounded-full bg-[linear-gradient(112deg,rgba(255,255,255,.055),transparent_34%,transparent_72%,rgba(255,255,255,.035))]" />
     </span>

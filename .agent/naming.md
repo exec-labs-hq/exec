@@ -28,15 +28,12 @@ Inconsistent naming breaks user trust and makes grep useless.
 | Identifier | Value |
 |---|---|
 | Bundle ID | `com.exec.app` |
-| Deep link scheme | `exec` (produces `exec://`) |
 | Keychain service | `com.exec.app` |
-| macOS URL type name | `com.exec.app.auth` |
 | Tray icon ID | `exec-tray` |
 | Nav hotkey thread | `exec-voice-key-tap` |
 | Overlay window label | `overlay` |
 | Hub window label | `hub` |
 | Toast window label | `toast` |
-| Onboarding window label | `onboarding` |
 | Auth window label | `auth` |
 
 ## IPC Command Names
@@ -85,7 +82,9 @@ These are part of the serialized protocol and must match between TypeScript and 
 
 ## Environment Variable Names
 
-All env vars use the `EXEC_*` prefix. No `VOX_*` remains.
+Exec-owned env vars use the `EXEC_*` prefix.
+Vendor-defined keys retain their official names, such as `CLERK_SECRET_KEY`, `OPENAI_API_KEY`, and `ANTHROPIC_API_KEY`.
+Public Vite variables use `VITE_*` and must never contain secrets.
 
 | Current | Meaning |
 |---|---|
@@ -94,11 +93,10 @@ All env vars use the `EXEC_*` prefix. No `VOX_*` remains.
 | `EXEC_MEMORY_ENGINE_PATH` | Explicit execm path |
 | `EXEC_TS_ROOT` | Explicit exec-core package root |
 | `EXEC_ACCESS_TOKEN` | Dev-only access token |
-| `EXEC_AUTH_JWT_SECRET` | JWT signing key |
-| `EXEC_AUTH_COOKIE_HASH_KEY` | Cookie HMAC key |
-| `EXEC_AUTH_COOKIE_BLOCK_KEY` | Cookie AES key |
-| `EXEC_PUBLIC_URL` | API public URL |
-| `EXEC_APP_AUTH_CALLBACK_URL` | OAuth callback URL |
+| `VITE_CLERK_PUBLISHABLE_KEY` | Public Clerk browser configuration |
+| `CLERK_SECRET_KEY` | Server-only Clerk SDK credential |
+| `CLERK_WEBHOOK_SIGNING_SECRET` | Server-only Clerk webhook verification secret |
+| `CLERK_AUTHORIZED_PARTIES` | Allowed origins for Clerk `azp` validation |
 | `EXEC_API_POSTGRES_*` | Database config |
 | `EXEC_LITE` | Reduce frame rate |
 | `EXEC_ASCII` | Force ASCII mode |
@@ -124,16 +122,14 @@ Not `X-Vox-User`.
 | Migrate binary | `exec-migrate` |
 | API container | `exec-api` |
 | Postgres container | `exec-api-postgres` |
-| Bifrost container | `exec-bifrost` |
 | Postgres data volume | `exec-api-pgdata` |
-| Bifrost data volume | `exec-bifrost-data` |
 
 ## Config and Data Paths
 
 | Path | Purpose |
 |---|---|
 | `~/.exec/` | User config, models, skills, hooks |
-| `~/.exec/models/` | ONNX perception models (Silero VAD, Smart Turn) |
+| `~/.exec/models/` | ONNX perception models (Silero VAD) |
 | `~/.exec/config.json` | User preferences |
 | `~/Library/Application Support/com.exec.app/exec.db` | Desktop SQLite database |
 
@@ -148,5 +144,5 @@ These rules apply to all user-visible strings:
 - Do not use passive voice for actions. "Exec stopped" not "The service was stopped."
 - Do not end error messages with a period if they are short phrases. Use periods for full sentences.
 - Window titles: `Exec`, `Welcome to Exec`, `Sign in to Exec`.
-- LocalStorage keys: `exec.onboarding.step`, `exec.appearance`, `exec:model-profile`.
-- DOM IDs: `exec-dev-bar`, `exec-hub-dev-bar`, `exec-onb-dev-bar`.
+- LocalStorage keys use the `exec.` namespace.
+- DOM IDs use the `exec-` prefix.

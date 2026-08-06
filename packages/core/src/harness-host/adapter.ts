@@ -1,0 +1,152 @@
+/**
+ * The contract every harness pack implements.
+ *
+ * Feature: `planning/features/2026-07-30-harness-host.md` (T2/T3).
+ *
+ * Deliberately small and capability-first. An adapter declines an operation by
+ * *not declaring the capability*, never by faking it: there is no fallback that
+ * turns an unavailable feature into a shell command, a generic prompt, or scraped
+ * terminal output. A capability Exec cannot honestly deliver is absent from the
+ * UI, and that is the point.
+ *
+ * What an adapter must never do:
+ *
+ * - call a model, rewrite the user's text, or choose a model on the user's behalf,
+ * - run outside the `worktreePath` the host validated,
+ * - detach a child process from the process group it was started in,
+ * - put a credential, command line, or local port into an event.
+ */
+
+import type {
+  HarnessCapabilities,
+  HarnessCommand,
+  HarnessConfigurationTarget,
+  HarnessEvent,
+  HarnessId,
+  HarnessInventoryItem,
+  HarnessModel,
+} from './protocol.js';
+
+/** One live native session, from the adapter's point of view. */
+export interface AdapterSession {
+  /** Exec's conversation id. The adapter uses it only for correlation. */
+  readonly sessionId: string;
+  /** Vendor session id, once the vendor has issued one. */
+  nativeSessionId: string | null;
+  /** The only directory this session may work in. */
+  readonly worktreePath: string;
+  readonly modelId: string | null;
+}
+
+export interface DetectRequest {
+  /** Explicit executable the user chose, when they chose one. */
+  readonly executablePath?: string;
+}
+
+export interface CreateSessionRequest {
+  readonly sessionId: string;
+  readonly threadId: string;
+  readonly worktreePath: string;
+  readonly modelId?: string;
+}
+
+export interface ResumeSessionRequest extends CreateSessionRequest {
+  readonly nativeSessionId: string;
+}
+
+/** Everything the host needs to publish a ready session to the renderer. */
+export interface AdapterSessionReady {
+  readonly session: AdapterSession;
+  readonly capabilities: HarnessCapabilities;
+  readonly models: HarnessModel[];
+  readonly commands: HarnessCommand[];
+}
+
+/**
+ * How an adapter reports something that happened.
+ *
+ * The adapter supplies `eventId`. When the vendor protocol has a stable event
+ * identity, use it verbatim; otherwise derive a stable fingerprint. The ledger
+ * deduplicates on this value, so an unstable id silently duplicates history after
+ * a resume.
+ */
+export interface AdapterEvent {
+  readonly eventId: string;
+  readonly event: HarnessEvent;
+}
+
+export type AdapterEventSink = (sessionId: string | null, event: AdapterEvent) => void;
+
+export interface HarnessAdapter {
+  readonly harnessId: HarnessId;
+  /** Build identity of this adapter, recorded on every binding for pinning. */
+  readonly adapterVersion: string;
+
+  /** Is it installed, signed in, and version-compatible? Never throws. */
+  detect(request: DetectRequest): Promise<HarnessInventoryItem>;
+
+  create(request: CreateSessionRequest): Promise<AdapterSessionReady>;
+  resume(request: ResumeSessionRequest): Promise<AdapterSessionReady>;
+
+  /**
+   * Called immediately after Harness Host commits a newly created or resumed
+   * session to its routing table.
+   *
+   * Structured agents may publish startup notifications while `create` is
+   * still resolving.  Packs that receive such notifications buffer them until
+   * this hook, preventing a valid command or activity event from being
+   * mistaken for a stale event and dropped by the host.
+   */
+  bound?(session: AdapterSession): void;
+
+  /** Send the user's exact text. No assembly, no rewriting. */
+  send(session: AdapterSession, exactText: string): Promise<void>;
+
+  invokeCommand(
+    session: AdapterSession,
+    command: HarnessCommand,
+    argumentText?: string,
+  ): Promise<void>;
+
+  respond(
+    session: AdapterSession,
+    nativeRequestId: string,
+    response: Record<string, unknown>,
+  ): Promise<void>;
+
+  interrupt(session: AdapterSession): Promise<void>;
+
+  /** Release native resources. Must be safe to call twice. */
+  close(session: AdapterSession): Promise<void>;
+
+  /** Re-check one configuration target. */
+  probeConfiguration(targetId: string): Promise<HarnessConfigurationTarget>;
+}
+
+/**
+ * A failure an adapter raises when it cannot honour a request.
+ *
+ * Carrying the protocol's own failure code means the host never has to guess how
+ * to describe a vendor problem, and the renderer never sees an internal string.
+ */
+export class AdapterError extends Error {
+  constructor(
+    readonly code:
+      | 'unknown_harness'
+      | 'not_installed'
+      | 'needs_sign_in'
+      | 'incompatible_version'
+      | 'unknown_session'
+      | 'unsupported_capability'
+      | 'invalid_request'
+      | 'native_protocol_error'
+      | 'timeout'
+      | 'internal_error',
+    /** User-safe message. No command lines, credentials, or vendor paths. */
+    message: string,
+    readonly retryable = false,
+  ) {
+    super(message);
+    this.name = 'AdapterError';
+  }
+}

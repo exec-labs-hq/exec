@@ -4,8 +4,7 @@
 //! stream and tells the core what it hears: `speech_start`, `speech_end`
 //! and `turn_end{confidence}` protocol events, plus the frames themselves
 //! (all of them, or — when `ship_all` is off — only speech with a lead-in
-//! and tail). Submodules: `silero` (voice detection), `smart_turn` (end of
-//! turn), `features` (the turn model's input format).
+//! and tail). Submodule: `silero` (voice detection).
 //! Why: this replaces the deleted Python sidecar (`turn-detector/`) and the
 //! core's RMS heuristics — one turn authority, in the engine, on the clean
 //! signal. Data flow: `duplex.rs capture pump → frame channel → detector
@@ -13,25 +12,23 @@
 //!
 //! Plain English: one worker thread sits between the microphone pump and
 //! the mailbox to the core. Every 20 ms parcel of sound goes through two
-//! judges: a voice detector ("is someone talking?") and a turn detector
-//! ("are they finished?"). Verdicts leave as small notes; the sound itself
-//! is forwarded either always (default) or — in gated mode — only around
-//! speech, including a short memory of what came just before it so the
-//! first word isn't clipped. Configuration notes (model file paths, all the
-//! timing knobs) arrive on a side channel and take effect immediately. If a
-//! model file is missing or broken the worker says so once and keeps
-//! forwarding sound; hearing must never stop because judgement failed.
+//! judge: a voice detector ("is someone talking?"). Verdicts leave as small
+//! notes; the sound itself is forwarded either always (default) or - in gated
+//! mode - only around speech, including a short memory of what came just before
+//! it so the first word isn't clipped. Configuration notes (model file paths,
+//! all the timing knobs) arrive on a side channel and take effect immediately.
+//! If a model file is missing or broken while gated capture is requested, the
+//! worker says so once and keeps the gate closed. Privacy wins over a degraded
+//! always-on microphone path.
 
-pub mod features;
 pub mod silero;
-pub mod smart_turn;
 
 use crate::daemon::Outbox;
 use crate::protocol::{
     encode_control_out, encode_mic_frame, ConfigPatch, ControlOut, EchoMetrics, EventKind,
 };
+use crate::resample::UplinkResampler;
 use silero::{SileroVad, VadTransition};
-use smart_turn::{SmartTurn, SmartTurnModel, TurnEnd};
 use std::collections::VecDeque;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::Duration;
@@ -44,19 +41,17 @@ use std::time::Duration;
 pub struct DetectConfig {
     /// Ship every frame to the core (true) or gate shipping around speech.
     pub ship_all: bool,
+    /// Hard privacy stop. Muted capture does not leave this detector.
+    pub muted: bool,
     /// Path to the Silero VAD ONNX model; no path = no perception at all.
     pub silero_model: Option<String>,
-    /// Path to the smart-turn ONNX model; no path = fallback-only turn ends.
-    pub smart_turn_model: Option<String>,
     /// Silero probability at/above which a window counts as speech.
     pub vad_confidence: f64,
     /// Sustained speech required to confirm `speech_start`.
     pub vad_start_ms: u64,
     /// Sustained silence required to confirm `speech_end`.
     pub vad_stop_ms: u64,
-    /// Silence after which the turn model is consulted once.
-    pub semantic_silence_ms: u64,
-    /// Silence ceiling that forces `turn_end` regardless of the model.
+    /// Sustained silence after speech that forces a local `turn_end`.
     pub fallback_ms: u64,
     /// Audio kept from before speech (gated shipping lead-in, and part of
     /// the segment the turn model sees).
@@ -67,12 +62,11 @@ impl Default for DetectConfig {
     fn default() -> Self {
         Self {
             ship_all: true,
+            muted: false,
             silero_model: None,
-            smart_turn_model: None,
             vad_confidence: 0.7,
             vad_start_ms: 120,
             vad_stop_ms: 250,
-            semantic_silence_ms: 300,
             fallback_ms: 2000,
             pre_speech_ms: 500,
         }
@@ -86,11 +80,11 @@ impl DetectConfig {
         if let Some(v) = patch.ship_all {
             self.ship_all = v;
         }
+        if let Some(v) = patch.muted {
+            self.muted = v;
+        }
         if let Some(v) = &patch.silero_model {
             self.silero_model = Some(v.clone());
-        }
-        if let Some(v) = &patch.smart_turn_model {
-            self.smart_turn_model = Some(v.clone());
         }
         if let Some(v) = patch.vad_confidence {
             self.vad_confidence = v;
@@ -100,9 +94,6 @@ impl DetectConfig {
         }
         if let Some(v) = patch.vad_stop_ms {
             self.vad_stop_ms = v;
-        }
-        if let Some(v) = patch.semantic_silence_ms {
-            self.semantic_silence_ms = v;
         }
         if let Some(v) = patch.fallback_ms {
             self.fallback_ms = v;
@@ -119,8 +110,6 @@ impl DetectConfig {
 pub struct ModelPaths {
     /// Silero VAD model path, if one was found.
     pub silero: Option<String>,
-    /// Smart Turn model path, if one was found.
-    pub smart_turn: Option<String>,
 }
 
 /// One 20 ms AEC-cleaned frame plus optional native echo metrics from the
@@ -138,8 +127,8 @@ impl From<Vec<i16>> for CaptureFrame {
     }
 }
 
-/// Resolve model paths from `EXEC_SILERO_MODEL` / `EXEC_SMART_TURN_MODEL`,
-/// falling back to `~/.exec/models/<name>` when those files exist.
+/// Resolve model paths from `EXEC_SILERO_MODEL`, falling back to
+/// `~/.exec/models/<name>` when that file exists.
 pub fn model_paths_from_env() -> ModelPaths {
     let find = |env_key: &str, cache_name: &str| -> Option<String> {
         if let Ok(p) = std::env::var(env_key) {
@@ -158,7 +147,6 @@ pub fn model_paths_from_env() -> ModelPaths {
     };
     ModelPaths {
         silero: find("EXEC_SILERO_MODEL", "silero_vad.onnx"),
-        smart_turn: find("EXEC_SMART_TURN_MODEL", "smart-turn-v3.2-cpu.onnx"),
     }
 }
 
@@ -180,7 +168,7 @@ pub(crate) fn build_onnx_session(path: &str, what: &str) -> Result<ort::session:
 /// Everything the detector can produce for one input, in emit order.
 #[derive(Debug)]
 pub enum DetectOut {
-    /// One 20 ms mic frame to ship (640 bytes of 16 kHz mono s16le).
+    /// One 20 ms mic frame to ship (960 bytes of 24 kHz mono s16le).
     Frame(Vec<u8>),
     /// A perception event for the core.
     Event {
@@ -195,6 +183,51 @@ pub enum DetectOut {
     Error(String),
 }
 
+/// Minimal local fallback for paths that still rely on an engine-emitted
+/// `turn_end` when server-side endpointing is unavailable.
+#[derive(Debug)]
+struct TurnTracker {
+    in_turn: bool,
+    silence_ms: u64,
+    fallback_ms: u64,
+}
+
+impl TurnTracker {
+    fn new(fallback_ms: u64) -> Self {
+        Self {
+            in_turn: false,
+            silence_ms: 0,
+            fallback_ms,
+        }
+    }
+
+    fn set_fallback_ms(&mut self, fallback_ms: u64) {
+        self.fallback_ms = fallback_ms;
+    }
+
+    fn on_speech_start(&mut self) {
+        self.in_turn = true;
+        self.silence_ms = 0;
+    }
+
+    fn push_frame(&mut self, voiced: bool) -> bool {
+        if !self.in_turn {
+            return false;
+        }
+        if voiced {
+            self.silence_ms = 0;
+            return false;
+        }
+        self.silence_ms = self.silence_ms.saturating_add(20);
+        if self.silence_ms < self.fallback_ms {
+            return false;
+        }
+        self.in_turn = false;
+        self.silence_ms = 0;
+        true
+    }
+}
+
 /// The synchronous perception pipeline. Push 20 ms frames in, collect
 /// frames/events/errors out. Used by the live detector thread and driven
 /// directly by `--replay` (same code path, no thread).
@@ -202,7 +235,7 @@ pub struct Detector {
     cfg: DetectConfig,
     /// None until a Silero model loads (and again if inference ever fails).
     vad: Option<SileroVad>,
-    turn: SmartTurn,
+    turn: TurnTracker,
     /// Unshipped recent frames while the gate is closed — becomes the
     /// lead-in that ships the moment speech is confirmed.
     preroll: VecDeque<Vec<u8>>,
@@ -210,6 +243,7 @@ pub struct Detector {
     tail_frames_left: u32,
     /// The "gating without a VAD" warning is sent once, not per frame.
     gate_warned: bool,
+    uplink_resampler: UplinkResampler,
 }
 
 impl Detector {
@@ -218,27 +252,21 @@ impl Detector {
     /// (degraded) without them.
     pub fn new(cfg: DetectConfig, outs: &mut Vec<DetectOut>) -> Self {
         let mut det = Self {
-            turn: SmartTurn::new(
-                cfg.pre_speech_ms,
-                cfg.vad_start_ms,
-                cfg.semantic_silence_ms,
-                cfg.fallback_ms,
-            ),
+            turn: TurnTracker::new(cfg.fallback_ms),
             cfg: DetectConfig {
                 // Start with no models; the apply_config() call below loads
                 // them, so new() and runtime patches share one loading path.
                 silero_model: None,
-                smart_turn_model: None,
                 ..cfg.clone()
             },
             vad: None,
             preroll: VecDeque::new(),
             tail_frames_left: 0,
             gate_warned: false,
+            uplink_resampler: UplinkResampler::new(),
         };
         let patch = ConfigPatch {
             silero_model: cfg.silero_model,
-            smart_turn_model: cfg.smart_turn_model,
             ..Default::default()
         };
         det.apply_config(&patch, outs);
@@ -249,7 +277,7 @@ impl Detector {
     /// changed model paths (re)load. Emits errors for unloadable models.
     pub fn apply_config(&mut self, patch: &ConfigPatch, outs: &mut Vec<DetectOut>) {
         let old_silero = self.cfg.silero_model.clone();
-        let old_smart = self.cfg.smart_turn_model.clone();
+        let old_muted = self.cfg.muted;
         self.cfg.apply(patch);
 
         if let Some(vad) = &mut self.vad {
@@ -259,12 +287,7 @@ impl Detector {
                 self.cfg.vad_stop_ms,
             );
         }
-        self.turn.set_params(
-            self.cfg.pre_speech_ms,
-            self.cfg.vad_start_ms,
-            self.cfg.semantic_silence_ms,
-            self.cfg.fallback_ms,
-        );
+        self.turn.set_fallback_ms(self.cfg.fallback_ms);
 
         if self.cfg.silero_model != old_silero {
             if let Some(path) = self.cfg.silero_model.clone() {
@@ -279,19 +302,19 @@ impl Detector {
                 }
             }
         }
-        if self.cfg.smart_turn_model != old_smart {
-            if let Some(path) = self.cfg.smart_turn_model.clone() {
-                match SmartTurnModel::new(&path) {
-                    Ok(model) => self.turn.set_model(model),
-                    Err(e) => outs.push(DetectOut::Error(e)),
-                }
-            }
-        }
         if self.cfg.ship_all {
             // Gating just turned off (or was never on): pre-roll memory is
             // stale the moment everything ships anyway.
             self.preroll.clear();
             self.tail_frames_left = 0;
+        }
+        if self.cfg.muted {
+            self.preroll.clear();
+            self.tail_frames_left = 0;
+            self.turn = TurnTracker::new(self.cfg.fallback_ms);
+        }
+        if self.cfg.muted != old_muted {
+            self.uplink_resampler.reset();
         }
     }
 
@@ -299,6 +322,9 @@ impl Detector {
     /// events, turn events, then the shipping decision for this frame
     /// (which at `speech_start` includes the whole pre-roll, oldest first).
     pub fn process_frame(&mut self, frame: &CaptureFrame, outs: &mut Vec<DetectOut>) {
+        if self.cfg.muted {
+            return;
+        }
         let pcm = frame.pcm.as_slice();
         // 1. Voice activity. An inference failure disables the VAD for the
         //    session (it will not heal by retrying) — frames keep flowing.
@@ -344,40 +370,35 @@ impl Detector {
             }
         }
 
-        // 3. Turn detection runs on every frame (its silence stopwatch uses
-        //    the raw window decision, not the debounced state).
-        let outcome = self.turn.append_frame(pcm, voiced);
-        if let Some(e) = outcome.error {
-            outs.push(DetectOut::Error(e));
-        }
-        if let Some(end) = outcome.turn_end {
+        // 3. Realtime models own endpointing. The engine still emits a local
+        //    fallback turn_end in replay and degraded paths so callers do not
+        //    wait forever when server-side endpointing is unavailable.
+        if self.turn.push_frame(voiced) {
             outs.push(DetectOut::Event {
                 kind: EventKind::TurnEnd,
-                confidence: match end {
-                    TurnEnd::Semantic(p) => Some(p),
-                    TurnEnd::Fallback => None,
-                },
+                confidence: None,
                 echo: frame.echo,
             });
         }
 
         // 4. Ship or hold this frame.
-        let mut bytes = vec![0u8; pcm.len() * 2];
-        for (i, s) in pcm.iter().enumerate() {
-            bytes[i * 2..i * 2 + 2].copy_from_slice(&s.to_le_bytes());
-        }
+        let bytes = self.uplink_resampler.process_frame(pcm);
+        let Some(bytes) = bytes else {
+            return;
+        };
         if self.cfg.ship_all {
             outs.push(DetectOut::Frame(bytes));
         } else if self.vad.is_none() {
-            // Gating without a working VAD would ship nothing forever —
-            // fail open (ship everything) and say so once.
+            // A requested privacy gate must never fail open. Surface one
+            // recoverable error and keep all audio on-device until Silero is
+            // available again.
             if !self.gate_warned {
                 self.gate_warned = true;
                 outs.push(DetectOut::Error(
-                    "ship_all=false requires a loaded Silero model; shipping all frames".into(),
+                    "ship_all=false requires a loaded Silero model; microphone audio remains local"
+                        .into(),
                 ));
             }
-            outs.push(DetectOut::Frame(bytes));
         } else if self.vad.as_ref().is_some_and(|v| v.speaking()) {
             outs.push(DetectOut::Frame(bytes));
         } else if self.tail_frames_left > 0 {
@@ -489,11 +510,6 @@ pub(crate) mod test_models {
         find("EXEC_SILERO_MODEL", "silero_vad.onnx")
     }
 
-    /// Locate a Smart Turn v3 onnx file, or None (test should skip).
-    pub fn smart_turn_model_path() -> Option<String> {
-        find("EXEC_SMART_TURN_MODEL", "smart-turn-v3.2-cpu.onnx")
-    }
-
     /// Load a 16 kHz mono s16 fixture from the engine crate's own
     /// `tests/fixtures/` as samples (fixtures live inside this crate now — see
     /// docs/ARCHITECTURE.md).
@@ -515,7 +531,7 @@ pub(crate) mod test_models {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use test_models::{load_fixture, silero_model_path, smart_turn_model_path};
+    use test_models::{load_fixture, silero_model_path};
 
     fn frames(audio: &[i16]) -> impl Iterator<Item = &[i16]> {
         audio.chunks_exact(320)
@@ -545,8 +561,9 @@ mod tests {
             .collect()
     }
 
-    /// Without any model config, the detector is a pure pass-through:
-    /// every frame ships, no events, no errors.
+    /// Without any model config, the detector ships 24 kHz provider frames
+    /// with no events or errors. The stateful resampler has one startup-frame
+    /// latency while its filter fills.
     #[test]
     fn no_models_means_passthrough() {
         let mut outs = Vec::new();
@@ -554,16 +571,72 @@ mod tests {
         assert!(outs.is_empty());
         let audio = vec![100i16; 320 * 50];
         let all = run_over(&mut det, &audio);
-        assert_eq!(all.len(), 50);
+        assert_eq!(all.len(), 49);
         assert!(all
             .iter()
-            .all(|(_, o)| matches!(o, DetectOut::Frame(f) if f.len() == 640)));
+            .all(|(_, o)| matches!(o, DetectOut::Frame(f) if f.len() == 960)));
     }
 
-    /// Gating without a VAD must fail open: one warning, then everything
-    /// ships anyway (never silently starve the core of audio).
     #[test]
-    fn gating_without_vad_fails_open_with_one_warning() {
+    fn muted_capture_never_emits_frames_or_perception_events() {
+        let mut outs = Vec::new();
+        let mut det = Detector::new(
+            DetectConfig {
+                muted: true,
+                ..Default::default()
+            },
+            &mut outs,
+        );
+        det.process_frame(&CaptureFrame::from(vec![100i16; 320]), &mut outs);
+        assert!(outs.is_empty(), "muted capture must not leave execd");
+    }
+
+    #[test]
+    fn muting_resets_uplink_resampler_history() {
+        let mut outs = Vec::new();
+        let mut det = Detector::new(DetectConfig::default(), &mut outs);
+        let frame = CaptureFrame::from(vec![100i16; 320]);
+        det.process_frame(&frame, &mut outs);
+        det.process_frame(&frame, &mut outs);
+        assert!(outs.iter().any(|out| matches!(out, DetectOut::Frame(_))));
+        outs.clear();
+
+        det.apply_config(
+            &ConfigPatch {
+                muted: Some(true),
+                ..Default::default()
+            },
+            &mut outs,
+        );
+        det.apply_config(
+            &ConfigPatch {
+                muted: Some(false),
+                ..Default::default()
+            },
+            &mut outs,
+        );
+        det.process_frame(&frame, &mut outs);
+        assert!(
+            outs.is_empty(),
+            "unmute starts with fresh resampler history"
+        );
+    }
+
+    #[test]
+    fn uplink_frames_are_24khz_pcm_with_stable_duration() {
+        let pcm: Vec<i16> = (0..320).map(|n| n as i16).collect();
+        let mut uplink = UplinkResampler::new();
+        assert!(uplink.process_frame(&pcm).is_none());
+        let bytes = uplink
+            .process_frame(&pcm)
+            .expect("the stream emits one complete 20 ms frame after startup");
+        assert_eq!(bytes.len(), 960);
+    }
+
+    /// Gating without a VAD must fail closed: one warning and no microphone
+    /// frame leaves execd until a valid Silero model is available.
+    #[test]
+    fn gating_without_vad_fails_closed_with_one_warning() {
         let mut outs = Vec::new();
         let mut det = Detector::new(
             DetectConfig {
@@ -583,7 +656,7 @@ mod tests {
             .iter()
             .filter(|(_, o)| matches!(o, DetectOut::Frame(_)))
             .count();
-        assert_eq!(frames_out, 20);
+        assert_eq!(frames_out, 0);
     }
 
     /// A bad model path reports an error and degrades instead of dying.
@@ -593,34 +666,31 @@ mod tests {
         let det = Detector::new(
             DetectConfig {
                 silero_model: Some("/nonexistent/silero.onnx".into()),
-                smart_turn_model: Some("/nonexistent/smart.onnx".into()),
                 ..Default::default()
             },
             &mut outs,
         );
-        assert_eq!(outs.len(), 2, "one error per unloadable model");
+        assert_eq!(outs.len(), 1);
         assert!(det.vad.is_none());
-        assert!(!det.turn.has_model());
     }
 
     /// Full pipeline over the checked-in speech fixture with real models:
     /// speech_start → speech_end → turn_end (fallback: the synthetic buzz
-    /// is not a semantically complete utterance, the model rejects it and
-    /// the 3 s ceiling closes the turn). Event timing asserted in frames.
+    /// is not a semantically complete utterance, so Silero plus the 2 s
+    /// default ceiling closes the turn). Event timing asserted in frames.
     /// NOTE: synthetic audio validates VAD timing and event plumbing; it
     /// cannot validate real semantic endpointing — that needs a live human
     /// test (see PLAN.md Phase 6 checklist).
     #[test]
     fn speech_burst_fixture_yields_start_end_turnend() {
-        let (Some(silero), Some(smart)) = (silero_model_path(), smart_turn_model_path()) else {
-            eprintln!("skipping: models not found for fixture test");
+        let Some(silero) = silero_model_path() else {
+            eprintln!("skipping: Silero model not found for fixture test");
             return;
         };
         let mut outs = Vec::new();
         let mut det = Detector::new(
             DetectConfig {
                 silero_model: Some(silero),
-                smart_turn_model: Some(smart),
                 ..Default::default()
             },
             &mut outs,
@@ -641,9 +711,9 @@ mod tests {
         assert_eq!(k1, EventKind::SpeechEnd);
         assert!((95..=120).contains(&t1), "speech_end at frame {t1}");
         assert_eq!(c1, None);
-        // Fallback turn_end: last voice ~frame 93 + 3000 ms ≈ frame 243.
+        // Fallback turn_end: last voice ~frame 93 + 2000 ms ≈ frame 193.
         assert_eq!(k2, EventKind::TurnEnd);
-        assert!((230..=262).contains(&t2), "turn_end at frame {t2}");
+        assert!((185..=210).contains(&t2), "turn_end at frame {t2}");
         assert_eq!(c2, None, "fallback turn ends carry no confidence");
     }
 

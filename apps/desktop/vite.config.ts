@@ -1,6 +1,6 @@
 /**
  * Vite config — multi-page React build, one HTML entry per window
- * (overlay/console/toast/onboarding), tuned for Tauri per the official Vite guide.
+ * (overlay/console/auth), tuned for Tauri per the official Vite guide.
  * Why: Tauri opens each window at a plain URL; there is no client router, so
  * every window must be its own page in both dev and production builds.
  * How it fits: `npm run tauri dev` starts this server; tauri.conf.json points
@@ -42,6 +42,37 @@ function materialIcons(): Plugin {
   };
 }
 
+/** Serves the official local harness browser icons in development and bundles them for Tauri. */
+function harnessAssets(): Plugin {
+  const assetsDir = path.join(repoRoot, 'assets', 'harnesses');
+  const prefix = '/harness-assets/';
+  return {
+    name: 'harness-assets',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (!req.url || !req.url.startsWith(prefix)) return next();
+        const name = decodeURIComponent(req.url.slice(prefix.length).split('?')[0] ?? '');
+        if (!/^[a-zA-Z0-9._-]+\.(?:svg|ico|png)$/.test(name)) return next();
+        fs.readFile(path.join(assetsDir, name), (err, buf) => {
+          if (err) { next(); return; }
+          const contentType = name.endsWith('.svg')
+            ? 'image/svg+xml'
+            : name.endsWith('.png')
+              ? 'image/png'
+              : 'image/x-icon';
+          res.setHeader('Content-Type', contentType);
+          res.setHeader('Cache-Control', 'max-age=31536000, immutable');
+          res.end(buf);
+        });
+      });
+    },
+    closeBundle() {
+      const output = fileURLToPath(new URL('dist/harness-assets', import.meta.url));
+      fs.cpSync(assetsDir, output, { recursive: true });
+    },
+  };
+}
+
 // package.json is "type": "module", so this config loads as ESM — no __dirname.
 const page = (name: string) => fileURLToPath(new URL(`ui/${name}/index.html`, import.meta.url));
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
@@ -50,19 +81,19 @@ const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
 const host = process.env.TAURI_DEV_HOST;
 
 // Decision: root = 'ui'. With the project root at ui/, dev URLs are exactly
-// /overlay/, /console/, /toast/, /onboarding/ (vite serves ui/overlay/index.html at
+// /overlay/, /console/, /auth/ (Vite serves ui/overlay/index.html at
 // /overlay/) — identical to the relative paths in the built dist/, so Tauri's
 // window URLs never change between dev and release. outDir is ../dist relative
 // to that root, i.e. apps/desktop/dist at the repo level.
 export default defineConfig({
   root: 'ui',
   // Load the repo-root .env. The root file is the single local-development env
-  // source for core, sidecar, desktop UI, and OAuth starter config. Only
+  // source for the local hosts, desktop UI, and OAuth starter config. Only
   // VITE_-prefixed keys reach the browser bundle (envPrefix below).
   envDir: repoRoot,
   // tailwindcss(): Tailwind v4 has no config file — the Vite plugin scans the
   // pages and compiles ui/styles/index.css, our single token/@theme source.
-  plugins: [react(), tailwindcss(), materialIcons()],
+  plugins: [react(), tailwindcss(), materialIcons(), harnessAssets()],
   // Tauri prints its own build output; don't wipe it from the terminal.
   clearScreen: false,
   server: {
@@ -88,8 +119,6 @@ export default defineConfig({
       input: {
         overlay: page('overlay'),
         console: page('console'),
-        toast: page('toast'),
-        onboarding: page('onboarding'),
         auth: page('auth'),
       },
       output: {

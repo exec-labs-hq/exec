@@ -1,0 +1,138 @@
+/**
+ * Booting Voice Input Host must not open a microphone.
+ *
+ * RCA 2026-07-31. Symptoms the user reported from `make dev`:
+ *
+ * - "Voice is always turned on -- not by voice hot-key"
+ * - hundreds of `persist realtime session start failed: ... FOREIGN KEY constraint failed`
+ *
+ * One cause. The retired coding runtime boot sequence opened a live realtime voice
+ * session against a synthetic id that had no row in `conversations`, so:
+ *
+ * - the microphone went live before the user opened a chat or pressed a key, and
+ * - every realtime persist failed its foreign key, once per streamed event.
+ *
+ * Voice must bind only after the desktop supplies a real Harness Host
+ * conversation id.
+ *
+ * This is a source-level assertion rather than a process test on purpose. Booting
+ * the real Voice Input Host needs the audio engine, provider credentials, and a live
+ * websocket; a test that needs those is a test nobody runs. The invariant is
+ * structural, so it is checked structurally.
+ */
+
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+
+const MAIN = readFileSync(
+  join(import.meta.dirname, '../src/voice-input/main.ts'),
+  'utf8',
+);
+
+/** Source with comments stripped, so a mention in prose is not a call site. */
+const CODE = MAIN.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+
+/**
+ * Index of every *call* to `bindConversation`.
+ *
+ * The `(?<!function )` guard excludes the declaration itself, which otherwise
+ * counts as an unguarded call site and fails this test for the wrong reason.
+ */
+function callSiteIndexes(): number[] {
+  const indexes: number[] = [];
+  const pattern = /(?<!function\s)bindConversation\s*\(/g;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(CODE)) !== null) indexes.push(match.index);
+  return indexes;
+}
+
+/**
+ * The `[start, end)` span of one `case '<name>':` arm.
+ *
+ * Call sites are classified by index rather than by a text window: the
+ * `bind_conversation` call lives inside a `.then()` callback, so any fixed window
+ * short enough to be meaningful no longer reaches its `case` label.
+ */
+function caseSpan(name: string): [number, number] {
+  const start = CODE.indexOf(`case '${name}'`);
+  assert.ok(start > 0, `case '${name}' is no longer handled`);
+  const next = CODE.indexOf('case ', start + 20);
+  return [start, next > 0 ? next : CODE.length];
+}
+
+test('the boot sequence does not start a realtime voice session', () => {
+  const bootStart = CODE.indexOf('async function boot()');
+  assert.ok(bootStart > 0, 'Voice Input Host must keep an explicit boot boundary');
+  const readyAt = CODE.indexOf("t: 'ready'", bootStart);
+  assert.ok(readyAt > bootStart, 'the ready frame is no longer emitted after boot');
+
+  const bootWindow = CODE.slice(bootStart, readyAt);
+
+  assert.ok(
+    !bootWindow.includes('new VoiceInputSession'),
+    'boot must not open a microphone before a real Harness conversation is bound',
+  );
+});
+
+test('voice is bound only from bind_conversation, where a real Harness Host conversation exists', () => {
+  const bindConversationAt = CODE.indexOf("case 'bind_conversation'");
+  assert.ok(bindConversationAt > 0, 'bind_conversation is no longer handled');
+  const nextCaseAt = CODE.indexOf('case ', bindConversationAt + 20);
+  const handler = CODE.slice(bindConversationAt, nextCaseAt > 0 ? nextCaseAt : undefined);
+
+  assert.ok(
+    handler.includes('bindConversation'),
+    'bind_conversation must be where voice binds, or voice never starts at all',
+  );
+});
+
+/**
+ * The remaining call sites re-bind an existing binding. Each must be guarded by
+ * `voiceBinding`, so none of them can become a second way to open a microphone
+ * nobody asked for.
+ */
+test('every other voice call site only re-binds an existing binding', () => {
+  const [bindStart, bindEnd] = caseSpan('bind_conversation');
+  const sites = callSiteIndexes();
+  assert.ok(sites.length >= 2, `expected several call sites, found ${sites.length}`);
+
+  const outsideBindConversation = sites.filter((index) => index < bindStart || index >= bindEnd);
+  assert.ok(
+    outsideBindConversation.length >= 1,
+    'expected re-bind call sites outside bind_conversation',
+  );
+
+  for (const index of outsideBindConversation) {
+    const preceding = CODE.slice(Math.max(0, index - 240), index);
+    assert.match(
+      preceding,
+      /if \(voiceBinding\)|if \(binding\)/,
+      'a voice call outside bind_conversation must be guarded by an existing binding, ' +
+        'or it becomes a second way to open a microphone nobody asked for',
+    );
+  }
+});
+
+test('Voice Input Host has no retired coding-loop dependency', () => {
+  for (const forbidden of [
+    "../kernel/",
+    "../providers/",
+    "../tools/",
+    "../workers/",
+    "../core/threadSession",
+    "../sidecar/",
+  ]) {
+    assert.ok(!CODE.includes(forbidden), `Voice Input Host must not import ${forbidden}`);
+  }
+});
+
+/** The language hint must be supplied wherever the voice session is configured. */
+test('the voice session is configured with a resolved transcription language', () => {
+  assert.ok(
+    CODE.includes('resolveTranscriptionLanguage()'),
+    'without a language hint the provider auto-detects on room noise and answers ' +
+      'in the wrong language',
+  );
+});

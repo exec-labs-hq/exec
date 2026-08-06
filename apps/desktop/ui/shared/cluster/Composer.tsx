@@ -1,10 +1,10 @@
 /**
- * Composer — the workspace's text-first request box.
+ * Composer - the workspace's text-first request box.
  * A large auto-growing textarea over a toolbar: model picker + inert scope
  * affordances on the left, attach/voice/send on the right. It is the default
  * input for the live workspace; the voice toggle hands off to VoiceCluster.
  * How it fits: ExecConsoleApp renders this in the docked anchor and passes onSubmitText
- * (→ sendText) and onEnterVoice (→ wake); this owns only the draft text.
+ * (-> sendText) and onEnterVoice (-> wake); this owns only the draft text.
  */
 import { useState, type FormEvent } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
@@ -33,8 +33,8 @@ const EXPANDED_INPUT_HEIGHT = 'min(110px, 12vh)';
 
 /** Ghost toolbar button used for the secondary scope affordances. */
 const toolBtn =
-  'flex h-7 items-center gap-1.5 rounded-lg px-1.5 text-muted-foreground outline-none ' +
-  'transition-[background,color] duration-(--duration-fast) hover:bg-white/[0.06] hover:text-foreground ' +
+  'flex h-7 items-center gap-1.5 rounded-sm px-1.5 text-muted-foreground outline-none ' +
+  'transition-[background,color] duration-(--duration-fast) hover:bg-muted hover:text-foreground ' +
   'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-agent';
 
 export function Composer({
@@ -74,9 +74,9 @@ export function Composer({
       onSubmit={(event) => void submit(event)}
       className={
         'relative flex w-full min-w-0 flex-col overflow-visible rounded-t-2xl border border-b-0 ' +
-        'border-white/[0.08] bg-card/90 shadow-[inset_0_1px_0_rgba(255,255,255,0.03),0_-18px_46px_-28px_rgba(0,0,0,0.9)] ' +
+        'border-border bg-card/90 shadow-panel ' +
         'backdrop-blur-xl transition-[border-color,box-shadow] duration-(--duration-medium) ease-emphasized ' +
-        'focus-within:border-white/[0.14] focus-within:shadow-floating'
+        'focus-within:border-border-strong focus-within:shadow-floating'
       }
     >
       {showTargetSelector && (
@@ -103,7 +103,7 @@ export function Composer({
                 role="listbox"
                 aria-label="Choose chat session"
                 onWheel={(event) => event.stopPropagation()}
-                className="absolute bottom-[calc(100%+5px)] left-0 z-50 max-h-[148px] w-[220px] overflow-y-auto rounded-md border border-border-strong bg-card/98 p-1 shadow-floating backdrop-blur-xl [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                className="absolute bottom-[calc(100%+5px)] left-0 z-50 max-h-[148px] w-[220px] overflow-y-auto rounded-card border border-border-strong bg-card/98 p-1 shadow-floating backdrop-blur-xl [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
               >
                 {targetOptions.map((option) => {
                   const selected = option.id === selectedTarget?.id;
@@ -183,12 +183,12 @@ export function Composer({
             disabled={!canSend}
             aria-label="Send"
             className={
-              'flex h-8 w-8 items-center justify-center rounded-lg outline-none ' +
+              'flex h-8 w-8 items-center justify-center rounded-sm outline-none ' +
               'transition-[background,color,box-shadow,transform,opacity] duration-(--duration-fast) ' +
               'active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-agent ' +
               (canSend
-                ? 'bg-agent text-primary-foreground shadow-[0_5px_16px_-7px_var(--agent)] hover:brightness-110'
-                : 'bg-white/[0.06] text-muted-foreground/55')
+                ? 'bg-agent text-primary-foreground shadow-control hover:brightness-110'
+                : 'bg-muted text-muted-foreground/55')
             }
           >
             <Icon icon={RunGlyph} size="sm" color="inherit" />

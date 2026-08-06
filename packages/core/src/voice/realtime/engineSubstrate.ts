@@ -1,0 +1,91 @@
+/**
+ * EngineSubstrate - the execd side of the realtime transport.
+ *
+ * Feature: 2026-07-27-realtime-voice-host (T8).
+ * Decision: planning/decisions/2026-07-27-realtime-voice-host-seam.md, item 3.
+ *
+ * This is what "collapse dialogue.ts to transport" produces: execd stays a pure
+ * audio substrate (device I/O, AEC, resampling, VAD gate) and this adapter maps
+ * it onto the `AudioSubstrate` seam the runtime consumes. There is no
+ * classifier, no sentence buffering here, and there is nothing provider-specific:
+ * just four wires.
+ *
+ *   mic frames        -> onFrame        (uplink to the host)
+ *   speech_start      -> onSpeechStart  (local barge-in trigger)
+ *   downlink PCM       -> play           (24 kHz, execd resamples)
+ *   barge-in           -> flush          (drop queued/playing audio now)
+ *
+ * Downlink playback: the model streams PCM continuously, but execd plays one
+ * utterance at a time and resolves when it drains. So a single utterance is
+ * held open, fed by a queue, for each speaking segment, and torn down on
+ * flush. A fresh segment opens lazily on the next audio frame. This matches
+ * execd's flush semantics exactly: flush drops the segment and every queued
+ * chunk in one epoch, which is the sub-150ms barge-in.
+ */
+
+import { AsyncQueue } from '../../core/asyncQueue.js';
+import type { AudioSubstrate } from './audioSubstrate.js';
+import type { PlayFormat } from '../../protocol/engine.js';
+
+/** The slice of EngineClient the substrate needs. EngineClient satisfies it
+ * structurally; tests inject a fake with no real audio device. */
+export interface EngineLike {
+  onFrame(cb: (pcm: Buffer) => void): void;
+  onEvent(cb: (ev: { kind: 'speech_start' | 'speech_end' | 'turn_end' }) => void): void;
+  play(id: number, chunks: AsyncIterable<Buffer>, format: PlayFormat): Promise<void>;
+  flush(): void;
+}
+
+const END = Symbol('end-of-segment');
+type Chunk = Buffer | typeof END;
+
+export class EngineSubstrate implements AudioSubstrate {
+  private readonly engine: EngineLike;
+  private readonly format: PlayFormat;
+  private queue: AsyncQueue<Chunk> | null = null;
+  private nextId = 1;
+
+  constructor(engine: EngineLike, format: PlayFormat = 'pcm24k') {
+    this.engine = engine;
+    this.format = format;
+  }
+
+  onFrame(cb: (pcm: Buffer) => void): void {
+    this.engine.onFrame(cb);
+  }
+
+  onSpeechStart(cb: () => void): void {
+    this.engine.onEvent((ev) => {
+      if (ev.kind === 'speech_start') cb();
+    });
+  }
+
+  play(pcm: Buffer): void {
+    if (!this.queue) this.openSegment();
+    this.queue!.put(pcm);
+  }
+
+  flush(): void {
+    // Barge-in: drop the device buffer immediately, then close the segment so
+    // the play() promise settles. Order matters - the flush is the latency win.
+    this.engine.flush();
+    this.endSegment();
+  }
+
+  private openSegment(): void {
+    const queue = new AsyncQueue<Chunk>();
+    this.queue = queue;
+    const id = this.nextId++;
+    const chunks: AsyncIterable<Buffer> = {
+      [Symbol.asyncIterator]: () => queue.drain(END) as AsyncIterator<Buffer>,
+    };
+    // An EngineFlushedError is the expected outcome of a barge-in, not a fault.
+    void this.engine.play(id, chunks, this.format).catch(() => undefined);
+  }
+
+  private endSegment(): void {
+    if (!this.queue) return;
+    this.queue.put(END);
+    this.queue = null;
+  }
+}

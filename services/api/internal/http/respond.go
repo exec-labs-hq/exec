@@ -10,6 +10,7 @@ import (
 	nethttp "net/http"
 	"time"
 
+	"github.com/exec/api/internal/http/requestctx"
 	"github.com/google/uuid"
 )
 
@@ -94,6 +95,6 @@ func requestID(next nethttp.Handler) nethttp.Handler {
 		// later; never reflect an arbitrary client header into logs or JSON.
 		id := uuid.NewString()
 		w.Header().Set("X-Request-ID", id)
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, r.WithContext(requestctx.WithID(r.Context(), id)))
 	})
 }

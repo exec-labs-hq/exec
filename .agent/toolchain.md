@@ -69,6 +69,7 @@ make build            # Core + desktop build
 make verify           # Full core verification
 make reliability-check # Reliability audit
 make reliability-faults # Cross-layer fault harness
+make auth-release-check # Reject credential-bearing auth diagnostics in release source
 make sqlite-db        # Open local SQLite database
 make sqlite-db-path   # Print database path
 make install          # Install all JS deps
@@ -120,8 +121,10 @@ If you rename, move, or add a package, update all four path contracts.
 ```sh
 # Core providers
 ANTHROPIC_API_KEY=...
-DEEPGRAM_API_KEY=...
-CARTESIA_API_KEY=...
+OPENAI_API_KEY=...
+GOOGLE_GEMINI_API_KEY=...
+EXEC_REALTIME_MODEL=gpt-realtime
+EXEC_REALTIME_VOICE=ash
 
 # API service
 EXEC_API_PORT=8080
@@ -132,19 +135,22 @@ EXEC_API_POSTGRES_DB=exec_dev
 DATABASE_URL=postgres://exec:exec_dev_password@localhost:5433/exec_dev?sslmode=disable
 
 EXEC_API_BASE_URL=http://localhost:8080
-EXEC_PUBLIC_URL=http://localhost:8080
-EXEC_APP_AUTH_CALLBACK_URL=exec://auth/complete
+VITE_CLERK_PUBLISHABLE_KEY=pk_test_...
 
-# Auth secrets (generate locally, never commit real values)
-EXEC_AUTH_JWT_SECRET=...
-EXEC_AUTH_COOKIE_HASH_KEY=...
-EXEC_AUTH_COOKIE_BLOCK_KEY=...
+# Clerk server configuration (never expose these through VITE_*)
+CLERK_SECRET_KEY=...
+CLERK_WEBHOOK_SIGNING_SECRET=...
+CLERK_AUTHORIZED_PARTIES=tauri://localhost,http://tauri.localhost,http://localhost:5173
 
 # Desktop public (Vite can see these)
 VITE_DESKTOP_PERMISSION_BYPASS=1
-GOOGLE_CLIENT_ID=...
-VITE_EXEC_APP_AUTH_CALLBACK_URI=exec://auth/google/callback
 ```
+
+In the Clerk Dashboard, enable only GitHub and Google for this product.
+Register the exact local and packaged desktop origins used by Clerk redirects.
+Under Native applications, allowlist `http://127.0.0.1:47821/auth/callback` for local development and `exec://auth/callback` for packaged builds.
+Configure the Clerk user-lifecycle webhook endpoint and copy its signing secret into the server environment.
+Use a local HTTPS tunnel when testing webhooks against a local API.
 
 ### Runtime overrides (exec-core)
 
@@ -214,7 +220,7 @@ make migrate-status     # Show applied/pending migrations
 ```
 
 The Go API binary names are `exec-api` and `exec-migrate` (inside the container).
-Container names are `exec-api`, `exec-api-postgres`, `exec-bifrost`.
+Container names are `exec-api`, `exec-api-postgres`.
 
 ## Reliability Scripts
 

@@ -1,0 +1,344 @@
+/** Claude Agent SDK pack tests with a fixture-shaped in-memory SDK query. */
+
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import type {
+  CanUseTool,
+  Options,
+  Query,
+  SDKMessage,
+  SDKUserMessage,
+} from '@anthropic-ai/claude-agent-sdk';
+
+import { AdapterError, type AdapterSession } from '../src/harness-host/adapter.js';
+import { ClaudeCodeAdapter } from '../src/harness-host/packs/claude_code/index.js';
+import type { ClaudeCodeDetection } from '../src/harness-host/packs/claude_code/settings.js';
+import type { HarnessEvent } from '../src/harness-host/protocol.js';
+
+const WORKTREE = '/tmp/exec-worktree';
+const NATIVE_SESSION_ID = '7f510e62-c616-4249-b902-a236fd2a3d90';
+
+interface Recorded {
+  sessionId: string | null;
+  eventId: string;
+  event: HarnessEvent;
+}
+
+class FakeQuery {
+  readonly seenInput: SDKUserMessage[] = [];
+  readonly initializationResult = async () => ({
+    commands: [
+      { name: 'review', description: 'Review this change', argumentHint: '[focus]' },
+      { name: 'status', description: 'Show session status' },
+    ],
+    models: [
+      {
+        value: 'claude-opus-4-6',
+        displayName: 'Claude Opus 4.6',
+        description: 'Best for complex work',
+      },
+      { value: 'claude-sonnet-4-6', displayName: 'Claude Sonnet 4.6' },
+    ],
+  });
+
+  interrupted = false;
+  closed = false;
+  private readonly messages: SDKMessage[] = [
+    message({
+      type: 'system',
+      subtype: 'init',
+      session_id: NATIVE_SESSION_ID,
+      model: 'claude-opus-4-6',
+    }),
+  ];
+  private readonly waiters: Array<(result: IteratorResult<SDKMessage>) => void> = [];
+
+  constructor(input: AsyncIterable<SDKUserMessage>) {
+    void this.readInput(input);
+  }
+
+  async interrupt(): Promise<void> {
+    this.interrupted = true;
+  }
+
+  close(): void {
+    this.closed = true;
+    for (const resolve of this.waiters.splice(0))
+      resolve({ value: undefined as SDKMessage, done: true });
+  }
+
+  emit(next: SDKMessage): void {
+    const resolve = this.waiters.shift();
+    if (resolve) resolve({ value: next, done: false });
+    else this.messages.push(next);
+  }
+
+  [Symbol.asyncIterator](): AsyncIterator<SDKMessage> {
+    return {
+      next: (): Promise<IteratorResult<SDKMessage>> => {
+        const next = this.messages.shift();
+        if (next) return Promise.resolve({ value: next, done: false });
+        if (this.closed) return Promise.resolve({ value: undefined as SDKMessage, done: true });
+        return new Promise((resolve) => this.waiters.push(resolve));
+      },
+    };
+  }
+
+  private async readInput(input: AsyncIterable<SDKUserMessage>): Promise<void> {
+    for await (const message of input) this.seenInput.push(message);
+  }
+}
+
+function setup(detection?: Partial<ClaudeCodeDetection>) {
+  const events: Recorded[] = [];
+  let query!: FakeQuery;
+  let sdkOptions: Options | undefined;
+  const adapter = new ClaudeCodeAdapter({
+    emit: (sessionId, payload) => events.push({ sessionId, ...payload }),
+    executablePath: '/usr/local/bin/claude',
+    queryFactory: ({ prompt, options }) => {
+      assert.notEqual(typeof prompt, 'string', 'the session must remain an input stream');
+      sdkOptions = options;
+      query = new FakeQuery(prompt as AsyncIterable<SDKUserMessage>);
+      return query as unknown as Query;
+    },
+    detectFn: async () => ({
+      installed: true,
+      executablePath: '/usr/local/bin/claude',
+      version: '2.1.220',
+      configPath: '/home/example/.claude/settings.json',
+      configPresent: true,
+      ...detection,
+    }),
+  });
+  return {
+    adapter,
+    events,
+    get query() {
+      return query;
+    },
+    get sdkOptions() {
+      return sdkOptions;
+    },
+  };
+}
+
+async function open(harness: ReturnType<typeof setup>) {
+  return harness.adapter.create({
+    sessionId: 'conversation-1',
+    threadId: 'thread-1',
+    worktreePath: WORKTREE,
+  });
+}
+
+test('Claude Agent captures the native session, catalog, and native slash commands', async () => {
+  const harness = setup();
+  const ready = await open(harness);
+
+  assert.equal(ready.session.nativeSessionId, NATIVE_SESSION_ID);
+  assert.equal(ready.session.modelId, 'claude-opus-4-6');
+  assert.deepEqual(
+    ready.models.map((model) => model.id),
+    ['claude-opus-4-6', 'claude-sonnet-4-6'],
+  );
+  assert.deepEqual(
+    ready.commands.map((command) => command.slash),
+    ['/review', '/status'],
+  );
+  assert.equal(ready.commands[0]?.argumentHint, '[focus]');
+  assert.equal(harness.sdkOptions?.persistSession, true);
+  assert.equal(harness.sdkOptions?.includePartialMessages, true);
+  assert.equal(harness.sdkOptions?.pathToClaudeCodeExecutable, '/usr/local/bin/claude');
+  await harness.adapter.close(ready.session);
+});
+
+test('Claude Agent restores only the exact persisted native session', async () => {
+  const harness = setup();
+  const ready = await harness.adapter.resume({
+    sessionId: 'conversation-1',
+    threadId: 'thread-1',
+    worktreePath: WORKTREE,
+    nativeSessionId: NATIVE_SESSION_ID,
+  });
+
+  assert.equal(harness.sdkOptions?.resume, NATIVE_SESSION_ID);
+  assert.equal(ready.session.nativeSessionId, NATIVE_SESSION_ID);
+  await harness.adapter.close(ready.session);
+});
+
+test('Claude Agent refuses a resume when the SDK opened a different native conversation', async () => {
+  const harness = setup();
+  const error = await harness.adapter
+    .resume({
+      sessionId: 'conversation-1',
+      threadId: 'thread-1',
+      worktreePath: WORKTREE,
+      nativeSessionId: 'expected-session',
+    })
+    .then(
+      () => assert.fail('must reject'),
+      (reason: unknown) => reason as AdapterError,
+    );
+
+  // A mismatched durable id is never silently accepted.
+  assert.equal(error.code, 'unknown_session');
+  assert.equal(harness.query.closed, true);
+});
+
+test('user text and selected native Claude commands enter the SDK unchanged', async () => {
+  const harness = setup();
+  const ready = await open(harness);
+  const exact = '  Fix /auth\nwithout changing its public API. 😀  ';
+  await harness.adapter.send(ready.session, exact);
+  await flush();
+  await harness.adapter.invokeCommand(ready.session, ready.commands[0]!, 'only unit tests');
+  await flush();
+
+  assert.equal(harness.query.seenInput[0]?.message.content, exact);
+  assert.deepEqual(harness.query.seenInput[0]?.origin, { kind: 'human' });
+  assert.equal(harness.query.seenInput[1]?.message.content, '/review only unit tests');
+  await harness.adapter.close(ready.session);
+});
+
+test('the SDK stream maps deltas, messages, tool activity, turn state, and usage', async () => {
+  const harness = setup();
+  const ready = await open(harness);
+  await harness.adapter.send(ready.session, 'Make the change');
+  harness.events.length = 0;
+  harness.query.emit(
+    message({
+      type: 'stream_event',
+      uuid: 'assistant-1',
+      event: {
+        type: 'content_block_delta',
+        delta: { type: 'text_delta', text: 'Done' },
+      },
+    }),
+  );
+  harness.query.emit(
+    message({
+      type: 'assistant',
+      uuid: 'assistant-1',
+      message: {
+        content: [
+          { type: 'text', text: 'Done' },
+          { type: 'tool_use', id: 'tool-1', name: 'Edit' },
+        ],
+      },
+    }),
+  );
+  harness.query.emit(
+    message({
+      type: 'user',
+      message: { content: [{ type: 'tool_result', tool_use_id: 'tool-1' }] },
+    }),
+  );
+  harness.query.emit(
+    message({
+      type: 'result',
+      is_error: false,
+      usage: { input_tokens: 12, output_tokens: 5, cache_read_input_tokens: 3 },
+    }),
+  );
+  await flush();
+
+  assert.deepEqual(
+    harness.events.map((entry) => entry.event.kind),
+    [
+      'message_delta',
+      'message_completed',
+      'activity',
+      'activity',
+      'turn',
+      'phase_changed',
+      'usage',
+    ],
+  );
+  assert.equal((harness.events[0]?.event as { text: string }).text, 'Done');
+  assert.equal((harness.events[1]?.event as { text: string }).text, 'Done');
+  assert.equal(new Set(harness.events.map((entry) => entry.eventId)).size, harness.events.length);
+  await harness.adapter.close(ready.session);
+});
+
+test('Claude command updates replace only the active harness command list', async () => {
+  const harness = setup();
+  const ready = await open(harness);
+  harness.events.length = 0;
+  harness.query.emit(
+    message({
+      type: 'system',
+      subtype: 'commands_changed',
+      commands: [{ name: 'security-review', description: 'Review security' }],
+    }),
+  );
+  await flush();
+
+  const change = harness.events.find((entry) => entry.event.kind === 'commands_changed');
+  assert.ok(change);
+  assert.deepEqual(
+    (change.event as { commands: Array<{ slash: string }> }).commands.map(
+      (command) => command.slash,
+    ),
+    ['/security-review'],
+  );
+  await harness.adapter.invokeCommand(ready.session, ready.commands[0]!).then(
+    () => assert.fail('stale commands must not execute'),
+    (error: unknown) => assert.equal((error as AdapterError).code, 'unsupported_capability'),
+  );
+  await harness.adapter.close(ready.session);
+});
+
+test('native tool approval is fail-closed and resolves only after the user responds', async () => {
+  const harness = setup();
+  const ready = await open(harness);
+  const callback = harness.sdkOptions?.canUseTool as CanUseTool;
+  assert.ok(callback);
+  const controller = new AbortController();
+  const decision = callback('Bash', { command: 'npm test' }, {
+    requestId: 'permission-1',
+    title: 'Run tests?',
+    description: 'Runs the project test suite.',
+    signal: controller.signal,
+  } as Parameters<CanUseTool>[2]);
+  await flush();
+
+  const request = harness.events.find((entry) => entry.event.kind === 'approval_request');
+  assert.ok(request);
+  assert.equal(
+    (request.event as { nativeRequestId: string }).nativeRequestId,
+    'approval:permission-1',
+  );
+  await harness.adapter.respond(ready.session, 'approval:permission-1', { allow: true });
+  assert.equal((await decision).behavior, 'allow');
+
+  const denied = callback('Bash', {}, {
+    requestId: 'permission-2',
+    signal: controller.signal,
+  } as Parameters<CanUseTool>[2]);
+  await harness.adapter.close(ready.session);
+  assert.equal((await denied).behavior, 'deny');
+});
+
+test('Claude detection does not inspect credentials and reports a missing command safely', async () => {
+  const harness = setup({ installed: false, configPresent: false });
+  const inventory = await harness.adapter.detect({});
+  assert.equal(inventory.readiness, 'not_installed');
+  assert.equal(inventory.configuration.find((target) => target.id === 'api_key')?.satisfied, false);
+
+  const error = await harness.adapter
+    .send({ sessionId: 'unknown' } as AdapterSession, 'hello')
+    .then(
+      () => assert.fail('must reject'),
+      (reason: unknown) => reason as AdapterError,
+    );
+  assert.equal(error.code, 'unknown_session');
+});
+
+function message(value: Record<string, unknown>): SDKMessage {
+  return value as unknown as SDKMessage;
+}
+
+function flush(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
+}

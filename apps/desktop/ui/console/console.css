@@ -167,6 +167,22 @@ body {
 .mode-in {
   animation: mode-in var(--duration-medium) var(--motion-ease-standard);
 }
+
+/* Thread work indicator: a compact token-coloured wave used by the reusable
+   transcript primitive. Its timing comes entirely from design-system motion
+   tokens, and the global reduced-motion rule freezes it automatically. */
+@keyframes thread-loading-pixel {
+  0%,
+  100% {
+    opacity: 0.2;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+.thread-loading-pixel {
+  animation: thread-loading-pixel var(--duration-dock) var(--motion-ease-standard) infinite;
+}
 @media (prefers-reduced-motion: reduce) {
   .workspace-mode-menu,
   .mode-in {

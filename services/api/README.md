@@ -1,8 +1,8 @@
 # Exec API
 
 Go API for the hosted Exec backend. It initializes shared Postgres clients and
-uses an internal Bifrost service for provider-neutral cloud inference. Bifrost
-is not published to the host; provider credentials stay server-side.
+mints ephemeral client secrets for realtime speech-to-speech. Provider
+credentials stay server-side and are never published to the host.
 
 ## Layout
 
@@ -12,7 +12,6 @@ internal/config/      environment parsing
 internal/db/          pgxpool + GORM construction
 internal/http/        Chi router and HTTP handlers
 internal/users/       explicit product-user lifecycle repositories
-internal/auth/        identities, login codes, and session repositories
 migrations/           embedded, ordered Goose SQL migrations
 ```
 
@@ -27,7 +26,7 @@ From the repository root, the normal path is one command after infra exists:
 
 ```bash
 cp .env.example .env   # first setup only; fill the required values
-make dev               # ensure DB → migrate → API readiness → desktop stack
+make dev               # ensure DB -> migrate -> API readiness -> desktop stack
 ```
 
 To run only the API from the root:
@@ -41,13 +40,13 @@ Both commands load the root `.env`; you do not need to source it manually.
 From `services/api` directly, the equivalent infra command is:
 
 ```bash
-docker compose up -d postgres bifrost-db-init bifrost
+docker compose up -d postgres
 ```
 
 That direct command uses Compose defaults unless you pass the root env file:
 
 ```bash
-docker compose --env-file ../../.env up -d postgres bifrost-db-init bifrost
+docker compose --env-file ../../.env up -d postgres
 ```
 
 Useful root migration commands:
@@ -91,14 +90,12 @@ The service reads ordinary process environment variables:
 | `ADDR` | HTTP listen address, default `:8080` |
 | `PORT` | Optional container-style port; used only when `ADDR` is unset |
 | `DATABASE_URL` | Postgres URL; optional only when auth is disabled in local scaffold mode |
-| `BIFROST_BASE_URL` | Internal Bifrost origin, default `http://bifrost:8080` in Compose |
-| `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` | Server-only Bifrost provider credentials |
-| `DEEPGRAM_API_KEY` / `CARTESIA_API_KEY` | Server-only direct low-latency voice credentials |
-| `DIRECT_PRICING_FILE` | Versioned exact-model pricing catalog; defaults to `pricing.json` for host runs and `/pricing.json` in the API image |
-| `EXEC_EXEC_PUBLIC_URL` / `EXEC_EXEC_APP_AUTH_CALLBACK_URL` | Fixed API origin and packaged `exec://auth/complete` handoff. Root `make dev` overrides the latter with the fixed `127.0.0.1:47821` native callback because macOS cannot register a raw `tauri dev` executable with LaunchServices. |
-| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_REDIRECT_URL` | Server-only Google OIDC configuration |
-| `EXEC_EXEC_AUTH_JWT_SECRET` | HS256 key, at least 32 bytes |
-| `EXEC_EXEC_AUTH_COOKIE_HASH_KEY` / `EXEC_EXEC_AUTH_COOKIE_BLOCK_KEY` | Protected flow-cookie keys; block key is exactly 32 bytes |
+| `OPENAI_API_KEY` | Server-only key used to mint ephemeral realtime client secrets |
+| `EXEC_REALTIME_MODEL` / `EXEC_REALTIME_VOICE` | Optional first-boot seeds for desktop voice defaults |
+| `EXEC_REALTIME_ALLOWED_MODELS` / `EXEC_REALTIME_ALLOWED_VOICES` | Comma-separated profiles the secret minter may authorize |
+| `CLERK_SECRET_KEY` | Server-only Clerk API and session-verification key |
+| `CLERK_WEBHOOK_SIGNING_SECRET` | Server-only signing secret for `/v1/webhooks/clerk`; optional only during local development |
+| `CLERK_AUTHORIZED_PARTIES` | Comma-separated allowlist for non-empty Clerk `azp` claims; defaults to packaged Tauri and local Vite origins |
 
 Recommended sources:
 
@@ -111,12 +108,9 @@ Recommended sources:
 The `.env.staging.example` and `.env.production.example` files document required
 keys only. They should stay blank for secrets.
 
-Direct-provider prices live in `services/api/pricing.json`, keyed by exact model.
-Character-priced Cartesia profiles and credit-priced profiles are different
-modes and cannot share rates. For Sonic-3.5, configure the current contract's
-`credits_per_million_characters` and `effective_usd_per_credit`; until then its
-dollar cost is deliberately unavailable. Price changes require a new catalog
-`version`/`effective_at` and an API restart.
+Realtime and completion usage are priced through the hosted inference gateway.
+The old direct voice-provider pricing catalog was retired; historical ledger
+rows remain readable through database migrations.
 
 ## Secrets
 
@@ -130,7 +124,7 @@ only environment variables to the process.
 From the repo root:
 
 ```bash
-make infra           # start local Postgres + Bifrost; safe if already running
+make infra           # start local Postgres; safe if already running
 make dev             # ensure DB, migrate, start/wait for API, run desktop
 make api             # migrate and run only the API
 make migrate         # forward-only local migration

@@ -1,0 +1,165 @@
+import { GptRealtimeHost } from '../voice/realtime/GptRealtimeHost.js';
+import { RealtimeSessionManager, type RealtimeSessionRecord, type RolloverReason } from '../voice/realtime/session.js';
+import type { NoiseReduction, TurnDetectionMode } from '../voice/realtime/sessionConfig.js';
+import type { RealtimeCredentials } from '../voice/realtime/credentials.js';
+import type { RealtimeHost, RealtimeUsage } from '../voice/realtimeHost.js';
+import type { AudioSubstrate } from '../voice/realtime/audioSubstrate.js';
+import { VoiceInputRuntime } from './runtime.js';
+
+export interface VoiceInputTranscript {
+  id: string;
+  realtimeSessionId: string;
+  text: string;
+  createdAt: number;
+}
+
+export interface VoiceInputSessionConfig {
+  model: string;
+  voice: string;
+  turnDetection: TurnDetectionMode;
+  noiseReduction: NoiseReduction;
+  instructions: string;
+  transcriptionLanguage?: string;
+  surface: 'console' | 'ambient';
+}
+
+export interface VoiceInputSessionDeps {
+  substrate: AudioSubstrate;
+  credentials: RealtimeCredentials;
+  config: VoiceInputSessionConfig;
+  onSessionStarted(record: RealtimeSessionRecord): void;
+  onSessionEnded(id: string, reason: RolloverReason): void;
+  onTranscript(record: VoiceInputTranscript): void;
+  onUsage?(record: RealtimeUsage & { realtimeSessionId: string; model: string; createdAt: number }): void;
+  onUnavailable?(): void;
+  newId(): string;
+  now?(): number;
+  makeHost?(): RealtimeHost;
+}
+
+/**
+ * Realtime voice lifecycle for task input only.
+ *
+ * Only final user transcripts leave this class. Assistant speech is a
+ * presentation detail of the realtime provider and never becomes an Exec
+ * coding response or a durable legacy message.
+ */
+export class VoiceInputSession {
+  private readonly runtime: VoiceInputRuntime;
+  private readonly manager: RealtimeSessionManager;
+  private stopped = false;
+  private transcriptSequence = 0;
+  private recovery: Promise<void> | null = null;
+  private recoveryFailures = 0;
+  private readonly maxRecoveryFailures = 3;
+  private unavailableReported = false;
+
+  constructor(private readonly deps: VoiceInputSessionDeps) {
+    this.runtime = new VoiceInputRuntime({ substrate: deps.substrate });
+    this.manager = new RealtimeSessionManager({
+      makeHost: () => this.makeHost(),
+      loadState: () => ({ tasks: [], transcript: [] }),
+      onSessionStarted: deps.onSessionStarted,
+      onSessionEnded: deps.onSessionEnded,
+      newId: deps.newId,
+      now: deps.now ?? (() => Date.now()),
+      meta: {
+        provider: 'openai',
+        model: deps.config.model,
+        voice: deps.config.voice,
+        surface: deps.config.surface,
+      },
+    });
+  }
+
+  async start(): Promise<void> {
+    this.runtime.start();
+    await this.manager.start({
+      ...this.runtime.handlers(),
+      onTranscript: (role, text, final) => this.handleTranscript(role, text, final),
+      onUsage: (usage) => this.handleUsage(usage),
+      onStateChange: (state) => {
+        if ((state === 'closed' || state === 'error') && !this.stopped) {
+          void this.recover(state === 'error' ? 'transport_lost' : 'secret_expiry');
+        }
+      },
+    });
+    this.runtime.setHost(this.manager.host);
+  }
+
+  async stop(): Promise<void> {
+    this.stopped = true;
+    this.runtime.stop();
+    await this.manager.close();
+  }
+
+  bargeIn(): void {
+    this.runtime.bargeIn();
+  }
+
+  private handleTranscript(role: 'user' | 'assistant', text: string, final: boolean): void {
+    if (role !== 'user' || !final || !text.trim()) return;
+    const realtimeSessionId = this.manager.sessionId;
+    if (!realtimeSessionId) return;
+    this.transcriptSequence += 1;
+    this.deps.onTranscript({
+      realtimeSessionId,
+      id: `${realtimeSessionId}:transcript:${this.transcriptSequence}`,
+      text: text.slice(0, 12_000),
+      createdAt: Date.now(),
+    });
+  }
+
+  private handleUsage(usage: RealtimeUsage): void {
+    const realtimeSessionId = this.manager.sessionId;
+    if (!realtimeSessionId) return;
+    this.deps.onUsage?.({
+      ...usage,
+      realtimeSessionId,
+      model: this.deps.config.model,
+      createdAt: Date.now(),
+    });
+  }
+
+  private async recover(reason: RolloverReason): Promise<void> {
+    if (this.recovery || this.stopped) return this.recovery ?? undefined;
+    this.recovery = this.recoverOnce(reason).finally(() => {
+      this.recovery = null;
+    });
+    return this.recovery;
+  }
+
+  private async recoverOnce(reason: RolloverReason): Promise<void> {
+    while (!this.stopped && this.recoveryFailures < this.maxRecoveryFailures) {
+      try {
+        await this.manager.rollover(reason);
+        this.runtime.setHost(this.manager.host);
+        this.recoveryFailures = 0;
+        return;
+      } catch {
+        this.recoveryFailures += 1;
+        if (this.recoveryFailures >= this.maxRecoveryFailures) break;
+        await new Promise<void>((resolve) => setTimeout(resolve, 250 * 2 ** (this.recoveryFailures - 1)));
+      }
+    }
+    if (!this.stopped && !this.unavailableReported) {
+      this.unavailableReported = true;
+      this.runtime.stop();
+      this.deps.onUnavailable?.();
+    }
+  }
+
+  private makeHost(): RealtimeHost {
+    if (this.deps.makeHost) return this.deps.makeHost();
+    const { config, credentials } = this.deps;
+    return new GptRealtimeHost({
+      model: config.model,
+      voice: config.voice,
+      turnDetection: config.turnDetection,
+      noiseReduction: config.noiseReduction,
+      instructions: config.instructions,
+      transcriptionLanguage: config.transcriptionLanguage,
+      getClientSecret: () => credentials.mint({ model: config.model, voice: config.voice }),
+    });
+  }
+}

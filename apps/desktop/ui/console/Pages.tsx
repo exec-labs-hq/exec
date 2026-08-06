@@ -43,7 +43,7 @@ export const PAGES: Record<string, PageSpec> = {
     todo: [
       'TODO: input/output device pickers (core enumerates, console renders).',
       'TODO: wake sensitivity + VAD threshold sliders.',
-      'TODO: TTS voice picker with audition button.',
+      'TODO: realtime voice preference and audition button.',
     ],
   },
   perms: {

@@ -3,7 +3,7 @@
  * Why: every window subscribes to core events through ipc.ts `on()`, which calls
  * Tauri's `listen()`; that throws in a plain browser (`npm run ui`). This tiny
  * bus stands in for the core so the dev toolbar can replay events by hand and
- * every face renders without booting Rust + the sidecar.
+ * every face renders without booting Rust or Voice Input Host.
  * How it fits: dev-harness.ts (the on-screen toolbar) calls `devEmit(...)`;
  * ipc.ts routes `on()`/`getState()` here whenever it detects no Tauri runtime.
  * Never exercised in the real app — every caller is gated on `import.meta.env.DEV`

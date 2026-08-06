@@ -22,6 +22,8 @@ A task is Done only when ALL of these pass:
 [ ] Go API:       go vet ./... && go test ./... (all pass)
 [ ] Reliability:  node scripts/check-reliability.mjs (audit passed)
 [ ] Fault harness: node scripts/reliability-faults.mjs (exit 0)
+[ ] Realtime audit: node scripts/check-no-cascaded-voice.mjs (no retired voice stack)
+[ ] Realtime eval:  node scripts/realtime-eval.mjs (all measurable thresholds pass)
 [ ] Diff check:   git diff --check (no trailing whitespace)
 ```
 
@@ -44,6 +46,14 @@ Bad test name: `test_exit_cleanup`
 
 **Do not** claim a fix is complete without a proven fail-then-pass test.
 The burden of proof is on showing the test fails first.
+
+## Evidence-First Bug Fixes
+
+- Reproduce the reported behavior through the closest available end-to-end user path before editing code.
+- Identify and record the observed failing boundary. Clearly distinguish direct evidence from inference.
+- Do not implement a speculative fix merely because it is plausible. Validate the cause or add diagnostics that can validate it.
+- Fix the root cause with the smallest maintainable change, then prove the regression test fails before the fix and passes afterward.
+- Evaluate reliability, security, readability, maintainability, and scalability before calling the work complete.
 
 ## Pre-Existing Failure Baseline
 
@@ -174,3 +184,9 @@ A healthy startup shows:
 - Tests that spawn child processes must terminate them within the test.
 - Tests that use real time (elapsed, timeouts) must use small values and deterministic mocks.
 - `VOXM_TEST_INDEX_STEP_DELAY_MS` is available to make the memory indexer deterministic in tests.
+
+## Browser Test Cleanup
+
+- Close every browser, tab, window, or browser session launched solely for testing as soon as the test is complete.
+- This includes temporary terminal-browser, in-app browser, Chrome, and local preview sessions.
+- Never close a browser or tab that was already open before the test or otherwise belongs to the user.

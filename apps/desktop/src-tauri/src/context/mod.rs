@@ -8,8 +8,8 @@
 //! channel → the hotkey handler's wake-suppression guard in main.rs (via
 //! [`is_sensitive_context`]). That guard is the snapshot's ONLY consumer
 //! today; feeding the focused-app context to the agent (insertion strategy,
-//! system context) is future work — the sidecar protocol carries no message
-//! for it yet, so the TS brain does not receive it.
+//! system context) is future work - the Voice Input Host protocol carries no
+//! message for it yet, so the host does not receive it.
 //!
 //! Plain English: one background helper asks the OS once a second "which app
 //! is in front?", and only announces when the answer changes. A second, tiny

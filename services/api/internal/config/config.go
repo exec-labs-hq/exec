@@ -3,24 +3,20 @@ package config
 
 import (
 	"errors"
-	"fmt"
-	"net/url"
 	"os"
-	"time"
+	"strings"
 )
 
 type Auth struct {
-	PublicURL, AppCallbackURL, GoogleClientID, GoogleClientSecret, GoogleRedirectURL string
-	JWTSecret, CookieHashKey, CookieBlockKey                                         string
-	AccessTTL, RefreshTTL, AbsoluteTTL                                               time.Duration
+	ClerkSecretKey, ClerkWebhookSigningSecret string
+	ClerkAuthorizedParties                    []string
 }
 
 type Inference struct {
-	BifrostBaseURL, PricingFile                                          string
-	DeepgramAPIKey, DeepgramModel, DeepgramLanguage                      string
-	DeepgramEndpointingMS                                                int
-	DeepgramMIPOptOut                                                    bool
-	CartesiaAPIKey, CartesiaModelID, CartesiaVoiceID, CartesiaAPIVersion string
+	// Realtime speech-to-speech (feature 2026-07-27). The key stays server-side
+	// and is used only to mint ephemeral client secrets.
+	OpenAIAPIKey, RealtimeModel, RealtimeVoice   string
+	RealtimeAllowedModels, RealtimeAllowedVoices []string
 }
 
 type Config struct {
@@ -42,25 +38,16 @@ func Load() Config {
 	if env == "" {
 		env = "development"
 	}
-	bifrostBaseURL := os.Getenv("BIFROST_BASE_URL")
-	if bifrostBaseURL == "" {
-		bifrostBaseURL = "http://127.0.0.1:8081"
-	}
 	return Config{Addr: addr, DatabaseURL: os.Getenv("DATABASE_URL"), Env: env, Inference: Inference{
-		BifrostBaseURL: bifrostBaseURL, PricingFile: stringValue("DIRECT_PRICING_FILE", "pricing.json"),
-		DeepgramAPIKey: os.Getenv("DEEPGRAM_API_KEY"), DeepgramModel: stringValue("DEEPGRAM_MODEL", "nova-3"),
-		DeepgramLanguage: stringValue("DEEPGRAM_LANGUAGE", "en"), DeepgramEndpointingMS: intValue("DEEPGRAM_ENDPOINTING_MS", 300),
-		DeepgramMIPOptOut: boolValue("DEEPGRAM_MIP_OPT_OUT", true),
-		CartesiaAPIKey:    os.Getenv("CARTESIA_API_KEY"), CartesiaModelID: stringValue("CARTESIA_MODEL_ID", "sonic-3.5"),
-		CartesiaVoiceID:    stringValue("CARTESIA_VOICE_ID", "47c38ca4-5f35-497b-b1a3-415245fb35e1"),
-		CartesiaAPIVersion: stringValue("CARTESIA_API_VERSION", "2026-03-01"),
+		OpenAIAPIKey:          os.Getenv("OPENAI_API_KEY"),
+		RealtimeModel:         stringValue("EXEC_REALTIME_MODEL", "gpt-realtime"),
+		RealtimeVoice:         stringValue("EXEC_REALTIME_VOICE", "ash"),
+		RealtimeAllowedModels: csvValue("EXEC_REALTIME_ALLOWED_MODELS", stringValue("EXEC_REALTIME_MODEL", "gpt-realtime")),
+		RealtimeAllowedVoices: csvValue("EXEC_REALTIME_ALLOWED_VOICES", stringValue("EXEC_REALTIME_VOICE", "ash")),
 	}, Auth: Auth{
-		PublicURL: os.Getenv("EXEC_PUBLIC_URL"), AppCallbackURL: os.Getenv("EXEC_APP_AUTH_CALLBACK_URL"),
-		GoogleClientID: os.Getenv("GOOGLE_CLIENT_ID"), GoogleClientSecret: os.Getenv("GOOGLE_CLIENT_SECRET"),
-		GoogleRedirectURL: os.Getenv("GOOGLE_REDIRECT_URL"), JWTSecret: os.Getenv("EXEC_AUTH_JWT_SECRET"),
-		CookieHashKey: os.Getenv("EXEC_AUTH_COOKIE_HASH_KEY"), CookieBlockKey: os.Getenv("EXEC_AUTH_COOKIE_BLOCK_KEY"),
-		AccessTTL: duration("EXEC_ACCESS_TOKEN_TTL", 15*time.Minute), RefreshTTL: duration("EXEC_REFRESH_TOKEN_TTL", 30*24*time.Hour),
-		AbsoluteTTL: duration("EXEC_ABSOLUTE_SESSION_TTL", 90*24*time.Hour),
+		ClerkSecretKey:            os.Getenv("CLERK_SECRET_KEY"),
+		ClerkWebhookSigningSecret: os.Getenv("CLERK_WEBHOOK_SIGNING_SECRET"),
+		ClerkAuthorizedParties:    csvValue("CLERK_AUTHORIZED_PARTIES", "tauri://localhost,http://tauri.localhost,http://localhost:5173"),
 	}}
 }
 
@@ -70,38 +57,20 @@ func stringValue(key, fallback string) string {
 	}
 	return fallback
 }
-func intValue(key string, fallback int) int {
-	v := os.Getenv(key)
-	if v == "" {
-		return fallback
+
+func csvValue(key, fallback string) []string {
+	value := stringValue(key, fallback)
+	parts := strings.Split(value, ",")
+	items := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if item := strings.TrimSpace(part); item != "" {
+			items = append(items, item)
+		}
 	}
-	var n int
-	if _, err := fmt.Sscanf(v, "%d", &n); err != nil {
-		return -1
-	}
-	return n
-}
-func boolValue(key string, fallback bool) bool {
-	v := os.Getenv(key)
-	if v == "" {
-		return fallback
-	}
-	return v == "1" || v == "true"
+	return items
 }
 
-func duration(key string, fallback time.Duration) time.Duration {
-	v := os.Getenv(key)
-	if v == "" {
-		return fallback
-	}
-	d, err := time.ParseDuration(v)
-	if err != nil {
-		return -1
-	}
-	return d
-}
-
-func (c Config) AuthConfigured() bool { return c.Auth.GoogleClientID != "" }
+func (c Config) AuthConfigured() bool { return c.Auth.ClerkSecretKey != "" }
 
 func (c Config) Validate() error {
 	if c.Env != "development" && !c.AuthConfigured() {
@@ -113,48 +82,8 @@ func (c Config) Validate() error {
 	if c.DatabaseURL == "" {
 		return errors.New("DATABASE_URL is required when authentication is enabled")
 	}
-	bifrost, err := url.Parse(c.Inference.BifrostBaseURL)
-	if err != nil || bifrost.Scheme == "" || bifrost.Host == "" {
-		return errors.New("BIFROST_BASE_URL is invalid")
-	}
-	pairs := map[string]string{"EXEC_PUBLIC_URL": c.Auth.PublicURL, "EXEC_APP_AUTH_CALLBACK_URL": c.Auth.AppCallbackURL, "GOOGLE_CLIENT_SECRET": c.Auth.GoogleClientSecret, "GOOGLE_REDIRECT_URL": c.Auth.GoogleRedirectURL, "EXEC_AUTH_JWT_SECRET": c.Auth.JWTSecret, "EXEC_AUTH_COOKIE_HASH_KEY": c.Auth.CookieHashKey, "EXEC_AUTH_COOKIE_BLOCK_KEY": c.Auth.CookieBlockKey}
-	for k, v := range pairs {
-		if v == "" {
-			return fmt.Errorf("%s is required", k)
-		}
-	}
-	if len(c.Auth.JWTSecret) < 32 || len(c.Auth.CookieHashKey) < 32 || len(c.Auth.CookieBlockKey) != 32 {
-		return errors.New("auth secrets are too short (cookie block key must be exactly 32 bytes)")
-	}
-	public, err := url.Parse(c.Auth.PublicURL)
-	if err != nil || public.Host == "" {
-		return errors.New("EXEC_PUBLIC_URL is invalid")
-	}
-	redirect, err := url.Parse(c.Auth.GoogleRedirectURL)
-	if err != nil || redirect.String() != c.Auth.PublicURL+"/v1/auth/google/callback" {
-		return errors.New("GOOGLE_REDIRECT_URL must equal EXEC_PUBLIC_URL plus /v1/auth/google/callback")
-	}
-	if !validAppCallback(c.Auth.AppCallbackURL, c.Env) {
-		return errors.New("EXEC_APP_AUTH_CALLBACK_URL must be exec://auth/complete (or the fixed loopback callback in development)")
-	}
-	if c.Env != "development" && (public.Scheme != "https" || redirect.Scheme != "https") {
-		return errors.New("production auth URLs must use HTTPS")
-	}
-	if c.Inference.DeepgramEndpointingMS < 0 || c.Inference.DeepgramEndpointingMS > 5000 {
-		return errors.New("DEEPGRAM_ENDPOINTING_MS is invalid")
-	}
-	if c.Auth.AccessTTL <= 0 || c.Auth.AccessTTL > 15*time.Minute || c.Auth.RefreshTTL <= 0 || c.Auth.RefreshTTL > 30*24*time.Hour || c.Auth.AbsoluteTTL <= 0 || c.Auth.AbsoluteTTL > 90*24*time.Hour {
-		return errors.New("token TTL exceeds policy")
+	if c.Env != "development" && c.Auth.ClerkWebhookSigningSecret == "" {
+		return errors.New("CLERK_WEBHOOK_SIGNING_SECRET is required when authentication is enabled")
 	}
 	return nil
-}
-
-func validAppCallback(raw, environment string) bool {
-	app, err := url.Parse(raw)
-	if err != nil {
-		return false
-	}
-	productionCallback := app.Scheme == "exec" && app.Host == "auth" && app.Path == "/complete" && app.RawQuery == "" && app.Fragment == ""
-	developmentCallback := environment == "development" && app.String() == "http://127.0.0.1:47821/auth/complete"
-	return productionCallback || developmentCallback
 }

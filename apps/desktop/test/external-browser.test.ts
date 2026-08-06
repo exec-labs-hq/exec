@@ -1,0 +1,140 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+
+const root = new URL("../", import.meta.url);
+
+async function source(path: string): Promise<string> {
+  return readFile(new URL(path, root), "utf8");
+}
+
+test("trusted links use Tauri's external opener instead of WebView navigation", async () => {
+  const [ipc, authPage] = await Promise.all([
+    source("ui/shared/ipc.ts"),
+    source("ui/auth/main.tsx"),
+  ]);
+
+  assert.match(ipc, /from ['"]@tauri-apps\/plugin-opener['"]/);
+  assert.match(ipc, /openUrl\(url\)/);
+  assert.doesNotMatch(authPage, /window\.location\.(?:assign|replace)|window\.location\s*=/);
+});
+
+test("provider sign-in uses Clerk's transport-aware redirect API", async () => {
+  const authPage = await source("ui/auth/main.tsx");
+
+  assert.match(
+    authPage,
+    /import\s*\{\s*useSignIn\s*\}\s*from\s*["']@clerk\/react\/legacy["']/,
+  );
+  assert.match(authPage, /signIn\.authenticateWithRedirect\(/);
+  assert.doesNotMatch(authPage, /signIn\.sso\(/);
+});
+
+test("both webviews use Clerk's native desktop contract and shared Tauri bridge", async () => {
+  const [authPage, consolePage, provider, bridge, packageJson] = await Promise.all([
+    source("ui/auth/main.tsx"),
+    source("ui/console/main.tsx"),
+    source("ui/shared/TauriClerkProvider.tsx"),
+    source("ui/shared/clerk-desktop-bridge.ts"),
+    source("package.json"),
+  ]);
+
+  assert.match(authPage, /<TauriClerkProvider/);
+  assert.match(consolePage, /<TauriClerkProvider/);
+  assert.doesNotMatch(authPage, /__internal_oauthTransport=/);
+  assert.match(authPage, /installClerkDesktopBridge\(desktopOAuth\.transport\)/);
+  assert.match(consolePage, /installClerkDesktopBridge\(\)/);
+  assert.match(provider, /searchParams\.set\(["']_is_native["'],\s*["']1["']\)/);
+  assert.match(provider, /request\.credentials\s*=\s*["']omit["']/);
+  assert.match(provider, /standardBrowser=\{false\}/);
+  assert.match(bridge, /getToken:\s*getClerkClientToken/);
+  assert.match(bridge, /saveToken:\s*saveClerkClientToken/);
+  assert.match(bridge, /clearToken:\s*clearClerkClientToken/);
+  assert.equal(JSON.parse(packageJson).dependencies["@clerk/clerk-js"], "6.25.13");
+});
+
+test("Clerk initialization can never leave the auth window blank", async () => {
+  const [authPage, bridge] = await Promise.all([
+    source("ui/auth/main.tsx"),
+    source("ui/shared/clerk-desktop-bridge.ts"),
+  ]);
+
+  assert.match(authPage, /ClerkLoading/);
+  assert.match(authPage, /ClerkFailed/);
+  assert.match(authPage, /Preparing secure sign-in\.\.\./);
+  assert.match(authPage, /resetClerkDesktopClient\(\)/);
+  assert.match(authPage, /window\.location\.reload\(\)/);
+  assert.match(bridge, /clearClerkClientToken\(CLERK_CLIENT_TOKEN_KEY\)/);
+});
+
+test("release auth paths contain no credential diagnostic command or file logger", async () => {
+  const [authPage, transport, nativeAuth, nativeBrowser, nativeMain] = await Promise.all([
+    source("ui/auth/main.tsx"),
+    source("ui/shared/clerk-fapi-transport.ts"),
+    source("src-tauri/src/auth/mod.rs"),
+    source("src-tauri/src/auth/browser.rs"),
+    source("src-tauri/src/main.rs"),
+  ]);
+  const releaseAuthSources = [authPage, transport, nativeAuth, nativeBrowser, nativeMain].join("\n");
+
+  assert.doesNotMatch(releaseAuthSources, /auth_diag_log|exec-auth-diag|TEMP DIAGNOSTIC/);
+  assert.doesNotMatch(authPage, /JSON\.stringify\(\s*error/);
+});
+
+test("auth release-safety gate audits desktop, API, and script sources", async () => {
+  const gateUrl = new URL("../../scripts/check-auth-release-safety.mjs", root);
+  const gateSource = await readFile(gateUrl, "utf8");
+
+  assert.match(gateSource, /services\/api/);
+  assert.match(gateSource, /['"]scripts['"]/);
+  assert.match(gateSource, /['"]\.go['"]/);
+
+  const fixtureRoot = await mkdtemp(join(tmpdir(), "exec-auth-release-safety-"));
+  try {
+    await mkdir(join(fixtureRoot, "services/api"), { recursive: true });
+    await mkdir(join(fixtureRoot, "scripts"), { recursive: true });
+    await writeFile(join(fixtureRoot, "services/api/debug.go"), "// TEMP DIAGNOSTIC\n");
+    await writeFile(join(fixtureRoot, "scripts/debug.mjs"), "// auth_diag_log\n");
+    const gate = await import(gateUrl.href);
+    assert.deepEqual(gate.findAuthReleaseSafetyFindings(fixtureRoot), [
+      "services/api/debug.go:1: temporary release diagnostic",
+      "scripts/debug.mjs:1: credential diagnostic command",
+    ]);
+  } finally {
+    await rm(fixtureRoot, { recursive: true, force: true });
+  }
+});
+
+test("missing Clerk configuration uses user-safe copy", async () => {
+  const consolePage = await source("ui/console/main.tsx");
+
+  assert.doesNotMatch(consolePage, /Add VITE_CLERK_PUBLISHABLE_KEY to continue/);
+  assert.match(consolePage, /Sign-in isn't available right now\. Please try again\./);
+});
+
+test("native shell enables the scoped Tauri opener and has no custom URL process command", async () => {
+  const [cargo, main, capability] = await Promise.all([
+    source("src-tauri/Cargo.toml"),
+    source("src-tauri/src/main.rs"),
+    source("src-tauri/capabilities/default.json"),
+  ]);
+
+  assert.match(cargo, /tauri-plugin-opener\s*=\s*"2"/);
+  assert.match(main, /\.plugin\(tauri_plugin_opener::init\(\)\)/);
+  assert.match(capability, /"opener:allow-open-url"/);
+  assert.match(capability, /"opener:allow-default-urls"/);
+  assert.doesNotMatch(main, /fn open_external_url|\bopen_external_url,/);
+});
+
+test("Windows external paths bypass cmd.exe argument reparsing", async () => {
+  const [filesystem, harness, windowsShell] = await Promise.all([
+    source("src-tauri/src/fs.rs"),
+    source("src-tauri/src/harness_host/runtime.rs"),
+    source("src-tauri/src/windows_shell.rs"),
+  ]);
+
+  assert.doesNotMatch(`${filesystem}\n${harness}`, /["']cmd["'][\s\S]{0,120}["']\/C["']/);
+  assert.match(windowsShell, /ShellExecuteW/);
+});

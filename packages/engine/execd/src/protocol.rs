@@ -11,7 +11,7 @@
 //! Wire format (little-endian): every message is
 //! `[u32 len][u8 type][payload]` where `len = 1 + payload length`.
 //! Type 0x01 = UTF-8 JSON control object (both directions, discriminant "t").
-//! Type 0x02 = engine→core mic audio: 20 ms of 16 kHz mono s16le (640 bytes).
+//! Type 0x02 = engine→core mic audio: 20 ms of 24 kHz mono s16le (960 bytes).
 //! Type 0x03 = core→engine playback audio: `[u32 utterance id][audio bytes]`.
 //!
 //! Plain English: think of the pipe as a conveyor belt of parcels. Each
@@ -27,17 +27,26 @@ use std::io::Read;
 // --- protocol constants -------------------------------------------------
 
 /// Protocol version spoken by this engine. The core's `hello` must match.
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 
-/// All protocol PCM is 16 kHz mono signed 16-bit little-endian. The engine
-/// owns conversion to/from whatever the physical devices actually run at.
+/// Internal AEC and Silero VAD PCM is 16 kHz mono signed 16-bit little-endian.
+/// The engine owns conversion to/from the physical devices and the 24 kHz
+/// realtime-provider uplink.
 pub const SAMPLE_RATE: u32 = 16_000;
 
-/// One mic frame is 20 ms of protocol PCM: 320 samples = 640 bytes.
+/// Engine-to-core microphone frames are PCM16 at the realtime provider's
+/// required 24 kHz rate. Keeping this distinct from [`SAMPLE_RATE`] prevents
+/// an internal VAD detail from silently changing the provider wire contract.
+pub const UPLINK_SAMPLE_RATE: u32 = 24_000;
+
+/// One internal detector frame is 20 ms: 320 samples at 16 kHz.
 pub const FRAME_SAMPLES: usize = 320;
 
-/// Byte length of one mic frame payload (type 0x02).
-pub const FRAME_BYTES: usize = FRAME_SAMPLES * 2;
+/// Samples in one exported 20 ms 24 kHz mic frame.
+pub const UPLINK_FRAME_SAMPLES: usize = 480;
+
+/// Byte length of one exported mic frame payload (type 0x02).
+pub const FRAME_BYTES: usize = UPLINK_FRAME_SAMPLES * 2;
 
 /// Message type byte: JSON control object (both directions).
 pub const MSG_CONTROL: u8 = 0x01;
@@ -60,9 +69,11 @@ pub enum PlayFormat {
     /// Raw 16 kHz mono s16le PCM — passed straight to the output ring.
     #[serde(rename = "pcm16k")]
     Pcm16k,
-    /// MP3 stream — decoded (and resampled) by `decode.rs` before playback.
-    #[serde(rename = "mp3")]
-    Mp3,
+    /// Raw 24 kHz mono s16le PCM — resampled to the wire rate before playback.
+    /// This is the realtime speech-to-speech downlink format (feature
+    /// 2026-07-27): the model emits 24 kHz PCM, execd owns the resample.
+    #[serde(rename = "pcm24k")]
+    Pcm24k,
 }
 
 /// Partial runtime configuration sent by the core. Every field is optional:
@@ -78,14 +89,14 @@ pub struct ConfigPatch {
     /// plus a short tail (requires a loaded Silero model).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ship_all: Option<bool>,
+    /// Hard privacy stop at the engine boundary. When true, no microphone
+    /// frame or perception event leaves execd.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub muted: Option<bool>,
     /// Filesystem path to the Silero VAD ONNX model. Without it the engine
     /// emits no perception events and ships all frames.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub silero_model: Option<String>,
-    /// Filesystem path to the Smart Turn v3 ONNX model. Without it turn
-    /// ends come from the `fallback_ms` silence ceiling only.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub smart_turn_model: Option<String>,
     /// Silero speech probability threshold, 0..1 (default 0.7).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vad_confidence: Option<f64>,
@@ -95,10 +106,7 @@ pub struct ConfigPatch {
     /// Sustained silence needed to fire `speech_end`, in ms (default 250).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vad_stop_ms: Option<u64>,
-    /// Silence before the turn model is consulted, in ms (default 450).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub semantic_silence_ms: Option<u64>,
-    /// Hard silence fallback that forces `turn_end`, in ms (default 3000).
+    /// Sustained silence after confirmed speech that forces `turn_end`, in ms.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fallback_ms: Option<u64>,
     /// Audio to keep from before `speech_start`, in ms (default 500).
@@ -118,12 +126,11 @@ impl ConfigPatch {
         }
         merge!(
             ship_all,
+            muted,
             silero_model,
-            smart_turn_model,
             vad_confidence,
             vad_start_ms,
             vad_stop_ms,
-            semantic_silence_ms,
             fallback_ms,
             pre_speech_ms
         );
@@ -180,7 +187,7 @@ pub enum AecKind {
 }
 
 /// Perception event kinds, emitted by the detector thread (src/detect)
-/// whenever the Silero VAD / Smart Turn models are configured.
+/// whenever Silero VAD is configured.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EventKind {
@@ -188,9 +195,8 @@ pub enum EventKind {
     SpeechStart,
     /// Voice activity stopped (debounced by `vad_stop_ms`).
     SpeechEnd,
-    /// The user finished their turn. With a confidence: the Smart Turn
-    /// model judged the utterance complete. Without one: the `fallback_ms`
-    /// silence ceiling forced the end.
+    /// The local silence fallback closed the turn. Realtime providers may
+    /// also do their own server-side endpointing outside this protocol.
     TurnEnd,
 }
 
@@ -289,7 +295,7 @@ pub enum WireIn {
     PlayChunk {
         /// Utterance id the chunk belongs to.
         id: u32,
-        /// Encoded audio bytes (PCM or MP3 per `play_begin`).
+        /// Encoded PCM audio bytes per `play_begin`.
         audio: Vec<u8>,
     },
 }
@@ -313,8 +319,8 @@ pub fn encode_control_out(msg: &ControlOut) -> Vec<u8> {
     encode_msg(MSG_CONTROL, &json)
 }
 
-/// Encode one 20 ms echo-cancelled mic frame (type 0x02) ready for stdout.
-/// `pcm` must be exactly [`FRAME_BYTES`] of 16 kHz mono s16le.
+/// Encode one 20 ms echo-cancelled 24 kHz mic frame (type 0x02) ready for stdout.
+/// `pcm` must be exactly [`FRAME_BYTES`] of PCM16 mono audio.
 pub fn encode_mic_frame(pcm: &[u8]) -> Vec<u8> {
     debug_assert_eq!(pcm.len(), FRAME_BYTES, "mic frames are always 20 ms");
     encode_msg(MSG_FRAME, pcm)
@@ -421,7 +427,7 @@ mod tests {
         roundtrip_in(ControlIn::Shutdown);
         roundtrip_in(ControlIn::PlayBegin {
             id: 7,
-            format: PlayFormat::Mp3,
+            format: PlayFormat::Pcm24k,
         });
         roundtrip_in(ControlIn::PlayBegin {
             id: 8,

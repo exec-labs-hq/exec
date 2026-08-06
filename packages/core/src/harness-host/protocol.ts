@@ -1,0 +1,580 @@
+/**
+ * Harness Host protocol v1 — the NDJSON seam between the Tauri host and the
+ * Harness Host process.
+ *
+ * Feature: `planning/features/2026-07-30-harness-host.md` (T2).
+ * Technical PRD: `planning/technical-prds/2026-07-30-harness-host.md`.
+ * Decision: `planning/decisions/2026-07-30-harness-host-runtime-boundary.md`.
+ *
+ * This file is the single source of truth. `npm run protocol` regenerates the
+ * JSON Schema, the TypeScript types, and (through `build.rs` and typify) the Rust
+ * types. Neither side hand-writes a message struct, so the two cannot drift.
+ *
+ * ```text
+ * Renderer          Rust                               Harness Host (this seam)
+ * --------          ----                               ------------------------
+ * typed intent  ->  harness_* Tauri command  ->  request  ->  adapter call
+ * typed event   <-  Tauri event              <-  event    <-  native protocol
+ *                                                              |-- Codex app-server
+ *                                                              |-- Pi RPC
+ *                                                              `-- Claude Agent SDK
+ * ```
+ *
+ * ## What this contract is, and is not
+ *
+ * It shares only what safe desktop behavior needs: session lifecycle, declared
+ * capabilities, bounded events, and cancellation. It deliberately does **not**
+ * normalize vendor models, slash commands, permissions, or conversational
+ * semantics. A capability a harness does not have is absent, never simulated.
+ *
+ * ## Design rules that the shapes below encode
+ *
+ * 1. **The host is not an agent.** There is no message here that asks the
+ *    Harness Host to choose a model, rewrite user text, or run a tool.
+ * 2. **Request/response is correlated.** Every request carries an `id`; every
+ *    response echoes it. A reply for an unknown id is dropped, which is what
+ *    makes a restart safe.
+ * 3. **Events are ordered per scope.** `sequence` increases monotonically within
+ *    one `sessionId`, or within the host scope when `sessionId` is null. The
+ *    Rust bridge rejects a gap or a repeat instead of rendering it.
+ * 4. **The wire vocabulary matches the ledger vocabulary.** `SessionPhase` uses
+ *    the same tokens as the `conversations.state` CHECK constraint, so no
+ *    translation table sits between the seam and durable history. A translation
+ *    table is a place for the two to disagree.
+ * 5. **Nothing here carries a secret, a command line, or a local port.** The
+ *    renderer must never be able to reconstruct how a harness is launched.
+ */
+
+// --- identity and capability -------------------------------------------------
+
+/**
+ * A harness identifier, for example `codex`, `pi`, or `claude_code`.
+ *
+ * Deliberately an open string rather than a closed union: adding an audited pack
+ * must not require a protocol version bump, and the renderer derives its controls
+ * from declared capabilities rather than from a hard-coded list of vendors.
+ */
+export type HarnessId = string;
+
+/**
+ * How complete an integration is allowed to claim to be.
+ * `A` structured protocol or SDK, `B` documented but reduced fidelity,
+ * `C` launch/reveal only and never presented as a rich integration.
+ */
+export type HarnessTier = 'A' | 'B' | 'C';
+
+/** Whether a harness can be used right now, and if not, why not. */
+export type HarnessReadiness =
+  | 'ready'
+  | 'not_installed'
+  | 'needs_sign_in'
+  | 'incompatible'
+  | 'error';
+
+/**
+ * The lifecycle of one bound conversation.
+ *
+ * Tokens match `conversations.state` in the durable ledger exactly. `waiting`
+ * means the harness is blocked on the user (an approval or a question).
+ */
+export type SessionPhase =
+  | 'creating'
+  | 'ready'
+  | 'working'
+  | 'waiting'
+  | 'idle'
+  | 'failed'
+  | 'closed';
+
+/**
+ * What a harness can actually do, as declared by its own adapter.
+ *
+ * The renderer builds its controls from this and nothing else. An absent
+ * capability renders as absent, not as a disabled version of someone else's
+ * feature.
+ */
+export interface HarnessCapabilities {
+  /** Where credentials live. `none` means the harness needs no sign-in. */
+  authentication: 'native_cli' | 'api_key' | 'both' | 'none';
+  /** When a model may be chosen, if at all. */
+  modelSelection: 'new_session' | 'in_session' | 'native_default_only' | 'none';
+  /** Whether the command list is discovered live, fixed, or absent. */
+  commandDiscovery: 'dynamic' | 'static' | 'none';
+  /** Whether discovered commands can actually be executed through this seam. */
+  executableCommands: boolean;
+  /** How the harness asks permission, if at all. */
+  approvals: 'native_interactive' | 'run_scoped' | 'none';
+  /** Whether a session survives a process restart and can be resumed. */
+  persistentSessions: boolean;
+  /** Whether an in-flight turn can be interrupted. */
+  interrupt: boolean;
+  /** Whether the harness can ask the user a free-form question. */
+  questions: boolean;
+  /** Whether the harness exposes plugins, extensions, or MCP configuration. */
+  pluginsOrExtensions: boolean;
+}
+
+/**
+ * One place a person can configure this harness.
+ *
+ * Targets are declared per harness so a vendor-specific setting can never appear
+ * as a generic cross-harness option.
+ */
+export interface HarnessConfigurationTarget {
+  id: string;
+  title: string;
+  /**
+   * `file` a config file to reveal, `native_command` a vendor command to run,
+   * `api_key` a key Exec stores in the OS keychain, `sign_in` a vendor auth flow,
+   * `executable_path` the binary to use, `integration` an optional vendor add-on.
+   */
+  kind: 'file' | 'native_command' | 'api_key' | 'sign_in' | 'executable_path' | 'integration';
+  description?: string;
+  /** True when Exec has everything it needs for this target. */
+  satisfied: boolean;
+  /** User-safe detail. Never a command line, path secret, or credential. */
+  detail?: string;
+  /**
+   * A host-only location for a file-backed setting.
+   *
+   * This crosses the Harness Host seam so Rust can open an adapter-declared
+   * configuration file, but React must never use it as a pathname or display
+   * it as an editable value. It is absent for every other target kind.
+   */
+  location?: string;
+}
+
+/** One harness as the Agents settings page and the composer see it. */
+export interface HarnessInventoryItem {
+  harnessId: HarnessId;
+  displayName: string;
+  tier: HarnessTier;
+  /** Whether the executable or SDK was found at all. */
+  detected: boolean;
+  /** Detected version, when the harness reports one. */
+  version?: string;
+  readiness: HarnessReadiness;
+  /** User-safe reason when readiness is not `ready`. */
+  readinessDetail?: string;
+  capabilities: HarnessCapabilities;
+  configuration: HarnessConfigurationTarget[];
+  /** The adapter build that produced this item, for compatibility pinning. */
+  adapterVersion: string;
+  /** Models this harness advertises, empty when it exposes no catalog. */
+  models: HarnessModel[];
+}
+
+/** One model a harness advertises. Always a vendor-native identifier. */
+export interface HarnessModel {
+  id: string;
+  displayName: string;
+  /** True when the harness would pick this model on its own. */
+  isDefault: boolean;
+  description?: string;
+}
+
+/**
+ * One command the active harness has declared executable through this seam.
+ *
+ * Terminal-only commands are reported with `executable: false` so the composer
+ * can explain rather than pretend.
+ */
+export interface HarnessCommand {
+  id: string;
+  /** The literal native token, including its leading slash. */
+  slash: string;
+  title: string;
+  description?: string;
+  argumentHint?: string;
+  executable: boolean;
+}
+
+/** The durable facts about one bound conversation. */
+export interface HarnessBinding {
+  /** Exec's conversation id from the durable ledger. */
+  sessionId: string;
+  threadId: string;
+  harnessId: HarnessId;
+  /** Vendor session id, null while creating or when the vendor has none. */
+  nativeSessionId: string | null;
+  modelId: string | null;
+  worktreePath: string;
+  adapterVersion: string;
+  phase: SessionPhase;
+}
+
+// --- host -> harness host ----------------------------------------------------
+
+/**
+ * `hello` — the host's first line. The Harness Host compares `v` with
+ * {@link HARNESS_PROTOCOL_VERSION} and answers `ready`, or `fatal` and exits.
+ */
+export interface HarnessHelloMsg {
+  t: 'hello';
+  v: number;
+}
+
+/** `shutdown` — stop accepting work, close every adapter session, then exit. */
+export interface HarnessShutdownMsg {
+  t: 'shutdown';
+}
+
+/** `request` — one correlated operation. Exactly one `response` must follow. */
+export interface HarnessRequestMsg {
+  t: 'request';
+  /** Correlation id chosen by the host. Unique for the process lifetime. */
+  id: string;
+  payload: HarnessRequest;
+}
+
+/** Re-read detection state for one harness, or all of them. */
+export interface InventoryRefreshRequest {
+  op: 'inventory.refresh';
+  harnessId?: HarnessId;
+}
+
+/**
+ * Create a native session for an already-committed ledger conversation.
+ *
+ * `worktreePath` is validated by Rust before this is sent. The Harness Host
+ * treats it as the only directory the harness may run in.
+ */
+export interface SessionCreateRequest {
+  op: 'session.create';
+  sessionId: string;
+  threadId: string;
+  harnessId: HarnessId;
+  worktreePath: string;
+  modelId?: string;
+}
+
+/** Reattach to a vendor session recorded in the ledger. */
+export interface SessionResumeRequest {
+  op: 'session.resume';
+  sessionId: string;
+  threadId: string;
+  harnessId: HarnessId;
+  worktreePath: string;
+  nativeSessionId: string;
+  modelId?: string;
+}
+
+/**
+ * Send the user's exact task text.
+ *
+ * `text` is passed through byte for byte. There is no prompt assembly, no memory
+ * injection, and no rewriting anywhere in this seam.
+ */
+export interface SessionSendRequest {
+  op: 'session.send';
+  sessionId: string;
+  text: string;
+}
+
+/** Execute one native command the adapter previously declared executable. */
+export interface SessionInvokeCommandRequest {
+  op: 'session.invoke_command';
+  sessionId: string;
+  commandId: string;
+  /** The native token selected from the host-declared command list. */
+  commandSlash: string;
+  argumentText?: string;
+}
+
+/** Answer a native approval request or question, keyed by its native id. */
+export interface SessionRespondRequest {
+  op: 'session.respond';
+  sessionId: string;
+  nativeRequestId: string;
+  /** Bounded, adapter-specific answer. Validated by the adapter. */
+  response: Record<string, unknown>;
+}
+
+/** Interrupt the in-flight turn. Only sent when `capabilities.interrupt`. */
+export interface SessionInterruptRequest {
+  op: 'session.interrupt';
+  sessionId: string;
+}
+
+/** Close the native session. Idempotent. */
+export interface SessionCloseRequest {
+  op: 'session.close';
+  sessionId: string;
+}
+
+/**
+ * Re-check one configuration target's health.
+ *
+ * Opening a file, running a vendor sign-in, or revealing a path is the *host's*
+ * job, not the Harness Host's; this only reports state.
+ */
+export interface ConfigurationProbeRequest {
+  op: 'configuration.probe';
+  harnessId: HarnessId;
+  targetId: string;
+}
+
+export type HarnessRequest =
+  | InventoryRefreshRequest
+  | SessionCreateRequest
+  | SessionResumeRequest
+  | SessionSendRequest
+  | SessionInvokeCommandRequest
+  | SessionRespondRequest
+  | SessionInterruptRequest
+  | SessionCloseRequest
+  | ConfigurationProbeRequest;
+
+export type HostToHarnessHost = HarnessHelloMsg | HarnessShutdownMsg | HarnessRequestMsg;
+
+// --- harness host -> host ----------------------------------------------------
+
+/** `ready` — the Harness Host booted and agrees on the protocol version. */
+export interface HarnessReadyMsg {
+  t: 'ready';
+  v: number;
+  /** Build identifier of the Harness Host itself, for diagnostics. */
+  hostVersion: string;
+  /** Packs compiled into this build, whether or not they are installed. */
+  packs: string[];
+}
+
+/** `fatal` — unrecoverable boot failure or version mismatch; the process exits. */
+export interface HarnessFatalMsg {
+  t: 'fatal';
+  message: string;
+}
+
+/**
+ * Why an operation failed, in a form the host can act on.
+ *
+ * `retryable` drives whether the UI offers a retry. `message` is user-safe:
+ * no command lines, credentials, or absolute vendor paths.
+ */
+export interface HarnessFailure {
+  code:
+    | 'unknown_harness'
+    | 'not_installed'
+    | 'needs_sign_in'
+    | 'incompatible_version'
+    | 'unknown_session'
+    | 'unsupported_capability'
+    | 'invalid_request'
+    | 'native_protocol_error'
+    | 'timeout'
+    | 'internal_error';
+  message: string;
+  retryable: boolean;
+}
+
+/** `response` — the correlated reply to exactly one `request`. */
+export interface HarnessResponseMsg {
+  t: 'response';
+  id: string;
+  ok: boolean;
+  /** Present when `ok` is true. */
+  payload?: HarnessResponse;
+  /** Present when `ok` is false. */
+  error?: HarnessFailure;
+}
+
+/** Result of `inventory.refresh`. */
+export interface InventoryResult {
+  op: 'inventory.refresh';
+  items: HarnessInventoryItem[];
+}
+
+/**
+ * Result of `session.create` or `session.resume`.
+ *
+ * The binding is only committed as ready once this arrives, so the UI can never
+ * show a live session that has no native counterpart.
+ */
+export interface SessionReadyResult {
+  op: 'session.ready';
+  binding: HarnessBinding;
+  capabilities: HarnessCapabilities;
+  models: HarnessModel[];
+  commands: HarnessCommand[];
+}
+
+/** Result of an operation whose only outcome is acceptance. */
+export interface AcknowledgedResult {
+  op: 'acknowledged';
+  sessionId?: string;
+}
+
+/** Result of `configuration.probe`. */
+export interface ConfigurationProbeResult {
+  op: 'configuration.probe';
+  harnessId: HarnessId;
+  target: HarnessConfigurationTarget;
+}
+
+export type HarnessResponse =
+  | InventoryResult
+  | SessionReadyResult
+  | AcknowledgedResult
+  | ConfigurationProbeResult;
+
+/**
+ * One streamed fact about a session or the host.
+ *
+ * `sequence` is monotonic within `sessionId`, or within the host scope when
+ * `sessionId` is null. `detail` is bounded and redacted; it exists for support,
+ * not for reconstructing a vendor transcript.
+ */
+export interface HarnessEventEnvelope {
+  /**
+   * Stable identity for this event. When the vendor supplies one it is used
+   * verbatim; otherwise the adapter supplies a stable fingerprint. The ledger
+   * deduplicates on it, which is what makes replay after a restart safe.
+   */
+  eventId: string;
+  sessionId: string | null;
+  sequence: number;
+  /** Unix milliseconds when the adapter observed the event. */
+  at: number;
+  event: HarnessEvent;
+}
+
+/** `event` — an unsolicited notification. Never a reply to a request. */
+export interface HarnessEventMsg {
+  t: 'event';
+  envelope: HarnessEventEnvelope;
+}
+
+/** Incremental assistant text. Deltas are appended in `sequence` order. */
+export interface MessageDeltaEvent {
+  kind: 'message_delta';
+  /** Native item id, so deltas of concurrent items never interleave wrongly. */
+  itemId: string;
+  text: string;
+}
+
+/** A completed assistant message. Authoritative over any accumulated deltas. */
+export interface MessageCompletedEvent {
+  kind: 'message_completed';
+  itemId: string;
+  text: string;
+}
+
+/**
+ * Something the harness did, in its own vocabulary.
+ *
+ * `label` is the harness's own words. Exec does not translate one harness's tool
+ * name into another's.
+ */
+export interface ActivityEvent {
+  kind: 'activity';
+  itemId: string;
+  label: string;
+  status: 'started' | 'succeeded' | 'failed' | 'cancelled';
+  /** Bounded, redacted detail for the activity row. */
+  detail?: string;
+}
+
+/** The harness is asking permission. Answer with `session.respond`. */
+export interface ApprovalRequestEvent {
+  kind: 'approval_request';
+  nativeRequestId: string;
+  title: string;
+  /** Bounded description of what would happen. Never a raw command line. */
+  summary: string;
+  /** Options exactly as the harness offers them. */
+  options: HarnessApprovalOption[];
+}
+
+export interface HarnessApprovalOption {
+  id: string;
+  label: string;
+  /** True when choosing this option lets the harness proceed. */
+  allows: boolean;
+}
+
+/** The harness is asking a free-form question. Answer with `session.respond`. */
+export interface QuestionEvent {
+  kind: 'question';
+  nativeRequestId: string
+  prompt: string;
+  /** Suggested answers when the harness offers them. */
+  choices?: string[];
+}
+
+/** Token or cost accounting the harness reported. Never inferred by Exec. */
+export interface UsageEvent {
+  kind: 'usage';
+  inputTokens?: number;
+  outputTokens?: number;
+  cachedReadTokens?: number;
+  totalTokens?: number;
+}
+
+/** A recoverable or terminal failure inside a session. */
+export interface SessionErrorEvent {
+  kind: 'error';
+  failure: HarnessFailure;
+}
+
+/** The session's lifecycle changed. */
+export interface PhaseChangedEvent {
+  kind: 'phase_changed';
+  phase: SessionPhase;
+}
+
+/** The turn boundary the harness reports, used to open and close a ledger turn. */
+export interface TurnEvent {
+  kind: 'turn';
+  /** Native turn identity, so a resumed session does not double-count a turn. */
+  nativeTurnId: string;
+  status: 'started' | 'completed' | 'interrupted' | 'failed' | 'cancelled';
+}
+
+/** The executable command list changed, for example after a plugin loaded. */
+export interface CommandsChangedEvent {
+  kind: 'commands_changed';
+  commands: HarnessCommand[];
+}
+
+/** The advertised model catalog changed. */
+export interface ModelsChangedEvent {
+  kind: 'models_changed';
+  models: HarnessModel[];
+}
+
+/** Detection, readiness, or configuration state changed for one or more harnesses. */
+export interface InventoryChangedEvent {
+  kind: 'inventory_changed';
+  items: HarnessInventoryItem[];
+}
+
+export type HarnessEvent =
+  | MessageDeltaEvent
+  | MessageCompletedEvent
+  | ActivityEvent
+  | ApprovalRequestEvent
+  | QuestionEvent
+  | UsageEvent
+  | SessionErrorEvent
+  | PhaseChangedEvent
+  | TurnEvent
+  | CommandsChangedEvent
+  | ModelsChangedEvent
+  | InventoryChangedEvent;
+
+export type HarnessHostToHost =
+  | HarnessReadyMsg
+  | HarnessFatalMsg
+  | HarnessResponseMsg
+  | HarnessEventMsg;
+
+/**
+ * The generated contract root. Both directions in one type so a single schema,
+ * a single hash, and a single version cover the whole seam.
+ */
+export interface HarnessProtocolSchema {
+  hostToHarnessHost: HostToHarnessHost;
+  harnessHostToHost: HarnessHostToHost;
+}
+
+export { HARNESS_PROTOCOL_VERSION } from './protocol.generated.js';

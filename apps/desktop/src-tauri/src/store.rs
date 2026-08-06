@@ -1,134 +1,15 @@
 use std::path::Path;
 use std::sync::Mutex;
 
-use rusqlite::{params, Connection, OptionalExtension, Params};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
-const MIGRATION_V1: &str = r#"
-CREATE TABLE users(
-  id TEXT PRIMARY KEY,
-  email TEXT NOT NULL,
-  email_verified INTEGER NOT NULL DEFAULT 0,
-  display_name TEXT NOT NULL DEFAULT '',
-  given_name TEXT NOT NULL DEFAULT '',
-  family_name TEXT NOT NULL DEFAULT '',
-  avatar_url TEXT NOT NULL DEFAULT '',
-  locale TEXT NOT NULL DEFAULT '',
-  updated_at INTEGER NOT NULL,
-  last_seen_at INTEGER NOT NULL
-);
-
-CREATE TABLE projects(
-  id TEXT PRIMARY KEY,
-  user_id TEXT NOT NULL REFERENCES users(id),
-  name TEXT NOT NULL,
-  remote_url TEXT,
-  origin TEXT NOT NULL CHECK(origin IN ('local', 'github', 'scaffold')),
-  color TEXT,
-  avatar_url TEXT,
-  created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL,
-  deleted_at INTEGER,
-  path TEXT NOT NULL,
-  base_branch TEXT NOT NULL
-);
-CREATE INDEX projects_user_idx ON projects(user_id, deleted_at, updated_at);
-
-CREATE TABLE threads(
-  id TEXT PRIMARY KEY,
-  project_id TEXT NOT NULL REFERENCES projects(id),
-  user_id TEXT NOT NULL REFERENCES users(id),
-  title TEXT NOT NULL,
-  pinned INTEGER NOT NULL DEFAULT 0,
-  last_active INTEGER NOT NULL,
-  created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL,
-  deleted_at INTEGER,
-  branch TEXT NOT NULL,
-  worktree_path TEXT NOT NULL
-);
-CREATE INDEX threads_project_idx ON threads(project_id, deleted_at, last_active);
-
-CREATE TABLE conversations(
-  id TEXT PRIMARY KEY,
-  thread_id TEXT NOT NULL REFERENCES threads(id),
-  user_id TEXT NOT NULL REFERENCES users(id),
-  title TEXT NOT NULL,
-  created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL,
-  deleted_at INTEGER
-);
-CREATE INDEX conversations_thread_idx ON conversations(thread_id, deleted_at, updated_at);
-
-CREATE TABLE messages(
-  id TEXT PRIMARY KEY,
-  conversation_id TEXT NOT NULL REFERENCES conversations(id),
-  user_id TEXT NOT NULL REFERENCES users(id),
-  turn_id INTEGER,
-  seq INTEGER NOT NULL,
-  role TEXT NOT NULL CHECK(role IN ('user', 'assistant', 'system')),
-  content TEXT NOT NULL,
-  created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL,
-  deleted_at INTEGER
-);
-CREATE INDEX messages_conversation_idx ON messages(conversation_id, seq);
-"#;
-
-const MIGRATION_V3: &str = r#"
-ALTER TABLE projects RENAME TO repositories;
-ALTER TABLE threads RENAME COLUMN project_id TO repository_id;
-DROP INDEX projects_user_idx;
-DROP INDEX threads_project_idx;
-CREATE INDEX repositories_user_idx ON repositories(user_id, deleted_at, updated_at);
-CREATE INDEX threads_repository_idx ON threads(repository_id, deleted_at, last_active);
-"#;
-
-const MIGRATION_V2: &str = r#"
-CREATE TABLE tool_calls(
-  id TEXT PRIMARY KEY,
-  conversation_id TEXT NOT NULL REFERENCES conversations(id),
-  message_id TEXT REFERENCES messages(id),
-  user_id TEXT NOT NULL REFERENCES users(id),
-  tool_call_id TEXT,
-  name TEXT NOT NULL,
-  args_json TEXT,
-  created_at INTEGER NOT NULL
-);
-CREATE INDEX tool_calls_conversation_idx ON tool_calls(conversation_id, created_at);
-
-CREATE TABLE tool_results(
-  id TEXT PRIMARY KEY,
-  tool_call_id TEXT NOT NULL,
-  conversation_id TEXT NOT NULL REFERENCES conversations(id),
-  user_id TEXT NOT NULL REFERENCES users(id),
-  ok INTEGER NOT NULL,
-  summary TEXT,
-  raw_json TEXT,
-  created_at INTEGER NOT NULL
-);
-CREATE INDEX tool_results_conversation_idx ON tool_results(conversation_id, created_at);
-
-CREATE TABLE events(
-  id TEXT PRIMARY KEY,
-  conversation_id TEXT NOT NULL REFERENCES conversations(id),
-  user_id TEXT NOT NULL REFERENCES users(id),
-  turn_id INTEGER,
-  seq INTEGER NOT NULL,
-  type TEXT NOT NULL,
-  payload_json TEXT,
-  created_at INTEGER NOT NULL
-);
-CREATE UNIQUE INDEX events_conversation_seq_idx ON events(conversation_id, seq);
-"#;
-
-const MIGRATION_V4: &str = r#"
-ALTER TABLE threads ADD COLUMN state TEXT NOT NULL DEFAULT 'active'
-  CHECK(state IN ('active', 'archiving', 'archived'));
-ALTER TABLE threads ADD COLUMN archive_commit TEXT;
-ALTER TABLE threads ADD COLUMN archived_at INTEGER;
-CREATE INDEX threads_active_idx ON threads(user_id, repository_id, state, deleted_at, last_active);
-"#;
+pub(crate) mod artifacts;
+mod backup;
+pub(crate) mod data_collection;
+pub(crate) mod ledger;
+pub(crate) mod lifecycle;
+mod migrations;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -170,130 +51,90 @@ pub struct WorkspaceStore {
     pub threads: Vec<Thread>,
 }
 
+/// One data-driven model selection (feature 2026-07-27, T6.D).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-pub struct Conversation {
+pub struct ModelProfile {
     pub id: String,
-    pub thread_id: String,
-    pub title: String,
-    pub created_at: i64,
-    pub updated_at: i64,
+    pub purpose: String,
+    pub tier: String,
+    pub provider: String,
+    pub model_id: String,
+    pub params_json: String,
+    pub is_default: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct Message {
-    pub id: String,
-    pub turn_id: Option<i64>,
-    pub seq: i64,
-    pub role: String,
-    pub content: String,
-    pub created_at: i64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct ToolCall {
-    pub id: String,
-    pub message_id: Option<String>,
-    pub tool_call_id: Option<String>,
-    pub name: String,
-    pub args_json: Option<String>,
-    pub created_at: i64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct ToolResult {
-    pub id: String,
-    pub tool_call_id: String,
-    pub ok: bool,
-    pub summary: Option<String>,
-    pub raw_json: Option<String>,
-    pub created_at: i64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct StoredEvent {
-    pub id: String,
-    pub turn_id: Option<i64>,
-    pub seq: i64,
-    #[serde(rename = "type")]
-    pub event_type: String,
-    pub payload_json: Option<String>,
-    pub created_at: i64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct ConversationHistory {
-    pub conversation: Conversation,
-    pub messages: Vec<Message>,
-    pub tool_calls: Vec<ToolCall>,
-    pub tool_results: Vec<ToolResult>,
-    pub events: Vec<StoredEvent>,
-}
-
-// These write DTOs are consumed by the sidecar persistence tap in T28. Keeping
-// them here now lets the migration test exercise the exact future write path.
+/// One usage record in the local outbox (feature 2026-07-27, T5.E).
+///
+/// The local row is written first so usage survives an offline session.
+/// `synced_at` is null until the reconciler drains it to Postgres with
+/// `ON CONFLICT (request_id) DO NOTHING` so a retry never double-bills.
 #[allow(dead_code)]
 #[derive(Debug, Clone)]
-pub struct NewConversation<'a> {
+pub struct NewUsageEvent<'a> {
     pub id: &'a str,
-    pub thread_id: &'a str,
+    pub request_id: &'a str,
     pub user_id: &'a str,
-    pub title: &'a str,
+    pub thread_id: Option<&'a str>,
+    pub realtime_session_id: Option<&'a str>,
+    pub capability: &'a str,
+    pub path: &'a str,
+    pub provider: &'a str,
+    pub model_requested: &'a str,
+    pub model_resolved: &'a str,
+    pub status: &'a str,
+    pub cost_source: &'a str,
+    pub cost_accuracy: &'a str,
+    pub cost_status: &'a str,
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+    pub cached_read_tokens: i64,
+    pub audio_input_tokens: i64,
+    pub audio_output_tokens: i64,
+    pub total_tokens: i64,
+    pub audio_input_ms: i64,
+    pub audio_output_ms: i64,
+    pub total_cost_usd: &'a str,
     pub now: i64,
+    pub synced_at: Option<i64>,
 }
 
+/// A realtime session to open, with optional lineage to its predecessor
+/// (feature 2026-07-27, T11). Wired to the rollover manager during the T8
+/// voxSession cutover; the durable writer lands here first, under test.
 #[allow(dead_code)]
 #[derive(Debug, Clone)]
-pub struct NewMessage<'a> {
+pub struct NewRealtimeSession<'a> {
     pub id: &'a str,
     pub conversation_id: &'a str,
     pub user_id: &'a str,
-    pub turn_id: Option<i64>,
-    pub seq: i64,
-    pub role: &'a str,
-    pub content: &'a str,
-    pub now: i64,
+    pub provider: &'a str,
+    pub model: &'a str,
+    pub voice: &'a str,
+    pub predecessor_id: Option<&'a str>,
+    pub surface: &'a str,
+    pub started_at: i64,
 }
 
-#[derive(Debug, Clone)]
-pub struct NewToolCall<'a> {
-    pub id: &'a str,
-    pub conversation_id: &'a str,
-    pub message_id: Option<&'a str>,
-    pub user_id: &'a str,
-    pub tool_call_id: Option<&'a str>,
-    pub name: &'a str,
-    pub args_json: Option<&'a str>,
-    pub now: i64,
-}
-
-#[derive(Debug, Clone)]
-pub struct NewToolResult<'a> {
-    pub id: &'a str,
-    pub tool_call_id: &'a str,
-    pub conversation_id: &'a str,
-    pub user_id: &'a str,
-    pub ok: bool,
-    pub summary: Option<&'a str>,
-    pub raw_json: Option<&'a str>,
-    pub now: i64,
-}
-
-#[derive(Debug, Clone)]
-pub struct NewEvent<'a> {
-    pub id: &'a str,
-    pub conversation_id: &'a str,
-    pub user_id: &'a str,
-    pub turn_id: Option<i64>,
-    pub seq: i64,
-    pub event_type: &'a str,
-    pub payload_json: Option<&'a str>,
-    pub now: i64,
+/// An unsynced usage row awaiting reconciliation to the server.
+#[allow(dead_code)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingUsageEvent {
+    pub request_id: String,
+    pub provider: String,
+    pub model_requested: String,
+    pub model_resolved: String,
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+    pub cached_read_tokens: i64,
+    pub audio_input_tokens: i64,
+    pub audio_output_tokens: i64,
+    pub total_tokens: i64,
+    pub audio_input_ms: i64,
+    pub audio_output_ms: i64,
+    pub total_cost_usd: String,
+    pub created_at: i64,
 }
 
 /// The desktop host is the sole SQLite writer. A mutex gives Tauri commands a
@@ -326,44 +167,15 @@ impl Store {
         connection
             .pragma_update(None, "journal_mode", "WAL")
             .map_err(db_error)?;
-        connection
-            .execute_batch(
-                "CREATE TABLE IF NOT EXISTS schema_migrations( \
-                   version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL \
-                 );",
-            )
-            .map_err(db_error)?;
+        migrations::run(&connection).map_err(|error| error.to_string())?;
 
-        let version = connection
-            .query_row(
-                "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
-                [],
-                |row| row.get::<_, i64>(0),
-            )
-            .map_err(db_error)?;
-        for (migration_version, sql) in [
-            (1, MIGRATION_V1),
-            (2, MIGRATION_V2),
-            (3, MIGRATION_V3),
-            (4, MIGRATION_V4),
-        ] {
-            if version >= migration_version {
-                continue;
-            }
-            let transaction = connection.unchecked_transaction().map_err(db_error)?;
-            transaction.execute_batch(sql).map_err(db_error)?;
-            transaction
-                .execute(
-                    "INSERT INTO schema_migrations(version, applied_at) VALUES(?1, ?2)",
-                    params![migration_version, chrono::Utc::now().timestamp()],
-                )
-                .map_err(db_error)?;
-            transaction.commit().map_err(db_error)?;
-        }
-
-        Ok(Self {
+        let store = Self {
             connection: Mutex::new(connection),
-        })
+        };
+        // Data-driven model selection (T6.D): built-in defaults exist from the
+        // first boot so resolution never falls back to a compile-time enum.
+        store.seed_default_model_profiles()?;
+        Ok(store)
     }
 
     pub fn upsert_user(&self, user: &crate::auth::PublicUser) -> Result<(), String> {
@@ -373,13 +185,13 @@ impl Store {
             .map_err(|_| "workspace store lock poisoned".to_string())?
             .execute(
                 "INSERT INTO users( \
-                   id,email,email_verified,display_name,given_name,family_name,avatar_url,locale,updated_at,last_seen_at \
-                 ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?9) \
+                   id,email,email_verified,display_name,given_name,family_name,avatar_url,updated_at,last_seen_at \
+                 ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?8) \
                  ON CONFLICT(id) DO UPDATE SET \
                    email=excluded.email,email_verified=excluded.email_verified, \
                    display_name=excluded.display_name,given_name=excluded.given_name, \
                    family_name=excluded.family_name,avatar_url=excluded.avatar_url, \
-                   locale=excluded.locale,updated_at=excluded.updated_at,last_seen_at=excluded.last_seen_at",
+                   updated_at=excluded.updated_at,last_seen_at=excluded.last_seen_at",
                 params![
                     user.id,
                     user.email,
@@ -388,11 +200,74 @@ impl Store {
                     user.given_name,
                     user.family_name,
                     user.avatar_url,
-                    user.locale,
                     now
                 ],
             )
             .map_err(db_error)?;
+        Ok(())
+    }
+
+    /// Return the current user's explicit harness executable overrides.
+    ///
+    /// The map is intentionally sparse: absent means use the platform PATH.
+    /// Paths are local-machine preferences, not portable workspace data.
+    pub fn harness_executable_paths(
+        &self,
+        user_id: &str,
+    ) -> Result<std::collections::HashMap<String, String>, String> {
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let mut statement = connection
+            .prepare(
+                "SELECT harness_id, executable_path FROM harness_installations \
+                 WHERE user_id=?1 AND executable_path IS NOT NULL",
+            )
+            .map_err(db_error)?;
+        let paths = statement
+            .query_map([user_id], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .map_err(db_error)?
+            .collect::<Result<std::collections::HashMap<_, _>, _>>()
+            .map_err(db_error)?;
+        Ok(paths)
+    }
+
+    /// Persist or clear one explicit executable override.
+    ///
+    /// A `None` value removes the row rather than recording an ambiguous empty
+    /// path, so all callers get the simple invariant "row exists means custom".
+    pub fn set_harness_executable_path(
+        &self,
+        user_id: &str,
+        harness_id: &str,
+        executable_path: Option<&str>,
+        now: i64,
+    ) -> Result<(), String> {
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        if let Some(executable_path) = executable_path {
+            connection
+                .execute(
+                    "INSERT INTO harness_installations(user_id,harness_id,executable_path,updated_at) \
+                     VALUES(?1,?2,?3,?4) \
+                     ON CONFLICT(user_id,harness_id) DO UPDATE SET \
+                       executable_path=excluded.executable_path, updated_at=excluded.updated_at",
+                    params![user_id, harness_id, executable_path, now],
+                )
+                .map_err(db_error)?;
+        } else {
+            connection
+                .execute(
+                    "DELETE FROM harness_installations WHERE user_id=?1 AND harness_id=?2",
+                    params![user_id, harness_id],
+                )
+                .map_err(db_error)?;
+        }
         Ok(())
     }
 
@@ -452,201 +327,264 @@ impl Store {
         Ok(())
     }
 
-    pub fn ensure_conversation(
-        &self,
-        user_id: &str,
-        session_id: &str,
-        worktree_path: &str,
-        title: &str,
-    ) -> Result<(), String> {
+    /// Seed the built-in default model profiles if none exist yet. Idempotent:
+    /// safe to call on every boot. Built-ins are user_id NULL.
+    pub fn seed_default_model_profiles(&self) -> Result<(), String> {
         let now = chrono::Utc::now().timestamp();
         let connection = self
             .connection
             .lock()
             .map_err(|_| "workspace store lock poisoned".to_string())?;
-        let canonical_worktree = Path::new(worktree_path)
-            .canonicalize()
-            .map_err(|_| "thread worktree is unavailable".to_string())?;
-        let mut statement = connection
-            .prepare(
-                "SELECT id,worktree_path FROM threads \
-                 WHERE user_id=?1 AND deleted_at IS NULL AND state='active'",
-            )
-            .map_err(db_error)?;
-        let candidates = statement
-            .query_map([user_id], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })
-            .map_err(db_error)?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(db_error)?;
-        drop(statement);
-        let thread_id = candidates
-            .into_iter()
-            .find_map(|(id, candidate)| {
-                Path::new(&candidate)
-                    .canonicalize()
-                    .ok()
-                    .filter(|path| path == &canonical_worktree)
-                    .map(|_| id)
-            })
-            .ok_or_else(|| "unknown thread worktree".to_string())?;
-        let existing_owner = connection
-            .query_row(
-                "SELECT user_id,thread_id,deleted_at FROM conversations WHERE id=?1",
-                [session_id],
-                |row| {
-                    Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, String>(1)?,
-                        row.get::<_, Option<i64>>(2)?,
-                    ))
-                },
-            )
-            .optional()
-            .map_err(db_error)?;
-        match existing_owner {
-            Some((owner_id, existing_thread_id, deleted_at)) => {
-                if owner_id != user_id || existing_thread_id != thread_id {
-                    return Err("conversation id belongs to another workspace".into());
-                }
-                if deleted_at.is_some() {
-                    return Err("conversation is deleted".into());
-                }
-                connection
-                    .execute(
-                        "UPDATE conversations SET title=?1,updated_at=?2 \
-                         WHERE id=?3 AND user_id=?4 AND deleted_at IS NULL",
-                        params![title, now, session_id, user_id],
-                    )
-                    .map_err(db_error)?;
-            }
-            None => {
-                connection
-                    .execute(
-                        "INSERT INTO conversations(id,thread_id,user_id,title,created_at,updated_at) \
-                         VALUES(?1,?2,?3,?4,?5,?5)",
-                        params![session_id, thread_id, user_id, title, now],
-                    )
-                    .map_err(db_error)?;
-            }
+        let realtime_model = std::env::var("EXEC_REALTIME_MODEL")
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or_else(|| "gpt-realtime".to_string());
+        let realtime_voice = std::env::var("EXEC_REALTIME_VOICE")
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or_else(|| "ash".to_string());
+        let voice_params =
+            serde_json::json!({"voice": realtime_voice, "effort": "low"}).to_string();
+        // (purpose, tier, provider, model_id, params_json, is_default)
+        let builtins: Vec<(&str, &str, &str, String, String, i64)> = vec![
+            ("voice", "fast", "openai", realtime_model, voice_params, 1),
+            (
+                "agent",
+                "fast",
+                "anthropic",
+                "claude-haiku-4-5".to_string(),
+                "{}".to_string(),
+                0,
+            ),
+            (
+                "agent",
+                "balanced",
+                "anthropic",
+                "claude-sonnet-4-6".to_string(),
+                "{}".to_string(),
+                1,
+            ),
+            (
+                "agent",
+                "powerful",
+                "anthropic",
+                "claude-opus-4-6".to_string(),
+                "{}".to_string(),
+                0,
+            ),
+        ];
+        for (purpose, tier, provider, model_id, params, is_default) in builtins {
+            connection
+                .execute(
+                    "INSERT INTO model_profiles( \
+                       id,user_id,purpose,tier,provider,model_id,params_json,is_default, \
+                       created_at,updated_at \
+                     ) VALUES(?1,NULL,?2,?3,?4,?5,?6,?7,?8,?8) \
+                     ON CONFLICT(id) DO NOTHING",
+                    params![
+                        format!("builtin:{purpose}:{tier}"),
+                        purpose,
+                        tier,
+                        provider,
+                        model_id,
+                        params,
+                        is_default,
+                        now,
+                    ],
+                )
+                .map_err(db_error)?;
         }
         Ok(())
     }
 
+    /// Resolve the default model for a purpose: the user's default if set,
+    /// otherwise the built-in. Returns None if neither exists.
+    /// Consumed by the realtime host and worker router as they migrate off the
+    /// config enums (T7/T13); the durable resolution lands here first.
+    pub fn default_model_profile(
+        &self,
+        user_id: &str,
+        purpose: &str,
+    ) -> Result<Option<ModelProfile>, String> {
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        // Prefer a user-owned default, fall back to the built-in (user_id NULL).
+        connection
+            .query_row(
+                "SELECT id,purpose,tier,provider,model_id,params_json,is_default \
+                 FROM model_profiles \
+                 WHERE purpose=?1 AND is_default=1 AND deleted_at IS NULL \
+                   AND (user_id=?2 OR user_id IS NULL) \
+                 ORDER BY user_id IS NULL LIMIT 1",
+                params![purpose, user_id],
+                |row| {
+                    Ok(ModelProfile {
+                        id: row.get(0)?,
+                        purpose: row.get(1)?,
+                        tier: row.get(2)?,
+                        provider: row.get(3)?,
+                        model_id: row.get(4)?,
+                        params_json: row.get(5)?,
+                        is_default: row.get::<_, i64>(6)? != 0,
+                    })
+                },
+            )
+            .optional()
+            .map_err(db_error)
+    }
+
+    /// Open a realtime session row and, when it continues a prior session,
+    /// record the lineage link (feature 2026-07-27, T11). This is the writer the
+    /// `realtime_sessions` table (T5.A) was created for: the rollover manager
+    /// emits one of these per session so a multi-hour conversation is a single
+    /// auditable chain. Idempotent on the session id.
     #[allow(dead_code)]
-    pub fn insert_conversation(&self, conversation: NewConversation<'_>) -> Result<(), String> {
+    pub fn insert_realtime_session(&self, session: NewRealtimeSession<'_>) -> Result<(), String> {
         self.connection
             .lock()
             .map_err(|_| "workspace store lock poisoned".to_string())?
             .execute(
-                "INSERT INTO conversations( \
-                   id,thread_id,user_id,title,created_at,updated_at \
-                 ) VALUES(?1,?2,?3,?4,?5,?5)",
+                "INSERT INTO realtime_sessions( \
+                   id,conversation_id,user_id,provider,model,voice,predecessor_id,surface,started_at \
+                 ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9) \
+                 ON CONFLICT(id) DO NOTHING",
                 params![
-                    conversation.id,
-                    conversation.thread_id,
-                    conversation.user_id,
-                    conversation.title,
-                    conversation.now
+                    session.id,
+                    session.conversation_id,
+                    session.user_id,
+                    session.provider,
+                    session.model,
+                    session.voice,
+                    session.predecessor_id,
+                    session.surface,
+                    session.started_at,
                 ],
             )
-            .map_err(db_error)?;
+            .map_err(|error| parented_db_error(error, "conversation", session.conversation_id))?;
         Ok(())
     }
 
+    /// Close a realtime session with the reason it ended. Only sets the end
+    /// fields once, so a redelivered close does not overwrite the first reason.
     #[allow(dead_code)]
-    pub fn insert_message(&self, message: NewMessage<'_>) -> Result<(), String> {
+    pub fn end_realtime_session(
+        &self,
+        id: &str,
+        reason: &str,
+        ended_at: i64,
+    ) -> Result<(), String> {
         self.connection
             .lock()
             .map_err(|_| "workspace store lock poisoned".to_string())?
             .execute(
-                "INSERT INTO messages( \
-                   id,conversation_id,user_id,turn_id,seq,role,content,created_at,updated_at \
-                 ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?8) \
-                 ON CONFLICT DO NOTHING",
+                "UPDATE realtime_sessions SET ended_at=?2, end_reason=?3 \
+                 WHERE id=?1 AND ended_at IS NULL",
+                params![id, ended_at, reason],
+            )
+            .map_err(db_error)?;
+        Ok(())
+    }
+
+    /// Record one usage event into the local outbox. Idempotent on request_id:
+    /// a re-record after a server write succeeded must not create a duplicate.
+    #[allow(dead_code)]
+    pub fn record_usage_event(&self, usage: NewUsageEvent<'_>) -> Result<(), String> {
+        self.connection
+            .lock()
+            .map_err(|_| "workspace store lock poisoned".to_string())?
+            .execute(
+                "INSERT INTO usage_events( \
+                   id,request_id,user_id,thread_id,realtime_session_id,capability,path,provider, \
+                   model_requested,model_resolved,status,input_tokens,output_tokens, \
+                   cached_read_tokens,audio_input_tokens,audio_output_tokens,total_tokens, \
+                   audio_input_ms,audio_output_ms,cost_source,cost_accuracy,cost_status, \
+                   total_cost_usd,created_at,updated_at,synced_at \
+                 ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?24,?25) \
+                 ON CONFLICT(request_id) DO NOTHING",
                 params![
-                    message.id,
-                    message.conversation_id,
-                    message.user_id,
-                    message.turn_id,
-                    message.seq,
-                    message.role,
-                    message.content,
-                    message.now
+                    usage.id,
+                    usage.request_id,
+                    usage.user_id,
+                    usage.thread_id,
+                    usage.realtime_session_id,
+                    usage.capability,
+                    usage.path,
+                    usage.provider,
+                    usage.model_requested,
+                    usage.model_resolved,
+                    usage.status,
+                    usage.input_tokens,
+                    usage.output_tokens,
+                    usage.cached_read_tokens,
+                    usage.audio_input_tokens,
+                    usage.audio_output_tokens,
+                    usage.total_tokens,
+                    usage.audio_input_ms,
+                    usage.audio_output_ms,
+                    usage.cost_source,
+                    usage.cost_accuracy,
+                    usage.cost_status,
+                    usage.total_cost_usd,
+                    usage.now,
+                    usage.synced_at,
                 ],
             )
             .map_err(db_error)?;
         Ok(())
     }
 
-    pub fn insert_tool_call(&self, call: NewToolCall<'_>) -> Result<(), String> {
-        self.connection
+    /// Unsynced usage rows, oldest first, for the reconciler to drain upward.
+    #[allow(dead_code)]
+    pub fn unsynced_usage_events(&self, limit: i64) -> Result<Vec<PendingUsageEvent>, String> {
+        let connection = self
+            .connection
             .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
-            .execute(
-                "INSERT INTO tool_calls( \
-                   id,conversation_id,message_id,user_id,tool_call_id,name,args_json,created_at \
-                 ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8) \
-                 ON CONFLICT DO NOTHING",
-                params![
-                    call.id,
-                    call.conversation_id,
-                    call.message_id,
-                    call.user_id,
-                    call.tool_call_id,
-                    call.name,
-                    call.args_json,
-                    call.now
-                ],
+            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let mut statement = connection
+            .prepare(
+                "SELECT request_id,provider,model_requested,model_resolved, \
+                        input_tokens,output_tokens,cached_read_tokens,audio_input_tokens, \
+                        audio_output_tokens,total_tokens,audio_input_ms,audio_output_ms, \
+                        total_cost_usd,created_at \
+                 FROM usage_events WHERE synced_at IS NULL ORDER BY created_at LIMIT ?1",
             )
             .map_err(db_error)?;
-        Ok(())
-    }
-
-    pub fn insert_tool_result(&self, result: NewToolResult<'_>) -> Result<(), String> {
-        self.connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
-            .execute(
-                "INSERT INTO tool_results( \
-                   id,tool_call_id,conversation_id,user_id,ok,summary,raw_json,created_at \
-                 ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8) \
-                 ON CONFLICT DO NOTHING",
-                params![
-                    result.id,
-                    result.tool_call_id,
-                    result.conversation_id,
-                    result.user_id,
-                    result.ok,
-                    result.summary,
-                    result.raw_json,
-                    result.now
-                ],
-            )
+        let rows = statement
+            .query_map([limit], |row| {
+                Ok(PendingUsageEvent {
+                    request_id: row.get(0)?,
+                    provider: row.get(1)?,
+                    model_requested: row.get(2)?,
+                    model_resolved: row.get(3)?,
+                    input_tokens: row.get(4)?,
+                    output_tokens: row.get(5)?,
+                    cached_read_tokens: row.get(6)?,
+                    audio_input_tokens: row.get(7)?,
+                    audio_output_tokens: row.get(8)?,
+                    total_tokens: row.get(9)?,
+                    audio_input_ms: row.get(10)?,
+                    audio_output_ms: row.get(11)?,
+                    total_cost_usd: row.get(12)?,
+                    created_at: row.get(13)?,
+                })
+            })
+            .map_err(db_error)?
+            .collect::<Result<Vec<_>, _>>()
             .map_err(db_error)?;
-        Ok(())
+        Ok(rows)
     }
 
-    pub fn insert_event(&self, event: NewEvent<'_>) -> Result<(), String> {
+    /// Mark a usage row reconciled once the server has accepted it.
+    #[allow(dead_code)]
+    pub fn mark_usage_synced(&self, request_id: &str, now: i64) -> Result<(), String> {
         self.connection
             .lock()
             .map_err(|_| "workspace store lock poisoned".to_string())?
             .execute(
-                "INSERT INTO events( \
-                   id,conversation_id,user_id,turn_id,seq,type,payload_json,created_at \
-                 ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8) \
-                 ON CONFLICT DO NOTHING",
-                params![
-                    event.id,
-                    event.conversation_id,
-                    event.user_id,
-                    event.turn_id,
-                    event.seq,
-                    event.event_type,
-                    event.payload_json,
-                    event.now
-                ],
+                "UPDATE usage_events SET synced_at=?2, updated_at=?2 WHERE request_id=?1",
+                params![request_id, now],
             )
             .map_err(db_error)?;
         Ok(())
@@ -814,73 +752,6 @@ impl Store {
         })
     }
 
-    pub fn list_conversations(
-        &self,
-        user_id: &str,
-        thread_id: &str,
-    ) -> Result<Vec<Conversation>, String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
-        let mut statement = connection
-            .prepare(
-                "SELECT id,thread_id,title,created_at,updated_at FROM conversations \
-                 WHERE user_id=?1 AND thread_id=?2 AND deleted_at IS NULL ORDER BY updated_at DESC",
-            )
-            .map_err(db_error)?;
-        let conversations = statement
-            .query_map(params![user_id, thread_id], conversation_from_row)
-            .map_err(db_error)?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(db_error)?;
-        Ok(conversations)
-    }
-
-    pub fn load_conversation(
-        &self,
-        user_id: &str,
-        conversation_id: &str,
-    ) -> Result<Option<ConversationHistory>, String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
-        let conversation = connection
-            .query_row(
-                "SELECT id,thread_id,title,created_at,updated_at FROM conversations \
-                 WHERE id=?1 AND user_id=?2 AND deleted_at IS NULL",
-                params![conversation_id, user_id],
-                conversation_from_row,
-            )
-            .optional()
-            .map_err(db_error)?;
-        let Some(conversation) = conversation else {
-            return Ok(None);
-        };
-
-        let messages = collect_rows(&connection, "SELECT id,turn_id,seq,role,content,created_at FROM messages WHERE conversation_id=?1 AND user_id=?2 AND deleted_at IS NULL ORDER BY seq", params![conversation_id, user_id], message_from_row)?;
-        let tool_calls = collect_rows(&connection, "SELECT id,message_id,tool_call_id,name,args_json,created_at FROM tool_calls WHERE conversation_id=?1 AND user_id=?2 ORDER BY created_at,id", params![conversation_id, user_id], tool_call_from_row)?;
-        let tool_results = collect_rows(&connection, "SELECT id,tool_call_id,ok,summary,raw_json,created_at FROM tool_results WHERE conversation_id=?1 AND user_id=?2 ORDER BY created_at,id", params![conversation_id, user_id], tool_result_from_row)?;
-        let events = collect_rows(&connection, "SELECT id,turn_id,seq,type,payload_json,created_at FROM events WHERE conversation_id=?1 AND user_id=?2 ORDER BY seq", params![conversation_id, user_id], event_from_row)?;
-
-        Ok(Some(ConversationHistory {
-            conversation,
-            messages,
-            tool_calls,
-            tool_results,
-            events,
-        }))
-    }
-
-    pub fn soft_delete_conversation(
-        &self,
-        user_id: &str,
-        conversation_id: &str,
-    ) -> Result<(), String> {
-        self.soft_delete("conversations", user_id, conversation_id)
-    }
-
     /// Soft-delete a repository and every workspace/conversation it owns in one
     /// transaction so a deleted repository cannot reappear through stale threads.
     pub fn soft_delete_repository(&self, user_id: &str, repository_id: &str) -> Result<(), String> {
@@ -899,6 +770,31 @@ impl Store {
         if changed == 0 {
             return Err("unknown repositories".into());
         }
+        // Remove search documents while their external-content source rows are
+        // still visible.  The timeline itself remains recoverable until an
+        // explicit retention pass physically purges this tombstoned data.
+        transaction
+            .execute(
+                "DELETE FROM conversation_search_fts WHERE rowid IN ( \
+                   SELECT item.rowid FROM conversation_items AS item \
+                   JOIN conversations AS conversation ON conversation.id=item.conversation_id \
+                   JOIN threads AS thread ON thread.id=conversation.thread_id \
+                   WHERE item.user_id=?1 AND thread.repository_id=?2 \
+                 )",
+                params![user_id, repository_id],
+            )
+            .map_err(db_error)?;
+        transaction
+            .execute(
+                "UPDATE conversation_items SET deleted_at=?1 \
+                 WHERE user_id=?2 AND deleted_at IS NULL AND conversation_id IN ( \
+                   SELECT conversation.id FROM conversations AS conversation \
+                   JOIN threads AS thread ON thread.id=conversation.thread_id \
+                   WHERE conversation.user_id=?2 AND thread.repository_id=?3 \
+                 )",
+                params![now, user_id, repository_id],
+            )
+            .map_err(db_error)?;
         transaction
             .execute(
                 "UPDATE threads SET deleted_at=?1,updated_at=?1 WHERE repository_id=?2 AND user_id=?3 AND deleted_at IS NULL",
@@ -913,108 +809,6 @@ impl Store {
             .map_err(db_error)?;
         transaction.commit().map_err(db_error)
     }
-
-    fn soft_delete(&self, table: &str, user_id: &str, id: &str) -> Result<(), String> {
-        let now = chrono::Utc::now().timestamp();
-        let sql = format!(
-            "UPDATE {table} SET deleted_at=?1,updated_at=?1 WHERE id=?2 AND user_id=?3 AND deleted_at IS NULL"
-        );
-        let changed = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
-            .execute(&sql, params![now, id, user_id])
-            .map_err(db_error)?;
-        if changed == 0 {
-            return Err(format!("unknown {table}"));
-        }
-        Ok(())
-    }
-
-    #[cfg(test)]
-    fn message_content(&self, id: &str) -> Result<Option<String>, String> {
-        self.connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
-            .query_row("SELECT content FROM messages WHERE id=?1", [id], |row| {
-                row.get(0)
-            })
-            .optional()
-            .map_err(db_error)
-    }
-}
-
-fn collect_rows<T, P, F>(
-    connection: &Connection,
-    sql: &str,
-    params: P,
-    mapper: F,
-) -> Result<Vec<T>, String>
-where
-    P: Params,
-    F: FnMut(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
-{
-    let mut statement = connection.prepare(sql).map_err(db_error)?;
-    let rows = statement
-        .query_map(params, mapper)
-        .map_err(db_error)?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(db_error)?;
-    Ok(rows)
-}
-
-fn conversation_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Conversation> {
-    Ok(Conversation {
-        id: row.get(0)?,
-        thread_id: row.get(1)?,
-        title: row.get(2)?,
-        created_at: row.get(3)?,
-        updated_at: row.get(4)?,
-    })
-}
-
-fn message_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Message> {
-    Ok(Message {
-        id: row.get(0)?,
-        turn_id: row.get(1)?,
-        seq: row.get(2)?,
-        role: row.get(3)?,
-        content: row.get(4)?,
-        created_at: row.get(5)?,
-    })
-}
-
-fn tool_call_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ToolCall> {
-    Ok(ToolCall {
-        id: row.get(0)?,
-        message_id: row.get(1)?,
-        tool_call_id: row.get(2)?,
-        name: row.get(3)?,
-        args_json: row.get(4)?,
-        created_at: row.get(5)?,
-    })
-}
-
-fn tool_result_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ToolResult> {
-    Ok(ToolResult {
-        id: row.get(0)?,
-        tool_call_id: row.get(1)?,
-        ok: row.get(2)?,
-        summary: row.get(3)?,
-        raw_json: row.get(4)?,
-        created_at: row.get(5)?,
-    })
-}
-
-fn event_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredEvent> {
-    Ok(StoredEvent {
-        id: row.get(0)?,
-        turn_id: row.get(1)?,
-        seq: row.get(2)?,
-        event_type: row.get(3)?,
-        payload_json: row.get(4)?,
-        created_at: row.get(5)?,
-    })
 }
 
 fn repository_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Repository> {
@@ -1047,6 +841,29 @@ fn thread_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Thread> {
         archive_commit: row.get(10)?,
         archived_at: row.get(11)?,
     })
+}
+
+/// Translate a foreign-key violation into a message that names the actual cause.
+///
+/// RCA 2026-07-31: the desktop log filled with bare
+/// `workspace database error: FOREIGN KEY constraint failed` lines, which say
+/// which *rule* broke but not which parent row was missing. That cost real time
+/// to diagnose. SQLite does not name the constraint, so the caller supplies the
+/// parent it knows it depends on.
+fn parented_db_error(error: rusqlite::Error, parent: &str, parent_id: &str) -> String {
+    if is_foreign_key_violation(&error) {
+        return format!("unknown {parent} '{parent_id}'");
+    }
+    db_error(error)
+}
+
+fn is_foreign_key_violation(error: &rusqlite::Error) -> bool {
+    matches!(
+        error,
+        rusqlite::Error::SqliteFailure(failure, _)
+            if failure.code == rusqlite::ErrorCode::ConstraintViolation
+                && failure.extended_code == 787 // SQLITE_CONSTRAINT_FOREIGNKEY
+    )
 }
 
 fn db_error(error: rusqlite::Error) -> String {
@@ -1095,40 +912,6 @@ pub async fn load_workspace(
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn list_conversations(
-    store: tauri::State<'_, std::sync::Arc<Store>>,
-    auth: tauri::State<'_, std::sync::Arc<crate::auth::AuthService>>,
-    thread_id: String,
-) -> Result<Vec<Conversation>, crate::reliability::ServiceError> {
-    let user_id = current_user_id(&auth).map_err(|_| {
-        crate::reliability::ServiceError::new(
-            "authentication_required",
-            "Sign in to load conversations.",
-            false,
-        )
-    })?;
-    let store = store.inner().clone();
-    run_store_command(move || store.list_conversations(&user_id, &thread_id)).await
-}
-
-#[tauri::command(rename_all = "snake_case")]
-pub async fn load_conversation(
-    store: tauri::State<'_, std::sync::Arc<Store>>,
-    auth: tauri::State<'_, std::sync::Arc<crate::auth::AuthService>>,
-    conversation_id: String,
-) -> Result<Option<ConversationHistory>, crate::reliability::ServiceError> {
-    let user_id = current_user_id(&auth).map_err(|_| {
-        crate::reliability::ServiceError::new(
-            "authentication_required",
-            "Sign in to load conversations.",
-            false,
-        )
-    })?;
-    let store = store.inner().clone();
-    run_store_command(move || store.load_conversation(&user_id, &conversation_id)).await
-}
-
-#[tauri::command(rename_all = "snake_case")]
 pub async fn delete_repository(
     store: tauri::State<'_, std::sync::Arc<Store>>,
     auth: tauri::State<'_, std::sync::Arc<crate::auth::AuthService>>,
@@ -1145,21 +928,60 @@ pub async fn delete_repository(
     run_store_command(move || store.soft_delete_repository(&user_id, &repository_id)).await
 }
 
-#[tauri::command(rename_all = "snake_case")]
-pub async fn delete_conversation(
+#[tauri::command]
+pub async fn collection_repository_sharing_statuses(
     store: tauri::State<'_, std::sync::Arc<Store>>,
     auth: tauri::State<'_, std::sync::Arc<crate::auth::AuthService>>,
-    conversation_id: String,
-) -> Result<(), crate::reliability::ServiceError> {
+) -> Result<Vec<data_collection::RepositorySharingStatus>, crate::reliability::ServiceError> {
     let user_id = current_user_id(&auth).map_err(|_| {
         crate::reliability::ServiceError::new(
             "authentication_required",
-            "Sign in to manage conversations.",
+            "Sign in to manage data sharing.",
             false,
         )
     })?;
     let store = store.inner().clone();
-    run_store_command(move || store.soft_delete_conversation(&user_id, &conversation_id)).await
+    run_store_command(move || store.repository_sharing_statuses(&user_id)).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn collection_enable_repository_sharing(
+    store: tauri::State<'_, std::sync::Arc<Store>>,
+    auth: tauri::State<'_, std::sync::Arc<crate::auth::AuthService>>,
+    repository_id: String,
+) -> Result<data_collection::RepositorySharingStatus, crate::reliability::ServiceError> {
+    let user_id = current_user_id(&auth).map_err(|_| {
+        crate::reliability::ServiceError::new(
+            "authentication_required",
+            "Sign in to manage data sharing.",
+            false,
+        )
+    })?;
+    let store = store.inner().clone();
+    run_store_command(move || {
+        store.enable_repository_sharing(&user_id, &repository_id, chrono::Utc::now().timestamp())
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn collection_disable_repository_sharing(
+    store: tauri::State<'_, std::sync::Arc<Store>>,
+    auth: tauri::State<'_, std::sync::Arc<crate::auth::AuthService>>,
+    repository_id: String,
+) -> Result<bool, crate::reliability::ServiceError> {
+    let user_id = current_user_id(&auth).map_err(|_| {
+        crate::reliability::ServiceError::new(
+            "authentication_required",
+            "Sign in to manage data sharing.",
+            false,
+        )
+    })?;
+    let store = store.inner().clone();
+    run_store_command(move || {
+        store.disable_repository_sharing(&user_id, &repository_id, chrono::Utc::now().timestamp())
+    })
+    .await
 }
 
 fn current_user_id(auth: &crate::auth::AuthService) -> Result<String, String> {
@@ -1168,11 +990,11 @@ fn current_user_id(auth: &crate::auth::AuthService) -> Result<String, String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::auth::PublicUser;
 
-    fn user() -> PublicUser {
+    pub(crate) fn user() -> PublicUser {
         PublicUser {
             id: "user-1".into(),
             email: "dev@example.com".into(),
@@ -1181,352 +1003,421 @@ mod tests {
             given_name: "D".into(),
             family_name: "Ev".into(),
             avatar_url: String::new(),
-            locale: "en".into(),
         }
     }
 
-    #[test]
-    fn migrates_and_round_trips_workspace_and_conversation_rows() {
+    /// A store with one user and one Harness Host conversation, so voice rows
+    /// have parents to reference and foreign keys are exercised rather than
+    /// bypassed.
+    pub(crate) fn store_with_conversation() -> Store {
         let store = Store::open_in_memory().unwrap();
         store.upsert_user(&user()).unwrap();
-        let repository = Repository {
-            id: "repository-1".into(),
-            name: "exec".into(),
-            path: "/tmp/exec".into(),
-            base_branch: "main".into(),
-            origin: "local".into(),
-            remote_url: None,
-            color: Some("orange".into()),
-            avatar_url: None,
-            created_at: 10,
-            updated_at: 10,
-        };
-        let thread = Thread {
-            id: "thread-1".into(),
-            repository_id: repository.id.clone(),
-            title: "First thread".into(),
-            branch: "exec/thread/thread-1".into(),
-            worktree_path: "/tmp/.exec-threads/exec/thread-1".into(),
-            last_active: 11,
-            pinned: false,
-            created_at: 11,
-            updated_at: 11,
-            state: "active".into(),
-            archive_commit: None,
-            archived_at: None,
-        };
-        store.insert_repository("user-1", &repository).unwrap();
-        store.insert_thread("user-1", &thread).unwrap();
-        store
-            .insert_conversation(NewConversation {
-                id: "conversation-1",
-                thread_id: &thread.id,
-                user_id: "user-1",
-                title: "Untitled",
-                now: 12,
-            })
-            .unwrap();
-        for _ in 0..2 {
-            store
-                .insert_message(NewMessage {
-                    id: "message-1",
-                    conversation_id: "conversation-1",
-                    user_id: "user-1",
-                    turn_id: Some(1),
-                    seq: 1,
-                    role: "user",
-                    content: "hello",
-                    now: 13,
-                })
-                .unwrap();
-        }
-        store
-            .insert_tool_call(NewToolCall {
-                id: "call-row-1",
-                conversation_id: "conversation-1",
-                message_id: Some("message-1"),
-                user_id: "user-1",
-                tool_call_id: Some("call-1"),
-                name: "read",
-                args_json: Some(r#"{"path":"README.md"}"#),
-                now: 14,
-            })
-            .unwrap();
-        store
-            .insert_tool_result(NewToolResult {
-                id: "result-1",
-                tool_call_id: "call-1",
-                conversation_id: "conversation-1",
-                user_id: "user-1",
-                ok: true,
-                summary: Some("read README.md"),
-                raw_json: Some(r#"{"bytes":42}"#),
-                now: 15,
-            })
-            .unwrap();
-        for _ in 0..2 {
-            store
-                .insert_event(NewEvent {
-                    id: "event-1",
-                    conversation_id: "conversation-1",
-                    user_id: "user-1",
-                    turn_id: Some(1),
-                    seq: 1,
-                    event_type: "tool_result",
-                    payload_json: Some(r#"{"ok":true}"#),
-                    now: 16,
-                })
-                .unwrap();
-        }
-
-        let workspace = store.load_workspace("user-1").unwrap();
-        assert_eq!(workspace.repositories, vec![repository]);
-        assert_eq!(workspace.threads, vec![thread]);
-        assert_eq!(
-            store.message_content("message-1").unwrap().as_deref(),
-            Some("hello")
-        );
-        assert_eq!(
-            store
-                .list_conversations("user-1", "thread-1")
-                .unwrap()
-                .len(),
-            1
-        );
-        let history = store
-            .load_conversation("user-1", "conversation-1")
-            .unwrap()
-            .unwrap();
-        assert_eq!(history.messages.len(), 1);
-        assert_eq!(history.messages[0].content, "hello");
-        assert_eq!(history.tool_calls[0].name, "read");
-        assert!(history.tool_results[0].ok);
-        assert_eq!(history.events.len(), 1);
-        assert_eq!(history.events[0].event_type, "tool_result");
-        assert!(store
-            .load_conversation("user-2", "conversation-1")
-            .unwrap()
-            .is_none());
-    }
-
-    #[test]
-    fn archived_threads_leave_history_but_not_active_workspace_roots() {
-        let store = Store::open_in_memory().unwrap();
-        store.upsert_user(&user()).unwrap();
-        let repository = Repository {
-            id: "repository-archive".into(),
-            name: "exec".into(),
-            path: "/tmp/exec".into(),
-            base_branch: "main".into(),
-            origin: "local".into(),
-            remote_url: None,
-            color: None,
-            avatar_url: None,
-            created_at: 10,
-            updated_at: 10,
-        };
-        let thread = Thread {
-            id: "wt-11111".into(),
-            repository_id: repository.id.clone(),
-            title: "Archive me".into(),
-            branch: "vox/thread/wt-11111".into(),
-            worktree_path: "/tmp/exec/worktrees/exec/wt-11111".into(),
-            last_active: 11,
-            pinned: false,
-            created_at: 11,
-            updated_at: 11,
-            state: "active".into(),
-            archive_commit: None,
-            archived_at: None,
-        };
-        store.insert_repository("user-1", &repository).unwrap();
-        store.insert_thread("user-1", &thread).unwrap();
-        store
-            .insert_conversation(NewConversation {
-                id: "archive-conversation",
-                thread_id: &thread.id,
-                user_id: "user-1",
-                title: "Archive chat",
-                now: 12,
-            })
-            .unwrap();
-
-        store.mark_thread_archiving("user-1", &thread.id).unwrap();
-        store
-            .finish_thread_archive("user-1", &thread.id, "abc123", 13)
-            .unwrap();
-
-        assert!(store.load_workspace("user-1").unwrap().threads.is_empty());
-        assert_eq!(store.thread("user-1", &thread.id).unwrap(), None);
-        assert_eq!(
-            store
-                .registered_roots("user-1")
-                .unwrap()
-                .into_iter()
-                .filter(|root| root == &thread.worktree_path)
-                .count(),
-            0
-        );
-        assert_eq!(
-            store
-                .list_conversations("user-1", &thread.id)
-                .unwrap()
-                .len(),
-            1
-        );
-
         let connection = store.connection.lock().unwrap();
-        let persisted: (String, Option<String>, Option<i64>) = connection
-            .query_row(
-                "SELECT state,archive_commit,archived_at FROM threads WHERE id=?1",
-                [&thread.id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .unwrap();
-        assert_eq!(
-            persisted,
-            ("archived".into(), Some("abc123".into()), Some(13))
-        );
-    }
-
-    #[test]
-    fn conversation_worktree_lookup_accepts_equivalent_paths() {
-        let store = Store::open_in_memory().unwrap();
-        store.upsert_user(&user()).unwrap();
-        let root = std::env::temp_dir().join(format!("exec-store-{}", uuid::Uuid::new_v4()));
-        let repository_path = root.join("repository");
-        let worktree_path = root.join("worktree");
-        std::fs::create_dir_all(worktree_path.join("nested")).unwrap();
-        std::fs::create_dir_all(&repository_path).unwrap();
-        let repository = Repository {
-            id: "canonical-repository".into(),
-            name: "repository".into(),
-            path: repository_path.to_string_lossy().into_owned(),
-            base_branch: "main".into(),
-            origin: "local".into(),
-            remote_url: None,
-            color: None,
-            avatar_url: None,
-            created_at: 1,
-            updated_at: 1,
-        };
-        let thread = Thread {
-            id: "canonical-thread".into(),
-            repository_id: repository.id.clone(),
-            title: "Thread".into(),
-            branch: "exec/thread/canonical".into(),
-            worktree_path: worktree_path.to_string_lossy().into_owned(),
-            last_active: 1,
-            pinned: false,
-            created_at: 1,
-            updated_at: 1,
-            state: "active".into(),
-            archive_commit: None,
-            archived_at: None,
-        };
-        store.insert_repository("user-1", &repository).unwrap();
-        store.insert_thread("user-1", &thread).unwrap();
-
-        let equivalent = worktree_path.join("nested").join("..");
-        store
-            .ensure_conversation(
-                "user-1",
-                "canonical-conversation",
-                &equivalent.to_string_lossy(),
-                "Untitled",
-            )
-            .unwrap();
-        assert_eq!(
-            store
-                .list_conversations("user-1", &thread.id)
-                .unwrap()
-                .len(),
-            1
-        );
-
-        let mut second_user = user();
-        second_user.id = "user-2".into();
-        second_user.email = "other@example.com".into();
-        store.upsert_user(&second_user).unwrap();
-        let mut second_repository = repository.clone();
-        second_repository.id = "canonical-repository-2".into();
-        store
-            .insert_repository("user-2", &second_repository)
-            .unwrap();
-        let mut second_thread = thread.clone();
-        second_thread.id = "canonical-thread-2".into();
-        second_thread.repository_id = second_repository.id;
-        store.insert_thread("user-2", &second_thread).unwrap();
-        assert_eq!(
-            store
-                .ensure_conversation(
-                    "user-2",
-                    "canonical-conversation",
-                    &worktree_path.to_string_lossy(),
-                    "Untitled",
-                )
-                .unwrap_err(),
-            "conversation id belongs to another workspace"
-        );
-        std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn upgrades_an_existing_project_database_to_repositories_without_losing_rows() {
-        let connection = Connection::open_in_memory().unwrap();
         connection
             .execute_batch(
-                "CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL);",
+                "INSERT INTO repositories(id,user_id,name,origin,created_at,updated_at,path,base_branch) \
+                   VALUES('repository-1','user-1','exec','local',1,1,'/tmp/exec','main'); \
+                 INSERT INTO threads(id,repository_id,user_id,title,last_active,created_at,updated_at,branch,worktree_path) \
+                   VALUES('thread-1','repository-1','user-1','Thread',1,1,1,'thread-1','/tmp/thread-1'); \
+                 INSERT INTO conversations( \
+                   id,thread_id,user_id,title,harness_id,title_source,state,created_at,updated_at \
+                 ) VALUES( \
+                   'conversation-1','thread-1','user-1','Conversation','codex','generated','ready',1,1 \
+                 );",
             )
             .unwrap();
-        connection.execute_batch(MIGRATION_V1).unwrap();
+        drop(connection);
+        store
+    }
+
+    #[test]
+    fn a_usage_event_is_idempotent_on_request_id_so_the_outbox_drain_can_retry() {
+        // Postgres is the billing system of record; this table is an outbox.
+        // A drain that retries after a partial failure must not double-bill, and
+        // the local mirror must reject the duplicate the same way the server's
+        // UNIQUE(request_id) does.
+        let store = store_with_conversation();
+        let connection = store.connection.lock().unwrap();
         connection
-            .execute(
-                "INSERT INTO schema_migrations(version, applied_at) VALUES(1, 1)",
-                [],
-            )
-            .unwrap();
-        connection
-            .execute(
-                "INSERT INTO users(id,email,updated_at,last_seen_at) VALUES('user-1','dev@example.com',1,1)",
-                [],
-            )
-            .unwrap();
-        connection
-            .execute(
-                "INSERT INTO projects(id,user_id,name,origin,created_at,updated_at,path,base_branch) VALUES('repository-1','user-1','exec','local',1,1,'/tmp/exec','main')",
-                [],
-            )
-            .unwrap();
-        connection
-            .execute(
-                "INSERT INTO threads(id,project_id,user_id,title,last_active,created_at,updated_at,branch,worktree_path) VALUES('thread-1','repository-1','user-1','Thread',1,1,1,'thread-1','/tmp/thread-1')",
-                [],
+            .execute_batch(
+                "INSERT INTO usage_events(id,request_id,user_id,capability,path,provider,status,\
+                   total_cost_usd,created_at,updated_at) \
+                   VALUES('usage-1','request-1','user-1','realtime','direct','openai','ok',\
+                   '0.01337000',1,1);",
             )
             .unwrap();
 
-        let store = Store::from_connection(connection).unwrap();
+        let duplicate = connection.execute_batch(
+            "INSERT INTO usage_events(id,request_id,user_id,capability,path,provider,status,\
+               total_cost_usd,created_at,updated_at) \
+               VALUES('usage-2','request-1','user-1','realtime','direct','openai','ok',\
+               '0.01337000',2,2);",
+        );
+        assert!(
+            duplicate.is_err(),
+            "a repeated request_id must not create a second charge"
+        );
+
+        // Idempotent drain: the same statement the reconciler uses must be a
+        // no-op rather than an error.
+        connection
+            .execute_batch(
+                "INSERT INTO usage_events(id,request_id,user_id,capability,path,provider,status,\
+                   total_cost_usd,created_at,updated_at) \
+                   VALUES('usage-2','request-1','user-1','realtime','direct','openai','ok',\
+                   '0.01337000',2,2) ON CONFLICT(request_id) DO NOTHING;",
+            )
+            .unwrap();
+        let rows: i64 = connection
+            .query_row("SELECT COUNT(*) FROM usage_events", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(rows, 1);
+    }
+
+    #[test]
+    fn the_usage_outbox_records_drains_and_marks_synced_exactly_once() {
+        // T5.E: the local outbox half. Record while offline, list what is
+        // pending, mark synced after the server accepts, and never resurface it.
+        let store = store_with_conversation();
+        let record = |id: &str, request: &str, synced: Option<i64>| {
+            store
+                .record_usage_event(NewUsageEvent {
+                    id,
+                    request_id: request,
+                    user_id: "user-1",
+                    thread_id: None,
+                    realtime_session_id: None,
+                    capability: "realtime",
+                    path: "direct",
+                    provider: "openai",
+                    model_requested: "gpt-realtime",
+                    model_resolved: "gpt-realtime",
+                    status: "ok",
+                    cost_source: "",
+                    cost_accuracy: "unknown",
+                    cost_status: "unavailable",
+                    input_tokens: 10,
+                    output_tokens: 20,
+                    cached_read_tokens: 0,
+                    audio_input_tokens: 5,
+                    audio_output_tokens: 8,
+                    total_tokens: 30,
+                    audio_input_ms: 1000,
+                    audio_output_ms: 2000,
+                    total_cost_usd: "0.01337000",
+                    now: 1,
+                    synced_at: synced,
+                })
+                .unwrap();
+        };
+
+        record("u1", "request-1", None);
+        record("u2", "request-2", Some(50)); // already synced at record time
+                                             // Re-record request-1 (e.g. a retry path): must not duplicate.
+        record("u1-dup", "request-1", None);
+
+        let pending = store.unsynced_usage_events(100).unwrap();
+        assert_eq!(
+            pending.len(),
+            1,
+            "only the unsynced, non-duplicate row is pending"
+        );
+        assert_eq!(pending[0].request_id, "request-1");
+
+        store.mark_usage_synced("request-1", 99).unwrap();
+        assert!(
+            store.unsynced_usage_events(100).unwrap().is_empty(),
+            "a reconciled row must not resurface"
+        );
+    }
+
+    #[test]
+    fn money_is_stored_as_an_exact_decimal_string_not_a_float() {
+        // Server side is numeric(18,8). A float round-trip would silently lose
+        // cents across an hours-long realtime session.
+        let store = store_with_conversation();
         let connection = store.connection.lock().unwrap();
-        let version: i64 = connection
-            .query_row("SELECT MAX(version) FROM schema_migrations", [], |row| {
+        connection
+            .execute_batch(
+                "INSERT INTO usage_events(id,request_id,user_id,capability,path,provider,status,\
+                   total_cost_usd,created_at,updated_at) \
+                   VALUES('usage-1','request-1','user-1','realtime','direct','openai','ok',\
+                   '0.10000000000000000555',1,1);",
+            )
+            .unwrap();
+        let cost: String = connection
+            .query_row(
+                "SELECT total_cost_usd FROM usage_events WHERE id='usage-1'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(cost, "0.10000000000000000555");
+    }
+
+    #[test]
+    fn unsynced_usage_events_are_cheap_to_find_for_the_drain() {
+        let store = store_with_conversation();
+        let connection = store.connection.lock().unwrap();
+        connection
+            .execute_batch(
+                "INSERT INTO usage_events(id,request_id,user_id,capability,path,provider,status,created_at,updated_at,synced_at) \
+                   VALUES('usage-1','request-1','user-1','realtime','direct','openai','ok',1,1,10); \
+                 INSERT INTO usage_events(id,request_id,user_id,capability,path,provider,status,created_at,updated_at) \
+                   VALUES('usage-2','request-2','user-1','realtime','direct','openai','ok',2,2);",
+            )
+            .unwrap();
+        let pending: Vec<String> = connection
+            .prepare(
+                "SELECT request_id FROM usage_events WHERE synced_at IS NULL ORDER BY created_at",
+            )
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(pending, vec!["request-2".to_string()]);
+
+        let plan: String = connection
+            .query_row(
+                "EXPLAIN QUERY PLAN SELECT request_id FROM usage_events WHERE synced_at IS NULL",
+                [],
+                |row| row.get(3),
+            )
+            .unwrap();
+        assert!(
+            plan.contains("usage_events_sync_idx"),
+            "outbox drain must use the sync index, got: {plan}"
+        );
+    }
+
+    #[test]
+    fn historical_stt_and_tts_usage_rows_remain_storable_for_billing_history() {
+        // Category E of the removal inventory: the capabilities are retired for
+        // new writes at the application layer, but rows already billed must stay
+        // queryable forever, so the constraint keeps accepting them.
+        let store = store_with_conversation();
+        let connection = store.connection.lock().unwrap();
+        for (id, request, capability) in [
+            ("usage-1", "request-1", "stt"),
+            ("usage-2", "request-2", "tts"),
+            ("usage-3", "request-3", "completion"),
+            ("usage-4", "request-4", "realtime"),
+        ] {
+            connection
+                .execute(
+                    "INSERT INTO usage_events(id,request_id,user_id,capability,path,provider,status,created_at,updated_at) \
+                       VALUES(?1,?2,'user-1',?3,'direct','openai','ok',1,1)",
+                    params![id, request, capability],
+                )
+                .unwrap();
+        }
+        let stored: i64 = connection
+            .query_row("SELECT COUNT(*) FROM usage_events", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(stored, 4);
+    }
+
+    /// RCA 2026-07-31 regression.
+    ///
+    /// Voice Input Host opened a realtime session against its synthetic boot session
+    /// id, which is not a workspace conversation. The write correctly failed, but
+    /// the message was a bare `FOREIGN KEY constraint failed` that named neither
+    /// the table nor the missing row, and it repeated once per streamed event.
+    /// The error must name the actual cause.
+    #[test]
+    fn a_realtime_session_for_an_unknown_conversation_names_the_missing_conversation() {
+        let store = store_with_conversation();
+
+        let error = store
+            .insert_realtime_session(NewRealtimeSession {
+                id: "realtime-1",
+                // A bare UUID, exactly the shape the Voice Input Host boot session used.
+                conversation_id: "55d7ba26-ffad-4992-9db8-654738466a75",
+                user_id: "user-1",
+                provider: "openai",
+                model: "gpt-realtime",
+                voice: "ash",
+                predecessor_id: None,
+                surface: "console",
+                started_at: 1,
+            })
+            .expect_err("a realtime session must not attach to a missing conversation");
+
+        assert_eq!(
+            error, "unknown conversation '55d7ba26-ffad-4992-9db8-654738466a75'",
+            "the log must name the missing row, not just the broken rule"
+        );
+        assert!(
+            !error.contains("FOREIGN KEY"),
+            "a raw constraint message is what made this cost hours to diagnose"
+        );
+    }
+
+    /// A genuine workspace conversation still persists, so the diagnostic change
+    /// did not turn a working write into a rejection.
+    #[test]
+    fn a_realtime_session_for_a_real_conversation_still_persists() {
+        let store = store_with_conversation();
+
+        store
+            .insert_realtime_session(NewRealtimeSession {
+                id: "realtime-1",
+                conversation_id: "conversation-1",
+                user_id: "user-1",
+                provider: "openai",
+                model: "gpt-realtime",
+                voice: "ash",
+                predecessor_id: None,
+                surface: "console",
+                started_at: 1,
+            })
+            .expect("a real conversation must accept a realtime session");
+
+        let stored: i64 = store
+            .connection
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT COUNT(*) FROM realtime_sessions WHERE conversation_id='conversation-1'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(stored, 1);
+    }
+
+    #[test]
+    fn a_realtime_session_records_its_rollover_lineage() {
+        // Hours-long conversations roll over to a fresh provider session; without
+        // lineage, usage attribution and transcript continuity break at the seam.
+        let store = store_with_conversation();
+        // Use the real writers (T11 dependency on the T5.A table): the rollover
+        // manager opens rt-1, then rolls over to rt-2 linked back to rt-1.
+        let base = NewRealtimeSession {
+            id: "rt-1",
+            conversation_id: "conversation-1",
+            user_id: "user-1",
+            provider: "openai",
+            model: "gpt-realtime",
+            voice: "ash",
+            predecessor_id: None,
+            surface: "console",
+            started_at: 1,
+        };
+        store.insert_realtime_session(base.clone()).unwrap();
+        store.insert_realtime_session(base.clone()).unwrap(); // idempotent on id
+        store
+            .insert_realtime_session(NewRealtimeSession {
+                id: "rt-2",
+                predecessor_id: Some("rt-1"),
+                started_at: 2,
+                ..base
+            })
+            .unwrap();
+        store
+            .end_realtime_session("rt-1", "context_limit", 2)
+            .unwrap();
+        store
+            .end_realtime_session("rt-1", "transport_lost", 9)
+            .unwrap(); // no overwrite
+
+        let connection = store.connection.lock().unwrap();
+        let count: i64 = connection
+            .query_row("SELECT COUNT(*) FROM realtime_sessions", [], |row| {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 4);
-        let persisted: (String, String) = connection
+        assert_eq!(count, 2, "re-open of rt-1 must not duplicate");
+        let (ended, reason): (Option<i64>, Option<String>) = connection
             .query_row(
-                "SELECT r.name,t.repository_id FROM repositories r JOIN threads t ON t.repository_id=r.id",
+                "SELECT ended_at, end_reason FROM realtime_sessions WHERE id='rt-1'",
                 [],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .unwrap();
-        assert_eq!(persisted, ("exec".into(), "repository-1".into()));
+        assert_eq!(ended, Some(2));
+        assert_eq!(
+            reason.as_deref(),
+            Some("context_limit"),
+            "first close reason wins"
+        );
+        let predecessor: Option<String> = connection
+            .query_row(
+                "SELECT predecessor_id FROM realtime_sessions WHERE id='rt-2'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(predecessor.as_deref(), Some("rt-1"));
+
         let foreign_key_errors: i64 = connection
             .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
                 row.get(0)
             })
             .unwrap();
         assert_eq!(foreign_key_errors, 0);
+    }
+
+    #[test]
+    fn model_selection_is_data_driven_by_purpose_and_tier() {
+        // T6.D: adding or changing a model is a row, not a release. Built-in
+        // defaults exist from the first boot, keyed by purpose and tier only.
+        let store = Store::open_in_memory().unwrap();
+        store.upsert_user(&user()).unwrap();
+
+        let voice = store
+            .default_model_profile("user-1", "voice")
+            .unwrap()
+            .expect("a built-in voice default must exist");
+        assert_eq!(voice.provider, "openai");
+        assert_eq!(voice.tier, "fast");
+        assert!(
+            voice.params_json.contains("ash"),
+            "voice params carry the voice name"
+        );
+
+        let agent = store
+            .default_model_profile("user-1", "agent")
+            .unwrap()
+            .expect("a built-in agent default must exist");
+        assert_eq!(
+            agent.tier, "balanced",
+            "the agent default is the balanced tier"
+        );
+
+        // A model change is a row: changing the id requires no code change.
+        let connection = store.connection.lock().unwrap();
+        connection
+            .execute(
+                "UPDATE model_profiles SET model_id='claude-sonnet-5' \
+                 WHERE id='builtin:agent:balanced'",
+                [],
+            )
+            .unwrap();
+        let changed: String = connection
+            .query_row(
+                "SELECT model_id FROM model_profiles WHERE id='builtin:agent:balanced'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(changed, "claude-sonnet-5");
+
+        // The schema uses purpose and tier, never a third meaning of `role`.
+        let columns: Vec<String> = connection
+            .prepare("SELECT name FROM pragma_table_info('model_profiles')")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert!(columns.iter().any(|c| c == "purpose"));
+        assert!(columns.iter().any(|c| c == "tier"));
+        assert!(
+            !columns.iter().any(|c| c == "role"),
+            "the word role is not reused"
+        );
     }
 
     #[test]

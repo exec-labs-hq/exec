@@ -1,9 +1,9 @@
 /**
- * EngineClient — owns the execd child process (PLAN.md Phase 4).
+ * EngineClient - owns the execd child process (PLAN.md Phase 4).
  *
  * Spawns the Rust audio engine, performs the hello/ready handshake, and
  * exposes typed audio I/O to the rest of the core: echo-cancelled mic
- * frames come out, TTS utterances go in, `flush()` is barge-in. This is
+ * frames come out, model audio goes in, `flush()` is barge-in. This is
  * the only process boundary between the TS core and real audio hardware.
  * Data flow: `execd stdout → WireFrameDecoder → onFrame/onEvent/play
  * resolution` and `play()/config()/flush() → encode → execd stdin`.
@@ -11,7 +11,7 @@
  * Crash policy: after the first successful handshake, an unexpected exit
  * is surfaced via onError and the engine is respawned with capped backoff
  * (config is re-sent; in-flight plays reject). Failures before the first
- * ready — missing binary, bad version — are fatal: start() rejects and
+ * ready - missing binary, bad version - are fatal: start() rejects and
  * nothing retries, because retrying a misconfiguration cannot help.
  */
 
@@ -329,7 +329,7 @@ export class EngineClient {
     const done = new Promise<void>((resolve, reject) => {
       this.pendingPlays.set(id, { resolve, reject, timer: null });
     });
-    // A flush can reject `done` while we are still awaiting the next TTS
+    // A flush can reject `done` while we are still awaiting the next audio
     // chunk below; this no-op handler keeps that from being reported as an
     // unhandled rejection (the caller gets the real rejection from `done`).
     done.catch(() => undefined);
@@ -342,13 +342,13 @@ export class EngineClient {
         if (chunk.length > 0) await this.write(encodePlayChunk(id, chunk));
       }
     } catch (err) {
-      // The TTS stream itself failed. Close the utterance for the engine
+      // The upstream audio stream itself failed. Close the utterance for the engine
       // (it plays what it got) but fail the caller with the stream error.
       if (this.pendingPlays.delete(id)) {
         await this.write(encodeControl({ t: 'play_end', id })).catch(() => false);
         throw err instanceof Error ? err : new Error(String(err));
       }
-      // Already rejected by flush/crash — that rejection wins via `done`.
+      // Already rejected by flush/crash - that rejection wins via `done`.
     }
     if (this.pendingPlays.has(id)) {
       await this.write(encodeControl({ t: 'play_end', id }));

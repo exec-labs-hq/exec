@@ -5,7 +5,7 @@
 //! are not registrable through normal accelerator plugins, so the only reliable
 //! way to see right Option going down/up is a low-level event tap.
 //! How it fits: OS modifier-flag stream → this CGEventTap → the press/release
-//! closures main.rs hands us → `SidecarBridge`.
+//! closures main.rs hands us → `VoiceInputBridge`.
 //!
 //! Plain English: this file starts one background thread that quietly watches
 //! for right Option being pressed/released, right Option + right Command, and
@@ -36,44 +36,33 @@ mod imp {
     const RIGHT_COMMAND_KEYCODE: i64 = 54;
     const RIGHT_OPTION_KEYCODE: i64 = 61;
 
-    /// Start the voice-key watcher on its own thread. `on_keys(right_option,
-    /// right_command)` fires on every change to either voice modifier with their
-    /// current held-state — the onboarding wizard uses it to light each keycap as
-    /// it's physically pressed (one by one). It carries no gesture meaning.
-    pub fn spawn_fn_key_listener<PD, PU, HF, ES, KC>(
+    /// Start the voice-key watcher on its own thread.
+    pub fn spawn_fn_key_listener<PD, PU, HF, ES>(
         on_ptt_down: PD,
         on_ptt_up: PU,
         on_handsfree: HF,
         on_escape: ES,
-        on_keys: KC,
     ) where
         PD: Fn() + Send + 'static,
         PU: Fn() + Send + 'static,
         HF: Fn() + Send + 'static,
         ES: Fn() + Send + 'static,
-        KC: Fn(bool, bool) + Send + 'static,
     {
         std::thread::Builder::new()
             .name("exec-voice-key-tap".into())
-            .spawn(move || run_tap(on_ptt_down, on_ptt_up, on_handsfree, on_escape, on_keys))
+            .spawn(move || run_tap(on_ptt_down, on_ptt_up, on_handsfree, on_escape))
             .expect("spawn voice-key tap thread");
     }
 
     /// The thread body: build the tap, wire it to this thread's runloop, and
     /// pump the runloop forever. Returns early (thread ends) if macOS refuses
     /// the tap — almost always missing Accessibility permission.
-    fn run_tap<PD, PU, HF, ES, KC>(
-        on_ptt_down: PD,
-        on_ptt_up: PU,
-        on_handsfree: HF,
-        on_escape: ES,
-        on_keys: KC,
-    ) where
+    fn run_tap<PD, PU, HF, ES>(on_ptt_down: PD, on_ptt_up: PU, on_handsfree: HF, on_escape: ES)
+    where
         PD: Fn() + Send + 'static,
         PU: Fn() + Send + 'static,
         HF: Fn() + Send + 'static,
         ES: Fn() + Send + 'static,
-        KC: Fn(bool, bool) + Send + 'static,
     {
         // Debounce the physical modifiers into semantic voice gestures. The
         // callback runs on this runloop only, so `Cell` is enough.
@@ -122,8 +111,6 @@ mod imp {
                             handsfree_sent_this_chord.set(false);
                         }
                     }
-                    // Mirror the two keys' held-state to the UI (onboarding keycaps).
-                    on_keys(right_option_was_down.get(), right_command_was_down.get());
                 }
                 RIGHT_COMMAND_KEYCODE => {
                     if command_flag && !right_command_was_down.get() {
@@ -139,8 +126,6 @@ mod imp {
                             handsfree_sent_this_chord.set(false);
                         }
                     }
-                    // Mirror the two keys' held-state to the UI (onboarding keycaps).
-                    on_keys(right_option_was_down.get(), right_command_was_down.get());
                 }
                 _ => {}
             }
@@ -201,17 +186,15 @@ pub use imp::spawn_fn_key_listener;
 
 /// No-op on non-macOS: there is no raw right Option watcher yet.
 #[cfg(not(target_os = "macos"))]
-pub fn spawn_fn_key_listener<PD, PU, HF, ES, KC>(
+pub fn spawn_fn_key_listener<PD, PU, HF, ES>(
     _on_ptt_down: PD,
     _on_ptt_up: PU,
     _on_handsfree: HF,
     _on_escape: ES,
-    _on_keys: KC,
 ) where
     PD: Fn() + Send + 'static,
     PU: Fn() + Send + 'static,
     HF: Fn() + Send + 'static,
     ES: Fn() + Send + 'static,
-    KC: Fn(bool, bool) + Send + 'static,
 {
 }

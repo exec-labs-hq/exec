@@ -2,7 +2,7 @@
  * TS mirror of the Rust IPC event contract (src-tauri/src/ipc.rs, report §9).
  * Why: this is the protocol seam — if a name or payload drifts from the Rust
  * side, windows silently render nothing. Change both sides in one commit.
- * How it fits: core emits these events → ipc.ts wraps them in typed listeners
+ * How it fits: native hosts emit these events → ipc.ts wraps them in typed listeners
  * → the ui/shared/react hooks (useCoreEvent/useAppState/usePerms — the only
  * sanctioned subscribers) → each window's React components render. No logic
  * lives here, only shapes.
@@ -25,48 +25,22 @@ export type SessionState =
 /** Which summon gesture started the session: push-to-talk vs hands-free. */
 export type Mode = 'push_to_talk' | 'hands_free';
 
-/** Tool step lifecycle shown in the overlay's amber tool rows. */
-export type ToolStatus = 'running' | 'ok' | 'error';
-
-/** Blast radius of an approval-gated action; drives the HITL card styling. */
-export type Risk = 'low' | 'medium' | 'high';
-
 // --- event names (literal strings — must match the Rust `emit` calls) -------
 // Separator is ':' not '.': tauri v2 validates event names and aborts with
 // `IllegalEventName` on anything outside [a-zA-Z0-9-/:_] — dots are forbidden.
 
-/** Every event the core emits, as `as const` literals so keys stay checkable. */
+/** Every native event, as `as const` literals so keys stay checkable. */
 export const EVENTS = {
-  /** Native account state changed; contains profile/status only, never credentials. */
-  authChanged: 'auth:changed',
   /** FSM transition; the only event windows are *required* to handle. */
   stateChanged: 'state:changed',
+  /** Engine-boundary microphone privacy state, mirrored from the canonical snapshot. */
+  voiceMuted: 'voice:muted',
   /** Mic energy for the waveform, batched to 30 Hz so the webview never chokes. */
   audioLevel: 'audio:level',
-  /** Streaming STT hypothesis — may be rewritten by later partials. */
-  sttPartial: 'stt:partial',
-  /** Committed utterance text, once per turn. */
-  sttFinal: 'stt:final',
-  /** One LLM token; append to the caption stream. */
-  agentToken: 'agent:token',
-  /** Tool step started/finished; keyed by `id` so rows update in place. */
-  agentTool: 'agent:tool',
-  /** Human-in-the-loop gate — core is blocked until `approve(id, allow)`. */
-  agentApprovalNeeded: 'agent:approval_needed',
-  /** TTS audio started; overlay switches to speaking visuals. */
-  ttsPlaying: 'tts:playing',
-  /** Barge-in flush finished; safe to show the listening state again. */
-  ttsFlushed: 'tts:flushed',
   /** Something broke; the pill becomes the error dialog (S8). */
   error: 'error',
-  /** macOS permission snapshot changed; onboarding + console re-render ladders. */
+  /** macOS permission snapshot changed; the console re-renders its status. */
   permsChanged: 'perms:changed',
-  /** Voice modifier keys' held-state; emitted only while onboarding is visible
-   * so the wizard lights each keycap as it's physically pressed (one by one). */
-  voiceKeys: 'voicekeys:changed',
-  /** Wipe accumulated conversation views (empty payload). Fired when onboarding
-   * finishes so the console's event-mirror transcript drops the practice exchange. */
-  sessionReset: 'session:reset',
   /** Exec Console finished mounting a session — only now may the pill collapse.
    * Emitted exactly once per page lifetime; the Rust side latches it. */
   consoleReady: 'console:ready',
@@ -74,13 +48,11 @@ export const EVENTS = {
   consoleNavigate: 'console:navigate',
   /** Shell-driven UI hint (IDE redesign): the Exec Console gained/lost focus, so the
    * voice capsule should dock into the IDE / undock back to the floating pill.
-   * Emitted by the Tauri shell (main.rs), NOT the core sidecar. */
+   * Emitted by the Tauri shell (main.rs), not a child process. */
   dockChanged: 'dock:changed',
   /** RESERVED — chat tabs drive live session lifecycle directly; durable
    * conversation-list hydration uses the SQLite store. Do not subscribe. */
   sessionListUpdated: 'session:list_updated',
-  /** Background task progress; toast window renders these. */
-  taskUpdated: 'task:updated',
   /** Memory console search results returned from execm (feature spec T14). */
   memoryResult: 'memory:result',
   /** Full memory node lookup/create/update/pin result. */
@@ -97,6 +69,12 @@ export const EVENTS = {
   operationProgress: 'operation:progress',
   /** Managed desktop operation reached its exactly-once terminal state. */
   operationTerminal: 'operation:terminal',
+  /** Native service needs a fresh short-lived Clerk bearer token. */
+  authRefreshRequired: 'auth:refresh-required',
+  /** System-browser OAuth returned to the validated native callback. */
+  authOAuthCallback: 'auth:oauth-callback',
+  /** The native Clerk session signed in or out; other windows must re-sync. */
+  authSessionChanged: 'auth:session-changed',
 } as const;
 
 // --- payload shapes ----------------------------------------------------------
@@ -109,6 +87,9 @@ export interface StateChangedPayload {
   session_id: string | null;
 }
 
+export interface VoiceMutedPayload { muted: boolean; }
+export interface VoiceTranscriptPayload { messageId: string; text: string; createdAt: number; }
+
 /** 30 Hz mic energy: one overall level + up to 16 bands for the waveform bars. */
 export interface AudioLevelPayload {
   rms: number;
@@ -116,43 +97,6 @@ export interface AudioLevelPayload {
    * 16 samples ships fewer bands, so consumers must pad — the shared
    * waveform pads missing bands with `rms`. Never index a fixed peaks[15]. */
   peaks: number[];
-}
-
-/** Streaming or final transcript text. */
-export interface TranscriptPayload {
-  text: string;
-}
-
-/** One LLM output token. */
-export interface AgentTokenPayload {
-  /** Owning conversation — never empty. Consumers MUST drop tokens whose id
-   * isn't the session they render: a backgrounded turn (Flow D) keeps
-   * streaming after a new foreground session takes the board, and an
-   * unfiltered append would interleave two conversations in one caption. */
-  session_id: string;
-  text: string;
-}
-
-/** A tool step; the same `id` is re-emitted as status moves running→ok/error. */
-export interface AgentToolPayload {
-  /** Owning conversation — never empty; same filtering contract as
-   * `AgentTokenPayload.session_id` (Flow D: drop rows from other sessions). */
-  session_id: string;
-  id: string;
-  name: string;
-  /** Human sentence for the row, e.g. "Reading ~/notes/todo.md". */
-  summary: string;
-  /** Truncated terminal result body, present on settled tool events. */
-  result?: string;
-  status: ToolStatus;
-  elapsed_ms: number;
-}
-
-/** An action awaiting explicit user consent; answer with `approve(id, allow)`. */
-export interface ApprovalNeededPayload {
-  id: string;
-  description: string;
-  risk: Risk;
 }
 
 /** Error surfaced to the user. `transient` errors auto-dismiss; others block. */
@@ -173,15 +117,7 @@ export interface PermsChangedPayload {
   screen: boolean | null;
 }
 
-/** Live held-state of the two voice modifier keys (mirrors Rust `VoiceKeys`).
- * Onboarding-only: lights each keycap as it's physically pressed, one by one. */
-export interface VoiceKeysPayload {
-  right_option: boolean;
-  right_command: boolean;
-}
-
-/** Route the console should show: 'live', a static PAGES key ('skills' | 'voice'
- * | 'perms' | 'settings' | 'profile'), or 'session:<id>'. */
+/** Route the console should show: 'live', a static page key, or 'session:<id>'. */
 export interface ConsoleNavigatePayload {
   page: string;
 }
@@ -192,22 +128,6 @@ export interface ConsoleNavigatePayload {
  * returns as the global voice entry point). UI-only hint from the shell. */
 export interface DockChangedPayload {
   docked: boolean;
-}
-
-/** Progress of a backgrounded task, rendered as a toast. */
-export interface TaskUpdatedPayload {
-  session_id: string;
-  task_id?: string | null;
-  status: string;
-  phase?: string | null;
-  summary: string;
-  detail?: string | null;
-  worker_role?: string | null;
-  model_provider?: string | null;
-  model?: string | null;
-  tool_policy?: string | null;
-  merge_state?: string | null;
-  memory_used_notes?: number | null;
 }
 
 /** One compact memory hit from the Exec Console search (mirrors
@@ -295,35 +215,18 @@ export interface PublicUser {
   given_name: string;
   family_name: string;
   avatar_url: string;
-  locale: string;
 }
-export interface AuthView {
-  phase: 'loading' | 'signed_out' | 'signing_in' | 'signed_in' | 'error';
-  reason: string;
-  user: PublicUser | null;
-  message: string | null;
-}
-
 export interface EventPayloadMap {
-  'auth:changed': AuthView;
   'state:changed': StateChangedPayload;
+  'voice:muted': VoiceMutedPayload;
+  'voice:transcript': VoiceTranscriptPayload;
   'audio:level': AudioLevelPayload;
-  'stt:partial': TranscriptPayload;
-  'stt:final': TranscriptPayload;
-  'agent:token': AgentTokenPayload;
-  'agent:tool': AgentToolPayload;
-  'agent:approval_needed': ApprovalNeededPayload;
-  'tts:playing': EmptyPayload;
-  'tts:flushed': EmptyPayload;
   error: ErrorPayload;
   'perms:changed': PermsChangedPayload;
-  'voicekeys:changed': VoiceKeysPayload;
-  'session:reset': EmptyPayload;
   'console:ready': EmptyPayload;
   'console:navigate': ConsoleNavigatePayload;
   'dock:changed': DockChangedPayload;
   'session:list_updated': EmptyPayload;
-  'task:updated': TaskUpdatedPayload;
   'memory:result': MemoryResultPayload;
   'memory:item': MemoryItemPayload;
   'memory:list': MemoryListPayload;
@@ -332,4 +235,7 @@ export interface EventPayloadMap {
   'service:health': ServiceHealthPayload;
   'operation:progress': import('./operations.js').OperationSnapshot;
   'operation:terminal': import('./operations.js').OperationSnapshot;
+  'auth:refresh-required': EmptyPayload;
+  'auth:oauth-callback': string;
+  'auth:session-changed': EmptyPayload;
 }

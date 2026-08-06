@@ -123,7 +123,7 @@ export function ExecPromptBox({
     return (
       <form
         onSubmit={(event) => void submit(event)}
-        className="relative flex min-h-[116px] w-full min-w-0 flex-col rounded-[24px] border border-border-strong bg-card/90 px-5 py-4 shadow-inset-hairline backdrop-blur-xl transition-[border-color,box-shadow] duration-(--duration-medium) focus-within:border-border-strong"
+        className="relative flex min-h-[116px] w-full min-w-0 flex-col rounded-pill border border-border-strong bg-card/90 px-5 py-4 shadow-inset-hairline backdrop-blur-xl transition-[border-color,box-shadow] duration-(--duration-medium) focus-within:border-border-strong"
       >
         <textarea
           ref={inputRef}
@@ -286,9 +286,9 @@ export function ExecPromptBox({
     <form
       onSubmit={(event) => void submit(event)}
       className={
-        'flex w-full min-w-0 items-end gap-2 overflow-hidden border border-border-strong bg-card/90 shadow-inset-hairline backdrop-blur-xl ' +
+        'flex w-full min-w-0 items-end gap-2 overflow-hidden border border-border-strong bg-card/90 backdrop-blur-xl ' +
         'transition-[border-color,box-shadow] duration-(--duration-medium) focus-within:border-border-strong ' +
-        (compact ? 'rounded-card px-2.5 py-1.5' : 'rounded-t-2xl border-b-0 px-3 py-2.5 shadow-[0_-18px_46px_-28px_rgba(0,0,0,0.9)]')
+        (compact ? 'rounded-card px-2.5 py-1.5 shadow-inset-hairline' : 'rounded-t-2xl border-b-0 px-3 py-2.5 shadow-floating')
       }
     >
       <button

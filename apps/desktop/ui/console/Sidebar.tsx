@@ -10,6 +10,7 @@
  * renders them and calls back. It holds no state of its own.
  */
 import { Icon } from '@astryxdesign/core/Icon';
+import { UserButton } from '@clerk/react';
 import { useRef, useState } from 'react';
 import {
   ArchiveGlyph,
@@ -405,22 +406,7 @@ export function Sidebar({
 
           <div className="-mx-3 flex flex-col gap-1.5 border-t border-border px-3 pt-2">
             <div className="flex items-center gap-1">
-              <button
-                className={
-                  'flex min-w-0 flex-1 items-center gap-2.5 rounded-sm px-1.5 py-1 text-left ' +
-                  'transition-colors duration-(--duration-fast) hover:bg-muted'
-                }
-                aria-label="Profile"
-                onClick={() => onNavigate('profile')}
-              >
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-profile-avatar text-[11px] font-semibold text-white">
-                  A
-                </span>
-                <span className="truncate text-[13px] font-medium text-foreground">A Maajith</span>
-                <span className="ml-auto flex shrink-0 items-center text-muted-foreground">
-                  <Icon icon={ChevronDownGlyph} size="sm" color="inherit" />
-                </span>
-              </button>
+              <AccountButton />
             </div>
           </div>
         </div>
@@ -554,22 +540,7 @@ export function Sidebar({
       {/* Footer account row with help + settings. */}
       <div className="-mx-3 flex flex-col gap-1.5 border-t border-border px-3 pt-2">
         <div className="flex items-center gap-1">
-          <button
-            className={
-              'flex min-w-0 flex-1 items-center gap-2.5 rounded-sm px-1.5 py-1 text-left ' +
-              'transition-colors duration-(--duration-fast) hover:bg-muted'
-            }
-            aria-label="Profile"
-            onClick={() => onNavigate('profile')}
-          >
-            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-profile-avatar text-[11px] font-semibold text-white">
-              A
-            </span>
-            <span className="truncate text-[13px] font-medium text-foreground">A Maajith</span>
-            <span className="ml-auto flex shrink-0 items-center text-muted-foreground">
-              <Icon icon={ChevronDownGlyph} size="sm" color="inherit" />
-            </span>
-          </button>
+          <AccountButton />
         </div>
       </div>
       </div>
@@ -591,5 +562,28 @@ export function Sidebar({
         className="absolute right-0 top-0 z-20 h-full w-1.5 cursor-col-resize outline-none after:absolute after:content-[''] after:inset-y-0 after:left-1/2 after:w-[3px] after:-translate-x-1/2 after:bg-transparent after:transition-colors hover:after:bg-text-primary/30 focus-visible:after:bg-text-primary/40"
       />
     </aside>
+  );
+}
+
+function AccountButton(): React.JSX.Element {
+  return (
+    <UserButton
+      showName
+      userProfileMode="modal"
+      appearance={{
+        elements: {
+          rootBox: '!w-full min-w-0',
+          userButtonTrigger: '!w-full rounded-sm px-1.5 py-1 transition-colors hover:bg-muted focus:shadow-none',
+          userButtonBox: '!flex !w-full flex-row items-center justify-between gap-2.5',
+          userButtonAvatarBox: '!ml-auto !h-5 !w-5 shrink-0',
+          userButtonOuterIdentifier: 'order-first min-w-0 flex-1 truncate text-left text-[13px] font-medium text-foreground',
+          userButtonPopoverCard: '!w-64 rounded-card border border-border bg-card shadow-panel',
+          userPreview: 'gap-3 px-3 py-3',
+          userPreviewAvatarBox: '!h-10 !w-10',
+          userButtonPopoverActionButton: 'min-h-0 px-3 py-2.5 text-[13px]',
+          userButtonPopoverFooter: 'px-3 py-2',
+        },
+      }}
+    />
   );
 }

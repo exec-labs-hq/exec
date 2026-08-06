@@ -1,100 +1,187 @@
+/**
+ * Generate every schema-first wire contract from its TypeScript source.
+ *
+ * One TS file per contract is the single source of truth. This script derives the
+ * JSON Schema, the generated TS types, and the version constant Rust includes;
+ * `apps/desktop/src-tauri/build.rs` then derives the Rust structs from the same
+ * schema through typify. Neither side hand-writes a message type, so the seam
+ * cannot drift, and `--check` fails the build when a generated artifact is stale.
+ *
+ * Contracts:
+ *   voice-input   microphone and transcription seam
+ *   harness-host  Harness Host seam (planning/features/2026-07-30-harness-host.md)
+ */
+
 import { createHash } from 'node:crypto';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createGenerator } from 'ts-json-schema-generator';
 import { compile } from 'json-schema-to-typescript';
 
 const core = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const source = join(core, 'src/sidecar/protocol.ts');
-const schemaPath = join(core, 'src/sidecar/protocol.schema.json');
-const generatedTsPath = join(core, 'src/sidecar/protocol.generated.ts');
-const rustVersionPath = resolve(core, '../../apps/desktop/src-tauri/src/sidecar/protocol_version.generated.rs');
+
+/**
+ * TypeScript has one `number` type, but the wire distinguishes counters and
+ * timestamps from measured ratios. Marking integers keeps serde from re-encoding
+ * `4` as `4.0` and keeps Rust fields integral.
+ */
+const contracts = [
+  {
+    name: 'voice-input',
+    rootType: 'VoiceInputProtocolSchema',
+    source: 'src/voice-input/protocol.ts',
+    schemaPath: 'src/voice-input/protocol.schema.json',
+    generatedTsPath: 'src/voice-input/protocol.generated.ts',
+    rustVersionPath: '../../apps/desktop/src-tauri/src/voice_input/protocol_version.generated.rs',
+    versionConstant: 'VOICE_INPUT_PROTOCOL_VERSION',
+    isFractional: (definitionName, propertyName) =>
+      propertyName === 'confidence' ||
+      propertyName === 'divergence' ||
+      (definitionName === 'LevelMessage' && propertyName === 'v'),
+  },
+  {
+    name: 'harness-host',
+    rootType: 'HarnessProtocolSchema',
+    source: 'src/harness-host/protocol.ts',
+    schemaPath: 'src/harness-host/protocol.schema.json',
+    generatedTsPath: 'src/harness-host/protocol.generated.ts',
+    rustVersionPath:
+      '../../apps/desktop/src-tauri/src/harness_host/protocol_version.generated.rs',
+    versionConstant: 'HARNESS_PROTOCOL_VERSION',
+    // Every number on this seam is a counter, a token count, or a timestamp.
+    isFractional: () => false,
+  },
+];
 
 function canonical(value) {
   if (Array.isArray(value)) return value.map(canonical);
   if (typeof value === 'string') {
-    return value.replace('#/definitions/Record%3Cstring%2Cunknown%3E', '#/definitions/StringUnknownRecord');
+    return value.replace(
+      '#/definitions/Record%3Cstring%2Cunknown%3E',
+      '#/definitions/StringUnknownRecord',
+    );
   }
   if (!value || typeof value !== 'object') return value;
   return Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonical(value[key])]));
 }
 
-const generator = createGenerator({
-  path: source,
-  tsconfig: join(core, 'tsconfig.json'),
-  type: 'ProtocolSchema',
-  expose: 'all',
-  jsDoc: 'extended',
-  additionalProperties: false,
-  discriminatorType: 'open-api',
-  skipTypeCheck: false,
-});
-const emitted = generator.createSchema('ProtocolSchema');
-// json-schema-to-typescript cannot resolve a root `$ref` whose union members
-// point through nested property paths. Flatten only the root wrapper; named
-// definitions remain untouched and continue to drive both generators.
-const definitions = { ...emitted.definitions };
-// TypeScript has one `number` type. Wire counters/timestamps are integers; only
-// measured ratios and the hot mic level are fractional. Preserve that intent
-// for Rust so serde re-encodes `4`, not `4.0`, and uses integer fields.
-function refineNumbers(value, definitionName = '', propertyName = '') {
+function refineNumbers(definitions, isFractional, value, definitionName = '', propertyName = '') {
   if (!value || typeof value !== 'object') return;
-  if (value.type === 'number') {
-    const fractional = propertyName === 'confidence' || propertyName === 'divergence' ||
-      (definitionName === 'LevelMsg' && propertyName === 'v');
-    if (!fractional) value.type = 'integer';
+  if (value.type === 'number' && !isFractional(definitionName, propertyName)) {
+    value.type = 'integer';
   }
   for (const [key, child] of Object.entries(value)) {
     const nextDefinition = value === definitions ? key : definitionName;
-    const nextProperty = key === 'properties' ? propertyName :
-      (value === definitions[definitionName]?.properties ? key : propertyName);
-    refineNumbers(child, nextDefinition, nextProperty);
+    const nextProperty =
+      key === 'properties'
+        ? propertyName
+        : value === definitions[definitionName]?.properties
+          ? key
+          : propertyName;
+    refineNumbers(definitions, isFractional, child, nextDefinition, nextProperty);
   }
 }
-refineNumbers(definitions);
-// Typify correctly follows ordinary definition names but not the URL-encoded
-// generic name emitted for Record<string, unknown>.
-definitions.StringUnknownRecord = definitions['Record<string,unknown>'];
-delete definitions['Record<string,unknown>'];
-const schemaWithoutVersion = canonical({
-  ...definitions.ProtocolSchema,
-  $schema: emitted.$schema,
-  definitions,
-});
-const canonicalContract = JSON.stringify(schemaWithoutVersion);
-const hash = createHash('sha256').update(canonicalContract).digest('hex');
-const version = Number.parseInt(hash.slice(0, 8), 16);
-const schema = canonical({
-  ...schemaWithoutVersion,
-  'x-protocol-hash': hash,
-  'x-protocol-version': version,
-});
-const schemaOutput = `${JSON.stringify(schema, null, 2)}\n`;
 
-const generatedTypes = await compile(schema, 'ProtocolSchema', {
-  bannerComment: `/** GENERATED by scripts/gen-protocol.mjs. Do not edit. Schema SHA-256: ${hash} */`,
-  format: false,
-  style: { singleQuote: true },
-});
-const generatedTsOutput = `${generatedTypes.trim()}\n\nexport const PROTOCOL_VERSION = ${version} as const;\n`;
-const rustVersionOutput =
-  `// GENERATED by packages/core/scripts/gen-protocol.mjs. Do not edit.\n` +
-  `// Schema SHA-256: ${hash}\n` +
-  `pub const PROTOCOL_VERSION: u32 = ${version};\n`;
-const artifacts = [
-  [schemaPath, schemaOutput],
-  [generatedTsPath, generatedTsOutput],
-  [rustVersionPath, rustVersionOutput],
-];
-if (process.argv.includes('--check')) {
-  const stale = [];
-  for (const [path, expected] of artifacts) {
-    const actual = await readFile(path, 'utf8').catch(() => '');
-    if (actual !== expected) stale.push(path);
-  }
-  if (stale.length) throw new Error(`stale protocol artifacts:\n${stale.join('\n')}`);
-} else {
-  await Promise.all(artifacts.map(([path, contents]) => writeFile(path, contents)));
+/**
+ * A contract source re-exports its version constant from the generated file, so
+ * on a clean checkout the generator would fail type-checking a module that does
+ * not exist yet. Writing a placeholder first makes the pipeline reproducible from
+ * an empty tree; the real value overwrites it moments later.
+ */
+async function ensureGeneratedPlaceholder(contract) {
+  const path = join(core, contract.generatedTsPath);
+  const existing = await readFile(path, 'utf8').catch(() => null);
+  if (existing !== null) return;
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(
+    path,
+    `/** PLACEHOLDER written by scripts/gen-protocol.mjs. Regenerating overwrites it. */\n` +
+      `export const ${contract.versionConstant} = 0 as const;\n`,
+  );
 }
-console.log(`protocol v${version} (${hash.slice(0, 12)})${process.argv.includes('--check') ? ' current' : ''}`);
+
+async function buildContract(contract) {
+  await ensureGeneratedPlaceholder(contract);
+  const generator = createGenerator({
+    path: join(core, contract.source),
+    tsconfig: join(core, 'tsconfig.json'),
+    type: contract.rootType,
+    expose: 'all',
+    jsDoc: 'extended',
+    additionalProperties: false,
+    discriminatorType: 'open-api',
+    skipTypeCheck: false,
+  });
+  const emitted = generator.createSchema(contract.rootType);
+  // json-schema-to-typescript cannot resolve a root `$ref` whose union members
+  // point through nested property paths. Flatten only the root wrapper; named
+  // definitions remain untouched and continue to drive both generators.
+  const definitions = { ...emitted.definitions };
+  refineNumbers(definitions, contract.isFractional, definitions);
+  // Typify follows ordinary definition names but not the URL-encoded generic name
+  // emitted for Record<string, unknown>.
+  if (definitions['Record<string,unknown>']) {
+    definitions.StringUnknownRecord = definitions['Record<string,unknown>'];
+    delete definitions['Record<string,unknown>'];
+  }
+  const schemaWithoutVersion = canonical({
+    ...definitions[contract.rootType],
+    $schema: emitted.$schema,
+    definitions,
+  });
+  const hash = createHash('sha256').update(JSON.stringify(schemaWithoutVersion)).digest('hex');
+  const version = Number.parseInt(hash.slice(0, 8), 16);
+  const schema = canonical({
+    ...schemaWithoutVersion,
+    'x-protocol-hash': hash,
+    'x-protocol-version': version,
+  });
+
+  const generatedTypes = await compile(schema, contract.rootType, {
+    bannerComment: `/** GENERATED by scripts/gen-protocol.mjs. Do not edit. Schema SHA-256: ${hash} */`,
+    format: false,
+    style: { singleQuote: true },
+  });
+
+  return {
+    hash,
+    version,
+    artifacts: [
+      [join(core, contract.schemaPath), `${JSON.stringify(schema, null, 2)}\n`],
+      [
+        join(core, contract.generatedTsPath),
+        `${generatedTypes.trim()}\n\nexport const ${contract.versionConstant} = ${version} as const;\n`,
+      ],
+      [
+        resolve(core, contract.rustVersionPath),
+        `// GENERATED by packages/core/scripts/gen-protocol.mjs. Do not edit.\n` +
+          `// Schema SHA-256: ${hash}\n` +
+          `pub const ${contract.versionConstant}: u32 = ${version};\n`,
+      ],
+    ],
+  };
+}
+
+const checking = process.argv.includes('--check');
+const stale = [];
+const summaries = [];
+
+for (const contract of contracts) {
+  const { hash, version, artifacts } = await buildContract(contract);
+  summaries.push(`${contract.name} v${version} (${hash.slice(0, 12)})`);
+  for (const [path, expected] of artifacts) {
+    if (checking) {
+      const actual = await readFile(path, 'utf8').catch(() => '');
+      if (actual !== expected) stale.push(path);
+    } else {
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, expected);
+    }
+  }
+}
+
+if (stale.length > 0) {
+  throw new Error(`stale protocol artifacts:\n${stale.join('\n')}`);
+}
+console.log(`protocol ${summaries.join(', ')}${checking ? ' current' : ''}`);

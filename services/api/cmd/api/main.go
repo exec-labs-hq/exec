@@ -10,13 +10,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/exec/api/internal/auth"
+	"github.com/clerk/clerk-sdk-go/v2"
 	"github.com/exec/api/internal/config"
 	"github.com/exec/api/internal/db"
 	apihttp "github.com/exec/api/internal/http"
 	"github.com/exec/api/internal/http/handlers"
-	"github.com/exec/api/internal/inference"
-	inferrec "github.com/exec/api/internal/inference/recorder"
+	authmw "github.com/exec/api/internal/http/middleware"
+	"github.com/exec/api/internal/realtime"
 	"github.com/exec/api/internal/usage"
 	"github.com/exec/api/internal/users"
 )
@@ -49,50 +49,24 @@ func main() {
 		ResponseHeaderTimeout: 10 * time.Second, ExpectContinueTimeout: time.Second,
 		ForceAttemptHTTP2: true,
 	}
-	bifrost, err := inference.NewClient(cfg.Inference.BifrostBaseURL, &http.Client{Transport: transport})
-	if err != nil {
-		logger.Error("Bifrost client initialization failed", "error", err)
-		os.Exit(1)
-	}
-	pricing, err := inference.LoadPricingCatalog(cfg.Inference.PricingFile)
-	if err != nil {
-		logger.Error("direct pricing initialization failed", "error", err)
-		os.Exit(1)
-	}
-
 	var httpDeps apihttp.Dependencies
-	var usageRecorder *inferrec.Recorder
 	if cfg.AuthConfigured() {
-		oidcCtx, cancelOIDC := context.WithTimeout(ctx, 10*time.Second)
-		google, err := auth.NewGoogleClient(oidcCtx, cfg.Auth.GoogleClientID, cfg.Auth.GoogleClientSecret, cfg.Auth.GoogleRedirectURL)
-		cancelOIDC()
-		if err != nil {
-			logger.Error("google oidc initialization failed", "error", err)
-			os.Exit(1)
-		}
-		authRepo := auth.NewRepository(dbHandles.Pool)
+		clerk.SetKey(cfg.Auth.ClerkSecretKey)
 		userRepo := users.NewRepository(dbHandles.Pool)
-		login := auth.NewLoginService(authRepo, userRepo, google)
-		cookies := auth.NewFlowCookies(cfg.Auth.CookieHashKey, cfg.Auth.CookieBlockKey, cfg.Env != "development")
-		tokens := auth.NewAccessTokens(cfg.Auth.JWTSecret, cfg.Auth.AccessTTL)
-		sessions := auth.NewSessionService(authRepo, userRepo, tokens, cfg.Auth.RefreshTTL, cfg.Auth.AbsoluteTTL)
-		httpDeps.Auth = &handlers.Auth{Login: login, Cookies: cookies, AppCallback: cfg.Auth.AppCallbackURL}
-		httpDeps.Sessions = &handlers.Sessions{Service: sessions}
-		httpDeps.Me = &handlers.Me{Users: userRepo}
-		httpDeps.Tokens = tokens
-		usageRecorder = inferrec.New(dbHandles.Pool, bifrost, logger, 1024, 2)
-		httpDeps.Completions = &handlers.Completions{Client: bifrost, Recorder: usageRecorder}
-		httpDeps.STT = &handlers.STT{
-			Bifrost:  bifrost,
-			Deepgram: inference.NewDeepgram(inference.DeepgramConfig{APIKey: cfg.Inference.DeepgramAPIKey, Model: cfg.Inference.DeepgramModel, Language: cfg.Inference.DeepgramLanguage, EndpointingMS: cfg.Inference.DeepgramEndpointingMS, MIPOptOut: cfg.Inference.DeepgramMIPOptOut}),
-			Recorder: usageRecorder, Pricing: pricing, DefaultModel: cfg.Inference.DeepgramModel,
-		}
-		httpDeps.TTS = &handlers.TTS{
-			Bifrost:  bifrost,
-			Cartesia: inference.NewCartesia(inference.CartesiaConfig{APIKey: cfg.Inference.CartesiaAPIKey, Model: cfg.Inference.CartesiaModelID, Voice: cfg.Inference.CartesiaVoiceID, Version: cfg.Inference.CartesiaAPIVersion, HTTP: &http.Client{Transport: transport}}),
-			Recorder: usageRecorder, Pricing: pricing, DefaultCartesiaModel: cfg.Inference.CartesiaModelID,
+		httpDeps.Authenticate = authmw.RequireClerkFor(cfg.Auth.ClerkAuthorizedParties, userRepo)
+		if cfg.Auth.ClerkWebhookSigningSecret != "" {
+			httpDeps.Webhook = &handlers.ClerkWebhook{Users: userRepo, SigningSecret: cfg.Auth.ClerkWebhookSigningSecret}
 		}
 		httpDeps.Usage = &handlers.Usage{Repository: usage.NewRepository(dbHandles.Pool)}
+		if cfg.Inference.OpenAIAPIKey != "" {
+			httpDeps.Realtime = &handlers.Realtime{Minter: &realtime.Minter{
+				APIKey: cfg.Inference.OpenAIAPIKey, Model: cfg.Inference.RealtimeModel,
+				Voice:         cfg.Inference.RealtimeVoice,
+				AllowedModels: cfg.Inference.RealtimeAllowedModels,
+				AllowedVoices: cfg.Inference.RealtimeAllowedVoices,
+				HTTP:          &http.Client{Transport: transport},
+			}}
+		}
 	}
 
 	server := &http.Server{
@@ -128,12 +102,6 @@ func main() {
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		logger.Error("http shutdown failed", "error", err)
 		os.Exit(1)
-	}
-	if usageRecorder != nil {
-		if err := usageRecorder.Close(shutdownCtx); err != nil {
-			logger.Error("usage recorder shutdown failed", "error", err)
-			os.Exit(1)
-		}
 	}
 	logger.Info("exec api stopped")
 }

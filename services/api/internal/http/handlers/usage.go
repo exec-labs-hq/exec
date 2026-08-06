@@ -1,7 +1,11 @@
 package handlers
 
 import (
+	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -12,8 +16,77 @@ import (
 
 type Usage struct{ Repository *usage.Repository }
 
+const maxUsageEvents = 100
+
+type usageEventsRequest struct {
+	Events []usage.RealtimeEvent `json:"events"`
+}
+
+func (h *Usage) Record(w http.ResponseWriter, r *http.Request) {
+	userID, ok := authmw.ClerkUserID(r)
+	if !ok {
+		writeError(w, r, http.StatusUnauthorized, "unauthorized", "Authentication is required.")
+		return
+	}
+	var request usageEventsRequest
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&request); err != nil {
+		writeError(w, r, http.StatusBadRequest, "invalid_request", "Usage data is invalid.")
+		return
+	}
+	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		writeError(w, r, http.StatusBadRequest, "invalid_request", "Usage data is invalid.")
+		return
+	}
+	if len(request.Events) == 0 || len(request.Events) > maxUsageEvents {
+		writeError(w, r, http.StatusBadRequest, "invalid_request", "Usage data is invalid.")
+		return
+	}
+	for _, event := range request.Events {
+		if !validRealtimeUsageEvent(event) {
+			writeError(w, r, http.StatusBadRequest, "invalid_request", "Usage data is invalid.")
+			return
+		}
+	}
+	if err := h.Repository.RecordRealtime(r.Context(), userID, request.Events); err != nil {
+		writeError(w, r, http.StatusServiceUnavailable, "usage_unavailable", "Usage could not be saved right now.")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func validRealtimeUsageEvent(event usage.RealtimeEvent) bool {
+	return len(strings.TrimSpace(event.RequestID)) >= 1 && len(event.RequestID) <= 255 &&
+		len(strings.TrimSpace(event.Provider)) >= 1 && len(event.Provider) <= 100 &&
+		len(event.ModelRequested) <= 255 && len(event.ModelResolved) <= 255 &&
+		event.InputTokens >= 0 && event.OutputTokens >= 0 && event.CachedReadTokens >= 0 &&
+		event.AudioInputTokens >= 0 && event.AudioOutputTokens >= 0 && event.TotalTokens >= 0 &&
+		event.AudioInputMS >= 0 && event.AudioOutputMS >= 0 && event.CreatedAt > 0 &&
+		validNonnegativeDecimal(event.TotalCostUSD)
+}
+
+func validNonnegativeDecimal(value string) bool {
+	if value == "" || strings.HasPrefix(value, "-") || len(value) > 32 {
+		return false
+	}
+	seenDigit := false
+	seenDot := false
+	for _, character := range value {
+		switch {
+		case character >= '0' && character <= '9':
+			seenDigit = true
+		case character == '.' && !seenDot:
+			seenDot = true
+		default:
+			return false
+		}
+	}
+	return seenDigit
+}
+
 func (h *Usage) Get(w http.ResponseWriter, r *http.Request) {
-	p, ok := authmw.Principal(r)
+	userID, ok := authmw.ClerkUserID(r)
 	if !ok {
 		writeError(w, r, 401, "unauthorized", "Authentication is required.")
 		return
@@ -44,7 +117,7 @@ func (h *Usage) Get(w http.ResponseWriter, r *http.Request) {
 		}
 		threadID = &parsed
 	}
-	summary, err := h.Repository.Summary(r.Context(), p.UserID, from, to, r.URL.Query().Get("group_by"), threadID)
+	summary, err := h.Repository.Summary(r.Context(), userID, from, to, r.URL.Query().Get("group_by"), threadID)
 	if err != nil {
 		writeError(w, r, 400, "invalid_request", "Usage query is invalid.")
 		return

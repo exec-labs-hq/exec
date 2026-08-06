@@ -1,7 +1,7 @@
 # Exec Desktop Design System
 
 `index.css` is the single source of truth for every Exec-owned desktop visual
-value. Exec Console, overlay, toast, and onboarding all import it directly and render
+value. Exec Console, overlay, and sign-in all import it directly and render
 inside the shared value-free `ui/shared/AppTheme.tsx` Astryx adapter.
 
 ## Architecture
@@ -134,7 +134,7 @@ visual literals.
 
 Some colors are content, not application chrome:
 
-- onboarding illustration/SVG artwork
+- product illustration/SVG artwork
 - syntax and file-type colors
 - user/project/sample-data colors
 - aura/mask artwork
@@ -161,7 +161,7 @@ npm --prefix apps/desktop run typecheck
 npm --prefix apps/desktop run build
 ```
 
-7. Visually verify Exec Console, overlay, toast, onboarding, focus, and reduced motion
+7. Visually verify Exec Console, overlay, sign-in, focus, and reduced motion
    when changing a shared primitive.
 
 ## Enforcement

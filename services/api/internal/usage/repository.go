@@ -7,8 +7,26 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+type RealtimeEvent struct {
+	RequestID         string `json:"requestId"`
+	Provider          string `json:"provider"`
+	ModelRequested    string `json:"modelRequested"`
+	ModelResolved     string `json:"modelResolved"`
+	InputTokens       int64  `json:"inputTokens"`
+	OutputTokens      int64  `json:"outputTokens"`
+	CachedReadTokens  int64  `json:"cachedReadTokens"`
+	AudioInputTokens  int64  `json:"audioInputTokens"`
+	AudioOutputTokens int64  `json:"audioOutputTokens"`
+	TotalTokens       int64  `json:"totalTokens"`
+	AudioInputMS      int64  `json:"audioInputMs"`
+	AudioOutputMS     int64  `json:"audioOutputMs"`
+	TotalCostUSD      string `json:"totalCostUsd"`
+	CreatedAt         int64  `json:"createdAt"`
+}
 
 type Totals struct {
 	Requests            int64  `json:"requests"`
@@ -39,7 +57,35 @@ type Repository struct{ pool *pgxpool.Pool }
 
 func NewRepository(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
 
-func (r *Repository) Summary(ctx context.Context, userID uuid.UUID, from, to time.Time, groupBy string, threadID *uuid.UUID) (Summary, error) {
+// RecordRealtime inserts a bounded outbox batch transactionally and is
+// idempotent on provider request ID, so retrying after a lost response cannot
+// double-count usage.
+func (r *Repository) RecordRealtime(ctx context.Context, userID string, events []RealtimeEvent) error {
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	for _, event := range events {
+		createdAt := time.UnixMilli(event.CreatedAt).UTC()
+		_, err = tx.Exec(ctx, `INSERT INTO inference_requests(
+			id,request_id,user_id,capability,path,provider,model_requested,model_resolved,status,
+			cost_status,input_tokens,output_tokens,cached_read_tokens,audio_input_tokens,
+			audio_output_tokens,total_tokens,audio_input_ms,audio_output_ms,total_cost_usd,created_at
+		) VALUES($1,$2,$3,'realtime','direct',$4,$5,$6,'ok','unavailable',$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+		ON CONFLICT(request_id) DO NOTHING`,
+			uuid.New(), event.RequestID, userID, event.Provider, event.ModelRequested,
+			event.ModelResolved, event.InputTokens, event.OutputTokens, event.CachedReadTokens,
+			event.AudioInputTokens, event.AudioOutputTokens, event.TotalTokens,
+			event.AudioInputMS, event.AudioOutputMS, event.TotalCostUSD, createdAt)
+		if err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+func (r *Repository) Summary(ctx context.Context, userID string, from, to time.Time, groupBy string, threadID *uuid.UUID) (Summary, error) {
 	if !to.After(from) || to.Sub(from) > 366*24*time.Hour {
 		return Summary{}, errors.New("invalid usage range")
 	}

@@ -2,87 +2,74 @@ package users
 
 import (
 	"context"
-	"errors"
 	"strings"
-	"time"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-var (
-	ErrNotFound      = errors.New("user not found")
-	ErrEmailConflict = errors.New("active email already exists")
-)
-
-type DBTX interface {
-	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
-	QueryRow(context.Context, string, ...any) pgx.Row
-}
-
-// Repository keeps SQL explicit; auth transactions can use the same methods
-// with a pgx.Tx, while ordinary reads use the pool.
 type Repository struct{ pool *pgxpool.Pool }
 
 func NewRepository(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
 
-const userColumns = `id,email,email_verified,display_name,given_name,family_name,avatar_url,locale,status,last_login_at,created_at,updated_at,deleted_at`
-
-func scanUser(row pgx.Row) (User, error) {
-	var u User
-	err := row.Scan(&u.ID, &u.Email, &u.EmailVerified, &u.DisplayName, &u.GivenName,
-		&u.FamilyName, &u.AvatarURL, &u.Locale, &u.Status, &u.LastLoginAt,
-		&u.CreatedAt, &u.UpdatedAt, &u.DeletedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return User{}, ErrNotFound
-	}
-	return u, err
+// UpsertFromClaims ensures a verified Clerk subject has a local FK target even
+// if its webhook is delayed. It deliberately does not overwrite profile fields
+// because the standard session claims do not contain Clerk's canonical email
+// and profile data; the verified webhook remains authoritative for those. An
+// existing row is never changed, including when Clerk has soft-deleted it.
+func (r *Repository) UpsertFromClaims(ctx context.Context, userID string) error {
+	_, err := r.pool.Exec(ctx, `INSERT INTO users(id) VALUES($1)
+		ON CONFLICT (id) DO NOTHING`, strings.TrimSpace(userID))
+	return err
 }
 
-func (r *Repository) Create(ctx context.Context, q DBTX, p CreateParams, now time.Time) (User, error) {
-	p.Email = strings.ToLower(strings.TrimSpace(p.Email))
-	return scanUser(q.QueryRow(ctx, `INSERT INTO users
-		(id,email,email_verified,display_name,given_name,family_name,avatar_url,locale,status,last_login_at,created_at,updated_at)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,'active',$9,$9,$9) RETURNING `+userColumns,
-		p.ID, p.Email, p.EmailVerified, p.DisplayName, p.GivenName, p.FamilyName, p.AvatarURL, p.Locale, now))
+type executor interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
 }
 
-func (r *Repository) GetActiveByID(ctx context.Context, id uuid.UUID) (User, error) {
-	return r.GetActiveByIDWith(ctx, r.pool, id)
+func upsert(ctx context.Context, db executor, user User) error {
+	_, err := db.Exec(ctx, `INSERT INTO users
+		(id,email,email_verified,display_name,given_name,family_name,avatar_url,deleted_at)
+		VALUES($1,$2,$3,$4,$5,$6,$7,NULL)
+		ON CONFLICT (id) DO UPDATE SET
+			email=EXCLUDED.email,
+			email_verified=EXCLUDED.email_verified,
+			display_name=EXCLUDED.display_name,
+			given_name=EXCLUDED.given_name,
+			family_name=EXCLUDED.family_name,
+			avatar_url=EXCLUDED.avatar_url,
+			deleted_at=NULL,
+			updated_at=now()`,
+		strings.TrimSpace(user.ID), strings.ToLower(strings.TrimSpace(user.Email)),
+		user.EmailVerified, user.DisplayName, user.GivenName, user.FamilyName,
+		user.AvatarURL)
+	return err
 }
 
-func (r *Repository) GetActiveByIDWith(ctx context.Context, q DBTX, id uuid.UUID) (User, error) {
-	return scanUser(q.QueryRow(ctx, `SELECT `+userColumns+` FROM users WHERE id=$1 AND status='active' AND deleted_at IS NULL`, id))
-}
-
-func (r *Repository) UpdateProviderOwned(ctx context.Context, q DBTX, id uuid.UUID, p ProviderProfile, now time.Time) (User, error) {
-	return scanUser(q.QueryRow(ctx, `UPDATE users SET email=$2,email_verified=$3,given_name=$4,family_name=$5,
-		avatar_url=$6,last_login_at=$7,updated_at=$7 WHERE id=$1 AND status='active' RETURNING `+userColumns,
-		id, strings.ToLower(strings.TrimSpace(p.Email)), p.EmailVerified, p.GivenName, p.FamilyName, p.AvatarURL, now))
-}
-
-func (r *Repository) UpdateOwnedProfile(ctx context.Context, id uuid.UUID, p OwnedProfilePatch, now time.Time) (User, error) {
-	return scanUser(r.pool.QueryRow(ctx, `UPDATE users SET
-		display_name=COALESCE($2,display_name),locale=COALESCE($3,locale),updated_at=$4
-		WHERE id=$1 AND status='active' RETURNING `+userColumns, id, p.DisplayName, p.Locale, now))
-}
-
-func (r *Repository) SoftDeleteAndRevoke(ctx context.Context, id uuid.UUID, now time.Time) error {
+// ApplyWebhook commits delivery deduplication and the user mirror mutation in
+// one transaction. Returning nil for an existing svix ID makes retries safe.
+func (r *Repository) ApplyWebhook(ctx context.Context, svixID, eventType string, user *User, deletedID string) error {
 	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	_, err = tx.Exec(ctx, `UPDATE users SET status='deleted',deleted_at=COALESCE(deleted_at,$2),updated_at=$2
-		WHERE id=$1 AND status IN ('active','deleted')`, id, now)
+	tag, err := tx.Exec(ctx, `INSERT INTO clerk_webhook_deliveries(svix_id,event_type) VALUES($1,$2) ON CONFLICT DO NOTHING`, svixID, eventType)
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `UPDATE auth_sessions SET revoked_at=COALESCE(revoked_at,$2),updated_at=$2 WHERE user_id=$1`, id, now)
-	if err != nil {
-		return err
+	if tag.RowsAffected() == 0 {
+		return tx.Commit(ctx)
+	}
+	if user != nil {
+		if err := upsert(ctx, tx, *user); err != nil {
+			return err
+		}
+	} else if deletedID != "" {
+		if _, err := tx.Exec(ctx, `UPDATE users SET deleted_at=COALESCE(deleted_at,now()),updated_at=now() WHERE id=$1`, deletedID); err != nil {
+			return err
+		}
 	}
 	return tx.Commit(ctx)
 }

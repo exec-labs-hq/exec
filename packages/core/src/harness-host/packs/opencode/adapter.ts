@@ -1,0 +1,443 @@
+/**
+ * OpenCode pack.
+ *
+ * A conversation owns a supervised, password-protected loopback server. REST
+ * accepts exact user text; SSE carries only OpenCode's own structured events.
+ */
+
+import { AdapterError } from '../../adapter.js';
+import type {
+  AdapterEventSink,
+  AdapterSession,
+  AdapterSessionReady,
+  CreateSessionRequest,
+  DetectRequest,
+  HarnessAdapter,
+  ResumeSessionRequest,
+} from '../../adapter.js';
+import type {
+  HarnessCommand,
+  HarnessConfigurationTarget,
+  HarnessEvent,
+  HarnessInventoryItem,
+  HarnessModel,
+} from '../../protocol.js';
+import {
+  OpenCodeServer,
+  OpenCodeTransportError,
+  type OpenCodeCommand,
+  type OpenCodeConnection,
+  type OpenCodeProvider,
+} from '../../transport/opencode.js';
+import { OPENCODE_CAPABILITIES } from './capabilities.js';
+import { OPENCODE_ADAPTER_VERSION, OPENCODE_HARNESS_ID } from './protocol.js';
+import { detectOpenCode, openCodeConfigurationTargets, type OpenCodeDetection } from './settings.js';
+
+interface OpenCodeSession extends AdapterSession {
+  nativeSessionId: string | null;
+  modelId: string | null;
+  connection: OpenCodeConnection | null;
+  readonly commands: Map<string, OpenCodeCommand>;
+  readonly models: Map<string, HarnessModel>;
+  readonly assistantMessageIds: Set<string>;
+  readonly assistantText: Map<string, string>;
+  readonly pendingEvents: Array<{ eventId: string; event: HarnessEvent }>;
+  readonly eventAbort: AbortController;
+  readyForEvents: boolean;
+  activeTurnId: string | null;
+  eventCounter: number;
+  prompting: boolean;
+  closed: boolean;
+}
+
+export interface OpenCodeAdapterOptions {
+  readonly emit: AdapterEventSink;
+  readonly executablePath?: string;
+  readonly detectFn?: (request: DetectRequest) => Promise<OpenCodeDetection>;
+  readonly connectionFactory?: (
+    request: CreateSessionRequest,
+    onClosed: () => void,
+  ) => Promise<OpenCodeConnection>;
+}
+
+export class OpenCodeAdapter implements HarnessAdapter {
+  readonly harnessId = OPENCODE_HARNESS_ID;
+  readonly adapterVersion = OPENCODE_ADAPTER_VERSION;
+
+  private readonly sessions = new Map<string, OpenCodeSession>();
+
+  constructor(private readonly options: OpenCodeAdapterOptions) {}
+
+  async detect(request: DetectRequest): Promise<HarnessInventoryItem> {
+    const detection = await (this.options.detectFn ?? detectOpenCode)({
+      executablePath: request.executablePath ?? this.options.executablePath,
+    });
+    const base = {
+      harnessId: OPENCODE_HARNESS_ID,
+      displayName: 'OpenCode',
+      tier: 'A' as const,
+      adapterVersion: OPENCODE_ADAPTER_VERSION,
+      capabilities: OPENCODE_CAPABILITIES,
+      configuration: openCodeConfigurationTargets(detection),
+    };
+    if (!detection.installed) {
+      return {
+        ...base,
+        detected: false,
+        readiness: detection.failure ? 'error' : 'not_installed',
+        readinessDetail: detection.failure ?? 'Install OpenCode to use it in Exec.',
+        models: [],
+      };
+    }
+    return { ...base, detected: true, ...(detection.version ? { version: detection.version } : {}), readiness: 'ready', models: [] };
+  }
+
+  create(request: CreateSessionRequest): Promise<AdapterSessionReady> { return this.open(request, null); }
+  resume(request: ResumeSessionRequest): Promise<AdapterSessionReady> { return this.open(request, request.nativeSessionId); }
+
+  private async open(request: CreateSessionRequest, resumeId: string | null): Promise<AdapterSessionReady> {
+    const session: OpenCodeSession = {
+      sessionId: request.sessionId,
+      nativeSessionId: resumeId,
+      worktreePath: request.worktreePath,
+      modelId: request.modelId ?? null,
+      connection: null,
+      commands: new Map(),
+      models: new Map(),
+      assistantMessageIds: new Set(),
+      assistantText: new Map(),
+      pendingEvents: [],
+      eventAbort: new AbortController(),
+      readyForEvents: false,
+      activeTurnId: null,
+      eventCounter: 0,
+      prompting: false,
+      closed: false,
+    };
+    try {
+      const connection = await this.openConnection(request, () => this.onClosed(session));
+      session.connection = connection;
+      if (resumeId) {
+        const resumed = await connection.getSession(resumeId);
+        if (resumed.id !== resumeId) throw new OpenCodeTransportError('OpenCode reopened a different conversation.');
+      } else {
+        const nativeSessionId = (await connection.createSession()).id;
+        if (nativeSessionId === '') throw new OpenCodeTransportError('OpenCode did not create a conversation.');
+        session.nativeSessionId = nativeSessionId;
+      }
+      const [commands, providers] = await Promise.all([connection.listCommands(), connection.listModels()]);
+      for (const command of commands) session.commands.set(commandId(command.name), command);
+      for (const model of modelsFromProviders(providers)) session.models.set(model.id, model);
+      if (request.modelId && !session.models.has(request.modelId)) {
+        throw new AdapterError('invalid_request', 'Choose an OpenCode model from the OpenCode model list.');
+      }
+      if (session.closed) throw new OpenCodeTransportError('OpenCode stopped while the conversation was starting.');
+      this.sessions.set(session.sessionId, session);
+      void connection.events(session.eventAbort.signal, (event) => this.onEvent(session, event)).catch((error: unknown) => {
+        if (!session.closed && !session.eventAbort.signal.aborted) this.onStreamFailure(session, error);
+      });
+      return {
+        session,
+        capabilities: OPENCODE_CAPABILITIES,
+        models: [...session.models.values()],
+        commands: commandsFromOpenCode(commands),
+      };
+    } catch (error) {
+      await this.closeUnregistered(session);
+      throw this.toAdapterError(error, 'Exec could not start an OpenCode conversation.');
+    }
+  }
+
+  bound(session: AdapterSession): void {
+    // A server can fail just after `open` returned but before Harness Host has
+    // committed its routing entry. The returned object is still authoritative
+    // for flushing its queued terminal failure, even when the live map entry
+    // was removed by `onClosed`.
+    const bound = this.sessions.get(session.sessionId) ?? session as OpenCodeSession;
+    if (bound.readyForEvents) return;
+    bound.readyForEvents = true;
+    for (const pending of bound.pendingEvents.splice(0)) this.options.emit(bound.sessionId, {
+      eventId: `${bound.sessionId}:${pending.eventId}`, event: pending.event,
+    });
+  }
+
+  async send(session: AdapterSession, exactText: string): Promise<void> {
+    const bound = this.require(session);
+    if (bound.prompting) throw new AdapterError('invalid_request', 'OpenCode is still working on the current task.', true);
+    if (!bound.connection || !bound.nativeSessionId) throw new AdapterError('unknown_session', 'This OpenCode conversation is not ready yet.', true);
+    bound.prompting = true;
+    const turnId = this.nextEventId(bound, 'turn');
+    bound.activeTurnId = turnId;
+    this.emit(bound, `${turnId}:started`, { kind: 'turn', nativeTurnId: turnId, status: 'started' });
+    this.emit(bound, this.nextEventId(bound, 'phase-working'), { kind: 'phase_changed', phase: 'working' });
+    try {
+      await bound.connection.prompt(bound.nativeSessionId, {
+        parts: [{ type: 'text', text: exactText }],
+        ...(toOpenCodeModel(bound.modelId) ? { model: toOpenCodeModel(bound.modelId) } : {}),
+      });
+    } catch (error) {
+      this.failTurn(bound, error);
+      throw this.toAdapterError(error, 'OpenCode could not accept that task.');
+    }
+  }
+
+  async invokeCommand(session: AdapterSession, command: HarnessCommand, argumentText?: string): Promise<void> {
+    const bound = this.require(session);
+    const native = bound.commands.get(command.id);
+    if (!native) throw new AdapterError('unsupported_capability', 'That OpenCode command is no longer available.');
+    if (bound.prompting) throw new AdapterError('invalid_request', 'OpenCode is still working on the current task.', true);
+    if (!bound.connection || !bound.nativeSessionId) throw new AdapterError('unknown_session', 'This OpenCode conversation is not ready yet.', true);
+    bound.prompting = true;
+    const turnId = this.nextEventId(bound, 'turn');
+    bound.activeTurnId = turnId;
+    this.emit(bound, `${turnId}:started`, { kind: 'turn', nativeTurnId: turnId, status: 'started' });
+    this.emit(bound, this.nextEventId(bound, 'phase-working'), { kind: 'phase_changed', phase: 'working' });
+    try {
+      await bound.connection.command(bound.nativeSessionId, {
+        command: native.name,
+        arguments: argumentText ?? '',
+        ...(bound.modelId ? { model: bound.modelId } : {}),
+      });
+    } catch (error) {
+      this.failTurn(bound, error);
+      throw this.toAdapterError(error, 'OpenCode could not run that command.');
+    }
+  }
+
+  async respond(session: AdapterSession, nativeRequestId: string, response: Record<string, unknown>): Promise<void> {
+    const bound = this.require(session);
+    if (!bound.connection || !bound.nativeSessionId) throw new AdapterError('unknown_session', 'This OpenCode conversation is not ready yet.', true);
+    const decision = response.decision === 'always' || response.decision === 'once' ? response.decision : 'reject';
+    const nativeResponse = response.allow === true ? decision : 'reject';
+    await bound.connection.respondPermission(bound.nativeSessionId, nativeRequestId, { response: nativeResponse });
+  }
+
+  async interrupt(session: AdapterSession): Promise<void> {
+    const bound = this.require(session);
+    if (!bound.connection || !bound.nativeSessionId) throw new AdapterError('unknown_session', 'This OpenCode conversation is not ready yet.', true);
+    try {
+      await bound.connection.abort(bound.nativeSessionId);
+    } catch (error) {
+      throw this.toAdapterError(error, 'OpenCode could not stop the current task.');
+    }
+  }
+
+  async close(session: AdapterSession): Promise<void> {
+    const bound = this.sessions.get(session.sessionId);
+    if (!bound || bound.closed) return;
+    bound.closed = true;
+    this.sessions.delete(bound.sessionId);
+    await this.closeUnregistered(bound);
+  }
+
+  async probeConfiguration(targetId: string): Promise<HarnessConfigurationTarget> {
+    const detection = await (this.options.detectFn ?? detectOpenCode)({ executablePath: this.options.executablePath });
+    const target = openCodeConfigurationTargets(detection).find((candidate) => candidate.id === targetId);
+    if (!target) throw new AdapterError('invalid_request', 'That OpenCode setting is not available.');
+    return target;
+  }
+
+  private async openConnection(request: CreateSessionRequest, onClosed: () => void): Promise<OpenCodeConnection> {
+    if (this.options.connectionFactory) return this.options.connectionFactory(request, onClosed);
+    return OpenCodeServer.start({
+      command: this.options.executablePath ?? 'opencode',
+      cwd: request.worktreePath,
+      logTag: OPENCODE_HARNESS_ID,
+      onClosed,
+    });
+  }
+
+  private onEvent(session: OpenCodeSession, raw: unknown): void {
+    if (session.closed) return;
+    const event = unwrapEvent(raw);
+    if (!event) return;
+    const properties = object(event.properties);
+    if (!properties) return;
+    switch (event.type) {
+      case 'message.updated': {
+        const info = object(properties.info);
+        if (info?.role === 'assistant' && string(info.id)) session.assistantMessageIds.add(string(info.id)!);
+        return;
+      }
+      case 'message.part.updated':
+        this.onPartUpdate(session, properties);
+        return;
+      case 'permission.updated': {
+        if (string(properties.sessionID) !== session.nativeSessionId || !string(properties.id)) return;
+        const title = string(properties.title) ?? 'OpenCode needs approval';
+        this.emit(session, `approval:${string(properties.id)}`, {
+          kind: 'approval_request', nativeRequestId: string(properties.id)!, title: limitText(title, 160), summary: limitText(title, 400),
+          options: [
+            { id: 'once', label: 'Allow once', allows: true },
+            { id: 'always', label: 'Always allow this session', allows: true },
+            { id: 'reject', label: 'Do not allow', allows: false },
+          ],
+        });
+        this.emit(session, this.nextEventId(session, 'phase-waiting'), { kind: 'phase_changed', phase: 'waiting' });
+        return;
+      }
+      case 'session.status': {
+        if (string(properties.sessionID) !== session.nativeSessionId) return;
+        const status = object(properties.status);
+        if (status?.type === 'busy') this.emit(session, this.nextEventId(session, 'phase-working'), { kind: 'phase_changed', phase: 'working' });
+        if (status?.type === 'idle') this.completeTurn(session);
+        return;
+      }
+      case 'session.idle':
+        if (string(properties.sessionID) === session.nativeSessionId) this.completeTurn(session);
+        return;
+      case 'session.error':
+        if (properties.sessionID === undefined || string(properties.sessionID) === session.nativeSessionId) this.failTurn(session, undefined);
+        return;
+      default:
+        return;
+    }
+  }
+
+  private onPartUpdate(session: OpenCodeSession, properties: Record<string, unknown>): void {
+    const part = object(properties.part);
+    if (!part || string(part.sessionID) !== session.nativeSessionId || !string(part.id)) return;
+    if (part.type === 'text' && typeof properties.delta === 'string' && session.assistantMessageIds.has(string(part.messageID) ?? '')) {
+      const itemId = string(part.id)!;
+      session.assistantText.set(itemId, `${session.assistantText.get(itemId) ?? ''}${properties.delta}`);
+      this.emit(session, this.nextEventId(session, `delta:${itemId}`), { kind: 'message_delta', itemId, text: properties.delta });
+      return;
+    }
+    if (part.type !== 'tool') return;
+    const state = object(part.state);
+    const status = state?.status === 'completed' ? 'succeeded' : state?.status === 'error' ? 'failed' : 'started';
+    this.emit(session, this.nextEventId(session, `tool:${string(part.id)}`), {
+      kind: 'activity', itemId: string(part.id)!, label: string(state?.title) ?? string(part.tool) ?? 'OpenCode tool', status,
+    });
+  }
+
+  private completeTurn(session: OpenCodeSession): void {
+    if (session.closed || !session.prompting) return;
+    session.prompting = false;
+    for (const [itemId, text] of session.assistantText) this.emit(session, `message:${itemId}:completed`, { kind: 'message_completed', itemId, text });
+    session.assistantText.clear();
+    const turnId = session.activeTurnId ?? this.nextEventId(session, 'turn');
+    session.activeTurnId = null;
+    this.emit(session, `${turnId}:completed`, { kind: 'turn', nativeTurnId: turnId, status: 'completed' });
+    this.emit(session, this.nextEventId(session, 'phase-idle'), { kind: 'phase_changed', phase: 'idle' });
+  }
+
+  private failTurn(session: OpenCodeSession, error: unknown): void {
+    if (session.closed || !session.prompting) return;
+    session.prompting = false;
+    const turnId = session.activeTurnId ?? this.nextEventId(session, 'turn');
+    session.activeTurnId = null;
+    this.emit(session, `${turnId}:failed`, { kind: 'turn', nativeTurnId: turnId, status: 'failed' });
+    this.emit(session, this.nextEventId(session, 'error'), {
+      kind: 'error', failure: toFailure(this.toAdapterError(error, 'OpenCode could not complete that task.')),
+    });
+    this.emit(session, this.nextEventId(session, 'phase-failed'), { kind: 'phase_changed', phase: 'failed' });
+  }
+
+  private onStreamFailure(session: OpenCodeSession, error: unknown): void {
+    if (session.closed) return;
+    const wasPrompting = session.prompting;
+    this.failTurn(session, error);
+    if (!wasPrompting) {
+      this.emit(session, this.nextEventId(session, 'error'), {
+        kind: 'error', failure: toFailure(this.toAdapterError(error, 'OpenCode event streaming stopped unexpectedly. Send your task again to restart it.')),
+      });
+      this.emit(session, this.nextEventId(session, 'phase-failed'), { kind: 'phase_changed', phase: 'failed' });
+    }
+    // Without the event stream, accepting another prompt would leave the user
+    // with a task that can never reach a terminal state. Fail closed instead.
+    session.closed = true;
+    this.sessions.delete(session.sessionId);
+    session.eventAbort.abort();
+    void this.closeUnregistered(session);
+  }
+
+  private onClosed(session: OpenCodeSession): void {
+    if (session.closed) return;
+    session.closed = true;
+    session.eventAbort.abort();
+    this.sessions.delete(session.sessionId);
+    this.emit(session, this.nextEventId(session, 'error'), {
+      kind: 'error', failure: { code: 'native_protocol_error', message: 'OpenCode stopped unexpectedly. Send your task again to restart it.', retryable: true },
+    });
+    this.emit(session, this.nextEventId(session, 'phase-failed'), { kind: 'phase_changed', phase: 'failed' });
+  }
+
+  private async closeUnregistered(session: OpenCodeSession): Promise<void> {
+    session.eventAbort.abort();
+    const connection = session.connection;
+    session.connection = null;
+    await connection?.close();
+  }
+
+  private require(session: AdapterSession): OpenCodeSession {
+    const bound = this.sessions.get(session.sessionId);
+    if (!bound || bound.closed) throw new AdapterError('unknown_session', 'This conversation is no longer connected to OpenCode.', true);
+    return bound;
+  }
+
+  private emit(session: OpenCodeSession, eventId: string, event: HarnessEvent): void {
+    if (!session.readyForEvents) {
+      session.pendingEvents.push({ eventId, event });
+      return;
+    }
+    this.options.emit(session.sessionId, { eventId: `${session.sessionId}:${eventId}`, event });
+  }
+
+  private nextEventId(session: OpenCodeSession, prefix: string): string {
+    session.eventCounter += 1;
+    return `${prefix}:${session.eventCounter}`;
+  }
+
+  private toAdapterError(error: unknown, fallback: string): AdapterError {
+    if (error instanceof AdapterError) return error;
+    if (error instanceof OpenCodeTransportError) return new AdapterError('native_protocol_error', error.message, true);
+    return new AdapterError('native_protocol_error', fallback, true);
+  }
+}
+
+function commandsFromOpenCode(commands: readonly OpenCodeCommand[]): HarnessCommand[] {
+  return commands.filter((command) => command.name !== '').map((command) => ({
+    id: commandId(command.name), slash: command.name.startsWith('/') ? command.name : `/${command.name}`,
+    title: command.name.startsWith('/') ? command.name : `/${command.name}`,
+    ...(command.description ? { description: command.description } : {}), executable: true,
+  }));
+}
+
+function commandId(name: string): string { return `opencode:${name}`; }
+
+function modelsFromProviders(providers: readonly OpenCodeProvider[]): HarnessModel[] {
+  return providers.flatMap((provider) => Object.entries(provider.models ?? {}).map(([key, model]) => {
+    const modelId = model.id ?? key;
+    // `/provider` does not guarantee a default-model field. Do not invent one.
+    return { id: `${provider.id}/${modelId}`, displayName: model.name ?? modelId, isDefault: false };
+  }));
+}
+
+function toOpenCodeModel(modelId: string | null): { providerID: string; modelID: string } | undefined {
+  if (!modelId) return undefined;
+  const separator = modelId.indexOf('/');
+  if (separator <= 0 || separator === modelId.length - 1) return undefined;
+  return { providerID: modelId.slice(0, separator), modelID: modelId.slice(separator + 1) };
+}
+
+function unwrapEvent(raw: unknown): { type: string; properties: unknown } | undefined {
+  const candidate = object(raw);
+  if (!candidate) return undefined;
+  const event = object(candidate.payload) ?? candidate;
+  return typeof event.type === 'string' ? { type: event.type, properties: event.properties } : undefined;
+}
+
+function object(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+}
+
+function string(value: unknown): string | undefined { return typeof value === 'string' ? value : undefined; }
+
+function limitText(text: string, maximum: number): string {
+  return text.length <= maximum ? text : `${text.slice(0, maximum - 1)}…`;
+}
+
+function toFailure(error: AdapterError): { code: AdapterError['code']; message: string; retryable: boolean } {
+  return { code: error.code, message: error.message, retryable: error.retryable };
+}

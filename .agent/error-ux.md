@@ -105,19 +105,14 @@ This invokes the Tauri controlled exit path, which runs exit teardown before exi
 **Do not** use `window.close()`, `process.exit()`, or any path that skips the Tauri exit handler.
 Skipping the handler leaves supervised child processes running.
 
-## Onboarding and Auth Navigation
+## Authentication Navigation
 
-**"Continue to Exec" must advance the wizard automatically.**
-When the user completes sign-in and clicks "Continue to Exec" in the SuccessCard, the wizard advances to step 1 immediately.
-The user must not have to click a second "Next" button.
+After Clerk sign-in, route to Exec Console home only on the signed-out to signed-in transition.
+Background token refresh must never show, raise, or focus a window.
+After Clerk sign-out, show the auth window only on the signed-in to signed-out transition.
 
-**After completing onboarding, land on the Exec Console home page.**
-Call `openExecConsole('home')` - not `openExecConsole('live')`.
-The 'live' route auto-creates an untitled thread when no session exists.
-The 'home' route shows the proper new-user landing surface.
-
-**After auth window sign-in, land on the Exec Console home page.**
-Same rule as above. The returning user should see their home, not an empty voice session.
+OAuth callback failures must render a focused recovery action that returns to the sign-in screen.
+Do not leave a blank callback window or expose provider, token, callback, or configuration details in user-facing copy.
 
 ## Operation Progress Copy
 

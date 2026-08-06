@@ -1,0 +1,680 @@
+/**
+ * The Codex pack.
+ *
+ * Feature: `planning/features/2026-07-30-harness-host.md` (T4).
+ * Protocol provenance: `./protocol.ts`.
+ *
+ * One `codex app-server` child per bound conversation, spoken to over
+ * line-delimited JSON-RPC. Codex supports many threads per server, but Exec runs
+ * one server per conversation on purpose: a crash then costs one conversation
+ * instead of every open one, and the Rust process group can terminate exactly the
+ * work the user cancelled.
+ *
+ * ```text
+ *   create()   spawn `codex app-server` in the validated worktree
+ *              -> initialize -> initialized -> thread/start { cwd }
+ *              -> model/list
+ *   send()     turn/start { threadId, input: [{ type: 'text', text }] }
+ *              exact user text, byte for byte
+ *   events     thread/started, turn/*, item/*, agentMessage/delta, error
+ *   approvals  item/{commandExecution,fileChange}/requestApproval  (blocking)
+ *   interrupt  turn/interrupt { threadId, turnId }
+ *   close()    end stdin, then SIGKILL after a grace period
+ * ```
+ *
+ * What this adapter must never do, and does not: call a model, rewrite the user's
+ * text, choose a model on the user's behalf, run a tool itself, or answer an
+ * approval without the user.
+ */
+
+import { AdapterError } from '../../adapter.js';
+import type {
+  AdapterEventSink,
+  AdapterSession,
+  AdapterSessionReady,
+  CreateSessionRequest,
+  DetectRequest,
+  HarnessAdapter,
+  ResumeSessionRequest,
+} from '../../adapter.js';
+import type {
+  HarnessCommand,
+  HarnessConfigurationTarget,
+  HarnessInventoryItem,
+  HarnessModel,
+} from '../../protocol.js';
+import {
+  JsonRpcClient,
+  JsonRpcError,
+  JsonRpcTransportError,
+  type JsonObject,
+  type JsonRpcChannel,
+  type ServerRequest,
+} from '../../transport/jsonRpc.js';
+import { ChildProcessChannel, type SpawnFn } from '../../transport/childProcessChannel.js';
+import {
+  CODEX_APPROVAL,
+  CODEX_CLIENT_INFO,
+  CODEX_DECISION,
+  CODEX_EVENT,
+  CODEX_METHOD,
+  CODEX_MINIMUM_VERSION,
+  CODEX_NOTIFY,
+  type CodexAgentMessageDelta,
+  type CodexDecision,
+  type CodexItemNotification,
+  type CodexModelListResult,
+  type CodexThreadResult,
+  type CodexTurnNotification,
+  type CodexTurnResult,
+} from './protocol.js';
+import { CODEX_CAPABILITIES, mapItemStatus, mapItemToActivity, mapTurnStatus } from './capabilities.js';
+import { codexConfigurationTargets, detectCodex, type CodexDetection } from './settings.js';
+
+export const CODEX_HARNESS_ID = 'codex';
+export const CODEX_ADAPTER_VERSION = 'codex-app-server/1.0.0';
+
+/** Injected so every unit test runs without a Codex binary or a process. */
+export interface CodexAdapterOptions {
+  readonly emit: AdapterEventSink;
+  /** Executable to run. Defaults to `codex` on `PATH`. */
+  readonly executablePath?: string;
+  readonly spawnFn?: SpawnFn;
+  /** Replaces the child process entirely. Used by fixture-driven tests. */
+  readonly channelFactory?: (session: CreateSessionRequest) => JsonRpcChannel;
+  /** Detection seam, so tests do not shell out. */
+  readonly detectFn?: (request: DetectRequest) => Promise<CodexDetection>;
+}
+
+/** One live Codex conversation. */
+interface CodexSession extends AdapterSession {
+  nativeSessionId: string | null;
+  readonly client: JsonRpcClient;
+  readonly channel: JsonRpcChannel;
+  /** The turn Codex most recently told us it started. Needed by `turn/interrupt`. */
+  activeTurnId: string | null;
+  /** Approval requests awaiting the user, keyed by the id Exec showed them. */
+  readonly pendingApprovals: Map<string, { requestId: unknown; method: string }>;
+  closed: boolean;
+}
+
+export class CodexAdapter implements HarnessAdapter {
+  readonly harnessId = CODEX_HARNESS_ID;
+  readonly adapterVersion = CODEX_ADAPTER_VERSION;
+
+  private readonly sessions = new Map<string, CodexSession>();
+  /**
+   * Monotonic suffix making a synthesised event id unique.
+   *
+   * Codex gives no id to a delta or an error notification, and the ledger
+   * deduplicates on event id. Without this, two identical deltas in one turn
+   * would collapse into one and the message would lose text.
+   */
+  private eventCounter = 0;
+
+  // Event timestamps are the host's job, not the adapter's: one clock for the
+  // whole stream keeps ordering comparable across packs.
+  constructor(private readonly options: CodexAdapterOptions) {}
+
+  async detect(request: DetectRequest): Promise<HarnessInventoryItem> {
+    const detect = this.options.detectFn ?? detectCodex;
+    const detection = await detect({
+      executablePath: request.executablePath ?? this.options.executablePath,
+    });
+
+    const base = {
+      harnessId: CODEX_HARNESS_ID,
+      displayName: 'Codex',
+      tier: 'A' as const,
+      adapterVersion: CODEX_ADAPTER_VERSION,
+      capabilities: CODEX_CAPABILITIES,
+      configuration: codexConfigurationTargets(detection),
+    };
+
+    if (!detection.installed) {
+      return {
+        ...base,
+        detected: false,
+        readiness: 'not_installed',
+        readinessDetail: 'Install the Codex command line tool to use it in Exec.',
+        models: [],
+      };
+    }
+    if (!detection.versionSupported) {
+      return {
+        ...base,
+        detected: true,
+        version: detection.version,
+        readiness: 'incompatible',
+        readinessDetail: `Update Codex to ${CODEX_MINIMUM_VERSION} or newer to use it in Exec.`,
+        models: [],
+      };
+    }
+    if (!detection.signedIn) {
+      return {
+        ...base,
+        detected: true,
+        version: detection.version,
+        readiness: 'needs_sign_in',
+        readinessDetail: 'Sign in to Codex to use it in Exec.',
+        models: [],
+      };
+    }
+    return {
+      ...base,
+      detected: true,
+      version: detection.version,
+      readiness: 'ready',
+      models: [],
+    };
+  }
+
+  async create(request: CreateSessionRequest): Promise<AdapterSessionReady> {
+    return this.open(request, null);
+  }
+
+  async resume(request: ResumeSessionRequest): Promise<AdapterSessionReady> {
+    return this.open(request, request.nativeSessionId);
+  }
+
+  /**
+   * Start or reattach one Codex thread.
+   *
+   * A failure anywhere here closes the child before rethrowing. Leaving a live
+   * `codex app-server` behind after a failed create would leak a process that
+   * still holds the worktree.
+   */
+  private async open(
+    request: CreateSessionRequest,
+    resumeThreadId: string | null,
+  ): Promise<AdapterSessionReady> {
+    const channel = this.openChannel(request);
+    const session: CodexSession = {
+      sessionId: request.sessionId,
+      nativeSessionId: resumeThreadId,
+      worktreePath: request.worktreePath,
+      modelId: request.modelId ?? null,
+      client: undefined as unknown as JsonRpcClient,
+      channel,
+      activeTurnId: null,
+      pendingApprovals: new Map(),
+      closed: false,
+    };
+    const client = new JsonRpcClient({
+      channel,
+      onNotification: (method, params) => this.onNotification(session, method, params),
+      onServerRequest: (serverRequest) => this.onServerRequest(session, serverRequest),
+      onClose: (reason) => this.onClose(session, reason),
+    });
+    Object.assign(session, { client });
+
+    try {
+      await client.request(CODEX_METHOD.initialize, {
+        clientInfo: { ...CODEX_CLIENT_INFO, version: CODEX_ADAPTER_VERSION },
+      });
+      // Codex answers `initialize` directly; `initialized` is the client's
+      // acknowledgement that the handshake is complete. Source: ClientNotification.
+      client.notify(CODEX_NOTIFY.initialized);
+
+      const thread = await this.startThread(client, request, resumeThreadId);
+      const threadId = thread.thread?.id;
+      if (typeof threadId !== 'string' || threadId === '') {
+        throw new AdapterError('native_protocol_error', 'Codex did not return a usable session.');
+      }
+      session.nativeSessionId = threadId;
+      // Codex reports the model it actually chose. Recording *that*, rather than
+      // what Exec asked for, keeps the conversation's provenance truthful.
+      const resolvedModel = typeof thread.model === 'string' ? thread.model : request.modelId ?? null;
+      Object.assign(session, { modelId: resolvedModel });
+
+      const models = await this.listModels(client);
+      this.sessions.set(request.sessionId, session);
+
+      return {
+        session,
+        capabilities: CODEX_CAPABILITIES,
+        models,
+        // Codex exposes no commands through the app-server, and its capability
+        // declaration says so. An empty list here is the honest answer.
+        commands: [] as HarnessCommand[],
+      };
+    } catch (error) {
+      client.close('the Codex session could not be started');
+      await this.closeChannel(channel);
+      throw this.toAdapterError(error, 'Exec could not start a Codex session in this worktree.');
+    }
+  }
+
+  private openChannel(request: CreateSessionRequest): JsonRpcChannel {
+    if (this.options.channelFactory) return this.options.channelFactory(request);
+    return new ChildProcessChannel({
+      command: this.options.executablePath ?? 'codex',
+      args: ['app-server'],
+      // The validated worktree, and nowhere else.
+      cwd: request.worktreePath,
+      logTag: CODEX_HARNESS_ID,
+      spawnFn: this.options.spawnFn,
+    });
+  }
+
+  private async startThread(
+    client: JsonRpcClient,
+    request: CreateSessionRequest,
+    resumeThreadId: string | null,
+  ): Promise<CodexThreadResult> {
+    const params: JsonObject = { cwd: request.worktreePath };
+    if (request.modelId) params.model = request.modelId;
+
+    if (resumeThreadId === null) {
+      return (await client.request(CODEX_METHOD.threadStart, params)) as unknown as CodexThreadResult;
+    }
+    try {
+      return (await client.request(CODEX_METHOD.threadResume, {
+        ...params,
+        threadId: resumeThreadId,
+      })) as unknown as CodexThreadResult;
+    } catch (error) {
+      // A thread Codex has forgotten (archived, or a different Codex home) must
+      // not silently become a *new* thread: the user would think their history
+      // was still attached. Fail, and let the product offer a fresh session.
+      if (error instanceof JsonRpcError) {
+        throw new AdapterError(
+          'unknown_session',
+          'Codex could not reopen this conversation. Start a new one to continue.',
+          false,
+        );
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Codex's model catalog.
+   *
+   * A failure here is not fatal: a session with an unknown catalog is still
+   * usable, and refusing to open one because a list call failed would be a
+   * worse outcome than an empty model selector.
+   */
+  private async listModels(client: JsonRpcClient): Promise<HarnessModel[]> {
+    try {
+      const result = (await client.request(CODEX_METHOD.modelList, {})) as unknown as CodexModelListResult;
+      return (result.data ?? [])
+        .filter((model) => model.hidden !== true)
+        .map((model) => ({
+          id: model.id,
+          displayName: model.displayName ?? model.id,
+          isDefault: model.isDefault === true,
+          ...(model.description ? { description: model.description } : {}),
+        }));
+    } catch (error) {
+      this.log(`model/list failed: ${describe(error)}`);
+      return [];
+    }
+  }
+
+  /** Send the user's exact text as one Codex turn. */
+  async send(session: AdapterSession, exactText: string): Promise<void> {
+    const bound = this.require(session);
+    try {
+      const result = (await bound.client.request(CODEX_METHOD.turnStart, {
+        threadId: this.requireThreadId(bound),
+        // Byte for byte. No prompt assembly, no memory injection, no rewriting.
+        input: [{ type: 'text', text: exactText }],
+      })) as unknown as CodexTurnResult;
+      const turnId = result.turn?.id;
+      if (typeof turnId === 'string') bound.activeTurnId = turnId;
+    } catch (error) {
+      throw this.toAdapterError(error, 'Codex could not start that task.');
+    }
+  }
+
+  /**
+   * Codex advertises no commands through the app-server, so this is unreachable
+   * through a correctly-behaving host. It stays explicit rather than throwing a
+   * generic error, because "unsupported" and "broken" must not look alike.
+   */
+  async invokeCommand(): Promise<void> {
+    throw new AdapterError(
+      'unsupported_capability',
+      'Codex does not offer slash commands through Exec.',
+    );
+  }
+
+  /**
+   * Answer an approval Codex is blocked on.
+   *
+   * Anything other than an explicit allow is a denial. A malformed or unknown
+   * response must never widen access.
+   */
+  async respond(
+    session: AdapterSession,
+    nativeRequestId: string,
+    response: Record<string, unknown>,
+  ): Promise<void> {
+    const bound = this.require(session);
+    const pending = bound.pendingApprovals.get(nativeRequestId);
+    if (!pending) {
+      // Already answered, or from a previous process. Not an error the user needs.
+      this.log(`ignored a response for an approval that is no longer pending`);
+      return;
+    }
+    bound.pendingApprovals.delete(nativeRequestId);
+    // `decline` rather than `cancel`: the user refused one action, not the task.
+    const decision: CodexDecision =
+      response.decision === CODEX_DECISION.accept || response.allow === true
+        ? CODEX_DECISION.accept
+        : CODEX_DECISION.decline;
+    bound.client.respond(pending.requestId as never, { decision });
+  }
+
+  /**
+   * Stop the in-flight turn.
+   *
+   * Interrupt is idempotent *by intent*: the user asked for the work to stop, so
+   * "it was already stopped" is success, not failure. Three cases reach that same
+   * outcome, and collapsing them is deliberate:
+   *
+   * 1. Exec never saw a turn start. Nothing to do.
+   * 2. Codex answers `no active turn to interrupt`. This is a real race, observed
+   *    against codex-cli 0.145.0: the turn finished between the user pressing stop
+   *    and the request landing. Surfacing an error here would tell the user their
+   *    stop failed when the work is, in fact, stopped.
+   * 3. Codex rejects the interrupt for any other protocol reason. Logged, because
+   *    the user still cannot act on it, and the next interaction will surface a
+   *    genuinely broken session.
+   *
+   * A *transport* failure is different and does propagate: losing the connection
+   * means the session is gone, which the UI must know about.
+   */
+  async interrupt(session: AdapterSession): Promise<void> {
+    const bound = this.require(session);
+    const turnId = bound.activeTurnId;
+    if (turnId === null) return;
+
+    try {
+      await bound.client.request(CODEX_METHOD.turnInterrupt, {
+        threadId: this.requireThreadId(bound),
+        turnId,
+      });
+    } catch (error) {
+      if (error instanceof JsonRpcError) {
+        this.log(`interrupt was refused (${error.message}); treating the turn as stopped`);
+        bound.activeTurnId = null;
+        return;
+      }
+      throw this.toAdapterError(error, 'Codex could not stop the current task.');
+    }
+    bound.activeTurnId = null;
+  }
+
+  /** Release the child process. Safe to call twice. */
+  async close(session: AdapterSession): Promise<void> {
+    const bound = this.sessions.get(session.sessionId);
+    if (!bound || bound.closed) return;
+    bound.closed = true;
+    this.sessions.delete(session.sessionId);
+
+    // Release everything Codex is still blocked on, so its process can exit rather
+    // than sit waiting for an answer that will never come. `cancel` rather than
+    // `decline`: the turn is going away with the session, so continuing it would
+    // orphan work against a worktree nobody is watching.
+    for (const [, pending] of bound.pendingApprovals) {
+      bound.client.respond(pending.requestId as never, { decision: CODEX_DECISION.cancel });
+    }
+    bound.pendingApprovals.clear();
+    bound.client.close('the Codex session was closed');
+    await this.closeChannel(bound.channel);
+  }
+
+  async probeConfiguration(targetId: string): Promise<HarnessConfigurationTarget> {
+    const detect = this.options.detectFn ?? detectCodex;
+    const detection = await detect({ executablePath: this.options.executablePath });
+    const target = codexConfigurationTargets(detection).find((entry) => entry.id === targetId);
+    if (!target) {
+      throw new AdapterError('invalid_request', 'That Codex setting is not available.');
+    }
+    return target;
+  }
+
+  // --- inbound ---------------------------------------------------------------
+
+  private onNotification(session: CodexSession, method: string, params: JsonObject): void {
+    switch (method) {
+      case CODEX_EVENT.turnStarted: {
+        const notification = params as unknown as CodexTurnNotification;
+        const turnId = notification.turn?.id;
+        if (typeof turnId === 'string') {
+          session.activeTurnId = turnId;
+          this.emit(session, `turn:${turnId}:started`, {
+            kind: 'turn',
+            nativeTurnId: turnId,
+            status: 'started',
+          });
+          this.emit(session, `phase:${turnId}:working`, { kind: 'phase_changed', phase: 'working' });
+        }
+        return;
+      }
+
+      case CODEX_EVENT.turnCompleted: {
+        const notification = params as unknown as CodexTurnNotification;
+        const turnId = notification.turn?.id ?? session.activeTurnId;
+        const status = mapTurnStatus(notification.turn?.status);
+        if (typeof turnId === 'string') {
+          this.emit(session, `turn:${turnId}:${status}`, {
+            kind: 'turn',
+            nativeTurnId: turnId,
+            status,
+          });
+        }
+        session.activeTurnId = null;
+        this.emit(session, `phase:${turnId ?? 'unknown'}:idle`, {
+          kind: 'phase_changed',
+          phase: 'idle',
+        });
+        return;
+      }
+
+      case CODEX_EVENT.agentMessageDelta: {
+        const delta = params as unknown as CodexAgentMessageDelta;
+        if (typeof delta.itemId !== 'string' || typeof delta.delta !== 'string') return;
+        // Deltas have no vendor event id, so the id is derived from the item plus
+        // a monotonic counter: stable for replay, unique per delta.
+        this.eventCounter += 1;
+        this.emit(session, `delta:${delta.itemId}:${this.eventCounter}`, {
+          kind: 'message_delta',
+          itemId: delta.itemId,
+          text: delta.delta,
+        });
+        return;
+      }
+
+      case CODEX_EVENT.itemStarted:
+      case CODEX_EVENT.itemCompleted: {
+        const notification = params as unknown as CodexItemNotification;
+        const item = notification.item;
+        if (!item || typeof item.id !== 'string') return;
+        const completed = method === CODEX_EVENT.itemCompleted;
+
+        // A completed agent message is the authoritative text, superseding deltas.
+        if (item.type === 'agentMessage') {
+          if (completed && typeof item.text === 'string') {
+            this.emit(session, `item:${item.id}:completed`, {
+              kind: 'message_completed',
+              itemId: item.id,
+              text: item.text,
+            });
+          }
+          return;
+        }
+
+        const activity = mapItemToActivity(item);
+        if (activity === null) return;
+        this.emit(session, `item:${item.id}:${completed ? 'completed' : 'started'}`, {
+          kind: 'activity',
+          itemId: item.id,
+          label: activity.label,
+          status: mapItemStatus(item.status, completed),
+          ...(activity.detail ? { detail: activity.detail } : {}),
+        });
+        return;
+      }
+
+      case CODEX_EVENT.error: {
+        const message = typeof params.message === 'string' ? params.message : null;
+        this.eventCounter += 1;
+        this.emit(session, `error:${this.eventCounter}`, {
+          kind: 'error',
+          failure: {
+            code: 'native_protocol_error',
+            // Codex's own words when it gave them, so the user sees what their
+            // agent actually said rather than a generic substitute.
+            message: message ?? 'Codex reported a problem with this task.',
+            retryable: true,
+          },
+        });
+        return;
+      }
+
+      default:
+        // 62 other notifications exist. Ignoring them is deliberate: an event Exec
+        // has no honest rendering for must not get an invented one.
+        return;
+    }
+  }
+
+  /**
+   * Turn a blocking Codex approval into an Exec approval card.
+   *
+   * Every branch must either publish a card or answer Codex. A branch that does
+   * neither leaves the agent blocked forever, which the user experiences as a
+   * task that never finishes.
+   */
+  private onServerRequest(session: CodexSession, request: ServerRequest): void {
+    if (request.method !== CODEX_APPROVAL.commandExecution && request.method !== CODEX_APPROVAL.fileChange) {
+      // Includes the experimental user-input and MCP elicitation requests. Exec
+      // does not claim those capabilities, so it declines rather than stalls.
+      session.client.respondError(request.id, -32_601, 'Exec does not support that request');
+      return;
+    }
+    if (session.closed) {
+      // Nobody can be asked, and there is no turn worth continuing.
+      session.client.respond(request.id, { decision: CODEX_DECISION.cancel });
+      return;
+    }
+
+    const nativeRequestId = `approval-${String(request.id)}`;
+    session.pendingApprovals.set(nativeRequestId, { requestId: request.id, method: request.method });
+
+    const isCommand = request.method === CODEX_APPROVAL.commandExecution;
+    const command = readCommand(request.params);
+    this.emit(session, nativeRequestId, {
+      kind: 'approval_request',
+      nativeRequestId,
+      title: isCommand ? 'Run this command?' : 'Apply these changes?',
+      summary: isCommand
+        ? command ?? 'Codex wants to run a command in this worktree.'
+        : 'Codex wants to change files in this worktree.',
+      options: [
+        { id: 'allow_once', label: 'Allow once', allows: true },
+        { id: 'deny', label: "Don't allow", allows: false },
+      ],
+    });
+  }
+
+  /**
+   * The Codex process went away.
+   *
+   * Publishing a terminal phase matters: without it the UI keeps a conversation
+   * looking busy forever after its agent died.
+   */
+  private onClose(session: CodexSession, reason: string): void {
+    session.pendingApprovals.clear();
+    session.activeTurnId = null;
+    if (session.closed) return;
+    session.closed = true;
+    this.sessions.delete(session.sessionId);
+    this.log(`session ${session.sessionId} ended: ${reason}`);
+    this.eventCounter += 1;
+    this.emit(session, `closed:${this.eventCounter}`, {
+      kind: 'error',
+      failure: {
+        code: 'native_protocol_error',
+        message: 'Codex stopped unexpectedly. Send your task again to restart it.',
+        retryable: true,
+      },
+    });
+    this.emit(session, `phase:closed:${this.eventCounter}`, {
+      kind: 'phase_changed',
+      phase: 'failed',
+    });
+  }
+
+  // --- helpers ---------------------------------------------------------------
+
+  private emit(session: CodexSession, eventId: string, event: Parameters<AdapterEventSink>[1]['event']): void {
+    this.options.emit(session.sessionId, { eventId: `${session.sessionId}:${eventId}`, event });
+  }
+
+  private require(session: AdapterSession): CodexSession {
+    const bound = this.sessions.get(session.sessionId);
+    if (!bound || bound.closed) {
+      throw new AdapterError(
+        'unknown_session',
+        'This conversation is no longer connected to Codex.',
+        true,
+      );
+    }
+    return bound;
+  }
+
+  private requireThreadId(session: CodexSession): string {
+    if (session.nativeSessionId === null) {
+      throw new AdapterError('unknown_session', 'This Codex conversation is not ready yet.', true);
+    }
+    return session.nativeSessionId;
+  }
+
+  /**
+   * Translate a transport or vendor failure into a user-safe adapter error.
+   *
+   * A JSON-RPC error message comes from Codex and is shown; anything else is
+   * replaced, because an internal message can carry a path or a token.
+   */
+  private toAdapterError(error: unknown, fallback: string): AdapterError {
+    if (error instanceof AdapterError) return error;
+    if (error instanceof JsonRpcError) {
+      return new AdapterError('native_protocol_error', error.message || fallback, true);
+    }
+    if (error instanceof JsonRpcTransportError) {
+      return error.kind === 'timeout'
+        ? new AdapterError('timeout', 'Codex did not respond in time.', true)
+        : new AdapterError('native_protocol_error', 'Exec lost its connection to Codex.', true);
+    }
+    this.log(`unexpected failure: ${describe(error)}`);
+    return new AdapterError('internal_error', fallback, true);
+  }
+
+  private async closeChannel(channel: JsonRpcChannel): Promise<void> {
+    if (channel instanceof ChildProcessChannel) await channel.close();
+  }
+
+  private log(message: string): void {
+    process.stderr.write(`[${CODEX_HARNESS_ID}] ${message}\n`);
+  }
+}
+
+/** Read a displayable command out of an approval payload, bounded. */
+function readCommand(params: JsonObject): string | undefined {
+  const command = params.command;
+  const text = Array.isArray(command)
+    ? command.filter((part): part is string => typeof part === 'string').join(' ')
+    : typeof command === 'string'
+      ? command
+      : undefined;
+  if (text === undefined || text.trim() === '') return undefined;
+  return text.length > 400 ? `${text.slice(0, 399)}\u2026` : text;
+}
+
+function describe(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}

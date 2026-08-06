@@ -69,6 +69,16 @@ impl ChildProcessRegistry {
         GLOBAL_CHILD_PROCESSES.get_or_init(Self::new).clone()
     }
 
+    /// Track a long-lived supervised child that this module did not spawn.
+    ///
+    /// The Harness Host bridge owns its own child lifecycle (it needs the pipes),
+    /// but exit teardown must still be able to kill the whole tree, so the group
+    /// joins the same registry. Holding the returned guard is what keeps the
+    /// registry from outliving the child.
+    pub fn track_group(self: &Arc<Self>, process_id: u32) -> TrackedChildGroup {
+        self.track(process_id)
+    }
+
     fn track(self: &Arc<Self>, process_id: u32) -> TrackedChildGroup {
         match self.groups.lock() {
             Ok(mut groups) => {
@@ -93,6 +103,16 @@ impl ChildProcessRegistry {
                 poisoned.into_inner().remove(&process_id);
             }
         }
+    }
+
+    /// How many supervised process groups are live.
+    ///
+    /// Exposed so a bridge's teardown test can assert "no orphan left behind"
+    /// against the registry exit teardown actually reads, rather than against a
+    /// separate bookkeeping copy that could disagree with it.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn live_group_count(&self) -> usize {
+        self.snapshot().len()
     }
 
     fn snapshot(&self) -> Vec<u32> {
@@ -140,7 +160,7 @@ impl ChildProcessRegistry {
 
 /// Untracks its process group on drop so the registry can never outlive the
 /// child it describes and leak a stale PID into exit teardown.
-struct TrackedChildGroup {
+pub struct TrackedChildGroup {
     registry: Arc<ChildProcessRegistry>,
     process_id: u32,
 }
