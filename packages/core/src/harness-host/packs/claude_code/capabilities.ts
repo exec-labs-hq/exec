@@ -17,4 +17,6 @@ export const CLAUDE_CODE_CAPABILITIES: HarnessCapabilities = {
   interrupt: true,
   questions: false,
   pluginsOrExtensions: true,
+  terminalAssistantContract: 'required',
+  nativeReconciliation: 'none',
 };

@@ -10,13 +10,17 @@
  * renders them and calls back. It holds no state of its own.
  */
 import { Icon } from '@astryxdesign/core/Icon';
-import { UserButton } from '@clerk/react';
-import { useRef, useState } from 'react';
+import { useClerk, useUser } from '@clerk/react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { execClerkAppearance } from '../shared/clerk-appearance.js';
+import { useOrganization } from '../shared/OrganizationProvider.js';
 import {
   ArchiveGlyph,
   AddRepositoryGlyph,
+  CheckGlyph,
   ChevronDownGlyph,
   ChevronRightGlyph,
+  ProfileGlyph,
   ContextGlyph,
   FileGlyph,
   FolderGlyph,
@@ -24,6 +28,7 @@ import {
   NewGlyph,
   RepoGlyph,
   SearchRowGlyph,
+  SettingsGlyph,
   TasksGlyph,
   ThreadsGlyph,
   WorkspacesRowGlyph,
@@ -53,6 +58,7 @@ export interface SidebarProps {
   onWorkCreateRepository?: () => void;
   onWorkOpenTarget?: (target: string) => void;
   onWorkNewTask?: () => void;
+  onWorkLoadMore?: () => void;
   cadenceTasks?: CadenceTask[];
 }
 
@@ -275,6 +281,7 @@ export function Sidebar({
   onWorkCreateRepository,
   onWorkOpenTarget,
   onWorkNewTask,
+  onWorkLoadMore,
   cadenceTasks = [],
 }: SidebarProps): React.JSX.Element {
   const { repositories, threads } = workspace;
@@ -311,7 +318,7 @@ export function Sidebar({
   };
 
   if (mode === 'work') {
-    const workRepositorys = workState?.repositories ?? [];
+    const workProjects = workState?.repositories ?? [];
     const workTasks = workState?.tasks ?? [];
     const generalWorkTasks = workTasks.filter((task) => !task.repositoryId);
     const tasksForRepository = (repositoryId: string): WorkTask[] =>
@@ -335,7 +342,6 @@ export function Sidebar({
             </button>
           </div>
           <ExecCommandPalette isOpen={paletteOpen} onOpenChange={setPaletteOpen} onNavigate={onNavigate} />
-
           <div className="flex flex-col gap-0.5">
             <button className={ACTION_ROW} onClick={onWorkNewTask}>
               <Icon icon={NewGlyph} size="sm" color="inherit" />
@@ -354,10 +360,10 @@ export function Sidebar({
 
           <div className="-mx-3 mt-2 flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto border-t border-border px-3 pt-3">
             <div className="mb-2 flex h-6 items-center gap-2 px-2">
-              <span className="text-[12.5px] font-medium text-muted-foreground">Repositorys</span>
+              <span className="text-[12.5px] font-medium text-muted-foreground">Projects</span>
               <button
                 className="ml-auto flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground"
-                aria-label="Create repository"
+                aria-label="Create project"
                 onClick={onWorkCreateRepository}
               >
                 <Icon icon={AddRepositoryGlyph} size="xsm" color="inherit" />
@@ -365,9 +371,9 @@ export function Sidebar({
             </div>
 
             <div className="mb-6 flex flex-col gap-0.5">
-              {workRepositorys.length === 0 ? (
-                <p className="px-2 py-1 text-[13px] text-muted-foreground">Add a repository to get started.</p>
-              ) : workRepositorys.map((repository) => (
+              {workProjects.length === 0 ? (
+                <p className="px-2 py-1 text-[13px] text-muted-foreground">Create a project to group related tasks.</p>
+              ) : workProjects.map((repository) => (
                 <WorkRepositoryGroup
                   key={repository.id}
                   repository={repository}
@@ -376,6 +382,15 @@ export function Sidebar({
                   onOpenTarget={openWorkTarget}
                 />
               ))}
+              {workState?.nextCursor && (
+                <button
+                  type="button"
+                  onClick={onWorkLoadMore}
+                  className="mt-1 rounded-sm px-2 py-1.5 text-left text-[12px] text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
+                >
+                  Load more projects
+                </button>
+              )}
             </div>
 
             <div className="mb-2 flex h-6 items-center gap-2 px-2">
@@ -406,7 +421,7 @@ export function Sidebar({
 
           <div className="-mx-3 flex flex-col gap-1.5 border-t border-border px-3 pt-2">
             <div className="flex items-center gap-1">
-              <AccountButton />
+              <AccountButton onOpenTeamSettings={() => onNavigate('settings:workspace')} />
             </div>
           </div>
         </div>
@@ -462,7 +477,6 @@ export function Sidebar({
           onOpenChange={setPaletteOpen}
           onNavigate={onNavigate}
         />
-
       {/* Primary actions. */}
       <div className="flex flex-col gap-0.5">
         <button className={`${ACTION_ROW} ${activePage === 'new' ? 'bg-accent text-foreground' : ''}`} onClick={() => onNavigate('new')}>
@@ -492,7 +506,7 @@ export function Sidebar({
       <div className="-mx-3 mt-2 flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto border-t border-border px-3 pt-3">
         <div className="relative mb-2 flex h-6 items-center gap-2 px-2">
           <span className="text-[12.5px] font-medium text-muted-foreground">
-            {mode === 'code' ? 'Repositories' : 'Repositorys'}
+            Repositories
           </span>
           <button
             ref={repositoryMenuAnchor}
@@ -540,7 +554,7 @@ export function Sidebar({
       {/* Footer account row with help + settings. */}
       <div className="-mx-3 flex flex-col gap-1.5 border-t border-border px-3 pt-2">
         <div className="flex items-center gap-1">
-          <AccountButton />
+          <AccountButton onOpenTeamSettings={() => onNavigate('settings:workspace')} />
         </div>
       </div>
       </div>
@@ -565,25 +579,200 @@ export function Sidebar({
   );
 }
 
-function AccountButton(): React.JSX.Element {
+/**
+ * The footer account row.
+ *
+ * This is Exec's own control, not Clerk's `UserButton`. The button rendered a
+ * popover whose descriptors are shared with the account modal, so every class
+ * override that tightened the popover also squeezed the modal. Owning the row
+ * means the rail matches the other rail rows exactly, and Clerk's account UI is
+ * asked to open at its own full size with only Exec's palette applied.
+ */
+function AccountButton({ onOpenTeamSettings }: { onOpenTeamSettings: () => void }): React.JSX.Element {
+  const { user } = useUser();
+  const { openUserProfile } = useClerk();
+  const { active, memberships, activate } = useOrganization();
+  const [open, setOpen] = useState(false);
+  const [focused, setFocused] = useState(0);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const name = user?.fullName ?? user?.username ?? user?.primaryEmailAddress?.emailAddress ?? 'Account';
+  const email = user?.primaryEmailAddress?.emailAddress ?? null;
+  const itemCount = memberships.length + 2;
+
+  const close = useCallback((restoreFocus: boolean) => {
+    setOpen(false);
+    if (restoreFocus) triggerRef.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const activeIndex = memberships.findIndex((membership) => membership.id === active?.id);
+    setFocused(Math.max(0, activeIndex));
+  }, [active?.id, memberships, open]);
+
+  useEffect(() => {
+    if (open) itemRefs.current[focused]?.focus();
+  }, [focused, open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const dismiss = (event: PointerEvent): void => {
+      const target = event.target as Node;
+      if (menuRef.current?.contains(target) || triggerRef.current?.contains(target)) return;
+      close(false);
+    };
+    window.addEventListener('pointerdown', dismiss);
+    return () => window.removeEventListener('pointerdown', dismiss);
+  }, [close, open]);
+
+  const choose = (index: number): void => {
+    if (index < memberships.length) {
+      const membership = memberships[index];
+      close(true);
+      if (membership && membership.id !== active?.id) void activate(membership.id);
+      return;
+    }
+    close(false);
+    if (index === memberships.length) {
+      onOpenTeamSettings();
+      return;
+    }
+    openUserProfile(execClerkAppearance());
+  };
+
+  const onKeyDown = (event: React.KeyboardEvent): void => {
+    switch (event.key) {
+      case 'ArrowDown':
+        event.preventDefault();
+        setFocused((current) => Math.min(itemCount - 1, current + 1));
+        return;
+      case 'ArrowUp':
+        event.preventDefault();
+        setFocused((current) => Math.max(0, current - 1));
+        return;
+      case 'Home':
+        event.preventDefault();
+        setFocused(0);
+        return;
+      case 'End':
+        event.preventDefault();
+        setFocused(itemCount - 1);
+        return;
+      case 'Escape':
+        event.preventDefault();
+        close(true);
+        return;
+      case 'Enter':
+      case ' ':
+        event.preventDefault();
+        choose(focused);
+        return;
+      default:
+    }
+  };
+
   return (
-    <UserButton
-      showName
-      userProfileMode="modal"
-      appearance={{
-        elements: {
-          rootBox: '!w-full min-w-0',
-          userButtonTrigger: '!w-full rounded-sm px-1.5 py-1 transition-colors hover:bg-muted focus:shadow-none',
-          userButtonBox: '!flex !w-full flex-row items-center justify-between gap-2.5',
-          userButtonAvatarBox: '!ml-auto !h-5 !w-5 shrink-0',
-          userButtonOuterIdentifier: 'order-first min-w-0 flex-1 truncate text-left text-[13px] font-medium text-foreground',
-          userButtonPopoverCard: '!w-64 rounded-card border border-border bg-card shadow-panel',
-          userPreview: 'gap-3 px-3 py-3',
-          userPreviewAvatarBox: '!h-10 !w-10',
-          userButtonPopoverActionButton: 'min-h-0 px-3 py-2.5 text-[13px]',
-          userButtonPopoverFooter: 'px-3 py-2',
-        },
-      }}
-    />
+    <div className="relative w-full">
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((current) => !current)}
+        title={`${active?.name ?? 'Workspace'} · ${name}`}
+        className="group/account flex h-10 w-full min-w-0 cursor-pointer items-center gap-2 rounded-sm px-1.5 text-left transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
+      >
+        {user?.imageUrl ? (
+          <img src={user.imageUrl} alt="" aria-hidden="true" className="size-6 shrink-0 rounded-pill border border-border object-cover" />
+        ) : (
+          <span className="flex size-6 shrink-0 items-center justify-center rounded-pill bg-muted text-icon-secondary">
+            <Icon icon={ProfileGlyph} size="xsm" color="inherit" />
+          </span>
+        )}
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[13px] font-medium leading-4 text-foreground">{active?.name ?? 'Workspace'}</span>
+          <span className="block truncate text-[11px] leading-3.5 text-muted-foreground">{name}</span>
+        </span>
+        <span aria-hidden="true" className={`shrink-0 text-icon-secondary transition-transform duration-(--duration-fast) ${open ? 'rotate-180' : ''}`}>
+          <Icon icon={ChevronDownGlyph} size="xsm" color="inherit" />
+        </span>
+      </button>
+
+      {open && (
+        <div
+          ref={menuRef}
+          role="menu"
+          aria-label="Account and workspace"
+          tabIndex={-1}
+          onKeyDown={onKeyDown}
+          className="absolute bottom-[calc(100%+6px)] left-0 z-40 w-full overflow-hidden rounded-card border border-border bg-card p-1 shadow-floating focus:outline-none"
+        >
+          <div className="px-2 pb-2 pt-1.5">
+            <p className="truncate text-[13px] font-medium text-foreground">{name}</p>
+            {email && <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{email}</p>}
+          </div>
+          <div className="border-t border-border pt-1">
+            <p className="px-2 py-1 type-hint text-muted-foreground">Workspace</p>
+            <div className="max-h-48 overflow-y-auto">
+              {memberships.map((membership, index) => {
+                const current = membership.id === active?.id;
+                return (
+                  <button
+                    key={membership.id}
+                    ref={(node) => { itemRefs.current[index] = node; }}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={current}
+                    tabIndex={focused === index ? 0 : -1}
+                    onFocus={() => setFocused(index)}
+                    onClick={() => choose(index)}
+                    className={`flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[13px] outline-none transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground ${focused === index ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}
+                  >
+                    <span className="flex size-5 shrink-0 items-center justify-center rounded-sm bg-muted text-[10px] font-medium uppercase text-foreground">
+                      {membership.name.slice(0, 1)}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate">{membership.name}</span>
+                    <span className="type-hint shrink-0 normal-case tracking-normal text-muted-foreground">
+                      {membership.current_role === 'org:admin' ? 'Admin' : 'Member'}
+                    </span>
+                    <span className={`flex w-3 shrink-0 ${current ? 'text-foreground' : 'text-transparent'}`} aria-hidden="true">
+                      <Icon icon={CheckGlyph} size="xsm" color="inherit" />
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div className="mt-1 border-t border-border pt-1">
+            <button
+              ref={(node) => { itemRefs.current[memberships.length] = node; }}
+              type="button"
+              role="menuitem"
+              tabIndex={focused === memberships.length ? 0 : -1}
+              onFocus={() => setFocused(memberships.length)}
+              onClick={() => choose(memberships.length)}
+              className={`flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[13px] outline-none transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground ${focused === memberships.length ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}
+            >
+              <Icon icon={SettingsGlyph} size="xsm" color="inherit" />
+              Team settings
+            </button>
+            <button
+              ref={(node) => { itemRefs.current[memberships.length + 1] = node; }}
+              type="button"
+              role="menuitem"
+              tabIndex={focused === memberships.length + 1 ? 0 : -1}
+              onFocus={() => setFocused(memberships.length + 1)}
+              onClick={() => choose(memberships.length + 1)}
+              className={`flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[13px] outline-none transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground ${focused === memberships.length + 1 ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}
+            >
+              <Icon icon={ProfileGlyph} size="xsm" color="inherit" />
+              Account settings
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

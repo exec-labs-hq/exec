@@ -31,11 +31,14 @@ import type {
 export interface AdapterSession {
   /** Exec's conversation id. The adapter uses it only for correlation. */
   readonly sessionId: string;
+  /** Host-issued generation that makes callbacks from an old binding rejectable. */
+  readonly bindingGeneration: number;
   /** Vendor session id, once the vendor has issued one. */
   nativeSessionId: string | null;
   /** The only directory this session may work in. */
   readonly worktreePath: string;
   readonly modelId: string | null;
+  readonly transcriptProtocol?: 'v1' | 'v2';
 }
 
 export interface DetectRequest {
@@ -45,9 +48,11 @@ export interface DetectRequest {
 
 export interface CreateSessionRequest {
   readonly sessionId: string;
+  readonly bindingGeneration: number;
   readonly threadId: string;
   readonly worktreePath: string;
   readonly modelId?: string;
+  readonly transcriptProtocol?: 'v1' | 'v2';
 }
 
 export interface ResumeSessionRequest extends CreateSessionRequest {
@@ -72,15 +77,45 @@ export interface AdapterSessionReady {
  */
 export interface AdapterEvent {
   readonly eventId: string;
+  /** The binding that owned the native callback which produced this event. */
+  readonly bindingGeneration: number;
+  /**
+   * Exact durable turn for recovery or accepted late output.
+   *
+   * Live adapters normally omit this and let the Host attach the active turn.
+   * A reconciler has no active dispatch, so it must carry the requested turn
+   * explicitly instead of relying on mutable session state.
+   */
+  readonly execTurnId?: string;
   readonly event: HarnessEvent;
 }
 
 export type AdapterEventSink = (sessionId: string | null, event: AdapterEvent) => void;
 
+/**
+ * Flow-controlled transcript sink used by V2 mappings.
+ *
+ * Durable producers must await the returned promise before advancing their
+ * native source. Coalesced state is newest-value-wins, while transient hints
+ * are explicitly best effort. The legacy callable sink remains only for V1
+ * mappings until each harness passes its independent V2 conformance gate.
+ */
+export interface FlowControlledAdapterEventSink {
+  emitDurable(sessionId: string, event: AdapterEvent): Promise<void>;
+  emitCoalesced(sessionId: string | null, event: AdapterEvent): void;
+  tryEmitTransient(sessionId: string | null, event: AdapterEvent): boolean;
+}
+
+export interface TurnDispatchContext {
+  /** Exact durable Exec turn that owns native output from this dispatch. */
+  readonly execTurnId: string;
+}
+
 export interface HarnessAdapter {
   readonly harnessId: HarnessId;
   /** Build identity of this adapter, recorded on every binding for pinning. */
   readonly adapterVersion: string;
+  readonly supportedTranscriptProtocols?: readonly ('v1' | 'v2')[];
 
   /** Is it installed, signed in, and version-compatible? Never throws. */
   detect(request: DetectRequest): Promise<HarnessInventoryItem>;
@@ -100,12 +135,17 @@ export interface HarnessAdapter {
   bound?(session: AdapterSession): void;
 
   /** Send the user's exact text. No assembly, no rewriting. */
-  send(session: AdapterSession, exactText: string): Promise<void>;
+  send(
+    session: AdapterSession,
+    exactText: string,
+    context?: TurnDispatchContext,
+  ): Promise<void>;
 
   invokeCommand(
     session: AdapterSession,
     command: HarnessCommand,
     argumentText?: string,
+    context?: TurnDispatchContext,
   ): Promise<void>;
 
   respond(
@@ -115,6 +155,13 @@ export interface HarnessAdapter {
   ): Promise<void>;
 
   interrupt(session: AdapterSession): Promise<void>;
+
+  /** Project bounded authoritative native history through the normal event sink. */
+  reconcile?(
+    session: AdapterSession,
+    execTurnId: string,
+    reason: 'host_restart' | 'missing_output' | 'pressure',
+  ): Promise<void>;
 
   /** Release native resources. Must be safe to call twice. */
   close(session: AdapterSession): Promise<void>;

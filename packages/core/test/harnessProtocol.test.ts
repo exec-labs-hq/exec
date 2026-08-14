@@ -29,7 +29,7 @@ const fixturePath = join(import.meta.dirname, 'golden/harness-protocol.ndjson');
 const schemaPath = join(import.meta.dirname, '../src/harness-host/protocol.schema.json');
 
 const lines = readFileSync(fixturePath, 'utf8').trim().split('\n');
-const OUTBOUND = new Set(['hello', 'shutdown', 'request']);
+const OUTBOUND = new Set(['hello', 'shutdown', 'request', 'content_response']);
 
 interface Schema {
   definitions: Record<
@@ -141,7 +141,9 @@ test('an unknown frame type, op, or event kind is rejected rather than coerced',
     });
   }
 
-  const unknownOp = decodeHostFrame('{"t":"request","id":"1","payload":{"op":"session.hypnotise"}}');
+  const unknownOp = decodeHostFrame(
+    '{"t":"request","id":"1","payload":{"op":"session.hypnotise"}}',
+  );
   assert.equal(unknownOp.ok, false);
   if (!unknownOp.ok) {
     assert.equal(unknownOp.error.reason, 'unknown_discriminant');
@@ -176,12 +178,20 @@ test('a request missing a field the router dereferences is rejected', () => {
   const missingResponse = decodeHostFrame(
     '{"t":"request","id":"1","payload":{"op":"session.respond","sessionId":"c1","nativeRequestId":"approval-1"}}',
   );
-  assert.equal(missingResponse.ok, false, 'an approval response must have an adapter-safe object payload');
+  assert.equal(
+    missingResponse.ok,
+    false,
+    'an approval response must have an adapter-safe object payload',
+  );
 
   const arrayResponse = decodeHostFrame(
     '{"t":"request","id":"1","payload":{"op":"session.respond","sessionId":"c1","nativeRequestId":"approval-1","response":[]}}',
   );
-  assert.equal(arrayResponse.ok, false, 'an approval response must not coerce an array into an adapter payload');
+  assert.equal(
+    arrayResponse.ok,
+    false,
+    'an approval response must not coerce an array into an adapter payload',
+  );
 });
 
 test('malformed, non-object, and oversize lines are rejected without throwing', () => {
@@ -199,6 +209,7 @@ test('a frame never serialises to more than one NDJSON line', () => {
   const withNewlines = host.request('req-1', {
     op: 'session.send',
     sessionId: 'conversation-1',
+    execTurnId: 'turn-1',
     text: 'line one\nline two',
   });
 

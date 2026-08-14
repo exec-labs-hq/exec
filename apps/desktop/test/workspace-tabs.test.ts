@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   addHarnessDraftChat,
+  chatTabDismissal,
   initialThreadWorkspaceTabs,
   openStoredChatTab,
 } from '../ui/console/workspace-tabs.js';
@@ -61,4 +62,24 @@ test('native-session recovery starts a clean chat with the selected harness and 
   assert.equal(active.sessionId, null);
   assert.equal(active.harnessId, 'codex');
   assert.equal(active.selectedModelId, 'gpt-5.6-codex');
+});
+
+test('dismissing a chat tab detaches the view without closing its durable conversation', () => {
+  let state = initialThreadWorkspaceTabs('thread-1');
+  state = openStoredChatTab(state, {
+    id: 'conversation-1',
+    threadId: 'thread-1',
+    title: 'Codex chat',
+    harnessId: 'codex',
+    selectedModelId: null,
+  });
+  const tab = state.tabs.find((candidate) => candidate.id === 'conversation-1');
+  assert.ok(tab?.kind === 'chat');
+
+  assert.deepEqual(chatTabDismissal(tab), {
+    detachView: true,
+    unbindVoice: true,
+    closeHarnessSession: false,
+    requiresWorkingConfirmation: false,
+  });
 });

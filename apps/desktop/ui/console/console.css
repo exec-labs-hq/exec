@@ -132,24 +132,6 @@ body {
   }
 }
 
-/* --- workspace mode picker + content transition ----------------------------------
-   The reference-inspired mode menu enters in place (no layout shift) with the
-   same restrained transform/opacity language as the workspace content. */
-@keyframes workspace-mode-menu-in {
-  from {
-    opacity: 0;
-    transform: translateY(-5px) scale(0.985);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-.workspace-mode-menu {
-  transform-origin: top center;
-  animation: workspace-mode-menu-in var(--duration-medium) var(--motion-ease-standard);
-}
-
 /* Switching Work/Code remounts the editor body under a new key; this plays a
    short rise-and-fade so the content region transitions smoothly instead of
    hard-cutting. Transform+opacity only (§10); reduced-motion zeroes --duration-fast
@@ -184,7 +166,6 @@ body {
   animation: thread-loading-pixel var(--duration-dock) var(--motion-ease-standard) infinite;
 }
 @media (prefers-reduced-motion: reduce) {
-  .workspace-mode-menu,
   .mode-in {
     animation-duration: 0ms;
   }
@@ -272,6 +253,43 @@ body {
 .monaco-editor .scrollbar .arrow,
 .monaco-editor .scrollbar .shadow {
   display: none !important;
+}
+
+/* --- Thread scroller (chat transcript) -------------------------------------------
+   Sleek, minimal scrollbar that hugs the right edge of the panel. Thin by default,
+   expands slightly on hover for easier grabbing. Uses overlay scrollbar behavior
+   so content extends under it, maximizing the chat width. */
+.thread-scroller {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--foreground) 18%, transparent) transparent;
+}
+.thread-scroller::-webkit-scrollbar {
+  width: 8px;
+  background: transparent;
+}
+.thread-scroller::-webkit-scrollbar-track {
+  background: transparent;
+  margin-block: 4px;
+}
+.thread-scroller::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--foreground) 18%, transparent);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+  transition: background var(--duration-fast, 120ms) ease;
+}
+.thread-scroller::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--foreground) 32%, transparent);
+  background-clip: padding-box;
+}
+.thread-scroller::-webkit-scrollbar-thumb:active {
+  background: color-mix(in srgb, var(--foreground) 45%, transparent);
+  background-clip: padding-box;
+}
+/* Hide scrollbar when not scrolling/hovering for a cleaner look. */
+.thread-scroller:not(:hover)::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--foreground) 12%, transparent);
+  background-clip: padding-box;
 }
 
 /* Sleeker controls across all cadence surfaces. Astryx Button and Selector both

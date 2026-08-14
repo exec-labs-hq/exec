@@ -62,7 +62,7 @@ test('Antigravity sends exact task text through documented one-shot mode without
   assert.ok(request);
   assert.equal(request.command, 'agy');
   assert.deepEqual(request.args, [
-    '-p', 'Review the login redirect behavior.', '--cwd', '/tmp/exec-worktree',
+    '-p', 'Review the login redirect behavior.',
   ]);
   assert.equal(request.cwd, '/tmp/exec-worktree');
   assert.equal(request.args.includes('--sandbox'), false);

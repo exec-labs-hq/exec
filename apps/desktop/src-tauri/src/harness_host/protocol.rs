@@ -35,10 +35,11 @@ use std::collections::HashMap;
 ///
 /// `discriminant_sets_match_the_generated_schema` proves these lists stay equal
 /// to the schema the types were generated from.
-const INBOUND_FRAMES: &[&str] = &["ready", "fatal", "response", "event"];
+const INBOUND_FRAMES: &[&str] = &["ready", "fatal", "response", "event", "content_request"];
 const EVENT_KINDS: &[&str] = &[
     "message_delta",
     "message_completed",
+    "item_upsert",
     "activity",
     "approval_request",
     "question",
@@ -52,6 +53,7 @@ const EVENT_KINDS: &[&str] = &[
 ];
 const RESPONSE_OPS: &[&str] = &[
     "inventory.refresh",
+    "models.list",
     "session.ready",
     "acknowledged",
     "configuration.probe",
@@ -289,6 +291,23 @@ pub mod host {
             payload,
         })
     }
+
+    pub fn content_response(
+        id: impl Into<String>,
+        result: Result<HarnessContentResponse, HarnessFailure>,
+    ) -> HostToHarnessHost {
+        let (ok, payload, error) = match result {
+            Ok(payload) => (true, Some(payload), None),
+            Err(error) => (false, None, Some(error)),
+        };
+        HostToHarnessHost::ContentResponseMsg(HarnessContentResponseMsg {
+            t: "content_response".into(),
+            id: id.into(),
+            ok,
+            payload,
+            error,
+        })
+    }
 }
 
 /// Whether a frame must be written ahead of queued traffic.
@@ -305,6 +324,7 @@ pub fn is_priority(frame: &HostToHarnessHost) -> bool {
                 | HarnessRequest::SessionRespondRequest(_)
                 | HarnessRequest::SessionCloseRequest(_)
         ),
+        HostToHarnessHost::ContentResponseMsg(_) => true,
         HostToHarnessHost::HelloMsg(_) => false,
     }
 }
@@ -315,8 +335,10 @@ mod tests {
 
     fn envelope(session: Option<&str>, sequence: i64) -> HarnessEventEnvelope {
         HarnessEventEnvelope {
+            binding_generation: session.map(|_| 1),
             event_id: format!("event-{sequence}"),
             session_id: session.map(str::to_string),
+            exec_turn_id: None,
             sequence,
             at: 1_700_000_000_000,
             event: HarnessEvent::PhaseChangedEvent(PhaseChangedEvent {
@@ -409,6 +431,7 @@ mod tests {
         assert!(!is_priority(&host::request(
             "2",
             HarnessRequest::SessionSendRequest(SessionSendRequest {
+                exec_turn_id: "turn-1".into(),
                 op: "session.send".into(),
                 session_id: "session-1".into(),
                 text: "fix the bridge".into(),
@@ -433,6 +456,7 @@ mod tests {
                     harness_id: HarnessId("codex".into()),
                     worktree_path: "/Users/example/exec/worktrees/repo/wt-1".into(),
                     model_id: Some("gpt-5-codex".into()),
+                    transcript_protocol: None,
                 }),
             ),
         ];
@@ -548,7 +572,10 @@ mod tests {
                 .as_str()
                 .expect("golden frame has a discriminant")
                 .to_string();
-            if matches!(frame_type.as_str(), "hello" | "shutdown" | "request") {
+            if matches!(
+                frame_type.as_str(),
+                "hello" | "shutdown" | "request" | "content_response"
+            ) {
                 // The other direction: constructed here, decoded by TypeScript.
                 let decoded: HostToHarnessHost =
                     serde_json::from_str(line).unwrap_or_else(|error| {

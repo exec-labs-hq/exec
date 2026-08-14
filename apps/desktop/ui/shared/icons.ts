@@ -52,6 +52,7 @@ import {
   Pencil,
   Pin,
   Plus,
+  RotateCw,
   Search,
   Settings,
   Sun,
@@ -63,6 +64,7 @@ import {
   Target,
   Trash2,
   User,
+  Users,
   Waypoints,
   X,
   Zap,
@@ -83,6 +85,8 @@ export const LightModeGlyph: IconType = Sun;
 export const DarkModeGlyph: IconType = Moon;
 /** Profile nav destination. */
 export const ProfileGlyph: IconType = User;
+/** Team and member administration. */
+export const TeamGlyph: IconType = Users;
 /** "Collapse to pill" — shrink the console back down to the floating pill. */
 export const CollapseGlyph: IconType = Minimize2;
 /** Memory nav destination — "remembered knowledge" reads as an open book. */
@@ -112,6 +116,8 @@ export const CodeGlyph: IconType = Code2;
 export const CheckGlyph: IconType = Check;
 /** "New" action at the top of the command-center rail. */
 export const NewGlyph: IconType = Plus;
+/** Revalidate an existing local snapshot. */
+export const RefreshGlyph: IconType = RotateCw;
 /** Add/open a repository from the Repositories section. */
 export const AddRepositoryGlyph: IconType = FolderPlus;
 /** Repositories section - grouped repositories and threads. */
@@ -137,6 +143,8 @@ export const VoiceModeGlyph: IconType = AudioLines;
 /** Mode toggle shown in the voice panel — switch to the text composer.
  *  Distinct from the keyboard glyph, which adds context while speaking. */
 export const TextModeGlyph: IconType = MessageSquare;
+/** Saved coding conversations for the active worktree, in the right panel. */
+export const ConversationsGlyph: IconType = History;
 /** Workspace selector in the capsule. */
 export const WorkspaceGlyph: IconType = Boxes;
 /** AI model selector in the capsule. */

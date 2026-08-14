@@ -89,7 +89,7 @@ export function allowlistedEnvironment(
 
 export class ChildProcessChannel implements JsonRpcChannel {
   private readonly child: ChildProcess;
-  private lineHandler: ((line: string) => void) | null = null;
+  private lineHandler: ((line: string) => void | Promise<void>) | null = null;
   private exitHandler: ((reason: string) => void) | null = null;
   private exited = false;
   private readonly logTag: string;
@@ -114,7 +114,11 @@ export class ChildProcessChannel implements JsonRpcChannel {
       // `readline` also splits on U+2028 and U+2029, both of which are valid in
       // a JSON string, so it would corrupt a valid Pi message. Codex benefits
       // from the same exact framing without changing its wire semantics.
-      readLfDelimited(this.child.stdout, (line) => this.lineHandler?.(line));
+      readLfDelimited(
+        this.child.stdout,
+        (line) => this.lineHandler?.(line),
+        () => this.failEventIngestion(),
+      );
     }
     if (this.child.stderr) {
       // stderr is diagnostics, not protocol, but keeping the same splitter
@@ -146,7 +150,7 @@ export class ChildProcessChannel implements JsonRpcChannel {
     stdin.write(line);
   }
 
-  onLine(handler: (line: string) => void): void {
+  onLine(handler: (line: string) => void | Promise<void>): void {
     this.lineHandler = handler;
   }
 
@@ -195,33 +199,73 @@ export class ChildProcessChannel implements JsonRpcChannel {
     this.exited = true;
     this.exitHandler?.(reason);
   }
+
+  /**
+   * A rejected line handler means Exec could not durably accept a native event.
+   * Continuing could consume a later completion event and falsely report
+   * success, so this session is stopped at the source. Internal error detail is
+   * deliberately excluded from both diagnostics and the session close reason.
+   */
+  private failEventIngestion(): void {
+    if (this.exited) return;
+    this.log('native event handler failed; stopping the agent session');
+    this.finish('Exec could not save the agent response');
+    this.child.stdin?.end();
+    this.child.kill('SIGTERM');
+  }
 }
 
 /**
  * Split UTF-8 stream data on LF only, accepting CRLF by removing one trailing
  * CR. `StringDecoder` keeps multi-byte characters intact across chunk edges.
  */
-function readLfDelimited(stream: Readable, onLine: (line: string) => void): void {
+function readLfDelimited(
+  stream: Readable,
+  onLine: (line: string) => void | Promise<void>,
+  onError: (error: unknown) => void = () => undefined,
+): void {
   const decoder = new StringDecoder('utf8');
   let buffered = '';
+  let chain = Promise.resolve();
+  let failed = false;
 
-  const drain = (chunk: string) => {
+  const fail = (error: unknown): void => {
+    if (failed) return;
+    failed = true;
+    onError(error);
+  };
+
+  const drain = async (chunk: string): Promise<void> => {
     buffered += chunk;
     let delimiter = buffered.indexOf('\n');
     while (delimiter !== -1) {
       const record = buffered.slice(0, delimiter);
-      onLine(record.endsWith('\r') ? record.slice(0, -1) : record);
       buffered = buffered.slice(delimiter + 1);
+      await onLine(record.endsWith('\r') ? record.slice(0, -1) : record);
       delimiter = buffered.indexOf('\n');
     }
   };
 
-  stream.on('data', (chunk: Buffer | string) => drain(decoder.write(chunk)));
+  stream.on('data', (chunk: Buffer | string) => {
+    if (failed) return;
+    stream.pause();
+    chain = chain
+      .then(() => drain(decoder.write(chunk)))
+      .then(() => {
+        if (!failed) stream.resume();
+      })
+      .catch(fail);
+  });
   stream.on('end', () => {
-    const tail = `${decoder.end()}${buffered}`;
-    // A well-formed JSONL peer always sends LF. Reporting a final diagnostic
-    // fragment is still better than silently throwing it away when a process
-    // exits immediately after writing it.
-    if (tail !== '') onLine(tail.endsWith('\r') ? tail.slice(0, -1) : tail);
+    if (failed) return;
+    chain = chain
+      .then(async () => {
+        const tail = `${decoder.end()}${buffered}`;
+        // A well-formed JSONL peer always sends LF. Reporting a final diagnostic
+        // fragment is still better than silently throwing it away when a process
+        // exits immediately after writing it.
+        if (tail !== '') await onLine(tail.endsWith('\r') ? tail.slice(0, -1) : tail);
+      })
+      .catch(fail);
   });
 }

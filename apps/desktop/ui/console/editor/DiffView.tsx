@@ -1,7 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
+import { Icon } from '@astryxdesign/core/Icon';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import Editor, { DiffEditor, type Monaco, type OnMount } from '@monaco-editor/react';
+import { ChevronRightGlyph } from '../../shared/icons.js';
 import type { DiffWorkspaceTab } from '../workspace-tabs.js';
+import { diffBreadcrumb, diffModelUris } from '../diff-contracts.js';
 import { defineExecMonacoTheme, EXEC_MONACO_THEME } from './monacoTheme.js';
 import './monacoWorkers.js';
 
@@ -14,10 +17,11 @@ interface DiffViewProps {
 
 export function DiffView({ tab, onModeChange, onChange, onSave }: DiffViewProps): React.JSX.Element {
   const [split, setSplit] = useState(false);
-  const [viewed, setViewed] = useState(false);
   const [monaco, setMonaco] = useState<Monaco | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const saveRef = useRef(onSave);
+  const modelUris = diffModelUris(tab.worktreePath, tab.relPath);
+  const breadcrumb = diffBreadcrumb(tab.relPath);
   saveRef.current = onSave;
 
   useEffect(() => {
@@ -55,11 +59,25 @@ export function DiffView({ tab, onModeChange, onChange, onSave }: DiffViewProps)
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
       <div className="flex min-h-10 shrink-0 items-center gap-2 border-b border-border px-3 text-[11.5px] text-muted-foreground">
-        <span className="min-w-0 flex-1 truncate rounded-sm bg-muted px-2 py-1 font-mono text-foreground">{tab.relPath}</span>
-        <label className="flex items-center gap-1"><input type="checkbox" checked={viewed} onChange={(event) => setViewed(event.target.checked)} /> Viewed</label>
-        <button type="button" className="rounded px-2 py-1 hover:bg-muted" onClick={() => setSplit(false)} aria-pressed={!split}>Inline</button>
-        <button type="button" className="rounded px-2 py-1 hover:bg-muted" onClick={() => setSplit(true)} aria-pressed={split}>Split</button>
-        <button type="button" className="rounded px-2 py-1 hover:bg-muted" onClick={() => void navigator.clipboard.writeText(tab.content ?? '')}>Copy</button>
+        <nav aria-label="File path" className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden text-[12px]">
+          {breadcrumb.directories.map((directory, index) => (
+            <Fragment key={`${directory}:${index}`}>
+              <span className="shrink-0 text-muted-foreground">{directory}</span>
+              <span aria-hidden="true" className="shrink-0 text-icon-secondary">
+                <Icon icon={ChevronRightGlyph} size="xsm" color="inherit" />
+              </span>
+            </Fragment>
+          ))}
+          {breadcrumb.fileType && (
+            <span aria-hidden="true" className="shrink-0 rounded-sm bg-primary px-1 py-0.5 text-[9px] font-semibold leading-none text-primary-foreground">
+              {breadcrumb.fileType}
+            </span>
+          )}
+          <span className="min-w-0 truncate font-medium text-foreground">{breadcrumb.fileName}</span>
+        </nav>
+        <button type="button" className="rounded-sm px-2 py-1 hover:bg-muted" onClick={() => setSplit(false)} aria-pressed={!split}>Inline</button>
+        <button type="button" className="rounded-sm px-2 py-1 hover:bg-muted" onClick={() => setSplit(true)} aria-pressed={split}>Split</button>
+        <button type="button" className="rounded-sm px-2 py-1 hover:bg-muted" onClick={() => void navigator.clipboard.writeText(tab.content ?? '')}>Copy</button>
         <div className="flex overflow-hidden rounded-card border border-border">
           <button type="button" className={'px-2 py-1 ' + (tab.mode === 'diff' ? 'bg-accent text-foreground' : '')} onClick={() => onModeChange('diff')}>Diff</button>
           <button type="button" className={'px-2 py-1 ' + (tab.mode === 'edit' ? 'bg-accent text-foreground' : '')} onClick={() => onModeChange('edit')}>Edit</button>
@@ -71,12 +89,12 @@ export function DiffView({ tab, onModeChange, onChange, onSave }: DiffViewProps)
           <DiffEditor
             original={tab.original}
             modified={tab.content}
+            originalModelPath={modelUris.original}
+            modifiedModelPath={modelUris.modified}
             language={tab.language}
             theme={EXEC_MONACO_THEME}
             beforeMount={defineExecMonacoTheme}
             onMount={(_editor, instance) => setMonaco(instance)}
-            keepCurrentOriginalModel
-            keepCurrentModifiedModel
             options={{
               automaticLayout: true,
               readOnly: true,

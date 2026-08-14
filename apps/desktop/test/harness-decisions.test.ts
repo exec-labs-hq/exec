@@ -14,6 +14,8 @@ function item(overrides: Partial<HarnessLedgerItem> & Pick<HarnessLedgerItem, 'i
     payloadJson: null,
     contentSha256: null,
     createdAt: 1,
+    contentBlocks: [],
+    contentBlocksTruncated: false,
     ...overrides,
   };
 }

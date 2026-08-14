@@ -16,10 +16,16 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import { CodexAdapter, CODEX_ADAPTER_VERSION } from '../src/harness-host/packs/codex/index.js';
-import { AdapterError, type AdapterSession } from '../src/harness-host/adapter.js';
+import {
+  AdapterError,
+  type AdapterEvent,
+  type AdapterSession,
+  type FlowControlledAdapterEventSink,
+} from '../src/harness-host/adapter.js';
 import type { HarnessEvent } from '../src/harness-host/protocol.js';
 import type { JsonRpcChannel } from '../src/harness-host/transport/jsonRpc.js';
 import type { CodexDetection } from '../src/harness-host/packs/codex/settings.js';
+import { assertTaskLifecycleContract } from './integration/taskLifecycleContract.js';
 
 const GOLDEN = join(import.meta.dirname, 'golden/codex');
 const HANDSHAKE = readFileSync(join(GOLDEN, 'handshake.ndjson'), 'utf8').trim().split('\n');
@@ -116,11 +122,15 @@ interface Recorded {
   event: HarnessEvent;
 }
 
-function setup(detection?: Partial<CodexDetection>) {
+function setup(
+  detection?: Partial<CodexDetection>,
+  emitV2?: FlowControlledAdapterEventSink,
+) {
   const events: Recorded[] = [];
   let channel!: ReplayChannel;
   const adapter = new CodexAdapter({
     emit: (sessionId, { eventId, event }) => events.push({ sessionId, eventId, event }),
+    emitV2,
     channelFactory: () => {
       channel = new ReplayChannel([HANDSHAKE, TURN]);
       return channel;
@@ -148,6 +158,20 @@ function setup(detection?: Partial<CodexDetection>) {
 
 async function open(harness: ReturnType<typeof setup>, sessionId = 'conversation-1') {
   return harness.adapter.create({ sessionId, threadId: 'thread-1', worktreePath: WORKTREE });
+}
+
+function recordingV2Sink(events: Recorded[]): FlowControlledAdapterEventSink {
+  const record = (sessionId: string | null, payload: AdapterEvent) => {
+    events.push({ sessionId, eventId: payload.eventId, event: payload.event });
+  };
+  return {
+    emitDurable: async (sessionId, payload) => record(sessionId, payload),
+    emitCoalesced: record,
+    tryEmitTransient: (sessionId, payload) => {
+      record(sessionId, payload);
+      return true;
+    },
+  };
 }
 
 function kinds(events: Recorded[]): string[] {
@@ -367,6 +391,164 @@ test('a real recorded turn maps to ordered Exec events', async () => {
   assert.equal(deltas.join(''), 'acknowledged');
   const completed = harness.events.find((entry) => entry.event.kind === 'message_completed');
   assert.equal((completed?.event as { text: string }).text, 'acknowledged');
+  assertTaskLifecycleContract(harness.events, { terminalStatus: 'completed' });
+});
+
+test('Codex V2 maps a recorded native item to one stable current-state revision', async () => {
+  const events: Recorded[] = [];
+  const harness = setup(undefined, recordingV2Sink(events));
+  await harness.adapter.create({
+    sessionId: 'conversation-v2',
+    bindingGeneration: 1,
+    threadId: 'thread-1',
+    worktreePath: WORKTREE,
+    transcriptProtocol: 'v2',
+  });
+  events.length = 0;
+
+  for (const line of TURN.slice(1)) {
+    const frame = JSON.parse(line) as Record<string, unknown>;
+    if (frame.method !== undefined) harness.channel.replay(line);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+
+  const upserts = events.filter((entry) => entry.event.kind === 'item_upsert');
+  assert.equal(upserts.length, 1);
+  assert.deepEqual(upserts[0]?.event, {
+    kind: 'item_upsert',
+    canonicalKey: 'turn/turn-1/item/agent-item-1',
+    nativeItemId: 'agent-item-1',
+    revision: 1,
+    semanticType: 'assistant.message',
+    normalizedStatus: 'succeeded',
+    blocks: [
+      {
+        contentModelVersion: 1,
+        blockKey: 'text',
+        ordinal: 0,
+        revision: 1,
+        semanticType: 'assistant.text',
+        mediaType: 'text/plain',
+        complete: true,
+        storage: { kind: 'inline_text', text: 'acknowledged' },
+      },
+    ],
+  });
+
+  events.length = 0;
+  harness.channel.replay(JSON.stringify({
+    method: 'item/completed',
+    params: {
+      threadId: THREAD_ID,
+      turnId: 'turn-1',
+      item: {
+        id: 'command-1',
+        type: 'commandExecution',
+        command: ['npm', 'test'],
+        aggregatedOutput: '307 passed',
+        exitCode: 0,
+        status: 'completed',
+      },
+    },
+  }));
+  await new Promise((resolve) => setImmediate(resolve));
+  const command = events.find((entry) => entry.event.kind === 'item_upsert')?.event;
+  assert.equal(command?.kind, 'item_upsert');
+  if (command?.kind !== 'item_upsert') assert.fail('expected a command item upsert');
+  assert.deepEqual(command.blocks.map((block) => block.storage), [
+    { kind: 'inline_json', value: ['npm', 'test'] },
+    { kind: 'inline_text', text: '307 passed' },
+    { kind: 'inline_json', value: { exitCode: 0 } },
+  ]);
+});
+
+test('Codex command completion keeps block identities stable after real started shape', async () => {
+  const events: Recorded[] = [];
+  const harness = setup(undefined, recordingV2Sink(events));
+  await harness.adapter.create({
+    sessionId: 'command-block-identity',
+    bindingGeneration: 1,
+    threadId: 'thread-1',
+    worktreePath: WORKTREE,
+    transcriptProtocol: 'v2',
+  });
+  events.length = 0;
+
+  const base = {
+    threadId: THREAD_ID,
+    turnId: 'turn-1',
+  };
+  harness.channel.replay(JSON.stringify({
+    method: 'item/started',
+    params: {
+      ...base,
+      item: {
+        id: 'command-1',
+        type: 'commandExecution',
+        command: '/bin/zsh -lc "sed -n \'1,80p\' package.json"',
+        status: 'inProgress',
+        exitCode: null,
+      },
+    },
+  }));
+  await new Promise((resolve) => setImmediate(resolve));
+  harness.channel.replay(JSON.stringify({
+    method: 'item/completed',
+    params: {
+      ...base,
+      item: {
+        id: 'command-1',
+        type: 'commandExecution',
+        command: '/bin/zsh -lc "sed -n \'1,80p\' package.json"',
+        status: 'completed',
+        aggregatedOutput: '{"name":"auto-rpa"}',
+        exitCode: 0,
+      },
+    },
+  }));
+  await new Promise((resolve) => setImmediate(resolve));
+
+  const upserts = events
+    .map((entry) => entry.event)
+    .filter((event) => event.kind === 'item_upsert');
+  assert.equal(upserts.length, 2);
+  const started = upserts[0];
+  const completed = upserts[1];
+  if (started?.kind !== 'item_upsert' || completed?.kind !== 'item_upsert') {
+    assert.fail('expected command item upserts');
+  }
+  assert.deepEqual(started.blocks.map(({ blockKey, ordinal }) => ({ blockKey, ordinal })), [
+    { blockKey: 'input', ordinal: 0 },
+  ]);
+  assert.deepEqual(completed.blocks.map(({ blockKey, ordinal }) => ({ blockKey, ordinal })), [
+    { blockKey: 'input', ordinal: 0 },
+    { blockKey: 'output', ordinal: 4 },
+    { blockKey: 'exit', ordinal: 5 },
+  ]);
+});
+
+test('Codex V2 canonical keys are identical across fresh adapter instances', async () => {
+  const run = async (): Promise<string[]> => {
+    const events: Recorded[] = [];
+    const harness = setup(undefined, recordingV2Sink(events));
+    await harness.adapter.create({
+      sessionId: 'identity-check',
+      bindingGeneration: 1,
+      threadId: 'thread-1',
+      worktreePath: WORKTREE,
+      transcriptProtocol: 'v2',
+    });
+    events.length = 0;
+    for (const line of TURN.slice(1)) {
+      harness.channel.replay(line);
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    return events.flatMap((entry) => entry.event.kind === 'item_upsert'
+      ? [entry.event.canonicalKey]
+      : []);
+  };
+
+  assert.deepEqual(await run(), await run());
 });
 
 /**

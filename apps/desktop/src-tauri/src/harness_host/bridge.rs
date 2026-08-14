@@ -28,10 +28,11 @@
 //!   the reader, and it never reaches the renderer.
 //! - Shutdown is polite first, then forceful, so quitting Exec cannot hang.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, Stdio};
+use std::sync::mpsc::{self, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -42,8 +43,7 @@ use crate::operation::process::{ChildProcessRegistry, TrackedChildGroup};
 
 use super::protocol::{
     self, host, is_priority, HarnessEventEnvelope, HarnessFailure, HarnessHostToHost,
-    HarnessRequest, HarnessResponse, HostToHarnessHost, SequenceGuard, SequenceRejection,
-    HARNESS_PROTOCOL_VERSION,
+    HarnessRequest, HarnessResponse, HostToHarnessHost, SequenceGuard, HARNESS_PROTOCOL_VERSION,
 };
 
 /// How long to wait for the host's `ready` line.
@@ -51,7 +51,10 @@ use super::protocol::{
 /// The Harness Host only loads pack metadata at boot -- it does not probe vendor
 /// CLIs until an inventory refresh -- so this is much tighter than the legacy
 /// Voice Input Host's 15 s. A slower boot than this is a wedge, not a slow disk.
-const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+///
+/// Sourced from the generated deadline policy so the renderer's client deadline
+/// provably sits above every bound this process enforces.
+const HANDSHAKE_TIMEOUT: Duration = super::deadlines::HARNESS_HANDSHAKE_BOUND;
 
 /// Grace between the polite `shutdown` frame and killing the process group.
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
@@ -61,7 +64,9 @@ const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 /// Creating a native session can involve a vendor CLI cold start, so this is
 /// generous. It exists so a vendor that never answers surfaces as a timeout the
 /// user can retry rather than a spinner that never resolves.
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
+///
+/// Sourced from the generated deadline policy; see `deadlines.generated.rs`.
+const REQUEST_TIMEOUT: Duration = super::deadlines::HARNESS_BRIDGE_REQUEST_BOUND;
 
 const NORMAL_QUEUE_CAPACITY: usize = 64;
 const PRIORITY_QUEUE_CAPACITY: usize = 16;
@@ -113,6 +118,8 @@ pub enum RequestError {
     TimedOut,
     /// The host went away before answering.
     Disconnected,
+    /// One conversation was quarantined after an attributable persistence fault.
+    Quarantined,
 }
 
 impl RequestError {
@@ -123,28 +130,51 @@ impl RequestError {
             Self::Rejected => "Exec is busy finishing another request. Try again.".into(),
             Self::TimedOut => "The coding agent did not respond in time.".into(),
             Self::Disconnected => "Exec lost its connection to the coding agent.".into(),
+            Self::Quarantined => "This conversation needs to reconnect.".into(),
         }
     }
 
     pub fn retryable(&self) -> bool {
         match self {
             Self::Failed(failure) => failure.retryable,
-            Self::Rejected | Self::TimedOut | Self::Disconnected => true,
+            Self::Rejected | Self::TimedOut | Self::Disconnected | Self::Quarantined => true,
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ObserveError {
+    SessionFault {
+        session_id: String,
+        exec_turn_id: Option<String>,
+        category: &'static str,
+    },
+    StoreFault {
+        category: &'static str,
+    },
 }
 
 /// What the reader thread does with a validated event. Injected so the whole
 /// inbound path can be tested without Tauri, SQLite, or a renderer.
 pub trait EventObserver: Send + Sync + 'static {
-    fn observe(&self, envelope: HarnessEventEnvelope);
+    fn observe(&self, envelope: HarnessEventEnvelope) -> Result<(), ObserveError>;
     /// A frame the bridge refused, with a reason safe to log.
     fn reject(&self, reason: String);
-    /// A session's event stream had a gap. The renderer must reload the
-    /// authoritative persisted snapshot before presenting more live events.
-    fn resynchronise(&self, session_id: &str);
+    /// Durably quarantine one attributable binding while preserving history.
+    fn quarantine(
+        &self,
+        session_id: &str,
+        exec_turn_id: Option<&str>,
+        category: &'static str,
+    ) -> Result<(), ObserveError>;
     /// The host disconnected. Every pending request is already failed by then.
     fn disconnected(&self);
+    /// A global fault makes every currently active turn incomplete and ends the epoch.
+    fn epoch_failed(&self, active_turns: Vec<(String, String)>, category: &'static str);
+    fn content_request(
+        &self,
+        request: protocol::HarnessContentRequest,
+    ) -> Result<protocol::HarnessContentResponse, HarnessFailure>;
 }
 
 /// Counters the health surface and the tests read.
@@ -152,10 +182,58 @@ pub trait EventObserver: Send + Sync + 'static {
 pub struct BridgeCounters {
     pub events_accepted: u64,
     pub frames_rejected: u64,
+    /// A response whose correlation id had already been settled or abandoned.
     pub responses_unmatched: u64,
+    /// Requests that reached their bound without a correlated response. The
+    /// signal that a frame was lost or a vendor stopped answering.
+    pub requests_timed_out: u64,
+    /// Epoch deaths that stranded at least one caller, with how many were
+    /// settled as disconnected. Distinguishes a clean exit from a real outage.
+    pub disconnects_with_pending_requests: u64,
+    pub requests_failed_by_disconnect: u64,
 }
 
 type PendingMap = HashMap<String, oneshot::Sender<Result<HarnessResponse, HarnessFailure>>>;
+
+struct ContentJob {
+    id: String,
+    request: protocol::HarnessContentRequest,
+}
+
+struct ContentWorker {
+    sender: SyncSender<ContentJob>,
+}
+
+impl ContentWorker {
+    fn spawn(observer: Arc<dyn EventObserver>, writer: Arc<HostWriter>) -> Self {
+        let (sender, receiver) = mpsc::sync_channel::<ContentJob>(4);
+        let receiver = Arc::new(Mutex::new(receiver));
+        for index in 0..2 {
+            let observer = observer.clone();
+            let writer = writer.clone();
+            let receiver = receiver.clone();
+            let _ = std::thread::Builder::new()
+                .name(format!("artifact-finalizer-{index}"))
+                .spawn(move || loop {
+                    let job = receiver.lock().unwrap().recv();
+                    let Ok(job) = job else { return };
+                    let response = observer.content_request(job.request);
+                    let frame = host::content_response(job.id, response);
+                    let _ = writer.priority(OutboundFrame {
+                        line: encode(&frame),
+                        label: "content.response",
+                    });
+                });
+        }
+        Self { sender }
+    }
+
+    fn submit(&self, job: ContentJob) -> Result<(), Box<ContentJob>> {
+        self.sender.try_send(job).map_err(|error| match error {
+            TrySendError::Full(job) | TrySendError::Disconnected(job) => Box::new(job),
+        })
+    }
+}
 
 /// Shared state the command surface, the reader thread, and teardown all need.
 struct Shared {
@@ -170,28 +248,92 @@ struct Shared {
     ready: OnceLock<HostReady>,
     shutting_down: Mutex<bool>,
     next_request_id: Mutex<u64>,
+    quarantined_sessions: Mutex<HashSet<String>>,
+    active_turns: Mutex<HashMap<String, String>>,
+    binding_generations: Mutex<HashMap<String, i64>>,
+    content_worker: ContentWorker,
 }
 
 impl Shared {
     /// Route one validated inbound frame.
-    fn accept(&self, frame: HarnessHostToHost) {
+    fn accept(&self, frame: HarnessHostToHost) -> bool {
         match frame {
             HarnessHostToHost::ReadyMsg(_) | HarnessHostToHost::FatalMsg(_) => {
                 // The handshake consumed these before the reader loop started. A
                 // second one mid-stream is a protocol fault, not a state change.
                 self.reject("unexpected handshake frame after ready".into());
+                true
             }
-            HarnessHostToHost::ResponseMsg(message) => self.settle(message),
+            HarnessHostToHost::ResponseMsg(message) => {
+                self.settle(message);
+                true
+            }
             HarnessHostToHost::EventMsg(message) => self.publish(message.envelope),
+            HarnessHostToHost::ContentRequestMsg(message) => self.dispatch_content(message),
         }
     }
 
+    fn dispatch_content(&self, message: protocol::HarnessContentRequestMsg) -> bool {
+        let (session_id, generation, exec_turn_id) = content_owner(&message.payload);
+        let quarantined = self
+            .quarantined_sessions
+            .lock()
+            .unwrap()
+            .contains(session_id);
+        let expected_generation = self
+            .binding_generations
+            .lock()
+            .unwrap()
+            .get(session_id)
+            .copied();
+        let expected_turn = self.active_turns.lock().unwrap().get(session_id).cloned();
+        if quarantined
+            || expected_generation != Some(generation)
+            || expected_turn.as_deref() != Some(exec_turn_id)
+        {
+            let failure = HarnessFailure {
+                code: protocol::HarnessFailureCode::InvalidRequest,
+                message: "This local output no longer belongs to the active task.".into(),
+                retryable: false,
+            };
+            let frame = host::content_response(message.id, Err(failure));
+            return self.writer.priority(OutboundFrame {
+                line: encode(&frame),
+                label: "content.response",
+            }) != WriteAcceptance::Rejected;
+        }
+        let job = ContentJob {
+            id: message.id,
+            request: message.payload,
+        };
+        let Err(job) = self.content_worker.submit(job) else {
+            return true;
+        };
+        let failure = HarnessFailure {
+            code: protocol::HarnessFailureCode::InternalError,
+            message: "Local output is busy. Try again.".into(),
+            retryable: true,
+        };
+        let frame = host::content_response(job.id, Err(failure));
+        self.writer.priority(OutboundFrame {
+            line: encode(&frame),
+            label: "content.response",
+        }) != WriteAcceptance::Rejected
+    }
+
     fn settle(&self, message: protocol::HarnessResponseMsg) {
-        let Some(waiter) = self.pending.lock().unwrap().remove(&message.id) else {
+        let waiter = { self.pending.lock().unwrap().remove(&message.id) };
+        let Some(waiter) = waiter else {
             // A reply for a request we already gave up on, or one from before a
-            // restart. Dropping it is correct; settling something else would not
-            // be.
+            // restart. A late successful create/resume owns a native resource,
+            // so close that session instead of leaking it. Every other payload
+            // is safe to drop; settling something else would not be.
             self.counters.lock().unwrap().responses_unmatched += 1;
+            if message.ok {
+                if let Some(HarnessResponse::SessionReadyResult(ready)) = &message.payload {
+                    self.enqueue_session_shutdown(&ready.binding.session_id);
+                }
+            }
             return;
         };
         let outcome = if message.ok {
@@ -210,30 +352,229 @@ impl Shared {
                 retryable: true,
             }))
         };
-        // The receiver may be gone if the caller timed out first; that is fine.
-        let _ = waiter.send(outcome);
+        let ready_binding = match &outcome {
+            Ok(HarnessResponse::SessionReadyResult(ready)) => Some((
+                ready.binding.session_id.clone(),
+                ready.binding.binding_generation,
+            )),
+            _ => None,
+        };
+        // A task can be cancelled after enqueue without taking the timeout path.
+        // If its receiver is gone, reclaim a successfully created session here.
+        if waiter.send(outcome).is_ok() {
+            if let Some((session_id, generation)) = ready_binding {
+                self.observe_binding_generation(&session_id, generation);
+            }
+        } else if let Some((session_id, _)) = ready_binding {
+            self.enqueue_session_shutdown(&session_id);
+        }
     }
 
-    fn publish(&self, envelope: HarnessEventEnvelope) {
+    fn publish(&self, envelope: HarnessEventEnvelope) -> bool {
+        if let Some(session_id) = envelope.session_id.as_ref() {
+            let Some(generation) = envelope.binding_generation else {
+                self.reject("session event has no binding generation".into());
+                return true;
+            };
+            let expected = self
+                .binding_generations
+                .lock()
+                .unwrap()
+                .get(session_id)
+                .copied();
+            // Only a `session.ready` reply to a request this process actually made
+            // may establish a binding. An inbound event must never do so, or a
+            // confused host could resurrect a conversation the desktop fenced off.
+            if expected != Some(generation) {
+                self.reject(if expected.is_some_and(|value| generation < value) {
+                    "event from stale binding generation".into()
+                } else {
+                    "event from unobserved binding generation".into()
+                });
+                return true;
+            }
+        }
+        if envelope.session_id.as_ref().is_some_and(|session_id| {
+            self.quarantined_sessions
+                .lock()
+                .unwrap()
+                .contains(session_id)
+        }) {
+            self.reject("event for quarantined session".into());
+            return true;
+        }
         let sequence_result = self.sequences.lock().unwrap().accept(&envelope);
         if let Err(rejection) = sequence_result {
-            if let SequenceRejection::Gap { received, .. } = rejection {
-                let scope = super::protocol::EventScope::of(&envelope);
-                self.sequences
-                    .lock()
-                    .unwrap()
-                    .resynchronise(&scope, received);
-                if let Some(session_id) = envelope.session_id.as_deref() {
-                    self.observer.resynchronise(session_id);
-                }
+            // The counters are the only evidence for why a stream was refused, and
+            // they carry no user content, so they belong in the diagnostic.
+            eprintln!(
+                "[harness-host] event stream refused for {}: {rejection}",
+                envelope.session_id.as_deref().unwrap_or("host")
+            );
+            let Some(session_id) = envelope.session_id.as_deref() else {
+                return self.fail_epoch("host_sequence_fault");
+            };
+            return self.quarantine_session(
+                session_id,
+                envelope.exec_turn_id.as_deref(),
+                match rejection {
+                    super::protocol::SequenceRejection::Gap { .. } => "event_sequence_gap",
+                    super::protocol::SequenceRejection::Replay { .. } => "event_sequence_replay",
+                    super::protocol::SequenceRejection::NotPositive { .. } => {
+                        "event_sequence_non_positive"
+                    }
+                },
+            );
+        }
+        match self.observer.observe(envelope.clone()) {
+            Ok(()) => {
+                self.counters.lock().unwrap().events_accepted += 1;
+                self.track_active_turn(&envelope);
+                true
             }
-            // Ordering is not negotiable: rendering a gap would leave the UI and
-            // the ledger describing different histories.
-            self.reject(format!("{rejection}"));
+            Err(ObserveError::SessionFault {
+                session_id,
+                exec_turn_id,
+                category,
+            }) => self.quarantine_session(&session_id, exec_turn_id.as_deref(), category),
+            Err(ObserveError::StoreFault { category }) => self.fail_epoch(category),
+        }
+    }
+
+    fn quarantine_session(
+        &self,
+        session_id: &str,
+        exec_turn_id: Option<&str>,
+        category: &'static str,
+    ) -> bool {
+        if let Err(ObserveError::StoreFault { category }) =
+            self.observer.quarantine(session_id, exec_turn_id, category)
+        {
+            return self.fail_epoch(category);
+        }
+        self.quarantined_sessions
+            .lock()
+            .unwrap()
+            .insert(session_id.to_owned());
+        if let Some(exec_turn_id) = exec_turn_id {
+            self.active_turns
+                .lock()
+                .unwrap()
+                .insert(session_id.to_owned(), exec_turn_id.to_owned());
+        }
+        self.reject(format!("session quarantined: {category}"));
+        self.enqueue_session_shutdown(session_id);
+        true
+    }
+
+    fn fail_epoch(&self, category: &'static str) -> bool {
+        self.reject(format!("host epoch fault: {category}"));
+        let active_turns = self
+            .active_turns
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(session, turn)| (session.clone(), turn.clone()))
+            .collect();
+        self.observer.epoch_failed(active_turns, category);
+        if let Some(mut child) = self.child.lock().unwrap().take() {
+            kill_tree(&mut child);
+        }
+        false
+    }
+
+    fn handle_decode_fault(&self, line: &str, reason: String) -> bool {
+        let attribution = serde_json::from_str::<serde_json::Value>(line)
+            .ok()
+            .filter(|value| value.get("t").and_then(serde_json::Value::as_str) == Some("event"))
+            .and_then(|value| value.get("envelope").cloned())
+            .and_then(|envelope| {
+                let session_id = envelope.get("sessionId")?.as_str()?.to_owned();
+                let generation = envelope.get("bindingGeneration")?.as_i64()?;
+                let exec_turn_id = envelope
+                    .get("execTurnId")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned);
+                Some((session_id, generation, exec_turn_id))
+            });
+        let Some((session_id, generation, exec_turn_id)) = attribution else {
+            self.reject(reason);
+            return self.fail_epoch("unattributable_frame");
+        };
+        let expected = self
+            .binding_generations
+            .lock()
+            .unwrap()
+            .get(&session_id)
+            .copied();
+        if expected.is_some_and(|current| generation < current) {
+            self.reject("malformed event from stale binding generation".into());
+            return true;
+        }
+        self.reject(reason);
+        self.quarantine_session(
+            &session_id,
+            exec_turn_id.as_deref(),
+            "event_semantic_validation",
+        )
+    }
+
+    fn observe_binding_generation(&self, session_id: &str, generation: i64) {
+        let mut generations = self.binding_generations.lock().unwrap();
+        let current = generations.get(session_id).copied();
+        if current.is_some_and(|value| generation <= value) {
             return;
         }
-        self.counters.lock().unwrap().events_accepted += 1;
-        self.observer.observe(envelope);
+        generations.insert(session_id.to_owned(), generation);
+        drop(generations);
+        self.quarantined_sessions.lock().unwrap().remove(session_id);
+        self.sequences.lock().unwrap().forget_session(session_id);
+        self.active_turns.lock().unwrap().remove(session_id);
+    }
+
+    fn track_active_turn(&self, envelope: &HarnessEventEnvelope) {
+        let (Some(session_id), Some(exec_turn_id)) =
+            (envelope.session_id.as_ref(), envelope.exec_turn_id.as_ref())
+        else {
+            return;
+        };
+        let terminal = matches!(
+            &envelope.event,
+            protocol::HarnessEvent::TurnEvent(event)
+                if event.status != protocol::TurnEventStatus::Started
+        );
+        if terminal {
+            self.active_turns.lock().unwrap().remove(session_id);
+        } else {
+            self.active_turns
+                .lock()
+                .unwrap()
+                .insert(session_id.clone(), exec_turn_id.clone());
+        }
+    }
+
+    fn enqueue_session_shutdown(&self, session_id: &str) {
+        for request in [
+            HarnessRequest::SessionInterruptRequest(protocol::SessionInterruptRequest {
+                op: "session.interrupt".into(),
+                session_id: session_id.to_owned(),
+            }),
+            HarnessRequest::SessionCloseRequest(protocol::SessionCloseRequest {
+                op: "session.close".into(),
+                session_id: session_id.to_owned(),
+            }),
+        ] {
+            let mut next = self.next_request_id.lock().unwrap();
+            let candidate = *next + 1;
+            let frame = host::request(format!("r{candidate}"), request);
+            let acceptance = self.writer.priority(OutboundFrame {
+                line: encode(&frame),
+                label: request_label(&frame),
+            });
+            if acceptance != WriteAcceptance::Rejected {
+                *next = candidate;
+            }
+        }
     }
 
     fn reject(&self, reason: String) {
@@ -241,17 +582,39 @@ impl Shared {
         self.observer.reject(reason);
     }
 
+    /// Settle every caller still waiting, because the epoch that owed them a
+    /// response is gone. Silence here would leave each one waiting for its full
+    /// deadline for an answer that can never arrive.
     fn fail_all_pending(&self, failure: HarnessFailure) {
         let waiters: Vec<_> = self.pending.lock().unwrap().drain().collect();
+        if !waiters.is_empty() {
+            let mut counters = self.counters.lock().unwrap();
+            counters.disconnects_with_pending_requests += 1;
+            counters.requests_failed_by_disconnect += waiters.len() as u64;
+        }
         for (_, waiter) in waiters {
             let _ = waiter.send(Err(failure.clone()));
         }
     }
+}
 
-    fn next_id(&self) -> String {
-        let mut next = self.next_request_id.lock().unwrap();
-        *next += 1;
-        format!("r{next}")
+fn content_owner(request: &protocol::HarnessContentRequest) -> (&str, i64, &str) {
+    match request {
+        protocol::HarnessContentRequest::OpenRequest(request) => (
+            &request.session_id,
+            request.binding_generation,
+            &request.exec_turn_id,
+        ),
+        protocol::HarnessContentRequest::CloseRequest(request) => (
+            &request.session_id,
+            request.binding_generation,
+            &request.exec_turn_id,
+        ),
+        protocol::HarnessContentRequest::AbortRequest(request) => (
+            &request.session_id,
+            request.binding_generation,
+            &request.exec_turn_id,
+        ),
     }
 }
 
@@ -347,6 +710,7 @@ impl HarnessHostBridge {
         };
 
         let writer = HostWriter::spawn(stdin, WRITER_LIMITS);
+        let content_worker = ContentWorker::spawn(observer.clone(), writer.clone());
         let shared = Arc::new(Shared {
             writer,
             pending: Mutex::new(HashMap::new()),
@@ -358,6 +722,10 @@ impl HarnessHostBridge {
             ready: OnceLock::new(),
             shutting_down: Mutex::new(false),
             next_request_id: Mutex::new(0),
+            quarantined_sessions: Mutex::new(HashSet::new()),
+            active_turns: Mutex::new(HashMap::new()),
+            binding_generations: Mutex::new(HashMap::new()),
+            content_worker,
         });
         let _ = shared.ready.set(ready);
 
@@ -391,39 +759,92 @@ impl HarnessHostBridge {
         if *self.shared.shutting_down.lock().unwrap() {
             return Err(RequestError::Rejected);
         }
-        let id = self.shared.next_id();
-        let (sender, receiver) = oneshot::channel();
-        self.shared
-            .pending
-            .lock()
-            .unwrap()
-            .insert(id.clone(), sender);
-
-        let frame = host::request(id.clone(), payload);
-        let outbound = OutboundFrame {
-            line: encode(&frame),
-            label: request_label(&frame),
-        };
-        let acceptance = if is_priority(&frame) {
-            self.shared.writer.priority(outbound)
-        } else {
-            self.shared.writer.normal(outbound)
-        };
-        if acceptance == WriteAcceptance::Rejected {
-            self.shared.pending.lock().unwrap().remove(&id);
-            return Err(RequestError::Rejected);
+        if quarantinable_session_id(&payload).is_some_and(|session_id| {
+            self.shared
+                .quarantined_sessions
+                .lock()
+                .unwrap()
+                .contains(session_id)
+        }) {
+            return Err(RequestError::Quarantined);
         }
+        let reserved_turn = request_turn_owner(&payload)
+            .map(|(session_id, exec_turn_id)| (session_id.to_owned(), exec_turn_id.to_owned()));
+        if let Some((session_id, exec_turn_id)) = &reserved_turn {
+            // The outbound request is the authority for ownership. Content may
+            // legitimately arrive before the first durable event, so waiting
+            // for an inbound event here creates an undocumented ordering trap.
+            self.shared
+                .active_turns
+                .lock()
+                .unwrap()
+                .insert(session_id.clone(), exec_turn_id.clone());
+        }
+        let (sender, receiver) = oneshot::channel();
+        // Allocation, waiter registration, and enqueue are one admission
+        // transaction. A refused frame does not consume an id, so the receiver
+        // can advance its contiguous deduplication floor without guessing that
+        // a missing id will never arrive.
+        let id = {
+            let mut next = self.shared.next_request_id.lock().unwrap();
+            let candidate = *next + 1;
+            let id = format!("r{candidate}");
+            self.shared
+                .pending
+                .lock()
+                .unwrap()
+                .insert(id.clone(), sender);
+            let frame = host::request(id.clone(), payload);
+            let outbound = OutboundFrame {
+                line: encode(&frame),
+                label: request_label(&frame),
+            };
+            let acceptance = if is_priority(&frame) {
+                self.shared.writer.priority(outbound)
+            } else {
+                self.shared.writer.normal(outbound)
+            };
+            if acceptance == WriteAcceptance::Rejected {
+                self.shared.pending.lock().unwrap().remove(&id);
+                self.rollback_reserved_turn(reserved_turn.as_ref());
+                return Err(RequestError::Rejected);
+            }
+            *next = candidate;
+            id
+        };
 
         match tokio::time::timeout(REQUEST_TIMEOUT, receiver).await {
             Ok(Ok(Ok(payload))) => Ok(payload),
-            Ok(Ok(Err(failure))) => Err(RequestError::Failed(failure)),
-            Ok(Err(_)) => Err(RequestError::Disconnected),
+            Ok(Ok(Err(failure))) => {
+                self.rollback_reserved_turn(reserved_turn.as_ref());
+                Err(RequestError::Failed(failure))
+            }
+            Ok(Err(_)) => {
+                self.rollback_reserved_turn(reserved_turn.as_ref());
+                Err(RequestError::Disconnected)
+            }
             Err(_) => {
                 // Stop waiting, and stop holding the slot: a late answer must be
                 // dropped, not applied to whatever call reuses this id next.
+                //
+                // Turn ownership is deliberately NOT released here. We stopped
+                // waiting; the native turn may still be running and streaming
+                // content, and disowning it would make the bridge reject that
+                // work as belonging to no active task.
                 self.shared.pending.lock().unwrap().remove(&id);
+                self.shared.counters.lock().unwrap().requests_timed_out += 1;
                 Err(RequestError::TimedOut)
             }
+        }
+    }
+
+    fn rollback_reserved_turn(&self, reservation: Option<&(String, String)>) {
+        let Some((session_id, exec_turn_id)) = reservation else {
+            return;
+        };
+        let mut active_turns = self.shared.active_turns.lock().unwrap();
+        if active_turns.get(session_id) == Some(exec_turn_id) {
+            active_turns.remove(session_id);
         }
     }
 
@@ -435,6 +856,41 @@ impl HarnessHostBridge {
             .lock()
             .unwrap()
             .forget_session(session_id);
+        self.shared
+            .quarantined_sessions
+            .lock()
+            .unwrap()
+            .remove(session_id);
+        self.shared.active_turns.lock().unwrap().remove(session_id);
+        self.shared
+            .binding_generations
+            .lock()
+            .unwrap()
+            .remove(session_id);
+    }
+
+    /// Ask every active native turn to stop when the shared store has made no
+    /// progress for the bounded stall interval. Requests use the priority lane
+    /// and remain session-scoped; one failed interrupt does not block the rest.
+    pub async fn interrupt_active_sessions(&self) {
+        let session_ids: Vec<_> = self
+            .shared
+            .active_turns
+            .lock()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
+        for session_id in session_ids {
+            let _ = self
+                .request(HarnessRequest::SessionInterruptRequest(
+                    protocol::SessionInterruptRequest {
+                        op: "session.interrupt".into(),
+                        session_id,
+                    },
+                ))
+                .await;
+        }
     }
 
     /// Polite shutdown, then a hard kill. Bounded so app quit cannot hang.
@@ -492,15 +948,46 @@ fn request_label(frame: &HostToHarnessHost) -> &'static str {
         HostToHarnessHost::ShutdownMsg(_) => "shutdown",
         HostToHarnessHost::RequestMsg(message) => match message.payload {
             HarnessRequest::InventoryRefreshRequest(_) => "inventory.refresh",
+            HarnessRequest::ModelsListRequest(_) => "models.list",
             HarnessRequest::SessionCreateRequest(_) => "session.create",
             HarnessRequest::SessionResumeRequest(_) => "session.resume",
             HarnessRequest::SessionSendRequest(_) => "session.send",
             HarnessRequest::SessionInvokeCommandRequest(_) => "session.invoke_command",
             HarnessRequest::SessionRespondRequest(_) => "session.respond",
             HarnessRequest::SessionInterruptRequest(_) => "session.interrupt",
+            HarnessRequest::SessionReconcileRequest(_) => "session.reconcile",
             HarnessRequest::SessionCloseRequest(_) => "session.close",
             HarnessRequest::ConfigurationProbeRequest(_) => "configuration.probe",
         },
+        HostToHarnessHost::ContentResponseMsg(_) => "content.response",
+    }
+}
+
+fn quarantinable_session_id(request: &HarnessRequest) -> Option<&str> {
+    match request {
+        HarnessRequest::SessionSendRequest(request) => Some(&request.session_id),
+        HarnessRequest::SessionInvokeCommandRequest(request) => Some(&request.session_id),
+        HarnessRequest::SessionRespondRequest(request) => Some(&request.session_id),
+        HarnessRequest::InventoryRefreshRequest(_)
+        | HarnessRequest::ModelsListRequest(_)
+        | HarnessRequest::SessionCreateRequest(_)
+        | HarnessRequest::SessionResumeRequest(_)
+        | HarnessRequest::SessionInterruptRequest(_)
+        | HarnessRequest::SessionReconcileRequest(_)
+        | HarnessRequest::SessionCloseRequest(_)
+        | HarnessRequest::ConfigurationProbeRequest(_) => None,
+    }
+}
+
+fn request_turn_owner(request: &HarnessRequest) -> Option<(&str, &str)> {
+    match request {
+        HarnessRequest::SessionSendRequest(request) => {
+            Some((&request.session_id, &request.exec_turn_id))
+        }
+        HarnessRequest::SessionInvokeCommandRequest(request) => {
+            Some((&request.session_id, &request.exec_turn_id))
+        }
+        _ => None,
     }
 }
 
@@ -575,10 +1062,16 @@ fn spawn_reader(shared: Arc<Shared>, reader: BufReader<ChildStdout>) {
                     continue;
                 }
                 match protocol::decode(trimmed) {
-                    // A bad frame is counted and dropped. Breaking the loop would
-                    // take down every open conversation over one bad line.
-                    Err(error) => shared.reject(format!("{error}")),
-                    Ok(frame) => shared.accept(frame),
+                    Err(error) => {
+                        if !shared.handle_decode_fault(trimmed, format!("{error}")) {
+                            break;
+                        }
+                    }
+                    Ok(frame) => {
+                        if !shared.accept(frame) {
+                            break;
+                        }
+                    }
                 }
             }
             shared.fail_all_pending(HarnessFailure {
@@ -707,31 +1200,74 @@ mod tests {
             "[harness-host] loaded 3 pack(s)"
         );
     }
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::Condvar;
+
+    type EpochFailure = (Vec<(String, String)>, &'static str);
 
     #[derive(Default)]
     struct RecordingObserver {
         events: Mutex<Vec<HarnessEventEnvelope>>,
         rejections: Mutex<Vec<String>>,
-        resynchronisations: Mutex<Vec<String>>,
+        quarantines: Mutex<Vec<(String, Option<String>, &'static str)>>,
         disconnects: AtomicUsize,
+        next_failure: Mutex<Option<ObserveError>>,
+        epoch_failures: Mutex<Vec<EpochFailure>>,
+        content_requests: AtomicUsize,
+        block_content: AtomicBool,
+        content_release: (Mutex<bool>, Condvar),
     }
 
     impl EventObserver for RecordingObserver {
-        fn observe(&self, envelope: HarnessEventEnvelope) {
+        fn observe(&self, envelope: HarnessEventEnvelope) -> Result<(), ObserveError> {
+            if let Some(failure) = self.next_failure.lock().unwrap().take() {
+                return Err(failure);
+            }
             self.events.lock().unwrap().push(envelope);
+            Ok(())
         }
         fn reject(&self, reason: String) {
             self.rejections.lock().unwrap().push(reason);
         }
-        fn resynchronise(&self, session_id: &str) {
-            self.resynchronisations
-                .lock()
-                .unwrap()
-                .push(session_id.to_string());
+        fn quarantine(
+            &self,
+            session_id: &str,
+            exec_turn_id: Option<&str>,
+            category: &'static str,
+        ) -> Result<(), ObserveError> {
+            self.quarantines.lock().unwrap().push((
+                session_id.to_owned(),
+                exec_turn_id.map(str::to_owned),
+                category,
+            ));
+            Ok(())
         }
         fn disconnected(&self) {
             self.disconnects.fetch_add(1, Ordering::SeqCst);
+        }
+        fn epoch_failed(&self, active_turns: Vec<(String, String)>, category: &'static str) {
+            self.epoch_failures
+                .lock()
+                .unwrap()
+                .push((active_turns, category));
+        }
+        fn content_request(
+            &self,
+            _request: protocol::HarnessContentRequest,
+        ) -> Result<protocol::HarnessContentResponse, HarnessFailure> {
+            self.content_requests.fetch_add(1, Ordering::SeqCst);
+            if self.block_content.load(Ordering::SeqCst) {
+                let (released, signal) = &self.content_release;
+                let mut released = released.lock().unwrap();
+                while !*released {
+                    released = signal.wait(released).unwrap();
+                }
+            }
+            Err(HarnessFailure {
+                code: protocol::HarnessFailureCode::UnsupportedCapability,
+                message: "Local output is unavailable in this test.".into(),
+                retryable: false,
+            })
         }
     }
 
@@ -747,8 +1283,17 @@ mod tests {
 
     /// A `Shared` with no child, so the inbound path is testable on its own.
     fn shared_with(observer: Arc<RecordingObserver>) -> Arc<Shared> {
+        let writer = HostWriter::spawn(Sink, WRITER_LIMITS);
+        shared_with_writer(observer, writer)
+    }
+
+    fn shared_with_writer(
+        observer: Arc<RecordingObserver>,
+        writer: Arc<HostWriter>,
+    ) -> Arc<Shared> {
+        let content_worker = ContentWorker::spawn(observer.clone(), writer.clone());
         Arc::new(Shared {
-            writer: HostWriter::spawn(Sink, WRITER_LIMITS),
+            writer,
             pending: Mutex::new(HashMap::new()),
             sequences: Mutex::new(SequenceGuard::new()),
             counters: Mutex::new(BridgeCounters::default()),
@@ -758,7 +1303,88 @@ mod tests {
             ready: OnceLock::new(),
             shutting_down: Mutex::new(false),
             next_request_id: Mutex::new(0),
+            quarantined_sessions: Mutex::new(HashSet::new()),
+            active_turns: Mutex::new(HashMap::new()),
+            binding_generations: Mutex::new(HashMap::new()),
+            content_worker,
         })
+    }
+
+    #[tokio::test]
+    async fn a_rejected_enqueue_does_not_consume_a_request_id() {
+        let writer = Arc::new(HostWriter::detached(WRITER_LIMITS));
+        for _ in 0..NORMAL_QUEUE_CAPACITY {
+            assert_eq!(
+                writer.normal(OutboundFrame {
+                    line: "{}\n".into(),
+                    label: "test.normal",
+                }),
+                WriteAcceptance::Accepted
+            );
+        }
+        let shared = shared_with_writer(Arc::new(RecordingObserver::default()), writer);
+        let bridge = HarnessHostBridge {
+            shared: shared.clone(),
+        };
+
+        let rejected = bridge
+            .request(HarnessRequest::InventoryRefreshRequest(
+                protocol::InventoryRefreshRequest {
+                    op: "inventory.refresh".into(),
+                    harness_id: None,
+                },
+            ))
+            .await;
+
+        assert!(matches!(rejected, Err(RequestError::Rejected)));
+        assert_eq!(*shared.next_request_id.lock().unwrap(), 0);
+        assert!(shared.pending.lock().unwrap().is_empty());
+
+        let accepted = tokio::spawn(async move {
+            bridge
+                .request(HarnessRequest::SessionInterruptRequest(
+                    protocol::SessionInterruptRequest {
+                        op: "session.interrupt".into(),
+                        session_id: "conversation-1".into(),
+                    },
+                ))
+                .await
+        });
+        for _ in 0..100 {
+            if shared.pending.lock().unwrap().contains_key("r1") {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+        assert!(
+            shared.pending.lock().unwrap().contains_key("r1"),
+            "the next accepted frame must reuse the unseen id"
+        );
+        accepted.abort();
+        shared.pending.lock().unwrap().clear();
+    }
+
+    #[test]
+    fn a_late_successful_session_ready_is_closed_instead_of_bound() {
+        let shared = shared_with(Arc::new(RecordingObserver::default()));
+        let line = r#"{"t":"response","id":"r1","ok":true,"payload":{"op":"session.ready","binding":{"sessionId":"conversation-1","threadId":"thread-1","harnessId":"codex","nativeSessionId":"thread_abc","modelId":"gpt-5-codex","worktreePath":"/tmp/wt-1","adapterVersion":"codex-app-server/1.0.0","bindingGeneration":1,"phase":"ready"},"capabilities":{"authentication":"both","modelSelection":"new_session","commandDiscovery":"dynamic","executableCommands":true,"approvals":"native_interactive","persistentSessions":true,"interrupt":true,"questions":true,"pluginsOrExtensions":true,"terminalAssistantContract":"required","nativeReconciliation":"full"},"models":[],"commands":[]}}"#;
+
+        assert!(feed(&shared, line));
+
+        assert_eq!(
+            *shared.next_request_id.lock().unwrap(),
+            2,
+            "late session.ready must enqueue interrupt and close"
+        );
+        assert!(
+            !shared
+                .binding_generations
+                .lock()
+                .unwrap()
+                .contains_key("conversation-1"),
+            "an abandoned caller must not establish a live binding"
+        );
+        assert_eq!(shared.counters.lock().unwrap().responses_unmatched, 1);
     }
 
     fn event_line(session: Option<&str>, sequence: i64) -> String {
@@ -766,15 +1392,192 @@ mod tests {
             Some(id) => format!("\"{id}\""),
             None => "null".into(),
         };
+        let generation_json =
+            session.map_or_else(String::new, |_| ",\"bindingGeneration\":1".into());
         format!(
-            r#"{{"t":"event","envelope":{{"eventId":"e{sequence}","sessionId":{session_json},"sequence":{sequence},"at":1,"event":{{"kind":"phase_changed","phase":"working"}}}}}}"#
+            r#"{{"t":"event","envelope":{{"eventId":"e{sequence}","sessionId":{session_json}{generation_json},"sequence":{sequence},"at":1,"event":{{"kind":"phase_changed","phase":"working"}}}}}}"#
         )
     }
 
-    fn feed(shared: &Arc<Shared>, line: &str) {
+    fn turn_owned_event_line(session: &str, turn: &str, sequence: i64) -> String {
+        turn_owned_generation_event_line(session, turn, 1, sequence)
+    }
+
+    fn content_open_message(generation: i64, turn: &str) -> protocol::HarnessContentRequestMsg {
+        protocol::HarnessContentRequestMsg {
+            t: "content_request".into(),
+            id: uuid::Uuid::new_v4().to_string(),
+            payload: protocol::HarnessContentRequest::OpenRequest(protocol::ContentOpenRequest {
+                op: "content.open".into(),
+                session_id: "conversation-1".into(),
+                binding_generation: generation,
+                exec_turn_id: turn.into(),
+                owner_canonical_key: "tool:1".into(),
+                artifact_stream_key: "stdout:1".into(),
+                block_key: "stdout".into(),
+                ordinal: 0,
+                content_model_version: 1,
+                semantic_type: "tool_output".into(),
+                label: Some("Command output".into()),
+                revision: 1,
+                media_type: "text/plain".into(),
+                relation: Some("tool_output".into()),
+                maximum_bytes: 1024,
+            }),
+        }
+    }
+
+    #[test]
+    fn content_requests_require_the_live_generation_and_turn_and_reject_quarantine() {
+        let observer = Arc::new(RecordingObserver::default());
+        let shared = shared_with(observer.clone());
+        shared
+            .binding_generations
+            .lock()
+            .unwrap()
+            .insert("conversation-1".into(), 7);
+        shared
+            .active_turns
+            .lock()
+            .unwrap()
+            .insert("conversation-1".into(), "turn-1".into());
+
+        assert!(shared.dispatch_content(content_open_message(6, "turn-1")));
+        assert!(shared.dispatch_content(content_open_message(7, "turn-old")));
+        assert_eq!(observer.content_requests.load(Ordering::SeqCst), 0);
+
+        shared
+            .quarantined_sessions
+            .lock()
+            .unwrap()
+            .insert("conversation-1".into());
+        assert!(shared.dispatch_content(content_open_message(7, "turn-1")));
+        assert_eq!(observer.content_requests.load(Ordering::SeqCst), 0);
+
+        shared
+            .quarantined_sessions
+            .lock()
+            .unwrap()
+            .remove("conversation-1");
+        assert!(shared.dispatch_content(content_open_message(7, "turn-1")));
+        for _ in 0..100 {
+            if observer.content_requests.load(Ordering::SeqCst) == 1 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(observer.content_requests.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn outbound_turn_request_authorizes_content_before_the_first_event() {
+        let observer = Arc::new(RecordingObserver::default());
+        let shared = shared_with(observer.clone());
+        shared.observe_binding_generation("conversation-1", 7);
+        let bridge = HarnessHostBridge {
+            shared: shared.clone(),
+        };
+        let request = tokio::spawn(async move {
+            bridge
+                .request(HarnessRequest::SessionSendRequest(
+                    protocol::SessionSendRequest {
+                        exec_turn_id: "turn-1".into(),
+                        op: "session.send".into(),
+                        session_id: "conversation-1".into(),
+                        text: "start".into(),
+                    },
+                ))
+                .await
+        });
+        for _ in 0..100 {
+            if !shared.pending.lock().unwrap().is_empty() {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+
+        assert_eq!(
+            shared
+                .active_turns
+                .lock()
+                .unwrap()
+                .get("conversation-1")
+                .map(String::as_str),
+            Some("turn-1")
+        );
+        assert!(shared.dispatch_content(content_open_message(7, "turn-1")));
+        for _ in 0..100 {
+            if observer.content_requests.load(Ordering::SeqCst) == 1 {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(observer.content_requests.load(Ordering::SeqCst), 1);
+
+        request.abort();
+        shared.pending.lock().unwrap().clear();
+    }
+
+    #[test]
+    fn artifact_finalization_has_two_workers_and_four_queued_jobs() {
+        let observer = Arc::new(RecordingObserver::default());
+        observer.block_content.store(true, Ordering::SeqCst);
+        let shared = shared_with(observer.clone());
+        shared
+            .binding_generations
+            .lock()
+            .unwrap()
+            .insert("conversation-1".into(), 7);
+        shared
+            .active_turns
+            .lock()
+            .unwrap()
+            .insert("conversation-1".into(), "turn-1".into());
+
+        assert!(shared.dispatch_content(content_open_message(7, "turn-1")));
+        assert!(shared.dispatch_content(content_open_message(7, "turn-1")));
+        for _ in 0..100 {
+            if observer.content_requests.load(Ordering::SeqCst) == 2 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(observer.content_requests.load(Ordering::SeqCst), 2);
+
+        for _ in 0..5 {
+            assert!(shared.dispatch_content(content_open_message(7, "turn-1")));
+        }
+        let (released, signal) = &observer.content_release;
+        *released.lock().unwrap() = true;
+        signal.notify_all();
+        for _ in 0..100 {
+            if observer.content_requests.load(Ordering::SeqCst) == 6 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(
+            observer.content_requests.load(Ordering::SeqCst),
+            6,
+            "the seventh job must receive a busy response instead of growing the queue",
+        );
+    }
+
+    fn turn_owned_generation_event_line(
+        session: &str,
+        turn: &str,
+        generation: i64,
+        sequence: i64,
+    ) -> String {
+        format!(
+            r#"{{"t":"event","envelope":{{"eventId":"e{generation}-{sequence}","sessionId":"{session}","bindingGeneration":{generation},"execTurnId":"{turn}","sequence":{sequence},"at":1,"event":{{"kind":"phase_changed","phase":"working"}}}}}}"#
+        )
+    }
+
+    fn feed(shared: &Arc<Shared>, line: &str) -> bool {
         match protocol::decode(line) {
             Ok(frame) => shared.accept(frame),
-            Err(error) => shared.reject(format!("{error}")),
+            Err(error) => shared.handle_decode_fault(line, format!("{error}")),
         }
     }
 
@@ -782,6 +1585,7 @@ mod tests {
     fn a_well_ordered_event_stream_is_published_in_order() {
         let observer = Arc::new(RecordingObserver::default());
         let shared = shared_with(observer.clone());
+        shared.observe_binding_generation("session-1", 1);
 
         for sequence in 1..=3 {
             feed(&shared, &event_line(Some("session-1"), sequence));
@@ -798,12 +1602,156 @@ mod tests {
         assert_eq!(shared.counters.lock().unwrap().events_accepted, 3);
     }
 
+    #[test]
+    fn session_persistence_failure_quarantines_only_owner() {
+        let observer = Arc::new(RecordingObserver::default());
+        let shared = shared_with(observer.clone());
+        shared.observe_binding_generation("session-bad", 1);
+        shared.observe_binding_generation("session-good", 1);
+        *observer.next_failure.lock().unwrap() = Some(ObserveError::SessionFault {
+            session_id: "session-bad".into(),
+            exec_turn_id: Some("turn-bad".into()),
+            category: "event_persistence",
+        });
+
+        feed(
+            &shared,
+            &turn_owned_event_line("session-bad", "turn-bad", 1),
+        );
+        feed(
+            &shared,
+            &turn_owned_event_line("session-good", "turn-good", 1),
+        );
+        feed(
+            &shared,
+            &turn_owned_event_line("session-bad", "turn-bad", 2),
+        );
+
+        assert!(shared
+            .quarantined_sessions
+            .lock()
+            .unwrap()
+            .contains("session-bad"));
+        assert!(!shared
+            .quarantined_sessions
+            .lock()
+            .unwrap()
+            .contains("session-good"));
+        let sessions: Vec<_> = observer
+            .events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|event| event.session_id.clone())
+            .collect();
+        assert_eq!(sessions, ["session-good"]);
+    }
+
+    #[test]
+    fn shared_store_failure_stops_ingestion_and_marks_active_turns() {
+        let observer = Arc::new(RecordingObserver::default());
+        let shared = shared_with(observer.clone());
+        shared.observe_binding_generation("session-active", 1);
+        shared.observe_binding_generation("session-failing", 1);
+        feed(
+            &shared,
+            &turn_owned_event_line("session-active", "turn-active", 1),
+        );
+        *observer.next_failure.lock().unwrap() = Some(ObserveError::StoreFault {
+            category: "store_unavailable",
+        });
+
+        let frame = protocol::decode(&turn_owned_event_line("session-failing", "turn-failing", 1))
+            .expect("event frame");
+        assert!(
+            !shared.accept(frame),
+            "a shared-store failure stops the reader epoch"
+        );
+        assert_eq!(
+            observer.epoch_failures.lock().unwrap().as_slice(),
+            &[(
+                (vec![("session-active".into(), "turn-active".into())]),
+                "store_unavailable"
+            )],
+        );
+    }
+
+    #[tokio::test]
+    async fn quarantined_session_rejects_new_work_without_leaking_a_request() {
+        let shared = shared_with(Arc::new(RecordingObserver::default()));
+        shared
+            .quarantined_sessions
+            .lock()
+            .unwrap()
+            .insert("session-bad".into());
+        let bridge = HarnessHostBridge {
+            shared: shared.clone(),
+        };
+
+        let result = bridge
+            .request(HarnessRequest::SessionSendRequest(
+                protocol::SessionSendRequest {
+                    exec_turn_id: "turn-new".into(),
+                    op: "session.send".into(),
+                    session_id: "session-bad".into(),
+                    text: "do not send".into(),
+                },
+            ))
+            .await;
+
+        assert!(matches!(result, Err(RequestError::Quarantined)));
+        assert!(shared.pending.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn late_quarantined_generation_cannot_enter_reconnected_binding() {
+        let observer = Arc::new(RecordingObserver::default());
+        let shared = shared_with(observer.clone());
+        shared.observe_binding_generation("session-1", 1);
+        feed(
+            &shared,
+            &turn_owned_generation_event_line("session-1", "turn-old", 1, 1),
+        );
+        shared
+            .quarantined_sessions
+            .lock()
+            .unwrap()
+            .insert("session-1".into());
+
+        feed(
+            &shared,
+            &turn_owned_generation_event_line("session-1", "turn-new", 2, 1),
+        );
+        feed(
+            &shared,
+            &turn_owned_generation_event_line("session-1", "turn-old", 1, 2),
+        );
+
+        let generations: Vec<_> = observer
+            .events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|event| event.binding_generation)
+            .collect();
+        assert_eq!(generations, [1]);
+        assert!(
+            shared
+                .quarantined_sessions
+                .lock()
+                .unwrap()
+                .contains("session-1"),
+            "an inbound event cannot establish a fresh binding"
+        );
+    }
+
     /// The regression test for the failure this guard exists to prevent: a
     /// replayed event rendering a second time after a resume.
     #[test]
-    fn a_gap_resynchronises_once_and_allows_the_next_contiguous_event() {
+    fn a_sequence_gap_quarantines_only_its_session() {
         let observer = Arc::new(RecordingObserver::default());
         let shared = shared_with(observer.clone());
+        shared.observe_binding_generation("session-1", 1);
 
         feed(&shared, &event_line(Some("session-1"), 1));
         feed(&shared, &event_line(Some("session-1"), 3));
@@ -816,38 +1764,60 @@ mod tests {
             .iter()
             .map(|event| event.sequence)
             .collect();
-        assert_eq!(sequences, vec![1, 4]);
+        assert_eq!(sequences, vec![1]);
         let counters = shared.counters.lock().unwrap().clone();
-        assert_eq!(counters.events_accepted, 2);
-        assert_eq!(counters.frames_rejected, 1);
+        assert_eq!(counters.events_accepted, 1);
+        assert_eq!(counters.frames_rejected, 2);
         let rejections = observer.rejections.lock().unwrap().clone();
-        assert!(rejections[0].contains("gap"), "{rejections:?}");
-        assert_eq!(
-            observer.resynchronisations.lock().unwrap().as_slice(),
-            ["session-1"],
+        assert!(
+            rejections[0].contains("event_sequence_gap"),
+            "{rejections:?}"
         );
+        assert!(shared
+            .quarantined_sessions
+            .lock()
+            .unwrap()
+            .contains("session-1"));
     }
 
     /// One bad line must not cost the user every open conversation.
     #[test]
-    fn a_malformed_frame_is_counted_without_stopping_the_stream() {
+    fn an_attributable_bad_event_quarantines_only_its_session() {
         let observer = Arc::new(RecordingObserver::default());
         let shared = shared_with(observer.clone());
+        shared.observe_binding_generation("session-bad", 1);
+        shared.observe_binding_generation("session-good", 1);
 
-        feed(&shared, "not json at all");
-        feed(&shared, r#"{"t":"telepathy"}"#);
-        feed(
+        assert!(feed(
             &shared,
-            r#"{"t":"event","envelope":{"eventId":"x","sessionId":"session-1","sequence":1,"at":1,"event":{"kind":"telepathy"}}}"#,
-        );
-        feed(&shared, &event_line(Some("session-1"), 1));
+            r#"{"t":"event","envelope":{"eventId":"x","sessionId":"session-bad","bindingGeneration":1,"execTurnId":"turn-bad","sequence":1,"at":1,"event":{"kind":"telepathy"}}}"#,
+        ));
+        assert!(feed(&shared, &event_line(Some("session-good"), 1)));
 
         assert_eq!(
             observer.events.lock().unwrap().len(),
             1,
-            "a valid frame after three bad ones must still arrive"
+            "a valid event from another session must still arrive"
         );
-        assert_eq!(shared.counters.lock().unwrap().frames_rejected, 3);
+        assert!(shared
+            .quarantined_sessions
+            .lock()
+            .unwrap()
+            .contains("session-bad"));
+    }
+
+    #[test]
+    fn an_unattributable_bad_frame_fails_the_host_epoch() {
+        let observer = Arc::new(RecordingObserver::default());
+        let shared = shared_with(observer.clone());
+
+        assert!(!feed(&shared, "not json at all"));
+        assert_eq!(shared.counters.lock().unwrap().frames_rejected, 2);
+        assert_eq!(
+            observer.epoch_failures.lock().unwrap().as_slice(),
+            &[(Vec::new(), "unattributable_frame")],
+            "a framing fault must not be mislabeled as a storage outage"
+        );
     }
 
     /// A handshake frame arriving mid-stream is a protocol fault, not a state
@@ -1010,6 +1980,7 @@ mod tests {
         let frame = host::request(
             "r1",
             HarnessRequest::SessionSendRequest(protocol::SessionSendRequest {
+                exec_turn_id: "turn-1".into(),
                 op: "session.send".into(),
                 session_id: "conversation-1".into(),
                 text: "my secret task text".into(),
@@ -1031,6 +2002,7 @@ mod tests {
         let send = host::request(
             "r2",
             HarnessRequest::SessionSendRequest(protocol::SessionSendRequest {
+                exec_turn_id: "turn-1".into(),
                 op: "session.send".into(),
                 session_id: "c1".into(),
                 text: "go".into(),
@@ -1133,6 +2105,7 @@ mod tests {
                     harness_id: protocol::HarnessId("not_a_harness".into()),
                     worktree_path: core_root.to_string_lossy().into_owned(),
                     model_id: None,
+                    transcript_protocol: None,
                 },
             ))
             .await

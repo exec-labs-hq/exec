@@ -29,7 +29,9 @@ import type {
   CreateSessionRequest,
   DetectRequest,
   HarnessAdapter,
+  FlowControlledAdapterEventSink,
   ResumeSessionRequest,
+  TurnDispatchContext,
 } from '../../adapter.js';
 import type {
   HarnessCommand,
@@ -51,6 +53,15 @@ import {
   findExecutableOnPath,
   type ClaudeCodeDetection,
 } from './settings.js';
+import {
+  inlinePreparedBlocks,
+  itemUpsert,
+  persistPreparedArtifacts,
+  prepareJsonBlock,
+  prepareTextBlock,
+  type ArtifactContentClient,
+  TranscriptEmitter,
+} from '../../transcriptV2.js';
 
 /** Minimal seam over the SDK's `query` export, injected for fixture tests. */
 export type ClaudeQueryFactory = (params: {
@@ -60,6 +71,8 @@ export type ClaudeQueryFactory = (params: {
 
 export interface ClaudeCodeAdapterOptions {
   readonly emit: AdapterEventSink;
+  readonly emitV2?: FlowControlledAdapterEventSink;
+  readonly content?: ArtifactContentClient;
   readonly executablePath?: string;
   /** Keychain-owned and injected only into this Harness Host process. */
   readonly apiKey?: string;
@@ -81,21 +94,29 @@ interface ClaudeCodeSession extends AdapterSession {
   readonly input: AsyncInputQueue<SDKUserMessage>;
   readonly commands: Map<string, HarnessCommand>;
   readonly pendingApprovals: Map<string, PendingApproval>;
+  readonly toolSnapshots: Map<string, { name: string; input: unknown }>;
   eventCounter: number;
   activeTurnId: string | null;
+  activeExecTurnId: string | null;
   modelId: string | null;
   /** Resolves only after the SDK has confirmed the persisted native session. */
   readonly nativeSessionReady: Deferred<string>;
   closed: boolean;
+  readonly transcriptProtocol: 'v1' | 'v2';
 }
 
 export class ClaudeCodeAdapter implements HarnessAdapter {
   readonly harnessId = CLAUDE_CODE_HARNESS_ID;
   readonly adapterVersion = CLAUDE_CODE_ADAPTER_VERSION;
+  readonly supportedTranscriptProtocols = ['v1', 'v2'] as const;
 
   private readonly sessions = new Map<string, ClaudeCodeSession>();
 
-  constructor(private readonly options: ClaudeCodeAdapterOptions) {}
+  private readonly transcript: TranscriptEmitter;
+
+  constructor(private readonly options: ClaudeCodeAdapterOptions) {
+    this.transcript = new TranscriptEmitter(options.emit, options.emitV2);
+  }
 
   async detect(request: DetectRequest): Promise<HarnessInventoryItem> {
     const detection = await (this.options.detectFn ?? detectClaudeCode)({
@@ -170,6 +191,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     });
     const session: ClaudeCodeSession = {
       sessionId: request.sessionId,
+      bindingGeneration: request.bindingGeneration,
       nativeSessionId: null,
       worktreePath: request.worktreePath,
       modelId: request.modelId ?? null,
@@ -177,10 +199,13 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       input,
       commands: new Map(),
       pendingApprovals: new Map(),
+      toolSnapshots: new Map(),
       eventCounter: 0,
       activeTurnId: null,
+      activeExecTurnId: null,
       nativeSessionReady,
       closed: false,
+      transcriptProtocol: request.transcriptProtocol ?? 'v1',
     };
     sessionRef.current = session;
 
@@ -263,11 +288,16 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     return environment;
   }
 
-  async send(session: AdapterSession, exactText: string): Promise<void> {
+  async send(
+    session: AdapterSession,
+    exactText: string,
+    context?: TurnDispatchContext,
+  ): Promise<void> {
     const bound = this.require(session);
+    bound.activeExecTurnId = context?.execTurnId ?? null;
     const turnId = this.nextEventId(bound, 'turn');
     bound.activeTurnId = turnId;
-    this.emit(bound, `${turnId}:started`, {
+    await this.emitDurable(bound, `${turnId}:started`, {
       kind: 'turn',
       nativeTurnId: turnId,
       status: 'started',
@@ -277,6 +307,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       bound.input.push(userMessage(exactText));
     } catch (error) {
       bound.activeTurnId = null;
+      bound.activeExecTurnId = null;
       throw this.toAdapterError(error, 'Claude Code could not start that task.');
     }
   }
@@ -285,6 +316,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     session: AdapterSession,
     command: HarnessCommand,
     argumentText?: string,
+    context?: TurnDispatchContext,
   ): Promise<void> {
     const bound = this.require(session);
     const native = bound.commands.get(command.id);
@@ -298,7 +330,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       argumentText === undefined || argumentText === ''
         ? native.slash
         : `${native.slash} ${argumentText}`;
-    await this.send(bound, exact);
+    await this.send(bound, exact, context);
   }
 
   async respond(
@@ -335,6 +367,8 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     const bound = this.sessions.get(session.sessionId);
     if (!bound || bound.closed) return;
     bound.closed = true;
+    bound.activeTurnId = null;
+    bound.activeExecTurnId = null;
     this.sessions.delete(bound.sessionId);
     this.rejectApprovals(bound, 'Claude Code session closed before the decision was made.');
     bound.input.close();
@@ -359,7 +393,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
   private async consume(session: ClaudeCodeSession): Promise<void> {
     try {
       for await (const message of session.query) {
-        this.onMessage(session, message);
+        await this.onMessage(session, message);
       }
       this.onStreamClosed(session);
     } catch (error) {
@@ -367,7 +401,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     }
   }
 
-  private onMessage(session: ClaudeCodeSession, message: SDKMessage): void {
+  private async onMessage(session: ClaudeCodeSession, message: SDKMessage): Promise<void> {
     if (message.type === 'system' && message.subtype === CLAUDE_SYSTEM_EVENT.init) {
       if (typeof message.session_id === 'string' && message.session_id !== '') {
         session.nativeSessionReady.resolve(message.session_id);
@@ -396,17 +430,17 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     }
 
     if (message.type === 'assistant') {
-      this.onAssistantMessage(session, message as unknown as Record<string, unknown>);
+      await this.onAssistantMessage(session, message as unknown as Record<string, unknown>);
       return;
     }
 
     if (message.type === 'user') {
-      this.onToolResult(session, message as unknown as Record<string, unknown>);
+      await this.onToolResult(session, message as unknown as Record<string, unknown>);
       return;
     }
 
     if (message.type === 'result') {
-      this.onResult(session, message as unknown as Record<string, unknown>);
+      await this.onResult(session, message as unknown as Record<string, unknown>);
       return;
     }
 
@@ -439,9 +473,12 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     }
   }
 
-  private onAssistantMessage(session: ClaudeCodeSession, message: Record<string, unknown>): void {
+  private async onAssistantMessage(session: ClaudeCodeSession, message: Record<string, unknown>): Promise<void> {
     const itemId = typeof message.uuid === 'string' ? message.uuid : null;
     if (!itemId) return;
+    const parentCanonicalKey = typeof message.parent_tool_use_id === 'string'
+      ? `tool/${message.parent_tool_use_id}`
+      : undefined;
     const native = asObject(message.message);
     const content = Array.isArray(native?.content) ? native.content : [];
     const text = content
@@ -453,48 +490,108 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       .map((block) => block.text as string)
       .join('');
     if (text !== '') {
-      this.emit(session, `message:${itemId}:completed`, {
-        kind: 'message_completed',
-        itemId,
-        text,
-      });
+      if (session.transcriptProtocol === 'v2') {
+        const prepared = [prepareTextBlock('text', 'assistant.text', text, 1)];
+        await this.emitDurable(session, `upsert:message/${itemId}:1`, itemUpsert({
+          canonicalKey: `message/${itemId}`,
+          nativeItemId: itemId,
+          parentCanonicalKey,
+          revision: 1,
+          semanticType: 'assistant.message',
+          normalizedStatus: 'succeeded',
+          blocks: inlinePreparedBlocks(`message/${itemId}`, prepared),
+        }));
+        await persistPreparedArtifacts(
+          this.options.content,
+          session,
+          session.activeExecTurnId,
+          `message/${itemId}`,
+          prepared,
+        );
+      } else {
+        await this.emitDurable(session, `message:${itemId}:completed`, {
+          kind: 'message_completed', itemId, text,
+        });
+      }
     }
     for (const block of content.map((value) => asObject(value))) {
       if (!block || block.type !== 'tool_use' || typeof block.id !== 'string') continue;
       const name = typeof block.name === 'string' ? block.name : 'Claude tool';
-      this.emit(session, `tool:${block.id}:started`, {
-        kind: 'activity',
-        itemId: block.id,
-        label: name,
-        status: 'started',
-      });
+      session.toolSnapshots.set(block.id, { name, input: block.input ?? {} });
+      if (session.transcriptProtocol === 'v2') {
+        const prepared = [prepareJsonBlock('input', 'tool.input', block.input ?? {}, 0, 0, 'Input')];
+        await this.emitDurable(session, `upsert:tool/${block.id}:0`, itemUpsert({
+          canonicalKey: `tool/${block.id}`,
+          nativeItemId: block.id,
+          parentCanonicalKey,
+          revision: 0,
+          semanticType: 'tool.call',
+          title: name,
+          normalizedStatus: 'working',
+          blocks: inlinePreparedBlocks(`tool/${block.id}`, prepared),
+        }));
+        await persistPreparedArtifacts(
+          this.options.content,
+          session,
+          session.activeExecTurnId,
+          `tool/${block.id}`,
+          prepared,
+        );
+      } else {
+        await this.emitDurable(session, `tool:${block.id}:started`, {
+          kind: 'activity', itemId: block.id, label: name, status: 'started',
+        });
+      }
     }
   }
 
-  private onToolResult(session: ClaudeCodeSession, message: Record<string, unknown>): void {
+  private async onToolResult(session: ClaudeCodeSession, message: Record<string, unknown>): Promise<void> {
     const native = asObject(message.message);
     const content = Array.isArray(native?.content) ? native.content : [];
     for (const block of content.map((value) => asObject(value))) {
       if (!block || block.type !== 'tool_result' || typeof block.tool_use_id !== 'string') continue;
-      this.emit(session, `tool:${block.tool_use_id}:completed`, {
-        kind: 'activity',
-        itemId: block.tool_use_id,
-        label: 'Claude tool',
-        status: block.is_error === true ? 'failed' : 'succeeded',
-      });
+      const snapshot = session.toolSnapshots.get(block.tool_use_id);
+      if (session.transcriptProtocol === 'v2') {
+        const prepared = [
+          prepareJsonBlock('input', 'tool.input', snapshot?.input ?? {}, 1, 0, 'Input'),
+          prepareJsonBlock('output', 'tool.output', block.content ?? null, 1, 1, 'Output', 'tool_output'),
+        ];
+        await this.emitDurable(session, `upsert:tool/${block.tool_use_id}:1`, itemUpsert({
+          canonicalKey: `tool/${block.tool_use_id}`,
+          nativeItemId: block.tool_use_id,
+          revision: 1,
+          semanticType: 'tool.call',
+          title: snapshot?.name ?? 'Claude tool',
+          normalizedStatus: block.is_error === true ? 'failed' : 'succeeded',
+          blocks: inlinePreparedBlocks(`tool/${block.tool_use_id}`, prepared),
+        }));
+        await persistPreparedArtifacts(
+          this.options.content,
+          session,
+          session.activeExecTurnId,
+          `tool/${block.tool_use_id}`,
+          prepared,
+        );
+      } else {
+        await this.emitDurable(session, `tool:${block.tool_use_id}:completed`, {
+          kind: 'activity', itemId: block.tool_use_id, label: 'Claude tool',
+          status: block.is_error === true ? 'failed' : 'succeeded',
+        });
+      }
     }
   }
 
-  private onResult(session: ClaudeCodeSession, message: Record<string, unknown>): void {
+  private async onResult(session: ClaudeCodeSession, message: Record<string, unknown>): Promise<void> {
     const turnId = session.activeTurnId;
     const failed = message.is_error === true;
     if (turnId) {
-      this.emit(session, `${turnId}:${failed ? 'failed' : 'completed'}`, {
+      await this.emitDurable(session, `${turnId}:${failed ? 'failed' : 'completed'}`, {
         kind: 'turn',
         nativeTurnId: turnId,
         status: failed ? 'failed' : 'completed',
       });
       session.activeTurnId = null;
+      session.activeExecTurnId = null;
     }
     if (failed) {
       this.emit(session, this.nextEventId(session, 'result-error'), {
@@ -566,6 +663,8 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
   private onStreamFailure(session: ClaudeCodeSession, error: unknown): void {
     if (session.closed) return;
     session.closed = true;
+    session.activeTurnId = null;
+    session.activeExecTurnId = null;
     this.sessions.delete(session.sessionId);
     session.nativeSessionReady.reject(error);
     this.rejectApprovals(session, 'Claude Code stopped before the decision was made.');
@@ -612,7 +711,33 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
   }
 
   private emit(session: ClaudeCodeSession, eventId: string, event: HarnessEvent): void {
-    this.options.emit(session.sessionId, { eventId: `${session.sessionId}:${eventId}`, event });
+    const adapterEvent = {
+      eventId: `${session.sessionId}:${eventId}`,
+      bindingGeneration: session.bindingGeneration,
+      event,
+    };
+    if (session.transcriptProtocol !== 'v2') {
+      this.options.emit(session.sessionId, adapterEvent);
+      return;
+    }
+    if (event.kind === 'message_delta') this.transcript.transient(session, adapterEvent);
+    else if (['phase_changed', 'commands_changed', 'models_changed', 'usage'].includes(event.kind)) {
+      this.transcript.coalesced(session, adapterEvent);
+    } else {
+      void this.transcript.durable(session, adapterEvent).catch(() => undefined);
+    }
+  }
+
+  private emitDurable(
+    session: ClaudeCodeSession,
+    eventId: string,
+    event: HarnessEvent,
+  ): Promise<void> {
+    return this.transcript.durable(session, {
+      eventId: `${session.sessionId}:${eventId}`,
+      bindingGeneration: session.bindingGeneration,
+      event,
+    });
   }
 
   private nextEventId(session: ClaudeCodeSession, prefix: string): string {

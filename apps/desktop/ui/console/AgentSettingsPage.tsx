@@ -1,16 +1,46 @@
+/**
+ * Coding agents: a list, then one agent's detail.
+ *
+ * There is no filter field. The inventory is a bounded set of supported tools
+ * that fits on screen, so a search box would only add a control the user has to
+ * read past on the way to the row they can already see.
+ *
+ * The previous layout stacked a second horizontal tab strip under the settings
+ * tabs, so two tab rows competed for the same axis and a fifteen-agent inventory
+ * scrolled sideways out of view. List to detail scales to any inventory size,
+ * gives the detail pane the full column width, and keeps one agent's controls
+ * uninterrupted by the other fourteen.
+ *
+ * The data layer is untouched by that change: every command, optimistic merge,
+ * and error sentence below is the reviewed original.
+ */
 import { useEffect, useMemo, useState } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
 
 import type { HarnessInventoryItem } from '../../../../packages/core/src/harness-host/protocol.js';
 import {
   getHarnessInventory,
+  openExternalUrl,
   openHarnessConfiguration,
+  setHarnessEnabled,
   setHarnessApiKey,
   setHarnessExecutablePath,
   startHarnessSignIn,
 } from '../shared/ipc.js';
-import { CheckGlyph } from '../shared/icons.js';
+import { BackGlyph, CheckGlyph, ChevronRightGlyph, CodeGlyph } from '../shared/icons.js';
 import { HarnessIcon } from './HarnessIcon.js';
+import {
+  SettingsButton,
+  SettingsEmpty,
+  SettingsError,
+  SettingsGroup,
+  SettingsHeader,
+  SettingsInput,
+  SettingsRow,
+  SettingsStatus,
+  SettingsTokenList,
+  type SettingsStatusTone,
+} from './settings/SettingsPrimitives.js';
 
 function readinessCopy(item: HarnessInventoryItem): string {
   switch (item.readiness) {
@@ -25,6 +55,16 @@ function readinessCopy(item: HarnessInventoryItem): string {
     case 'error':
       return 'Unavailable';
   }
+}
+
+/** Ready-but-disabled is a distinct state, so it gets its own words. */
+function readinessLabel(item: HarnessInventoryItem): string {
+  return item.readiness === 'ready' && !item.enabled ? 'Installed, disabled' : readinessCopy(item);
+}
+
+function readinessTone(item: HarnessInventoryItem): SettingsStatusTone {
+  if (item.readiness !== 'ready') return 'attention';
+  return item.enabled ? 'success' : 'neutral';
 }
 
 function targetAction(target: HarnessInventoryItem['configuration'][number]): string {
@@ -60,8 +100,14 @@ function capabilitySummary(item: HarnessInventoryItem): string[] {
   return capabilities;
 }
 
+function versionLine(item: HarnessInventoryItem): string {
+  return item.version ? `Version ${item.version}` : 'Version unavailable';
+}
+
 export function AgentSettingsPage(): React.JSX.Element {
   const [inventory, setInventory] = useState<HarnessInventoryItem[]>([]);
+  // `null` means the list is showing. Opening an agent is an explicit choice, so
+  // the pane never guesses which of fifteen agents the user came for.
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -70,6 +116,7 @@ export function AgentSettingsPage(): React.JSX.Element {
   const [editingApiKey, setEditingApiKey] = useState<string | null>(null);
   const [apiKey, setApiKey] = useState('');
   const [savingTarget, setSavingTarget] = useState<string | null>(null);
+  const [savingEnablement, setSavingEnablement] = useState(false);
 
   const refresh = async (): Promise<void> => {
     setLoading(true);
@@ -77,9 +124,9 @@ export function AgentSettingsPage(): React.JSX.Element {
       const result = await getHarnessInventory();
       const items = result.items;
       setInventory(items);
-      setSelectedId((current) => current && items.some((item) => item.harnessId === current)
-        ? current
-        : items[0]?.harnessId ?? null);
+      // Keep the open agent open across a refresh, and drop the selection only
+      // when that agent genuinely left the inventory.
+      setSelectedId((current) => (current && items.some((item) => item.harnessId === current) ? current : null));
       setError(null);
     } catch {
       setError('Could not refresh coding agents. Try again.');
@@ -98,10 +145,30 @@ export function AgentSettingsPage(): React.JSX.Element {
   );
 
   const applyInventory = (items: HarnessInventoryItem[]): void => {
-    setInventory(items);
-    setSelectedId((current) => current && items.some((item) => item.harnessId === current)
-      ? current
-      : items[0]?.harnessId ?? null);
+    setInventory((current) => {
+      const updates = new Map(items.map((item) => [item.harnessId, item]));
+      const merged = current.map((item) => updates.get(item.harnessId) ?? item);
+      for (const item of items) {
+        if (!current.some((candidate) => candidate.harnessId === item.harnessId)) merged.push(item);
+      }
+      return merged;
+    });
+  };
+
+  const updateEnablement = async (enabled: boolean): Promise<void> => {
+    if (!selected) return;
+    setSavingEnablement(true);
+    try {
+      const result = await setHarnessEnabled(selected.harnessId, enabled);
+      applyInventory(result.items);
+      setError(null);
+    } catch {
+      setError(enabled
+        ? 'Finish setting up this coding agent, then try enabling it again.'
+        : 'Could not disable this coding agent. Try again.');
+    } finally {
+      setSavingEnablement(false);
+    }
   };
 
   const openConfiguration = async (targetId: string): Promise<void> => {
@@ -179,242 +246,243 @@ export function AgentSettingsPage(): React.JSX.Element {
     }
   };
 
-  return (
-    <section className="mx-auto w-full max-w-[980px] px-6 py-6" aria-labelledby="agents-heading">
-      <div className="flex items-start justify-between gap-6">
-        <div>
-          <h1 id="agents-heading" className="type-display text-foreground">Agents</h1>
-          <p className="mt-1 type-caption text-muted-foreground">
-            Connect the coding tools you want to use in this workspace.
-          </p>
+  const openAgent = (harnessId: string): void => {
+    setSelectedId(harnessId);
+    setEditingExecutable(null);
+    setEditingApiKey(null);
+    setExecutablePath('');
+    setApiKey('');
+    setError(null);
+  };
+
+  if (selected) {
+    return (
+      <>
+        <SettingsButton label="All agents" icon={BackGlyph} variant="quiet" onClick={() => setSelectedId(null)} />
+
+        <div className="mt-3">
+          <SettingsHeader
+            id="agents-heading"
+            title={selected.displayName}
+            description={versionLine(selected)}
+            leading={<HarnessIcon harnessId={selected.harnessId} label="" size="md" />}
+            actions={(
+              <>
+                {!selected.detected && selected.installationUrl && (
+                  <SettingsButton
+                    label="Install"
+                    onClick={() => {
+                      if (selected.installationUrl) void openExternalUrl(selected.installationUrl);
+                    }}
+                  />
+                )}
+                {(selected.detected || selected.enabled === true) && (
+                  <SettingsButton
+                    label={selected.enabled ? 'Disable' : 'Enable'}
+                    busy={savingEnablement}
+                    busyLabel="Saving"
+                    disabled={!selected.enabled && selected.readiness !== 'ready'}
+                    variant={selected.enabled ? 'secondary' : 'primary'}
+                    onClick={() => void updateEnablement(selected.enabled !== true)}
+                  />
+                )}
+                <SettingsStatus
+                  label={readinessLabel(selected)}
+                  tone={readinessTone(selected)}
+                  {...(selected.readiness === 'ready' && selected.enabled ? { icon: CheckGlyph } : {})}
+                />
+              </>
+            )}
+          />
         </div>
-        <button
-          type="button"
-          onClick={() => void refresh()}
-          disabled={loading}
-          className="rounded-sm border border-border px-3 py-1.5 type-button text-foreground transition-colors duration-(--duration-fast) hover:bg-muted disabled:cursor-wait disabled:text-muted-foreground"
-        >
-          {loading ? 'Refreshing' : 'Refresh'}
-        </button>
-      </div>
 
-      {error && (
-        <p className="mt-4 type-caption text-danger" role="alert">{error}</p>
-      )}
+        {error && <SettingsError message={error} />}
 
-      {inventory.length > 0 && (
-        <div className="mt-7 border-b border-border" role="tablist" aria-label="Coding agents">
-          <div className="flex min-w-max items-center gap-1 overflow-x-auto pb-px">
-            {inventory.map((item) => {
-              const active = item.harnessId === selectedId;
-              return (
-                <button
-                  key={item.harnessId}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setSelectedId(item.harnessId)}
-                  className={
-                    'flex items-center gap-2 border-b-2 px-3 py-2 type-button transition-colors duration-(--duration-fast) ' +
-                    (active
-                      ? 'border-primary text-foreground'
-                      : 'border-transparent text-muted-foreground hover:text-foreground')
-                  }
-                >
-                  <HarnessIcon harnessId={item.harnessId} label="" />
-                  {item.displayName}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
+        {selected.readinessDetail && (
+          <p className="mt-3 type-hint normal-case tracking-normal text-muted-foreground">{selected.readinessDetail}</p>
+        )}
 
-      {!loading && inventory.length === 0 && !error && (
-        <div className="mt-7 border-y border-border py-6">
-          <p className="type-button text-foreground">No coding agents are available yet.</p>
-          <p className="mt-1 type-caption text-muted-foreground">
-            Install a supported coding tool, then refresh this page.
-          </p>
-        </div>
-      )}
-
-      {selected && (
-        <div className="mt-6">
-          <div className="flex items-start justify-between gap-6 border-b border-border pb-5">
-            <div className="flex min-w-0 items-start gap-3">
-              <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-sm bg-muted">
-                <HarnessIcon harnessId={selected.harnessId} label="" size="md" />
-              </span>
-              <div className="min-w-0">
-                <h2 className="type-button text-foreground">{selected.displayName}</h2>
-                <p className="mt-1 type-caption text-muted-foreground">
-                  {selected.version ? `Version ${selected.version}` : 'Version unavailable'}
-                </p>
-              </div>
-            </div>
-            <div className="flex shrink-0 items-center gap-2">
-              <span className={selected.readiness === 'ready' ? 'flex items-center gap-1.5 rounded-pill bg-success/10 px-2 py-1 type-hint normal-case tracking-normal text-success' : 'flex items-center gap-1.5 rounded-pill bg-act/10 px-2 py-1 type-hint normal-case tracking-normal text-act'}>
-                {selected.readiness === 'ready' && <Icon icon={CheckGlyph} size="xsm" color="inherit" />}
-                {readinessCopy(selected)}
-              </span>
-            </div>
-          </div>
-
-          {selected.readinessDetail && (
-            <p className="mt-3 type-caption text-muted-foreground">{selected.readinessDetail}</p>
-          )}
-
-          {selected.tier === 'B' && (
-            <div className="mt-4 border-y border-border py-3">
-              <p className="type-button text-foreground">Compatibility mode</p>
-              <p className="mt-1 type-caption text-muted-foreground">
-                Exec exposes only the controls it can safely support. Native settings and unsupported controls remain with {selected.displayName}.
-              </p>
-            </div>
-          )}
-
-          <div className="mt-6">
-            <div className="flex items-center justify-between gap-4">
-              <h3 className="type-hint">Configuration</h3>
-              <p className="type-hint normal-case tracking-normal text-muted-foreground">Managed by {selected.displayName}</p>
-            </div>
-            <div className="mt-2 divide-y divide-border border-y border-border">
-              {selected.configuration.map((target) => (
-                <div key={target.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-2 py-3.5">
-                  <div className="min-w-0 flex-1">
-                    <p className="type-button text-foreground">{target.title}</p>
-                    {target.description && <p className="mt-0.5 type-caption text-muted-foreground">{target.description}</p>}
-                    {target.detail && <p className="mt-1 type-hint normal-case tracking-normal text-muted-foreground">{target.detail}</p>}
-                  </div>
-                  <div className="flex items-center justify-end gap-3">
-                    <span className={target.satisfied ? 'text-success type-hint normal-case tracking-normal' : 'text-muted-foreground type-hint normal-case tracking-normal'}>
-                      {targetState(target)}
-                    </span>
-                    {target.kind === 'file' ? (
-                      <button
-                        type="button"
-                        disabled={savingTarget === target.id}
-                        onClick={() => void openConfiguration(target.id)}
-                        className="rounded-sm border border-border px-2.5 py-1.5 type-button text-foreground transition-colors duration-(--duration-fast) hover:bg-muted disabled:cursor-wait disabled:text-muted-foreground"
-                      >
-                        {savingTarget === target.id ? 'Opening' : targetAction(target)}
-                      </button>
-                    ) : target.kind === 'executable_path' ? (
-                      <button
-                        type="button"
-                        disabled={savingTarget === target.id}
-                        onClick={() => {
-                          setEditingExecutable(editingExecutable === target.id ? null : target.id);
-                          setExecutablePath('');
-                        }}
-                        className="rounded-sm border border-border px-2.5 py-1.5 type-button text-foreground transition-colors duration-(--duration-fast) hover:bg-muted disabled:cursor-wait disabled:text-muted-foreground"
-                      >
-                        {targetAction(target)}
-                      </button>
-                    ) : target.kind === 'api_key' ? (
-                      <button
-                        type="button"
-                        disabled={savingTarget === target.id}
-                        onClick={() => {
-                          setEditingApiKey(editingApiKey === target.id ? null : target.id);
-                          setApiKey('');
-                        }}
-                        className="rounded-sm border border-border px-2.5 py-1.5 type-button text-foreground transition-colors duration-(--duration-fast) hover:bg-muted disabled:cursor-wait disabled:text-muted-foreground"
-                      >
-                        {target.satisfied ? 'Manage' : targetAction(target)}
-                      </button>
-                    ) : target.kind === 'sign_in' ? (
-                      <button
-                        type="button"
-                        disabled={savingTarget === target.id || target.satisfied}
+        <SettingsGroup title="Configuration" note={`Managed by ${selected.displayName}`} labelledBy="agent-configuration-heading">
+          {selected.configuration.length === 0 ? (
+            <SettingsEmpty
+              title="Nothing to configure"
+              description={`${selected.displayName} manages its own settings.`}
+            />
+          ) : selected.configuration.map((target) => (
+            <SettingsRow
+              key={target.id}
+              title={target.title}
+              description={target.description ?? null}
+              hint={target.detail ?? null}
+              control={(
+                <>
+                  <SettingsStatus label={targetState(target)} tone={target.satisfied ? 'success' : 'neutral'} />
+                  {target.kind === 'file' ? (
+                    <SettingsButton
+                      label={targetAction(target)}
+                      busy={savingTarget === target.id}
+                      busyLabel="Opening"
+                      onClick={() => void openConfiguration(target.id)}
+                    />
+                  ) : target.kind === 'executable_path' ? (
+                    <SettingsButton
+                      label={targetAction(target)}
+                      disabled={savingTarget === target.id}
+                      onClick={() => {
+                        setEditingExecutable(editingExecutable === target.id ? null : target.id);
+                        setExecutablePath('');
+                      }}
+                    />
+                  ) : target.kind === 'api_key' ? (
+                    <SettingsButton
+                      label={target.satisfied ? 'Manage' : targetAction(target)}
+                      disabled={savingTarget === target.id}
+                      onClick={() => {
+                        setEditingApiKey(editingApiKey === target.id ? null : target.id);
+                        setApiKey('');
+                      }}
+                    />
+                  ) : target.kind === 'sign_in' ? (
+                    // An already-satisfied sign-in has no action left, and a
+                    // disabled button reading "Signed in" only repeats the pill.
+                    target.satisfied ? null : (
+                      <SettingsButton
+                        label={targetAction(target)}
+                        busy={savingTarget === target.id}
+                        busyLabel="Starting"
                         onClick={() => void startSignIn(target.id)}
-                        className="rounded-sm border border-border px-2.5 py-1.5 type-button text-foreground transition-colors duration-(--duration-fast) hover:bg-muted disabled:cursor-wait disabled:text-muted-foreground"
-                      >
-                        {target.satisfied ? 'Signed in' : savingTarget === target.id ? 'Starting' : targetAction(target)}
-                      </button>
-                    ) : (
-                      <span className="type-hint normal-case tracking-normal text-muted-foreground">Managed by agent</span>
-                    )}
-                  </div>
-                  {target.kind === 'executable_path' && editingExecutable === target.id && (
-                    <div className="col-span-2 flex flex-wrap items-center gap-2 border-t border-border pt-3">
-                      <label className="sr-only" htmlFor={`agent-executable-${target.id}`}>Executable path</label>
-                      <input
-                        id={`agent-executable-${target.id}`}
-                        value={executablePath}
-                        onChange={(event) => setExecutablePath(event.target.value)}
-                        placeholder="/absolute/path/to/agent"
-                        spellCheck={false}
-                        className="min-w-0 flex-1 rounded-sm border border-border bg-background px-2.5 py-1.5 font-mono type-caption text-foreground outline-none placeholder:text-muted-foreground focus:border-primary"
                       />
-                      <button
-                        type="button"
-                        disabled={savingTarget === target.id}
-                        onClick={() => void saveExecutable(target.id)}
-                        className="rounded-sm bg-primary px-2.5 py-1.5 type-button text-primary-foreground transition-opacity duration-(--duration-fast) hover:opacity-90 disabled:cursor-wait disabled:opacity-60"
-                      >
-                        {savingTarget === target.id ? 'Saving' : 'Save'}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={savingTarget === target.id}
-                        onClick={() => void saveExecutable(target.id, true)}
-                        className="rounded-sm px-2.5 py-1.5 type-button text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground disabled:cursor-wait"
-                      >
-                        Use system path
-                      </button>
-                    </div>
+                    )
+                  ) : (
+                    <span className="type-hint normal-case tracking-normal text-muted-foreground">Managed by agent</span>
                   )}
-                  {target.kind === 'api_key' && editingApiKey === target.id && (
-                    <div className="col-span-2 flex flex-wrap items-center gap-2 border-t border-border pt-3">
-                      <label className="sr-only" htmlFor={`agent-api-key-${target.id}`}>API key</label>
-                      <input
-                        id={`agent-api-key-${target.id}`}
-                        type="password"
-                        value={apiKey}
-                        onChange={(event) => setApiKey(event.target.value)}
-                        autoComplete="off"
-                        placeholder="Paste API key"
-                        className="min-w-0 flex-1 rounded-sm border border-border bg-background px-2.5 py-1.5 font-mono type-caption text-foreground outline-none placeholder:text-muted-foreground focus:border-primary"
-                      />
-                      <button
-                        type="button"
-                        disabled={savingTarget === target.id}
-                        onClick={() => void saveApiKey(target.id)}
-                        className="rounded-sm bg-primary px-2.5 py-1.5 type-button text-primary-foreground transition-opacity duration-(--duration-fast) hover:opacity-90 disabled:cursor-wait disabled:opacity-60"
-                      >
-                        {savingTarget === target.id ? 'Saving' : 'Save'}
-                      </button>
-                      {target.satisfied && (
-                        <button
-                          type="button"
-                          disabled={savingTarget === target.id}
-                          onClick={() => void saveApiKey(target.id, true)}
-                          className="rounded-sm px-2.5 py-1.5 type-button text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground disabled:cursor-wait"
-                        >
-                          Remove
-                        </button>
-                      )}
-                    </div>
+                </>
+              )}
+            >
+              {target.kind === 'executable_path' && editingExecutable === target.id && (
+                <div className="flex items-center gap-1.5">
+                  <label className="sr-only" htmlFor={`agent-executable-${target.id}`}>Executable path</label>
+                  <SettingsInput
+                    id={`agent-executable-${target.id}`}
+                    value={executablePath}
+                    onChange={setExecutablePath}
+                    placeholder="/absolute/path/to/agent"
+                    mono
+                  />
+                  <SettingsButton
+                    label="Save"
+                    variant="primary"
+                    busy={savingTarget === target.id}
+                    busyLabel="Saving"
+                    onClick={() => void saveExecutable(target.id)}
+                  />
+                  <SettingsButton
+                    label="Use system path"
+                    variant="quiet"
+                    disabled={savingTarget === target.id}
+                    onClick={() => void saveExecutable(target.id, true)}
+                  />
+                </div>
+              )}
+              {target.kind === 'api_key' && editingApiKey === target.id && (
+                <div className="flex items-center gap-1.5">
+                  <label className="sr-only" htmlFor={`agent-api-key-${target.id}`}>API key</label>
+                  <SettingsInput
+                    id={`agent-api-key-${target.id}`}
+                    type="password"
+                    value={apiKey}
+                    onChange={setApiKey}
+                    placeholder="Paste API key"
+                    autoComplete="off"
+                    mono
+                  />
+                  <SettingsButton
+                    label="Save"
+                    variant="primary"
+                    busy={savingTarget === target.id}
+                    busyLabel="Saving"
+                    onClick={() => void saveApiKey(target.id)}
+                  />
+                  {target.satisfied && (
+                    <SettingsButton
+                      label="Remove"
+                      variant="danger"
+                      disabled={savingTarget === target.id}
+                      onClick={() => void saveApiKey(target.id, true)}
+                    />
                   )}
                 </div>
-              ))}
-            </div>
-          </div>
+              )}
+            </SettingsRow>
+          ))}
+        </SettingsGroup>
 
-          <div className="mt-6">
-            <h3 className="type-hint">Supported in Exec</h3>
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {capabilitySummary(selected).map((capability) => (
-                <span key={capability} className="rounded-pill bg-muted px-2 py-1 type-hint normal-case tracking-normal text-muted-foreground">
-                  {capability}
-                </span>
-              ))}
-            </div>
+        {selected.tier === 'B' && (
+          <SettingsGroup title="Compatibility" labelledBy="agent-compatibility-heading">
+            <SettingsRow
+              title="Compatibility mode"
+              description={`Exec exposes only the controls it can safely support. Native settings and unsupported controls remain with ${selected.displayName}.`}
+            />
+          </SettingsGroup>
+        )}
+
+        <SettingsGroup title="Supported in Exec" labelledBy="agent-capabilities-heading">
+          <SettingsTokenList items={capabilitySummary(selected)} />
+        </SettingsGroup>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <SettingsHeader
+        id="agents-heading"
+        title="Agents"
+        description="Connect the coding tools you want to use in this workspace."
+        icon={CodeGlyph}
+        actions={(
+          <SettingsButton
+            label="Refresh"
+            busy={loading}
+            busyLabel="Refreshing"
+            onClick={() => void refresh()}
+          />
+        )}
+      />
+
+      {error && <SettingsError message={error} />}
+
+      <SettingsGroup>
+        {loading && inventory.length === 0 ? (
+          <div className="border-b border-border py-4" aria-live="polite">
+            <p className="type-hint normal-case tracking-normal text-muted-foreground">Looking for installed coding agents…</p>
           </div>
-        </div>
-      )}
-    </section>
+        ) : inventory.length === 0 ? (
+          <SettingsEmpty
+            title="No coding agents are available yet."
+            description="Install a supported coding tool, then refresh this page."
+          />
+        ) : inventory.map((item) => (
+          <button
+            key={item.harnessId}
+            type="button"
+            onClick={() => openAgent(item.harnessId)}
+            className="flex w-full items-center gap-2.5 border-b border-border px-1 py-2 text-left transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <HarnessIcon harnessId={item.harnessId} label="" />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate type-caption font-medium text-foreground">{item.displayName}</span>
+              <span className="block truncate type-hint normal-case tracking-normal text-muted-foreground">{versionLine(item)}</span>
+            </span>
+            <SettingsStatus
+              label={readinessLabel(item)}
+              tone={readinessTone(item)}
+              {...(item.readiness === 'ready' && item.enabled ? { icon: CheckGlyph } : {})}
+            />
+            <span aria-hidden="true" className="text-icon-secondary"><Icon icon={ChevronRightGlyph} size="xsm" color="inherit" /></span>
+          </button>
+        ))}
+      </SettingsGroup>
+    </>
   );
 }

@@ -4,13 +4,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"testing"
 	"time"
 
-	"github.com/exec/api/internal/users"
+	"github.com/exec/api/internal/clerkwebhooks"
 	svix "github.com/svix/svix-webhooks/go"
 )
 
@@ -52,52 +54,40 @@ func TestVerifyClerkWebhook(t *testing.T) {
 	}
 }
 
-func TestClerkUserUsesPrimaryVerifiedEmail(t *testing.T) {
-	t.Parallel()
-	source := clerkWebhookUser{ID: "user_test123", FirstName: "Ada", LastName: "Lovelace", PrimaryEmailAddressID: "email_primary"}
-	source.EmailAddresses = append(source.EmailAddresses, struct {
-		ID           string `json:"id"`
-		EmailAddress string `json:"email_address"`
-		Verification *struct {
-			Status string `json:"status"`
-		} `json:"verification"`
-	}{ID: "email_primary", EmailAddress: "Ada@Example.com", Verification: &struct {
-		Status string `json:"status"`
-	}{Status: "verified"}})
-	user := clerkUser(source)
-	if user.Email != "ada@example.com" || !user.EmailVerified || user.DisplayName != "Ada Lovelace" {
-		t.Fatalf("user mirror = %#v", user)
-	}
-}
-
-type recordingClerkUsers struct {
+// recordingProcessor stands in for the transactional dispatcher and reproduces
+// its delivery-deduplication contract.
+type recordingProcessor struct {
 	deliveries map[string]struct{}
-	mutations  []clerkMutation
+	events     []recordedEvent
+	err        error
 }
 
-type clerkMutation struct {
-	eventType, deletedID string
-	user                 *users.User
+type recordedEvent struct {
+	eventType string
+	data      string
 }
 
-func (r *recordingClerkUsers) ApplyWebhook(_ context.Context, svixID, eventType string, user *users.User, deletedID string) error {
-	if r.deliveries == nil {
-		r.deliveries = make(map[string]struct{})
+func (p *recordingProcessor) Process(_ context.Context, svixID, eventType string, data json.RawMessage) error {
+	if p.err != nil {
+		return p.err
 	}
-	if _, exists := r.deliveries[svixID]; exists {
+	if p.deliveries == nil {
+		p.deliveries = make(map[string]struct{})
+	}
+	if _, exists := p.deliveries[svixID]; exists {
 		return nil
 	}
-	r.deliveries[svixID] = struct{}{}
-	r.mutations = append(r.mutations, clerkMutation{eventType: eventType, user: user, deletedID: deletedID})
+	p.deliveries[svixID] = struct{}{}
+	p.events = append(p.events, recordedEvent{eventType: eventType, data: string(data)})
 	return nil
 }
 
 func TestClerkWebhookHandleVerifiesBeforeMutation(t *testing.T) {
 	t.Parallel()
 	secret := webhookSecret()
-	repository := &recordingClerkUsers{}
-	handler := &ClerkWebhook{Users: repository, SigningSecret: secret}
-	body := []byte(`{"type":"user.created","data":{"id":"user_test123","first_name":"Ada","email_addresses":[{"id":"email_1","email_address":"Ada@Example.com","verification":{"status":"verified"}}],"primary_email_address_id":"email_1"}}`)
+	processor := &recordingProcessor{}
+	handler := &ClerkWebhook{Events: processor, SigningSecret: secret}
+	body := []byte(`{"type":"user.created","data":{"id":"user_test123"}}`)
 
 	for _, test := range []struct {
 		name       string
@@ -110,8 +100,7 @@ func TestClerkWebhookHandleVerifiesBeforeMutation(t *testing.T) {
 		{name: "oversized", body: bytes.Repeat([]byte("x"), maxClerkWebhookBytes+1), wantStatus: http.StatusRequestEntityTooLarge},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			requestBody := test.body
-			request := httptest.NewRequest(http.MethodPost, "/v1/webhooks/clerk", bytes.NewReader(requestBody))
+			request := httptest.NewRequest(http.MethodPost, "/v1/webhooks/clerk", bytes.NewReader(test.body))
 			if test.signed {
 				signWebhook(t, request, secret, "msg_forged", body)
 			}
@@ -122,31 +111,50 @@ func TestClerkWebhookHandleVerifiesBeforeMutation(t *testing.T) {
 			}
 		})
 	}
-	if len(repository.mutations) != 0 {
-		t.Fatalf("unverified requests wrote %d mutations", len(repository.mutations))
+	if len(processor.events) != 0 {
+		t.Fatalf("unverified requests dispatched %d events", len(processor.events))
 	}
 }
 
-func TestClerkWebhookHandleAppliesLifecycleAndReplayIdempotently(t *testing.T) {
+func TestClerkWebhookHandleDispatchesEveryVerifiedFamilyAndReplaysSafely(t *testing.T) {
 	t.Parallel()
 	secret := webhookSecret()
-	repository := &recordingClerkUsers{}
-	handler := &ClerkWebhook{Users: repository, SigningSecret: secret}
+	processor := &recordingProcessor{}
+	handler := &ClerkWebhook{Events: processor, SigningSecret: secret}
 
-	created := []byte(`{"type":"user.created","data":{"id":"user_test123","first_name":"Ada","email_addresses":[{"id":"email_1","email_address":"Ada@Example.com","verification":{"status":"verified"}}],"primary_email_address_id":"email_1"}}`)
+	created := []byte(`{"type":"user.created","data":{"id":"user_test123"}}`)
 	serveSignedWebhook(t, handler, secret, "msg_created", created, http.StatusNoContent)
 	serveSignedWebhook(t, handler, secret, "msg_created", created, http.StatusNoContent)
-	deleted := []byte(`{"type":"user.deleted","data":{"id":"user_test123"}}`)
-	serveSignedWebhook(t, handler, secret, "msg_deleted", deleted, http.StatusNoContent)
+	membership := []byte(`{"type":"organizationMembership.created","data":{"id":"orgmem_1"}}`)
+	serveSignedWebhook(t, handler, secret, "msg_membership", membership, http.StatusNoContent)
 
-	if len(repository.mutations) != 2 {
-		t.Fatalf("mutations = %d, want create plus delete", len(repository.mutations))
+	if len(processor.events) != 2 {
+		t.Fatalf("events = %#v, want user plus membership", processor.events)
 	}
-	if repository.mutations[0].user == nil || repository.mutations[0].user.Email != "ada@example.com" {
-		t.Fatalf("created user = %#v", repository.mutations[0].user)
+	if processor.events[0].eventType != "user.created" || processor.events[0].data != `{"id":"user_test123"}` {
+		t.Fatalf("user event = %#v", processor.events[0])
 	}
-	if repository.mutations[1].eventType != "user.deleted" || repository.mutations[1].deletedID != "user_test123" {
-		t.Fatalf("delete mutation = %#v", repository.mutations[1])
+	if processor.events[1].eventType != "organizationMembership.created" {
+		t.Fatalf("membership event = %#v", processor.events[1])
+	}
+}
+
+func TestClerkWebhookHandleMapsProcessorFailuresToRedeliverableStatuses(t *testing.T) {
+	t.Parallel()
+	secret := webhookSecret()
+	body := []byte(`{"type":"user.created","data":{"id":"user_test123"}}`)
+	for _, test := range []struct {
+		name       string
+		err        error
+		wantStatus int
+	}{
+		{name: "invalid payload is not redelivered", err: clerkwebhooks.ErrInvalidPayload, wantStatus: http.StatusBadRequest},
+		{name: "storage failure is redelivered", err: errors.New("database unavailable"), wantStatus: http.StatusInternalServerError},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			handler := &ClerkWebhook{Events: &recordingProcessor{err: test.err}, SigningSecret: secret}
+			serveSignedWebhook(t, handler, secret, "msg_error", body, test.wantStatus)
+		})
 	}
 }
 

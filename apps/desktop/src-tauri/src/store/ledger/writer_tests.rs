@@ -7,11 +7,13 @@
 //! per-conversation sequence), and crash replay (zero or one complete item).
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use super::*;
 use crate::harness_host::protocol::{
-    HarnessEvent, HarnessEventEnvelope, MessageCompletedEvent, MessageDeltaEvent,
-    PhaseChangedEvent, SessionPhase,
+    HarnessContentBlockStorageV1, HarnessContentBlockV1, HarnessEvent, HarnessEventEnvelope,
+    HarnessSafeTarget, ItemUpsertEvent, ItemUpsertEventNormalizedStatus, MessageCompletedEvent,
+    MessageDeltaEvent, PhaseChangedEvent, SessionPhase,
 };
 use crate::store::tests::store_with_conversation;
 
@@ -25,6 +27,7 @@ fn binding<'a>(id: &'a str, harness: &'a str) -> NewConversationBinding<'a> {
         harness_id: harness,
         selected_model_id: Some("gpt-5-codex"),
         adapter_version: Some("codex-app-server/1.2.3"),
+        transcript_protocol: "v2",
         now: 100,
     }
 }
@@ -83,6 +86,46 @@ fn turn_for<'a>(id: &'a str, user_item_id: &'a str) -> NewTurn<'a> {
     }
 }
 
+fn current_item<'a>(
+    id: &'a str,
+    canonical_key: &'a str,
+    revision: i64,
+    text: &'a str,
+) -> ItemMutation<'a> {
+    ItemMutation {
+        id,
+        conversation_id: "codex-1",
+        user_id: "user-1",
+        canonical_key,
+        turn_id: Some("turn-1"),
+        parent_item_id: None,
+        source: ItemSource::Harness,
+        kind: ItemKind::AssistantMessage,
+        semantic_type: "assistant_text",
+        revision,
+        normalized_status: Some("completed"),
+        native_status: Some("completed"),
+        content_origin: ContentOrigin::HarnessGenerated,
+        rights_basis: "harness_output",
+        text_content: Some(text),
+        payload_json: None,
+        recovered: false,
+        post_settlement: false,
+        now: 300 + revision,
+    }
+}
+
+fn store_with_open_turn() -> Store {
+    let store = store_with_binding();
+    store
+        .begin_user_turn(BeginUserTurn {
+            item: user_message("user-message-1", "codex-1", "Prepare the migration"),
+            turn: turn_for("turn-1", "user-message-1"),
+        })
+        .unwrap();
+    store
+}
+
 /// A conversation with a real harness binding, ready for appends.
 fn store_with_binding() -> Store {
     let store = store_with_conversation();
@@ -90,9 +133,49 @@ fn store_with_binding() -> Store {
         .create_conversation_binding(binding("codex-1", "codex"))
         .unwrap();
     store
-        .bind_native_session("user-1", "codex-1", Some("thread_abc"), None, None, 101)
+        .bind_native_session(BindNativeSession {
+            user_id: "user-1",
+            conversation_id: "codex-1",
+            native_session_id: Some("thread_abc"),
+            selected_model_id: None,
+            adapter_version: None,
+            binding_generation: 1,
+            terminal_assistant_contract: "required",
+            native_reconciliation: "full",
+            now: 101,
+        })
         .unwrap();
     store
+}
+
+#[test]
+fn quarantining_a_binding_atomically_marks_its_open_turn_incomplete() {
+    let store = store_with_open_turn();
+
+    store
+        .quarantine_host_conversation("codex-1", Some("turn-1"), 400)
+        .unwrap();
+
+    let connection = store.connection.lock().unwrap();
+    let (binding_state, conversation_state): (String, String) = connection
+        .query_row(
+            "SELECT binding_state, state FROM conversations WHERE id='codex-1'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    let (integrity_state, integrity_code): (String, Option<String>) = connection
+        .query_row(
+            "SELECT integrity_state, integrity_code FROM conversation_turns WHERE id='turn-1'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+
+    assert_eq!(binding_state, "quarantined");
+    assert_eq!(conversation_state, "failed");
+    assert_eq!(integrity_state, "incomplete");
+    assert_eq!(integrity_code.as_deref(), Some("host_session_quarantined"));
 }
 
 #[test]
@@ -111,7 +194,17 @@ fn a_new_binding_starts_in_creating_and_only_becomes_ready_with_a_native_session
     assert_eq!(created.harness_id, "codex");
 
     store
-        .bind_native_session("user-1", "codex-1", Some("thread_abc"), None, None, 200)
+        .bind_native_session(BindNativeSession {
+            user_id: "user-1",
+            conversation_id: "codex-1",
+            native_session_id: Some("thread_abc"),
+            selected_model_id: None,
+            adapter_version: None,
+            binding_generation: 2,
+            terminal_assistant_contract: "required",
+            native_reconciliation: "full",
+            now: 200,
+        })
         .unwrap();
     let ready = store
         .conversation_binding("user-1", "codex-1")
@@ -130,25 +223,35 @@ fn a_new_binding_starts_in_creating_and_only_becomes_ready_with_a_native_session
 #[test]
 fn a_completed_native_message_is_durable_once_while_streaming_deltas_are_transient() {
     let store = store_with_binding();
+    store
+        .begin_user_turn(BeginUserTurn {
+            item: user_message("user-message-1", "codex-1", "Prepare the migration"),
+            turn: turn_for("turn-1", "user-message-1"),
+        })
+        .unwrap();
     let delta = HarnessEventEnvelope {
         at: 199,
+        binding_generation: Some(1),
         event: HarnessEvent::MessageDeltaEvent(MessageDeltaEvent {
             item_id: "native-message-1".into(),
             kind: "message_delta".into(),
             text: "The migration".into(),
         }),
         event_id: "event-delta-1".into(),
+        exec_turn_id: Some("turn-1".into()),
         sequence: 2,
         session_id: Some("codex-1".into()),
     };
     let completed = HarnessEventEnvelope {
         at: 200,
+        binding_generation: Some(1),
         event: HarnessEvent::MessageCompletedEvent(MessageCompletedEvent {
             item_id: "native-message-1".into(),
             kind: "message_completed".into(),
             text: "The migration is ready.".into(),
         }),
         event_id: "event-message-1".into(),
+        exec_turn_id: Some("turn-1".into()),
         sequence: 3,
         session_id: Some("codex-1".into()),
     };
@@ -164,13 +267,175 @@ fn a_completed_native_message_is_durable_once_while_streaming_deltas_are_transie
     let timeline = store
         .conversation_timeline("user-1", "codex-1", 0, 10)
         .unwrap();
-    assert_eq!(timeline.len(), 1, "a replay must not duplicate a message");
-    assert_eq!(timeline[0].kind, "assistant_message");
+    let assistant: Vec<_> = timeline
+        .iter()
+        .filter(|item| item.kind == "assistant_message")
+        .collect();
+    assert_eq!(assistant.len(), 1, "a replay must not duplicate a message");
     assert_eq!(
-        timeline[0].text_content.as_deref(),
+        assistant[0].text_content.as_deref(),
         Some("The migration is ready.")
     );
-    assert_eq!(timeline[0].source, "harness");
+    assert_eq!(assistant[0].source, "harness");
+}
+
+#[test]
+fn item_upsert_commits_item_and_blocks_atomically_and_duplicate_replay_cannot_shrink_content() {
+    let store = store_with_open_turn();
+    let text_block = HarnessContentBlockV1 {
+        block_key: "text".into(),
+        complete: true,
+        content_model_version: 1,
+        label: None,
+        media_type: Some("text/plain".into()),
+        metadata: None,
+        ordinal: 0,
+        relation: None,
+        revision: 1,
+        semantic_type: "assistant.text".into(),
+        storage: HarnessContentBlockStorageV1::InlineText {
+            text: "Durable answer".into(),
+        },
+    };
+    let invalid_reference = HarnessContentBlockV1 {
+        block_key: "source".into(),
+        complete: true,
+        content_model_version: 1,
+        label: None,
+        media_type: None,
+        metadata: None,
+        ordinal: 1,
+        relation: Some("source".into()),
+        revision: 1,
+        semantic_type: "source.reference".into(),
+        storage: HarnessContentBlockStorageV1::Reference {
+            target: HarnessSafeTarget::File {
+                path: "/private/secret".into(),
+            },
+        },
+    };
+    let envelope = |blocks| HarnessEventEnvelope {
+        at: 300,
+        binding_generation: Some(1),
+        event: HarnessEvent::ItemUpsertEvent(ItemUpsertEvent {
+            blocks,
+            canonical_key: "turn/turn-1/item/assistant-1".into(),
+            kind: "item_upsert".into(),
+            native_item_id: Some("assistant-1".into()),
+            native_status: None,
+            normalized_status: ItemUpsertEventNormalizedStatus::Succeeded,
+            parent_canonical_key: None,
+            recovered: None,
+            revision: 1,
+            semantic_type: "assistant.message".into(),
+            title: None,
+        }),
+        event_id: "upsert:assistant-1:1".into(),
+        exec_turn_id: Some("turn-1".into()),
+        sequence: 2,
+        session_id: Some("codex-1".into()),
+    };
+
+    let invalid = envelope(vec![text_block.clone(), invalid_reference]);
+    assert!(store
+        .append_harness_event("codex-1", &invalid, 300)
+        .is_err());
+    {
+        let connection = store.connection.lock().unwrap();
+        let items: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM conversation_item_identities \
+                 WHERE conversation_id='codex-1' AND canonical_key='turn/turn-1/item/assistant-1'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(items, 0, "a rejected block must roll back its owner item");
+    }
+
+    let source_block = HarnessContentBlockV1 {
+        block_key: "source".into(),
+        complete: true,
+        content_model_version: 1,
+        label: None,
+        media_type: None,
+        metadata: None,
+        ordinal: 1,
+        relation: Some("source".into()),
+        revision: 1,
+        semantic_type: "source.reference".into(),
+        storage: HarnessContentBlockStorageV1::Reference {
+            target: HarnessSafeTarget::File {
+                path: "src/main.rs".into(),
+            },
+        },
+    };
+    let complete = envelope(vec![text_block.clone(), source_block]);
+    store
+        .append_harness_event("codex-1", &complete, 301)
+        .unwrap();
+    store
+        .append_harness_event("codex-1", &envelope(vec![text_block]), 302)
+        .unwrap();
+    let extra_block = HarnessContentBlockV1 {
+        block_key: "unexpected".into(),
+        complete: true,
+        content_model_version: 1,
+        label: None,
+        media_type: Some("text/plain".into()),
+        metadata: None,
+        ordinal: 2,
+        relation: None,
+        revision: 1,
+        semantic_type: "tool.output".into(),
+        storage: HarnessContentBlockStorageV1::InlineText {
+            text: "must not be appended by same-revision replay".into(),
+        },
+    };
+    store
+        .append_harness_event(
+            "codex-1",
+            &envelope(vec![
+                HarnessContentBlockV1 {
+                    block_key: "text".into(),
+                    complete: true,
+                    content_model_version: 1,
+                    label: None,
+                    media_type: Some("text/plain".into()),
+                    metadata: None,
+                    ordinal: 0,
+                    relation: None,
+                    revision: 1,
+                    semantic_type: "assistant.text".into(),
+                    storage: HarnessContentBlockStorageV1::InlineText {
+                        text: "Durable answer".into(),
+                    },
+                },
+                extra_block,
+            ]),
+            303,
+        )
+        .unwrap();
+
+    let connection = store.connection.lock().unwrap();
+    let (items, blocks): (i64, i64) = connection
+        .query_row(
+            "SELECT \
+               (SELECT COUNT(*) FROM conversation_item_identities \
+                WHERE conversation_id='codex-1' AND canonical_key='turn/turn-1/item/assistant-1'), \
+               (SELECT COUNT(*) FROM conversation_item_content_blocks AS block \
+                JOIN conversation_item_identities AS identity \
+                  ON identity.conversation_item_id=block.conversation_item_id \
+                WHERE identity.canonical_key='turn/turn-1/item/assistant-1')",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(items, 1);
+    assert_eq!(
+        blocks, 2,
+        "same-revision replay must neither delete nor append blocks"
+    );
 }
 
 #[test]
@@ -187,11 +452,13 @@ fn a_native_event_cannot_advance_state_without_its_durable_item() {
         .unwrap();
     let event = HarnessEventEnvelope {
         at: 200,
+        binding_generation: Some(1),
         event: HarnessEvent::PhaseChangedEvent(PhaseChangedEvent {
             kind: "phase_changed".into(),
             phase: SessionPhase::Working,
         }),
         event_id: "phase-working".into(),
+        exec_turn_id: None,
         sequence: 1,
         session_id: Some("codex-1".into()),
     };
@@ -208,6 +475,74 @@ fn a_native_event_cannot_advance_state_without_its_durable_item() {
         "state and its durable event must commit or roll back together"
     );
     assert_eq!(binding.last_sequence, 0);
+}
+
+#[test]
+fn begin_user_turn_rolls_back_item_and_turn_together() {
+    let store = store_with_binding();
+    store
+        .connection
+        .lock()
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER reject_turn BEFORE INSERT ON conversation_turns \
+             BEGIN SELECT RAISE(ABORT, 'injected'); END;",
+        )
+        .unwrap();
+
+    let result = store.begin_user_turn(BeginUserTurn {
+        item: user_message("user-atomic", "codex-1", "Keep this atomic"),
+        turn: turn_for("turn-atomic", "user-atomic"),
+    });
+
+    assert!(result.is_err());
+    let timeline = store
+        .conversation_timeline("user-1", "codex-1", 0, 10)
+        .unwrap();
+    assert!(
+        timeline.is_empty(),
+        "a rejected turn must not leave its user item behind"
+    );
+}
+
+#[test]
+fn turn_owned_event_uses_exact_exec_turn_id_instead_of_latest_open_turn() {
+    let store = store_with_binding();
+    for (item_id, turn_id, text) in [
+        ("user-first", "turn-first", "First task"),
+        ("user-second", "turn-second", "Second task"),
+    ] {
+        store
+            .begin_user_turn(BeginUserTurn {
+                item: user_message(item_id, "codex-1", text),
+                turn: turn_for(turn_id, item_id),
+            })
+            .unwrap();
+    }
+    let event = HarnessEventEnvelope {
+        at: 210,
+        binding_generation: Some(1),
+        event: HarnessEvent::MessageCompletedEvent(MessageCompletedEvent {
+            item_id: "native-message-first".into(),
+            kind: "message_completed".into(),
+            text: "First answer".into(),
+        }),
+        event_id: "event-first-answer".into(),
+        exec_turn_id: Some("turn-first".into()),
+        sequence: 1,
+        session_id: Some("codex-1".into()),
+    };
+
+    store.append_harness_event("codex-1", &event, 210).unwrap();
+
+    let timeline = store
+        .conversation_timeline("user-1", "codex-1", 0, 10)
+        .unwrap();
+    let assistant = timeline
+        .iter()
+        .find(|item| item.kind == "assistant_message")
+        .expect("assistant event must be durable");
+    assert_eq!(assistant.turn_id.as_deref(), Some("turn-first"));
 }
 
 #[test]
@@ -545,9 +880,15 @@ fn one_thread_holds_many_conversations_including_two_for_one_harness() {
             .unwrap();
     }
 
-    let conversations = store.thread_conversations("user-1", "thread-1").unwrap();
+    let page = store
+        .conversation_list_page("user-1", "thread-1", None, 50)
+        .unwrap();
 
-    let ids: Vec<&str> = conversations.iter().map(|c| c.id.as_str()).collect();
+    let ids: Vec<&str> = page
+        .items
+        .iter()
+        .map(|item| item.conversation_id.as_str())
+        .collect();
     assert_eq!(
         ids.len(),
         5,
@@ -819,4 +1160,1298 @@ fn a_timeline_read_can_resume_from_the_last_sequence_the_ui_already_has() {
         tail.iter().map(|item| item.sequence).collect::<Vec<_>>(),
         vec![4, 5]
     );
+}
+
+#[test]
+fn current_item_upsert_is_idempotent_and_revision_monotonic() {
+    let store = store_with_open_turn();
+
+    let inserted = store
+        .upsert_current_item(current_item(
+            "assistant-1",
+            "turn/turn-1/message/native-1",
+            1,
+            "Working on it",
+        ))
+        .unwrap();
+    let duplicate = store
+        .upsert_current_item(current_item(
+            "replayed-id-is-ignored",
+            "turn/turn-1/message/native-1",
+            1,
+            "Working on it",
+        ))
+        .unwrap();
+    let stale = store
+        .upsert_current_item(current_item(
+            "assistant-1",
+            "turn/turn-1/message/native-1",
+            0,
+            "Old partial text",
+        ))
+        .unwrap();
+    let updated = store
+        .upsert_current_item(current_item(
+            "assistant-1",
+            "turn/turn-1/message/native-1",
+            2,
+            "Finished response",
+        ))
+        .unwrap();
+
+    assert!(matches!(
+        inserted,
+        UpsertResult::Inserted { sequence: 2, .. }
+    ));
+    assert!(matches!(
+        duplicate,
+        UpsertResult::Duplicate { sequence: 2, .. }
+    ));
+    assert!(matches!(stale, UpsertResult::Stale { sequence: 2, .. }));
+    assert!(matches!(updated, UpsertResult::Updated { sequence: 2, .. }));
+
+    let connection = store.connection.lock().unwrap();
+    let (count, sequence, revision, text): (i64, i64, i64, String) = connection
+        .query_row(
+            "SELECT COUNT(*), MIN(sequence), MAX(revision), MAX(text_content) \
+             FROM conversation_items WHERE id='assistant-1'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .unwrap();
+    assert_eq!(count, 1);
+    assert_eq!(sequence, 2, "updates must preserve canonical order");
+    assert_eq!(revision, 2);
+    assert_eq!(text, "Finished response");
+}
+
+#[test]
+#[ignore = "performance gate must run alone; parallel fsync tests invalidate wall-clock p99"]
+fn calibrated_current_item_transaction_p99_stays_within_five_milliseconds() {
+    const SAMPLES: i64 = 1_000;
+    const BUDGET: Duration = Duration::from_millis(5);
+    let store = store_with_open_turn();
+    let mut durations = Vec::with_capacity(SAMPLES as usize);
+
+    for revision in 1..=SAMPLES {
+        let text = format!("bounded status {revision}");
+        let started = Instant::now();
+        store
+            .upsert_current_item(current_item(
+                "assistant-1",
+                "turn/turn-1/message/native-1",
+                revision,
+                &text,
+            ))
+            .unwrap();
+        durations.push(started.elapsed());
+    }
+
+    durations.sort_unstable();
+    let p99 = durations[(durations.len() * 99).div_ceil(100) - 1];
+    eprintln!("calibrated current-item transaction p99: {p99:?}");
+    assert!(
+        p99 <= BUDGET,
+        "current-item transaction p99 {p99:?} exceeded {BUDGET:?}"
+    );
+}
+
+#[test]
+fn same_revision_conflict_keeps_current_body_and_marks_turn_incomplete() {
+    let store = store_with_open_turn();
+    store
+        .upsert_current_item(current_item(
+            "assistant-1",
+            "turn/turn-1/message/native-1",
+            1,
+            "Committed response",
+        ))
+        .unwrap();
+
+    let outcome = store
+        .upsert_current_item(current_item(
+            "conflicting-id",
+            "turn/turn-1/message/native-1",
+            1,
+            "Conflicting response that must not be stored",
+        ))
+        .unwrap();
+
+    assert!(matches!(
+        outcome,
+        UpsertResult::ConflictKeptCurrent { sequence: 2, .. }
+    ));
+    let connection = store.connection.lock().unwrap();
+    let (text, integrity, code): (String, String, String) = connection
+        .query_row(
+            "SELECT item.text_content, turn.integrity_state, turn.integrity_code \
+             FROM conversation_items AS item \
+             JOIN conversation_turns AS turn ON turn.id=item.turn_id \
+             WHERE item.id='assistant-1'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(text, "Committed response");
+    assert_eq!(integrity, "incomplete");
+    assert_eq!(code, "canonical_key_conflict");
+}
+
+#[test]
+fn semantic_json_key_order_does_not_create_a_false_conflict() {
+    let store = store_with_open_turn();
+    let mut first = current_item("tool-1", "turn/turn-1/tool/native-1", 1, "Tool complete");
+    first.kind = ItemKind::Activity;
+    first.semantic_type = "tool_call";
+    first.payload_json = Some(r#"{"status":"ok","counts":{"read":2,"written":1}}"#);
+    store.upsert_current_item(first).unwrap();
+
+    let mut replay = current_item(
+        "different-replay-id",
+        "turn/turn-1/tool/native-1",
+        1,
+        "Tool complete",
+    );
+    replay.kind = ItemKind::Activity;
+    replay.semantic_type = "tool_call";
+    replay.payload_json = Some(r#"{"counts":{"written":1,"read":2},"status":"ok"}"#);
+
+    let outcome = store.upsert_current_item(replay).unwrap();
+
+    assert!(matches!(outcome, UpsertResult::Duplicate { .. }));
+    let integrity: Option<String> = store
+        .connection
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT integrity_state FROM conversation_turns WHERE id='turn-1'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(integrity, None);
+}
+
+#[test]
+fn higher_revision_replaces_the_search_projection_atomically() {
+    let store = store_with_open_turn();
+    store
+        .upsert_current_item(current_item(
+            "assistant-1",
+            "turn/turn-1/message/native-1",
+            1,
+            "obsolete phrase",
+        ))
+        .unwrap();
+    store
+        .upsert_current_item(current_item(
+            "assistant-1",
+            "turn/turn-1/message/native-1",
+            2,
+            "replacement phrase",
+        ))
+        .unwrap();
+
+    assert!(store
+        .search_conversation_items("user-1", "obsolete", 10)
+        .unwrap()
+        .is_empty());
+    let replacement = store
+        .search_conversation_items("user-1", "replacement", 10)
+        .unwrap();
+    assert_eq!(replacement.len(), 1);
+    assert_eq!(replacement[0].id, "assistant-1");
+}
+
+#[test]
+fn current_item_and_canonical_identity_commit_or_roll_back_together() {
+    let store = store_with_open_turn();
+    store
+        .connection
+        .lock()
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER reject_canonical_identity \
+             BEFORE INSERT ON conversation_item_identities \
+             BEGIN SELECT RAISE(ABORT, 'injected'); END;",
+        )
+        .unwrap();
+
+    let result = store.upsert_current_item(current_item(
+        "assistant-1",
+        "turn/turn-1/message/native-1",
+        1,
+        "Must roll back",
+    ));
+
+    assert!(result.is_err());
+    let connection = store.connection.lock().unwrap();
+    let item_count: i64 = connection
+        .query_row(
+            "SELECT COUNT(*) FROM conversation_items WHERE id='assistant-1'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let last_sequence: i64 = connection
+        .query_row(
+            "SELECT last_sequence FROM conversations WHERE id='codex-1'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(item_count, 0);
+    assert_eq!(
+        last_sequence, 1,
+        "a rolled-back insert must not burn a sequence"
+    );
+}
+
+#[test]
+fn timeline_pages_backward_without_reordering_or_counting_revisions() {
+    let store = store_with_open_turn();
+    for revision in 1..=3 {
+        store
+            .upsert_current_item(current_item(
+                "assistant-1",
+                "turn/turn-1/message/native-1",
+                revision,
+                &format!("revision {revision}"),
+            ))
+            .unwrap();
+    }
+    for index in 2..=5 {
+        let id = format!("item-{index}");
+        let key = format!("turn/turn-1/message/native-{index}");
+        store
+            .upsert_current_item(current_item(&id, &key, 1, &format!("message {index}")))
+            .unwrap();
+    }
+
+    let page = store
+        .conversation_timeline_before("user-1", "codex-1", Some(6), 3)
+        .unwrap();
+
+    assert_eq!(
+        page.iter().map(|item| item.sequence).collect::<Vec<_>>(),
+        vec![3, 4, 5]
+    );
+    assert_eq!(
+        page.iter().filter(|item| item.id == "assistant-1").count(),
+        0,
+        "revisions update one logical row and never consume pagination slots"
+    );
+}
+
+#[test]
+fn tool_payload_is_contained_to_its_authoritative_local_row() {
+    const SENTINEL: &str = "exec-private-tool-payload-7a6301";
+    let store = store_with_open_turn();
+    let mut mutation = current_item(
+        "tool-1",
+        "turn/turn-1/tool/native-1",
+        1,
+        "Read repository metadata",
+    );
+    mutation.kind = ItemKind::Activity;
+    mutation.semantic_type = "tool_call";
+    let payload = format!(r#"{{"detail":"{SENTINEL}"}}"#);
+    mutation.payload_json = Some(&payload);
+    store
+        .enable_repository_sharing("user-1", "repository-1", 299)
+        .unwrap();
+    store.upsert_current_item(mutation).unwrap();
+
+    let connection = store.connection.lock().unwrap();
+    let stored: String = connection
+        .query_row(
+            "SELECT payload_json FROM conversation_items WHERE id='tool-1'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let search_leaks: i64 = connection
+        .query_row(
+            "SELECT COUNT(*) FROM conversation_search_fts WHERE text_content LIKE '%' || ?1 || '%'",
+            [SENTINEL],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let outbox_leaks: i64 = connection
+        .query_row(
+            "SELECT COUNT(*) FROM cloud_collection_outbox WHERE payload_json LIKE '%' || ?1 || '%'",
+            [SENTINEL],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let usage_leaks: i64 = connection
+        .query_row(
+            "SELECT COUNT(*) FROM usage_events \
+             WHERE provider LIKE '%' || ?1 || '%' \
+                OR model_requested LIKE '%' || ?1 || '%' \
+                OR model_resolved LIKE '%' || ?1 || '%'",
+            [SENTINEL],
+            |row| row.get(0),
+        )
+        .unwrap();
+
+    assert!(stored.contains(SENTINEL));
+    assert_eq!(search_leaks, 0);
+    assert_eq!(outbox_leaks, 0);
+    assert_eq!(usage_leaks, 0);
+}
+
+fn unknown_block<'a>(
+    id: &'a str,
+    revision: i64,
+    storage: ContentBlockStorage<'a>,
+) -> ContentBlockMutation<'a> {
+    ContentBlockMutation {
+        id,
+        user_id: "user-1",
+        conversation_item_id: "tool-1",
+        block_key: "vendor-diagram",
+        ordinal: 0,
+        content_model_version: 1,
+        semantic_type: "diagram.v2",
+        relation: Some("vendor.output.diagram"),
+        label: Some("Diagram source"),
+        media_type: Some("text/vnd.diagram"),
+        revision,
+        storage,
+        metadata_json: Some(r#"{"renderer":"vendor-native","pages":2}"#),
+        complete: true,
+        now: 400 + revision,
+    }
+}
+
+fn store_with_tool_item() -> Store {
+    let store = store_with_open_turn();
+    let mut item = current_item("tool-1", "turn/turn-1/tool/native-1", 1, "Generate diagram");
+    item.kind = ItemKind::Activity;
+    item.semantic_type = "tool_call";
+    store.upsert_current_item(item).unwrap();
+    store
+}
+
+#[test]
+fn unknown_semantic_type_and_relation_round_trip_without_schema_knowledge() {
+    let store = store_with_tool_item();
+
+    let outcome = store
+        .upsert_content_block(unknown_block(
+            "block-1",
+            1,
+            ContentBlockStorage::InlineText("graph TD; A-->B"),
+        ))
+        .unwrap();
+
+    assert!(matches!(outcome, BlockUpsertResult::Inserted));
+    let timeline = store
+        .conversation_timeline("user-1", "codex-1", 0, 10)
+        .unwrap();
+    let block = &timeline
+        .iter()
+        .find(|item| item.id == "tool-1")
+        .unwrap()
+        .content_blocks[0];
+    assert_eq!(block.semantic_type, "diagram.v2");
+    assert_eq!(block.relation.as_deref(), Some("vendor.output.diagram"));
+    assert_eq!(block.label.as_deref(), Some("Diagram source"));
+    assert_eq!(
+        block.storage,
+        LedgerContentBlockStorage::InlineText {
+            text: "graph TD; A-->B".into()
+        }
+    );
+}
+
+#[test]
+fn content_block_revisions_replace_one_current_row_and_detect_conflicts() {
+    let store = store_with_tool_item();
+    store
+        .upsert_content_block(unknown_block(
+            "block-1",
+            1,
+            ContentBlockStorage::InlineText("partial"),
+        ))
+        .unwrap();
+    let duplicate = store
+        .upsert_content_block(unknown_block(
+            "replay-id",
+            1,
+            ContentBlockStorage::InlineText("partial"),
+        ))
+        .unwrap();
+    let stale = store
+        .upsert_content_block(unknown_block(
+            "block-1",
+            0,
+            ContentBlockStorage::InlineText("older"),
+        ))
+        .unwrap();
+    let conflict = store
+        .upsert_content_block(unknown_block(
+            "conflict-id",
+            1,
+            ContentBlockStorage::InlineText("different"),
+        ))
+        .unwrap();
+    let mut moved = unknown_block("moved-id", 1, ContentBlockStorage::InlineText("partial"));
+    moved.ordinal = 1;
+    let ordinal_conflict = store.upsert_content_block(moved).unwrap();
+    let updated = store
+        .upsert_content_block(unknown_block(
+            "block-1",
+            2,
+            ContentBlockStorage::InlineText("complete"),
+        ))
+        .unwrap();
+
+    assert_eq!(duplicate, BlockUpsertResult::Duplicate);
+    assert_eq!(stale, BlockUpsertResult::Stale);
+    assert_eq!(conflict, BlockUpsertResult::ConflictKeptCurrent);
+    assert_eq!(ordinal_conflict, BlockUpsertResult::ConflictKeptCurrent);
+    assert_eq!(updated, BlockUpsertResult::Updated);
+    let connection = store.connection.lock().unwrap();
+    let (count, revision, text): (i64, i64, String) = connection
+        .query_row(
+            "SELECT COUNT(*),MAX(revision),MAX(inline_text) \
+             FROM conversation_item_content_blocks WHERE conversation_item_id='tool-1'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!((count, revision, text.as_str()), (1, 2, "complete"));
+}
+
+#[test]
+fn timeline_caps_content_blocks_per_item_and_reports_omitted_blocks() {
+    let store = store_with_tool_item();
+    for ordinal in 0..65 {
+        let id = format!("block-{ordinal}");
+        let block_key = format!("output-{ordinal}");
+        store
+            .upsert_content_block(ContentBlockMutation {
+                id: &id,
+                user_id: "user-1",
+                conversation_item_id: "tool-1",
+                block_key: &block_key,
+                ordinal,
+                content_model_version: 1,
+                semantic_type: "tool.output",
+                relation: Some("output"),
+                label: None,
+                media_type: Some("text/plain"),
+                revision: 1,
+                storage: ContentBlockStorage::InlineText("bounded"),
+                metadata_json: None,
+                complete: true,
+                now: 500 + ordinal,
+            })
+            .unwrap();
+    }
+
+    let timeline = store
+        .conversation_timeline("user-1", "codex-1", 0, 10)
+        .unwrap();
+    let item = timeline.iter().find(|item| item.id == "tool-1").unwrap();
+    assert_eq!(item.content_blocks.len(), 64);
+    assert!(item.content_blocks_truncated);
+    let (remaining, has_more) = store
+        .content_blocks_page("user-1", "tool-1", 63, 64)
+        .unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].ordinal, 64);
+    assert!(!has_more);
+    assert!(store
+        .content_blocks_page("user-2", "tool-1", -1, 64)
+        .unwrap()
+        .0
+        .is_empty());
+}
+
+#[test]
+fn unsafe_reference_targets_are_rejected_before_persistence() {
+    let store = store_with_tool_item();
+    let traversal = store.upsert_content_block(unknown_block(
+        "block-file",
+        1,
+        ContentBlockStorage::Reference(SafeTarget::File {
+            path: "../outside".into(),
+        }),
+    ));
+    let credentialed_url = store.upsert_content_block(unknown_block(
+        "block-url",
+        1,
+        ContentBlockStorage::Reference(SafeTarget::Url {
+            url: "https://user@example.com/output?token=secret".into(),
+        }),
+    ));
+
+    assert!(matches!(traversal, Err(LedgerError::InvalidEvent(_))));
+    assert!(matches!(
+        credentialed_url,
+        Err(LedgerError::InvalidEvent(_))
+    ));
+    let count: i64 = store
+        .connection
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT COUNT(*) FROM conversation_item_content_blocks",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(count, 0);
+}
+
+#[test]
+fn unknown_inline_block_payload_stays_out_of_secondary_systems() {
+    const SENTINEL: &str = "exec-private-inline-block-041ec2";
+    let store = store_with_tool_item();
+    store
+        .enable_repository_sharing("user-1", "repository-1", 399)
+        .unwrap();
+    store
+        .upsert_content_block(unknown_block(
+            "block-1",
+            1,
+            ContentBlockStorage::InlineText(SENTINEL),
+        ))
+        .unwrap();
+
+    let connection = store.connection.lock().unwrap();
+    let search_leaks: i64 = connection
+        .query_row(
+            "SELECT COUNT(*) FROM conversation_search_fts WHERE text_content LIKE '%' || ?1 || '%'",
+            [SENTINEL],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let outbox_leaks: i64 = connection
+        .query_row(
+            "SELECT COUNT(*) FROM cloud_collection_outbox WHERE payload_json LIKE '%' || ?1 || '%'",
+            [SENTINEL],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let usage_leaks: i64 = connection
+        .query_row(
+            "SELECT COUNT(*) FROM usage_events \
+             WHERE provider LIKE '%' || ?1 || '%' \
+                OR model_requested LIKE '%' || ?1 || '%' \
+                OR model_resolved LIKE '%' || ?1 || '%'",
+            [SENTINEL],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(search_leaks, 0);
+    assert_eq!(outbox_leaks, 0);
+    assert_eq!(usage_leaks, 0);
+}
+
+fn set_turn_contract(store: &Store, contract: &str) {
+    store
+        .connection
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE conversation_turns SET terminal_assistant_contract=?1 WHERE id='turn-1'",
+            [contract],
+        )
+        .unwrap();
+}
+
+fn settle_completed(store: &Store) {
+    store
+        .settle_turn(TurnSettlement {
+            turn_id: "turn-1",
+            terminal_source_key: "terminal-1",
+            terminal_state: TurnTerminalState::Completed,
+            now: 500,
+        })
+        .unwrap();
+}
+
+#[test]
+fn terminal_output_contracts_derive_empty_dispositions() {
+    for (contract, expected) in [
+        ("required", OutputDisposition::Missing),
+        ("optional", OutputDisposition::UnverifiedEmpty),
+        ("not_applicable", OutputDisposition::IntentionallyEmpty),
+    ] {
+        let store = store_with_open_turn();
+        set_turn_contract(&store, contract);
+        settle_completed(&store);
+        assert_eq!(
+            store.turn_output_disposition("turn-1").unwrap(),
+            Some(expected)
+        );
+    }
+}
+
+#[test]
+fn incomplete_descendant_content_dominates_complete_assistant_output() {
+    let store = store_with_open_turn();
+    set_turn_contract(&store, "required");
+    store
+        .upsert_current_item(current_item(
+            "assistant-1",
+            "assistant:1",
+            1,
+            "Complete answer",
+        ))
+        .unwrap();
+    store
+        .upsert_content_block(ContentBlockMutation {
+            id: "assistant-block-1",
+            user_id: "user-1",
+            conversation_item_id: "assistant-1",
+            block_key: "body",
+            ordinal: 0,
+            content_model_version: 1,
+            semantic_type: "assistant.text",
+            relation: None,
+            label: None,
+            media_type: Some("text/plain"),
+            revision: 1,
+            storage: ContentBlockStorage::InlineText("truncated"),
+            metadata_json: None,
+            complete: false,
+            now: 450,
+        })
+        .unwrap();
+    settle_completed(&store);
+
+    assert_eq!(
+        store.turn_output_disposition("turn-1").unwrap(),
+        Some(OutputDisposition::Partial)
+    );
+}
+
+#[test]
+fn recovered_and_late_assistant_mutations_recompute_without_reopening_execution() {
+    let store = store_with_open_turn();
+    set_turn_contract(&store, "required");
+    settle_completed(&store);
+    assert_eq!(
+        store.turn_output_disposition("turn-1").unwrap(),
+        Some(OutputDisposition::Missing)
+    );
+
+    let mut recovered = current_item(
+        "assistant-recovered",
+        "assistant:recovered",
+        1,
+        "Recovered answer",
+    );
+    recovered.recovered = true;
+    store.upsert_current_item(recovered).unwrap();
+
+    let connection = store.connection.lock().unwrap();
+    let (terminal_state, disposition, post_settlement): (String, String, i64) = connection
+        .query_row(
+            "SELECT turn.terminal_state,turn.output_disposition,item.post_settlement \
+             FROM conversation_turns AS turn \
+             JOIN conversation_items AS item ON item.turn_id=turn.id \
+             WHERE turn.id='turn-1' AND item.id='assistant-recovered'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(terminal_state, "completed");
+    assert_eq!(disposition, "recovered");
+    assert_eq!(post_settlement, 1);
+}
+
+#[test]
+fn legacy_terminal_then_trailing_message_is_marked_and_replaces_missing_truth() {
+    let store = store_with_open_turn();
+    let terminal = HarnessEventEnvelope {
+        event_id: "terminal-event".into(),
+        session_id: Some("codex-1".into()),
+        binding_generation: Some(1),
+        exec_turn_id: Some("turn-1".into()),
+        sequence: 1,
+        at: 500,
+        event: HarnessEvent::TurnEvent(crate::harness_host::protocol::TurnEvent {
+            kind: "turn".into(),
+            native_turn_id: "native-turn-1".into(),
+            status: crate::harness_host::protocol::TurnEventStatus::Completed,
+        }),
+    };
+    store
+        .append_harness_event("codex-1", &terminal, 500)
+        .unwrap();
+    assert_eq!(
+        store.turn_output_disposition("turn-1").unwrap(),
+        Some(OutputDisposition::Missing)
+    );
+
+    let trailing = HarnessEventEnvelope {
+        event_id: "assistant-late".into(),
+        session_id: Some("codex-1".into()),
+        binding_generation: Some(1),
+        exec_turn_id: Some("turn-1".into()),
+        sequence: 2,
+        at: 501,
+        event: HarnessEvent::MessageCompletedEvent(MessageCompletedEvent {
+            kind: "message_completed".into(),
+            item_id: "native-message-1".into(),
+            text: "The durable answer".into(),
+        }),
+    };
+    store
+        .append_harness_event("codex-1", &trailing, 501)
+        .unwrap();
+
+    let connection = store.connection.lock().unwrap();
+    let (terminal_state, disposition, post_settlement): (String, String, i64) = connection
+        .query_row(
+            "SELECT turn.terminal_state,turn.output_disposition,item.post_settlement \
+             FROM conversation_turns AS turn \
+             JOIN conversation_items AS item ON item.turn_id=turn.id \
+             WHERE turn.id='turn-1' AND item.native_event_id='assistant-late'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(terminal_state, "completed");
+    assert_eq!(disposition, "present");
+    assert_eq!(post_settlement, 1);
+}
+
+#[test]
+fn terminal_source_is_idempotent_but_cannot_rewrite_execution_outcome() {
+    let store = store_with_open_turn();
+    settle_completed(&store);
+    settle_completed(&store);
+
+    let rewrite = store.settle_turn(TurnSettlement {
+        turn_id: "turn-1",
+        terminal_source_key: "terminal-2",
+        terminal_state: TurnTerminalState::Failed,
+        now: 600,
+    });
+    assert!(matches!(rewrite, Err(LedgerError::InvalidEvent(_))));
+    let terminal_state: String = store
+        .connection
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT terminal_state FROM conversation_turns WHERE id='turn-1'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(terminal_state, "completed");
+}
+
+#[test]
+fn native_reconciliation_is_v2_only_and_has_an_explicit_lifecycle() {
+    let store = store_with_open_turn();
+    let plan = store
+        .begin_native_reconciliation("user-1", "codex-1", "turn-1")
+        .unwrap();
+    assert_eq!(plan.mode, "full");
+    let catching_up: String = store
+        .connection
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT lifecycle_state FROM conversation_turns WHERE id='turn-1'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(catching_up, "catching_up");
+
+    store.finish_native_reconciliation("turn-1", false).unwrap();
+    let (lifecycle, integrity): (String, String) = store
+        .connection
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT lifecycle_state,integrity_state FROM conversation_turns WHERE id='turn-1'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(lifecycle, "failed");
+    assert_eq!(integrity, "incomplete");
+
+    store
+        .connection
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE conversation_turns SET terminal_assistant_contract=NULL,lifecycle_state='working' \
+             WHERE id='turn-1'",
+            [],
+        )
+        .unwrap();
+    let legacy = store.begin_native_reconciliation("user-1", "codex-1", "turn-1");
+    assert!(matches!(legacy, Err(LedgerError::InvalidEvent(_))));
+}
+
+// --- conversation browsing projection ----------------------------------------
+//
+// Feature: `planning/features/2026-08-13-conversation-history-and-agent-handoff.md` (T2).
+
+use crate::store::conversations::{ConversationListActivity, HarnessDisplayLabel};
+
+fn touch(store: &Store, conversation_id: &str, updated_at: i64) {
+    store
+        .connection
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE conversations SET updated_at=?1 WHERE id=?2",
+            params![updated_at, conversation_id],
+        )
+        .unwrap();
+}
+
+#[test]
+fn the_first_committed_task_names_the_conversation_without_overwriting_a_chosen_title() {
+    let store = store_with_binding();
+    store
+        .begin_user_turn(BeginUserTurn {
+            item: user_message("user-message-1", "codex-1", "  Prepare\nthe migration  "),
+            turn: turn_for("turn-1", "user-message-1"),
+        })
+        .unwrap();
+
+    let title = |id: &str| -> String {
+        store
+            .connection
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT title FROM conversations WHERE id=?1",
+                params![id],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(title("codex-1"), "Prepare the migration");
+
+    // A later task never renames a conversation the person is already using.
+    store
+        .begin_user_turn(BeginUserTurn {
+            item: user_message("user-message-2", "codex-1", "Now run the tests"),
+            turn: NewTurn {
+                id: "turn-2",
+                user_item_id: "user-message-2",
+                ..turn_for("turn-2", "user-message-2")
+            },
+        })
+        .unwrap();
+    assert_eq!(title("codex-1"), "Prepare the migration");
+
+    // A title the person or the coding agent chose is authoritative.
+    store
+        .connection
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE conversations SET title='Chosen name',title_source='user' WHERE id='conversation-1'",
+            [],
+        )
+        .unwrap();
+    store
+        .begin_user_turn(BeginUserTurn {
+            item: user_message("user-message-3", "conversation-1", "Derived from this task"),
+            turn: NewTurn {
+                id: "turn-3",
+                conversation_id: "conversation-1",
+                user_item_id: "user-message-3",
+                ..turn_for("turn-3", "user-message-3")
+            },
+        })
+        .unwrap();
+    assert_eq!(title("conversation-1"), "Chosen name");
+}
+
+#[test]
+fn the_conversation_list_pages_by_a_stable_cursor_without_repeating_or_skipping_a_row() {
+    let store = store_with_conversation();
+    for index in 0..7 {
+        let id = format!("codex-{index}");
+        store
+            .create_conversation_binding(binding(&id, "codex"))
+            .unwrap();
+        // Two conversations deliberately share a timestamp so the projection
+        // has to rely on its conversation-id tie-breaker.
+        touch(&store, &id, 1_000 + i64::from(index / 2));
+    }
+    touch(&store, "conversation-1", 1);
+
+    let mut seen: Vec<String> = Vec::new();
+    let mut cursor: Option<String> = None;
+    loop {
+        let page = store
+            .conversation_list_page("user-1", "thread-1", cursor.as_deref(), 3)
+            .unwrap();
+        assert!(page.items.len() <= 3);
+        seen.extend(page.items.iter().map(|item| item.conversation_id.clone()));
+        match page.next_cursor {
+            Some(next) => cursor = Some(next),
+            None => break,
+        }
+    }
+
+    assert_eq!(seen.len(), 8, "every conversation appears exactly once");
+    let unique: std::collections::BTreeSet<&String> = seen.iter().collect();
+    assert_eq!(unique.len(), seen.len(), "no row is repeated across pages");
+    assert_eq!(
+        seen.last().map(String::as_str),
+        Some("conversation-1"),
+        "the oldest conversation sorts last"
+    );
+}
+
+#[test]
+fn the_conversation_list_is_owner_and_worktree_scoped_and_hides_deleted_rows() {
+    let store = store_with_binding();
+    store
+        .connection
+        .lock()
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO conversations(id,thread_id,user_id,title,harness_id,title_source,state,created_at,updated_at) \
+               VALUES('deleted-1','thread-1','user-1','Deleted','codex','generated','ready',1,9); \
+             UPDATE conversations SET deleted_at=10 WHERE id='deleted-1';",
+        )
+        .unwrap();
+
+    let ids: Vec<String> = store
+        .conversation_list_page("user-1", "thread-1", None, 50)
+        .unwrap()
+        .items
+        .into_iter()
+        .map(|item| item.conversation_id)
+        .collect();
+    assert!(!ids.contains(&"deleted-1".to_string()));
+
+    assert!(store
+        .conversation_list_page("user-2", "thread-1", None, 50)
+        .unwrap()
+        .items
+        .is_empty());
+    assert!(store
+        .conversation_list_page("user-1", "thread-2", None, 50)
+        .unwrap()
+        .items
+        .is_empty());
+}
+
+#[test]
+fn a_conversation_row_uses_last_known_labels_and_durable_activity() {
+    let store = store_with_open_turn();
+    store
+        .record_harness_display_labels(
+            "user-1",
+            &[
+                HarnessDisplayLabel {
+                    harness_id: "codex",
+                    model_id: None,
+                    display_name: "Codex",
+                },
+                HarnessDisplayLabel {
+                    harness_id: "codex",
+                    model_id: Some("gpt-5-codex"),
+                    display_name: "GPT-5 Codex",
+                },
+            ],
+            500,
+        )
+        .unwrap();
+    store
+        .set_conversation_state("user-1", "codex-1", ConversationState::Working, 600)
+        .unwrap();
+
+    let page = store
+        .conversation_list_page("user-1", "thread-1", None, 50)
+        .unwrap();
+    let row = page
+        .items
+        .iter()
+        .find(|item| item.conversation_id == "codex-1")
+        .expect("the bound conversation is listed");
+    assert_eq!(row.agent_display_name.as_deref(), Some("Codex"));
+    assert_eq!(row.model_display_name.as_deref(), Some("GPT-5 Codex"));
+    assert_eq!(row.activity, ConversationListActivity::Working);
+    assert!(row.is_active, "the durable restore pointer marks this row");
+
+    // A crash leaves `working` behind with no open turn. The row must report
+    // the durable truth instead of work no process is doing.
+    store
+        .complete_turn("turn-1", TurnTerminalState::Completed, 700)
+        .unwrap();
+    let page = store
+        .conversation_list_page("user-1", "thread-1", None, 50)
+        .unwrap();
+    let row = page
+        .items
+        .iter()
+        .find(|item| item.conversation_id == "codex-1")
+        .unwrap();
+    assert_eq!(row.activity, ConversationListActivity::Idle);
+}
+
+#[test]
+fn an_unknown_agent_keeps_its_conversation_readable_without_exposing_an_identifier() {
+    let store = store_with_binding();
+
+    let page = store
+        .conversation_list_page("user-1", "thread-1", None, 50)
+        .unwrap();
+    let row = page
+        .items
+        .iter()
+        .find(|item| item.conversation_id == "codex-1")
+        .unwrap();
+    assert_eq!(row.agent_id.as_deref(), Some("codex"));
+    assert_eq!(
+        row.agent_display_name, None,
+        "an unseen catalog has no label to show yet"
+    );
+    assert_eq!(row.title, "Fix the auth bridge");
+}
+
+#[test]
+fn a_label_observed_by_one_account_never_leaks_into_another() {
+    let store = store_with_binding();
+    store
+        .connection
+        .lock()
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO users(id,email,updated_at,last_seen_at) \
+               VALUES('user-2','other@example.com',1,1); \
+             INSERT INTO repositories(id,user_id,name,origin,created_at,updated_at,path,base_branch) \
+               VALUES('repository-2','user-2','exec','local',1,1,'/tmp/exec','main'); \
+             INSERT INTO threads(id,repository_id,user_id,title,last_active,created_at,updated_at,branch,worktree_path) \
+               VALUES('thread-2','repository-2','user-2','Thread',1,1,1,'thread-2','/tmp/thread-2'); \
+             INSERT INTO conversations( \
+               id,thread_id,user_id,title,harness_id,selected_model_id,title_source,state,created_at,updated_at \
+             ) VALUES('other-1','thread-2','user-2','Other','codex','gpt-5-codex','generated','ready',1,1);",
+        )
+        .unwrap();
+
+    // An enterprise deployment alias one account can see must not describe
+    // another account's conversation on the same machine.
+    store
+        .record_harness_display_labels(
+            "user-1",
+            &[HarnessDisplayLabel {
+                harness_id: "codex",
+                model_id: Some("gpt-5-codex"),
+                display_name: "ACME Internal Codex",
+            }],
+            500,
+        )
+        .unwrap();
+
+    let other = store
+        .conversation_list_page("user-2", "thread-2", None, 50)
+        .unwrap();
+    assert_eq!(other.items.len(), 1);
+    assert_eq!(other.items[0].model_display_name, None);
+
+    let owner = store
+        .conversation_list_page("user-1", "thread-1", None, 50)
+        .unwrap();
+    let row = owner
+        .items
+        .iter()
+        .find(|item| item.conversation_id == "codex-1")
+        .unwrap();
+    assert_eq!(
+        row.model_display_name.as_deref(),
+        Some("ACME Internal Codex")
+    );
+}
+
+#[test]
+fn an_archived_worktree_leaves_the_active_conversation_list() {
+    let store = store_with_binding();
+    assert!(!store
+        .conversation_list_page("user-1", "thread-1", None, 50)
+        .unwrap()
+        .items
+        .is_empty());
+
+    for state in ["archiving", "archived"] {
+        store
+            .connection
+            .lock()
+            .unwrap()
+            .execute("UPDATE threads SET state=?1 WHERE id='thread-1'", [state])
+            .unwrap();
+        assert!(
+            store
+                .conversation_list_page("user-1", "thread-1", None, 50)
+                .unwrap()
+                .items
+                .is_empty(),
+            "a {state} worktree must not list conversations"
+        );
+    }
+}
+
+#[test]
+fn opening_a_conversation_claims_the_restore_pointer_and_returns_its_history() {
+    let store = store_with_open_turn();
+    store
+        .create_conversation_binding(binding("pi-1", "pi"))
+        .unwrap();
+    store
+        .begin_user_turn(BeginUserTurn {
+            item: user_message("user-message-2", "pi-1", "Check the other agent"),
+            turn: NewTurn {
+                id: "turn-2",
+                conversation_id: "pi-1",
+                user_item_id: "user-message-2",
+                ..turn_for("turn-2", "user-message-2")
+            },
+        })
+        .unwrap();
+
+    let pointer = || -> Option<String> {
+        store
+            .connection
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT last_active_conversation_id FROM threads WHERE id='thread-1'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(
+        pointer().as_deref(),
+        Some("pi-1"),
+        "the newest task selected it"
+    );
+
+    // Opening the older conversation must move the durable pointer, so a
+    // restart returns to what the person actually opened.
+    let opened = store.open_conversation("user-1", "codex-1", 100).unwrap();
+    assert_eq!(opened.binding.id, "codex-1");
+    assert_eq!(
+        opened
+            .items
+            .last()
+            .and_then(|item| item.text_content.clone()),
+        Some("Prepare the migration".to_string()),
+        "the page that paints the conversation comes back with the selection"
+    );
+    assert_eq!(opened.turns.len(), 1);
+    assert_eq!(pointer().as_deref(), Some("codex-1"));
+
+    let restored = store
+        .thread_last_active_restore("user-1", "thread-1", 100)
+        .unwrap()
+        .expect("a restore pointer exists");
+    assert_eq!(restored.binding.id, "codex-1");
+}
+
+#[test]
+fn opening_a_conversation_does_not_reorder_the_list_or_the_thread_rail() {
+    let store = store_with_open_turn();
+    let before: (i64, i64) = store
+        .connection
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT (SELECT updated_at FROM conversations WHERE id='codex-1'), \
+                    (SELECT last_active FROM threads WHERE id='thread-1')",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+
+    store.open_conversation("user-1", "codex-1", 10).unwrap();
+
+    let after: (i64, i64) = store
+        .connection
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT (SELECT updated_at FROM conversations WHERE id='codex-1'), \
+                    (SELECT last_active FROM threads WHERE id='thread-1')",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(before, after, "reading history is not new activity");
+}
+
+#[test]
+fn a_conversation_that_cannot_be_painted_never_moves_the_restore_pointer() {
+    let store = store_with_open_turn();
+    store
+        .create_conversation_binding(binding("pi-1", "pi"))
+        .unwrap();
+    store.open_conversation("user-1", "pi-1", 100).unwrap();
+
+    // Corrupt one stored sequence so assembling the transcript page fails the
+    // way a damaged database would, after ownership already resolved.
+    store
+        .connection
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE conversation_items SET sequence='not-a-sequence' WHERE id='user-message-1'",
+            [],
+        )
+        .unwrap();
+
+    assert!(
+        store.open_conversation("user-1", "codex-1", 100).is_err(),
+        "a conversation Exec cannot paint must not report success"
+    );
+
+    let pointer: Option<String> = store
+        .connection
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT last_active_conversation_id FROM threads WHERE id='thread-1'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        pointer.as_deref(),
+        Some("pi-1"),
+        "a failed open leaves the last conversation the person could read selected"
+    );
+}
+
+#[test]
+fn opening_a_conversation_another_account_owns_is_refused() {
+    let store = store_with_binding();
+    assert!(matches!(
+        store.open_conversation("user-2", "codex-1", 10),
+        Err(LedgerError::UnknownConversation)
+    ));
+    assert!(matches!(
+        store.open_conversation("user-1", "missing", 10),
+        Err(LedgerError::UnknownConversation)
+    ));
+}
+
+#[test]
+fn a_malformed_cursor_is_rejected_instead_of_silently_restarting_the_list() {
+    let store = store_with_binding();
+    assert!(matches!(
+        store.conversation_list_page("user-1", "thread-1", Some("not-a-cursor"), 50),
+        Err(LedgerError::InvalidEvent(_))
+    ));
 }

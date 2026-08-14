@@ -7,7 +7,7 @@ import { WORK_REPOSITORY_SUGGESTIONS } from '../work-model.js';
 interface WorkCreateRepositoryModalProps {
   open: boolean;
   onClose: () => void;
-  onCreate: (input: { name: string; category: string }) => void;
+  onCreate: (input: { name: string; category: string }) => Promise<void>;
 }
 
 export function WorkCreateRepositoryModal({
@@ -15,55 +15,62 @@ export function WorkCreateRepositoryModal({
   onClose,
   onCreate,
 }: WorkCreateRepositoryModalProps): React.JSX.Element {
-  const [name, setName] = useState('New Repository');
+  const [name, setName] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (!open) return;
-    setName('New Repository');
+    setName('');
     setSelectedCategory('');
+    setSubmitting(false);
   }, [open]);
 
   const canCreate = name.trim().length > 0;
 
-  const submit = (): void => {
-    if (!canCreate) return;
-    onCreate({
-      name: name.trim(),
-      category: selectedCategory || 'Repository',
-    });
+  const submit = async (): Promise<void> => {
+    if (!canCreate || submitting) return;
+    setSubmitting(true);
+    try {
+      await onCreate({
+        name: name.trim(),
+        category: selectedCategory || 'General',
+      });
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
     <Modal
       open={open}
-      title="Create a new repository"
-      subtitle="Use repositories to organize tasks."
+      title="Create a project"
+      subtitle="Keep related tasks, instructions, and context together."
       width={640}
       onClose={onClose}
-      onSubmit={submit}
+      onSubmit={() => void submit()}
       footer={
         <div className="flex w-full items-center justify-between">
           <Button label="Cancel" variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button type="submit" label="Create" variant="primary" isDisabled={!canCreate}>Create</Button>
+          <Button type="submit" label="Create project" variant="primary" isDisabled={!canCreate || submitting} isLoading={submitting}>Create project</Button>
         </div>
       }
     >
       <div className="flex flex-col gap-5 py-1">
         <TextInput
-          label="Repository name"
+          label="Project name"
           value={name}
           onChange={setName}
-          placeholder="New Repository"
+          placeholder="Quarterly planning"
           hasAutoFocus
           isRequired
         />
 
-        <section aria-labelledby="work-repository-suggestions">
-          <h3 id="work-repository-suggestions" className="mb-2 text-[13px] font-medium text-muted-foreground">
+        <section aria-labelledby="work-project-suggestions">
+          <h3 id="work-project-suggestions" className="mb-2 text-[13px] font-medium text-muted-foreground">
             Suggestions
           </h3>
-          <div className="flex flex-wrap gap-2.5" role="listbox" aria-label="Repository suggestions">
+          <div className="flex flex-wrap gap-2.5" role="listbox" aria-label="Project category suggestions">
             {WORK_REPOSITORY_SUGGESTIONS.map((item) => {
               const selected = selectedCategory === item.label;
               return (

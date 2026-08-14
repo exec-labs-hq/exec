@@ -1,6 +1,6 @@
 /**
  * Vite config — multi-page React build, one HTML entry per window
- * (overlay/console/auth), tuned for Tauri per the official Vite guide.
+ * (overlay/console/auth/startup), tuned for Tauri per the official Vite guide.
  * Why: Tauri opens each window at a plain URL; there is no client router, so
  * every window must be its own page in both dev and production builds.
  * How it fits: `npm run tauri dev` starts this server; tauri.conf.json points
@@ -120,6 +120,7 @@ export default defineConfig({
         overlay: page('overlay'),
         console: page('console'),
         auth: page('auth'),
+        startup: page('startup'),
       },
       output: {
         // Four pages would otherwise each bundle their own React copy (~45 kB gzip ×4).

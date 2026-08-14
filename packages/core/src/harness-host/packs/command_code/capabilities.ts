@@ -17,4 +17,6 @@ export const COMMAND_CODE_CAPABILITIES: HarnessCapabilities = {
   interrupt: true,
   questions: false,
   pluginsOrExtensions: false,
+  terminalAssistantContract: 'required',
+  nativeReconciliation: 'none',
 };

@@ -16,4 +16,8 @@ export const OPENCODE_CAPABILITIES: HarnessCapabilities = {
   // question protocol. Do not pretend it is one.
   questions: false,
   pluginsOrExtensions: true,
+  terminalAssistantContract: 'required',
+  // OpenCode's bounded message snapshot is authoritative for a turn because
+  // Exec supplies the native user-message id derived from the durable turn id.
+  nativeReconciliation: 'snapshot',
 };

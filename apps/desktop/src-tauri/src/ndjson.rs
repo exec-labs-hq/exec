@@ -55,9 +55,14 @@ struct WriterState<K: Eq + Hash + Copy> {
     priority: VecDeque<OutboundFrame>,
     normal: VecDeque<OutboundFrame>,
     coalesced: HashMap<K, OutboundFrame>,
+    consecutive_priority: usize,
     closing: bool,
     closed: bool,
 }
+
+/// Preserve low latency for control traffic without starving an older normal
+/// request forever under sustained priority traffic.
+const MAX_CONSECUTIVE_PRIORITY: usize = 8;
 
 impl<K: Eq + Hash + Copy> Default for WriterState<K> {
     fn default() -> Self {
@@ -65,6 +70,7 @@ impl<K: Eq + Hash + Copy> Default for WriterState<K> {
             priority: VecDeque::new(),
             normal: VecDeque::new(),
             coalesced: HashMap::new(),
+            consecutive_priority: 0,
             closing: false,
             closed: false,
         }
@@ -80,18 +86,28 @@ impl<K: Eq + Hash + Copy> WriterState<K> {
         self.priority.is_empty() && self.normal.is_empty() && self.coalesced.is_empty()
     }
 
-    /// Priority first, then ordinary traffic, then latest-value-wins state.
+    /// Priority first, with a bounded burst so ordinary traffic makes progress.
     fn pop_next(&mut self) -> Option<OutboundFrame> {
-        self.priority
-            .pop_front()
-            .or_else(|| self.normal.pop_front())
-            .or_else(|| {
-                self.coalesced
-                    .keys()
-                    .next()
-                    .copied()
-                    .and_then(|key| self.coalesced.remove(&key))
-            })
+        if !self.priority.is_empty()
+            && (self.normal.is_empty() || self.consecutive_priority < MAX_CONSECUTIVE_PRIORITY)
+        {
+            self.consecutive_priority = self.consecutive_priority.saturating_add(1);
+            return self.priority.pop_front();
+        }
+        if let Some(frame) = self.normal.pop_front() {
+            self.consecutive_priority = 0;
+            return Some(frame);
+        }
+        if let Some(frame) = self.priority.pop_front() {
+            self.consecutive_priority = self.consecutive_priority.saturating_add(1);
+            return Some(frame);
+        }
+        self.consecutive_priority = 0;
+        self.coalesced
+            .keys()
+            .next()
+            .copied()
+            .and_then(|key| self.coalesced.remove(&key))
     }
 
     fn drain_and_close(&mut self) {
@@ -622,5 +638,21 @@ mod tests {
             .collect();
 
         assert_eq!(order, vec!["interrupt", "send", "model"]);
+    }
+
+    #[test]
+    fn sustained_priority_traffic_cannot_starve_an_older_normal_frame() {
+        let mut state = WriterState::<TestKey>::default();
+        state.normal.push_back(frame("send"));
+        for _ in 0..(MAX_CONSECUTIVE_PRIORITY + 2) {
+            state.priority.push_back(frame("interrupt"));
+        }
+
+        let labels: Vec<&str> = std::iter::from_fn(|| state.pop_next())
+            .take(MAX_CONSECUTIVE_PRIORITY + 1)
+            .map(|frame| frame.label)
+            .collect();
+
+        assert_eq!(labels.last(), Some(&"send"));
     }
 }

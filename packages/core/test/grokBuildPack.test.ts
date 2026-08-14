@@ -6,6 +6,7 @@ import * as acp from '@agentclientprotocol/sdk';
 import { GrokBuildAdapter } from '../src/harness-host/packs/grok_build/index.js';
 import { GROK_BUILD_ACP_COMMAND } from '../src/harness-host/packs/grok_build/protocol.js';
 import type { HarnessEvent } from '../src/harness-host/protocol.js';
+import { assertExactV2Payload, waitForCompletedTurn } from './acpPackV2Assertions.js';
 
 interface Recorded {
   readonly eventId: string;
@@ -24,12 +25,20 @@ function setup() {
   const cancels: string[] = [];
   const turn = deferred<acp.PromptResponse>();
   let callbacks!: {
-    onSessionUpdate(update: acp.SessionNotification): void;
+    onSessionUpdate(update: acp.SessionNotification): void | Promise<void>;
     onPermissionRequest(request: acp.RequestPermissionRequest): Promise<acp.RequestPermissionResponse>;
     onClosed(): void;
   };
   const adapter = new GrokBuildAdapter({
     emit: (_sessionId, payload) => events.push(payload),
+    emitV2: {
+      emitDurable: async (_sessionId, payload) => { events.push(payload); },
+      emitCoalesced: (_sessionId, payload) => { events.push(payload); },
+      tryEmitTransient: (_sessionId, payload) => {
+        events.push(payload);
+        return true;
+      },
+    },
     detectFn: async () => ({
       installed: true,
       version: '1.2.3',
@@ -58,6 +67,50 @@ function setup() {
 
 test('Grok Build uses its documented ACP invocation', () => {
   assert.deepEqual(GROK_BUILD_ACP_COMMAND, ['agent', 'stdio']);
+});
+
+test('Grok Build V2 preserves exact ACP message and tool payloads under stable keys', async () => {
+  const harness = setup();
+  const ready = await harness.adapter.create({
+    sessionId: 'conversation-v2',
+    bindingGeneration: 4,
+    threadId: 'thread-1',
+    worktreePath: '/tmp/exec-worktree',
+    transcriptProtocol: 'v2',
+  });
+  harness.adapter.bound(ready.session);
+  await harness.adapter.send(ready.session, 'Use a tool.', { execTurnId: 'exec-turn-1' });
+  await harness.callbacks().onSessionUpdate({
+    sessionId: 'grok-native-1',
+    update: {
+      sessionUpdate: 'agent_message_chunk',
+      messageId: 'message-v2',
+      content: { type: 'text', text: 'Exact answer' },
+    },
+  });
+  await harness.callbacks().onSessionUpdate({
+    sessionId: 'grok-native-1',
+    update: {
+      sessionUpdate: 'tool_call',
+      toolCallId: 'tool-v2',
+      title: 'Read config',
+      status: 'in_progress',
+      rawInput: { path: 'config.json', exact: true },
+    },
+  });
+  await harness.callbacks().onSessionUpdate({
+    sessionId: 'grok-native-1',
+    update: {
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'tool-v2',
+      status: 'completed',
+      rawOutput: { value: 'exact Grok output' },
+    },
+  });
+  harness.turn.resolve({ stopReason: 'end_turn' });
+  await waitForCompletedTurn(harness.events);
+
+  assertExactV2Payload(harness.events, 'exact Grok output');
 });
 
 test('Grok Build maps ACP commands, streaming text, and native approvals', async () => {

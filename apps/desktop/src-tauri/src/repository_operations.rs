@@ -16,7 +16,7 @@ use crate::operation::{
     OperationSnapshot, OperationState,
 };
 use crate::reliability::ServiceError;
-use crate::store::{Repository, Store, Thread};
+use crate::store::{Repository, Store, Thread, ThreadKind};
 use crate::workspace_paths;
 
 /// Generate a short, human-readable thread ID: "wt-" followed by 5 base-36
@@ -1266,7 +1266,8 @@ pub async fn start_create_worktree(
         let now = chrono::Utc::now().timestamp();
         let thread = Thread {
             id: thread_id,
-            repository_id: repository.id,
+            repository_id: Some(repository.id),
+            kind: ThreadKind::Repository,
             title: thread_title,
             branch: branch.clone(),
             worktree_path: worktree_path.to_string_lossy().into_owned(),
@@ -1471,11 +1472,19 @@ pub async fn start_archive_worktree(
     .map_err(|_| db_error())?
     .map_err(|_| db_error())?
     .ok_or_else(|| safe_error("not_found", "The thread no longer exists.", false))?;
+    if thread.kind != ThreadKind::Repository {
+        return Err(safe_error(
+            "not_found",
+            "The thread no longer exists.",
+            false,
+        ));
+    }
     let lookup_store = store.inner().clone();
     let lookup_user = user_id.clone();
-    let repository_id = thread.repository_id.clone();
+    let repository_id = thread.repository_id.clone().ok_or_else(db_error)?;
+    let lookup_repository_id = repository_id.clone();
     let repository = tauri::async_runtime::spawn_blocking(move || {
-        lookup_store.repository(&lookup_user, &repository_id)
+        lookup_store.repository(&lookup_user, &lookup_repository_id)
     })
     .await
     .map_err(|_| db_error())?
@@ -1558,7 +1567,7 @@ pub async fn start_archive_worktree(
         let archived_at = chrono::Utc::now().timestamp();
         let receipt = ArchiveReceipt {
             thread_id: &thread.id,
-            repository_id: &thread.repository_id,
+            repository_id: &repository_id,
             repository_name: &repository.name,
             branch: &thread.branch,
             worktree_path: &thread.worktree_path,

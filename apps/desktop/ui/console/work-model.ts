@@ -1,8 +1,11 @@
+import type { WorkWorkspacePage } from '../shared/ipc.js';
+
 export interface WorkRepository {
   id: string;
   name: string;
   category: string;
   updatedAt: number;
+  contextCount: number;
 }
 
 export interface WorkTask {
@@ -10,23 +13,18 @@ export interface WorkTask {
   title: string;
   updatedAt: number;
   repositoryId?: string | null;
-}
-
-export interface WorkMessage {
-  id: string;
-  role: 'user' | 'assistant';
-  content: string;
-  createdAt: number;
+  scopeId: string;
+  harnessDisplayName: string | null;
+  modelDisplayName: string | null;
+  state: string;
 }
 
 export interface WorkState {
+  inboxScopeId: string | null;
   repositories: WorkRepository[];
   tasks: WorkTask[];
-  messagesByTarget: Record<string, WorkMessage[]>;
+  nextCursor: string | null;
 }
-
-const now = Date.now();
-const DAY = 24 * 60 * 60 * 1000;
 
 export const WORK_REPOSITORY_SUGGESTIONS = [
   { label: 'Learning' },
@@ -39,40 +37,61 @@ export const WORK_REPOSITORY_SUGGESTIONS = [
 
 export function emptyWorkState(): WorkState {
   return {
-    repositories: [
-      { id: 'work-repository-test', name: 'test', category: 'Work', updatedAt: now - 2 * DAY },
-    ],
-    tasks: [
-      { id: 'work-task-navigating-ai', title: 'Navigating AI Assistance', repositoryId: 'work-repository-test', updatedAt: now - 2 * DAY },
-      { id: 'work-task-ai-market', title: 'AI Voice Agents Market', repositoryId: 'work-repository-test', updatedAt: now - 8 * DAY },
-      { id: 'work-task-token-extraction', title: 'Token Extraction from URL', repositoryId: null, updatedAt: now - DAY },
-    ],
-    messagesByTarget: {
-      'repository:work-repository-test': [
-        {
-          id: 'work-msg-p1',
-          role: 'assistant',
-          content: 'This repository is ready. Ask anything and I will help organize the next step.',
-          createdAt: now - 2 * DAY,
-        },
-      ],
-      'task:work-task-token-extraction': [
-        {
-          id: 'work-msg-c1',
-          role: 'assistant',
-          content: 'Paste the URL and I can sketch the token extraction approach.',
-          createdAt: now - DAY,
-        },
-      ],
-    },
+    inboxScopeId: null,
+    repositories: [],
+    tasks: [],
+    nextCursor: null,
   };
 }
 
-let fallbackId = 0;
-export function createWorkId(prefix: string): string {
-  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return `${prefix}-${crypto.randomUUID()}`;
-  fallbackId += 1;
-  return `${prefix}-local-${fallbackId}`;
+export function workStateFromPage(page: WorkWorkspacePage): WorkState {
+  return {
+    inboxScopeId: page.inboxScopeId,
+    repositories: page.projects.map((project) => ({
+      id: project.id,
+      name: project.name,
+      category: project.category,
+      updatedAt: project.updatedAt,
+      contextCount: project.contextCount,
+    })),
+    tasks: [
+      ...page.projects.flatMap((project) => project.recentTasks.map((task) => ({
+        id: task.conversationId,
+        title: task.title,
+        updatedAt: task.updatedAt,
+        repositoryId: project.id,
+        scopeId: task.scopeId,
+        harnessDisplayName: task.harnessDisplayName,
+        modelDisplayName: task.modelDisplayName,
+        state: task.state,
+      }))),
+      ...page.standaloneTasks.map((task) => ({
+        id: task.conversationId,
+        title: task.title,
+        updatedAt: task.updatedAt,
+        repositoryId: null,
+        scopeId: task.scopeId,
+        harnessDisplayName: task.harnessDisplayName,
+        modelDisplayName: task.modelDisplayName,
+        state: task.state,
+      })),
+    ],
+    nextCursor: page.nextCursor,
+  };
+}
+
+export function mergeWorkStatePage(current: WorkState, page: WorkWorkspacePage): WorkState {
+  const next = workStateFromPage(page);
+  const repositories = new Map(current.repositories.map((project) => [project.id, project]));
+  for (const project of next.repositories) repositories.set(project.id, project);
+  const tasks = new Map(current.tasks.map((task) => [task.id, task]));
+  for (const task of next.tasks) tasks.set(task.id, task);
+  return {
+    inboxScopeId: page.inboxScopeId,
+    repositories: [...repositories.values()],
+    tasks: [...tasks.values()],
+    nextCursor: page.nextCursor,
+  };
 }
 
 export function workTargetKey(kind: 'repository' | 'task', id: string): string {

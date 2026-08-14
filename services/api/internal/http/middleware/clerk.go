@@ -10,22 +10,20 @@ import (
 	"github.com/exec/api/internal/http/requestctx"
 )
 
-type clerkUserKey struct{}
-
 type ClerkUserMirror interface {
 	UpsertFromClaims(context.Context, string) error
 }
 
 // ClerkUserID returns the verified Clerk subject attached by Clerk middleware.
 func ClerkUserID(r *http.Request) (string, bool) {
-	userID, ok := r.Context().Value(clerkUserKey{}).(string)
-	return userID, ok && userID != ""
+	auth, ok := Auth(r)
+	return auth.UserID, ok
 }
 
 // WithClerkUserID attaches an already-verified Clerk subject to a context.
 // Authentication middleware and focused handler tests share this seam.
 func WithClerkUserID(ctx context.Context, userID string) context.Context {
-	return context.WithValue(ctx, clerkUserKey{}, userID)
+	return WithAuth(ctx, AuthContext{UserID: userID})
 }
 
 // RequireClerkFor restricts non-empty Clerk azp claims to the configured app
@@ -67,7 +65,17 @@ func withVerifiedClerkClaims(mirror ClerkUserMirror, next http.Handler) http.Han
 				slog.WarnContext(r.Context(), "authenticated user mirror upsert failed", "error", err)
 			}
 		}
-		next.ServeHTTP(w, r.WithContext(WithClerkUserID(r.Context(), claims.Subject)))
+		// Organization context comes from the signed token only. A client-supplied
+		// organization or role is never trusted for authorization.
+		auth := AuthContext{
+			UserID:                  claims.Subject,
+			SessionID:               claims.SessionID,
+			ActiveOrganizationID:    claims.ActiveOrganizationID,
+			ActiveOrganizationSlug:  claims.ActiveOrganizationSlug,
+			ActiveOrganizationRole:  claims.ActiveOrganizationRole,
+			OrganizationPermissions: claims.ActiveOrganizationPermissions,
+		}
+		next.ServeHTTP(w, r.WithContext(WithAuth(r.Context(), auth)))
 	})
 }
 

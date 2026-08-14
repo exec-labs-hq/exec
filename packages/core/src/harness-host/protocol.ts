@@ -112,6 +112,10 @@ export interface HarnessCapabilities {
   questions: boolean;
   /** Whether the harness exposes plugins, extensions, or MCP configuration. */
   pluginsOrExtensions: boolean;
+  /** Whether a settled turn is contractually expected to contain assistant output. */
+  terminalAssistantContract: 'required' | 'optional' | 'not_applicable';
+  /** Authoritative native history available after a Host or app restart. */
+  nativeReconciliation: 'full' | 'snapshot' | 'session_file' | 'none';
 }
 
 /**
@@ -149,6 +153,10 @@ export interface HarnessInventoryItem {
   harnessId: HarnessId;
   displayName: string;
   tier: HarnessTier;
+  /** Desktop-owned preference. The Harness Host omits it; Rust enriches inventory. */
+  enabled?: boolean;
+  /** Curated official installation page supplied by the audited pack registry. */
+  installationUrl?: string;
   /** Whether the executable or SDK was found at all. */
   detected: boolean;
   /** Detected version, when the harness reports one. */
@@ -200,6 +208,8 @@ export interface HarnessBinding {
   modelId: string | null;
   worktreePath: string;
   adapterVersion: string;
+  /** Monotonic in this Host process for reconnect isolation. */
+  bindingGeneration: number;
   phase: SessionPhase;
 }
 
@@ -233,6 +243,14 @@ export interface InventoryRefreshRequest {
   harnessId?: HarnessId;
 }
 
+/** Lazily read one selected harness's native model catalog. */
+export interface ModelsListRequest {
+  op: 'models.list';
+  harnessId: HarnessId;
+  threadId: string;
+  worktreePath: string;
+}
+
 /**
  * Create a native session for an already-committed ledger conversation.
  *
@@ -246,6 +264,8 @@ export interface SessionCreateRequest {
   harnessId: HarnessId;
   worktreePath: string;
   modelId?: string;
+  /** Persisted per conversation. V2 is selected only by an independent release gate. */
+  transcriptProtocol?: 'v1' | 'v2';
 }
 
 /** Reattach to a vendor session recorded in the ledger. */
@@ -257,6 +277,8 @@ export interface SessionResumeRequest {
   worktreePath: string;
   nativeSessionId: string;
   modelId?: string;
+  /** Must equal the protocol persisted when this conversation was created. */
+  transcriptProtocol?: 'v1' | 'v2';
 }
 
 /**
@@ -268,6 +290,8 @@ export interface SessionResumeRequest {
 export interface SessionSendRequest {
   op: 'session.send';
   sessionId: string;
+  /** Exec-owned durable turn created atomically before native dispatch. */
+  execTurnId: string;
   text: string;
 }
 
@@ -275,6 +299,8 @@ export interface SessionSendRequest {
 export interface SessionInvokeCommandRequest {
   op: 'session.invoke_command';
   sessionId: string;
+  /** Exec-owned durable turn created atomically before native dispatch. */
+  execTurnId: string;
   commandId: string;
   /** The native token selected from the host-declared command list. */
   commandSlash: string;
@@ -294,6 +320,14 @@ export interface SessionRespondRequest {
 export interface SessionInterruptRequest {
   op: 'session.interrupt';
   sessionId: string;
+}
+
+/** Ask a proven adapter to project authoritative native history for one Exec turn. */
+export interface SessionReconcileRequest {
+  op: 'session.reconcile';
+  sessionId: string;
+  execTurnId: string;
+  reason: 'host_restart' | 'missing_output' | 'pressure';
 }
 
 /** Close the native session. Idempotent. */
@@ -316,16 +350,31 @@ export interface ConfigurationProbeRequest {
 
 export type HarnessRequest =
   | InventoryRefreshRequest
+  | ModelsListRequest
   | SessionCreateRequest
   | SessionResumeRequest
   | SessionSendRequest
   | SessionInvokeCommandRequest
   | SessionRespondRequest
   | SessionInterruptRequest
+  | SessionReconcileRequest
   | SessionCloseRequest
   | ConfigurationProbeRequest;
 
-export type HostToHarnessHost = HarnessHelloMsg | HarnessShutdownMsg | HarnessRequestMsg;
+/** Rust's correlated reply to a Host-owned local artifact operation. */
+export interface HarnessContentResponseMsg {
+  t: 'content_response';
+  id: string;
+  ok: boolean;
+  payload?: HarnessContentResponse;
+  error?: HarnessFailure;
+}
+
+export type HostToHarnessHost =
+  | HarnessHelloMsg
+  | HarnessShutdownMsg
+  | HarnessRequestMsg
+  | HarnessContentResponseMsg;
 
 // --- harness host -> host ----------------------------------------------------
 
@@ -343,6 +392,56 @@ export interface HarnessReadyMsg {
 export interface HarnessFatalMsg {
   t: 'fatal';
   message: string;
+}
+
+export interface ContentOpenRequest {
+  op: 'content.open';
+  sessionId: string;
+  bindingGeneration: number;
+  execTurnId: string;
+  ownerCanonicalKey: string;
+  artifactStreamKey: string;
+  blockKey: string;
+  ordinal: number;
+  contentModelVersion: number;
+  semanticType: string;
+  label?: string;
+  revision: number;
+  mediaType: string;
+  relation?: string;
+  maximumBytes: number;
+}
+
+export interface ContentCloseRequest {
+  op: 'content.close';
+  sessionId: string;
+  bindingGeneration: number;
+  execTurnId: string;
+  artifactStreamKey: string;
+  capabilityToken: string;
+  byteCount: number;
+  sha256: string;
+}
+
+export interface ContentAbortRequest {
+  op: 'content.abort';
+  sessionId: string;
+  bindingGeneration: number;
+  execTurnId: string;
+  artifactStreamKey: string;
+  capabilityToken: string;
+}
+
+export type HarnessContentRequest =
+  | ContentOpenRequest
+  | ContentCloseRequest
+  | ContentAbortRequest;
+
+/** Host-owned reverse request. Bulk bytes never enter this frame. */
+export interface HarnessContentRequestMsg {
+  t: 'content_request';
+  id: string;
+  payload: HarnessContentRequest;
 }
 
 /**
@@ -384,6 +483,13 @@ export interface InventoryResult {
   items: HarnessInventoryItem[];
 }
 
+/** Result of `models.list`. Empty means the harness exposes no selectable catalog. */
+export interface ModelsListResult {
+  op: 'models.list';
+  harnessId: HarnessId;
+  models: HarnessModel[];
+}
+
 /**
  * Result of `session.create` or `session.resume`.
  *
@@ -411,8 +517,30 @@ export interface ConfigurationProbeResult {
   target: HarnessConfigurationTarget;
 }
 
+export interface ContentGrantResult {
+  op: 'content.grant';
+  sessionId: string;
+  artifactStreamKey: string;
+  stagingPath: string;
+  capabilityToken: string;
+  maximumBytes: number;
+  expiresAt: number;
+}
+
+export interface ContentFinalizedResult {
+  op: 'content.finalized';
+  sessionId: string;
+  artifactStreamKey: string;
+  artifactId?: string;
+  byteCount: number;
+  complete: boolean;
+}
+
+export type HarnessContentResponse = ContentGrantResult | ContentFinalizedResult;
+
 export type HarnessResponse =
   | InventoryResult
+  | ModelsListResult
   | SessionReadyResult
   | AcknowledgedResult
   | ConfigurationProbeResult;
@@ -432,6 +560,10 @@ export interface HarnessEventEnvelope {
    */
   eventId: string;
   sessionId: string | null;
+  /** Required for session-owned frames and absent for host-scoped frames. */
+  bindingGeneration?: number;
+  /** Exact Exec turn owner for turn-scoped events. */
+  execTurnId?: string;
   sequence: number;
   /** Unix milliseconds when the adapter observed the event. */
   at: number;
@@ -457,6 +589,51 @@ export interface MessageCompletedEvent {
   kind: 'message_completed';
   itemId: string;
   text: string;
+}
+
+export type HarnessSafeTarget =
+  | { kind: 'file'; path: string }
+  | { kind: 'url'; url: string }
+  | { kind: 'source'; path: string; line: number; column?: number }
+  | { kind: 'unavailable' };
+
+export type HarnessContentBlockStorageV1 =
+  | { kind: 'inline_text'; text: string }
+  | { kind: 'inline_json'; value: unknown }
+  | { kind: 'artifact'; artifactStreamKey: string }
+  | { kind: 'reference'; target: HarnessSafeTarget };
+
+/** One complete bounded block snapshot inside an item revision. */
+export interface HarnessContentBlockV1 {
+  contentModelVersion: 1;
+  blockKey: string;
+  ordinal: number;
+  revision: number;
+  semanticType: string;
+  relation?: string;
+  label?: string;
+  mediaType?: string;
+  complete: boolean;
+  storage: HarnessContentBlockStorageV1;
+  metadata?: Record<string, unknown>;
+}
+
+/**
+ * One complete current-state mutation for a logical transcript item.
+ * Stable identity and monotonic revision replace event-shaped history.
+ */
+export interface ItemUpsertEvent {
+  kind: 'item_upsert';
+  canonicalKey: string;
+  nativeItemId?: string;
+  parentCanonicalKey?: string;
+  revision: number;
+  semanticType: string;
+  title?: string;
+  normalizedStatus: 'working' | 'succeeded' | 'failed' | 'cancelled' | 'unknown';
+  nativeStatus?: string;
+  blocks: HarnessContentBlockV1[];
+  recovered?: boolean;
 }
 
 /**
@@ -551,6 +728,7 @@ export interface InventoryChangedEvent {
 export type HarnessEvent =
   | MessageDeltaEvent
   | MessageCompletedEvent
+  | ItemUpsertEvent
   | ActivityEvent
   | ApprovalRequestEvent
   | QuestionEvent
@@ -566,7 +744,8 @@ export type HarnessHostToHost =
   | HarnessReadyMsg
   | HarnessFatalMsg
   | HarnessResponseMsg
-  | HarnessEventMsg;
+  | HarnessEventMsg
+  | HarnessContentRequestMsg;
 
 /**
  * The generated contract root. Both directions in one type so a single schema,

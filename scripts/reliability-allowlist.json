@@ -139,6 +139,12 @@
       "file": "packages/core/src/harness-host/transport/opencode.ts",
       "fingerprint": "import { spawn, type ChildProcess } from 'node:child_process';",
       "reason": "OpenCode transport starts a loopback-only server in the validated worktree with an allowlisted environment, per-launch credentials, no detachment, bounded startup, bounded HTTP requests, and finite close handling."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/transcript-soak.mjs",
+      "fingerprint": "import { execFileSync } from 'node:child_process';",
+      "reason": "Operator-only soak telemetry samples fixed absolute ps and lsof commands for one validated numeric PID. Both probes have finite timeouts, bounded captured output, no shell, no mutation, and optional failures that do not interrupt database sampling. Boundary reviewed 2026-08-11."
     }
   ]
 }

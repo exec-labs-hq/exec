@@ -9,19 +9,50 @@
  * How it fits: `ipc.ts` binds these helpers to the real `invoke` plus the
  * service-health publisher, and every finite command wrapper calls through it.
  */
+import {
+  HARNESS_CLIENT_DEADLINE_MS,
+  HARNESS_NATIVE_DEADLINE_MS,
+} from '../../../../packages/core/src/harness-host/deadlines.js';
 import type { ServiceError } from './operations.js';
 
 /**
- * Client-side deadline for a finite Tauri command.
+ * Client-side deadline for a finite local Tauri command.
  *
- * Every finite command is already bounded in the host (filesystem and Git reads
- * 30 s, SQLite 10 s), so this is deliberately a *secondary* net, sized above the
- * largest backend policy. It exists for the one failure the backend cannot
+ * Local commands are already bounded in the host (filesystem and Git reads 30 s,
+ * SQLite `busy_timeout` 5 s), so this is deliberately a *secondary* net sized
+ * above the largest of those. It exists for the one failure the backend cannot
  * report itself: the IPC round trip never completing (wedged host thread,
  * serialization fault, lost response). Without it the caller's loading state
  * would hang forever, which is the original folder-picker defect class.
+ *
+ * This value must NOT be used for commands that can enter the Harness Host
+ * bridge path. Those are bounded by a much larger composed native deadline, and
+ * supervising them with this one is what produced a false "Exec needs to
+ * restart" whenever a coding agent was merely slow. Use
+ * {@link HARNESS_COMMAND_TIMEOUT_MS} for those.
  */
 export const FINITE_COMMAND_TIMEOUT_MS = 45_000;
+
+/**
+ * Client-side deadline for a command that can enter the Harness Host bridge path.
+ *
+ * Derived, never chosen: the desktop composes its native deadline from enforced
+ * phase bounds, and this adds IPC delivery grace on top. Both numbers come from
+ * one canonical policy shared with Rust, so the ordering below cannot silently
+ * invert.
+ */
+export const HARNESS_COMMAND_TIMEOUT_MS = HARNESS_CLIENT_DEADLINE_MS;
+
+/**
+ * A client deadline exists to catch a lost round trip, never to pre-empt a bound
+ * the host is still honouring. If this ever fails, the renderer would report a
+ * healthy-but-slow host as unavailable, which is the exact defect this replaces.
+ */
+if (HARNESS_COMMAND_TIMEOUT_MS <= HARNESS_NATIVE_DEADLINE_MS) {
+  throw new Error(
+    'harness client deadline must exceed the native deadline it supervises',
+  );
+}
 
 export const HOST_UNRESPONSIVE_CODE = 'host_unresponsive';
 

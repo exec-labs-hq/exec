@@ -52,6 +52,11 @@ class FakeAdapter implements HarnessAdapter {
   readonly closed: string[] = [];
   interrupts = 0;
   boundSessions: string[] = [];
+  /** Resolves once `send` has been entered, so a test can observe true overlap. */
+  sendEntered: Promise<void> = Promise.resolve();
+  private announceSendEntered: () => void = () => {};
+  private sendGate: Promise<void> | null = null;
+  private openSendGate: () => void = () => {};
   detectCalls = 0;
   failDetect = false;
   failSend: AdapterError | null = null;
@@ -117,10 +122,29 @@ class FakeAdapter implements HarnessAdapter {
     this.boundSessions.push(session.sessionId);
   }
 
+  /** Hold `send` open so a second frame can arrive while the first is running. */
+  blockSend(): void {
+    this.sendEntered = new Promise((resolve) => {
+      this.announceSendEntered = resolve;
+    });
+    this.sendGate = new Promise((resolve) => {
+      this.openSendGate = resolve;
+    });
+  }
+
+  releaseSend(): void {
+    this.openSendGate();
+    this.sendGate = null;
+  }
+
   async send(_session: AdapterSession, exactText: string): Promise<void> {
     if (this.failSend) throw this.failSend;
     if (this.throwOnSend) throw new Error('/Users/secret/path exploded with token abc123');
     this.sent.push(exactText);
+    if (this.sendGate) {
+      this.announceSendEntered();
+      await this.sendGate;
+    }
   }
 
   async invokeCommand(
@@ -237,7 +261,7 @@ test('the user text reaches the adapter byte for byte', async () => {
     line({
       t: 'request',
       id: 'send-1',
-      payload: { op: 'session.send', sessionId: 'conversation-1', text: exact },
+      payload: { op: 'session.send', sessionId: 'conversation-1', execTurnId: 'turn-1', text: exact },
     }),
   );
 
@@ -264,6 +288,145 @@ test('a created session is reported with its binding, capabilities, models, and 
 });
 
 /**
+ * Regression: the reordered-id false recovery screen.
+ *
+ * The desktop's reserved priority lane may overtake the ordinary lane, so a
+ * lower-numbered id can arrive second. It is a distinct request, not a replay. Dropping it left
+ * its caller with no terminal response, and the renderer watchdog then reported
+ * the whole application as unavailable.
+ *
+ * Card A: `planning/features/2026-08-12-harness-request-admission-correctness.md`.
+ */
+test('a lower-numbered request id arriving later is still answered', async () => {
+  const harness = setup();
+
+  await harness.host.handleLine(line({ t: 'request', id: 'r2', payload: { op: 'inventory.refresh' } }));
+  await harness.host.handleLine(line({ t: 'request', id: 'r1', payload: { op: 'inventory.refresh' } }));
+
+  assert.deepEqual(
+    responses(harness).map((frame) => (frame.t === 'response' ? frame.id : '')),
+    ['r2', 'r1'],
+    'admission must decide on identity, never on numeric order',
+  );
+  assert.equal(
+    harness.logs.some((message) => message.includes('duplicate request id')),
+    false,
+    'an id that was never seen is not a replay',
+  );
+});
+
+test('a delayed unseen id survives more than the former reorder window', async () => {
+  const harness = setup();
+
+  for (let ordinal = 2; ordinal <= 1_027; ordinal += 1) {
+    await harness.host.handleLine(
+      line({ t: 'request', id: `r${ordinal}`, payload: { op: 'inventory.refresh' } }),
+    );
+  }
+  await harness.host.handleLine(
+    line({ t: 'request', id: 'r1', payload: { op: 'inventory.refresh' } }),
+  );
+
+  assert.ok(
+    responses(harness).some((frame) => frame.t === 'response' && frame.id === 'r1'),
+    'capacity management must never turn an unseen request into a duplicate',
+  );
+});
+
+/**
+ * Admission state must be bounded by work in flight, not by process lifetime.
+ * A capacity constant with an eviction policy would reintroduce a window in
+ * which a real duplicate is executed twice.
+ */
+test('admission state is released when work settles', async () => {
+  const harness = setup();
+
+  for (let index = 1; index <= 200; index += 1) {
+    await harness.host.handleLine(
+      line({ t: 'request', id: `r${index}`, payload: { op: 'inventory.refresh' } }),
+    );
+  }
+
+  assert.equal(responses(harness).length, 200);
+  assert.equal(harness.host.admissionDepth, 0, 'settled ids must not be retained');
+});
+
+/**
+ * A duplicate that is still executing must not be answered.
+ *
+ * The desktop holds exactly one waiter per correlation id. A competing frame
+ * would settle the original legitimate caller with the wrong outcome while its
+ * real execution continued, which is worse than the silence it replaced.
+ */
+test('an in-flight duplicate id is counted, never answered, never executed', async () => {
+  const harness = setup();
+  await openSession(harness);
+  harness.adapter.blockSend();
+
+  const inFlight = harness.host.handleLine(
+    line({
+      t: 'request',
+      id: 'send-1',
+      payload: { op: 'session.send', sessionId: 'conversation-1', execTurnId: 'turn-1', text: 'first' },
+    }),
+  );
+  await harness.adapter.sendEntered;
+  const before = responses(harness).length;
+
+  await harness.host.handleLine(
+    line({
+      t: 'request',
+      id: 'send-1',
+      payload: { op: 'session.send', sessionId: 'conversation-1', execTurnId: 'turn-1', text: 'second' },
+    }),
+  );
+
+  assert.equal(responses(harness).length, before, 'the in-flight original owns the only response');
+  harness.adapter.releaseSend();
+  await inFlight;
+
+  assert.deepEqual(harness.adapter.sent, ['first'], 'a duplicate must not execute twice');
+  const settled = responses(harness).filter((frame) => frame.t === 'response' && frame.id === 'send-1');
+  assert.equal(settled.length, 1, 'exactly one terminal response per correlation id');
+  assert.equal(settled[0]?.t === 'response' && settled[0].ok, true, 'the original outcome must win');
+  assert.equal(
+    harness.logs.some((message) => message.includes('duplicate request id send-1')),
+    true,
+    'a duplicate is a payload-free diagnostic, not silence',
+  );
+});
+
+/**
+ * Silence is not a terminal outcome. Every admitted id must be answered while
+ * the transport is live, including when the adapter throws and when the host is
+ * shutting down, or a caller waits for its full deadline for nothing.
+ */
+test('every admitted id is answered while the transport is live', async () => {
+  const harness = setup();
+  await openSession(harness);
+  harness.adapter.throwOnSend = true;
+
+  await harness.host.handleLine(
+    line({
+      t: 'request',
+      id: 'send-throw',
+      payload: { op: 'session.send', sessionId: 'conversation-1', execTurnId: 'turn-1', text: 'x' },
+    }),
+  );
+  await harness.host.shutdown();
+  await harness.host.handleLine(
+    line({ t: 'request', id: 'after-shutdown', payload: { op: 'inventory.refresh' } }),
+  );
+
+  for (const id of ['send-throw', 'after-shutdown']) {
+    const settled = responses(harness).filter((frame) => frame.t === 'response' && frame.id === id);
+    assert.equal(settled.length, 1, `${id} must receive exactly one terminal response`);
+    assert.equal(settled[0]?.t === 'response' && settled[0].ok, false);
+  }
+  assert.equal(harness.host.admissionDepth, 0, 'admission state must not leak on failure paths');
+});
+
+/**
  * The host correlates on request id. A second response would settle whichever
  * later call happened to reuse the id, which is worse than dropping it.
  */
@@ -273,7 +436,7 @@ test('a duplicate request id is dropped rather than answered twice', async () =>
   const duplicate = line({
     t: 'request',
     id: 'send-1',
-    payload: { op: 'session.send', sessionId: 'conversation-1', text: 'first' },
+    payload: { op: 'session.send', sessionId: 'conversation-1', execTurnId: 'turn-1', text: 'first' },
   });
 
   await harness.host.handleLine(duplicate);
@@ -290,7 +453,7 @@ test('a request for an unknown session fails as retryable instead of throwing', 
     line({
       t: 'request',
       id: 'send-1',
-      payload: { op: 'session.send', sessionId: 'ghost', text: 'hello' },
+      payload: { op: 'session.send', sessionId: 'ghost', execTurnId: 'turn-1', text: 'hello' },
     }),
   );
 
@@ -317,6 +480,7 @@ test('a command the harness declared non-executable is refused', async () => {
       payload: {
         op: 'session.invoke_command',
         sessionId: 'conversation-1',
+        execTurnId: 'turn-1',
         commandId: 'fake.tui',
         commandSlash: '/tui',
       },
@@ -341,6 +505,7 @@ test('an executable command is invoked with its exact native argument text', asy
       payload: {
         op: 'session.invoke_command',
         sessionId: 'conversation-1',
+        execTurnId: 'turn-1',
         commandId: 'fake.review',
         commandSlash: '/review',
         argumentText: 'HEAD~1',
@@ -362,6 +527,7 @@ test('a command display token must match the host-declared command id', async ()
       payload: {
         op: 'session.invoke_command',
         sessionId: 'conversation-1',
+        execTurnId: 'turn-1',
         commandId: 'fake.review',
         commandSlash: '/deploy',
       },
@@ -438,6 +604,7 @@ test('a withdrawn command is refused after commands_changed', async () => {
       payload: {
         op: 'session.invoke_command',
         sessionId: 'conversation-1',
+        execTurnId: 'turn-1',
         commandId: 'fake.review',
         commandSlash: '/review',
       },
@@ -541,7 +708,7 @@ test('an unexpected adapter exception never leaks its message to the renderer', 
     line({
       t: 'request',
       id: 'send-1',
-      payload: { op: 'session.send', sessionId: 'conversation-1', text: 'go' },
+      payload: { op: 'session.send', sessionId: 'conversation-1', execTurnId: 'turn-1', text: 'go' },
     }),
   );
 
@@ -615,7 +782,7 @@ test('requests after shutdown are refused rather than reaching an adapter', asyn
     line({
       t: 'request',
       id: 'send-1',
-      payload: { op: 'session.send', sessionId: 'conversation-1', text: 'too late' },
+      payload: { op: 'session.send', sessionId: 'conversation-1', execTurnId: 'turn-1', text: 'too late' },
     }),
   );
 

@@ -63,6 +63,10 @@ Every rule here was validated by a fail-then-pass regression test.
 - Use raw `invoke` for any command that a background process completes.
 - Treat the 45-second timeout as a performance budget. It is a safety net.
 
+**Amended by F7:** the 45-second watchdog applies to *local* commands only.
+A command that can enter the Harness Host bridge path must use `invokeHarness`, which is bounded by the composed native deadline plus IPC grace.
+Supervising a bridge-path command with the local watchdog is what produced the false recovery screen described in F7.
+
 ## F4 - Atomic Save Durability
 
 **The problem:** Atomic saves (write to temp file → rename) were not durable on power failure because the parent directory's directory entry was not synced to disk after the rename.
@@ -115,7 +119,126 @@ Every rule here was validated by a fail-then-pass regression test.
 - No "Dismiss" button on blocking failures.
 - Never use developer terms in the recovery copy. See `.agent/error-ux.md`.
 
+## F6 - Never Block a Callback the OS Owns
+
+Some code does not run on our threads. Event taps, audio render callbacks, and
+FFI callbacks run on paths the operating system schedules and polices. Two rules
+apply to every one of them, and both were learned from a `SIGABRT` in the voice
+key tap.
+
+**Rule 1: do no slow work there.**
+macOS gives a `CGEventTap` callback roughly one second before it declares the tap
+unresponsive and disables it. The callback used to call
+`WebviewWindow::is_focused()`, which posts a message to the main thread and blocks
+on the reply with no timeout. Whenever the UI was busy, the tap was killed.
+
+Never call these from an OS-owned callback:
+
+- `WebviewWindow` getters such as `is_focused`, `is_visible`, `inner_size`.
+  They are `window_getter!` macros: `send_user_message` then a blocking `rx.recv()`.
+- Any `Mutex` that another thread holds across slow work.
+- Anything that allocates, does IO, or waits on a channel without a bound.
+
+Do this instead: read an `AtomicBool`/`AtomicU64`, decide, `try_send` a `Copy`
+value onto a bounded channel, and return. A dedicated worker thread does the real
+work. A full queue must drop, never wait: a stalled worker must not stall input.
+
+`EXEC_FRONTMOST` in `apps/desktop/src-tauri/src/main.rs` exists for exactly this
+reason. It is written from `WindowEvent::Focused` on the main thread and read
+lock-free everywhere that cannot afford to block.
+
+**Rule 2: a panic in an `extern "C"` callback kills the whole process.**
+Rust cannot unwind into C, so the panic becomes `panic_cannot_unwind` and then
+`abort()`. There is no recovery and no error dialog. Inside such a callback:
+
+- No `.unwrap()` or `.expect()`, including on `Mutex::lock`. A mutex poisoned by
+  any other thread turns into a process kill.
+- No indexing or slicing that can go out of range.
+- Never assume a pointer the OS handed you is non-null. macOS passes a null
+  `CGEventRef` with `kCGEventTapDisabledByTimeout` and
+  `kCGEventTapDisabledByUserInput`.
+
+**Watch for safe wrappers that assert before you get control.**
+`core-graphics` calls `CGEvent::from_ptr(event)` *before* invoking our closure.
+That expands to `debug_assert!(!ptr.is_null())`, so a null event aborts the app in
+debug builds and is undefined behaviour in release, where `debug_assert!` is
+compiled out and `NonNull::new_unchecked(null)` runs. A guard inside our closure
+cannot help, because the assert happens first. When a wrapper takes ownership of
+an OS pointer before handing it over, bind the C API directly and null-check
+yourself. See `apps/desktop/src-tauri/src/hotkey/fn_key.rs`.
+
+**Review checklist for any new OS-owned callback.**
+
+1. Does it call anything that can block? It must not.
+2. Can anything in it panic? It must not.
+3. Does it dereference an OS pointer without a null check? It must not.
+4. Is the hand-off to real work bounded and non-blocking?
+
+## F7 - Request Admission, Response Guarantees, and Deadline Composition
+
+**The problem:** interacting with Codex or Pi intermittently showed "Exec needs to restart" although nothing had crashed.
+The Harness Host classified a legitimately reordered request id as a duplicate and dropped it with no response.
+Its caller then waited past the renderer's watchdog, which reported the whole application as unavailable.
+
+**Admission decides on identity, never on order.**
+Request ids are committed monotonically with successful writer admission, but are not delivered in that order because the reserved priority lane may overtake the ordinary lane.
+A high-water mark, a "greater than the last id" check, or any order-derived rule will misclassify a valid request as a replay.
+Compare identity, and only identity.
+
+**A true duplicate must not execute twice, and must not be answered.**
+The desktop holds exactly one waiter per correlation id.
+Answering a duplicate settles the *original* caller with the wrong outcome while its real execution continues, so the correct handling is: no execution, no response, one payload-free diagnostic, one counter.
+Guarantees are stated per unique correlation id, never per frame, because two frames can carry the same id.
+
+**Exact suppression does not require unbounded memory.**
+`RequestIdTracker` keeps in-flight ids plus a contiguous floor and a small window of ids above it.
+The window tracks reordering distance, not request count, and collapses as gaps fill.
+A capacity constant with an eviction policy is not an acceptable substitute: it reintroduces a window in which a real duplicate executes twice.
+The producer must not leave permanent numeric gaps: allocation, pending-waiter registration, and enqueue are one transaction, and a rejected enqueue does not consume an id.
+Priority traffic may overtake normal traffic, but only for a bounded burst, so an older normal frame cannot be starved forever.
+
+**While the transport is live, every admitted id gets exactly one terminal response.**
+Silence is not an outcome.
+If the epoch dies first, the desktop settles every pending caller as disconnected (`fail_all_pending` on reader EOF).
+A `finally` releases admission state; it cannot guarantee delivery, so the guarantee is stated in terms of transport liveness.
+
+**Deadlines are composed, never chosen.**
+```text
+native deadline = sum(enforced phase bounds) + scheduling margin
+client deadline = native deadline + IPC delivery grace
+```
+Every phase enforces its own bound where the work happens, because `tokio::time::timeout` drops a future but cannot cancel `spawn_blocking` work.
+A phase that cannot enforce a bound must not appear in the policy; bound the wait for it instead.
+The policy lives in `packages/core/src/harness-host/deadlines.ts` and generates the Rust constants, so `npm run protocol:check` fails on drift.
+Never hand-copy a deadline between languages: comparing two hand-written constants proves nothing.
+
+**A timeout is an unknown outcome, not a cancellation.**
+Work may still be completing.
+Never tell the user it was cancelled or undone, keep the durable ledger as the source of truth, and reclaim any native resource that arrives late (`reclaim_unacknowledged_session`).
+An unmatched or undeliverable successful `session.ready` response must enqueue session interruption and close at the bridge boundary; an immediate close alone races with session creation and is insufficient.
+Do not release turn ownership on timeout: the native turn may still be streaming, and disowning it makes the bridge reject its own work.
+
+**Do not:**
+- Infer duplicate status from execution order, arrival order, or id magnitude.
+- Emit a competing response for an id that another caller already owns.
+- Bound a multi-phase native command with a single wrapper and call the phases bounded.
+- Let an unbounded `lock()` or condvar wait sit on any path a UI command can reach.
+
 ## General Reliability Principles
+
+### One Exec task may contain many native turns
+
+A vendor event named `turn_start` or `turn_end` is not automatically an Exec task boundary.
+Some coding harnesses use native turns for internal model, tool, retry, approval, or streaming iterations inside one admitted user task.
+Each adapter must map its vendor's documented whole-task boundary to exactly one Exec `started` event and exactly one terminal event.
+The admitted Exec turn id must remain attached to every durable task event until that terminal event is durably delivered.
+Native retry and intermediate settlement signals must not release ownership or settle the ledger.
+Duplicate native settlement signals must be idempotent.
+Cancellation, adapter failure, and unexpected child-process exit must still settle an admitted task truthfully before ownership is released.
+
+This is a universal adapter contract, not a vendor-specific convention.
+Every adapter family must run the shared task-lifecycle conformance assertion, while each adapter keeps an explicit mapping from its own native protocol to the common boundary.
+At least one cross-process regression must exercise the Node Harness Host, Rust bridge, and SQLite ledger together because adapter-only tests cannot prove persistence ownership.
 
 **Every reliability fix requires a regression test.**
 The test must fail with the old code and pass with the fix.

@@ -6,10 +6,13 @@ use serde::{Deserialize, Serialize};
 
 pub(crate) mod artifacts;
 mod backup;
+pub(crate) mod conversations;
 pub(crate) mod data_collection;
+pub(crate) mod integrity;
 pub(crate) mod ledger;
 pub(crate) mod lifecycle;
-mod migrations;
+pub(crate) mod migrations;
+pub(crate) mod work;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -30,7 +33,8 @@ pub struct Repository {
 #[serde(rename_all = "camelCase")]
 pub struct Thread {
     pub id: String,
-    pub repository_id: String,
+    pub repository_id: Option<String>,
+    pub kind: ThreadKind,
     pub title: String,
     pub branch: String,
     pub worktree_path: String,
@@ -41,6 +45,26 @@ pub struct Thread {
     pub state: String,
     pub archive_commit: Option<String>,
     pub archived_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ThreadKind {
+    Repository,
+    Ambient,
+    WorkProject,
+    WorkInbox,
+}
+
+impl ThreadKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Repository => "repository",
+            Self::Ambient => "ambient",
+            Self::WorkProject => "work_project",
+            Self::WorkInbox => "work_inbox",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -75,6 +99,9 @@ pub struct NewUsageEvent<'a> {
     pub id: &'a str,
     pub request_id: &'a str,
     pub user_id: &'a str,
+    /// The organization active when this usage occurred. Recorded at creation
+    /// and never rewritten, so switching Workspaces cannot re-attribute history.
+    pub organization_id: Option<&'a str>,
     pub thread_id: Option<&'a str>,
     pub realtime_session_id: Option<&'a str>,
     pub capability: &'a str,
@@ -116,6 +143,10 @@ pub struct NewRealtimeSession<'a> {
     pub started_at: i64,
 }
 
+/// One drain batch: the organization that owned the usage when it happened,
+/// and the events belonging to that owner. `None` is pre-organization history.
+pub type UsageBatch = (Option<String>, Vec<PendingUsageEvent>);
+
 /// An unsynced usage row awaiting reconciliation to the server.
 #[allow(dead_code)]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -143,13 +174,72 @@ pub struct Store {
     connection: Mutex<Connection>,
 }
 
+#[derive(Debug)]
+pub(crate) enum StoreOpenError {
+    Preflight(migrations::MigrationPreflightError),
+    Database(String),
+    Io(std::io::Error),
+}
+
+impl std::fmt::Display for StoreOpenError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Preflight(error) => write!(formatter, "{error}"),
+            Self::Database(_) | Self::Io(_) => {
+                write!(formatter, "Exec could not update its local data.")
+            }
+        }
+    }
+}
+
+impl std::error::Error for StoreOpenError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Preflight(error) => Some(error),
+            Self::Io(error) => Some(error),
+            Self::Database(_) => None,
+        }
+    }
+}
+
+impl StoreOpenError {
+    pub(crate) fn diagnostic(&self) -> String {
+        match self {
+            Self::Preflight(error) => format!("preflight: {error:?}"),
+            Self::Database(error) => format!("database: {error}"),
+            Self::Io(error) => format!("filesystem: {error}"),
+        }
+    }
+}
+
 impl Store {
+    pub(crate) fn requires_upgrade(
+        path: &Path,
+    ) -> Result<bool, migrations::MigrationPreflightError> {
+        migrations::requires_upgrade(path)
+    }
+
     pub fn open(path: &Path) -> Result<Self, String> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         }
+        migrations::preflight(path).map_err(|error| error.to_string())?;
         let connection = Connection::open(path).map_err(db_error)?;
         Self::from_connection(connection)
+    }
+
+    pub(crate) fn open_controlled(
+        path: &Path,
+        control: &migrations::MigrationControl,
+    ) -> Result<Self, StoreOpenError> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(StoreOpenError::Io)?;
+        }
+        migrations::preflight_controlled(path, control).map_err(StoreOpenError::Preflight)?;
+        let connection =
+            Connection::open(path).map_err(|error| StoreOpenError::Database(db_error(error)))?;
+        Self::from_connection_controlled(connection, Some(control))
+            .map_err(StoreOpenError::Database)
     }
 
     #[cfg(test)]
@@ -158,6 +248,13 @@ impl Store {
     }
 
     fn from_connection(connection: Connection) -> Result<Self, String> {
+        Self::from_connection_controlled(connection, None)
+    }
+
+    fn from_connection_controlled(
+        connection: Connection,
+        control: Option<&migrations::MigrationControl>,
+    ) -> Result<Self, String> {
         connection
             .busy_timeout(std::time::Duration::from_secs(5))
             .map_err(db_error)?;
@@ -167,7 +264,17 @@ impl Store {
         connection
             .pragma_update(None, "journal_mode", "WAL")
             .map_err(db_error)?;
-        migrations::run(&connection).map_err(|error| error.to_string())?;
+        connection
+            .pragma_update(None, "synchronous", "FULL")
+            .map_err(db_error)?;
+        connection
+            .pragma_update(None, "wal_autocheckpoint", 0)
+            .map_err(db_error)?;
+        match control {
+            Some(control) => migrations::run_controlled(&connection, control),
+            None => migrations::run(&connection),
+        }
+        .map_err(|error| error.to_string())?;
 
         let store = Self {
             connection: Mutex::new(connection),
@@ -233,6 +340,55 @@ impl Store {
             .collect::<Result<std::collections::HashMap<_, _>, _>>()
             .map_err(db_error)?;
         Ok(paths)
+    }
+
+    /// Return the harnesses the user explicitly enabled on this machine.
+    ///
+    /// Installation detection remains runtime truth. This preference only
+    /// decides whether an otherwise ready harness may appear in the composer.
+    pub fn enabled_harness_ids(
+        &self,
+        user_id: &str,
+    ) -> Result<std::collections::HashSet<String>, String> {
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let mut statement = connection
+            .prepare(
+                "SELECT harness_id FROM harness_enablements \
+                 WHERE user_id=?1 AND enabled=1",
+            )
+            .map_err(db_error)?;
+        let enabled = statement
+            .query_map([user_id], |row| row.get::<_, String>(0))
+            .map_err(db_error)?
+            .collect::<Result<std::collections::HashSet<_>, _>>()
+            .map_err(db_error)?;
+        Ok(enabled)
+    }
+
+    /// Persist the user's explicit composer visibility choice without touching
+    /// executable overrides or any vendor-owned configuration.
+    pub fn set_harness_enabled(
+        &self,
+        user_id: &str,
+        harness_id: &str,
+        enabled: bool,
+        now: i64,
+    ) -> Result<(), String> {
+        self.connection
+            .lock()
+            .map_err(|_| "workspace store lock poisoned".to_string())?
+            .execute(
+                "INSERT INTO harness_enablements(user_id,harness_id,enabled,updated_at) \
+                 VALUES(?1,?2,?3,?4) \
+                 ON CONFLICT(user_id,harness_id) DO UPDATE SET \
+                   enabled=excluded.enabled, updated_at=excluded.updated_at",
+                params![user_id, harness_id, i64::from(enabled), now],
+            )
+            .map_err(db_error)?;
+        Ok(())
     }
 
     /// Persist or clear one explicit executable override.
@@ -305,8 +461,8 @@ impl Store {
             .map_err(|_| "workspace store lock poisoned".to_string())?
             .execute(
                 "INSERT INTO threads( \
-                   id,repository_id,user_id,title,pinned,last_active,created_at,updated_at,branch,worktree_path,state,archive_commit,archived_at \
-                 ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+                   id,repository_id,user_id,title,pinned,last_active,created_at,updated_at,branch,worktree_path,state,archive_commit,archived_at,kind \
+                 ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
                 params![
                     thread.id,
                     thread.repository_id,
@@ -320,7 +476,8 @@ impl Store {
                     thread.worktree_path,
                     thread.state,
                     thread.archive_commit,
-                    thread.archived_at
+                    thread.archived_at,
+                    thread.kind.as_str(),
                 ],
             )
             .map_err(db_error)?;
@@ -496,12 +653,12 @@ impl Store {
             .map_err(|_| "workspace store lock poisoned".to_string())?
             .execute(
                 "INSERT INTO usage_events( \
-                   id,request_id,user_id,thread_id,realtime_session_id,capability,path,provider, \
+                   id,request_id,user_id,organization_id,thread_id,realtime_session_id,capability,path,provider, \
                    model_requested,model_resolved,status,input_tokens,output_tokens, \
                    cached_read_tokens,audio_input_tokens,audio_output_tokens,total_tokens, \
                    audio_input_ms,audio_output_ms,cost_source,cost_accuracy,cost_status, \
                    total_cost_usd,created_at,updated_at,synced_at \
-                 ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?24,?25) \
+                 ) VALUES(?1,?2,?3,?26,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?24,?25) \
                  ON CONFLICT(request_id) DO NOTHING",
                 params![
                     usage.id,
@@ -529,30 +686,56 @@ impl Store {
                     usage.total_cost_usd,
                     usage.now,
                     usage.synced_at,
+                    usage.organization_id,
                 ],
             )
             .map_err(db_error)?;
         Ok(())
     }
 
-    /// Unsynced usage rows, oldest first, for the reconciler to drain upward.
+    /// The next batch of unsynced usage, grouped by the organization that owned
+    /// it when it happened.
+    ///
+    /// Grouping is the point: the drain must post each event to the
+    /// organization that was active at capture time, so it selects the oldest
+    /// pending event's owner and returns only that owner's events. `None` means
+    /// pre-organization history, which still uses the legacy user-scoped route.
+    ///
+    /// Events retired with `unsendable_reason` are excluded so a permanently
+    /// rejected event can never wedge the drain behind it.
     #[allow(dead_code)]
-    pub fn unsynced_usage_events(&self, limit: i64) -> Result<Vec<PendingUsageEvent>, String> {
+    pub fn next_unsynced_usage_batch(&self, limit: i64) -> Result<Option<UsageBatch>, String> {
         let connection = self
             .connection
             .lock()
             .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let owner: Option<Option<String>> = connection
+            .query_row(
+                "SELECT organization_id FROM usage_events \
+                 WHERE synced_at IS NULL AND unsendable_reason IS NULL \
+                 ORDER BY created_at, request_id LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(db_error)?;
+        let Some(owner) = owner else {
+            return Ok(None);
+        };
         let mut statement = connection
             .prepare(
                 "SELECT request_id,provider,model_requested,model_resolved, \
                         input_tokens,output_tokens,cached_read_tokens,audio_input_tokens, \
                         audio_output_tokens,total_tokens,audio_input_ms,audio_output_ms, \
                         total_cost_usd,created_at \
-                 FROM usage_events WHERE synced_at IS NULL ORDER BY created_at LIMIT ?1",
+                 FROM usage_events \
+                 WHERE synced_at IS NULL AND unsendable_reason IS NULL \
+                   AND organization_id IS ?1 \
+                 ORDER BY created_at, request_id LIMIT ?2",
             )
             .map_err(db_error)?;
         let rows = statement
-            .query_map([limit], |row| {
+            .query_map(params![owner, limit], |row| {
                 Ok(PendingUsageEvent {
                     request_id: row.get(0)?,
                     provider: row.get(1)?,
@@ -573,7 +756,40 @@ impl Store {
             .map_err(db_error)?
             .collect::<Result<Vec<_>, _>>()
             .map_err(db_error)?;
-        Ok(rows)
+        Ok(Some((owner, rows)))
+    }
+
+    /// Retire an event the server can never accept, such as usage for an
+    /// organization the person has since left.
+    ///
+    /// The reason is a short safe code, never a provider or server message.
+    #[allow(dead_code)]
+    pub fn mark_usage_unsendable(
+        &self,
+        request_ids: &[String],
+        reason: &str,
+        now: i64,
+    ) -> Result<(), String> {
+        let mut connection = self
+            .connection
+            .lock()
+            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let transaction = connection.transaction().map_err(db_error)?;
+        {
+            let mut statement = transaction
+                .prepare(
+                    "UPDATE usage_events SET unsendable_reason=?2, updated_at=?3 \
+                     WHERE request_id=?1 AND synced_at IS NULL",
+                )
+                .map_err(db_error)?;
+            for request_id in request_ids {
+                statement
+                    .execute(params![request_id, reason, now])
+                    .map_err(db_error)?;
+            }
+        }
+        transaction.commit().map_err(db_error)?;
+        Ok(())
     }
 
     /// Mark a usage row reconciled once the server has accepted it.
@@ -631,7 +847,7 @@ impl Store {
             .lock()
             .map_err(|_| "workspace store lock poisoned".to_string())?
             .query_row(
-                "SELECT id,repository_id,title,branch,worktree_path,last_active,pinned,created_at,updated_at,state,archive_commit,archived_at \
+                "SELECT id,repository_id,title,branch,worktree_path,last_active,pinned,created_at,updated_at,state,archive_commit,archived_at,kind \
                  FROM threads WHERE id=?1 AND user_id=?2 AND deleted_at IS NULL AND state='active'",
                 params![thread_id, user_id],
                 thread_from_row,
@@ -647,7 +863,7 @@ impl Store {
             .lock()
             .map_err(|_| "workspace store lock poisoned".to_string())?
             .execute(
-                "UPDATE threads SET state='archiving',updated_at=?1 WHERE id=?2 AND user_id=?3 AND deleted_at IS NULL AND state='active'",
+                "UPDATE threads SET state='archiving',updated_at=?1 WHERE id=?2 AND user_id=?3 AND kind='repository' AND deleted_at IS NULL AND state='active'",
                 params![now, thread_id, user_id],
             )
             .map_err(db_error)?;
@@ -664,7 +880,7 @@ impl Store {
             .lock()
             .map_err(|_| "workspace store lock poisoned".to_string())?
             .execute(
-                "UPDATE threads SET state='active',updated_at=?1 WHERE id=?2 AND user_id=?3 AND deleted_at IS NULL AND state='archiving'",
+                "UPDATE threads SET state='active',updated_at=?1 WHERE id=?2 AND user_id=?3 AND kind='repository' AND deleted_at IS NULL AND state='archiving'",
                 params![now, thread_id, user_id],
             )
             .map_err(db_error)?;
@@ -686,7 +902,7 @@ impl Store {
             .lock()
             .map_err(|_| "workspace store lock poisoned".to_string())?
             .execute(
-                "UPDATE threads SET state='archived',archive_commit=?1,archived_at=?2,updated_at=?2 WHERE id=?3 AND user_id=?4 AND deleted_at IS NULL AND state='archiving'",
+                "UPDATE threads SET state='archived',archive_commit=?1,archived_at=?2,updated_at=?2 WHERE id=?3 AND user_id=?4 AND kind='repository' AND deleted_at IS NULL AND state='archiving'",
                 params![archive_commit, archived_at, thread_id, user_id],
             )
             .map_err(db_error)?;
@@ -705,7 +921,7 @@ impl Store {
             .prepare(
                 "SELECT path FROM repositories WHERE user_id=?1 AND deleted_at IS NULL \
                  UNION \
-                 SELECT worktree_path FROM threads WHERE user_id=?1 AND deleted_at IS NULL AND state='active'",
+                 SELECT worktree_path FROM threads WHERE user_id=?1 AND kind='repository' AND deleted_at IS NULL AND state='active'",
             )
             .map_err(db_error)?;
         let roots = statement
@@ -735,8 +951,8 @@ impl Store {
 
         let mut threads_statement = connection
             .prepare(
-                "SELECT id,repository_id,title,branch,worktree_path,last_active,pinned,created_at,updated_at,state,archive_commit,archived_at \
-                 FROM threads WHERE user_id=?1 AND deleted_at IS NULL AND state='active' ORDER BY last_active DESC",
+                "SELECT id,repository_id,title,branch,worktree_path,last_active,pinned,created_at,updated_at,state,archive_commit,archived_at,kind \
+                 FROM threads WHERE user_id=?1 AND kind='repository' AND deleted_at IS NULL AND state='active' ORDER BY last_active DESC",
             )
             .map_err(db_error)?;
         let threads = threads_statement
@@ -779,7 +995,7 @@ impl Store {
                    SELECT item.rowid FROM conversation_items AS item \
                    JOIN conversations AS conversation ON conversation.id=item.conversation_id \
                    JOIN threads AS thread ON thread.id=conversation.thread_id \
-                   WHERE item.user_id=?1 AND thread.repository_id=?2 \
+                   WHERE item.user_id=?1 AND thread.kind='repository' AND thread.repository_id=?2 \
                  )",
                 params![user_id, repository_id],
             )
@@ -790,20 +1006,20 @@ impl Store {
                  WHERE user_id=?2 AND deleted_at IS NULL AND conversation_id IN ( \
                    SELECT conversation.id FROM conversations AS conversation \
                    JOIN threads AS thread ON thread.id=conversation.thread_id \
-                   WHERE conversation.user_id=?2 AND thread.repository_id=?3 \
+                   WHERE conversation.user_id=?2 AND thread.kind='repository' AND thread.repository_id=?3 \
                  )",
                 params![now, user_id, repository_id],
             )
             .map_err(db_error)?;
         transaction
             .execute(
-                "UPDATE threads SET deleted_at=?1,updated_at=?1 WHERE repository_id=?2 AND user_id=?3 AND deleted_at IS NULL",
+                "UPDATE threads SET deleted_at=?1,updated_at=?1 WHERE repository_id=?2 AND user_id=?3 AND kind='repository' AND deleted_at IS NULL",
                 params![now, repository_id, user_id],
             )
             .map_err(db_error)?;
         transaction
             .execute(
-                "UPDATE conversations SET deleted_at=?1,updated_at=?1 WHERE user_id=?2 AND deleted_at IS NULL AND thread_id IN (SELECT id FROM threads WHERE repository_id=?3 AND user_id=?2)",
+                "UPDATE conversations SET deleted_at=?1,updated_at=?1 WHERE user_id=?2 AND deleted_at IS NULL AND thread_id IN (SELECT id FROM threads WHERE repository_id=?3 AND user_id=?2 AND kind='repository')",
                 params![now, user_id, repository_id],
             )
             .map_err(db_error)?;
@@ -830,6 +1046,7 @@ fn thread_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Thread> {
     Ok(Thread {
         id: row.get(0)?,
         repository_id: row.get(1)?,
+        kind: thread_kind_from_sql(row.get::<_, String>(12)?)?,
         title: row.get(2)?,
         branch: row.get(3)?,
         worktree_path: row.get(4)?,
@@ -841,6 +1058,20 @@ fn thread_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Thread> {
         archive_commit: row.get(10)?,
         archived_at: row.get(11)?,
     })
+}
+
+fn thread_kind_from_sql(value: String) -> rusqlite::Result<ThreadKind> {
+    match value.as_str() {
+        "repository" => Ok(ThreadKind::Repository),
+        "ambient" => Ok(ThreadKind::Ambient),
+        "work_project" => Ok(ThreadKind::WorkProject),
+        "work_inbox" => Ok(ThreadKind::WorkInbox),
+        _ => Err(rusqlite::Error::FromSqlConversionFailure(
+            12,
+            rusqlite::types::Type::Text,
+            format!("unknown thread kind: {value}").into(),
+        )),
+    }
 }
 
 /// Translate a foreign-key violation into a message that names the actual cause.
@@ -1031,6 +1262,65 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn harness_enablement_is_explicit_and_does_not_discard_executable_overrides() {
+        let store = Store::open_in_memory().unwrap();
+        store.upsert_user(&user()).unwrap();
+
+        assert!(store.enabled_harness_ids("user-1").unwrap().is_empty());
+        store
+            .set_harness_executable_path("user-1", "codex", Some("/opt/tools/codex"), 1)
+            .unwrap();
+        store
+            .set_harness_enabled("user-1", "codex", true, 2)
+            .unwrap();
+        assert!(store
+            .enabled_harness_ids("user-1")
+            .unwrap()
+            .contains("codex"));
+
+        store
+            .set_harness_enabled("user-1", "codex", false, 3)
+            .unwrap();
+        assert!(!store
+            .enabled_harness_ids("user-1")
+            .unwrap()
+            .contains("codex"));
+        assert_eq!(
+            store
+                .harness_executable_paths("user-1")
+                .unwrap()
+                .get("codex")
+                .map(String::as_str),
+            Some("/opt/tools/codex"),
+            "disabling composer visibility must preserve the configured executable",
+        );
+    }
+
+    #[test]
+    fn file_store_uses_full_wal_durability_without_reader_owned_checkpoints() {
+        let root =
+            std::env::temp_dir().join(format!("exec-store-durability-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let store = Store::open(&root.join("exec.db")).unwrap();
+        let connection = store.connection.lock().unwrap();
+        let journal_mode: String = connection
+            .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+            .unwrap();
+        let synchronous: i64 = connection
+            .query_row("PRAGMA synchronous", [], |row| row.get(0))
+            .unwrap();
+        let auto_checkpoint: i64 = connection
+            .query_row("PRAGMA wal_autocheckpoint", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(journal_mode, "wal");
+        assert_eq!(synchronous, 2);
+        assert_eq!(auto_checkpoint, 0);
+        drop(connection);
+        drop(store);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn a_usage_event_is_idempotent_on_request_id_so_the_outbox_drain_can_retry() {
         // Postgres is the billing system of record; this table is an outbox.
         // A drain that retries after a partial failure must not double-bill, and
@@ -1085,6 +1375,7 @@ pub(crate) mod tests {
                     id,
                     request_id: request,
                     user_id: "user-1",
+                    organization_id: None,
                     thread_id: None,
                     realtime_session_id: None,
                     capability: "realtime",
@@ -1116,7 +1407,8 @@ pub(crate) mod tests {
                                              // Re-record request-1 (e.g. a retry path): must not duplicate.
         record("u1-dup", "request-1", None);
 
-        let pending = store.unsynced_usage_events(100).unwrap();
+        let (owner, pending) = store.next_unsynced_usage_batch(100).unwrap().unwrap();
+        assert_eq!(owner, None, "legacy rows carry no organization owner");
         assert_eq!(
             pending.len(),
             1,
@@ -1126,9 +1418,122 @@ pub(crate) mod tests {
 
         store.mark_usage_synced("request-1", 99).unwrap();
         assert!(
-            store.unsynced_usage_events(100).unwrap().is_empty(),
+            store.next_unsynced_usage_batch(100).unwrap().is_none(),
             "a reconciled row must not resurface"
         );
+    }
+
+    /// Record one outbox event owned by `organization`.
+    fn record_owned_usage(
+        store: &Store,
+        request_id: &str,
+        organization: Option<&str>,
+        created_at: i64,
+    ) {
+        store
+            .record_usage_event(NewUsageEvent {
+                id: request_id,
+                request_id,
+                user_id: "user-1",
+                organization_id: organization,
+                thread_id: None,
+                realtime_session_id: None,
+                capability: "realtime",
+                path: "direct",
+                provider: "openai",
+                model_requested: "gpt-realtime",
+                model_resolved: "gpt-realtime",
+                status: "ok",
+                cost_source: "",
+                cost_accuracy: "unknown",
+                cost_status: "unavailable",
+                input_tokens: 1,
+                output_tokens: 1,
+                cached_read_tokens: 0,
+                audio_input_tokens: 0,
+                audio_output_tokens: 0,
+                total_tokens: 2,
+                audio_input_ms: 0,
+                audio_output_ms: 0,
+                total_cost_usd: "0.00100000",
+                now: created_at,
+                synced_at: None,
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn the_usage_drain_groups_by_the_organization_that_owned_the_work() {
+        // Switching Workspaces must never re-attribute usage that already
+        // happened, so a batch may only ever contain one organization's events.
+        let store = store_with_conversation();
+        record_owned_usage(&store, "request-acme-1", Some("org_acme"), 1);
+        record_owned_usage(&store, "request-side-1", Some("org_side"), 2);
+        record_owned_usage(&store, "request-acme-2", Some("org_acme"), 3);
+
+        let (owner, batch) = store.next_unsynced_usage_batch(100).unwrap().unwrap();
+        assert_eq!(owner.as_deref(), Some("org_acme"));
+        let ids: Vec<&str> = batch.iter().map(|e| e.request_id.as_str()).collect();
+        assert_eq!(ids, vec!["request-acme-1", "request-acme-2"]);
+
+        for id in ids {
+            store.mark_usage_synced(id, 10).unwrap();
+        }
+        let (owner, batch) = store.next_unsynced_usage_batch(100).unwrap().unwrap();
+        assert_eq!(owner.as_deref(), Some("org_side"));
+        assert_eq!(batch.len(), 1);
+    }
+
+    #[test]
+    fn a_retired_usage_event_cannot_wedge_the_drain_behind_it() {
+        // A person removed from a Workspace before their usage synchronized
+        // leaves an event the server will never accept. It must be retired with
+        // a safe reason so later events still drain.
+        let store = store_with_conversation();
+        record_owned_usage(&store, "request-rejected", Some("org_gone"), 1);
+        record_owned_usage(&store, "request-current", Some("org_acme"), 2);
+
+        store
+            .mark_usage_unsendable(
+                &["request-rejected".to_string()],
+                "organization_forbidden",
+                5,
+            )
+            .unwrap();
+
+        let (owner, batch) = store.next_unsynced_usage_batch(100).unwrap().unwrap();
+        assert_eq!(owner.as_deref(), Some("org_acme"));
+        assert_eq!(batch.len(), 1);
+        assert_eq!(batch[0].request_id, "request-current");
+
+        let connection = store.connection.lock().unwrap();
+        let reason: String = connection
+            .query_row(
+                "SELECT unsendable_reason FROM usage_events WHERE request_id='request-rejected'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(reason, "organization_forbidden");
+    }
+
+    #[test]
+    fn recorded_usage_ownership_is_never_rewritten_by_a_later_record() {
+        // The outbox is the durable record of who owned the work. A retry that
+        // arrives after a Workspace switch must not overwrite that ownership.
+        let store = store_with_conversation();
+        record_owned_usage(&store, "request-1", Some("org_acme"), 1);
+        record_owned_usage(&store, "request-1", Some("org_side"), 2);
+
+        let connection = store.connection.lock().unwrap();
+        let owner: String = connection
+            .query_row(
+                "SELECT organization_id FROM usage_events WHERE request_id='request-1'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(owner, "org_acme");
     }
 
     #[test]

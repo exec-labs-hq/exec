@@ -35,3 +35,4 @@ export { useAppState, useAppStateWithPrev } from './use-app-state.js';
 export { usePerms } from './use-perms.js';
 export { WaveformView, type WaveformViewProps } from './waveform';
 export { useEmitOnceAfterPaint } from './once.js';
+export { afterNextPaint } from './paint.js';

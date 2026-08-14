@@ -144,6 +144,39 @@ These primitives are the visual contract for structured coding-harness events.
 All thread primitives must use the existing semantic color, radius, shadow, typography, and duration tokens.
 They must not define a local palette or duplicate light and dark theme rules.
 Future harness adapters map structured visible events to these components, but the components do not import adapter, IPC, process, or vendor SDK code.
+## Settings Primitives
+
+Every settings section is composed from `apps/desktop/ui/console/settings/SettingsPrimitives.tsx`.
+Do not hand-roll a settings header, row, field, button, status pill, or empty state.
+
+| Component | Use |
+|---|---|
+| `SettingsHeader` | Section identity: icon tile or `leading` badge, title, one-line description, optional actions. |
+| `SettingsGroup` | A labelled band of rows. It draws the top hairline, so children only draw their own bottom hairline. |
+| `SettingsRow` | Label plus optional sentence on the left, control right-aligned, inline editor as `children`. |
+| `SettingsField` | Stacked label and full-width input, for values too long to sit beside a label. |
+| `SettingsButton` | 28px action. Variants: `secondary`, `primary`, `quiet`, `danger`. |
+| `SettingsInput` | 28px text control. `mono` for paths, commands, and keys. |
+| `SettingsSegmented` | Two or three mutually exclusive choices, as a radiogroup. |
+| `SettingsStatus` | Read-only state pill: `success`, `attention`, `neutral`, `danger`. Never a verb. |
+| `SettingsEmpty` / `SettingsError` / `SettingsTokenList` | Empty band, announced failure, and read-only fact chips. |
+
+Rules:
+- The primitives are presentational. They must not import IPC, routing, or domain models, so a restyle cannot change behaviour.
+- Settings is a full-window page, not a workspace pane: `main.tsx` renders it as `fixed inset-0 z-[70] pt-9`, under the `z-[80]` window chrome, with the workspace left mounted underneath.
+- Settings navigation is the vertical rail in `SettingsPage.tsx`. Sections render inside a left-aligned 720px column, never a centred one.
+- Row descriptions cap at 560px so a settings sentence never runs the full pane width.
+- Account and identity in General read from Clerk through `useUser` and `useClerk`. Never copy Clerk fields into local state, and hand editing back to Clerk's own profile UI.
+- A feature that does not exist yet gets a `SettingsRow` statement, never a disabled control.
+
+## Clerk Account Surfaces
+
+Clerk renders the account UI. Style it only through `execClerkAppearance()` in `apps/desktop/ui/shared/clerk-appearance.ts`.
+
+- Pass `execClerkAppearance()` to every `openUserProfile` call. An unstyled call opens Clerk's default palette inside Exec.
+- Set documented `variables` only. Never set `appearance.elements`: those descriptors are shared between components, so an override written for one surface silently restyles another. That is what made the account modal render cramped and undersized.
+- Colours resolve from `index.css` custom properties at open time, so a theme switch is reflected and no design value is restated in TypeScript.
+- Exec owns the trigger. The sidebar account row is a normal rail row, not Clerk's `UserButton`.
 
 ## Astryx Component System
 

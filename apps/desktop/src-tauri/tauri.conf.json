@@ -14,6 +14,7 @@
     "windows": [
       {
         "label": "overlay",
+        "create": false,
         "url": "/overlay/",
         "title": "Exec",
         "width": 56,
@@ -30,6 +31,7 @@
       },
       {
         "label": "console",
+        "create": false,
         "url": "/console/",
         "title": "",
         "width": 1320,
@@ -41,6 +43,7 @@
       },
       {
         "label": "auth",
+        "create": false,
         "url": "/auth/",
         "title": "",
         "width": 1160,
@@ -49,6 +52,20 @@
         "center": true,
         "titleBarStyle": "Overlay",
         "resizable": true
+      },
+      {
+        "label": "startup",
+        "create": false,
+        "url": "/startup/",
+        "title": "",
+        "width": 520,
+        "height": 300,
+        "visible": true,
+        "center": true,
+        "titleBarStyle": "Overlay",
+        "resizable": false,
+        "minimizable": false,
+        "maximizable": false
       }
     ],
     "security": {

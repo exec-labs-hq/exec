@@ -20,7 +20,6 @@ export function ExecRecovery({ onRestart, onQuit }: ExecRecoveryProps): React.JS
   return (
     <Card maxWidth={400} padding={5}>
       <VStack gap={3} hAlign="center" vAlign="center">
-        <Icon icon="error" color="error" size="md" />
         <VStack gap={1} hAlign="center">
           <Heading level={4}>Exec needs to restart</Heading>
           <Text type="supporting" color="secondary">

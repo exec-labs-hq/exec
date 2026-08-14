@@ -5,6 +5,7 @@ import * as acp from '@agentclientprotocol/sdk';
 
 import { KimiCodeAdapter } from '../src/harness-host/packs/kimi_code/index.js';
 import type { HarnessEvent } from '../src/harness-host/protocol.js';
+import { assertExactV2Payload, waitForCompletedTurn } from './acpPackV2Assertions.js';
 
 interface Recorded {
   readonly sessionId: string | null;
@@ -29,12 +30,20 @@ function setup() {
   const cancels: string[] = [];
   const turn = deferred<acp.PromptResponse>();
   let callbacks!: {
-    onSessionUpdate(update: acp.SessionNotification): void;
+    onSessionUpdate(update: acp.SessionNotification): void | Promise<void>;
     onPermissionRequest(request: acp.RequestPermissionRequest): Promise<acp.RequestPermissionResponse>;
     onClosed(): void;
   };
   const adapter = new KimiCodeAdapter({
     emit: (sessionId, payload) => events.push({ sessionId, ...payload }),
+    emitV2: {
+      emitDurable: async (sessionId, payload) => { events.push({ sessionId, ...payload }); },
+      emitCoalesced: (sessionId, payload) => { events.push({ sessionId, ...payload }); },
+      tryEmitTransient: (sessionId, payload) => {
+        events.push({ sessionId, ...payload });
+        return true;
+      },
+    },
     detectFn: async () => ({
       installed: true,
       version: '0.29.0',
@@ -133,6 +142,50 @@ test('Kimi Code ACP maps native session state, commands, streaming text, and app
   assert.equal((harness.events[6]?.event as { text: string }).text, 'Done');
 });
 
+test('Kimi Code V2 preserves exact ACP message and tool payloads under stable keys', async () => {
+  const harness = setup();
+  const ready = await harness.adapter.create({
+    sessionId: 'conversation-v2',
+    bindingGeneration: 4,
+    threadId: 'thread-1',
+    worktreePath: '/tmp/exec-worktree',
+    transcriptProtocol: 'v2',
+  });
+  harness.adapter.bound(ready.session);
+  await harness.adapter.send(ready.session, 'Use a tool.', { execTurnId: 'exec-turn-1' });
+  await harness.callbacks().onSessionUpdate({
+    sessionId: 'kimi-native-1',
+    update: {
+      sessionUpdate: 'agent_message_chunk',
+      messageId: 'message-v2',
+      content: { type: 'text', text: 'Exact answer' },
+    },
+  });
+  await harness.callbacks().onSessionUpdate({
+    sessionId: 'kimi-native-1',
+    update: {
+      sessionUpdate: 'tool_call',
+      toolCallId: 'tool-v2',
+      title: 'Read config',
+      status: 'in_progress',
+      rawInput: { path: 'config.json', exact: true },
+    },
+  });
+  await harness.callbacks().onSessionUpdate({
+    sessionId: 'kimi-native-1',
+    update: {
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'tool-v2',
+      status: 'completed',
+      rawOutput: { value: 'exact Kimi output' },
+    },
+  });
+  harness.turn.resolve({ stopReason: 'end_turn' });
+  await waitForCompletedTurn(harness.events);
+
+  assertExactV2Payload(harness.events, 'exact Kimi output');
+});
+
 test('Kimi Code rejects a second active turn and forwards cancellation to ACP', async () => {
   const harness = setup();
   const ready = await harness.adapter.create({
@@ -167,7 +220,7 @@ test('Kimi Code holds startup notifications until Harness Host binds the session
 
 test('Kimi Code never binds a conversation when ACP stops during startup', async () => {
   let callbacks!: {
-    onSessionUpdate(update: acp.SessionNotification): void;
+    onSessionUpdate(update: acp.SessionNotification): void | Promise<void>;
     onPermissionRequest(request: acp.RequestPermissionRequest): Promise<acp.RequestPermissionResponse>;
     onClosed(): void;
   };

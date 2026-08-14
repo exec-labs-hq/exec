@@ -17,16 +17,32 @@ import type {
   AcknowledgedResult,
   HarnessEventEnvelope,
   HarnessInventoryItem,
+  ModelsListResult,
   SessionReadyResult,
 } from '../../../../packages/core/src/harness-host/protocol.js';
-import type { OperationSnapshot } from './operations.js';
+import type { OperationSnapshot, ServiceError } from './operations.js';
+import type {
+  CreateOrganizationResult,
+  InviteResponse,
+  OrganizationBootstrap,
+  OrganizationInvitation,
+  OrganizationInvitationsPage,
+  OrganizationMembersPage,
+  OrganizationOperation,
+  OrganizationRole,
+  OrganizationSummary,
+} from './organization-types.js';
 import {
   gitFileAtBaseArgs,
   gitFileAtHeadArgs,
   gitReviewStatusArgs,
   gitStatusArgs,
 } from './ipc-contracts.js';
-import { callFinite, FINITE_COMMAND_TIMEOUT_MS } from './finite-call.js';
+import {
+  callFinite,
+  FINITE_COMMAND_TIMEOUT_MS,
+  HARNESS_COMMAND_TIMEOUT_MS,
+} from './finite-call.js';
 import {
   EVENTS,
   type PublicUser,
@@ -35,6 +51,7 @@ import {
   type EventPayloadMap,
   type Mode,
   type StateChangedPayload,
+  type StartupSnapshot,
 } from './events.js';
 
 export interface HarnessLedgerItem {
@@ -48,6 +65,44 @@ export interface HarnessLedgerItem {
   payloadJson: string | null;
   contentSha256: string | null;
   createdAt: number;
+  recovered?: boolean;
+  postSettlement?: boolean;
+  contentBlocks: HarnessContentBlock[];
+  contentBlocksTruncated: boolean;
+}
+
+export type SafeContentTarget =
+  | { kind: 'file'; path: string }
+  | { kind: 'url'; url: string }
+  | { kind: 'source'; path: string; line: number; column: number | null }
+  | { kind: 'unavailable' };
+
+export type HarnessContentBlockStorage =
+  | { kind: 'inline_text'; text: string }
+  | { kind: 'inline_json'; value: unknown }
+  | { kind: 'artifact'; artifactId: string }
+  | { kind: 'reference'; target: SafeContentTarget };
+
+export interface HarnessContentBlock {
+  id: string;
+  blockKey: string;
+  ordinal: number;
+  contentModelVersion: number;
+  semanticType: string;
+  relation: string | null;
+  label: string | null;
+  mediaType: string | null;
+  revision: number;
+  storage: HarnessContentBlockStorage;
+  metadata: Record<string, unknown> | null;
+  complete: boolean;
+  contentSha256: string | null;
+  byteCount: number | null;
+}
+
+export interface HarnessContentBlockPage {
+  blocks: HarnessContentBlock[];
+  hasMore: boolean;
 }
 
 export interface HarnessConversationBinding {
@@ -64,15 +119,206 @@ export interface HarnessConversationBinding {
   updatedAt: number;
 }
 
+/** How much durable work a saved conversation is doing right now. */
+export type ConversationListActivity = 'working' | 'preparing' | 'needs_attention' | 'idle';
+
+/** One compact row in the Conversations list. Metadata only, never a timeline. */
+export interface ConversationListItem {
+  conversationId: string;
+  title: string;
+  agentId: string | null;
+  /** Last-known human label; null when Exec has never seen this agent's catalog. */
+  agentDisplayName: string | null;
+  modelId: string | null;
+  modelDisplayName: string | null;
+  activity: ConversationListActivity;
+  updatedAt: number;
+  isActive: boolean;
+}
+
+export interface ConversationListPage {
+  items: ConversationListItem[];
+  /** Null at the end of history. Opaque: it carries no authority. */
+  nextCursor: string | null;
+}
+
+/** The page size the Conversations list requests. Rust owns the hard bound. */
+export const CONVERSATION_PAGE_SIZE = 50;
+
+export type WorkTaskState = ConversationListActivity;
+
+export interface WorkTaskSummary {
+  conversationId: string;
+  scopeId: string;
+  projectId: string | null;
+  title: string;
+  harnessDisplayName: string | null;
+  modelDisplayName: string | null;
+  state: WorkTaskState;
+  updatedAt: number;
+}
+
+export interface WorkProjectSummary {
+  id: string;
+  name: string;
+  category: string;
+  updatedAt: number;
+  contextCount: number;
+  recentTasks: WorkTaskSummary[];
+}
+
+export interface WorkWorkspacePage {
+  inboxScopeId: string;
+  projects: WorkProjectSummary[];
+  standaloneTasks: WorkTaskSummary[];
+  nextCursor: string | null;
+}
+
+export interface WorkContextItem {
+  id: string;
+  displayName: string;
+  mediaType: string;
+  byteCount: number;
+  sha256: string;
+  relativePath: string;
+  createdAt: number;
+}
+
+export interface WorkProjectDetail {
+  id: string;
+  name: string;
+  category: string;
+  instructions: string;
+  contextRevision: number;
+  contextItems: WorkContextItem[];
+}
+
+export const WORK_PROJECT_PAGE_SIZE = 50;
+
+/**
+ * Browser-only conversation fixture.
+ *
+ * It exists so the Conversations pane can be reviewed with real row density,
+ * label fallbacks, and paging behaviour without a native store. Native builds
+ * never reach it: `MOCK` is false whenever the Tauri runtime is present.
+ */
+function mockConversationPage(cursor: string | null, limit: number): ConversationListPage {
+  const hour = 3_600;
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  const seeds: Array<Partial<ConversationListItem> & { title: string }> = [
+    { title: 'Fix request admission', agentDisplayName: 'Pi', modelDisplayName: 'Claude Sonnet', activity: 'working', isActive: true },
+    { title: 'Voice isolation review', agentDisplayName: 'Codex', modelDisplayName: 'GPT-5.6' },
+    { title: 'SQLite recovery audit after the crash loop', agentDisplayName: 'Codex', modelDisplayName: null },
+    { title: 'Preparing worktree migration', agentDisplayName: 'Claude Code', modelDisplayName: 'Opus', activity: 'preparing' },
+    { title: 'Kimi transcript mismatch', agentDisplayName: null, modelDisplayName: null, activity: 'needs_attention' },
+  ];
+  const offset = cursor ? Number.parseInt(cursor.split(':')[1] ?? '0', 10) : 0;
+  const items = Array.from({ length: Math.min(limit, 120 - offset) }, (_, index) => {
+    const position = offset + index;
+    const seed = seeds[position % seeds.length]!;
+    return {
+      conversationId: `mock-conversation-${position}`,
+      title: position < seeds.length ? seed.title : `${seed.title} ${position}`,
+      agentId: seed.agentDisplayName ? 'codex' : null,
+      agentDisplayName: seed.agentDisplayName ?? null,
+      modelId: seed.modelDisplayName ? 'mock-model' : null,
+      modelDisplayName: seed.modelDisplayName ?? null,
+      activity: seed.activity ?? 'idle',
+      updatedAt: nowSeconds - position * 7 * hour,
+      isActive: position === 0,
+    } satisfies ConversationListItem;
+  });
+  const next = offset + items.length;
+  return { items, nextCursor: next >= 120 ? null : `v1:${next}:mock` };
+}
+
 export interface HarnessConversationSnapshot {
   binding: HarnessConversationBinding;
   items: HarnessLedgerItem[];
+  turns: HarnessLedgerTurn[];
+}
+
+export interface HarnessLedgerTurn {
+  id: string;
+  userItemId: string;
+  ordinal: number;
+  lifecycleState: string | null;
+  terminalState: 'completed' | 'interrupted' | 'failed' | 'cancelled' | null;
+  terminalAssistantContract: 'required' | 'optional' | 'not_applicable' | null;
+  outputDisposition:
+    | 'present'
+    | 'recovered'
+    | 'partial'
+    | 'missing'
+    | 'unverified_empty'
+    | 'intentionally_empty'
+    | null;
+  integrityState: string | null;
+  integrityCode: string | null;
+  settledAt: number | null;
+  completedAt: number | null;
+}
+
+export interface HarnessArtifactRange {
+  artifactId: string;
+  offset: number;
+  byteCount: number;
+  totalBytes: number;
+  dataBase64: string;
 }
 
 /** The vendor-native inventory returned by the Rust-owned Harness Host. */
 export interface HarnessInventory {
   op: 'inventory.refresh';
   items: HarnessInventoryItem[];
+}
+
+export interface TranscriptIntegrityReport {
+  integrity: {
+    healthy: boolean;
+    durationMs: number;
+    database: {
+    schemaCurrent: boolean;
+    quickCheckFailures: number;
+    foreignKeyViolations: number;
+    sequenceConflicts: number;
+    lastSequenceMismatches: number;
+    canonicalIdentityViolations: number;
+    revisionViolations: number;
+    outputDispositionMismatches: number;
+    contentBlockViolations: number;
+    incompleteTurns: number;
+    };
+    artifacts: {
+    objects: number;
+    referencedObjects: number;
+    bytes: number;
+    missingFiles: number;
+    sizeMismatches: number;
+    digestMismatches: number;
+    pathMismatches: number;
+    brokenReferences: number;
+    };
+    staging: {
+    activeIngests: number;
+    expiredIngests: number;
+    missingFiles: number;
+    orphanFiles: number;
+    oldOrphanFiles: number;
+    };
+  };
+  runtime: {
+    framesObserved: number;
+    durableCommits: number;
+    rejectedFrames: number;
+    persistenceFailures: number;
+    sessionQuarantines: number;
+    hostEpochFailures: number;
+    artifactStreamsOpened: number;
+    artifactStreamsFinalized: number;
+    artifactFailures: number;
+    artifactBytesFinalized: number;
+  };
 }
 
 /** One repository's explicit local data-sharing state. */
@@ -130,6 +376,21 @@ const reportHostUnresponsive = (command: string): void => {
 const invokeFinite = <T>(command: string, args?: Record<string, unknown>): Promise<T> =>
   callFinite<T>({ invoke, onUnresponsive: reportHostUnresponsive }, command, args);
 
+/**
+ * Invoke a command that can enter the Harness Host bridge path.
+ *
+ * Separate from {@link invokeFinite} because these commands are bounded by the
+ * composed native deadline, which is far above the local-command policy. Running
+ * them under the local deadline is what made a merely slow coding agent look
+ * like a dead application.
+ */
+const invokeHarness = <T>(command: string, args?: Record<string, unknown>): Promise<T> =>
+  callFinite<T>(
+    { invoke, onUnresponsive: reportHostUnresponsive, timeoutMs: HARNESS_COMMAND_TIMEOUT_MS },
+    command,
+    args,
+  );
+
 // --- listening (core → window) ----------------------------------------------
 
 /**
@@ -160,13 +421,23 @@ export const emitConsoleReady = (): Promise<void> =>
 
 // --- Clerk to native authentication bridge -----------------------------------
 
-export const syncClerkSession = ({ token, expiresAt, user }: {
+/**
+ * Publish the webview's current Clerk session to native services.
+ *
+ * The organization travels with the token deliberately: a token and the
+ * organization it was minted for must never be delivered separately, or native
+ * usage stamping could attribute work to the wrong Workspace for one refresh.
+ */
+export const syncClerkSession = ({ token, expiresAt, user, organization }: {
   token: string;
   expiresAt: number;
   user: PublicUser;
+  organization?: { id: string | null; role: string | null };
 }): Promise<void> => MOCK
   ? Promise.resolve()
-  : invokeFinite('sync_clerk_session', { token, expires_at: expiresAt, user });
+  : invokeFinite('sync_clerk_session', {
+    session: { token, expires_at: expiresAt, user, organization: organization ?? null },
+  });
 
 export const clearClerkSession = (): Promise<void> => MOCK
   ? Promise.resolve()
@@ -216,6 +487,24 @@ export const restartExec = (): Promise<void> =>
 export const quitExec = (): Promise<void> =>
   MOCK ? mockCmd('quit_exec') : invokeFinite('quit_exec');
 
+export const getStartupState = (): Promise<StartupSnapshot> =>
+  MOCK
+    ? Promise.resolve({
+        status: 'progress',
+        phase: 'updating_conversations',
+        title: 'Preparing your conversations',
+        message: 'Updating your saved conversations',
+        retryable: false,
+        requiredAdditionalBytes: null,
+      })
+    : invokeFinite('get_startup_state');
+
+export const retryStartup = (): Promise<void> =>
+  MOCK ? mockCmd('retry_startup') : invokeFinite('retry_startup');
+
+export const quitStartup = (): Promise<void> =>
+  MOCK ? mockCmd('quit_startup') : invokeFinite('quit_startup');
+
 /** Internal-only recovery used by capability-specific screens. */
 export const restartCoreService = (): Promise<void> =>
   MOCK ? mockCmd('restart_core_service') : invokeFinite('restart_core_service');
@@ -241,6 +530,66 @@ export const loadWorkspace = (): Promise<Workspace> =>
       }))
     : invokeFinite<Workspace>('load_workspace');
 
+/** Load bounded Work navigation metadata. Conversation bodies are fetched
+ * only when opened through the shared canonical ledger API. */
+export const loadWorkWorkspace = (
+  cursor: string | null = null,
+  limit = WORK_PROJECT_PAGE_SIZE,
+): Promise<WorkWorkspacePage> =>
+  MOCK
+    ? Promise.reject(new Error('Work is unavailable in the browser preview.'))
+    : invokeFinite<WorkWorkspacePage>('load_work_workspace', { cursor, limit });
+
+export const createWorkProject = (name: string, category: string): Promise<WorkProjectDetail> =>
+  MOCK
+    ? Promise.reject(new Error('Work projects are unavailable in the browser preview.'))
+    : invokeFinite<WorkProjectDetail>('create_work_project', { name, category });
+
+export const getWorkProject = (projectId: string): Promise<WorkProjectDetail> =>
+  MOCK
+    ? Promise.reject(new Error('Work projects are unavailable in the browser preview.'))
+    : invokeFinite<WorkProjectDetail>('get_work_project', { project_id: projectId });
+
+export const saveWorkProjectInstructions = (
+  projectId: string,
+  instructions: string,
+  expectedRevision: number,
+): Promise<WorkProjectDetail> =>
+  MOCK
+    ? Promise.reject(new Error('Work projects are unavailable in the browser preview.'))
+    : invokeFinite<WorkProjectDetail>('save_work_project_instructions', {
+      project_id: projectId,
+      instructions,
+      expected_revision: expectedRevision,
+    });
+
+export const pickWorkContextFile = (projectId: string): Promise<string | null> =>
+  MOCK
+    ? Promise.resolve(null)
+    : invokeFinite<string | null>('pick_work_context_file', { project_id: projectId });
+
+export const importWorkContextFile = (
+  projectId: string,
+  selectionToken: string,
+): Promise<WorkProjectDetail> =>
+  MOCK
+    ? Promise.reject(new Error('Work context is unavailable in the browser preview.'))
+    : invokeFinite<WorkProjectDetail>('import_work_context_file', {
+      project_id: projectId,
+      selection_token: selectionToken,
+    });
+
+export const removeWorkContextItem = (
+  projectId: string,
+  contextId: string,
+): Promise<WorkProjectDetail> =>
+  MOCK
+    ? Promise.reject(new Error('Work context is unavailable in the browser preview.'))
+    : invokeFinite<WorkProjectDetail>('remove_work_context_item', {
+      project_id: projectId,
+      context_id: contextId,
+    });
+
 export interface RepositoryDefaults {
   repositoriesRoot: string;
 }
@@ -251,12 +600,39 @@ export const getRepositoryDefaults = (): Promise<RepositoryDefaults> =>
     ? Promise.resolve({ repositoriesRoot: '/mock/exec/repositories' })
     : invokeFinite<RepositoryDefaults>('get_repository_defaults');
 
-/** List durable Harness Host conversations for one worktree. */
-export const listHarnessConversations = (threadId: string): Promise<HarnessConversationBinding[]> =>
+/**
+ * One metadata-only page of the saved conversations in one worktree.
+ *
+ * Browsing history never reads transcript items, tool bodies, or attachments:
+ * a conversation's timeline is loaded only when it is opened.
+ */
+export const listHarnessConversationPage = (
+  threadId: string,
+  cursor: string | null,
+  limit = CONVERSATION_PAGE_SIZE,
+): Promise<ConversationListPage> =>
   MOCK
-    ? Promise.resolve([])
-    : invokeFinite<{ conversations: HarnessConversationBinding[] }>('harness_thread_conversations', { thread_id: threadId })
-        .then(({ conversations }) => conversations);
+    ? Promise.resolve(mockConversationPage(cursor, limit))
+    : invokeFinite<ConversationListPage>('harness_thread_conversation_page', {
+      thread_id: threadId,
+      cursor,
+      limit,
+    });
+
+/**
+ * Open one saved conversation: claim the worktree's durable restore pointer and
+ * read the page that paints it, in one store operation.
+ *
+ * The pointer and the painted history therefore cannot disagree, so a restart
+ * returns to the conversation the person opened. Native resume is a separate,
+ * later, best-effort step.
+ */
+export const openHarnessConversation = (conversationId: string): Promise<HarnessConversationSnapshot> =>
+  MOCK
+    ? Promise.reject(new Error('Saved conversations are unavailable in the browser preview.'))
+    : invokeFinite<HarnessConversationSnapshot>('harness_conversation_open', {
+      conversation_id: conversationId,
+    });
 
 /** Read the exact conversation selected by a worktree's durable restore
  * pointer. The timeline is local history and may render before the native
@@ -271,7 +647,34 @@ export const restoreHarnessConversation = (threadId: string): Promise<HarnessCon
 export const getHarnessInventory = (harnessId?: string): Promise<HarnessInventory> =>
   MOCK
     ? Promise.resolve({ op: 'inventory.refresh', items: [] })
-    : invokeFinite<HarnessInventory>('harness_inventory', harnessId ? { harness_id: harnessId } : undefined);
+    : invokeHarness<HarnessInventory>('harness_inventory', harnessId ? { harness_id: harnessId } : undefined);
+
+/** Lazily read one selected agent's native model catalog for this worktree. */
+export const getHarnessModels = (threadId: string, harnessId: string): Promise<ModelsListResult> =>
+  MOCK
+    ? Promise.resolve({ op: 'models.list', harnessId, models: [] })
+    : invokeHarness<ModelsListResult>('harness_models', {
+      thread_id: threadId,
+      harness_id: harnessId,
+    });
+
+/** Persist whether one installed, ready coding agent appears in the composer. */
+export const setHarnessEnabled = (
+  harnessId: string,
+  enabled: boolean,
+): Promise<HarnessInventory> =>
+  MOCK
+    ? Promise.resolve({ op: 'inventory.refresh', items: [] })
+    : invokeHarness<HarnessInventory>('harness_set_enabled', {
+      harness_id: harnessId,
+      enabled,
+    });
+
+/** Run the read-only, payload-free local transcript integrity audit. */
+export const getTranscriptIntegrity = (): Promise<TranscriptIntegrityReport> =>
+  MOCK
+    ? Promise.reject(new Error('Transcript integrity is unavailable in the browser preview.'))
+    : invokeFinite<TranscriptIntegrityReport>('harness_transcript_integrity');
 
 /** Persist a validated executable override, restart the managed host, and return fresh inventory. */
 export const setHarnessExecutablePath = (
@@ -281,7 +684,7 @@ export const setHarnessExecutablePath = (
 ): Promise<HarnessInventory> =>
   MOCK
     ? Promise.resolve({ op: 'inventory.refresh', items: [] })
-    : invokeFinite<HarnessInventory>('harness_set_executable_path', {
+    : invokeHarness<HarnessInventory>('harness_set_executable_path', {
       harness_id: harnessId,
       target_id: targetId,
       executable_path: executablePath ?? null,
@@ -291,7 +694,7 @@ export const setHarnessExecutablePath = (
 export const openHarnessConfiguration = (harnessId: string, targetId: string): Promise<void> =>
   MOCK
     ? mockCmd('harness_open_configuration', { harnessId, targetId })
-    : invokeFinite('harness_open_configuration', { harness_id: harnessId, target_id: targetId });
+    : invokeHarness('harness_open_configuration', { harness_id: harnessId, target_id: targetId });
 
 /** Store a harness-specific API key in the OS keychain and return fresh inventory. */
 export const setHarnessApiKey = (
@@ -301,7 +704,7 @@ export const setHarnessApiKey = (
 ): Promise<HarnessInventory> =>
   MOCK
     ? Promise.resolve({ op: 'inventory.refresh', items: [] })
-    : invokeFinite<HarnessInventory>('harness_set_api_key', {
+    : invokeHarness<HarnessInventory>('harness_set_api_key', {
       harness_id: harnessId,
       target_id: targetId,
       api_key: apiKey ?? null,
@@ -339,6 +742,29 @@ export const onHarnessEvent = (handler: (event: HarnessEventEnvelope) => void): 
 export const onHarnessResynchronise = (handler: (conversationId: string) => void): Promise<UnlistenFn> =>
   MOCK ? Promise.resolve(() => {}) : listen<string>('harness:resynchronise', (event) => handler(event.payload));
 
+export interface HarnessPersistenceFailure {
+  conversationId: string;
+  execTurnId: string | null;
+  category: string;
+  scope: 'session' | 'global';
+}
+
+/** Observe safe, payload-free persistence failures for visible turn recovery. */
+export const onHarnessPersistenceFailure = (
+  handler: (failure: HarnessPersistenceFailure) => void,
+): Promise<UnlistenFn> => MOCK
+  ? Promise.resolve(() => {})
+  : listen<HarnessPersistenceFailure>('harness:persistence-failure', (event) => handler(event.payload));
+
+export type HarnessStorageHealthState = 'healthy' | 'degraded' | 'stalled';
+
+/** Observe the payload-free health of the local transcript writer. */
+export const onHarnessStorageHealth = (
+  handler: (state: HarnessStorageHealthState) => void,
+): Promise<UnlistenFn> => MOCK
+  ? Promise.resolve(() => {})
+  : listen<{ state: HarnessStorageHealthState }>('harness:storage-health', (event) => handler(event.payload.state));
+
 export const createHarnessSession = (
   threadId: string,
   harnessId: string,
@@ -346,29 +772,29 @@ export const createHarnessSession = (
 ): Promise<SessionReadyResult> =>
   MOCK
     ? Promise.reject(new Error('Coding agents are unavailable in the browser preview.'))
-    : invokeFinite('harness_session_create', { thread_id: threadId, harness_id: harnessId, model_id: modelId ?? null });
+    : invokeHarness('harness_session_create', { thread_id: threadId, harness_id: harnessId, model_id: modelId ?? null });
 
 export const resumeHarnessSession = (conversationId: string): Promise<SessionReadyResult> =>
   MOCK
     ? Promise.reject(new Error('Coding agents are unavailable in the browser preview.'))
-    : invokeFinite('harness_session_resume', { conversation_id: conversationId });
+    : invokeHarness('harness_session_resume', { conversation_id: conversationId });
 
 export const sendHarnessText = (conversationId: string, text: string): Promise<AcknowledgedResult> =>
   MOCK
     ? Promise.reject(new Error('Coding agents are unavailable in the browser preview.'))
-    : invokeFinite('harness_session_send', { conversation_id: conversationId, text });
+    : invokeHarness('harness_session_send', { conversation_id: conversationId, text });
 
 /** Cooperatively stop the active native turn without closing its chat. */
 export const interruptHarnessSession = (conversationId: string): Promise<AcknowledgedResult> =>
   MOCK
     ? Promise.reject(new Error('Coding agents are unavailable in the browser preview.'))
-    : invokeFinite('harness_session_interrupt', { conversation_id: conversationId });
+    : invokeHarness('harness_session_interrupt', { conversation_id: conversationId });
 
 /** Close a native chat and release its adapter-side resources. */
 export const closeHarnessSession = (conversationId: string): Promise<AcknowledgedResult> =>
   MOCK
     ? Promise.resolve({ op: 'acknowledged' })
-    : invokeFinite('harness_session_close', { conversation_id: conversationId });
+    : invokeHarness('harness_session_close', { conversation_id: conversationId });
 
 export const invokeHarnessCommand = (
   conversationId: string,
@@ -378,7 +804,7 @@ export const invokeHarnessCommand = (
 ): Promise<AcknowledgedResult> =>
   MOCK
     ? Promise.reject(new Error('Coding agents are unavailable in the browser preview.'))
-    : invokeFinite('harness_session_invoke_command', {
+    : invokeHarness('harness_session_invoke_command', {
       conversation_id: conversationId,
       command_id: commandId,
       command_slash: commandSlash,
@@ -393,7 +819,7 @@ export const respondToHarnessRequest = (
 ): Promise<AcknowledgedResult> =>
   MOCK
     ? Promise.reject(new Error('Coding agents are unavailable in the browser preview.'))
-    : invokeFinite('harness_session_respond', {
+    : invokeHarness('harness_session_respond', {
       conversation_id: conversationId,
       native_request_id: nativeRequestId,
       response,
@@ -409,6 +835,61 @@ export const getHarnessConversationSnapshot = (
       conversation_id: conversationId,
       ...(afterSequence === undefined ? {} : { after_sequence: afterSequence }),
     });
+
+export const getHarnessConversationPageBefore = (
+  conversationId: string,
+  beforeSequence: number | null,
+  limit = 200,
+): Promise<HarnessConversationSnapshot> =>
+  MOCK
+    ? Promise.reject(new Error('Coding agents are unavailable in the browser preview.'))
+    : invokeFinite('harness_conversation_snapshot', {
+      conversation_id: conversationId,
+      before_sequence: beforeSequence,
+      limit,
+    });
+
+export const readHarnessArtifactRange = (
+  artifactId: string,
+  offset: number,
+  length: number,
+): Promise<HarnessArtifactRange> =>
+  MOCK
+    ? Promise.reject(new Error('Local output is unavailable in the browser preview.'))
+    : invokeFinite('harness_artifact_read_range', {
+      artifact_id: artifactId,
+      offset,
+      length,
+    });
+
+export const getHarnessItemContentBlocks = (
+  itemId: string,
+  afterOrdinal: number,
+  limit = 64,
+): Promise<HarnessContentBlockPage> =>
+  MOCK
+    ? Promise.reject(new Error('Saved content is unavailable in the browser preview.'))
+    : invokeFinite('harness_item_content_blocks', {
+      item_id: itemId,
+      after_ordinal: afterOrdinal,
+      limit,
+    });
+
+export const saveHarnessArtifactCopy = (
+  artifactId: string,
+  suggestedName: string,
+): Promise<boolean> =>
+  MOCK
+    ? Promise.resolve(false)
+    : invoke<boolean>('harness_artifact_save_copy', {
+      artifact_id: artifactId,
+      suggested_name: suggestedName,
+    });
+
+export const openHarnessArtifactLocal = (artifactId: string): Promise<void> =>
+  MOCK
+    ? Promise.reject(new Error('Local output is unavailable in the browser preview.'))
+    : invokeFinite('harness_artifact_open_local', { artifact_id: artifactId });
 
 export const deleteRepository = (repositoryId: string): Promise<void> =>
   MOCK ? Promise.resolve() : invokeFinite('delete_repository', { repository_id: repositoryId });
@@ -850,3 +1331,116 @@ export const memoryForget = (id: string): Promise<void> =>
 
 /** Request execm resource stats. Results arrive as a `memory:stats` event. */
 export const memoryGetStats = (): Promise<void> => invokeVoiceInput('memory_get_stats');
+
+// --- cloud organizations (Workspaces) ---------------------------------------
+//
+// React never calls the Go API directly. Every one of these goes through a
+// finite Tauri command into the one bounded Rust cloud client, which owns the
+// bearer token, the deadlines, and the safe error mapping. The client deadline
+// here (45 s) deliberately sits above the Rust bound (20 s), which sits above
+// the Go route bound (15 s), so a healthy slow request is never reported as a
+// host failure.
+//
+// In browser mock mode there is no cloud, so bootstrap reports the recoverable
+// unavailable state rather than pretending a Workspace exists.
+
+const cloudUnavailable = (): Promise<never> =>
+  Promise.reject({
+    code: 'cloud_unavailable',
+    message: "Couldn't load your workspace. Try again.",
+    retryable: true,
+    suggestedAction: { kind: 'retry', label: 'Try again' },
+  } satisfies ServiceError);
+
+export const organizationBootstrap = (): Promise<OrganizationBootstrap> =>
+  MOCK ? cloudUnavailable() : invokeFinite('organization_bootstrap');
+
+export const organizationCreate = (
+  name: string,
+  idempotencyKey: string,
+): Promise<CreateOrganizationResult> =>
+  MOCK ? cloudUnavailable() : invokeFinite('organization_create', { name, idempotency_key: idempotencyKey });
+
+export const organizationGet = (organizationId: string): Promise<{ organization: OrganizationSummary }> =>
+  MOCK ? cloudUnavailable() : invokeFinite('organization_get', { organization_id: organizationId });
+
+/**
+ * Rename a Workspace.
+ *
+ * A `reconciling` operation with no organization means the provider outcome is
+ * unknown. The caller must report that state rather than claiming the rename
+ * saved, and must never resubmit.
+ */
+export const organizationUpdate = (
+  organizationId: string,
+  name: string,
+  idempotencyKey: string,
+): Promise<{ organization?: OrganizationSummary; operation: OrganizationOperation }> =>
+  MOCK ? cloudUnavailable() : invokeFinite('organization_update', {
+    organization_id: organizationId, name, idempotency_key: idempotencyKey,
+  });
+
+export const organizationArchive = (organizationId: string): Promise<{ organization: OrganizationSummary }> =>
+  MOCK ? cloudUnavailable() : invokeFinite('organization_archive', { organization_id: organizationId });
+
+export const organizationMembersList = (
+  organizationId: string,
+  cursor?: string,
+  limit?: number,
+): Promise<OrganizationMembersPage> =>
+  MOCK ? cloudUnavailable() : invokeFinite('organization_members_list', {
+    organization_id: organizationId, cursor: cursor ?? null, limit: limit ?? null,
+  });
+
+export const organizationMemberUpdate = (
+  organizationId: string,
+  userId: string,
+  role: OrganizationRole,
+  idempotencyKey: string,
+): Promise<{ operation: OrganizationOperation }> =>
+  MOCK ? cloudUnavailable() : invokeFinite('organization_member_update', {
+    organization_id: organizationId, user_id: userId, role, idempotency_key: idempotencyKey,
+  });
+
+export const organizationMemberRemove = (
+  organizationId: string,
+  userId: string,
+  idempotencyKey: string,
+): Promise<{ operation: OrganizationOperation }> =>
+  MOCK ? cloudUnavailable() : invokeFinite('organization_member_remove', {
+    organization_id: organizationId, user_id: userId, idempotency_key: idempotencyKey,
+  });
+
+export const organizationInvitationsList = (
+  organizationId: string,
+  status?: OrganizationInvitation['status'],
+  cursor?: string,
+  limit?: number,
+): Promise<OrganizationInvitationsPage> =>
+  MOCK ? cloudUnavailable() : invokeFinite('organization_invitations_list', {
+    organization_id: organizationId, status: status ?? null, cursor: cursor ?? null, limit: limit ?? null,
+  });
+
+export const organizationInvite = (
+  organizationId: string,
+  emails: string[],
+  role: OrganizationRole,
+  idempotencyKey: string,
+): Promise<InviteResponse> =>
+  MOCK ? cloudUnavailable() : invokeFinite('organization_invite', {
+    organization_id: organizationId, emails, role, idempotency_key: idempotencyKey,
+  });
+
+export const organizationInvitationRevoke = (
+  organizationId: string,
+  invitationId: string,
+  idempotencyKey: string,
+): Promise<{ operation: OrganizationOperation }> =>
+  MOCK ? cloudUnavailable() : invokeFinite('organization_invitation_revoke', {
+    organization_id: organizationId, invitation_id: invitationId, idempotency_key: idempotencyKey,
+  });
+
+export const organizationMutationGet = (
+  operationId: string,
+): Promise<{ operation: OrganizationOperation; organization?: OrganizationSummary }> =>
+  MOCK ? cloudUnavailable() : invokeFinite('organization_mutation_get', { operation_id: operationId });

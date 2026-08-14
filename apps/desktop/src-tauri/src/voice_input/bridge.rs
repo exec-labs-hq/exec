@@ -735,10 +735,14 @@ fn persist_realtime_usage(
     let user_id = auth
         .current_user_id()
         .ok_or_else(|| "signed_out".to_string())?;
+    // Stamp the organization that is active right now. The outbox never
+    // rewrites it later, so a Workspace switch cannot re-attribute this event.
+    let organization_id = auth.active_organization_id();
     store.record_usage_event(crate::store::NewUsageEvent {
         id: &message.request_id,
         request_id: &message.request_id,
         user_id: &user_id,
+        organization_id: organization_id.as_deref(),
         thread_id: None,
         realtime_session_id: Some(&message.realtime_session_id),
         capability: "realtime",

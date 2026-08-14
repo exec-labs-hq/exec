@@ -12,8 +12,10 @@ import type {
   AdapterSessionReady,
   CreateSessionRequest,
   DetectRequest,
+  FlowControlledAdapterEventSink,
   HarnessAdapter,
   ResumeSessionRequest,
+  TurnDispatchContext,
 } from '../../adapter.js';
 import type {
   HarnessCommand,
@@ -29,9 +31,16 @@ import {
   type OpenCodeConnection,
   type OpenCodeProvider,
 } from '../../transport/opencode.js';
+import { TranscriptEmitter, type ArtifactContentClient } from '../../transcriptV2.js';
 import { OPENCODE_CAPABILITIES } from './capabilities.js';
 import { OPENCODE_ADAPTER_VERSION, OPENCODE_HARNESS_ID } from './protocol.js';
 import { detectOpenCode, openCodeConfigurationTargets, type OpenCodeDetection } from './settings.js';
+import {
+  createOpenCodeTranscriptState,
+  openCodeMessageId,
+  OpenCodeTranscriptMapper,
+  type OpenCodeTranscriptState,
+} from './transcript.js';
 
 interface OpenCodeSession extends AdapterSession {
   nativeSessionId: string | null;
@@ -41,10 +50,13 @@ interface OpenCodeSession extends AdapterSession {
   readonly models: Map<string, HarnessModel>;
   readonly assistantMessageIds: Set<string>;
   readonly assistantText: Map<string, string>;
+  readonly transcriptState: OpenCodeTranscriptState;
   readonly pendingEvents: Array<{ eventId: string; event: HarnessEvent }>;
   readonly eventAbort: AbortController;
   readyForEvents: boolean;
   activeTurnId: string | null;
+  activeExecTurnId: string | null;
+  readonly transcriptProtocol: 'v1' | 'v2';
   eventCounter: number;
   prompting: boolean;
   closed: boolean;
@@ -52,6 +64,8 @@ interface OpenCodeSession extends AdapterSession {
 
 export interface OpenCodeAdapterOptions {
   readonly emit: AdapterEventSink;
+  readonly emitV2?: FlowControlledAdapterEventSink;
+  readonly content?: ArtifactContentClient;
   readonly executablePath?: string;
   readonly detectFn?: (request: DetectRequest) => Promise<OpenCodeDetection>;
   readonly connectionFactory?: (
@@ -63,10 +77,16 @@ export interface OpenCodeAdapterOptions {
 export class OpenCodeAdapter implements HarnessAdapter {
   readonly harnessId = OPENCODE_HARNESS_ID;
   readonly adapterVersion = OPENCODE_ADAPTER_VERSION;
+  readonly supportedTranscriptProtocols = ['v1', 'v2'] as const;
 
   private readonly sessions = new Map<string, OpenCodeSession>();
+  private readonly transcript: OpenCodeTranscriptMapper;
+  private readonly delivery: TranscriptEmitter;
 
-  constructor(private readonly options: OpenCodeAdapterOptions) {}
+  constructor(private readonly options: OpenCodeAdapterOptions) {
+    this.transcript = new OpenCodeTranscriptMapper(options.emit, options.emitV2, options.content);
+    this.delivery = new TranscriptEmitter(options.emit, options.emitV2);
+  }
 
   async detect(request: DetectRequest): Promise<HarnessInventoryItem> {
     const detection = await (this.options.detectFn ?? detectOpenCode)({
@@ -98,6 +118,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
   private async open(request: CreateSessionRequest, resumeId: string | null): Promise<AdapterSessionReady> {
     const session: OpenCodeSession = {
       sessionId: request.sessionId,
+      bindingGeneration: request.bindingGeneration,
       nativeSessionId: resumeId,
       worktreePath: request.worktreePath,
       modelId: request.modelId ?? null,
@@ -106,10 +127,13 @@ export class OpenCodeAdapter implements HarnessAdapter {
       models: new Map(),
       assistantMessageIds: new Set(),
       assistantText: new Map(),
+      transcriptState: createOpenCodeTranscriptState(),
       pendingEvents: [],
       eventAbort: new AbortController(),
       readyForEvents: false,
       activeTurnId: null,
+      activeExecTurnId: null,
+      transcriptProtocol: request.transcriptProtocol ?? 'v1',
       eventCounter: 0,
       prompting: false,
       closed: false,
@@ -134,7 +158,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
       if (session.closed) throw new OpenCodeTransportError('OpenCode stopped while the conversation was starting.');
       this.sessions.set(session.sessionId, session);
       void connection.events(session.eventAbort.signal, (event) => this.onEvent(session, event)).catch((error: unknown) => {
-        if (!session.closed && !session.eventAbort.signal.aborted) this.onStreamFailure(session, error);
+        if (!session.closed && !session.eventAbort.signal.aborted) void this.onStreamFailure(session, error);
       });
       return {
         session,
@@ -156,52 +180,43 @@ export class OpenCodeAdapter implements HarnessAdapter {
     const bound = this.sessions.get(session.sessionId) ?? session as OpenCodeSession;
     if (bound.readyForEvents) return;
     bound.readyForEvents = true;
-    for (const pending of bound.pendingEvents.splice(0)) this.options.emit(bound.sessionId, {
-      eventId: `${bound.sessionId}:${pending.eventId}`, event: pending.event,
-    });
-  }
-
-  async send(session: AdapterSession, exactText: string): Promise<void> {
-    const bound = this.require(session);
-    if (bound.prompting) throw new AdapterError('invalid_request', 'OpenCode is still working on the current task.', true);
-    if (!bound.connection || !bound.nativeSessionId) throw new AdapterError('unknown_session', 'This OpenCode conversation is not ready yet.', true);
-    bound.prompting = true;
-    const turnId = this.nextEventId(bound, 'turn');
-    bound.activeTurnId = turnId;
-    this.emit(bound, `${turnId}:started`, { kind: 'turn', nativeTurnId: turnId, status: 'started' });
-    this.emit(bound, this.nextEventId(bound, 'phase-working'), { kind: 'phase_changed', phase: 'working' });
-    try {
-      await bound.connection.prompt(bound.nativeSessionId, {
-        parts: [{ type: 'text', text: exactText }],
-        ...(toOpenCodeModel(bound.modelId) ? { model: toOpenCodeModel(bound.modelId) } : {}),
-      });
-    } catch (error) {
-      this.failTurn(bound, error);
-      throw this.toAdapterError(error, 'OpenCode could not accept that task.');
+    for (const pending of bound.pendingEvents.splice(0)) {
+      this.emit(bound, pending.eventId, pending.event);
     }
   }
 
-  async invokeCommand(session: AdapterSession, command: HarnessCommand, argumentText?: string): Promise<void> {
+  async send(
+    session: AdapterSession,
+    exactText: string,
+    context?: TurnDispatchContext,
+  ): Promise<void> {
+    const bound = this.require(session);
+    await this.startTurn(bound, context, async (connection, nativeSessionId, execTurnId) => {
+      await connection.prompt(nativeSessionId, {
+        ...(execTurnId ? { messageID: openCodeMessageId(execTurnId) } : {}),
+        parts: [{ type: 'text', text: exactText }],
+        ...(toOpenCodeModel(bound.modelId) ? { model: toOpenCodeModel(bound.modelId) } : {}),
+      });
+    }, 'OpenCode could not accept that task.');
+  }
+
+  async invokeCommand(
+    session: AdapterSession,
+    command: HarnessCommand,
+    argumentText?: string,
+    context?: TurnDispatchContext,
+  ): Promise<void> {
     const bound = this.require(session);
     const native = bound.commands.get(command.id);
     if (!native) throw new AdapterError('unsupported_capability', 'That OpenCode command is no longer available.');
-    if (bound.prompting) throw new AdapterError('invalid_request', 'OpenCode is still working on the current task.', true);
-    if (!bound.connection || !bound.nativeSessionId) throw new AdapterError('unknown_session', 'This OpenCode conversation is not ready yet.', true);
-    bound.prompting = true;
-    const turnId = this.nextEventId(bound, 'turn');
-    bound.activeTurnId = turnId;
-    this.emit(bound, `${turnId}:started`, { kind: 'turn', nativeTurnId: turnId, status: 'started' });
-    this.emit(bound, this.nextEventId(bound, 'phase-working'), { kind: 'phase_changed', phase: 'working' });
-    try {
-      await bound.connection.command(bound.nativeSessionId, {
+    await this.startTurn(bound, context, async (connection, nativeSessionId, execTurnId) => {
+      await connection.command(nativeSessionId, {
+        ...(execTurnId ? { messageID: openCodeMessageId(execTurnId) } : {}),
         command: native.name,
         arguments: argumentText ?? '',
         ...(bound.modelId ? { model: bound.modelId } : {}),
       });
-    } catch (error) {
-      this.failTurn(bound, error);
-      throw this.toAdapterError(error, 'OpenCode could not run that command.');
-    }
+    }, 'OpenCode could not run that command.');
   }
 
   async respond(session: AdapterSession, nativeRequestId: string, response: Record<string, unknown>): Promise<void> {
@@ -220,6 +235,24 @@ export class OpenCodeAdapter implements HarnessAdapter {
     } catch (error) {
       throw this.toAdapterError(error, 'OpenCode could not stop the current task.');
     }
+  }
+
+  async reconcile(session: AdapterSession, execTurnId: string): Promise<void> {
+    const bound = this.require(session);
+    if (bound.transcriptProtocol !== 'v2') {
+      throw new AdapterError('unsupported_capability', 'This OpenCode conversation uses the legacy transcript.');
+    }
+    if (!bound.connection || !bound.nativeSessionId) {
+      throw new AdapterError('unknown_session', 'This OpenCode conversation is not ready yet.', true);
+    }
+    const messages = await bound.connection.listMessages(bound.nativeSessionId, 100);
+    await this.transcript.projectSnapshot(
+      bound,
+      bound.transcriptState,
+      messages,
+      execTurnId,
+      true,
+    );
   }
 
   async close(session: AdapterSession): Promise<void> {
@@ -247,7 +280,47 @@ export class OpenCodeAdapter implements HarnessAdapter {
     });
   }
 
-  private onEvent(session: OpenCodeSession, raw: unknown): void {
+  private async startTurn(
+    session: OpenCodeSession,
+    context: TurnDispatchContext | undefined,
+    dispatch: (
+      connection: OpenCodeConnection,
+      nativeSessionId: string,
+      execTurnId: string | null,
+    ) => Promise<void>,
+    failureMessage: string,
+  ): Promise<void> {
+    if (session.prompting) {
+      throw new AdapterError('invalid_request', 'OpenCode is still working on the current task.', true);
+    }
+    if (!session.connection || !session.nativeSessionId) {
+      throw new AdapterError('unknown_session', 'This OpenCode conversation is not ready yet.', true);
+    }
+    if (session.transcriptProtocol === 'v2' && !context?.execTurnId) {
+      throw new AdapterError('invalid_request', 'OpenCode needs a durable turn before it can start work.');
+    }
+    session.prompting = true;
+    session.activeExecTurnId = context?.execTurnId ?? null;
+    session.transcriptState.assistantMessageIds.clear();
+    session.transcriptState.reservedTextParts.clear();
+    session.transcriptState.toolStatuses.clear();
+    const turnId = this.nextEventId(session, 'turn');
+    session.activeTurnId = turnId;
+    try {
+      await this.emitDurable(session, `${turnId}:started`, {
+        kind: 'turn', nativeTurnId: turnId, status: 'started',
+      });
+      this.emit(session, this.nextEventId(session, 'phase-working'), {
+        kind: 'phase_changed', phase: 'working',
+      });
+      await dispatch(session.connection, session.nativeSessionId, session.activeExecTurnId);
+    } catch (error) {
+      await this.failTurn(session, error);
+      throw this.toAdapterError(error, failureMessage);
+    }
+  }
+
+  private async onEvent(session: OpenCodeSession, raw: unknown): Promise<void> {
     if (session.closed) return;
     const event = unwrapEvent(raw);
     if (!event) return;
@@ -256,16 +329,35 @@ export class OpenCodeAdapter implements HarnessAdapter {
     switch (event.type) {
       case 'message.updated': {
         const info = object(properties.info);
-        if (info?.role === 'assistant' && string(info.id)) session.assistantMessageIds.add(string(info.id)!);
+        if (!info) return;
+        if (session.transcriptProtocol === 'v2') {
+          this.transcript.observeMessage(session, session.transcriptState, info);
+        } else if (info.role === 'assistant' && string(info.id)) {
+          session.assistantMessageIds.add(string(info.id)!);
+        }
         return;
       }
-      case 'message.part.updated':
-        this.onPartUpdate(session, properties);
+      case 'message.part.updated': {
+        if (session.transcriptProtocol === 'v2') {
+          const part = object(properties.part);
+          if (part) {
+            await this.transcript.handlePart(
+              session,
+              session.transcriptState,
+              part,
+              properties.delta,
+              (prefix) => this.nextEventId(session, prefix),
+            );
+          }
+        } else {
+          this.onPartUpdate(session, properties);
+        }
         return;
+      }
       case 'permission.updated': {
         if (string(properties.sessionID) !== session.nativeSessionId || !string(properties.id)) return;
         const title = string(properties.title) ?? 'OpenCode needs approval';
-        this.emit(session, `approval:${string(properties.id)}`, {
+        await this.emitDurable(session, `approval:${string(properties.id)}`, {
           kind: 'approval_request', nativeRequestId: string(properties.id)!, title: limitText(title, 160), summary: limitText(title, 400),
           options: [
             { id: 'once', label: 'Allow once', allows: true },
@@ -280,14 +372,16 @@ export class OpenCodeAdapter implements HarnessAdapter {
         if (string(properties.sessionID) !== session.nativeSessionId) return;
         const status = object(properties.status);
         if (status?.type === 'busy') this.emit(session, this.nextEventId(session, 'phase-working'), { kind: 'phase_changed', phase: 'working' });
-        if (status?.type === 'idle') this.completeTurn(session);
+        if (status?.type === 'idle') await this.completeTurn(session);
         return;
       }
       case 'session.idle':
-        if (string(properties.sessionID) === session.nativeSessionId) this.completeTurn(session);
+        if (string(properties.sessionID) === session.nativeSessionId) await this.completeTurn(session);
         return;
       case 'session.error':
-        if (properties.sessionID === undefined || string(properties.sessionID) === session.nativeSessionId) this.failTurn(session, undefined);
+        if (properties.sessionID === undefined || string(properties.sessionID) === session.nativeSessionId) {
+          await this.failTurn(session, undefined);
+        }
         return;
       default:
         return;
@@ -311,38 +405,100 @@ export class OpenCodeAdapter implements HarnessAdapter {
     });
   }
 
-  private completeTurn(session: OpenCodeSession): void {
+  private async completeTurn(session: OpenCodeSession): Promise<void> {
     if (session.closed || !session.prompting) return;
-    session.prompting = false;
-    for (const [itemId, text] of session.assistantText) this.emit(session, `message:${itemId}:completed`, { kind: 'message_completed', itemId, text });
-    session.assistantText.clear();
     const turnId = session.activeTurnId ?? this.nextEventId(session, 'turn');
+    if (session.transcriptProtocol === 'v1') {
+      for (const [itemId, text] of session.assistantText) {
+        this.emit(session, `message:${itemId}:completed`, {
+          kind: 'message_completed', itemId, text,
+        });
+      }
+      session.assistantText.clear();
+      this.emit(session, `${turnId}:completed`, {
+        kind: 'turn', nativeTurnId: turnId, status: 'completed',
+      });
+      session.prompting = false;
+      session.activeTurnId = null;
+      session.activeExecTurnId = null;
+      this.emit(session, this.nextEventId(session, 'phase-idle'), {
+        kind: 'phase_changed', phase: 'idle',
+      });
+      return;
+    }
+    if (!session.connection || !session.nativeSessionId || !session.activeExecTurnId) {
+      throw new AdapterError('native_protocol_error', 'OpenCode lost the active conversation while finishing.', true);
+    }
+    const messages = await session.connection.listMessages(session.nativeSessionId, 100);
+    await this.transcript.projectSnapshot(
+      session,
+      session.transcriptState,
+      messages,
+      session.activeExecTurnId,
+      false,
+    );
+    await this.emitDurable(session, `${turnId}:completed`, {
+      kind: 'turn', nativeTurnId: turnId, status: 'completed',
+    });
+    session.prompting = false;
     session.activeTurnId = null;
-    this.emit(session, `${turnId}:completed`, { kind: 'turn', nativeTurnId: turnId, status: 'completed' });
+    session.activeExecTurnId = null;
     this.emit(session, this.nextEventId(session, 'phase-idle'), { kind: 'phase_changed', phase: 'idle' });
   }
 
-  private failTurn(session: OpenCodeSession, error: unknown): void {
+  private async failTurn(session: OpenCodeSession, error: unknown): Promise<void> {
     if (session.closed || !session.prompting) return;
-    session.prompting = false;
     const turnId = session.activeTurnId ?? this.nextEventId(session, 'turn');
-    session.activeTurnId = null;
-    this.emit(session, `${turnId}:failed`, { kind: 'turn', nativeTurnId: turnId, status: 'failed' });
-    this.emit(session, this.nextEventId(session, 'error'), {
+    if (session.transcriptProtocol === 'v1') {
+      this.emit(session, `${turnId}:failed`, {
+        kind: 'turn', nativeTurnId: turnId, status: 'failed',
+      });
+      this.emit(session, this.nextEventId(session, 'error'), {
+        kind: 'error',
+        failure: toFailure(this.toAdapterError(error, 'OpenCode could not complete that task.')),
+      });
+      session.prompting = false;
+      session.activeTurnId = null;
+      session.activeExecTurnId = null;
+      this.emit(session, this.nextEventId(session, 'phase-failed'), {
+        kind: 'phase_changed', phase: 'failed',
+      });
+      return;
+    }
+    await this.emitDurable(session, `${turnId}:failed`, {
+      kind: 'turn', nativeTurnId: turnId, status: 'failed',
+    });
+    await this.emitDurable(session, this.nextEventId(session, 'error'), {
       kind: 'error', failure: toFailure(this.toAdapterError(error, 'OpenCode could not complete that task.')),
     });
+    session.prompting = false;
+    session.activeTurnId = null;
+    session.activeExecTurnId = null;
     this.emit(session, this.nextEventId(session, 'phase-failed'), { kind: 'phase_changed', phase: 'failed' });
   }
 
-  private onStreamFailure(session: OpenCodeSession, error: unknown): void {
+  private async onStreamFailure(session: OpenCodeSession, error: unknown): Promise<void> {
     if (session.closed) return;
     const wasPrompting = session.prompting;
-    this.failTurn(session, error);
+    if (wasPrompting) {
+      try {
+        await this.failTurn(session, error);
+      } catch {
+        // The stream is already unusable. Closing below is the recovery path.
+      }
+    }
     if (!wasPrompting) {
-      this.emit(session, this.nextEventId(session, 'error'), {
-        kind: 'error', failure: toFailure(this.toAdapterError(error, 'OpenCode event streaming stopped unexpectedly. Send your task again to restart it.')),
-      });
-      this.emit(session, this.nextEventId(session, 'phase-failed'), { kind: 'phase_changed', phase: 'failed' });
+      try {
+        await this.emitDurable(session, this.nextEventId(session, 'error'), {
+          kind: 'error', failure: toFailure(this.toAdapterError(error, 'OpenCode event streaming stopped unexpectedly. Send your task again to restart it.')),
+        });
+        this.emit(session, this.nextEventId(session, 'phase-failed'), {
+          kind: 'phase_changed', phase: 'failed',
+        });
+      } catch {
+        // Delivery itself can be the failure. Session closure below is still
+        // mandatory so another task is never accepted without an event path.
+      }
     }
     // Without the event stream, accepting another prompt would leave the user
     // with a task that can never reach a terminal state. Fail closed instead.
@@ -381,7 +537,45 @@ export class OpenCodeAdapter implements HarnessAdapter {
       session.pendingEvents.push({ eventId, event });
       return;
     }
-    this.options.emit(session.sessionId, { eventId: `${session.sessionId}:${eventId}`, event });
+    const adapterEvent = {
+      eventId: `${session.sessionId}:${eventId}`,
+      bindingGeneration: session.bindingGeneration,
+      ...(session.activeExecTurnId ? { execTurnId: session.activeExecTurnId } : {}),
+      event,
+    };
+    if (event.kind === 'message_delta') {
+      this.delivery.transient(session, adapterEvent);
+      return;
+    }
+    if (
+      event.kind === 'phase_changed'
+      || event.kind === 'commands_changed'
+      || event.kind === 'models_changed'
+      || event.kind === 'usage'
+    ) {
+      this.delivery.coalesced(session, adapterEvent);
+      return;
+    }
+    void this.delivery.durable(session, adapterEvent).catch((error: unknown) => {
+      if (!session.closed) void this.onStreamFailure(session, error);
+    });
+  }
+
+  private emitDurable(
+    session: OpenCodeSession,
+    eventId: string,
+    event: HarnessEvent,
+  ): Promise<void> {
+    if (!session.readyForEvents) {
+      session.pendingEvents.push({ eventId, event });
+      return Promise.resolve();
+    }
+    return this.delivery.durable(session, {
+      eventId: `${session.sessionId}:${eventId}`,
+      bindingGeneration: session.bindingGeneration,
+      ...(session.activeExecTurnId ? { execTurnId: session.activeExecTurnId } : {}),
+      event,
+    });
   }
 
   private nextEventId(session: OpenCodeSession, prefix: string): string {

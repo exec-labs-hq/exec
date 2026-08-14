@@ -1,17 +1,20 @@
 /**
- * The IDE's right column: lazy worktree files, Git changes/review, and the
+ * The IDE's right column: lazy worktree files, Git changes, conversations, and the
  * Setup/Run/Terminal strip. Native data comes from scoped Rust filesystem and
  * Git commands; only the browser design harness uses fixtures.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
-import { CheckGlyph, ChevronDownGlyph, ChevronRightGlyph, EndGlyph, ExpandComposerGlyph, FileGlyph, FolderGlyph, NewGlyph, RepoGlyph, SearchRowGlyph } from '../shared/icons.js';
-import { getGitReviewStatus, getGitStatus, readDirectory } from '../shared/ipc.js';
+import { ChevronDownGlyph, ChevronRightGlyph, ConversationsGlyph, EndGlyph, ExpandComposerGlyph, FileGlyph, FolderGlyph, NewGlyph, RefreshGlyph, RepoGlyph, SearchRowGlyph } from '../shared/icons.js';
+import { getGitStatus, readDirectory, type ConversationListItem } from '../shared/ipc.js';
+import { ConversationsPane } from './ConversationsPane.js';
 import { errorMessage } from '../shared/operations.js';
 import { fileIconName, folderIconName, iconUrl, loadIconManifest, type IconManifest } from './material-icons.js';
 import type { ChangeEntry, FileNode, Repository, Thread } from './workspace-model.js';
 import type { UnsavedWorkspaceChange } from './workspace-tabs.js';
 import { TerminalPane, closeTerminalSession, createTerminalSessionId } from './editor/TerminalPane.js';
+import { createGitStatusRefreshController, type GitStatusRefreshController } from './git-status-refresh.js';
+import { visibleGitStatus } from './git-change-status.js';
 
 interface TerminalStripSession {
   id: string;
@@ -94,7 +97,7 @@ interface TreeNode extends FileNode {
   children?: TreeNode[];
 }
 
-type RightPanelTab = 'all' | 'search' | 'changes' | 'review';
+type RightPanelTab = 'all' | 'search' | 'changes' | 'conversations';
 
 interface FileSearchResult {
   path: string;
@@ -106,6 +109,7 @@ interface FileSearchResult {
 const SEARCH_DEBOUNCE_MS = 160;
 const SEARCH_ENTRY_LIMIT = 3_000;
 const SEARCH_RESULT_LIMIT = 500;
+const GIT_REFRESH_INTERVAL_MS = 3_000;
 
 function updateNode(nodes: TreeNode[], path: string, update: (node: TreeNode) => TreeNode): TreeNode[] {
   return nodes.map((node) =>
@@ -150,10 +154,17 @@ export interface RightPanelProps {
   /** Open one file in the center workspace; folders remain tree-only rows. */
   onOpenFile: (file: FileNode) => void;
   onOpenChange: (change: ChangeEntry) => void;
-  onOpenReview: (change: ChangeEntry) => void;
   onOpenUnsavedChange: (change: UnsavedWorkspaceChange) => void;
   /** Called with a new panel width (px) while the left-edge handle is dragged. */
   onResizeWidth: (width: number) => void;
+  /** The conversation shown in the center workspace, if any. */
+  activeConversationId?: string | null;
+  /** Bumped whenever durable conversation metadata may have changed. */
+  conversationsVersion: number;
+  /** Open or focus exactly one center tab for a saved conversation. */
+  onOpenConversation: (item: ConversationListItem) => void;
+  /** Create one blank draft chat. No conversation exists until the first task. */
+  onNewConversation: () => void;
   /** Terminal session ids currently docked in center workspace tabs. */
   expandedTerminalIds: ReadonlySet<string>;
   /** Open a terminal instance as an untitled center panel. */
@@ -169,9 +180,12 @@ export function RightPanel({
   activeFilePath,
   onOpenFile,
   onOpenChange,
-  onOpenReview,
   onOpenUnsavedChange,
   onResizeWidth,
+  activeConversationId,
+  conversationsVersion,
+  onOpenConversation,
+  onNewConversation,
   expandedTerminalIds,
   onExpandTerminal,
 }: RightPanelProps): React.JSX.Element {
@@ -190,7 +204,7 @@ export function RightPanel({
     all: false,
     search: false,
     changes: false,
-    review: false,
+    conversations: false,
   });
   const [collapsedChangeFolders, setCollapsedChangeFolders] = useState<Record<string, boolean>>({});
   const [tree, setTree] = useState<TreeNode[]>([]);
@@ -213,6 +227,7 @@ export function RightPanel({
   /** Terminal content height in px, drag-resizable while expanded. */
   const [bottomH, setBottomH] = useState(280);
   const asideRef = useRef<HTMLElement>(null);
+  const gitRefreshRef = useRef<GitStatusRefreshController | null>(null);
   const terminalThreadIdRef = useRef(thread?.id ?? null);
 
   // A terminal is owned by one thread worktree.
@@ -319,25 +334,55 @@ export function RightPanel({
   }, [rootPath]);
 
   useEffect(() => {
-    let active = true;
     setChanges([]);
     setChangesError(null);
-    if (!rootPath || (tab !== 'changes' && tab !== 'review')) {
+  }, [rootPath]);
+
+  useEffect(() => {
+    if (!rootPath || tab !== 'changes') {
+      gitRefreshRef.current = null;
       setChangesLoading(false);
-      return () => { active = false; };
+      return;
     }
-    setChangesLoading(true);
-    const request = tab === 'review' && repository
-      ? getGitReviewStatus(rootPath, repository.baseBranch)
-      : getGitStatus(rootPath);
-    void request
-      .then((result) => { if (active) setChanges(result); })
-      .catch((error: unknown) => {
-        if (active) setChangesError(errorMessage(error));
-      })
-      .finally(() => { if (active) setChangesLoading(false); });
-    return () => { active = false; };
-  }, [changesVersion, repository, rootPath, tab]);
+
+    const controller = createGitStatusRefreshController({
+      load: () => {
+        setChangesLoading(true);
+        setChangesError(null);
+        return getGitStatus(rootPath);
+      },
+      publish: (result) => {
+        setChanges(result);
+        setChangesLoading(false);
+      },
+      reject: (error) => {
+        setChangesError(errorMessage(error));
+        setChangesLoading(false);
+      },
+      schedule: (delayMs, work) => {
+        const timer = window.setTimeout(work, delayMs);
+        return () => window.clearTimeout(timer);
+      },
+      intervalMs: GIT_REFRESH_INTERVAL_MS,
+    });
+    gitRefreshRef.current = controller;
+
+    const onFocus = (): void => controller.refresh();
+    const onVisibilityChange = (): void => {
+      if (document.hidden) controller.pause();
+      else controller.resume();
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    if (!document.hidden) controller.start();
+
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      controller.dispose();
+      if (gitRefreshRef.current === controller) gitRefreshRef.current = null;
+    };
+  }, [changesVersion, rootPath, tab]);
 
   useEffect(() => {
     let active = true;
@@ -509,21 +554,10 @@ export function RightPanel({
     });
 
   type VisibleChange =
-    | { source: 'unsaved'; path: string; title: string; status: 'U'; additions: number; deletions: number; change: UnsavedWorkspaceChange }
-    | { source: 'git'; path: string; title: string; status: ChangeEntry['status']; additions: number; deletions: number; change: ChangeEntry };
+    | { source: 'unsaved'; path: string; title: string; status: ChangeEntry['status']; change: UnsavedWorkspaceChange }
+    | { source: 'git'; path: string; title: string; status: ChangeEntry['status']; change: ChangeEntry };
 
   const visibleChanges: VisibleChange[] = (() => {
-    if (tab === 'review') {
-      return changes.map((change) => ({
-        source: 'git' as const,
-        path: change.path,
-        title: change.path.split('/').at(-1) ?? change.path,
-        status: change.status,
-        additions: change.additions,
-        deletions: change.deletions,
-        change,
-      }));
-    }
     if (tab !== 'changes') return [];
     const unsavedPaths = new Set(unsavedChanges.map((change) => change.path));
     return [
@@ -531,9 +565,7 @@ export function RightPanel({
         source: 'unsaved' as const,
         path: change.path,
         title: change.path.split('/').at(-1) ?? change.title,
-        status: 'U' as const,
-        additions: change.additions,
-        deletions: change.deletions,
+        status: changes.find((saved) => saved.path === change.path)?.status ?? 'M',
         change,
       })),
       ...changes
@@ -543,8 +575,6 @@ export function RightPanel({
           path: change.path,
           title: change.path.split('/').at(-1) ?? change.path,
           status: change.status,
-          additions: change.additions,
-          deletions: change.deletions,
           change,
         })),
     ];
@@ -562,14 +592,14 @@ export function RightPanel({
       onOpenUnsavedChange(change.change);
       return;
     }
-    tab === 'review' ? onOpenReview(change.change) : onOpenChange(change.change);
+    onOpenChange(change.change);
   };
 
   const tabIcon = (id: RightPanelTab) => {
     if (id === 'all') return FolderGlyph;
     if (id === 'search') return SearchRowGlyph;
     if (id === 'changes') return RepoGlyph;
-    return CheckGlyph;
+    return ConversationsGlyph;
   };
 
   const TabBtn = ({ id, label }: { id: RightPanelTab; label: string }): React.JSX.Element => (
@@ -715,43 +745,67 @@ export function RightPanel({
         onPointerDown={startWidthDrag}
         className="absolute -left-[3px] top-0 z-20 h-full w-1.5 cursor-col-resize after:absolute after:content-[''] after:inset-y-0 after:left-1/2 after:w-[3px] after:-translate-x-1/2 after:bg-transparent after:transition-colors hover:after:bg-text-primary/30"
       />
-      {/* Files header */}
+      {/* Panel destinations */}
       <header className="flex items-center gap-1.5 px-3 py-2">
         <TabBtn id="all" label="All files" />
         <TabBtn id="search" label="Search files" />
         <TabBtn id="changes" label="Changes" />
-        <TabBtn id="review" label="Review" />
+        <TabBtn id="conversations" label="Conversations" />
       </header>
 
-      {/* Lazy file tree: only the root is fetched on thread selection; each
-          folder reads one additional level when expanded. */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+      {/* Saved conversations own their own scroller so a long history can be
+          windowed without measuring a shared container. */}
+      {tab === 'conversations' ? (
+        <ConversationsPane
+          threadId={thread?.id ?? null}
+          activeConversationId={activeConversationId ?? null}
+          refreshToken={conversationsVersion}
+          onOpenConversation={onOpenConversation}
+          onNewConversation={onNewConversation}
+        />
+      ) : (
+        /* Lazy file tree: only the root is fetched on thread selection; each
+           folder reads one additional level when expanded. */
+        <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
         {tab === 'search' ? (
           renderSearchPane()
-        ) : tab === 'changes' || tab === 'review' ? (
+        ) : tab === 'changes' ? (
           changesLoading && visibleChanges.length === 0 ? (
             <p className="px-2 py-2 text-[13px] text-muted-foreground" role="status">Loading changes…</p>
           ) : changesError && visibleChanges.length === 0 ? (
             <p className="px-2 py-2 text-[13px] text-danger" role="alert">{changesError}</p>
           ) : visibleChanges.length === 0 ? (
             <div className="grid min-h-40 place-items-center text-center text-[13px] text-muted-foreground">
-              <span>{tab === 'review' ? 'No thread changes against the base branch.' : 'No changes in this worktree.'}</span>
+              <span>No changes in this worktree.</span>
             </div>
           ) : (
             <div className="flex flex-col">
-              <button
-                type="button"
-                title={rootPath ?? rootLabel}
-                onClick={toggleSection}
-                className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[13px] font-medium text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
-                aria-expanded={!sectionCollapsed}
-              >
-                <span className="flex w-3 shrink-0 justify-center">
-                  <Icon icon={sectionCollapsed ? ChevronRightGlyph : ChevronDownGlyph} size="xsm" color="inherit" />
-                </span>
-                <Icon icon={FolderGlyph} size="xsm" color="inherit" />
-                <span className="truncate">{rootLabel}</span>
-              </button>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  title={rootPath ?? rootLabel}
+                  onClick={toggleSection}
+                  className="flex min-w-0 flex-1 items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[13px] font-medium text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
+                  aria-expanded={!sectionCollapsed}
+                >
+                  <span className="flex w-3 shrink-0 justify-center">
+                    <Icon icon={sectionCollapsed ? ChevronRightGlyph : ChevronDownGlyph} size="xsm" color="inherit" />
+                  </span>
+                  <Icon icon={FolderGlyph} size="xsm" color="inherit" />
+                  <span className="truncate">{rootLabel}</span>
+                </button>
+                <button
+                  type="button"
+                  aria-label="Refresh working tree"
+                  title="Refresh working tree"
+                  onClick={() => gitRefreshRef.current?.refresh()}
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground"
+                >
+                  <span className={changesLoading ? 'animate-spin' : undefined}>
+                    <Icon icon={RefreshGlyph} size="xsm" color="inherit" />
+                  </span>
+                </button>
+              </div>
               {!sectionCollapsed && Object.entries(changeGroups).map(([folder, entries]) => {
                 const folderCollapsed = collapsedChangeFolders[folder] ?? false;
                 return (
@@ -773,6 +827,7 @@ export function RightPanel({
                       </button>
                     )}
                     {!folderCollapsed && entries.map((change) => {
+                      const visibleStatus = visibleGitStatus(change.status);
                       return (
                         <button
                           type="button"
@@ -782,15 +837,7 @@ export function RightPanel({
                           style={{ paddingLeft: folder === '.' ? 31 : 51 }}
                         >
                           <span className="min-w-0 flex-1 truncate">{change.title}</span>
-                          <span className="text-muted-foreground">{change.status}</span>
-                          <span className="text-success">+{change.additions}</span>
-                          <span className="text-danger">-{change.deletions}</span>
-                          <span
-                            aria-hidden="true"
-                            className="flex h-4 w-4 shrink-0 items-center justify-center rounded-[3px] border border-primary text-[9px] text-primary opacity-90 group-hover/change:bg-muted"
-                          >
-                            •
-                          </span>
+                          <span className={`shrink-0 font-medium ${visibleStatus.className}`}>{visibleStatus.label}</span>
                         </button>
                       );
                     })}
@@ -827,7 +874,8 @@ export function RightPanel({
             )}
           </div>
         )}
-      </div>
+        </div>
+      )}
 
       {/* Bottom terminal strip — collapsible via the chevron; the content
           height is drag-resizable while expanded, with multiple instances. */}

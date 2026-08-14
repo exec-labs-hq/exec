@@ -35,11 +35,14 @@ import type {
   CreateSessionRequest,
   DetectRequest,
   HarnessAdapter,
+  FlowControlledAdapterEventSink,
   ResumeSessionRequest,
+  TurnDispatchContext,
 } from '../../adapter.js';
 import type {
   HarnessCommand,
   HarnessConfigurationTarget,
+  HarnessEvent,
   HarnessInventoryItem,
   HarnessModel,
 } from '../../protocol.js';
@@ -70,6 +73,16 @@ import {
 } from './protocol.js';
 import { CODEX_CAPABILITIES, mapItemStatus, mapItemToActivity, mapTurnStatus } from './capabilities.js';
 import { codexConfigurationTargets, detectCodex, type CodexDetection } from './settings.js';
+import {
+  inlinePreparedBlocks,
+  itemUpsert,
+  persistPreparedArtifacts,
+  prepareJsonBlock,
+  prepareTextBlock,
+  type ArtifactContentClient,
+  type PreparedContentBlock,
+  TranscriptEmitter,
+} from '../../transcriptV2.js';
 
 export const CODEX_HARNESS_ID = 'codex';
 export const CODEX_ADAPTER_VERSION = 'codex-app-server/1.0.0';
@@ -77,6 +90,8 @@ export const CODEX_ADAPTER_VERSION = 'codex-app-server/1.0.0';
 /** Injected so every unit test runs without a Codex binary or a process. */
 export interface CodexAdapterOptions {
   readonly emit: AdapterEventSink;
+  readonly emitV2?: FlowControlledAdapterEventSink;
+  readonly content?: ArtifactContentClient;
   /** Executable to run. Defaults to `codex` on `PATH`. */
   readonly executablePath?: string;
   readonly spawnFn?: SpawnFn;
@@ -93,14 +108,17 @@ interface CodexSession extends AdapterSession {
   readonly channel: JsonRpcChannel;
   /** The turn Codex most recently told us it started. Needed by `turn/interrupt`. */
   activeTurnId: string | null;
+  activeExecTurnId: string | null;
   /** Approval requests awaiting the user, keyed by the id Exec showed them. */
   readonly pendingApprovals: Map<string, { requestId: unknown; method: string }>;
   closed: boolean;
+  readonly transcriptProtocol: 'v1' | 'v2';
 }
 
 export class CodexAdapter implements HarnessAdapter {
   readonly harnessId = CODEX_HARNESS_ID;
   readonly adapterVersion = CODEX_ADAPTER_VERSION;
+  readonly supportedTranscriptProtocols = ['v1', 'v2'] as const;
 
   private readonly sessions = new Map<string, CodexSession>();
   /**
@@ -114,7 +132,11 @@ export class CodexAdapter implements HarnessAdapter {
 
   // Event timestamps are the host's job, not the adapter's: one clock for the
   // whole stream keeps ordering comparable across packs.
-  constructor(private readonly options: CodexAdapterOptions) {}
+  private readonly transcript: TranscriptEmitter;
+
+  constructor(private readonly options: CodexAdapterOptions) {
+    this.transcript = new TranscriptEmitter(options.emit, options.emitV2);
+  }
 
   async detect(request: DetectRequest): Promise<HarnessInventoryItem> {
     const detect = this.options.detectFn ?? detectCodex;
@@ -191,14 +213,17 @@ export class CodexAdapter implements HarnessAdapter {
     const channel = this.openChannel(request);
     const session: CodexSession = {
       sessionId: request.sessionId,
+      bindingGeneration: request.bindingGeneration,
       nativeSessionId: resumeThreadId,
       worktreePath: request.worktreePath,
       modelId: request.modelId ?? null,
       client: undefined as unknown as JsonRpcClient,
       channel,
       activeTurnId: null,
+      activeExecTurnId: null,
       pendingApprovals: new Map(),
       closed: false,
+      transcriptProtocol: request.transcriptProtocol ?? 'v1',
     };
     const client = new JsonRpcClient({
       channel,
@@ -313,8 +338,13 @@ export class CodexAdapter implements HarnessAdapter {
   }
 
   /** Send the user's exact text as one Codex turn. */
-  async send(session: AdapterSession, exactText: string): Promise<void> {
+  async send(
+    session: AdapterSession,
+    exactText: string,
+    context?: TurnDispatchContext,
+  ): Promise<void> {
     const bound = this.require(session);
+    bound.activeExecTurnId = context?.execTurnId ?? null;
     try {
       const result = (await bound.client.request(CODEX_METHOD.turnStart, {
         threadId: this.requireThreadId(bound),
@@ -324,6 +354,7 @@ export class CodexAdapter implements HarnessAdapter {
       const turnId = result.turn?.id;
       if (typeof turnId === 'string') bound.activeTurnId = turnId;
     } catch (error) {
+      bound.activeExecTurnId = null;
       throw this.toAdapterError(error, 'Codex could not start that task.');
     }
   }
@@ -400,6 +431,7 @@ export class CodexAdapter implements HarnessAdapter {
       if (error instanceof JsonRpcError) {
         this.log(`interrupt was refused (${error.message}); treating the turn as stopped`);
         bound.activeTurnId = null;
+        bound.activeExecTurnId = null;
         return;
       }
       throw this.toAdapterError(error, 'Codex could not stop the current task.');
@@ -438,19 +470,20 @@ export class CodexAdapter implements HarnessAdapter {
 
   // --- inbound ---------------------------------------------------------------
 
-  private onNotification(session: CodexSession, method: string, params: JsonObject): void {
+  private async onNotification(session: CodexSession, method: string, params: JsonObject): Promise<void> {
     switch (method) {
       case CODEX_EVENT.turnStarted: {
         const notification = params as unknown as CodexTurnNotification;
         const turnId = notification.turn?.id;
         if (typeof turnId === 'string') {
           session.activeTurnId = turnId;
-          this.emit(session, `turn:${turnId}:started`, {
+          const committed = this.emitDurable(session, `turn:${turnId}:started`, {
             kind: 'turn',
             nativeTurnId: turnId,
             status: 'started',
           });
-          this.emit(session, `phase:${turnId}:working`, { kind: 'phase_changed', phase: 'working' });
+          this.emitCoalesced(session, `phase:${turnId}:working`, { kind: 'phase_changed', phase: 'working' });
+          await committed;
         }
         return;
       }
@@ -459,28 +492,30 @@ export class CodexAdapter implements HarnessAdapter {
         const notification = params as unknown as CodexTurnNotification;
         const turnId = notification.turn?.id ?? session.activeTurnId;
         const status = mapTurnStatus(notification.turn?.status);
+        let committed: Promise<void> | undefined;
         if (typeof turnId === 'string') {
-          this.emit(session, `turn:${turnId}:${status}`, {
+          committed = this.emitDurable(session, `turn:${turnId}:${status}`, {
             kind: 'turn',
             nativeTurnId: turnId,
             status,
           });
         }
         session.activeTurnId = null;
-        this.emit(session, `phase:${turnId ?? 'unknown'}:idle`, {
+        session.activeExecTurnId = null;
+        this.emitCoalesced(session, `phase:${turnId ?? 'unknown'}:idle`, {
           kind: 'phase_changed',
           phase: 'idle',
         });
+        await committed;
         return;
       }
 
       case CODEX_EVENT.agentMessageDelta: {
         const delta = params as unknown as CodexAgentMessageDelta;
         if (typeof delta.itemId !== 'string' || typeof delta.delta !== 'string') return;
-        // Deltas have no vendor event id, so the id is derived from the item plus
-        // a monotonic counter: stable for replay, unique per delta.
+        // Deltas are transient and need uniqueness only for this live binding.
         this.eventCounter += 1;
-        this.emit(session, `delta:${delta.itemId}:${this.eventCounter}`, {
+        this.emitTransient(session, `delta:${delta.itemId}:${this.eventCounter}`, {
           kind: 'message_delta',
           itemId: delta.itemId,
           text: delta.delta,
@@ -498,31 +533,71 @@ export class CodexAdapter implements HarnessAdapter {
         // A completed agent message is the authoritative text, superseding deltas.
         if (item.type === 'agentMessage') {
           if (completed && typeof item.text === 'string') {
-            this.emit(session, `item:${item.id}:completed`, {
-              kind: 'message_completed',
-              itemId: item.id,
-              text: item.text,
-            });
+            if (session.transcriptProtocol === 'v2') {
+              const canonicalKey = codexCanonicalKey(notification.turnId, item.id);
+              const prepared = [prepareTextBlock('text', 'assistant.text', item.text, 1)];
+              await this.emitDurable(session, `upsert:${canonicalKey}:1`, itemUpsert({
+                canonicalKey,
+                nativeItemId: item.id,
+                revision: 1,
+                semanticType: 'assistant.message',
+                normalizedStatus: 'succeeded',
+                ...(item.status ? { nativeStatus: item.status } : {}),
+                blocks: inlinePreparedBlocks(canonicalKey, prepared),
+              }));
+              await persistPreparedArtifacts(
+                this.options.content,
+                session,
+                session.activeExecTurnId,
+                canonicalKey,
+                prepared,
+              );
+            } else {
+              await this.emitDurable(session, `item:${item.id}:completed`, {
+                kind: 'message_completed', itemId: item.id, text: item.text,
+              });
+            }
           }
           return;
         }
 
         const activity = mapItemToActivity(item);
         if (activity === null) return;
-        this.emit(session, `item:${item.id}:${completed ? 'completed' : 'started'}`, {
-          kind: 'activity',
-          itemId: item.id,
-          label: activity.label,
-          status: mapItemStatus(item.status, completed),
-          ...(activity.detail ? { detail: activity.detail } : {}),
-        });
+        if (session.transcriptProtocol === 'v2') {
+          const revision = completed ? 1 : 0;
+          const canonicalKey = codexCanonicalKey(notification.turnId, item.id);
+          const prepared = codexItemBlocks(item, revision, completed);
+          await this.emitDurable(session, `upsert:${canonicalKey}:${revision}`, itemUpsert({
+            canonicalKey,
+            nativeItemId: item.id,
+            revision,
+            semanticType: codexSemanticType(item.type),
+            title: activity.label,
+            normalizedStatus: normalizeActivityStatus(mapItemStatus(item.status, completed)),
+            ...(item.status ? { nativeStatus: item.status } : {}),
+            blocks: inlinePreparedBlocks(canonicalKey, prepared),
+          }));
+          await persistPreparedArtifacts(
+            this.options.content,
+            session,
+            session.activeExecTurnId,
+            canonicalKey,
+            prepared,
+          );
+        } else {
+          await this.emitDurable(session, `item:${item.id}:${completed ? 'completed' : 'started'}`, {
+            kind: 'activity', itemId: item.id, label: activity.label,
+            status: mapItemStatus(item.status, completed),
+            ...(activity.detail ? { detail: activity.detail } : {}),
+          });
+        }
         return;
       }
 
       case CODEX_EVENT.error: {
         const message = typeof params.message === 'string' ? params.message : null;
         this.eventCounter += 1;
-        this.emit(session, `error:${this.eventCounter}`, {
+        await this.emitDurable(session, `error:${this.eventCounter}`, {
           kind: 'error',
           failure: {
             code: 'native_protocol_error',
@@ -590,6 +665,7 @@ export class CodexAdapter implements HarnessAdapter {
   private onClose(session: CodexSession, reason: string): void {
     session.pendingApprovals.clear();
     session.activeTurnId = null;
+    session.activeExecTurnId = null;
     if (session.closed) return;
     session.closed = true;
     this.sessions.delete(session.sessionId);
@@ -612,7 +688,37 @@ export class CodexAdapter implements HarnessAdapter {
   // --- helpers ---------------------------------------------------------------
 
   private emit(session: CodexSession, eventId: string, event: Parameters<AdapterEventSink>[1]['event']): void {
-    this.options.emit(session.sessionId, { eventId: `${session.sessionId}:${eventId}`, event });
+    const adapterEvent = this.adapterEvent(session, eventId, event);
+    if (session.transcriptProtocol !== 'v2') {
+      this.options.emit(session.sessionId, adapterEvent);
+      return;
+    }
+    if (event.kind === 'message_delta') this.transcript.transient(session, adapterEvent);
+    else if (['phase_changed', 'commands_changed', 'models_changed', 'usage'].includes(event.kind)) {
+      this.transcript.coalesced(session, adapterEvent);
+    } else {
+      void this.transcript.durable(session, adapterEvent).catch(() => undefined);
+    }
+  }
+
+  private adapterEvent(session: CodexSession, eventId: string, event: HarnessEvent) {
+    return {
+      eventId: `${session.sessionId}:${eventId}`,
+      bindingGeneration: session.bindingGeneration,
+      event,
+    };
+  }
+
+  private emitTransient(session: CodexSession, eventId: string, event: HarnessEvent): void {
+    this.transcript.transient(session, this.adapterEvent(session, eventId, event));
+  }
+
+  private emitCoalesced(session: CodexSession, eventId: string, event: HarnessEvent): void {
+    this.transcript.coalesced(session, this.adapterEvent(session, eventId, event));
+  }
+
+  private emitDurable(session: CodexSession, eventId: string, event: HarnessEvent): Promise<void> {
+    return this.transcript.durable(session, this.adapterEvent(session, eventId, event));
   }
 
   private require(session: AdapterSession): CodexSession {
@@ -677,4 +783,70 @@ function readCommand(params: JsonObject): string | undefined {
 
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+function codexCanonicalKey(turnId: string, itemId: string): string {
+  return `turn/${turnId}/item/${itemId}`;
+}
+
+function normalizeActivityStatus(
+  status: 'started' | 'succeeded' | 'failed' | 'cancelled',
+): 'working' | 'succeeded' | 'failed' | 'cancelled' {
+  return status === 'started' ? 'working' : status;
+}
+
+function codexSemanticType(type: string): string {
+  switch (type) {
+    case 'commandExecution': return 'tool.command';
+    case 'fileChange': return 'file.change';
+    case 'mcpToolCall': return 'tool.mcp';
+    case 'dynamicToolCall': return 'tool.dynamic';
+    case 'webSearch': return 'web.search';
+    case 'imageView': return 'image.view';
+    case 'plan': return 'plan.update';
+    default: return `codex.${type}`;
+  }
+}
+
+function codexItemBlocks(
+  item: import('./protocol.js').CodexThreadItem,
+  revision: number,
+  completed: boolean,
+): PreparedContentBlock[] {
+  const blocks: PreparedContentBlock[] = [];
+  if (item.command !== undefined) {
+    blocks.push(prepareJsonBlock('input', 'tool.input.command', item.command, revision, 0, 'Input'));
+  }
+  if (item.changes !== undefined) {
+    blocks.push(prepareJsonBlock('changes', 'file.changes', item.changes, revision, 1, 'Changes'));
+  }
+  if (item.tool !== undefined || item.server !== undefined) {
+    blocks.push(prepareJsonBlock(
+      'tool',
+      'tool.identity',
+      { tool: item.tool ?? null, server: item.server ?? null },
+      revision,
+      2,
+      'Tool',
+    ));
+  }
+  if (item.query !== undefined) {
+    blocks.push(prepareTextBlock('query', 'web.search.query', item.query, revision, 3, 'Query'));
+  }
+  if (completed && item.aggregatedOutput !== undefined) {
+    blocks.push(prepareTextBlock('output', 'tool.output', item.aggregatedOutput, revision, 4, 'Output', 'tool_output'));
+  }
+  // Codex reports `exitCode: null` on item/started. Persisting that provisional
+  // value creates a block the completed update then has to move behind output,
+  // violating the ledger's immutable block identity and quarantining the turn.
+  if (completed && item.exitCode !== undefined) {
+    blocks.push(prepareJsonBlock('exit', 'tool.exit', { exitCode: item.exitCode }, revision, 5, 'Exit'));
+  }
+  if (item.path !== undefined) {
+    blocks.push(prepareJsonBlock('path', 'image.path', { path: item.path }, revision, 6, 'Image'));
+  }
+  if (item.type === 'plan' && item.text !== undefined) {
+    blocks.push(prepareTextBlock('plan', 'plan.text', item.text, revision, 7, 'Plan'));
+  }
+  return blocks;
 }

@@ -115,15 +115,28 @@
   --duration-segment: 260ms;
   --duration-dock: 320ms;
 
-  --type-display-size: 22px;
-  --type-display-line-height: 1.2;
-  --type-transcript-size: 14px;
-  --type-transcript-line-height: 1.5;
-  --type-caption-size: 14px;
+  /*
+   * The transcript sits beside a 12.5px sidebar, so a 14px caption made every
+   * secondary line compete with body text and the surface read as oversized.
+   * Caption now sits below body, which is what restores hierarchy.
+   */
+  --type-display-size: 18px;
+  --type-display-line-height: 1.25;
+  --type-transcript-size: 13px;
+  --type-transcript-line-height: 1.55;
+  --type-caption-size: 12.5px;
   --type-caption-line-height: 1.45;
   --type-hint-size: 11.5px;
-  --type-hint-line-height: 1.35;
-  --type-button-size: 13px;
+  --type-hint-line-height: 1.4;
+  /*
+   * Monospace reads larger than the sans it sits beside at the same pixel size,
+   * because of its wider advance and taller x-height. Transcript payloads set in
+   * `--type-hint-size` looked a size up from the label above them, so mono gets
+   * its own slightly smaller value and a tighter leading for dense output.
+   */
+  --type-mono-size: 10.5px;
+  --type-mono-line-height: 1.5;
+  --type-button-size: 12px;
   --type-button-line-height: 1.2;
   --type-hint-tracking: 0.6px;
 
@@ -258,6 +271,8 @@
   --text-caption--line-height: var(--type-caption-line-height);
   --text-hint: var(--type-hint-size);
   --text-hint--line-height: var(--type-hint-line-height);
+  --text-mono: var(--type-mono-size);
+  --text-mono--line-height: var(--type-mono-line-height);
   --text-button: var(--type-button-size);
   --text-button--line-height: var(--type-button-line-height);
 }
@@ -350,6 +365,13 @@
   text-transform: uppercase;
   letter-spacing: var(--type-hint-tracking);
   opacity: 0.6;
+}
+
+/** Dense transcript payloads: tool arguments, command output, diffs. */
+@utility type-mono {
+  font-family: var(--font-mono-family);
+  font-size: var(--type-mono-size);
+  line-height: var(--type-mono-line-height);
 }
 
 @utility type-button {

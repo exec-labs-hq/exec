@@ -15,4 +15,6 @@ export const GROK_BUILD_CAPABILITIES: HarnessCapabilities = {
   interrupt: true,
   questions: false,
   pluginsOrExtensions: true,
+  terminalAssistantContract: 'required',
+  nativeReconciliation: 'none',
 };

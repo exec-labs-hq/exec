@@ -222,6 +222,30 @@ make migrate-status     # Show applied/pending migrations
 The Go API binary names are `exec-api` and `exec-migrate` (inside the container).
 Container names are `exec-api`, `exec-api-postgres`.
 
+Postgres integration tests are skipped unless `EXEC_TEST_DATABASE_URL` is set:
+
+```sh
+cd services/api && EXEC_TEST_DATABASE_URL="$DATABASE_URL" go test ./...
+```
+
+Migrations are forward-only.
+Never edit an applied migration; add a new ordered file and follow expand, write-new, backfill, read-new, contract ordering.
+The same rule applies to the desktop SQLite migrations, whose fingerprints are pinned by `frozen_migrations_are_never_edited_in_place`.
+
+## Clerk Dashboard Setup (Organizations)
+
+Cloud Workspaces require Clerk Organizations to be enabled on the configured instance:
+
+- Enable Organizations, and keep the roles exactly `org:admin` and `org:member`.
+- Allow user-created organizations; Exec enforces its own reviewed per-user limit.
+- Keep organization deletion disabled for product users. Exec archives instead.
+- Enable invitation email delivery. Invitations are accepted through Clerk's Account Portal while Exec has no hosted web application; the person then reopens Exec.
+- Subscribe the existing signed webhook endpoint to the `organization`, `organizationMembership`, and `organizationInvitation` event families in addition to `user`.
+- Do not enable verified-domain automatic joining. Domain ownership verification is a separately approved phase.
+
+Direct Dashboard organization edits are break-glass operator actions only.
+Normal product operations go through the Go API so role enforcement and audit behaviour stay centralized.
+
 ## Reliability Scripts
 
 ```sh

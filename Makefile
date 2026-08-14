@@ -26,6 +26,7 @@ export LIBRARY_PATH := $(if $(MACOS_CLANG_RUNTIME),$(MACOS_CLANG_RUNTIME)$(if $(
 .PHONY: help install dev run api migrate migrate-status env-check design ui voice-input-smoke \
         harness-check harness-map \
         sqlite-db sqlite-db-path sqlite-db-snapshot sqlite-db-check \
+        transcript-scale transcript-soak \
         infra infra-check stop \
         engine engine-prereqs engine-test memory-engine memory-engine-test \
         typecheck lint test build build-core build-desktop protocol protocol-check \
@@ -45,6 +46,8 @@ help:
 	@echo "  make sqlite-db-path Print the local desktop SQLite DB path."
 	@echo "  make sqlite-db      Open the local desktop SQLite DB read-only."
 	@echo "  make sqlite-db-snapshot  Copy SQLite DB to /tmp/exec-snapshot.db for DBeaver."
+	@echo "  make transcript-scale    Measure payload-safe transcript page-read targets."
+	@echo "  make transcript-soak     Observe bounded transcript resources over time."
 	@echo "  make design        Browser design studio: pill + console, no Rust host."
 	@echo "  make ui            Browser overlay-only harness."
 	@echo "  make voice-input-smoke  Verify the narrow Voice Input Host handshake."
@@ -141,6 +144,24 @@ sqlite-db-snapshot: sqlite-db-check
 	@sqlite3 "$(SQLITE_DB)" ".backup '$(SQLITE_SNAPSHOT)'"
 	@echo "SQLite snapshot written to: $(SQLITE_SNAPSHOT)"
 	@echo "Use this file in DBeaver for read-only inspection."
+
+TRANSCRIPT_SCALE_ITERATIONS ?= 100
+TRANSCRIPT_SOAK_DURATION_SECONDS ?= 10800
+TRANSCRIPT_SOAK_INTERVAL_SECONDS ?= 30
+TRANSCRIPT_SOAK_OUTPUT ?= /tmp/exec-transcript-soak.ndjson
+
+transcript-scale: sqlite-db-check
+	@node scripts/transcript-scale.mjs \
+		--database "$(SQLITE_DB)" \
+		--iterations "$(TRANSCRIPT_SCALE_ITERATIONS)"
+
+transcript-soak: sqlite-db-check
+	@node scripts/transcript-soak.mjs \
+		--database "$(SQLITE_DB)" \
+		--duration-seconds "$(TRANSCRIPT_SOAK_DURATION_SECONDS)" \
+		--interval-seconds "$(TRANSCRIPT_SOAK_INTERVAL_SECONDS)" \
+		--output "$(TRANSCRIPT_SOAK_OUTPUT)" \
+		$(if $(EXEC_PID),--pid "$(EXEC_PID)",)
 
 api: migrate
 	@set -a; . "$(COMPOSE_ENV_FILE)"; set +a; cd "$(API)" && exec go run ./cmd/api

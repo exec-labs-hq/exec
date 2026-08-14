@@ -22,7 +22,7 @@ import {
 class FakeChannel implements JsonRpcChannel {
   readonly written: string[] = [];
   readonly logs: string[] = [];
-  private lineHandler: ((line: string) => void) | null = null;
+  private lineHandler: ((line: string) => void | Promise<void>) | null = null;
   private exitHandler: ((reason: string) => void) | null = null;
   failWrites = false;
 
@@ -30,7 +30,7 @@ class FakeChannel implements JsonRpcChannel {
     if (this.failWrites) throw new Error('pipe is gone');
     this.written.push(line);
   }
-  onLine(handler: (line: string) => void): void {
+  onLine(handler: (line: string) => void | Promise<void>): void {
     this.lineHandler = handler;
   }
   onExit(handler: (reason: string) => void): void {
@@ -41,8 +41,8 @@ class FakeChannel implements JsonRpcChannel {
   }
 
   /** Simulate the peer writing one line. */
-  emit(value: unknown): void {
-    this.lineHandler?.(typeof value === 'string' ? value : JSON.stringify(value));
+  async emit(value: unknown): Promise<void> {
+    await this.lineHandler?.(typeof value === 'string' ? value : JSON.stringify(value));
   }
   exit(reason = 'the agent process exited (code 0)'): void {
     this.exitHandler?.(reason);
@@ -261,7 +261,7 @@ test('a malformed or non-object line is logged and skipped', async () => {
   assert.equal(channel.logs.length, 3, 'a blank line is not a fault');
 });
 
-test('a notification handler that throws does not break the stream', () => {
+test('a notification handler failure propagates so the native session can be stopped', async () => {
   const channel = new FakeChannel();
   let seen = 0;
   new JsonRpcClient({
@@ -272,11 +272,12 @@ test('a notification handler that throws does not break the stream', () => {
     },
   });
 
-  channel.emit({ method: 'first', params: {} });
-  channel.emit({ method: 'second', params: {} });
-
-  assert.equal(seen, 2, 'a throwing handler must not stop later notifications');
-  assert.ok(channel.logs.some((line) => line.includes('threw')));
+  await assert.rejects(
+    channel.emit({ method: 'first', params: {} }),
+    /handler bug/,
+    'a failed durable handler must reach the process channel',
+  );
+  assert.equal(seen, 1);
 });
 
 test('a notification with no params is delivered as an empty object', () => {

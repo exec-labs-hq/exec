@@ -1,0 +1,4 @@
+interface:
+  display_name: "Node REPL Testing"
+  short_description: "Probe JavaScript behavior before writing tests"
+  default_prompt: "Use $node-repl-testing to reproduce this JavaScript behavior safely and turn the finding into a regression test."

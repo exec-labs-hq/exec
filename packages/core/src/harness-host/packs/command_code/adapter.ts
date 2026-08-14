@@ -15,8 +15,10 @@ import type {
   AdapterSessionReady,
   CreateSessionRequest,
   DetectRequest,
+  FlowControlledAdapterEventSink,
   HarnessAdapter,
   ResumeSessionRequest,
+  TurnDispatchContext,
 } from '../../adapter.js';
 import type {
   HarnessCommand,
@@ -25,6 +27,11 @@ import type {
   HarnessInventoryItem,
 } from '../../protocol.js';
 import { runBatchProcess, type BatchProcessRunner } from '../../transport/batch.js';
+import type { ArtifactContentClient } from '../../transcriptV2.js';
+import {
+  ProcessBatchTranscriptMapper,
+  type ProcessBatchTurn,
+} from '../process_batch/index.js';
 import { COMMAND_CODE_CAPABILITIES } from './capabilities.js';
 import {
   COMMAND_CODE_ADAPTER_VERSION,
@@ -53,11 +60,15 @@ interface CommandCodeSession extends AdapterSession {
   activeRun: Promise<void> | null;
   abort: AbortController | null;
   eventCounter: number;
+  activeExecTurnId: string | null;
+  readonly transcriptProtocol: 'v1' | 'v2';
   closed: boolean;
 }
 
 export interface CommandCodeAdapterOptions {
   readonly emit: AdapterEventSink;
+  readonly emitV2?: FlowControlledAdapterEventSink;
+  readonly content?: ArtifactContentClient;
   readonly executablePath?: string;
   readonly detectFn?: (request: DetectRequest) => Promise<CommandCodeDetection>;
   readonly runBatch?: BatchProcessRunner;
@@ -66,10 +77,24 @@ export interface CommandCodeAdapterOptions {
 export class CommandCodeAdapter implements HarnessAdapter {
   readonly harnessId = COMMAND_CODE_HARNESS_ID;
   readonly adapterVersion = COMMAND_CODE_ADAPTER_VERSION;
+  readonly supportedTranscriptProtocols = ['v1', 'v2'] as const;
 
   private readonly sessions = new Map<string, CommandCodeSession>();
+  private readonly transcript: ProcessBatchTranscriptMapper;
 
-  constructor(private readonly options: CommandCodeAdapterOptions) {}
+  constructor(private readonly options: CommandCodeAdapterOptions) {
+    this.transcript = new ProcessBatchTranscriptMapper(
+      options.emit,
+      options.emitV2,
+      options.content,
+      {
+        semanticNamespace: 'command_code',
+        processTitle: 'Command Code task',
+        failureMessage: 'Command Code could not complete that task.',
+        timeoutMessage: 'Command Code took too long to complete that task.',
+      },
+    );
+  }
 
   async detect(request: DetectRequest): Promise<HarnessInventoryItem> {
     const detection = await (this.options.detectFn ?? detectCommandCode)({
@@ -107,12 +132,15 @@ export class CommandCodeAdapter implements HarnessAdapter {
     }
     const session: CommandCodeSession = {
       sessionId: request.sessionId,
+      bindingGeneration: request.bindingGeneration,
       nativeSessionId: null,
       worktreePath: request.worktreePath,
       modelId: null,
       activeRun: null,
       abort: null,
       eventCounter: 0,
+      activeExecTurnId: null,
+      transcriptProtocol: request.transcriptProtocol ?? 'v1',
       closed: false,
     };
     this.sessions.set(session.sessionId, session);
@@ -126,22 +154,43 @@ export class CommandCodeAdapter implements HarnessAdapter {
     );
   }
 
-  async send(session: AdapterSession, exactText: string): Promise<void> {
+  async send(
+    session: AdapterSession,
+    exactText: string,
+    context?: TurnDispatchContext,
+  ): Promise<void> {
     const bound = this.require(session);
-    if (bound.activeRun) {
+    if (bound.activeRun || bound.abort) {
       throw new AdapterError('invalid_request', 'Command Code is still working on the current task.', true);
     }
     const abort = new AbortController();
     const turnId = this.nextEventId(bound, 'turn');
+    if (bound.transcriptProtocol === 'v2' && !context?.execTurnId) {
+      throw new AdapterError('invalid_request', 'Command Code needs a durable turn before it can start work.');
+    }
+    bound.activeExecTurnId = context?.execTurnId ?? null;
     bound.abort = abort;
-    this.emit(bound, `${turnId}:started`, { kind: 'turn', nativeTurnId: turnId, status: 'started' });
-    this.emit(bound, this.nextEventId(bound, 'phase-working'), { kind: 'phase_changed', phase: 'working' });
-    const run = this.runTask(bound, exactText, turnId, abort);
+    let transcriptTurn: ProcessBatchTurn | null;
+    try {
+      transcriptTurn = bound.transcriptProtocol === 'v2'
+        ? await this.transcript.begin(bound, context!.execTurnId, turnId)
+        : null;
+    } catch (error) {
+      bound.abort = null;
+      bound.activeExecTurnId = null;
+      throw error;
+    }
+    if (bound.transcriptProtocol === 'v1') {
+      this.emit(bound, `${turnId}:started`, { kind: 'turn', nativeTurnId: turnId, status: 'started' });
+      this.emit(bound, this.nextEventId(bound, 'phase-working'), { kind: 'phase_changed', phase: 'working' });
+    }
+    const run = this.runTask(bound, exactText, turnId, abort, transcriptTurn);
     bound.activeRun = run;
     void run.finally(() => {
       if (bound.activeRun === run) {
         bound.activeRun = null;
         bound.abort = null;
+        bound.activeExecTurnId = null;
       }
     });
   }
@@ -180,6 +229,7 @@ export class CommandCodeAdapter implements HarnessAdapter {
     exactText: string,
     turnId: string,
     abort: AbortController,
+    transcriptTurn: ProcessBatchTurn | null,
   ): Promise<void> {
     try {
       const result = await (this.options.runBatch ?? runBatchProcess)({
@@ -188,10 +238,16 @@ export class CommandCodeAdapter implements HarnessAdapter {
         cwd: session.worktreePath,
         signal: abort.signal,
         policy: BATCH_POLICY,
+        ...(transcriptTurn ? {
+          onStdout: transcriptTurn.stdout,
+          onStderr: transcriptTurn.stderr,
+        } : {}),
       });
-      this.finishRun(session, turnId, result);
+      if (transcriptTurn) await this.transcript.finish(session, transcriptTurn, result);
+      else this.finishRun(session, turnId, result);
     } catch {
-      this.failRun(session, turnId, 'Command Code could not complete that task.');
+      if (transcriptTurn) await this.transcript.fail(session, transcriptTurn).catch(() => undefined);
+      else this.failRun(session, turnId, 'Command Code could not complete that task.');
     }
   }
 
@@ -242,7 +298,11 @@ export class CommandCodeAdapter implements HarnessAdapter {
   }
 
   private emit(session: CommandCodeSession, eventId: string, event: HarnessEvent): void {
-    this.options.emit(session.sessionId, { eventId: `${session.sessionId}:${eventId}`, event });
+    this.options.emit(session.sessionId, {
+      eventId: `${session.sessionId}:${eventId}`,
+      bindingGeneration: session.bindingGeneration,
+      event,
+    });
   }
 
   private nextEventId(session: CommandCodeSession, prefix: string): string {

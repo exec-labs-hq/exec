@@ -2,7 +2,8 @@ import { useAuth, useSession, useUser } from '@clerk/react';
 import { useEffect, useRef } from 'react';
 
 import { clearClerkSession, syncClerkSession } from './ipc.js';
-import { clerkTokenExpiresAt, clerkTokenRefreshDelay } from './clerk-session.js';
+import { clerkTokenRefreshDelay } from './clerk-session.js';
+import { publishNativeSession } from './clerk-native-session.js';
 import { useCoreEvent } from './react/index.js';
 
 /** Keeps native services on the same short-lived Clerk session as the webview. */
@@ -32,25 +33,12 @@ export function ClerkSessionBridge({ continuous = false }: { continuous?: boolea
       timer = window.setTimeout(safelySynchronize, delayMs);
     };
     const synchronize = async (): Promise<void> => {
-      const token = await getToken();
-      if (!active || !token) return;
-      const expiresAt = clerkTokenExpiresAt(token);
-      const primaryEmail = user.primaryEmailAddress;
-      await syncClerkSession({
-        token,
-        expiresAt,
-        user: {
-          id: user.id,
-          email: primaryEmail?.emailAddress ?? '',
-          email_verified: primaryEmail?.verification?.status === 'verified',
-          display_name: user.fullName ?? user.username ?? primaryEmail?.emailAddress ?? '',
-          given_name: user.firstName ?? '',
-          family_name: user.lastName ?? '',
-          avatar_url: user.imageUrl,
-        },
-      });
+      // The payload mapping is shared with Workspace activation so a token and
+      // the organization it was minted for can never drift apart.
+      const published = await publishNativeSession({ getToken, user, publish: syncClerkSession });
+      if (!active || !published) return;
       retryDelayMs = 1_000;
-      schedule(clerkTokenRefreshDelay(expiresAt));
+      schedule(clerkTokenRefreshDelay(published.expiresAt));
     };
 
     const safelySynchronize = (): void => {

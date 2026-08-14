@@ -42,12 +42,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod auth;
+mod cloud_api;
 mod context;
 mod fs;
 mod git;
 // Modifier-only summon source: macOS right Option key.
 mod harness_host;
 mod hotkey;
+mod instance_lock;
 // Shared bounded NDJSON writer for supervised child processes.
 mod ipc;
 mod ndjson;
@@ -62,10 +64,15 @@ mod repository_operations;
 mod windows_shell;
 mod workspace_paths;
 // Host↔Voice Input Host seam: NDJSON protocol + the bridge process manager.
+mod startup;
 mod state;
 mod store;
 mod usage_sync;
 mod voice_input;
+mod work;
+
+#[cfg(test)]
+mod integration_tests;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -92,6 +99,10 @@ use voice_input::bridge::{VoiceInputBridge, WriteAcceptance};
 const VOICE_INPUT_START_ATTEMPTS: u8 = 3;
 const VOICE_INPUT_RETRY_BACKOFF: [Duration; 2] =
     [Duration::from_millis(300), Duration::from_secs(1)];
+
+/// Voice remains compiled but dormant until its process and health model are
+/// repaired independently from coding conversations.
+const VOICE_INPUT_ENABLED: bool = false;
 
 /// "Snooze for the rest of today", approximated as 12 h — std has no local
 /// calendar, and a timezone crate isn't worth adding for a menu item yet.
@@ -140,6 +151,9 @@ impl BridgeSlot {
 
     /// The bridge, or `None` while boot is still running (or after it failed).
     fn get(&self, what: &str) -> Option<Arc<VoiceInputBridge>> {
+        if !VOICE_INPUT_ENABLED {
+            return None;
+        }
         let bridge = self.bridge.lock().unwrap().clone();
         if bridge.is_none() {
             eprintln!(
@@ -353,6 +367,9 @@ fn main() {
             restart_core_service,
             restart_exec,
             quit_exec,
+            startup::get_startup_state,
+            startup::retry_startup,
+            startup::quit_startup,
             operation::cancel_operation,
             operation::get_operation,
             memory_search,
@@ -372,7 +389,25 @@ fn main() {
             auth::clerk_oauth_callback_url,
             auth::take_clerk_oauth_callback,
             auth::clerk_fapi_request,
+            cloud_api::organizations::organization_bootstrap,
+            cloud_api::organizations::organization_list,
+            cloud_api::organizations::organization_create,
+            cloud_api::organizations::organization_get,
+            cloud_api::organizations::organization_update,
+            cloud_api::organizations::organization_archive,
+            cloud_api::organizations::organization_members_list,
+            cloud_api::organizations::organization_member_update,
+            cloud_api::organizations::organization_member_remove,
+            cloud_api::organizations::organization_invitations_list,
+            cloud_api::organizations::organization_invite,
+            cloud_api::organizations::organization_invitation_revoke,
+            cloud_api::organizations::organization_domains_list,
+            cloud_api::organizations::organization_mutation_get,
+            cloud_api::organizations::organization_usage_get,
             harness_host::runtime::harness_inventory,
+            harness_host::runtime::harness_models,
+            harness_host::runtime::harness_transcript_integrity,
+            harness_host::runtime::harness_set_enabled,
             harness_host::runtime::harness_set_executable_path,
             harness_host::runtime::harness_open_configuration,
             harness_host::runtime::harness_set_api_key,
@@ -385,13 +420,25 @@ fn main() {
             harness_host::runtime::harness_session_invoke_command,
             harness_host::runtime::harness_session_respond,
             harness_host::runtime::harness_conversation_snapshot,
-            harness_host::runtime::harness_thread_conversations,
+            harness_host::runtime::harness_item_content_blocks,
+            harness_host::runtime::harness_artifact_read_range,
+            harness_host::runtime::harness_artifact_save_copy,
+            harness_host::runtime::harness_artifact_open_local,
+            harness_host::runtime::harness_thread_conversation_page,
+            harness_host::runtime::harness_conversation_open,
             harness_host::runtime::harness_thread_restore,
             store::load_workspace,
             store::delete_repository,
             store::collection_repository_sharing_statuses,
             store::collection_enable_repository_sharing,
             store::collection_disable_repository_sharing,
+            work::load_work_workspace,
+            work::create_work_project,
+            work::get_work_project,
+            work::save_work_project_instructions,
+            work::pick_work_context_file,
+            work::import_work_context_file,
+            work::remove_work_context_item,
             workspace_paths::get_repository_defaults,
             fs::pick_folder,
             fs::read_dir,
@@ -506,23 +553,80 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // and app exit never leaves resumable/background work behind.
     app.manage(operation::OperationManager::default());
 
-    // Rust owns the local workspace database. Open and migrate it before auth
-    // restoration so the authenticated cloud user can be mirrored immediately.
-    let database_path = app.path().app_data_dir()?.join("exec.db");
-    let workspace_store = Arc::new(store::Store::open(&database_path)?);
-    app.manage(workspace_store.clone());
+    // One process owns every writable local-data subsystem. Hold the operating
+    // system lock for the app lifetime before SQLite or artifact startup can
+    // inspect or mutate the shared root.
+    let data_root = app.path().app_data_dir()?;
+    let instance_lock = instance_lock::InstanceLock::acquire(&data_root)?;
+    app.manage(instance_lock);
+    let work_service = Arc::new(
+        work::WorkService::new(data_root.join("work_scopes")).map_err(std::io::Error::other)?,
+    );
+    app.manage(work_service);
 
-    // Coding harnesses are optional and start only when a desktop surface asks
-    // for their inventory or opens a harness-bound conversation.
+    // Rust owns the local workspace database. Existing stores migrate on a
+    // dedicated blocking thread behind the startup window. New and current
+    // stores retain the fast synchronous path and never flash upgrade UI.
+    let database_path = data_root.join("exec.db");
+    if store::Store::requires_upgrade(&database_path)? {
+        let coordinator = Arc::new(startup::StartupCoordinator::new(database_path));
+        app.manage(coordinator.clone());
+        create_configured_window(app.handle(), "startup")?;
+        if let Some(window) = app.get_webview_window("startup") {
+            foreground_app_for_window(app.handle());
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+        begin_storage_upgrade(app.handle().clone(), coordinator);
+        return Ok(());
+    }
+
+    let workspace_store = Arc::new(store::Store::open(&database_path)?);
+    let artifact_root = workspace_paths::roots(app.handle())
+        .map_err(|_| "Exec could not prepare its local output folder.")?
+        .artifacts;
+    app.manage(workspace_store.clone());
     app.manage(Arc::new(harness_host::runtime::HarnessHostRuntime::new(
         workspace_store,
+        artifact_root,
     )));
 
+    finish_application_setup(app.handle(), slot)
+}
+
+/// Complete ordinary application wiring only after local storage is current.
+/// Hidden webviews are created here, so none can issue a database command while
+/// a migration transaction is still running.
+fn finish_application_setup(
+    app: &AppHandle,
+    slot: Arc<BridgeSlot>,
+) -> Result<(), Box<dyn std::error::Error>> {
     // Clerk owns sign-in and refresh in the webview. Native services receive
-    // only the current short-lived token through the explicit IPC bridge.
+    // only the current short-lived token through the explicit IPC bridge. Its
+    // state must exist before the deferred webviews are created because a
+    // returning-user page can request restoration immediately on mount.
     let auth_service = auth::AuthService::new();
-    app.manage(auth_service.clone());
-    let callback_app = app.handle().clone();
+    if !app.manage(auth_service.clone()) {
+        return Err("authentication state was already initialized".into());
+    }
+    // One managed, bounded cloud connection for every desktop-to-API request.
+    // The base URL is validated once here so no request path re-trusts it.
+    match cloud_api::CloudApiClient::from_environment() {
+        Ok(client) => {
+            if !app.manage(Arc::new(client)) {
+                return Err("cloud API state was already initialized".into());
+            }
+        }
+        Err(error) => {
+            // Organization features report a safe unavailable state instead of
+            // silently falling back to an unvalidated endpoint.
+            eprintln!("[cloud] Exec API is not configured: {error}");
+        }
+    }
+    for label in ["overlay", "console", "auth"] {
+        create_configured_window(app, label)?;
+    }
+    let callback_app = app.clone();
     app.deep_link().on_open_url(move |event| {
         for url in event.urls() {
             if let Err(error) = auth::browser::receive_callback(&callback_app, &url) {
@@ -532,18 +636,14 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     });
     if let Some(urls) = app.deep_link().get_current()? {
         for url in urls {
-            if let Err(error) = auth::browser::receive_callback(app.handle(), &url) {
+            if let Err(error) = auth::browser::receive_callback(app, &url) {
                 eprintln!("[auth] ignored startup browser callback: {error}");
             }
         }
     }
-    auth::browser::start_development_listener(app.handle().clone())?;
+    auth::browser::start_development_listener(app.clone())?;
 
-    // 2. Peripheral vision: frontmost-app watcher. Keeping a receiver clone
-    //    inside the hotkey closure (below) is what keeps the watcher alive.
-    let focus_rx = context::spawn_focused_app_watcher(app.handle().clone());
-
-    // 3. Overlay window: frosted material + NSPanel stub, then park the
+    // 2. Overlay window: frosted material + NSPanel stub, then park the
     //    hidden pill at its dormant spot so the first show never jumps.
     let overlay_win = app
         .get_webview_window("overlay")
@@ -555,12 +655,7 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     //    app's only permanent presence and must appear instantly.
     build_tray(app, slot.clone())?;
 
-    // 5. Voice keys. Right Option is physical push-to-talk; right Option +
-    //    right Command enters hands-free; Escape ends either mode.
-    let tracker: Arc<Mutex<VoiceKeyTracker>> = Arc::default();
-    spawn_voice_key_source(app.handle().clone(), slot.clone(), tracker, focus_rx);
-
-    // 6. Voice Input Host. It is booted on a background task so a slow or
+    // 5. Voice Input Host. It is booted on a background task so a slow or
     //    wedged handshake never blocks the tray or hotkey above. No audio
     //    engine is built host-side: execd owns the microphone, and the bridge's
     //    reader thread emits `audio:level` from the host's `level` frames. The
@@ -571,18 +666,128 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // The bridge reports a ready-runtime failure internally. This composition
     // root owns the bounded recovery cycle so transient runtime failures never
     // become user-visible technical errors.
-    let recovery_app = app.handle().clone();
-    let recovery_slot = slot.clone();
-    app.listen("exec:voice-input-runtime-failed", move |_| {
-        recover_voice_input_service(recovery_app.clone(), recovery_slot.clone());
-    });
-    spawn_voice_input_service(app.handle().clone(), slot.clone());
+    if VOICE_INPUT_ENABLED {
+        let focus_rx = context::spawn_focused_app_watcher(app.clone());
+        let tracker: Arc<Mutex<VoiceKeyTracker>> = Arc::default();
+        spawn_voice_key_source(app.clone(), slot.clone(), tracker, focus_rx);
+
+        let recovery_app = app.clone();
+        let recovery_slot = slot.clone();
+        app.listen("exec:voice-input-runtime-failed", move |_| {
+            recover_voice_input_service(recovery_app.clone(), recovery_slot.clone());
+        });
+        spawn_voice_input_service(app.clone(), slot.clone());
+    } else {
+        slot.boot_finished();
+        eprintln!("[boot] Voice Input is disabled");
+    }
 
     // Clerk restores any existing browser session after the auth window loads.
     // Its session bridge then opens the console and hides this window.
-    show_auth_window(app.handle());
+    show_auth_window(app);
 
     Ok(())
+}
+
+fn create_configured_window(app: &AppHandle, label: &str) -> tauri::Result<()> {
+    if app.get_webview_window(label).is_some() {
+        return Ok(());
+    }
+    let config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|config| config.label == label)
+        .cloned()
+        .ok_or_else(|| tauri::Error::WindowNotFound)?;
+    tauri::WebviewWindowBuilder::from_config(app, &config)?.build()?;
+    Ok(())
+}
+
+pub(crate) fn begin_storage_upgrade(app: AppHandle, coordinator: Arc<startup::StartupCoordinator>) {
+    if !coordinator.begin() {
+        return;
+    }
+    let database_path = coordinator.database_path();
+    let cancelled = coordinator.cancellation();
+    let progress_app = app.clone();
+    let progress_coordinator = coordinator.clone();
+    let progress = Arc::new(move |phase| {
+        progress_coordinator.phase(&progress_app, phase);
+    });
+    let control = store::migrations::MigrationControl::new(cancelled, progress);
+    let artifact_root = match workspace_paths::roots(&app) {
+        Ok(roots) => roots.artifacts,
+        Err(error) => {
+            eprintln!("[startup] local output root is unavailable: {error:?}");
+            app.exit(1);
+            return;
+        }
+    };
+
+    tauri::async_runtime::spawn(async move {
+        let result = tauri::async_runtime::spawn_blocking(move || {
+            store::Store::open_controlled(&database_path, &control)
+        })
+        .await;
+
+        match result {
+            Ok(Ok(store)) => {
+                coordinator.finish_attempt();
+                if coordinator.should_quit() {
+                    drop(store);
+                    app.exit(0);
+                    return;
+                }
+                let store = Arc::new(store);
+                if !app.manage(store.clone()) {
+                    eprintln!("[startup] local storage state was already initialized");
+                    app.exit(1);
+                    return;
+                }
+                if !app.manage(Arc::new(harness_host::runtime::HarnessHostRuntime::new(
+                    store,
+                    artifact_root,
+                ))) {
+                    eprintln!("[startup] coding runtime state was already initialized");
+                    app.exit(1);
+                    return;
+                }
+                let finish_app = app.clone();
+                let finish_coordinator = coordinator.clone();
+                let _ = app.run_on_main_thread(move || {
+                    let slot = finish_app.state::<Arc<BridgeSlot>>().inner().clone();
+                    match finish_application_setup(&finish_app, slot) {
+                        Ok(()) => {
+                            if let Some(window) = finish_app.get_webview_window("startup") {
+                                let _ = window.hide();
+                            }
+                        }
+                        Err(error) => {
+                            eprintln!("[startup] application initialization failed: {error}");
+                            finish_coordinator.finish_attempt();
+                            finish_app.exit(1);
+                        }
+                    }
+                });
+            }
+            Ok(Err(error)) => {
+                eprintln!("[startup] storage upgrade failed: {}", error.diagnostic());
+                coordinator.finish_attempt();
+                if coordinator.should_quit() {
+                    app.exit(0);
+                } else {
+                    coordinator.fail(&app, &error);
+                }
+            }
+            Err(error) => {
+                eprintln!("[startup] storage upgrade worker failed: {error}");
+                coordinator.finish_attempt();
+                app.exit(1);
+            }
+        }
+    });
 }
 
 // --- native app menu -------------------------------------------------------------
@@ -761,14 +966,7 @@ fn show_auth_window(app: &AppHandle) -> bool {
 /// a thin jump into [`VoiceInputBridge`] (resolved through [`BridgeSlot`]
 /// so the tray can exist before the brain finished booting) or a window op —
 /// no logic lives in menus.
-fn build_tray(app: &tauri::App, slot: Arc<BridgeSlot>) -> tauri::Result<()> {
-    let wake_item = MenuItemBuilder::with_id("wake", "Start voice").build(app)?;
-    let handsfree_item = MenuItemBuilder::with_id("handsfree", "Start hands-free").build(app)?;
-    let snooze_menu = SubmenuBuilder::new(app, "Snooze")
-        .text("snooze_15", "For 15 minutes")
-        .text("snooze_60", "For 1 hour")
-        .text("snooze_today", "For the rest of today")
-        .build()?;
+fn build_tray(app: &AppHandle, slot: Arc<BridgeSlot>) -> tauri::Result<()> {
     let open_exec_console_item =
         MenuItemBuilder::with_id("open_exec_console", "Open Exec Console…")
             .accelerator("CmdOrCtrl+,")
@@ -778,20 +976,40 @@ fn build_tray(app: &tauri::App, slot: Arc<BridgeSlot>) -> tauri::Result<()> {
     // rendered in the console PermsPage.
     // A tray submenu would need that same live feed wired in; hardcoded
     // rows here previously claimed ✓ regardless of the real TCC state.
-    let menu = MenuBuilder::new(app)
-        .item(&wake_item)
-        .item(&handsfree_item)
-        .separator()
-        .item(&snooze_menu)
-        .item(&open_exec_console_item)
-        .separator()
-        .item(&PredefinedMenuItem::quit(app, Some("Quit Exec"))?)
-        .build()?;
+    let menu = if VOICE_INPUT_ENABLED {
+        let wake_item = MenuItemBuilder::with_id("wake", "Start voice").build(app)?;
+        let handsfree_item =
+            MenuItemBuilder::with_id("handsfree", "Start hands-free").build(app)?;
+        let snooze_menu = SubmenuBuilder::new(app, "Snooze")
+            .text("snooze_15", "For 15 minutes")
+            .text("snooze_60", "For 1 hour")
+            .text("snooze_today", "For the rest of today")
+            .build()?;
+        MenuBuilder::new(app)
+            .item(&wake_item)
+            .item(&handsfree_item)
+            .separator()
+            .item(&snooze_menu)
+            .item(&open_exec_console_item)
+            .separator()
+            .item(&PredefinedMenuItem::quit(app, Some("Quit Exec"))?)
+            .build()?
+    } else {
+        MenuBuilder::new(app)
+            .item(&open_exec_console_item)
+            .separator()
+            .item(&PredefinedMenuItem::quit(app, Some("Quit Exec"))?)
+            .build()?
+    };
 
     let mut tray = TrayIconBuilder::with_id("exec-tray")
         .menu(&menu)
         .show_menu_on_left_click(true)
-        .tooltip("Exec - voice agent")
+        .tooltip(if VOICE_INPUT_ENABLED {
+            "Exec - voice agent"
+        } else {
+            "Exec"
+        })
         .on_menu_event(move |app, event| {
             // Session items resolve the brain per-click: an empty slot (still
             // booting) drops the click with a log instead of blocking. Window
@@ -914,6 +1132,11 @@ fn on_ptt_down(
     tracker: &Arc<Mutex<VoiceKeyTracker>>,
     focus_rx: &watch::Receiver<Option<FocusedApp>>,
 ) {
+    // Inside Exec, voice belongs to the session UI. A system-wide key firing
+    // here would start a second, competing capture while the user is typing.
+    if exec_is_frontmost() {
+        return;
+    }
     if context::is_sensitive_context(&focus_rx.borrow()) {
         eprintln!("[hotkey] ptt suppressed: sensitive app in focus");
         return;
@@ -949,6 +1172,10 @@ fn on_handsfree_start(
     tracker: &Arc<Mutex<VoiceKeyTracker>>,
     focus_rx: &watch::Receiver<Option<FocusedApp>>,
 ) {
+    // Same rule as push-to-talk: the global chord is for outside Exec only.
+    if exec_is_frontmost() {
+        return;
+    }
     if context::is_sensitive_context(&focus_rx.borrow()) {
         eprintln!("[hotkey] handsfree suppressed: sensitive app in focus");
         return;
@@ -1008,11 +1235,10 @@ fn apply_overlay_for_state(app: &AppHandle, snap: &AppState) {
     // frame can steal macOS focus, emit docked=false, and make the in-Exec Console panel
     // slide away before focus returns. Suppress the native overlay at source;
     // a webview-level hidden attribute is too late to prevent focus theft.
-    let console_focused = app
-        .get_webview_window("console")
-        .and_then(|console| console.is_focused().ok())
-        .unwrap_or(false);
-    if console_focused {
+    //
+    // Read the cached flag rather than asking the window: `is_focused()` blocks
+    // on a main-thread round-trip, and this runs on paths that must not stall.
+    if exec_is_frontmost() {
         let _ = win.hide();
         return;
     }
@@ -1065,6 +1291,26 @@ fn state_name(state: SessionState) -> String {
 
 static OVERLAY_HIDE_GENERATION: AtomicU64 = AtomicU64::new(0);
 
+/// Is any Exec window frontmost right now?
+///
+/// Read from the voice-key worker and the overlay poser, both of which need the
+/// answer in a context where blocking is not acceptable. Asking the window for
+/// it instead (`WebviewWindow::is_focused`) posts a message to the main thread
+/// and blocks on the reply, which is what previously let macOS time out the
+/// event tap and abort the process.
+///
+/// Written only from `WindowEvent::Focused`, which the main thread delivers for
+/// every Exec window.
+static EXEC_FRONTMOST: AtomicBool = AtomicBool::new(false);
+
+/// True while any Exec window owns focus.
+///
+/// This is the one gate that keeps the global voice keys out of Exec itself:
+/// inside the app, voice belongs to the session UI, not to a system-wide hotkey.
+pub(crate) fn exec_is_frontmost() -> bool {
+    EXEC_FRONTMOST.load(Ordering::Acquire)
+}
+
 /// Show the Exec Console control center, optionally navigating after the webview is
 /// visible. This is not a session handoff: Exec Console visibility and pill visibility
 /// are independent surfaces.
@@ -1097,13 +1343,9 @@ fn show_pill_for_voice(app: &AppHandle, state: &str, reason: &str) {
         return;
     };
     // Hotkeys call this eager path before Voice Input Host broadcasts its next state.
-    // If Exec Console owns focus, showing the native overlay here steals focus before
+    // If Exec owns focus, showing the native overlay here steals focus before
     // apply_overlay_for_state's guard can run and makes the docked panel slide.
-    let console_focused = app
-        .get_webview_window("console")
-        .and_then(|console| console.is_focused().ok())
-        .unwrap_or(false);
-    if console_focused {
+    if exec_is_frontmost() {
         let _ = pill.hide();
         return;
     }
@@ -1131,9 +1373,34 @@ fn show_exec_console_then_collapse_pill(app: &AppHandle) {
 /// TODO(displays): tauri has no display-added/removed event; full multi-
 /// display reactivity needs a native observer later.
 fn handle_window_event(window: &tauri::Window, event: &WindowEvent) {
+    // Keep the frontmost flag current for every Exec window the user actually
+    // works in, not just the console: auth and startup are Exec too.
+    //
+    // The overlay is deliberately excluded. It is the voice surface itself, so
+    // treating it as "the user is in Exec" would suppress the very hotkeys it
+    // exists to serve. Excluding it also removes any dependence on the order of
+    // resign/become focus events between it and the console.
+    //
+    // This runs before the match so no later arm can shadow it.
+    if let WindowEvent::Focused(focused) = event {
+        if window.label() != "overlay" {
+            EXEC_FRONTMOST.store(*focused, Ordering::Release);
+        }
+    }
     match event {
         WindowEvent::CloseRequested { api, .. } => {
             api.prevent_close();
+            if window.label() == "startup" {
+                if let Some(coordinator) = window
+                    .app_handle()
+                    .try_state::<Arc<startup::StartupCoordinator>>()
+                {
+                    coordinator.request_quit(window.app_handle());
+                } else {
+                    window.app_handle().exit(0);
+                }
+                return;
+            }
             let _ = window.hide();
             // Exec Console ✕ is normally just "close the control center": keep the
             // tray/hotkey daemon running and leave the pill hidden until the
@@ -1160,16 +1427,17 @@ fn handle_window_event(window: &tauri::Window, event: &WindowEvent) {
             }
             sync_activation_policy(window.app_handle());
         }
-        // IDE redesign (2026-07-15): the Exec Console gaining/losing focus docks or
-        // undocks the voice capsule. On focus, the floating overlay pill hands
-        // off to the in-IDE docked capsule (hand-off illusion, approach B); on
-        // blur, the capsule undocks and the pill returns as the global voice
-        // entry point. We only emit the UI hint here — the webviews own the
-        // animation. The overlay is re-posed/re-shown for its FSM state on
-        // blur so a live/error face is never stranded.
+        // Exec Console focus decides which voice surface is in play. On focus the
+        // floating pill retires, because voice inside Exec belongs to the session
+        // UI; on blur the pill returns as the global voice entry point and is
+        // re-posed for its FSM state so a live/error face is never stranded.
+        //
+        // The console composer deliberately does NOT follow this signal. It is
+        // part of the workspace and stays visible whether or not Exec has focus,
+        // so a half-typed task survives a trip to the browser.
         WindowEvent::Focused(focused) if window.label() == "console" => {
             let app = window.app_handle();
-            // Tell the Exec Console (dock the capsule) and the overlay (hide/return).
+            // Broadcast focus; the overlay pill is the consumer that hides/returns.
             let payload = serde_json::json!({ "docked": *focused });
             let _ = app.emit_to("console", "dock:changed", payload.clone());
             let _ = app.emit_to("overlay", "dock:changed", payload);
@@ -1520,6 +1788,14 @@ fn get_state(
 
 #[tauri::command(rename_all = "snake_case")]
 fn get_service_health(slot: tauri::State<'_, Arc<BridgeSlot>>) -> Vec<ServiceHealth> {
+    if !VOICE_INPUT_ENABLED {
+        return vec![ServiceHealth {
+            service: "core",
+            state: "healthy",
+            message: "Exec is ready.".into(),
+            retryable: false,
+        }];
+    }
     match slot.bridge.lock().unwrap().as_ref() {
         Some(bridge) => {
             let info = bridge.ready_info();
@@ -1580,6 +1856,9 @@ async fn restart_core_service(
     app: AppHandle,
     slot: tauri::State<'_, Arc<BridgeSlot>>,
 ) -> Result<(), ServiceError> {
+    if !VOICE_INPUT_ENABLED {
+        return Ok(());
+    }
     if !slot.begin_restart() {
         return Err(ServiceError::new(
             "resource_busy",

@@ -26,6 +26,55 @@ The Postgres and SQLite `users` tables are profile mirrors, not credential store
 They may contain the Clerk user ID, primary email and verification state, names, avatar URL, and audit timestamps.
 They must never contain provider tokens, Clerk session tokens, refresh tokens, password material, or signing secrets.
 
+## Cloud Organizations (Workspaces)
+
+Clerk is authoritative for organization identity, membership, roles, invitations, and the active organization claim.
+Postgres stores the complete organization read model plus every Exec-specific concern: usage ownership, audit trail, verification presentation, and cross-system mutation state.
+
+Authorization uses the verified Clerk session claim only.
+A client-supplied organization, role, or actor identity is never trusted, and a Postgres membership row is a read model and foreign-key target, not an authentication authority.
+Every organization *administration* route requires that the organization in the request path equals the signed `org_id` claim, and answers `404` rather than `403` when it does not, because confirming that another organization exists would leak membership information.
+
+Routes that act on a person's own data inside an organization are authorized by membership instead, and usage ingestion is the only such route today.
+A usage event is stamped with the organization that was active when the work happened and may synchronize long afterwards, including after a Workspace switch or an offline period, so requiring it to match the currently active organization would reject and destroy real usage.
+The signed active-organization claim remains the sufficient fast path; anything else is proven against membership.
+A membership answer that cannot be verified is a retryable failure, never a terminal denial, and only the dedicated `organization_membership_required` code may cause a client to permanently retire queued work.
+Role-to-capability mapping lives in one server policy module.
+An unknown provider role resolves to no capabilities and must never be treated as an administrator.
+Frontend visibility checks improve UX and never replace server authorization.
+
+The initial product roles are exactly `org:admin` and `org:member`.
+The last admin of an organization cannot be removed, demoted, or leave.
+The advisory lock must be held across the invariant check, the provider mutation, and the mirror write as one critical section.
+Releasing it between the check and the mutation lets two concurrent demotions each observe two administrators and then remove both.
+Before any decision that reduces the administrator count, membership state is refreshed from exact provider state, and a provider failure denies the change because refusing a demotion is recoverable while allowing one on unverifiable state is not.
+
+Organization names are not unique and never establish company ownership.
+A verified work email may suggest a Workspace name but claims no domain.
+Only ownership-grade domain verification may mark an organization as the verified company Workspace for a domain.
+
+No durable organization, membership, invitation, role, domain, or organization-setting record may be stored in SQLite.
+Local storage may carry `organization_id` only as ownership metadata on outbox rows that must still reach the cloud.
+Local repositories, threads, transcripts, and memory stay keyed by user and are unaffected by switching Workspaces.
+
+React never calls the Go API directly.
+It invokes finite Tauri commands, and one bounded Rust cloud client owns the bearer token, the deadlines, the response size limit, and the safe error mapping.
+Bearer tokens may only be sent over HTTPS, or over HTTP to a loopback host in local development.
+Deadlines must stay ordered: Go route 15 s, Rust request 20 s, React IPC 45 s.
+
+Clerk and Postgres cannot share a transaction.
+Every user-initiated mutation records a durable operation keyed by actor, kind, and idempotency key.
+A definite provider rejection fails the operation; an uncertain outcome enters reconciliation, returns a pollable operation, and must never be blindly retried.
+Reusing an idempotency key with a different request payload is a conflict, not a silent replay.
+
+An unsettled operation is resolved on demand, when it is polled or resubmitted, by observing exact provider state rather than repeating the request.
+Creation stamps Exec's own operation identifier into provider private metadata, and that stamp is the only exact link back from a created resource to the request that produced it; both the signed webhook and demand-driven resolution use it.
+A provider listing that could be truncated may never be treated as proof of absence, for either operation resolution or membership reconciliation, because acting on a partial page would delete real memberships or report a failure that never happened.
+
+Never store or log an invitation token, invitation URL, provider response body, provider error text, or raw webhook body.
+Audit metadata is allowlisted and must never carry credentials, provider payloads, or unrelated profile data.
+Clerk Dashboard organization edits are break-glass operator actions and are reconciled through signed webhooks.
+
 ## Secrets And Client Bundles
 
 No secret belongs in a `VITE_*` environment variable.
@@ -41,8 +90,10 @@ Never log bearer tokens, webhook bodies containing personal data, OAuth codes, o
 
 The public `POST /v1/webhooks/clerk` endpoint must verify the raw request body with the official Svix verifier before decoding JSON or writing data.
 Webhook bodies are size-limited.
-Supported `user.created`, `user.updated`, and `user.deleted` mutations are committed transactionally with their `svix-id` delivery record.
-Duplicate deliveries must be safe no-ops.
+One verified dispatcher handles every supported event family: `user.*`, `organization.*`, `organizationMembership.*`, and `organizationInvitation.*`.
+Each delivery claims its `svix-id` and applies its mirror mutation inside one transaction, so a duplicate delivery is a committed no-op and a failed dispatch rolls back its claim and is redelivered.
+Unknown event types are not recorded, which preserves the ability to process a future redelivery once a handler exists.
+A missing foreign-key target is repaired from the event itself rather than failing the delivery, and a stale event may never regress a newer mirror version.
 
 Production requires `CLERK_WEBHOOK_SIGNING_SECRET`.
 Unsigned, forged, stale, malformed, and oversized webhook requests must fail before any profile mutation.

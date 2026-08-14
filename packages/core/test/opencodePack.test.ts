@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import type { AdapterEvent } from '../src/harness-host/adapter.js';
 import { OpenCodeAdapter } from '../src/harness-host/packs/opencode/index.js';
+import { openCodeMessageId } from '../src/harness-host/packs/opencode/transcript.js';
 import type { HarnessEvent } from '../src/harness-host/protocol.js';
+import { assertTaskLifecycleContract } from './integration/taskLifecycleContract.js';
 import type {
   OpenCodeCommandRequest,
   OpenCodeConnection,
@@ -13,6 +16,7 @@ import type {
 interface Recorded {
   readonly sessionId: string | null;
   readonly eventId: string;
+  readonly execTurnId?: string;
   readonly event: HarnessEvent;
 }
 
@@ -26,19 +30,21 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-function setup() {
+function setup(v2 = false) {
   const events: Recorded[] = [];
   const prompts: Array<{ sessionId: string; body: OpenCodePrompt }> = [];
   const commands: Array<{ sessionId: string; body: OpenCodeCommandRequest }> = [];
   const aborts: string[] = [];
   const permissions: Array<{ sessionId: string; permissionId: string; response: OpenCodePermissionResponse }> = [];
   const streamDone = deferred<void>();
-  let emitEvent!: (event: unknown) => void;
+  let emitEvent!: (event: unknown) => void | Promise<void>;
+  let messages: Array<{ info: unknown; parts: readonly unknown[] }> = [];
   let onClosed!: () => void;
   const connection: OpenCodeConnection = {
     health: async () => ({ healthy: true, version: '1.2.3' }),
     createSession: async () => ({ id: 'opencode-native-1' }),
     getSession: async (id) => ({ id }),
+    listMessages: async () => messages,
     listCommands: async () => [{ name: 'review', description: 'Review the patch' }],
     listModels: async () => [{
       id: 'anthropic', name: 'Anthropic', models: { 'claude-sonnet': { name: 'Claude Sonnet' } },
@@ -55,6 +61,20 @@ function setup() {
   };
   const adapter = new OpenCodeAdapter({
     emit: (sessionId, payload) => events.push({ sessionId, ...payload }),
+    ...(v2 ? {
+      emitV2: {
+        emitDurable: async (sessionId: string, payload: AdapterEvent) => {
+          events.push({ sessionId, ...payload });
+        },
+        emitCoalesced: (sessionId: string | null, payload: AdapterEvent) => {
+          events.push({ sessionId, ...payload });
+        },
+        tryEmitTransient: (sessionId: string | null, payload: AdapterEvent) => {
+          events.push({ sessionId, ...payload });
+          return true;
+        },
+      },
+    } : {}),
     detectFn: async () => ({
       installed: true, version: '1.2.3', configPath: '/home/example/.config/opencode/opencode.json', configPresent: true,
     }),
@@ -65,7 +85,10 @@ function setup() {
   });
   return {
     adapter, events, prompts, commands, aborts, permissions,
-    emitEvent: () => emitEvent, onClosed: () => onClosed, failStream: (error: unknown) => streamDone.reject(error),
+    emitEvent: () => emitEvent,
+    setMessages: (value: typeof messages) => { messages = value; },
+    onClosed: () => onClosed,
+    failStream: (error: unknown) => streamDone.reject(error),
   };
 }
 
@@ -115,6 +138,63 @@ test('OpenCode maps its server session, native model, commands, streamed text, t
     ['turn', 'phase_changed', 'message_delta', 'activity', 'approval_request', 'phase_changed', 'message_completed', 'turn', 'phase_changed'],
   );
   assert.equal((harness.events[6]?.event as { text: string }).text, 'Done');
+});
+
+test('OpenCode V2 commits its bounded REST snapshot before completing the exact Exec turn', async () => {
+  const harness = setup(true);
+  const execTurnId = 'exec-turn-1';
+  const userMessageId = openCodeMessageId(execTurnId);
+  const ready = await harness.adapter.create({
+    sessionId: 'conversation-1',
+    threadId: 'thread-1',
+    worktreePath: '/tmp/exec-worktree',
+    transcriptProtocol: 'v2',
+  });
+  harness.adapter.bound(ready.session);
+  await harness.adapter.send(ready.session, 'inspect this patch', { execTurnId });
+  assert.equal(harness.prompts[0]?.body.messageID, userMessageId);
+
+  const info = {
+    id: 'assistant-1', role: 'assistant', parentID: userMessageId,
+  };
+  const textPart = {
+    id: 'part-1',
+    sessionID: 'opencode-native-1',
+    messageID: 'assistant-1',
+    type: 'text',
+    text: 'Done',
+  };
+  const toolPart = {
+    id: 'part-2',
+    sessionID: 'opencode-native-1',
+    messageID: 'assistant-1',
+    type: 'tool',
+    callID: 'call-1',
+    tool: 'edit',
+    state: { status: 'completed', title: 'Update README', input: { path: 'README.md' }, output: 'updated' },
+  };
+  await harness.emitEvent()({ type: 'message.updated', properties: { info } });
+  await harness.emitEvent()({
+    type: 'message.part.updated', properties: { part: textPart, delta: 'Done' },
+  });
+  harness.setMessages([{ info, parts: [textPart, toolPart] }]);
+  await harness.emitEvent()({ type: 'session.idle', properties: { sessionID: 'opencode-native-1' } });
+
+  const durable = harness.events.filter((entry) => entry.event.kind !== 'phase_changed');
+  assertTaskLifecycleContract(durable, { execTurnId, terminalStatus: 'completed' });
+  assert.deepEqual(durable.map((entry) => entry.event.kind), [
+    'turn', 'item_upsert', 'message_delta', 'item_upsert', 'item_upsert', 'turn',
+  ]);
+  assert.ok(durable.every((entry) => entry.execTurnId === execTurnId));
+  const finalText = durable[3]?.event;
+  assert.equal(finalText?.kind, 'item_upsert');
+  if (finalText?.kind === 'item_upsert') {
+    assert.equal(finalText.blocks[0]?.storage.kind, 'inline_text');
+    if (finalText.blocks[0]?.storage.kind === 'inline_text') {
+      assert.equal(finalText.blocks[0].storage.text, 'Done');
+    }
+  }
+  assert.equal(durable.at(-1)?.event.kind, 'turn');
 });
 
 test('OpenCode forwards exact native commands, rejects concurrent turns, and interrupts the vendor session', async () => {
@@ -174,6 +254,7 @@ test('OpenCode does not bind a conversation after the local server exits during 
           return { id: 'opencode-native-1' };
         },
         getSession: async (id) => ({ id }), listCommands: async () => [], listModels: async () => [],
+        listMessages: async () => [],
         prompt: async () => {}, command: async () => {}, abort: async () => {}, respondPermission: async () => {},
         events: async () => {}, close: async () => {},
       };

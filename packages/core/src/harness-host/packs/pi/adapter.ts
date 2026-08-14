@@ -7,6 +7,7 @@
  */
 
 import { AdapterError } from '../../adapter.js';
+import { randomUUID } from 'node:crypto';
 import type {
   AdapterEventSink,
   AdapterSession,
@@ -14,7 +15,9 @@ import type {
   CreateSessionRequest,
   DetectRequest,
   HarnessAdapter,
+  FlowControlledAdapterEventSink,
   ResumeSessionRequest,
+  TurnDispatchContext,
 } from '../../adapter.js';
 import type {
   HarnessCommand,
@@ -42,12 +45,25 @@ import {
   type PiStateResult,
 } from './protocol.js';
 import { detectPi, piConfigurationTargets, type PiDetection } from './settings.js';
+import {
+  inlinePreparedBlocks,
+  itemUpsert,
+  persistPreparedArtifacts,
+  prepareJsonBlock,
+  prepareTextBlock,
+  type ArtifactContentClient,
+  TranscriptEmitter,
+} from '../../transcriptV2.js';
 
 export const PI_HARNESS_ID = 'pi';
 export const PI_ADAPTER_VERSION = PI_ADAPTER_PROTOCOL_VERSION;
 
+type PiTaskTerminalStatus = 'completed' | 'interrupted' | 'failed' | 'cancelled';
+
 export interface PiAdapterOptions {
   readonly emit: AdapterEventSink;
+  readonly emitV2?: FlowControlledAdapterEventSink;
+  readonly content?: ArtifactContentClient;
   readonly executablePath?: string;
   readonly spawnFn?: SpawnFn;
   readonly channelFactory?: (session: CreateSessionRequest) => JsonRpcChannel;
@@ -61,20 +77,32 @@ interface PiSession extends AdapterSession {
   readonly commands: Map<string, HarnessCommand>;
   commandFingerprint: string;
   isStreaming: boolean;
-  activeTurnId: string | null;
+  activeTask: {
+    readonly nativeTurnId: string;
+    readonly execTurnId: string | null;
+    started: boolean;
+    terminalStatus: PiTaskTerminalStatus | null;
+  } | null;
   activeMessageId: string | null;
   messageCounter: number;
   eventCounter: number;
   closed: boolean;
+  readonly transcriptProtocol: 'v1' | 'v2';
+  readonly toolSnapshots: Map<string, { name: string; input: unknown }>;
 }
 
 export class PiAdapter implements HarnessAdapter {
   readonly harnessId = PI_HARNESS_ID;
   readonly adapterVersion = PI_ADAPTER_VERSION;
+  readonly supportedTranscriptProtocols = ['v1', 'v2'] as const;
 
   private readonly sessions = new Map<string, PiSession>();
 
-  constructor(private readonly options: PiAdapterOptions) {}
+  private readonly transcript: TranscriptEmitter;
+
+  constructor(private readonly options: PiAdapterOptions) {
+    this.transcript = new TranscriptEmitter(options.emit, options.emitV2);
+  }
 
   async detect(request: DetectRequest): Promise<HarnessInventoryItem> {
     const detection = await (this.options.detectFn ?? detectPi)({
@@ -121,6 +149,7 @@ export class PiAdapter implements HarnessAdapter {
     const channel = this.openChannel(request);
     const session: PiSession = {
       sessionId: request.sessionId,
+      bindingGeneration: request.bindingGeneration,
       nativeSessionId: null,
       worktreePath: request.worktreePath,
       modelId: request.modelId ?? null,
@@ -129,11 +158,13 @@ export class PiAdapter implements HarnessAdapter {
       commands: new Map(),
       commandFingerprint: '',
       isStreaming: false,
-      activeTurnId: null,
+      activeTask: null,
       activeMessageId: null,
       messageCounter: 0,
       eventCounter: 0,
       closed: false,
+      transcriptProtocol: request.transcriptProtocol ?? 'v1',
+      toolSnapshots: new Map(),
     };
     const client = new JsonlRpcClient({
       channel,
@@ -193,8 +224,13 @@ export class PiAdapter implements HarnessAdapter {
     });
   }
 
-  async send(session: AdapterSession, exactText: string): Promise<void> {
+  async send(
+    session: AdapterSession,
+    exactText: string,
+    context?: TurnDispatchContext,
+  ): Promise<void> {
     const bound = this.require(session);
+    this.beginTask(bound, context);
     try {
       await bound.client.request({
         type: PI_COMMAND.prompt,
@@ -203,6 +239,7 @@ export class PiAdapter implements HarnessAdapter {
         ...(bound.isStreaming ? { streamingBehavior: 'followUp' } : {}),
       });
     } catch (error) {
+      bound.activeTask = null;
       throw this.toAdapterError(error, 'Pi could not start that task.');
     }
   }
@@ -211,12 +248,14 @@ export class PiAdapter implements HarnessAdapter {
     session: AdapterSession,
     command: HarnessCommand,
     argumentText?: string,
+    context?: TurnDispatchContext,
   ): Promise<void> {
     const bound = this.require(session);
     const native = bound.commands.get(command.id);
     if (!native || native.executable !== true) {
       throw new AdapterError('unsupported_capability', 'That Pi command is no longer available.');
     }
+    this.beginTask(bound, context);
     const message =
       argumentText === undefined || argumentText === ''
         ? native.slash
@@ -228,6 +267,7 @@ export class PiAdapter implements HarnessAdapter {
         ...(bound.isStreaming ? { streamingBehavior: 'followUp' } : {}),
       });
     } catch (error) {
+      bound.activeTask = null;
       throw this.toAdapterError(error, 'Pi could not run that command.');
     }
   }
@@ -340,61 +380,87 @@ export class PiAdapter implements HarnessAdapter {
 
   // --- Pi event mapping -----------------------------------------------------
 
-  private onEvent(session: PiSession, event: JsonlObject): void {
+  private async onEvent(session: PiSession, event: JsonlObject): Promise<void> {
     const type = typeof event.type === 'string' ? event.type : '';
     switch (type) {
       case PI_EVENT.agentStart:
         session.isStreaming = true;
+        if (session.activeTask && !session.activeTask.started) {
+          session.activeTask.started = true;
+          await this.emitDurable(
+            session,
+            `${session.activeTask.nativeTurnId}:started`,
+            {
+              kind: 'turn',
+              nativeTurnId: session.activeTask.nativeTurnId,
+              status: 'started',
+            },
+          );
+        }
         this.emit(session, this.nextEventId(session, 'phase-working'), {
           kind: 'phase_changed',
           phase: 'working',
         });
         return;
 
-      case PI_EVENT.agentSettled:
+      case PI_EVENT.agentEnd:
+        if (session.activeTask && event.willRetry !== true) {
+          session.activeTask.terminalStatus = terminalStatusForPiEvent(event);
+        }
+        return;
+
+      case PI_EVENT.agentSettled: {
         session.isStreaming = false;
-        this.emit(session, this.nextEventId(session, 'phase-idle'), {
+        const task = session.activeTask;
+        const terminalStatus = task?.terminalStatus ?? null;
+        if (task) {
+          if (!task.started) {
+            task.started = true;
+            await this.emitDurable(session, `${task.nativeTurnId}:started`, {
+              kind: 'turn', nativeTurnId: task.nativeTurnId, status: 'started',
+            });
+          }
+          await this.emitDurable(
+            session,
+            `${task.nativeTurnId}:${terminalStatus ?? 'failed'}`,
+            {
+              kind: 'turn',
+              nativeTurnId: task.nativeTurnId,
+              status: terminalStatus ?? 'failed',
+            },
+          );
+          session.activeTask = null;
+        }
+        this.emit(session, this.nextEventId(session, 'phase-settled'), {
           kind: 'phase_changed',
-          phase: 'idle',
+          phase: terminalStatus === 'failed' ? 'failed' : 'idle',
         });
         void this.refreshCommands(session);
         return;
-
-      case PI_EVENT.turnStart: {
-        const turnId = this.nextEventId(session, 'turn');
-        session.activeTurnId = turnId;
-        session.activeMessageId = null;
-        this.emit(session, `${turnId}:started`, {
-          kind: 'turn',
-          nativeTurnId: turnId,
-          status: 'started',
-        });
-        return;
       }
 
-      case PI_EVENT.turnEnd: {
-        const turnId = session.activeTurnId ?? this.nextEventId(session, 'turn');
-        session.activeTurnId = null;
+      case PI_EVENT.turnStart:
         session.activeMessageId = null;
-        this.emit(session, `${turnId}:completed`, {
-          kind: 'turn',
-          nativeTurnId: turnId,
-          status: 'completed',
-        });
         return;
-      }
+
+      case PI_EVENT.turnEnd:
+        session.activeMessageId = null;
+        if (session.activeTask) {
+          session.activeTask.terminalStatus = terminalStatusForPiEvent(event);
+        }
+        return;
 
       case PI_EVENT.messageUpdate:
         this.onMessageUpdate(session, event);
         return;
 
       case PI_EVENT.messageEnd:
-        this.onMessageEnd(session, event);
+        await this.onMessageEnd(session, event);
         return;
 
       case PI_EVENT.toolExecutionStart:
       case PI_EVENT.toolExecutionEnd:
-        this.onToolEvent(session, event, type === PI_EVENT.toolExecutionEnd);
+        await this.onToolEvent(session, event, type === PI_EVENT.toolExecutionEnd);
         return;
 
       case PI_EVENT.extensionUiRequest:
@@ -423,17 +489,34 @@ export class PiAdapter implements HarnessAdapter {
     });
   }
 
-  private onMessageEnd(session: PiSession, event: JsonlObject): void {
+  private async onMessageEnd(session: PiSession, event: JsonlObject): Promise<void> {
     const message = asAssistantMessage(event.message);
     if (message?.role !== 'assistant') return;
     const itemId = this.messageId(session, message);
     const text = assistantText(message);
     if (text === null) return;
-    this.emit(session, `message:${itemId}:completed`, {
-      kind: 'message_completed',
-      itemId,
-      text,
-    });
+    if (session.transcriptProtocol === 'v2') {
+      const prepared = [prepareTextBlock('text', 'assistant.text', text, 1)];
+      await this.emitDurable(session, `upsert:message/${itemId}:1`, itemUpsert({
+        canonicalKey: `message/${itemId}`,
+        nativeItemId: itemId,
+        revision: 1,
+        semanticType: 'assistant.message',
+        normalizedStatus: 'succeeded',
+        blocks: inlinePreparedBlocks(`message/${itemId}`, prepared),
+      }));
+      await persistPreparedArtifacts(
+        this.options.content,
+        session,
+        session.activeTask?.execTurnId ?? null,
+        `message/${itemId}`,
+        prepared,
+      );
+    } else {
+      await this.emitDurable(session, `message:${itemId}:completed`, {
+        kind: 'message_completed', itemId, text,
+      });
+    }
     session.activeMessageId = null;
   }
 
@@ -450,20 +533,57 @@ export class PiAdapter implements HarnessAdapter {
     }
     if (session.activeMessageId) return session.activeMessageId;
     session.messageCounter += 1;
-    session.activeMessageId = `${session.activeTurnId ?? 'turn'}:message:${session.messageCounter}`;
+    session.activeMessageId = session.transcriptProtocol === 'v2'
+      ? `live-${randomUUID()}`
+      : `${session.activeTask?.nativeTurnId ?? 'turn'}:message:${session.messageCounter}`;
     return session.activeMessageId;
   }
 
-  private onToolEvent(session: PiSession, event: JsonlObject, completed: boolean): void {
+  private async onToolEvent(session: PiSession, event: JsonlObject, completed: boolean): Promise<void> {
     const itemId = typeof event.toolCallId === 'string' ? event.toolCallId : null;
     const name = typeof event.toolName === 'string' ? event.toolName : null;
     if (!itemId || !name) return;
-    this.emit(session, `tool:${itemId}:${completed ? 'completed' : 'started'}`, {
-      kind: 'activity',
-      itemId,
-      label: name,
-      status: completed ? (event.isError === true ? 'failed' : 'succeeded') : 'started',
-    });
+    if (!completed) session.toolSnapshots.set(itemId, { name, input: event.args ?? event.input ?? {} });
+    if (session.transcriptProtocol === 'v2') {
+      const revision = completed ? 1 : 0;
+      const snapshot = session.toolSnapshots.get(itemId);
+      const prepared = [
+        prepareJsonBlock('input', 'tool.input', snapshot?.input ?? event.args ?? {}, revision, 0, 'Input'),
+      ];
+      if (completed) {
+        prepared.push(prepareJsonBlock(
+          'output',
+          'tool.output',
+          event.result ?? event.output ?? null,
+          revision,
+          1,
+          'Output',
+          'tool_output',
+        ));
+      }
+      const canonicalKey = `tool/${itemId}`;
+      await this.emitDurable(session, `upsert:tool/${itemId}:${revision}`, itemUpsert({
+        canonicalKey,
+        nativeItemId: itemId,
+        revision,
+        semanticType: 'tool.call',
+        title: snapshot?.name ?? name,
+        normalizedStatus: completed ? (event.isError === true ? 'failed' : 'succeeded') : 'working',
+        blocks: inlinePreparedBlocks(canonicalKey, prepared),
+      }));
+      await persistPreparedArtifacts(
+        this.options.content,
+        session,
+        session.activeTask?.execTurnId ?? null,
+        canonicalKey,
+        prepared,
+      );
+    } else {
+      await this.emitDurable(session, `tool:${itemId}:${completed ? 'completed' : 'started'}`, {
+        kind: 'activity', itemId, label: name,
+        status: completed ? (event.isError === true ? 'failed' : 'succeeded') : 'started',
+      });
+    }
   }
 
   /**
@@ -498,13 +618,27 @@ export class PiAdapter implements HarnessAdapter {
 
   private onClose(session: PiSession, reason: string): void {
     session.isStreaming = false;
-    session.activeTurnId = null;
     session.activeMessageId = null;
     if (session.closed) return;
     session.closed = true;
     this.sessions.delete(session.sessionId);
     this.log(`session ${session.sessionId} ended: ${reason}`);
-    this.emit(session, this.nextEventId(session, 'closed'), {
+    void this.settleUnexpectedClose(session).catch((error) => {
+      this.log(`failed to persist the unexpected close for ${session.sessionId}: ${describe(error)}`);
+    });
+  }
+
+  private async settleUnexpectedClose(session: PiSession): Promise<void> {
+    const task = session.activeTask;
+    if (task && !task.started) {
+      task.started = true;
+      await this.emitDurable(session, `${task.nativeTurnId}:started`, {
+        kind: 'turn',
+        nativeTurnId: task.nativeTurnId,
+        status: 'started',
+      });
+    }
+    await this.emitDurable(session, this.nextEventId(session, 'closed'), {
       kind: 'error',
       failure: {
         code: 'native_protocol_error',
@@ -512,6 +646,14 @@ export class PiAdapter implements HarnessAdapter {
         retryable: true,
       },
     });
+    if (task) {
+      await this.emitDurable(session, `${task.nativeTurnId}:failed`, {
+        kind: 'turn',
+        nativeTurnId: task.nativeTurnId,
+        status: 'failed',
+      });
+      session.activeTask = null;
+    }
     this.emit(session, this.nextEventId(session, 'phase-failed'), {
       kind: 'phase_changed',
       phase: 'failed',
@@ -531,7 +673,47 @@ export class PiAdapter implements HarnessAdapter {
   }
 
   private emit(session: PiSession, eventId: string, event: HarnessEvent): void {
-    this.options.emit(session.sessionId, { eventId: `${session.sessionId}:${eventId}`, event });
+    const adapterEvent = {
+      eventId: `${session.sessionId}:${eventId}`,
+      bindingGeneration: session.bindingGeneration,
+      ...(session.activeTask?.execTurnId
+        ? { execTurnId: session.activeTask.execTurnId }
+        : {}),
+      event,
+    };
+    if (session.transcriptProtocol !== 'v2') {
+      this.options.emit(session.sessionId, adapterEvent);
+      return;
+    }
+    if (event.kind === 'message_delta') this.transcript.transient(session, adapterEvent);
+    else if (['phase_changed', 'commands_changed', 'models_changed', 'usage'].includes(event.kind)) {
+      this.transcript.coalesced(session, adapterEvent);
+    } else {
+      void this.transcript.durable(session, adapterEvent).catch(() => undefined);
+    }
+  }
+
+  private emitDurable(session: PiSession, eventId: string, event: HarnessEvent): Promise<void> {
+    return this.transcript.durable(session, {
+      eventId: `${session.sessionId}:${eventId}`,
+      bindingGeneration: session.bindingGeneration,
+      ...(session.activeTask?.execTurnId
+        ? { execTurnId: session.activeTask.execTurnId }
+        : {}),
+      event,
+    });
+  }
+
+  private beginTask(session: PiSession, context?: TurnDispatchContext): void {
+    if (session.activeTask) {
+      throw new AdapterError('invalid_request', 'This Pi conversation is already working.');
+    }
+    session.activeTask = {
+      nativeTurnId: this.nextEventId(session, 'task'),
+      execTurnId: context?.execTurnId ?? null,
+      started: false,
+      terminalStatus: null,
+    };
   }
 
   private nextEventId(session: PiSession, prefix: string): string {
@@ -578,6 +760,29 @@ function asPiCommand(value: unknown): PiCommandDescriptor | null {
 
 function asAssistantMessage(value: unknown): PiAssistantMessage | null {
   return asObject(value) as PiAssistantMessage | null;
+}
+
+function terminalStatusForPiEvent(event: JsonlObject): PiTaskTerminalStatus {
+  let message = asObject(event.message);
+  if (!message && Array.isArray(event.messages)) {
+    for (let index = event.messages.length - 1; index >= 0; index -= 1) {
+      const candidate = asObject(event.messages[index]);
+      if (candidate?.role === 'assistant') {
+        message = candidate;
+        break;
+      }
+    }
+  }
+  switch (message?.stopReason) {
+    case 'aborted':
+      return 'interrupted';
+    case 'cancelled':
+      return 'cancelled';
+    case 'error':
+      return 'failed';
+    default:
+      return 'completed';
+  }
 }
 
 function modelId(model: PiModel | null | undefined): string | null {

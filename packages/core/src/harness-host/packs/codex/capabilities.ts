@@ -42,6 +42,8 @@ export const CODEX_CAPABILITIES: HarnessCapabilities = {
   interrupt: true,
   questions: false,
   pluginsOrExtensions: true,
+  terminalAssistantContract: 'required',
+  nativeReconciliation: 'none',
 };
 
 /** One activity row derived from a Codex thread item. */

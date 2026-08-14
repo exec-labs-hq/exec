@@ -24,6 +24,7 @@ function fakePack(harnessId: string, stage: 'stable' | 'development'): PackRegis
   return {
     harnessId,
     stage,
+    installationUrl: `https://example.com/${harnessId}`,
     create: () => ({ harnessId, adapterVersion: `${harnessId}/test` }) as unknown as HarnessAdapter,
   };
 }
@@ -79,6 +80,7 @@ test('an unselected pack is never constructed', () => {
     {
       harnessId: 'expensive',
       stage: 'development',
+      installationUrl: 'https://example.com/expensive',
       create: () => {
         constructed += 1;
         return { harnessId: 'expensive' } as unknown as HarnessAdapter;
@@ -91,7 +93,7 @@ test('an unselected pack is never constructed', () => {
   assert.equal(constructed, 0, 'a gated-off pack must cost nothing at boot');
 });
 
-test('the real registry exposes the stable structured Tier A packs', () => {
+test('the real registry exposes every released harness pack by default', () => {
   const codex = PACK_REGISTRATIONS.find((pack) => pack.harnessId === 'codex');
   const pi = PACK_REGISTRATIONS.find((pack) => pack.harnessId === 'pi');
   const claude = PACK_REGISTRATIONS.find((pack) => pack.harnessId === 'claude_code');
@@ -118,16 +120,26 @@ test('the real registry exposes the stable structured Tier A packs', () => {
   );
   assert.equal(pi.stage, 'stable');
   assert.equal(claude.stage, 'stable');
-  assert.equal(antigravity.stage, 'development', 'Antigravity remains explicitly gated pending vendor smoke');
-  assert.equal(commandCode.stage, 'development', 'Command Code remains explicitly gated pending vendor smoke');
-  assert.equal(copilot.stage, 'development', 'Copilot remains explicitly gated while ACP is in preview');
-  assert.equal(grokBuild.stage, 'development', 'Grok Build remains explicitly gated pending vendor smoke');
-  assert.equal(kimi.stage, 'development', 'Kimi remains explicitly gated pending vendor smoke');
-  assert.equal(opencode.stage, 'development', 'OpenCode remains explicitly gated pending vendor smoke');
+  assert.equal(antigravity.stage, 'stable');
+  assert.equal(commandCode.stage, 'stable');
+  assert.equal(copilot.stage, 'stable');
+  assert.equal(grokBuild.stage, 'stable');
+  assert.equal(kimi.stage, 'stable');
+  assert.equal(opencode.stage, 'stable');
   assert.deepEqual(
     ids(selectPacks(PACK_REGISTRATIONS, undefined).enabled),
-    ['claude_code', 'codex', 'pi'],
-    'the shipped build exposes all audited Tier A packs by default',
+    [
+      'claude_code',
+      'codex',
+      'pi',
+      'antigravity_cli',
+      'command_code',
+      'copilot',
+      'grok_build',
+      'kimi_code',
+      'opencode',
+    ],
+    'the shipped build exposes every released pack by default',
   );
   assert.deepEqual(
     ids(selectPacks(PACK_REGISTRATIONS, 'codex').enabled),
@@ -142,32 +154,32 @@ test('the real registry exposes the stable structured Tier A packs', () => {
   assert.deepEqual(
     ids(selectPacks(PACK_REGISTRATIONS, 'antigravity_cli').enabled),
     ['antigravity_cli'],
-    `${HARNESS_PACKS_ENV}=antigravity_cli must opt into the development pack`,
+    `${HARNESS_PACKS_ENV}=antigravity_cli must select only that released pack`,
   );
   assert.deepEqual(
     ids(selectPacks(PACK_REGISTRATIONS, 'command_code').enabled),
     ['command_code'],
-    `${HARNESS_PACKS_ENV}=command_code must opt into the development pack`,
+    `${HARNESS_PACKS_ENV}=command_code must select only that released pack`,
   );
   assert.deepEqual(
     ids(selectPacks(PACK_REGISTRATIONS, 'copilot').enabled),
     ['copilot'],
-    `${HARNESS_PACKS_ENV}=copilot must opt into the development pack`,
+    `${HARNESS_PACKS_ENV}=copilot must select only that released pack`,
   );
   assert.deepEqual(
     ids(selectPacks(PACK_REGISTRATIONS, 'grok_build').enabled),
     ['grok_build'],
-    `${HARNESS_PACKS_ENV}=grok_build must opt into the development pack`,
+    `${HARNESS_PACKS_ENV}=grok_build must select only that released pack`,
   );
   assert.deepEqual(
     ids(selectPacks(PACK_REGISTRATIONS, 'kimi_code').enabled),
     ['kimi_code'],
-    `${HARNESS_PACKS_ENV}=kimi_code must opt into the development pack`,
+    `${HARNESS_PACKS_ENV}=kimi_code must select only that released pack`,
   );
   assert.deepEqual(
     ids(selectPacks(PACK_REGISTRATIONS, 'opencode').enabled),
     ['opencode'],
-    `${HARNESS_PACKS_ENV}=opencode must opt into the development pack`,
+    `${HARNESS_PACKS_ENV}=opencode must select only that released pack`,
   );
 });
 

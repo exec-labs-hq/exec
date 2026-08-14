@@ -4,7 +4,6 @@ import (
 	"context"
 	"strings"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -28,6 +27,25 @@ type executor interface {
 	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
 }
 
+// Upsert writes the mirrored profile through any executor, so the verified
+// webhook processor can commit it inside the same transaction that claims the
+// delivery ID.
+func Upsert(ctx context.Context, db executor, user User) error { return upsert(ctx, db, user) }
+
+// MarkDeleted soft-deletes a mirrored user. Local rows that reference the user
+// keep their foreign key, so history is preserved.
+func MarkDeleted(ctx context.Context, db executor, userID string) error {
+	_, err := db.Exec(ctx, `UPDATE users SET deleted_at=COALESCE(deleted_at,now()),updated_at=now() WHERE id=$1`,
+		strings.TrimSpace(userID))
+	return err
+}
+
+// EnsureUser guarantees a verified Clerk subject has a local FK target before
+// any organization row can reference it.
+func (r *Repository) EnsureUser(ctx context.Context, userID string) error {
+	return r.UpsertFromClaims(ctx, userID)
+}
+
 func upsert(ctx context.Context, db executor, user User) error {
 	_, err := db.Exec(ctx, `INSERT INTO users
 		(id,email,email_verified,display_name,given_name,family_name,avatar_url,deleted_at)
@@ -45,31 +63,4 @@ func upsert(ctx context.Context, db executor, user User) error {
 		user.EmailVerified, user.DisplayName, user.GivenName, user.FamilyName,
 		user.AvatarURL)
 	return err
-}
-
-// ApplyWebhook commits delivery deduplication and the user mirror mutation in
-// one transaction. Returning nil for an existing svix ID makes retries safe.
-func (r *Repository) ApplyWebhook(ctx context.Context, svixID, eventType string, user *User, deletedID string) error {
-	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{})
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx)
-	tag, err := tx.Exec(ctx, `INSERT INTO clerk_webhook_deliveries(svix_id,event_type) VALUES($1,$2) ON CONFLICT DO NOTHING`, svixID, eventType)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return tx.Commit(ctx)
-	}
-	if user != nil {
-		if err := upsert(ctx, tx, *user); err != nil {
-			return err
-		}
-	} else if deletedID != "" {
-		if _, err := tx.Exec(ctx, `UPDATE users SET deleted_at=COALESCE(deleted_at,now()),updated_at=now() WHERE id=$1`, deletedID); err != nil {
-			return err
-		}
-	}
-	return tx.Commit(ctx)
 }

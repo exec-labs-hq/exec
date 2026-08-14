@@ -46,7 +46,7 @@ export interface JsonRpcChannel {
   /** Write one already-newline-terminated line. */
   write(line: string): void;
   /** Register the line consumer. Called once. */
-  onLine(handler: (line: string) => void): void;
+  onLine(handler: (line: string) => void | Promise<void>): void;
   /** Register the exit consumer. Called once. */
   onExit(handler: (reason: string) => void): void;
   /** Diagnostics. Never protocol; never user text or secrets. */
@@ -88,7 +88,7 @@ export interface JsonRpcClientOptions {
   /** Default per-request deadline. */
   readonly requestTimeoutMs?: number;
   /** Notifications the peer sends us. Never awaited by the peer. */
-  readonly onNotification?: (method: string, params: JsonObject) => void;
+  readonly onNotification?: (method: string, params: JsonObject) => void | Promise<void>;
   /**
    * Requests the peer sends us. The peer *is* blocked until we answer, so a
    * handler that throws still produces an error response rather than a hang.
@@ -224,7 +224,7 @@ export class JsonRpcClient {
     if (!alreadyClosed) this.options.onClose?.(reason);
   }
 
-  private handleLine(line: string): void {
+  private async handleLine(line: string): Promise<void> {
     const trimmed = line.trim();
     if (trimmed === '') return;
 
@@ -258,11 +258,7 @@ export class JsonRpcClient {
       return;
     }
     if (method !== null) {
-      try {
-        this.options.onNotification?.(method, asObject(frame.params));
-      } catch (error) {
-        this.options.channel.log(`notification handler for ${method} threw: ${describe(error)}`);
-      }
+      await this.options.onNotification?.(method, asObject(frame.params));
       return;
     }
     this.options.channel.log('ignored JSON-RPC frame with neither id nor method');

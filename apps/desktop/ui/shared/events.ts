@@ -75,6 +75,8 @@ export const EVENTS = {
   authOAuthCallback: 'auth:oauth-callback',
   /** The native Clerk session signed in or out; other windows must re-sync. */
   authSessionChanged: 'auth:session-changed',
+  /** Existing local conversations are being checked or updated before normal startup. */
+  startupChanged: 'startup:changed',
 } as const;
 
 // --- payload shapes ----------------------------------------------------------
@@ -200,6 +202,15 @@ export interface ServiceHealthPayload {
   retryable: boolean;
 }
 
+export interface StartupSnapshot {
+  status: 'progress' | 'blocked' | 'quitting';
+  phase: string;
+  title: string;
+  message: string;
+  retryable: boolean;
+  requiredAdditionalBytes: number | null;
+}
+
 /** Events that carry no data — the name itself is the message. */
 export type EmptyPayload = Record<string, never>;
 
@@ -238,4 +249,5 @@ export interface EventPayloadMap {
   'auth:refresh-required': EmptyPayload;
   'auth:oauth-callback': string;
   'auth:session-changed': EmptyPayload;
+  'startup:changed': StartupSnapshot;
 }

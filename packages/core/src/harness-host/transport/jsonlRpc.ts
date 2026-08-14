@@ -39,7 +39,7 @@ export class JsonlRpcTransportError extends Error {
 export interface JsonlRpcClientOptions {
   readonly channel: JsonRpcChannel;
   readonly requestTimeoutMs?: number;
-  readonly onEvent?: (event: JsonlObject) => void;
+  readonly onEvent?: (event: JsonlObject) => void | Promise<void>;
   readonly onClose?: (reason: string) => void;
 }
 
@@ -139,7 +139,7 @@ export class JsonlRpcClient {
     if (!alreadyClosed) this.options.onClose?.(reason);
   }
 
-  private handleLine(line: string): void {
+  private async handleLine(line: string): Promise<void> {
     if (line === '') return;
     let parsed: unknown;
     try {
@@ -157,11 +157,7 @@ export class JsonlRpcClient {
       this.settle(frame);
       return;
     }
-    try {
-      this.options.onEvent?.(frame);
-    } catch (error) {
-      this.options.channel.log(`Pi event handler threw: ${describe(error)}`);
-    }
+    await this.options.onEvent?.(frame);
   }
 
   private settle(frame: JsonlObject): void {

@@ -21,6 +21,9 @@ export interface ProcessSpec {
   env?: NodeJS.ProcessEnv;
   policy: ProcessPolicy;
   signal?: AbortSignal;
+  /** Optional lossless consumers. The owned pipe pauses until each write settles. */
+  onStdout?: (chunk: Uint8Array) => Promise<void>;
+  onStderr?: (chunk: Uint8Array) => Promise<void>;
   /** Shell execution is intentionally opt-in and only used by the bash tool. */
   shell?: boolean;
 }
@@ -144,7 +147,10 @@ export function runProcess(spec: ProcessSpec): Promise<ProcessResult> {
     let terminalState: TerminalState | undefined;
     let timedOutBy: 'inactivity' | 'hard' | undefined;
     let settled = false;
+    let finishing = false;
     let terminationStarted = false;
+    let stdoutWrites = Promise.resolve();
+    let stderrWrites = Promise.resolve();
     let graceTimer: NodeJS.Timeout | undefined;
     let reapTimer: NodeJS.Timeout | undefined;
     let inactivityTimer: NodeJS.Timeout;
@@ -167,26 +173,32 @@ export function runProcess(spec: ProcessSpec): Promise<ProcessResult> {
     };
 
     const finish = (exitCode: number | null, exitSignal: NodeJS.Signals | null): void => {
-      if (settled) return;
-      settled = true;
+      if (settled || finishing) return;
+      finishing = true;
       clearTimers();
-      const out = stdout.snapshot();
-      const err = stderr.snapshot();
-      const state = terminalState ?? (exitCode === 0 ? 'succeeded' : 'failed');
-      resolve({
-        terminalState: state,
-        exitCode,
-        signal: exitSignal,
-        stdout: out.text,
-        stderr: err.text,
-        stdoutTruncated: out.truncated,
-        stderrTruncated: err.truncated,
-        durationMs: Date.now() - startedAt,
-        ...(timedOutBy ? { timedOutBy } : {}),
+      void Promise.all([stdoutWrites, stderrWrites]).then(() => {
+        settled = true;
+        const out = stdout.snapshot();
+        const err = stderr.snapshot();
+        const state = terminalState ?? (exitCode === 0 ? 'succeeded' : 'failed');
+        resolve({
+          terminalState: state,
+          exitCode,
+          signal: exitSignal,
+          stdout: out.text,
+          stderr: err.text,
+          stdoutTruncated: out.truncated,
+          stderrTruncated: err.truncated,
+          durationMs: Date.now() - startedAt,
+          ...(timedOutBy ? { timedOutBy } : {}),
+        });
       });
     };
 
-    const terminate = (state: 'cancelled' | 'timed_out', timeoutKind?: 'inactivity' | 'hard'): void => {
+    const terminate = (
+      state: 'cancelled' | 'timed_out' | 'failed',
+      timeoutKind?: 'inactivity' | 'hard',
+    ): void => {
       if (terminationStarted || settled) return;
       terminationStarted = true;
       terminalState = state;
@@ -210,10 +222,26 @@ export function runProcess(spec: ProcessSpec): Promise<ProcessResult> {
     child.stdout.on('data', (chunk: Buffer) => {
       stdout.append(chunk);
       if (chunk.length > 0 && !terminationStarted) resetInactivity();
+      if (spec.onStdout && chunk.length > 0) {
+        child.stdout.pause();
+        const owned = Buffer.from(chunk);
+        stdoutWrites = stdoutWrites
+          .then(() => spec.onStdout!(owned))
+          .catch(() => terminate('failed'))
+          .finally(() => child.stdout.resume());
+      }
     });
     child.stderr.on('data', (chunk: Buffer) => {
       stderr.append(chunk);
       if (chunk.length > 0 && !terminationStarted) resetInactivity();
+      if (spec.onStderr && chunk.length > 0) {
+        child.stderr.pause();
+        const owned = Buffer.from(chunk);
+        stderrWrites = stderrWrites
+          .then(() => spec.onStderr!(owned))
+          .catch(() => terminate('failed'))
+          .finally(() => child.stderr.resume());
+      }
     });
     child.on('error', () => {
       terminalState = 'failed';

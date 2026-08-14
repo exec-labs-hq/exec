@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
+import { Spinner } from '@astryxdesign/core/Spinner';
 import type {
   HarnessCommand,
   HarnessInventoryItem,
@@ -11,10 +12,14 @@ import { ChevronDownGlyph, RunGlyph, VoiceModeGlyph } from '../shared/icons.js';
 import { HarnessIcon } from './HarnessIcon.js';
 
 interface HarnessComposerProps {
+  layout?: 'home' | 'docked';
+  placeholder?: string;
   activeHarnessId: string | null;
   activeModelId: string | null;
   activeConversationId: string | null;
   isWorking: boolean;
+  isUnavailable: boolean;
+  onLoadModels: (harnessId: string) => Promise<HarnessModel[]>;
   onEnsureSession: (harnessId: string, modelId: string | null) => Promise<SessionReadyResult>;
   onSubmitText: (text: string, ready: SessionReadyResult) => Promise<void>;
   onInvokeCommand: (
@@ -24,7 +29,8 @@ interface HarnessComposerProps {
     argumentText: string | null,
   ) => Promise<void>;
   onInterrupt: (conversationId: string) => Promise<void>;
-  onEnterVoice: () => void;
+  onSelectionChange?: (harnessId: string | null, modelId: string | null) => void;
+  onEnterVoice?: () => void;
   onOpenAgentSettings: () => void;
 }
 
@@ -40,23 +46,36 @@ function defaultModel(item: HarnessInventoryItem | null): string | null {
 }
 
 function commandMatch(commands: HarnessCommand[], text: string): HarnessCommand[] {
-  const query = text.slice(1).toLowerCase();
-  if (!query) return commands;
+  // Extract just the command part (before any space)
+  const parts = text.slice(1).split(/\s+/);
+  const commandQuery = parts[0]?.toLowerCase() ?? '';
+  const hasArgument = parts.length > 1 || text.endsWith(' ');
+
+  // If user is typing an argument, hide the palette
+  if (hasArgument) return [];
+
+  // Filter commands by partial match
+  if (!commandQuery) return commands;
   return commands.filter((command) =>
-    command.slash.slice(1).toLowerCase().includes(query)
-      || command.title.toLowerCase().includes(query),
+    command.slash.slice(1).toLowerCase().includes(commandQuery)
+      || command.title.toLowerCase().includes(commandQuery),
   );
 }
 
 export function HarnessComposer({
+  layout = 'docked',
+  placeholder,
   activeHarnessId,
   activeModelId,
   activeConversationId,
   isWorking,
+  isUnavailable,
+  onLoadModels,
   onEnsureSession,
   onSubmitText,
   onInvokeCommand,
   onInterrupt,
+  onSelectionChange,
   onEnterVoice,
   onOpenAgentSettings,
 }: HarnessComposerProps): React.JSX.Element {
@@ -64,6 +83,8 @@ export function HarnessComposer({
   const [harnessId, setHarnessId] = useState<string | null>(activeHarnessId);
   const [modelId, setModelId] = useState<string | null>(activeModelId);
   const [commands, setCommands] = useState<HarnessCommand[]>([]);
+  const [commandsLoading, setCommandsLoading] = useState(false);
+  const [commandIndex, setCommandIndex] = useState(0);
   const [modelsByHarness, setModelsByHarness] = useState<Record<string, HarnessModel[]>>({});
   const [text, setText] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -118,11 +139,35 @@ export function HarnessComposer({
   const harness = inventory.find((item) => item.harnessId === harnessId) ?? null;
   const selectedModel = modelId ?? defaultModel(harness);
   const models = harnessId ? modelsByHarness[harnessId] ?? harness?.models ?? [] : [];
-  const visibleCommands = text.startsWith('/') ? commandMatch(commands.filter((command) => command.executable), text) : [];
+
+  useEffect(() => {
+    onSelectionChange?.(harnessId, selectedModel);
+  }, [harnessId, onSelectionChange, selectedModel]);
+
+  // Check if harness supports command discovery
+  const supportsCommandDiscovery = harness?.capabilities.commandDiscovery !== 'none';
+  const supportsExecutableCommands = harness?.capabilities.executableCommands !== false;
+  const isPassThroughMode = !supportsCommandDiscovery || !supportsExecutableCommands;
+
+  const showCommandPalette = text.startsWith('/');
+  const visibleCommands = showCommandPalette && !isPassThroughMode
+    ? commandMatch(commands.filter((command) => command.executable), text)
+    : [];
+
+  // Reset command selection when visible commands change
+  useEffect(() => {
+    setCommandIndex(0);
+  }, [visibleCommands.length, text]);
+
+  const selectCommand = (command: HarnessCommand): void => {
+    setText(`${command.slash}${command.argumentHint ? ' ' : ''}`);
+    setCommandIndex(0);
+  };
 
   const ensureSession = async (): Promise<SessionReadyResult | null> => {
-    if (!harnessId || preparing) return null;
+    if (!harnessId || preparing || isUnavailable) return null;
     setPreparing(true);
+    setCommandsLoading(true);
     try {
       const ready = await onEnsureSession(harnessId, selectedModel);
       setCommands(ready.commands);
@@ -130,16 +175,18 @@ export function HarnessComposer({
       return ready;
     } finally {
       setPreparing(false);
+      setCommandsLoading(false);
     }
   };
 
   const submit = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
     const value = text.trim();
-    if (!value || submitting || !harnessId) return;
+    if (!value || submitting || !harnessId || isUnavailable) return;
     setSubmitting(true);
     try {
-      if (value.startsWith('/') && visibleCommands.length > 0) {
+      // For harnesses WITH command discovery, try to execute as a known command
+      if (value.startsWith('/') && !isPassThroughMode && commands.length > 0) {
         const [slash, ...argument] = value.split(/\s+/);
         const command = commands.find((candidate) => candidate.slash === slash);
         if (command?.executable) {
@@ -158,9 +205,9 @@ export function HarnessComposer({
           }
         }
       }
-      // A normal first task also creates the native session. Capture its
-      // adapter-owned model catalog here rather than relying on detect(), which
-      // intentionally cannot probe every vendor's models before a session.
+
+      // For pass-through mode OR regular prompts:
+      // Send the text as-is (including /commands) - the harness will interpret it
       const ready = await ensureSession();
       if (!ready) return;
       await onSubmitText(value, ready);
@@ -188,10 +235,13 @@ export function HarnessComposer({
 
   const handleTextChange = (next: string): void => {
     setText(next);
-    if (next.startsWith('/') && commands.length === 0) void ensureSession();
+    // Only fetch commands for harnesses that support command discovery
+    if (next.startsWith('/') && !isPassThroughMode && commands.length === 0) {
+      void ensureSession();
+    }
   };
 
-  const disabled = !harnessId || submitting || preparing;
+  const disabled = !harnessId || submitting || preparing || isUnavailable;
   const controlsExpanded = expanded || isWorking;
   const selectedModelLabel = useMemo(
     () => models.find((model) => model.id === selectedModel)?.displayName ?? 'Default model',
@@ -201,22 +251,70 @@ export function HarnessComposer({
   return (
     <form
       onSubmit={(event) => void submit(event)}
-      className="relative flex w-full min-w-0 flex-col overflow-visible rounded-t-2xl border border-b-0 border-border bg-card/90 shadow-panel backdrop-blur-xl transition-[border-color,box-shadow] duration-(--duration-medium) ease-emphasized focus-within:border-border-strong focus-within:shadow-floating"
+      className={
+        'relative flex w-full min-w-0 flex-col overflow-visible border border-border bg-card/90 shadow-panel backdrop-blur-xl transition-[border-color,box-shadow] duration-(--duration-medium) ease-emphasized focus-within:border-border-strong focus-within:shadow-floating ' +
+        (layout === 'home' ? 'rounded-card' : 'rounded-t-2xl border-b-0')
+      }
     >
-      {visibleCommands.length > 0 && (
-        <div className="absolute bottom-[calc(100%+8px)] left-0 right-0 overflow-hidden rounded-card border border-border-strong bg-card shadow-floating">
-          {visibleCommands.slice(0, 8).map((command) => (
-            <button
-              key={command.id}
-              type="button"
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => setText(`${command.slash}${command.argumentHint ? ' ' : ''}`)}
-              className="flex w-full items-center gap-3 px-3 py-2 text-left transition-colors duration-(--duration-fast) hover:bg-muted"
-            >
-              <span className="font-mono text-[12px] text-foreground">{command.slash}</span>
-              <span className="min-w-0 flex-1 truncate type-caption text-muted-foreground">{command.description ?? command.title}</span>
-            </button>
-          ))}
+      {/* Slash command palette */}
+      {showCommandPalette && (
+        <div className="absolute bottom-[calc(100%+8px)] left-0 right-0 max-h-64 overflow-y-auto rounded-card border border-border-strong bg-card shadow-floating">
+          {isPassThroughMode ? (
+            // Pass-through mode: show hint that command will be sent to harness
+            <div className="px-3 py-2.5">
+              <p className="type-caption text-foreground">
+                Type your command and press Enter
+              </p>
+              <p className="mt-1 type-caption text-muted-foreground">
+                {harness?.displayName ?? 'The agent'} will interpret it directly.
+              </p>
+            </div>
+          ) : commandsLoading ? (
+            // Loading state
+            <div className="flex items-center gap-2 px-3 py-2.5">
+              <Spinner size="sm" shade="subtle" />
+              <span className="type-caption text-muted-foreground">Loading commands...</span>
+            </div>
+          ) : visibleCommands.length > 0 ? (
+            // Command list
+            <div role="listbox" aria-label="Commands">
+              {visibleCommands.slice(0, 12).map((command, index) => (
+                <button
+                  key={command.id}
+                  type="button"
+                  role="option"
+                  aria-selected={index === commandIndex}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onMouseEnter={() => setCommandIndex(index)}
+                  onClick={() => selectCommand(command)}
+                  className={
+                    'flex w-full items-center gap-3 px-3 py-2 text-left transition-colors duration-(--duration-fast) ' +
+                    (index === commandIndex ? 'bg-muted' : 'hover:bg-muted')
+                  }
+                >
+                  <span className="font-mono text-[12px] text-foreground">{command.slash}</span>
+                  <span className="min-w-0 flex-1 truncate type-caption text-muted-foreground">
+                    {command.description ?? command.title}
+                  </span>
+                  {command.argumentHint && (
+                    <span className="shrink-0 font-mono text-[11px] text-muted-foreground/70">
+                      {command.argumentHint}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          ) : commands.length === 0 ? (
+            // No commands loaded yet
+            <div className="px-3 py-2.5">
+              <p className="type-caption text-muted-foreground">Loading commands...</p>
+            </div>
+          ) : (
+            // No matching commands
+            <div className="px-3 py-2.5">
+              <p className="type-caption text-muted-foreground">No matching commands</p>
+            </div>
+          )}
         </div>
       )}
       <div ref={selectorRef} className="flex h-9 shrink-0 items-center gap-1 border-b border-border/70 px-3">
@@ -290,12 +388,38 @@ export function HarnessComposer({
         onFocus={() => setExpanded(true)}
         onBlur={() => { if (!text.trim()) setExpanded(false); }}
         onKeyDown={(event) => {
+          // Handle command palette navigation
+          if (showCommandPalette && visibleCommands.length > 0) {
+            if (event.key === 'ArrowDown') {
+              event.preventDefault();
+              setCommandIndex((i) => Math.min(i + 1, visibleCommands.length - 1));
+              return;
+            }
+            if (event.key === 'ArrowUp') {
+              event.preventDefault();
+              setCommandIndex((i) => Math.max(i - 1, 0));
+              return;
+            }
+            if (event.key === 'Tab') {
+              event.preventDefault();
+              const selected = visibleCommands[commandIndex];
+              if (selected) selectCommand(selected);
+              return;
+            }
+          }
+          // Escape closes command palette
+          if (event.key === 'Escape' && showCommandPalette) {
+            event.preventDefault();
+            setText('');
+            return;
+          }
+          // Enter submits
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
             event.preventDefault();
             event.currentTarget.form?.requestSubmit();
           }
         }}
-        placeholder={harness ? `Ask ${harness.displayName} to make changes, or type / for commands` : 'Choose an agent to start a coding conversation'}
+        placeholder={placeholder ?? (harness ? `Ask ${harness.displayName}, or type / for commands` : 'Choose an agent to start')}
         aria-label="Task for coding agent"
         style={expanded ? { height: EXPANDED_INPUT_HEIGHT } : undefined}
         className={'block w-full resize-none overflow-y-auto bg-transparent px-4 pt-3.5 text-[14.5px] leading-6 text-foreground outline-none placeholder:text-muted-foreground/70 transition-[height,padding] duration-(--duration-medium) ease-emphasized ' + (expanded ? 'pb-2' : 'pb-3.5')}
@@ -304,9 +428,11 @@ export function HarnessComposer({
         <div className="min-h-0 overflow-hidden">
           <div className="flex items-center gap-1 px-2.5 pb-2 pt-1">
             <div className="ml-auto flex items-center gap-1">
-              <button type="button" onClick={onEnterVoice} className={`${toolButton} h-8 w-8 justify-center`} aria-label="Switch to voice" title="Voice mode">
-                <Icon icon={VoiceModeGlyph} size="sm" color="inherit" />
-              </button>
+              {onEnterVoice && (
+                <button type="button" onClick={onEnterVoice} className={`${toolButton} h-8 w-8 justify-center`} aria-label="Switch to voice" title="Voice mode">
+                  <Icon icon={VoiceModeGlyph} size="sm" color="inherit" />
+                </button>
+              )}
               {isWorking && activeConversationId ? (
                 <button type="button" onClick={() => void onInterrupt(activeConversationId)} className="flex h-8 items-center justify-center rounded-sm bg-muted px-2 type-button text-foreground transition-[opacity,transform] duration-(--duration-fast) hover:bg-accent active:scale-95" aria-label="Cancel running task">
                   Cancel

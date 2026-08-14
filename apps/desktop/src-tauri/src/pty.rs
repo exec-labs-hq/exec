@@ -26,7 +26,7 @@ use tauri::{AppHandle, Emitter, State, WebviewWindow};
 use crate::auth::AuthService;
 use crate::fs::ensure_registered_path;
 use crate::reliability::{ServiceError, SuggestedActionKind};
-use crate::store::Store;
+use crate::store::{Store, ThreadKind};
 
 const MIN_COLS: u16 = 2;
 const MIN_ROWS: u16 = 1;
@@ -290,6 +290,13 @@ pub fn pty_create(
                 false,
             )
         })?;
+    if thread.kind != ThreadKind::Repository {
+        return Err(pty_error(
+            "terminal_thread_missing",
+            "Select an available thread before opening a terminal.",
+            false,
+        ));
+    }
     let roots = store
         .registered_roots(&user_id)
         .map_err(|_| ServiceError::internal())?;

@@ -10,7 +10,14 @@
 //! [`MIGRATIONS`]. Each migration runs in its own transaction. A malformed or
 //! newer schema history is rejected rather than guessed at or downgraded.
 
-use rusqlite::{params, Connection};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
+
+const MINIMUM_MIGRATION_SPACE: u64 = 512 * 1024 * 1024;
+const MINIMUM_V4_ESTIMATE: u64 = 64 * 1024 * 1024;
 
 /// The clean local-development baseline.
 const MIGRATION_V1: &str = r#"
@@ -408,6 +415,397 @@ CREATE INDEX usage_events_sync_idx ON usage_events(synced_at, created_at);
 CREATE INDEX usage_events_session_idx ON usage_events(realtime_session_id, created_at);
 "#;
 
+// Durable cross-harness transcript state. This migration is intentionally
+// additive: every added column has a null or literal constant default, legacy
+// rows are not rewritten, and semantic registry strings remain open TEXT.
+const MIGRATION_V4: &str = r#"
+ALTER TABLE conversations ADD COLUMN binding_generation INTEGER NOT NULL DEFAULT 0
+  CHECK(binding_generation >= 0);
+ALTER TABLE conversations ADD COLUMN binding_state TEXT NOT NULL DEFAULT 'active'
+  CHECK(binding_state IN ('active', 'quarantined'));
+ALTER TABLE conversations ADD COLUMN terminal_assistant_contract TEXT NOT NULL DEFAULT 'optional'
+  CHECK(terminal_assistant_contract IN ('required', 'optional', 'not_applicable'));
+ALTER TABLE conversations ADD COLUMN native_reconciliation TEXT NOT NULL DEFAULT 'none'
+  CHECK(native_reconciliation IN ('full', 'snapshot', 'session_file', 'none'));
+ALTER TABLE conversations ADD COLUMN transcript_protocol TEXT NOT NULL DEFAULT 'v1'
+  CHECK(transcript_protocol IN ('v1', 'v2'));
+
+ALTER TABLE conversation_items ADD COLUMN semantic_type TEXT;
+ALTER TABLE conversation_items ADD COLUMN revision INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE conversation_items ADD COLUMN normalized_status TEXT;
+ALTER TABLE conversation_items ADD COLUMN native_status TEXT;
+ALTER TABLE conversation_items ADD COLUMN current_payload_sha256 TEXT;
+ALTER TABLE conversation_items ADD COLUMN recovered INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE conversation_items ADD COLUMN post_settlement INTEGER NOT NULL DEFAULT 0;
+
+CREATE TRIGGER conversation_items_v2_state_insert
+BEFORE INSERT ON conversation_items
+WHEN NEW.revision < 0 OR NEW.recovered NOT IN (0, 1) OR NEW.post_settlement NOT IN (0, 1)
+BEGIN
+  SELECT RAISE(ABORT, 'invalid conversation item current state');
+END;
+
+CREATE TRIGGER conversation_items_v2_state_update
+BEFORE UPDATE OF revision, recovered, post_settlement ON conversation_items
+WHEN NEW.revision < 0 OR NEW.recovered NOT IN (0, 1) OR NEW.post_settlement NOT IN (0, 1)
+BEGIN
+  SELECT RAISE(ABORT, 'invalid conversation item current state');
+END;
+
+CREATE TABLE conversation_item_identities(
+  conversation_id TEXT NOT NULL REFERENCES conversations(id),
+  canonical_key TEXT NOT NULL,
+  conversation_item_id TEXT NOT NULL UNIQUE REFERENCES conversation_items(id),
+  PRIMARY KEY(conversation_id, canonical_key)
+);
+
+CREATE TRIGGER conversation_item_identities_owner_insert
+BEFORE INSERT ON conversation_item_identities
+WHEN
+  (SELECT conversation_id FROM conversation_items WHERE id = NEW.conversation_item_id)
+    <> NEW.conversation_id
+BEGIN
+  SELECT RAISE(ABORT, 'conversation item identity owner mismatch');
+END;
+
+CREATE TRIGGER conversation_item_identities_owner_update
+BEFORE UPDATE OF conversation_id, conversation_item_id
+ON conversation_item_identities
+WHEN
+  (SELECT conversation_id FROM conversation_items WHERE id = NEW.conversation_item_id)
+    <> NEW.conversation_id
+BEGIN
+  SELECT RAISE(ABORT, 'conversation item identity owner mismatch');
+END;
+ALTER TABLE conversation_turns ADD COLUMN lifecycle_state TEXT;
+ALTER TABLE conversation_turns ADD COLUMN terminal_source_key TEXT;
+ALTER TABLE conversation_turns ADD COLUMN terminal_assistant_contract TEXT
+  CHECK(terminal_assistant_contract IN ('required', 'optional', 'not_applicable'));
+ALTER TABLE conversation_turns ADD COLUMN output_disposition TEXT
+  CHECK(output_disposition IN (
+    'present', 'recovered', 'partial', 'missing',
+    'unverified_empty', 'intentionally_empty'
+  ));
+ALTER TABLE conversation_turns ADD COLUMN integrity_state TEXT;
+ALTER TABLE conversation_turns ADD COLUMN integrity_code TEXT;
+ALTER TABLE conversation_turns ADD COLUMN settled_at INTEGER;
+
+CREATE UNIQUE INDEX conversation_turns_terminal_source_idx
+  ON conversation_turns(conversation_id, terminal_source_key)
+  WHERE terminal_source_key IS NOT NULL;
+
+CREATE TABLE conversation_item_content_blocks(
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  conversation_item_id TEXT NOT NULL,
+  block_key TEXT NOT NULL,
+  ordinal INTEGER NOT NULL CHECK(ordinal >= 0),
+  content_model_version INTEGER NOT NULL CHECK(content_model_version > 0),
+  semantic_type TEXT NOT NULL,
+  relation TEXT,
+  label TEXT,
+  media_type TEXT,
+  revision INTEGER NOT NULL CHECK(revision >= 0),
+  storage_kind TEXT NOT NULL CHECK(storage_kind IN (
+    'inline_text', 'inline_json', 'artifact', 'reference'
+  )),
+  inline_text TEXT,
+  inline_json TEXT,
+  reference_json TEXT,
+  artifact_id TEXT,
+  pending_artifact_stream_key TEXT,
+  metadata_json TEXT,
+  complete INTEGER NOT NULL CHECK(complete IN (0, 1)),
+  content_sha256 TEXT,
+  byte_count INTEGER CHECK(byte_count IS NULL OR byte_count >= 0),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  CHECK(
+    (storage_kind = 'artifact'
+      AND inline_text IS NULL AND inline_json IS NULL AND reference_json IS NULL
+      AND (artifact_id IS NOT NULL OR (pending_artifact_stream_key IS NOT NULL AND complete = 0)))
+    OR (
+      storage_kind <> 'artifact' AND pending_artifact_stream_key IS NULL AND
+      (inline_text IS NOT NULL) +
+      (inline_json IS NOT NULL) +
+      (reference_json IS NOT NULL) +
+      (artifact_id IS NOT NULL) = 1
+    )
+  ),
+  CHECK(complete = 0 OR content_sha256 IS NOT NULL),
+  FOREIGN KEY(conversation_item_id) REFERENCES conversation_items(id),
+  FOREIGN KEY(artifact_id) REFERENCES artifact_objects(id),
+  UNIQUE(conversation_item_id, block_key),
+  UNIQUE(conversation_item_id, ordinal)
+);
+
+CREATE INDEX conversation_content_blocks_artifact_idx
+  ON conversation_item_content_blocks(artifact_id)
+  WHERE artifact_id IS NOT NULL;
+
+CREATE TRIGGER conversation_content_blocks_tenant_insert
+BEFORE INSERT ON conversation_item_content_blocks
+WHEN
+  (SELECT user_id FROM conversation_items WHERE id = NEW.conversation_item_id) <> NEW.user_id
+  OR (
+    NEW.artifact_id IS NOT NULL
+    AND (SELECT user_id FROM artifact_objects WHERE id = NEW.artifact_id) <> NEW.user_id
+  )
+BEGIN
+  SELECT RAISE(ABORT, 'content block tenant mismatch');
+END;
+
+CREATE TRIGGER conversation_content_blocks_tenant_update
+BEFORE UPDATE OF user_id, conversation_item_id, artifact_id
+ON conversation_item_content_blocks
+WHEN
+  (SELECT user_id FROM conversation_items WHERE id = NEW.conversation_item_id) <> NEW.user_id
+  OR (
+    NEW.artifact_id IS NOT NULL
+    AND (SELECT user_id FROM artifact_objects WHERE id = NEW.artifact_id) <> NEW.user_id
+  )
+BEGIN
+  SELECT RAISE(ABORT, 'content block tenant mismatch');
+END;
+
+CREATE TABLE artifact_ingests(
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  conversation_id TEXT NOT NULL REFERENCES conversations(id),
+  turn_id TEXT NOT NULL REFERENCES conversation_turns(id),
+  owner_canonical_key TEXT NOT NULL,
+  artifact_stream_key TEXT NOT NULL,
+  block_key TEXT NOT NULL,
+  ordinal INTEGER NOT NULL CHECK(ordinal >= 0),
+  content_model_version INTEGER NOT NULL CHECK(content_model_version > 0),
+  semantic_type TEXT NOT NULL,
+  label TEXT,
+  revision INTEGER NOT NULL CHECK(revision >= 0),
+  capability_token_hash TEXT NOT NULL,
+  staging_name TEXT NOT NULL,
+  media_type TEXT NOT NULL,
+  relation TEXT,
+  maximum_bytes INTEGER NOT NULL CHECK(maximum_bytes > 0),
+  observed_bytes INTEGER NOT NULL DEFAULT 0 CHECK(observed_bytes >= 0),
+  status TEXT NOT NULL CHECK(status IN (
+    'open', 'finalizing', 'complete', 'partial', 'failed'
+  )),
+  expires_at INTEGER NOT NULL,
+  started_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  UNIQUE(conversation_id, artifact_stream_key),
+  UNIQUE(conversation_id, owner_canonical_key, block_key, revision)
+);
+"#;
+
+// Harness visibility is an explicit local user preference, independent of
+// executable overrides and runtime detection. Keeping it in its own table means
+// disabling a harness never discards the custom executable path the user chose.
+const MIGRATION_V5: &str = r#"
+CREATE TABLE harness_enablements(
+  user_id TEXT NOT NULL REFERENCES users(id),
+  harness_id TEXT NOT NULL,
+  enabled INTEGER NOT NULL CHECK(enabled IN (0, 1)),
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY(user_id, harness_id)
+);
+CREATE INDEX harness_enablements_user_idx
+  ON harness_enablements(user_id, enabled, updated_at DESC);
+"#;
+
+// Organization ownership on local usage records.
+//
+// This is the ONLY organization data SQLite may hold. It is not a mirror of the
+// cloud organization model: it is ownership metadata on outbox rows that must
+// still reach the cloud, so an event can be attributed to the organization that
+// was active when the usage actually happened. Organization names, memberships,
+// roles, invitations, domains, and settings are cloud state and must never be
+// stored locally.
+//
+// `unsendable_reason` records a terminal local outcome, such as the person
+// having been removed from that organization before the event synchronized.
+// Such an event is retired with a safe reason rather than retried forever or
+// silently re-attributed to whichever organization happens to be active now.
+const MIGRATION_V6: &str = r#"
+ALTER TABLE usage_events ADD COLUMN organization_id TEXT;
+ALTER TABLE usage_events ADD COLUMN unsendable_reason TEXT;
+DROP INDEX IF EXISTS usage_events_sync_idx;
+CREATE INDEX usage_events_sync_idx
+  ON usage_events(synced_at, unsendable_reason, organization_id, created_at);
+"#;
+
+// Conversation browsing: a keyset-ordered list projection and a local cache of
+// last-known display labels.
+//
+// The labels table caches catalog text so a saved conversation stays readable
+// when its coding agent is offline, signed out, uninstalled, or renamed, and
+// the list projection never falls back to an internal identifier in the UI.
+//
+// It is scoped by user because an adapter's labels are not globally canonical:
+// a model alias or an enterprise deployment name observed while one person is
+// signed in must never be shown to another account on the same machine.
+// `model_id = ''` names the agent itself, so one primary key covers agent and
+// model labels without a nullable key column.
+const MIGRATION_V7: &str = r#"
+CREATE TABLE harness_display_labels(
+  user_id TEXT NOT NULL REFERENCES users(id),
+  harness_id TEXT NOT NULL,
+  model_id TEXT NOT NULL DEFAULT '',
+  display_name TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY(user_id, harness_id, model_id)
+) WITHOUT ROWID;
+
+CREATE INDEX conversations_thread_list_idx
+  ON conversations(thread_id, user_id, updated_at DESC, id DESC)
+  WHERE deleted_at IS NULL;
+"#;
+
+// Durable Exec Work scopes reuse threads without pretending that a managed
+// non-code directory is a repository. Rebuilding is required because the V1
+// repository foreign key is also NOT NULL and the original kind CHECK is
+// closed over repository and ambient only.
+//
+// Existing ambient rows necessarily carry a repository under the V1 shape.
+// Their intended ownership cannot be inferred safely, so the guard aborts the
+// whole transaction before any table is replaced.
+const MIGRATION_V8: &str = r#"
+CREATE TABLE work_scope_migration_guard(
+  incompatible_rows INTEGER NOT NULL CHECK(incompatible_rows = 0)
+);
+INSERT INTO work_scope_migration_guard(incompatible_rows)
+  SELECT COUNT(*) FROM threads WHERE kind <> 'repository';
+DROP TABLE work_scope_migration_guard;
+
+CREATE TABLE threads_rebuilt(
+  id TEXT PRIMARY KEY,
+  repository_id TEXT REFERENCES repositories(id),
+  user_id TEXT NOT NULL REFERENCES users(id),
+  title TEXT NOT NULL,
+  pinned INTEGER NOT NULL DEFAULT 0,
+  last_active INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  deleted_at INTEGER,
+  branch TEXT NOT NULL,
+  worktree_path TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'active'
+    CHECK(state IN ('active', 'archiving', 'archived')),
+  archive_commit TEXT,
+  archived_at INTEGER,
+  kind TEXT NOT NULL DEFAULT 'repository'
+    CHECK(kind IN ('repository', 'ambient', 'work_project', 'work_inbox')),
+  last_active_conversation_id TEXT REFERENCES conversations(id),
+  CHECK(
+    (kind = 'repository' AND repository_id IS NOT NULL AND length(branch) > 0)
+    OR (
+      kind IN ('ambient', 'work_project', 'work_inbox')
+      AND repository_id IS NULL
+      AND branch = ''
+    )
+  )
+);
+
+INSERT INTO threads_rebuilt(
+  id,repository_id,user_id,title,pinned,last_active,created_at,updated_at,
+  deleted_at,branch,worktree_path,state,archive_commit,archived_at,kind,
+  last_active_conversation_id
+)
+SELECT
+  id,repository_id,user_id,title,pinned,last_active,created_at,updated_at,
+  deleted_at,branch,worktree_path,state,archive_commit,archived_at,kind,
+  last_active_conversation_id
+FROM threads;
+
+DROP TABLE threads;
+ALTER TABLE threads_rebuilt RENAME TO threads;
+
+CREATE INDEX threads_repository_idx
+  ON threads(repository_id, deleted_at, last_active)
+  WHERE kind = 'repository';
+CREATE INDEX threads_active_idx
+  ON threads(user_id, kind, state, deleted_at, last_active);
+CREATE UNIQUE INDEX threads_one_work_inbox_per_user_idx
+  ON threads(user_id)
+  WHERE kind = 'work_inbox' AND deleted_at IS NULL;
+
+CREATE TABLE work_scope_metadata(
+  thread_id TEXT PRIMARY KEY REFERENCES threads(id),
+  user_id TEXT NOT NULL REFERENCES users(id),
+  category TEXT NOT NULL DEFAULT '',
+  instructions TEXT NOT NULL DEFAULT '',
+  context_revision INTEGER NOT NULL DEFAULT 0 CHECK(context_revision >= 0),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  CHECK(length(CAST(instructions AS BLOB)) <= 100000)
+);
+
+CREATE TRIGGER work_scope_metadata_owner_insert
+BEFORE INSERT ON work_scope_metadata
+WHEN NOT EXISTS(
+  SELECT 1 FROM threads
+  WHERE id = NEW.thread_id
+    AND user_id = NEW.user_id
+    AND kind IN ('work_project', 'work_inbox')
+)
+BEGIN
+  SELECT RAISE(ABORT, 'work scope metadata owner mismatch');
+END;
+
+CREATE TRIGGER work_scope_metadata_owner_update
+BEFORE UPDATE OF thread_id, user_id ON work_scope_metadata
+WHEN NOT EXISTS(
+  SELECT 1 FROM threads
+  WHERE id = NEW.thread_id
+    AND user_id = NEW.user_id
+    AND kind IN ('work_project', 'work_inbox')
+)
+BEGIN
+  SELECT RAISE(ABORT, 'work scope metadata owner mismatch');
+END;
+
+CREATE TABLE work_context_items(
+  id TEXT PRIMARY KEY,
+  thread_id TEXT NOT NULL REFERENCES threads(id),
+  user_id TEXT NOT NULL REFERENCES users(id),
+  display_name TEXT NOT NULL,
+  media_type TEXT NOT NULL,
+  byte_count INTEGER NOT NULL CHECK(byte_count >= 0 AND byte_count <= 10485760),
+  sha256 TEXT NOT NULL,
+  relative_path TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  deleted_at INTEGER,
+  UNIQUE(thread_id, relative_path)
+);
+
+CREATE INDEX work_context_items_scope_idx
+  ON work_context_items(thread_id, deleted_at, created_at);
+
+CREATE TRIGGER work_context_items_owner_insert
+BEFORE INSERT ON work_context_items
+WHEN NOT EXISTS(
+  SELECT 1 FROM threads
+  WHERE id = NEW.thread_id
+    AND user_id = NEW.user_id
+    AND kind = 'work_project'
+)
+BEGIN
+  SELECT RAISE(ABORT, 'work context owner mismatch');
+END;
+
+CREATE TRIGGER work_context_items_owner_update
+BEFORE UPDATE OF thread_id, user_id ON work_context_items
+WHEN NOT EXISTS(
+  SELECT 1 FROM threads
+  WHERE id = NEW.thread_id
+    AND user_id = NEW.user_id
+    AND kind = 'work_project'
+)
+BEGIN
+  SELECT RAISE(ABORT, 'work context owner mismatch');
+END;
+"#;
+
 struct Migration {
     version: i64,
     sql: &'static str,
@@ -425,6 +823,26 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 3,
         sql: MIGRATION_V3,
+    },
+    Migration {
+        version: 4,
+        sql: MIGRATION_V4,
+    },
+    Migration {
+        version: 5,
+        sql: MIGRATION_V5,
+    },
+    Migration {
+        version: 6,
+        sql: MIGRATION_V6,
+    },
+    Migration {
+        version: 7,
+        sql: MIGRATION_V7,
+    },
+    Migration {
+        version: 8,
+        sql: MIGRATION_V8,
     },
 ];
 
@@ -453,6 +871,277 @@ pub(crate) enum MigrationError {
     },
 }
 
+#[derive(Debug)]
+pub(crate) enum MigrationPreflightError {
+    Database(MigrationError),
+    Corrupt,
+    InsufficientSpace { required: u64, available: u64 },
+    Io(std::io::Error),
+}
+
+/// Observable startup phases for an existing local database upgrade.
+///
+/// These names are intentionally user-meaningful rather than SQLite-specific.
+/// The startup window polls the current phase while the database connection
+/// remains exclusively owned by its blocking migration thread.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MigrationPhase {
+    CheckingSpace,
+    CheckingConversations,
+    UpdatingConversations,
+    VerifyingUpdate,
+}
+
+pub(crate) type MigrationProgress = Arc<dyn Fn(MigrationPhase) + Send + Sync>;
+
+#[derive(Clone)]
+pub(crate) struct MigrationControl {
+    cancelled: Arc<AtomicBool>,
+    progress: MigrationProgress,
+}
+
+impl MigrationControl {
+    pub(crate) fn new(cancelled: Arc<AtomicBool>, progress: MigrationProgress) -> Self {
+        Self {
+            cancelled,
+            progress,
+        }
+    }
+
+    fn phase(&self, phase: MigrationPhase) {
+        (self.progress)(phase);
+    }
+
+    fn install_interrupt_handler(&self, connection: &Connection) {
+        let cancelled = self.cancelled.clone();
+        connection.progress_handler(1_000, Some(move || cancelled.load(Ordering::Acquire)));
+    }
+
+    fn check_cancelled(&self) -> Result<(), MigrationError> {
+        if self.cancelled.load(Ordering::Acquire) {
+            return Err(MigrationError::Database(rusqlite::Error::SqliteFailure(
+                rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_INTERRUPT),
+                None,
+            )));
+        }
+        Ok(())
+    }
+}
+
+impl std::fmt::Display for MigrationPreflightError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Database(MigrationError::InconsistentHistory { .. }) => write!(
+                formatter,
+                "This version of Exec cannot open this local data. Update Exec to continue."
+            ),
+            Self::Database(_) | Self::Corrupt | Self::Io(_) => {
+                write!(formatter, "Exec could not verify its local data.")
+            }
+            Self::InsufficientSpace {
+                required,
+                available,
+            } => write!(
+                formatter,
+                "Exec needs {} more bytes of free space to update local conversations.",
+                required.saturating_sub(*available)
+            ),
+        }
+    }
+}
+
+impl std::error::Error for MigrationPreflightError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Database(error) => Some(error),
+            Self::Io(error) => Some(error),
+            Self::Corrupt | Self::InsufficientSpace { .. } => None,
+        }
+    }
+}
+
+impl From<MigrationError> for MigrationPreflightError {
+    fn from(error: MigrationError) -> Self {
+        Self::Database(error)
+    }
+}
+
+/// Validate an existing database and reserve enough filesystem headroom before
+/// the writable connection can create a ledger row or apply schema changes.
+pub(crate) fn preflight(path: &Path) -> Result<(), MigrationPreflightError> {
+    let control = MigrationControl::new(Arc::new(AtomicBool::new(false)), Arc::new(|_| {}));
+    preflight_controlled(path, &control)
+}
+
+pub(crate) fn preflight_controlled(
+    path: &Path,
+    control: &MigrationControl,
+) -> Result<(), MigrationPreflightError> {
+    control.phase(MigrationPhase::CheckingSpace);
+    control.check_cancelled()?;
+    let available = available_space(path.parent().unwrap_or_else(|| Path::new(".")))
+        .map_err(MigrationPreflightError::Io)?;
+    preflight_with_available_space_controlled(path, available, control)
+}
+
+#[cfg(test)]
+fn preflight_with_available_space(
+    path: &Path,
+    available: u64,
+) -> Result<(), MigrationPreflightError> {
+    let control = MigrationControl::new(Arc::new(AtomicBool::new(false)), Arc::new(|_| {}));
+    preflight_with_available_space_controlled(path, available, &control)
+}
+
+fn preflight_with_available_space_controlled(
+    path: &Path,
+    available: u64,
+    control: &MigrationControl,
+) -> Result<(), MigrationPreflightError> {
+    let mut wal_bytes = 0;
+    let mut connection_to_check = None;
+    if path.exists() && path.metadata().map_err(MigrationPreflightError::Io)?.len() > 0 {
+        let connection = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .map_err(MigrationError::Database)?;
+        let has_ledger: bool = connection
+            .query_row(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_migrations'",
+                [],
+                |_| Ok(true),
+            )
+            .optional()
+            .map_err(MigrationError::Database)?
+            .unwrap_or(false);
+        let applied = if has_ledger {
+            applied_versions(&connection).map_err(MigrationError::Database)?
+        } else {
+            Vec::new()
+        };
+        let current = verify_history(&applied)?;
+        if current >= latest_version() {
+            return Ok(());
+        }
+        wal_bytes = file_size(&wal_path(path))?;
+        connection_to_check = Some(connection);
+    }
+
+    let required = MINIMUM_MIGRATION_SPACE.max(
+        wal_bytes
+            .saturating_mul(2)
+            .saturating_add(MINIMUM_V4_ESTIMATE),
+    );
+    if available < required {
+        return Err(MigrationPreflightError::InsufficientSpace {
+            required,
+            available,
+        });
+    }
+
+    if let Some(connection) = connection_to_check {
+        control.phase(MigrationPhase::CheckingConversations);
+        control.check_cancelled()?;
+        control.install_interrupt_handler(&connection);
+        let quick_check: String = connection
+            .query_row("PRAGMA quick_check", [], |row| row.get(0))
+            .map_err(MigrationError::Database)?;
+        if quick_check != "ok" {
+            return Err(MigrationPreflightError::Corrupt);
+        }
+    }
+    Ok(())
+}
+
+/// Return whether startup must run an existing database through migration.
+///
+/// This inspection is read-only and deliberately does not run integrity work.
+/// It exists only to avoid flashing the upgrade window for a new or already
+/// current database. Full validation remains mandatory in `preflight`.
+pub(crate) fn requires_upgrade(path: &Path) -> Result<bool, MigrationPreflightError> {
+    if !path.exists() || path.metadata().map_err(MigrationPreflightError::Io)?.len() == 0 {
+        return Ok(false);
+    }
+    let connection = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(MigrationError::Database)?;
+    let has_ledger: bool = connection
+        .query_row(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_migrations'",
+            [],
+            |_| Ok(true),
+        )
+        .optional()
+        .map_err(MigrationError::Database)?
+        .unwrap_or(false);
+    let applied = if has_ledger {
+        applied_versions(&connection).map_err(MigrationError::Database)?
+    } else {
+        Vec::new()
+    };
+    Ok(verify_history(&applied)? < latest_version())
+}
+
+fn wal_path(path: &Path) -> PathBuf {
+    let mut value = path.as_os_str().to_os_string();
+    value.push("-wal");
+    PathBuf::from(value)
+}
+
+fn file_size(path: &Path) -> Result<u64, MigrationPreflightError> {
+    match path.metadata() {
+        Ok(metadata) => Ok(metadata.len()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(0),
+        Err(error) => Err(MigrationPreflightError::Io(error)),
+    }
+}
+
+#[cfg(unix)]
+pub(crate) fn available_space(path: &Path) -> Result<u64, std::io::Error> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+
+    let path = CString::new(path.as_os_str().as_bytes())
+        .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid path"))?;
+    let mut statistics = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+    let result = unsafe { libc::statvfs(path.as_ptr(), statistics.as_mut_ptr()) };
+    if result != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let statistics = unsafe { statistics.assume_init() };
+    Ok(u64::from(statistics.f_bavail).saturating_mul(statistics.f_frsize))
+}
+
+#[cfg(windows)]
+pub(crate) fn available_space(path: &Path) -> Result<u64, std::io::Error> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+
+    let path: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut available = 0_u64;
+    let result = unsafe {
+        GetDiskFreeSpaceExW(
+            path.as_ptr(),
+            &mut available,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    if result == 0 {
+        Err(std::io::Error::last_os_error())
+    } else {
+        Ok(available)
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
+pub(crate) fn available_space(_path: &Path) -> Result<u64, std::io::Error> {
+    Ok(u64::MAX)
+}
+
 impl std::fmt::Display for MigrationError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -474,9 +1163,27 @@ impl From<rusqlite::Error> for MigrationError {
     }
 }
 
+impl std::error::Error for MigrationError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Database(error) => Some(error),
+            Self::InconsistentHistory { .. } => None,
+        }
+    }
+}
+
 /// Bring `connection` up to [`latest_version`], returning the versions applied.
 pub(crate) fn run(connection: &Connection) -> Result<Vec<i64>, MigrationError> {
+    let control = MigrationControl::new(Arc::new(AtomicBool::new(false)), Arc::new(|_| {}));
+    run_controlled(connection, &control)
+}
+
+pub(crate) fn run_controlled(
+    connection: &Connection,
+    control: &MigrationControl,
+) -> Result<Vec<i64>, MigrationError> {
     assert_well_formed();
+    control.install_interrupt_handler(connection);
     connection.execute_batch(LEDGER_TABLE)?;
 
     let applied = applied_versions(connection)?;
@@ -487,16 +1194,120 @@ pub(crate) fn run(connection: &Connection) -> Result<Vec<i64>, MigrationError> {
         .iter()
         .filter(|migration| migration.version > current)
     {
-        let transaction = connection.unchecked_transaction()?;
-        transaction.execute_batch(migration.sql)?;
-        transaction.execute(
-            "INSERT INTO schema_migrations(version, applied_at) VALUES(?1, ?2)",
-            params![migration.version, chrono::Utc::now().timestamp()],
-        )?;
-        transaction.commit()?;
+        control.phase(MigrationPhase::UpdatingConversations);
+        control.check_cancelled()?;
+        // V8 must rebuild a parent table that already owns durable child rows.
+        // SQLite cannot disable foreign-key enforcement inside a transaction,
+        // so suspend enforcement only around this one transaction, validate
+        // every relationship before commit, and restore the connection pragma
+        // before returning to runtime code. No other migration gets this path.
+        let suspend_foreign_keys = migration.version == 8
+            && connection.query_row("PRAGMA foreign_keys", [], |row| row.get::<_, bool>(0))?;
+        if suspend_foreign_keys {
+            connection.pragma_update(None, "foreign_keys", "OFF")?;
+        }
+        let migration_result = (|| -> Result<(), MigrationError> {
+            let transaction = connection.unchecked_transaction()?;
+            transaction.execute_batch(migration.sql)?;
+            control.check_cancelled()?;
+            control.phase(MigrationPhase::VerifyingUpdate);
+            control.check_cancelled()?;
+            validate_transaction(
+                &transaction,
+                migration.version,
+                current == 0 && migration.version == latest_version(),
+            )?;
+            control.check_cancelled()?;
+            transaction.execute(
+                "INSERT INTO schema_migrations(version, applied_at) VALUES(?1, ?2)",
+                params![migration.version, chrono::Utc::now().timestamp()],
+            )?;
+            control.check_cancelled()?;
+            transaction.commit()?;
+            Ok(())
+        })();
+        let restore_result = if suspend_foreign_keys {
+            connection
+                .pragma_update(None, "foreign_keys", "ON")
+                .map_err(MigrationError::Database)
+        } else {
+            Ok(())
+        };
+        match (migration_result, restore_result) {
+            (Err(error), _) | (Ok(()), Err(error)) => return Err(error),
+            (Ok(()), Ok(())) => {}
+        }
         newly_applied.push(migration.version);
     }
     Ok(newly_applied)
+}
+
+fn validate_transaction(
+    transaction: &rusqlite::Transaction<'_>,
+    migration_version: i64,
+    full_database: bool,
+) -> Result<(), rusqlite::Error> {
+    let foreign_key_violations: i64 =
+        transaction.query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
+            row.get(0)
+        })?;
+    if foreign_key_violations != 0 {
+        return Err(rusqlite::Error::ExecuteReturnedResults);
+    }
+    if full_database {
+        require_quick_check(transaction, "PRAGMA quick_check")?;
+    } else if migration_version == 4 {
+        validate_v4_structures(transaction)?;
+    }
+    Ok(())
+}
+
+fn validate_v4_structures(transaction: &rusqlite::Transaction<'_>) -> Result<(), rusqlite::Error> {
+    // Preflight already proved every legacy page healthy. V4 adds literal
+    // columns, triggers, and empty normalized tables, so validate those new
+    // physical structures rather than rescanning unchanged legacy payload.
+    for query in [
+        "PRAGMA quick_check('conversation_item_identities')",
+        "PRAGMA quick_check('conversation_item_content_blocks')",
+        "PRAGMA quick_check('artifact_ingests')",
+    ] {
+        require_quick_check(transaction, query)?;
+    }
+    let schema_objects: i64 = transaction.query_row(
+        r#"
+        SELECT COUNT(*) FROM sqlite_master WHERE name IN (
+          'conversation_items_v2_state_insert',
+          'conversation_items_v2_state_update',
+          'conversation_item_identities',
+          'conversation_item_identities_owner_insert',
+          'conversation_item_identities_owner_update',
+          'conversation_turns_terminal_source_idx',
+          'conversation_item_content_blocks',
+          'conversation_content_blocks_artifact_idx',
+          'conversation_content_blocks_tenant_insert',
+          'conversation_content_blocks_tenant_update',
+          'artifact_ingests'
+        )
+        "#,
+        [],
+        |row| row.get(0),
+    )?;
+    if schema_objects != 11 {
+        return Err(rusqlite::Error::ExecuteReturnedResults);
+    }
+    Ok(())
+}
+
+fn require_quick_check(
+    transaction: &rusqlite::Transaction<'_>,
+    query: &str,
+) -> Result<(), rusqlite::Error> {
+    let result: String = transaction.query_row(query, [], |row| row.get(0))?;
+    if result == "ok" {
+        Ok(())
+    } else {
+        Err(rusqlite::Error::ExecuteReturnedResults)
+    }
 }
 
 fn applied_versions(connection: &Connection) -> Result<Vec<i64>, rusqlite::Error> {
@@ -551,10 +1362,42 @@ fn fingerprint(sql: &str) -> String {
 mod tests {
     use super::*;
 
+    struct TemporaryDirectory(PathBuf);
+
+    impl TemporaryDirectory {
+        fn create(prefix: &str) -> Self {
+            let path = std::env::temp_dir().join(format!("{prefix}-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TemporaryDirectory {
+        fn drop(&mut self) {
+            if let Err(error) = std::fs::remove_dir_all(&self.0) {
+                if error.kind() != std::io::ErrorKind::NotFound {
+                    eprintln!(
+                        "failed to remove temporary migration fixture {}: {error}",
+                        self.0.display()
+                    );
+                }
+            }
+        }
+    }
+
     const FROZEN: &[(i64, &str)] = &[
         (1, "bde0fe0b554a3efe"),
         (2, "4f44cf7daa2762d1"),
         (3, "27fc2d9f176e4a02"),
+        (4, "cd0f53c703ded145"),
+        (5, "3b478db140528c9c"),
+        (6, "9e5eaa641af0f74e"),
+        (7, "58013689b18d9c10"),
+        (8, "7cfa48242ce7a3f5"),
     ];
 
     fn fresh() -> Connection {
@@ -563,6 +1406,17 @@ mod tests {
             .pragma_update(None, "foreign_keys", "ON")
             .unwrap();
         connection
+    }
+
+    #[test]
+    fn benchmark_fixture_guard_removes_its_exact_directory() {
+        let path = {
+            let directory = TemporaryDirectory::create("exec-v4-cleanup-test");
+            let path = directory.path().to_path_buf();
+            std::fs::write(path.join("fixture"), b"temporary").unwrap();
+            path
+        };
+        assert!(!path.exists());
     }
 
     fn table_names(connection: &Connection) -> Vec<String> {
@@ -576,11 +1430,222 @@ mod tests {
             .collect()
     }
 
+    fn apply_through_v7(connection: &Connection) {
+        connection.execute_batch(LEDGER_TABLE).unwrap();
+        for migration in &MIGRATIONS[..7] {
+            let transaction = connection.unchecked_transaction().unwrap();
+            transaction.execute_batch(migration.sql).unwrap();
+            transaction
+                .execute(
+                    "INSERT INTO schema_migrations(version, applied_at) VALUES(?1, 0)",
+                    [migration.version],
+                )
+                .unwrap();
+            transaction.commit().unwrap();
+        }
+    }
+
+    #[test]
+    fn work_scope_migration_preserves_repository_threads_and_child_foreign_keys() {
+        let connection = fresh();
+        apply_through_v7(&connection);
+        connection
+            .execute_batch(
+                r#"
+                INSERT INTO users(id,email,updated_at,last_seen_at)
+                  VALUES('user-1','person@example.com',1,1);
+                INSERT INTO repositories(
+                  id,user_id,name,origin,path,base_branch,created_at,updated_at
+                ) VALUES('repository-1','user-1','Exec','local','/tmp/exec','main',1,1);
+                INSERT INTO threads(
+                  id,repository_id,user_id,title,last_active,created_at,updated_at,
+                  branch,worktree_path,kind
+                ) VALUES(
+                  'thread-1','repository-1','user-1','Thread',1,1,1,
+                  'main','/tmp/thread-1','repository'
+                );
+                INSERT INTO conversations(
+                  id,thread_id,user_id,title,harness_id,title_source,created_at,updated_at
+                ) VALUES(
+                  'conversation-1','thread-1','user-1','Saved','codex','generated',1,1
+                );
+                INSERT INTO conversation_items(
+                  id,conversation_id,user_id,sequence,source,kind,content_origin,
+                  text_content,created_at
+                ) VALUES(
+                  'item-1','conversation-1','user-1',1,'user','user_message',
+                  'human_provided','Keep this',1
+                );
+                "#,
+            )
+            .unwrap();
+
+        assert_eq!(run(&connection).unwrap(), vec![8]);
+        let repository_thread: (Option<String>, String, String) = connection
+            .query_row(
+                "SELECT repository_id,kind,branch FROM threads WHERE id='thread-1'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            repository_thread,
+            (
+                Some("repository-1".into()),
+                "repository".into(),
+                "main".into()
+            )
+        );
+        let saved_text: String = connection
+            .query_row(
+                "SELECT text_content FROM conversation_items WHERE id='item-1'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(saved_text, "Keep this");
+        let violations: i64 = connection
+            .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(violations, 0);
+    }
+
+    #[test]
+    fn work_scope_schema_enforces_kind_ownership_and_one_live_inbox() {
+        let connection = fresh();
+        run(&connection).unwrap();
+        connection
+            .execute(
+                "INSERT INTO users(id,email,updated_at,last_seen_at) VALUES('user-1','person@example.com',1,1)",
+                [],
+            )
+            .unwrap();
+
+        connection
+            .execute(
+                "INSERT INTO threads( \
+                   id,repository_id,user_id,title,last_active,created_at,updated_at, \
+                   branch,worktree_path,kind \
+                 ) VALUES('project-1',NULL,'user-1','Project',1,1,1,'','/tmp/project-1','work_project')",
+                [],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO work_scope_metadata( \
+                   thread_id,user_id,category,instructions,context_revision,created_at,updated_at \
+                 ) VALUES('project-1','user-1','Planning','',0,1,1)",
+                [],
+            )
+            .unwrap();
+
+        for invalid in [
+            "INSERT INTO threads(id,repository_id,user_id,title,last_active,created_at,updated_at,branch,worktree_path,kind) VALUES('bad-repository',NULL,'user-1','Bad',1,1,1,'main','/tmp/bad','repository')",
+            "INSERT INTO threads(id,repository_id,user_id,title,last_active,created_at,updated_at,branch,worktree_path,kind) VALUES('bad-work','missing','user-1','Bad',1,1,1,'','/tmp/bad','work_project')",
+        ] {
+            assert!(connection.execute(invalid, []).is_err());
+        }
+
+        connection
+            .execute(
+                "INSERT INTO threads(id,repository_id,user_id,title,last_active,created_at,updated_at,branch,worktree_path,kind) VALUES('inbox-1',NULL,'user-1','',1,1,1,'','/tmp/inbox-1','work_inbox')",
+                [],
+            )
+            .unwrap();
+        assert!(connection
+            .execute(
+                "INSERT INTO threads(id,repository_id,user_id,title,last_active,created_at,updated_at,branch,worktree_path,kind) VALUES('inbox-2',NULL,'user-1','',1,1,1,'','/tmp/inbox-2','work_inbox')",
+                [],
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn work_scope_migration_rejects_legacy_ambient_repository_rows() {
+        let connection = fresh();
+        apply_through_v7(&connection);
+        connection
+            .execute_batch(
+                r#"
+                INSERT INTO users(id,email,updated_at,last_seen_at)
+                  VALUES('user-1','person@example.com',1,1);
+                INSERT INTO repositories(
+                  id,user_id,name,origin,path,base_branch,created_at,updated_at
+                ) VALUES('repository-1','user-1','Exec','local','/tmp/exec','main',1,1);
+                INSERT INTO threads(
+                  id,repository_id,user_id,title,last_active,created_at,updated_at,
+                  branch,worktree_path,kind
+                ) VALUES(
+                  'ambient-1','repository-1','user-1','Ambient',1,1,1,
+                  'main','/tmp/ambient-1','ambient'
+                );
+                "#,
+            )
+            .unwrap();
+
+        assert!(run(&connection).is_err());
+        assert_eq!(
+            applied_versions(&connection).unwrap(),
+            (1..=7).collect::<Vec<_>>()
+        );
+        let preserved: String = connection
+            .query_row(
+                "SELECT repository_id FROM threads WHERE id='ambient-1'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(preserved, "repository-1");
+        let foreign_keys: bool = connection
+            .query_row("PRAGMA foreign_keys", [], |row| row.get(0))
+            .unwrap();
+        assert!(foreign_keys, "a failed rebuild must restore enforcement");
+    }
+
+    #[test]
+    fn cancelling_work_scope_rebuild_rolls_back_and_restores_foreign_keys() {
+        let connection = fresh();
+        apply_through_v7(&connection);
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let cancel_during_verification = cancelled.clone();
+        let control = MigrationControl::new(
+            cancelled,
+            Arc::new(move |phase| {
+                if phase == MigrationPhase::VerifyingUpdate {
+                    cancel_during_verification.store(true, Ordering::Release);
+                }
+            }),
+        );
+
+        assert!(run_controlled(&connection, &control).is_err());
+        assert_eq!(
+            applied_versions(&connection).unwrap(),
+            (1..=7).collect::<Vec<_>>()
+        );
+        let repository_not_null: bool = connection
+            .query_row(
+                "SELECT \"notnull\" FROM pragma_table_info('threads') WHERE name='repository_id'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(
+            repository_not_null,
+            "cancelled migration must keep the V7 table"
+        );
+        let foreign_keys: bool = connection
+            .query_row("PRAGMA foreign_keys", [], |row| row.get(0))
+            .unwrap();
+        assert!(foreign_keys, "cancelled migration must restore enforcement");
+    }
+
     #[test]
     fn a_fresh_database_reaches_the_bootstrap_schema_with_intact_foreign_keys() {
         let connection = fresh();
 
-        assert_eq!(run(&connection).unwrap(), vec![1, 2, 3]);
+        assert_eq!(run(&connection).unwrap(), vec![1, 2, 3, 4, 5, 6, 7, 8]);
         let violations: i64 = connection
             .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
                 row.get(0)
@@ -617,6 +1682,9 @@ mod tests {
             "conversation_item_artifacts",
             "turn_execution_evidence",
             "harness_installations",
+            "harness_enablements",
+            "work_scope_metadata",
+            "work_context_items",
             "model_profiles",
             "realtime_sessions",
             "usage_events",
@@ -723,6 +1791,64 @@ mod tests {
     }
 
     #[test]
+    fn organization_ownership_is_additive_and_preserves_existing_usage() {
+        // A person upgrading Exec must keep every queued usage event. The new
+        // ownership columns are added, existing rows survive untouched, and
+        // their pre-organization ownership is left explicitly unknown rather
+        // than being guessed at.
+        let connection = fresh();
+        connection.execute_batch(LEDGER_TABLE).unwrap();
+        for migration in &MIGRATIONS[..5] {
+            let transaction = connection.unchecked_transaction().unwrap();
+            transaction.execute_batch(migration.sql).unwrap();
+            transaction
+                .execute(
+                    "INSERT INTO schema_migrations(version, applied_at) VALUES(?1, 0)",
+                    [migration.version],
+                )
+                .unwrap();
+            transaction.commit().unwrap();
+        }
+        connection
+            .execute_batch(
+                "INSERT INTO users(id,email,display_name,updated_at,last_seen_at) \
+                   VALUES('user-1','person@example.com','Person',1,1); \
+                 INSERT INTO usage_events( \
+                   id,request_id,user_id,capability,path,provider,status,total_cost_usd,created_at,updated_at \
+                 ) VALUES('usage-1','request-1','user-1','realtime','direct','openai','ok','0.25',1,1);",
+            )
+            .unwrap();
+
+        assert_eq!(run(&connection).unwrap(), vec![6, 7, 8]);
+
+        let (owner, unsendable, cost): (Option<String>, Option<String>, String) = connection
+            .query_row(
+                "SELECT organization_id,unsendable_reason,total_cost_usd \
+                 FROM usage_events WHERE request_id='request-1'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(owner, None, "legacy usage ownership must not be invented");
+        assert_eq!(unsendable, None, "legacy usage must still be sendable");
+        assert_eq!(cost, "0.25", "existing usage data must survive untouched");
+    }
+
+    #[test]
+    fn local_storage_holds_no_durable_organization_business_tables() {
+        // Organizations are cloud account state. SQLite may only carry
+        // organization ownership on outbox rows.
+        let connection = fresh();
+        run(&connection).unwrap();
+        for table in table_names(&connection) {
+            assert!(
+                !table.starts_with("organization"),
+                "SQLite must not store organization business data: found {table}"
+            );
+        }
+    }
+
+    #[test]
     fn frozen_migrations_are_never_edited_in_place() {
         assert_eq!(FROZEN.len(), MIGRATIONS.len());
         for (migration, (version, expected)) in MIGRATIONS.iter().zip(FROZEN) {
@@ -733,6 +1859,387 @@ mod tests {
                 "migration v{version} must not be edited in place"
             );
         }
+    }
+
+    #[test]
+    fn transcript_migrations_are_additive_and_keep_legacy_rows_unchanged() {
+        let connection = fresh();
+        connection.execute_batch(LEDGER_TABLE).unwrap();
+        for migration in &MIGRATIONS[..3] {
+            let transaction = connection.unchecked_transaction().unwrap();
+            transaction.execute_batch(migration.sql).unwrap();
+            transaction
+                .execute(
+                    "INSERT INTO schema_migrations(version, applied_at) VALUES(?1, 0)",
+                    [migration.version],
+                )
+                .unwrap();
+            transaction.commit().unwrap();
+        }
+        connection
+            .execute_batch(
+                r#"
+                INSERT INTO users(id,email,updated_at,last_seen_at)
+                  VALUES('user-1','dev@example.com',1,1);
+                INSERT INTO repositories(
+                  id,user_id,name,origin,path,base_branch,created_at,updated_at
+                ) VALUES('repository-1','user-1','Exec','local','/tmp/exec','main',1,1);
+                INSERT INTO threads(
+                  id,repository_id,user_id,title,last_active,created_at,updated_at,branch,worktree_path
+                ) VALUES('thread-1','repository-1','user-1','Thread',1,1,1,'main','/tmp/thread-1');
+                INSERT INTO conversations(
+                  id,thread_id,user_id,title,harness_id,title_source,created_at,updated_at
+                ) VALUES('conversation-1','thread-1','user-1','Legacy','codex','generated',1,1);
+                INSERT INTO conversation_items(
+                  id,conversation_id,user_id,sequence,source,kind,content_origin,text_content,created_at
+                ) VALUES('item-1','conversation-1','user-1',1,'harness','assistant_message','harness_generated','Saved response',1);
+                INSERT INTO conversation_turns(
+                  id,conversation_id,user_item_id,ordinal,harness_id,started_at,created_at
+                ) VALUES('turn-1','conversation-1','item-1',1,'codex',1,1);
+                "#,
+            )
+            .unwrap();
+
+        assert_eq!(run(&connection).unwrap(), vec![4, 5, 6, 7, 8]);
+        let legacy: (String, i64, Option<String>, i64, Option<String>, String) = connection
+            .query_row(
+                "SELECT text_content, revision, conversation_item_identities.canonical_key, recovered, output_disposition, \
+                        (SELECT transcript_protocol FROM conversations WHERE id='conversation-1') \
+                 FROM conversation_items \
+                 LEFT JOIN conversation_item_identities \
+                   ON conversation_item_identities.conversation_item_id=conversation_items.id \
+                 LEFT JOIN conversation_turns ON conversation_turns.id='turn-1' \
+                 WHERE conversation_items.id='item-1'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            legacy,
+            ("Saved response".into(), 0, None, 0, None, "v1".into())
+        );
+        let tables = table_names(&connection);
+        assert!(tables.contains(&"conversation_item_content_blocks".to_string()));
+        assert!(tables.contains(&"conversation_item_identities".to_string()));
+        assert!(tables.contains(&"artifact_ingests".to_string()));
+        connection
+            .execute(
+                "INSERT INTO users(id,email,updated_at,last_seen_at) VALUES('user-2','other@example.com',1,1)",
+                [],
+            )
+            .unwrap();
+        let tenant_mismatch = connection.execute(
+            "INSERT INTO conversation_item_content_blocks( \
+               id,user_id,conversation_item_id,block_key,ordinal,content_model_version, \
+               semantic_type,revision,storage_kind,inline_text,complete,content_sha256,created_at,updated_at \
+             ) VALUES( \
+               'block-1','user-2','item-1','text',0,1,'assistant.message',0, \
+               'inline_text','wrong tenant',1,'hash',1,1 \
+             )",
+            [],
+        );
+        assert!(tenant_mismatch.is_err());
+    }
+
+    #[test]
+    fn transcript_migrations_forbid_rebuilds_and_non_constant_defaults() {
+        for migration in [MIGRATION_V4] {
+            let uppercase = migration.to_ascii_uppercase();
+            assert!(!uppercase.contains("DROP TABLE"));
+            assert!(!uppercase.contains("RENAME TO"));
+            assert!(!uppercase.contains("VACUUM"));
+            assert!(!uppercase.contains("CURRENT_TIMESTAMP"));
+            for statement in migration.split(';') {
+                let normalized = statement.trim().to_ascii_uppercase();
+                if normalized.starts_with("ALTER TABLE") && normalized.contains("NOT NULL") {
+                    assert!(
+                        normalized.contains(" DEFAULT "),
+                        "non-null added column requires a literal default: {statement}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_failed_v4_transaction_leaves_v3_intact() {
+        let connection = fresh();
+        connection.execute_batch(LEDGER_TABLE).unwrap();
+        for migration in &MIGRATIONS[..3] {
+            let transaction = connection.unchecked_transaction().unwrap();
+            transaction.execute_batch(migration.sql).unwrap();
+            transaction
+                .execute(
+                    "INSERT INTO schema_migrations(version, applied_at) VALUES(?1, 0)",
+                    [migration.version],
+                )
+                .unwrap();
+            transaction.commit().unwrap();
+        }
+
+        let transaction = connection.unchecked_transaction().unwrap();
+        let malformed = format!("{MIGRATION_V4}\nTHIS IS NOT SQL;");
+        assert!(transaction.execute_batch(&malformed).is_err());
+        drop(transaction);
+
+        assert_eq!(applied_versions(&connection).unwrap(), vec![1, 2, 3]);
+        let has_v4_table: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='artifact_ingests'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(has_v4_table, 0);
+    }
+
+    #[test]
+    fn cancelling_v4_rolls_back_before_process_exit() {
+        let connection = fresh();
+        connection.execute_batch(LEDGER_TABLE).unwrap();
+        for migration in &MIGRATIONS[..3] {
+            let transaction = connection.unchecked_transaction().unwrap();
+            transaction.execute_batch(migration.sql).unwrap();
+            transaction
+                .execute(
+                    "INSERT INTO schema_migrations(version, applied_at) VALUES(?1, 0)",
+                    [migration.version],
+                )
+                .unwrap();
+            transaction.commit().unwrap();
+        }
+
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let cancel_during_update = cancelled.clone();
+        let control = MigrationControl::new(
+            cancelled,
+            Arc::new(move |phase| {
+                if phase == MigrationPhase::UpdatingConversations {
+                    cancel_during_update.store(true, Ordering::Release);
+                }
+            }),
+        );
+        assert!(run_controlled(&connection, &control).is_err());
+
+        assert_eq!(applied_versions(&connection).unwrap(), vec![1, 2, 3]);
+        let has_v4_table: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='artifact_ingests'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(has_v4_table, 0);
+    }
+
+    #[test]
+    fn insufficient_space_refuses_before_creating_a_database() {
+        let root =
+            std::env::temp_dir().join(format!("exec-migration-preflight-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let database = root.join("exec.db");
+
+        let error = preflight_with_available_space(&database, 1).unwrap_err();
+        assert!(matches!(
+            error,
+            MigrationPreflightError::InsufficientSpace { .. }
+        ));
+        assert!(!database.exists(), "preflight must not create SQLite files");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_current_database_does_not_require_migration_headroom() {
+        let root =
+            std::env::temp_dir().join(format!("exec-current-preflight-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let database = root.join("exec.db");
+        let connection = Connection::open(&database).unwrap();
+        run(&connection).unwrap();
+        drop(connection);
+
+        preflight_with_available_space(&database, 0).unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn insufficient_space_leaves_an_existing_v3_database_unchanged() {
+        let root = std::env::temp_dir().join(format!("exec-v3-preflight-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let database = root.join("exec.db");
+        let connection = Connection::open(&database).unwrap();
+        connection.execute_batch(LEDGER_TABLE).unwrap();
+        for migration in &MIGRATIONS[..3] {
+            let transaction = connection.unchecked_transaction().unwrap();
+            transaction.execute_batch(migration.sql).unwrap();
+            transaction
+                .execute(
+                    "INSERT INTO schema_migrations(version, applied_at) VALUES(?1, 0)",
+                    [migration.version],
+                )
+                .unwrap();
+            transaction.commit().unwrap();
+        }
+        drop(connection);
+
+        assert!(matches!(
+            preflight_with_available_space(&database, 1),
+            Err(MigrationPreflightError::InsufficientSpace { .. })
+        ));
+        let read_only =
+            Connection::open_with_flags(&database, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        assert_eq!(applied_versions(&read_only).unwrap(), vec![1, 2, 3]);
+        let has_v4_table: i64 = read_only
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='artifact_ingests'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(has_v4_table, 0);
+        drop(read_only);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    #[ignore = "allocates a synthetic corpus; run explicitly for T2 migration evidence"]
+    fn v4_migration_benchmark() {
+        let target_mib: u64 = std::env::var("EXEC_MIGRATION_BENCHMARK_MIB")
+            .expect("set EXEC_MIGRATION_BENCHMARK_MIB")
+            .parse()
+            .expect("benchmark size must be an integer");
+        let rows: u64 = std::env::var("EXEC_MIGRATION_BENCHMARK_ROWS")
+            .expect("set EXEC_MIGRATION_BENCHMARK_ROWS")
+            .parse()
+            .expect("benchmark row count must be an integer");
+        let budget_seconds: f64 = std::env::var("EXEC_MIGRATION_BENCHMARK_BUDGET_SECONDS")
+            .expect("set EXEC_MIGRATION_BENCHMARK_BUDGET_SECONDS")
+            .parse()
+            .expect("benchmark budget must be numeric");
+        assert!(target_mib >= 16);
+        assert!(rows > 0);
+
+        let root = TemporaryDirectory::create("exec-v4-benchmark");
+        let database = root.path().join("exec.db");
+        let connection = Connection::open(&database).unwrap();
+        connection.execute_batch(LEDGER_TABLE).unwrap();
+        for migration in &MIGRATIONS[..3] {
+            let transaction = connection.unchecked_transaction().unwrap();
+            transaction.execute_batch(migration.sql).unwrap();
+            transaction
+                .execute(
+                    "INSERT INTO schema_migrations(version, applied_at) VALUES(?1, 0)",
+                    [migration.version],
+                )
+                .unwrap();
+            transaction.commit().unwrap();
+        }
+        connection
+            .execute_batch(
+                r#"
+                PRAGMA journal_mode=DELETE;
+                PRAGMA synchronous=OFF;
+                INSERT INTO users(id,email,updated_at,last_seen_at)
+                  VALUES('user-1','benchmark@example.com',1,1);
+                INSERT INTO repositories(
+                  id,user_id,name,origin,path,base_branch,created_at,updated_at
+                ) VALUES('repository-1','user-1','Benchmark','local','/tmp/benchmark','main',1,1);
+                INSERT INTO threads(
+                  id,repository_id,user_id,title,last_active,created_at,updated_at,branch,worktree_path
+                ) VALUES('thread-1','repository-1','user-1','Benchmark',1,1,1,'main','/tmp/benchmark-thread');
+                INSERT INTO conversations(
+                  id,thread_id,user_id,title,harness_id,title_source,created_at,updated_at
+                ) VALUES('conversation-1','thread-1','user-1','Benchmark','codex','generated',1,1);
+                "#,
+            )
+            .unwrap();
+        let target_bytes = target_mib.saturating_mul(1024 * 1024);
+        let payload_bytes = target_bytes
+            .checked_div(rows)
+            .unwrap_or(0)
+            .saturating_sub(320)
+            .max(1);
+        connection
+            .execute(
+                r#"
+                WITH RECURSIVE generated(value) AS (
+                  SELECT 1
+                  UNION ALL
+                  SELECT value + 1 FROM generated WHERE value < ?1
+                )
+                INSERT INTO conversation_items(
+                  id,conversation_id,user_id,sequence,source,kind,content_origin,
+                  payload_json,created_at
+                )
+                SELECT
+                  printf('item-%012d', value), 'conversation-1', 'user-1', value,
+                  'harness', 'activity', 'harness_generated', zeroblob(?2), 1
+                FROM generated
+                "#,
+                rusqlite::params![rows, payload_bytes],
+            )
+            .unwrap();
+        connection.execute_batch("PRAGMA optimize;").unwrap();
+        drop(connection);
+
+        let fixture_bytes = std::fs::metadata(&database).unwrap().len();
+        assert!(
+            fixture_bytes >= target_bytes.saturating_mul(9) / 10,
+            "fixture is smaller than the requested design point"
+        );
+        let started = std::time::Instant::now();
+        preflight(&database).unwrap();
+        let preflight_elapsed = started.elapsed();
+        let connection = Connection::open(&database).unwrap();
+        connection
+            .pragma_update(None, "foreign_keys", "ON")
+            .unwrap();
+        connection
+            .pragma_update(None, "journal_mode", "WAL")
+            .unwrap();
+        connection
+            .pragma_update(None, "synchronous", "FULL")
+            .unwrap();
+        connection
+            .pragma_update(None, "wal_autocheckpoint", 0)
+            .unwrap();
+        let transaction = connection.unchecked_transaction().unwrap();
+        transaction.execute_batch(MIGRATION_V4).unwrap();
+        let schema_finished = started.elapsed();
+        let schema_elapsed = schema_finished.saturating_sub(preflight_elapsed);
+        let foreign_key_violations: i64 = transaction
+            .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(foreign_key_violations, 0);
+        let foreign_keys_finished = started.elapsed();
+        let foreign_keys_elapsed = foreign_keys_finished.saturating_sub(schema_finished);
+        validate_v4_structures(&transaction).unwrap();
+        let validation_finished = started.elapsed();
+        let validation_elapsed = validation_finished.saturating_sub(foreign_keys_finished);
+        transaction
+            .execute(
+                "INSERT INTO schema_migrations(version, applied_at) VALUES(4, 0)",
+                [],
+            )
+            .unwrap();
+        transaction.commit().unwrap();
+        let elapsed = started.elapsed();
+        eprintln!(
+            "v4 migration benchmark: rows={rows} fixture_bytes={fixture_bytes} preflight_ms={} schema_ms={} foreign_keys_ms={} validation_ms={} total_ms={}",
+            preflight_elapsed.as_millis(),
+            schema_elapsed.as_millis(),
+            foreign_keys_elapsed.as_millis(),
+            validation_elapsed.as_millis(),
+            elapsed.as_millis(),
+        );
+        assert!(
+            elapsed.as_secs_f64() <= budget_seconds,
+            "migration took {:.3}s, budget is {budget_seconds:.3}s",
+            elapsed.as_secs_f64()
+        );
+        drop(connection);
     }
 
     #[test]

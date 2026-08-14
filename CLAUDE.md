@@ -16,6 +16,7 @@ The `.agent/` folder contains the full institutional knowledge base - read the r
 | Commands, env vars, toolchain, generated files | `.agent/toolchain.md` |
 | Brand naming, identifiers, copy rules | `.agent/naming.md` |
 | Recurring implementation patterns | `.agent/patterns.md` |
+| JavaScript or TypeScript runtime probing | `skills/node-repl-testing/SKILL.md` |
 
 ## Engineering Standard
 
@@ -92,6 +93,59 @@ npx astryx build "<idea>" --cwd apps/desktop
 npx astryx component <Name> --cwd apps/desktop
 ```
 
+## Reliability Learning Workflow
+
+Use this structure for every crash, reconnect, stalled task, missing response, or false recovery screen.
+
+1. Reproduce the user-visible behavior through the real application path.
+2. Record evidence from the process tree, application logs, SQLite, and the UI before changing code.
+3. Identify the exact failing boundary.
+   Distinguish the desktop process, optional services, Harness Host, coding harness, API, and database instead of calling all of them "Exec".
+4. State the violated invariant in one sentence.
+5. Apply the smallest fix at the boundary that owns the invariant.
+6. Prove the old behavior fails and the corrected behavior passes.
+7. Record the reusable rule in `.agent/reliability.md` when the lesson applies beyond one incident.
+
+Never infer that the application crashed merely because a recovery screen appeared.
+Confirm which process exited, which service changed health, and whether durable work committed successfully.
+If current logs cannot prove the trigger, say that explicitly and add safe diagnostics before claiming a root cause.
+
+### Main Thread and Callback Safety
+
+- Never perform subprocess waits, network calls, SQLite work, filesystem scans, blocking channel receives, or unbounded mutex waits on the UI main thread.
+- A UI command should validate quickly, hand work to a bounded worker, and return without waiting for the complete operation.
+- Publish progress and completion back through events or state updates.
+- OS-owned callbacks are stricter than the UI main thread.
+  They may read atomics, perform bounded non-blocking handoff, and return.
+- Never call window getters, allocate heavily, perform IO, or acquire contended locks from an OS-owned callback.
+- Never allow a Rust panic to cross an FFI callback.
+  See `.agent/reliability.md` for the full callback contract.
+
+### Ordering, Identity, and Concurrency
+
+- Claim request identity at wire admission, before dispatching work onto asynchronous lanes.
+- Arrival order and execution order are different concepts.
+  Never use execution order to decide whether an earlier request is a duplicate.
+- Every admitted request must receive exactly one terminal response.
+- True duplicate IDs must not execute twice or settle a different caller.
+- Keep queues, retries, waits, and retained identifiers bounded.
+
+### Optional Subsystem Isolation
+
+- An optional subsystem such as voice must never define global application health.
+- Model health per subsystem and block only the features that depend on the failed subsystem.
+- A failed health query means health is unknown, not automatically unavailable.
+- A later authoritative healthy result must clear stale failure state.
+- Disabled subsystems must not start processes, register hotkeys, bind sessions, show controls, or emit failure recovery UI.
+- Keep one source of truth for feature activation so native and renderer behavior cannot drift.
+
+### Durable Evidence
+
+- SQLite transcript state proves what committed, but it does not replace operational diagnostics.
+- Record health transitions and process lifecycle failures with timestamp, subsystem, process epoch, request ID when safe, and a non-sensitive reason code.
+- Never log user prompts, credentials, environment secrets, or full command output merely to improve diagnostics.
+- Correlate UI state, process state, protocol requests, and SQLite rows with stable identifiers.
+
 ## Non-Negotiable Rules
 
 These apply to every change, regardless of scope:
@@ -114,6 +168,8 @@ These apply to every change, regardless of scope:
   Use a plain dash instead.
 - Never auto-add agent name as co-author in commit messages.
 - Never manually edit CHANGELOG.md or any auto-generated file.
+- Never block a callback the OS owns, and never let a Rust panic reach one.
+  See `.agent/reliability.md` "Never block a callback the OS owns".
 
 ## MCP Servers
 

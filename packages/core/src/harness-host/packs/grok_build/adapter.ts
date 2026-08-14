@@ -15,8 +15,10 @@ import type {
   AdapterSessionReady,
   CreateSessionRequest,
   DetectRequest,
+  FlowControlledAdapterEventSink,
   HarnessAdapter,
   ResumeSessionRequest,
+  TurnDispatchContext,
 } from '../../adapter.js';
 import type {
   HarnessCommand,
@@ -25,9 +27,16 @@ import type {
   HarnessInventoryItem,
 } from '../../protocol.js';
 import { AcpChildProcess, AcpClient, AcpTransportError } from '../../transport/acp.js';
+import { TranscriptEmitter, type ArtifactContentClient } from '../../transcriptV2.js';
+import {
+  AcpTranscriptMapper,
+  createAcpTranscriptState,
+  type AcpTranscriptState,
+} from '../acp/transcriptMapper.js';
 import { GROK_BUILD_CAPABILITIES } from './capabilities.js';
 import { GROK_BUILD_ADAPTER_VERSION, GROK_BUILD_ACP_COMMAND, GROK_BUILD_HARNESS_ID } from './protocol.js';
 import { detectGrokBuild, grokBuildConfigurationTargets, type GrokBuildDetection } from './settings.js';
+import { GROK_BUILD_TRANSCRIPT } from './transcript.js';
 
 interface GrokBuildConnection {
   readonly client: Pick<AcpClient, 'newSession' | 'resumeSession' | 'prompt' | 'cancel' | 'close'>;
@@ -41,13 +50,16 @@ interface GrokBuildSession extends AdapterSession {
   readonly commands: Map<string, HarnessCommand>;
   readonly assistantText: Map<string, string>;
   readonly toolLabels: Map<string, string>;
+  readonly transcriptState: AcpTranscriptState;
   readonly pendingPermissions: Map<string, PendingPermission>;
   readonly pendingEvents: Array<{ eventId: string; event: HarnessEvent }>;
   readyForEvents: boolean;
   activeTurnId: string | null;
+  activeExecTurnId: string | null;
   eventCounter: number;
   prompting: boolean;
   closed: boolean;
+  readonly transcriptProtocol: 'v1' | 'v2';
 }
 
 interface PendingPermission {
@@ -57,6 +69,8 @@ interface PendingPermission {
 
 export interface GrokBuildAdapterOptions {
   readonly emit: AdapterEventSink;
+  readonly emitV2?: FlowControlledAdapterEventSink;
+  readonly content?: ArtifactContentClient;
   readonly executablePath?: string;
   readonly detectFn?: (request: DetectRequest) => Promise<GrokBuildDetection>;
   readonly connectionFactory?: (
@@ -66,7 +80,7 @@ export interface GrokBuildAdapterOptions {
 }
 
 interface GrokBuildConnectionCallbacks {
-  readonly onSessionUpdate: (update: acp.SessionNotification) => void;
+  readonly onSessionUpdate: (update: acp.SessionNotification) => void | Promise<void>;
   readonly onPermissionRequest: (request: acp.RequestPermissionRequest) => Promise<acp.RequestPermissionResponse>;
   readonly onClosed: () => void;
 }
@@ -74,10 +88,21 @@ interface GrokBuildConnectionCallbacks {
 export class GrokBuildAdapter implements HarnessAdapter {
   readonly harnessId = GROK_BUILD_HARNESS_ID;
   readonly adapterVersion = GROK_BUILD_ADAPTER_VERSION;
+  readonly supportedTranscriptProtocols = ['v1', 'v2'] as const;
 
   private readonly sessions = new Map<string, GrokBuildSession>();
+  private readonly transcript: TranscriptEmitter;
+  private readonly transcriptMapper: AcpTranscriptMapper;
 
-  constructor(private readonly options: GrokBuildAdapterOptions) {}
+  constructor(private readonly options: GrokBuildAdapterOptions) {
+    this.transcript = new TranscriptEmitter(options.emit, options.emitV2);
+    this.transcriptMapper = new AcpTranscriptMapper(
+      GROK_BUILD_TRANSCRIPT,
+      options.emit,
+      options.emitV2,
+      options.content,
+    );
+  }
 
   async detect(request: DetectRequest): Promise<HarnessInventoryItem> {
     const detection = await (this.options.detectFn ?? detectGrokBuild)({
@@ -126,6 +151,7 @@ export class GrokBuildAdapter implements HarnessAdapter {
     }
     const session: GrokBuildSession = {
       sessionId: request.sessionId,
+      bindingGeneration: request.bindingGeneration,
       nativeSessionId,
       worktreePath: request.worktreePath,
       modelId: null,
@@ -133,13 +159,16 @@ export class GrokBuildAdapter implements HarnessAdapter {
       commands: new Map(),
       assistantText: new Map(),
       toolLabels: new Map(),
+      transcriptState: createAcpTranscriptState(),
       pendingPermissions: new Map(),
       pendingEvents: [],
       readyForEvents: false,
       activeTurnId: null,
+      activeExecTurnId: null,
       eventCounter: 0,
       prompting: false,
       closed: false,
+      transcriptProtocol: request.transcriptProtocol ?? 'v1',
     };
     const callbacks: GrokBuildConnectionCallbacks = {
       onSessionUpdate: (update) => this.onSessionUpdate(session, update),
@@ -175,22 +204,27 @@ export class GrokBuildAdapter implements HarnessAdapter {
     if (bound.readyForEvents) return;
     bound.readyForEvents = true;
     for (const pending of bound.pendingEvents.splice(0)) {
-      this.options.emit(bound.sessionId, { eventId: `${bound.sessionId}:${pending.eventId}`, event: pending.event });
+      this.emit(bound, pending.eventId, pending.event);
     }
   }
 
-  async send(session: AdapterSession, exactText: string): Promise<void> {
-    await this.startPrompt(this.require(session), exactText);
+  async send(session: AdapterSession, exactText: string, context?: TurnDispatchContext): Promise<void> {
+    await this.startPrompt(this.require(session), exactText, context);
   }
 
-  async invokeCommand(session: AdapterSession, command: HarnessCommand, argumentText?: string): Promise<void> {
+  async invokeCommand(
+    session: AdapterSession,
+    command: HarnessCommand,
+    argumentText?: string,
+    context?: TurnDispatchContext,
+  ): Promise<void> {
     const bound = this.require(session);
     const native = bound.commands.get(command.id);
     if (!native || !native.executable) {
       throw new AdapterError('unsupported_capability', 'That Grok Build command is no longer available.');
     }
     const text = argumentText === undefined || argumentText === '' ? native.slash : `${native.slash} ${argumentText}`;
-    await this.startPrompt(bound, text);
+    await this.startPrompt(bound, text, context);
   }
 
   async respond(session: AdapterSession, nativeRequestId: string, response: Record<string, unknown>): Promise<void> {
@@ -220,6 +254,9 @@ export class GrokBuildAdapter implements HarnessAdapter {
     const bound = this.sessions.get(session.sessionId);
     if (!bound || bound.closed) return;
     bound.closed = true;
+    bound.prompting = false;
+    bound.activeTurnId = null;
+    bound.activeExecTurnId = null;
     this.sessions.delete(bound.sessionId);
     this.resolvePendingPermissions(bound);
     await this.closeUnregistered(bound);
@@ -249,6 +286,7 @@ export class GrokBuildAdapter implements HarnessAdapter {
         onSessionUpdate: callbacks.onSessionUpdate,
         onPermissionRequest: callbacks.onPermissionRequest,
         onClosed: callbacks.onClosed,
+        outputFlowControl: process,
       });
       return { client, close: async () => { client.close(); await process.close(); } };
     } catch (error) {
@@ -257,52 +295,90 @@ export class GrokBuildAdapter implements HarnessAdapter {
     }
   }
 
-  private async startPrompt(session: GrokBuildSession, exactText: string): Promise<void> {
+  private async startPrompt(
+    session: GrokBuildSession,
+    exactText: string,
+    context?: TurnDispatchContext,
+  ): Promise<void> {
     if (session.prompting) throw new AdapterError('invalid_request', 'Grok Build is still working on the current task.', true);
     if (!session.connection || !session.nativeSessionId) {
       throw new AdapterError('unknown_session', 'This Grok Build conversation is not ready yet.', true);
     }
     session.prompting = true;
+    session.activeExecTurnId = context?.execTurnId ?? null;
     const turnId = this.nextEventId(session, 'turn');
     session.activeTurnId = turnId;
-    this.emit(session, `${turnId}:started`, { kind: 'turn', nativeTurnId: turnId, status: 'started' });
+    try {
+      await this.emitDurable(session, `${turnId}:started`, {
+        kind: 'turn', nativeTurnId: turnId, status: 'started',
+      });
+    } catch (error) {
+      session.prompting = false;
+      session.activeTurnId = null;
+      session.activeExecTurnId = null;
+      throw error;
+    }
     this.emit(session, this.nextEventId(session, 'phase-working'), { kind: 'phase_changed', phase: 'working' });
     void session.connection.client.prompt({
       sessionId: session.nativeSessionId,
       prompt: [{ type: 'text', text: exactText }],
-    }).then(
-      (result) => this.finishPrompt(session, result.stopReason),
-      (error: unknown) => this.failPrompt(session, error),
-    );
+    })
+      .then((result) => this.finishPrompt(session, result.stopReason))
+      .catch((error: unknown) => this.failPrompt(session, error))
+      .catch(() => this.close(session));
   }
 
-  private finishPrompt(session: GrokBuildSession, stopReason: string): void {
+  private async finishPrompt(session: GrokBuildSession, stopReason: string): Promise<void> {
     if (session.closed) return;
     session.prompting = false;
     const turnId = session.activeTurnId ?? this.nextEventId(session, 'turn');
-    session.activeTurnId = null;
     const status = stopReason === 'cancelled' ? 'cancelled' : 'completed';
-    this.completeStreamedMessages(session);
-    this.emit(session, `${turnId}:${status}`, { kind: 'turn', nativeTurnId: turnId, status });
+    if (session.transcriptProtocol === 'v2') {
+      await this.transcriptMapper.completeMessages(session, session.transcriptState);
+    } else {
+      this.completeStreamedMessages(session);
+    }
+    await this.emitDurable(session, `${turnId}:${status}`, {
+      kind: 'turn', nativeTurnId: turnId, status,
+    });
+    session.activeTurnId = null;
+    session.activeExecTurnId = null;
     this.emit(session, this.nextEventId(session, 'phase-idle'), { kind: 'phase_changed', phase: 'idle' });
   }
 
-  private failPrompt(session: GrokBuildSession, error: unknown): void {
+  private async failPrompt(session: GrokBuildSession, error: unknown): Promise<void> {
     if (session.closed) return;
     session.prompting = false;
     const failure = this.toAdapterError(error, 'Grok Build could not complete that task.');
     const turnId = session.activeTurnId ?? this.nextEventId(session, 'turn');
+    await this.emitDurable(session, `${turnId}:failed`, {
+      kind: 'turn', nativeTurnId: turnId, status: 'failed',
+    });
+    await this.emitDurable(session, this.nextEventId(session, 'error'), {
+      kind: 'error', failure: toFailure(failure),
+    });
     session.activeTurnId = null;
-    this.emit(session, `${turnId}:failed`, { kind: 'turn', nativeTurnId: turnId, status: 'failed' });
-    this.emit(session, this.nextEventId(session, 'error'), { kind: 'error', failure: toFailure(failure) });
+    session.activeExecTurnId = null;
     this.emit(session, this.nextEventId(session, 'phase-failed'), { kind: 'phase_changed', phase: 'failed' });
   }
 
-  private onSessionUpdate(session: GrokBuildSession, notification: acp.SessionNotification): void {
+  private async onSessionUpdate(
+    session: GrokBuildSession,
+    notification: acp.SessionNotification,
+  ): Promise<void> {
     if (session.closed) return;
     if (session.nativeSessionId === null) session.nativeSessionId = notification.sessionId;
     if (notification.sessionId !== session.nativeSessionId) return;
     const update = notification.update;
+    if (
+      session.transcriptProtocol === 'v2' &&
+      await this.transcriptMapper.handleUpdate(
+        session,
+        session.transcriptState,
+        update,
+        (prefix) => this.nextEventId(session, prefix),
+      )
+    ) return;
     switch (update.sessionUpdate) {
       case 'agent_message_chunk':
         if (update.content.type === 'text' && update.messageId) {
@@ -346,35 +422,54 @@ export class GrokBuildAdapter implements HarnessAdapter {
     session.assistantText.clear();
   }
 
-  private onPermissionRequest(session: GrokBuildSession, request: acp.RequestPermissionRequest): Promise<acp.RequestPermissionResponse> {
+  private async onPermissionRequest(
+    session: GrokBuildSession,
+    request: acp.RequestPermissionRequest,
+  ): Promise<acp.RequestPermissionResponse> {
     if (session.closed || request.sessionId !== session.nativeSessionId) return Promise.resolve({ outcome: { outcome: 'cancelled' } });
     const nativeRequestId = request.toolCall.toolCallId;
     if (session.pendingPermissions.has(nativeRequestId)) return Promise.resolve({ outcome: { outcome: 'cancelled' } });
+    if (session.transcriptProtocol === 'v2') {
+      await this.transcriptMapper.upsertPermissionTool(
+        session,
+        session.transcriptState,
+        request.toolCall,
+      );
+    }
     const options = request.options.map((option) => ({
       id: option.optionId,
       label: option.name,
       allows: option.kind === 'allow_once' || option.kind === 'allow_always',
     }));
-    this.emit(session, `approval:${nativeRequestId}`, {
-      kind: 'approval_request',
-      nativeRequestId,
-      title: limitText(request.toolCall.title ?? 'Grok Build needs approval', 160),
-      summary: limitText(request.toolCall.title ?? 'Grok Build needs approval', 400),
-      options,
-    });
-    return new Promise((resolve) => {
+    const response = new Promise<acp.RequestPermissionResponse>((resolve) => {
       session.pendingPermissions.set(nativeRequestId, {
         optionIds: new Set(request.options.map((option) => option.optionId)),
         resolve,
       });
-      this.emit(session, this.nextEventId(session, 'phase-waiting'), { kind: 'phase_changed', phase: 'waiting' });
     });
+    try {
+      await this.emitDurable(session, `approval:${nativeRequestId}`, {
+        kind: 'approval_request',
+        nativeRequestId,
+        title: limitText(request.toolCall.title ?? 'Grok Build needs approval', 160),
+        summary: limitText(request.toolCall.title ?? 'Grok Build needs approval', 400),
+        options,
+      });
+    } catch (error) {
+      const pending = session.pendingPermissions.get(nativeRequestId);
+      session.pendingPermissions.delete(nativeRequestId);
+      pending?.resolve({ outcome: { outcome: 'cancelled' } });
+      throw error;
+    }
+    this.emit(session, this.nextEventId(session, 'phase-waiting'), { kind: 'phase_changed', phase: 'waiting' });
+    return response;
   }
 
   private onClosed(session: GrokBuildSession): void {
     if (session.closed) return;
     session.closed = true;
     session.prompting = false;
+    session.activeExecTurnId = null;
     this.sessions.delete(session.sessionId);
     this.resolvePendingPermissions(session);
     this.emit(session, this.nextEventId(session, 'error'), {
@@ -409,7 +504,33 @@ export class GrokBuildAdapter implements HarnessAdapter {
       session.pendingEvents.push({ eventId, event });
       return;
     }
-    this.options.emit(session.sessionId, { eventId: `${session.sessionId}:${eventId}`, event });
+    const adapterEvent = {
+      eventId: `${session.sessionId}:${eventId}`,
+      bindingGeneration: session.bindingGeneration,
+      event,
+    };
+    if (session.transcriptProtocol !== 'v2') {
+      this.options.emit(session.sessionId, adapterEvent);
+      return;
+    }
+    if (event.kind === 'message_delta') this.transcript.transient(session, adapterEvent);
+    else if (['phase_changed', 'commands_changed', 'models_changed', 'usage'].includes(event.kind)) {
+      this.transcript.coalesced(session, adapterEvent);
+    } else {
+      void this.transcript.durable(session, adapterEvent).catch(() => this.close(session));
+    }
+  }
+
+  private emitDurable(
+    session: GrokBuildSession,
+    eventId: string,
+    event: HarnessEvent,
+  ): Promise<void> {
+    return this.transcript.durable(session, {
+      eventId: `${session.sessionId}:${eventId}`,
+      bindingGeneration: session.bindingGeneration,
+      event,
+    });
   }
 
   private nextEventId(session: GrokBuildSession, prefix: string): string {

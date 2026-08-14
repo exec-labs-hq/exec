@@ -155,6 +155,216 @@
       ],
       "type": "object"
     },
+    "ContentAbortRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "artifactStreamKey": {
+          "type": "string"
+        },
+        "bindingGeneration": {
+          "type": "integer"
+        },
+        "capabilityToken": {
+          "type": "string"
+        },
+        "execTurnId": {
+          "type": "string"
+        },
+        "op": {
+          "const": "content.abort",
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "sessionId",
+        "bindingGeneration",
+        "execTurnId",
+        "artifactStreamKey",
+        "capabilityToken"
+      ],
+      "type": "object"
+    },
+    "ContentCloseRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "artifactStreamKey": {
+          "type": "string"
+        },
+        "bindingGeneration": {
+          "type": "integer"
+        },
+        "byteCount": {
+          "type": "integer"
+        },
+        "capabilityToken": {
+          "type": "string"
+        },
+        "execTurnId": {
+          "type": "string"
+        },
+        "op": {
+          "const": "content.close",
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "sessionId",
+        "bindingGeneration",
+        "execTurnId",
+        "artifactStreamKey",
+        "capabilityToken",
+        "byteCount",
+        "sha256"
+      ],
+      "type": "object"
+    },
+    "ContentFinalizedResult": {
+      "additionalProperties": false,
+      "properties": {
+        "artifactId": {
+          "type": "string"
+        },
+        "artifactStreamKey": {
+          "type": "string"
+        },
+        "byteCount": {
+          "type": "integer"
+        },
+        "complete": {
+          "type": "boolean"
+        },
+        "op": {
+          "const": "content.finalized",
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "sessionId",
+        "artifactStreamKey",
+        "byteCount",
+        "complete"
+      ],
+      "type": "object"
+    },
+    "ContentGrantResult": {
+      "additionalProperties": false,
+      "properties": {
+        "artifactStreamKey": {
+          "type": "string"
+        },
+        "capabilityToken": {
+          "type": "string"
+        },
+        "expiresAt": {
+          "type": "integer"
+        },
+        "maximumBytes": {
+          "type": "integer"
+        },
+        "op": {
+          "const": "content.grant",
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "stagingPath": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "sessionId",
+        "artifactStreamKey",
+        "stagingPath",
+        "capabilityToken",
+        "maximumBytes",
+        "expiresAt"
+      ],
+      "type": "object"
+    },
+    "ContentOpenRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "artifactStreamKey": {
+          "type": "string"
+        },
+        "bindingGeneration": {
+          "type": "integer"
+        },
+        "blockKey": {
+          "type": "string"
+        },
+        "contentModelVersion": {
+          "type": "integer"
+        },
+        "execTurnId": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "maximumBytes": {
+          "type": "integer"
+        },
+        "mediaType": {
+          "type": "string"
+        },
+        "op": {
+          "const": "content.open",
+          "type": "string"
+        },
+        "ordinal": {
+          "type": "integer"
+        },
+        "ownerCanonicalKey": {
+          "type": "string"
+        },
+        "relation": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer"
+        },
+        "semanticType": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "sessionId",
+        "bindingGeneration",
+        "execTurnId",
+        "ownerCanonicalKey",
+        "artifactStreamKey",
+        "blockKey",
+        "ordinal",
+        "contentModelVersion",
+        "semanticType",
+        "revision",
+        "mediaType",
+        "maximumBytes"
+      ],
+      "type": "object"
+    },
     "HarnessApprovalOption": {
       "additionalProperties": false,
       "properties": {
@@ -182,6 +392,10 @@
       "properties": {
         "adapterVersion": {
           "type": "string"
+        },
+        "bindingGeneration": {
+          "description": "Monotonic in this Host process for reconnect isolation.",
+          "type": "integer"
         },
         "harnessId": {
           "$ref": "#/definitions/HarnessId"
@@ -221,6 +435,7 @@
         "modelId",
         "worktreePath",
         "adapterVersion",
+        "bindingGeneration",
         "phase"
       ],
       "type": "object"
@@ -275,6 +490,16 @@
           ],
           "type": "string"
         },
+        "nativeReconciliation": {
+          "description": "Authoritative native history available after a Host or app restart.",
+          "enum": [
+            "full",
+            "snapshot",
+            "session_file",
+            "none"
+          ],
+          "type": "string"
+        },
         "persistentSessions": {
           "description": "Whether a session survives a process restart and can be resumed.",
           "type": "boolean"
@@ -286,6 +511,15 @@
         "questions": {
           "description": "Whether the harness can ask the user a free-form question.",
           "type": "boolean"
+        },
+        "terminalAssistantContract": {
+          "description": "Whether a settled turn is contractually expected to contain assistant output.",
+          "enum": [
+            "required",
+            "optional",
+            "not_applicable"
+          ],
+          "type": "string"
         }
       },
       "required": [
@@ -297,7 +531,9 @@
         "persistentSessions",
         "interrupt",
         "questions",
-        "pluginsOrExtensions"
+        "pluginsOrExtensions",
+        "terminalAssistantContract",
+        "nativeReconciliation"
       ],
       "type": "object"
     },
@@ -379,6 +615,199 @@
       ],
       "type": "object"
     },
+    "HarnessContentBlockStorageV1": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "inline_text",
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "text"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "inline_json",
+              "type": "string"
+            },
+            "value": {}
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "artifactStreamKey": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "artifact",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "artifactStreamKey"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "reference",
+              "type": "string"
+            },
+            "target": {
+              "$ref": "#/definitions/HarnessSafeTarget"
+            }
+          },
+          "required": [
+            "kind",
+            "target"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "HarnessContentBlockV1": {
+      "additionalProperties": false,
+      "description": "One complete bounded block snapshot inside an item revision.",
+      "properties": {
+        "blockKey": {
+          "type": "string"
+        },
+        "complete": {
+          "type": "boolean"
+        },
+        "contentModelVersion": {
+          "const": 1,
+          "type": "integer"
+        },
+        "label": {
+          "type": "string"
+        },
+        "mediaType": {
+          "type": "string"
+        },
+        "metadata": {
+          "$ref": "#/definitions/StringUnknownRecord"
+        },
+        "ordinal": {
+          "type": "integer"
+        },
+        "relation": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer"
+        },
+        "semanticType": {
+          "type": "string"
+        },
+        "storage": {
+          "$ref": "#/definitions/HarnessContentBlockStorageV1"
+        }
+      },
+      "required": [
+        "contentModelVersion",
+        "blockKey",
+        "ordinal",
+        "revision",
+        "semanticType",
+        "complete",
+        "storage"
+      ],
+      "type": "object"
+    },
+    "HarnessContentRequest": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/ContentOpenRequest"
+        },
+        {
+          "$ref": "#/definitions/ContentCloseRequest"
+        },
+        {
+          "$ref": "#/definitions/ContentAbortRequest"
+        }
+      ]
+    },
+    "HarnessContentRequestMsg": {
+      "additionalProperties": false,
+      "description": "Host-owned reverse request. Bulk bytes never enter this frame.",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/definitions/HarnessContentRequest"
+        },
+        "t": {
+          "const": "content_request",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "id",
+        "payload"
+      ],
+      "type": "object"
+    },
+    "HarnessContentResponse": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/ContentGrantResult"
+        },
+        {
+          "$ref": "#/definitions/ContentFinalizedResult"
+        }
+      ]
+    },
+    "HarnessContentResponseMsg": {
+      "additionalProperties": false,
+      "description": "Rust's correlated reply to a Host-owned local artifact operation.",
+      "properties": {
+        "error": {
+          "$ref": "#/definitions/HarnessFailure"
+        },
+        "id": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "payload": {
+          "$ref": "#/definitions/HarnessContentResponse"
+        },
+        "t": {
+          "const": "content_response",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "id",
+        "ok"
+      ],
+      "type": "object"
+    },
     "HarnessEvent": {
       "anyOf": [
         {
@@ -386,6 +815,9 @@
         },
         {
           "$ref": "#/definitions/MessageCompletedEvent"
+        },
+        {
+          "$ref": "#/definitions/ItemUpsertEvent"
         },
         {
           "$ref": "#/definitions/ActivityEvent"
@@ -427,11 +859,19 @@
           "description": "Unix milliseconds when the adapter observed the event.",
           "type": "integer"
         },
+        "bindingGeneration": {
+          "description": "Required for session-owned frames and absent for host-scoped frames.",
+          "type": "integer"
+        },
         "event": {
           "$ref": "#/definitions/HarnessEvent"
         },
         "eventId": {
           "description": "Stable identity for this event. When the vendor supplies one it is used verbatim; otherwise the adapter supplies a stable fingerprint. The ledger deduplicates on it, which is what makes replay after a restart safe.",
+          "type": "string"
+        },
+        "execTurnId": {
+          "description": "Exact Exec turn owner for turn-scoped events.",
           "type": "string"
         },
         "sequence": {
@@ -553,6 +993,9 @@
         },
         {
           "$ref": "#/definitions/HarnessEventMsg"
+        },
+        {
+          "$ref": "#/definitions/HarnessContentRequestMsg"
         }
       ]
     },
@@ -584,8 +1027,16 @@
         "displayName": {
           "type": "string"
         },
+        "enabled": {
+          "description": "Desktop-owned preference. The Harness Host omits it; Rust enriches inventory.",
+          "type": "boolean"
+        },
         "harnessId": {
           "$ref": "#/definitions/HarnessId"
+        },
+        "installationUrl": {
+          "description": "Curated official installation page supplied by the audited pack registry.",
+          "type": "string"
         },
         "models": {
           "description": "Models this harness advertises, empty when it exposes no catalog.",
@@ -712,6 +1163,9 @@
           "$ref": "#/definitions/InventoryRefreshRequest"
         },
         {
+          "$ref": "#/definitions/ModelsListRequest"
+        },
+        {
           "$ref": "#/definitions/SessionCreateRequest"
         },
         {
@@ -728,6 +1182,9 @@
         },
         {
           "$ref": "#/definitions/SessionInterruptRequest"
+        },
+        {
+          "$ref": "#/definitions/SessionReconcileRequest"
         },
         {
           "$ref": "#/definitions/SessionCloseRequest"
@@ -764,6 +1221,9 @@
       "anyOf": [
         {
           "$ref": "#/definitions/InventoryResult"
+        },
+        {
+          "$ref": "#/definitions/ModelsListResult"
         },
         {
           "$ref": "#/definitions/SessionReadyResult"
@@ -806,6 +1266,81 @@
       ],
       "type": "object"
     },
+    "HarnessSafeTarget": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "file",
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "path"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "url",
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "url"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "column": {
+              "type": "integer"
+            },
+            "kind": {
+              "const": "source",
+              "type": "string"
+            },
+            "line": {
+              "type": "integer"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "path",
+            "line"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "unavailable",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "HarnessShutdownMsg": {
       "additionalProperties": false,
       "description": "`shutdown` — stop accepting work, close every adapter session, then exit.",
@@ -839,6 +1374,9 @@
         },
         {
           "$ref": "#/definitions/HarnessRequestMsg"
+        },
+        {
+          "$ref": "#/definitions/HarnessContentResponseMsg"
         }
       ]
     },
@@ -898,6 +1436,65 @@
       "required": [
         "op",
         "items"
+      ],
+      "type": "object"
+    },
+    "ItemUpsertEvent": {
+      "additionalProperties": false,
+      "description": "One complete current-state mutation for a logical transcript item. Stable identity and monotonic revision replace event-shaped history.",
+      "properties": {
+        "blocks": {
+          "items": {
+            "$ref": "#/definitions/HarnessContentBlockV1"
+          },
+          "type": "array"
+        },
+        "canonicalKey": {
+          "type": "string"
+        },
+        "kind": {
+          "const": "item_upsert",
+          "type": "string"
+        },
+        "nativeItemId": {
+          "type": "string"
+        },
+        "nativeStatus": {
+          "type": "string"
+        },
+        "normalizedStatus": {
+          "enum": [
+            "working",
+            "succeeded",
+            "failed",
+            "cancelled",
+            "unknown"
+          ],
+          "type": "string"
+        },
+        "parentCanonicalKey": {
+          "type": "string"
+        },
+        "recovered": {
+          "type": "boolean"
+        },
+        "revision": {
+          "type": "integer"
+        },
+        "semanticType": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "canonicalKey",
+        "revision",
+        "semanticType",
+        "normalizedStatus",
+        "blocks"
       ],
       "type": "object"
     },
@@ -963,6 +1560,57 @@
       },
       "required": [
         "kind",
+        "models"
+      ],
+      "type": "object"
+    },
+    "ModelsListRequest": {
+      "additionalProperties": false,
+      "description": "Lazily read one selected harness's native model catalog.",
+      "properties": {
+        "harnessId": {
+          "$ref": "#/definitions/HarnessId"
+        },
+        "op": {
+          "const": "models.list",
+          "type": "string"
+        },
+        "threadId": {
+          "type": "string"
+        },
+        "worktreePath": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "harnessId",
+        "threadId",
+        "worktreePath"
+      ],
+      "type": "object"
+    },
+    "ModelsListResult": {
+      "additionalProperties": false,
+      "description": "Result of `models.list`. Empty means the harness exposes no selectable catalog.",
+      "properties": {
+        "harnessId": {
+          "$ref": "#/definitions/HarnessId"
+        },
+        "models": {
+          "items": {
+            "$ref": "#/definitions/HarnessModel"
+          },
+          "type": "array"
+        },
+        "op": {
+          "const": "models.list",
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "harnessId",
         "models"
       ],
       "type": "object"
@@ -1052,6 +1700,14 @@
         "threadId": {
           "type": "string"
         },
+        "transcriptProtocol": {
+          "description": "Persisted per conversation. V2 is selected only by an independent release gate.",
+          "enum": [
+            "v1",
+            "v2"
+          ],
+          "type": "string"
+        },
         "worktreePath": {
           "type": "string"
         }
@@ -1115,6 +1771,10 @@
           "description": "The native token selected from the host-declared command list.",
           "type": "string"
         },
+        "execTurnId": {
+          "description": "Exec-owned durable turn created atomically before native dispatch.",
+          "type": "string"
+        },
         "op": {
           "const": "session.invoke_command",
           "type": "string"
@@ -1126,6 +1786,7 @@
       "required": [
         "op",
         "sessionId",
+        "execTurnId",
         "commandId",
         "commandSlash"
       ],
@@ -1180,6 +1841,37 @@
       ],
       "type": "object"
     },
+    "SessionReconcileRequest": {
+      "additionalProperties": false,
+      "description": "Ask a proven adapter to project authoritative native history for one Exec turn.",
+      "properties": {
+        "execTurnId": {
+          "type": "string"
+        },
+        "op": {
+          "const": "session.reconcile",
+          "type": "string"
+        },
+        "reason": {
+          "enum": [
+            "host_restart",
+            "missing_output",
+            "pressure"
+          ],
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "sessionId",
+        "execTurnId",
+        "reason"
+      ],
+      "type": "object"
+    },
     "SessionRespondRequest": {
       "additionalProperties": false,
       "description": "Answer a native approval request or question, keyed by its native id.",
@@ -1230,6 +1922,14 @@
         "threadId": {
           "type": "string"
         },
+        "transcriptProtocol": {
+          "description": "Must equal the protocol persisted when this conversation was created.",
+          "enum": [
+            "v1",
+            "v2"
+          ],
+          "type": "string"
+        },
         "worktreePath": {
           "type": "string"
         }
@@ -1248,6 +1948,10 @@
       "additionalProperties": false,
       "description": "Send the user's exact task text.\n\n`text` is passed through byte for byte. There is no prompt assembly, no memory injection, and no rewriting anywhere in this seam.",
       "properties": {
+        "execTurnId": {
+          "description": "Exec-owned durable turn created atomically before native dispatch.",
+          "type": "string"
+        },
         "op": {
           "const": "session.send",
           "type": "string"
@@ -1262,6 +1966,7 @@
       "required": [
         "op",
         "sessionId",
+        "execTurnId",
         "text"
       ],
       "type": "object"
@@ -1341,6 +2046,6 @@
     "harnessHostToHost"
   ],
   "type": "object",
-  "x-protocol-hash": "1bb5eb33af7c24829a22da8ad1b3abf02a967b3192ee4e3b0cc69b83d9428863",
-  "x-protocol-version": 464907059
+  "x-protocol-hash": "650d1c73b7d3dd3a03c90ff2ff564e857d893e852402d6b16f23dbb671146701",
+  "x-protocol-version": 1695358067
 }

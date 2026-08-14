@@ -10,6 +10,7 @@
  * core swaps windows.
  */
 import { useEffect, useRef } from 'react';
+import { afterNextPaint } from './paint.js';
 
 /**
  * Call `emit` once, after the first frame the browser actually committed.
@@ -26,20 +27,13 @@ export function useEmitOnceAfterPaint(emit: () => void): void {
 
   useEffect(() => {
     if (fired.current) return undefined; // already shot in a previous mount
-    let raf2 = 0;
-    const raf1 = requestAnimationFrame(() => {
-      raf2 = requestAnimationFrame(() => {
-        if (fired.current) return; // belt-and-braces against replayed frames
-        fired.current = true;
-        emitRef.current();
-      });
+    // Unmount before paint (StrictMode's dev remount lands here) cancels the
+    // pending frames but keeps the latch untouched — the surviving mount owns
+    // the single shot. A genuinely dead component never acks ready.
+    return afterNextPaint(() => {
+      if (fired.current) return; // belt-and-braces against replayed frames
+      fired.current = true;
+      emitRef.current();
     });
-    return () => {
-      // Unmount before paint (StrictMode's dev remount lands here): cancel the
-      // pending frames but keep the latch untouched — the surviving mount owns
-      // the single shot. A genuinely dead component never acks ready.
-      cancelAnimationFrame(raf1);
-      cancelAnimationFrame(raf2);
-    };
   }, []);
 }

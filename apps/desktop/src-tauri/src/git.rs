@@ -68,9 +68,16 @@ async fn git_output(repo: &Path, args: Vec<OsString>) -> Result<String, ProcessF
 }
 
 async fn git(repo: &Path, args: &[&str]) -> Result<String, ServiceError> {
-    git_output(repo, args.iter().map(OsString::from).collect())
+    git_raw(repo, args)
         .await
         .map(|output| output.trim().to_string())
+}
+
+/// Machine-oriented Git output must not be trimmed because `-z` makes record
+/// boundaries explicit and file names may themselves contain whitespace.
+async fn git_raw(repo: &Path, args: &[&str]) -> Result<String, ServiceError> {
+    git_output(repo, args.iter().map(OsString::from).collect())
+        .await
         .map_err(|failure| failure.error)
 }
 
@@ -78,6 +85,8 @@ async fn git(repo: &Path, args: &[&str]) -> Result<String, ServiceError> {
 #[serde(rename_all = "camelCase")]
 pub struct ChangeEntry {
     pub path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub previous_path: Option<String>,
     pub status: char,
     pub additions: u64,
     pub deletions: u64,
@@ -85,8 +94,9 @@ pub struct ChangeEntry {
 
 fn parse_numstat(value: &str) -> HashMap<String, (u64, u64)> {
     let mut counts = HashMap::new();
-    for line in value.lines() {
-        let mut fields = line.splitn(3, '\t');
+    let mut records = value.split_terminator('\0');
+    while let Some(record) = records.next() {
+        let mut fields = record.splitn(3, '\t');
         let additions = fields
             .next()
             .and_then(|value| value.parse().ok())
@@ -95,7 +105,18 @@ fn parse_numstat(value: &str) -> HashMap<String, (u64, u64)> {
             .next()
             .and_then(|value| value.parse().ok())
             .unwrap_or(0);
-        if let Some(path) = fields.next() {
+        let Some(path) = fields.next() else {
+            continue;
+        };
+        if path.is_empty() {
+            // `--numstat -z` encodes a rename as one empty-path count record
+            // followed by the source and destination paths. Status rows use the
+            // destination identity, so the counts must use it too.
+            let _source = records.next();
+            if let Some(destination) = records.next() {
+                counts.insert(destination.to_string(), (additions, deletions));
+            }
+        } else {
             counts.insert(path.to_string(), (additions, deletions));
         }
     }
@@ -104,14 +125,20 @@ fn parse_numstat(value: &str) -> HashMap<String, (u64, u64)> {
 
 fn parse_status(porcelain: &str, counts: &HashMap<String, (u64, u64)>) -> Vec<ChangeEntry> {
     let mut changes = Vec::new();
-    for line in porcelain.lines().filter(|line| line.len() >= 3) {
-        let code = &line[..2];
-        let raw_path = line[3..].trim_matches('"');
-        let path = raw_path
-            .rsplit(" -> ")
-            .next()
-            .unwrap_or(raw_path)
-            .to_string();
+    let mut records = porcelain.split_terminator('\0');
+    while let Some(record) = records.next() {
+        if record.len() < 4 || !record.is_char_boundary(3) {
+            continue;
+        }
+        let code = &record[..2];
+        let path = record[3..].to_string();
+        let previous_path = if code.contains('R') || code.contains('C') {
+            // Porcelain `-z` puts the destination in this record and the source
+            // in the following record, with no quoting or arrow syntax.
+            records.next().map(str::to_string)
+        } else {
+            None
+        };
         let status = if code == "??" || code.contains('U') {
             'U'
         } else if code.contains('R') {
@@ -126,6 +153,7 @@ fn parse_status(porcelain: &str, counts: &HashMap<String, (u64, u64)>) -> Vec<Ch
         let (additions, deletions) = counts.get(&path).copied().unwrap_or((0, 0));
         changes.push(ChangeEntry {
             path,
+            previous_path,
             status,
             additions,
             deletions,
@@ -136,18 +164,38 @@ fn parse_status(porcelain: &str, counts: &HashMap<String, (u64, u64)>) -> Vec<Ch
 }
 
 async fn git_status_at(worktree: &Path) -> Result<Vec<ChangeEntry>, ServiceError> {
-    let porcelain = git(
+    let porcelain = git_raw(
         worktree,
         &[
             "-c",
             "core.quotepath=false",
             "status",
             "--porcelain=v1",
+            "-z",
             "--untracked-files=all",
         ],
     )
     .await?;
-    let numstat = git(worktree, &["diff", "--numstat", "HEAD", "--"]).await?;
+    let head_exists = match git_output(
+        worktree,
+        ["rev-parse", "--verify", "HEAD"]
+            .into_iter()
+            .map(OsString::from)
+            .collect(),
+    )
+    .await
+    {
+        Ok(_) => true,
+        Err(failure) if missing_object(&failure) => false,
+        Err(failure) => return Err(failure.error),
+    };
+    let numstat = if head_exists {
+        git_raw(worktree, &["diff", "--numstat", "-z", "HEAD", "--"]).await?
+    } else {
+        // An unborn repository has no HEAD tree. `--cached` compares the index
+        // with Git's empty tree, while untracked files are counted below.
+        git_raw(worktree, &["diff", "--cached", "--numstat", "-z", "--"]).await?
+    };
     let mut changes = parse_status(&porcelain, &parse_numstat(&numstat));
 
     // Git numstat omits untracked content. Count lines off the async runtime and
@@ -177,13 +225,13 @@ async fn git_review_at(
 ) -> Result<Vec<ChangeEntry>, ServiceError> {
     let merge_base = git(worktree, &["merge-base", "HEAD", base_branch]).await?;
     let names = git(worktree, &["diff", "--name-status", &merge_base, "--"]).await?;
-    let numstat = git(worktree, &["diff", "--numstat", &merge_base, "--"]).await?;
+    let numstat = git_raw(worktree, &["diff", "--numstat", "-z", &merge_base, "--"]).await?;
     let counts = parse_numstat(&numstat);
     let mut by_path = BTreeMap::new();
     for line in names.lines() {
-        let mut fields = line.split('\t');
-        let code = fields.next().unwrap_or("M");
-        let path = fields.next_back().unwrap_or("").to_string();
+        let fields = line.split('\t').collect::<Vec<_>>();
+        let code = fields.first().copied().unwrap_or("M");
+        let path = fields.last().copied().unwrap_or("").to_string();
         if path.is_empty() {
             continue;
         }
@@ -193,11 +241,15 @@ async fn git_review_at(
             'R' => 'R',
             _ => 'M',
         };
+        let previous_path = (status == 'R')
+            .then(|| fields.get(1).copied().map(str::to_string))
+            .flatten();
         let (additions, deletions) = counts.get(&path).copied().unwrap_or((0, 0));
         by_path.insert(
             path.clone(),
             ChangeEntry {
                 path,
+                previous_path,
                 status,
                 additions,
                 deletions,
@@ -244,6 +296,7 @@ fn missing_object(failure: &ProcessFailure) -> bool {
         detail.contains("does not exist")
             || detail.contains("exists on disk, but not in")
             || detail.contains("Not a valid object name")
+            || detail.contains("Needed a single revision")
     })
 }
 
@@ -314,10 +367,42 @@ pub async fn git_file_base(
 mod tests {
     use super::*;
 
+    struct TestRepository(PathBuf);
+
+    impl TestRepository {
+        async fn new() -> Self {
+            let path = std::env::temp_dir().join(format!("exec-git-test-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir_all(&path).unwrap();
+            let repository = Self(path);
+            repository.git(&["init", "-q"]).await;
+            repository
+                .git(&["config", "user.email", "git-tests@exec.local"])
+                .await;
+            repository
+                .git(&["config", "user.name", "Exec Git Tests"])
+                .await;
+            repository
+        }
+
+        async fn git(&self, args: &[&str]) {
+            git(&self.0, args).await.unwrap();
+        }
+
+        fn write(&self, path: &str, content: &str) {
+            std::fs::write(self.0.join(path), content).unwrap();
+        }
+    }
+
+    impl Drop for TestRepository {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
     #[test]
     fn parses_status_and_numstat_without_filesystem_io() {
-        let counts = parse_numstat("3\t1\tsrc/main.rs\n");
-        let changes = parse_status(" M src/main.rs\n?? new.txt\n", &counts);
+        let counts = parse_numstat("3\t1\tsrc/main.rs\0");
+        let changes = parse_status(" M src/main.rs\0?? new.txt\0", &counts);
         assert_eq!(changes[0].path, "new.txt");
         assert_eq!(changes[0].status, 'U');
         assert_eq!(changes[1].additions, 3);
@@ -331,5 +416,77 @@ mod tests {
         assert!(safe_relative_path("src/main.rs").is_ok());
         assert!(safe_relative_path("../secret").is_err());
         assert!(safe_relative_path("/tmp/secret").is_err());
+    }
+
+    #[test]
+    fn parses_nul_delimited_git_records_without_losing_rename_counts() {
+        let counts =
+            parse_numstat("3\t1\tsrc/a b.rs\x001\t0\t\x00old name.txt\x00new name.txt\x00");
+        assert_eq!(counts.get("src/a b.rs"), Some(&(3, 1)));
+        assert_eq!(counts.get("new name.txt"), Some(&(1, 0)));
+
+        let changes = parse_status(
+            " M src/a b.rs\0RM new name.txt\0old name.txt\0?? notes\t2026.txt\0",
+            &counts,
+        );
+        assert_eq!(changes.len(), 3);
+        assert_eq!(changes[0].path, "new name.txt");
+        assert_eq!(changes[0].status, 'R');
+        assert_eq!(changes[0].additions, 1);
+        assert_eq!(changes[1].path, "notes\t2026.txt");
+        assert_eq!(changes[1].status, 'U');
+        assert_eq!(changes[2].path, "src/a b.rs");
+        assert_eq!(changes[2].deletions, 1);
+    }
+
+    #[tokio::test]
+    async fn real_repository_status_preserves_counts_and_arbitrary_file_names() {
+        let repository = TestRepository::new().await;
+        repository.write("package.json", "{\n  \"name\": \"before\"\n}\n");
+        repository.write("old name.txt", "one\ntwo\n");
+        repository.write("staged.txt", "before\n");
+        repository.git(&["add", "."]).await;
+        repository.git(&["commit", "-qm", "initial"]).await;
+
+        repository.write("package.json", "{\n  \"name\": \"after\"\n}\nextra\n");
+        repository
+            .git(&["mv", "old name.txt", "new name.txt"])
+            .await;
+        repository.write("new name.txt", "one\ntwo\nthree\n");
+        repository.write("staged.txt", "before\nafter\n");
+        repository.git(&["add", "staged.txt"]).await;
+        repository.write("notes\t2026.txt", "first\nsecond\n");
+
+        let changes = git_status_at(&repository.0).await.unwrap();
+        let by_path = changes
+            .into_iter()
+            .map(|change| (change.path.clone(), change))
+            .collect::<HashMap<_, _>>();
+
+        assert_eq!(by_path["package.json"].status, 'M');
+        assert_eq!(by_path["package.json"].additions, 2);
+        assert_eq!(by_path["package.json"].deletions, 1);
+        assert_eq!(by_path["new name.txt"].status, 'R');
+        assert_eq!(
+            by_path["new name.txt"].previous_path.as_deref(),
+            Some("old name.txt")
+        );
+        assert_eq!(by_path["new name.txt"].additions, 1);
+        assert_eq!(by_path["staged.txt"].additions, 1);
+        assert_eq!(by_path["notes\t2026.txt"].status, 'U');
+        assert_eq!(by_path["notes\t2026.txt"].additions, 2);
+    }
+
+    #[tokio::test]
+    async fn repository_without_a_first_commit_still_reports_changes() {
+        let repository = TestRepository::new().await;
+        repository.write("package.json", "{\n  \"name\": \"new\"\n}\n");
+
+        let changes = git_status_at(&repository.0).await.unwrap();
+
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].path, "package.json");
+        assert_eq!(changes[0].status, 'U');
+        assert_eq!(changes[0].additions, 3);
     }
 }

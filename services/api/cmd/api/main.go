@@ -11,11 +11,14 @@ import (
 	"time"
 
 	"github.com/clerk/clerk-sdk-go/v2"
+	"github.com/exec/api/internal/clerkorg"
+	"github.com/exec/api/internal/clerkwebhooks"
 	"github.com/exec/api/internal/config"
 	"github.com/exec/api/internal/db"
 	apihttp "github.com/exec/api/internal/http"
 	"github.com/exec/api/internal/http/handlers"
 	authmw "github.com/exec/api/internal/http/middleware"
+	"github.com/exec/api/internal/organizations"
 	"github.com/exec/api/internal/realtime"
 	"github.com/exec/api/internal/usage"
 	"github.com/exec/api/internal/users"
@@ -54,10 +57,24 @@ func main() {
 		clerk.SetKey(cfg.Auth.ClerkSecretKey)
 		userRepo := users.NewRepository(dbHandles.Pool)
 		httpDeps.Authenticate = authmw.RequireClerkFor(cfg.Auth.ClerkAuthorizedParties, userRepo)
+		organizationRepo := organizations.NewRepository(dbHandles.Pool)
 		if cfg.Auth.ClerkWebhookSigningSecret != "" {
-			httpDeps.Webhook = &handlers.ClerkWebhook{Users: userRepo, SigningSecret: cfg.Auth.ClerkWebhookSigningSecret}
+			httpDeps.Webhook = &handlers.ClerkWebhook{
+				Events:        clerkwebhooks.NewProcessor(organizationRepo),
+				SigningSecret: cfg.Auth.ClerkWebhookSigningSecret,
+			}
 		}
-		httpDeps.Usage = &handlers.Usage{Repository: usage.NewRepository(dbHandles.Pool)}
+		// The gateway reuses the shared pooled transport so provider calls do not
+		// create their own connection pool.
+		gateway := clerkorg.NewSDKGateway(cfg.Auth.ClerkSecretKey, &http.Client{Transport: transport})
+		organizationService := organizations.NewService(organizationRepo, gateway, userRepo, logger)
+		httpDeps.Organizations = &handlers.Organizations{Service: organizationService}
+		httpDeps.OrganizationMemberships = organizationService
+		usageRepo := usage.NewRepository(dbHandles.Pool)
+		httpDeps.Usage = &handlers.Usage{Repository: usageRepo}
+		httpDeps.OrganizationUsage = &handlers.OrganizationUsage{
+			Repository: usageRepo, Organizations: organizationService,
+		}
 		if cfg.Inference.OpenAIAPIKey != "" {
 			httpDeps.Realtime = &handlers.Realtime{Minter: &realtime.Minter{
 				APIKey: cfg.Inference.OpenAIAPIKey, Model: cfg.Inference.RealtimeModel,

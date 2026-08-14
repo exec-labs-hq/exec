@@ -55,6 +55,8 @@ export interface FileNode {
 
 export interface ChangeEntry {
   path: string;
+  /** Source path in the comparison tree for a rename. */
+  previousPath?: string;
   status: 'M' | 'A' | 'D' | 'U' | 'R';
   additions: number;
   deletions: number;

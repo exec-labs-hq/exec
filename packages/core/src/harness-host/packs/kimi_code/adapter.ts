@@ -15,8 +15,10 @@ import type {
   AdapterSessionReady,
   CreateSessionRequest,
   DetectRequest,
+  FlowControlledAdapterEventSink,
   HarnessAdapter,
   ResumeSessionRequest,
+  TurnDispatchContext,
 } from '../../adapter.js';
 import type {
   HarnessCommand,
@@ -26,9 +28,16 @@ import type {
   HarnessModel,
 } from '../../protocol.js';
 import { AcpChildProcess, AcpClient, AcpTransportError } from '../../transport/acp.js';
+import {
+  AcpTranscriptMapper,
+  createAcpTranscriptState,
+  type AcpTranscriptState,
+} from '../acp/transcriptMapper.js';
+import { TranscriptEmitter, type ArtifactContentClient } from '../../transcriptV2.js';
 import { KIMI_CODE_CAPABILITIES } from './capabilities.js';
 import { KIMI_CODE_ADAPTER_VERSION, KIMI_CODE_HARNESS_ID, KIMI_ACP_COMMAND } from './protocol.js';
 import { detectKimiCode, kimiCodeConfigurationTargets, type KimiCodeDetection } from './settings.js';
+import { KIMI_CODE_TRANSCRIPT } from './transcript.js';
 
 interface KimiConnection {
   readonly client: Pick<AcpClient, 'newSession' | 'resumeSession' | 'prompt' | 'cancel' | 'close' | 'setConfigOption'>;
@@ -43,13 +52,16 @@ interface KimiSession extends AdapterSession {
   readonly models: Map<string, HarnessModel>;
   readonly assistantText: Map<string, string>;
   readonly toolLabels: Map<string, string>;
+  readonly transcriptState: AcpTranscriptState;
   readonly pendingPermissions: Map<string, PendingPermission>;
   readonly pendingEvents: Array<{ eventId: string; event: HarnessEvent }>;
   readyForEvents: boolean;
   activeTurnId: string | null;
+  activeExecTurnId: string | null;
   eventCounter: number;
   prompting: boolean;
   closed: boolean;
+  readonly transcriptProtocol: 'v1' | 'v2';
 }
 
 interface PendingPermission {
@@ -59,6 +71,8 @@ interface PendingPermission {
 
 export interface KimiCodeAdapterOptions {
   readonly emit: AdapterEventSink;
+  readonly emitV2?: FlowControlledAdapterEventSink;
+  readonly content?: ArtifactContentClient;
   readonly executablePath?: string;
   readonly detectFn?: (request: DetectRequest) => Promise<KimiCodeDetection>;
   readonly connectionFactory?: (
@@ -68,7 +82,7 @@ export interface KimiCodeAdapterOptions {
 }
 
 interface KimiConnectionCallbacks {
-  readonly onSessionUpdate: (update: acp.SessionNotification) => void;
+  readonly onSessionUpdate: (update: acp.SessionNotification) => void | Promise<void>;
   readonly onPermissionRequest: (
     request: acp.RequestPermissionRequest,
   ) => Promise<acp.RequestPermissionResponse>;
@@ -78,10 +92,21 @@ interface KimiConnectionCallbacks {
 export class KimiCodeAdapter implements HarnessAdapter {
   readonly harnessId = KIMI_CODE_HARNESS_ID;
   readonly adapterVersion = KIMI_CODE_ADAPTER_VERSION;
+  readonly supportedTranscriptProtocols = ['v1', 'v2'] as const;
 
   private readonly sessions = new Map<string, KimiSession>();
+  private readonly transcript: TranscriptEmitter;
+  private readonly transcriptMapper: AcpTranscriptMapper;
 
-  constructor(private readonly options: KimiCodeAdapterOptions) {}
+  constructor(private readonly options: KimiCodeAdapterOptions) {
+    this.transcript = new TranscriptEmitter(options.emit, options.emitV2);
+    this.transcriptMapper = new AcpTranscriptMapper(
+      KIMI_CODE_TRANSCRIPT,
+      options.emit,
+      options.emitV2,
+      options.content,
+    );
+  }
 
   async detect(request: DetectRequest): Promise<HarnessInventoryItem> {
     const detection = await (this.options.detectFn ?? detectKimiCode)({
@@ -127,6 +152,7 @@ export class KimiCodeAdapter implements HarnessAdapter {
   ): Promise<AdapterSessionReady> {
     const session: KimiSession = {
       sessionId: request.sessionId,
+      bindingGeneration: request.bindingGeneration,
       nativeSessionId,
       worktreePath: request.worktreePath,
       modelId: request.modelId ?? null,
@@ -135,13 +161,16 @@ export class KimiCodeAdapter implements HarnessAdapter {
       models: new Map(),
       assistantText: new Map(),
       toolLabels: new Map(),
+      transcriptState: createAcpTranscriptState(),
       pendingPermissions: new Map(),
       pendingEvents: [],
       readyForEvents: false,
       activeTurnId: null,
+      activeExecTurnId: null,
       eventCounter: 0,
       prompting: false,
       closed: false,
+      transcriptProtocol: request.transcriptProtocol ?? 'v1',
     };
     const callbacks: KimiConnectionCallbacks = {
       onSessionUpdate: (update) => this.onSessionUpdate(session, update),
@@ -205,8 +234,12 @@ export class KimiCodeAdapter implements HarnessAdapter {
     return result.configOptions ?? [];
   }
 
-  async send(session: AdapterSession, exactText: string): Promise<void> {
-    await this.startPrompt(this.require(session), exactText);
+  async send(
+    session: AdapterSession,
+    exactText: string,
+    context?: TurnDispatchContext,
+  ): Promise<void> {
+    await this.startPrompt(this.require(session), exactText, context);
   }
 
   bound(session: AdapterSession): void {
@@ -218,10 +251,7 @@ export class KimiCodeAdapter implements HarnessAdapter {
     if (bound.readyForEvents) return;
     bound.readyForEvents = true;
     for (const pending of bound.pendingEvents.splice(0)) {
-      this.options.emit(bound.sessionId, {
-        eventId: `${bound.sessionId}:${pending.eventId}`,
-        event: pending.event,
-      });
+      this.emit(bound, pending.eventId, pending.event);
     }
   }
 
@@ -229,6 +259,7 @@ export class KimiCodeAdapter implements HarnessAdapter {
     session: AdapterSession,
     command: HarnessCommand,
     argumentText?: string,
+    context?: TurnDispatchContext,
   ): Promise<void> {
     const bound = this.require(session);
     const native = bound.commands.get(command.id);
@@ -238,7 +269,7 @@ export class KimiCodeAdapter implements HarnessAdapter {
     const text = argumentText === undefined || argumentText === ''
       ? native.slash
       : `${native.slash} ${argumentText}`;
-    await this.startPrompt(bound, text);
+    await this.startPrompt(bound, text, context);
   }
 
   async respond(
@@ -276,6 +307,9 @@ export class KimiCodeAdapter implements HarnessAdapter {
     const bound = this.sessions.get(session.sessionId);
     if (!bound || bound.closed) return;
     bound.closed = true;
+    bound.prompting = false;
+    bound.activeTurnId = null;
+    bound.activeExecTurnId = null;
     this.sessions.delete(bound.sessionId);
     this.resolvePendingPermissions(bound);
     await this.closeUnregistered(bound);
@@ -307,6 +341,7 @@ export class KimiCodeAdapter implements HarnessAdapter {
         onSessionUpdate: callbacks.onSessionUpdate,
         onPermissionRequest: callbacks.onPermissionRequest,
         onClosed: callbacks.onClosed,
+        outputFlowControl: process,
       });
       return {
         client,
@@ -337,7 +372,11 @@ export class KimiCodeAdapter implements HarnessAdapter {
     });
   }
 
-  private async startPrompt(session: KimiSession, exactText: string): Promise<void> {
+  private async startPrompt(
+    session: KimiSession,
+    exactText: string,
+    context?: TurnDispatchContext,
+  ): Promise<void> {
     if (session.prompting) {
       throw new AdapterError('invalid_request', 'Kimi Code is still working on the current task.', true);
     }
@@ -345,42 +384,67 @@ export class KimiCodeAdapter implements HarnessAdapter {
       throw new AdapterError('unknown_session', 'This Kimi Code conversation is not ready yet.', true);
     }
     session.prompting = true;
+    session.activeExecTurnId = context?.execTurnId ?? null;
     const turnId = this.nextEventId(session, 'turn');
     session.activeTurnId = turnId;
-    this.emit(session, `${turnId}:started`, { kind: 'turn', nativeTurnId: turnId, status: 'started' });
+    try {
+      await this.emitDurable(session, `${turnId}:started`, {
+        kind: 'turn', nativeTurnId: turnId, status: 'started',
+      });
+    } catch (error) {
+      session.prompting = false;
+      session.activeTurnId = null;
+      session.activeExecTurnId = null;
+      throw error;
+    }
     this.emit(session, this.nextEventId(session, 'phase-working'), { kind: 'phase_changed', phase: 'working' });
     void session.connection.client.prompt({
       sessionId: session.nativeSessionId,
       prompt: [{ type: 'text', text: exactText }],
-    }).then(
-      (result) => this.finishPrompt(session, result.stopReason),
-      (error: unknown) => this.failPrompt(session, error),
-    );
+    })
+      .then((result) => this.finishPrompt(session, result.stopReason))
+      .catch((error: unknown) => this.failPrompt(session, error))
+      .catch(() => this.close(session));
   }
 
-  private finishPrompt(session: KimiSession, stopReason: string): void {
+  private async finishPrompt(session: KimiSession, stopReason: string): Promise<void> {
     if (session.closed) return;
     session.prompting = false;
     const turnId = session.activeTurnId ?? this.nextEventId(session, 'turn');
-    session.activeTurnId = null;
     const status = stopReason === 'cancelled' ? 'cancelled' : 'completed';
-    this.completeStreamedMessages(session);
-    this.emit(session, `${turnId}:${status}`, { kind: 'turn', nativeTurnId: turnId, status });
+    if (session.transcriptProtocol === 'v2') {
+      await this.transcriptMapper.completeMessages(session, session.transcriptState);
+    } else {
+      this.completeStreamedMessages(session);
+    }
+    await this.emitDurable(session, `${turnId}:${status}`, {
+      kind: 'turn', nativeTurnId: turnId, status,
+    });
+    session.activeTurnId = null;
+    session.activeExecTurnId = null;
     this.emit(session, this.nextEventId(session, 'phase-idle'), { kind: 'phase_changed', phase: 'idle' });
   }
 
-  private failPrompt(session: KimiSession, error: unknown): void {
+  private async failPrompt(session: KimiSession, error: unknown): Promise<void> {
     if (session.closed) return;
     session.prompting = false;
     const failure = this.toAdapterError(error, 'Kimi Code could not complete that task.');
     const turnId = session.activeTurnId ?? this.nextEventId(session, 'turn');
+    await this.emitDurable(session, `${turnId}:failed`, {
+      kind: 'turn', nativeTurnId: turnId, status: 'failed',
+    });
+    await this.emitDurable(session, this.nextEventId(session, 'error'), {
+      kind: 'error', failure: toFailure(failure),
+    });
     session.activeTurnId = null;
-    this.emit(session, `${turnId}:failed`, { kind: 'turn', nativeTurnId: turnId, status: 'failed' });
-    this.emit(session, this.nextEventId(session, 'error'), { kind: 'error', failure: toFailure(failure) });
+    session.activeExecTurnId = null;
     this.emit(session, this.nextEventId(session, 'phase-failed'), { kind: 'phase_changed', phase: 'failed' });
   }
 
-  private onSessionUpdate(session: KimiSession, notification: acp.SessionNotification): void {
+  private async onSessionUpdate(
+    session: KimiSession,
+    notification: acp.SessionNotification,
+  ): Promise<void> {
     if (session.closed) return;
     // Kimi may publish its first command snapshot immediately after responding
     // to `session/new`.  The callback can win that tiny race, before the result
@@ -389,6 +453,15 @@ export class KimiCodeAdapter implements HarnessAdapter {
     if (session.nativeSessionId === null) session.nativeSessionId = notification.sessionId;
     if (notification.sessionId !== session.nativeSessionId) return;
     const update = notification.update;
+    if (
+      session.transcriptProtocol === 'v2' &&
+      await this.transcriptMapper.handleUpdate(
+        session,
+        session.transcriptState,
+        update,
+        (prefix) => this.nextEventId(session, prefix),
+      )
+    ) return;
     switch (update.sessionUpdate) {
       case 'agent_message_chunk':
         if (update.content.type === 'text' && update.messageId) {
@@ -457,7 +530,7 @@ export class KimiCodeAdapter implements HarnessAdapter {
     session.assistantText.clear();
   }
 
-  private onPermissionRequest(
+  private async onPermissionRequest(
     session: KimiSession,
     request: acp.RequestPermissionRequest,
   ): Promise<acp.RequestPermissionResponse> {
@@ -468,31 +541,47 @@ export class KimiCodeAdapter implements HarnessAdapter {
     if (session.pendingPermissions.has(nativeRequestId)) {
       return Promise.resolve({ outcome: { outcome: 'cancelled' } });
     }
+    if (session.transcriptProtocol === 'v2') {
+      await this.transcriptMapper.upsertPermissionTool(
+        session,
+        session.transcriptState,
+        request.toolCall,
+      );
+    }
     const options = request.options.map((option) => ({
       id: option.optionId,
       label: option.name,
       allows: option.kind === 'allow_once' || option.kind === 'allow_always',
     }));
-    this.emit(session, `approval:${nativeRequestId}`, {
-      kind: 'approval_request',
-      nativeRequestId,
-      title: limitText(request.toolCall.title ?? 'Kimi Code needs approval', 160),
-      summary: limitText(request.toolCall.title ?? 'Kimi Code needs approval', 400),
-      options,
-    });
-    return new Promise((resolve) => {
+    const response = new Promise<acp.RequestPermissionResponse>((resolve) => {
       session.pendingPermissions.set(nativeRequestId, {
         optionIds: new Set(request.options.map((option) => option.optionId)),
         resolve,
       });
-      this.emit(session, this.nextEventId(session, 'phase-waiting'), { kind: 'phase_changed', phase: 'waiting' });
     });
+    try {
+      await this.emitDurable(session, `approval:${nativeRequestId}`, {
+        kind: 'approval_request',
+        nativeRequestId,
+        title: limitText(request.toolCall.title ?? 'Kimi Code needs approval', 160),
+        summary: limitText(request.toolCall.title ?? 'Kimi Code needs approval', 400),
+        options,
+      });
+    } catch (error) {
+      const pending = session.pendingPermissions.get(nativeRequestId);
+      session.pendingPermissions.delete(nativeRequestId);
+      pending?.resolve({ outcome: { outcome: 'cancelled' } });
+      throw error;
+    }
+    this.emit(session, this.nextEventId(session, 'phase-waiting'), { kind: 'phase_changed', phase: 'waiting' });
+    return response;
   }
 
   private onClosed(session: KimiSession): void {
     if (session.closed) return;
     session.closed = true;
     session.prompting = false;
+    session.activeExecTurnId = null;
     this.sessions.delete(session.sessionId);
     this.resolvePendingPermissions(session);
     this.emit(session, this.nextEventId(session, 'error'), {
@@ -531,7 +620,33 @@ export class KimiCodeAdapter implements HarnessAdapter {
       session.pendingEvents.push({ eventId, event });
       return;
     }
-    this.options.emit(session.sessionId, { eventId: `${session.sessionId}:${eventId}`, event });
+    const adapterEvent = {
+      eventId: `${session.sessionId}:${eventId}`,
+      bindingGeneration: session.bindingGeneration,
+      event,
+    };
+    if (session.transcriptProtocol !== 'v2') {
+      this.options.emit(session.sessionId, adapterEvent);
+      return;
+    }
+    if (event.kind === 'message_delta') this.transcript.transient(session, adapterEvent);
+    else if (['phase_changed', 'commands_changed', 'models_changed', 'usage'].includes(event.kind)) {
+      this.transcript.coalesced(session, adapterEvent);
+    } else {
+      void this.transcript.durable(session, adapterEvent).catch(() => this.close(session));
+    }
+  }
+
+  private emitDurable(
+    session: KimiSession,
+    eventId: string,
+    event: HarnessEvent,
+  ): Promise<void> {
+    return this.transcript.durable(session, {
+      eventId: `${session.sessionId}:${eventId}`,
+      bindingGeneration: session.bindingGeneration,
+      event,
+    });
   }
 
   private nextEventId(session: KimiSession, prefix: string): string {

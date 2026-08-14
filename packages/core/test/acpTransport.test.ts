@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
 import test from 'node:test';
 
 import * as acp from '@agentclientprotocol/sdk';
 
-import { AcpClient } from '../src/harness-host/transport/acp.js';
+import { AcpChildProcess, AcpClient } from '../src/harness-host/transport/acp.js';
 
 function streamPair(): readonly [acp.Stream, acp.Stream] {
   const clientToAgent = new TransformStream<acp.AnyMessage, acp.AnyMessage>();
@@ -149,4 +151,96 @@ test('ACP prompt stays alive while a native permission decision is pending', asy
 
   assert.equal(result.stopReason, 'end_turn');
   client.close();
+});
+
+test('ACP stops reading native updates while a durable notification handler is backpressured', async () => {
+  const [clientStream, agentStream] = streamPair();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const observed: string[] = [];
+  const agent = acp
+    .agent({ name: 'backpressure fixture agent' })
+    .onRequest(acp.methods.agent.initialize, ({ params }) => ({
+      protocolVersion: params.protocolVersion,
+      agentCapabilities: {},
+    }))
+    .onRequest(acp.methods.agent.session.new, () => ({ sessionId: 'native-session-1' }))
+    .onRequest(acp.methods.agent.session.prompt, async ({ params, client }) => {
+      await client.notify(acp.methods.client.session.update, {
+        sessionId: params.sessionId,
+        update: {
+          sessionUpdate: 'tool_call',
+          toolCallId: 'tool-1',
+          title: 'First tool',
+        },
+      });
+      await client.notify(acp.methods.client.session.update, {
+        sessionId: params.sessionId,
+        update: {
+          sessionUpdate: 'tool_call',
+          toolCallId: 'tool-2',
+          title: 'Second tool',
+        },
+      });
+      return { stopReason: 'end_turn' };
+    });
+  agent.connect(agentStream);
+
+  const client = await AcpClient.connect({
+    stream: clientStream,
+    onSessionUpdate: async (notification) => {
+      const update = notification.update;
+      if (update.sessionUpdate !== 'tool_call') return;
+      observed.push(update.toolCallId);
+      if (update.toolCallId === 'tool-1') await gate;
+    },
+    onPermissionRequest: async () => ({ outcome: { outcome: 'cancelled' } }),
+  });
+  const session = await client.newSession({ cwd: '/tmp/exec-worktree', mcpServers: [] });
+  const prompt = client.prompt({
+    sessionId: session.sessionId,
+    prompt: [{ type: 'text', text: 'Use two tools.' }],
+  });
+
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(observed, ['tool-1']);
+  release();
+  await prompt;
+  assert.deepEqual(observed, ['tool-1', 'tool-2']);
+  client.close();
+});
+
+test('ACP child output remains paused until every admitted notification is released', () => {
+  const child = new EventEmitter() as EventEmitter & {
+    stdin: PassThrough;
+    stdout: PassThrough;
+    stderr: PassThrough;
+    kill: () => boolean;
+    pid: number;
+  };
+  child.stdin = new PassThrough();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  child.kill = () => true;
+  child.pid = 44;
+  const process = new AcpChildProcess({
+    command: 'fixture-acp-agent',
+    args: [],
+    cwd: '/tmp',
+    logTag: 'fixture',
+    log: () => {},
+    spawnFn: () => child as never,
+  });
+
+  process.pauseOutput();
+  process.pauseOutput();
+  assert.equal(child.stdout.isPaused(), true);
+  process.resumeOutput();
+  assert.equal(child.stdout.isPaused(), true);
+  process.resumeOutput();
+  assert.equal(child.stdout.isPaused(), false);
+
+  child.emit('exit', 0, null);
 });

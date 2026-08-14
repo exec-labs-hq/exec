@@ -26,17 +26,53 @@
 import { createInterface } from 'node:readline';
 
 import { encodeFrame } from './codec.js';
+import { HostContentClient } from './contentClient.js';
 import { HarnessHost, type HostTransport } from './host.js';
+import {
+  HarnessOutboundArbiter,
+  isProtocolPipe,
+  type WritableProtocolStream,
+} from './outboundArbiter.js';
 import { HARNESS_PACKS_ENV, loadPacks, type HarnessHostLaunchOptions } from './registry.js';
-import type { AdapterEventSink } from './adapter.js';
+import type { AdapterEventSink, FlowControlledAdapterEventSink } from './adapter.js';
 import type { HarnessHostToHost } from './protocol.js';
+import { HARNESS_RATE_TRACE_PATH_ENV, HarnessRateTraceWriter } from './rateTrace.js';
 
 /** Build identity reported in `ready`, for support and compatibility pinning. */
 const HOST_VERSION = 'harness-host/0.1.0';
 
+if (!isProtocolPipe(process.stdout)) {
+  process.stderr.write('[harness-host] stdout must be a supervised IPC pipe\n');
+  process.exit(78);
+}
+
+const outbound = new HarnessOutboundArbiter(process.stdout as WritableProtocolStream);
+const content = new HostContentClient((line) => outbound.sendControl(line));
+
 const transport: HostTransport = {
-  send(frame: HarnessHostToHost) {
-    process.stdout.write(`${encodeFrame(frame)}\n`);
+  send(frame: HarnessHostToHost, priority = 'ordinary') {
+    return outbound.sendControl(encodeFrame(frame), priority);
+  },
+  sendEvent(deliveryClass, sessionId, coalescedKey, createLine) {
+    switch (deliveryClass) {
+      case 'durable':
+        if (sessionId === null)
+          return Promise.reject(new Error('durable event requires a session'));
+        return outbound.sendDurable(sessionId, createLine).then(() => true);
+      case 'coalesced':
+        if (coalescedKey === null)
+          return Promise.reject(new Error('coalesced event requires a key'));
+        outbound.setCoalesced(sessionId, coalescedKey, createLine);
+        return Promise.resolve(true);
+      case 'transient':
+        return Promise.resolve(outbound.trySendTransient(sessionId, createLine));
+    }
+  },
+  trySendTransient(sessionId, createLine) {
+    return outbound.trySendTransient(sessionId, createLine);
+  },
+  forgetSession(sessionId) {
+    outbound.forgetSession(sessionId);
   },
   log(message: string) {
     process.stderr.write(`[harness-host] ${message}\n`);
@@ -58,21 +94,44 @@ const sink: { emit: AdapterEventSink } = {
     transport.log('dropped an event emitted before the host was ready');
   },
 };
-const { adapters, unknown } = loadPacks(
+const v2Sink: { emit: FlowControlledAdapterEventSink } = {
+  emit: {
+    emitDurable: () => Promise.reject(new Error('host is not ready')),
+    emitCoalesced: () => undefined,
+    tryEmitTransient: () => false,
+  },
+};
+const { adapters, installationUrls, unknown } = loadPacks(
   (sessionId, event) => sink.emit(sessionId, event),
   undefined,
   undefined,
   readLaunchOptions(),
+  {
+    emitDurable: (sessionId, event) => v2Sink.emit.emitDurable(sessionId, event),
+    emitCoalesced: (sessionId, event) => v2Sink.emit.emitCoalesced(sessionId, event),
+    tryEmitTransient: (sessionId, event) => v2Sink.emit.tryEmitTransient(sessionId, event),
+  },
+  content,
 );
-const host = new HarnessHost({ hostVersion: HOST_VERSION, adapters, transport });
+const rateTrace = createRateTrace();
+const host = new HarnessHost({
+  hostVersion: HOST_VERSION,
+  adapters,
+  installationUrls,
+  transport,
+  rateTrace,
+});
 sink.emit = host.eventSink();
+v2Sink.emit = host.flowControlledEventSink();
 
 for (const id of unknown) {
   // A typo in the gate would otherwise present as "that agent is not installed",
   // sending someone to debug a vendor install instead of an env var.
   transport.log(`${HARNESS_PACKS_ENV} names an unknown pack: ${id}`);
 }
-transport.log(`loaded ${adapters.length} pack(s): ${adapters.map((a) => a.harnessId).join(', ') || 'none'}`);
+transport.log(
+  `loaded ${adapters.length} pack(s): ${adapters.map((a) => a.harnessId).join(', ') || 'none'}`,
+);
 
 /** Read only the bounded, Rust-produced executable map. Invalid input is ignored. */
 function readLaunchOptions(): HarnessHostLaunchOptions {
@@ -86,8 +145,11 @@ function readLaunchOptions(): HarnessHostLaunchOptions {
     const executablePaths = Object.fromEntries(
       Object.entries(value).filter(
         ([harnessId, executablePath]) =>
-          harnessId.length > 0 && harnessId.length <= 128 &&
-          typeof executablePath === 'string' && executablePath.length > 0 && executablePath.length <= 4_096,
+          harnessId.length > 0 &&
+          harnessId.length <= 128 &&
+          typeof executablePath === 'string' &&
+          executablePath.length > 0 &&
+          executablePath.length <= 4_096,
       ),
     );
     const claudeApiKey = process.env.EXEC_HARNESS_CLAUDE_API_KEY;
@@ -100,28 +162,54 @@ function readLaunchOptions(): HarnessHostLaunchOptions {
   }
 }
 
+function createRateTrace(): HarnessRateTraceWriter | undefined {
+  const path = process.env[HARNESS_RATE_TRACE_PATH_ENV];
+  if (!path) return undefined;
+  try {
+    return new HarnessRateTraceWriter(path, (category) => transport.log(category));
+  } catch {
+    transport.log('rate trace could not start');
+    return undefined;
+  }
+}
+
 const lines = createInterface({ input: process.stdin });
-lines.on('line', (line) => {
-  void host.handleLine(line)
-    .catch((error: unknown) => {
-      // handleLine is already defensive; this is the last resort so one bad line
-      // can never make the host stop accepting unrelated conversations.
-      transport.log(`unhandled routing failure: ${String(error)}`);
-    });
+const MAX_INBOUND_REQUESTS = 64;
+
+void consumeInput().catch((error: unknown) => {
+  transport.log(`input processing stopped: ${String(error)}`);
+  process.exitCode = 1;
+}).finally(async () => {
+  await host.shutdown();
+  outbound.close('host_closing');
+  await content.close();
+  rateTrace?.close();
 });
 
-/**
- * The host closing our stdin means Exec is gone. Close every native session
- * rather than leaving vendor processes behind.
- */
-lines.on('close', () => {
-  void host.shutdown()
-    .finally(() => {
-      process.exit(0);
+/** Keep inbound concurrency finite while preserving the reserved urgent lane. */
+async function consumeInput(): Promise<void> {
+  const active = new Set<Promise<void>>();
+  for await (const line of lines) {
+    if (content.acceptLine(line)) continue;
+    if (active.size >= MAX_INBOUND_REQUESTS) {
+      lines.pause();
+      try {
+        await Promise.race(active);
+      } finally {
+        lines.resume();
+      }
+    }
+    const task = host.handleLine(line).catch((error: unknown) => {
+      transport.log(`unhandled routing failure: ${String(error)}`);
     });
-});
+    active.add(task);
+    void task.finally(() => active.delete(task));
+  }
+  await Promise.all(active);
+}
 
 // A broken stdout means the host is gone; there is nothing left to report to.
 process.stdout.on('error', () => {
-  process.exit(0);
+  outbound.close('transport_closed');
+  void content.close().finally(() => process.exit(1));
 });

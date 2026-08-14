@@ -8,40 +8,23 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/exec/api/internal/users"
+	"github.com/exec/api/internal/clerkwebhooks"
 	svix "github.com/svix/svix-webhooks/go"
 )
 
 const maxClerkWebhookBytes = 256 << 10
 
+// EventProcessor applies one verified delivery. The handler owns transport
+// concerns only: body bounds, signature verification, and envelope decoding.
+// All mirror mutation lives behind this seam in one transaction.
+type EventProcessor interface {
+	Process(ctx context.Context, svixID, eventType string, data json.RawMessage) error
+}
+
+// ClerkWebhook is the single public Clerk webhook endpoint.
 type ClerkWebhook struct {
-	Users         clerkWebhookRepository
+	Events        EventProcessor
 	SigningSecret string
-}
-
-type clerkWebhookRepository interface {
-	ApplyWebhook(context.Context, string, string, *users.User, string) error
-}
-
-type clerkWebhookEnvelope struct {
-	Type string          `json:"type"`
-	Data json.RawMessage `json:"data"`
-}
-
-type clerkWebhookUser struct {
-	ID                    string `json:"id"`
-	FirstName             string `json:"first_name"`
-	LastName              string `json:"last_name"`
-	Username              string `json:"username"`
-	ImageURL              string `json:"image_url"`
-	PrimaryEmailAddressID string `json:"primary_email_address_id"`
-	EmailAddresses        []struct {
-		ID           string `json:"id"`
-		EmailAddress string `json:"email_address"`
-		Verification *struct {
-			Status string `json:"status"`
-		} `json:"verification"`
-	} `json:"email_addresses"`
 }
 
 func (h *ClerkWebhook) Handle(w http.ResponseWriter, r *http.Request) {
@@ -55,65 +38,33 @@ func (h *ClerkWebhook) Handle(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "invalid_webhook", "Webhook payload could not be read.")
 		return
 	}
+	// Verify the raw bytes before decoding them. Decoding first would let an
+	// unsigned payload influence parsing behaviour.
 	if !verifyClerkWebhook(body, r.Header, h.SigningSecret) {
 		writeError(w, r, http.StatusBadRequest, "invalid_webhook", "Webhook could not be verified.")
 		return
 	}
-	var event clerkWebhookEnvelope
-	if json.Unmarshal(body, &event) != nil {
+	var event clerkwebhooks.Envelope
+	if json.Unmarshal(body, &event) != nil || event.Type == "" {
 		writeError(w, r, http.StatusBadRequest, "invalid_webhook", "Webhook payload is invalid.")
 		return
 	}
-
-	switch event.Type {
-	case "user.created", "user.updated":
-		var source clerkWebhookUser
-		if json.Unmarshal(event.Data, &source) != nil || source.ID == "" {
-			writeError(w, r, http.StatusBadRequest, "invalid_webhook", "Webhook payload is invalid.")
-			return
-		}
-		user := clerkUser(source)
-		if err := h.Users.ApplyWebhook(r.Context(), r.Header.Get("svix-id"), event.Type, &user, ""); err != nil {
-			writeError(w, r, http.StatusInternalServerError, "webhook_failed", "Webhook could not be processed.")
-			return
-		}
-	case "user.deleted":
-		var deleted struct {
-			ID string `json:"id"`
-		}
-		if json.Unmarshal(event.Data, &deleted) != nil || deleted.ID == "" {
-			writeError(w, r, http.StatusBadRequest, "invalid_webhook", "Webhook payload is invalid.")
-			return
-		}
-		if err := h.Users.ApplyWebhook(r.Context(), r.Header.Get("svix-id"), event.Type, nil, deleted.ID); err != nil {
-			writeError(w, r, http.StatusInternalServerError, "webhook_failed", "Webhook could not be processed.")
-			return
-		}
+	if h.Events == nil {
+		writeError(w, r, http.StatusServiceUnavailable, "webhook_unavailable", "Webhook could not be processed.")
+		return
+	}
+	switch err := h.Events.Process(r.Context(), r.Header.Get("svix-id"), event.Type, event.Data); {
+	case err == nil:
+	case errors.Is(err, clerkwebhooks.ErrInvalidPayload):
+		writeError(w, r, http.StatusBadRequest, "invalid_webhook", "Webhook payload is invalid.")
+		return
 	default:
-		// Unhandled event types do not mutate user state and are intentionally
-		// not recorded, so a future handler can process a redelivery normally.
+		// A 5xx makes Svix redeliver. The delivery ID was rolled back with the
+		// failed transaction, so the retry applies exactly once.
+		writeError(w, r, http.StatusInternalServerError, "webhook_failed", "Webhook could not be processed.")
+		return
 	}
 	w.WriteHeader(http.StatusNoContent)
-}
-
-func clerkUser(source clerkWebhookUser) users.User {
-	email := ""
-	verified := false
-	for _, candidate := range source.EmailAddresses {
-		if candidate.ID == source.PrimaryEmailAddressID || (source.PrimaryEmailAddressID == "" && email == "") {
-			email = strings.ToLower(strings.TrimSpace(candidate.EmailAddress))
-			verified = candidate.Verification != nil && candidate.Verification.Status == "verified"
-		}
-	}
-	displayName := strings.TrimSpace(source.FirstName + " " + source.LastName)
-	if displayName == "" {
-		displayName = source.Username
-	}
-	if displayName == "" {
-		displayName = email
-	}
-	return users.User{ID: source.ID, Email: email, EmailVerified: verified, DisplayName: displayName,
-		GivenName: source.FirstName, FamilyName: source.LastName, AvatarURL: source.ImageURL}
 }
 
 func verifyClerkWebhook(body []byte, header http.Header, signingSecret string) bool {

@@ -21,6 +21,7 @@ export const PI_COMMAND = {
 } as const;
 
 export const PI_EVENT = {
+  agentEnd: 'agent_end',
   agentStart: 'agent_start',
   agentSettled: 'agent_settled',
   extensionUiRequest: 'extension_ui_request',

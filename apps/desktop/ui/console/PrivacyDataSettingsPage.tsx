@@ -1,6 +1,23 @@
+/**
+ * Which repositories may help improve Exec, one row per repository.
+ *
+ * Sharing is a consequential, per-repository decision, so every change still
+ * goes through an explicit confirmation dialog. The redesign only changes how
+ * this reads: the shared settings row vocabulary instead of a bespoke page.
+ */
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { useEffect, useMemo, useState } from 'react';
 
+import { LockGlyph } from '../shared/icons.js';
+import {
+  SettingsButton,
+  SettingsEmpty,
+  SettingsError,
+  SettingsGroup,
+  SettingsHeader,
+  SettingsRow,
+  SettingsStatus,
+} from './settings/SettingsPrimitives.js';
 import type { Repository } from './workspace-model.js';
 import {
   disableRepositorySharing,
@@ -87,85 +104,66 @@ export function PrivacyDataSettingsPage(): React.JSX.Element {
   };
 
   return (
-    <section className="mx-auto w-full max-w-[980px] px-6 py-6" aria-labelledby="privacy-data-heading">
-      <div className="flex items-start justify-between gap-6">
-        <div>
-          <h1 id="privacy-data-heading" className="type-display text-foreground">Privacy &amp; Data</h1>
-          <p className="mt-1 max-w-[620px] type-caption text-muted-foreground">
-            Decide which repositories may help improve future versions of Exec.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => void refresh()}
-          disabled={loading}
-          className="rounded-sm border border-border px-3 py-1.5 type-button text-foreground transition-colors duration-(--duration-fast) hover:bg-muted disabled:cursor-wait disabled:text-muted-foreground"
-        >
-          {loading ? 'Refreshing' : 'Refresh'}
-        </button>
-      </div>
+    <>
+      <SettingsHeader
+        id="privacy-data-heading"
+        title="Privacy & Data"
+        description="Decide which repositories may help improve future versions of Exec."
+        icon={LockGlyph}
+        actions={(
+          <SettingsButton
+            label="Refresh"
+            busy={loading}
+            busyLabel="Refreshing"
+            onClick={() => void refresh()}
+          />
+        )}
+      />
 
-      <section className="mt-7 border-y border-border py-5" aria-labelledby="improve-exec-heading">
-        <h2 id="improve-exec-heading" className="type-button text-foreground">Improve Exec</h2>
-        <p className="mt-1 max-w-[680px] type-caption text-muted-foreground">
-          When you enable sharing for a repository, eligible future task messages and coding-agent responses may be collected to improve Exec.
-          Existing conversations stay local.
-        </p>
-        <div className="mt-4 flex items-center gap-3 rounded-sm bg-muted px-3 py-2.5">
-          <span className="type-button text-foreground">New repositories start local only</span>
-          <span className="ml-auto type-caption text-muted-foreground">No sharing until you enable it per repository.</span>
-        </div>
-      </section>
+      {error && <SettingsError message={error} />}
 
-      <section className="mt-8" aria-labelledby="repositories-heading">
-        <div className="flex items-baseline justify-between gap-4">
-          <div>
-            <h2 id="repositories-heading" className="type-button text-foreground">Repositories</h2>
-            <p className="mt-1 type-caption text-muted-foreground">Sharing applies only to future eligible activity in each repository.</p>
-          </div>
-          {!loading && <span className="type-caption text-muted-foreground">{repositories.length} total</span>}
-        </div>
+      <SettingsGroup title="Improve Exec" labelledBy="improve-exec-heading">
+        <SettingsRow
+          title="New repositories start local only"
+          description="When you enable sharing for a repository, eligible future task messages and coding-agent responses may be collected to improve Exec. Existing conversations stay local."
+        />
+      </SettingsGroup>
 
-        {error && <p className="mt-4 type-caption text-danger" role="alert">{error}</p>}
-
+      <SettingsGroup
+        title="Repositories"
+        labelledBy="repositories-heading"
+        note={loading ? 'Sharing applies only to future activity.' : `${repositories.length} total, future activity only`}
+      >
         {loading ? (
-          <div className="mt-5 border-y border-border py-5" aria-live="polite">
-            <p className="type-caption text-muted-foreground">Loading repositories…</p>
+          <div className="border-b border-border py-4" aria-live="polite">
+            <p className="type-hint normal-case tracking-normal text-muted-foreground">Loading repositories…</p>
           </div>
         ) : repositories.length === 0 ? (
-          <div className="mt-5 border-y border-border py-5">
-            <p className="type-button text-foreground">No repositories yet.</p>
-            <p className="mt-1 type-caption text-muted-foreground">Add a repository to choose its sharing preference.</p>
-          </div>
-        ) : (
-          <div className="mt-5 divide-y divide-border border-y border-border">
-            {repositories.map((repository) => {
-              const status = statusByRepository.get(repository.id);
-              const enabled = status?.mode === 'share_for_improvement';
-              return (
-                <div key={repository.id} className="flex items-center gap-4 py-4">
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate type-button text-foreground">{repository.name}</p>
-                    <p className="mt-1 type-caption text-muted-foreground">{sharingDescription(status)}</p>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-3">
-                    <span className={enabled ? 'rounded-pill bg-success/10 px-2 py-1 type-hint normal-case tracking-normal text-success' : 'rounded-pill bg-muted px-2 py-1 type-hint normal-case tracking-normal text-muted-foreground'}>
-                      {sharingLabel(status)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setPending({ repository, mode: enabled ? 'disable' : 'enable' })}
-                      className="rounded-sm border border-border px-3 py-1.5 type-button text-foreground transition-colors duration-(--duration-fast) hover:bg-muted"
-                    >
-                      {enabled ? 'Manage' : 'Enable'}
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
+          <SettingsEmpty
+            title="No repositories yet."
+            description="Add a repository to choose its sharing preference."
+          />
+        ) : repositories.map((repository) => {
+          const status = statusByRepository.get(repository.id);
+          const enabled = status?.mode === 'share_for_improvement';
+          return (
+            <SettingsRow
+              key={repository.id}
+              title={repository.name}
+              description={sharingDescription(status)}
+              control={(
+                <>
+                  <SettingsStatus label={sharingLabel(status)} tone={enabled ? 'success' : 'neutral'} />
+                  <SettingsButton
+                    label={enabled ? 'Manage' : 'Enable'}
+                    onClick={() => setPending({ repository, mode: enabled ? 'disable' : 'enable' })}
+                  />
+                </>
+              )}
+            />
+          );
+        })}
+      </SettingsGroup>
 
       <AlertDialog
         isOpen={pending !== null}
@@ -183,6 +181,6 @@ export function PrivacyDataSettingsPage(): React.JSX.Element {
         onAction={() => void applyPendingChange()}
         width={460}
       />
-    </section>
+    </>
   );
 }

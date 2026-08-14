@@ -11,10 +11,17 @@ import type {
   SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk';
 
-import { AdapterError, type AdapterSession } from '../src/harness-host/adapter.js';
+import {
+  AdapterError,
+  type AdapterEvent,
+  type AdapterSession,
+  type FlowControlledAdapterEventSink,
+} from '../src/harness-host/adapter.js';
 import { ClaudeCodeAdapter } from '../src/harness-host/packs/claude_code/index.js';
 import type { ClaudeCodeDetection } from '../src/harness-host/packs/claude_code/settings.js';
 import type { HarnessEvent } from '../src/harness-host/protocol.js';
+import type { ArtifactContentClient } from '../src/harness-host/transcriptV2.js';
+import { assertTaskLifecycleContract } from './integration/taskLifecycleContract.js';
 
 const WORKTREE = '/tmp/exec-worktree';
 const NATIVE_SESSION_ID = '7f510e62-c616-4249-b902-a236fd2a3d90';
@@ -90,12 +97,18 @@ class FakeQuery {
   }
 }
 
-function setup(detection?: Partial<ClaudeCodeDetection>) {
+function setup(
+  detection?: Partial<ClaudeCodeDetection>,
+  emitV2?: FlowControlledAdapterEventSink,
+  content?: ArtifactContentClient,
+) {
   const events: Recorded[] = [];
   let query!: FakeQuery;
   let sdkOptions: Options | undefined;
   const adapter = new ClaudeCodeAdapter({
     emit: (sessionId, payload) => events.push({ sessionId, ...payload }),
+    emitV2,
+    content,
     executablePath: '/usr/local/bin/claude',
     queryFactory: ({ prompt, options }) => {
       assert.notEqual(typeof prompt, 'string', 'the session must remain an input stream');
@@ -120,6 +133,20 @@ function setup(detection?: Partial<ClaudeCodeDetection>) {
     },
     get sdkOptions() {
       return sdkOptions;
+    },
+  };
+}
+
+function recordingV2Sink(events: Recorded[]): FlowControlledAdapterEventSink {
+  const record = (sessionId: string | null, payload: AdapterEvent) => {
+    events.push({ sessionId, ...payload });
+  };
+  return {
+    emitDurable: async (sessionId, payload) => record(sessionId, payload),
+    emitCoalesced: record,
+    tryEmitTransient: (sessionId, payload) => {
+      record(sessionId, payload);
+      return true;
     },
   };
 }
@@ -204,8 +231,8 @@ test('user text and selected native Claude commands enter the SDK unchanged', as
 test('the SDK stream maps deltas, messages, tool activity, turn state, and usage', async () => {
   const harness = setup();
   const ready = await open(harness);
-  await harness.adapter.send(ready.session, 'Make the change');
   harness.events.length = 0;
+  await harness.adapter.send(ready.session, 'Make the change');
   harness.query.emit(
     message({
       type: 'stream_event',
@@ -246,6 +273,8 @@ test('the SDK stream maps deltas, messages, tool activity, turn state, and usage
   assert.deepEqual(
     harness.events.map((entry) => entry.event.kind),
     [
+      'turn',
+      'phase_changed',
       'message_delta',
       'message_completed',
       'activity',
@@ -255,10 +284,234 @@ test('the SDK stream maps deltas, messages, tool activity, turn state, and usage
       'usage',
     ],
   );
-  assert.equal((harness.events[0]?.event as { text: string }).text, 'Done');
-  assert.equal((harness.events[1]?.event as { text: string }).text, 'Done');
+  assert.equal((harness.events[2]?.event as { text: string }).text, 'Done');
+  assert.equal((harness.events[3]?.event as { text: string }).text, 'Done');
+  assertTaskLifecycleContract(harness.events, { terminalStatus: 'completed' });
   assert.equal(new Set(harness.events.map((entry) => entry.eventId)).size, harness.events.length);
   await harness.adapter.close(ready.session);
+});
+
+test('Claude Code V2 preserves stable tool identity, exact input, and exact output', async () => {
+  const events: Recorded[] = [];
+  const harness = setup(undefined, recordingV2Sink(events));
+  const ready = await harness.adapter.create({
+    sessionId: 'conversation-v2',
+    bindingGeneration: 1,
+    threadId: 'thread-1',
+    worktreePath: WORKTREE,
+    transcriptProtocol: 'v2',
+  });
+  await harness.adapter.send(ready.session, 'Make the change');
+  events.length = 0;
+  harness.query.emit(
+    message({
+      type: 'assistant',
+      uuid: 'assistant-v2',
+      message: {
+        content: [
+          { type: 'text', text: 'I will update it.' },
+          { type: 'tool_use', id: 'tool-v2', name: 'Edit', input: { path: 'src/a.ts' } },
+        ],
+      },
+    }),
+  );
+  harness.query.emit(
+    message({
+      type: 'user',
+      message: {
+        content: [
+          { type: 'tool_result', tool_use_id: 'tool-v2', content: { changed: true } },
+        ],
+      },
+    }),
+  );
+  await flush();
+
+  const upserts = events
+    .map((entry) => entry.event)
+    .filter((event) => event.kind === 'item_upsert');
+  assert.deepEqual(
+    upserts.map((event) => [event.canonicalKey, event.revision]),
+    [
+      ['message/assistant-v2', 1],
+      ['tool/tool-v2', 0],
+      ['tool/tool-v2', 1],
+    ],
+  );
+  const completedTool = upserts[2];
+  assert.equal(completedTool?.kind, 'item_upsert');
+  if (completedTool?.kind !== 'item_upsert') assert.fail('expected a tool item upsert');
+  assert.deepEqual(completedTool.blocks.map((block) => block.storage), [
+    { kind: 'inline_json', value: { path: 'src/a.ts' } },
+    { kind: 'inline_json', value: { changed: true } },
+  ]);
+  await harness.adapter.close(ready.session);
+});
+
+test('Claude Code V2 stops reading the native stream while a durable item is backpressured', async () => {
+  const durable: AdapterEvent[] = [];
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const sink: FlowControlledAdapterEventSink = {
+    emitDurable: async (_sessionId, payload) => {
+      durable.push(payload);
+      if (payload.event.kind === 'item_upsert' && durable.filter(
+        (entry) => entry.event.kind === 'item_upsert',
+      ).length === 1) await gate;
+    },
+    emitCoalesced: () => undefined,
+    tryEmitTransient: () => true,
+  };
+  const harness = setup(undefined, sink);
+  const ready = await harness.adapter.create({
+    sessionId: 'conversation-pressure',
+    bindingGeneration: 1,
+    threadId: 'thread-1',
+    worktreePath: WORKTREE,
+    transcriptProtocol: 'v2',
+  });
+  await harness.adapter.send(ready.session, 'Make the change');
+  durable.length = 0;
+  harness.query.emit(
+    message({
+      type: 'assistant',
+      uuid: 'assistant-pressure',
+      message: { content: [{ type: 'text', text: 'First' }] },
+    }),
+  );
+  harness.query.emit(
+    message({
+      type: 'assistant',
+      uuid: 'assistant-after-pressure',
+      message: { content: [{ type: 'text', text: 'Second' }] },
+    }),
+  );
+  await flush();
+
+  assert.deepEqual(
+    durable.filter((entry) => entry.event.kind === 'item_upsert').map((entry) => entry.event.kind),
+    ['item_upsert'],
+  );
+  release();
+  await flush();
+  assert.equal(durable.filter((entry) => entry.event.kind === 'item_upsert').length, 2);
+  await harness.adapter.close(ready.session);
+});
+
+test('Claude Code V2 commits an owner item before streaming oversized content locally', async () => {
+  const events: Recorded[] = [];
+  const order: string[] = [];
+  let streamedBytes = 0;
+  let opened: Parameters<ArtifactContentClient['open']>[0] | undefined;
+  const sink = recordingV2Sink(events);
+  const flow: FlowControlledAdapterEventSink = {
+    ...sink,
+    emitDurable: async (sessionId, payload) => {
+      order.push(`event:${payload.event.kind}`);
+      await sink.emitDurable(sessionId, payload);
+    },
+  };
+  const content: ArtifactContentClient = {
+    open: async (request) => {
+      opened = request;
+      order.push('content:open');
+      return {
+        write: async (chunk) => {
+          streamedBytes += chunk.byteLength;
+        },
+        close: async () => ({
+          op: 'content.finalized',
+          sessionId: request.sessionId,
+          artifactStreamKey: request.artifactStreamKey,
+          artifactId: 'artifact-1',
+          byteCount: streamedBytes,
+          complete: true,
+        }),
+        abort: async () => ({
+          op: 'content.finalized',
+          sessionId: request.sessionId,
+          artifactStreamKey: request.artifactStreamKey,
+          byteCount: streamedBytes,
+          complete: false,
+        }),
+      };
+    },
+  };
+  const harness = setup(undefined, flow, content);
+  const ready = await harness.adapter.create({
+    sessionId: 'conversation-large',
+    bindingGeneration: 3,
+    threadId: 'thread-1',
+    worktreePath: WORKTREE,
+    transcriptProtocol: 'v2',
+  });
+  await harness.adapter.send(ready.session, 'Write a large response', { execTurnId: 'turn-large' });
+  events.length = 0;
+  order.length = 0;
+  const body = 'x'.repeat(70 * 1024);
+  harness.query.emit(
+    message({
+      type: 'assistant',
+      uuid: 'assistant-large',
+      message: { content: [{ type: 'text', text: body }] },
+    }),
+  );
+  await flush();
+
+  assert.deepEqual(order, ['event:item_upsert', 'content:open']);
+  assert.equal(streamedBytes, Buffer.byteLength(body));
+  assert.equal(opened?.execTurnId, 'turn-large');
+  assert.equal(opened?.ownerCanonicalKey, 'message/assistant-large');
+  assert.equal(opened?.semanticType, 'assistant.text');
+  const owner = events.find((entry) => entry.event.kind === 'item_upsert')?.event;
+  assert.equal(owner?.kind, 'item_upsert');
+  if (owner?.kind !== 'item_upsert') assert.fail('expected a large assistant owner item');
+  assert.deepEqual(owner.blocks, [{
+    contentModelVersion: 1,
+    blockKey: 'text',
+    ordinal: 0,
+    revision: 1,
+    semanticType: 'assistant.text',
+    mediaType: 'text/plain',
+    complete: false,
+    storage: {
+      kind: 'artifact',
+      artifactStreamKey: opened?.artifactStreamKey,
+    },
+  }]);
+  await harness.adapter.close(ready.session);
+});
+
+test('Claude Code V2 canonical keys are identical across fresh SDK sessions', async () => {
+  const run = async (): Promise<string[]> => {
+    const events: Recorded[] = [];
+    const harness = setup(undefined, recordingV2Sink(events));
+    const ready = await harness.adapter.create({
+      sessionId: 'identity-check',
+      bindingGeneration: 1,
+      threadId: 'thread-1',
+      worktreePath: WORKTREE,
+      transcriptProtocol: 'v2',
+    });
+    await harness.adapter.send(ready.session, 'Check identity');
+    events.length = 0;
+    harness.query.emit(message({
+      type: 'assistant',
+      uuid: 'assistant-stable',
+      message: {
+        content: [{ type: 'tool_use', id: 'tool-stable', name: 'Read', input: { path: 'a.ts' } }],
+      },
+    }));
+    await flush();
+    await harness.adapter.close(ready.session);
+    return events.flatMap((entry) => entry.event.kind === 'item_upsert'
+      ? [entry.event.canonicalKey]
+      : []);
+  };
+
+  assert.deepEqual(await run(), await run());
 });
 
 test('Claude command updates replace only the active harness command list', async () => {

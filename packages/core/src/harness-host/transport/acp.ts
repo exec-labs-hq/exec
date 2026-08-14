@@ -35,6 +35,7 @@ export class AcpChildProcess {
   private terminated = false;
   private readonly closedPromise: Promise<void>;
   private resolveClosed!: () => void;
+  private outputPauseCount = 0;
 
   constructor(options: AcpChildProcessOptions) {
     this.logSink = options.log ?? ((message) => process.stderr.write(`${message}\n`));
@@ -77,6 +78,18 @@ export class AcpChildProcess {
     return this.closedPromise;
   }
 
+  /** Reference-counted because the ACP SDK may dispatch buffered notifications concurrently. */
+  pauseOutput(): void {
+    this.outputPauseCount += 1;
+    this.child.stdout?.pause();
+  }
+
+  resumeOutput(): void {
+    if (this.outputPauseCount === 0) return;
+    this.outputPauseCount -= 1;
+    if (this.outputPauseCount === 0 && !this.terminated) this.child.stdout?.resume();
+  }
+
   async close(graceMs = 2_000): Promise<void> {
     if (this.terminated) return;
     this.child.stdin?.end();
@@ -114,12 +127,13 @@ export class AcpChildProcess {
 
 export interface AcpClientOptions {
   readonly stream: acp.Stream;
-  readonly onSessionUpdate: (update: acp.SessionNotification) => void;
+  readonly onSessionUpdate: (update: acp.SessionNotification) => void | Promise<void>;
   readonly onPermissionRequest: (
     request: acp.RequestPermissionRequest,
   ) => Promise<acp.RequestPermissionResponse>;
   readonly onClosed?: () => void;
   readonly requestTimeoutMs?: number;
+  readonly outputFlowControl?: Pick<AcpChildProcess, 'pauseOutput' | 'resumeOutput'>;
 }
 
 interface PromptLiveness {
@@ -132,6 +146,8 @@ export class AcpClient {
   private readonly connection: acp.ClientConnection;
   private initialized = false;
   private readonly promptActivity = new Map<string, PromptLiveness>();
+  private sessionUpdateTail: Promise<void> = Promise.resolve();
+  private sessionUpdateFailure: unknown;
 
   private constructor(
     connection: acp.ClientConnection,
@@ -144,10 +160,8 @@ export class AcpClient {
     const clientRef: { current?: AcpClient } = {};
     const app = acp
       .client({ name: 'Exec Harness Host' })
-      .onNotification(acp.methods.client.session.update, ({ params }) => {
-        clientRef.current?.notePromptActivity(params.sessionId);
-        options.onSessionUpdate(params);
-      })
+      .onNotification(acp.methods.client.session.update, ({ params }) =>
+        clientRef.current?.enqueueSessionUpdate(params, options) ?? options.onSessionUpdate(params))
       .onRequest(acp.methods.client.session.requestPermission, async ({ params }) => {
         clientRef.current?.notePromptActivity(params.sessionId);
         const resumePromptDeadline = clientRef.current?.suspendPromptDeadline(params.sessionId);
@@ -178,10 +192,17 @@ export class AcpClient {
   }
 
   async prompt(request: acp.PromptRequest): Promise<acp.PromptResponse> {
-    return this.waitForPromptActivity(
+    const result = await this.waitForPromptActivity(
       request.sessionId,
       this.connection.agent.request(acp.methods.agent.session.prompt, request),
     );
+    await this.sessionUpdateTail;
+    if (this.sessionUpdateFailure !== undefined) {
+      const failure = this.sessionUpdateFailure;
+      this.sessionUpdateFailure = undefined;
+      throw failure;
+    }
+    return result;
   }
 
   async setConfigOption(request: acp.SetSessionConfigOptionRequest): Promise<acp.SetSessionConfigOptionResponse> {
@@ -216,6 +237,21 @@ export class AcpClient {
 
   private notePromptActivity(sessionId: string): void {
     this.promptActivity.get(sessionId)?.renew();
+  }
+
+  private enqueueSessionUpdate(
+    update: acp.SessionNotification,
+    options: AcpClientOptions,
+  ): Promise<void> {
+    options.outputFlowControl?.pauseOutput();
+    const pending = this.sessionUpdateTail.then(async () => {
+      this.notePromptActivity(update.sessionId);
+      await options.onSessionUpdate(update);
+    });
+    this.sessionUpdateTail = pending.catch((error: unknown) => {
+      this.sessionUpdateFailure ??= error;
+    });
+    return pending.finally(() => options.outputFlowControl?.resumeOutput());
   }
 
   /** A permission request means the agent is deliberately waiting on the

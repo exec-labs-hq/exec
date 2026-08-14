@@ -15,6 +15,13 @@ pub struct NativeSession {
     pub token: String,
     pub expires_at: i64,
     pub generation: u64,
+    /// The organization the refreshed Clerk session currently claims.
+    ///
+    /// Native code uses this only for local routing and for stamping usage
+    /// ownership. The Go API remains the cryptographic verifier: nothing here
+    /// grants access on its own.
+    pub active_organization_id: Option<String>,
+    pub active_organization_role: Option<String>,
 }
 
 const CLERK_CLIENT_TOKEN_KEY: &str = "__clerk_client_jwt";
@@ -26,6 +33,50 @@ const CLERK_FAPI_REQUEST_MAX_BYTES: usize = 1024 * 1024;
 const CLERK_FAPI_MAX_HEADERS: usize = 64;
 const CLERK_FAPI_MAX_HEADER_BYTES: usize = 64 * 1024;
 const CLERK_FAPI_RESPONSE_MAX_BYTES: usize = 2 * 1024 * 1024;
+
+/// The active organization reported by the webview's refreshed Clerk session.
+///
+/// This is presentation and routing context, not an authorization grant. The
+/// Go API independently verifies the signed `org_id` claim on every request.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct ActiveOrganization {
+    #[serde(default)]
+    pub id: Option<String>,
+    #[serde(default)]
+    pub role: Option<String>,
+}
+
+impl ActiveOrganization {
+    /// Reject shapes the rest of the desktop should never observe, so a
+    /// malformed value becomes "no organization" rather than a bad identifier
+    /// that later reaches a URL or a database row.
+    fn normalized(self) -> Result<Self, String> {
+        let id = match self.id.as_deref().map(str::trim) {
+            None | Some("") => None,
+            Some(id) => {
+                let valid = id.len() <= 64
+                    && id.len() > 4
+                    && id.starts_with("org_")
+                    && id[4..].chars().all(|c| c.is_ascii_alphanumeric());
+                if !valid {
+                    return Err("invalid_organization".to_string());
+                }
+                Some(id.to_string())
+            }
+        };
+        let role = match self.role.as_deref().map(str::trim) {
+            Some("org:admin") => Some("org:admin".to_string()),
+            Some("org:member") => Some("org:member".to_string()),
+            // An unknown provider role is carried as no role, never as admin.
+            _ => None,
+        };
+        // A role without an organization is meaningless context.
+        Ok(Self {
+            role: id.as_ref().and(role),
+            id,
+        })
+    }
+}
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct PublicUser {
@@ -44,6 +95,8 @@ struct ClerkSession {
     expires_at: i64,
     generation: u64,
     user: PublicUser,
+    active_organization_id: Option<String>,
+    active_organization_role: Option<String>,
 }
 
 /// In-memory bridge from Clerk's web session to native services.
@@ -91,7 +144,22 @@ impl AuthService {
             token: session.token.clone(),
             expires_at: session.expires_at,
             generation: session.generation,
+            active_organization_id: session.active_organization_id.clone(),
+            active_organization_role: session.active_organization_role.clone(),
         })
+    }
+
+    /// The organization active in the current signed session, if any.
+    ///
+    /// Used to stamp local usage with the organization that owned the work at
+    /// the moment it happened. Callers must treat `None` as "no organization
+    /// context yet", never as a default organization.
+    pub fn active_organization_id(&self) -> Option<String> {
+        self.session
+            .read()
+            .ok()?
+            .as_ref()
+            .and_then(|session| session.active_organization_id.clone())
     }
 
     fn should_upsert_user(&self, user: &PublicUser) -> Result<bool, String> {
@@ -107,8 +175,10 @@ impl AuthService {
         token: String,
         expires_at: i64,
         user: PublicUser,
+        organization: ActiveOrganization,
     ) -> Result<(u64, bool), String> {
         Self::validate(&token, expires_at, &user)?;
+        let organization = organization.normalized()?;
 
         let mut current = self
             .session
@@ -123,6 +193,8 @@ impl AuthService {
             expires_at,
             generation,
             user,
+            active_organization_id: organization.id,
+            active_organization_role: organization.role,
         });
         Ok((generation, became_signed_in))
     }
@@ -540,16 +612,34 @@ pub fn clear_clerk_client_token(
     Ok(())
 }
 
+/// One synchronization of the webview's current Clerk session to native state.
+///
+/// Grouped into a struct so the whole session snapshot arrives atomically: a
+/// token and the organization it was minted for must never be delivered as
+/// separate arguments that could drift apart.
+#[derive(Debug, Deserialize)]
+pub struct ClerkSessionSync {
+    pub token: String,
+    pub expires_at: i64,
+    pub user: PublicUser,
+    #[serde(default)]
+    pub organization: Option<ActiveOrganization>,
+}
+
 #[tauri::command(rename_all = "snake_case")]
 pub fn sync_clerk_session(
     app: AppHandle,
     service: tauri::State<'_, Arc<AuthService>>,
     bridge_slot: tauri::State<'_, Arc<crate::BridgeSlot>>,
     store: tauri::State<'_, Arc<crate::store::Store>>,
-    token: String,
-    expires_at: i64,
-    user: PublicUser,
+    session: ClerkSessionSync,
 ) -> Result<(), String> {
+    let ClerkSessionSync {
+        token,
+        expires_at,
+        user,
+        organization,
+    } = session;
     // Trust boundary: this command is exposed only to bundled first-party Exec
     // webviews. The Go API remains the authority that cryptographically verifies
     // the Clerk JWT before accepting any protected request.
@@ -557,7 +647,12 @@ pub fn sync_clerk_session(
     if service.should_upsert_user(&user)? {
         store.upsert_user(&user)?;
     }
-    let (generation, became_signed_in) = service.synchronize(token.clone(), expires_at, user)?;
+    let (generation, became_signed_in) = service.synchronize(
+        token.clone(),
+        expires_at,
+        user,
+        organization.unwrap_or_default(),
+    )?;
     crate::usage_sync::schedule(app.clone());
     if let Some(bridge) = bridge_slot.get("sync_clerk_session") {
         bridge.update_auth(token, expires_at, generation);
@@ -609,10 +704,10 @@ mod tests {
     use super::{
         append_fapi_response_chunk, clerk_fapi_client, ensure_or_request_refresh_with,
         is_clerk_frontend_api_url, load_client_token_with, save_client_token_with,
-        validate_clerk_fapi_request_size, validate_client_token_input, AuthService,
-        ClerkFapiRequest, PublicUser, CLERK_CLIENT_TOKEN_KEY, CLERK_CLIENT_TOKEN_MAX_BYTES,
-        CLERK_FAPI_MAX_HEADERS, CLERK_FAPI_MAX_HEADER_BYTES, CLERK_FAPI_REQUEST_MAX_BYTES,
-        CLERK_FAPI_RESPONSE_MAX_BYTES,
+        validate_clerk_fapi_request_size, validate_client_token_input, ActiveOrganization,
+        AuthService, ClerkFapiRequest, PublicUser, CLERK_CLIENT_TOKEN_KEY,
+        CLERK_CLIENT_TOKEN_MAX_BYTES, CLERK_FAPI_MAX_HEADERS, CLERK_FAPI_MAX_HEADER_BYTES,
+        CLERK_FAPI_REQUEST_MAX_BYTES, CLERK_FAPI_RESPONSE_MAX_BYTES,
     };
 
     const DEV_PUBLISHABLE_KEY: &str = concat!(
@@ -789,7 +884,12 @@ mod tests {
         let service = AuthService::new();
         let expires_at = chrono::Utc::now().timestamp() + 600;
         assert_eq!(
-            service.synchronize("token".into(), expires_at, user()),
+            service.synchronize(
+                "token".into(),
+                expires_at,
+                user(),
+                ActiveOrganization::default()
+            ),
             Ok((1, true))
         );
         assert_eq!(service.current_user_id().as_deref(), Some("user_test123"));
@@ -809,12 +909,17 @@ mod tests {
         let service = AuthService::new();
         let expired = chrono::Utc::now().timestamp() - 1;
         assert_eq!(
-            service.synchronize("token".into(), expired, user()),
+            service.synchronize(
+                "token".into(),
+                expired,
+                user(),
+                ActiveOrganization::default()
+            ),
             Err("expired_session".into())
         );
         let valid = chrono::Utc::now().timestamp() + 600;
         service
-            .synchronize("token".into(), valid, user())
+            .synchronize("token".into(), valid, user(), ActiveOrganization::default())
             .expect("valid session");
         assert!(service.clear().expect("clear session"));
         assert_eq!(service.ensure(0).await, Err("signed_out".into()));
@@ -825,11 +930,21 @@ mod tests {
         let service = AuthService::new();
         let expires_at = chrono::Utc::now().timestamp() + 600;
         assert_eq!(
-            service.synchronize("token-1".into(), expires_at, user()),
+            service.synchronize(
+                "token-1".into(),
+                expires_at,
+                user(),
+                ActiveOrganization::default()
+            ),
             Ok((1, true))
         );
         assert_eq!(
-            service.synchronize("token-2".into(), expires_at, user()),
+            service.synchronize(
+                "token-2".into(),
+                expires_at,
+                user(),
+                ActiveOrganization::default()
+            ),
             Ok((2, false))
         );
         assert!(service.clear().expect("first clear is a transition"));
@@ -853,7 +968,12 @@ mod tests {
         let service = AuthService::new();
         let expires_at = chrono::Utc::now().timestamp() + 5;
         service
-            .synchronize("token".into(), expires_at, user())
+            .synchronize(
+                "token".into(),
+                expires_at,
+                user(),
+                ActiveOrganization::default(),
+            )
             .expect("unexpired session");
         let mut emitted_event = None;
 

@@ -94,7 +94,7 @@ export function ThreadLoadingIndicator({ label = 'Working' }: { label?: string }
         ))}
       </span>
       <span className="type-button text-foreground">{label}</span>
-      <span className="font-mono text-[var(--type-hint-size)] tabular-nums text-muted-foreground">{elapsed}</span>
+      <span className="type-mono tabular-nums text-muted-foreground">{elapsed}</span>
     </div>
   );
 }
@@ -140,7 +140,7 @@ export function ThreadActivityTrace({
                     {entry.detail && <span className="type-caption min-w-0 text-muted-foreground">{entry.detail}</span>}
                   </div>
                   {entry.result && (
-                    <pre className="mt-1 max-h-80 overflow-auto rounded-sm border border-border bg-sidebar px-3 py-2 font-mono text-[var(--type-hint-size)] leading-[var(--type-hint-line-height)] text-muted-foreground [word-break:break-word] whitespace-pre-wrap">
+                    <pre className="mt-1 max-h-80 overflow-auto rounded-sm border border-border bg-sidebar px-2.5 py-1.5 type-mono text-muted-foreground [word-break:break-word] whitespace-pre-wrap">
                       {entry.result}
                     </pre>
                   )}
@@ -355,7 +355,7 @@ export function ThreadCodeArtifact({ filename, language, code }: ThreadCodeArtif
           {copied ? 'Copied' : 'Copy'}
         </button>
       </header>
-      <pre className="max-h-80 overflow-auto bg-sidebar px-3 py-2.5 font-mono text-[var(--type-hint-size)] leading-[var(--type-hint-line-height)] text-foreground [word-break:break-word] whitespace-pre-wrap">
+      <pre className="max-h-80 overflow-auto bg-sidebar px-2.5 py-2 type-mono text-foreground [word-break:break-word] whitespace-pre-wrap">
         {code}
       </pre>
     </section>

@@ -16,4 +16,6 @@ export const ANTIGRAVITY_CLI_CAPABILITIES: HarnessCapabilities = {
   interrupt: true,
   questions: false,
   pluginsOrExtensions: true,
+  terminalAssistantContract: 'required',
+  nativeReconciliation: 'none',
 };

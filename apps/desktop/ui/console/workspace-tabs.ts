@@ -55,11 +55,36 @@ export interface TerminalWorkspaceTab {
   cwd: string;
 }
 
+/**
+ * A read-only view of transcript content, opened from a tool call.
+ *
+ * This is deliberately not an `EditWorkspaceTab`. An edit tab is keyed by a
+ * filesystem path and carries save and dirty-buffer machinery; tool output has
+ * no path and must never reach that code. Its identity is the content block it
+ * came from, which is also what keeps repeat clicks from stacking up tabs.
+ */
+export interface OutputWorkspaceTab {
+  id: string;
+  kind: 'output';
+  title: string;
+  /** Stable identity of the source block: one tab per block, forever. */
+  blockId: string;
+  conversationId: string;
+  /** Inline body, already unwrapped. Null when the body must be streamed. */
+  body: string | null;
+  /** Set when the payload lives in the artifact store rather than inline. */
+  artifactId: string | null;
+  language: string;
+  mediaType: string | null;
+  byteCount: number | null;
+}
+
 export type WorkspaceTab =
   | ChatWorkspaceTab
   | EditWorkspaceTab
   | DiffWorkspaceTab
-  | TerminalWorkspaceTab;
+  | TerminalWorkspaceTab
+  | OutputWorkspaceTab;
 
 export interface WorkspaceTabsState {
   tabs: WorkspaceTab[];
@@ -75,8 +100,25 @@ export interface UnsavedWorkspaceChange {
   deletions: number;
 }
 
+export interface ChatTabDismissal {
+  detachView: true;
+  unbindVoice: true;
+  closeHarnessSession: false;
+  requiresWorkingConfirmation: false;
+}
+
+/** Dismissing a chat tab is a view action, never a conversation lifecycle action. */
+export function chatTabDismissal(_tab: ChatWorkspaceTab): ChatTabDismissal {
+  return {
+    detachView: true,
+    unbindVoice: true,
+    closeHarnessSession: false,
+    requiresWorkingConfirmation: false,
+  };
+}
+
 let fallbackId = 0;
-function createId(prefix: 'chat' | 'edit' | 'diff' | 'terminal'): string {
+function createId(prefix: 'chat' | 'edit' | 'diff' | 'terminal' | 'output'): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return `${prefix}:${crypto.randomUUID()}`;
   fallbackId += 1;
   return `${prefix}:local-${fallbackId}`;
@@ -197,6 +239,43 @@ export function openEditTab(
     metadata: null,
     error: null,
     hasErrors: false,
+  };
+  return { tabs: [...state.tabs, tab], activeId: tab.id };
+}
+
+/**
+ * Open transcript content in the centre pane, the way a file opens.
+ *
+ * Re-opening the same block focuses the tab that already exists rather than
+ * adding another, so a long agent run cannot bury the chat under its own output.
+ */
+export function openOutputTab(
+  state: WorkspaceTabsState,
+  input: {
+    blockId: string;
+    conversationId: string;
+    title: string;
+    body: string | null;
+    artifactId: string | null;
+    mediaType: string | null;
+    byteCount: number | null;
+  },
+): WorkspaceTabsState {
+  const existing = state.tabs.find(
+    (tab) => tab.kind === 'output' && tab.blockId === input.blockId,
+  );
+  if (existing) return activateTab(state, existing.id);
+  const tab: OutputWorkspaceTab = {
+    id: createId('output'),
+    kind: 'output',
+    title: input.title,
+    blockId: input.blockId,
+    conversationId: input.conversationId,
+    body: input.body,
+    artifactId: input.artifactId,
+    language: input.mediaType === 'application/json' ? 'json' : 'plaintext',
+    mediaType: input.mediaType,
+    byteCount: input.byteCount,
   };
   return { tabs: [...state.tabs, tab], activeId: tab.id };
 }

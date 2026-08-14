@@ -33,18 +33,24 @@ export interface OpenCodeConnection {
   health(): Promise<{ healthy: boolean; version?: string }>;
   createSession(): Promise<OpenCodeSession>;
   getSession(sessionId: string): Promise<OpenCodeSession>;
+  listMessages(sessionId: string, limit?: number): Promise<OpenCodeMessage[]>;
   listCommands(): Promise<OpenCodeCommand[]>;
   listModels(): Promise<OpenCodeProvider[]>;
   prompt(sessionId: string, body: OpenCodePrompt): Promise<void>;
   command(sessionId: string, body: OpenCodeCommandRequest): Promise<void>;
   abort(sessionId: string): Promise<void>;
   respondPermission(sessionId: string, permissionId: string, response: OpenCodePermissionResponse): Promise<void>;
-  events(signal: AbortSignal, onEvent: (event: unknown) => void): Promise<void>;
+  events(signal: AbortSignal, onEvent: (event: unknown) => void | Promise<void>): Promise<void>;
   close(): Promise<void>;
 }
 
 export interface OpenCodeSession {
   readonly id: string;
+}
+
+export interface OpenCodeMessage {
+  readonly info: unknown;
+  readonly parts: readonly unknown[];
 }
 
 export interface OpenCodeCommand {
@@ -59,11 +65,13 @@ export interface OpenCodeProvider {
 }
 
 export interface OpenCodePrompt {
+  readonly messageID?: string;
   readonly parts: readonly [{ readonly type: 'text'; readonly text: string }];
   readonly model?: { readonly providerID: string; readonly modelID: string };
 }
 
 export interface OpenCodeCommandRequest {
+  readonly messageID?: string;
   readonly command: string;
   readonly arguments: string;
   readonly model?: string;
@@ -141,6 +149,9 @@ export class OpenCodeServer implements OpenCodeConnection {
   health(): Promise<{ healthy: boolean; version?: string }> { return this.client.health(); }
   createSession(): Promise<OpenCodeSession> { return this.client.createSession(); }
   getSession(sessionId: string): Promise<OpenCodeSession> { return this.client.getSession(sessionId); }
+  listMessages(sessionId: string, limit?: number): Promise<OpenCodeMessage[]> {
+    return this.client.listMessages(sessionId, limit);
+  }
   listCommands(): Promise<OpenCodeCommand[]> { return this.client.listCommands(); }
   listModels(): Promise<OpenCodeProvider[]> { return this.client.listModels(); }
   prompt(sessionId: string, body: OpenCodePrompt): Promise<void> { return this.client.prompt(sessionId, body); }
@@ -149,7 +160,7 @@ export class OpenCodeServer implements OpenCodeConnection {
   respondPermission(sessionId: string, permissionId: string, response: OpenCodePermissionResponse): Promise<void> {
     return this.client.respondPermission(sessionId, permissionId, response);
   }
-  events(signal: AbortSignal, onEvent: (event: unknown) => void): Promise<void> {
+  events(signal: AbortSignal, onEvent: (event: unknown) => void | Promise<void>): Promise<void> {
     return this.client.events(signal, onEvent);
   }
 
@@ -228,6 +239,14 @@ export class OpenCodeHttpClient implements OpenCodeConnection {
     return this.request(`/session/${encodeURIComponent(sessionId)}`, { method: 'GET' });
   }
 
+  async listMessages(sessionId: string, limit = 100): Promise<OpenCodeMessage[]> {
+    const boundedLimit = Math.max(1, Math.min(100, Math.trunc(limit)));
+    return this.request(
+      `/session/${encodeURIComponent(sessionId)}/message?limit=${boundedLimit}`,
+      { method: 'GET' },
+    );
+  }
+
   async listCommands(): Promise<OpenCodeCommand[]> {
     return this.request('/command', { method: 'GET' });
   }
@@ -264,7 +283,10 @@ export class OpenCodeHttpClient implements OpenCodeConnection {
     );
   }
 
-  async events(signal: AbortSignal, onEvent: (event: unknown) => void): Promise<void> {
+  async events(
+    signal: AbortSignal,
+    onEvent: (event: unknown) => void | Promise<void>,
+  ): Promise<void> {
     const response = await this.fetchFn(`${this.baseUrl}/event`, {
       method: 'GET',
       headers: { Authorization: this.authorization, Accept: 'text/event-stream' },
@@ -272,13 +294,16 @@ export class OpenCodeHttpClient implements OpenCodeConnection {
     });
     if (!response.ok || !response.body) throw new OpenCodeTransportError('OpenCode could not open its event stream.');
     for await (const data of parseSse(response.body, signal)) {
+      let event: unknown;
       try {
-        onEvent(JSON.parse(data));
+        event = JSON.parse(data);
       } catch {
         // A malformed event from a vendor server is never allowed to tear down
         // every active conversation. Ignore it and keep the authoritative
         // stream alive.
+        continue;
       }
+      await onEvent(event);
     }
   }
 

@@ -9,7 +9,7 @@
  *
  * ## The explicit pack gate
  *
- * The first three Tier A packs are stable. The environment variable remains a
+ * Every shipped pack is stable. The environment variable remains a
  * narrow support and development switch for intentionally selecting a subset:
  *
  * ```sh
@@ -19,11 +19,16 @@
  * # unset                         # enable every stable pack
  * ```
  *
- * An unset variable enables only `stable` packs, so a future half-finished pack
- * cannot expose itself by accident.
+ * An unset variable enables every released pack. A future unfinished pack must
+ * remain in `development` until its implementation and release evidence exist.
  */
 
-import type { AdapterEventSink, HarnessAdapter } from './adapter.js';
+import type {
+  AdapterEventSink,
+  FlowControlledAdapterEventSink,
+  HarnessAdapter,
+} from './adapter.js';
+import type { HostContentClient } from './contentClient.js';
 import { ANTIGRAVITY_CLI_HARNESS_ID, AntigravityCliAdapter } from './packs/antigravity_cli/index.js';
 import { CLAUDE_CODE_HARNESS_ID, ClaudeCodeAdapter } from './packs/claude_code/index.js';
 import { CODEX_HARNESS_ID, CodexAdapter } from './packs/codex/index.js';
@@ -40,8 +45,15 @@ export type PackStage = 'stable' | 'development';
 export interface PackRegistration {
   readonly harnessId: string;
   readonly stage: PackStage;
+  /** Official vendor-owned installation or getting-started page. */
+  readonly installationUrl: string;
   /** Built lazily so an unselected pack costs nothing at boot. */
-  readonly create: (emit: AdapterEventSink, options: HarnessHostLaunchOptions) => HarnessAdapter;
+  readonly create: (
+    emit: AdapterEventSink,
+    options: HarnessHostLaunchOptions,
+    emitV2?: FlowControlledAdapterEventSink,
+    content?: HostContentClient,
+  ) => HarnessAdapter;
 }
 
 /**
@@ -68,8 +80,11 @@ export const PACK_REGISTRATIONS: readonly PackRegistration[] = [
   {
     harnessId: CLAUDE_CODE_HARNESS_ID,
     stage: 'stable',
-    create: (emit, options) => new ClaudeCodeAdapter({
+    installationUrl: 'https://docs.anthropic.com/en/docs/claude-code/getting-started',
+    create: (emit, options, emitV2, content) => new ClaudeCodeAdapter({
       emit,
+      emitV2,
+      content,
       executablePath: options.executablePaths[CLAUDE_CODE_HARNESS_ID],
       apiKey: options.claudeApiKey,
     }),
@@ -77,82 +92,99 @@ export const PACK_REGISTRATIONS: readonly PackRegistration[] = [
   {
     harnessId: CODEX_HARNESS_ID,
     stage: 'stable',
-    create: (emit, options) => new CodexAdapter({
+    installationUrl: 'https://help.openai.com/en/articles/11096431',
+    create: (emit, options, emitV2, content) => new CodexAdapter({
       emit,
+      emitV2,
+      content,
       executablePath: options.executablePaths[CODEX_HARNESS_ID],
     }),
   },
   {
     harnessId: PI_HARNESS_ID,
     stage: 'stable',
-    create: (emit, options) => new PiAdapter({
+    installationUrl: 'https://pi.dev/docs/latest/quickstart',
+    create: (emit, options, emitV2, content) => new PiAdapter({
       emit,
+      emitV2,
+      content,
       executablePath: options.executablePaths[PI_HARNESS_ID],
     }),
   },
   {
-    // Antigravity documents one-shot `agy -p` automation, not a structured
-    // interactive protocol. Keep its bounded compatibility path explicitly
-    // gated until native smoke tests cover the installed CLI version.
+    // Antigravity documents one-shot `agy -p` automation rather than a
+    // structured interactive protocol, so it uses the bounded batch mapper.
     harnessId: ANTIGRAVITY_CLI_HARNESS_ID,
-    stage: 'development',
-    create: (emit, options) => new AntigravityCliAdapter({
+    stage: 'stable',
+    installationUrl: 'https://antigravity.google/docs/cli-getting-started',
+    create: (emit, options, emitV2, content) => new AntigravityCliAdapter({
       emit,
+      emitV2,
+      content,
       executablePath: options.executablePaths[ANTIGRAVITY_CLI_HARNESS_ID],
     }),
   },
   {
-    // Command Code's documented print mode has no native interactive event
-    // stream. This safe plan-mode adapter is deliberately gated until native
-    // smoke tests cover the current CLI and its compatibility presentation.
+    // Command Code's print mode has no native interactive event stream, so it
+    // uses the same bounded batch mapper with its own launch descriptor.
     harnessId: COMMAND_CODE_HARNESS_ID,
-    stage: 'development',
-    create: (emit, options) => new CommandCodeAdapter({
+    stage: 'stable',
+    installationUrl: 'https://commandcode.ai/docs/quickstart',
+    create: (emit, options, emitV2, content) => new CommandCodeAdapter({
       emit,
+      emitV2,
+      content,
       executablePath: options.executablePaths[COMMAND_CODE_HARNESS_ID],
     }),
   },
   {
-    // Copilot's documented ACP server is public preview. Keep the documented
-    // stdio implementation behind an explicit gate until vendor smoke tests
-    // cover the CLI version this application ships against.
+    // Copilot's ACP server remains isolated behind its concrete descriptor even
+    // though transcript projection is shared with the other ACP harnesses.
     harnessId: COPILOT_HARNESS_ID,
-    stage: 'development',
-    create: (emit, options) => new CopilotAdapter({
+    stage: 'stable',
+    installationUrl: 'https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli',
+    create: (emit, options, emitV2, content) => new CopilotAdapter({
       emit,
+      emitV2,
+      content,
       executablePath: options.executablePaths[COPILOT_HARNESS_ID],
     }),
   },
   {
-    // Grok Build documents `grok agent stdio` as an ACP server. Keep this
-    // structured implementation gated until its ACP surface is smoke-tested
-    // against the vendor version selected for the shipped desktop build.
+    // Grok Build documents `grok agent stdio` as an ACP server and shares only
+    // the protocol-family transcript mapper.
     harnessId: GROK_BUILD_HARNESS_ID,
-    stage: 'development',
-    create: (emit, options) => new GrokBuildAdapter({
+    stage: 'stable',
+    installationUrl: 'https://x.ai/news/grok-build-cli',
+    create: (emit, options, emitV2, content) => new GrokBuildAdapter({
       emit,
+      emitV2,
+      content,
       executablePath: options.executablePaths[GROK_BUILD_HARNESS_ID],
     }),
   },
   {
-    // Kimi's documented ACP surface is structured, but remains behind an
-    // explicit gate until the adapter's fixture suite and vendor smoke test
-    // have both completed.
+    // Kimi's structured ACP surface keeps its own capabilities and launch
+    // descriptor while sharing the protocol-family transcript mapper.
     harnessId: KIMI_CODE_HARNESS_ID,
-    stage: 'development',
-    create: (emit, options) => new KimiCodeAdapter({
+    stage: 'stable',
+    installationUrl: 'https://www.kimi.com/help/kimi-code/cli-getting-started',
+    create: (emit, options, emitV2, content) => new KimiCodeAdapter({
       emit,
+      emitV2,
+      content,
       executablePath: options.executablePaths[KIMI_CODE_HARNESS_ID],
     }),
   },
   {
-    // OpenCode's server is a separate loopback HTTP/SSE transport. Keep it
-    // development-gated until the real-binary fixture and account smoke tests
-    // cover the version this application ships against.
+    // OpenCode uses its separate bounded loopback HTTP/SSE transport.
     harnessId: OPENCODE_HARNESS_ID,
-    stage: 'development',
-    create: (emit, options) => new OpenCodeAdapter({
+    stage: 'stable',
+    installationUrl: 'https://opencode.ai/v2/docs',
+    create: (emit, options, emitV2, content) => new OpenCodeAdapter({
       emit,
+      emitV2,
+      content,
       executablePath: options.executablePaths[OPENCODE_HARNESS_ID],
     }),
   },
@@ -195,7 +227,19 @@ export function loadPacks(
   registrations: readonly PackRegistration[] = PACK_REGISTRATIONS,
   gate: string | undefined = process.env[HARNESS_PACKS_ENV],
   options: HarnessHostLaunchOptions = { executablePaths: {} },
-): { adapters: HarnessAdapter[]; unknown: string[] } {
+  emitV2?: FlowControlledAdapterEventSink,
+  content?: HostContentClient,
+): {
+  adapters: HarnessAdapter[];
+  installationUrls: Readonly<Record<string, string>>;
+  unknown: string[];
+} {
   const { enabled, unknown } = selectPacks(registrations, gate);
-  return { adapters: enabled.map((pack) => pack.create(emit, options)), unknown };
+  return {
+    adapters: enabled.map((pack) => pack.create(emit, options, emitV2, content)),
+    installationUrls: Object.fromEntries(
+      enabled.map((pack) => [pack.harnessId, pack.installationUrl]),
+    ),
+    unknown,
+  };
 }

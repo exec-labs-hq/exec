@@ -18,7 +18,6 @@ import { StrictMode, useCallback, useEffect, useLayoutEffect, useRef, useState }
 import { createRoot } from 'react-dom/client';
 import {
   cancel,
-  closeHarnessSession,
   cancelOperation,
   startClone,
   bindVoiceConversation,
@@ -27,40 +26,54 @@ import {
   getGitFileAtBase,
   getRepositoryDefaults,
   getGitFileAtHead,
+  getHarnessModels,
+  getWorkProject,
   getState,
   startCreateThreadWorktree,
   startArchiveThreadWorktree,
   isWindowFullscreen,
+  loadWorkWorkspace,
   loadWorkspace,
-  listHarnessConversations,
+  openHarnessConversation,
+  importWorkContextFile,
   restoreHarnessConversation,
+  onHarnessStorageHealth,
   onWindowResized,
   pickFolder,
+  pickWorkContextFile,
   readWorkspaceFile,
   restartExec,
   releaseVoiceInput,
+  removeWorkContextItem,
   unbindVoiceConversation,
   quitExec,
   startRegisterRepository,
   deleteRepository,
   startScaffold,
   createHarnessSession,
+  createWorkProject as createPersistedWorkProject,
   invokeHarnessCommand,
   interruptHarnessSession,
   resumeHarnessSession,
   sendHarnessText,
+  saveWorkProjectInstructions,
   setVoiceMuted,
   retryVoice,
   writeWorkspaceFile,
   waitForOperation,
   wake,
 } from '../shared/ipc.js';
-import type { HarnessConversationSnapshot } from '../shared/ipc.js';
+import type {
+  ConversationListItem,
+  HarnessConversationSnapshot,
+  WorkProjectDetail,
+} from '../shared/ipc.js';
 import type { ErrorPayload, SessionState } from '../shared/events.js';
-import type { OperationSnapshot } from '../shared/operations.js';
+import { errorMessage, type OperationSnapshot } from '../shared/operations.js';
 import { conversationFailureDisposition, maySynchronizeConversation } from '../shared/conversation-recovery.js';
-import { useCoreEvent, useEmitOnceAfterPaint, usePerms, useServiceHealth } from '../shared/react/index.js';
+import { afterNextPaint, useCoreEvent, useEmitOnceAfterPaint, usePerms, useServiceHealth } from '../shared/react/index.js';
 import { ThemeProvider, useThemeMode } from '../shared/AppTheme.js';
+import { execClerkAppearance } from '../shared/clerk-appearance.js';
 import { Icon } from '@astryxdesign/core/Icon';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
@@ -68,7 +81,9 @@ import { Sidebar } from './Sidebar';
 import { WorkspaceTabs } from './WorkspaceTabs.js';
 import { CodeEditor } from './editor/CodeEditor.js';
 import { DiffView } from './editor/DiffView.js';
+import { originalPathForChange } from './diff-contracts.js';
 import { LargeFileView } from './editor/LargeFileView.js';
+import { OutputView } from './editor/OutputView.js';
 import { UnsupportedFileView } from './editor/UnsupportedFileView.js';
 import { TerminalView } from './editor/TerminalView.js';
 import { HomePage } from './HomePage';
@@ -97,11 +112,10 @@ import {
   type Repository,
 } from './workspace-model';
 import {
-  createWorkId,
   emptyWorkState,
+  mergeWorkStatePage,
+  workStateFromPage,
   workTargetKey,
-  type WorkMessage,
-  type WorkRepository,
 } from './work-model.js';
 import {
   activateTab,
@@ -109,6 +123,7 @@ import {
   addHarnessDraftChat,
   bindHarnessChat,
   bindChatThread,
+  chatTabDismissal,
   closeTab,
   createUntitledChat,
   initialWorkspaceTabs,
@@ -116,6 +131,7 @@ import {
   openStoredChatTab,
   openDiffTab,
   openEditTab,
+  openOutputTab,
   openTerminalTab,
   getUnsavedWorkspaceChanges,
   updateDiffTab,
@@ -126,12 +142,15 @@ import {
 } from './workspace-tabs.js';
 import { VoiceCluster } from '../shared/cluster/VoiceCluster.js';
 import { ClerkSessionBridge } from '../shared/ClerkSessionBridge.js';
+import { OrganizationProvider } from '../shared/OrganizationProvider.js';
+import { OrganizationGate } from '../organization/OrganizationGate.js';
 import { installClerkDesktopBridge } from '../shared/clerk-desktop-bridge.js';
 import { installClerkFapiTransport } from '../shared/clerk-fapi-transport.js';
 import { TauriClerkProvider } from '../shared/TauriClerkProvider.js';
 import {
   BackGlyph,
   DarkModeGlyph,
+  EndGlyph,
   ForwardGlyph,
   LightModeGlyph,
   PanelToggleGlyph,
@@ -173,6 +192,14 @@ function ExecConsoleApp(): React.JSX.Element {
   const [mode, setMode] = useState<WorkspaceMode>('code');
   const [workState, setWorkState] = useState(emptyWorkState);
   const [activeWorkTarget, setActiveWorkTarget] = useState<string | null>(null);
+  const activeWorkTargetRef = useRef<string | null>(null);
+  activeWorkTargetRef.current = activeWorkTarget;
+  const [workDraftScopeId, setWorkDraftScopeId] = useState<string | null>(null);
+  const [selectedWorkProjectId, setSelectedWorkProjectId] = useState<string | null>(null);
+  const [workWorkspaceError, setWorkWorkspaceError] = useState<string | null>(null);
+  const [workProjectDetails, setWorkProjectDetails] = useState<Record<string, WorkProjectDetail>>({});
+  const [workComposerHarnessId, setWorkComposerHarnessId] = useState<string | null>(null);
+  const workRefreshGeneration = useRef(0);
   const [workCreateRepositoryOpen, setWorkCreateRepositoryOpen] = useState(false);
   const { state: cadenceState } = useCadence();
   /** SQLite-backed repository/thread metadata. The browser harness resolves the
@@ -190,8 +217,13 @@ function ExecConsoleApp(): React.JSX.Element {
   const [restoredConversationSnapshots, setRestoredConversationSnapshots] = useState<Record<string, HarnessConversationSnapshot>>({});
   const [harnessConversationStates, setHarnessConversationStates] = useState<Record<string, string>>({});
   const [conversationResumeStates, setConversationResumeStates] = useState<Record<string, 'resuming' | 'failed'>>({});
+  /** Bumped when durable conversation metadata may have moved, so the saved
+   * conversation list refreshes from page one and merges by id. */
+  const [conversationsVersion, setConversationsVersion] = useState(0);
+  const [storageHealth, setStorageHealth] = useState<'healthy' | 'degraded' | 'stalled'>('healthy');
   const workspaceTabsByThreadRef = useRef<Record<string, ReturnType<typeof initialWorkspaceTabs>>>({});
   const harnessReadyByConversation = useRef<Record<string, Awaited<ReturnType<typeof createHarnessSession>>>>({});
+  const workPendingReadyRef = useRef<Awaited<ReturnType<typeof createHarnessSession>> | null>(null);
   const resumedConversationIds = useRef(new Set<string>());
   /** Right panel visibility (IDE file/terminal column). */
   const [rightPanel, setRightPanel] = useState(true);
@@ -206,6 +238,9 @@ function ExecConsoleApp(): React.JSX.Element {
   const [isFullscreen, setIsFullscreen] = useState(false);
   /** Voice thread the editor is pointed at after the user opens one. */
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
+  /** The worktree a late async result must still belong to before it reports. */
+  const activeThreadIdRef = useRef<string | null>(null);
+  activeThreadIdRef.current = activeThreadId;
   /** Latest FSM state (live-card accent). */
   const [sessState, setSessState] = useState<SessionState>('idle');
   const [liveSessionId, setLiveSessionId] = useState<string | null>(null);
@@ -216,6 +251,7 @@ function ExecConsoleApp(): React.JSX.Element {
    * events that arrive while another page shows must not be lost. */
   const perms = usePerms();
   const { health, refresh, restartCore } = useServiceHealth();
+  const voiceInputEnabled = health.audio !== undefined;
   const coreUnavailable = health.core?.state === 'unavailable';
   const [conversationSyncFailed, setConversationSyncFailed] = useState(false);
   const [conversationRetry, setConversationRetry] = useState(0);
@@ -226,17 +262,16 @@ function ExecConsoleApp(): React.JSX.Element {
   const [muted, setMuted] = useState(false);
   /** Input mode for the live workspace: voice panel (default) or text composer. */
   const [voiceMode, setVoiceMode] = useState(false);
-  /** Whether the voice cluster is docked in the IDE. Driven by dock:changed
-   * (Exec Console focus/blur). Starts docked so the composer is present on open; the
-   * shell flips it false when focus leaves (capsule undocks, overlay returns).
-   * See the pill-docking decision record (hand-off illusion, approach B). */
-  const [docked, setDocked] = useState(true);
+  /* The composer is part of the workspace, not a focus-follows affordance: it
+   * stays put whether or not Exec owns focus, so a task you were mid-way through
+   * typing is still there when you come back from a browser. `dock:changed` still
+   * drives the floating pill in the overlay window; the console no longer listens. */
   const composerDockRef = useRef<HTMLDivElement>(null);
   const [composerClearance, setComposerClearance] = useState({ height: 0, gap: 0 });
 
   useLayoutEffect(() => {
     const dock = composerDockRef.current;
-    if (!dock || !isLive || mode !== 'code' || !docked) {
+    if (!dock || !isLive || mode !== 'code') {
       setComposerClearance((current) => current.height === 0 && current.gap === 0 ? current : { height: 0, gap: 0 });
       return;
     }
@@ -260,7 +295,7 @@ function ExecConsoleApp(): React.JSX.Element {
       observer.disconnect();
       window.removeEventListener('resize', measure);
     };
-  }, [docked, isLive, mode, voiceMode]);
+  }, [isLive, mode, voiceMode]);
 
 
   useEffect(() => {
@@ -277,8 +312,13 @@ function ExecConsoleApp(): React.JSX.Element {
   }, []);
 
   useCoreEvent('error', setErr);
-  useCoreEvent('dock:changed', (p) => setDocked(p.docked));
   useCoreEvent('voice:muted', ({ muted: next }) => setMuted(next));
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    void onHarnessStorageHealth(setStorageHealth).then((stop) => { unlisten = stop; });
+    return () => unlisten?.();
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -296,6 +336,38 @@ function ExecConsoleApp(): React.JSX.Element {
       active = false;
     };
   }, []);
+
+  const refreshWorkWorkspace = useCallback(async (): Promise<void> => {
+    const generation = ++workRefreshGeneration.current;
+    try {
+      const page = await loadWorkWorkspace();
+      if (generation !== workRefreshGeneration.current) return;
+      setWorkState(workStateFromPage(page));
+      setWorkDraftScopeId((current) => current ?? page.inboxScopeId);
+      setSelectedWorkProjectId((current) => current && page.projects.some((project) => project.id === current)
+        ? current
+        : null);
+      setWorkWorkspaceError(null);
+    } catch (error) {
+      if (generation === workRefreshGeneration.current) setWorkWorkspaceError(errorMessage(error));
+    }
+  }, []);
+
+  const loadMoreWorkProjects = async (): Promise<void> => {
+    if (!workState.nextCursor) return;
+    const generation = ++workRefreshGeneration.current;
+    try {
+      const page = await loadWorkWorkspace(workState.nextCursor);
+      if (generation !== workRefreshGeneration.current) return;
+      setWorkState((current) => mergeWorkStatePage(current, page));
+    } catch (error) {
+      if (generation === workRefreshGeneration.current) setWorkWorkspaceError(errorMessage(error));
+    }
+  };
+
+  useEffect(() => {
+    if (mode === 'work') void refreshWorkWorkspace();
+  }, [mode, refreshWorkWorkspace]);
 
   useEffect(() => {
     if (!activeThreadId) return;
@@ -387,7 +459,9 @@ function ExecConsoleApp(): React.JSX.Element {
   const navigate = useCallback(
     (target: string) => {
       if (target === 'profile') {
-        openUserProfile();
+        // One appearance for every Clerk surface, read from the live tokens so
+        // the modal matches the current theme instead of Clerk's defaults.
+        openUserProfile(execClerkAppearance());
         return;
       }
       if (target === 'work') {
@@ -461,6 +535,22 @@ function ExecConsoleApp(): React.JSX.Element {
   const activeHistory = historiesRef.current[mode];
   const canBack = activeHistory.index > 0;
   const canForward = activeHistory.index < activeHistory.stack.length - 1;
+
+  /**
+   * Leave the settings page.
+   *
+   * Settings is pushed onto history when it opens, and switching sections does
+   * not push, so one step back always lands on the surface the user came from.
+   * A settings deep link at startup has nothing behind it, so that case goes
+   * home rather than leaving the page with no exit.
+   */
+  const closeSettings = useCallback(() => {
+    if (canBack) {
+      goBack();
+      return;
+    }
+    navigate('home');
+  }, [canBack, goBack, navigate]);
 
   // Core-driven deep links: `open_exec_console` callers pass a route (pill "Fix it" ->
   // 'perms' and other native navigation requests. The shell relays it here -
@@ -616,72 +706,43 @@ function ExecConsoleApp(): React.JSX.Element {
 
   const openWorkTarget = (target: string): void => {
     setMode('work');
+    activeWorkTargetRef.current = target;
     setActiveWorkTarget(target);
     setRoute('live');
+    if (!target.startsWith('task:')) {
+      setWorkComposerHarnessId(null);
+      return;
+    }
+    const conversationId = target.slice('task:'.length);
+    void openHarnessConversation(conversationId).then((snapshot) => {
+      setRestoredConversationSnapshots((current) => ({
+        ...current,
+        [snapshot.binding.id]: snapshot,
+      }));
+      if (activeWorkTargetRef.current === target) attemptNativeResume(snapshot.binding.id);
+    }).catch((error) => {
+      if (activeWorkTargetRef.current === target) setWorkWorkspaceError(errorMessage(error));
+    });
   };
 
-  const createWorkRepository = (input: { name: string; category: string }): void => {
-    const repository: WorkRepository = {
-      id: createWorkId('work-repository'),
-      name: input.name,
-      category: input.category,
-      updatedAt: Date.now(),
-    };
-    const target = workTargetKey('repository', repository.id);
-    const welcome: WorkMessage = {
-      id: createWorkId('work-message'),
-      role: 'assistant',
-      content: `Created “${repository.name}”. Tell me what you want to organize or make progress on first.`,
-      createdAt: Date.now(),
-    };
-    setWorkState((current) => ({
-      ...current,
-      repositories: [repository, ...current.repositories],
-      messagesByTarget: { ...current.messagesByTarget, [target]: [welcome] },
-    }));
-    setWorkCreateRepositoryOpen(false);
-    openWorkTarget(target);
+  const createWorkRepository = async (input: { name: string; category: string }): Promise<void> => {
+    try {
+      const project = await createPersistedWorkProject(input.name, input.category);
+      await refreshWorkWorkspace();
+      setWorkCreateRepositoryOpen(false);
+      openWorkTarget(workTargetKey('repository', project.id));
+    } catch (error) {
+      setWorkWorkspaceError(errorMessage(error));
+    }
   };
 
-  const createWorkTask = (title = 'New Task', repositoryId: string | null = null): string => {
-    const task = { id: createWorkId('work-task'), title, repositoryId, updatedAt: Date.now() };
-    const target = workTargetKey('task', task.id);
-    setWorkState((current) => ({
-      ...current,
-      tasks: [task, ...current.tasks],
-      messagesByTarget: { ...current.messagesByTarget, [target]: [] },
-    }));
-    openWorkTarget(target);
-    return target;
-  };
-
-  const submitWorkPrompt = (text: string, target = activeWorkTarget): void => {
-    const repositoryId = target?.startsWith('repository:') ? target.slice('repository:'.length) : null;
-    const resolvedTarget = repositoryId
-      ? createWorkTask(text.slice(0, 44) || 'New Task', repositoryId)
-      : target ?? createWorkTask(text.slice(0, 44) || 'New Task');
-    const createdAt = Date.now();
-    const userMessage: WorkMessage = { id: createWorkId('work-message'), role: 'user', content: text, createdAt };
-    const assistantMessage: WorkMessage = {
-      id: createWorkId('work-message'),
-      role: 'assistant',
-      content: 'Dummy response: I’ve captured this and sketched the next step. In the real flow this will become the Work agent response.',
-      createdAt: createdAt + 1,
-    };
-    setWorkState((current) => ({
-      ...current,
-      tasks: current.tasks.map((task) =>
-        resolvedTarget === workTargetKey('task', task.id) ? { ...task, title: task.title === 'New Task' ? text.slice(0, 56) || task.title : task.title, updatedAt: createdAt } : task,
-      ),
-      repositories: current.repositories.map((repository) =>
-        resolvedTarget === workTargetKey('repository', repository.id) ? { ...repository, updatedAt: createdAt } : repository,
-      ),
-      messagesByTarget: {
-        ...current.messagesByTarget,
-        [resolvedTarget]: [...(current.messagesByTarget[resolvedTarget] ?? []), userMessage, assistantMessage],
-      },
-    }));
-    openWorkTarget(resolvedTarget);
+  const createWorkTask = (projectId: string | null = null): void => {
+    setWorkDraftScopeId(projectId ?? workState.inboxScopeId);
+    activeWorkTargetRef.current = null;
+    setActiveWorkTarget(null);
+    setWorkComposerHarnessId(null);
+    setMode('work');
+    setRoute('live');
   };
 
   const cadenceRoute = parseCadenceRoute(route);
@@ -702,49 +763,130 @@ function ExecConsoleApp(): React.JSX.Element {
   const activeWorkTask = activeWorkTarget?.startsWith('task:')
     ? workState.tasks.find((task) => task.id === activeWorkTarget.slice('task:'.length)) ?? null
     : null;
-
-  const activeWorkMessages = activeWorkTarget ? workState.messagesByTarget[activeWorkTarget] ?? [] : [];
+  const activeWorkConversationId = activeWorkTask?.id ?? null;
+  const activeWorkSnapshot = activeWorkConversationId
+    ? restoredConversationSnapshots[activeWorkConversationId]
+    : undefined;
+  const activeWorkReady = activeWorkConversationId
+    ? harnessReadyByConversation.current[activeWorkConversationId]
+    : undefined;
+  const activeWorkScopeId = activeWorkTask?.scopeId
+    ?? activeWorkRepository?.id
+    ?? workDraftScopeId
+    ?? workState.inboxScopeId;
   const selectedCadenceTask = cadenceState.tasks.find((task) => task.id === cadenceState.selectedTaskId) ?? null;
+
+  useEffect(() => {
+    if (!activeWorkRepository) return;
+    let cancelled = false;
+    void getWorkProject(activeWorkRepository.id).then((detail) => {
+      if (!cancelled) updateWorkProjectDetail(detail);
+    }).catch((error) => {
+      if (!cancelled) setWorkWorkspaceError(errorMessage(error));
+    });
+    return () => { cancelled = true; };
+  }, [activeWorkRepository?.id]);
+
+  const updateWorkProjectDetail = (detail: WorkProjectDetail): void => {
+    setWorkProjectDetails((current) => {
+      const existing = current[detail.id];
+      return existing && existing.contextRevision > detail.contextRevision
+        ? current
+        : { ...current, [detail.id]: detail };
+    });
+  };
+
+  const saveActiveWorkInstructions = async (instructions: string): Promise<void> => {
+    if (!activeWorkRepository) return;
+    const detail = workProjectDetails[activeWorkRepository.id];
+    if (!detail) throw new Error('The project is still loading.');
+    try {
+      updateWorkProjectDetail(await saveWorkProjectInstructions(
+        detail.id,
+        instructions,
+        detail.contextRevision,
+      ));
+    } catch (error) {
+      setWorkWorkspaceError(errorMessage(error));
+      void getWorkProject(activeWorkRepository.id).then(updateWorkProjectDetail).catch(() => undefined);
+      throw error;
+    }
+  };
+
+  const addActiveWorkContext = async (): Promise<void> => {
+    if (!activeWorkRepository) return;
+    try {
+      const token = await pickWorkContextFile(activeWorkRepository.id);
+      if (!token) return;
+      updateWorkProjectDetail(await importWorkContextFile(activeWorkRepository.id, token));
+      await refreshWorkWorkspace();
+    } catch (error) {
+      setWorkWorkspaceError(errorMessage(error));
+    }
+  };
+
+  const removeActiveWorkContext = async (contextId: string): Promise<void> => {
+    if (!activeWorkRepository) return;
+    try {
+      updateWorkProjectDetail(await removeWorkContextItem(activeWorkRepository.id, contextId));
+      await refreshWorkWorkspace();
+    } catch (error) {
+      setWorkWorkspaceError(errorMessage(error));
+    }
+  };
+
+  // Durable conversation metadata moved whenever a conversation changed
+  // lifecycle state: its activity, and often its derived title, are new. The
+  // list refreshes from page one and merges by id rather than re-sorting
+  // renderer copies of rows it may not have loaded.
+  useEffect(() => {
+    setConversationsVersion((version) => version + 1);
+  }, [harnessConversationStates]);
+
+  /** Reconnect one saved conversation to its coding agent, at most once per
+   * renderer lifetime, and never before its durable history is on screen.
+   *
+   * The paint fence is the ordering contract. Resume marks the conversation
+   * `resuming`, which is itself visible state, so starting it earlier could
+   * put reconnect UI in front of history a person has not seen yet. A single
+   * animation frame runs before the browser paints, so this waits for the
+   * frame after the one that committed the snapshot. A resume failure then
+   * stays scoped to a conversation whose saved history is already readable. */
+  const attemptNativeResume = (conversationId: string): void => {
+    if (resumedConversationIds.current.has(conversationId)) return;
+    resumedConversationIds.current.add(conversationId);
+    afterNextPaint(() => startNativeResume(conversationId));
+  };
+
+  const startNativeResume = (conversationId: string): void => {
+    setConversationResumeStates((current) => ({ ...current, [conversationId]: 'resuming' }));
+    void resumeHarnessSession(conversationId).then((ready) => {
+      harnessReadyByConversation.current[conversationId] = ready;
+      setConversationResumeStates((current) => {
+        const next = { ...current };
+        delete next[conversationId];
+        return next;
+      });
+    }).catch(() => {
+      setConversationResumeStates((current) => ({ ...current, [conversationId]: 'failed' }));
+    });
+  };
 
   // Restore the durable pointer, not a timestamp-sorted approximation. The
   // local snapshot paints before a best-effort native resume, so a slow or
-  // failed process never hides durable history. The temporary Untitled tab
-  // remains available as a deliberate new chat.
+  // failed process never hides durable history. Saved conversations stay in the
+  // Conversations list until the person opens one: entering a worktree must not
+  // mount a tab per conversation. The temporary Untitled tab remains available
+  // as a deliberate new chat.
   useEffect(() => {
     if (!activeThread) return;
     let cancelled = false;
-    void listHarnessConversations(activeThread.id).then((conversations) => {
-      if (cancelled) return;
-      setWorkspaceTabs((current) => conversations.reduce(
-        (tabs, conversation) => openStoredChatTab(tabs, conversation, { activate: false }),
-        current,
-      ));
-    }).catch(() => {
-      // The selected restore still gives the person their most recent chat.
-    });
     void restoreHarnessConversation(activeThread.id).then((snapshot) => {
       if (cancelled || !snapshot) return;
       const conversation = snapshot.binding;
       setRestoredConversationSnapshots((current) => ({ ...current, [conversation.id]: snapshot }));
       setWorkspaceTabs((current) => openStoredChatTab(current, conversation));
-
-      if (resumedConversationIds.current.has(conversation.id)) return;
-      resumedConversationIds.current.add(conversation.id);
-      setConversationResumeStates((current) => ({ ...current, [conversation.id]: 'resuming' }));
-      void resumeHarnessSession(conversation.id).then((ready) => {
-        harnessReadyByConversation.current[conversation.id] = ready;
-        if (!cancelled) {
-          setConversationResumeStates((current) => {
-            const next = { ...current };
-            delete next[conversation.id];
-            return next;
-          });
-        }
-      }).catch(() => {
-        if (!cancelled) {
-          setConversationResumeStates((current) => ({ ...current, [conversation.id]: 'failed' }));
-        }
-      });
+      attemptNativeResume(conversation.id);
     }).catch(() => setRepositoryFlowError('Conversation history could not be loaded. Try again.'));
     return () => { cancelled = true; };
   }, [activeThread?.id]);
@@ -771,6 +913,7 @@ function ExecConsoleApp(): React.JSX.Element {
   // exists, so a final transcript can be delivered to its selected harness.
   // The selected tab remains the source of truth across boot/recovery.
   useEffect(() => {
+    if (!voiceInputEnabled) return;
     const sessionId = activeWorkspaceTab.kind === 'chat' ? activeWorkspaceTab.sessionId : null;
     if (activeWorkspaceTab.kind !== 'chat') return;
     if (!maySynchronizeConversation(health.core?.state, Boolean(sessionId), Boolean(activeThread))) return;
@@ -793,12 +936,48 @@ function ExecConsoleApp(): React.JSX.Element {
       }
     })();
     return () => { cancelled = true; };
-  }, [activeThread?.id, activeWorkspaceTab.id, conversationRetry, health.core?.state, refresh]);
+  }, [activeThread?.id, activeWorkspaceTab.id, conversationRetry, health.core?.state, refresh, voiceInputEnabled]);
 
   /** Add a blank session tab and keep the workspace route visible. */
   const createChat = (): void => {
     setWorkspaceTabs((current) => addChatTab(current, activeThreadId));
     setRoute('live');
+  };
+
+  /**
+   * Open, or focus, exactly one center tab for a saved conversation.
+   *
+   * Rust claims the worktree's durable restore pointer and returns the first
+   * transcript page in one call, so the conversation a person opens is the one
+   * a later restart returns to. The snapshot seeds the view before any coding
+   * agent is contacted; native resume only starts after that history is on
+   * screen, and its failure leaves saved history readable.
+   */
+  const openSavedConversation = (item: ConversationListItem): void => {
+    if (!activeThread) return;
+    const threadId = activeThread.id;
+    setRoute('live');
+    void openHarnessConversation(item.conversationId).then((snapshot) => {
+      setRestoredConversationSnapshots((current) => ({
+        ...current,
+        [snapshot.binding.id]: snapshot,
+      }));
+      setWorkspaceTabs((current) => openStoredChatTab(current, {
+        id: snapshot.binding.id,
+        threadId: snapshot.binding.threadId,
+        title: snapshot.binding.title,
+        harnessId: snapshot.binding.harnessId,
+        selectedModelId: snapshot.binding.selectedModelId,
+      }));
+      attemptNativeResume(snapshot.binding.id);
+    }).catch(() => {
+      // The conversation could not be opened at all, so no tab was created and
+      // no durable pointer moved. Report it only while the person is still in
+      // the worktree they clicked in.
+      if (threadId === activeThreadIdRef.current) {
+        setRepositoryFlowError('Conversation history could not be loaded. Try again.');
+      }
+    });
   };
 
   /** Native-session recovery is explicit. The replacement keeps the selected
@@ -813,19 +992,14 @@ function ExecConsoleApp(): React.JSX.Element {
     setRoute('live');
   };
 
-  /** Close one tab and release both its voice claim and native harness session. */
+  /** Dismiss one tab. Chat dismissal detaches only the view and voice claim. */
   const closeWorkspaceTab = (id: string): void => {
     const tab = workspaceTabs.tabs.find((item) => item.id === id);
     if ((tab?.kind === 'edit' || tab?.kind === 'diff') && tab.dirty && !window.confirm(`Discard unsaved changes to ${tab.title}?`)) return;
-    if (tab?.kind === 'chat' && tab.sessionId && harnessConversationStates[tab.sessionId] === 'working'
-      && !window.confirm('This task is still running. Stop and close this chat?')) return;
     if (id === workspaceTabs.activeId) void releaseVoiceInput();
     if (tab?.kind === 'chat' && tab.sessionId) {
-      void unbindVoiceConversation(tab.sessionId);
-      void closeHarnessSession(tab.sessionId).catch(() => {
-        // The durable close command is best effort on tab dismissal. It owns
-        // recovery and terminal state even if the vendor process already exited.
-      });
+      const dismissal = chatTabDismissal(tab);
+      if (dismissal.unbindVoice) void unbindVoiceConversation(tab.sessionId);
     }
     setWorkspaceTabs((current) => closeTab(current, id));
   };
@@ -861,7 +1035,7 @@ function ExecConsoleApp(): React.JSX.Element {
         }));
       })
       .catch((error: unknown) => setWorkspaceTabs((current) => updateEditTab(current, file.path, {
-        error: error instanceof Error ? error.message : String(error),
+        error: errorMessage(error),
       })));
   };
 
@@ -876,16 +1050,17 @@ function ExecConsoleApp(): React.JSX.Element {
     const modified = change.status === 'D'
       ? Promise.resolve({ content: '', language: 'plaintext' })
       : readWorkspaceFile(path);
+    const originalPath = originalPathForChange(change);
     const original = basis === 'base' && activeRepository
-      ? getGitFileAtBase(activeThread.worktreePath, activeRepository.baseBranch, change.path)
-      : getGitFileAtHead(activeThread.worktreePath, change.path);
+      ? getGitFileAtBase(activeThread.worktreePath, activeRepository.baseBranch, originalPath)
+      : getGitFileAtHead(activeThread.worktreePath, originalPath);
     void Promise.all([original, modified])
       .then(([original, loaded]) => setWorkspaceTabs((current) => updateDiffTab(current, path, {
         original: original ?? '', content: loaded.content, savedContent: loaded.content,
         language: loaded.language, dirty: false, error: null,
       })))
       .catch((error: unknown) => setWorkspaceTabs((current) => updateDiffTab(current, path, {
-        error: error instanceof Error ? error.message : String(error),
+        error: errorMessage(error),
       })));
   };
 
@@ -963,6 +1138,128 @@ function ExecConsoleApp(): React.JSX.Element {
    * has been created or resumed through the Rust-owned lifecycle boundary. */
   const submitHarnessText = async (text: string, ready: Awaited<ReturnType<typeof ensureHarnessSession>>): Promise<void> => {
     await sendHarnessText(ready.binding.sessionId, text);
+  };
+
+  const ensureWorkHarnessSession = async (
+    scopeId: string | null,
+    harnessId: string,
+    modelId: string | null,
+    reuseActiveConversation: boolean,
+  ): Promise<Awaited<ReturnType<typeof createHarnessSession>>> => {
+    if (!scopeId) throw new Error('Work is still loading. Try again in a moment.');
+    const existingHarnessId = activeWorkSnapshot?.binding.harnessId ?? activeWorkReady?.binding.harnessId;
+    const existingModelId = activeWorkSnapshot?.binding.selectedModelId ?? activeWorkReady?.binding.modelId;
+    const existing = reuseActiveConversation && activeWorkConversationId
+      && existingHarnessId === harnessId
+      && existingModelId === modelId
+      ? activeWorkConversationId
+      : null;
+    if (existing) {
+      const cached = harnessReadyByConversation.current[existing];
+      if (cached) return cached;
+      const ready = await resumeHarnessSession(existing);
+      harnessReadyByConversation.current[existing] = ready;
+      return ready;
+    }
+    const pending = workPendingReadyRef.current;
+    if (pending?.binding.threadId === scopeId
+      && pending.binding.harnessId === harnessId
+      && pending.binding.modelId === modelId) {
+      return pending;
+    }
+    const ready = await createHarnessSession(scopeId, harnessId, modelId);
+    harnessReadyByConversation.current[ready.binding.sessionId] = ready;
+    workPendingReadyRef.current = ready;
+    return ready;
+  };
+
+  const submitWorkHarnessText = async (
+    text: string,
+    ready: Awaited<ReturnType<typeof createHarnessSession>>,
+  ): Promise<void> => {
+    await sendHarnessText(ready.binding.sessionId, text);
+    if (workPendingReadyRef.current?.binding.sessionId === ready.binding.sessionId) {
+      workPendingReadyRef.current = null;
+    }
+    const target = workTargetKey('task', ready.binding.sessionId);
+    activeWorkTargetRef.current = target;
+    setActiveWorkTarget(target);
+    setMode('work');
+    setRoute('live');
+    try {
+      const snapshot = await openHarnessConversation(ready.binding.sessionId);
+      setRestoredConversationSnapshots((current) => ({
+        ...current,
+        [snapshot.binding.id]: snapshot,
+      }));
+    } catch (error) {
+      setWorkWorkspaceError(errorMessage(error));
+    }
+    await refreshWorkWorkspace();
+  };
+
+  const renderWorkComposer = (
+    scopeId: string | null,
+    layout: 'home' | 'docked',
+    reuseActiveConversation: boolean,
+  ): React.JSX.Element => {
+    const activeHarnessId = reuseActiveConversation
+      ? activeWorkSnapshot?.binding.harnessId ?? activeWorkReady?.binding.harnessId ?? null
+      : null;
+    const activeModelId = reuseActiveConversation
+      ? activeWorkSnapshot?.binding.selectedModelId ?? activeWorkReady?.binding.modelId ?? null
+      : null;
+    return (
+      <HarnessComposer
+        layout={layout}
+        placeholder="What would you like to do?"
+        activeHarnessId={activeHarnessId}
+        activeModelId={activeModelId}
+        activeConversationId={reuseActiveConversation ? activeWorkConversationId : null}
+        isWorking={reuseActiveConversation && !!activeWorkConversationId
+          && ['working', 'creating'].includes(harnessConversationStates[activeWorkConversationId] ?? '')}
+        isUnavailable={!scopeId || storageHealth === 'stalled' || (reuseActiveConversation && !!activeWorkConversationId
+          && ((!activeWorkSnapshot && !activeWorkReady)
+            || harnessConversationStates[activeWorkConversationId] === 'quarantined'))}
+        onLoadModels={async (harnessId) => {
+          if (!scopeId) throw new Error('Work is still loading. Try again in a moment.');
+          return (await getHarnessModels(scopeId, harnessId)).models;
+        }}
+        onEnsureSession={(harnessId, modelId) => ensureWorkHarnessSession(
+          scopeId,
+          harnessId,
+          modelId,
+          reuseActiveConversation,
+        )}
+        onSubmitText={submitWorkHarnessText}
+        onInvokeCommand={async (conversationId, commandId, commandSlash, argumentText) => {
+          await invokeHarnessCommand(conversationId, commandId, commandSlash, argumentText);
+          if (workPendingReadyRef.current?.binding.sessionId === conversationId) {
+            workPendingReadyRef.current = null;
+          }
+          const target = workTargetKey('task', conversationId);
+          activeWorkTargetRef.current = target;
+          setActiveWorkTarget(target);
+          setMode('work');
+          setRoute('live');
+          try {
+            const snapshot = await openHarnessConversation(conversationId);
+            setRestoredConversationSnapshots((current) => ({
+              ...current,
+              [snapshot.binding.id]: snapshot,
+            }));
+          } catch (error) {
+            setWorkWorkspaceError(errorMessage(error));
+          }
+          await refreshWorkWorkspace();
+        }}
+        onInterrupt={async (conversationId) => {
+          await interruptHarnessSession(conversationId);
+        }}
+        {...(layout === 'docked' ? { onSelectionChange: (harnessId: string | null) => setWorkComposerHarnessId(harnessId) } : {})}
+        onOpenAgentSettings={() => navigate('settings:agents')}
+      />
+    );
   };
 
   const submitVoiceHarnessText = async (text: string, harnessId: string, modelId: string | null): Promise<void> => {
@@ -1069,12 +1366,17 @@ function ExecConsoleApp(): React.JSX.Element {
           >
             <Icon icon={themeMode === 'dark' ? LightModeGlyph : DarkModeGlyph} size="sm" color="inherit" />
           </button>
+          {/* One control, two directions. Settings is a full-window page, so the
+              chrome that opened it is also where it closes: a second bar inside
+              the page could only repeat this button and the title beside it. */}
           <button
             className={`flex h-7 w-7 items-center justify-center rounded-sm transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground ${isSettingsRoute ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}
-            aria-label="Settings"
-            onClick={() => navigate('settings')}
+            aria-label={isSettingsRoute ? 'Close settings' : 'Settings'}
+            title={isSettingsRoute ? 'Close settings (Esc)' : 'Settings'}
+            aria-pressed={isSettingsRoute}
+            onClick={() => (isSettingsRoute ? closeSettings() : navigate('settings'))}
           >
-            <Icon icon={SettingsGlyph} size="sm" color="inherit" />
+            <Icon icon={isSettingsRoute ? EndGlyph : SettingsGlyph} size="sm" color="inherit" />
           </button>
         </div>
       </header>
@@ -1098,6 +1400,7 @@ function ExecConsoleApp(): React.JSX.Element {
         onWorkCreateRepository={() => setWorkCreateRepositoryOpen(true)}
         onWorkOpenTarget={openWorkTarget}
         onWorkNewTask={() => createWorkTask()}
+        onWorkLoadMore={() => void loadMoreWorkProjects()}
         cadenceTasks={cadenceState.tasks}
       />
 
@@ -1110,6 +1413,18 @@ function ExecConsoleApp(): React.JSX.Element {
             container="card"
             isDismissable
             onDismiss={() => setRepositoryFlowError(null)}
+          />
+        </div>
+      )}
+      {workWorkspaceError && mode === 'work' && (
+        <div className="fixed left-1/2 top-12 z-[90] w-[min(520px,calc(100vw-32px))] -translate-x-1/2 shadow-floating">
+          <Banner
+            status="error"
+            title="Work could not be updated"
+            description={workWorkspaceError}
+            container="card"
+            isDismissable
+            onDismiss={() => setWorkWorkspaceError(null)}
           />
         </div>
       )}
@@ -1151,6 +1466,16 @@ function ExecConsoleApp(): React.JSX.Element {
 
       {/* Column 2 — the editor: breadcrumb · tabs · artifacts · composer. */}
       <main id="content" className="relative flex min-h-0 flex-col bg-background">
+        {storageHealth !== 'healthy' && (
+          <Banner
+            status="warning"
+            title="Saving is taking longer than usual."
+            description={storageHealth === 'stalled'
+              ? 'Your work remains visible. New tasks will be available after local saving resumes.'
+              : 'Your work remains visible while Exec waits for local storage.'}
+            container="section"
+          />
+        )}
         {health.audio?.state === 'unavailable' && health.core?.state === 'healthy' && (
           <Banner
             status="warning"
@@ -1182,10 +1507,16 @@ function ExecConsoleApp(): React.JSX.Element {
         <section className="min-h-0 flex-1 overflow-y-auto" hidden={!isHome}>
           {mode === 'work' ? (
             <WorkHomePage
-              repositories={workState.repositories}
+              projects={workState.repositories}
+              selectedProjectId={selectedWorkProjectId}
+              onProjectChange={setSelectedWorkProjectId}
               onOpenProfile={() => navigate('profile')}
-              onCreateRepository={() => setWorkCreateRepositoryOpen(true)}
-              onSubmitPrompt={(text, repositoryId) => submitWorkPrompt(text, repositoryId ? workTargetKey('repository', repositoryId) : null)}
+              onCreateProject={() => setWorkCreateRepositoryOpen(true)}
+              composer={renderWorkComposer(
+                selectedWorkProjectId ?? workState.inboxScopeId,
+                'home',
+                false,
+              )}
             />
           ) : (
             <HomePage
@@ -1203,24 +1534,94 @@ function ExecConsoleApp(): React.JSX.Element {
         </section>
         <section className="min-h-0 flex-1 overflow-hidden" hidden={!isLive}>
           {mode === 'work' ? (
-            <WorkRepositoryPage
-              repository={activeWorkRepository}
-              taskTitle={activeWorkTask?.title ?? null}
-              messages={activeWorkMessages}
-              onSubmitPrompt={(text) => submitWorkPrompt(text)}
-            />
+            activeWorkTask ? (
+              <HarnessThreadView
+                key={activeWorkTask.id}
+                conversationId={activeWorkTask.id}
+                initialSnapshot={activeWorkSnapshot}
+                resumeState={conversationResumeStates[activeWorkTask.id]}
+                bottomInset={composerClearance.height + composerClearance.gap}
+                onReconnect={async () => {
+                  setConversationResumeStates((current) => ({ ...current, [activeWorkTask.id]: 'resuming' }));
+                  try {
+                    const ready = await resumeHarnessSession(activeWorkTask.id);
+                    harnessReadyByConversation.current[activeWorkTask.id] = ready;
+                    setConversationResumeStates((current) => {
+                      const next = { ...current };
+                      delete next[activeWorkTask.id];
+                      return next;
+                    });
+                  } catch (error) {
+                    setConversationResumeStates((current) => ({ ...current, [activeWorkTask.id]: 'failed' }));
+                    throw error;
+                  }
+                }}
+                onStartNewChat={() => {
+                  setWorkDraftScopeId(activeWorkTask.scopeId);
+                  activeWorkTargetRef.current = null;
+                  setActiveWorkTarget(null);
+                  setWorkComposerHarnessId(null);
+                }}
+                onStateChange={(state) => {
+                  setHarnessConversationStates((current) => current[activeWorkTask.id] === state
+                    ? current
+                    : { ...current, [activeWorkTask.id]: state });
+                  if (['ready', 'idle', 'failed', 'closed'].includes(state)) void refreshWorkWorkspace();
+                }}
+              />
+            ) : activeWorkRepository ? (
+              <WorkRepositoryPage
+                project={activeWorkRepository}
+                tasks={workState.tasks.filter((task) => task.repositoryId === activeWorkRepository.id)}
+                detail={workProjectDetails[activeWorkRepository.id] ?? null}
+                contextSupport={workComposerHarnessId === null
+                  ? 'unselected'
+                  : workComposerHarnessId === 'codex' ? 'supported' : 'unsupported'}
+                onOpenTask={(taskId) => openWorkTarget(workTargetKey('task', taskId))}
+                onSaveInstructions={saveActiveWorkInstructions}
+                onAddContext={addActiveWorkContext}
+                onRemoveContext={removeActiveWorkContext}
+              />
+            ) : (
+              <div className="flex h-full items-center justify-center px-6 text-center">
+                <p className="text-[13px] text-muted-foreground">
+                  Choose an agent below and send a task to begin.
+                </p>
+              </div>
+            )
           ) : activeWorkspaceTab.kind === 'chat' ? (
-            <div className="mx-auto h-full w-full max-w-[900px] px-8 pt-3">
+            <div className="h-full w-full min-w-0">
               {activeWorkspaceTab.sessionId ? (
                 <HarnessThreadView
                   key={activeWorkspaceTab.sessionId}
                   conversationId={activeWorkspaceTab.sessionId}
                   initialSnapshot={restoredConversationSnapshots[activeWorkspaceTab.sessionId]}
                   resumeState={conversationResumeStates[activeWorkspaceTab.sessionId]}
+                  bottomInset={composerClearance.height + composerClearance.gap}
+                  onReconnect={async () => {
+                    const conversationId = activeWorkspaceTab.sessionId!;
+                    setConversationResumeStates((current) => ({ ...current, [conversationId]: 'resuming' }));
+                    try {
+                      const ready = await resumeHarnessSession(conversationId);
+                      harnessReadyByConversation.current[conversationId] = ready;
+                      setConversationResumeStates((current) => {
+                        const next = { ...current };
+                        delete next[conversationId];
+                        return next;
+                      });
+                    } catch (error) {
+                      setConversationResumeStates((current) => ({ ...current, [conversationId]: 'failed' }));
+                      throw error;
+                    }
+                  }}
                   onStartNewChat={() => {
                     if (!activeWorkspaceTab.harnessId) return;
                     startNewHarnessChat(activeWorkspaceTab.harnessId, activeWorkspaceTab.selectedModelId);
                   }}
+                  onOpenOutput={(output) => setWorkspaceTabs((current) => openOutputTab(current, {
+                    ...output,
+                    conversationId: activeWorkspaceTab.sessionId!,
+                  }))}
                   onStateChange={(state) => setHarnessConversationStates((current) => {
                     const conversationId = activeWorkspaceTab.sessionId!;
                     return current[conversationId] === state ? current : { ...current, [conversationId]: state };
@@ -1260,6 +1661,11 @@ function ExecConsoleApp(): React.JSX.Element {
                 }));
                 setChangesVersion((version) => version + 1);
               }}
+            />
+          ) : activeWorkspaceTab.kind === 'output' ? (
+            <OutputView
+              tab={activeWorkspaceTab}
+              bottomInset={composerClearance.height + composerClearance.gap}
             />
           ) : activeWorkspaceTab.kind === 'terminal' ? (
             <TerminalView
@@ -1304,14 +1710,8 @@ function ExecConsoleApp(): React.JSX.Element {
             />
           )}
         </section>
-        <section className="min-h-0 flex-1 overflow-hidden" hidden={isHome || isLive || !!cadenceRoute}>
-          {isSettingsRoute ? (
-            <SettingsPage
-              activeTab={settingsTabForRoute(route)}
-              onTabChange={(tab) => setRoute(routeForSettingsTab(tab))}
-              perms={perms}
-            />
-          ) : route === 'memory' ? (
+        <section className="min-h-0 flex-1 overflow-hidden" hidden={isHome || isLive || isSettingsRoute || !!cadenceRoute}>
+          {route === 'memory' ? (
             <div className="h-full overflow-y-auto px-8 py-6"><MemoryPage /></div>
           ) : (
             <div className="h-full overflow-y-auto px-8 py-6">
@@ -1323,6 +1723,21 @@ function ExecConsoleApp(): React.JSX.Element {
             </div>
           )}
         </section>
+
+        {/* Settings is a page, not a pane. It covers the window so no workspace
+            chrome frames it, while the workspace stays mounted underneath and
+            returns untouched on close. It yields to the recovery surface, which
+            must never be obscured by a settings page. */}
+        {isSettingsRoute && !coreUnavailable && (
+          <div className="fixed inset-0 z-[70] pt-9" role="region" aria-label="Settings">
+            <SettingsPage
+              activeTab={settingsTabForRoute(route)}
+              onTabChange={(tab) => setRoute(routeForSettingsTab(tab))}
+              perms={perms}
+              onClose={closeSettings}
+            />
+          </div>
+        )}
 
         {coreUnavailable && (
           <div className="absolute inset-0 z-40 flex items-center justify-center bg-background/90 px-6" role="alert">
@@ -1354,9 +1769,9 @@ function ExecConsoleApp(): React.JSX.Element {
           </div>
         </div>
 
-        {/* Workspace-owned voice anchor: follows the center column as either
-            side panel opens, closes, or resizes while the Exec Console has focus. */}
-        {isLive && mode === 'code' && (
+        {/* Workspace-owned voice anchor: follows the center column as either side
+            panel opens, closes, or resizes. Visibility is not tied to window focus. */}
+        {isLive && (
           <div
             ref={composerDockRef}
             className={
@@ -1366,13 +1781,13 @@ function ExecConsoleApp(): React.JSX.Element {
           >
             <div
               className={
-                'pointer-events-auto flex w-full min-w-0 flex-col items-center transition-[transform,opacity] duration-(--duration-dock) ease-emphasized ' +
-                'max-w-[900px] ' +
-                (docked ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-[160%] opacity-0')
+                'pointer-events-auto flex w-full min-w-0 flex-col items-center ' +
+                'max-w-[900px]'
               }
-              aria-hidden={!docked}
             >
-              {voiceMode ? (
+              {mode === 'work' ? (
+                renderWorkComposer(activeWorkScopeId, 'docked', !!activeWorkTask)
+              ) : voiceMode ? (
                 <VoiceCluster
                   state={sessState}
                   sessionId={liveSessionId}
@@ -1399,6 +1814,11 @@ function ExecConsoleApp(): React.JSX.Element {
                   activeModelId={activeWorkspaceTab.kind === 'chat' ? activeWorkspaceTab.selectedModelId : null}
                   activeConversationId={activeWorkspaceTab.kind === 'chat' ? activeWorkspaceTab.sessionId : null}
                   isWorking={activeWorkspaceTab.kind === 'chat' && (harnessConversationStates[activeWorkspaceTab.sessionId ?? ''] === 'working' || harnessConversationStates[activeWorkspaceTab.sessionId ?? ''] === 'creating')}
+                  isUnavailable={storageHealth === 'stalled' || (activeWorkspaceTab.kind === 'chat' && harnessConversationStates[activeWorkspaceTab.sessionId ?? ''] === 'quarantined')}
+                  onLoadModels={async (harnessId) => {
+                    if (!activeThread) throw new Error('Choose an active worktree before loading models.');
+                    return (await getHarnessModels(activeThread.id, harnessId)).models;
+                  }}
                   onEnsureSession={ensureHarnessSession}
                   onSubmitText={submitHarnessText}
                   onInvokeCommand={async (conversationId, commandId, commandSlash, argumentText) => {
@@ -1407,7 +1827,7 @@ function ExecConsoleApp(): React.JSX.Element {
                   onInterrupt={async (conversationId) => {
                     await interruptHarnessSession(conversationId);
                   }}
-                  onEnterVoice={() => setVoiceMode(true)}
+                  onEnterVoice={voiceInputEnabled ? () => setVoiceMode(true) : undefined}
                   onOpenAgentSettings={() => navigate('settings:agents')}
                 />
               )}
@@ -1435,9 +1855,12 @@ function ExecConsoleApp(): React.JSX.Element {
           }
           onOpenFile={openWorkspaceFile}
           onOpenChange={(change) => openWorkspaceDiff(change, 'head')}
-          onOpenReview={(change) => openWorkspaceDiff(change, 'base')}
           onOpenUnsavedChange={openUnsavedWorkspaceChange}
           onResizeWidth={setRightWidth}
+          activeConversationId={activeWorkspaceTab.kind === 'chat' ? activeWorkspaceTab.sessionId : null}
+          conversationsVersion={conversationsVersion}
+          onOpenConversation={openSavedConversation}
+          onNewConversation={createChat}
         />
       )}
     </>
@@ -1472,10 +1895,18 @@ function HubRoot(): React.JSX.Element {
         <ClerkSessionBridge continuous />
       {/* Keep the signed-in boundary boxless. #root owns the Console grid, so
           a DOM wrapper would place the entire shell in the sidebar column. */}
+        {/* Every authenticated person needs one active Workspace before the
+            Console is usable. The gate holds the window on a calm surface until
+            the cloud snapshot resolves, so local projects never flash before
+            the team boundary is known. */}
         <Show when="signed-in">
-          <CadenceProvider fixtureRepositoryIds={import.meta.env.DEV ? ['p-exec', 'p-tune'] : null}>
-            <ExecConsoleApp />
-          </CadenceProvider>
+          <OrganizationProvider>
+            <OrganizationGate>
+              <CadenceProvider fixtureRepositoryIds={import.meta.env.DEV ? ['p-exec', 'p-tune'] : null}>
+                <ExecConsoleApp />
+              </CadenceProvider>
+            </OrganizationGate>
+          </OrganizationProvider>
         </Show>
         <Show when="signed-out">
           <main className="grid h-full place-items-center text-sm text-muted-foreground">Sign in to continue.</main>

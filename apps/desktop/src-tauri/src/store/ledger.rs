@@ -31,17 +31,25 @@
 
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::Serialize;
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use super::{db_error, Store};
 use crate::harness_host::protocol::{
-    HarnessEvent, HarnessEventEnvelope, SessionPhase, TurnEventStatus,
+    HarnessContentBlockStorageV1, HarnessEvent, HarnessEventEnvelope, HarnessSafeTarget,
+    ItemUpsertEvent, SessionPhase, TurnEventStatus,
 };
 
+pub(super) mod content_blocks;
 #[cfg(test)]
 mod schema_contract_tests;
 #[cfg(test)]
 mod writer_tests;
+
+pub(crate) use content_blocks::LedgerContentBlock;
+#[cfg(test)]
+use content_blocks::{BlockUpsertResult, LedgerContentBlockStorage};
+use content_blocks::{ContentBlockMutation, ContentBlockStorage, SafeTarget};
 
 /// Largest user-visible text one item may hold. Beyond this the caller stores an
 /// artifact and appends an `artifact_ref` item instead.
@@ -49,6 +57,10 @@ pub(crate) const MAX_TEXT_BYTES: usize = 64 * 1024;
 /// Largest structured metadata payload one item may hold. `payload_json` is for
 /// bounded, redacted metadata; raw tool output belongs in an artifact.
 pub(crate) const MAX_PAYLOAD_BYTES: usize = 16 * 1024;
+/// Canonical identities are transport metadata, not content bodies.
+pub(crate) const MAX_CANONICAL_KEY_BYTES: usize = 1024;
+/// Open semantic labels stay compact enough for indexes and diagnostics.
+pub(crate) const MAX_SEMANTIC_LABEL_BYTES: usize = 256;
 
 /// Who produced a record. Mirrors the `source` CHECK constraint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -88,6 +100,24 @@ pub(crate) enum ItemKind {
 }
 
 impl ItemKind {
+    fn from_str(value: &str) -> Option<Self> {
+        Some(match value {
+            "user_message" => Self::UserMessage,
+            "assistant_message" => Self::AssistantMessage,
+            "activity" => Self::Activity,
+            "approval_request" => Self::ApprovalRequest,
+            "approval_response" => Self::ApprovalResponse,
+            "question" => Self::Question,
+            "command" => Self::Command,
+            "usage" => Self::Usage,
+            "state" => Self::State,
+            "error" => Self::Error,
+            "summary" => Self::Summary,
+            "artifact_ref" => Self::ArtifactRef,
+            _ => return None,
+        })
+    }
+
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::UserMessage => "user_message",
@@ -188,6 +218,57 @@ impl TurnTerminalState {
     }
 }
 
+/// Rust-derived truth about terminal assistant output.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum OutputDisposition {
+    Present,
+    Recovered,
+    Partial,
+    Missing,
+    UnverifiedEmpty,
+    IntentionallyEmpty,
+}
+
+impl OutputDisposition {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Present => "present",
+            Self::Recovered => "recovered",
+            Self::Partial => "partial",
+            Self::Missing => "missing",
+            Self::UnverifiedEmpty => "unverified_empty",
+            Self::IntentionallyEmpty => "intentionally_empty",
+        }
+    }
+
+    fn from_str(value: &str) -> Option<Self> {
+        match value {
+            "present" => Some(Self::Present),
+            "recovered" => Some(Self::Recovered),
+            "partial" => Some(Self::Partial),
+            "missing" => Some(Self::Missing),
+            "unverified_empty" => Some(Self::UnverifiedEmpty),
+            "intentionally_empty" => Some(Self::IntentionallyEmpty),
+            _ => None,
+        }
+    }
+}
+
+/// One native terminal fact. The source key makes restart reconciliation idempotent.
+#[derive(Debug, Clone)]
+pub(crate) struct TurnSettlement<'a> {
+    pub turn_id: &'a str,
+    pub terminal_source_key: &'a str,
+    pub terminal_state: TurnTerminalState,
+    pub now: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct NativeReconciliationPlan {
+    pub mode: String,
+}
+
 /// Why a ledger write was refused.
 ///
 /// Typed rather than a string because callers act differently on each case: the
@@ -205,6 +286,8 @@ pub(crate) enum LedgerError {
         field: &'static str,
         bytes: usize,
     },
+    /// The event is attributable to one binding and cannot be projected.
+    InvalidEvent(String),
     Database(String),
 }
 
@@ -216,6 +299,7 @@ impl std::fmt::Display for LedgerError {
             Self::TooLarge { field, bytes } => {
                 write!(formatter, "{field} is {bytes} bytes, over the ledger limit")
             }
+            Self::InvalidEvent(message) => write!(formatter, "{message}"),
             Self::Database(message) => write!(formatter, "{message}"),
         }
     }
@@ -223,6 +307,13 @@ impl std::fmt::Display for LedgerError {
 
 impl From<rusqlite::Error> for LedgerError {
     fn from(error: rusqlite::Error) -> Self {
+        if matches!(
+            error,
+            rusqlite::Error::SqliteFailure(failure, _)
+                if failure.code == rusqlite::ErrorCode::ConstraintViolation
+        ) {
+            return Self::InvalidEvent("harness event violates the ledger contract".into());
+        }
         Self::Database(db_error(error))
     }
 }
@@ -238,6 +329,22 @@ pub(crate) struct NewConversationBinding<'a> {
     pub harness_id: &'a str,
     pub selected_model_id: Option<&'a str>,
     pub adapter_version: Option<&'a str>,
+    pub transcript_protocol: &'a str,
+    pub now: i64,
+}
+
+/// One successful native binding handoff. Named fields keep capability and
+/// generation values from being accidentally transposed at call sites.
+#[derive(Debug, Clone)]
+pub(crate) struct BindNativeSession<'a> {
+    pub user_id: &'a str,
+    pub conversation_id: &'a str,
+    pub native_session_id: Option<&'a str>,
+    pub selected_model_id: Option<&'a str>,
+    pub adapter_version: Option<&'a str>,
+    pub binding_generation: i64,
+    pub terminal_assistant_contract: &'a str,
+    pub native_reconciliation: &'a str,
     pub now: i64,
 }
 
@@ -261,6 +368,43 @@ pub(crate) struct AppendItem<'a> {
     pub now: i64,
 }
 
+/// One complete current-state snapshot for a V2 logical transcript item.
+///
+/// This is deliberately not a patch. A higher revision replaces every mutable
+/// field so a missed intermediate update cannot leave mixed-version state.
+#[derive(Debug, Clone)]
+pub(crate) struct ItemMutation<'a> {
+    pub id: &'a str,
+    pub conversation_id: &'a str,
+    pub user_id: &'a str,
+    pub canonical_key: &'a str,
+    pub turn_id: Option<&'a str>,
+    pub parent_item_id: Option<&'a str>,
+    pub source: ItemSource,
+    pub kind: ItemKind,
+    pub semantic_type: &'a str,
+    pub revision: i64,
+    pub normalized_status: Option<&'a str>,
+    pub native_status: Option<&'a str>,
+    pub content_origin: ContentOrigin,
+    pub rights_basis: &'a str,
+    pub text_content: Option<&'a str>,
+    pub payload_json: Option<&'a str>,
+    pub recovered: bool,
+    pub post_settlement: bool,
+    pub now: i64,
+}
+
+/// Result of applying one complete current-state snapshot.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum UpsertResult {
+    Inserted { item_id: String, sequence: i64 },
+    Updated { item_id: String, sequence: i64 },
+    Duplicate { item_id: String, sequence: i64 },
+    Stale { item_id: String, sequence: i64 },
+    ConflictKeptCurrent { item_id: String, sequence: i64 },
+}
+
 /// What an append did. `Deduplicated` is a success: the event was already
 /// durable, so a replay after a restart is a no-op rather than a second item.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -270,6 +414,12 @@ pub(crate) enum AppendOutcome {
 }
 
 impl AppendOutcome {
+    pub(crate) fn item_id(&self) -> &str {
+        match self {
+            Self::Appended { item_id, .. } | Self::Deduplicated { item_id, .. } => item_id,
+        }
+    }
+
     pub(crate) fn sequence(&self) -> i64 {
         match self {
             Self::Appended { sequence, .. } | Self::Deduplicated { sequence, .. } => *sequence,
@@ -295,6 +445,27 @@ pub(crate) struct LedgerItem {
     pub payload_json: Option<String>,
     pub content_sha256: Option<String>,
     pub created_at: i64,
+    pub recovered: bool,
+    pub post_settlement: bool,
+    pub content_blocks: Vec<LedgerContentBlock>,
+    pub content_blocks_truncated: bool,
+}
+
+/// One materialized turn projection. Reads never derive output completeness.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct LedgerTurn {
+    pub id: String,
+    pub user_item_id: String,
+    pub ordinal: i64,
+    pub lifecycle_state: Option<String>,
+    pub terminal_state: Option<String>,
+    pub terminal_assistant_contract: Option<String>,
+    pub output_disposition: Option<String>,
+    pub integrity_state: Option<String>,
+    pub integrity_code: Option<String>,
+    pub settled_at: Option<i64>,
+    pub completed_at: Option<i64>,
 }
 
 /// A conversation's durable binding, as the workspace needs it to restore.
@@ -308,6 +479,7 @@ pub(crate) struct ConversationBinding {
     pub native_session_id: Option<String>,
     pub selected_model_id: Option<String>,
     pub adapter_version: Option<String>,
+    pub transcript_protocol: String,
     pub state: String,
     pub last_sequence: i64,
     pub created_at: i64,
@@ -320,6 +492,7 @@ pub(crate) struct ConversationBinding {
 pub(crate) struct ThreadConversationRestore {
     pub binding: ConversationBinding,
     pub items: Vec<LedgerItem>,
+    pub turns: Vec<LedgerTurn>,
 }
 
 /// The minimal binding the native event path needs to resolve an event without
@@ -342,6 +515,13 @@ pub(crate) struct NewTurn<'a> {
     pub model_id: Option<&'a str>,
     pub adapter_version: Option<&'a str>,
     pub now: i64,
+}
+
+/// One atomic human boundary: the exact user item and the turn it starts.
+#[derive(Debug, Clone)]
+pub(crate) struct BeginUserTurn<'a> {
+    pub item: AppendItem<'a>,
+    pub turn: NewTurn<'a>,
 }
 
 /// One completed turn's execution evidence.
@@ -397,8 +577,9 @@ impl Store {
         transaction.execute(
             "INSERT INTO conversations( \
                id, thread_id, user_id, title, created_at, updated_at, \
-               harness_id, selected_model_id, adapter_version, state, title_source \
-             ) VALUES(?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, 'creating', ?9)",
+               harness_id, selected_model_id, adapter_version, transcript_protocol, \
+               state, title_source \
+             ) VALUES(?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, ?9, 'creating', ?10)",
             params![
                 binding.id,
                 binding.thread_id,
@@ -408,6 +589,7 @@ impl Store {
                 binding.harness_id,
                 binding.selected_model_id,
                 binding.adapter_version,
+                binding.transcript_protocol,
                 binding.title_source,
             ],
         )?;
@@ -419,14 +601,14 @@ impl Store {
     ///
     /// The harness identity is never touched here: a conversation is bound to one
     /// harness for life.
+    ///
+    /// A successful bind is also what lifts an earlier quarantine. `binding_state`
+    /// is set by [`Self::quarantine_host_conversation`] and this is the only place
+    /// that clears it, so the column always describes the live binding rather than
+    /// the worst thing that ever happened to the conversation.
     pub(crate) fn bind_native_session(
         &self,
-        user_id: &str,
-        conversation_id: &str,
-        native_session_id: Option<&str>,
-        selected_model_id: Option<&str>,
-        adapter_version: Option<&str>,
-        now: i64,
+        binding: BindNativeSession<'_>,
     ) -> Result<(), LedgerError> {
         let guard = self
             .connection
@@ -437,17 +619,24 @@ impl Store {
                native_session_id = ?1, \
                selected_model_id = COALESCE(?2, selected_model_id), \
                adapter_version = COALESCE(?3, adapter_version), \
+               binding_generation = ?4, \
+               terminal_assistant_contract = ?5, \
+               native_reconciliation = ?6, \
                state = 'ready', \
-               updated_at = ?4, \
+               binding_state = 'active', \
+               updated_at = ?7, \
                entity_version = entity_version + 1 \
-             WHERE id = ?5 AND user_id = ?6 AND deleted_at IS NULL",
+             WHERE id = ?8 AND user_id = ?9 AND deleted_at IS NULL",
             params![
-                native_session_id,
-                selected_model_id,
-                adapter_version,
-                now,
-                conversation_id,
-                user_id
+                binding.native_session_id,
+                binding.selected_model_id,
+                binding.adapter_version,
+                binding.binding_generation,
+                binding.terminal_assistant_contract,
+                binding.native_reconciliation,
+                binding.now,
+                binding.conversation_id,
+                binding.user_id
             ],
         )?;
         if changed == 0 {
@@ -479,6 +668,62 @@ impl Store {
         Ok(())
     }
 
+    /// Mark a Host-addressed conversation failed without trusting the child to
+    /// supply an owner identity.
+    pub(crate) fn mark_host_conversation_failed(
+        &self,
+        conversation_id: &str,
+        now: i64,
+    ) -> Result<(), LedgerError> {
+        let guard = self
+            .connection
+            .lock()
+            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let changed = guard.execute(
+            "UPDATE conversations SET state = 'failed', updated_at = ?1, \
+               entity_version = entity_version + 1 \
+             WHERE id = ?2 AND deleted_at IS NULL",
+            params![now, conversation_id],
+        )?;
+        if changed == 0 {
+            return Err(LedgerError::UnknownConversation);
+        }
+        Ok(())
+    }
+
+    /// Quarantine one binding and make its active turn visibly incomplete in
+    /// the same transaction. Committed transcript rows remain readable.
+    pub(crate) fn quarantine_host_conversation(
+        &self,
+        conversation_id: &str,
+        exec_turn_id: Option<&str>,
+        now: i64,
+    ) -> Result<(), LedgerError> {
+        let mut guard = self
+            .connection
+            .lock()
+            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let transaction = guard.transaction()?;
+        let changed = transaction.execute(
+            "UPDATE conversations SET state='failed', binding_state='quarantined', updated_at=?1, \
+               entity_version=entity_version+1 WHERE id=?2 AND deleted_at IS NULL",
+            params![now, conversation_id],
+        )?;
+        if changed == 0 {
+            return Err(LedgerError::UnknownConversation);
+        }
+        if let Some(turn_id) = exec_turn_id {
+            transaction.execute(
+                "UPDATE conversation_turns SET integrity_state='incomplete', \
+                   integrity_code='host_session_quarantined', entity_version=entity_version+1 \
+                 WHERE id=?1 AND conversation_id=?2",
+                params![turn_id, conversation_id],
+            )?;
+        }
+        transaction.commit()?;
+        Ok(())
+    }
+
     /// Append one canonical item.
     ///
     /// This is the single atomic unit of durable history. In one
@@ -498,6 +743,38 @@ impl Store {
         Ok(outcome)
     }
 
+    /// Insert or replace one V2 logical item's current state.
+    ///
+    /// Canonical identity lookup, revision arbitration, sequence allocation,
+    /// search maintenance, and turn-integrity marking share one transaction.
+    /// No receipt row or historical revision is created.
+    pub(crate) fn upsert_current_item(
+        &self,
+        mutation: ItemMutation<'_>,
+    ) -> Result<UpsertResult, LedgerError> {
+        let mut mutation = mutation;
+        validate_item_mutation(&mutation)?;
+        let mut guard = self
+            .connection
+            .lock()
+            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let transaction = guard.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        mutation.post_settlement = mutation
+            .turn_id
+            .map(|turn_id| turn_is_terminal(&transaction, turn_id))
+            .transpose()?
+            .unwrap_or(false);
+        let payload_sha256 = canonical_item_payload_hash(&mutation)?;
+        let result = upsert_current_item_in_transaction(&transaction, &mutation, &payload_sha256)?;
+        if mutation.kind == ItemKind::AssistantMessage {
+            if let Some(turn_id) = mutation.turn_id {
+                recompute_output_disposition(&transaction, turn_id)?;
+            }
+        }
+        transaction.commit()?;
+        Ok(result)
+    }
+
     /// Persist one validated event from the Harness Host.
     ///
     /// The host can only address a conversation by its locally generated session
@@ -513,6 +790,9 @@ impl Store {
     ) -> Result<(), LedgerError> {
         if matches!(envelope.event, HarnessEvent::MessageDeltaEvent(_)) {
             return Ok(());
+        }
+        if let HarnessEvent::ItemUpsertEvent(event) = &envelope.event {
+            return self.append_item_upsert_event(conversation_id, envelope, event, now);
         }
         let mut guard = self
             .connection
@@ -540,38 +820,64 @@ impl Store {
             .optional()?
             .ok_or(LedgerError::UnknownConversation)?;
         let payload_json = serde_json::to_string(&envelope.event).map_err(|error| {
-            LedgerError::Database(format!("could not encode harness event: {error}"))
+            LedgerError::InvalidEvent(format!("could not encode harness event: {error}"))
         })?;
+        let was_terminal_before = envelope
+            .exec_turn_id
+            .as_deref()
+            .map(|turn_id| turn_is_terminal(&transaction, turn_id))
+            .transpose()?
+            .unwrap_or(false);
         let (kind, text_content, content_origin, turn_id) = match &envelope.event {
             HarnessEvent::MessageCompletedEvent(event) => (
                 ItemKind::AssistantMessage,
                 Some(event.text.as_str()),
                 ContentOrigin::HarnessGenerated,
-                latest_open_turn_id_in_transaction(&transaction, conversation_id)?,
+                exact_turn_id_in_transaction(
+                    &transaction,
+                    conversation_id,
+                    envelope.exec_turn_id.as_deref(),
+                )?,
             ),
             HarnessEvent::ActivityEvent(_) => (
                 ItemKind::Activity,
                 None,
                 ContentOrigin::HarnessGenerated,
-                latest_open_turn_id_in_transaction(&transaction, conversation_id)?,
+                exact_turn_id_in_transaction(
+                    &transaction,
+                    conversation_id,
+                    envelope.exec_turn_id.as_deref(),
+                )?,
             ),
             HarnessEvent::ApprovalRequestEvent(_) => (
                 ItemKind::ApprovalRequest,
                 None,
                 ContentOrigin::HarnessGenerated,
-                latest_open_turn_id_in_transaction(&transaction, conversation_id)?,
+                exact_turn_id_in_transaction(
+                    &transaction,
+                    conversation_id,
+                    envelope.exec_turn_id.as_deref(),
+                )?,
             ),
             HarnessEvent::QuestionEvent(_) => (
                 ItemKind::Question,
                 None,
                 ContentOrigin::HarnessGenerated,
-                latest_open_turn_id_in_transaction(&transaction, conversation_id)?,
+                exact_turn_id_in_transaction(
+                    &transaction,
+                    conversation_id,
+                    envelope.exec_turn_id.as_deref(),
+                )?,
             ),
             HarnessEvent::UsageEvent(_) => (
                 ItemKind::Usage,
                 None,
                 ContentOrigin::HarnessGenerated,
-                latest_open_turn_id_in_transaction(&transaction, conversation_id)?,
+                exact_turn_id_in_transaction(
+                    &transaction,
+                    conversation_id,
+                    envelope.exec_turn_id.as_deref(),
+                )?,
             ),
             HarnessEvent::SessionErrorEvent(_) => {
                 set_conversation_state_in_transaction(
@@ -585,7 +891,11 @@ impl Store {
                     ItemKind::Error,
                     None,
                     ContentOrigin::SystemGenerated,
-                    latest_open_turn_id_in_transaction(&transaction, conversation_id)?,
+                    exact_turn_id_in_transaction(
+                        &transaction,
+                        conversation_id,
+                        envelope.exec_turn_id.as_deref(),
+                    )?,
                 )
             }
             HarnessEvent::PhaseChangedEvent(event) => {
@@ -596,33 +906,51 @@ impl Store {
                     conversation_state_for_phase(event.phase),
                     now,
                 )?;
-                (ItemKind::State, None, ContentOrigin::SystemGenerated, None)
-            }
-            HarnessEvent::TurnEvent(event) => {
-                let turn_id = match event.status {
-                    TurnEventStatus::Started => bind_native_turn_to_open_turn_in_transaction(
+                (
+                    ItemKind::State,
+                    None,
+                    ContentOrigin::SystemGenerated,
+                    optional_exact_turn_id_in_transaction(
                         &transaction,
                         conversation_id,
+                        envelope.exec_turn_id.as_deref(),
+                    )?,
+                )
+            }
+            HarnessEvent::TurnEvent(event) => {
+                let exec_turn_id = exact_turn_id_in_transaction(
+                    &transaction,
+                    conversation_id,
+                    envelope.exec_turn_id.as_deref(),
+                )?
+                .expect("exact turn correlation is required");
+                let turn_id = match event.status {
+                    TurnEventStatus::Started => bind_native_turn_to_exact_turn_in_transaction(
+                        &transaction,
+                        conversation_id,
+                        &exec_turn_id,
                         &event.native_turn_id,
                     )?,
                     TurnEventStatus::Completed
                     | TurnEventStatus::Interrupted
                     | TurnEventStatus::Failed
                     | TurnEventStatus::Cancelled => {
-                        let turn_id = turn_id_for_native_id_in_transaction(
+                        bind_native_turn_to_exact_turn_in_transaction(
                             &transaction,
                             conversation_id,
+                            &exec_turn_id,
                             &event.native_turn_id,
                         )?;
-                        if let Some(turn_id) = turn_id.as_deref() {
-                            complete_turn_in_transaction(
-                                &transaction,
-                                turn_id,
-                                terminal_state_for_event(event.status),
+                        settle_turn_in_transaction(
+                            &transaction,
+                            &TurnSettlement {
+                                turn_id: &exec_turn_id,
+                                terminal_source_key: &envelope.event_id,
+                                terminal_state: terminal_state_for_event(event.status),
                                 now,
-                            )?;
-                        }
-                        turn_id
+                            },
+                        )?;
+                        Some(exec_turn_id)
                     }
                 };
                 (
@@ -638,8 +966,9 @@ impl Store {
                 (ItemKind::State, None, ContentOrigin::SystemGenerated, None)
             }
             HarnessEvent::MessageDeltaEvent(_) => unreachable!("deltas return above"),
+            HarnessEvent::ItemUpsertEvent(_) => unreachable!("item upserts return above"),
         };
-        append_item_in_transaction(
+        let outcome = append_item_in_transaction(
             &transaction,
             &AppendItem {
                 id: &format!("event:{}", envelope.event_id),
@@ -657,6 +986,202 @@ impl Store {
                 now,
             },
         )?;
+        if was_terminal_before {
+            transaction.execute(
+                "UPDATE conversation_items SET post_settlement=1 WHERE id=?1",
+                [outcome.item_id()],
+            )?;
+        }
+        if kind == ItemKind::AssistantMessage {
+            if let Some(turn_id) = turn_id.as_deref() {
+                recompute_output_disposition(&transaction, turn_id)?;
+            }
+        }
+        transaction.commit()?;
+        Ok(())
+    }
+
+    fn append_item_upsert_event(
+        &self,
+        conversation_id: &str,
+        envelope: &HarnessEventEnvelope,
+        event: &ItemUpsertEvent,
+        now: i64,
+    ) -> Result<(), LedgerError> {
+        let mut guard = self
+            .connection
+            .lock()
+            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let transaction = guard.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let user_id: String = transaction
+            .query_row(
+                "SELECT user_id FROM conversations WHERE id=?1 AND deleted_at IS NULL",
+                [conversation_id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .ok_or(LedgerError::UnknownConversation)?;
+        let turn_id = exact_turn_id_in_transaction(
+            &transaction,
+            conversation_id,
+            envelope.exec_turn_id.as_deref(),
+        )?
+        .ok_or_else(|| LedgerError::InvalidEvent("item upsert requires an exact turn".into()))?;
+        let parent_item_id = event
+            .parent_canonical_key
+            .as_deref()
+            .map(|canonical_key| {
+                transaction
+                    .query_row(
+                        "SELECT conversation_item_id FROM conversation_item_identities \
+                         WHERE conversation_id=?1 AND canonical_key=?2",
+                        params![conversation_id, canonical_key],
+                        |row| row.get::<_, String>(0),
+                    )
+                    .optional()
+                    .map_err(LedgerError::from)
+                    .and_then(|value| {
+                        value.ok_or_else(|| {
+                            LedgerError::InvalidEvent("item parent has not been committed".into())
+                        })
+                    })
+            })
+            .transpose()?;
+        let text_content = if event.semantic_type == "assistant.message" {
+            let text = event
+                .blocks
+                .iter()
+                .filter_map(|block| match &block.storage {
+                    HarnessContentBlockStorageV1::InlineText { text } => Some(text.as_str()),
+                    _ => None,
+                })
+                .collect::<String>();
+            (!text.is_empty()).then_some(text)
+        } else {
+            None
+        };
+        let payload_json = serde_json::to_string(&serde_json::json!({
+            "kind": "item_upsert",
+            "itemId": event.native_item_id,
+            "label": event.title,
+            "status": event.normalized_status.to_string(),
+            "semanticType": event.semantic_type,
+        }))
+        .map_err(|error| LedgerError::InvalidEvent(error.to_string()))?;
+        let item_id = format!(
+            "canonical:{}",
+            content_hash(&format!("{conversation_id}:{}", event.canonical_key))
+        );
+        let normalized_status = event.normalized_status.to_string();
+        let mutation = ItemMutation {
+            id: &item_id,
+            conversation_id,
+            user_id: &user_id,
+            canonical_key: &event.canonical_key,
+            turn_id: Some(&turn_id),
+            parent_item_id: parent_item_id.as_deref(),
+            source: ItemSource::Harness,
+            kind: if event.semantic_type == "assistant.message" {
+                ItemKind::AssistantMessage
+            } else {
+                ItemKind::Activity
+            },
+            semantic_type: &event.semantic_type,
+            revision: event.revision,
+            normalized_status: Some(&normalized_status),
+            native_status: event.native_status.as_deref(),
+            content_origin: ContentOrigin::HarnessGenerated,
+            rights_basis: "harness_output",
+            text_content: text_content.as_deref(),
+            payload_json: Some(&payload_json),
+            recovered: event.recovered.unwrap_or(false),
+            post_settlement: turn_is_terminal(&transaction, &turn_id)?,
+            now,
+        };
+        validate_item_mutation(&mutation)?;
+        let payload_sha256 = canonical_item_upsert_payload_hash(event)?;
+        let item_result =
+            upsert_current_item_in_transaction(&transaction, &mutation, &payload_sha256)?;
+        if matches!(
+            item_result,
+            UpsertResult::Inserted { .. }
+                | UpsertResult::Updated { .. }
+                | UpsertResult::Duplicate { .. }
+        ) {
+            let mut retained = std::collections::HashSet::new();
+            for block in &event.blocks {
+                retained.insert(block.block_key.as_str());
+                let inline_json;
+                let target;
+                let storage = match &block.storage {
+                    HarnessContentBlockStorageV1::InlineText { text } => {
+                        ContentBlockStorage::InlineText(text)
+                    }
+                    HarnessContentBlockStorageV1::InlineJson { value } => {
+                        inline_json = serde_json::to_string(value)
+                            .map_err(|error| LedgerError::InvalidEvent(error.to_string()))?;
+                        ContentBlockStorage::InlineJson(&inline_json)
+                    }
+                    HarnessContentBlockStorageV1::Reference { target: value } => {
+                        target = safe_target_from_protocol(value)?;
+                        ContentBlockStorage::Reference(target)
+                    }
+                    HarnessContentBlockStorageV1::Artifact {
+                        artifact_stream_key,
+                    } => ContentBlockStorage::PendingArtifact(artifact_stream_key),
+                };
+                let metadata_json = block
+                    .metadata
+                    .as_ref()
+                    .map(|value| serde_json::to_string(&value.0))
+                    .transpose()
+                    .map_err(|error| LedgerError::InvalidEvent(error.to_string()))?;
+                let block_id =
+                    content_block_id(conversation_id, &event.canonical_key, &block.block_key);
+                content_blocks::upsert_content_block_in_transaction(
+                    &transaction,
+                    &ContentBlockMutation {
+                        id: &block_id,
+                        user_id: &user_id,
+                        conversation_item_id: &item_id,
+                        block_key: &block.block_key,
+                        ordinal: block.ordinal,
+                        content_model_version: block.content_model_version,
+                        semantic_type: &block.semantic_type,
+                        relation: block.relation.as_deref(),
+                        label: block.label.as_deref(),
+                        media_type: block.media_type.as_deref(),
+                        revision: block.revision,
+                        storage,
+                        metadata_json: metadata_json.as_deref(),
+                        complete: block.complete,
+                        now,
+                    },
+                )?;
+            }
+            if !matches!(item_result, UpsertResult::Duplicate { .. }) {
+                let mut statement = transaction.prepare(
+                    "SELECT id,block_key FROM conversation_item_content_blocks \
+                     WHERE conversation_item_id=?1",
+                )?;
+                let existing = statement
+                    .query_map([&item_id], |row| {
+                        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                    })?
+                    .collect::<Result<Vec<_>, _>>()?;
+                drop(statement);
+                for (block_id, block_key) in existing {
+                    if !retained.contains(block_key.as_str()) {
+                        transaction.execute(
+                            "DELETE FROM conversation_item_content_blocks WHERE id=?1",
+                            [block_id],
+                        )?;
+                    }
+                }
+                content_blocks::synchronize_artifact_links(&transaction, &item_id, now)?;
+            }
+            recompute_output_disposition(&transaction, &turn_id)?;
+        }
         transaction.commit()?;
         Ok(())
     }
@@ -672,48 +1197,32 @@ impl Store {
             .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
         let transaction = guard.transaction_with_behavior(TransactionBehavior::Immediate)?;
 
-        if let Some(native_turn_id) = turn.native_turn_id {
-            let existing: Option<i64> = transaction
-                .query_row(
-                    "SELECT ordinal FROM conversation_turns \
-                     WHERE conversation_id = ?1 AND native_turn_id = ?2",
-                    params![turn.conversation_id, native_turn_id],
-                    |row| row.get(0),
-                )
-                .optional()?;
-            if let Some(ordinal) = existing {
-                transaction.commit()?;
-                return Ok(ordinal);
-            }
-        }
+        let ordinal = begin_turn_in_transaction(&transaction, &turn)?;
+        transaction.commit()?;
+        Ok(ordinal)
+    }
 
-        let ordinal: i64 = transaction.query_row(
-            "SELECT COALESCE(MAX(ordinal), 0) + 1 FROM conversation_turns \
-             WHERE conversation_id = ?1",
-            params![turn.conversation_id],
-            |row| row.get(0),
-        )?;
-        transaction.execute(
-            "INSERT INTO conversation_turns( \
-               id, conversation_id, user_item_id, ordinal, native_turn_id, \
-               harness_id, model_id, adapter_version, started_at, created_at \
-             ) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
-            params![
-                turn.id,
-                turn.conversation_id,
-                turn.user_item_id,
-                ordinal,
-                turn.native_turn_id,
-                turn.harness_id,
-                turn.model_id,
-                turn.adapter_version,
-                turn.now,
-            ],
-        )?;
-        transaction.execute(
-            "UPDATE conversation_items SET turn_id = ?1 WHERE id = ?2",
-            params![turn.id, turn.user_item_id],
-        )?;
+    /// Persist a user item and its owning turn in one transaction before any
+    /// native harness receives the task.
+    pub(crate) fn begin_user_turn(&self, input: BeginUserTurn<'_>) -> Result<i64, LedgerError> {
+        if input.item.id != input.turn.user_item_id
+            || input.item.conversation_id != input.turn.conversation_id
+            || input.item.turn_id.is_some()
+        {
+            return Err(LedgerError::Database(
+                "user item and turn boundary do not match".into(),
+            ));
+        }
+        let mut guard = self
+            .connection
+            .lock()
+            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let transaction = guard.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        append_item_in_transaction(&transaction, &input.item)?;
+        let ordinal = begin_turn_in_transaction(&transaction, &input.turn)?;
+        if ordinal == 1 {
+            name_conversation_from_first_task(&transaction, &input)?;
+        }
         transaction.commit()?;
         Ok(ordinal)
     }
@@ -726,18 +1235,25 @@ impl Store {
         terminal_state: TurnTerminalState,
         now: i64,
     ) -> Result<(), LedgerError> {
-        let guard = self
+        let mut guard = self
             .connection
             .lock()
             .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
-        let changed = guard.execute(
-            "UPDATE conversation_turns SET terminal_state = ?1, completed_at = ?2, \
+        let transaction = guard.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let changed = transaction.execute(
+            "UPDATE conversation_turns SET lifecycle_state='finalizing',terminal_state=?1, \
+               terminal_source_key=?2,settled_at=?3,completed_at=?3, \
                entity_version = entity_version + 1 \
-             WHERE id = ?3 AND terminal_state IS NULL",
-            params![terminal_state.as_str(), now, turn_id],
+             WHERE id=?4 AND terminal_state IS NULL",
+            params![
+                terminal_state.as_str(),
+                format!("exec-local:{turn_id}"),
+                now,
+                turn_id
+            ],
         )?;
         if changed == 0 {
-            let exists: bool = guard.query_row(
+            let exists: bool = transaction.query_row(
                 "SELECT EXISTS(SELECT 1 FROM conversation_turns WHERE id = ?1)",
                 params![turn_id],
                 |row| row.get::<_, i64>(0).map(|found| found == 1),
@@ -746,6 +1262,148 @@ impl Store {
                 return Err(LedgerError::UnknownConversation);
             }
         }
+        recompute_output_disposition(&transaction, turn_id)?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// Commit one immutable native terminal result and its derived output truth.
+    pub(crate) fn settle_turn(&self, settlement: TurnSettlement<'_>) -> Result<(), LedgerError> {
+        if settlement.turn_id.is_empty() || settlement.terminal_source_key.is_empty() {
+            return Err(LedgerError::InvalidEvent(
+                "turn settlement identity must not be empty".into(),
+            ));
+        }
+        let mut guard = self
+            .connection
+            .lock()
+            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let transaction = guard.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        settle_turn_in_transaction(&transaction, &settlement)?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    pub(crate) fn turn_output_disposition(
+        &self,
+        turn_id: &str,
+    ) -> Result<Option<OutputDisposition>, LedgerError> {
+        let guard = self
+            .connection
+            .lock()
+            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let value: Option<String> = guard
+            .query_row(
+                "SELECT output_disposition FROM conversation_turns WHERE id=?1",
+                [turn_id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten();
+        value
+            .map(|value| {
+                OutputDisposition::from_str(&value).ok_or_else(|| {
+                    LedgerError::Database("stored output disposition is invalid".into())
+                })
+            })
+            .transpose()
+    }
+
+    /// Enter bounded native catch-up only for a V2 turn and a proven binding.
+    pub(crate) fn begin_native_reconciliation(
+        &self,
+        user_id: &str,
+        conversation_id: &str,
+        turn_id: &str,
+    ) -> Result<NativeReconciliationPlan, LedgerError> {
+        let mut guard = self
+            .connection
+            .lock()
+            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let transaction = guard.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let candidate: Option<(String, i64, Option<String>)> = transaction
+            .query_row(
+                "SELECT conversation.native_reconciliation,conversation.binding_generation, \
+                        turn.terminal_assistant_contract \
+                 FROM conversation_turns AS turn \
+                 JOIN conversations AS conversation ON conversation.id=turn.conversation_id \
+                 WHERE turn.id=?1 AND conversation.id=?2 AND conversation.user_id=?3 \
+                   AND conversation.deleted_at IS NULL",
+                params![turn_id, conversation_id, user_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()?;
+        let Some((mode, binding_generation, contract)) = candidate else {
+            return Err(LedgerError::UnknownConversation);
+        };
+        if contract.is_none() || binding_generation <= 0 {
+            return Err(LedgerError::InvalidEvent(
+                "native reconciliation cannot target a legacy turn".into(),
+            ));
+        }
+        if mode == "none" {
+            return Err(LedgerError::InvalidEvent(
+                "this binding has no authoritative native history".into(),
+            ));
+        }
+        transaction.execute(
+            "UPDATE conversation_turns SET lifecycle_state='catching_up', \
+               entity_version=entity_version+1 WHERE id=?1",
+            [turn_id],
+        )?;
+        transaction.commit()?;
+        Ok(NativeReconciliationPlan { mode })
+    }
+
+    pub(crate) fn turns_needing_native_reconciliation(
+        &self,
+        user_id: &str,
+        conversation_id: &str,
+    ) -> Result<Vec<String>, LedgerError> {
+        let guard = self
+            .connection
+            .lock()
+            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let mut statement = guard.prepare(
+            "SELECT turn.id FROM conversation_turns AS turn \
+             JOIN conversations AS conversation ON conversation.id=turn.conversation_id \
+             WHERE conversation.id=?1 AND conversation.user_id=?2 \
+               AND conversation.deleted_at IS NULL \
+               AND conversation.binding_generation>0 \
+               AND conversation.native_reconciliation<>'none' \
+               AND turn.terminal_assistant_contract IS NOT NULL \
+               AND (turn.terminal_state IS NULL OR turn.output_disposition IN ('missing','partial')) \
+             ORDER BY turn.ordinal LIMIT 32",
+        )?;
+        let rows = statement.query_map(params![conversation_id, user_id], |row| row.get(0))?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
+    pub(crate) fn finish_native_reconciliation(
+        &self,
+        turn_id: &str,
+        succeeded: bool,
+    ) -> Result<(), LedgerError> {
+        let mut guard = self
+            .connection
+            .lock()
+            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let transaction = guard.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let changed = transaction.execute(
+            "UPDATE conversation_turns SET lifecycle_state=?1, \
+               integrity_state=CASE WHEN ?2=1 THEN integrity_state ELSE 'incomplete' END, \
+               integrity_code=CASE WHEN ?2=1 THEN integrity_code ELSE 'native_reconciliation_failed' END, \
+               entity_version=entity_version+1 \
+             WHERE id=?3 AND lifecycle_state='catching_up'",
+            params![if succeeded { "finalizing" } else { "failed" }, succeeded as i64, turn_id],
+        )?;
+        if changed != 1 {
+            return Err(LedgerError::InvalidEvent(
+                "turn is not awaiting native reconciliation".into(),
+            ));
+        }
+        recompute_output_disposition(&transaction, turn_id)?;
+        transaction.commit()?;
         Ok(())
     }
 
@@ -804,6 +1462,66 @@ impl Store {
         )
     }
 
+    /// Read the page immediately before a canonical sequence boundary.
+    ///
+    /// SQL walks the sequence index backwards and this projection returns the
+    /// selected rows in chronological order. Revisions never consume a slot
+    /// because V2 stores one row per logical item.
+    pub(crate) fn conversation_timeline_before(
+        &self,
+        user_id: &str,
+        conversation_id: &str,
+        before_sequence: Option<i64>,
+        limit: i64,
+    ) -> Result<Vec<LedgerItem>, LedgerError> {
+        let guard = self
+            .connection
+            .lock()
+            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        conversation_timeline_before_from_connection(
+            &guard,
+            user_id,
+            conversation_id,
+            before_sequence,
+            limit,
+        )
+    }
+
+    pub(crate) fn conversation_turns(
+        &self,
+        user_id: &str,
+        conversation_id: &str,
+    ) -> Result<Vec<LedgerTurn>, LedgerError> {
+        let guard = self
+            .connection
+            .lock()
+            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        conversation_turns_from_connection(&guard, user_id, conversation_id)
+    }
+
+    pub(crate) fn conversation_turns_for_window(
+        &self,
+        user_id: &str,
+        conversation_id: &str,
+        items: &[LedgerItem],
+    ) -> Result<Vec<LedgerTurn>, LedgerError> {
+        let Some(oldest) = items.first().map(|item| item.sequence) else {
+            return Ok(Vec::new());
+        };
+        let newest = items.last().map(|item| item.sequence).unwrap_or(oldest);
+        let guard = self
+            .connection
+            .lock()
+            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        conversation_turns_for_window_from_connection(
+            &guard,
+            user_id,
+            conversation_id,
+            oldest,
+            newest,
+        )
+    }
+
     pub(crate) fn conversation_binding(
         &self,
         user_id: &str,
@@ -813,18 +1531,7 @@ impl Store {
             .connection
             .lock()
             .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
-        let binding = guard
-            .query_row(
-                "SELECT id, thread_id, title, harness_id, native_session_id, \
-                        selected_model_id, adapter_version, state, last_sequence, \
-                        created_at, updated_at \
-                 FROM conversations \
-                 WHERE id = ?1 AND user_id = ?2 AND deleted_at IS NULL",
-                params![conversation_id, user_id],
-                binding_from_row,
-            )
-            .optional()?;
-        Ok(binding)
+        conversation_binding_from_connection(&guard, user_id, conversation_id)
     }
 
     fn conversation_binding_for_host(
@@ -964,32 +1671,98 @@ impl Store {
         };
         let items =
             conversation_timeline_tail_from_connection(&guard, user_id, &binding.id, limit)?;
-        Ok(Some(ThreadConversationRestore { binding, items }))
+        let turns = match (items.first(), items.last()) {
+            (Some(first), Some(last)) => conversation_turns_for_window_from_connection(
+                &guard,
+                user_id,
+                &binding.id,
+                first.sequence,
+                last.sequence,
+            )?,
+            _ => Vec::new(),
+        };
+        Ok(Some(ThreadConversationRestore {
+            binding,
+            items,
+            turns,
+        }))
     }
 
-    /// Every conversation in a thread, newest first. A thread may hold several
-    /// conversations for the same harness, so this is not keyed by harness.
-    pub(crate) fn thread_conversations(
+    /// Open one saved conversation: claim its worktree's durable restore
+    /// pointer and return the page needed to paint it.
+    ///
+    /// Selection and painting are one operation on purpose. A renderer that
+    /// opened a tab and separately asked for history could paint a conversation
+    /// the durable pointer never selected, so a restart would return the person
+    /// to a different conversation than the one they were reading.
+    ///
+    /// The pointer moves only if the snapshot was assembled. Selection is the
+    /// last statement in the transaction, so a failed or partial hydration
+    /// returns an error with durable selection untouched, and the person's
+    /// next restart still returns to the conversation they were last able to
+    /// read. The whole operation is one write transaction: the reads are local
+    /// and bounded by `limit`, and holding the single writer for them is the
+    /// price of never publishing a selection Exec could not paint.
+    ///
+    /// This deliberately does not touch `conversations.updated_at` or the
+    /// thread's `last_active`: reading history is not new activity, and
+    /// reordering the list or the thread rail on a mere open would move rows
+    /// out from under the person browsing them.
+    pub(crate) fn open_conversation(
         &self,
         user_id: &str,
-        thread_id: &str,
-    ) -> Result<Vec<ConversationBinding>, LedgerError> {
-        let guard = self
+        conversation_id: &str,
+        limit: i64,
+    ) -> Result<ThreadConversationRestore, LedgerError> {
+        let mut guard = self
             .connection
             .lock()
             .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
-        let mut statement = guard.prepare(
-            "SELECT id, thread_id, title, harness_id, native_session_id, \
-                    selected_model_id, adapter_version, state, last_sequence, \
-                    created_at, updated_at \
-             FROM conversations \
-             WHERE thread_id = ?1 AND user_id = ?2 AND deleted_at IS NULL \
-             ORDER BY updated_at DESC",
+        let transaction = guard.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // Ownership is resolved from durable state, never from the caller: the
+        // renderer supplies only a conversation id.
+        let thread_id: Option<String> = transaction
+            .query_row(
+                "SELECT conversation.thread_id \
+                 FROM conversations AS conversation \
+                 JOIN threads AS thread ON thread.id = conversation.thread_id \
+                 WHERE conversation.id = ?1 AND conversation.user_id = ?2 \
+                   AND conversation.deleted_at IS NULL AND thread.deleted_at IS NULL",
+                params![conversation_id, user_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(thread_id) = thread_id else {
+            return Err(LedgerError::UnknownConversation);
+        };
+
+        let binding = conversation_binding_from_connection(&transaction, user_id, conversation_id)?
+            .ok_or(LedgerError::UnknownConversation)?;
+        let items =
+            conversation_timeline_tail_from_connection(&transaction, user_id, &binding.id, limit)?;
+        let turns = match (items.first(), items.last()) {
+            (Some(first), Some(last)) => conversation_turns_for_window_from_connection(
+                &transaction,
+                user_id,
+                &binding.id,
+                first.sequence,
+                last.sequence,
+            )?,
+            _ => Vec::new(),
+        };
+
+        transaction.execute(
+            "UPDATE threads SET last_active_conversation_id = ?1 \
+             WHERE id = ?2 AND user_id = ?3",
+            params![conversation_id, thread_id, user_id],
         )?;
-        let bindings = statement
-            .query_map(params![thread_id, user_id], binding_from_row)?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(bindings)
+        transaction.commit()?;
+
+        Ok(ThreadConversationRestore {
+            binding,
+            items,
+            turns,
+        })
     }
 
     /// Local full-text search over user-visible message text.
@@ -1006,7 +1779,7 @@ impl Store {
         let mut statement = guard.prepare(
             "SELECT item.id, item.sequence, item.source, item.kind, item.turn_id, \
                     item.parent_item_id, item.text_content, item.payload_json, \
-                    item.content_sha256, item.created_at \
+                    item.content_sha256, item.created_at,item.recovered,item.post_settlement \
              FROM conversation_search_fts AS fts \
              JOIN conversation_items AS item ON item.rowid = fts.rowid \
              JOIN conversations AS conversation ON conversation.id = item.conversation_id \
@@ -1034,11 +1807,26 @@ impl Store {
                     payload_json: row.get(7)?,
                     content_sha256: row.get(8)?,
                     created_at: row.get(9)?,
+                    recovered: row.get::<_, i64>(10)? == 1,
+                    post_settlement: row.get::<_, i64>(11)? == 1,
+                    content_blocks: Vec::new(),
+                    content_blocks_truncated: false,
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(items)
     }
+}
+
+pub(super) fn content_block_id(
+    conversation_id: &str,
+    canonical_key: &str,
+    block_key: &str,
+) -> String {
+    format!(
+        "block:{}",
+        content_hash(&format!("{conversation_id}:{canonical_key}:{block_key}"))
+    )
 }
 
 fn set_conversation_state_in_transaction(
@@ -1121,28 +1909,311 @@ fn bind_native_turn_to_open_turn_in_transaction(
     Ok(candidate)
 }
 
-fn complete_turn_in_transaction(
+fn optional_exact_turn_id_in_transaction(
     transaction: &Transaction<'_>,
-    turn_id: &str,
-    state: TurnTerminalState,
-    now: i64,
-) -> Result<(), LedgerError> {
-    let changed = transaction.execute(
-        "UPDATE conversation_turns SET terminal_state = ?1, completed_at = ?2, \
-           entity_version = entity_version + 1 \
-         WHERE id = ?3 AND terminal_state IS NULL",
-        params![state.as_str(), now, turn_id],
+    conversation_id: &str,
+    exec_turn_id: Option<&str>,
+) -> Result<Option<String>, LedgerError> {
+    let Some(exec_turn_id) = exec_turn_id else {
+        return Ok(None);
+    };
+    exact_turn_id_in_transaction(transaction, conversation_id, Some(exec_turn_id))
+}
+
+fn exact_turn_id_in_transaction(
+    transaction: &Transaction<'_>,
+    conversation_id: &str,
+    exec_turn_id: Option<&str>,
+) -> Result<Option<String>, LedgerError> {
+    let exec_turn_id = exec_turn_id.ok_or_else(|| {
+        LedgerError::InvalidEvent("turn-owned harness event has no Exec turn id".into())
+    })?;
+    let exists: bool = transaction.query_row(
+        "SELECT EXISTS(SELECT 1 FROM conversation_turns \
+         WHERE id = ?1 AND conversation_id = ?2)",
+        params![exec_turn_id, conversation_id],
+        |row| row.get::<_, i64>(0).map(|value| value == 1),
     )?;
-    if changed == 0 {
-        let exists: bool = transaction.query_row(
-            "SELECT EXISTS(SELECT 1 FROM conversation_turns WHERE id = ?1)",
-            params![turn_id],
-            |row| row.get::<_, i64>(0).map(|found| found == 1),
-        )?;
-        if !exists {
-            return Err(LedgerError::UnknownConversation);
+    if !exists {
+        return Err(LedgerError::InvalidEvent(
+            "harness event references an unknown Exec turn".into(),
+        ));
+    }
+    Ok(Some(exec_turn_id.to_owned()))
+}
+
+fn bind_native_turn_to_exact_turn_in_transaction(
+    transaction: &Transaction<'_>,
+    conversation_id: &str,
+    exec_turn_id: &str,
+    native_turn_id: &str,
+) -> Result<Option<String>, LedgerError> {
+    let current: Option<Option<String>> = transaction
+        .query_row(
+            "SELECT native_turn_id FROM conversation_turns \
+             WHERE id = ?1 AND conversation_id = ?2",
+            params![exec_turn_id, conversation_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    match current {
+        None => Err(LedgerError::InvalidEvent(
+            "harness event references an unknown Exec turn".into(),
+        )),
+        Some(Some(existing)) if existing != native_turn_id => Err(LedgerError::InvalidEvent(
+            "Exec turn is already bound to another native turn".into(),
+        )),
+        Some(Some(_)) => Ok(Some(exec_turn_id.to_owned())),
+        Some(None) => {
+            transaction.execute(
+                "UPDATE conversation_turns SET native_turn_id = ?1, \
+                   entity_version = entity_version + 1 WHERE id = ?2",
+                params![native_turn_id, exec_turn_id],
+            )?;
+            Ok(Some(exec_turn_id.to_owned()))
         }
     }
+}
+
+fn settle_turn_in_transaction(
+    transaction: &Transaction<'_>,
+    settlement: &TurnSettlement<'_>,
+) -> Result<(), LedgerError> {
+    let current: Option<(Option<String>, Option<String>)> = transaction
+        .query_row(
+            "SELECT terminal_state,terminal_source_key FROM conversation_turns WHERE id=?1",
+            [settlement.turn_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let Some((terminal_state, terminal_source_key)) = current else {
+        return Err(LedgerError::UnknownConversation);
+    };
+    match (terminal_state.as_deref(), terminal_source_key.as_deref()) {
+        (Some(state), Some(source))
+            if state == settlement.terminal_state.as_str()
+                && source == settlement.terminal_source_key => {}
+        (Some(_), _) => {
+            return Err(LedgerError::InvalidEvent(
+                "terminal execution state is immutable".into(),
+            ));
+        }
+        (None, _) => {
+            transaction.execute(
+                "UPDATE conversation_turns SET lifecycle_state='finalizing',terminal_state=?1, \
+                   terminal_source_key=?2,settled_at=?3,completed_at=?3, \
+                   entity_version=entity_version+1 WHERE id=?4 AND terminal_state IS NULL",
+                params![
+                    settlement.terminal_state.as_str(),
+                    settlement.terminal_source_key,
+                    settlement.now,
+                    settlement.turn_id
+                ],
+            )?;
+        }
+    }
+    recompute_output_disposition(transaction, settlement.turn_id)?;
+    Ok(())
+}
+
+fn turn_is_terminal(transaction: &Transaction<'_>, turn_id: &str) -> Result<bool, LedgerError> {
+    transaction
+        .query_row(
+            "SELECT terminal_state IS NOT NULL FROM conversation_turns WHERE id=?1",
+            [turn_id],
+            |row| row.get::<_, i64>(0).map(|value| value == 1),
+        )
+        .optional()?
+        .ok_or_else(|| LedgerError::InvalidEvent("item references an unknown Exec turn".into()))
+}
+
+/// Recompute terminal assistant truth from current rows only.
+///
+/// This function must run inside every transaction that can alter an assistant
+/// item or one of its descendant blocks. It deliberately reads no wall clock
+/// and accepts no adapter-proposed disposition.
+pub(super) fn recompute_output_disposition(
+    transaction: &Transaction<'_>,
+    turn_id: &str,
+) -> Result<Option<OutputDisposition>, LedgerError> {
+    transaction.execute(
+        "UPDATE conversation_turns SET lifecycle_state=CASE \
+           WHEN EXISTS(SELECT 1 FROM artifact_ingests \
+                       WHERE turn_id=?1 AND status IN ('open','finalizing')) \
+             THEN 'finalizing' ELSE 'settled' END \
+         WHERE id=?1 AND terminal_state IS NOT NULL AND lifecycle_state<>'catching_up'",
+        [turn_id],
+    )?;
+    let contract: Option<String> = transaction
+        .query_row(
+            "SELECT terminal_assistant_contract FROM conversation_turns WHERE id=?1",
+            [turn_id],
+            |row| row.get(0),
+        )
+        .optional()?
+        .flatten();
+    let Some(contract) = contract else {
+        return Ok(None);
+    };
+
+    let mut statement = transaction.prepare(
+        "SELECT item.recovered, item.normalized_status, \
+                COALESCE(length(item.text_content),0), \
+                EXISTS( \
+                  SELECT 1 FROM conversation_item_content_blocks AS block \
+                  LEFT JOIN artifact_objects AS artifact ON artifact.id=block.artifact_id \
+                  WHERE block.conversation_item_id=item.id AND ( \
+                    block.complete=0 OR block.pending_artifact_stream_key IS NOT NULL OR \
+                    (block.storage_kind='artifact' AND (artifact.id IS NULL OR artifact.deleted_at IS NOT NULL)) \
+                  ) \
+                ), \
+                COALESCE(( \
+                  SELECT SUM(CASE WHEN block.storage_kind='reference' THEN 0 ELSE block.byte_count END) \
+                  FROM conversation_item_content_blocks AS block \
+                  WHERE block.conversation_item_id=item.id \
+                ),0) \
+         FROM conversation_items AS item \
+         WHERE item.turn_id=?1 AND item.kind='assistant_message' AND item.deleted_at IS NULL",
+    )?;
+    let rows = statement.query_map([turn_id], |row| {
+        Ok((
+            row.get::<_, i64>(0)? == 1,
+            row.get::<_, Option<String>>(1)?,
+            row.get::<_, i64>(2)?,
+            row.get::<_, i64>(3)? == 1,
+            row.get::<_, i64>(4)?,
+        ))
+    })?;
+
+    let mut incomplete = false;
+    let mut incomplete_usable = false;
+    let mut complete_recovered = false;
+    let mut complete_normal = false;
+    for row in rows {
+        let (recovered, status, text_bytes, incomplete_block, block_bytes) = row?;
+        let usable = text_bytes > 0 || block_bytes > 0;
+        let item_incomplete = status
+            .as_deref()
+            .is_some_and(|status| !matches!(status, "completed" | "succeeded"));
+        if item_incomplete || incomplete_block {
+            incomplete = true;
+            incomplete_usable |= usable;
+        } else if usable && recovered {
+            complete_recovered = true;
+        } else if usable {
+            complete_normal = true;
+        }
+    }
+
+    let disposition = if incomplete {
+        if incomplete_usable {
+            OutputDisposition::Partial
+        } else {
+            OutputDisposition::Missing
+        }
+    } else if complete_recovered {
+        OutputDisposition::Recovered
+    } else if complete_normal {
+        OutputDisposition::Present
+    } else {
+        match contract.as_str() {
+            "required" => OutputDisposition::Missing,
+            "optional" => OutputDisposition::UnverifiedEmpty,
+            "not_applicable" => OutputDisposition::IntentionallyEmpty,
+            _ => {
+                return Err(LedgerError::Database(
+                    "stored terminal assistant contract is invalid".into(),
+                ));
+            }
+        }
+    };
+    transaction.execute(
+        "UPDATE conversation_turns SET output_disposition=?1, \
+           entity_version=entity_version+1 WHERE id=?2 AND output_disposition IS NOT ?1",
+        params![disposition.as_str(), turn_id],
+    )?;
+    Ok(Some(disposition))
+}
+
+fn begin_turn_in_transaction(
+    transaction: &Transaction<'_>,
+    turn: &NewTurn<'_>,
+) -> Result<i64, LedgerError> {
+    if let Some(native_turn_id) = turn.native_turn_id {
+        let existing: Option<i64> = transaction
+            .query_row(
+                "SELECT ordinal FROM conversation_turns \
+                 WHERE conversation_id = ?1 AND native_turn_id = ?2",
+                params![turn.conversation_id, native_turn_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(ordinal) = existing {
+            return Ok(ordinal);
+        }
+    }
+
+    let ordinal: i64 = transaction.query_row(
+        "SELECT COALESCE(MAX(ordinal), 0) + 1 FROM conversation_turns \
+         WHERE conversation_id = ?1",
+        params![turn.conversation_id],
+        |row| row.get(0),
+    )?;
+    transaction.execute(
+        "INSERT INTO conversation_turns( \
+           id, conversation_id, user_item_id, ordinal, native_turn_id, \
+           harness_id, model_id, adapter_version, started_at, created_at, \
+           lifecycle_state, terminal_assistant_contract \
+         ) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, 'working', \
+           (SELECT terminal_assistant_contract FROM conversations WHERE id=?2))",
+        params![
+            turn.id,
+            turn.conversation_id,
+            turn.user_item_id,
+            ordinal,
+            turn.native_turn_id,
+            turn.harness_id,
+            turn.model_id,
+            turn.adapter_version,
+            turn.now,
+        ],
+    )?;
+    let updated = transaction.execute(
+        "UPDATE conversation_items SET turn_id = ?1 WHERE id = ?2 AND conversation_id = ?3",
+        params![turn.id, turn.user_item_id, turn.conversation_id],
+    )?;
+    if updated != 1 {
+        return Err(LedgerError::Database(
+            "turn user item is missing from its conversation".into(),
+        ));
+    }
+    Ok(ordinal)
+}
+
+/// Name a conversation after the first task a person committed to it.
+///
+/// This runs inside the same transaction as the user item and its turn, so the
+/// title a person sees is derived exactly once from durable history rather than
+/// from renderer state that a crash could lose. It only ever replaces a
+/// generated placeholder: a title the person or the coding agent chose is
+/// never overwritten.
+fn name_conversation_from_first_task(
+    transaction: &Transaction<'_>,
+    input: &BeginUserTurn<'_>,
+) -> Result<(), LedgerError> {
+    let Some(title) = input
+        .item
+        .text_content
+        .and_then(super::conversations::derive_conversation_title)
+    else {
+        return Ok(());
+    };
+    transaction.execute(
+        "UPDATE conversations SET title = ?1, entity_version = entity_version + 1 \
+         WHERE id = ?2 AND user_id = ?3 AND deleted_at IS NULL \
+           AND title_source = 'generated'",
+        params![title, input.item.conversation_id, input.item.user_id],
+    )?;
     Ok(())
 }
 
@@ -1163,6 +2234,518 @@ fn validate_append_item(item: &AppendItem<'_>) -> Result<(), LedgerError> {
             });
         }
     }
+    Ok(())
+}
+
+#[derive(Debug)]
+struct ExistingCurrentItem {
+    id: String,
+    sequence: i64,
+    revision: i64,
+    payload_sha256: String,
+    turn_id: Option<String>,
+    parent_item_id: Option<String>,
+    source: String,
+    kind: String,
+    rowid: i64,
+    text_content: Option<String>,
+}
+
+#[derive(Serialize)]
+struct CanonicalItemPayload<'a> {
+    source: &'a str,
+    kind: &'a str,
+    turn_id: Option<&'a str>,
+    parent_item_id: Option<&'a str>,
+    semantic_type: &'a str,
+    normalized_status: Option<&'a str>,
+    native_status: Option<&'a str>,
+    content_origin: &'a str,
+    rights_basis: &'a str,
+    text_content: Option<&'a str>,
+    payload: Option<Value>,
+    recovered: bool,
+    post_settlement: bool,
+}
+
+fn validate_item_mutation(mutation: &ItemMutation<'_>) -> Result<(), LedgerError> {
+    if mutation.id.is_empty()
+        || mutation.conversation_id.is_empty()
+        || mutation.canonical_key.is_empty()
+    {
+        return Err(LedgerError::InvalidEvent(
+            "current item identity fields must not be empty".into(),
+        ));
+    }
+    if mutation.revision < 0 {
+        return Err(LedgerError::InvalidEvent(
+            "current item revision must be non-negative".into(),
+        ));
+    }
+    validate_bounded_field(
+        "canonical_key",
+        mutation.canonical_key,
+        MAX_CANONICAL_KEY_BYTES,
+    )?;
+    validate_bounded_field(
+        "semantic_type",
+        mutation.semantic_type,
+        MAX_SEMANTIC_LABEL_BYTES,
+    )?;
+    validate_bounded_field(
+        "rights_basis",
+        mutation.rights_basis,
+        MAX_SEMANTIC_LABEL_BYTES,
+    )?;
+    if mutation.semantic_type.is_empty() {
+        return Err(LedgerError::InvalidEvent(
+            "semantic_type must not be empty".into(),
+        ));
+    }
+    for (field, value) in [
+        ("normalized_status", mutation.normalized_status),
+        ("native_status", mutation.native_status),
+    ] {
+        if let Some(value) = value {
+            validate_bounded_field(field, value, MAX_SEMANTIC_LABEL_BYTES)?;
+        }
+    }
+    if let Some(status) = mutation.normalized_status {
+        if status.is_empty()
+            || !status
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+        {
+            return Err(LedgerError::InvalidEvent(
+                "normalized_status must use lowercase ASCII words".into(),
+            ));
+        }
+    }
+    validate_bounded_optional("text_content", mutation.text_content, MAX_TEXT_BYTES)?;
+    validate_bounded_optional("payload_json", mutation.payload_json, MAX_PAYLOAD_BYTES)?;
+    if let Some(payload) = mutation.payload_json {
+        serde_json::from_str::<Value>(payload).map_err(|error| {
+            LedgerError::InvalidEvent(format!("payload_json is not valid JSON: {error}"))
+        })?;
+    }
+    Ok(())
+}
+
+fn validate_bounded_optional(
+    field: &'static str,
+    value: Option<&str>,
+    maximum: usize,
+) -> Result<(), LedgerError> {
+    if let Some(value) = value {
+        validate_bounded_field(field, value, maximum)?;
+    }
+    Ok(())
+}
+
+fn validate_bounded_field(
+    field: &'static str,
+    value: &str,
+    maximum: usize,
+) -> Result<(), LedgerError> {
+    if value.len() > maximum {
+        return Err(LedgerError::TooLarge {
+            field,
+            bytes: value.len(),
+        });
+    }
+    Ok(())
+}
+
+fn canonical_item_payload_hash(mutation: &ItemMutation<'_>) -> Result<String, LedgerError> {
+    let payload = mutation
+        .payload_json
+        .map(serde_json::from_str::<Value>)
+        .transpose()
+        .map_err(|error| {
+            LedgerError::InvalidEvent(format!("payload_json is not valid JSON: {error}"))
+        })?
+        .map(sort_json_value);
+    let canonical = CanonicalItemPayload {
+        source: mutation.source.as_str(),
+        kind: mutation.kind.as_str(),
+        turn_id: mutation.turn_id,
+        parent_item_id: mutation.parent_item_id,
+        semantic_type: mutation.semantic_type,
+        normalized_status: mutation.normalized_status,
+        native_status: mutation.native_status,
+        content_origin: mutation.content_origin.as_str(),
+        rights_basis: mutation.rights_basis,
+        text_content: mutation.text_content,
+        payload,
+        recovered: mutation.recovered,
+        post_settlement: mutation.post_settlement,
+    };
+    let bytes = serde_json::to_vec(&canonical).map_err(|error| {
+        LedgerError::InvalidEvent(format!("could not canonicalize current item: {error}"))
+    })?;
+    Ok(format!("{:x}", Sha256::digest(bytes)))
+}
+
+fn canonical_item_upsert_payload_hash(event: &ItemUpsertEvent) -> Result<String, LedgerError> {
+    let value = serde_json::to_value(event).map_err(|error| {
+        LedgerError::InvalidEvent(format!("could not canonicalize item upsert: {error}"))
+    })?;
+    let bytes = serde_json::to_vec(&sort_json_value(value)).map_err(|error| {
+        LedgerError::InvalidEvent(format!("could not canonicalize item upsert: {error}"))
+    })?;
+    Ok(format!("{:x}", Sha256::digest(bytes)))
+}
+
+fn sort_json_value(value: Value) -> Value {
+    match value {
+        Value::Array(values) => Value::Array(values.into_iter().map(sort_json_value).collect()),
+        Value::Object(values) => {
+            let mut entries = values.into_iter().collect::<Vec<_>>();
+            entries.sort_unstable_by(|left, right| left.0.cmp(&right.0));
+            Value::Object(
+                entries
+                    .into_iter()
+                    .map(|(key, value)| (key, sort_json_value(value)))
+                    .collect(),
+            )
+        }
+        scalar => scalar,
+    }
+}
+
+fn upsert_current_item_in_transaction(
+    transaction: &Transaction<'_>,
+    mutation: &ItemMutation<'_>,
+    payload_sha256: &str,
+) -> Result<UpsertResult, LedgerError> {
+    let conversation: Option<(String, String, i64)> = transaction
+        .query_row(
+            "SELECT user_id, thread_id, last_sequence FROM conversations \
+             WHERE id=?1 AND deleted_at IS NULL",
+            [mutation.conversation_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?;
+    let (owner, thread_id, last_sequence) = match conversation {
+        None => return Err(LedgerError::UnknownConversation),
+        Some((owner, _, _)) if owner != mutation.user_id => return Err(LedgerError::NotOwned),
+        Some(row) => row,
+    };
+    debug_assert_eq!(owner, mutation.user_id);
+    let existing = transaction
+        .query_row(
+            "SELECT item.id,item.sequence,item.revision,item.current_payload_sha256, \
+                    item.turn_id,item.parent_item_id,item.source,item.kind,item.rowid,item.text_content \
+             FROM conversation_item_identities AS identity \
+             JOIN conversation_items AS item ON item.id=identity.conversation_item_id \
+             WHERE identity.conversation_id=?1 AND identity.canonical_key=?2 \
+               AND item.deleted_at IS NULL",
+            params![mutation.conversation_id, mutation.canonical_key],
+            |row| {
+                Ok(ExistingCurrentItem {
+                    id: row.get(0)?,
+                    sequence: row.get(1)?,
+                    revision: row.get(2)?,
+                    payload_sha256: row.get(3)?,
+                    turn_id: row.get(4)?,
+                    parent_item_id: row.get(5)?,
+                    source: row.get(6)?,
+                    kind: row.get(7)?,
+                    rowid: row.get(8)?,
+                    text_content: row.get(9)?,
+                })
+            },
+        )
+        .optional()?;
+
+    let Some(existing) = existing else {
+        validate_item_relations(transaction, mutation)?;
+        return insert_current_item(
+            transaction,
+            mutation,
+            payload_sha256,
+            &thread_id,
+            last_sequence + 1,
+        );
+    };
+    if mutation.revision < existing.revision {
+        return Ok(UpsertResult::Stale {
+            item_id: existing.id,
+            sequence: existing.sequence,
+        });
+    }
+    if mutation.revision == existing.revision {
+        if payload_sha256 == existing.payload_sha256 {
+            return Ok(UpsertResult::Duplicate {
+                item_id: existing.id,
+                sequence: existing.sequence,
+            });
+        }
+        if let Some(turn_id) = existing.turn_id.as_deref() {
+            transaction.execute(
+                "UPDATE conversation_turns SET integrity_state='incomplete', \
+                   integrity_code='canonical_key_conflict',entity_version=entity_version+1 \
+                 WHERE id=?1 AND conversation_id=?2",
+                params![turn_id, mutation.conversation_id],
+            )?;
+        }
+        return Ok(UpsertResult::ConflictKeptCurrent {
+            item_id: existing.id,
+            sequence: existing.sequence,
+        });
+    }
+
+    validate_item_relations(transaction, mutation)?;
+    validate_immutable_current_item(&existing, mutation)?;
+    replace_search_row(
+        transaction,
+        existing.rowid,
+        &existing.kind,
+        existing.text_content.as_deref(),
+        mutation.kind,
+        mutation.text_content,
+    )?;
+    let content_sha256 = mutation
+        .text_content
+        .or(mutation.payload_json)
+        .map(content_hash);
+    let changed = transaction.execute(
+        "UPDATE conversation_items SET semantic_type=?1,revision=?2,normalized_status=?3, \
+           native_status=?4,current_payload_sha256=?5,content_origin=?6,rights_basis=?7, \
+           text_content=?8,payload_json=?9,content_sha256=?10,recovered=?11,post_settlement=?12, \
+           entity_version=entity_version+1 \
+         WHERE id=?13 AND conversation_id=?14 AND deleted_at IS NULL",
+        params![
+            mutation.semantic_type,
+            mutation.revision,
+            mutation.normalized_status,
+            mutation.native_status,
+            payload_sha256,
+            mutation.content_origin.as_str(),
+            mutation.rights_basis,
+            mutation.text_content,
+            mutation.payload_json,
+            content_sha256,
+            mutation.recovered as i64,
+            mutation.post_settlement as i64,
+            existing.id,
+            mutation.conversation_id,
+        ],
+    )?;
+    if changed != 1 {
+        return Err(LedgerError::Database(
+            "current item disappeared during its update".into(),
+        ));
+    }
+    touch_conversation_and_thread(
+        transaction,
+        mutation.conversation_id,
+        &thread_id,
+        None,
+        mutation.now,
+    )?;
+    Ok(UpsertResult::Updated {
+        item_id: existing.id,
+        sequence: existing.sequence,
+    })
+}
+
+fn validate_item_relations(
+    transaction: &Transaction<'_>,
+    mutation: &ItemMutation<'_>,
+) -> Result<(), LedgerError> {
+    if let Some(turn_id) = mutation.turn_id {
+        let exists: bool = transaction.query_row(
+            "SELECT EXISTS(SELECT 1 FROM conversation_turns WHERE id=?1 AND conversation_id=?2)",
+            params![turn_id, mutation.conversation_id],
+            |row| row.get::<_, i64>(0).map(|value| value == 1),
+        )?;
+        if !exists {
+            return Err(LedgerError::InvalidEvent(
+                "current item references an unknown Exec turn".into(),
+            ));
+        }
+    }
+    if let Some(parent_id) = mutation.parent_item_id {
+        let exists: bool = transaction.query_row(
+            "SELECT EXISTS(SELECT 1 FROM conversation_items WHERE id=?1 AND conversation_id=?2)",
+            params![parent_id, mutation.conversation_id],
+            |row| row.get::<_, i64>(0).map(|value| value == 1),
+        )?;
+        if !exists {
+            return Err(LedgerError::InvalidEvent(
+                "current item references an unknown parent item".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_immutable_current_item(
+    existing: &ExistingCurrentItem,
+    mutation: &ItemMutation<'_>,
+) -> Result<(), LedgerError> {
+    if existing.id != mutation.id
+        || existing.turn_id.as_deref() != mutation.turn_id
+        || existing.parent_item_id.as_deref() != mutation.parent_item_id
+        || existing.source != mutation.source.as_str()
+        || existing.kind != mutation.kind.as_str()
+    {
+        return Err(LedgerError::InvalidEvent(
+            "higher revision attempted to change immutable current item identity".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn insert_current_item(
+    transaction: &Transaction<'_>,
+    mutation: &ItemMutation<'_>,
+    payload_sha256: &str,
+    thread_id: &str,
+    sequence: i64,
+) -> Result<UpsertResult, LedgerError> {
+    let content_sha256 = mutation
+        .text_content
+        .or(mutation.payload_json)
+        .map(content_hash);
+    transaction.execute(
+        "INSERT INTO conversation_items( \
+           id,conversation_id,user_id,sequence,source,kind,turn_id,parent_item_id, \
+           content_origin,rights_basis,text_content,payload_json,content_sha256,created_at, \
+           semantic_type,revision,normalized_status,native_status,current_payload_sha256, \
+           recovered,post_settlement \
+         ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21)",
+        params![
+            mutation.id,
+            mutation.conversation_id,
+            mutation.user_id,
+            sequence,
+            mutation.source.as_str(),
+            mutation.kind.as_str(),
+            mutation.turn_id,
+            mutation.parent_item_id,
+            mutation.content_origin.as_str(),
+            mutation.rights_basis,
+            mutation.text_content,
+            mutation.payload_json,
+            content_sha256,
+            mutation.now,
+            mutation.semantic_type,
+            mutation.revision,
+            mutation.normalized_status,
+            mutation.native_status,
+            payload_sha256,
+            mutation.recovered as i64,
+            mutation.post_settlement as i64,
+        ],
+    )?;
+    let rowid = transaction.last_insert_rowid();
+    transaction.execute(
+        "INSERT INTO conversation_item_identities( \
+           conversation_id,canonical_key,conversation_item_id \
+         ) VALUES(?1,?2,?3)",
+        params![
+            mutation.conversation_id,
+            mutation.canonical_key,
+            mutation.id
+        ],
+    )?;
+    if mutation.kind.is_searchable() {
+        if let Some(text) = mutation.text_content {
+            transaction.execute(
+                "INSERT INTO conversation_search_fts(rowid,text_content) VALUES(?1,?2)",
+                params![rowid, text],
+            )?;
+        }
+    }
+    let append_view = AppendItem {
+        id: mutation.id,
+        conversation_id: mutation.conversation_id,
+        user_id: mutation.user_id,
+        source: mutation.source,
+        kind: mutation.kind,
+        native_event_id: None,
+        turn_id: mutation.turn_id,
+        parent_item_id: mutation.parent_item_id,
+        content_origin: mutation.content_origin,
+        rights_basis: mutation.rights_basis,
+        text_content: mutation.text_content,
+        payload_json: mutation.payload_json,
+        now: mutation.now,
+    };
+    super::data_collection::queue_item_if_eligible(
+        transaction,
+        &append_view,
+        thread_id,
+        sequence,
+        content_sha256.as_deref(),
+    )?;
+    touch_conversation_and_thread(
+        transaction,
+        mutation.conversation_id,
+        thread_id,
+        Some(sequence),
+        mutation.now,
+    )?;
+    Ok(UpsertResult::Inserted {
+        item_id: mutation.id.into(),
+        sequence,
+    })
+}
+
+fn replace_search_row(
+    transaction: &Transaction<'_>,
+    rowid: i64,
+    old_kind: &str,
+    old_text: Option<&str>,
+    new_kind: ItemKind,
+    new_text: Option<&str>,
+) -> Result<(), LedgerError> {
+    if ItemKind::from_str(old_kind).is_some_and(ItemKind::is_searchable) && old_text.is_some() {
+        transaction.execute(
+            "DELETE FROM conversation_search_fts WHERE rowid=?1",
+            [rowid],
+        )?;
+    }
+    if new_kind.is_searchable() {
+        if let Some(text) = new_text {
+            transaction.execute(
+                "INSERT INTO conversation_search_fts(rowid,text_content) VALUES(?1,?2)",
+                params![rowid, text],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn touch_conversation_and_thread(
+    transaction: &Transaction<'_>,
+    conversation_id: &str,
+    thread_id: &str,
+    sequence: Option<i64>,
+    now: i64,
+) -> Result<(), LedgerError> {
+    match sequence {
+        Some(sequence) => {
+            transaction.execute(
+                "UPDATE conversations SET last_sequence=?1,updated_at=?2, \
+                   entity_version=entity_version+1 WHERE id=?3",
+                params![sequence, now, conversation_id],
+            )?;
+        }
+        None => {
+            transaction.execute(
+                "UPDATE conversations SET updated_at=?1,entity_version=entity_version+1 WHERE id=?2",
+                params![now, conversation_id],
+            )?;
+        }
+    }
+    transaction.execute(
+        "UPDATE threads SET last_active_conversation_id=?1,last_active=?2,updated_at=?2 \
+         WHERE id=?3",
+        params![conversation_id, now, thread_id],
+    )?;
     Ok(())
 }
 
@@ -1270,6 +2853,27 @@ fn conversation_state_for_phase(phase: SessionPhase) -> ConversationState {
     }
 }
 
+fn safe_target_from_protocol(target: &HarnessSafeTarget) -> Result<SafeTarget, LedgerError> {
+    match target {
+        HarnessSafeTarget::File { path } => Ok(SafeTarget::File { path: path.clone() }),
+        HarnessSafeTarget::Url { url } => Ok(SafeTarget::Url { url: url.clone() }),
+        HarnessSafeTarget::Source { path, line, column } => Ok(SafeTarget::Source {
+            path: path.clone(),
+            line: (*line).try_into().map_err(|_| {
+                LedgerError::InvalidEvent("source reference line is invalid".into())
+            })?,
+            column: column
+                .map(|value| {
+                    value.try_into().map_err(|_| {
+                        LedgerError::InvalidEvent("source reference column is invalid".into())
+                    })
+                })
+                .transpose()?,
+        }),
+        HarnessSafeTarget::Unavailable => Ok(SafeTarget::Unavailable),
+    }
+}
+
 fn terminal_state_for_event(status: TurnEventStatus) -> TurnTerminalState {
     match status {
         TurnEventStatus::Completed => TurnTerminalState::Completed,
@@ -1289,11 +2893,90 @@ fn binding_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ConversationBin
         native_session_id: row.get(4)?,
         selected_model_id: row.get(5)?,
         adapter_version: row.get(6)?,
-        state: row.get(7)?,
-        last_sequence: row.get(8)?,
-        created_at: row.get(9)?,
-        updated_at: row.get(10)?,
+        transcript_protocol: row.get(7)?,
+        state: row.get(8)?,
+        last_sequence: row.get(9)?,
+        created_at: row.get(10)?,
+        updated_at: row.get(11)?,
     })
+}
+
+fn conversation_turns_from_connection(
+    connection: &Connection,
+    user_id: &str,
+    conversation_id: &str,
+) -> Result<Vec<LedgerTurn>, LedgerError> {
+    let owned: bool = connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM conversations \
+         WHERE id=?1 AND user_id=?2 AND deleted_at IS NULL)",
+        params![conversation_id, user_id],
+        |row| row.get(0),
+    )?;
+    if !owned {
+        return Err(LedgerError::UnknownConversation);
+    }
+    let mut statement = connection.prepare(
+        "SELECT id,user_item_id,ordinal,lifecycle_state,terminal_state, \
+                terminal_assistant_contract,output_disposition,integrity_state, \
+                integrity_code,settled_at,completed_at \
+         FROM conversation_turns WHERE conversation_id=?1 ORDER BY ordinal",
+    )?;
+    let rows = statement.query_map([conversation_id], |row| {
+        Ok(LedgerTurn {
+            id: row.get(0)?,
+            user_item_id: row.get(1)?,
+            ordinal: row.get(2)?,
+            lifecycle_state: row.get(3)?,
+            terminal_state: row.get(4)?,
+            terminal_assistant_contract: row.get(5)?,
+            output_disposition: row.get(6)?,
+            integrity_state: row.get(7)?,
+            integrity_code: row.get(8)?,
+            settled_at: row.get(9)?,
+            completed_at: row.get(10)?,
+        })
+    })?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+}
+
+fn conversation_turns_for_window_from_connection(
+    connection: &Connection,
+    user_id: &str,
+    conversation_id: &str,
+    oldest: i64,
+    newest: i64,
+) -> Result<Vec<LedgerTurn>, LedgerError> {
+    let mut statement = connection.prepare(
+        "SELECT turn.id,turn.user_item_id,turn.ordinal,turn.lifecycle_state,turn.terminal_state, \
+                turn.terminal_assistant_contract,turn.output_disposition,turn.integrity_state, \
+                turn.integrity_code,turn.settled_at,turn.completed_at \
+         FROM conversation_turns AS turn \
+         JOIN conversations AS conversation ON conversation.id=turn.conversation_id \
+         WHERE conversation.id=?1 AND conversation.user_id=?2 AND conversation.deleted_at IS NULL \
+           AND ( \
+             EXISTS(SELECT 1 FROM conversation_items AS item \
+                    WHERE item.turn_id=turn.id AND item.sequence BETWEEN ?3 AND ?4) \
+             OR EXISTS(SELECT 1 FROM conversation_items AS item \
+                       WHERE item.id=turn.user_item_id AND item.sequence BETWEEN ?3 AND ?4) \
+           ) \
+         ORDER BY turn.ordinal",
+    )?;
+    let rows = statement.query_map(params![conversation_id, user_id, oldest, newest], |row| {
+        Ok(LedgerTurn {
+            id: row.get(0)?,
+            user_item_id: row.get(1)?,
+            ordinal: row.get(2)?,
+            lifecycle_state: row.get(3)?,
+            terminal_state: row.get(4)?,
+            terminal_assistant_contract: row.get(5)?,
+            output_disposition: row.get(6)?,
+            integrity_state: row.get(7)?,
+            integrity_code: row.get(8)?,
+            settled_at: row.get(9)?,
+            completed_at: row.get(10)?,
+        })
+    })?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
 }
 
 fn conversation_timeline_from_connection(
@@ -1305,14 +2988,14 @@ fn conversation_timeline_from_connection(
 ) -> Result<Vec<LedgerItem>, LedgerError> {
     let mut statement = connection.prepare(
         "SELECT id, sequence, source, kind, turn_id, parent_item_id, \
-                text_content, payload_json, content_sha256, created_at \
+                text_content, payload_json, content_sha256, created_at,recovered,post_settlement \
          FROM conversation_items \
          WHERE conversation_id = ?1 AND user_id = ?2 AND deleted_at IS NULL \
            AND sequence > ?3 \
          ORDER BY sequence \
          LIMIT ?4",
     )?;
-    let items = statement
+    let mut items = statement
         .query_map(
             params![conversation_id, user_id, after_sequence, limit],
             |row| {
@@ -1327,10 +3010,15 @@ fn conversation_timeline_from_connection(
                     payload_json: row.get(7)?,
                     content_sha256: row.get(8)?,
                     created_at: row.get(9)?,
+                    recovered: row.get::<_, i64>(10)? == 1,
+                    post_settlement: row.get::<_, i64>(11)? == 1,
+                    content_blocks: Vec::new(),
+                    content_blocks_truncated: false,
                 })
             },
         )?
         .collect::<Result<Vec<_>, _>>()?;
+    content_blocks::attach_content_blocks(connection, &mut items)?;
     Ok(items)
 }
 
@@ -1345,7 +3033,7 @@ fn conversation_timeline_tail_from_connection(
 ) -> Result<Vec<LedgerItem>, LedgerError> {
     let mut statement = connection.prepare(
         "SELECT id, sequence, source, kind, turn_id, parent_item_id, \
-                text_content, payload_json, content_sha256, created_at \
+                text_content, payload_json, content_sha256, created_at,recovered,post_settlement \
          FROM conversation_items \
          WHERE conversation_id = ?1 AND user_id = ?2 AND deleted_at IS NULL \
          ORDER BY sequence DESC \
@@ -1364,11 +3052,81 @@ fn conversation_timeline_tail_from_connection(
                 payload_json: row.get(7)?,
                 content_sha256: row.get(8)?,
                 created_at: row.get(9)?,
+                recovered: row.get::<_, i64>(10)? == 1,
+                post_settlement: row.get::<_, i64>(11)? == 1,
+                content_blocks: Vec::new(),
+                content_blocks_truncated: false,
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
     items.reverse();
+    content_blocks::attach_content_blocks(connection, &mut items)?;
     Ok(items)
+}
+
+fn conversation_timeline_before_from_connection(
+    connection: &Connection,
+    user_id: &str,
+    conversation_id: &str,
+    before_sequence: Option<i64>,
+    limit: i64,
+) -> Result<Vec<LedgerItem>, LedgerError> {
+    let boundary = before_sequence.unwrap_or(i64::MAX);
+    let mut statement = connection.prepare(
+        "SELECT id, sequence, source, kind, turn_id, parent_item_id, \
+                text_content, payload_json, content_sha256, created_at,recovered,post_settlement \
+         FROM conversation_items \
+         WHERE conversation_id = ?1 AND user_id = ?2 AND deleted_at IS NULL \
+           AND sequence < ?3 \
+         ORDER BY sequence DESC \
+         LIMIT ?4",
+    )?;
+    let mut items = statement
+        .query_map(
+            params![conversation_id, user_id, boundary, limit.clamp(1, 500)],
+            |row| {
+                Ok(LedgerItem {
+                    id: row.get(0)?,
+                    sequence: row.get(1)?,
+                    source: row.get(2)?,
+                    kind: row.get(3)?,
+                    turn_id: row.get(4)?,
+                    parent_item_id: row.get(5)?,
+                    text_content: row.get(6)?,
+                    payload_json: row.get(7)?,
+                    content_sha256: row.get(8)?,
+                    created_at: row.get(9)?,
+                    recovered: row.get::<_, i64>(10)? == 1,
+                    post_settlement: row.get::<_, i64>(11)? == 1,
+                    content_blocks: Vec::new(),
+                    content_blocks_truncated: false,
+                })
+            },
+        )?
+        .collect::<Result<Vec<_>, _>>()?;
+    items.reverse();
+    content_blocks::attach_content_blocks(connection, &mut items)?;
+    Ok(items)
+}
+
+fn conversation_binding_from_connection(
+    connection: &Connection,
+    user_id: &str,
+    conversation_id: &str,
+) -> Result<Option<ConversationBinding>, LedgerError> {
+    let binding = connection
+        .query_row(
+            "SELECT id, thread_id, title, harness_id, native_session_id, \
+                    selected_model_id, adapter_version, transcript_protocol, \
+                    state, last_sequence, \
+                    created_at, updated_at \
+             FROM conversations \
+             WHERE id = ?1 AND user_id = ?2 AND deleted_at IS NULL",
+            params![conversation_id, user_id],
+            binding_from_row,
+        )
+        .optional()?;
+    Ok(binding)
 }
 
 fn thread_last_active_binding_from_connection(
@@ -1379,7 +3137,8 @@ fn thread_last_active_binding_from_connection(
     let binding = connection
         .query_row(
             "SELECT c.id, c.thread_id, c.title, c.harness_id, c.native_session_id, \
-                    c.selected_model_id, c.adapter_version, c.state, c.last_sequence, \
+                    c.selected_model_id, c.adapter_version, c.transcript_protocol, \
+                    c.state, c.last_sequence, \
                     c.created_at, c.updated_at \
              FROM threads AS t \
              JOIN conversations AS c ON c.id = t.last_active_conversation_id \

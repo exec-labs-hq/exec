@@ -17,4 +17,6 @@ export const KIMI_CODE_CAPABILITIES: HarnessCapabilities = {
   // claim free-form questions until its ACP payload exposes them distinctly.
   questions: false,
   pluginsOrExtensions: true,
+  terminalAssistantContract: 'required',
+  nativeReconciliation: 'none',
 };
