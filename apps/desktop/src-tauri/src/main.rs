@@ -67,9 +67,9 @@ mod workspace_paths;
 mod startup;
 mod state;
 mod store;
+mod tasks;
 mod usage_sync;
 mod voice_input;
-mod work;
 
 #[cfg(test)]
 mod integration_tests;
@@ -432,13 +432,7 @@ fn main() {
             store::collection_repository_sharing_statuses,
             store::collection_enable_repository_sharing,
             store::collection_disable_repository_sharing,
-            work::load_work_workspace,
-            work::create_work_project,
-            work::get_work_project,
-            work::save_work_project_instructions,
-            work::pick_work_context_file,
-            work::import_work_context_file,
-            work::remove_work_context_item,
+            tasks::load_tasks,
             workspace_paths::get_repository_defaults,
             fs::pick_folder,
             fs::read_dir,
@@ -559,10 +553,10 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let data_root = app.path().app_data_dir()?;
     let instance_lock = instance_lock::InstanceLock::acquire(&data_root)?;
     app.manage(instance_lock);
-    let work_service = Arc::new(
-        work::WorkService::new(data_root.join("work_scopes")).map_err(std::io::Error::other)?,
+    let task_service = Arc::new(
+        tasks::TaskService::new(data_root.join("work_scopes")).map_err(std::io::Error::other)?,
     );
-    app.manage(work_service);
+    app.manage(task_service.clone());
 
     // Rust owns the local workspace database. Existing stores migrate on a
     // dedicated blocking thread behind the startup window. New and current
@@ -585,6 +579,9 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let artifact_root = workspace_paths::roots(app.handle())
         .map_err(|_| "Exec could not prepare its local output folder.")?
         .artifacts;
+    if let Err(error) = task_service.reconcile_orphans(&workspace_store) {
+        eprintln!("[tasks] orphan reconciliation skipped: {error}");
+    }
     app.manage(workspace_store.clone());
     app.manage(Arc::new(harness_host::runtime::HarnessHostRuntime::new(
         workspace_store,

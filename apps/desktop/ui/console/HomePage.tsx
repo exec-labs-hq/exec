@@ -1,11 +1,13 @@
 /** Branded start canvas. The task composer remains available below it. */
 import { Icon } from '@astryxdesign/core/Icon';
+import type { ReactNode } from 'react';
 import { FolderGlyph, GitHubGlyph, ScaffoldGlyph } from '../shared/icons.js';
 import { ExecBrandHeader } from './ExecBrandHeader.js';
 import type { Workspace } from './workspace-model.js';
 
 interface HomePageProps {
   workspace: Workspace;
+  composer: ReactNode;
   onOpenRepository: () => void;
   onOpenGitHub: () => void;
   onStartFromScratch: () => void;
@@ -15,6 +17,7 @@ interface HomePageProps {
 
 export function HomePage({
   workspace,
+  composer,
   onOpenRepository,
   onOpenGitHub,
   onStartFromScratch,
@@ -31,6 +34,10 @@ export function HomePage({
   return (
     <div className="mx-auto flex min-h-full w-full max-w-[720px] flex-col justify-center px-6 py-10 sm:px-10">
       <ExecBrandHeader className="mb-6" onOpenProfile={onOpenProfile} />
+
+      <div className="mb-7">
+        {composer}
+      </div>
 
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
         {actions.map((action) => (

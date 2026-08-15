@@ -31,7 +31,7 @@ use crate::store::ledger::{
     NewConversationBinding, NewTurn, TurnTerminalState,
 };
 use crate::store::{Store, ThreadKind};
-use crate::work::WorkService;
+use crate::tasks::TaskService;
 
 use super::bridge::{
     resolve_core_root, EventObserver, HarnessHostBridge, HarnessHostLaunchConfig, ObserveError,
@@ -991,7 +991,7 @@ pub async fn harness_inventory(
 pub async fn harness_models(
     app: AppHandle,
     runtime: State<'_, Arc<HarnessHostRuntime>>,
-    work: State<'_, Arc<WorkService>>,
+    tasks: State<'_, Arc<TaskService>>,
     auth: State<'_, Arc<crate::auth::AuthService>>,
     thread_id: String,
     harness_id: String,
@@ -1001,7 +1001,7 @@ pub async fn harness_models(
     let runtime = runtime.inner().clone();
     let scope = owned_execution_scope(
         runtime.store.clone(),
-        work.inner().clone(),
+        tasks.inner().clone(),
         user_id.clone(),
         thread_id.clone(),
     )
@@ -1645,7 +1645,7 @@ fn keychain_unavailable() -> ServiceError {
 pub async fn harness_session_create(
     app: AppHandle,
     runtime: State<'_, Arc<HarnessHostRuntime>>,
-    work: State<'_, Arc<WorkService>>,
+    tasks: State<'_, Arc<TaskService>>,
     auth: State<'_, Arc<crate::auth::AuthService>>,
     thread_id: String,
     harness_id: String,
@@ -1656,7 +1656,7 @@ pub async fn harness_session_create(
     let runtime = runtime.inner().clone();
     let scope = owned_execution_scope(
         runtime.store.clone(),
-        work.inner().clone(),
+        tasks.inner().clone(),
         user_id.clone(),
         thread_id.clone(),
     )
@@ -1752,7 +1752,7 @@ pub async fn harness_session_create(
 pub async fn harness_session_resume(
     app: AppHandle,
     runtime: State<'_, Arc<HarnessHostRuntime>>,
-    work: State<'_, Arc<WorkService>>,
+    tasks: State<'_, Arc<TaskService>>,
     auth: State<'_, Arc<crate::auth::AuthService>>,
     conversation_id: String,
 ) -> Result<SessionReadyResult, ServiceError> {
@@ -1785,7 +1785,7 @@ pub async fn harness_session_resume(
     };
     let scope = owned_execution_scope(
         runtime.store.clone(),
-        work.inner().clone(),
+        tasks.inner().clone(),
         user_id.clone(),
         binding.thread_id.clone(),
     )
@@ -2879,7 +2879,7 @@ struct ExecutionScope {
 
 async fn owned_execution_scope(
     store: Arc<Store>,
-    work: Arc<WorkService>,
+    tasks: Arc<TaskService>,
     user_id: String,
     thread_id: String,
 ) -> Result<ExecutionScope, ServiceError> {
@@ -2893,10 +2893,10 @@ async fn owned_execution_scope(
             {
                 thread.worktree_path
             }
-            ThreadKind::WorkProject | ThreadKind::WorkInbox => work
+            ThreadKind::Task => tasks
                 .resolve_execution_directory(&thread)
                 .map(|path| path.to_string_lossy().into_owned())?,
-            ThreadKind::Repository | ThreadKind::Ambient => {
+            ThreadKind::Repository => {
                 return Err("unsupported thread scope".to_string());
             }
         };
@@ -2907,7 +2907,7 @@ async fn owned_execution_scope(
     .map_err(|_| {
         ServiceError::new(
             "workspace_unavailable",
-            "This project is unavailable. Choose another project and try again.",
+            "This conversation is unavailable. Choose another conversation and try again.",
             false,
         )
     })
@@ -3127,20 +3127,20 @@ mod tests {
             .unwrap();
 
         let managed_root = temporary.0.join("work_scopes");
-        let work = Arc::new(WorkService::new(managed_root.clone()).unwrap());
-        let project_id = Uuid::new_v4().to_string();
-        let project_path = managed_root.canonicalize().unwrap().join(&project_id);
-        std::fs::create_dir_all(&project_path).unwrap();
+        let tasks = Arc::new(TaskService::new(managed_root.clone()).unwrap());
+        let task_id = Uuid::new_v4().to_string();
+        let task_path = managed_root.canonicalize().unwrap().join(&task_id);
+        std::fs::create_dir_all(&task_path).unwrap();
         store
-            .insert_work_project(
+            .ensure_task_scope(
                 "user-1",
                 &Thread {
-                    id: project_id.clone(),
+                    id: task_id.clone(),
                     repository_id: None,
-                    kind: ThreadKind::WorkProject,
-                    title: "Work".into(),
+                    kind: ThreadKind::Task,
+                    title: "Tasks".into(),
                     branch: String::new(),
-                    worktree_path: project_path.to_string_lossy().into_owned(),
+                    worktree_path: task_path.to_string_lossy().into_owned(),
                     last_active: 1,
                     pinned: false,
                     created_at: 1,
@@ -3149,41 +3149,40 @@ mod tests {
                     archive_commit: None,
                     archived_at: None,
                 },
-                "Planning",
             )
             .unwrap();
 
         let code = owned_execution_scope(
             store.clone(),
-            work.clone(),
+            tasks.clone(),
             "user-1".into(),
             "thread-1".into(),
         )
         .await
         .unwrap();
         assert_eq!(code.working_directory, worktree_path.to_string_lossy());
-        let managed = owned_execution_scope(store.clone(), work, "user-1".into(), project_id)
+        let managed = owned_execution_scope(store.clone(), tasks, "user-1".into(), task_id)
             .await
             .unwrap();
-        assert_eq!(managed.working_directory, project_path.to_string_lossy());
+        assert_eq!(managed.working_directory, task_path.to_string_lossy());
     }
 
     #[tokio::test]
-    async fn execution_scope_rejects_foreign_and_forged_work_projects() {
+    async fn execution_scope_rejects_foreign_and_forged_task_scopes() {
         let temporary = TemporaryDirectory::new();
         let store = Arc::new(Store::open_in_memory().unwrap());
         insert_test_user(&store);
-        let work = Arc::new(WorkService::new(temporary.0.join("work_scopes")).unwrap());
-        let project_id = Uuid::new_v4().to_string();
+        let tasks = Arc::new(TaskService::new(temporary.0.join("work_scopes")).unwrap());
+        let task_id = Uuid::new_v4().to_string();
         let forged = temporary.0.join("outside");
         std::fs::create_dir_all(&forged).unwrap();
         store
-            .insert_work_project(
+            .ensure_task_scope(
                 "user-1",
                 &Thread {
-                    id: project_id.clone(),
+                    id: task_id.clone(),
                     repository_id: None,
-                    kind: ThreadKind::WorkProject,
+                    kind: ThreadKind::Task,
                     title: "Forged".into(),
                     branch: String::new(),
                     worktree_path: forged.to_string_lossy().into_owned(),
@@ -3195,20 +3194,19 @@ mod tests {
                     archive_commit: None,
                     archived_at: None,
                 },
-                "Planning",
             )
             .unwrap();
 
         assert!(owned_execution_scope(
             store.clone(),
-            work.clone(),
+            tasks.clone(),
             "user-1".into(),
-            project_id.clone(),
+            task_id.clone(),
         )
         .await
         .is_err());
         assert!(
-            owned_execution_scope(store, work, "another-user".into(), project_id,)
+            owned_execution_scope(store, tasks, "another-user".into(), task_id,)
                 .await
                 .is_err()
         );

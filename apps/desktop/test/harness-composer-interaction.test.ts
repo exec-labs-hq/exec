@@ -25,3 +25,11 @@ test("internal pointer and focus movement keep the composer stable", () => {
   assert.match(composerSource, /onFocusCapture=\{\(\) => setExpanded\(true\)\}/);
   assert.match(composerSource, /event\.currentTarget\.contains\(nextTarget\)/);
 });
+
+test("selectable coding harnesses load their native model catalog before showing the model selector", () => {
+  assert.match(composerSource, /const \[modelsLoadingFor, setModelsLoadingFor\]/);
+  assert.match(composerSource, /void onLoadModels\(nextHarnessId\)/);
+  assert.match(composerSource, /if \(harnessId\) loadModels\(harnessId\)/);
+  assert.match(composerSource, /modelsLoading \? 'Loading models' : selectedModelLabel/);
+  assert.match(composerSource, /harness\.capabilities\.modelSelection !== 'native_default_only'/);
+});

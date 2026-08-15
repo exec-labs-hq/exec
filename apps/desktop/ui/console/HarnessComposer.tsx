@@ -8,8 +8,13 @@ import type {
   SessionReadyResult,
 } from '../../../../packages/core/src/harness-host/protocol.js';
 import { getHarnessInventory } from '../shared/ipc.js';
-import { ChevronDownGlyph, RunGlyph, VoiceModeGlyph } from '../shared/icons.js';
+import { ChevronDownGlyph, EndGlyph, FolderGlyph, RunGlyph, SearchGlyph, VoiceModeGlyph } from '../shared/icons.js';
 import { HarnessIcon } from './HarnessIcon.js';
+
+interface RepositoryOption {
+  id: string;
+  name: string;
+}
 
 interface HarnessComposerProps {
   layout?: 'home' | 'docked';
@@ -32,6 +37,9 @@ interface HarnessComposerProps {
   onSelectionChange?: (harnessId: string | null, modelId: string | null) => void;
   onEnterVoice?: () => void;
   onOpenAgentSettings: () => void;
+  repositoryOptions?: RepositoryOption[];
+  selectedRepositoryId?: string | null;
+  onRepositoryChange?: (repositoryId: string | null) => void;
 }
 
 const EXPANDED_INPUT_HEIGHT = 'min(110px, 12vh)';
@@ -78,6 +86,9 @@ export function HarnessComposer({
   onSelectionChange,
   onEnterVoice,
   onOpenAgentSettings,
+  repositoryOptions = [],
+  selectedRepositoryId = null,
+  onRepositoryChange,
 }: HarnessComposerProps): React.JSX.Element {
   const [inventory, setInventory] = useState<HarnessInventoryItem[]>([]);
   const [harnessId, setHarnessId] = useState<string | null>(activeHarnessId);
@@ -86,18 +97,26 @@ export function HarnessComposer({
   const [commandsLoading, setCommandsLoading] = useState(false);
   const [commandIndex, setCommandIndex] = useState(0);
   const [modelsByHarness, setModelsByHarness] = useState<Record<string, HarnessModel[]>>({});
+  const [modelsLoadingFor, setModelsLoadingFor] = useState<string | null>(null);
   const [text, setText] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const [picker, setPicker] = useState<'harness' | 'model' | null>(null);
+  const [picker, setPicker] = useState<'harness' | 'model' | 'repository' | null>(null);
+  const [repositorySearch, setRepositorySearch] = useState('');
   const selectorRef = useRef<HTMLDivElement>(null);
+  const selectedHarnessIdRef = useRef<string | null>(harnessId);
+  selectedHarnessIdRef.current = harnessId;
 
   useEffect(() => {
     let cancelled = false;
     void getHarnessInventory().then((result) => {
       if (cancelled) return;
-      const ready = result.items.filter((item) => item.readiness === 'ready');
+      // Only surface agents that are both installed/ready AND enabled by the
+      // user. `enabled` is the desktop preference that decides whether a
+      // ready agent appears in the composer; a ready-but-disabled agent is
+      // "Installed, disabled" and must stay hidden here.
+      const ready = result.items.filter((item) => item.readiness === 'ready' && item.enabled === true);
       setInventory(ready);
       setHarnessId((current) => current && ready.some((item) => item.harnessId === current) ? current : null);
     }).catch(() => {
@@ -139,6 +158,32 @@ export function HarnessComposer({
   const harness = inventory.find((item) => item.harnessId === harnessId) ?? null;
   const selectedModel = modelId ?? defaultModel(harness);
   const models = harnessId ? modelsByHarness[harnessId] ?? harness?.models ?? [] : [];
+
+  const loadModels = (nextHarnessId: string): void => {
+    const next = inventory.find((item) => item.harnessId === nextHarnessId);
+    if (!next
+      || next.capabilities.modelSelection === 'none'
+      || next.capabilities.modelSelection === 'native_default_only'
+      || modelsByHarness[nextHarnessId] !== undefined) return;
+    setModelsLoadingFor(nextHarnessId);
+    void onLoadModels(nextHarnessId)
+      .then((loaded) => {
+        setModelsByHarness((current) => ({ ...current, [nextHarnessId]: loaded }));
+        if (selectedHarnessIdRef.current === nextHarnessId) {
+          setModelId((current) => current ?? loaded.find((model) => model.isDefault)?.id ?? loaded[0]?.id ?? null);
+        }
+      })
+      .catch(() => {
+        // Leave failures uncached so selecting the harness again retries its catalog.
+      })
+      .finally(() => {
+        setModelsLoadingFor((current) => current === nextHarnessId ? null : current);
+      });
+  };
+
+  useEffect(() => {
+    if (harnessId) loadModels(harnessId);
+  }, [harnessId, inventory]);
 
   useEffect(() => {
     onSelectionChange?.(harnessId, selectedModel);
@@ -247,13 +292,21 @@ export function HarnessComposer({
     () => models.find((model) => model.id === selectedModel)?.displayName ?? 'Default model',
     [models, selectedModel],
   );
+  const selectedRepository = repositoryOptions.find((repository) => repository.id === selectedRepositoryId) ?? null;
+  const filteredRepositories = repositoryOptions.filter((repository) =>
+    repository.name.toLowerCase().includes(repositorySearch.trim().toLowerCase()),
+  );
+  const showRepositorySelector = layout === 'home' && !!onRepositoryChange;
+  const modelsLoading = modelsLoadingFor === harnessId;
 
   return (
     <form
       onSubmit={(event) => void submit(event)}
       className={
-        'relative flex w-full min-w-0 flex-col overflow-visible border border-border bg-card/90 shadow-panel backdrop-blur-xl transition-[border-color,box-shadow] duration-(--duration-medium) ease-emphasized focus-within:border-border-strong focus-within:shadow-floating ' +
-        (layout === 'home' ? 'rounded-card' : 'rounded-t-2xl border-b-0')
+        'relative flex w-full min-w-0 flex-col overflow-visible transition-[border-color,box-shadow] duration-(--duration-medium) ease-emphasized ' +
+        (layout === 'home'
+          ? 'rounded-card bg-card px-4'
+          : 'rounded-t-2xl border border-b-0 border-border bg-card/90 shadow-panel backdrop-blur-xl focus-within:border-border-strong focus-within:shadow-floating')
       }
     >
       {/* Slash command palette */}
@@ -317,7 +370,78 @@ export function HarnessComposer({
           )}
         </div>
       )}
-      <div ref={selectorRef} className="flex h-9 shrink-0 items-center gap-1 border-b border-border/70 px-3">
+      <div ref={selectorRef} className={`flex h-9 shrink-0 items-center gap-1 ${layout === 'home' ? 'px-0' : 'border-b border-border/70 px-3'}`}>
+        {showRepositorySelector && (
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setPicker((current) => current === 'repository' ? null : 'repository')}
+              className="flex h-6 max-w-[168px] items-center gap-1 rounded-sm px-1.5 type-caption text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
+              aria-haspopup="listbox"
+              aria-expanded={picker === 'repository'}
+              aria-label={selectedRepository ? `Selected repository: ${selectedRepository.name}` : 'Choose repository'}
+              title={selectedRepository?.name ?? 'Choose repository'}
+            >
+              <Icon icon={FolderGlyph} size="xsm" color="inherit" />
+              <span className="truncate">{selectedRepository?.name ?? 'Repositories'}</span>
+              <Icon icon={ChevronDownGlyph} size="xsm" color="secondary" />
+            </button>
+            {picker === 'repository' && (
+              <div role="listbox" aria-label="Choose repository" className="absolute bottom-[calc(100%+6px)] left-0 z-40 w-[280px] overflow-hidden rounded-card border border-border-strong bg-card p-1.5 shadow-floating">
+                <label className="mb-1 flex h-8 items-center gap-1.5 rounded-sm px-2 text-muted-foreground">
+                  <Icon icon={SearchGlyph} size="xsm" color="inherit" />
+                  <input
+                    value={repositorySearch}
+                    onChange={(event) => setRepositorySearch(event.target.value)}
+                    placeholder="Search repositories"
+                    className="min-w-0 flex-1 bg-transparent text-[12.5px] text-foreground outline-none placeholder:text-muted-foreground"
+                  />
+                </label>
+                <div className="max-h-[160px] overflow-y-auto py-0.5">
+                  {filteredRepositories.length === 0 ? (
+                    <p className="px-2 py-2 text-[12.5px] text-muted-foreground">No repositories found.</p>
+                  ) : filteredRepositories.map((repository) => {
+                    const selected = repository.id === selectedRepositoryId;
+                    return (
+                      <button
+                        key={repository.id}
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        onClick={() => {
+                          onRepositoryChange(repository.id);
+                          setPicker(null);
+                          setRepositorySearch('');
+                        }}
+                        className="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-[12.5px] text-foreground transition-colors duration-(--duration-fast) hover:bg-muted"
+                      >
+                        <Icon icon={FolderGlyph} size="xsm" color="secondary" />
+                        <span className="min-w-0 flex-1 truncate">{repository.name}</span>
+                        {selected && <span className="text-[14px] leading-none text-foreground">✓</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+                {selectedRepository && (
+                  <div className="mt-1 border-t border-border pt-1">
+                    <button
+                      type="button"
+                      className="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-[12.5px] text-foreground transition-colors duration-(--duration-fast) hover:bg-muted"
+                      onClick={() => {
+                        onRepositoryChange(null);
+                        setPicker(null);
+                        setRepositorySearch('');
+                      }}
+                    >
+                      <Icon icon={EndGlyph} size="xsm" color="inherit" />
+                      <span>Don't use a repository</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
         <div className="relative">
           <button
             type="button"
@@ -354,10 +478,14 @@ export function HarnessComposer({
             </div>
           )}
         </div>
-        {harness?.capabilities.modelSelection !== 'none' && models.length > 0 && (
+        {harness
+          && harness.capabilities.modelSelection !== 'none'
+          && harness.capabilities.modelSelection !== 'native_default_only'
+          && (modelsLoading || models.length > 0) && (
           <div className="relative">
-            <button type="button" onClick={() => setPicker((current) => current === 'model' ? null : 'model')} className="flex h-6 max-w-[132px] items-center gap-1 rounded-sm px-1.5 text-[12px] text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground" aria-haspopup="listbox" aria-expanded={picker === 'model'}>
-              <span className="truncate">{selectedModelLabel}</span>
+            <button type="button" disabled={modelsLoading} onClick={() => setPicker((current) => current === 'model' ? null : 'model')} className="flex h-6 max-w-[132px] items-center gap-1 rounded-sm px-1.5 text-[12px] text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground disabled:cursor-wait disabled:opacity-70" aria-haspopup="listbox" aria-expanded={picker === 'model'}>
+              {modelsLoading ? <Spinner size="sm" shade="subtle" /> : null}
+              <span className="truncate">{modelsLoading ? 'Loading models' : selectedModelLabel}</span>
               <Icon icon={ChevronDownGlyph} size="xsm" color="secondary" />
             </button>
             {picker === 'model' && (
@@ -422,11 +550,11 @@ export function HarnessComposer({
         placeholder={placeholder ?? (harness ? `Ask ${harness.displayName}, or type / for commands` : 'Choose an agent to start')}
         aria-label="Task for coding agent"
         style={expanded ? { height: EXPANDED_INPUT_HEIGHT } : undefined}
-        className={'block w-full resize-none overflow-y-auto bg-transparent px-4 pt-3.5 text-[14.5px] leading-6 text-foreground outline-none placeholder:text-muted-foreground/70 transition-[height,padding] duration-(--duration-medium) ease-emphasized ' + (expanded ? 'pb-2' : 'pb-3.5')}
+        className={'block w-full resize-none overflow-y-auto bg-transparent pt-3.5 text-[14.5px] leading-6 text-foreground outline-none placeholder:text-muted-foreground/70 transition-[height,padding] duration-(--duration-medium) ease-emphasized ' + (layout === 'home' ? 'px-0' : 'px-4') + (expanded ? ' pb-2' : ' pb-3.5')}
       />
       <div className={'grid overflow-hidden transition-[grid-template-rows,opacity] duration-(--duration-medium) ease-emphasized ' + (controlsExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0')}>
         <div className="min-h-0 overflow-hidden">
-          <div className="flex items-center gap-1 px-2.5 pb-2 pt-1">
+          <div className={`flex items-center gap-1 pb-2 pt-1 ${layout === 'home' ? 'px-0' : 'px-2.5'}`}>
             <div className="ml-auto flex items-center gap-1">
               {onEnterVoice && (
                 <button type="button" onClick={onEnterVoice} className={`${toolButton} h-8 w-8 justify-center`} aria-label="Switch to voice" title="Voice mode">

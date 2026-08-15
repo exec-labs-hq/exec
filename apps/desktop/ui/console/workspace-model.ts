@@ -193,7 +193,7 @@ export const SAMPLE_FILES: FileNode[] = [
 
 export const SAMPLE_ARTIFACTS: ThreadArtifacts = {
   tasks: [
-    { id: 'k1', title: 'Wire the Work/Code workspace switcher', status: 'done' },
+    { id: 'k1', title: 'Unify repositories and tasks in the rail', status: 'done' },
     { id: 'k2', title: 'Dock the voice pill into the IDE on focus', status: 'doing' },
   ],
   code: [],

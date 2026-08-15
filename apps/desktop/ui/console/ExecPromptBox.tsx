@@ -197,7 +197,9 @@ export function ExecPromptBox({
 
                   <div className="max-h-[160px] overflow-y-auto py-0.5">
                     {filteredRepositorys.length === 0 ? (
-                      <p className="px-2 py-2 text-[12.5px] text-muted-foreground">No repositories found.</p>
+                      <p className="px-2 py-2 text-[12.5px] text-muted-foreground">
+                        {repositoryOptions.length === 0 ? 'No repository exists.' : 'No repositories found.'}
+                      </p>
                     ) : filteredRepositorys.map((repository) => {
                       const selected = repository.id === selectedRepositoryId;
                       return (

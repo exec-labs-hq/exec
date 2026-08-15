@@ -1,12 +1,12 @@
 /**
- * Exec Console sidebar — the IDE command rail (2026-07-15 complete redesign).
- * Renders: the account row, the Work/Code switcher, the New/Search/Workspaces
- * actions, the Repositories tree (repository → its voice threads), and a minimal
- * help/settings footer. Modeled directly on the reference IDE rail: spacious,
- * pure-black, quick to switch — never a task history, never a settings dump.
+ * Exec Console sidebar - the IDE command rail (2026-07-15 complete redesign).
+ * Renders: the account row, the New/Search actions, the Repositories tree
+ * (repository -> its voice threads), Tasks, and a minimal
+ * help/settings footer. Modeled directly on the reference IDE rail: compact,
+ * dark, quick to switch, and still not a settings dump.
  * Why: the rail is the app's primary navigation. Secondary destinations
  * (Memory / Skills / Voice / Tools) live behind Settings, not in the rail.
- * How it fits: ExecConsoleApp mirrors mode + workspace + live state into props; this
+ * How it fits: ExecConsoleApp mirrors workspace + live state into props; this
  * renders them and calls back. It holds no state of its own.
  */
 import { Icon } from '@astryxdesign/core/Icon';
@@ -21,30 +21,26 @@ import {
   ChevronDownGlyph,
   ChevronRightGlyph,
   ProfileGlyph,
-  ContextGlyph,
   FileGlyph,
-  FolderGlyph,
   ForgetGlyph,
   NewGlyph,
   RepoGlyph,
   SearchRowGlyph,
   SettingsGlyph,
+  TaskConversationGlyph,
   TasksGlyph,
   ThreadsGlyph,
-  WorkspacesRowGlyph,
 } from '../shared/icons.js';
 import { ExecCommandPalette } from './ExecCommandPalette.js';
 import { RepositoryMenu, type RepositoryAction } from './modals/RepositoryMenu.js';
-import { WorkspaceSwitcher, type WorkspaceMode } from './WorkspaceSwitcher.js';
 import type { Repository, Thread, Workspace } from './workspace-model.js';
-import type { WorkTask, WorkRepository, WorkState } from './work-model.js';
 import type { CadenceTask } from './cadence/cadence-model.js';
+import type { TaskState } from './task-model.js';
 
 export interface SidebarProps {
-  mode: WorkspaceMode;
-  onModeChange: (mode: WorkspaceMode) => void;
   workspace: Workspace;
   activeThreadId: string | null;
+  activeTaskConversationId: string | null;
   activePage: string;
   width: number;
   onResizeWidth: (width: number) => void;
@@ -53,22 +49,31 @@ export interface SidebarProps {
   onCreateThread: (repositoryId: string) => void;
   onRemoveThread: (threadId: string) => void;
   onDeleteRepository: (repositoryId: string) => void;
-  workState?: WorkState;
-  activeWorkTarget?: string | null;
-  onWorkCreateRepository?: () => void;
-  onWorkOpenTarget?: (target: string) => void;
-  onWorkNewTask?: () => void;
-  onWorkLoadMore?: () => void;
+  taskState: TaskState;
+  onOpenTask: (conversationId: string) => void;
+  onArchiveTask?: (conversationId: string) => void;
+  onLoadMoreTasks?: () => void;
   cadenceTasks?: CadenceTask[];
 }
 
 // --- shared row styles ----------------------------------------------------------
 
-/** Top-level action row (Create/Search/Workspaces): icon + label, dim → bright. */
+/** Top-level action row: icon + label, dim -> bright. */
 const ACTION_ROW =
-  'flex w-full cursor-pointer items-center gap-3 rounded-sm px-2 py-1.5 text-left ' +
-  'text-[13.5px] text-muted-foreground transition-colors duration-(--duration-fast) ' +
+  'flex w-full cursor-pointer items-center gap-2.5 rounded-sm px-2 py-1.5 text-left ' +
+  'text-[13px] text-muted-foreground transition-colors duration-(--duration-fast) ' +
   'hover:bg-muted hover:text-foreground';
+
+const PANEL_SECTION =
+  'grid overflow-hidden transition-[grid-template-rows,flex-grow,flex-basis,max-height,min-height,opacity] duration-(--duration-wake) ease-(--motion-ease-standard)';
+
+const PANEL_HEADER =
+  'flex h-6 min-w-0 items-center gap-1.5 rounded-sm pl-0 pr-1.5 text-left text-[11px] font-semibold uppercase ' +
+  'text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:text-foreground ' +
+  'focus-visible:ring-2 focus-visible:ring-ring/70';
+
+const COLLAPSED_COUNT =
+  'ml-1 rounded-sm bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground';
 
 // --- repositories tree --------------------------------------------------------------
 
@@ -88,7 +93,7 @@ function ThreadLeaf({
     <div className={'group/thread flex items-center rounded-sm ' + (active ? 'bg-accent' : 'hover:bg-muted')}>
       <button
         onClick={onOpen}
-        className={'flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-1.5 pl-7 text-left text-[13px] ' +
+        className={'flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-1 pl-6 text-left text-[12.5px] ' +
           (active ? 'text-foreground' : 'text-muted-foreground group-hover/thread:text-foreground')}
       >
         <Icon icon={ThreadsGlyph} size="xsm" color="inherit" />
@@ -136,7 +141,7 @@ function RepositoryGroup({
   const [collapsed, setCollapsed] = useState(false);
   return (
     <div className="mb-1">
-      <div className="flex items-center gap-2 rounded-sm px-2 py-1.5 text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground">
+      <div className="flex items-center gap-1.5 rounded-sm pl-3 pr-1.5 py-1 text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground">
         <button
           type="button"
           className="flex min-w-0 flex-1 items-center gap-2 text-left outline-none"
@@ -146,7 +151,7 @@ function RepositoryGroup({
         >
           <Icon icon={collapsed ? ChevronRightGlyph : ChevronDownGlyph} size="xsm" color="inherit" />
           <Icon icon={RepoGlyph} size="xsm" color="inherit" />
-          <span className="truncate text-[13.5px] font-medium text-foreground">{repository.name}</span>
+          <span className="truncate text-[13px] font-medium text-foreground">{repository.name}</span>
         </button>
         <button
           type="button"
@@ -170,7 +175,7 @@ function RepositoryGroup({
           {cadenceTasks.map((task) => {
             const active = activePage.includes(task.id);
             return (
-              <button key={task.id} type="button" title={`${task.title} · ${task.status.replace('_', ' ')}`} onClick={() => onNavigate(`cadence-task:${task.id}`)} className={`flex w-full min-w-0 items-center gap-2 rounded-sm py-1.5 pl-7 pr-2 text-left text-[13px] transition-colors ${active ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}>
+              <button key={task.id} type="button" title={`${task.title} · ${task.status.replace('_', ' ')}`} onClick={() => onNavigate(`cadence-task:${task.id}`)} className={`flex w-full min-w-0 items-center gap-2 rounded-sm py-1 pl-6 pr-2 text-left text-[12.5px] transition-colors ${active ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}>
                 <span className={task.status === 'done' ? 'text-success' : task.status === 'review' ? 'text-act' : task.status === 'in_progress' ? 'text-primary' : 'text-muted-foreground'} aria-hidden="true">●</span>
                 <span className="truncate">{task.title}</span>
                 <span className="sr-only">{task.status.replace('_', ' ')}</span>
@@ -192,82 +197,12 @@ function RepositoryGroup({
   );
 }
 
-function WorkRepositoryGroup({
-  repository,
-  tasks,
-  activeWorkTarget,
-  onOpenTarget,
-}: {
-  repository: WorkRepository;
-  tasks: WorkTask[];
-  activeWorkTarget: string | null | undefined;
-  onOpenTarget: (target: string) => void;
-}): React.JSX.Element {
-  const [collapsed, setCollapsed] = useState(false);
-  const repositoryTarget = `repository:${repository.id}`;
-  const repositoryActive = activeWorkTarget === repositoryTarget;
-
-  return (
-    <div className="mb-1">
-      <div
-        className={
-          'group/repository flex items-center gap-1 rounded-sm px-1.5 py-1.5 text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground ' +
-          (repositoryActive ? 'bg-accent text-foreground' : '')
-        }
-      >
-        <button
-          type="button"
-          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-sm outline-none hover:bg-background/70 focus-visible:ring-1 focus-visible:ring-agent"
-          aria-expanded={!collapsed}
-          aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${repository.name}`}
-          onClick={() => setCollapsed((value) => !value)}
-        >
-          <Icon icon={collapsed ? ChevronRightGlyph : ChevronDownGlyph} size="xsm" color="inherit" />
-        </button>
-        <button
-          type="button"
-          onClick={() => onOpenTarget(repositoryTarget)}
-          className="flex min-w-0 flex-1 items-center gap-2 text-left outline-none focus-visible:ring-1 focus-visible:ring-agent"
-        >
-          <Icon icon={FolderGlyph} size="xsm" color="inherit" />
-          <span className="truncate text-[13.5px] font-medium text-foreground">{repository.name}</span>
-        </button>
-      </div>
-      {!collapsed && (
-        <div className="mt-0.5 flex flex-col gap-0.5">
-          {tasks.length === 0 ? (
-            <p className="py-1.5 pl-7 pr-2 text-[12.5px] text-muted-foreground">No tasks yet.</p>
-          ) : tasks.map((task) => {
-            const target = `task:${task.id}`;
-            const active = activeWorkTarget === target;
-            return (
-              <button
-                key={task.id}
-                type="button"
-                onClick={() => onOpenTarget(target)}
-                className={
-                  'flex min-w-0 items-center gap-2 rounded-sm py-1.5 pl-7 pr-2 text-left text-[13px] transition-colors duration-(--duration-fast) ' +
-                  (active ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground')
-                }
-              >
-                <Icon icon={ThreadsGlyph} size="xsm" color="inherit" />
-                <span className="truncate">{task.title}</span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
-
 // --- component ------------------------------------------------------------------
 
 export function Sidebar({
-  mode,
-  onModeChange,
   workspace,
   activeThreadId,
+  activeTaskConversationId,
   activePage,
   width,
   onResizeWidth,
@@ -276,12 +211,10 @@ export function Sidebar({
   onCreateThread,
   onRemoveThread,
   onDeleteRepository,
-  workState,
-  activeWorkTarget,
-  onWorkCreateRepository,
-  onWorkOpenTarget,
-  onWorkNewTask,
-  onWorkLoadMore,
+  taskState,
+  onOpenTask,
+  onArchiveTask,
+  onLoadMoreTasks,
   cadenceTasks = [],
 }: SidebarProps): React.JSX.Element {
   const { repositories, threads } = workspace;
@@ -290,12 +223,53 @@ export function Sidebar({
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [repositoryMenuOpen, setRepositoryMenuOpen] = useState(false);
   const repositoryMenuAnchor = useRef<HTMLButtonElement>(null);
+  const { user } = useUser();
+  const panelStorageKey = `exec.rail.panels.${user?.id ?? 'anonymous'}`;
+  const [panels, setPanels] = useState({ repositoriesCollapsed: false, tasksCollapsed: false });
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(panelStorageKey);
+      if (!raw) {
+        setPanels({ repositoriesCollapsed: false, tasksCollapsed: false });
+        return;
+      }
+      const parsed = JSON.parse(raw) as Partial<typeof panels>;
+      setPanels({
+        repositoriesCollapsed: Boolean(parsed.repositoriesCollapsed),
+        tasksCollapsed: Boolean(parsed.tasksCollapsed),
+      });
+    } catch {
+      setPanels({ repositoriesCollapsed: false, tasksCollapsed: false });
+    }
+  }, [panelStorageKey]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(panelStorageKey, JSON.stringify(panels));
+    } catch {
+      // Persistence is a convenience only.
+    }
+  }, [panelStorageKey, panels]);
+
+  useEffect(() => {
+    if (!activeThreadId) return;
+    setPanels((current) => {
+      if (!current.repositoriesCollapsed && current.tasksCollapsed) return current;
+      return { repositoriesCollapsed: false, tasksCollapsed: true };
+    });
+  }, [activeThreadId]);
 
   /** Threads point directly at repositories; the old Repository hop is gone. */
   const threadsFor = (repositoryId: string): Thread[] =>
     threads
       .filter((thread) => thread.repositoryId === repositoryId)
       .sort((a, b) => b.lastActive - a.lastActive);
+
+  const openRepositoryTarget = (target: string): void => {
+    setPanels({ repositoriesCollapsed: false, tasksCollapsed: true });
+    onNavigate(target);
+  };
 
   /** Resize from the rail's right edge; window listeners keep drag continuity. */
   const startWidthDrag = (event: React.PointerEvent<HTMLDivElement>): void => {
@@ -317,161 +291,18 @@ export function Sidebar({
     document.body.style.cursor = 'col-resize';
   };
 
-  if (mode === 'work') {
-    const workProjects = workState?.repositories ?? [];
-    const workTasks = workState?.tasks ?? [];
-    const generalWorkTasks = workTasks.filter((task) => !task.repositoryId);
-    const tasksForRepository = (repositoryId: string): WorkTask[] =>
-      workTasks
-        .filter((task) => task.repositoryId === repositoryId)
-        .sort((a, b) => b.updatedAt - a.updatedAt);
-    const openWorkTarget = (target: string): void => onWorkOpenTarget?.(target);
-
-    return (
-      <aside className="sidebar relative min-w-0 overflow-hidden bg-sidebar">
-        <div className="flex h-full min-h-0 flex-col gap-2 border-r border-border px-3 pb-2.5" style={{ width }}>
-          <div className="mt-1 flex items-center gap-2">
-            <WorkspaceSwitcher mode={mode} onChange={onModeChange} />
-            <button
-              type="button"
-              className="ml-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
-              aria-label="Search commands"
-              onClick={() => setPaletteOpen(true)}
-            >
-              <Icon icon={SearchRowGlyph} size="sm" color="inherit" />
-            </button>
-          </div>
-          <ExecCommandPalette isOpen={paletteOpen} onOpenChange={setPaletteOpen} onNavigate={onNavigate} />
-          <div className="flex flex-col gap-0.5">
-            <button className={ACTION_ROW} onClick={onWorkNewTask}>
-              <Icon icon={NewGlyph} size="sm" color="inherit" />
-              New Task
-            </button>
-            <button className={ACTION_ROW} onClick={() => onNavigate('search')}>
-              <Icon icon={ContextGlyph} size="sm" color="inherit" />
-              Context
-            </button>
-            <button className={ACTION_ROW} onClick={() => onNavigate('home')}>
-              <Icon icon={WorkspacesRowGlyph} size="sm" color="inherit" />
-              Scheduled
-              <span className="ml-auto rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-primary">Preview</span>
-            </button>
-          </div>
-
-          <div className="-mx-3 mt-2 flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto border-t border-border px-3 pt-3">
-            <div className="mb-2 flex h-6 items-center gap-2 px-2">
-              <span className="text-[12.5px] font-medium text-muted-foreground">Projects</span>
-              <button
-                className="ml-auto flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground"
-                aria-label="Create project"
-                onClick={onWorkCreateRepository}
-              >
-                <Icon icon={AddRepositoryGlyph} size="xsm" color="inherit" />
-              </button>
-            </div>
-
-            <div className="mb-6 flex flex-col gap-0.5">
-              {workProjects.length === 0 ? (
-                <p className="px-2 py-1 text-[13px] text-muted-foreground">Create a project to group related tasks.</p>
-              ) : workProjects.map((repository) => (
-                <WorkRepositoryGroup
-                  key={repository.id}
-                  repository={repository}
-                  tasks={tasksForRepository(repository.id)}
-                  activeWorkTarget={activeWorkTarget}
-                  onOpenTarget={openWorkTarget}
-                />
-              ))}
-              {workState?.nextCursor && (
-                <button
-                  type="button"
-                  onClick={onWorkLoadMore}
-                  className="mt-1 rounded-sm px-2 py-1.5 text-left text-[12px] text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
-                >
-                  Load more projects
-                </button>
-              )}
-            </div>
-
-            <div className="mb-2 flex h-6 items-center gap-2 px-2">
-              <span className="text-[12.5px] font-medium text-muted-foreground">Tasks</span>
-            </div>
-            <div className="flex flex-col gap-0.5">
-              {generalWorkTasks.length === 0 ? (
-                <p className="px-2 py-1 text-[13px] text-muted-foreground">Recent tasks appear here.</p>
-              ) : generalWorkTasks.map((task) => {
-                const target = `task:${task.id}`;
-                const active = activeWorkTarget === target;
-                return (
-                  <button
-                    key={task.id}
-                    type="button"
-                    onClick={() => openWorkTarget(target)}
-                    className={
-                      'truncate rounded-sm px-2 py-1.5 text-left text-[13.5px] transition-colors duration-(--duration-fast) ' +
-                      (active ? 'bg-accent text-foreground' : 'text-foreground hover:bg-muted')
-                    }
-                  >
-                    {task.title}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="-mx-3 flex flex-col gap-1.5 border-t border-border px-3 pt-2">
-            <div className="flex items-center gap-1">
-              <AccountButton onOpenTeamSettings={() => onNavigate('settings:workspace')} />
-            </div>
-          </div>
-        </div>
-        <div
-          role="separator"
-          aria-label="Resize sidebar"
-          aria-orientation="vertical"
-          aria-valuemin={220}
-          aria-valuemax={420}
-          aria-valuenow={Math.round(width)}
-          tabIndex={0}
-          onPointerDown={startWidthDrag}
-          onKeyDown={(event) => {
-            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-            event.preventDefault();
-            const delta = event.key === 'ArrowRight' ? 8 : -8;
-            onResizeWidth(Math.min(420, Math.max(220, width + delta)));
-          }}
-          className="absolute right-0 top-0 z-20 h-full w-1.5 cursor-col-resize outline-none after:absolute after:content-[''] after:inset-y-0 after:left-1/2 after:w-[3px] after:-translate-x-1/2 after:bg-transparent after:transition-colors hover:after:bg-text-primary/30 focus-visible:after:bg-text-primary/40"
-        />
-      </aside>
-    );
-  }
-
   return (
     // Clip container: this <aside> IS the grid column, so collapsing the rail
     // (--col-side:0) must shrink it to nothing. All chrome (padding, border,
     // gap) lives on the inner fixed-width track below; the aside carries only
     // min-w-0 + overflow-hidden so a 0px column truly clips to zero (padding on
     // the aside itself would keep a ~20px sliver via border-box and leak the
-    // Work/Code icon over the editor).
+    // rail chrome over the editor).
     <aside className="sidebar relative min-w-0 overflow-hidden bg-sidebar">
       <div
-        className="flex h-full min-h-0 flex-col gap-2 border-r border-border px-3 pb-2.5"
+        className="flex h-full min-h-0 flex-col gap-2 border-r border-border px-3 pb-2.5 pt-2"
         style={{ width }}
       >
-        {/* Small clearance below the macOS traffic-light band without making
-            the Work/Code switcher feel detached from the rail. The switcher
-            stays compact on the left; the search launcher anchors the right. */}
-        <div className="mt-1 flex items-center gap-2">
-          <WorkspaceSwitcher mode={mode} onChange={onModeChange} />
-          <button
-            type="button"
-            className="ml-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
-            aria-label="Search commands"
-            onClick={() => setPaletteOpen(true)}
-          >
-            <Icon icon={SearchRowGlyph} size="sm" color="inherit" />
-          </button>
-        </div>
         <ExecCommandPalette
           isOpen={paletteOpen}
           onOpenChange={setPaletteOpen}
@@ -502,53 +333,146 @@ export function Sidebar({
         </button>
       </div>
 
-      {/* Repositories tree — the scroll region. */}
-      <div className="-mx-3 mt-2 flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto border-t border-border px-3 pt-3">
-        <div className="relative mb-2 flex h-6 items-center gap-2 px-2">
-          <span className="text-[12.5px] font-medium text-muted-foreground">
-            Repositories
-          </span>
-          <button
-            ref={repositoryMenuAnchor}
-            className="ml-auto flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground"
-            aria-label="Add repository"
-            aria-haspopup="menu"
-            aria-expanded={repositoryMenuOpen}
-            onClick={() => setRepositoryMenuOpen((value) => !value)}
-          >
-            <Icon icon={AddRepositoryGlyph} size="xsm" color="inherit" />
-          </button>
-          <RepositoryMenu
-            open={repositoryMenuOpen}
-            anchorRef={repositoryMenuAnchor}
-            onClose={() => setRepositoryMenuOpen(false)}
-            onSelect={(action) => {
-              setRepositoryMenuOpen(false);
-              onRepositoryAction(action);
-            }}
-          />
-        </div>
+      <div className="-mx-3 mt-2 flex min-h-0 flex-1 flex-col gap-2 overflow-hidden border-t border-border px-3 pt-2">
+        <section className={`${PANEL_SECTION} ${panels.repositoriesCollapsed ? 'max-h-7 min-h-7 grow-0 shrink-0 basis-auto grid-rows-[auto_0fr]' : 'max-h-full min-h-[92px] grow basis-0 grid-rows-[auto_1fr]'}`}>
+          <div className="relative mb-1 flex h-6 items-center gap-1">
+            <button
+              type="button"
+              className={`${PANEL_HEADER} flex-1`}
+              aria-expanded={!panels.repositoriesCollapsed}
+              aria-controls="sidebar-repositories"
+              onClick={() => setPanels((current) => {
+                if (current.repositoriesCollapsed) return { repositoriesCollapsed: false, tasksCollapsed: true };
+                return { ...current, repositoriesCollapsed: true };
+              })}
+            >
+              <Icon icon={panels.repositoriesCollapsed ? ChevronRightGlyph : ChevronDownGlyph} size="xsm" color="inherit" />
+              <span className="truncate">Repositories</span>
+              {panels.repositoriesCollapsed && (
+                <span className={COLLAPSED_COUNT}>
+                  {repositories.length}
+                </span>
+              )}
+            </button>
+            <button
+              ref={repositoryMenuAnchor}
+              className="ml-auto flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground"
+              aria-label="Add repository"
+              aria-haspopup="menu"
+              aria-expanded={repositoryMenuOpen}
+              onClick={() => setRepositoryMenuOpen((value) => !value)}
+            >
+              <Icon icon={AddRepositoryGlyph} size="xsm" color="inherit" />
+            </button>
+            <RepositoryMenu
+              open={repositoryMenuOpen}
+              anchorRef={repositoryMenuAnchor}
+              onClose={() => setRepositoryMenuOpen(false)}
+              onSelect={(action) => {
+                setRepositoryMenuOpen(false);
+                onRepositoryAction(action);
+              }}
+            />
+          </div>
+          <div className={'min-h-0 overflow-hidden transition-opacity duration-(--duration-wake) ' + (panels.repositoriesCollapsed ? 'opacity-0' : 'opacity-100')}>
+            <div
+              id="sidebar-repositories"
+              aria-hidden={panels.repositoriesCollapsed}
+              inert={panels.repositoriesCollapsed}
+              className="h-full min-h-0 overflow-x-hidden overflow-y-auto pb-1"
+            >
+              {repositories.length === 0 ? (
+                <p className="px-2 py-1 text-[13px] text-muted-foreground">Add a repository to start.</p>
+              ) : repositories.map((p) => (
+                <RepositoryGroup
+                  key={p.id}
+                  repository={p}
+                  threads={threadsFor(p.id)}
+                  activeThreadId={activeThreadId}
+                  onNavigate={openRepositoryTarget}
+                  onCreateThread={() => {
+                    setPanels({ repositoriesCollapsed: false, tasksCollapsed: true });
+                    onCreateThread(p.id);
+                  }}
+                  onRemoveThread={onRemoveThread}
+                  onDeleteRepository={() => onDeleteRepository(p.id)}
+                  cadenceTasks={cadenceTasks.filter((task) => task.repositoryId === p.id)}
+                  activePage={activePage}
+                />
+              ))}
+            </div>
+          </div>
+        </section>
 
-        {repositories.length === 0 ? (
-          <p className="px-2 py-1 text-[13px] text-muted-foreground">Add a repository to get started.</p>
-        ) : (
-          <>
-            {repositories.map((p) => (
-              <RepositoryGroup
-                key={p.id}
-                repository={p}
-                threads={threadsFor(p.id)}
-                activeThreadId={activeThreadId}
-                onNavigate={onNavigate}
-                onCreateThread={() => onCreateThread(p.id)}
-                onRemoveThread={onRemoveThread}
-                onDeleteRepository={() => onDeleteRepository(p.id)}
-                cadenceTasks={cadenceTasks.filter((task) => task.repositoryId === p.id)}
-                activePage={activePage}
-              />
-            ))}
-          </>
-        )}
+        <section className={`${PANEL_SECTION} ${panels.tasksCollapsed ? 'max-h-7 min-h-7 grow-0 shrink-0 basis-auto grid-rows-[auto_0fr]' : 'max-h-full min-h-[92px] grow basis-0 grid-rows-[auto_1fr]'}`}>
+          <button
+            type="button"
+            className={`${PANEL_HEADER} mb-1 w-full`}
+            aria-expanded={!panels.tasksCollapsed}
+            aria-controls="sidebar-tasks"
+            onClick={() => setPanels((current) => {
+              if (current.tasksCollapsed) return { repositoriesCollapsed: true, tasksCollapsed: false };
+              return { ...current, tasksCollapsed: true };
+            })}
+          >
+            <Icon icon={panels.tasksCollapsed ? ChevronRightGlyph : ChevronDownGlyph} size="xsm" color="inherit" />
+            <span className="truncate">Tasks</span>
+            {panels.tasksCollapsed && (
+              <span className={COLLAPSED_COUNT}>
+                {taskState.tasks.length}
+              </span>
+            )}
+          </button>
+          <div className={'min-h-0 overflow-hidden transition-opacity duration-(--duration-wake) ' + (panels.tasksCollapsed ? 'opacity-0' : 'opacity-100')}>
+            <div
+              id="sidebar-tasks"
+              aria-hidden={panels.tasksCollapsed}
+              inert={panels.tasksCollapsed}
+              className="h-full min-h-0 overflow-x-hidden overflow-y-auto px-1.5 pb-1"
+            >
+              {taskState.tasks.length === 0 ? (
+                <p className="px-2 py-1 text-[13px] text-muted-foreground">No tasks yet.</p>
+              ) : taskState.tasks.map((task) => {
+                const active = activeTaskConversationId === task.conversationId;
+                return (
+                  <div
+                    key={task.conversationId}
+                    className={'group/task flex w-full items-center rounded-sm ' + (active ? 'bg-accent' : 'hover:bg-muted')}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onOpenTask(task.conversationId)}
+                      className={
+                        'flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-1.5 py-1.5 text-left text-[12.5px] transition-colors duration-(--duration-fast) ' +
+                        (active ? 'text-foreground' : 'text-muted-foreground group-hover/task:text-foreground')
+                      }
+                    >
+                      <Icon icon={TaskConversationGlyph} size="xsm" color="inherit" />
+                      <span className="truncate">{task.title}</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Archive ${task.title}`}
+                      onClick={() => onArchiveTask?.(task.conversationId)}
+                      className="mr-1 hidden h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-background hover:text-foreground group-hover/task:flex focus-visible:flex"
+                    >
+                      <Icon icon={ArchiveGlyph} size="xsm" color="inherit" />
+                    </button>
+                  </div>
+                );
+              })}
+              {taskState.nextCursor && (
+                <button
+                  type="button"
+                  onClick={onLoadMoreTasks}
+                  className="mt-1 rounded-sm px-2 py-1.5 text-left text-[12px] text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
+                >
+                  Load more tasks
+                </button>
+              )}
+            </div>
+          </div>
+        </section>
       </div>
 
       {/* Footer account row with help + settings. */}

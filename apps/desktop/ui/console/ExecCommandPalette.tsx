@@ -1,6 +1,6 @@
 /**
  * ExecCommandPalette — the rail's search launcher.
- * Opened by the search icon beside the Work/Code switcher, it lists the console's
+ * Opened by the search icon in the rail, it lists the console's
  * navigable destinations in labeled groups and routes the chosen one upstream.
  * How it fits: Sidebar owns the open state and passes onNavigate; this component
  * only maps a selected command id back to a navigation target and closes.

@@ -12,7 +12,7 @@ pub(crate) mod integrity;
 pub(crate) mod ledger;
 pub(crate) mod lifecycle;
 pub(crate) mod migrations;
-pub(crate) mod work;
+pub(crate) mod tasks;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -51,18 +51,14 @@ pub struct Thread {
 #[serde(rename_all = "snake_case")]
 pub enum ThreadKind {
     Repository,
-    Ambient,
-    WorkProject,
-    WorkInbox,
+    Task,
 }
 
 impl ThreadKind {
     fn as_str(self) -> &'static str {
         match self {
             Self::Repository => "repository",
-            Self::Ambient => "ambient",
-            Self::WorkProject => "work_project",
-            Self::WorkInbox => "work_inbox",
+            Self::Task => "task",
         }
     }
 }
@@ -1063,9 +1059,7 @@ fn thread_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Thread> {
 fn thread_kind_from_sql(value: String) -> rusqlite::Result<ThreadKind> {
     match value.as_str() {
         "repository" => Ok(ThreadKind::Repository),
-        "ambient" => Ok(ThreadKind::Ambient),
-        "work_project" => Ok(ThreadKind::WorkProject),
-        "work_inbox" => Ok(ThreadKind::WorkInbox),
+        "task" => Ok(ThreadKind::Task),
         _ => Err(rusqlite::Error::FromSqlConversionFailure(
             12,
             rusqlite::types::Type::Text,

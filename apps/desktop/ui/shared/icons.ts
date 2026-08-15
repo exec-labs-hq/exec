@@ -145,6 +145,8 @@ export const VoiceModeGlyph: IconType = AudioLines;
 export const TextModeGlyph: IconType = MessageSquare;
 /** Saved coding conversations for the active worktree, in the right panel. */
 export const ConversationsGlyph: IconType = History;
+/** Standalone task conversation in the sidebar. */
+export const TaskConversationGlyph: IconType = MessageSquare;
 /** Workspace selector in the capsule. */
 export const WorkspaceGlyph: IconType = Boxes;
 /** AI model selector in the capsule. */

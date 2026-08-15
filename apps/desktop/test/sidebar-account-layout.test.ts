@@ -6,34 +6,96 @@ const sidebarSource = readFileSync(
   new URL("../ui/console/Sidebar.tsx", import.meta.url),
   "utf8",
 );
-const switcherSource = readFileSync(
-  new URL("../ui/console/WorkspaceSwitcher.tsx", import.meta.url),
-  "utf8",
-);
 
-test("the workspace switcher preserves the visible space in its label", () => {
-  assert.doesNotMatch(
-    switcherSource,
-    /wordSpacing:\s*["']-/,
-    "negative word spacing collapses `exec code` into `execode`",
-  );
+test("the unified rail has no workspace mode switcher", () => {
+  assert.doesNotMatch(sidebarSource, /WorkspaceSwitcher|WorkspaceMode|onModeChange|mode === 'work'/);
+  assert.match(sidebarSource, /Repositories/);
+  assert.match(sidebarSource, /Tasks/);
+  assert.match(sidebarSource, /exec\.rail\.panels\./);
+  assert.match(sidebarSource, /aria-controls="sidebar-repositories"/);
+  assert.match(sidebarSource, /aria-controls="sidebar-tasks"/);
+  assert.match(sidebarSource, /PANEL_HEADER/);
+  assert.match(sidebarSource, /font-semibold uppercase/);
+  assert.match(sidebarSource, /grid-rows-\[auto_0fr\]/);
+  assert.match(sidebarSource, /grid-rows-\[auto_1fr\]/);
+  assert.doesNotMatch(sidebarSource, /border-y border-border px-2 py-1/);
+  assert.match(sidebarSource, /if \(!activeThreadId\) return;/);
+  assert.match(sidebarSource, /tasksCollapsed: true/);
+  assert.match(sidebarSource, /const openRepositoryTarget = \(target: string\): void =>/);
 });
 
-test("the workspace modes use a simple compact toggle", () => {
-  assert.doesNotMatch(switcherSource, /SegmentedControl/);
-  assert.doesNotMatch(switcherSource, />exec<\/span>/);
-  assert.match(switcherSource, /role="group"/);
-  assert.match(switcherSource, /aria-pressed=\{selected\}/);
-  assert.match(switcherSource, /h-7[\s\S]*bg-muted[\s\S]*p-0\.5/);
-  assert.match(switcherSource, /function PixelLabel/);
-  assert.match(switcherSource, /shapeRendering="crispEdges"/);
-  assert.match(switcherSource, /bg-accent text-foreground ring-1 ring-inset ring-border-strong/);
-  assert.doesNotMatch(switcherSource, /bg-primary text-primary-foreground/);
+test("the unified home composer restores its repository picker without a framed surface", () => {
+  const composerSource = readFileSync(
+    new URL("../ui/console/HarnessComposer.tsx", import.meta.url),
+    "utf8",
+  );
+  const consoleSource = readFileSync(
+    new URL("../ui/console/main.tsx", import.meta.url),
+    "utf8",
+  );
 
-  const code = switcherSource.indexOf("{ mode: 'code', label: 'code' }");
-  const work = switcherSource.indexOf("{ mode: 'work', label: 'work' }");
-  assert.ok(code >= 0 && work > code, "code must appear before work");
-  assert.doesNotMatch(switcherSource, /aria-haspopup="listbox"|ChevronDownGlyph|workspace-mode-menu/);
+  assert.match(composerSource, /aria-label="Choose repository"/);
+  assert.match(composerSource, /'Repositories'/);
+  assert.match(composerSource, /Don't use a repository/);
+  assert.doesNotMatch(composerSource, /\?\? 'Task'/);
+  assert.match(composerSource, /layout === 'home'\s*\? 'rounded-card bg-card px-4'/);
+  assert.doesNotMatch(composerSource, /layout === 'home'\s*\?[^:]*border/);
+  assert.doesNotMatch(composerSource, /layout === 'home'\s*\?[^:]*shadow/);
+  assert.match(consoleSource, /const selectedRepositoryId = activeThread\?\.repositoryId \?\? null/);
+  assert.match(consoleSource, /onRepositoryChange=\{selectRepository\}/);
+});
+
+test("the rail starts with primary navigation and section headers stay transparent on hover", () => {
+  assert.doesNotMatch(
+    sidebarSource,
+    /aria-label="Search commands"/,
+    "the duplicate icon-only search launcher must not reserve a header row",
+  );
+
+  const panelHeader = sidebarSource.slice(
+    sidebarSource.indexOf("const PANEL_HEADER"),
+    sidebarSource.indexOf("const COLLAPSED_COUNT"),
+  );
+  assert.doesNotMatch(
+    panelHeader,
+    /hover:bg-/,
+    "Repositories and Tasks headers must remain transparent on hover",
+  );
+  assert.match(
+    panelHeader,
+    /pl-0 pr-1\.5/,
+    "section chevrons must start at the left edge",
+  );
+  assert.match(
+    sidebarSource,
+    /items-center gap-1\.5 rounded-sm pl-3 pr-1\.5 py-1/,
+    "repository rows must form the next indentation step",
+  );
+  assert.match(
+    sidebarSource,
+    /py-1 pl-6 text-left/,
+    "thread rows must remain the deepest indentation step",
+  );
+  assert.match(
+    sidebarSource,
+    /-mx-3 mt-2[^"]*border-t border-border[^"]*px-3 pt-2/,
+    "the divider below Artifacts must span the sidebar width",
+  );
+  assert.match(
+    sidebarSource,
+    /transition-\[grid-template-rows,flex-grow,flex-basis,max-height,min-height,opacity\]/,
+    "panel geometry must animate as one transition",
+  );
+  assert.match(sidebarSource, /grid-rows-\[auto_1fr\]/);
+  assert.match(sidebarSource, /transition-opacity duration-\(--duration-wake\)/);
+  assert.match(sidebarSource, /repositoriesCollapsed \? 'opacity-0' : 'opacity-100'/);
+  assert.match(sidebarSource, /tasksCollapsed \? 'opacity-0' : 'opacity-100'/);
+  assert.match(sidebarSource, /TaskConversationGlyph/);
+  assert.doesNotMatch(
+    sidebarSource.slice(sidebarSource.indexOf('id="sidebar-tasks"')),
+    /<Icon icon=\{ThreadsGlyph\}/,
+    "standalone task rows must use a chat glyph, not the workspace-thread glyph",
+  );
 });
 
 // This test previously asserted the Clerk `UserButton` element overrides that

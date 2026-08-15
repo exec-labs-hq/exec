@@ -132,10 +132,10 @@ body {
   }
 }
 
-/* Switching Work/Code remounts the editor body under a new key; this plays a
-   short rise-and-fade so the content region transitions smoothly instead of
-   hard-cutting. Transform+opacity only (§10); reduced-motion zeroes --duration-fast
-   via tokens, and this keys off it so the animation collapses to nothing. */
+/* Route changes can remount the editor body; this plays a short rise-and-fade
+   so the content region transitions smoothly instead of hard-cutting.
+   Transform+opacity only; reduced-motion zeroes --duration-fast via tokens,
+   and this keys off it so the animation collapses to nothing. */
 @keyframes mode-in {
   from {
     opacity: 0;

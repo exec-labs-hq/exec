@@ -145,55 +145,25 @@ export interface ConversationListPage {
 /** The page size the Conversations list requests. Rust owns the hard bound. */
 export const CONVERSATION_PAGE_SIZE = 50;
 
-export type WorkTaskState = ConversationListActivity;
+export type TaskState = ConversationListActivity;
 
-export interface WorkTaskSummary {
+export interface TaskSummary {
   conversationId: string;
   scopeId: string;
-  projectId: string | null;
   title: string;
   harnessDisplayName: string | null;
   modelDisplayName: string | null;
-  state: WorkTaskState;
+  state: TaskState;
   updatedAt: number;
 }
 
-export interface WorkProjectSummary {
-  id: string;
-  name: string;
-  category: string;
-  updatedAt: number;
-  contextCount: number;
-  recentTasks: WorkTaskSummary[];
-}
-
-export interface WorkWorkspacePage {
-  inboxScopeId: string;
-  projects: WorkProjectSummary[];
-  standaloneTasks: WorkTaskSummary[];
+export interface TaskPage {
+  scopeId: string;
+  tasks: TaskSummary[];
   nextCursor: string | null;
 }
 
-export interface WorkContextItem {
-  id: string;
-  displayName: string;
-  mediaType: string;
-  byteCount: number;
-  sha256: string;
-  relativePath: string;
-  createdAt: number;
-}
-
-export interface WorkProjectDetail {
-  id: string;
-  name: string;
-  category: string;
-  instructions: string;
-  contextRevision: number;
-  contextItems: WorkContextItem[];
-}
-
-export const WORK_PROJECT_PAGE_SIZE = 50;
+export const TASK_PAGE_SIZE = 50;
 
 /**
  * Browser-only conversation fixture.
@@ -530,65 +500,15 @@ export const loadWorkspace = (): Promise<Workspace> =>
       }))
     : invokeFinite<Workspace>('load_workspace');
 
-/** Load bounded Work navigation metadata. Conversation bodies are fetched
+/** Load bounded Task navigation metadata. Conversation bodies are fetched
  * only when opened through the shared canonical ledger API. */
-export const loadWorkWorkspace = (
+export const loadTasks = (
   cursor: string | null = null,
-  limit = WORK_PROJECT_PAGE_SIZE,
-): Promise<WorkWorkspacePage> =>
+  limit = TASK_PAGE_SIZE,
+): Promise<TaskPage> =>
   MOCK
-    ? Promise.reject(new Error('Work is unavailable in the browser preview.'))
-    : invokeFinite<WorkWorkspacePage>('load_work_workspace', { cursor, limit });
-
-export const createWorkProject = (name: string, category: string): Promise<WorkProjectDetail> =>
-  MOCK
-    ? Promise.reject(new Error('Work projects are unavailable in the browser preview.'))
-    : invokeFinite<WorkProjectDetail>('create_work_project', { name, category });
-
-export const getWorkProject = (projectId: string): Promise<WorkProjectDetail> =>
-  MOCK
-    ? Promise.reject(new Error('Work projects are unavailable in the browser preview.'))
-    : invokeFinite<WorkProjectDetail>('get_work_project', { project_id: projectId });
-
-export const saveWorkProjectInstructions = (
-  projectId: string,
-  instructions: string,
-  expectedRevision: number,
-): Promise<WorkProjectDetail> =>
-  MOCK
-    ? Promise.reject(new Error('Work projects are unavailable in the browser preview.'))
-    : invokeFinite<WorkProjectDetail>('save_work_project_instructions', {
-      project_id: projectId,
-      instructions,
-      expected_revision: expectedRevision,
-    });
-
-export const pickWorkContextFile = (projectId: string): Promise<string | null> =>
-  MOCK
-    ? Promise.resolve(null)
-    : invokeFinite<string | null>('pick_work_context_file', { project_id: projectId });
-
-export const importWorkContextFile = (
-  projectId: string,
-  selectionToken: string,
-): Promise<WorkProjectDetail> =>
-  MOCK
-    ? Promise.reject(new Error('Work context is unavailable in the browser preview.'))
-    : invokeFinite<WorkProjectDetail>('import_work_context_file', {
-      project_id: projectId,
-      selection_token: selectionToken,
-    });
-
-export const removeWorkContextItem = (
-  projectId: string,
-  contextId: string,
-): Promise<WorkProjectDetail> =>
-  MOCK
-    ? Promise.reject(new Error('Work context is unavailable in the browser preview.'))
-    : invokeFinite<WorkProjectDetail>('remove_work_context_item', {
-      project_id: projectId,
-      context_id: contextId,
-    });
+    ? Promise.resolve({ scopeId: 'browser-task-scope', tasks: [], nextCursor: null })
+    : invokeFinite<TaskPage>('load_tasks', { cursor, limit });
 
 export interface RepositoryDefaults {
   repositoriesRoot: string;

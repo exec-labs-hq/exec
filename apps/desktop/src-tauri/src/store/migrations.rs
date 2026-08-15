@@ -806,43 +806,192 @@ BEGIN
 END;
 "#;
 
+const MIGRATION_V9: &str = r#"
+UPDATE threads SET last_active_conversation_id = NULL
+  WHERE last_active_conversation_id IN (
+    SELECT conversation.id FROM conversations AS conversation
+    JOIN threads AS thread ON thread.id = conversation.thread_id
+    WHERE thread.kind = 'work_project'
+  );
+
+DELETE FROM conversation_item_content_blocks
+  WHERE conversation_item_id IN (
+    SELECT item.id FROM conversation_items AS item
+    JOIN conversations AS conversation ON conversation.id = item.conversation_id
+    JOIN threads AS thread ON thread.id = conversation.thread_id
+    WHERE thread.kind = 'work_project'
+  );
+
+DELETE FROM conversation_item_artifacts
+  WHERE conversation_item_id IN (
+    SELECT item.id FROM conversation_items AS item
+    JOIN conversations AS conversation ON conversation.id = item.conversation_id
+    JOIN threads AS thread ON thread.id = conversation.thread_id
+    WHERE thread.kind = 'work_project'
+  );
+
+DELETE FROM artifact_ingests
+  WHERE conversation_id IN (
+    SELECT conversation.id FROM conversations AS conversation
+    JOIN threads AS thread ON thread.id = conversation.thread_id
+    WHERE thread.kind = 'work_project'
+  );
+
+DELETE FROM conversation_item_identities
+  WHERE conversation_id IN (
+    SELECT conversation.id FROM conversations AS conversation
+    JOIN threads AS thread ON thread.id = conversation.thread_id
+    WHERE thread.kind = 'work_project'
+  );
+
+DELETE FROM turn_execution_evidence
+  WHERE thread_id IN (SELECT id FROM threads WHERE kind = 'work_project')
+     OR turn_id IN (
+       SELECT turn.id FROM conversation_turns AS turn
+       JOIN conversations AS conversation ON conversation.id = turn.conversation_id
+       JOIN threads AS thread ON thread.id = conversation.thread_id
+       WHERE thread.kind = 'work_project'
+     );
+
+DELETE FROM usage_events
+  WHERE realtime_session_id IN (
+    SELECT session.id FROM realtime_sessions AS session
+    JOIN conversations AS conversation ON conversation.id = session.conversation_id
+    JOIN threads AS thread ON thread.id = conversation.thread_id
+    WHERE thread.kind = 'work_project'
+  );
+
+DELETE FROM realtime_sessions
+  WHERE conversation_id IN (
+    SELECT conversation.id FROM conversations AS conversation
+    JOIN threads AS thread ON thread.id = conversation.thread_id
+    WHERE thread.kind = 'work_project'
+  );
+
+DELETE FROM conversation_items
+  WHERE conversation_id IN (
+    SELECT conversation.id FROM conversations AS conversation
+    JOIN threads AS thread ON thread.id = conversation.thread_id
+    WHERE thread.kind = 'work_project'
+  );
+
+INSERT INTO conversation_search_fts(conversation_search_fts) VALUES('rebuild');
+
+DELETE FROM conversation_turns
+  WHERE conversation_id IN (
+    SELECT conversation.id FROM conversations AS conversation
+    JOIN threads AS thread ON thread.id = conversation.thread_id
+    WHERE thread.kind = 'work_project'
+  );
+
+DELETE FROM conversations
+  WHERE thread_id IN (SELECT id FROM threads WHERE kind = 'work_project');
+
+DROP TABLE work_context_items;
+DROP TABLE work_scope_metadata;
+
+CREATE TABLE threads_rebuilt(
+  id TEXT PRIMARY KEY,
+  repository_id TEXT REFERENCES repositories(id),
+  user_id TEXT NOT NULL REFERENCES users(id),
+  title TEXT NOT NULL,
+  pinned INTEGER NOT NULL DEFAULT 0,
+  last_active INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  deleted_at INTEGER,
+  branch TEXT NOT NULL,
+  worktree_path TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'active'
+    CHECK(state IN ('active', 'archiving', 'archived')),
+  archive_commit TEXT,
+  archived_at INTEGER,
+  kind TEXT NOT NULL DEFAULT 'repository'
+    CHECK(kind IN ('repository', 'task')),
+  last_active_conversation_id TEXT REFERENCES conversations(id),
+  CHECK(
+    (kind = 'repository' AND repository_id IS NOT NULL AND length(branch) > 0)
+    OR (kind = 'task' AND repository_id IS NULL AND branch = '')
+  )
+);
+
+INSERT INTO threads_rebuilt(
+  id,repository_id,user_id,title,pinned,last_active,created_at,updated_at,
+  deleted_at,branch,worktree_path,state,archive_commit,archived_at,kind,
+  last_active_conversation_id
+)
+SELECT
+  id,repository_id,user_id,title,pinned,last_active,created_at,updated_at,
+  deleted_at,branch,worktree_path,state,archive_commit,archived_at,
+  CASE WHEN kind = 'work_inbox' THEN 'task' ELSE kind END,
+  last_active_conversation_id
+FROM threads
+WHERE kind IN ('repository', 'work_inbox');
+
+DROP TABLE threads;
+ALTER TABLE threads_rebuilt RENAME TO threads;
+
+CREATE INDEX threads_repository_idx
+  ON threads(repository_id, deleted_at, last_active)
+  WHERE kind = 'repository';
+CREATE INDEX threads_active_idx
+  ON threads(user_id, kind, state, deleted_at, last_active);
+CREATE UNIQUE INDEX threads_one_task_per_user_idx
+  ON threads(user_id)
+  WHERE kind = 'task' AND deleted_at IS NULL;
+"#;
+
 struct Migration {
     version: i64,
     sql: &'static str,
+    suspends_foreign_keys: bool,
 }
 
 const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 1,
         sql: MIGRATION_V1,
+        suspends_foreign_keys: false,
     },
     Migration {
         version: 2,
         sql: MIGRATION_V2,
+        suspends_foreign_keys: false,
     },
     Migration {
         version: 3,
         sql: MIGRATION_V3,
+        suspends_foreign_keys: false,
     },
     Migration {
         version: 4,
         sql: MIGRATION_V4,
+        suspends_foreign_keys: false,
     },
     Migration {
         version: 5,
         sql: MIGRATION_V5,
+        suspends_foreign_keys: false,
     },
     Migration {
         version: 6,
         sql: MIGRATION_V6,
+        suspends_foreign_keys: false,
     },
     Migration {
         version: 7,
         sql: MIGRATION_V7,
+        suspends_foreign_keys: false,
     },
     Migration {
         version: 8,
         sql: MIGRATION_V8,
+        suspends_foreign_keys: true,
+    },
+    Migration {
+        version: 9,
+        sql: MIGRATION_V9,
+        suspends_foreign_keys: true,
     },
 ];
 
@@ -1196,12 +1345,13 @@ pub(crate) fn run_controlled(
     {
         control.phase(MigrationPhase::UpdatingConversations);
         control.check_cancelled()?;
-        // V8 must rebuild a parent table that already owns durable child rows.
+        // Some migrations must rebuild a parent table that already owns durable child rows
+        // or delete across a foreign-key cycle.
         // SQLite cannot disable foreign-key enforcement inside a transaction,
-        // so suspend enforcement only around this one transaction, validate
+        // so suspend enforcement only around those transactions, validate
         // every relationship before commit, and restore the connection pragma
-        // before returning to runtime code. No other migration gets this path.
-        let suspend_foreign_keys = migration.version == 8
+        // before returning to runtime code.
+        let suspend_foreign_keys = migration.suspends_foreign_keys
             && connection.query_row("PRAGMA foreign_keys", [], |row| row.get::<_, bool>(0))?;
         if suspend_foreign_keys {
             connection.pragma_update(None, "foreign_keys", "OFF")?;
@@ -1398,6 +1548,7 @@ mod tests {
         (6, "9e5eaa641af0f74e"),
         (7, "58013689b18d9c10"),
         (8, "7cfa48242ce7a3f5"),
+        (9, "e9eee1e622fa202e"),
     ];
 
     fn fresh() -> Connection {
@@ -1430,9 +1581,14 @@ mod tests {
             .collect()
     }
 
-    fn apply_through_v7(connection: &Connection) {
+    fn apply_through(connection: &Connection, count: usize) {
         connection.execute_batch(LEDGER_TABLE).unwrap();
-        for migration in &MIGRATIONS[..7] {
+        for migration in &MIGRATIONS[..count] {
+            if migration.suspends_foreign_keys {
+                connection
+                    .pragma_update(None, "foreign_keys", "OFF")
+                    .unwrap();
+            }
             let transaction = connection.unchecked_transaction().unwrap();
             transaction.execute_batch(migration.sql).unwrap();
             transaction
@@ -1442,7 +1598,20 @@ mod tests {
                 )
                 .unwrap();
             transaction.commit().unwrap();
+            if migration.suspends_foreign_keys {
+                connection
+                    .pragma_update(None, "foreign_keys", "ON")
+                    .unwrap();
+            }
         }
+    }
+
+    fn apply_through_v7(connection: &Connection) {
+        apply_through(connection, 7);
+    }
+
+    fn apply_through_v8(connection: &Connection) {
+        apply_through(connection, 8);
     }
 
     #[test]
@@ -1480,7 +1649,7 @@ mod tests {
             )
             .unwrap();
 
-        assert_eq!(run(&connection).unwrap(), vec![8]);
+        assert_eq!(run(&connection).unwrap(), vec![8, 9]);
         let repository_thread: (Option<String>, String, String) = connection
             .query_row(
                 "SELECT repository_id,kind,branch FROM threads WHERE id='thread-1'",
@@ -1513,7 +1682,195 @@ mod tests {
     }
 
     #[test]
-    fn work_scope_schema_enforces_kind_ownership_and_one_live_inbox() {
+    fn task_migration_deletes_project_history_and_preserves_repository_and_task_threads() {
+        let connection = fresh();
+        apply_through_v8(&connection);
+        connection
+            .execute_batch(
+                r#"
+                INSERT INTO users(id,email,updated_at,last_seen_at)
+                  VALUES('user-1','person@example.com',1,1);
+                INSERT INTO repositories(
+                  id,user_id,name,origin,path,base_branch,created_at,updated_at
+                ) VALUES('repository-1','user-1','Exec','local','/tmp/exec','main',1,1);
+                INSERT INTO threads(
+                  id,repository_id,user_id,title,last_active,created_at,updated_at,
+                  branch,worktree_path,kind
+                ) VALUES
+                  (
+                    'thread-repository','repository-1','user-1','Repository',1,1,1,
+                    'main','/tmp/repository','repository'
+                  ),
+                  (
+                    'thread-inbox',NULL,'user-1','Inbox',2,2,2,
+                    '','/tmp/work_scopes/thread-inbox','work_inbox'
+                  ),
+                  (
+                    'thread-project',NULL,'user-1','Project',3,3,3,
+                    '','/tmp/work_scopes/thread-project','work_project'
+                  );
+                INSERT INTO work_scope_metadata(
+                  thread_id,user_id,category,instructions,context_revision,created_at,updated_at
+                ) VALUES
+                  ('thread-inbox','user-1','','',0,1,1),
+                  ('thread-project','user-1','Planning','Project instructions',0,1,1);
+                INSERT INTO work_context_items(
+                  id,thread_id,user_id,display_name,media_type,byte_count,sha256,relative_path,created_at
+                ) VALUES(
+                  'context-project','thread-project','user-1','Context','text/plain',10,'sha-context',
+                  'context.txt',1
+                );
+                INSERT INTO conversations(
+                  id,thread_id,user_id,title,harness_id,title_source,state,created_at,updated_at
+                ) VALUES
+                  (
+                    'conversation-repository','thread-repository','user-1','Repository','codex',
+                    'generated','ready',1,1
+                  ),
+                  (
+                    'conversation-inbox','thread-inbox','user-1','Inbox','codex',
+                    'generated','ready',2,2
+                  ),
+                  (
+                    'conversation-project','thread-project','user-1','Project','codex',
+                    'generated','ready',3,3
+                  );
+                UPDATE threads
+                  SET last_active_conversation_id = 'conversation-project'
+                  WHERE id = 'thread-project';
+                INSERT INTO conversation_items(
+                  id,conversation_id,user_id,sequence,source,kind,content_origin,
+                  text_content,created_at
+                ) VALUES
+                  (
+                    'item-repository','conversation-repository','user-1',1,'user','user_message',
+                    'human_provided','Keep repository',1
+                  ),
+                  (
+                    'item-inbox','conversation-inbox','user-1',1,'user','user_message',
+                    'human_provided','Keep task',2
+                  ),
+                  (
+                    'item-project','conversation-project','user-1',1,'user','user_message',
+                    'human_provided','Delete project',3
+                  );
+                INSERT INTO conversation_turns(
+                  id,conversation_id,user_item_id,ordinal,harness_id,started_at,created_at
+                ) VALUES(
+                  'turn-project','conversation-project','item-project',1,'codex',3,3
+                );
+                UPDATE conversation_items SET turn_id = 'turn-project' WHERE id = 'item-project';
+                INSERT INTO conversation_item_identities(
+                  conversation_id,canonical_key,conversation_item_id
+                ) VALUES('conversation-project','user:1','item-project');
+                INSERT INTO artifact_objects(
+                  id,user_id,sha256,byte_count,media_type,classification,storage_path,created_at
+                ) VALUES(
+                  'artifact-project','user-1','sha-artifact',10,'text/plain','other',
+                  '/tmp/artifact-project',3
+                );
+                INSERT INTO conversation_item_content_blocks(
+                  id,user_id,conversation_item_id,block_key,ordinal,content_model_version,
+                  semantic_type,revision,storage_kind,inline_text,complete,content_sha256,
+                  byte_count,created_at,updated_at
+                ) VALUES(
+                  'block-project','user-1','item-project','block-1',0,1,
+                  'text',0,'inline_text','Delete project',1,'sha-block',14,3,3
+                );
+                INSERT INTO conversation_item_artifacts(
+                  id,conversation_item_id,artifact_id,relation,created_at
+                ) VALUES('item-artifact-project','item-project','artifact-project','other',3);
+                INSERT INTO turn_execution_evidence(
+                  id,turn_id,thread_id,patch_artifact_id,verification_status,outcome_source,recorded_at
+                ) VALUES(
+                  'evidence-project','turn-project','thread-project','artifact-project',
+                  'unknown','harness',3
+                );
+                INSERT INTO artifact_ingests(
+                  id,user_id,conversation_id,turn_id,owner_canonical_key,artifact_stream_key,
+                  block_key,ordinal,content_model_version,semantic_type,revision,
+                  capability_token_hash,staging_name,media_type,maximum_bytes,status,
+                  expires_at,started_at,updated_at
+                ) VALUES(
+                  'ingest-project','user-1','conversation-project','turn-project','owner',
+                  'stream','block-1',0,1,'text',0,'token','staging','text/plain',100,
+                  'open',30,3,3
+                );
+                INSERT INTO realtime_sessions(
+                  id,conversation_id,user_id,provider,model,voice,started_at
+                ) VALUES(
+                  'session-project','conversation-project','user-1','openai','model','voice',3
+                );
+                INSERT INTO usage_events(
+                  id,request_id,user_id,thread_id,realtime_session_id,capability,path,provider,
+                  status,created_at,updated_at
+                ) VALUES(
+                  'usage-project','request-project','user-1','thread-project','session-project',
+                  'realtime','direct','openai','ok',3,3
+                );
+                "#,
+            )
+            .unwrap();
+
+        assert_eq!(run(&connection).unwrap(), vec![9]);
+        let preserved_threads = connection
+            .prepare("SELECT id,kind FROM threads ORDER BY id")
+            .unwrap()
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(
+            preserved_threads,
+            vec![
+                ("thread-inbox".to_string(), "task".to_string()),
+                ("thread-repository".to_string(), "repository".to_string()),
+            ]
+        );
+        for preserved in [
+            ("conversations", "conversation-repository"),
+            ("conversations", "conversation-inbox"),
+            ("conversation_items", "item-repository"),
+            ("conversation_items", "item-inbox"),
+        ] {
+            let query = format!("SELECT COUNT(*) FROM {} WHERE id = ?1", preserved.0);
+            let count: i64 = connection
+                .query_row(&query, [preserved.1], |row| row.get(0))
+                .unwrap();
+            assert_eq!(count, 1, "{} should preserve {}", preserved.0, preserved.1);
+        }
+        for deleted in [
+            ("threads", "thread-project"),
+            ("conversations", "conversation-project"),
+            ("conversation_items", "item-project"),
+            ("conversation_turns", "turn-project"),
+            ("conversation_item_artifacts", "item-artifact-project"),
+            ("turn_execution_evidence", "evidence-project"),
+            ("artifact_ingests", "ingest-project"),
+            ("realtime_sessions", "session-project"),
+            ("usage_events", "usage-project"),
+        ] {
+            let query = format!("SELECT COUNT(*) FROM {} WHERE id = ?1", deleted.0);
+            let count: i64 = connection
+                .query_row(&query, [deleted.1], |row| row.get(0))
+                .unwrap();
+            assert_eq!(count, 0, "{} should delete {}", deleted.0, deleted.1);
+        }
+        let tables = table_names(&connection);
+        assert!(!tables.contains(&"work_scope_metadata".to_string()));
+        assert!(!tables.contains(&"work_context_items".to_string()));
+        let violations: i64 = connection
+            .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(violations, 0);
+    }
+
+    #[test]
+    fn task_scope_schema_enforces_kind_ownership_and_one_live_task_scope() {
         let connection = fresh();
         run(&connection).unwrap();
         connection
@@ -1523,40 +1880,23 @@ mod tests {
             )
             .unwrap();
 
-        connection
-            .execute(
-                "INSERT INTO threads( \
-                   id,repository_id,user_id,title,last_active,created_at,updated_at, \
-                   branch,worktree_path,kind \
-                 ) VALUES('project-1',NULL,'user-1','Project',1,1,1,'','/tmp/project-1','work_project')",
-                [],
-            )
-            .unwrap();
-        connection
-            .execute(
-                "INSERT INTO work_scope_metadata( \
-                   thread_id,user_id,category,instructions,context_revision,created_at,updated_at \
-                 ) VALUES('project-1','user-1','Planning','',0,1,1)",
-                [],
-            )
-            .unwrap();
-
         for invalid in [
             "INSERT INTO threads(id,repository_id,user_id,title,last_active,created_at,updated_at,branch,worktree_path,kind) VALUES('bad-repository',NULL,'user-1','Bad',1,1,1,'main','/tmp/bad','repository')",
-            "INSERT INTO threads(id,repository_id,user_id,title,last_active,created_at,updated_at,branch,worktree_path,kind) VALUES('bad-work','missing','user-1','Bad',1,1,1,'','/tmp/bad','work_project')",
+            "INSERT INTO threads(id,repository_id,user_id,title,last_active,created_at,updated_at,branch,worktree_path,kind) VALUES('bad-task','missing','user-1','Bad',1,1,1,'','/tmp/bad','task')",
+            "INSERT INTO threads(id,repository_id,user_id,title,last_active,created_at,updated_at,branch,worktree_path,kind) VALUES('bad-kind',NULL,'user-1','Bad',1,1,1,'','/tmp/bad','work_project')",
         ] {
             assert!(connection.execute(invalid, []).is_err());
         }
 
         connection
             .execute(
-                "INSERT INTO threads(id,repository_id,user_id,title,last_active,created_at,updated_at,branch,worktree_path,kind) VALUES('inbox-1',NULL,'user-1','',1,1,1,'','/tmp/inbox-1','work_inbox')",
+                "INSERT INTO threads(id,repository_id,user_id,title,last_active,created_at,updated_at,branch,worktree_path,kind) VALUES('task-1',NULL,'user-1','',1,1,1,'','/tmp/task-1','task')",
                 [],
             )
             .unwrap();
         assert!(connection
             .execute(
-                "INSERT INTO threads(id,repository_id,user_id,title,last_active,created_at,updated_at,branch,worktree_path,kind) VALUES('inbox-2',NULL,'user-1','',1,1,1,'','/tmp/inbox-2','work_inbox')",
+                "INSERT INTO threads(id,repository_id,user_id,title,last_active,created_at,updated_at,branch,worktree_path,kind) VALUES('task-2',NULL,'user-1','',1,1,1,'','/tmp/task-2','task')",
                 [],
             )
             .is_err());
@@ -1645,7 +1985,7 @@ mod tests {
     fn a_fresh_database_reaches_the_bootstrap_schema_with_intact_foreign_keys() {
         let connection = fresh();
 
-        assert_eq!(run(&connection).unwrap(), vec![1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(run(&connection).unwrap(), vec![1, 2, 3, 4, 5, 6, 7, 8, 9]);
         let violations: i64 = connection
             .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
                 row.get(0)
@@ -1683,8 +2023,6 @@ mod tests {
             "turn_execution_evidence",
             "harness_installations",
             "harness_enablements",
-            "work_scope_metadata",
-            "work_context_items",
             "model_profiles",
             "realtime_sessions",
             "usage_events",
@@ -1707,6 +2045,8 @@ mod tests {
             "tasks",
             "task_events",
             "legacy_conversation_item_map",
+            "work_scope_metadata",
+            "work_context_items",
         ] {
             assert!(
                 !tables.contains(&obsolete.to_string()),
@@ -1819,7 +2159,7 @@ mod tests {
             )
             .unwrap();
 
-        assert_eq!(run(&connection).unwrap(), vec![6, 7, 8]);
+        assert_eq!(run(&connection).unwrap(), vec![6, 7, 8, 9]);
 
         let (owner, unsendable, cost): (Option<String>, Option<String>, String) = connection
             .query_row(
@@ -1900,7 +2240,7 @@ mod tests {
             )
             .unwrap();
 
-        assert_eq!(run(&connection).unwrap(), vec![4, 5, 6, 7, 8]);
+        assert_eq!(run(&connection).unwrap(), vec![4, 5, 6, 7, 8, 9]);
         let legacy: (String, i64, Option<String>, i64, Option<String>, String) = connection
             .query_row(
                 "SELECT text_content, revision, conversation_item_identities.canonical_key, recovered, output_disposition, \
@@ -2248,6 +2588,7 @@ mod tests {
         let broken = [Migration {
             version: 2,
             sql: "",
+            suspends_foreign_keys: false,
         }];
         for (index, migration) in broken.iter().enumerate() {
             assert_eq!(
