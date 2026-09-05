@@ -2,7 +2,7 @@ import { useAuth, useSession, useUser } from '@clerk/react';
 import { useEffect, useRef } from 'react';
 
 import { clearClerkSession, syncClerkSession } from './ipc.js';
-import { clerkTokenRefreshDelay } from './clerk-session.js';
+import { createSingleFlightRefresh, clerkTokenRefreshDelay } from './clerk-session.js';
 import { publishNativeSession } from './clerk-native-session.js';
 import { useCoreEvent } from './react/index.js';
 
@@ -30,26 +30,30 @@ export function ClerkSessionBridge({ continuous = false }: { continuous?: boolea
     const schedule = (delayMs: number): void => {
       if (!continuous || !active) return;
       window.clearTimeout(timer);
-      timer = window.setTimeout(safelySynchronize, delayMs);
+      timer = window.setTimeout(() => safelySynchronize(true), delayMs);
     };
-    const synchronize = async (): Promise<void> => {
+    const publish = createSingleFlightRefresh((forceRefresh) => publishNativeSession(
+      { getToken, user, publish: syncClerkSession },
+      { skipCache: forceRefresh },
+    ));
+    const synchronize = async (forceRefresh: boolean): Promise<void> => {
       // The payload mapping is shared with Workspace activation so a token and
       // the organization it was minted for can never drift apart.
-      const published = await publishNativeSession({ getToken, user, publish: syncClerkSession });
+      const published = await publish(forceRefresh);
       if (!active || !published) return;
       retryDelayMs = 1_000;
       schedule(clerkTokenRefreshDelay(published.expiresAt));
     };
 
-    const safelySynchronize = (): void => {
-      void synchronize().catch((error: unknown) => {
+    const safelySynchronize = (forceRefresh: boolean): void => {
+      void synchronize(forceRefresh).catch((error: unknown) => {
         console.error('[auth] Clerk session synchronization failed', error);
         schedule(retryDelayMs);
         retryDelayMs = Math.min(retryDelayMs * 2, 30_000);
       });
     };
-    synchronizeRef.current = safelySynchronize;
-    safelySynchronize();
+    synchronizeRef.current = () => safelySynchronize(true);
+    safelySynchronize(false);
     return () => {
       active = false;
       window.clearTimeout(timer);

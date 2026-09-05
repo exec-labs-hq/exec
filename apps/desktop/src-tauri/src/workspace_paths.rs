@@ -1,7 +1,4 @@
-//! Paths owned by Exec for durable, user-visible thread worktrees.
-//!
-//! Repositories remain where the user created or selected them.
-//! Exec owns only the common worktree root below the platform user's home.
+//! Typed ownership boundaries for every path managed by Exec.
 
 use std::path::{Path, PathBuf};
 
@@ -12,18 +9,22 @@ use crate::reliability::ServiceError;
 use crate::store::Repository;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ExecWorkspaceRoots {
+pub struct VisibleRoots {
     pub root: PathBuf,
     pub repositories: PathBuf,
     pub worktrees: PathBuf,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrivateRoots {
+    pub root: PathBuf,
+    pub models: PathBuf,
+    pub conversations: PathBuf,
+    pub review_cache: PathBuf,
     pub archived: PathBuf,
-    /// Content-addressed immutable payloads too large for a SQLite row
-    /// (patches, tool output, snapshots). Private Exec data: never inside a
-    /// repository worktree, never added to a Git index.
-    pub artifacts: PathBuf,
-    /// Explicit, quiesced database + artifact backup bundles. Never live
-    /// database files -- copying a `.db` without its WAL is how backups rot.
     pub backups: PathBuf,
+    pub diagnostics: PathBuf,
+    pub work_scopes: PathBuf,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -32,71 +33,140 @@ pub struct RepositoryDefaults {
     pub repositories_root: String,
 }
 
-impl ExecWorkspaceRoots {
+impl VisibleRoots {
     pub fn from_home(home: &Path) -> Self {
         let root = home.join("exec");
         Self {
             repositories: root.join("repositories"),
             worktrees: root.join("worktrees"),
-            archived: root.join("archived"),
-            artifacts: root.join("artifacts"),
-            backups: root.join("backups"),
             root,
         }
     }
 }
 
-pub fn roots(app: &AppHandle) -> Result<ExecWorkspaceRoots, ServiceError> {
-    let home = app.path().home_dir().map_err(|_| {
-        ServiceError::new(
-            "workspace_root_unavailable",
-            "Exec could not find your home folder.",
-            true,
-        )
-    })?;
-    Ok(ExecWorkspaceRoots::from_home(&home))
+impl PrivateRoots {
+    pub fn from_app_data(app_data: &Path) -> Self {
+        Self {
+            models: app_data.join("models"),
+            conversations: app_data.join("conversations"),
+            review_cache: app_data.join("cache").join("reviews"),
+            archived: app_data.join("archived"),
+            backups: app_data.join("backups"),
+            diagnostics: app_data.join("diagnostics"),
+            work_scopes: app_data.join("work_scopes"),
+            root: app_data.to_path_buf(),
+        }
+    }
+
+    pub fn all(&self) -> [&Path; 8] {
+        [
+            &self.root,
+            &self.models,
+            &self.conversations,
+            &self.review_cache,
+            &self.archived,
+            &self.backups,
+            &self.diagnostics,
+            &self.work_scopes,
+        ]
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReviewBatchPaths {
+    pub root: PathBuf,
+    pub indexes: PathBuf,
+}
+
+impl ReviewBatchPaths {
+    pub fn run(&self, run_id: &str) -> PathBuf {
+        self.root.join("runs").join(safe_path_component(run_id))
+    }
+}
+
+pub fn allocate_review_batch_paths(roots: &PrivateRoots, batch_id: &str) -> ReviewBatchPaths {
+    let root = roots.review_cache.join(safe_path_component(batch_id));
+    ReviewBatchPaths {
+        indexes: root.join("index"),
+        root,
+    }
+}
+
+pub fn visible_roots(app: &AppHandle) -> Result<VisibleRoots, ServiceError> {
+    let home = app.path().home_dir().map_err(|_| root_error())?;
+    Ok(VisibleRoots::from_home(&home))
+}
+
+pub fn private_roots(app: &AppHandle) -> Result<PrivateRoots, ServiceError> {
+    let app_data = app.path().app_data_dir().map_err(|_| root_error())?;
+    let home = app.path().home_dir().map_err(|_| root_error())?;
+    let visible = VisibleRoots::from_home(&home);
+    let private = PrivateRoots::from_app_data(&app_data);
+    if private
+        .all()
+        .iter()
+        .any(|path| path.starts_with(&visible.root))
+    {
+        return Err(root_error());
+    }
+    Ok(private)
+}
+
+fn root_error() -> ServiceError {
+    ServiceError::new(
+        "workspace_root_unavailable",
+        "Exec could not find its storage folder.",
+        true,
+    )
 }
 
 #[tauri::command(rename_all = "snake_case")]
 pub fn get_repository_defaults(app: AppHandle) -> Result<RepositoryDefaults, ServiceError> {
-    let roots = roots(&app)?;
+    let roots = visible_roots(&app)?;
     Ok(RepositoryDefaults {
         repositories_root: roots.repositories.to_string_lossy().into_owned(),
     })
 }
 
 pub fn allocate_worktree_path(
-    roots: &ExecWorkspaceRoots,
+    roots: &VisibleRoots,
     repository: &Repository,
     thread_id: &str,
 ) -> PathBuf {
-    // Group worktrees under the repository's human-facing name.
-    // Do not leak database identifiers or a placeholder title into the path.
-    let repository_dir = repository_directory_name(&repository.name);
-    roots.worktrees.join(repository_dir).join(thread_id)
+    roots
+        .worktrees
+        .join(repository_directory_name(repository))
+        .join(safe_path_component(thread_id))
 }
 
 pub fn allocate_archive_receipt_path(
-    roots: &ExecWorkspaceRoots,
+    roots: &PrivateRoots,
     repository: &Repository,
     thread_id: &str,
 ) -> PathBuf {
-    let repository_dir = repository_directory_name(&repository.name);
     roots
         .archived
-        .join(repository_dir)
+        .join(repository_directory_name(repository))
         .join(format!("{}.json", safe_path_component(thread_id)))
 }
 
-fn repository_directory_name(name: &str) -> String {
-    let name = name.trim();
-    if name.is_empty() || name == "." || name == ".." {
-        return "repository".into();
-    }
-    name.replace(['/', '\\'], "-")
+fn repository_directory_name(repository: &Repository) -> String {
+    let name = repository.name.trim();
+    let slug = if name.is_empty() || name == "." || name == ".." {
+        "repository".to_string()
+    } else {
+        name.replace(['/', '\\'], "-")
+    };
+    let id: String = repository
+        .id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .take(8)
+        .collect();
+    format!("{slug}-{}", if id.is_empty() { "unknown" } else { &id })
 }
 
-fn safe_path_component(value: &str) -> String {
+pub(crate) fn safe_path_component(value: &str) -> String {
     let value = value.trim();
     if value.is_empty() || value == "." || value == ".." {
         return "item".into();
@@ -124,66 +194,31 @@ mod tests {
     }
 
     #[test]
-    fn workspace_roots_are_under_the_platform_home() {
-        let roots = ExecWorkspaceRoots::from_home(Path::new("/Users/example"));
-        assert_eq!(roots.root, PathBuf::from("/Users/example/exec"));
-        assert_eq!(
-            roots.repositories,
-            PathBuf::from("/Users/example/exec/repositories")
-        );
-        assert_eq!(
-            roots.worktrees,
-            PathBuf::from("/Users/example/exec/worktrees")
-        );
-        assert_eq!(
-            roots.archived,
-            PathBuf::from("/Users/example/exec/archived")
-        );
-        assert_eq!(
-            roots.artifacts,
-            PathBuf::from("/Users/example/exec/artifacts")
-        );
-        assert_eq!(roots.backups, PathBuf::from("/Users/example/exec/backups"));
-    }
-
-    /// Artifacts and backups are Exec-private. A path that resolved inside a
-    /// user's repository or worktree would leak product data into their Git
-    /// history.
-    #[test]
-    fn artifact_and_backup_roots_never_sit_inside_a_repository_or_worktree() {
-        let roots = ExecWorkspaceRoots::from_home(Path::new("/Users/example"));
-        for private_root in [&roots.artifacts, &roots.backups] {
-            assert!(!private_root.starts_with(&roots.repositories));
-            assert!(!private_root.starts_with(&roots.worktrees));
-            assert!(private_root.starts_with(&roots.root));
+    fn private_roots_never_resolve_below_the_visible_root() {
+        let visible = VisibleRoots::from_home(Path::new("/Users/example"));
+        let private = PrivateRoots::from_app_data(Path::new(
+            "/Users/example/Library/Application Support/com.exec.desktop",
+        ));
+        for path in private.all() {
+            assert!(!path.starts_with(&visible.root));
         }
     }
 
     #[test]
-    fn worktree_paths_use_the_repository_name_and_thread_tag_only() {
-        let roots = ExecWorkspaceRoots::from_home(Path::new("/Users/example"));
-        let path = allocate_worktree_path(&roots, &repository(), "wt-akga0");
-        assert_eq!(
-            path,
-            PathBuf::from("/Users/example/exec/worktrees/Tune RPA/wt-akga0")
-        );
-        assert!(!path.to_string_lossy().contains("--"));
-        assert!(!path.to_string_lossy().contains("Untitled"));
+    fn repository_directories_include_stable_identity() {
+        let roots = VisibleRoots::from_home(Path::new("/Users/example"));
+        let path = allocate_worktree_path(&roots, &repository(), "wt-1");
+        assert!(path.to_string_lossy().contains("714ef986"));
     }
 
     #[test]
-    fn repository_directory_name_blocks_path_separators() {
-        assert_eq!(repository_directory_name("exec/tools"), "exec-tools");
-        assert_eq!(repository_directory_name(".."), "repository");
-    }
-
-    #[test]
-    fn archive_receipts_use_small_json_files_under_archived_root() {
-        let roots = ExecWorkspaceRoots::from_home(Path::new("/Users/example"));
-        let path = allocate_archive_receipt_path(&roots, &repository(), "wt/akga0");
-        assert_eq!(
-            path,
-            PathBuf::from("/Users/example/exec/archived/Tune RPA/wt-akga0.json")
-        );
+    fn review_batches_stay_inside_private_cache() {
+        let roots = PrivateRoots::from_app_data(Path::new("/private/app-data"));
+        for hostile in ["../escape", "/absolute", "..", "a/b"] {
+            let paths = allocate_review_batch_paths(&roots, hostile);
+            assert!(paths.root.starts_with(&roots.review_cache));
+            assert!(paths.indexes.starts_with(&paths.root));
+            assert!(paths.run(hostile).starts_with(&paths.root));
+        }
     }
 }

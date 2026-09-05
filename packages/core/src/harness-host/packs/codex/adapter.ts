@@ -28,6 +28,7 @@
  */
 
 import { AdapterError } from '../../adapter.js';
+import { newEventEpoch } from '../../eventEpoch.js';
 import type {
   AdapterEventSink,
   AdapterSession,
@@ -72,6 +73,7 @@ import {
   type CodexTurnResult,
 } from './protocol.js';
 import { CODEX_CAPABILITIES, mapItemStatus, mapItemToActivity, mapTurnStatus } from './capabilities.js';
+import { evaluateShellCommand } from '../../planPolicy.js';
 import { codexConfigurationTargets, detectCodex, type CodexDetection } from './settings.js';
 import {
   inlinePreparedBlocks,
@@ -113,12 +115,15 @@ interface CodexSession extends AdapterSession {
   readonly pendingApprovals: Map<string, { requestId: unknown; method: string }>;
   closed: boolean;
   readonly transcriptProtocol: 'v1' | 'v2';
+  /** Unique per opened session, so counter-numbered ids never repeat across runs. */
+  readonly eventEpoch: string;
 }
 
 export class CodexAdapter implements HarnessAdapter {
   readonly harnessId = CODEX_HARNESS_ID;
   readonly adapterVersion = CODEX_ADAPTER_VERSION;
   readonly supportedTranscriptProtocols = ['v1', 'v2'] as const;
+  readonly planEnforcement = 'approval_gate_and_native' as const;
 
   private readonly sessions = new Map<string, CodexSession>();
   /**
@@ -224,6 +229,8 @@ export class CodexAdapter implements HarnessAdapter {
       pendingApprovals: new Map(),
       closed: false,
       transcriptProtocol: request.transcriptProtocol ?? 'v1',
+      eventEpoch: newEventEpoch(),
+      planPolicy: request.planPolicy,
     };
     const client = new JsonRpcClient({
       channel,
@@ -287,7 +294,10 @@ export class CodexAdapter implements HarnessAdapter {
     request: CreateSessionRequest,
     resumeThreadId: string | null,
   ): Promise<CodexThreadResult> {
-    const params: JsonObject = { cwd: request.worktreePath };
+    const params: JsonObject = {
+      cwd: request.worktreePath,
+      ...(request.planPolicy ? { sandbox: 'read-only', approvalPolicy: 'untrusted' } : {}),
+    };
     if (request.modelId) params.model = request.modelId;
 
     if (resumeThreadId === null) {
@@ -515,7 +525,7 @@ export class CodexAdapter implements HarnessAdapter {
         if (typeof delta.itemId !== 'string' || typeof delta.delta !== 'string') return;
         // Deltas are transient and need uniqueness only for this live binding.
         this.eventCounter += 1;
-        this.emitTransient(session, `delta:${delta.itemId}:${this.eventCounter}`, {
+        this.emitTransient(session, `delta:${delta.itemId}:${session.eventEpoch}:${this.eventCounter}`, {
           kind: 'message_delta',
           itemId: delta.itemId,
           text: delta.delta,
@@ -597,7 +607,7 @@ export class CodexAdapter implements HarnessAdapter {
       case CODEX_EVENT.error: {
         const message = typeof params.message === 'string' ? params.message : null;
         this.eventCounter += 1;
-        await this.emitDurable(session, `error:${this.eventCounter}`, {
+        await this.emitDurable(session, `error:${session.eventEpoch}:${this.eventCounter}`, {
           kind: 'error',
           failure: {
             code: 'native_protocol_error',
@@ -637,6 +647,21 @@ export class CodexAdapter implements HarnessAdapter {
       return;
     }
 
+    if (session.planPolicy) {
+      if (request.method === CODEX_APPROVAL.fileChange) {
+        session.client.respond(request.id, { decision: CODEX_DECISION.decline });
+        return;
+      }
+      const command = readFullCommand(request.params);
+      const decision = command
+        ? evaluateShellCommand(command, session.planPolicy, session.worktreePath)
+        : { outcome: 'deny' as const, reason: 'Planning cannot run an unreadable command.' };
+      session.client.respond(request.id, {
+        decision: decision.outcome === 'allow' ? CODEX_DECISION.accept : CODEX_DECISION.decline,
+      });
+      return;
+    }
+
     const nativeRequestId = `approval-${String(request.id)}`;
     session.pendingApprovals.set(nativeRequestId, { requestId: request.id, method: request.method });
 
@@ -671,7 +696,7 @@ export class CodexAdapter implements HarnessAdapter {
     this.sessions.delete(session.sessionId);
     this.log(`session ${session.sessionId} ended: ${reason}`);
     this.eventCounter += 1;
-    this.emit(session, `closed:${this.eventCounter}`, {
+    this.emit(session, `closed:${session.eventEpoch}:${this.eventCounter}`, {
       kind: 'error',
       failure: {
         code: 'native_protocol_error',
@@ -679,7 +704,7 @@ export class CodexAdapter implements HarnessAdapter {
         retryable: true,
       },
     });
-    this.emit(session, `phase:closed:${this.eventCounter}`, {
+    this.emit(session, `phase:closed:${session.eventEpoch}:${this.eventCounter}`, {
       kind: 'phase_changed',
       phase: 'failed',
     });
@@ -770,7 +795,7 @@ export class CodexAdapter implements HarnessAdapter {
 }
 
 /** Read a displayable command out of an approval payload, bounded. */
-function readCommand(params: JsonObject): string | undefined {
+function readFullCommand(params: JsonObject): string | undefined {
   const command = params.command;
   const text = Array.isArray(command)
     ? command.filter((part): part is string => typeof part === 'string').join(' ')
@@ -778,6 +803,13 @@ function readCommand(params: JsonObject): string | undefined {
       ? command
       : undefined;
   if (text === undefined || text.trim() === '') return undefined;
+  return text;
+}
+
+/** Read a displayable command out of an approval payload, bounded. */
+function readCommand(params: JsonObject): string | undefined {
+  const text = readFullCommand(params);
+  if (text === undefined) return undefined;
   return text.length > 400 ? `${text.slice(0, 399)}\u2026` : text;
 }
 

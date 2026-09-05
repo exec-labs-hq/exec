@@ -33,6 +33,7 @@ import { CODEX_ITEM_TYPE, type CodexThreadItem } from './protocol.js';
  * | `pluginsOrExtensions` | `true` | MCP servers and plugins are configured in `~/.codex`. |
  */
 export const CODEX_CAPABILITIES: HarnessCapabilities = {
+  planEnforcement: 'approval_gate_and_native',
   authentication: 'both',
   modelSelection: 'new_session',
   commandDiscovery: 'none',

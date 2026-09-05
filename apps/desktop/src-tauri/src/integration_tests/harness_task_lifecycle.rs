@@ -17,7 +17,7 @@ use crate::harness_host::bridge::{
 use crate::harness_host::protocol::{
     HarnessContentRequest, HarnessContentResponse, HarnessFailure, HarnessFailureCode, HarnessId,
     HarnessRequest, HarnessResponse, SessionCreateRequest, SessionCreateRequestTranscriptProtocol,
-    SessionSendRequest,
+    SessionResumeRequest, SessionResumeRequestTranscriptProtocol, SessionSendRequest,
 };
 use crate::operation::process::ChildProcessRegistry;
 use crate::store::ledger::{
@@ -153,6 +153,8 @@ async fn multi_iteration_native_task_commits_once_without_quarantining_the_bindi
                 fixture.to_string_lossy().into_owned(),
             )]),
             sensitive_environment: HashMap::new(),
+            diagnostics_directory: None,
+            diagnostic_channel: "development".into(),
         },
     )
     .expect("the real Harness Host must start");
@@ -162,6 +164,7 @@ async fn multi_iteration_native_task_commits_once_without_quarantining_the_bindi
             harness_id: HarnessId("pi".into()),
             model_id: None,
             op: "session.create".into(),
+            plan_policy: None,
             session_id: CONVERSATION_ID.into(),
             thread_id: "thread-1".into(),
             worktree_path: worktree.path().to_string_lossy().into_owned(),
@@ -225,6 +228,48 @@ async fn multi_iteration_native_task_commits_once_without_quarantining_the_bindi
         .await
         .expect("the task must be admitted");
     assert!(matches!(response, HarnessResponse::AcknowledgedResult(_)));
+
+    let duplicate_resume = bridge
+        .request(HarnessRequest::SessionResumeRequest(SessionResumeRequest {
+            harness_id: HarnessId("pi".into()),
+            model_id: ready.binding.model_id.clone(),
+            native_session_id: ready
+                .binding
+                .native_session_id
+                .clone()
+                .expect("the created Pi binding must have a durable native session"),
+            op: "session.resume".into(),
+            plan_policy: None,
+            session_id: CONVERSATION_ID.into(),
+            thread_id: "thread-1".into(),
+            worktree_path: worktree.path().to_string_lossy().into_owned(),
+            transcript_protocol: Some(SessionResumeRequestTranscriptProtocol::V2),
+        }))
+        .await
+        .expect(
+            "a matching live binding during a turn must not invoke the rejecting native resume",
+        );
+    let HarnessResponse::SessionReadyResult(duplicate_ready) = duplicate_resume else {
+        panic!("duplicate session.resume returned the wrong response");
+    };
+    assert!(
+        duplicate_ready.reused,
+        "the duplicate response must explicitly identify the existing attachment"
+    );
+    assert_eq!(
+        duplicate_ready.binding.binding_generation, ready.binding.binding_generation,
+        "reusing a live binding must preserve its generation"
+    );
+    assert_eq!(
+        duplicate_ready.binding.phase,
+        crate::harness_host::protocol::SessionPhase::Working,
+        "a duplicate resume during a turn must report the live working state"
+    );
+    assert_eq!(
+        registry.live_group_count(),
+        1,
+        "duplicate resume must not spawn a second native agent process"
+    );
 
     let mut settled = false;
     for _ in 0..200 {

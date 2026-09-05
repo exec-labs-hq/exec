@@ -61,7 +61,7 @@ export function Aura({ state, muted = false, className = '' }: AuraProps): React
     >
       <span
         ref={energyRef}
-        className="absolute inset-0 origin-bottom transition-[filter] duration-75 will-change-transform"
+        className="absolute inset-0 origin-bottom transition-[filter] duration-(--duration-fast) will-change-transform"
       >
         {/* Main liquid field: state motion is always visible; RMS rides its parent. */}
         <motion.span

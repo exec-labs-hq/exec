@@ -16,7 +16,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{sync_channel, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use portable_pty::{native_pty_system, CommandBuilder, PtySize};
@@ -35,6 +35,7 @@ const DEFAULT_ROWS: u16 = 24;
 const MAX_EVENT_BYTES: usize = 64 * 1024;
 const OUTPUT_QUEUE_CHUNKS: usize = 256;
 const COALESCE_WINDOW: Duration = Duration::from_millis(8);
+const TERMINATION_WAIT_BOUND: Duration = Duration::from_secs(5);
 
 // ---------------------------------------------------------------------------
 // Platform shell selection
@@ -115,6 +116,7 @@ struct PtyInstance {
     child: Box<dyn portable_pty::Child + Send + Sync>,
     master: Box<dyn portable_pty::MasterPty + Send>,
     owner_label: String,
+    user_id: String,
     thread_id: String,
 }
 
@@ -207,6 +209,20 @@ fn ensure_owner(instance: &PtyInstance, window: &WebviewWindow) -> Result<(), Se
     }
 }
 
+#[cfg(test)]
+fn matches_thread_owner(
+    instance_thread_id: &str,
+    instance_owner_label: &str,
+    instance_user_id: &str,
+    thread_id: &str,
+    owner_label: &str,
+    user_id: &str,
+) -> bool {
+    instance_thread_id == thread_id
+        && instance_owner_label == owner_label
+        && instance_user_id == user_id
+}
+
 fn validate_cwd(cwd: &str, roots: &[String]) -> Result<PathBuf, ServiceError> {
     if cwd.trim().is_empty() {
         return Err(pty_error(
@@ -232,6 +248,23 @@ fn validate_cwd(cwd: &str, roots: &[String]) -> Result<PathBuf, ServiceError> {
         ));
     }
     Ok(canonical)
+}
+
+fn validate_thread_cwd(
+    cwd: &str,
+    thread_worktree: &str,
+    roots: &[String],
+) -> Result<PathBuf, ServiceError> {
+    let worktree = validate_cwd(thread_worktree, roots)?;
+    let cwd = validate_cwd(cwd, roots)?;
+    if !cwd.starts_with(&worktree) {
+        return Err(pty_error(
+            "terminal_cwd_not_allowed",
+            "This terminal can only start inside the active workspace.",
+            false,
+        ));
+    }
+    Ok(cwd)
 }
 
 fn emit_exit(app: &AppHandle, owner_label: &str, id: &str, thread_id: &str, reason: &'static str) {
@@ -264,6 +297,7 @@ pub fn pty_create(
     window: WebviewWindow,
     id: String,
     thread_id: String,
+    cwd: String,
     cols: u16,
     rows: u16,
     state: State<'_, Arc<PtyManager>>,
@@ -300,7 +334,7 @@ pub fn pty_create(
     let roots = store
         .registered_roots(&user_id)
         .map_err(|_| ServiceError::internal())?;
-    let cwd = validate_cwd(&thread.worktree_path, &roots)?;
+    let cwd = validate_thread_cwd(&cwd, &thread.worktree_path, &roots)?;
     let owner_label = window.label().to_string();
 
     {
@@ -374,6 +408,7 @@ pub fn pty_create(
                 child,
                 master: pair.master,
                 owner_label: owner_label.clone(),
+                user_id,
                 thread_id: thread_id.clone(),
             },
         );
@@ -529,6 +564,114 @@ pub fn pty_close(
     Ok(())
 }
 
+/// Kill all terminals owned by this Console window for one worktree.
+///
+/// Instances are removed while holding the map lock, then terminated after the
+/// lock is dropped. The reader threads can therefore observe EOF without ever
+/// waiting behind a potentially slow child termination.
+#[tauri::command(rename_all = "snake_case")]
+pub fn pty_close_thread(
+    app: AppHandle,
+    window: WebviewWindow,
+    thread_id: String,
+    state: State<'_, Arc<PtyManager>>,
+    auth: State<'_, Arc<AuthService>>,
+) -> Result<(), ServiceError> {
+    ensure_console_window(&window)?;
+    let owner_label = window.label();
+    let user_id = current_user(&auth)?;
+    close_thread_ptys(app, state.inner(), &user_id, &thread_id, Some(owner_label))
+}
+
+/// Terminate every terminal for one owned worktree, regardless of which Console
+/// window created it. Native archive owns this cleanup because renderer teardown
+/// cannot run after a window crash or a concurrent archive request.
+pub(crate) fn close_thread_ptys_for_archive(
+    app: AppHandle,
+    manager: &PtyManager,
+    user_id: &str,
+    thread_id: &str,
+) -> Result<(), ServiceError> {
+    close_thread_ptys(app, manager, user_id, thread_id, None)
+}
+
+fn close_thread_ptys(
+    app: AppHandle,
+    manager: &PtyManager,
+    user_id: &str,
+    thread_id: &str,
+    owner_label: Option<&str>,
+) -> Result<(), ServiceError> {
+    let instances = {
+        let mut ptys = manager.ptys.lock().map_err(|_| ServiceError::internal())?;
+        let ids = ptys
+            .iter()
+            .filter(|(_, instance)| {
+                instance.thread_id == thread_id
+                    && instance.user_id == user_id
+                    && owner_label.is_none_or(|label| instance.owner_label == label)
+            })
+            .map(|(id, _)| id.clone())
+            .collect::<Vec<_>>();
+        ids.into_iter()
+            .filter_map(|id| ptys.remove(&id).map(|instance| (id, instance)))
+            .collect::<Vec<_>>()
+    };
+
+    let mut failures = Vec::new();
+    for (id, mut instance) in instances {
+        if let Err(_error) = terminate_pty(&mut instance) {
+            failures.push((id, instance));
+            continue;
+        }
+        emit_exit(
+            &app,
+            &instance.owner_label,
+            &id,
+            &instance.thread_id,
+            "closed",
+        );
+    }
+    if !failures.is_empty() {
+        let mut ptys = manager.ptys.lock().map_err(|_| ServiceError::internal())?;
+        for (id, instance) in failures {
+            ptys.insert(id, instance);
+        }
+        return Err(pty_error(
+            "terminal_still_running",
+            "An active terminal could not be stopped. Try again.",
+            true,
+        ));
+    }
+    Ok(())
+}
+
+/// This runs only on the archive blocking worker. `try_wait` keeps the wait
+/// bounded and preserves the PTY handle for a retry if the process survives.
+fn terminate_pty(instance: &mut PtyInstance) -> Result<(), ServiceError> {
+    instance.child.kill().map_err(|_| {
+        pty_error(
+            "terminal_stop_failed",
+            "An active terminal could not be stopped. Try again.",
+            true,
+        )
+    })?;
+    let deadline = Instant::now() + TERMINATION_WAIT_BOUND;
+    loop {
+        match instance.child.try_wait() {
+            Ok(Some(_)) => return Ok(()),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(25)),
+            Ok(None) | Err(_) => {
+                return Err(pty_error(
+                    "terminal_still_running",
+                    "An active terminal could not be stopped. Try again.",
+                    true,
+                ));
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -557,5 +700,26 @@ mod tests {
     #[test]
     fn ignores_relative_shell_paths() {
         assert!(!shell_is_usable("zsh"));
+    }
+
+    #[test]
+    fn thread_close_requires_matching_thread_window_and_user() {
+        assert!(matches_thread_owner(
+            "thread-a", "console", "user-a", "thread-a", "console", "user-a",
+        ));
+        assert!(!matches_thread_owner(
+            "thread-a", "console", "user-a", "thread-b", "console", "user-a",
+        ));
+        assert!(!matches_thread_owner(
+            "thread-a",
+            "console",
+            "user-a",
+            "thread-a",
+            "other-window",
+            "user-a",
+        ));
+        assert!(!matches_thread_owner(
+            "thread-a", "console", "user-a", "thread-a", "console", "user-b",
+        ));
     }
 }

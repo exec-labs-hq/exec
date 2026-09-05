@@ -19,10 +19,19 @@ const iconsSource = readFileSync(
   'utf8',
 );
 
-test('the right panel exposes only the four supported destinations', () => {
+test('the right panel consolidates file-name search into Files', () => {
   const renderedTabs = [...rightPanelSource.matchAll(/<TabBtn id="([^"]+)"/g)]
     .map((match) => match[1]);
-  assert.deepEqual(renderedTabs, ['all', 'search', 'changes', 'conversations']);
+  // The Plan destination is additive and scoped to the repository, not to the
+  // worktree. A plan belongs to a codebase, so gating the tab on this worktree
+  // having started one hid the repository's plans in every other workspace.
+  assert.deepEqual(renderedTabs, ['all', 'changes', 'conversations', 'plan']);
+  assert.match(rightPanelSource, /\{repository && <TabBtn id="plan"/);
+  assert.doesNotMatch(rightPanelSource, /planForThread && <TabBtn id="plan"/);
+  assert.doesNotMatch(rightPanelSource, /id="search"/);
+  assert.match(rightPanelSource, /if \(tab !== 'all' \|\| !rootPath \|\| !trimmedQuery\)/);
+  assert.match(rightPanelSource, /const renderFileSearchControls = \(\): React\.JSX\.Element =>/);
+  assert.match(rightPanelSource, /\{tab === 'all' && renderFileSearchControls\(\)\}/);
   assert.doesNotMatch(rightPanelSource, /\| 'review'|id="review"|CheckGlyph/);
 });
 

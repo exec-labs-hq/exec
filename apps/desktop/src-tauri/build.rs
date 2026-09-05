@@ -18,9 +18,22 @@ const CONTRACTS: &[(&str, &str)] = &[
         "../../../packages/core/src/harness-host/protocol.schema.json",
         "harness_protocol.generated.rs",
     ),
+    (
+        "../../../packages/core/src/diagnostics/contract.schema.json",
+        "diagnostics_contract.generated.rs",
+    ),
 ];
 
 fn main() {
+    println!("cargo:rerun-if-env-changed=EXEC_BUILD_COMMIT");
+    println!("cargo:rerun-if-changed=../../../.git/HEAD");
+    let commit = env::var("EXEC_BUILD_COMMIT")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .or_else(read_git_commit)
+        .unwrap_or_else(|| "unknown".into());
+    println!("cargo:rustc-env=EXEC_BUILD_COMMIT={commit}");
+
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR"));
     for (schema_path, generated_name) in CONTRACTS {
         let schema_path = PathBuf::from(schema_path);
@@ -43,4 +56,17 @@ fn main() {
     }
 
     tauri_build::build()
+}
+
+fn read_git_commit() -> Option<String> {
+    let output = std::process::Command::new("git")
+        .args(["rev-parse", "--verify", "HEAD"])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let commit = String::from_utf8(output.stdout).ok()?;
+    let commit = commit.trim();
+    (!commit.is_empty()).then(|| commit.into())
 }

@@ -8,6 +8,7 @@ import type { HarnessCapabilities } from '../../protocol.js';
  * provenance clear, even though the SDK itself can change models mid-session.
  */
 export const CLAUDE_CODE_CAPABILITIES: HarnessCapabilities = {
+  planEnforcement: 'approval_gate',
   authentication: 'api_key',
   modelSelection: 'new_session',
   commandDiscovery: 'dynamic',

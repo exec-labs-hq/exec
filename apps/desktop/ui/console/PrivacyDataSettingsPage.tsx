@@ -9,6 +9,7 @@ import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { useEffect, useMemo, useState } from 'react';
 
 import { LockGlyph } from '../shared/icons.js';
+import { LoadingIndicator } from '../shared/LoadingIndicator.js';
 import {
   SettingsButton,
   SettingsEmpty,
@@ -23,9 +24,24 @@ import {
   disableRepositorySharing,
   enableRepositorySharing,
   getRepositorySharingStatuses,
+  getStorageUsage,
   loadWorkspace,
+  reclaimStorage,
   type RepositorySharingStatus,
 } from '../shared/ipc.js';
+
+function formatStorageBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ['KB', 'MB', 'GB', 'TB'] as const;
+  let value = bytes / 1024;
+  let unit: (typeof units)[number] = units[0];
+  for (const next of units.slice(1)) {
+    if (value < 1024) break;
+    value /= 1024;
+    unit = next;
+  }
+  return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${unit}`;
+}
 
 type PendingChange = {
   repository: Repository;
@@ -49,21 +65,38 @@ export function PrivacyDataSettingsPage(): React.JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingChange | null>(null);
   const [saving, setSaving] = useState(false);
+  const [storageBytes, setStorageBytes] = useState<number | null>(null);
+  const [reclaiming, setReclaiming] = useState(false);
 
   const refresh = async (): Promise<void> => {
     setLoading(true);
     try {
-      const [workspace, nextStatuses] = await Promise.all([
+      const [workspace, nextStatuses, storage] = await Promise.all([
         loadWorkspace(),
         getRepositorySharingStatuses(),
+        getStorageUsage(),
       ]);
       setRepositories(workspace.repositories);
       setStatuses(nextStatuses);
+      setStorageBytes(storage.totalBytes);
       setError(null);
     } catch {
       setError('Could not load data-sharing preferences. Try again.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const reclaim = async (): Promise<void> => {
+    setReclaiming(true);
+    try {
+      const storage = await reclaimStorage();
+      setStorageBytes(storage.totalBytes);
+      setError(null);
+    } catch {
+      setError('Could not reclaim local storage. Try again.');
+    } finally {
+      setReclaiming(false);
     }
   };
 
@@ -122,6 +155,27 @@ export function PrivacyDataSettingsPage(): React.JSX.Element {
 
       {error && <SettingsError message={error} />}
 
+      <SettingsGroup title="Local storage" labelledBy="local-storage-heading">
+        <SettingsRow
+          title="Exec data"
+          description="Conversation output and recovery data stored privately on this device."
+          control={(
+            <>
+              <SettingsStatus
+                label={storageBytes === null ? 'Calculating' : formatStorageBytes(storageBytes)}
+                tone="neutral"
+              />
+              <SettingsButton
+                label="Reclaim"
+                busy={reclaiming}
+                busyLabel="Reclaiming"
+                onClick={() => void reclaim()}
+              />
+            </>
+          )}
+        />
+      </SettingsGroup>
+
       <SettingsGroup title="Improve Exec" labelledBy="improve-exec-heading">
         <SettingsRow
           title="New repositories start local only"
@@ -135,8 +189,8 @@ export function PrivacyDataSettingsPage(): React.JSX.Element {
         note={loading ? 'Sharing applies only to future activity.' : `${repositories.length} total, future activity only`}
       >
         {loading ? (
-          <div className="border-b border-border py-4" aria-live="polite">
-            <p className="type-hint normal-case tracking-normal text-muted-foreground">Loading repositories…</p>
+          <div className="border-b border-border py-4">
+            <LoadingIndicator label="Loading repositories" className="type-hint normal-case tracking-normal text-muted-foreground" />
           </div>
         ) : repositories.length === 0 ? (
           <SettingsEmpty

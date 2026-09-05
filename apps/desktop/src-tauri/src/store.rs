@@ -5,13 +5,14 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 pub(crate) mod artifacts;
-mod backup;
+pub(crate) mod backup;
 pub(crate) mod conversations;
 pub(crate) mod data_collection;
 pub(crate) mod integrity;
 pub(crate) mod ledger;
 pub(crate) mod lifecycle;
 pub(crate) mod migrations;
+pub(crate) mod reviews;
 pub(crate) mod tasks;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -45,6 +46,93 @@ pub struct Thread {
     pub state: String,
     pub archive_commit: Option<String>,
     pub archived_at: Option<i64>,
+}
+
+/// Per-user, device-local location of a cloud plan's materialized worktree.
+/// This contains no organization content and is never sent to the API.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanWorktreeBinding {
+    pub plan_id: String,
+    pub thread_id: String,
+    pub worktree_path: String,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanDraft {
+    pub plan_id: String,
+    pub body: String,
+    pub digest: String,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalPlanRevision {
+    pub revision_id: String,
+    pub aggregate_digest: String,
+    pub tree_hash: String,
+    pub documents_json: String,
+    pub sub_plans_json: String,
+    pub base_branch: Option<String>,
+    pub base_commit: Option<String>,
+    pub planned_against_commit: Option<String>,
+    pub working_tree_dirty: bool,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct RelocatableArtifact {
+    pub id: String,
+    pub conversation_id: String,
+    pub sha256: String,
+    pub storage_path: String,
+    pub media_type: String,
+    pub label: Option<String>,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct LegacyPlanScope {
+    pub user_id: String,
+    pub plan_id: String,
+    pub worktree_path: String,
+    pub repository_path: String,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct ManagedWorktreePath {
+    pub user_id: String,
+    pub thread_id: String,
+    pub worktree_path: String,
+    pub repository: Repository,
+    pub retired: bool,
+}
+
+/// Per-user, device-local association between one cloud plan and its visible
+/// implementation workspace. This is intentionally separate from both the
+/// editable plan worktree binding and the private planning scope.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanImplementationWorktree {
+    pub plan_id: String,
+    pub thread_id: String,
+    pub worktree_path: String,
+    pub confirmed_plan_revision_id: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+/// Why an implementation-worktree claim was not admitted.
+///
+/// The caller needs to distinguish an expected competing active claim from a
+/// store failure. Collapsing those states makes an infrastructure fault look
+/// like user work exists when it may not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlanImplementationWorktreeClaimError {
+    Conflict,
+    ThreadUnavailable,
+    Internal,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -820,6 +908,374 @@ impl Store {
             .map_err(db_error)
     }
 
+    pub(crate) fn managed_worktree_paths(&self) -> Result<Vec<ManagedWorktreePath>, String> {
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let mut statement = connection
+            .prepare(
+                "SELECT t.user_id,t.id,t.worktree_path,\
+                        r.id,r.name,r.path,r.base_branch,r.origin,r.remote_url,r.color,r.avatar_url,r.created_at,r.updated_at, \
+                        t.deleted_at,t.state \
+                 FROM threads t \
+                 JOIN repositories r ON r.id=t.repository_id AND r.user_id=t.user_id \
+                 WHERE t.kind='repository' AND t.worktree_path<>'' \
+                 ORDER BY t.worktree_path",
+            )
+            .map_err(db_error)?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok(ManagedWorktreePath {
+                    user_id: row.get(0)?,
+                    thread_id: row.get(1)?,
+                    worktree_path: row.get(2)?,
+                    repository: Repository {
+                        id: row.get(3)?,
+                        name: row.get(4)?,
+                        path: row.get(5)?,
+                        base_branch: row.get(6)?,
+                        origin: row.get(7)?,
+                        remote_url: row.get(8)?,
+                        color: row.get(9)?,
+                        avatar_url: row.get(10)?,
+                        created_at: row.get(11)?,
+                        updated_at: row.get(12)?,
+                    },
+                    retired: row.get::<_, Option<i64>>(13)?.is_some()
+                        || row.get::<_, String>(14)? == "archived",
+                })
+            })
+            .map_err(db_error)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(db_error)
+    }
+
+    pub(crate) fn repoint_managed_worktree(
+        &self,
+        user_id: &str,
+        thread_id: &str,
+        previous_path: &str,
+        next_path: &str,
+    ) -> Result<(), String> {
+        let mut connection = self
+            .connection
+            .lock()
+            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let transaction = connection.transaction().map_err(db_error)?;
+        let changed = transaction
+            .execute(
+                "UPDATE threads SET worktree_path=?1,updated_at=?2 \
+                 WHERE id=?3 AND user_id=?4 AND worktree_path=?5 AND kind='repository' AND deleted_at IS NULL",
+                params![next_path, chrono::Utc::now().timestamp(), thread_id, user_id, previous_path],
+            )
+            .map_err(db_error)?;
+        if changed != 1 {
+            return Err("managed worktree changed during relocation".into());
+        }
+        transaction
+            .execute(
+                "UPDATE plan_worktree_bindings SET worktree_path=?1 WHERE user_id=?2 AND thread_id=?3 AND worktree_path=?4",
+                params![next_path, user_id, thread_id, previous_path],
+            )
+            .map_err(db_error)?;
+        transaction
+            .execute(
+                "UPDATE plan_implementation_worktrees SET worktree_path=?1,updated_at=?2 \
+                 WHERE user_id=?3 AND thread_id=?4 AND worktree_path=?5",
+                params![
+                    next_path,
+                    chrono::Utc::now().timestamp(),
+                    user_id,
+                    thread_id,
+                    previous_path
+                ],
+            )
+            .map_err(db_error)?;
+        transaction.commit().map_err(db_error)
+    }
+
+    pub(crate) fn retire_managed_worktree_path(
+        &self,
+        user_id: &str,
+        thread_id: &str,
+        previous_path: &str,
+    ) -> Result<(), String> {
+        let mut connection = self
+            .connection
+            .lock()
+            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let transaction = connection.transaction().map_err(db_error)?;
+        let changed = transaction
+            .execute(
+                "UPDATE threads SET worktree_path='',updated_at=?1 \
+                 WHERE id=?2 AND user_id=?3 AND worktree_path=?4 AND kind='repository' \
+                   AND (deleted_at IS NOT NULL OR state='archived')",
+                params![
+                    chrono::Utc::now().timestamp(),
+                    thread_id,
+                    user_id,
+                    previous_path
+                ],
+            )
+            .map_err(db_error)?;
+        if changed != 1 {
+            return Err("retired worktree changed during cleanup".into());
+        }
+        transaction
+            .execute(
+                "DELETE FROM plan_worktree_bindings WHERE user_id=?1 AND thread_id=?2 AND worktree_path=?3",
+                params![user_id, thread_id, previous_path],
+            )
+            .map_err(db_error)?;
+        transaction
+            .execute(
+                "DELETE FROM plan_implementation_worktrees WHERE user_id=?1 AND thread_id=?2 AND worktree_path=?3",
+                params![user_id, thread_id, previous_path],
+            )
+            .map_err(db_error)?;
+        transaction.commit().map_err(db_error)
+    }
+
+    pub fn plan_draft(&self, user_id: &str, plan_id: &str) -> Result<Option<PlanDraft>, String> {
+        self.connection
+            .lock()
+            .map_err(|_| "workspace store lock poisoned".to_string())?
+            .query_row(
+                "SELECT plan_id,body,digest,updated_at FROM plan_drafts \
+                 WHERE user_id=?1 AND plan_id=?2 AND kind='plan'",
+                params![user_id, plan_id],
+                |row| {
+                    Ok(PlanDraft {
+                        plan_id: row.get(0)?,
+                        body: row.get(1)?,
+                        digest: row.get(2)?,
+                        updated_at: row.get(3)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(db_error)
+    }
+
+    pub fn save_plan_draft(
+        &self,
+        user_id: &str,
+        plan_id: &str,
+        body: &str,
+        digest: &str,
+        expected_digest: Option<&str>,
+    ) -> Result<(), String> {
+        let mut connection = self
+            .connection
+            .lock()
+            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let transaction = connection.transaction().map_err(db_error)?;
+        let now = chrono::Utc::now().timestamp();
+        let changed = match expected_digest {
+            Some(expected) => transaction
+                .execute(
+                    "UPDATE plan_drafts SET body=?1,digest=?2,updated_at=?3 \
+                     WHERE user_id=?4 AND plan_id=?5 AND kind='plan' AND digest=?6",
+                    params![body, digest, now, user_id, plan_id, expected],
+                )
+                .map_err(db_error)?,
+            None => transaction
+                .execute(
+                    "INSERT OR IGNORE INTO plan_drafts(user_id,plan_id,kind,body,digest,updated_at) \
+                     VALUES(?1,?2,'plan',?3,?4,?5)",
+                    params![user_id, plan_id, body, digest, now],
+                )
+                .map_err(db_error)?,
+        };
+        if changed != 1 {
+            return Err("plan draft conflict".to_string());
+        }
+        transaction.commit().map_err(db_error)
+    }
+
+    pub fn save_local_plan_revision(
+        &self,
+        user_id: &str,
+        plan_id: &str,
+        revision: &LocalPlanRevision,
+    ) -> Result<(), String> {
+        self.connection
+            .lock()
+            .map_err(|_| "workspace store lock poisoned".to_string())?
+            .execute(
+                "INSERT INTO local_plan_revisions(\
+                 user_id,plan_id,revision_id,aggregate_digest,tree_hash,documents_json,sub_plans_json,created_at\
+                 ,base_branch,base_commit,planned_against_commit,working_tree_dirty\
+                 ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)\
+                 ON CONFLICT(user_id,revision_id) DO NOTHING",
+                params![
+                    user_id,
+                    plan_id,
+                    revision.revision_id,
+                    revision.aggregate_digest,
+                    revision.tree_hash,
+                    revision.documents_json,
+                    revision.sub_plans_json,
+                    chrono::Utc::now().timestamp(),
+                    revision.base_branch,
+                    revision.base_commit,
+                    revision.planned_against_commit,
+                    i64::from(revision.working_tree_dirty),
+                ],
+            )
+            .map_err(db_error)?;
+        Ok(())
+    }
+
+    pub(crate) fn legacy_plan_scopes(&self) -> Result<Vec<LegacyPlanScope>, String> {
+        let connection = self.connection.lock().map_err(|_| "store unavailable")?;
+        let exists: bool = connection
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='legacy_plan_scopes_v18')",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(db_error)?;
+        if !exists {
+            return Ok(Vec::new());
+        }
+        let mut statement = connection
+            .prepare(
+                "SELECT scope.user_id,scope.plan_id,scope.worktree_path,repository.path \
+                 FROM legacy_plan_scopes_v18 AS scope \
+                 LEFT JOIN repositories AS repository ON repository.id=scope.repository_id \
+                   AND repository.user_id=scope.user_id \
+                 ORDER BY scope.worktree_path",
+            )
+            .map_err(db_error)?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok(LegacyPlanScope {
+                    user_id: row.get(0)?,
+                    plan_id: row.get(1)?,
+                    worktree_path: row.get(2)?,
+                    repository_path: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
+                })
+            })
+            .map_err(db_error)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(db_error)?;
+        if rows.iter().any(|row| row.repository_path.is_empty()) {
+            return Err("legacy plan scope has no registered repository".into());
+        }
+        Ok(rows)
+    }
+
+    pub(crate) fn reconciliation_repository_paths(&self) -> Result<Vec<String>, String> {
+        let connection = self.connection.lock().map_err(|_| "store unavailable")?;
+        let mut statement = connection
+            .prepare(
+                "SELECT DISTINCT path FROM repositories WHERE deleted_at IS NULL ORDER BY path",
+            )
+            .map_err(db_error)?;
+        let paths = statement
+            .query_map([], |row| row.get(0))
+            .map_err(db_error)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(db_error)?;
+        Ok(paths)
+    }
+
+    pub(crate) fn finish_legacy_plan_scope_cleanup(&self) -> Result<(), String> {
+        self.connection
+            .lock()
+            .map_err(|_| "store unavailable".to_string())?
+            .execute_batch("DROP TABLE IF EXISTS legacy_plan_scopes_v18")
+            .map_err(db_error)
+    }
+
+    pub(crate) fn artifact_relocation_rows(
+        &self,
+        old_root: &Path,
+    ) -> Result<Vec<RelocatableArtifact>, String> {
+        let connection = self.connection.lock().map_err(|_| "store unavailable")?;
+        let prefix = format!("{}%", old_root.to_string_lossy());
+        let mut statement = connection
+            .prepare(
+                "SELECT artifact.id,artifact.conversation_id,artifact.sha256,artifact.storage_path, \
+                        artifact.media_type,(SELECT block.label FROM conversation_item_content_blocks AS block \
+                          WHERE block.artifact_id=artifact.id LIMIT 1),artifact.created_at \
+                 FROM artifact_objects AS artifact \
+                 WHERE artifact.storage_path LIKE ?1 ORDER BY artifact.id LIMIT 256",
+            )
+            .map_err(db_error)?;
+        let rows = statement
+            .query_map([prefix], |row| {
+                Ok(RelocatableArtifact {
+                    id: row.get(0)?,
+                    conversation_id: row.get(1)?,
+                    sha256: row.get(2)?,
+                    storage_path: row.get(3)?,
+                    media_type: row.get(4)?,
+                    label: row.get(5)?,
+                    created_at: row.get(6)?,
+                })
+            })
+            .map_err(db_error)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(db_error)?;
+        Ok(rows)
+    }
+
+    pub(crate) fn repoint_artifact(
+        &self,
+        artifact_id: &str,
+        old_path: &str,
+        new_path: &Path,
+    ) -> Result<(), String> {
+        let changed = self
+            .connection
+            .lock()
+            .map_err(|_| "store unavailable".to_string())?
+            .execute(
+                "UPDATE artifact_objects SET storage_path=?1 WHERE id=?2 AND storage_path=?3",
+                params![new_path.to_string_lossy(), artifact_id, old_path],
+            )
+            .map_err(db_error)?;
+        if changed == 1 {
+            Ok(())
+        } else {
+            Err("artifact changed during relocation".into())
+        }
+    }
+
+    pub fn latest_local_plan_revision(
+        &self,
+        user_id: &str,
+        plan_id: &str,
+    ) -> Result<Option<LocalPlanRevision>, String> {
+        self.connection
+            .lock()
+            .map_err(|_| "workspace store lock poisoned".to_string())?
+            .query_row(
+                "SELECT revision_id,aggregate_digest,tree_hash,documents_json,sub_plans_json,\
+                        base_branch,base_commit,planned_against_commit,working_tree_dirty \
+                 FROM local_plan_revisions WHERE user_id=?1 AND plan_id=?2 \
+                 ORDER BY created_at DESC LIMIT 1",
+                params![user_id, plan_id],
+                |row| {
+                    Ok(LocalPlanRevision {
+                        revision_id: row.get(0)?,
+                        aggregate_digest: row.get(1)?,
+                        tree_hash: row.get(2)?,
+                        documents_json: row.get(3)?,
+                        sub_plans_json: row.get(4)?,
+                        base_branch: row.get(5)?,
+                        base_commit: row.get(6)?,
+                        planned_against_commit: row.get(7)?,
+                        working_tree_dirty: row.get::<_, i64>(8)? == 1,
+                    })
+                },
+            )
+            .optional()
+            .map_err(db_error)
+    }
+
     pub fn repository_by_path(
         &self,
         user_id: &str,
@@ -876,12 +1332,91 @@ impl Store {
             .lock()
             .map_err(|_| "workspace store lock poisoned".to_string())?
             .execute(
-                "UPDATE threads SET state='active',updated_at=?1 WHERE id=?2 AND user_id=?3 AND kind='repository' AND deleted_at IS NULL AND state='archiving'",
+                "UPDATE threads SET state='active',archive_commit=NULL,updated_at=?1 \
+                 WHERE id=?2 AND user_id=?3 AND kind='repository' AND deleted_at IS NULL AND state='archiving'",
                 params![now, thread_id, user_id],
             )
             .map_err(db_error)?;
         if changed == 0 {
             return Err("unknown archiving thread".into());
+        }
+        Ok(())
+    }
+
+    /// Record the stable archive point before the worktree folder disappears.
+    /// Startup recovery uses this checkpoint to distinguish a removable
+    /// workspace from an archive that had not reached its durable boundary.
+    pub fn checkpoint_thread_archive_commit(
+        &self,
+        user_id: &str,
+        thread_id: &str,
+        archive_commit: &str,
+    ) -> Result<(), String> {
+        let changed = self
+            .connection
+            .lock()
+            .map_err(|_| "workspace store lock poisoned".to_string())?
+            .execute(
+                "UPDATE threads SET archive_commit=?1,updated_at=?2 \
+                 WHERE id=?3 AND user_id=?4 AND kind='repository' AND deleted_at IS NULL \
+                   AND state='archiving'",
+                params![
+                    archive_commit,
+                    chrono::Utc::now().timestamp(),
+                    thread_id,
+                    user_id
+                ],
+            )
+            .map_err(db_error)?;
+        if changed == 0 {
+            return Err("unknown archiving thread".into());
+        }
+        Ok(())
+    }
+
+    /// Converge only interrupted archive operations. A recorded archive commit
+    /// plus a missing worktree means Git removal already succeeded; otherwise
+    /// the worktree remains usable and admission must be reopened.
+    pub fn recover_interrupted_archives(&self) -> Result<(), String> {
+        let rows = {
+            let connection = self
+                .connection
+                .lock()
+                .map_err(|_| "workspace store lock poisoned".to_string())?;
+            let mut statement = connection
+                .prepare(
+                    "SELECT id,user_id,worktree_path,archive_commit FROM threads \
+                     WHERE kind='repository' AND state='archiving' AND deleted_at IS NULL",
+                )
+                .map_err(db_error)?;
+            let rows = statement
+                .query_map([], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, Option<String>>(3)?,
+                    ))
+                })
+                .map_err(db_error)?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(db_error)?;
+            rows
+        };
+
+        for (thread_id, user_id, worktree_path, archive_commit) in rows {
+            if let Some(archive_commit) = archive_commit.filter(|commit| !commit.is_empty()) {
+                if !std::path::Path::new(&worktree_path).exists() {
+                    self.finish_thread_archive(
+                        &user_id,
+                        &thread_id,
+                        &archive_commit,
+                        chrono::Utc::now().timestamp(),
+                    )?;
+                    continue;
+                }
+            }
+            self.restore_thread_active(&user_id, &thread_id)?;
         }
         Ok(())
     }
@@ -893,10 +1428,12 @@ impl Store {
         archive_commit: &str,
         archived_at: i64,
     ) -> Result<(), String> {
-        let changed = self
+        let mut connection = self
             .connection
             .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let transaction = connection.transaction().map_err(db_error)?;
+        let changed = transaction
             .execute(
                 "UPDATE threads SET state='archived',archive_commit=?1,archived_at=?2,updated_at=?2 WHERE id=?3 AND user_id=?4 AND kind='repository' AND deleted_at IS NULL AND state='archiving'",
                 params![archive_commit, archived_at, thread_id, user_id],
@@ -905,7 +1442,19 @@ impl Store {
         if changed == 0 {
             return Err("unknown archiving thread".into());
         }
-        Ok(())
+        transaction
+            .execute(
+                "DELETE FROM plan_worktree_bindings WHERE user_id=?1 AND thread_id=?2",
+                params![user_id, thread_id],
+            )
+            .map_err(db_error)?;
+        transaction
+            .execute(
+                "DELETE FROM plan_implementation_worktrees WHERE user_id=?1 AND thread_id=?2",
+                params![user_id, thread_id],
+            )
+            .map_err(db_error)?;
+        transaction.commit().map_err(db_error)
     }
 
     pub fn registered_roots(&self, user_id: &str) -> Result<Vec<String>, String> {
@@ -926,6 +1475,318 @@ impl Store {
             .collect::<Result<Vec<_>, _>>()
             .map_err(db_error)?;
         Ok(roots)
+    }
+
+    pub fn plan_worktree_binding(
+        &self,
+        user_id: &str,
+        plan_id: &str,
+    ) -> Result<Option<PlanWorktreeBinding>, String> {
+        self.connection
+            .lock()
+            .map_err(|_| "workspace store lock poisoned".to_string())?
+            .query_row(
+                "SELECT plan_id,thread_id,worktree_path,created_at FROM plan_worktree_bindings \
+                 WHERE user_id=?1 AND plan_id=?2",
+                params![user_id, plan_id],
+                |row| {
+                    Ok(PlanWorktreeBinding {
+                        plan_id: row.get(0)?,
+                        thread_id: row.get(1)?,
+                        worktree_path: row.get(2)?,
+                        created_at: row.get(3)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(db_error)
+    }
+
+    pub fn bind_plan_worktree(
+        &self,
+        user_id: &str,
+        plan_id: &str,
+        thread_id: &str,
+        worktree_path: &str,
+    ) -> Result<PlanWorktreeBinding, String> {
+        let now = chrono::Utc::now().timestamp();
+        let mut connection = self
+            .connection
+            .lock()
+            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let transaction = connection.transaction().map_err(db_error)?;
+        let thread_worktree: Option<String> = transaction
+            .query_row(
+                "SELECT worktree_path FROM threads WHERE id=?1 AND user_id=?2 AND kind='repository' AND deleted_at IS NULL AND state='active'",
+                params![thread_id, user_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(db_error)?;
+        if thread_worktree.as_deref() != Some(worktree_path) {
+            return Err("unknown active repository thread".into());
+        }
+        transaction
+            .execute(
+                "INSERT INTO plan_worktree_bindings(user_id,plan_id,thread_id,worktree_path,created_at) \
+                 VALUES(?1,?2,?3,?4,?5) \
+                 ON CONFLICT(user_id,plan_id) DO UPDATE SET thread_id=excluded.thread_id,worktree_path=excluded.worktree_path,created_at=excluded.created_at",
+                params![user_id, plan_id, thread_id, worktree_path, now],
+            )
+            .map_err(db_error)?;
+        transaction.commit().map_err(db_error)?;
+        Ok(PlanWorktreeBinding {
+            plan_id: plan_id.to_string(),
+            thread_id: thread_id.to_string(),
+            worktree_path: worktree_path.to_string(),
+            created_at: now,
+        })
+    }
+
+    pub fn list_plan_worktree_bindings(
+        &self,
+        user_id: &str,
+    ) -> Result<Vec<PlanWorktreeBinding>, String> {
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let mut statement = connection
+            .prepare(
+                "SELECT plan_id,thread_id,worktree_path,created_at FROM plan_worktree_bindings \
+                 WHERE user_id=?1 ORDER BY created_at DESC",
+            )
+            .map_err(db_error)?;
+        let bindings = statement
+            .query_map([user_id], |row| {
+                Ok(PlanWorktreeBinding {
+                    plan_id: row.get(0)?,
+                    thread_id: row.get(1)?,
+                    worktree_path: row.get(2)?,
+                    created_at: row.get(3)?,
+                })
+            })
+            .map_err(db_error)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(db_error)?;
+        Ok(bindings)
+    }
+
+    /// Return the still-active implementation workspace previously claimed by
+    /// this plan. The join makes an archived or deleted thread unusable even if
+    /// an interrupted legacy cleanup left a stale row behind.
+    pub fn plan_implementation_worktree(
+        &self,
+        user_id: &str,
+        plan_id: &str,
+    ) -> Result<Option<PlanImplementationWorktree>, String> {
+        self.connection
+            .lock()
+            .map_err(|_| "workspace store lock poisoned".to_string())?
+            .query_row(
+                "SELECT implementation.plan_id,implementation.thread_id,implementation.worktree_path,\
+                        implementation.confirmed_plan_revision_id,implementation.created_at,implementation.updated_at \
+                 FROM plan_implementation_worktrees AS implementation \
+                 JOIN threads AS thread ON thread.id=implementation.thread_id AND thread.user_id=implementation.user_id \
+                 WHERE implementation.user_id=?1 AND implementation.plan_id=?2 \
+                   AND thread.kind='repository' AND thread.deleted_at IS NULL AND thread.state='active'",
+                params![user_id, plan_id],
+                |row| {
+                    Ok(PlanImplementationWorktree {
+                        plan_id: row.get(0)?,
+                        thread_id: row.get(1)?,
+                        worktree_path: row.get(2)?,
+                        confirmed_plan_revision_id: row.get(3)?,
+                        created_at: row.get(4)?,
+                        updated_at: row.get(5)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(db_error)
+    }
+
+    /// Claim a newly created repository thread as a plan's one visible
+    /// implementation workspace.
+    ///
+    /// The reader and writer share the exact same usability rule: a claim is
+    /// reusable only when its repository thread is active and owned by this
+    /// user. An archived, deleted, or archiving thread is not reusable, so the
+    /// new active worktree replaces that stale claim atomically.
+    pub fn claim_plan_implementation_worktree(
+        &self,
+        user_id: &str,
+        plan_id: &str,
+        thread_id: &str,
+        confirmed_plan_revision_id: &str,
+    ) -> Result<PlanImplementationWorktree, PlanImplementationWorktreeClaimError> {
+        let now = chrono::Utc::now().timestamp();
+        let mut connection = self
+            .connection
+            .lock()
+            .map_err(|_| PlanImplementationWorktreeClaimError::Internal)?;
+        let transaction = connection
+            .transaction()
+            .map_err(|_| PlanImplementationWorktreeClaimError::Internal)?;
+        let thread_worktree: Option<String> = transaction
+            .query_row(
+                "SELECT worktree_path FROM threads WHERE id=?1 AND user_id=?2 \
+                 AND kind='repository' AND deleted_at IS NULL AND state='active'",
+                params![thread_id, user_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|_| PlanImplementationWorktreeClaimError::Internal)?;
+        let Some(worktree_path) = thread_worktree else {
+            return Err(PlanImplementationWorktreeClaimError::ThreadUnavailable);
+        };
+        let existing = transaction
+            .query_row(
+                "SELECT implementation.thread_id,implementation.created_at, \
+                        EXISTS( \
+                          SELECT 1 FROM threads AS thread \
+                          WHERE thread.id=implementation.thread_id \
+                            AND thread.user_id=implementation.user_id \
+                            AND thread.kind='repository' \
+                            AND thread.deleted_at IS NULL \
+                            AND thread.state='active' \
+                        ) \
+                 FROM plan_implementation_worktrees AS implementation \
+                 WHERE implementation.user_id=?1 AND implementation.plan_id=?2",
+                params![user_id, plan_id],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, i64>(1)?,
+                        row.get::<_, bool>(2)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(|_| PlanImplementationWorktreeClaimError::Internal)?;
+        if let Some((existing_thread_id, created_at, existing_is_active)) = existing {
+            if existing_is_active && existing_thread_id != thread_id {
+                return Err(PlanImplementationWorktreeClaimError::Conflict);
+            }
+            if existing_is_active {
+                transaction
+                    .execute(
+                        "UPDATE plan_implementation_worktrees \
+                         SET worktree_path=?1,confirmed_plan_revision_id=?2,updated_at=?3 \
+                         WHERE user_id=?4 AND plan_id=?5",
+                        params![
+                            worktree_path,
+                            confirmed_plan_revision_id,
+                            now,
+                            user_id,
+                            plan_id
+                        ],
+                    )
+                    .map_err(|_| PlanImplementationWorktreeClaimError::Internal)?;
+            } else {
+                transaction
+                    .execute(
+                        "UPDATE plan_implementation_worktrees \
+                         SET thread_id=?1,worktree_path=?2,confirmed_plan_revision_id=?3, \
+                             created_at=?4,updated_at=?4 \
+                         WHERE user_id=?5 AND plan_id=?6",
+                        params![
+                            thread_id,
+                            worktree_path,
+                            confirmed_plan_revision_id,
+                            now,
+                            user_id,
+                            plan_id,
+                        ],
+                    )
+                    .map_err(|_| PlanImplementationWorktreeClaimError::Internal)?;
+            }
+            transaction
+                .commit()
+                .map_err(|_| PlanImplementationWorktreeClaimError::Internal)?;
+            return Ok(PlanImplementationWorktree {
+                plan_id: plan_id.to_string(),
+                thread_id: thread_id.to_string(),
+                worktree_path: worktree_path.to_string(),
+                confirmed_plan_revision_id: confirmed_plan_revision_id.to_string(),
+                created_at: if existing_is_active { created_at } else { now },
+                updated_at: now,
+            });
+        }
+        transaction
+            .execute(
+                "INSERT INTO plan_implementation_worktrees(\
+                   user_id,plan_id,thread_id,worktree_path,confirmed_plan_revision_id,created_at,updated_at\
+                 ) VALUES(?1,?2,?3,?4,?5,?6,?7)",
+                params![user_id, plan_id, thread_id, worktree_path, confirmed_plan_revision_id, now, now],
+            )
+            .map_err(|_| PlanImplementationWorktreeClaimError::Internal)?;
+        transaction
+            .commit()
+            .map_err(|_| PlanImplementationWorktreeClaimError::Internal)?;
+        Ok(PlanImplementationWorktree {
+            plan_id: plan_id.to_string(),
+            thread_id: thread_id.to_string(),
+            worktree_path: worktree_path.to_string(),
+            confirmed_plan_revision_id: confirmed_plan_revision_id.to_string(),
+            created_at: now,
+            updated_at: now,
+        })
+    }
+
+    /// Drop a claim only when its thread cannot satisfy the same active-thread
+    /// predicate used by lookup and claim. This gives interrupted archives a
+    /// bounded recovery path without letting a renderer detach a live workspace.
+    pub fn release_unusable_plan_implementation_worktree(
+        &self,
+        user_id: &str,
+        plan_id: &str,
+    ) -> Result<bool, String> {
+        let changed = self
+            .connection
+            .lock()
+            .map_err(|_| "workspace store lock poisoned".to_string())?
+            .execute(
+                "DELETE FROM plan_implementation_worktrees AS implementation \
+                 WHERE implementation.user_id=?1 AND implementation.plan_id=?2 \
+                   AND NOT EXISTS( \
+                     SELECT 1 FROM threads AS thread \
+                     WHERE thread.id=implementation.thread_id \
+                       AND thread.user_id=implementation.user_id \
+                       AND thread.kind='repository' \
+                       AND thread.deleted_at IS NULL \
+                       AND thread.state='active' \
+                   )",
+                params![user_id, plan_id],
+            )
+            .map_err(db_error)?;
+        Ok(changed > 0)
+    }
+
+    /// Return the persisted default branch for one active repository worktree.
+    /// The worktree path is scoped to the current user so renderer input cannot
+    /// use another account's repository metadata.
+    pub fn repository_base_branch_for_worktree(
+        &self,
+        user_id: &str,
+        worktree_path: &str,
+    ) -> Result<Option<String>, String> {
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        connection
+            .query_row(
+                "SELECT r.base_branch FROM threads t \
+                 JOIN repositories r ON r.id=t.repository_id AND r.user_id=t.user_id \
+                 WHERE t.user_id=?1 AND t.worktree_path=?2 AND t.kind='repository' \
+                   AND t.deleted_at IS NULL AND t.state='active' AND r.deleted_at IS NULL \
+                 LIMIT 1",
+                params![user_id, worktree_path],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(db_error)
     }
 
     pub fn load_workspace(&self, user_id: &str) -> Result<WorkspaceStore, String> {
@@ -1011,6 +1872,20 @@ impl Store {
             .execute(
                 "UPDATE threads SET deleted_at=?1,updated_at=?1 WHERE repository_id=?2 AND user_id=?3 AND kind='repository' AND deleted_at IS NULL",
                 params![now, repository_id, user_id],
+            )
+            .map_err(db_error)?;
+        transaction
+            .execute(
+                "DELETE FROM plan_worktree_bindings WHERE user_id=?1 AND thread_id IN ( \
+                 SELECT id FROM threads WHERE repository_id=?2 AND user_id=?1 AND kind='repository')",
+                params![user_id, repository_id],
+            )
+            .map_err(db_error)?;
+        transaction
+            .execute(
+                "DELETE FROM plan_implementation_worktrees WHERE user_id=?1 AND thread_id IN ( \
+                 SELECT id FROM threads WHERE repository_id=?2 AND user_id=?1 AND kind='repository')",
+                params![user_id, repository_id],
             )
             .map_err(db_error)?;
         transaction
@@ -1138,6 +2013,7 @@ pub async fn load_workspace(
 
 #[tauri::command(rename_all = "snake_case")]
 pub async fn delete_repository(
+    app: tauri::AppHandle,
     store: tauri::State<'_, std::sync::Arc<Store>>,
     auth: tauri::State<'_, std::sync::Arc<crate::auth::AuthService>>,
     repository_id: String,
@@ -1149,6 +2025,18 @@ pub async fn delete_repository(
             false,
         )
     })?;
+    // Before the registration goes, while the repository can still be reached:
+    // stop this repository's reviewers, erase their exported source, and unpin
+    // the trees they captured. Afterwards nothing knows which refs were Exec's,
+    // so a cleanup that could not finish blocks the unregister rather than
+    // leaving refs behind in someone's repository.
+    if !crate::review::release_repository_reviews(&app, &user_id, &repository_id).await {
+        return Err(crate::reliability::ServiceError::new(
+            "repository_release_incomplete",
+            "This repository could not be removed. Try again.",
+            true,
+        ));
+    }
     let store = store.inner().clone();
     run_store_command(move || store.soft_delete_repository(&user_id, &repository_id)).await
 }
@@ -1256,6 +2144,136 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn implementation_worktree_claim_replaces_an_archiving_workspace_and_releases_after_archive() {
+        let store = store_with_conversation();
+        assert_eq!(
+            store
+                .claim_plan_implementation_worktree("user-1", "plan-1", "missing-thread", "rev-1")
+                .expect_err("an unknown thread is not an active-claim conflict"),
+            PlanImplementationWorktreeClaimError::ThreadUnavailable,
+        );
+        let claimed = store
+            .claim_plan_implementation_worktree("user-1", "plan-1", "thread-1", "rev-1")
+            .unwrap();
+        assert_eq!(claimed.plan_id, "plan-1");
+        assert_eq!(claimed.confirmed_plan_revision_id, "rev-1");
+        assert_eq!(
+            store
+                .plan_implementation_worktree("user-1", "plan-1")
+                .unwrap(),
+            Some(claimed.clone()),
+            "a retry can discover the same workspace after a later admission failure",
+        );
+
+        // Older clients stored a canonical path from renderer input. A repeat
+        // claim derives the raw authoritative thread path and repairs that
+        // legacy value instead of comparing two platform-specific spellings.
+        {
+            let connection = store.connection.lock().unwrap();
+            connection
+                .execute(
+                    "UPDATE plan_implementation_worktrees SET worktree_path='\\\\?\\C:\\Users\\agent\\thread-1' \
+                     WHERE user_id='user-1' AND plan_id='plan-1'",
+                    [],
+                )
+                .unwrap();
+        }
+
+        let refreshed = store
+            .claim_plan_implementation_worktree("user-1", "plan-1", "thread-1", "rev-2")
+            .unwrap();
+        assert_eq!(refreshed.created_at, claimed.created_at);
+        assert_eq!(refreshed.confirmed_plan_revision_id, "rev-2");
+        assert_eq!(refreshed.worktree_path, "/tmp/thread-1");
+        assert_eq!(
+            store
+                .plan_implementation_worktree("user-1", "plan-1")
+                .unwrap()
+                .expect("an active claim remains readable")
+                .worktree_path,
+            "/tmp/thread-1",
+        );
+
+        store.mark_thread_archiving("user-1", "thread-1").unwrap();
+        assert_eq!(
+            store
+                .plan_implementation_worktree("user-1", "plan-1")
+                .unwrap(),
+            None,
+            "the reader treats an archiving workspace as unusable",
+        );
+        {
+            let connection = store.connection.lock().unwrap();
+            connection
+                .execute(
+                    "INSERT INTO threads( \
+                       id,repository_id,user_id,title,last_active,created_at,updated_at,branch,worktree_path,state,kind \
+                     ) VALUES( \
+                       'thread-2','repository-1','user-1','Retry workspace',2,2,2,'thread-2','/tmp/thread-2','active','repository' \
+                     )",
+                    [],
+                )
+                .unwrap();
+        }
+        let replacement = store
+            .claim_plan_implementation_worktree("user-1", "plan-1", "thread-2", "rev-3")
+            .unwrap();
+        assert_eq!(replacement.thread_id, "thread-2");
+        assert_eq!(replacement.worktree_path, "/tmp/thread-2");
+        assert_eq!(
+            store
+                .plan_implementation_worktree("user-1", "plan-1")
+                .unwrap(),
+            Some(replacement.clone()),
+            "the writer replaces exactly the claim the reader cannot reuse",
+        );
+
+        store
+            .finish_thread_archive("user-1", "thread-1", "archive-1", 2)
+            .unwrap();
+        assert_eq!(
+            store
+                .plan_implementation_worktree("user-1", "plan-1")
+                .unwrap(),
+            Some(replacement),
+            "archiving the old workspace cannot erase the replacement claim",
+        );
+
+        store.mark_thread_archiving("user-1", "thread-2").unwrap();
+        store
+            .finish_thread_archive("user-1", "thread-2", "archive-2", 3)
+            .unwrap();
+        assert_eq!(
+            store
+                .plan_implementation_worktree("user-1", "plan-1")
+                .unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn implementation_worktree_recovery_never_releases_an_active_claim() {
+        let store = store_with_conversation();
+        store
+            .claim_plan_implementation_worktree("user-1", "plan-1", "thread-1", "rev-1")
+            .unwrap();
+        assert!(!store
+            .release_unusable_plan_implementation_worktree("user-1", "plan-1")
+            .unwrap());
+
+        store.mark_thread_archiving("user-1", "thread-1").unwrap();
+        assert!(store
+            .release_unusable_plan_implementation_worktree("user-1", "plan-1")
+            .unwrap());
+        assert_eq!(
+            store
+                .plan_implementation_worktree("user-1", "plan-1")
+                .unwrap(),
+            None
+        );
+    }
+
+    #[test]
     fn harness_enablement_is_explicit_and_does_not_discard_executable_overrides() {
         let store = Store::open_in_memory().unwrap();
         store.upsert_user(&user()).unwrap();
@@ -1288,6 +2306,42 @@ pub(crate) mod tests {
             Some("/opt/tools/codex"),
             "disabling composer visibility must preserve the configured executable",
         );
+    }
+
+    #[test]
+    fn interrupted_archive_with_removed_worktree_is_finalized_on_startup() {
+        let store = Store::open_in_memory().unwrap();
+        store.upsert_user(&user()).unwrap();
+        let worktree = std::env::temp_dir().join(format!("exec-archive-{}", uuid::Uuid::new_v4()));
+        let connection = store.connection.lock().unwrap();
+        connection
+            .execute_batch(&format!(
+                "INSERT INTO repositories(id,user_id,name,origin,created_at,updated_at,path,base_branch) \
+                   VALUES('repository-1','user-1','exec','local',1,1,'/tmp/exec','main'); \
+                 INSERT INTO threads(id,repository_id,user_id,title,last_active,created_at,updated_at,branch,worktree_path,kind) \
+                   VALUES('thread-1','repository-1','user-1','Thread',1,1,1,'thread-1','{}','repository');",
+                worktree.display()
+            ))
+            .unwrap();
+        drop(connection);
+
+        store.mark_thread_archiving("user-1", "thread-1").unwrap();
+        store
+            .checkpoint_thread_archive_commit("user-1", "thread-1", "archive-commit")
+            .unwrap();
+        store.recover_interrupted_archives().unwrap();
+
+        let state: (String, Option<String>) = store
+            .connection
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT state,archive_commit FROM threads WHERE id='thread-1'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(state, ("archived".into(), Some("archive-commit".into())));
     }
 
     #[test]

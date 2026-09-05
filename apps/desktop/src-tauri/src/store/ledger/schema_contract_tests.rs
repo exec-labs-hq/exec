@@ -278,64 +278,6 @@ fn a_turn_ordinal_is_unique_and_its_native_turn_id_deduplicates() {
     insert_turn("turn-4", 2, Some("native-turn-2")).unwrap();
 }
 
-/// Content addressing is what makes later validation and deduplication possible.
-/// Two different byte streams may never claim one hash for one user.
-#[test]
-fn an_artifact_hash_is_unique_per_user_so_content_addressing_holds() {
-    let store = store_with_conversation();
-    let connection = locked(&store);
-    let insert_artifact = |id: &str, sha: &str, bytes: i64| {
-        connection.execute(
-            "INSERT INTO artifact_objects( \
-               id, user_id, sha256, byte_count, media_type, classification, storage_path, created_at \
-             ) VALUES(?1, 'user-1', ?2, ?3, 'text/x-diff', 'patch', ?4, 1)",
-            params![id, sha, bytes, format!("/artifacts/ab/{sha}")],
-        )
-    };
-
-    insert_artifact("artifact-1", "abc123", 10).unwrap();
-
-    assert!(
-        insert_artifact("artifact-2", "abc123", 99).is_err(),
-        "one hash must describe one immutable payload"
-    );
-    assert!(
-        insert_artifact("artifact-3", "def456", -1).is_err(),
-        "a negative byte count is not a payload"
-    );
-}
-
-#[test]
-fn one_item_can_link_the_same_artifact_only_once_per_relation() {
-    let store = store_with_conversation();
-    let connection = locked(&store);
-    insert_item(&connection, "item-1", 1, "harness", "activity", None, None).unwrap();
-    connection
-        .execute(
-            "INSERT INTO artifact_objects( \
-               id, user_id, sha256, byte_count, media_type, classification, storage_path, created_at \
-             ) VALUES('artifact-1','user-1','abc123',10,'text/x-diff','patch','/artifacts/ab/abc123',1)",
-            [],
-        )
-        .unwrap();
-    let link = |id: &str, relation: &str| {
-        connection.execute(
-            "INSERT INTO conversation_item_artifacts( \
-               id, conversation_item_id, artifact_id, relation, created_at \
-             ) VALUES(?1, 'item-1', 'artifact-1', ?2, 1)",
-            params![id, relation],
-        )
-    };
-
-    link("link-1", "patch").unwrap();
-    link("link-2", "diff").unwrap();
-
-    assert!(
-        link("link-3", "patch").is_err(),
-        "a duplicate link would double-count an artifact reference"
-    );
-}
-
 #[test]
 fn turn_evidence_records_a_verification_outcome_with_a_known_source() {
     let store = store_with_conversation();

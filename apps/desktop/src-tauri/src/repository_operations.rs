@@ -9,12 +9,15 @@ use std::sync::Arc;
 use tauri::{AppHandle, Manager, State};
 
 use crate::auth::AuthService;
+use crate::exec::scaffold_repository;
+use crate::harness_host::runtime::{close_thread_sessions_for_archive, HarnessHostRuntime};
 use crate::operation::policy;
 use crate::operation::process::{self, ProcessFailure, ProcessFailureKind, ProcessSpec};
 use crate::operation::{
     emit_progress, emit_terminal, OperationCancellation, OperationKind, OperationManager,
     OperationSnapshot, OperationState,
 };
+use crate::pty::{close_thread_ptys_for_archive, PtyManager};
 use crate::reliability::ServiceError;
 use crate::store::{Repository, Store, Thread, ThreadKind};
 use crate::workspace_paths;
@@ -127,6 +130,152 @@ async fn git_command(
         cancellation,
     )
     .await
+}
+
+/// Extract the default branch only from Git's symbolic remote-HEAD form.
+/// Other output is treated as unavailable rather than becoming a ref argument.
+fn remote_default_branch(output: &str) -> Option<String> {
+    let branch = output.trim().strip_prefix("origin/")?;
+    valid_branch_name(branch).then(|| branch.to_string())
+}
+
+#[cfg(test)]
+mod default_branch_tests {
+    use super::{remote_default_branch, valid_branch_name};
+
+    #[test]
+    fn remote_head_parser_accepts_only_a_safe_origin_branch() {
+        assert_eq!(
+            remote_default_branch("origin/trunk\n"),
+            Some("trunk".to_string())
+        );
+        assert_eq!(
+            remote_default_branch("origin/release/2026.08\n"),
+            Some("release/2026.08".to_string())
+        );
+        assert_eq!(remote_default_branch("upstream/main\n"), None);
+        assert_eq!(remote_default_branch("origin/../unsafe\n"), None);
+    }
+
+    #[test]
+    fn branch_validation_rejects_git_revision_syntax() {
+        assert!(valid_branch_name("release/2026.08"));
+        assert!(!valid_branch_name("main^{commit}"));
+        assert!(!valid_branch_name("--upload-pack=unsafe"));
+        assert!(!valid_branch_name("topic..main"));
+    }
+}
+
+fn valid_branch_name(branch: &str) -> bool {
+    !branch.is_empty()
+        && branch.len() <= 512
+        && !branch.starts_with('-')
+        && !branch.contains("..")
+        && !branch.ends_with('.')
+        && branch.chars().all(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, '/' | '_' | '-' | '.')
+        })
+}
+
+/// Prefer the discovered remote default, then the repository's persisted
+/// branch. Fetch failure is an offline condition, not permission to invent a
+/// base; a cancelled fetch remains terminal.
+async fn resolve_worktree_base(
+    app: &AppHandle,
+    operation_id: &str,
+    repository: &Path,
+    persisted_default: &str,
+    cancellation: OperationCancellation,
+) -> Result<String, ServiceError> {
+    let remote_head = git_command(
+        app,
+        operation_id,
+        Some(repository),
+        vec![
+            "symbolic-ref".into(),
+            "--quiet".into(),
+            "--short".into(),
+            "refs/remotes/origin/HEAD".into(),
+        ],
+        Some(cancellation.clone()),
+        policy::WORKTREE,
+        "discover_default_branch",
+        "Reading the default branch…",
+    )
+    .await
+    .ok()
+    .and_then(|output| remote_default_branch(&output.stdout));
+    let default_branch = remote_head.unwrap_or_else(|| persisted_default.to_string());
+    if !valid_branch_name(&default_branch) {
+        return Err(safe_error(
+            "invalid_repository",
+            "The repository default branch could not be determined.",
+            false,
+        ));
+    }
+
+    if let Err(failure) = git_command(
+        app,
+        operation_id,
+        Some(repository),
+        vec!["fetch".into(), "origin".into()],
+        Some(cancellation.clone()),
+        policy::WORKTREE,
+        "fetch_default_branch",
+        "Checking for the latest default branch…",
+    )
+    .await
+    {
+        if matches!(failure.kind, ProcessFailureKind::Cancelled) {
+            return Err(failure.error);
+        }
+    }
+
+    let remote_ref = format!("origin/{default_branch}");
+    let remote_exists = git_command(
+        app,
+        operation_id,
+        Some(repository),
+        vec![
+            "rev-parse".into(),
+            "--verify".into(),
+            format!("{remote_ref}^{{commit}}").into(),
+        ],
+        Some(cancellation.clone()),
+        policy::WORKTREE,
+        "resolve_worktree_base",
+        "Resolving the worktree base…",
+    )
+    .await
+    .is_ok();
+    if remote_exists {
+        return Ok(remote_ref);
+    }
+    let local_exists = git_command(
+        app,
+        operation_id,
+        Some(repository),
+        vec![
+            "rev-parse".into(),
+            "--verify".into(),
+            format!("{default_branch}^{{commit}}").into(),
+        ],
+        Some(cancellation),
+        policy::WORKTREE,
+        "resolve_worktree_base",
+        "Resolving the worktree base…",
+    )
+    .await
+    .is_ok();
+    if local_exists {
+        Ok(default_branch)
+    } else {
+        Err(safe_error(
+            "worktree_base_unavailable",
+            "Exec could not find the repository's default branch. Connect to the repository remote, then try again.",
+            true,
+        ))
+    }
 }
 
 /// True when `path` is already inside a Git work tree.
@@ -418,6 +567,9 @@ fn process_terminal(failure: &ProcessFailure) -> OperationState {
 }
 
 fn finish_success<T: serde::Serialize>(app: &AppHandle, id: &str, value: &T, message: &str) {
+    if let Some(context) = app.try_state::<Arc<exec_fatal_record::SentinelContextWriter>>() {
+        context.publish("operation.settled_success");
+    }
     let manager = app.state::<OperationManager>();
     let result = serde_json::to_value(value).ok();
     if let Ok(transition) = manager.finish(
@@ -435,6 +587,9 @@ fn finish_success<T: serde::Serialize>(app: &AppHandle, id: &str, value: &T, mes
 }
 
 fn finish_failure(app: &AppHandle, id: &str, state: OperationState, error: ServiceError) {
+    if let Some(context) = app.try_state::<Arc<exec_fatal_record::SentinelContextWriter>>() {
+        context.publish("operation.settled_failure");
+    }
     let manager = app.state::<OperationManager>();
     let phase = match state {
         OperationState::Cancelled => "cancelled",
@@ -455,6 +610,9 @@ fn accept(
     target: Option<String>,
     message: &str,
 ) -> Result<(OperationSnapshot, OperationCancellation), ServiceError> {
+    if let Some(context) = app.try_state::<Arc<exec_fatal_record::SentinelContextWriter>>() {
+        context.publish("operation.admitted");
+    }
     let manager = app.state::<OperationManager>();
     let started = manager.start(kind, target, "starting", message)?;
     emit_progress(app, &started.snapshot)?;
@@ -1209,7 +1367,7 @@ pub async fn start_create_worktree(
     };
     let repo = PathBuf::from(&repository.path);
     let worktree_path = workspace_paths::allocate_worktree_path(
-        &workspace_paths::roots(&app)?,
+        &workspace_paths::visible_roots(&app)?,
         &repository,
         &thread_id,
     );
@@ -1230,6 +1388,26 @@ pub async fn start_create_worktree(
     let task_app = app.clone();
     let task_store = store.inner().clone();
     tauri::async_runtime::spawn(async move {
+        let base = match resolve_worktree_base(
+            &task_app,
+            &id,
+            &repo,
+            &repository.base_branch,
+            cancellation.clone(),
+        )
+        .await
+        {
+            Ok(base) => base,
+            Err(error) => {
+                let state = if error.code == "cancelled" {
+                    OperationState::Cancelled
+                } else {
+                    OperationState::Failed
+                };
+                finish_failure(&task_app, &id, state, error);
+                return;
+            }
+        };
         if let Some(container) = worktree_path.parent() {
             if tokio::fs::create_dir_all(container).await.is_err() {
                 finish_failure(
@@ -1248,10 +1426,10 @@ pub async fn start_create_worktree(
             vec![
                 "worktree".into(),
                 "add".into(),
-                "-B".into(),
+                "-b".into(),
                 branch.clone().into(),
                 worktree_path.as_os_str().to_owned(),
-                repository.base_branch.clone().into(),
+                base.into(),
             ],
             Some(cancellation.clone()),
             policy::WORKTREE,
@@ -1261,6 +1439,50 @@ pub async fn start_create_worktree(
         .await;
         if let Err(failure) = add {
             finish_failure(&task_app, &id, process_terminal(&failure), failure.error);
+            return;
+        }
+        let scaffold_path = worktree_path.clone();
+        let scaffold =
+            tauri::async_runtime::spawn_blocking(move || scaffold_repository(&scaffold_path))
+                .await
+                .map_err(|_| ServiceError::internal())
+                .and_then(|result| result.map(|_| ()));
+        if let Err(error) = scaffold {
+            let worktree_cleaned = git_command(
+                &task_app,
+                &id,
+                Some(&repo),
+                vec![
+                    "worktree".into(),
+                    "remove".into(),
+                    "--force".into(),
+                    worktree_path.as_os_str().to_owned(),
+                ],
+                None,
+                policy::WORKTREE,
+                "cleanup",
+                "Cleaning incomplete workspace…",
+            )
+            .await
+            .is_ok();
+            let branch_cleaned = git_command(
+                &task_app,
+                &id,
+                Some(&repo),
+                vec!["branch".into(), "-D".into(), branch.clone().into()],
+                None,
+                policy::WORKTREE,
+                "cleanup",
+                "Cleaning incomplete branch…",
+            )
+            .await
+            .is_ok();
+            let error = if worktree_cleaned && branch_cleaned {
+                error
+            } else {
+                cleanup_warning(&worktree_path)
+            };
+            finish_failure(&task_app, &id, OperationState::Failed, error);
             return;
         }
         let now = chrono::Utc::now().timestamp();
@@ -1460,6 +1682,8 @@ pub async fn start_archive_worktree(
     thread_id: String,
     store: State<'_, Arc<Store>>,
     auth: State<'_, Arc<AuthService>>,
+    runtime: State<'_, Arc<HarnessHostRuntime>>,
+    ptys: State<'_, Arc<PtyManager>>,
 ) -> Result<OperationSnapshot, ServiceError> {
     let user_id = signed_in_user(&auth)?;
     let lookup_store = store.inner().clone();
@@ -1492,7 +1716,7 @@ pub async fn start_archive_worktree(
     .ok_or_else(|| safe_error("not_found", "The repository no longer exists.", false))?;
     let archive_ref = archive_ref(&thread.id)?;
     let receipt_path = workspace_paths::allocate_archive_receipt_path(
-        &workspace_paths::roots(&app)?,
+        &workspace_paths::private_roots(&app)?,
         &repository,
         &thread.id,
     );
@@ -1505,6 +1729,8 @@ pub async fn start_archive_worktree(
     let id = snapshot.id.clone();
     let task_app = app.clone();
     let task_store = store.inner().clone();
+    let task_runtime = runtime.inner().clone();
+    let task_ptys = ptys.inner().clone();
     tauri::async_runtime::spawn(async move {
         let repo = PathBuf::from(&repository.path);
         let worktree = PathBuf::from(&thread.worktree_path);
@@ -1517,6 +1743,92 @@ pub async fn start_archive_worktree(
         .await;
         if !matches!(marked, Ok(Ok(()))) {
             finish_failure(&task_app, &id, OperationState::Failed, db_error());
+            return;
+        }
+
+        // State changes first so late work observes a closed admission door;
+        // the exclusive lease then waits for only requests that were admitted
+        // before that durable transition.
+        let _archive_admission = task_runtime
+            .admit_thread_archive(&user_id, &thread.id)
+            .await;
+
+        if let Ok(snapshot) = task_app.state::<OperationManager>().progress(
+            &id,
+            "stopping_sessions",
+            "Stopping active coding sessions…",
+            None,
+        ) {
+            let _ = emit_progress(&task_app, &snapshot);
+        }
+        if let Err(error) =
+            close_thread_sessions_for_archive(task_runtime, user_id.clone(), thread.id.clone())
+                .await
+        {
+            let restore_store = task_store.clone();
+            let restore_user = user_id.clone();
+            let restore_thread = thread.id.clone();
+            let _ = tauri::async_runtime::spawn_blocking(move || {
+                restore_store.restore_thread_active(&restore_user, &restore_thread)
+            })
+            .await;
+            finish_failure(&task_app, &id, OperationState::Failed, error);
+            return;
+        }
+
+        // Release AI reviews while the repository is still reachable. This is
+        // the last moment a captured tree can be unpinned, and the exported
+        // copies of this worktree's source have no reason to outlive it.
+        //
+        // A failure stops the archive. Removing the worktree afterwards would
+        // strand a ref in the person's repository and an exported copy of their
+        // source that nothing can name any more, so the thread is restored and
+        // the person is asked to try again.
+        if !crate::review::release_worktree_reviews(&task_app, &user_id, &thread.id, &worktree)
+            .await
+        {
+            let restore_store = task_store.clone();
+            let restore_user = user_id.clone();
+            let restore_thread = thread.id.clone();
+            let _ = tauri::async_runtime::spawn_blocking(move || {
+                restore_store.restore_thread_active(&restore_user, &restore_thread)
+            })
+            .await;
+            finish_failure(
+                &task_app,
+                &id,
+                OperationState::Failed,
+                ServiceError::new(
+                    "worktree_archive_incomplete",
+                    "This workspace could not be archived. Try again.",
+                    true,
+                ),
+            );
+            return;
+        }
+
+        let close_ptys = tauri::async_runtime::spawn_blocking({
+            let ptys = task_ptys;
+            let app = task_app.clone();
+            let user_id = user_id.clone();
+            let thread_id = thread.id.clone();
+            move || close_thread_ptys_for_archive(app, &ptys, &user_id, &thread_id)
+        })
+        .await;
+        if !matches!(close_ptys, Ok(Ok(()))) {
+            let restore_store = task_store.clone();
+            let restore_user = user_id.clone();
+            let restore_thread = thread.id.clone();
+            let _ = tauri::async_runtime::spawn_blocking(move || {
+                restore_store.restore_thread_active(&restore_user, &restore_thread)
+            })
+            .await;
+            finish_failure(
+                &task_app,
+                &id,
+                OperationState::Failed,
+                ServiceError::internal(),
+            );
             return;
         }
 
@@ -1561,6 +1873,30 @@ pub async fn start_archive_worktree(
             })
             .await;
             finish_failure(&task_app, &id, process_terminal(&failure), failure.error);
+            return;
+        }
+
+        let checkpoint_store = task_store.clone();
+        let checkpoint_user = user_id.clone();
+        let checkpoint_thread = thread.id.clone();
+        let checkpoint_commit = commit.clone();
+        let checkpoint = tauri::async_runtime::spawn_blocking(move || {
+            checkpoint_store.checkpoint_thread_archive_commit(
+                &checkpoint_user,
+                &checkpoint_thread,
+                &checkpoint_commit,
+            )
+        })
+        .await;
+        if !matches!(checkpoint, Ok(Ok(()))) {
+            let restore_store = task_store.clone();
+            let restore_user = user_id.clone();
+            let restore_thread = thread.id.clone();
+            let _ = tauri::async_runtime::spawn_blocking(move || {
+                restore_store.restore_thread_active(&restore_user, &restore_thread)
+            })
+            .await;
+            finish_failure(&task_app, &id, OperationState::Failed, db_error());
             return;
         }
 

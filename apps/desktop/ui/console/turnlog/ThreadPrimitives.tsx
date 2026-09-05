@@ -160,7 +160,7 @@ export function ThreadAssistantMessage({ content, streaming = false, onOpenLink 
   return (
     <div className="max-w-[680px] text-transcript text-foreground" aria-live={streaming ? 'polite' : undefined}>
       <Markdown
-        density="compact"
+        density="default"
         headingLevelStart={3}
         isStreaming={streaming}
         autolink="gfm"

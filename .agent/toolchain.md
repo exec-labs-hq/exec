@@ -57,7 +57,8 @@ npm --prefix apps/desktop run design:check   # design system audit
 ### Makefile (from repo root)
 
 ```sh
-make dev              # Full local stack: env + migrate + API + Tauri/Vite/sidecar
+make dev              # Full foreground stack with labeled API and Desktop diagnostics
+make dev-smoke        # Bounded API startup verification
 make design           # Browser design studio (no Rust/sidecar)
 make exec             # Terminal CLI
 make engine           # Build execd release binary
@@ -73,7 +74,7 @@ make auth-release-check # Reject credential-bearing auth diagnostics in release 
 make sqlite-db        # Open local SQLite database
 make sqlite-db-path   # Print database path
 make install          # Install all JS deps
-make stop             # Stop local API containers
+make stop             # Stop local Exec development and API containers
 ```
 
 ## Rust Workspace Structure
@@ -214,7 +215,7 @@ make sqlite-db-snapshot # Copy to /tmp/exec-snapshot.db for DBeaver
 
 ```sh
 make infra              # Start Postgres for API dev
-make stop               # Stop containers and remove local API images
+make stop               # Stop local Exec development, containers, and local API images
 make migrate            # Run pending migrations
 make migrate-status     # Show applied/pending migrations
 ```
@@ -256,5 +257,5 @@ node scripts/check-reliability.mjs
 node scripts/reliability-faults.mjs
 
 # Bounded dev stack (used for startup verification)
-node scripts/run-bounded.mjs --timeout-ms 45000 -- make dev
+make dev-smoke
 ```

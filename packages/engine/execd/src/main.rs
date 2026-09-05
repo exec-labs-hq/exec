@@ -8,6 +8,16 @@
 //! the requested mode, and exit with its status code.
 
 fn main() {
+    let diagnostics = exec_runtime_diagnostics::RuntimeRecorder::from_environment(
+        exec_runtime_diagnostics::RuntimeKind::Engine,
+    );
     let args: Vec<String> = std::env::args().skip(1).collect();
-    std::process::exit(execd::daemon::run(execd::cli::parse_args(&args)));
+    let exit_code = execd::daemon::run(execd::cli::parse_args(&args));
+    if exit_code == 0 {
+        diagnostics.health_changed("audio", "healthy", "engine_stopped_cleanly");
+    } else {
+        diagnostics.health_changed("audio", "unavailable", "engine_exit_nonzero");
+    }
+    diagnostics.lifecycle("shutdown", "process_stopping");
+    std::process::exit(exit_code);
 }

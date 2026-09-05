@@ -47,3 +47,9 @@ npm --prefix apps/desktop run design:check
 ```
 
 Run Rust checks with `cargo check` and `cargo test` from `src-tauri`.
+
+`make dev` starts the local stack in the current terminal.
+It waits for Postgres and API readiness before it starts Tauri and Vite.
+The Desktop output includes diagnostics from the supervised Harness Host and Voice Input Host, with API and Desktop lines clearly labeled.
+Ctrl-C stops the foreground API and Desktop process trees.
+`make stop` gracefully stops standard local Exec development processes from this checkout, then removes the Docker-managed Postgres container and local API image.

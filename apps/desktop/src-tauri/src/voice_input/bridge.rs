@@ -10,6 +10,7 @@ use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use exec_fatal_record::FatalRecorder;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::{oneshot, watch};
 
@@ -130,6 +131,20 @@ impl VoiceInputBridge {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        if let Ok(roots) = crate::workspace_paths::private_roots(&app) {
+            command.env("EXEC_PRIVATE_ROOT", roots.root);
+        }
+        if let Some(recorder) = app.try_state::<Arc<FatalRecorder>>() {
+            if let Some(directory) = recorder
+                .event_directory()
+                .and_then(|path| path.to_str().map(str::to_owned))
+            {
+                command.env("EXEC_DIAGNOSTICS_DIR", directory);
+            }
+            if matches!(recorder.build_channel(), "development" | "packaged") {
+                command.env("EXEC_BUILD_CHANNEL", recorder.build_channel());
+            }
+        }
         if std::env::var_os("EXEC_ENGINE_PATH").is_none() {
             let execd = root.join("../engine/target/release/execd");
             if execd.is_file() {

@@ -941,6 +941,418 @@ CREATE UNIQUE INDEX threads_one_task_per_user_idx
   WHERE kind = 'task' AND deleted_at IS NULL;
 "#;
 
+// Device-local execution state only. Cloud plan data remains exclusively in the
+// API database; this table remembers which local worktree materializes a plan.
+const MIGRATION_V10: &str = r#"
+CREATE TABLE plan_worktree_bindings(
+  user_id TEXT NOT NULL REFERENCES users(id),
+  plan_id TEXT NOT NULL CHECK(length(plan_id) > 0),
+  thread_id TEXT NOT NULL REFERENCES threads(id),
+  worktree_path TEXT NOT NULL CHECK(length(worktree_path) > 0),
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY(user_id, plan_id),
+  UNIQUE(user_id, thread_id),
+  UNIQUE(user_id, worktree_path)
+);
+CREATE INDEX plan_worktree_bindings_user_thread_idx
+  ON plan_worktree_bindings(user_id, thread_id);
+"#;
+
+// An archive is retained local history, not a deletion tombstone. Keeping the
+// two markers separate lets normal deletion retention purge only explicit
+// deletes while archived standalone Tasks remain recoverable.
+const MIGRATION_V11: &str = r#"
+ALTER TABLE conversations ADD COLUMN archived_at INTEGER;
+CREATE INDEX conversations_active_idx
+  ON conversations(thread_id, archived_at, deleted_at, updated_at);
+"#;
+
+// A plan execution scope is private device-local process state. It deliberately
+// does not reference threads or conversations: planning may need repository
+// context, but it must not create an implementation workspace as a side effect.
+const MIGRATION_V12: &str = r#"
+CREATE TABLE plan_execution_scopes(
+  user_id TEXT NOT NULL REFERENCES users(id),
+  plan_id TEXT NOT NULL CHECK(length(plan_id) > 0),
+  repository_id TEXT NOT NULL REFERENCES repositories(id),
+  scope_id TEXT NOT NULL CHECK(length(scope_id) > 0),
+  worktree_path TEXT NOT NULL CHECK(length(worktree_path) > 0),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY(user_id, plan_id),
+  UNIQUE(user_id, scope_id),
+  UNIQUE(user_id, worktree_path)
+);
+CREATE INDEX plan_execution_scopes_repository_idx
+  ON plan_execution_scopes(user_id, repository_id, updated_at);
+"#;
+
+// A visible implementation workspace is distinct from the private plan
+// execution scope. Its association survives a failed session admission so a
+// retry resumes the same worktree instead of creating another checkout.
+const MIGRATION_V13: &str = r#"
+CREATE TABLE plan_implementation_worktrees(
+  user_id TEXT NOT NULL REFERENCES users(id),
+  plan_id TEXT NOT NULL CHECK(length(plan_id) > 0),
+  thread_id TEXT NOT NULL REFERENCES threads(id),
+  worktree_path TEXT NOT NULL CHECK(length(worktree_path) > 0),
+  confirmed_plan_revision_id TEXT NOT NULL CHECK(length(confirmed_plan_revision_id) > 0),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY(user_id, plan_id),
+  UNIQUE(user_id, thread_id),
+  UNIQUE(user_id, worktree_path)
+);
+CREATE INDEX plan_implementation_worktrees_thread_idx
+  ON plan_implementation_worktrees(user_id, thread_id);
+"#;
+
+// The review coordinator's recovery journal.
+//
+// These two tables are deliberately NOT a second copy of review state. The
+// plans service owns plan batches, runs, and comments; this records only what
+// native needs to finish or clean up work its own process started, and it holds
+// no prompt, source path, patch, raw output, transcript, or comment body.
+//
+// The distinction matters after a crash. A durable batch in the service with no
+// journal row is simply a batch nobody is driving; a journal row with no
+// durable batch is work that must be settled or erased. Reconciliation reads
+// exactly these rows once per process epoch and then acts on disk truth.
+const MIGRATION_V14: &str = r#"
+CREATE TABLE review_batch_operations(
+  operation_id TEXT PRIMARY KEY,
+  requested_batch_id TEXT NOT NULL CHECK(length(requested_batch_id) > 0),
+  user_id TEXT NOT NULL REFERENCES users(id),
+  scope TEXT NOT NULL CHECK(scope IN ('plan', 'workspace')),
+  scope_id TEXT NOT NULL CHECK(length(scope_id) > 0),
+  request_hash TEXT NOT NULL CHECK(length(request_hash) > 0),
+  phase TEXT NOT NULL CHECK(phase IN ('requested', 'preparing', 'admitted', 'failed')),
+  reason_code TEXT,
+  created_at INTEGER NOT NULL,
+  completed_at INTEGER,
+  -- A terminal admission carries its completion time and a live one does not,
+  -- so a resumed process can tell "still preparing" from "already answered".
+  CHECK((phase IN ('admitted', 'failed')) = (completed_at IS NOT NULL)),
+  -- Only a refusal explains itself.
+  CHECK((reason_code IS NOT NULL) <= (phase = 'failed'))
+);
+CREATE INDEX review_batch_operations_user_idx
+  ON review_batch_operations(user_id, phase, created_at);
+CREATE INDEX review_batch_operations_batch_idx
+  ON review_batch_operations(requested_batch_id);
+
+CREATE TABLE review_run_operations(
+  run_id TEXT PRIMARY KEY,
+  batch_id TEXT NOT NULL CHECK(length(batch_id) > 0),
+  user_id TEXT NOT NULL REFERENCES users(id),
+  scope TEXT NOT NULL CHECK(scope IN ('plan', 'workspace')),
+  scope_id TEXT NOT NULL CHECK(length(scope_id) > 0),
+  reviewer_order INTEGER NOT NULL CHECK(reviewer_order BETWEEN 0 AND 2),
+  -- Relative to the run's own review root, never an absolute path, so a moved
+  -- application data directory cannot strand a cleanup.
+  output_path_relative TEXT NOT NULL CHECK(length(output_path_relative) > 0),
+  -- The process that owns this run. Nothing from an earlier epoch is live, so
+  -- this is the whole liveness test after a restart.
+  process_epoch TEXT NOT NULL CHECK(length(process_epoch) > 0),
+  -- Set while a validated terminal result exists that the owning domain has not
+  -- accepted yet. It is what keeps a settled review from being lost to a
+  -- temporary network or authentication failure.
+  terminal_delivery_pending INTEGER NOT NULL DEFAULT 0 CHECK(terminal_delivery_pending IN (0, 1)),
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX review_run_operations_batch_idx ON review_run_operations(batch_id);
+CREATE INDEX review_run_operations_epoch_idx ON review_run_operations(user_id, process_epoch);
+"#;
+
+// Workspace review results, which are local-only by design.
+//
+// Plan review lives in the plans service because a plan is a shared artifact
+// that teammates read. A workspace review describes uncommitted code on one
+// person's machine, so its comments, run metadata, and history stay here and
+// never enter cloud storage or diagnostics.
+//
+// A batch is identified by one Git tree object. There is deliberately no batch
+// `state`, `expected_run_count`, or `completed_at` column: those are derived
+// from at most three child rows, and a stored copy could disagree with the runs
+// it summarizes. Staleness is likewise not stored - it is a comparison between
+// `tree_oid` and the tree that is saved right now, and freezing that comparison
+// into a column would make a review look current after the code moved.
+//
+// The worktree is identified by its thread. A thread owns exactly one worktree
+// path in this schema, so a separate worktree column would be a second name for
+// the same thing and an opportunity for the two to disagree.
+const MIGRATION_V15: &str = r#"
+CREATE TABLE workspace_review_batches(
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+  repository_id TEXT NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
+  base_commit TEXT NOT NULL CHECK(length(base_commit) > 0),
+  head_commit TEXT NOT NULL CHECK(length(head_commit) > 0),
+  tree_oid TEXT NOT NULL CHECK(length(tree_oid) > 0),
+  changed_file_count INTEGER NOT NULL CHECK(changed_file_count >= 0),
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX workspace_review_batches_thread_idx
+  ON workspace_review_batches(user_id, thread_id, created_at DESC);
+CREATE INDEX workspace_review_batches_repository_idx
+  ON workspace_review_batches(repository_id);
+
+CREATE TABLE workspace_review_runs(
+  id TEXT PRIMARY KEY,
+  batch_id TEXT NOT NULL REFERENCES workspace_review_batches(id) ON DELETE CASCADE,
+  harness_id TEXT NOT NULL CHECK(length(harness_id) > 0),
+  model_id TEXT NOT NULL CHECK(length(model_id) > 0),
+  reviewer_order INTEGER NOT NULL CHECK(reviewer_order BETWEEN 0 AND 2),
+  comment_limit INTEGER NOT NULL CHECK(comment_limit BETWEEN 1 AND 200),
+  state TEXT NOT NULL CHECK(state IN ('queued','running','succeeded','failed','stopped')),
+  reason_code TEXT,
+  started_at INTEGER,
+  completed_at INTEGER,
+  -- One reviewer pair reviews a batch once, at one stable ordinal, so submitted
+  -- order survives a reload and never depends on a completion race.
+  UNIQUE(batch_id, reviewer_order),
+  UNIQUE(batch_id, harness_id, model_id),
+  -- A terminal run has a completion time and a live one does not. Batch
+  -- completion is derived from these stamps.
+  CHECK((state IN ('succeeded','failed','stopped')) = (completed_at IS NOT NULL)),
+  -- Only a refusal explains itself. Stop is the person's own decision and is
+  -- not a failure wearing a reason code.
+  CHECK((reason_code IS NOT NULL) = (state IN ('failed','stopped')))
+);
+CREATE INDEX workspace_review_runs_batch_idx ON workspace_review_runs(batch_id, reviewer_order);
+
+-- Comments are immutable in the first release. There is no dismissed or
+-- resolved column, because an unused state is one that rots.
+CREATE TABLE workspace_review_comments(
+  id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL REFERENCES workspace_review_runs(id) ON DELETE CASCADE,
+  -- NULL path means a repository-level observation with no line anchor.
+  path TEXT,
+  start_line INTEGER,
+  end_line INTEGER,
+  severity TEXT NOT NULL CHECK(severity IN ('low','med','high')),
+  title TEXT NOT NULL CHECK(length(title) BETWEEN 1 AND 160),
+  body TEXT NOT NULL CHECK(length(body) BETWEEN 1 AND 4096),
+  created_at INTEGER NOT NULL,
+  -- A range needs a file to be a range in, and it must be a real forward span.
+  CHECK(path IS NOT NULL OR (start_line IS NULL AND end_line IS NULL)),
+  CHECK(start_line IS NULL OR start_line >= 1),
+  CHECK((start_line IS NULL) = (end_line IS NULL)),
+  CHECK(end_line IS NULL OR end_line >= start_line),
+  CHECK(path IS NULL OR length(path) BETWEEN 1 AND 1024)
+);
+CREATE INDEX workspace_review_comments_run_idx ON workspace_review_comments(run_id, severity);
+CREATE INDEX workspace_review_comments_path_idx ON workspace_review_comments(run_id, path);
+"#;
+
+// What a review run needs in order to be settled by someone other than the task
+// that started it, and where workspace source-disclosure consent lives.
+//
+// Two gaps close here.
+//
+// A plan run could previously only be settled by the task holding its context.
+// Stop on a queued run, and recovery after a restart, both need to reach the
+// plans service without that task, so the journal now carries the four bounded
+// identifiers a settlement requires: organization, reviewed revision, harness,
+// and model. They are identifiers, not content - still no prompt, path, patch,
+// output, transcript, or comment body.
+//
+// Provider consent was renderer state, which means it was advice. A person's
+// source is only sent to a provider they approved, so the approval has to be
+// something admission can check rather than something a caller asserts.
+const MIGRATION_V16: &str = r#"
+ALTER TABLE review_run_operations ADD COLUMN organization_id TEXT;
+ALTER TABLE review_run_operations ADD COLUMN plan_revision_id TEXT;
+ALTER TABLE review_run_operations ADD COLUMN harness_id TEXT;
+ALTER TABLE review_run_operations ADD COLUMN model_id TEXT;
+
+CREATE TABLE review_provider_consent(
+  user_id TEXT NOT NULL REFERENCES users(id),
+  harness_id TEXT NOT NULL CHECK(length(harness_id) > 0),
+  -- Raising the product's consent version invalidates every earlier approval,
+  -- so a past consent can never silently cover a wider disclosure.
+  consent_version INTEGER NOT NULL CHECK(consent_version > 0),
+  granted_at INTEGER NOT NULL,
+  PRIMARY KEY(user_id, harness_id)
+);
+"#;
+
+// A plan request crosses the SQLite and service transaction boundaries. The
+// local record therefore distinguishes a submitted request from a service run
+// that has been confirmed, so restart recovery can replay only the exact
+// idempotent request rather than inventing a compatibility run. Workspace
+// capture has the opposite ordering problem: its cleanup obligation exists
+// before the Git pin or export, and remains until both have been verified gone.
+const MIGRATION_V17: &str = r#"
+ALTER TABLE review_run_operations ADD COLUMN remote_admission_started INTEGER NOT NULL DEFAULT 1
+  CHECK(remote_admission_started IN (0, 1));
+ALTER TABLE review_run_operations ADD COLUMN domain_admitted INTEGER NOT NULL DEFAULT 1
+  CHECK(domain_admitted IN (0, 1));
+ALTER TABLE review_run_operations ADD COLUMN stop_requested INTEGER NOT NULL DEFAULT 0
+  CHECK(stop_requested IN (0, 1));
+CREATE INDEX review_run_operations_unconfirmed_plan_idx
+  ON review_run_operations(user_id, scope, domain_admitted, remote_admission_started, created_at);
+-- A batch id is the service idempotency key and the recovery-journal grouping
+-- key. Reusing it for another admission would make a restart join unrelated
+-- reviewers, so reject the collision before either request can leave native.
+CREATE UNIQUE INDEX review_batch_operations_requested_batch_unique
+  ON review_batch_operations(requested_batch_id);
+
+CREATE TABLE workspace_review_cleanup_operations(
+  batch_id TEXT PRIMARY KEY CHECK(length(batch_id) > 0),
+  user_id TEXT NOT NULL REFERENCES users(id),
+  -- Cleanup must finish before a worktree may disappear. A cascading row would
+  -- erase the only proof that its pin still needs removal.
+  thread_id TEXT NOT NULL REFERENCES threads(id),
+  tree_oid TEXT,
+  process_epoch TEXT NOT NULL CHECK(length(process_epoch) > 0),
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX workspace_review_cleanup_operations_epoch_idx
+  ON workspace_review_cleanup_operations(user_id, process_epoch, created_at);
+"#;
+
+// Mutable plan text is application data. Keeping it in SQLite lets planning
+// begin without creating a checkout or writing into the person's repository.
+// The renamed legacy table exists only as bounded relocation input and is
+// deleted by the startup reconciler after its drafts and directories settle.
+const MIGRATION_V18: &str = r#"
+CREATE TABLE plan_drafts(
+  user_id TEXT NOT NULL REFERENCES users(id),
+  plan_id TEXT NOT NULL CHECK(length(plan_id) > 0),
+  kind TEXT NOT NULL DEFAULT 'plan'
+    CHECK(kind IN ('plan','technical_prd','design_prd')),
+  body TEXT NOT NULL DEFAULT '' CHECK(length(CAST(body AS BLOB)) <= 65536),
+  digest TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY(user_id, plan_id, kind)
+);
+
+CREATE TABLE local_plan_revisions(
+  user_id TEXT NOT NULL REFERENCES users(id),
+  plan_id TEXT NOT NULL CHECK(length(plan_id) > 0),
+  revision_id TEXT NOT NULL CHECK(length(revision_id) > 0),
+  aggregate_digest TEXT NOT NULL,
+  tree_hash TEXT NOT NULL,
+  documents_json TEXT NOT NULL,
+  sub_plans_json TEXT NOT NULL,
+  base_branch TEXT,
+  base_commit TEXT,
+  planned_against_commit TEXT,
+  working_tree_dirty INTEGER NOT NULL DEFAULT 0 CHECK(working_tree_dirty IN (0, 1)),
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY(user_id, revision_id),
+  UNIQUE(user_id, plan_id, revision_id)
+);
+CREATE INDEX local_plan_revisions_plan_idx
+  ON local_plan_revisions(user_id, plan_id, created_at DESC);
+
+DROP INDEX IF EXISTS plan_execution_scopes_repository_idx;
+ALTER TABLE plan_execution_scopes RENAME TO legacy_plan_scopes_v18;
+"#;
+
+const MIGRATION_V19: &str = r#"
+DROP TRIGGER IF EXISTS conversation_content_blocks_tenant_insert;
+DROP TRIGGER IF EXISTS conversation_content_blocks_tenant_update;
+
+CREATE TABLE artifact_objects_v19(
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  conversation_id TEXT NOT NULL REFERENCES conversations(id),
+  sha256 TEXT NOT NULL,
+  byte_count INTEGER NOT NULL CHECK(byte_count >= 0),
+  media_type TEXT NOT NULL,
+  classification TEXT NOT NULL CHECK(classification IN ('tool_output','patch','diff','other')),
+  storage_path TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  entity_version INTEGER NOT NULL DEFAULT 1,
+  deleted_at INTEGER,
+  UNIQUE(conversation_id, storage_path)
+);
+
+INSERT INTO artifact_objects_v19(
+  id,user_id,conversation_id,sha256,byte_count,media_type,classification,
+  storage_path,created_at,entity_version,deleted_at
+)
+SELECT
+  artifact.id,
+  artifact.user_id,
+  COALESCE(
+    (SELECT item.conversation_id
+       FROM conversation_item_content_blocks AS block
+       JOIN conversation_items AS item ON item.id=block.conversation_item_id
+      WHERE block.artifact_id=artifact.id LIMIT 1),
+    (SELECT item.conversation_id
+       FROM conversation_item_artifacts AS link
+       JOIN conversation_items AS item ON item.id=link.conversation_item_id
+      WHERE link.artifact_id=artifact.id LIMIT 1),
+    (SELECT turn.conversation_id
+       FROM turn_execution_evidence AS evidence
+       JOIN conversation_turns AS turn ON turn.id=evidence.turn_id
+      WHERE evidence.patch_artifact_id=artifact.id
+         OR evidence.verification_artifact_id=artifact.id LIMIT 1)
+  ),
+  artifact.sha256,
+  artifact.byte_count,
+  artifact.media_type,
+  CASE artifact.classification
+    WHEN 'message_attachment' THEN 'other'
+    WHEN 'snapshot' THEN 'other'
+    ELSE artifact.classification
+  END,
+  artifact.storage_path,
+  artifact.created_at,
+  artifact.entity_version,
+  artifact.deleted_at
+FROM artifact_objects AS artifact
+WHERE COALESCE(
+    (SELECT item.conversation_id
+       FROM conversation_item_content_blocks AS block
+       JOIN conversation_items AS item ON item.id=block.conversation_item_id
+      WHERE block.artifact_id=artifact.id LIMIT 1),
+    (SELECT item.conversation_id
+       FROM conversation_item_artifacts AS link
+       JOIN conversation_items AS item ON item.id=link.conversation_item_id
+      WHERE link.artifact_id=artifact.id LIMIT 1),
+    (SELECT turn.conversation_id
+       FROM turn_execution_evidence AS evidence
+       JOIN conversation_turns AS turn ON turn.id=evidence.turn_id
+      WHERE evidence.patch_artifact_id=artifact.id
+         OR evidence.verification_artifact_id=artifact.id LIMIT 1)
+  ) IS NOT NULL;
+
+DROP TABLE artifact_objects;
+ALTER TABLE artifact_objects_v19 RENAME TO artifact_objects;
+CREATE INDEX artifact_objects_conversation_idx
+  ON artifact_objects(conversation_id) WHERE deleted_at IS NULL;
+
+CREATE TRIGGER conversation_content_blocks_tenant_insert
+BEFORE INSERT ON conversation_item_content_blocks
+WHEN
+  (SELECT user_id FROM conversation_items WHERE id = NEW.conversation_item_id) <> NEW.user_id
+  OR (
+    NEW.artifact_id IS NOT NULL
+    AND (SELECT user_id FROM artifact_objects WHERE id = NEW.artifact_id) <> NEW.user_id
+  )
+BEGIN
+  SELECT RAISE(ABORT, 'content block tenant mismatch');
+END;
+
+CREATE TRIGGER conversation_content_blocks_tenant_update
+BEFORE UPDATE OF user_id, conversation_item_id, artifact_id
+ON conversation_item_content_blocks
+WHEN
+  (SELECT user_id FROM conversation_items WHERE id = NEW.conversation_item_id) <> NEW.user_id
+  OR (
+    NEW.artifact_id IS NOT NULL
+    AND (SELECT user_id FROM artifact_objects WHERE id = NEW.artifact_id) <> NEW.user_id
+  )
+BEGIN
+  SELECT RAISE(ABORT, 'content block tenant mismatch');
+END;
+"#;
+
 struct Migration {
     version: i64,
     sql: &'static str,
@@ -991,6 +1403,56 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 9,
         sql: MIGRATION_V9,
+        suspends_foreign_keys: true,
+    },
+    Migration {
+        version: 10,
+        sql: MIGRATION_V10,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 11,
+        sql: MIGRATION_V11,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 12,
+        sql: MIGRATION_V12,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 13,
+        sql: MIGRATION_V13,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 14,
+        sql: MIGRATION_V14,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 15,
+        sql: MIGRATION_V15,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 16,
+        sql: MIGRATION_V16,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 17,
+        sql: MIGRATION_V17,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 18,
+        sql: MIGRATION_V18,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 19,
+        sql: MIGRATION_V19,
         suspends_foreign_keys: true,
     },
 ];
@@ -1549,6 +2011,16 @@ mod tests {
         (7, "58013689b18d9c10"),
         (8, "7cfa48242ce7a3f5"),
         (9, "e9eee1e622fa202e"),
+        (10, "698f6efa43e79cc3"),
+        (11, "e6546eae1f32052b"),
+        (12, "230d783b5186b9e5"),
+        (13, "3c7478f4ea8fccf0"),
+        (14, "6bf2013a3eb55f4a"),
+        (15, "df01c37d4e91ef9d"),
+        (16, "128eac601e526353"),
+        (17, "f99d8836fa0b4360"),
+        (18, "1b0b33ab93acd554"),
+        (19, "a1889a70040e707b"),
     ];
 
     fn fresh() -> Connection {
@@ -1649,7 +2121,10 @@ mod tests {
             )
             .unwrap();
 
-        assert_eq!(run(&connection).unwrap(), vec![8, 9]);
+        assert_eq!(
+            run(&connection).unwrap(),
+            vec![8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+        );
         let repository_thread: (Option<String>, String, String) = connection
             .query_row(
                 "SELECT repository_id,kind,branch FROM threads WHERE id='thread-1'",
@@ -1812,7 +2287,10 @@ mod tests {
             )
             .unwrap();
 
-        assert_eq!(run(&connection).unwrap(), vec![9]);
+        assert_eq!(
+            run(&connection).unwrap(),
+            vec![9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+        );
         let preserved_threads = connection
             .prepare("SELECT id,kind FROM threads ORDER BY id")
             .unwrap()
@@ -1985,7 +2463,10 @@ mod tests {
     fn a_fresh_database_reaches_the_bootstrap_schema_with_intact_foreign_keys() {
         let connection = fresh();
 
-        assert_eq!(run(&connection).unwrap(), vec![1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        assert_eq!(
+            run(&connection).unwrap(),
+            vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+        );
         let violations: i64 = connection
             .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
                 row.get(0)
@@ -2159,7 +2640,10 @@ mod tests {
             )
             .unwrap();
 
-        assert_eq!(run(&connection).unwrap(), vec![6, 7, 8, 9]);
+        assert_eq!(
+            run(&connection).unwrap(),
+            vec![6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+        );
 
         let (owner, unsendable, cost): (Option<String>, Option<String>, String) = connection
             .query_row(
@@ -2240,7 +2724,10 @@ mod tests {
             )
             .unwrap();
 
-        assert_eq!(run(&connection).unwrap(), vec![4, 5, 6, 7, 8, 9]);
+        assert_eq!(
+            run(&connection).unwrap(),
+            vec![4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+        );
         let legacy: (String, i64, Option<String>, i64, Option<String>, String) = connection
             .query_row(
                 "SELECT text_content, revision, conversation_item_identities.canonical_key, recovered, output_disposition, \

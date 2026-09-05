@@ -18,12 +18,13 @@ Never hardcode a raw color, shadow, or border-radius that has a token equivalent
 
 ## Radius Tokens
 
-Three semantic radius tokens. Use only these - never geometric Tailwind aliases.
+Four semantic radius tokens. Use only these - never geometric Tailwind aliases.
 
 | Token | Value | Use |
 |---|---|---|
 | `rounded-card` | 12px (`--radius`) | Surface containers: modals, cards, dropdowns, popovers, bordered section panels |
 | `rounded-sm` | 9px (`--radius-small`) | Element controls: buttons, rows, pills, inputs, icon buttons, alerts |
+| `rounded-compact-control` | 5px (`--radius-compact-control-base`) | Dense micro controls and status labels where the standard element radius reads too soft |
 | `rounded-pill` | 28px (`--radius-pill-base`) | Pill-shaped elements |
 
 **Forbidden aliases** (break the single-token contract - changing `--radius` won't cascade):

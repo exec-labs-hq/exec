@@ -8,6 +8,7 @@ import (
 	"github.com/clerk/clerk-sdk-go/v2"
 	clerkhttp "github.com/clerk/clerk-sdk-go/v2/http"
 	"github.com/exec/api/internal/http/requestctx"
+	"github.com/exec/api/internal/observability"
 )
 
 type ClerkUserMirror interface {
@@ -23,7 +24,7 @@ func ClerkUserID(r *http.Request) (string, bool) {
 // WithClerkUserID attaches an already-verified Clerk subject to a context.
 // Authentication middleware and focused handler tests share this seam.
 func WithClerkUserID(ctx context.Context, userID string) context.Context {
-	return WithAuth(ctx, AuthContext{UserID: userID})
+	return observability.WithScope(WithAuth(ctx, AuthContext{UserID: userID}), userID, "")
 }
 
 // RequireClerkFor restricts non-empty Clerk azp claims to the configured app
@@ -75,7 +76,8 @@ func withVerifiedClerkClaims(mirror ClerkUserMirror, next http.Handler) http.Han
 			ActiveOrganizationRole:  claims.ActiveOrganizationRole,
 			OrganizationPermissions: claims.ActiveOrganizationPermissions,
 		}
-		next.ServeHTTP(w, r.WithContext(WithAuth(r.Context(), auth)))
+		ctx := observability.WithScope(WithAuth(r.Context(), auth), auth.UserID, auth.ActiveOrganizationID)
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 

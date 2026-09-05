@@ -16,11 +16,128 @@
 // for the forthcoming recovery flow and remains covered by unit tests.
 #![allow(dead_code)]
 
-use std::path::Path;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
 
+use chrono::{Datelike, NaiveDateTime};
 use rusqlite::{Connection, OpenFlags};
 
 use super::{db_error, migrations, Store};
+
+const BACKUP_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
+const DAILY_BACKUP_RETENTION: usize = 7;
+const WEEKLY_BACKUP_RETENTION: usize = 4;
+
+pub(crate) fn spawn_scheduled_backup(
+    store: Arc<Store>,
+    root: PathBuf,
+    runtime: Arc<crate::harness_host::runtime::HarnessHostRuntime>,
+) {
+    tauri::async_runtime::spawn(async move {
+        loop {
+            if !runtime.has_active_plan_sessions() && !runtime.has_active_turns() {
+                let store = store.clone();
+                let root = root.clone();
+                let result = tauri::async_runtime::spawn_blocking(move || {
+                    create_scheduled_backup(&store, &root)
+                })
+                .await;
+                if let Ok(Err(error)) = result {
+                    eprintln!("[backup] scheduled backup skipped: {error}");
+                }
+            }
+            tokio::time::sleep(BACKUP_INTERVAL).await;
+        }
+    });
+}
+
+fn create_scheduled_backup(store: &Store, root: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(root).map_err(|error| error.to_string())?;
+    let mut backups = std::fs::read_dir(root)
+        .map_err(|error| error.to_string())?
+        .flatten()
+        .filter(|entry| {
+            entry
+                .path()
+                .extension()
+                .is_some_and(|extension| extension == "db")
+        })
+        .collect::<Vec<_>>();
+    backups.sort_by_key(|entry| {
+        entry
+            .metadata()
+            .and_then(|metadata| metadata.modified())
+            .ok()
+    });
+    if backups
+        .last()
+        .and_then(|entry| entry.metadata().ok())
+        .and_then(|metadata| metadata.modified().ok())
+        .and_then(|modified| SystemTime::now().duration_since(modified).ok())
+        .is_some_and(|age| age < BACKUP_INTERVAL)
+    {
+        return Ok(());
+    }
+    let name = chrono::Utc::now()
+        .format("exec-%Y-%m-%d-%H%M%S.db")
+        .to_string();
+    let backup = root.join(name);
+    store.backup_to(&backup)?;
+    let drill = root.join(format!(
+        ".restore-drill-{}.db",
+        uuid::Uuid::new_v4().simple()
+    ));
+    let validation = validate_backup(&backup)
+        .and_then(|()| restore_backup_to(&backup, &drill))
+        .and_then(|()| validate_backup(&drill));
+    let _ = std::fs::remove_file(&drill);
+    if let Err(error) = validation {
+        let _ = std::fs::remove_file(&backup);
+        return Err(error);
+    }
+    retire_stale_backups(root)
+}
+
+/// Keep the seven newest daily backups plus one older backup from each of the
+/// four newest ISO weeks. Unrecognized files are never deleted.
+pub(crate) fn retire_stale_backups(root: &Path) -> Result<(), String> {
+    let entries = match std::fs::read_dir(root) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.to_string()),
+    };
+    let mut backups = entries
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            let stem = path.file_stem()?.to_str()?;
+            let timestamp = stem.strip_prefix("exec-")?;
+            let parsed = NaiveDateTime::parse_from_str(timestamp, "%Y-%m-%d-%H%M%S").ok()?;
+            (path.extension().is_some_and(|extension| extension == "db")).then_some((parsed, path))
+        })
+        .collect::<Vec<_>>();
+    backups.sort_by_key(|entry| std::cmp::Reverse(entry.0));
+
+    let mut keep = HashSet::new();
+    for (_, path) in backups.iter().take(DAILY_BACKUP_RETENTION) {
+        keep.insert(path.clone());
+    }
+    let mut weeks = HashSet::new();
+    for (timestamp, path) in backups.iter().skip(DAILY_BACKUP_RETENTION) {
+        let week = (timestamp.iso_week().year(), timestamp.iso_week().week());
+        if weeks.len() < WEEKLY_BACKUP_RETENTION && weeks.insert(week) {
+            keep.insert(path.clone());
+        }
+    }
+    for (_, path) in backups {
+        if !keep.contains(&path) {
+            std::fs::remove_file(path).map_err(|error| error.to_string())?;
+        }
+    }
+    Ok(())
+}
 
 /// Validate that a backup is a complete database this build can safely open.
 ///
@@ -274,6 +391,27 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    #[test]
+    fn scheduled_backup_completes_validation_and_restore_drill() {
+        let dir = temp_dir("scheduled-validation");
+        let backup_root = dir.join("backups");
+        let store = Store::open(&dir.join("exec.db")).unwrap();
+
+        create_scheduled_backup(&store, &backup_root).unwrap();
+
+        let backups = std::fs::read_dir(&backup_root)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.path())
+            .collect::<Vec<_>>();
+        assert_eq!(backups.len(), 1);
+        validate_backup(&backups[0]).unwrap();
+        assert!(!backups
+            .iter()
+            .any(|path| path.to_string_lossy().contains("restore-drill")));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     /// A crash mid-backup must not leave a truncated file that a restore would
     /// happily open.
     #[test]
@@ -332,6 +470,43 @@ mod tests {
 
         assert!(restore_backup_to(&invalid, &recovery).is_err());
         assert!(!recovery.exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn retention_keeps_seven_recent_and_four_older_weekly_backups() {
+        let dir = temp_dir("retention");
+        for day in [
+            "2026-09-05",
+            "2026-09-04",
+            "2026-09-03",
+            "2026-09-02",
+            "2026-09-01",
+            "2026-08-31",
+            "2026-08-30",
+            "2026-08-23",
+            "2026-08-16",
+            "2026-08-09",
+            "2026-08-02",
+            "2026-07-26",
+            "2026-07-19",
+        ] {
+            std::fs::write(dir.join(format!("exec-{day}-120000.db")), b"backup").unwrap();
+        }
+        std::fs::write(dir.join("keep-me.txt"), b"unrecognized").unwrap();
+
+        retire_stale_backups(&dir).unwrap();
+
+        let backup_count = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.path().extension().is_some_and(|value| value == "db"))
+            .count();
+        assert_eq!(
+            backup_count,
+            DAILY_BACKUP_RETENTION + WEEKLY_BACKUP_RETENTION
+        );
+        assert!(dir.join("keep-me.txt").exists());
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

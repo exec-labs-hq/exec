@@ -38,6 +38,7 @@ type Received =
 
 /** Minimal stand-in for a spawned execd process. */
 class FakeChild implements EngineChildLike {
+  pid = 4242;
   private exitListeners: Array<(code: number | null, signal: string | null) => void> = [];
   private errorListeners: Array<(err: Error) => void> = [];
   private stdoutListeners: Array<(chunk: Buffer) => void> = [];
@@ -483,4 +484,24 @@ test('engine client: stop shuts down politely and never respawns', async () => {
   await stopping;
   await wait(40); // outlive the 10 ms respawn ladder
   assert.equal(engines.length, 1, 'no respawn after intentional stop');
+});
+
+test('engine client records typed child lifecycle transitions without touching audio callbacks', async () => {
+  const starts: Array<{ name: string; pid: number; generation: number }> = [];
+  const exits: Array<{ code: number | null; signal: string | null }> = [];
+  const engine = new FakeEngine({ readyReply: READY });
+  const client = new EngineClient({
+    binaryPath: 'fake-execd', spawnFn: () => engine.child, respawnDelaysMs: [1_000],
+    diagnostics: {
+      childStarted: (name, pid, generation = 1) => starts.push({ name, pid, generation }),
+      childRestarted: () => undefined,
+      childExited: (event) => exits.push({ code: event.exitCode, signal: event.signal }),
+    },
+  });
+  await client.start();
+  engine.child.emitExit(1, null);
+
+  assert.deepEqual(starts, [{ name: 'execd', pid: 4242, generation: 1 }]);
+  assert.deepEqual(exits, [{ code: 1, signal: null }]);
+  await client.stop();
 });

@@ -7,6 +7,8 @@
  * whole: opening a 400MB tool result must cost the same as opening a 4KB one.
  */
 import { useEffect, useRef, useState } from 'react';
+import { Button } from '@astryxdesign/core/Button';
+import { LoadingIndicator } from '../../shared/LoadingIndicator.js';
 
 import { readHarnessArtifactRange } from '../../shared/ipc.js';
 import { errorMessage } from '../../shared/operations.js';
@@ -94,23 +96,26 @@ export function OutputView({
         {error !== null ? (
           <p className="type-caption text-danger" role="alert">{error}</p>
         ) : body === null ? (
-          <p className="type-caption text-muted-foreground" role="status">
-            {loading ? 'Loading saved output...' : 'This output is no longer available.'}
-          </p>
+          loading ? (
+            <LoadingIndicator label="Loading saved output" className="type-caption text-muted-foreground" />
+          ) : (
+            <p className="type-caption text-muted-foreground">This output is no longer available.</p>
+          )
         ) : (
           <pre className="type-mono text-foreground [word-break:break-word] whitespace-pre-wrap">
             {body}
           </pre>
         )}
         {body !== null && !complete && artifactId !== null && (
-          <button
-            type="button"
-            disabled={loading}
+          <Button
+            label="Load more"
+            size="sm"
+            variant="ghost"
+            isLoading={loading}
+            isDisabled={loading}
+            className="mt-2"
             onClick={() => { void loadMore(); }}
-            className="mt-2 rounded-sm px-2 py-1 type-button text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {loading ? 'Loading...' : 'Load more'}
-          </button>
+          />
         )}
       </div>
     </div>

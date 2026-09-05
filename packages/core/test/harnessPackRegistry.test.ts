@@ -190,3 +190,33 @@ test('a loaded adapter is wired to the event sink it was given', () => {
   assert.equal(adapters[0].harnessId, 'codex');
   assert.match(adapters[0].adapterVersion, /^codex-app-server\//);
 });
+
+/**
+ * Every pack numbers a few events the vendor never names: a phase change, a
+ * synthetic turn marker, a crash notice. The ledger deduplicates on event id for
+ * the life of a conversation, so an id built from a session counter alone
+ * repeats after every resume and the ledger drops the new event as a replay.
+ * The per-open epoch is what keeps those ids unique across runs.
+ */
+test('no pack numbers an event id from a session counter alone', async () => {
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const packsRoot = join(import.meta.dirname, '..', 'src', 'harness-host', 'packs');
+  const offenders: string[] = [];
+  for (const pack of readdirSync(packsRoot, { withFileTypes: true })) {
+    if (!pack.isDirectory()) continue;
+    const file = join(packsRoot, pack.name, 'adapter.ts');
+    let source: string;
+    try {
+      source = readFileSync(file, 'utf8');
+    } catch {
+      continue;
+    }
+    for (const line of source.split('\n')) {
+      if (!/\$\{[A-Za-z.]*eventCounter\}/.test(line)) continue;
+      if (line.includes('eventEpoch')) continue;
+      offenders.push(`${pack.name}: ${line.trim()}`);
+    }
+  }
+  assert.deepEqual(offenders, []);
+});

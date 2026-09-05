@@ -44,6 +44,8 @@
 mod auth;
 mod cloud_api;
 mod context;
+mod diagnostics;
+mod exec;
 mod fs;
 mod git;
 // Modifier-only summon source: macOS right Option key.
@@ -60,6 +62,8 @@ mod permissions;
 mod pty;
 pub mod reliability;
 mod repository_operations;
+mod review;
+mod storage;
 #[cfg(target_os = "windows")]
 mod windows_shell;
 mod workspace_paths;
@@ -74,10 +78,13 @@ mod voice_input;
 #[cfg(test)]
 mod integration_tests;
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use exec_fatal_record::{
+    BuildIdentity, FatalRecorder, ProcessIdentity, RunSentinel, SequenceSource,
+};
 use serde::Serialize;
 use tauri::menu::{Menu, MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
 use tauri::tray::TrayIconBuilder;
@@ -107,6 +114,34 @@ const VOICE_INPUT_ENABLED: bool = false;
 /// "Snooze for the rest of today", approximated as 12 h — std has no local
 /// calendar, and a timezone crate isn't worth adding for a menu item yet.
 const SNOOZE_TODAY_MINS: u64 = 12 * 60;
+
+#[cfg(unix)]
+static SIGNAL_MARKER_FD: AtomicI32 = AtomicI32::new(-1);
+
+#[cfg(unix)]
+const SIGTERM_MARKER: &[u8] = b"SIGTERM\n";
+#[cfg(unix)]
+const SIGINT_MARKER: &[u8] = b"SIGINT\n";
+
+/// OS signal context permits only the pre-opened descriptor and one `write(2)`.
+/// No allocation, lock, logging, Tauri access, or normal recorder work is safe
+/// here. Bootstrap classifies the marker on the following launch.
+#[cfg(unix)]
+extern "C" fn termination_signal_handler(signal: libc::c_int) {
+    let descriptor = SIGNAL_MARKER_FD.load(Ordering::Relaxed);
+    if descriptor < 0 {
+        return;
+    }
+    let marker = if signal == libc::SIGTERM {
+        SIGTERM_MARKER
+    } else {
+        SIGINT_MARKER
+    };
+    unsafe {
+        let _ = libc::write(descriptor, marker.as_ptr().cast(), marker.len());
+        libc::_exit(128 + signal);
+    }
+}
 
 // --- the brain slot ---------------------------------------------------------------
 
@@ -333,6 +368,14 @@ fn recover_voice_input_service(app: AppHandle, slot: Arc<BridgeSlot>) {
 // --- entry point ----------------------------------------------------------------
 
 fn main() {
+    // Install fatal evidence before constructing Tauri. This path intentionally
+    // has no Tauri, SQLite, or async-runtime dependency because a main-thread
+    // panic may abort while those subsystems are unavailable.
+    let (run_sentinel, sentinel_context, fatal_recorder) = install_fatal_panic_hook();
+    maybe_trigger_fatal_test();
+    sentinel_context.publish("desktop.started");
+    let sentinel_context_for_setup = sentinel_context.clone();
+
     tauri::Builder::default()
         // Autostart via launch agent; actual enable/disable is a console setting later.
         .plugin(tauri_plugin_autostart::init(
@@ -404,8 +447,55 @@ fn main() {
             cloud_api::organizations::organization_domains_list,
             cloud_api::organizations::organization_mutation_get,
             cloud_api::organizations::organization_usage_get,
+            cloud_api::plans::plan_list,
+            cloud_api::plans::plan_get,
+            cloud_api::plans::plan_create,
+            cloud_api::plans::plan_add_comment,
+            cloud_api::plans::plan_set_comment_state,
+            cloud_api::plans::plan_set_priority,
+            cloud_api::plans::plan_start_ai_review,
+            review::review_start_plan_batch,
+            review::review_start_workspace_batch,
+            review::review_list_workspace_batches,
+            review::review_workspace_comments,
+            review::review_current_tree,
+            review::review_workspace_finding_view,
+            review::review_operation_status,
+            review::review_stop_run,
+            review::review_stop_batch,
+            review::review_reconcile,
+            review::review_consented_providers,
+            review::review_grant_provider_consent,
+            review::review_revoke_provider_consent,
+            review::review_secret_shaped_paths,
+            exec::exec_scaffold_repo,
+            exec::exec_bind_plan_worktree,
+            exec::exec_get_plan_implementation_worktree,
+            exec::exec_claim_plan_implementation_worktree,
+            exec::exec_release_unusable_plan_implementation_worktree,
+            exec::exec_list_plan_worktree_bindings,
+            exec::exec_recover_plan_worktree_bindings,
+            exec::exec_scan_worktree_plans,
+            exec::exec_plan_content_drift,
+            exec::exec_plan_git_propagation,
+            exec::exec_read_plan,
+            exec::exec_write_plan,
+            exec::exec_write_plan_notes,
+            exec::exec_materialize_plan_implementation_snapshot,
+            exec::current_task::exec_prepare_current_task,
+            exec::current_task::exec_read_current_task,
+            exec::exec_publish,
+            exec::exec_reindex,
+            exec::exec_plan_base_drift,
+            exec::exec_ingest,
+            exec::exec_ingest_ai_review,
+            exec::exec_prepare_ai_review,
+            exec::exec_read_ai_proposal,
+            storage::storage_usage,
+            storage::storage_reclaim,
             harness_host::runtime::harness_inventory,
             harness_host::runtime::harness_models,
+            harness_host::runtime::plan_harness_models,
             harness_host::runtime::harness_transcript_integrity,
             harness_host::runtime::harness_set_enabled,
             harness_host::runtime::harness_set_executable_path,
@@ -413,6 +503,13 @@ fn main() {
             harness_host::runtime::harness_set_api_key,
             harness_host::runtime::harness_start_sign_in,
             harness_host::runtime::harness_session_create,
+            harness_host::runtime::plan_harness_session_create,
+            harness_host::runtime::plan_harness_session_send,
+            harness_host::runtime::plan_harness_session_interrupt,
+            harness_host::runtime::plan_harness_session_close,
+            harness_host::runtime::document_harness_session_create,
+            harness_host::runtime::document_harness_session_send,
+            harness_host::runtime::document_harness_session_close,
             harness_host::runtime::harness_session_resume,
             harness_host::runtime::harness_session_send,
             harness_host::runtime::harness_session_interrupt,
@@ -425,6 +522,8 @@ fn main() {
             harness_host::runtime::harness_artifact_save_copy,
             harness_host::runtime::harness_artifact_open_local,
             harness_host::runtime::harness_thread_conversation_page,
+            harness_host::runtime::harness_conversation_rename,
+            harness_host::runtime::harness_thread_current_conversations,
             harness_host::runtime::harness_conversation_open,
             harness_host::runtime::harness_thread_restore,
             store::load_workspace,
@@ -438,10 +537,18 @@ fn main() {
             fs::read_dir,
             fs::get_file_metadata,
             fs::read_file,
+            fs::create_markdown_file,
+            fs::rename_markdown_file,
+            fs::restore_markdown_file,
             fs::read_file_range,
             fs::search_large_file,
             fs::write_file,
             fs::reveal_path,
+            fs::create_workspace_entry,
+            fs::rename_workspace_entry,
+            fs::copy_workspace_entry,
+            fs::trash_workspace_entry,
+            fs::reveal_workspace_entry,
             fs::open_path_external,
             git::git_status,
             git::git_review_status,
@@ -454,19 +561,31 @@ fn main() {
             repository_operations::start_scaffold,
             repository_operations::start_create_worktree,
             repository_operations::start_archive_worktree,
+            tasks::archive_task_conversation,
             pty::pty_create,
             pty::pty_write,
             pty::pty_resize,
-            pty::pty_close
+            pty::pty_close,
+            pty::pty_close_thread
         ])
         .on_window_event(handle_window_event)
-        .setup(setup_app)
+        .setup(move |app| {
+            app.manage(fatal_recorder.clone());
+            app.manage(sentinel_context_for_setup.clone());
+            if let (Ok(visible), Ok(private)) = (
+                workspace_paths::visible_roots(app.handle()),
+                workspace_paths::private_roots(app.handle()),
+            ) {
+                fatal_recorder.set_workspace_roots([visible.root, private.root]);
+            }
+            setup_app(app)
+        })
         // build+run (instead of the one-shot run) so the exit event is
         // observable: the Voice Input Host child MUST be stopped and reaped on quit or
         // a headless node process outlives the app.
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
-        .run(|app_handle, event| {
+        .run(move |app_handle, event| {
             if let tauri::RunEvent::Exit = event {
                 // Long operations never survive their owning desktop process.
                 // Flip every cancellation token first so any operation task that
@@ -508,8 +627,146 @@ fn main() {
                         bridge.shutdown();
                     }
                 }
+                sentinel_context.publish("desktop.shutdown");
+                if sentinel_context.shutdown() {
+                    run_sentinel.mark_graceful();
+                } else {
+                    run_sentinel.record_shutdown_timeout();
+                }
             }
         });
+}
+
+/// Local packaged-build proof hook.
+///
+/// This is intentionally reachable only through the inherited process
+/// environment, never through renderer input or a network request. It creates
+/// a controlled local abort so release validation can prove that the signed
+/// application's panic hook persists evidence before `panic_cannot_unwind`.
+fn maybe_trigger_fatal_test() {
+    match std::env::var("EXEC_FATAL_TEST_TRIGGER").as_deref() {
+        Ok("nounwind") => panic_across_nounwind_boundary(),
+        Ok("sigterm") => trigger_sigterm(),
+        Ok("sigint") => trigger_sigint(),
+        // This exits only after bootstrap has classified a retained prior run.
+        // The packaged proof reads that durable classification after exit.
+        Ok("verify-prior-run") => std::process::exit(0),
+        _ => {}
+    }
+}
+
+extern "C" fn panic_across_nounwind_boundary() {
+    panic!("EXEC_FATAL_TEST_TRIGGER=nounwind");
+}
+
+#[cfg(unix)]
+fn raise_termination_signal(signal: libc::c_int) {
+    if unsafe { libc::raise(signal) } != 0 {
+        std::process::abort();
+    }
+}
+
+#[cfg(unix)]
+fn trigger_sigterm() {
+    raise_termination_signal(libc::SIGTERM);
+}
+
+#[cfg(unix)]
+fn trigger_sigint() {
+    raise_termination_signal(libc::SIGINT);
+}
+
+#[cfg(not(unix))]
+fn trigger_sigterm() {
+    std::process::abort();
+}
+
+#[cfg(not(unix))]
+fn trigger_sigint() {
+    std::process::abort();
+}
+
+fn install_fatal_panic_hook() -> (
+    Arc<RunSentinel>,
+    Arc<exec_fatal_record::SentinelContextWriter>,
+    Arc<FatalRecorder>,
+) {
+    let parent_pid = {
+        #[cfg(unix)]
+        {
+            Some(unsafe { libc::getppid() as u32 })
+        }
+        #[cfg(not(unix))]
+        {
+            None
+        }
+    };
+    let channel = if cfg!(debug_assertions) {
+        "development"
+    } else {
+        "packaged"
+    };
+    let recorder = Arc::new(FatalRecorder::bootstrap(
+        BuildIdentity {
+            app_version: env!("CARGO_PKG_VERSION").into(),
+            commit_sha: option_env!("EXEC_BUILD_COMMIT").unwrap_or("unknown").into(),
+            channel: channel.into(),
+            os: std::env::consts::OS.into(),
+            os_version: platform_os_version(),
+            arch: std::env::consts::ARCH.into(),
+        },
+        ProcessIdentity {
+            epoch: uuid::Uuid::new_v4().to_string(),
+            pid: std::process::id(),
+            parent_pid,
+            started_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+        },
+        SequenceSource::default(),
+    ));
+    // This is the minimal hook stage. It is installed as soon as the safe
+    // diagnostics sink exists, before sentinel setup or any Tauri state.
+    let previous = std::panic::take_hook();
+    let recorder_for_hook = recorder.clone();
+    std::panic::set_hook(Box::new(move |info| {
+        recorder_for_hook.record_panic(info);
+        previous(info);
+    }));
+
+    let run_sentinel = Arc::new(recorder.begin_run());
+    let sentinel_context = Arc::new(run_sentinel.start_context_writer());
+    install_termination_marker(&run_sentinel);
+    (run_sentinel, sentinel_context, recorder)
+}
+
+fn platform_os_version() -> String {
+    #[cfg(unix)]
+    {
+        let mut details = std::mem::MaybeUninit::<libc::utsname>::uninit();
+        if unsafe { libc::uname(details.as_mut_ptr()) } == 0 {
+            let details = unsafe { details.assume_init() };
+            return unsafe { std::ffi::CStr::from_ptr(details.release.as_ptr()) }
+                .to_string_lossy()
+                .into_owned();
+        }
+    }
+    "unknown".into()
+}
+
+fn install_termination_marker(sentinel: &RunSentinel) {
+    #[cfg(unix)]
+    if let Some(descriptor) = sentinel.open_signal_marker() {
+        SIGNAL_MARKER_FD.store(descriptor, Ordering::Release);
+        unsafe {
+            libc::signal(
+                libc::SIGTERM,
+                termination_signal_handler as *const () as libc::sighandler_t,
+            );
+            libc::signal(
+                libc::SIGINT,
+                termination_signal_handler as *const () as libc::sighandler_t,
+            );
+        }
+    }
 }
 
 // --- boot wiring (runs once, before the event loop) -----------------------------
@@ -554,7 +811,10 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let instance_lock = instance_lock::InstanceLock::acquire(&data_root)?;
     app.manage(instance_lock);
     let task_service = Arc::new(
-        tasks::TaskService::new(data_root.join("work_scopes")).map_err(std::io::Error::other)?,
+        tasks::TaskService::new(
+            workspace_paths::PrivateRoots::from_app_data(&data_root).work_scopes,
+        )
+        .map_err(std::io::Error::other)?,
     );
     app.manage(task_service.clone());
 
@@ -576,16 +836,30 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let workspace_store = Arc::new(store::Store::open(&database_path)?);
-    let artifact_root = workspace_paths::roots(app.handle())
+    if let Err(error) = workspace_store.recover_interrupted_archives() {
+        eprintln!("[archive] interrupted archive recovery skipped: {error}");
+    }
+    let artifact_root = workspace_paths::private_roots(app.handle())
         .map_err(|_| "Exec could not prepare its local output folder.")?
-        .artifacts;
+        .conversations;
     if let Err(error) = task_service.reconcile_orphans(&workspace_store) {
         eprintln!("[tasks] orphan reconciliation skipped: {error}");
     }
     app.manage(workspace_store.clone());
+    let diagnostics = app
+        .try_state::<Arc<FatalRecorder>>()
+        .map(|recorder| {
+            (
+                recorder.event_directory(),
+                recorder.build_channel().to_owned(),
+            )
+        })
+        .unwrap_or((None, "development".into()));
     app.manage(Arc::new(harness_host::runtime::HarnessHostRuntime::new(
         workspace_store,
         artifact_root,
+        diagnostics.0,
+        diagnostics.1,
     )));
 
     finish_application_setup(app.handle(), slot)
@@ -606,6 +880,15 @@ fn finish_application_setup(
     if !app.manage(auth_service.clone()) {
         return Err("authentication state was already initialized".into());
     }
+    // The one owner of AI review lifecycle. It exists before any webview does,
+    // so a review admitted in a previous process is reconcilable without a
+    // surface being mounted first.
+    if let (Some(store), Some(runtime)) = (
+        app.try_state::<Arc<store::Store>>(),
+        app.try_state::<Arc<harness_host::runtime::HarnessHostRuntime>>(),
+    ) {
+        review::register(app, store.inner().clone(), runtime.inner().clone());
+    }
     // One managed, bounded cloud connection for every desktop-to-API request.
     // The base URL is validated once here so no request path re-trusts it.
     match cloud_api::CloudApiClient::from_environment() {
@@ -622,6 +905,21 @@ fn finish_application_setup(
     }
     for label in ["overlay", "console", "auth"] {
         create_configured_window(app, label)?;
+    }
+    if let (Some(store), Some(runtime), Ok(visible), Ok(private)) = (
+        app.try_state::<Arc<store::Store>>(),
+        app.try_state::<Arc<harness_host::runtime::HarnessHostRuntime>>(),
+        workspace_paths::visible_roots(app),
+        workspace_paths::private_roots(app),
+    ) {
+        let store = store.inner().clone();
+        store::backup::spawn_scheduled_backup(
+            store.clone(),
+            private.backups.clone(),
+            runtime.inner().clone(),
+        );
+        store::lifecycle::spawn_retention(store.clone(), private.conversations.clone());
+        storage::reconciler::spawn(store, visible, private);
     }
     let callback_app = app.clone();
     app.deep_link().on_open_url(move |event| {
@@ -714,8 +1012,8 @@ pub(crate) fn begin_storage_upgrade(app: AppHandle, coordinator: Arc<startup::St
         progress_coordinator.phase(&progress_app, phase);
     });
     let control = store::migrations::MigrationControl::new(cancelled, progress);
-    let artifact_root = match workspace_paths::roots(&app) {
-        Ok(roots) => roots.artifacts,
+    let artifact_root = match workspace_paths::private_roots(&app) {
+        Ok(roots) => roots.conversations,
         Err(error) => {
             eprintln!("[startup] local output root is unavailable: {error:?}");
             app.exit(1);
@@ -743,9 +1041,20 @@ pub(crate) fn begin_storage_upgrade(app: AppHandle, coordinator: Arc<startup::St
                     app.exit(1);
                     return;
                 }
+                let diagnostics = app
+                    .try_state::<Arc<FatalRecorder>>()
+                    .map(|recorder| {
+                        (
+                            recorder.event_directory(),
+                            recorder.build_channel().to_owned(),
+                        )
+                    })
+                    .unwrap_or((None, "development".into()));
                 if !app.manage(Arc::new(harness_host::runtime::HarnessHostRuntime::new(
                     store,
                     artifact_root,
+                    diagnostics.0,
+                    diagnostics.1,
                 ))) {
                     eprintln!("[startup] coding runtime state was already initialized");
                     app.exit(1);

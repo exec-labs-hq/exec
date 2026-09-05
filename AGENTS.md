@@ -17,7 +17,9 @@ The `.agent/` folder contains the full institutional knowledge base.
 | Commands, env vars, toolchain, generated files | `.agent/toolchain.md` |
 | Brand naming, identifiers, copy rules | `.agent/naming.md` |
 | Recurring implementation patterns | `.agent/patterns.md` |
+| The plan document, its editor, diagrams, or agent edits to a plan | `.agent/patterns.md` "Pattern: The Plan Canvas" |
 | JavaScript or TypeScript runtime probing | `skills/node-repl-testing/SKILL.md` |
+| A desktop UI interaction that fails only in the app | `skills/webview-ui-debugging/SKILL.md` |
 
 ## Engineering Standard
 

@@ -13,6 +13,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 
 import { ExecWordmark } from '../shared/ExecWordmark.js';
+import { LoadingIndicator } from '../shared/LoadingIndicator.js';
 import { useOrganization } from '../shared/OrganizationProvider.js';
 import { MAX_WORKSPACE_NAME_LENGTH } from '../shared/organization-types.js';
 import type { OrganizationSummary } from '../shared/organization-types.js';
@@ -23,7 +24,7 @@ function GateSurface({ children }: { children: React.ReactNode }): React.JSX.Ele
     <main className="col-span-full flex h-full w-full items-center justify-center bg-background px-6 py-10">
       <section className="w-full max-w-[360px] text-center">
         <ExecWordmark className="mx-auto" />
-        <div className="mt-7">{children}</div>
+        <div className="mt-3">{children}</div>
       </section>
     </main>
   );
@@ -32,9 +33,7 @@ function GateSurface({ children }: { children: React.ReactNode }): React.JSX.Ele
 /** A restrained status line rather than skeleton cards, so geometry stays stable. */
 function GateStatus({ message }: { message: string }): React.JSX.Element {
   return (
-    <p role="status" aria-live="polite" className="text-center type-caption text-muted-foreground">
-      {message}
-    </p>
+    <LoadingIndicator label={message} className="justify-center text-center type-caption text-muted-foreground" />
   );
 }
 

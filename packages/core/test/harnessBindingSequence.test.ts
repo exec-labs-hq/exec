@@ -3,9 +3,9 @@
  *
  * The Rust bridge forgets a session's sequence counter whenever it observes a
  * higher binding generation, so the first event of a new binding must be
- * sequence 1. `session.resume` raises the binding generation but does not reset
- * the outbound counter, so the next event arrives ahead of what the guard
- * expects and the conversation is quarantined.
+ * sequence 1. A real resume has no live Host attachment. It raises the binding
+ * generation but must reset the outbound counter, or the next event arrives
+ * ahead of what the guard expects and the conversation is quarantined.
  */
 
 import assert from 'node:assert/strict';
@@ -106,6 +106,15 @@ test('a resumed binding restarts its event sequence at one', async () => {
   }));
   host.emit('conversation-1', 'a1', { kind: 'phase_changed', phase: 'working' });
   assert.deepEqual(sequences(frames), [1], 'first binding starts at one');
+
+  // A duplicate resume while this binding is live must reuse it. This explicit
+  // close models the only path where a later resume is native work: the Host no
+  // longer owns an attachment but retains its generation history.
+  await host.handleLine(JSON.stringify({
+    t: 'request',
+    id: 'close-1',
+    payload: { op: 'session.close', sessionId: 'conversation-1' },
+  }));
   const forgottenBeforeResume = forgotten.length;
 
   await host.handleLine(JSON.stringify({

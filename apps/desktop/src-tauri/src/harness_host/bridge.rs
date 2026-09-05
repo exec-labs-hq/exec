@@ -101,6 +101,8 @@ pub struct HostReady {
 pub struct HarnessHostLaunchConfig {
     pub executable_paths: HashMap<String, String>,
     pub sensitive_environment: HashMap<String, String>,
+    pub diagnostics_directory: Option<PathBuf>,
+    pub diagnostic_channel: String,
 }
 
 /// Why a request did not produce a result.
@@ -255,6 +257,18 @@ struct Shared {
 }
 
 impl Shared {
+    fn current_session_ids(&self) -> Vec<String> {
+        let generations = self.binding_generations.lock().unwrap();
+        let quarantined = self.quarantined_sessions.lock().unwrap();
+        let mut ids: Vec<String> = generations
+            .keys()
+            .filter(|session_id| !quarantined.contains(*session_id))
+            .cloned()
+            .collect();
+        ids.sort();
+        ids
+    }
+
     /// Route one validated inbound frame.
     fn accept(&self, frame: HarnessHostToHost) -> bool {
         match frame {
@@ -649,6 +663,19 @@ impl HarnessHostBridge {
                 .map_err(|_| "could not prepare the coding agent settings".to_string())?;
             command.env("EXEC_HARNESS_EXECUTABLES_JSON", encoded);
         }
+        if let Some(directory) = launch_config
+            .diagnostics_directory
+            .as_ref()
+            .and_then(|path| path.to_str())
+        {
+            command.env("EXEC_DIAGNOSTICS_DIR", directory);
+        }
+        if matches!(
+            launch_config.diagnostic_channel.as_str(),
+            "development" | "packaged"
+        ) {
+            command.env("EXEC_BUILD_CHANNEL", &launch_config.diagnostic_channel);
+        }
         command.envs(&launch_config.sensitive_environment);
 
         // `tsx` is a wrapper that spawns the real `node`, and adapters will spawn
@@ -867,6 +894,21 @@ impl HarnessHostBridge {
             .lock()
             .unwrap()
             .remove(session_id);
+    }
+
+    /// Sessions admitted by this exact Host process and not quarantined.
+    ///
+    /// Durable conversation rows cannot answer this question after a restart:
+    /// an idle row may outlive the process that owned it. Binding generations
+    /// are installed only by a successful session-ready response in this Host
+    /// epoch and are removed on close or bridge replacement, so they are the
+    /// narrow authority for whether native work is still attached now.
+    pub fn current_session_ids(&self) -> Vec<String> {
+        self.shared.current_session_ids()
+    }
+
+    pub fn has_active_turns(&self) -> bool {
+        !self.shared.active_turns.lock().unwrap().is_empty()
     }
 
     /// Ask every active native turn to stop when the shared store has made no
@@ -1367,7 +1409,7 @@ mod tests {
     #[test]
     fn a_late_successful_session_ready_is_closed_instead_of_bound() {
         let shared = shared_with(Arc::new(RecordingObserver::default()));
-        let line = r#"{"t":"response","id":"r1","ok":true,"payload":{"op":"session.ready","binding":{"sessionId":"conversation-1","threadId":"thread-1","harnessId":"codex","nativeSessionId":"thread_abc","modelId":"gpt-5-codex","worktreePath":"/tmp/wt-1","adapterVersion":"codex-app-server/1.0.0","bindingGeneration":1,"phase":"ready"},"capabilities":{"authentication":"both","modelSelection":"new_session","commandDiscovery":"dynamic","executableCommands":true,"approvals":"native_interactive","persistentSessions":true,"interrupt":true,"questions":true,"pluginsOrExtensions":true,"terminalAssistantContract":"required","nativeReconciliation":"full"},"models":[],"commands":[]}}"#;
+        let line = r#"{"t":"response","id":"r1","ok":true,"payload":{"op":"session.ready","reused":false,"binding":{"sessionId":"conversation-1","threadId":"thread-1","harnessId":"codex","nativeSessionId":"thread_abc","modelId":"gpt-5-codex","worktreePath":"/tmp/wt-1","adapterVersion":"codex-app-server/1.0.0","bindingGeneration":1,"phase":"ready"},"capabilities":{"authentication":"both","modelSelection":"new_session","commandDiscovery":"dynamic","executableCommands":true,"approvals":"native_interactive","persistentSessions":true,"interrupt":true,"questions":true,"pluginsOrExtensions":true,"terminalAssistantContract":"required","nativeReconciliation":"full"},"models":[],"commands":[]}}"#;
 
         assert!(feed(&shared, line));
 
@@ -1467,6 +1509,26 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1));
         }
         assert_eq!(observer.content_requests.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn current_sessions_belong_only_to_this_host_epoch_and_exclude_quarantine() {
+        let shared = shared_with(Arc::new(RecordingObserver::default()));
+        shared.observe_binding_generation("session-b", 1);
+        shared.observe_binding_generation("session-a", 2);
+        shared
+            .quarantined_sessions
+            .lock()
+            .unwrap()
+            .insert("session-b".into());
+
+        assert_eq!(shared.current_session_ids(), vec!["session-a"]);
+
+        shared.binding_generations.lock().unwrap().clear();
+        assert!(
+            shared.current_session_ids().is_empty(),
+            "a replacement Host epoch inherits no session identity"
+        );
     }
 
     #[tokio::test]
@@ -2105,6 +2167,7 @@ mod tests {
                     harness_id: protocol::HarnessId("not_a_harness".into()),
                     worktree_path: core_root.to_string_lossy().into_owned(),
                     model_id: None,
+                    plan_policy: None,
                     transcript_protocol: None,
                 },
             ))

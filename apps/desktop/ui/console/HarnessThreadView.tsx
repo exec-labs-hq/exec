@@ -9,6 +9,7 @@ import {
   getHarnessConversationSnapshot,
   getHarnessConversationPageBefore,
   getHarnessItemContentBlocks,
+  getGitStatus,
   onHarnessEvent,
   onHarnessPersistenceFailure,
   onHarnessResynchronise,
@@ -22,21 +23,31 @@ import {
   type HarnessLedgerTurn,
 } from '../shared/ipc.js';
 import { pendingHarnessDecisions } from './harness-decisions.js';
+import { surfaceBottomInset } from './editor/composer-clearance.js';
 import {
   buildHarnessTranscript,
   artifactFileName,
   artifactPresentation,
-  appendTurnDeltaTail,
-  advanceTurnDeltaTail,
-  createTurnDeltaTail,
+  applyDeltaFragments,
+  visibleDeltaTails,
+  type DeltaFragment,
   genericContentFallback,
   harnessErrorMessage,
   newestAssistantSequence,
+  nextTranscriptLiveTailState,
   parseHarnessActivity,
   formatTurnOutcome,
+  transcriptEntryKey,
   turnOutcome,
   type TurnDeltaTail,
 } from './harness-transcript.js';
+import type { PlanWorkTask } from '../shared/plan-types.js';
+import { TaskCompletionSummary } from './TaskCompletionSummary.js';
+import {
+  latestCompletedTurnId,
+  summarizeWorkspaceChanges,
+  type WorkspaceChangeSummary,
+} from './task-completion-summary.js';
 import {
   ThreadApprovalRequest,
   ThreadAssistantMessage,
@@ -50,6 +61,7 @@ import {
   presentBlock,
   toolChipText,
 } from './turnlog/tool-presentation.js';
+import { LoadingIndicator } from '../shared/LoadingIndicator.js';
 
 function appendItems(current: HarnessLedgerItem[], next: HarnessLedgerItem[]): HarnessLedgerItem[] {
   if (next.length === 0) return current;
@@ -68,10 +80,30 @@ function lastLoadedSequence(items: HarnessLedgerItem[], fallback: number): numbe
   return items.reduce((maximum, item) => Math.max(maximum, item.sequence), fallback);
 }
 
-function eventMessageDelta(event: HarnessEventEnvelope): { execTurnId: string; text: string } | null {
+interface WorktreeCompletionSummary {
+  conversationId: string;
+  worktreePath: string;
+  turnId: string;
+  summary: WorkspaceChangeSummary | null;
+}
+
+/**
+ * How often streamed text is committed to React state.
+ *
+ * One render per fragment is one render per network chunk, and each render
+ * re-reconciles the whole transcript. A timer rather than an animation frame so
+ * a conversation in a hidden window still settles instead of holding fragments
+ * until someone looks at it.
+ */
+const DELTA_COMMIT_MS = 16;
+
+function eventMessageDelta(event: HarnessEventEnvelope): DeltaFragment | null {
   if (event.event.kind !== 'message_delta' || !event.execTurnId) return null;
   const delta = event.event as MessageDeltaEvent;
-  return { execTurnId: event.execTurnId, text: delta.text };
+  // The item id is what ties this text to the record that will replace it. A
+  // turn can hold several assistant messages, so text keyed only by turn merges
+  // two answers into one.
+  return { execTurnId: event.execTurnId, itemId: delta.itemId, text: delta.text };
 }
 
 function GenericContentBlocks({ item }: { item: HarnessLedgerItem }): React.JSX.Element | null {
@@ -160,9 +192,10 @@ function GenericContentBlocks({ item }: { item: HarnessLedgerItem }): React.JSX.
       {hasMore && (
         <div className="border-l border-border py-1 pl-3">
           <Button
-            label={loading ? 'Loading saved content' : 'Load more saved content'}
+            label="Load more saved content"
             size="sm"
             variant="ghost"
+            isLoading={loading}
             isDisabled={loading}
             onClick={() => { void loadMore(); }}
           />
@@ -200,14 +233,14 @@ function LargeOutputBlock({
   const [loadedBytes, setLoadedBytes] = useState(0);
   const [totalBytes, setTotalBytes] = useState(byteCount ?? 0);
   const [expanded, setExpanded] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [loadingAction, setLoadingAction] = useState<'inspect' | 'copy' | 'open' | 'save' | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [actionStatus, setActionStatus] = useState<string | null>(null);
   const [imageSource, setImageSource] = useState<string | null>(null);
 
   const loadRange = async (offset = rangeOffset): Promise<void> => {
-    if (loading || (totalBytes > 0 && offset >= totalBytes)) return;
-    setLoading(true);
+    if (loadingAction || (totalBytes > 0 && offset >= totalBytes)) return;
+    setLoadingAction('inspect');
     setLoadError(false);
     try {
       const range = await readHarnessArtifactRange(
@@ -227,13 +260,14 @@ function LargeOutputBlock({
     } catch {
       setLoadError(true);
     } finally {
-      setLoading(false);
+      setLoadingAction(null);
     }
   };
 
   const copyText = async (): Promise<void> => {
     if (totalBytes > COPY_CONFIRM_BYTES && !window.confirm('Copy more than 10 MiB of saved output to the clipboard?')) return;
-    setLoading(true);
+    if (loadingAction) return;
+    setLoadingAction('copy');
     setLoadError(false);
     setActionStatus(null);
     try {
@@ -250,12 +284,13 @@ function LargeOutputBlock({
     } catch {
       setLoadError(true);
     } finally {
-      setLoading(false);
+      setLoadingAction(null);
     }
   };
 
   const saveCopy = async (): Promise<void> => {
-    setLoading(true);
+    if (loadingAction) return;
+    setLoadingAction('save');
     setLoadError(false);
     setActionStatus(null);
     try {
@@ -264,19 +299,20 @@ function LargeOutputBlock({
     } catch {
       setLoadError(true);
     } finally {
-      setLoading(false);
+      setLoadingAction(null);
     }
   };
 
   const openLocal = async (): Promise<void> => {
-    setLoading(true);
+    if (loadingAction) return;
+    setLoadingAction('open');
     setLoadError(false);
     try {
       await openHarnessArtifactLocal(artifactId);
     } catch {
       setLoadError(true);
     } finally {
-      setLoading(false);
+      setLoadingAction(null);
     }
   };
 
@@ -285,6 +321,7 @@ function LargeOutputBlock({
     && totalBytes > 0
     && totalBytes <= MAX_IMAGE_PREVIEW_BYTES;
   const nextOffset = rangeOffset + loadedBytes;
+  const loading = loadingAction !== null;
 
   return (
     <section className="max-w-[680px] border-l border-border py-1 pl-3" aria-label={label}>
@@ -297,9 +334,10 @@ function LargeOutputBlock({
         </span>
         {presentation === 'text' && (
           <Button
-            label={expanded ? 'Collapse' : loading ? 'Loading...' : 'Inspect'}
+            label={expanded ? 'Collapse' : 'Inspect'}
             size="sm"
             variant="ghost"
+            isLoading={loadingAction === 'inspect'}
             isDisabled={loading}
             onClick={() => {
               if (expanded) setExpanded(false);
@@ -310,9 +348,10 @@ function LargeOutputBlock({
         )}
         {canPreviewImage && (
           <Button
-            label={expanded ? 'Hide preview' : loading ? 'Loading...' : 'Preview'}
+            label={expanded ? 'Hide preview' : 'Preview'}
             size="sm"
             variant="ghost"
+            isLoading={loadingAction === 'inspect'}
             isDisabled={loading}
             onClick={() => {
               if (expanded) setExpanded(false);
@@ -322,12 +361,33 @@ function LargeOutputBlock({
           />
         )}
         {presentation === 'text' && (
-          <Button label="Copy" size="sm" variant="ghost" isDisabled={loading} onClick={() => { void copyText(); }} />
+          <Button
+            label="Copy"
+            size="sm"
+            variant="ghost"
+            isLoading={loadingAction === 'copy'}
+            isDisabled={loading}
+            onClick={() => { void copyText(); }}
+          />
         )}
         {presentation === 'image' && (
-          <Button label="Open" size="sm" variant="ghost" isDisabled={loading} onClick={() => { void openLocal(); }} />
+          <Button
+            label="Open"
+            size="sm"
+            variant="ghost"
+            isLoading={loadingAction === 'open'}
+            isDisabled={loading}
+            onClick={() => { void openLocal(); }}
+          />
         )}
-        <Button label="Save a copy" size="sm" variant="ghost" isDisabled={loading} onClick={() => { void saveCopy(); }} />
+        <Button
+          label="Save a copy"
+          size="sm"
+          variant="ghost"
+          isLoading={loadingAction === 'save'}
+          isDisabled={loading}
+          onClick={() => { void saveCopy(); }}
+        />
       </div>
       {expanded && presentation === 'text' && (
         <div className="mt-2">
@@ -340,15 +400,17 @@ function LargeOutputBlock({
               label="Previous"
               size="sm"
               variant="ghost"
+              isLoading={loadingAction === 'inspect'}
               isDisabled={loading}
               onClick={() => { void loadRange(Math.max(0, rangeOffset - OUTPUT_RANGE_BYTES)); }}
             />
           )}
           {nextOffset < totalBytes && (
             <Button
-              label={loading ? 'Loading...' : 'Load more'}
+              label="Load more"
               size="sm"
               variant="ghost"
+              isLoading={loadingAction === 'inspect'}
               isDisabled={loading}
               onClick={() => { void loadRange(nextOffset); }}
             />
@@ -372,15 +434,60 @@ function LargeOutputBlock({
   );
 }
 
+/** Shared empty array, so a stale conversation does not allocate a new one
+ *  every render and invalidate the memos below. */
+const EMPTY_MARKERS: TaskMarker[] = [];
+
+interface TaskMarker extends PlanWorkTask {
+  /** The last transcript entry when this task was first observed, or null when
+   *  the task was already active before anything had been said. */
+  afterEntryKey: string | null;
+}
+
+/**
+ * Where one plan task's work begins.
+ *
+ * It carries the task and nothing else. No state, no count, no action: those
+ * are live facts, and a live fact frozen into scrollback becomes a lie the
+ * moment you scroll past it. The strip above the transcript owns the present
+ * tense.
+ */
+function TaskDelimiter({ marker }: { marker: TaskMarker }): React.JSX.Element {
+  return (
+    <div
+      role="separator"
+      aria-label={`Start of ${marker.execTaskId} ${marker.title}`}
+      className="flex items-center gap-2 pt-2"
+    >
+      <span aria-hidden="true" className="shrink-0 font-mono type-hint normal-case tracking-normal text-muted-foreground">
+        {marker.execTaskId}
+      </span>
+      <span aria-hidden="true" className="min-w-0 shrink truncate type-hint normal-case tracking-normal text-muted-foreground">
+        {marker.title}
+      </span>
+      <span aria-hidden="true" className="h-px min-w-4 flex-1 bg-border" />
+    </div>
+  );
+}
+
 interface HarnessThreadViewProps {
   conversationId: string;
   initialSnapshot?: HarnessConversationSnapshot;
   resumeState?: 'resuming' | 'failed';
+  /** Worktree whose current Git status accompanies this conversation's latest completed task. */
+  worktreePath?: string | null;
   /** Bottom inset in px to clear the docked composer. */
   bottomInset?: number;
   onStartNewChat?: () => void;
   onReconnect?: () => Promise<void>;
   onStateChange?: (state: string) => void;
+  /** The plan task the agent has declared, when this conversation implements a
+   *  plan. Used only to mark where a task's work begins. */
+  currentTask?: PlanWorkTask | null;
+  /** Reveal the existing Git Changes tab in the right workspace panel. */
+  onViewChanges?: () => void;
+  /** Open the AI review of this worktree's saved changes. */
+  onReviewChanges?: () => void;
   /** Open one payload in the centre pane, the way the file tree opens a file. */
   onOpenOutput?: (input: {
     blockId: string;
@@ -396,10 +503,14 @@ export function HarnessThreadView({
   conversationId,
   initialSnapshot,
   resumeState,
+  worktreePath,
   bottomInset = 0,
+  currentTask = null,
   onStartNewChat,
   onReconnect,
   onStateChange,
+  onViewChanges,
+  onReviewChanges,
   onOpenOutput,
 }: HarnessThreadViewProps): React.JSX.Element {
   const seed = initialSnapshot?.binding.id === conversationId ? initialSnapshot : undefined;
@@ -409,22 +520,29 @@ export function HarnessThreadView({
   const [error, setError] = useState<string | null>(null);
   const [decisionError, setDecisionError] = useState<string | null>(null);
   const [answeredRequests, setAnsweredRequests] = useState<Set<string>>(() => new Set());
-  const [deltaTail, setDeltaTail] = useState<TurnDeltaTail | null>(null);
+  const [deltaTails, setDeltaTails] = useState<TurnDeltaTail[]>([]);
+  const pendingDeltasRef = useRef<DeltaFragment[]>([]);
   const [incompleteTurns, setIncompleteTurns] = useState<Set<string>>(() => new Set());
   const [persistenceFault, setPersistenceFault] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [pendingItems, setPendingItems] = useState<HarnessLedgerItem[]>([]);
   const [isAtLatest, setIsAtLatest] = useState(true);
+  const [completionSummary, setCompletionSummary] = useState<WorktreeCompletionSummary | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const atLatestRef = useRef(true);
   const lastSequence = useRef(0);
-  /** Tracks whether an auto-scroll is in progress to avoid stacking rAFs. */
+  /** Coalesces live-tail alignment so one render frame owns each scroll. */
   const autoScrollingRef = useRef(false);
+  const queuedLiveTailFollowRef = useRef(false);
   const itemsRef = useRef(items);
   itemsRef.current = items;
   const onStateChangeRef = useRef(onStateChange);
   onStateChangeRef.current = onStateChange;
+  // This latch survives React StrictMode's development-only effect replay, so
+  // one restored completion causes one Git read rather than a duplicate pair.
+  const completionSummaryRequestKey = useRef<string | null>(null);
+  const latestCompletedTurn = useMemo(() => latestCompletedTurnId(turns), [turns]);
 
   useEffect(() => {
     let cancelled = false;
@@ -436,17 +554,19 @@ export function HarnessThreadView({
     setError(null);
     setDecisionError(null);
     setAnsweredRequests(new Set());
-    setDeltaTail(null);
+    setDeltaTails([]);
     setIncompleteTurns(new Set());
     setPersistenceFault(false);
     setReconnecting(false);
     setPendingItems([]);
+    setCompletionSummary(null);
     atLatestRef.current = true;
     setIsAtLatest(true);
     lastSequence.current = lastLoadedSequence(initial?.items ?? [], 0);
 
     let refreshing = false;
     let refreshQueued = false;
+    let deltaCommitHandle: number | null = null;
     const refresh = async (): Promise<void> => {
       try {
         if (lastSequence.current === 0 && itemsRef.current.length === 0) {
@@ -513,6 +633,23 @@ export function HarnessThreadView({
     };
 
     scheduleRefresh();
+    const commitDeltas = (): void => {
+      deltaCommitHandle = null;
+      const batch = pendingDeltasRef.current;
+      if (batch.length === 0) return;
+      pendingDeltasRef.current = [];
+      if (cancelled) return;
+      setDeltaTails((current) => applyDeltaFragments(
+        current,
+        conversationId,
+        batch,
+        (fragment) => newestAssistantSequence(itemsRef.current, fragment.execTurnId),
+      ));
+    };
+    const scheduleDeltaCommit = (): void => {
+      if (deltaCommitHandle !== null) return;
+      deltaCommitHandle = window.setTimeout(commitDeltas, DELTA_COMMIT_MS);
+    };
     let unlisten: (() => void) | undefined;
     let unlistenResynchronise: (() => void) | undefined;
     let unlistenPersistenceFailure: (() => void) | undefined;
@@ -520,17 +657,11 @@ export function HarnessThreadView({
       if (event.sessionId !== conversationId) return;
       const delta = eventMessageDelta(event);
       if (delta) {
-        setDeltaTail((current) => {
-          if (current?.execTurnId === delta.execTurnId && current.conversationId === conversationId) {
-            return appendTurnDeltaTail(current, delta.text);
-          }
-          return createTurnDeltaTail({
-            conversationId,
-            execTurnId: delta.execTurnId,
-            baselineAssistantSequence: newestAssistantSequence(itemsRef.current, delta.execTurnId),
-            text: delta.text,
-          });
-        });
+        // Held in a ref and committed on a frame boundary: an agent producing
+        // text faster than the display refreshes must not cost one render per
+        // fragment.
+        pendingDeltasRef.current.push(delta);
+        scheduleDeltaCommit();
         return;
       }
       scheduleRefresh();
@@ -560,24 +691,82 @@ export function HarnessThreadView({
     });
     return () => {
       cancelled = true;
+      if (deltaCommitHandle !== null) window.clearTimeout(deltaCommitHandle);
+      // Fragments belong to the conversation that produced them; carrying them
+      // into the next one would paint another conversation's text.
+      pendingDeltasRef.current = [];
       unlisten?.();
       unlistenResynchronise?.();
       unlistenPersistenceFailure?.();
     };
   }, [conversationId, initialSnapshot]);
 
-  /** Scroll to the bottom of the thread. Uses smooth scrolling by default for
-   * a polished feel when following streaming content. */
-  const scrollToBottom = (behavior: ScrollBehavior = 'smooth'): void => {
+  useEffect(() => {
+    if (!worktreePath || !latestCompletedTurn) {
+      completionSummaryRequestKey.current = null;
+      setCompletionSummary(null);
+      return;
+    }
+    const target = { conversationId, worktreePath, turnId: latestCompletedTurn };
+    const requestKey = [conversationId, worktreePath, latestCompletedTurn].join('\u0000');
+    if (completionSummaryRequestKey.current === requestKey) return;
+    completionSummaryRequestKey.current = requestKey;
+
+    void getGitStatus(worktreePath)
+      .then((changes) => {
+        if (completionSummaryRequestKey.current !== requestKey) return;
+        const summary = summarizeWorkspaceChanges(changes);
+        setCompletionSummary({ ...target, summary });
+        if (summary.filesChanged > 0 && atLatestRef.current) scrollToBottom('instant');
+      })
+      .catch(() => {
+        if (completionSummaryRequestKey.current !== requestKey) return;
+        // The task completion remains true even if Git cannot be read.
+        // Keep the existing neutral completion copy rather than adding an
+        // unrelated warning to the task transcript.
+        setCompletionSummary({ ...target, summary: null });
+      });
+  }, [conversationId, latestCompletedTurn, worktreePath]);
+
+  /**
+   * Keep a live conversation aligned without treating its own scroll event as
+   * user intent. Direct alignment is deliberate: repeated smooth animations
+   * target stale heights while text is still arriving, which can leave the
+   * renderer in older-history mode and hide the response behind a jump action.
+   */
+  const scrollToBottom = (behavior: ScrollBehavior = 'instant'): void => {
     const scroller = scrollRef.current;
-    if (!scroller || autoScrollingRef.current) return;
+    if (!scroller) return;
+    if (autoScrollingRef.current) {
+      queuedLiveTailFollowRef.current = true;
+      return;
+    }
     autoScrollingRef.current = true;
     window.requestAnimationFrame(() => {
-      if (scroller) {
-        scroller.scrollTo({ top: scroller.scrollHeight, behavior });
+      if (scroller !== scrollRef.current) {
+        autoScrollingRef.current = false;
+        return;
       }
-      // Allow another scroll after a short debounce to avoid jitter.
-      setTimeout(() => { autoScrollingRef.current = false; }, 50);
+      scroller.scrollTo({ top: scroller.scrollHeight, behavior });
+      window.requestAnimationFrame(() => {
+        if (scroller !== scrollRef.current) {
+          autoScrollingRef.current = false;
+          return;
+        }
+        autoScrollingRef.current = false;
+        if (queuedLiveTailFollowRef.current) {
+          queuedLiveTailFollowRef.current = false;
+          scrollToBottom(behavior);
+          return;
+        }
+        const latest = nextTranscriptLiveTailState(
+          atLatestRef.current,
+          false,
+          scroller,
+        );
+        atLatestRef.current = latest;
+        setIsAtLatest(latest);
+      });
     });
   };
 
@@ -588,26 +777,25 @@ export function HarnessThreadView({
     }
   }, [items.length]);
 
-  // Auto-scroll when streaming delta tail updates (assistant typing).
+  const streamedLength = deltaTails.reduce((total, tail) => total + tail.text.length, 0);
+
+  // Auto-scroll when streaming delta tails update (assistant typing).
   useEffect(() => {
-    if (atLatestRef.current && deltaTail) {
+    if (atLatestRef.current && streamedLength > 0) {
       scrollToBottom();
     }
-  }, [deltaTail?.text.length]);
+  }, [streamedLength]);
 
-  const visibleDeltaTail = useMemo(() => {
-    if (!deltaTail) return null;
-    return advanceTurnDeltaTail(deltaTail, {
-      kind: 'ledger_loaded',
-      conversationId,
-      execTurnId: deltaTail.execTurnId,
-      newestAssistantSequence: newestAssistantSequence(items, deltaTail.execTurnId),
-    });
-  }, [conversationId, deltaTail, items]);
+  const visibleTails = useMemo(
+    () => visibleDeltaTails(deltaTails, items, conversationId),
+    [conversationId, deltaTails, items],
+  );
 
+  // Saved records replace what they were streaming from, so retired tails are
+  // dropped from state rather than filtered on every render forever.
   useEffect(() => {
-    if (deltaTail && visibleDeltaTail === null) setDeltaTail(null);
-  }, [deltaTail, visibleDeltaTail]);
+    if (visibleTails.length !== deltaTails.length) setDeltaTails(visibleTails);
+  }, [deltaTails, visibleTails]);
 
   const decisions = useMemo(
     () => pendingHarnessDecisions(items)
@@ -619,6 +807,68 @@ export function HarnessThreadView({
     [decisions],
   );
   const timeline = useMemo(() => buildHarnessTranscript(items, turns), [items, turns]);
+
+  // Where each plan task's work begins.
+  //
+  // Recorded the first time a task is observed, against whatever was last in
+  // the transcript at that moment. It is deliberately not persisted: a marker
+  // restored from storage could point at the wrong row after paging in older
+  // history, and a visual marker that is confidently wrong is worse than one
+  // that only covers what this session watched happen.
+  //
+  // The conversation id is stored *with* the markers rather than cleared by a
+  // second effect. Two effects meant the reset could run after the capture on
+  // the very render that switched conversation, throwing away the marker that
+  // had just been recorded, and if `currentTask` kept the same identity the
+  // capture never ran again and the delimiter was gone for good. One piece of
+  // state cannot get that ordering wrong.
+  const [markerState, setMarkerState] = useState<{
+    conversationId: string;
+    markers: TaskMarker[];
+  }>(() => ({ conversationId, markers: [] }));
+  const timelineRef = useRef(timeline);
+  timelineRef.current = timeline;
+  const currentTaskId = currentTask?.execTaskId ?? null;
+  const currentTaskTitle = currentTask?.title ?? null;
+  useEffect(() => {
+    if (!currentTaskId) return;
+    setMarkerState((current) => {
+      // Markers belonging to a conversation we have navigated away from are not
+      // carried over: a different conversation is a different scrollback.
+      const base = current.conversationId === conversationId ? current.markers : [];
+      if (base.some((marker) => marker.execTaskId === currentTaskId)) {
+        return current.conversationId === conversationId
+          ? current
+          : { conversationId, markers: base };
+      }
+      const last = timelineRef.current.at(-1);
+      return {
+        conversationId,
+        markers: [...base, {
+          execTaskId: currentTaskId,
+          title: currentTaskTitle ?? currentTaskId,
+          afterEntryKey: last ? transcriptEntryKey(last) : null,
+        }],
+      };
+    });
+  }, [conversationId, currentTaskId, currentTaskTitle]);
+  // Reading, not resetting: a stale conversation's markers simply do not apply,
+  // and the effect above replaces them on its next run.
+  const taskMarkers = markerState.conversationId === conversationId ? markerState.markers : EMPTY_MARKERS;
+  const markersAfterEntry = useMemo(() => {
+    const byKey = new Map<string, TaskMarker[]>();
+    for (const marker of taskMarkers) {
+      if (marker.afterEntryKey === null) continue;
+      const bucket = byKey.get(marker.afterEntryKey) ?? [];
+      bucket.push(marker);
+      byKey.set(marker.afterEntryKey, bucket);
+    }
+    return byKey;
+  }, [taskMarkers]);
+  const leadingMarkers = useMemo(
+    () => taskMarkers.filter((marker) => marker.afterEntryKey === null),
+    [taskMarkers],
+  );
   // Projection happens here rather than in the row so the row stays a pure view
   // and the tab contract has exactly one producer.
   const openOutputBlock = onOpenOutput
@@ -768,11 +1018,15 @@ export function HarnessThreadView({
       <div
         ref={scrollRef}
         className="thread-scroller min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto"
-        style={{ paddingBottom: Math.max(24, bottomInset + 16) }}
+        style={{ paddingBottom: surfaceBottomInset(bottomInset) }}
         aria-live="polite"
         onScroll={(event) => {
           const target = event.currentTarget;
-          const latest = target.scrollHeight - target.scrollTop - target.clientHeight < 80;
+          const latest = nextTranscriptLiveTailState(
+            atLatestRef.current,
+            autoScrollingRef.current,
+            target,
+          );
           atLatestRef.current = latest;
           setIsAtLatest(latest);
         }}
@@ -780,9 +1034,10 @@ export function HarnessThreadView({
         {/* Centered content container */}
         <div className="mx-auto w-full max-w-[900px] px-8 pt-3">
         {resumeState === 'resuming' && (
-          <p className="py-2 type-caption text-muted-foreground" role="status">
-            Reconnecting to this coding conversation.
-          </p>
+          <LoadingIndicator
+            label="Reconnecting to this coding conversation"
+            className="py-2 type-caption text-muted-foreground"
+          />
         )}
         {resumeState === 'failed' && (
           <div className="my-3 flex items-center justify-between gap-3 rounded-sm border border-border bg-muted px-3 py-2">
@@ -802,18 +1057,26 @@ export function HarnessThreadView({
         )}
         {error ? (
           <p className="py-12 text-center type-caption text-danger" role="alert">{error}</p>
-        ) : timeline.length === 0 && visibleDeltaTail === null ? (
-          <p className="py-20 text-center type-caption text-muted-foreground">
-            {isWorking ? 'Preparing your coding conversation.' : 'Send a task to start this coding conversation.'}
-          </p>
+        ) : timeline.length === 0 && visibleTails.length === 0 ? (
+          isWorking ? (
+            <LoadingIndicator
+              label="Preparing your coding conversation"
+              className="justify-center py-20 text-center type-caption text-muted-foreground"
+            />
+          ) : (
+            <p className="py-20 text-center type-caption text-muted-foreground">
+              Send a task to start this coding conversation.
+            </p>
+          )
         ) : (
           <div className="flex min-w-0 flex-col gap-3 py-3">
             {hasOlder && (
               <div className="flex justify-center">
                 <Button
-                  label={loadingOlder ? 'Loading...' : 'Load earlier activity'}
+                  label="Load earlier activity"
                   size="sm"
                   variant="ghost"
+                  isLoading={loadingOlder}
                   isDisabled={loadingOlder}
                   onClick={() => { void loadOlder(); }}
                 />
@@ -828,9 +1091,27 @@ export function HarnessThreadView({
                 />
               </div>
             )}
+            {leadingMarkers.map((marker) => (
+              <TaskDelimiter key={`task:${marker.execTaskId}`} marker={marker} />
+            ))}
             {timeline.map((entry) => {
+              const entryKey = transcriptEntryKey(entry);
+              const trailing = markersAfterEntry.get(entryKey);
+              // A delimiter sits after the entry that was last when its task was
+              // first seen, which reads as "the work below advances this task".
+              const withTrailing = (rendered: React.JSX.Element | null): React.JSX.Element | null => {
+                if (!trailing) return rendered;
+                return (
+                  <div key={`entry:${entryKey}`} className="flex min-w-0 flex-col gap-3">
+                    {rendered}
+                    {trailing.map((marker) => (
+                      <TaskDelimiter key={`task:${marker.execTaskId}`} marker={marker} />
+                    ))}
+                  </div>
+                );
+              };
               if (entry.kind === 'standalone') {
-                return renderItem(entry.item);
+                return withTrailing(renderItem(entry.item));
               }
               const materializedOutcome = entry.projection
                 ? formatTurnOutcome(
@@ -842,7 +1123,17 @@ export function HarnessThreadView({
                 ? turnOutcome(entry.status, incompleteTurns.has(entry.id))
                 : null;
               const lifecycle = entry.projection?.lifecycleState;
-              return (
+              const summaryForTurn = completionSummary?.conversationId === conversationId &&
+                completionSummary.turnId === entry.id &&
+                completionSummary.worktreePath === worktreePath
+                ? completionSummary.summary
+                : null;
+              // Do not hide integrity-sensitive terminal states such as a
+              // partial or missing saved response behind a Git summary.
+              const showsChangeSummary = entry.id === latestCompletedTurn &&
+                materializedOutcome?.primary === 'Task completed' &&
+                summaryForTurn !== null && summaryForTurn.filesChanged > 0;
+              return withTrailing(
                 <section key={entry.id} className="flex min-w-0 flex-col gap-2" aria-label="Coding task">
                   {entry.userItem && renderItem(entry.userItem)}
                   {entry.rows.map((row) => row.kind === 'item' ? renderItem(row.item) : (
@@ -866,36 +1157,42 @@ export function HarnessThreadView({
                     </div>
                   ))}
                   {lifecycle === 'finalizing' && (
-                    <p className="type-hint normal-case tracking-normal text-muted-foreground" role="status">
-                      Saving the latest response...
-                    </p>
+                    <LoadingIndicator
+                      label="Saving the latest response"
+                      className="type-hint normal-case tracking-normal text-muted-foreground"
+                    />
                   )}
                   {lifecycle === 'catching_up' && (
-                    <p className="type-hint normal-case tracking-normal text-muted-foreground" role="status">
-                      Catching up on recent activity...
-                    </p>
+                    <LoadingIndicator
+                      label="Catching up on recent activity"
+                      className="type-hint normal-case tracking-normal text-muted-foreground"
+                    />
                   )}
                   {materializedOutcome && lifecycle !== 'finalizing' && lifecycle !== 'catching_up' && (
-                    <div className={`type-hint normal-case tracking-normal ${materializedOutcome.tone === 'danger' ? 'text-danger' : 'text-muted-foreground'}`}>
-                      <p>{materializedOutcome.primary}</p>
-                      {materializedOutcome.secondary && <p>{materializedOutcome.secondary}</p>}
-                    </div>
+                    showsChangeSummary ? (
+                      <TaskCompletionSummary summary={summaryForTurn} onViewChanges={onViewChanges} onReviewChanges={onReviewChanges} />
+                    ) : (
+                      <div className={`type-hint normal-case tracking-normal ${materializedOutcome.tone === 'danger' ? 'text-danger' : 'text-muted-foreground'}`}>
+                        <p>{materializedOutcome.primary}</p>
+                        {materializedOutcome.secondary && <p>{materializedOutcome.secondary}</p>}
+                      </div>
+                    )
                   )}
                   {legacyOutcome && (
                     <p className={`type-hint normal-case tracking-normal ${entry.status === 'completed' ? 'text-muted-foreground' : 'text-danger'}`}>
                       {legacyOutcome}
                     </p>
                   )}
-                </section>
+                </section>,
               );
             })}
-            {visibleDeltaTail && isAtLatest && (
+            {isAtLatest && visibleTails.map((tail) => (
               <ThreadAssistantMessage
-                key={visibleDeltaTail.execTurnId}
-                content={visibleDeltaTail.text}
+                key={tail.itemId}
+                content={tail.text}
                 streaming
               />
-            )}
+            ))}
             {hasIncompleteOutput && (
               <Banner
                 status="error"
@@ -906,7 +1203,8 @@ export function HarnessThreadView({
                   <div className="flex shrink-0 items-center gap-1">
                   {onReconnect && (
                     <Button
-                      label={reconnecting ? 'Reopening...' : 'Reconnect'}
+                      label="Reconnect"
+                      isLoading={reconnecting}
                       isDisabled={reconnecting}
                       onClick={() => { void reconnect(); }}
                       size="sm"

@@ -24,8 +24,6 @@ use super::Store;
 
 pub(crate) const MAX_ARTIFACT_BYTES: u64 = 1024 * 1024 * 1024;
 pub(crate) const MAX_ARTIFACT_RANGE_BYTES: u64 = 256 * 1024;
-pub(crate) const ARTIFACT_SOFT_BUDGET_BYTES: u64 = 10 * 1024 * 1024 * 1024;
-pub(crate) const ARTIFACT_FREE_SPACE_RESERVE_BYTES: u64 = 1024 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ArtifactWriteGrant {
@@ -119,8 +117,10 @@ pub(crate) struct FinalizedArtifactIngest {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ArtifactReadIdentity {
+    pub conversation_id: String,
     pub sha256: String,
     pub byte_count: u64,
+    pub storage_path: PathBuf,
 }
 
 /// One immutable artifact written beneath the configured root.
@@ -129,13 +129,6 @@ pub(crate) struct StoredArtifact {
     pub sha256: String,
     pub byte_count: u64,
     pub storage_path: PathBuf,
-}
-
-/// The result of a conservative artifact cleanup pass.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct ArtifactGcResult {
-    pub deleted: u64,
-    pub retained: u64,
 }
 
 pub(crate) struct StagingDiagnosticEntry {
@@ -155,8 +148,89 @@ impl ArtifactStore {
         Self { root: root.into() }
     }
 
+    /// Remove the private folder owned by a conversation after its database
+    /// rows have committed as deleted. Missing folders are already reconciled.
+    pub(crate) fn remove_conversation_storage(&self, conversation_id: &str) -> Result<(), String> {
+        let directory = self
+            .root
+            .join(safe_component(conversation_id, "conversation"));
+        if !directory.exists() {
+            return Ok(());
+        }
+        let metadata = fs::symlink_metadata(&directory).map_err(|error| error.to_string())?;
+        if !metadata.is_dir() || metadata.file_type().is_symlink() {
+            return Err("conversation storage is not an owned directory".into());
+        }
+        fs::write(directory.join(".delete-pending"), b"").map_err(|error| error.to_string())?;
+        match fs::remove_dir_all(directory) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error.to_string()),
+        }
+    }
+
+    pub(crate) fn retry_pending_conversation_removals(&self) -> Result<(), String> {
+        let entries = match fs::read_dir(&self.root) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error.to_string()),
+        };
+        for entry in entries {
+            let directory = entry.map_err(|error| error.to_string())?.path();
+            let metadata = fs::symlink_metadata(&directory).map_err(|error| error.to_string())?;
+            if metadata.is_dir()
+                && !metadata.file_type().is_symlink()
+                && directory.join(".delete-pending").is_file()
+            {
+                fs::remove_dir_all(directory).map_err(|error| error.to_string())?;
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn capability_matches(token: &str, expected_hash: &str) -> bool {
         sha256(token.as_bytes()) == expected_hash
+    }
+
+    /// Move a verified stream into the folder owned by its conversation.
+    ///
+    /// The content-addressed staging location is never durable authority. The
+    /// final path is readable by a person and can be removed with its owner.
+    pub(crate) fn assign_to_conversation(
+        &self,
+        finalized: FinalizedArtifact,
+        conversation_id: &str,
+        label: Option<&str>,
+        media_type: &str,
+        now: i64,
+    ) -> Result<FinalizedArtifact, String> {
+        let conversation = safe_component(conversation_id, "conversation");
+        let label = safe_component(label.unwrap_or("tool-output"), "tool-output");
+        let extension = extension_for_media_type(media_type);
+        let timestamp = chrono::DateTime::from_timestamp(now, 0)
+            .ok_or("artifact timestamp is invalid")?
+            .format("%Y-%m-%d-%H%M%S");
+        let suffix = &finalized.artifact.sha256[..8];
+        let directory = self.root.join(conversation);
+        fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+        let nonce = &uuid::Uuid::new_v4().simple().to_string()[..8];
+        let base = format!("{timestamp}-{label}-{suffix}-{nonce}");
+        let mut destination = directory.join(format!("{base}.{extension}"));
+        let mut collision = 2_u32;
+        while destination.exists() {
+            destination = directory.join(format!("{base}-{collision}.{extension}"));
+            collision = collision.saturating_add(1);
+        }
+        fs::rename(&finalized.artifact.storage_path, &destination)
+            .map_err(|error| error.to_string())?;
+        sync_directory(&directory);
+        Ok(FinalizedArtifact {
+            artifact: StoredArtifact {
+                storage_path: destination,
+                ..finalized.artifact
+            },
+            complete: finalized.complete,
+        })
     }
 
     /// Return staging metadata without exposing file paths or bytes to callers.
@@ -192,6 +266,53 @@ impl ArtifactStore {
         Ok(result)
     }
 
+    pub(crate) fn stored_files(&self) -> Result<Vec<PathBuf>, String> {
+        fn visit(directory: &Path, files: &mut Vec<PathBuf>) -> Result<(), String> {
+            let entries = match fs::read_dir(directory) {
+                Ok(entries) => entries,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+                Err(error) => return Err(error.to_string()),
+            };
+            for entry in entries {
+                let entry = entry.map_err(|error| error.to_string())?;
+                let metadata =
+                    fs::symlink_metadata(entry.path()).map_err(|error| error.to_string())?;
+                if metadata.file_type().is_symlink() {
+                    continue;
+                }
+                if metadata.is_dir() {
+                    visit(&entry.path(), files)?;
+                } else if metadata.is_file() {
+                    files.push(entry.path());
+                }
+            }
+            Ok(())
+        }
+
+        let mut files = Vec::new();
+        let entries = match fs::read_dir(&self.root) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(files),
+            Err(error) => return Err(error.to_string()),
+        };
+        for entry in entries {
+            let entry = entry.map_err(|error| error.to_string())?;
+            if entry.file_name() == "staging" {
+                continue;
+            }
+            let metadata = fs::symlink_metadata(entry.path()).map_err(|error| error.to_string())?;
+            if metadata.file_type().is_symlink() {
+                continue;
+            }
+            if metadata.is_dir() {
+                visit(&entry.path(), &mut files)?;
+            } else if metadata.is_file() {
+                files.push(entry.path());
+            }
+        }
+        Ok(files)
+    }
+
     /// Resolve an authenticated artifact identity to its private local file.
     ///
     /// Callers must obtain the digest from `Store::artifact_for_range_read`.
@@ -205,11 +326,39 @@ impl ArtifactStore {
         Ok(path)
     }
 
+    pub(crate) fn owned_local_path(
+        &self,
+        conversation_id: &str,
+        storage_path: &Path,
+    ) -> Result<PathBuf, String> {
+        let owner = self
+            .root
+            .join(safe_component(conversation_id, "conversation"));
+        if storage_path == owner || !storage_path.starts_with(&owner) || !storage_path.is_file() {
+            return Err("artifact is outside its conversation storage".into());
+        }
+        Ok(storage_path.to_path_buf())
+    }
+
     /// Copy one immutable artifact to a user-selected path without loading the
     /// body into memory. The adjacent temporary file keeps a failed export
     /// from leaving a truncated destination.
     pub(crate) fn export_copy(&self, hash: &str, destination: &Path) -> Result<(), String> {
         let source = self.local_path(hash)?;
+        self.copy_to_destination(&source, destination)
+    }
+
+    pub(crate) fn export_owned_copy(
+        &self,
+        conversation_id: &str,
+        storage_path: &Path,
+        destination: &Path,
+    ) -> Result<(), String> {
+        let source = self.owned_local_path(conversation_id, storage_path)?;
+        self.copy_to_destination(&source, destination)
+    }
+
+    fn copy_to_destination(&self, source: &Path, destination: &Path) -> Result<(), String> {
         let parent = destination
             .parent()
             .ok_or("artifact export does not have a parent directory")?;
@@ -301,25 +450,8 @@ impl ArtifactStore {
         expires_at: i64,
     ) -> Result<ArtifactWriteGrant, String> {
         fs::create_dir_all(&self.root).map_err(|error| error.to_string())?;
-        let available =
-            super::migrations::available_space(&self.root).map_err(|error| error.to_string())?;
-        self.create_staging_grant_with_available_space(maximum_bytes, expires_at, available)
-    }
-
-    fn create_staging_grant_with_available_space(
-        &self,
-        maximum_bytes: u64,
-        expires_at: i64,
-        available_bytes: u64,
-    ) -> Result<ArtifactWriteGrant, String> {
         if maximum_bytes == 0 || maximum_bytes > MAX_ARTIFACT_BYTES {
             return Err("artifact byte limit is outside the supported range".into());
-        }
-        let required = maximum_bytes
-            .checked_add(ARTIFACT_FREE_SPACE_RESERVE_BYTES)
-            .ok_or("artifact byte limit is outside the supported range")?;
-        if available_bytes < required {
-            return Err("artifact storage does not have enough free space".into());
         }
         let ingest_id = uuid::Uuid::new_v4().to_string();
         let capability_token = uuid::Uuid::new_v4().simple().to_string();
@@ -454,6 +586,31 @@ impl ArtifactStore {
         Ok(bytes)
     }
 
+    pub(crate) fn read_owned_range(
+        &self,
+        conversation_id: &str,
+        storage_path: &Path,
+        offset: u64,
+        length: u64,
+    ) -> Result<Vec<u8>, String> {
+        if length == 0 || length > MAX_ARTIFACT_RANGE_BYTES {
+            return Err("artifact range length is outside the supported range".into());
+        }
+        let path = self.owned_local_path(conversation_id, storage_path)?;
+        let mut file = File::open(path).map_err(|error| error.to_string())?;
+        let total = file.metadata().map_err(|error| error.to_string())?.len();
+        if offset > total {
+            return Err("artifact range starts beyond the available bytes".into());
+        }
+        file.seek(SeekFrom::Start(offset))
+            .map_err(|error| error.to_string())?;
+        let available = total.saturating_sub(offset).min(length);
+        let mut bytes = vec![0; available as usize];
+        file.read_exact(&mut bytes)
+            .map_err(|error| error.to_string())?;
+        Ok(bytes)
+    }
+
     /// Finalize streams whose Host process can no longer own them. Startup
     /// recovers every open row; the idle janitor recovers only expired grants.
     pub(crate) fn recover_interrupted(
@@ -485,6 +642,13 @@ impl ArtifactStore {
             }
             match self.abort_staging(&ingest.staging_name, ingest.maximum_bytes) {
                 Ok(Some(finalized)) => {
+                    let finalized = self.assign_to_conversation(
+                        finalized,
+                        &ingest.conversation_id,
+                        ingest.label.as_deref(),
+                        &ingest.media_type,
+                        now,
+                    )?;
                     store.finish_artifact_ingest(&ingest, &finalized.artifact, false, now)?;
                 }
                 Ok(None) => store.finish_unavailable_artifact_ingest(&ingest, 0, now)?,
@@ -492,42 +656,6 @@ impl ArtifactStore {
             }
         }
         Ok(())
-    }
-
-    /// Delete only candidate hashes proven unreferenced by SQLite and older
-    /// than the supplied cutoff.  A malformed candidate is rejected instead
-    /// of permitting a path escape from the artifact root.
-    pub(crate) fn garbage_collect(
-        &self,
-        unreferenced_hashes: &[String],
-        older_than: std::time::SystemTime,
-    ) -> Result<ArtifactGcResult, String> {
-        let mut result = ArtifactGcResult::default();
-        for hash in unreferenced_hashes {
-            let path = self.path_for_hash(hash)?;
-            let metadata = match fs::metadata(&path) {
-                Ok(metadata) => metadata,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(error) => return Err(error.to_string()),
-            };
-            let modified = metadata.modified().map_err(|error| error.to_string())?;
-            if modified > older_than {
-                result.retained += 1;
-                continue;
-            }
-            fs::remove_file(&path).map_err(|error| error.to_string())?;
-            result.deleted += 1;
-            if let Some(parent) = path.parent() {
-                let is_empty = fs::read_dir(parent)
-                    .map_err(|error| error.to_string())?
-                    .next()
-                    .is_none();
-                if is_empty {
-                    let _ = fs::remove_dir(parent);
-                }
-            }
-        }
-        Ok(result)
     }
 
     fn path_for_hash(&self, hash: &str) -> Result<PathBuf, String> {
@@ -557,6 +685,34 @@ impl ArtifactStore {
             sync_directory(parent);
         }
         Ok(storage_path)
+    }
+}
+
+fn safe_component(value: &str, fallback: &str) -> String {
+    let cleaned: String = value
+        .chars()
+        .map(|character| {
+            if character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | '.') {
+                character
+            } else {
+                '-'
+            }
+        })
+        .take(80)
+        .collect();
+    if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
+        fallback.into()
+    } else {
+        cleaned
+    }
+}
+
+fn extension_for_media_type(media_type: &str) -> &'static str {
+    match media_type {
+        "application/json" => "json",
+        "text/markdown" => "md",
+        "text/html" => "html",
+        _ => "txt",
     }
 }
 
@@ -646,23 +802,6 @@ impl Store {
             .map_err(|error| error.to_string())?;
         if !owner_exists {
             return Err("artifact owner correlation is invalid".into());
-        }
-        let reserved_bytes: i64 = transaction
-            .query_row(
-                "SELECT COALESCE((SELECT SUM(byte_count) FROM artifact_objects \
-                   WHERE user_id=?1 AND deleted_at IS NULL),0) + \
-                   COALESCE((SELECT SUM(maximum_bytes) FROM artifact_ingests \
-                   WHERE user_id=?1 AND status IN ('open','finalizing')),0)",
-                [ingest.user_id],
-                |row| row.get(0),
-            )
-            .map_err(|error| error.to_string())?;
-        let requested =
-            i64::try_from(ingest.maximum_bytes).map_err(|_| "artifact limit is too large")?;
-        let soft_budget = i64::try_from(ARTIFACT_SOFT_BUDGET_BYTES)
-            .map_err(|_| "artifact budget is too large")?;
-        if reserved_bytes.saturating_add(requested) > soft_budget {
-            return Err("artifact storage budget is full".into());
         }
         transaction
             .execute(
@@ -791,23 +930,16 @@ impl Store {
         let transaction = connection
             .transaction()
             .map_err(|error| error.to_string())?;
-        let existing_id: Option<String> = transaction
-            .query_row(
-                "SELECT id FROM artifact_objects WHERE user_id=?1 AND sha256=?2 AND deleted_at IS NULL",
-                params![ingest.user_id, artifact.sha256],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(|error| error.to_string())?;
-        let artifact_id = existing_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        let artifact_id = uuid::Uuid::new_v4().to_string();
         transaction
             .execute(
-                "INSERT OR IGNORE INTO artifact_objects( \
-                   id,user_id,sha256,byte_count,media_type,classification,storage_path,created_at \
-                 ) VALUES(?1,?2,?3,?4,?5,'tool_output',?6,?7)",
+                "INSERT INTO artifact_objects( \
+                   id,user_id,conversation_id,sha256,byte_count,media_type,classification,storage_path,created_at \
+                 ) VALUES(?1,?2,?3,?4,?5,?6,'tool_output',?7,?8)",
                 params![
                     artifact_id,
                     ingest.user_id,
+                    ingest.conversation_id,
                     artifact.sha256,
                     i64::try_from(artifact.byte_count).map_err(|_| "artifact is too large")?,
                     ingest.media_type,
@@ -851,6 +983,41 @@ impl Store {
             &ingest.artifact_stream_key,
         )
         .map_err(|error| error.to_string())?;
+        if let Some(preview_key) = ingest.block_key.strip_suffix(".full") {
+            let preview: Option<String> = transaction
+                .query_row(
+                    "SELECT inline_text FROM conversation_item_content_blocks \
+                     WHERE conversation_item_id=?1 AND block_key=?2 AND storage_kind='inline_text'",
+                    params![owner_item_id, preview_key],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(|error| error.to_string())?;
+            if let Some(preview) = preview {
+                let storage_path = artifact.storage_path.to_string_lossy();
+                let updated = preview.replace(
+                    "Full output path is recorded after storage completes.",
+                    &format!("Full output: {storage_path}"),
+                );
+                if updated != preview {
+                    transaction
+                        .execute(
+                            "UPDATE conversation_item_content_blocks SET inline_text=?1, \
+                               content_sha256=?2,byte_count=?3,updated_at=?4 \
+                             WHERE conversation_item_id=?5 AND block_key=?6 AND storage_kind='inline_text'",
+                            params![
+                                updated,
+                                sha256(updated.as_bytes()),
+                                i64::try_from(updated.len()).map_err(|_| "artifact preview is too large")?,
+                                now,
+                                owner_item_id,
+                                preview_key,
+                            ],
+                        )
+                        .map_err(|error| error.to_string())?;
+                }
+            }
+        }
         let changed = transaction
             .execute(
                 "UPDATE artifact_ingests SET observed_bytes=?1,status=?2,updated_at=?3 \
@@ -961,7 +1128,8 @@ impl Store {
         let connection = self.connection.lock().map_err(|_| "store unavailable")?;
         connection
             .query_row(
-                "SELECT object.sha256,object.byte_count FROM artifact_objects AS object \
+                "SELECT object.conversation_id,object.sha256,object.byte_count,object.storage_path \
+                 FROM artifact_objects AS object \
                  WHERE object.id=?1 AND object.user_id=?2 AND object.deleted_at IS NULL AND EXISTS( \
                    SELECT 1 FROM conversation_item_artifacts AS link \
                    JOIN conversation_items AS item ON item.id=link.conversation_item_id \
@@ -969,16 +1137,18 @@ impl Store {
                  )",
                 params![artifact_id, user_id],
                 |row| {
-                    let byte_count: i64 = row.get(1)?;
+                    let byte_count: i64 = row.get(2)?;
                     Ok(ArtifactReadIdentity {
-                        sha256: row.get(0)?,
+                        conversation_id: row.get(0)?,
+                        sha256: row.get(1)?,
                         byte_count: byte_count.try_into().map_err(|error| {
                             rusqlite::Error::FromSqlConversionFailure(
-                                1,
+                                2,
                                 rusqlite::types::Type::Integer,
                                 Box::new(error),
                             )
                         })?,
+                        storage_path: PathBuf::from(row.get::<_, String>(3)?),
                     })
                 },
             )
@@ -1190,38 +1360,6 @@ mod tests {
     }
 
     #[test]
-    fn garbage_collection_rejects_path_escapes_and_respects_grace_time() {
-        let root = temp_dir("gc");
-        let store = ArtifactStore::new(&root);
-        let artifact = store.put(b"retained until eligible").unwrap();
-
-        let too_early = store
-            .garbage_collect(
-                std::slice::from_ref(&artifact.sha256),
-                std::time::SystemTime::UNIX_EPOCH,
-            )
-            .unwrap();
-        assert_eq!(
-            too_early,
-            ArtifactGcResult {
-                deleted: 0,
-                retained: 1
-            }
-        );
-        assert!(artifact.storage_path.exists());
-
-        let removed = store
-            .garbage_collect(&[artifact.sha256], std::time::SystemTime::now())
-            .unwrap();
-        assert_eq!(removed.deleted, 1);
-        assert!(!artifact.storage_path.exists());
-        assert!(store
-            .garbage_collect(&["../not-a-hash".into()], std::time::SystemTime::now())
-            .is_err());
-        fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
     fn a_capability_grant_finalizes_only_its_exact_private_staging_file() {
         let root = temp_dir("grant");
         let store = ArtifactStore::new(&root);
@@ -1284,19 +1422,6 @@ mod tests {
             b"exact tool output"
         );
         assert!(!grant.staging_path.exists());
-        fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn a_grant_preserves_the_free_space_floor_before_creating_a_staging_file() {
-        let root = temp_dir("disk-pressure");
-        let store = ArtifactStore::new(&root);
-        let available = ARTIFACT_FREE_SPACE_RESERVE_BYTES + 1023;
-
-        assert!(store
-            .create_staging_grant_with_available_space(1024, 100, available)
-            .is_err());
-        assert!(!root.join("staging").exists());
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -1487,204 +1612,86 @@ mod tests {
     }
 
     #[test]
-    fn identical_artifact_blocks_share_one_item_link_and_shrink_without_orphans() {
-        let root = temp_dir("identical-blocks");
+    fn finalized_output_path_is_written_into_the_durable_preview() {
+        let root = temp_dir("preview-path");
         let artifacts = ArtifactStore::new(&root);
         let store = store_with_artifact_owner();
-
-        let first_grant = artifacts.create_staging_grant(1024, 100).unwrap();
-        let first_ingest = new_ingest(&first_grant);
-        store.begin_artifact_ingest(first_ingest).unwrap();
-        fs::write(&first_grant.staging_path, b"same bytes").unwrap();
-        let digest = sha256(b"same bytes");
-        let first = store
-            .claim_artifact_ingest("conversation-1", "stdout:1", 20)
-            .unwrap()
-            .unwrap();
-        let first_object = artifacts
-            .finalize_staging(FinalizeStagingRequest {
-                staging_name: &first_grant.staging_name,
-                capability_token: &first_grant.capability_token,
-                expected_token_hash: &first_grant.capability_token_hash,
-                declared_bytes: 10,
-                declared_sha256: &digest,
-                maximum_bytes: first_grant.maximum_bytes,
-                now: 20,
-                expires_at: first_grant.expires_at,
-            })
-            .unwrap();
-        let artifact_id = store
-            .finish_artifact_ingest(&first, &first_object.artifact, true, 20)
-            .unwrap();
-
-        let second_block_id =
-            crate::store::ledger::content_block_id("conversation-1", "tool:1", "stderr");
+        let artifact_block_id =
+            crate::store::ledger::content_block_id("conversation-1", "tool:1", "stdout.full");
         store
-            .upsert_content_block(ContentBlockMutation {
-                id: &second_block_id,
-                user_id: "user-1",
-                conversation_item_id: "tool-item-1",
-                block_key: "stderr",
-                ordinal: 1,
-                content_model_version: 1,
-                semantic_type: "tool_output",
-                relation: Some("vendor.stderr"),
-                label: Some("Error output"),
-                media_type: Some("text/plain"),
-                revision: 1,
-                storage: ContentBlockStorage::PendingArtifact("stderr:1"),
-                metadata_json: None,
-                complete: false,
-                now: 21,
-            })
-            .unwrap();
-        let second_grant = artifacts.create_staging_grant(1024, 100).unwrap();
-        let mut second_ingest = new_ingest(&second_grant);
-        second_ingest.artifact_stream_key = "stderr:1";
-        second_ingest.block_key = "stderr";
-        second_ingest.ordinal = 1;
-        second_ingest.label = Some("Error output");
-        second_ingest.relation = Some("vendor.stderr");
-        store.begin_artifact_ingest(second_ingest).unwrap();
-        fs::write(&second_grant.staging_path, b"same bytes").unwrap();
-        let second = store
-            .claim_artifact_ingest("conversation-1", "stderr:1", 22)
+            .connection
+            .lock()
             .unwrap()
+            .execute(
+                "UPDATE conversation_item_content_blocks SET id=?1,block_key='stdout.full' \
+                 WHERE conversation_item_id='tool-item-1' AND block_key='stdout'",
+                [artifact_block_id],
+            )
             .unwrap();
-        let second_object = artifacts
-            .finalize_staging(FinalizeStagingRequest {
-                staging_name: &second_grant.staging_name,
-                capability_token: &second_grant.capability_token,
-                expected_token_hash: &second_grant.capability_token_hash,
-                declared_bytes: 10,
-                declared_sha256: &digest,
-                maximum_bytes: second_grant.maximum_bytes,
-                now: 22,
-                expires_at: second_grant.expires_at,
-            })
-            .unwrap();
-        assert_eq!(
-            store
-                .finish_artifact_ingest(&second, &second_object.artifact, true, 22)
-                .unwrap(),
-            artifact_id
-        );
-
-        let stdout_id =
+        let preview_id =
             crate::store::ledger::content_block_id("conversation-1", "tool:1", "stdout");
         store
             .upsert_content_block(ContentBlockMutation {
-                id: &stdout_id,
+                id: &preview_id,
                 user_id: "user-1",
                 conversation_item_id: "tool-item-1",
                 block_key: "stdout",
-                ordinal: 0,
+                ordinal: 1,
                 content_model_version: 1,
-                semantic_type: "tool_output",
-                relation: Some("vendor.stdout"),
+                semantic_type: "tool_output.preview",
+                relation: Some("tool_output"),
                 label: Some("Command output"),
                 media_type: Some("text/plain"),
-                revision: 2,
-                storage: ContentBlockStorage::PendingArtifact("stdout:2"),
+                revision: 1,
+                storage: ContentBlockStorage::InlineText(
+                    "head\n\n[10 bytes omitted. Full output path is recorded after storage completes.]\n\ntail",
+                ),
                 metadata_json: None,
-                complete: false,
-                now: 23,
+                complete: true,
+                now: 11,
             })
             .unwrap();
-        let (committed_id, pending_key): (String, String) = store
+        let grant = artifacts.create_staging_grant(1024, 100).unwrap();
+        let mut request = new_ingest(&grant);
+        request.block_key = "stdout.full";
+        store.begin_artifact_ingest(request).unwrap();
+        fs::write(&grant.staging_path, b"durable output").unwrap();
+        let ingest = store
+            .claim_artifact_ingest("conversation-1", "stdout:1", 20)
+            .unwrap()
+            .unwrap();
+        let finalized = artifacts
+            .finalize_staging(FinalizeStagingRequest {
+                staging_name: &grant.staging_name,
+                capability_token: &grant.capability_token,
+                expected_token_hash: &grant.capability_token_hash,
+                declared_bytes: 14,
+                declared_sha256: &sha256(b"durable output"),
+                maximum_bytes: grant.maximum_bytes,
+                now: 20,
+                expires_at: grant.expires_at,
+            })
+            .unwrap();
+
+        store
+            .finish_artifact_ingest(&ingest, &finalized.artifact, true, 20)
+            .unwrap();
+
+        let preview: String = store
             .connection
             .lock()
             .unwrap()
             .query_row(
-                "SELECT artifact_id,pending_artifact_stream_key \
-                 FROM conversation_item_content_blocks WHERE id=?1",
-                [&stdout_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .unwrap();
-        assert_eq!(committed_id, artifact_id);
-        assert_eq!(pending_key, "stdout:2");
-        assert!(
-            store
-                .artifact_for_range_read("user-1", &artifact_id)
-                .unwrap()
-                .is_some(),
-            "a crash before replacement streaming must retain committed bytes"
-        );
-
-        store
-            .upsert_content_block(ContentBlockMutation {
-                id: &stdout_id,
-                user_id: "user-1",
-                conversation_item_id: "tool-item-1",
-                block_key: "stdout",
-                ordinal: 0,
-                content_model_version: 1,
-                semantic_type: "tool_output",
-                relation: Some("vendor.stdout"),
-                label: Some("Command output"),
-                media_type: Some("text/plain"),
-                revision: 3,
-                storage: ContentBlockStorage::InlineText("corrected"),
-                metadata_json: None,
-                complete: true,
-                now: 24,
-            })
-            .unwrap();
-
-        let connection = store.connection.lock().unwrap();
-        let link_count: i64 = connection
-            .query_row(
-                "SELECT COUNT(*) FROM conversation_item_artifacts \
-                 WHERE conversation_item_id='tool-item-1' AND artifact_id=?1",
-                [&artifact_id],
-                |row| row.get(0),
-            )
-            .unwrap();
-        let block_count: i64 = connection
-            .query_row(
-                "SELECT COUNT(*) FROM conversation_item_content_blocks \
-                 WHERE conversation_item_id='tool-item-1'",
+                "SELECT inline_text FROM conversation_item_content_blocks \
+                 WHERE conversation_item_id='tool-item-1' AND block_key='stdout'",
                 [],
                 |row| row.get(0),
             )
             .unwrap();
-        assert_eq!(
-            link_count, 1,
-            "the remaining identical block owns one shared link"
-        );
-        assert_eq!(
-            block_count, 2,
-            "shrinking one block updates the deterministic row"
-        );
-        drop(connection);
-
-        store
-            .upsert_content_block(ContentBlockMutation {
-                id: &second_block_id,
-                user_id: "user-1",
-                conversation_item_id: "tool-item-1",
-                block_key: "stderr",
-                ordinal: 1,
-                content_model_version: 1,
-                semantic_type: "tool_output",
-                relation: Some("vendor.stderr"),
-                label: Some("Error output"),
-                media_type: Some("text/plain"),
-                revision: 2,
-                storage: ContentBlockStorage::InlineText("also corrected"),
-                metadata_json: None,
-                complete: true,
-                now: 25,
-            })
-            .unwrap();
-        assert!(
-            store
-                .artifact_for_range_read("user-1", &artifact_id)
-                .unwrap()
-                .is_none(),
-            "no stale link may keep an unreachable object readable"
-        );
+        assert!(preview.contains(&format!(
+            "Full output: {}",
+            finalized.artifact.storage_path.display()
+        )));
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -1779,7 +1786,7 @@ mod tests {
     }
 
     #[test]
-    fn an_ingest_rejects_the_wrong_turn_owner_and_the_soft_budget_boundary() {
+    fn an_ingest_rejects_the_wrong_turn_owner() {
         let root = temp_dir("budget");
         let artifacts = ArtifactStore::new(&root);
         let store = store_with_artifact_owner();
@@ -1787,22 +1794,6 @@ mod tests {
         let mut invalid = new_ingest(&grant);
         invalid.owner_canonical_key = "missing-owner";
         assert!(store.begin_artifact_ingest(invalid).is_err());
-
-        let connection = store.connection.lock().unwrap();
-        connection
-            .execute(
-                "INSERT INTO artifact_objects( \
-                   id,user_id,sha256,byte_count,media_type,classification,storage_path,created_at \
-                 ) VALUES('budget','user-1',?1,?2,'text/plain','tool_output','unused',1)",
-                params!["a".repeat(64), ARTIFACT_SOFT_BUDGET_BYTES as i64],
-            )
-            .unwrap();
-        drop(connection);
-        let budget_grant = artifacts.create_staging_grant(1024, 100).unwrap();
-        let mut budget_ingest = new_ingest(&budget_grant);
-        budget_ingest.artifact_stream_key = "stdout:budget";
-        assert!(store.begin_artifact_ingest(budget_ingest).is_err());
-        fs::remove_file(budget_grant.staging_path).unwrap();
         fs::remove_file(grant.staging_path).unwrap();
         fs::remove_dir_all(root).unwrap();
     }

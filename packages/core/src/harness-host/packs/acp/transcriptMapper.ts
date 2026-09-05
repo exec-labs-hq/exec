@@ -245,9 +245,10 @@ function versionPreparedToolBlocks(
         ? { persistedFingerprint: previous.persistedFingerprint }
         : {}),
     });
-    const versioned = candidate.block
-      ? { block: { ...candidate.block, revision } }
-      : { artifact: { ...candidate.artifact!, revision } };
+    const versioned: PreparedContentBlock = {
+      ...(candidate.block ? { block: { ...candidate.block, revision } } : {}),
+      ...(candidate.artifact ? { artifact: { ...candidate.artifact, revision } } : {}),
+    };
     return versioned;
   });
   for (const [blockKey, version] of snapshot.blockVersions) {
@@ -263,7 +264,7 @@ function artifactsForPersistence(
 ): PreparedContentBlock[] {
   return prepared.filter((candidate) => {
     if (!candidate.artifact) return false;
-    const version = snapshot.blockVersions.get(candidate.artifact.blockKey);
+    const version = snapshot.blockVersions.get(candidate.block?.blockKey ?? candidate.artifact.blockKey);
     return version !== undefined
       && version.persistedFingerprint !== version.fingerprint
       && (version.persistedFingerprint === undefined || terminal);
@@ -276,7 +277,7 @@ function markArtifactsPersisted(
 ): void {
   for (const candidate of persisted) {
     if (!candidate.artifact) continue;
-    const version = snapshot.blockVersions.get(candidate.artifact.blockKey);
+    const version = snapshot.blockVersions.get(candidate.block?.blockKey ?? candidate.artifact.blockKey);
     if (version) version.persistedFingerprint = version.fingerprint;
   }
 }
@@ -345,7 +346,7 @@ function prepareToolBlocks(snapshot: ToolSnapshot): PreparedContentBlock[] {
       snapshot.revision,
       1,
       'Output',
-      'output',
+      snapshot.kind === 'execute' ? 'tool_output' : 'output',
     ));
   }
   for (const [index, content] of (snapshot.content ?? []).entries()) {
@@ -357,7 +358,7 @@ function prepareToolBlocks(snapshot: ToolSnapshot): PreparedContentBlock[] {
         snapshot.revision,
         index + 2,
         'Output',
-        'output',
+        snapshot.kind === 'execute' ? 'tool_output' : 'output',
       ));
     } else {
       const semanticType = content.type === 'diff'

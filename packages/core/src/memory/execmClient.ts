@@ -16,6 +16,7 @@ import { spawn as nodeSpawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { processDiagnostics, type ChildLifecycleRecorder } from '../diagnostics/recorder.js';
 import { ReliabilityError } from '../reliability/errors.js';
 import { NdjsonSplitter } from '../core/ndjson.js';
 import type { MemoryClient } from './MemoryClient.js';
@@ -47,6 +48,8 @@ export interface ExecmChildLike {
   on(event: 'exit', listener: (code: number | null, signal: string | null) => void): void;
   on(event: 'error', listener: (err: Error) => void): void;
   kill(signal?: NodeJS.Signals): boolean;
+  /** Present on real ChildProcess instances. Fixtures may omit it. */
+  pid?: number;
 }
 
 export type ExecmSpawnFn = (command: string, args: readonly string[]) => ExecmChildLike;
@@ -67,6 +70,8 @@ export interface ExecmClientOptions {
    */
   cancelGraceMs?: number;
   writeTimeoutMs?: number;
+  /** Typed process-lifecycle sink, normally the configured process recorder. */
+  diagnostics?: ChildLifecycleRecorder;
 }
 
 // --- binary resolution (mirrors engineClient.ts resolveBinary) --------------
@@ -117,6 +122,7 @@ export class ExecmClient implements MemoryClient {
   private writeTimeoutMs: number;
   private cancelGraceMs: number;
   private child: ExecmChildLike | null = null;
+  private readonly diagnostics: ChildLifecycleRecorder | undefined;
   private splitter = new NdjsonSplitter();
   private pending = new Map<string, PendingReq>();
   /**
@@ -142,6 +148,7 @@ export class ExecmClient implements MemoryClient {
     this.longRequestTimeoutMs = opts.longRequestTimeoutMs ?? 120_000;
     this.writeTimeoutMs = opts.writeTimeoutMs ?? 2_000;
     this.cancelGraceMs = opts.cancelGraceMs ?? 5_000;
+    this.diagnostics = opts.diagnostics ?? processDiagnostics();
   }
 
   get ready(): boolean {
@@ -152,8 +159,16 @@ export class ExecmClient implements MemoryClient {
     if (!this.available) throw new Error('execm binary not found');
     const child = this.spawnFn(this.command, this.args);
     this.child = child;
+    if (typeof child.pid === 'number' && child.pid > 0) {
+      this.diagnostics?.childStarted('execm', child.pid);
+    }
     child.stdout?.on('data', (chunk) => this.onData(chunk));
-    child.on('exit', () => this.onExit());
+    child.on('exit', (code, signal) => {
+      this.diagnostics?.childExited({
+        childName: 'execm', exitCode: code, signal, stderrTail: [],
+      });
+      this.onExit();
+    });
     child.on('error', (err) => this.onExit(err));
 
     return new Promise<void>((resolve, reject) => {

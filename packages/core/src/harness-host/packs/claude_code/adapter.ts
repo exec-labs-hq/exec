@@ -22,6 +22,7 @@ import {
 } from '@anthropic-ai/claude-agent-sdk';
 
 import { AdapterError } from '../../adapter.js';
+import { newEventEpoch } from '../../eventEpoch.js';
 import type {
   AdapterEventSink,
   AdapterSession,
@@ -42,6 +43,7 @@ import type {
 } from '../../protocol.js';
 import { allowlistedEnvironment, type SpawnFn } from '../../transport/childProcessChannel.js';
 import { CLAUDE_CODE_CAPABILITIES } from './capabilities.js';
+import { evaluatePlanToolCall } from '../../planPolicy.js';
 import {
   CLAUDE_CODE_ADAPTER_VERSION,
   CLAUDE_CODE_HARNESS_ID,
@@ -59,6 +61,7 @@ import {
   persistPreparedArtifacts,
   prepareJsonBlock,
   prepareTextBlock,
+  storableToolOutputRelation,
   type ArtifactContentClient,
   TranscriptEmitter,
 } from '../../transcriptV2.js';
@@ -96,6 +99,8 @@ interface ClaudeCodeSession extends AdapterSession {
   readonly pendingApprovals: Map<string, PendingApproval>;
   readonly toolSnapshots: Map<string, { name: string; input: unknown }>;
   eventCounter: number;
+  /** Unique per opened session, so counter-numbered ids never repeat across runs. */
+  readonly eventEpoch: string;
   activeTurnId: string | null;
   activeExecTurnId: string | null;
   modelId: string | null;
@@ -109,6 +114,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
   readonly harnessId = CLAUDE_CODE_HARNESS_ID;
   readonly adapterVersion = CLAUDE_CODE_ADAPTER_VERSION;
   readonly supportedTranscriptProtocols = ['v1', 'v2'] as const;
+  readonly planEnforcement = 'approval_gate' as const;
 
   private readonly sessions = new Map<string, ClaudeCodeSession>();
 
@@ -201,11 +207,13 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       pendingApprovals: new Map(),
       toolSnapshots: new Map(),
       eventCounter: 0,
+      eventEpoch: newEventEpoch(),
       activeTurnId: null,
       activeExecTurnId: null,
       nativeSessionReady,
       closed: false,
       transcriptProtocol: request.transcriptProtocol ?? 'v1',
+      planPolicy: request.planPolicy,
     };
     sessionRef.current = session;
 
@@ -260,6 +268,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       persistSession: true,
       includePartialMessages: true,
       permissionMode: 'default',
+      settingSources: request.planPolicy ? [] : undefined,
       canUseTool,
       pathToClaudeCodeExecutable: executablePath,
       // Preserve Claude Code's own coding behavior. Exec does not append a
@@ -554,7 +563,15 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       if (session.transcriptProtocol === 'v2') {
         const prepared = [
           prepareJsonBlock('input', 'tool.input', snapshot?.input ?? {}, 1, 0, 'Input'),
-          prepareJsonBlock('output', 'tool.output', block.content ?? null, 1, 1, 'Output', 'tool_output'),
+          prepareJsonBlock(
+            'output',
+            'tool.output',
+            block.content ?? null,
+            1,
+            1,
+            'Output',
+            storableToolOutputRelation(snapshot?.name),
+          ),
         ];
         await this.emitDurable(session, `upsert:tool/${block.tool_use_id}:1`, itemUpsert({
           canonicalKey: `tool/${block.tool_use_id}`,
@@ -630,10 +647,23 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
   private onPermissionRequest(
     session: ClaudeCodeSession,
     toolName: string,
-    _toolInput: Record<string, unknown>,
+    toolInput: Record<string, unknown>,
     permission: Parameters<CanUseTool>[2],
   ): Promise<PermissionResult> {
     if (session.closed) return Promise.resolve(denyPermission('Claude Code session is closed.'));
+    if (session.planPolicy) {
+      const decision = evaluatePlanToolCall(
+        toolName,
+        toolInput,
+        session.planPolicy,
+        session.worktreePath,
+      );
+      return Promise.resolve(
+        decision.outcome === 'allow'
+          ? { behavior: 'allow', decisionClassification: 'user_temporary' }
+          : denyPermission(decision.reason),
+      );
+    }
     const nativeRequestId = `approval:${permission.requestId}`;
     return new Promise<PermissionResult>((resolve) => {
       const abort = () => {
@@ -742,7 +772,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
 
   private nextEventId(session: ClaudeCodeSession, prefix: string): string {
     session.eventCounter += 1;
-    return `${prefix}:${session.eventCounter}`;
+    return `${prefix}:${session.eventEpoch}:${session.eventCounter}`;
   }
 
   private toAdapterError(error: unknown, fallback: string): AdapterError {

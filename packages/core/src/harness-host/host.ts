@@ -27,9 +27,11 @@ import type {
   HarnessFailure,
   HarnessHostToHost,
   HarnessInventoryItem,
+  HarnessModel,
   HarnessRequest,
   HarnessResponse,
   HostToHarnessHost,
+  SessionPhase,
 } from './protocol.js';
 import type {
   AdapterEvent,
@@ -38,7 +40,12 @@ import type {
   HarnessAdapter,
 } from './adapter.js';
 import { AdapterError } from './adapter.js';
+import type {
+  HarnessSessionOperationInput,
+  HarnessSessionOperationRecorder,
+} from '../diagnostics/recorder.js';
 import { deliveryClassForEvent, type HarnessRateTraceSink } from './rateTrace.js';
+import { HarnessTextLane } from './textLane.js';
 import {
   MAX_ACTIVE_HARNESS_SESSIONS,
   type CoalescedStateKey,
@@ -65,6 +72,13 @@ export interface HostTransport {
   ): Promise<boolean>;
   /** Synchronous best-effort admission for V2 transient hints. */
   trySendTransient?(sessionId: string | null, createLine: SequencedFrameFactory): boolean;
+  /**
+   * Resolves when the pipe has nothing queued.
+   *
+   * This is what lets a producer that must not lose its output wait for a free
+   * writer instead of dropping a refused frame or spinning on admission.
+   */
+  whenIdle?(): Promise<void>;
   forgetSession?(sessionId: string): void;
   /** Diagnostics. Never protocol; never user text or secrets. */
   log(message: string): void;
@@ -73,17 +87,48 @@ export interface HostTransport {
 interface BoundSession {
   readonly adapter: HarnessAdapter;
   readonly session: AdapterSession;
+  /** Immutable Rust-owned identity captured at the moment this Host bound it. */
+  readonly requestedIdentity: LiveBindingIdentity;
   readonly threadId: string;
   readonly bindingGeneration: number;
   readonly capabilities: HarnessCapabilities;
+  models: HarnessModel[];
   commands: HarnessCommand[];
+  /**
+   * Response snapshot for a reused ready result.
+   * It is never durable authority, admission identity, or a replacement for
+   * an adapter's phase_changed event.
+   */
+  phase: SessionPhase;
   activeTurn: { execTurnId: string; terminalObserved: boolean } | null;
   reconcileTurnId: string | null;
+}
+
+interface LiveBindingIdentity {
+  readonly harnessId: string;
+  readonly threadId: string;
+  readonly worktreePath: string;
+  readonly nativeSessionId: string | null;
+  readonly transcriptProtocol: 'v1' | 'v2';
 }
 
 type EventInput = Omit<AdapterEvent, 'bindingGeneration'> & {
   readonly bindingGeneration?: number;
 };
+
+type ResumeAdmission =
+  | { readonly kind: 'existing'; readonly ready: Extract<HarnessResponse, { op: 'session.ready' }> }
+  | { readonly kind: 'conflict' }
+  | { readonly kind: 'resume_native' };
+
+class SessionAdmissionError extends AdapterError {
+  constructor(
+    readonly sessionOperationOutcome: 'identity_conflict' | 'duplicate_create',
+    message: string,
+  ) {
+    super('invalid_request', message);
+  }
+}
 
 export interface HarnessHostOptions {
   readonly hostVersion: string;
@@ -92,6 +137,8 @@ export interface HarnessHostOptions {
   readonly installationUrls?: Readonly<Record<string, string>>;
   readonly transport: HostTransport;
   readonly rateTrace?: HarnessRateTraceSink;
+  /** Optional bounded recorder for redacted session create and resume outcomes. */
+  readonly sessionOperationRecorder?: HarnessSessionOperationRecorder;
   /** Injected for deterministic event timestamps in tests. */
   readonly now?: () => number;
 }
@@ -111,12 +158,44 @@ export class HarnessHost {
   /** Payload-free counter for duplicate request frames. Diagnostics only. */
   private duplicateRequestFrames = 0;
   private readonly now: () => number;
+  /**
+   * Lossless delivery for visible assistant text.
+   *
+   * It lives here rather than in a pack because the host already owns event
+   * sequencing, session lifetime, and the pipe. A pack that had to remember to
+   * release its own buffers would leak the first time one forgot, and only the
+   * host knows when a session has actually gone.
+   */
+  private readonly textLane: HarnessTextLane;
 
   constructor(private readonly options: HarnessHostOptions) {
     for (const adapter of options.adapters) {
       this.adapters.set(adapter.harnessId, adapter);
     }
     this.now = options.now ?? (() => Date.now());
+    this.textLane = new HarnessTextLane(
+      {
+        tryEmit: (sessionId, event) => this.admitTransient(sessionId, event),
+        ...(options.transport.whenIdle
+          ? { whenIdle: () => options.transport.whenIdle!() }
+          : {}),
+      },
+      {
+        overflowed: (sessionId, _itemId, bytes, segments) => {
+          // Payload-free: how much was abandoned, never what it said. Losing the
+          // live tail is visible to a person, so it is never silent here.
+          this.diagnose(
+            `live text lane overflowed for a session: ${bytes} bytes in ${segments} segments were dropped`,
+          );
+          this.options.rateTrace?.record({
+            harnessId: this.sessions.get(sessionId)?.adapter.harnessId ?? 'unknown',
+            deliveryClass: 'transient',
+            semanticEventKind: 'message_delta.overflow',
+            encodedBytes: bytes,
+          });
+        },
+      },
+    );
   }
 
   get packIds(): string[] {
@@ -149,6 +228,19 @@ export class HarnessHost {
       return;
     }
     await this.handleFrame(decoded.frame);
+  }
+
+  /**
+   * Release everything this host holds for one session's delivery.
+   *
+   * One method rather than three call sites' worth of bookkeeping: a session can
+   * end through close, rebind, quarantine, or shutdown, and an owner that has to
+   * be remembered in four places is an owner that will be forgotten in one.
+   */
+  private forgetSessionDelivery(sessionId: string): void {
+    this.sequences.delete(sessionId);
+    this.textLane.forget(sessionId);
+    this.options.transport.forgetSession?.(sessionId);
   }
 
   /** Diagnostics go to stderr through the transport; stdout is protocol only. */
@@ -235,14 +327,37 @@ export class HarnessHost {
       return;
     }
 
+    const operation = sessionOperationFor(request);
+    const startedAt = operation ? this.now() : 0;
+    let operationRecorded = false;
     try {
       const payload = await this.dispatch(request);
+      if (operation) {
+        this.recordSessionOperation(
+          id,
+          operation,
+          request.op === 'session.resume' && payload.op === 'session.ready' && payload.reused
+            ? 'reused'
+            : 'ready',
+          startedAt,
+        );
+        operationRecorded = true;
+      }
       await this.options.transport.send(
         harnessHost.ok(id, payload),
         isUrgentRequest(request) ? 'urgent' : 'ordinary',
       );
     } catch (error) {
-      await this.fail(id, toFailure(error));
+      const failure = toFailure(error);
+      if (operation && !operationRecorded) {
+        this.recordSessionOperation(
+          id,
+          operation,
+          error instanceof SessionAdmissionError ? error.sessionOperationOutcome : failure.code,
+          startedAt,
+        );
+      }
+      await this.fail(id, failure);
     }
   }
 
@@ -253,6 +368,7 @@ export class HarnessHost {
 
       case 'models.list': {
         const adapter = this.requireAdapter(request.harnessId);
+        this.requirePlanEnforcement(adapter, request.planPolicy);
         const inventory = await adapter.detect({});
         if (inventory.readiness !== 'ready') {
           throw inventoryFailure(inventory);
@@ -273,19 +389,22 @@ export class HarnessHost {
           bindingGeneration: 0,
           threadId: request.threadId,
           worktreePath: request.worktreePath,
+          planPolicy: request.planPolicy,
           transcriptProtocol: 'v1',
         });
         try {
           return { op: 'models.list', harnessId: request.harnessId, models: ready.models };
         } finally {
           await adapter.close(ready.session);
-          this.options.transport.forgetSession?.(sessionId);
+          this.forgetSessionDelivery(sessionId);
         }
       }
 
       case 'session.create': {
+        this.requireNoLiveBindingForCreate(request);
         this.requireSessionCapacity();
         const adapter = this.requireAdapter(request.harnessId);
+        this.requirePlanEnforcement(adapter, request.planPolicy);
         this.requireTranscriptProtocol(adapter, request.transcriptProtocol);
         const generation = this.nextBindingGeneration(request.sessionId);
         const ready = await adapter.create({
@@ -293,15 +412,33 @@ export class HarnessHost {
           bindingGeneration: generation,
           threadId: request.threadId,
           worktreePath: request.worktreePath,
+          planPolicy: request.planPolicy,
           modelId: request.modelId,
           transcriptProtocol: request.transcriptProtocol ?? 'v1',
         });
-        return this.bind(adapter, request.sessionId, request.threadId, generation, ready);
+        return await this.bind(
+          adapter,
+          request.sessionId,
+          request.threadId,
+          generation,
+          ready,
+          identityFromCreate(request, ready.session.nativeSessionId),
+        );
       }
 
       case 'session.resume': {
+        const admission = this.admitResume(request);
+        if (admission.kind === 'existing') return admission.ready;
+        if (admission.kind === 'conflict') {
+          throw new SessionAdmissionError(
+            'identity_conflict',
+            'This coding conversation is already connected with different saved details.',
+          );
+        }
+
         this.requireSessionCapacity();
         const adapter = this.requireAdapter(request.harnessId);
+        this.requirePlanEnforcement(adapter, request.planPolicy);
         this.requireTranscriptProtocol(adapter, request.transcriptProtocol);
         const generation = this.nextBindingGeneration(request.sessionId);
         const ready = await adapter.resume({
@@ -309,11 +446,19 @@ export class HarnessHost {
           bindingGeneration: generation,
           threadId: request.threadId,
           worktreePath: request.worktreePath,
+          planPolicy: request.planPolicy,
           nativeSessionId: request.nativeSessionId,
           modelId: request.modelId,
           transcriptProtocol: request.transcriptProtocol ?? 'v1',
         });
-        return this.bind(adapter, request.sessionId, request.threadId, generation, ready);
+        return await this.bind(
+          adapter,
+          request.sessionId,
+          request.threadId,
+          generation,
+          ready,
+          identityFromResume(request),
+        );
       }
 
       case 'session.send': {
@@ -408,11 +553,15 @@ export class HarnessHost {
         // the host may legitimately close something this process never opened.
         const bound = this.sessions.get(request.sessionId);
         if (bound) {
-          this.sessions.delete(request.sessionId);
-          this.sequences.delete(request.sessionId);
+          // The binding is retired only once the adapter has actually shut the
+          // session down. Deleting it first made a failed close look like an
+          // unknown session on the next attempt, and an unknown session is
+          // answered with success - so a caller could be told an agent had
+          // stopped while it was still running and still writing files.
           await bound.adapter.close(bound.session);
+          this.sessions.delete(request.sessionId);
         }
-        this.options.transport.forgetSession?.(request.sessionId);
+        this.forgetSessionDelivery(request.sessionId);
         return { op: 'acknowledged', sessionId: request.sessionId };
       }
 
@@ -449,47 +598,102 @@ export class HarnessHost {
     return items;
   }
 
-  private bind(
+  private async bind(
     adapter: HarnessAdapter,
     externalSessionId: string,
     threadId: string,
     bindingGeneration: number,
     ready: Awaited<ReturnType<HarnessAdapter['create']>>,
-  ): HarnessResponse {
+    requestedIdentity: LiveBindingIdentity,
+  ): Promise<Extract<HarnessResponse, { op: 'session.ready' }>> {
+    if (this.sessions.has(externalSessionId)) {
+      // Callers must admit before creating a native session. Keep this assertion
+      // at the mutation boundary as well so a new lifecycle path cannot silently
+      // overwrite the only live binding for an Exec conversation.
+      try {
+        await adapter.close(ready.session);
+      } catch (error) {
+        this.diagnose(`close failed for unbound ${adapter.harnessId} session: ${describeError(error)}`);
+      }
+      throw new AdapterError(
+        'internal_error',
+        'Exec could not safely connect this coding conversation.',
+        true,
+      );
+    }
     // A new binding generation makes the desktop host forget this session's
     // sequence counter, so the first event of the new binding must be sequence
     // one. Resuming without this reset leaves the counter ahead of what the host
     // expects, which reads as a lost event and quarantines the conversation.
-    this.sequences.delete(externalSessionId);
-    this.options.transport.forgetSession?.(externalSessionId);
-    this.sessions.set(externalSessionId, {
+    this.forgetSessionDelivery(externalSessionId);
+    const bound: BoundSession = {
       adapter,
       session: ready.session,
+      requestedIdentity,
       threadId,
       bindingGeneration,
       commands: ready.commands,
       capabilities: ready.capabilities,
+      models: ready.models,
+      phase: 'ready',
       activeTurn: null,
       reconcileTurnId: null,
-    });
+    };
+    this.sessions.set(externalSessionId, bound);
     adapter.bound?.(ready.session);
+    return this.readyFrom(bound, externalSessionId, false);
+  }
+
+  /**
+   * The live map is the Host epoch's authority for one temporary binding key.
+   * A matching resume returns its already-bound session. A mismatched request
+   * must never reach an adapter because adapters differ in whether a second
+   * native resume rejects, replaces, or leaks a process.
+   */
+  private admitResume(request: Extract<HarnessRequest, { op: 'session.resume' }>): ResumeAdmission {
+    const live = this.sessions.get(request.sessionId);
+    if (!live) return { kind: 'resume_native' };
+    if (!sameResumeIdentity(live, request)) return { kind: 'conflict' };
+    return { kind: 'existing', ready: this.readyFrom(live, request.sessionId, true) };
+  }
+
+  private readyFrom(
+    bound: BoundSession,
+    sessionId: string,
+    reused: boolean,
+  ): Extract<HarnessResponse, { op: 'session.ready' }> {
     return {
       op: 'session.ready',
+      reused,
       binding: {
-        sessionId: externalSessionId,
-        threadId,
-        harnessId: adapter.harnessId,
-        nativeSessionId: ready.session.nativeSessionId,
-        modelId: ready.session.modelId,
-        worktreePath: ready.session.worktreePath,
-        adapterVersion: adapter.adapterVersion,
-        bindingGeneration,
-        phase: 'ready',
+        sessionId,
+        threadId: bound.threadId,
+        harnessId: bound.adapter.harnessId,
+        nativeSessionId: bound.session.nativeSessionId,
+        modelId: bound.session.modelId,
+        worktreePath: bound.session.worktreePath,
+        adapterVersion: bound.adapter.adapterVersion,
+        bindingGeneration: bound.bindingGeneration,
+        phase: bound.phase,
       },
-      capabilities: ready.capabilities,
-      models: ready.models,
-      commands: ready.commands,
+      capabilities: bound.capabilities,
+      models: bound.models,
+      commands: bound.commands,
     };
+  }
+
+  private recordSessionOperation(
+    requestId: string,
+    operation: 'session.create' | 'session.resume',
+    outcomeCode: HarnessSessionOperationInput['outcomeCode'],
+    startedAt: number,
+  ): void {
+    this.options.sessionOperationRecorder?.sessionOperation({
+      operation,
+      outcomeCode,
+      requestId,
+      durationMs: Math.max(0, this.now() - startedAt),
+    });
   }
 
   /**
@@ -548,12 +752,28 @@ export class HarnessHost {
       throw new AdapterError('invalid_request', 'This coding conversation is already working.');
     }
     bound.activeTurn = { execTurnId, terminalObserved: false };
+    bound.phase = 'working';
   }
 
   private nextBindingGeneration(sessionId: string): number {
     const generation = (this.bindingGenerations.get(sessionId) ?? 0) + 1;
     this.bindingGenerations.set(sessionId, generation);
     return generation;
+  }
+
+  /**
+   * Conversations are immutable in the current product model. A distinct
+   * replacement lifecycle belongs to the future binding architecture, so a
+   * second create must be refused before it can create or orphan a native
+   * session.
+   */
+  private requireNoLiveBindingForCreate(request: Extract<HarnessRequest, { op: 'session.create' }>): void {
+    if (this.sessions.has(request.sessionId)) {
+      throw new SessionAdmissionError(
+        'duplicate_create',
+        'This coding conversation is already connected.',
+      );
+    }
   }
 
   private requireSessionCapacity(): void {
@@ -580,6 +800,18 @@ export class HarnessHost {
     }
   }
 
+  private requirePlanEnforcement(
+    adapter: HarnessAdapter,
+    planPolicy: import('./protocol.js').PlanToolPolicy | undefined,
+  ): void {
+    if (planPolicy !== undefined && (adapter.planEnforcement ?? 'none') === 'none') {
+      throw new AdapterError(
+        'unsupported_capability',
+        'This agent cannot plan against your project yet. Choose a different agent.',
+      );
+    }
+  }
+
   private recordRate(
     bound: BoundSession,
     deliveryClass: ReturnType<typeof deliveryClassForEvent>,
@@ -597,8 +829,7 @@ export class HarnessHost {
   private async quarantineBinding(sessionId: string, bound: BoundSession): Promise<void> {
     if (this.sessions.get(sessionId) !== bound) return;
     this.sessions.delete(sessionId);
-    this.sequences.delete(sessionId);
-    this.options.transport.forgetSession?.(sessionId);
+    this.forgetSessionDelivery(sessionId);
     try {
       await bound.adapter.interrupt(bound.session);
     } catch {
@@ -637,26 +868,42 @@ export class HarnessHost {
           if (bound) void this.quarantineBinding(sessionId as string, bound);
         });
       },
+      /**
+       * Offer one visible text fragment.
+       *
+       * The frame class stays best effort - the pipe may refuse it - but the
+       * text does not. The lane holds what is refused and delivers it in order
+       * once the pipe is free, so a pack never has to choose between dropping a
+       * fragment and stalling its vendor.
+       */
       tryEmitTransient: (sessionId, event) => {
         const deliveryClass = deliveryClassForEvent(event.event);
         if (deliveryClass !== 'transient') {
           throw new AdapterError('invalid_request', 'The coding agent emitted an invalid event class.');
         }
-        const prepared = this.prepareEvent(sessionId, event, false);
-        if (!prepared) return false;
-        if (!this.options.transport.trySendTransient) {
-          this.emit(
-            sessionId,
-            event.eventId,
-            event.event,
-            event.bindingGeneration,
-            event.execTurnId,
-          );
-          return true;
-        }
-        return this.options.transport.trySendTransient(sessionId, prepared.createLine);
+        this.textLane.deliver(sessionId, event);
+        return true;
       },
     };
+  }
+
+  /** Offer one prepared transient frame to the pipe. False means it was refused. */
+  private admitTransient(sessionId: string | null, event: EventInput): boolean {
+    const prepared = this.prepareEvent(sessionId, event, false);
+    // A frame for a session that no longer exists is not refused, it is void.
+    // Reporting it as refused would make the lane hold it forever.
+    if (!prepared) return true;
+    if (!this.options.transport.trySendTransient) {
+      this.emit(
+        sessionId,
+        event.eventId,
+        event.event,
+        event.bindingGeneration,
+        event.execTurnId,
+      );
+      return true;
+    }
+    return this.options.transport.trySendTransient(sessionId, prepared.createLine);
   }
 
   private async emitWithExpectedClass(
@@ -667,6 +914,15 @@ export class HarnessHost {
     const actual = deliveryClassForEvent(adapterEvent.event);
     if (actual !== expected) {
       throw new AdapterError('invalid_request', 'The coding agent emitted an invalid event class.');
+    }
+    // Durable frames outrank transient ones in the arbiter, so a stored message
+    // would otherwise overtake the live text it is meant to replace and the
+    // remainder would arrive after its own completion. Text first, always.
+    //
+    // This waits on the pipe, never on a vendor: the durable frame has not been
+    // admitted yet, so it cannot be what the lane is waiting to drain behind.
+    if (expected === 'durable' && sessionId !== null) {
+      await this.textLane.drain(sessionId);
     }
     const prepared = this.prepareEvent(sessionId, adapterEvent, true);
     if (!prepared) return;
@@ -726,6 +982,12 @@ export class HarnessHost {
     if (bound && adapterEvent.event.kind === 'commands_changed') {
       bound.commands = adapterEvent.event.commands;
     }
+    if (bound && adapterEvent.event.kind === 'models_changed') {
+      bound.models = adapterEvent.event.models;
+    }
+    if (bound && adapterEvent.event.kind === 'phase_changed') {
+      bound.phase = adapterEvent.event.phase;
+    }
     const execTurnId = bound && eventOwnsTurn(adapterEvent.event)
       ? this.resolveEventTurnId(bound, adapterEvent)
       : undefined;
@@ -751,6 +1013,7 @@ export class HarnessHost {
     if (bound?.activeTurn && event.kind === 'turn' && event.status !== 'started') {
       bound.activeTurn.terminalObserved = true;
       bound.activeTurn = null;
+      if (bound.phase === 'working') bound.phase = 'idle';
     }
   }
 
@@ -778,7 +1041,7 @@ export class HarnessHost {
     const bound = [...this.sessions.values()];
     this.sessions.clear();
     this.sequences.clear();
-    for (const entry of bound) this.options.transport.forgetSession?.(entry.session.sessionId);
+    for (const entry of bound) this.forgetSessionDelivery(entry.session.sessionId);
     await Promise.all(
       bound.map(async (entry) => {
         try {
@@ -943,6 +1206,48 @@ function requestChainKey(request: HarnessRequest): string | null {
     case 'configuration.probe':
       return null;
   }
+}
+
+function sessionOperationFor(request: HarnessRequest): 'session.create' | 'session.resume' | null {
+  return request.op === 'session.create' || request.op === 'session.resume' ? request.op : null;
+}
+
+/** Compare only the immutable Rust-owned identity captured at Host bind time. */
+function sameResumeIdentity(
+  bound: BoundSession,
+  request: Extract<HarnessRequest, { op: 'session.resume' }>,
+): boolean {
+  const identity = bound.requestedIdentity;
+  return identity.harnessId === request.harnessId
+    && identity.threadId === request.threadId
+    && identity.worktreePath === request.worktreePath
+    && identity.nativeSessionId === request.nativeSessionId
+    && identity.transcriptProtocol === (request.transcriptProtocol ?? 'v1');
+}
+
+function identityFromCreate(
+  request: Extract<HarnessRequest, { op: 'session.create' }>,
+  nativeSessionId: string | null,
+): LiveBindingIdentity {
+  return {
+    harnessId: request.harnessId,
+    threadId: request.threadId,
+    worktreePath: request.worktreePath,
+    nativeSessionId,
+    transcriptProtocol: request.transcriptProtocol ?? 'v1',
+  };
+}
+
+function identityFromResume(
+  request: Extract<HarnessRequest, { op: 'session.resume' }>,
+): LiveBindingIdentity {
+  return {
+    harnessId: request.harnessId,
+    threadId: request.threadId,
+    worktreePath: request.worktreePath,
+    nativeSessionId: request.nativeSessionId,
+    transcriptProtocol: request.transcriptProtocol ?? 'v1',
+  };
 }
 
 function eventOwnsTurn(event: HarnessEvent): boolean {

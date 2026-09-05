@@ -18,7 +18,9 @@ import (
 	apihttp "github.com/exec/api/internal/http"
 	"github.com/exec/api/internal/http/handlers"
 	authmw "github.com/exec/api/internal/http/middleware"
+	"github.com/exec/api/internal/observability"
 	"github.com/exec/api/internal/organizations"
+	"github.com/exec/api/internal/plans"
 	"github.com/exec/api/internal/realtime"
 	"github.com/exec/api/internal/usage"
 	"github.com/exec/api/internal/users"
@@ -26,16 +28,30 @@ import (
 
 const shutdownTimeout = 10 * time.Second
 
+var (
+	buildVersion = "0.0.1"
+	buildCommit  = "unknown"
+)
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
 	cfg := config.Load()
+	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: logLevel(cfg.LogLevel)}))
 	if err := cfg.Validate(); err != nil {
 		logger.Error("invalid configuration", "error", err)
 		os.Exit(1)
 	}
+	diagnostics := observability.New(observability.Config{
+		Directory: cfg.DiagnosticsDirectory,
+		Level:     cfg.DiagnosticsLevel,
+		Logger:    logger,
+		Build: observability.Build{
+			AppVersion: buildVersion, CommitSHA: buildCommit, Channel: "service",
+		},
+	})
+	defer diagnostics.Close()
 
 	dbCtx, cancelDB := context.WithTimeout(ctx, 10*time.Second)
 	dbHandles, err := db.Open(dbCtx, cfg.DatabaseURL)
@@ -52,7 +68,7 @@ func main() {
 		ResponseHeaderTimeout: 10 * time.Second, ExpectContinueTimeout: time.Second,
 		ForceAttemptHTTP2: true,
 	}
-	var httpDeps apihttp.Dependencies
+	httpDeps := apihttp.Dependencies{Diagnostics: diagnostics}
 	if cfg.AuthConfigured() {
 		clerk.SetKey(cfg.Auth.ClerkSecretKey)
 		userRepo := users.NewRepository(dbHandles.Pool)
@@ -75,6 +91,10 @@ func main() {
 		httpDeps.OrganizationUsage = &handlers.OrganizationUsage{
 			Repository: usageRepo, Organizations: organizationService,
 		}
+		// Cadence plans reuse the organization service as the membership source of
+		// truth for reviewer validation.
+		planRepo := plans.NewRepository(dbHandles.Pool)
+		httpDeps.Plans = &handlers.Plans{Service: plans.NewService(planRepo, organizationService)}
 		if cfg.Inference.OpenAIAPIKey != "" {
 			httpDeps.Realtime = &handlers.Realtime{Minter: &realtime.Minter{
 				APIKey: cfg.Inference.OpenAIAPIKey, Model: cfg.Inference.RealtimeModel,
@@ -121,4 +141,12 @@ func main() {
 		os.Exit(1)
 	}
 	logger.Info("exec api stopped")
+}
+
+func logLevel(value string) slog.Level {
+	var level slog.Level
+	if err := level.UnmarshalText([]byte(value)); err != nil {
+		return slog.LevelInfo
+	}
+	return level
 }

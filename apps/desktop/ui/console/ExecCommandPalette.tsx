@@ -20,8 +20,7 @@ interface Command {
 const COMMANDS: readonly Command[] = [
   { id: 'home', label: 'Home', target: 'home', auxiliaryData: { group: 'Navigate' } },
   { id: 'new', label: 'New work', target: 'new', auxiliaryData: { group: 'Actions' } },
-  { id: 'kanban', label: 'Kanban', target: 'kanban', auxiliaryData: { group: 'Navigate' } },
-  { id: 'artifacts', label: 'Artifacts', target: 'artifacts', auxiliaryData: { group: 'Navigate' } },
+  { id: 'plans', label: 'Plans', target: 'plans', auxiliaryData: { group: 'Navigate' } },
   { id: 'memory', label: 'Memory', target: 'memory', auxiliaryData: { group: 'Navigate' } },
   { id: 'skills', label: 'Skills', target: 'skills', auxiliaryData: { group: 'Navigate' } },
   { id: 'voice', label: 'Voice & Audio', target: 'voice', auxiliaryData: { group: 'Navigate' } },

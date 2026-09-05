@@ -195,6 +195,28 @@ impl ConversationState {
             Self::Closed => "closed",
         }
     }
+
+    pub(crate) fn from_session_phase(phase: SessionPhase) -> Self {
+        match phase {
+            SessionPhase::Creating => Self::Creating,
+            SessionPhase::Ready => Self::Ready,
+            SessionPhase::Working => Self::Working,
+            SessionPhase::Waiting => Self::Waiting,
+            SessionPhase::Idle => Self::Idle,
+            SessionPhase::Failed => Self::Failed,
+            SessionPhase::Closed => Self::Closed,
+        }
+    }
+
+    /// A live Host attachment can repair only a stale failure recorded after
+    /// the attachment succeeded. Terminal live phases are not recoverable.
+    pub(crate) fn recoverable_from_live_phase(phase: SessionPhase) -> Option<Self> {
+        let state = Self::from_session_phase(phase);
+        match state {
+            Self::Failed | Self::Closed => None,
+            _ => Some(state),
+        }
+    }
 }
 
 /// How a turn ended. Mirrors the `terminal_state` CHECK constraint.
@@ -563,7 +585,8 @@ impl Store {
 
         let thread_owner: Option<String> = transaction
             .query_row(
-                "SELECT user_id FROM threads WHERE id = ?1 AND deleted_at IS NULL",
+                "SELECT user_id FROM threads \
+                 WHERE id = ?1 AND deleted_at IS NULL AND state = 'active'",
                 params![binding.thread_id],
                 |row| row.get(0),
             )
@@ -626,7 +649,9 @@ impl Store {
                binding_state = 'active', \
                updated_at = ?7, \
                entity_version = entity_version + 1 \
-             WHERE id = ?8 AND user_id = ?9 AND deleted_at IS NULL",
+             WHERE id = ?8 AND user_id = ?9 AND deleted_at IS NULL AND archived_at IS NULL \
+               AND EXISTS(SELECT 1 FROM threads WHERE id = conversations.thread_id \
+                          AND state = 'active' AND deleted_at IS NULL)",
             params![
                 binding.native_session_id,
                 binding.selected_model_id,
@@ -666,6 +691,56 @@ impl Store {
             return Err(LedgerError::UnknownConversation);
         }
         Ok(())
+    }
+
+    /// Save a person-chosen title without changing the conversation's harness
+    /// or execution state. `title_source = 'user'` prevents a later generated
+    /// first-message label from overwriting the person's explicit choice.
+    pub(crate) fn set_conversation_user_title(
+        &self,
+        user_id: &str,
+        conversation_id: &str,
+        title: &str,
+    ) -> Result<(), LedgerError> {
+        let guard = self
+            .connection
+            .lock()
+            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let changed = guard.execute(
+            "UPDATE conversations SET title = ?1, title_source = 'user', \
+               entity_version = entity_version + 1 \
+             WHERE id = ?2 AND user_id = ?3 AND deleted_at IS NULL AND archived_at IS NULL \
+               AND EXISTS(SELECT 1 FROM threads WHERE id = conversations.thread_id \
+                          AND user_id = ?3 AND state = 'active' AND deleted_at IS NULL)",
+            params![title, conversation_id, user_id],
+        )?;
+        if changed == 0 {
+            return Err(LedgerError::UnknownConversation);
+        }
+        Ok(())
+    }
+
+    /// Repair a stale failed state after the current Host confirms that its
+    /// attachment remains live. The `state = 'failed'` predicate prevents this
+    /// best-effort repair from overwriting a newer durable phase update.
+    pub(crate) fn repair_failed_conversation_state(
+        &self,
+        user_id: &str,
+        conversation_id: &str,
+        state: ConversationState,
+        now: i64,
+    ) -> Result<bool, LedgerError> {
+        let guard = self
+            .connection
+            .lock()
+            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let changed = guard.execute(
+            "UPDATE conversations SET state = ?1, updated_at = ?2, \
+               entity_version = entity_version + 1 \
+             WHERE id = ?3 AND user_id = ?4 AND deleted_at IS NULL AND state = 'failed'",
+            params![state.as_str(), now, conversation_id, user_id],
+        )?;
+        Ok(changed == 1)
     }
 
     /// Mark a Host-addressed conversation failed without trusting the child to
@@ -903,7 +978,7 @@ impl Store {
                     &transaction,
                     &user_id,
                     conversation_id,
-                    conversation_state_for_phase(event.phase),
+                    ConversationState::from_session_phase(event.phase),
                     now,
                 )?;
                 (
@@ -1368,7 +1443,7 @@ impl Store {
             "SELECT turn.id FROM conversation_turns AS turn \
              JOIN conversations AS conversation ON conversation.id=turn.conversation_id \
              WHERE conversation.id=?1 AND conversation.user_id=?2 \
-               AND conversation.deleted_at IS NULL \
+               AND conversation.deleted_at IS NULL AND conversation.archived_at IS NULL \
                AND conversation.binding_generation>0 \
                AND conversation.native_reconciliation<>'none' \
                AND turn.terminal_assistant_contract IS NOT NULL \
@@ -1534,6 +1609,115 @@ impl Store {
         conversation_binding_from_connection(&guard, user_id, conversation_id)
     }
 
+    /// Resolve a binding only while its thread is still eligible for new work.
+    /// Archive close uses the broader binding lookup after changing the thread
+    /// to `archiving`; every execution path uses this admission-aware lookup.
+    pub(crate) fn active_conversation_binding(
+        &self,
+        user_id: &str,
+        conversation_id: &str,
+    ) -> Result<Option<ConversationBinding>, LedgerError> {
+        let guard = self
+            .connection
+            .lock()
+            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        guard
+            .query_row(
+                "SELECT conversation.id, conversation.thread_id, conversation.title, \
+                        conversation.harness_id, conversation.native_session_id, \
+                        conversation.selected_model_id, conversation.adapter_version, \
+                        conversation.transcript_protocol, conversation.state, \
+                        conversation.last_sequence, conversation.created_at, \
+                        conversation.updated_at \
+                 FROM conversations AS conversation \
+                 JOIN threads AS thread ON thread.id = conversation.thread_id \
+                 WHERE conversation.id = ?1 AND conversation.user_id = ?2 \
+                   AND conversation.deleted_at IS NULL AND conversation.archived_at IS NULL \
+                   AND thread.user_id = ?2 AND thread.deleted_at IS NULL \
+                   AND thread.state = 'active'",
+                params![conversation_id, user_id],
+                binding_from_row,
+            )
+            .optional()
+            .map_err(Into::into)
+    }
+
+    /// List every live conversation owned by one thread. Archive callers use
+    /// this only after the thread is no longer admissible for new work, then
+    /// close each returned session before removing its execution directory.
+    pub(crate) fn conversation_ids_for_thread(
+        &self,
+        user_id: &str,
+        thread_id: &str,
+    ) -> Result<Vec<String>, LedgerError> {
+        let guard = self
+            .connection
+            .lock()
+            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let mut statement = guard.prepare(
+            "SELECT conversation.id \
+             FROM conversations AS conversation \
+             JOIN threads AS thread ON thread.id = conversation.thread_id \
+             WHERE conversation.thread_id = ?1 AND conversation.user_id = ?2 \
+               AND conversation.deleted_at IS NULL \
+               AND thread.user_id = ?2 AND thread.deleted_at IS NULL \
+             ORDER BY conversation.id ASC",
+        )?;
+        let conversation_ids = statement
+            .query_map(params![thread_id, user_id], |row| row.get(0))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(Into::into);
+        conversation_ids
+    }
+
+    /// Archive one standalone Task without deleting its shared Task scope or
+    /// transcript history. Archive and deletion deliberately have separate
+    /// markers so lifecycle retention cannot physically purge an archive.
+    pub(crate) fn archive_task_conversation(
+        &self,
+        user_id: &str,
+        conversation_id: &str,
+        now: i64,
+    ) -> Result<(), LedgerError> {
+        let mut guard = self
+            .connection
+            .lock()
+            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let transaction = guard.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let thread_id: Option<String> = transaction
+            .query_row(
+                "SELECT thread.id \
+                 FROM conversations AS conversation \
+                 JOIN threads AS thread ON thread.id = conversation.thread_id \
+                 WHERE conversation.id = ?1 AND conversation.user_id = ?2 \
+                   AND conversation.deleted_at IS NULL AND conversation.archived_at IS NULL \
+                   AND thread.user_id = ?2 AND thread.kind = 'task' \
+                   AND thread.state = 'active' AND thread.deleted_at IS NULL",
+                params![conversation_id, user_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(thread_id) = thread_id else {
+            return Err(LedgerError::UnknownConversation);
+        };
+        let changed = transaction.execute(
+            "UPDATE conversations SET archived_at = ?1, state = 'closed', updated_at = ?1, \
+                 entity_version = entity_version + 1 \
+             WHERE id = ?2 AND user_id = ?3 AND deleted_at IS NULL AND archived_at IS NULL",
+            params![now, conversation_id, user_id],
+        )?;
+        if changed != 1 {
+            return Err(LedgerError::UnknownConversation);
+        }
+        transaction.execute(
+            "UPDATE threads SET last_active_conversation_id = NULL \
+             WHERE id = ?1 AND user_id = ?2 AND last_active_conversation_id = ?3",
+            params![thread_id, user_id, conversation_id],
+        )?;
+        transaction.commit()?;
+        Ok(())
+    }
+
     fn conversation_binding_for_host(
         &self,
         conversation_id: &str,
@@ -1544,7 +1728,8 @@ impl Store {
             .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
         guard
             .query_row(
-                "SELECT user_id FROM conversations WHERE id = ?1 AND deleted_at IS NULL",
+                "SELECT user_id FROM conversations \
+                 WHERE id = ?1 AND deleted_at IS NULL AND archived_at IS NULL",
                 params![conversation_id],
                 |row| {
                     Ok(HostConversation {
@@ -2756,8 +2941,12 @@ fn append_item_in_transaction(
     validate_append_item(item)?;
     let conversation: Option<(String, String, i64)> = transaction
         .query_row(
-            "SELECT user_id, thread_id, last_sequence FROM conversations \
-             WHERE id = ?1 AND deleted_at IS NULL",
+            "SELECT conversation.user_id, conversation.thread_id, conversation.last_sequence \
+             FROM conversations AS conversation \
+             JOIN threads AS thread ON thread.id = conversation.thread_id \
+             WHERE conversation.id = ?1 AND conversation.deleted_at IS NULL \
+               AND conversation.archived_at IS NULL AND thread.deleted_at IS NULL \
+               AND thread.state = 'active'",
             params![item.conversation_id],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
@@ -2839,18 +3028,6 @@ fn append_item_in_transaction(
         item_id: item.id.to_string(),
         sequence,
     })
-}
-
-fn conversation_state_for_phase(phase: SessionPhase) -> ConversationState {
-    match phase {
-        SessionPhase::Creating => ConversationState::Creating,
-        SessionPhase::Ready => ConversationState::Ready,
-        SessionPhase::Working => ConversationState::Working,
-        SessionPhase::Waiting => ConversationState::Waiting,
-        SessionPhase::Idle => ConversationState::Idle,
-        SessionPhase::Failed => ConversationState::Failed,
-        SessionPhase::Closed => ConversationState::Closed,
-    }
 }
 
 fn safe_target_from_protocol(target: &HarnessSafeTarget) -> Result<SafeTarget, LedgerError> {
@@ -3121,7 +3298,7 @@ fn conversation_binding_from_connection(
                     state, last_sequence, \
                     created_at, updated_at \
              FROM conversations \
-             WHERE id = ?1 AND user_id = ?2 AND deleted_at IS NULL",
+             WHERE id = ?1 AND user_id = ?2 AND deleted_at IS NULL AND archived_at IS NULL",
             params![conversation_id, user_id],
             binding_from_row,
         )
@@ -3142,7 +3319,8 @@ fn thread_last_active_binding_from_connection(
                     c.created_at, c.updated_at \
              FROM threads AS t \
              JOIN conversations AS c ON c.id = t.last_active_conversation_id \
-             WHERE t.id = ?1 AND t.user_id = ?2 AND c.deleted_at IS NULL",
+             WHERE t.id = ?1 AND t.user_id = ?2 AND c.deleted_at IS NULL \
+               AND c.archived_at IS NULL",
             params![thread_id, user_id],
             binding_from_row,
         )

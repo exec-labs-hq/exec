@@ -19,6 +19,7 @@ import { spawn as nodeSpawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { processDiagnostics, type ChildLifecycleRecorder } from '../diagnostics/recorder.js';
 import {
   encodeControl,
   encodePlayChunk,
@@ -54,6 +55,8 @@ export interface EngineChildLike {
   on(event: 'error', listener: (err: Error) => void): void;
   /** Force-terminate the engine. */
   kill(signal?: NodeJS.Signals): boolean;
+  /** Present on real ChildProcess instances. Fixtures may omit it. */
+  pid?: number;
 }
 
 /** Factory for the engine process — injected in tests, node spawn in prod. */
@@ -84,6 +87,8 @@ export interface EngineClientOptions {
   maxPendingWriteBytes?: number;
   /** Maximum silence from a running engine before restart. Default 10000 ms. */
   engineIdleTimeoutMs?: number;
+  /** Typed process-lifecycle sink, normally the configured process recorder. */
+  diagnostics?: ChildLifecycleRecorder;
 }
 
 /** What a successful handshake tells us about the engine. */
@@ -217,6 +222,9 @@ export class EngineClient {
   private readonly pendingPlays = new Map<number, PendingPlay>();
   /** Accumulated config; re-sent after every (re)spawn so crashes are seamless. */
   private effectiveConfig: EngineConfigPatch = {};
+  private readonly diagnostics: ChildLifecycleRecorder | undefined;
+  private childGeneration = 0;
+  private restartCount = 0;
 
   private readonly frameCbs: Array<(pcm: Buffer) => void> = [];
   private readonly eventCbs: Array<(ev: EngineEvent) => void> = [];
@@ -245,6 +253,7 @@ export class EngineClient {
     this.playedTimeoutMs = opts.playedTimeoutMs ?? 30_000;
     this.maxPendingWriteBytes = opts.maxPendingWriteBytes ?? 4 * 1024 * 1024;
     this.engineIdleTimeoutMs = opts.engineIdleTimeoutMs ?? 10_000;
+    this.diagnostics = opts.diagnostics ?? processDiagnostics();
   }
 
   /** Mic frames: one 640-byte Buffer of echo-cancelled PCM every 20 ms. */
@@ -413,11 +422,22 @@ export class EngineClient {
         return;
       }
       this.child = child;
+      const generation = ++this.childGeneration;
+      if (generation > 1) {
+        this.restartCount += 1;
+        this.diagnostics?.childRestarted('execd', generation, this.restartCount, 'respawn');
+      }
+      if (typeof child.pid === 'number' && child.pid > 0) {
+        this.diagnostics?.childStarted('execd', child.pid, generation);
+      }
       this.decoder = new WireFrameDecoder(); // fresh stream, fresh framing
       child.on('error', (err) => {
         this.handleChildDeath(child, `engine process error: ${err.message}`);
       });
       child.on('exit', (code, signal) => {
+        this.diagnostics?.childExited({
+          childName: 'execd', exitCode: code, signal, stderrTail: [],
+        });
         this.handleChildDeath(child, `engine exited (code ${code}, signal ${signal})`);
       });
       child.stdout?.on('data', (chunk) => this.handleData(child, chunk));

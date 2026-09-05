@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::{Arc, OnceLock, RwLock};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
+use tokio::sync::watch;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct NativeSession {
@@ -33,6 +34,9 @@ const CLERK_FAPI_REQUEST_MAX_BYTES: usize = 1024 * 1024;
 const CLERK_FAPI_MAX_HEADERS: usize = 64;
 const CLERK_FAPI_MAX_HEADER_BYTES: usize = 64 * 1024;
 const CLERK_FAPI_RESPONSE_MAX_BYTES: usize = 2 * 1024 * 1024;
+/// Leaves 20 seconds for the existing cloud request and five seconds for IPC
+/// delivery before the renderer's 45-second finite-command watchdog fires.
+const CLERK_SESSION_REFRESH_WAIT: Duration = Duration::from_secs(20);
 
 /// The active organization reported by the webview's refreshed Clerk session.
 ///
@@ -108,6 +112,7 @@ struct ClerkSession {
 /// provider credentials are never persisted.
 pub struct AuthService {
     session: RwLock<Option<ClerkSession>>,
+    session_changed: watch::Sender<()>,
     pending_oauth_callback: RwLock<Option<String>>,
     client_token: RwLock<Option<String>>,
     clerk_fapi_host: RwLock<Option<String>>,
@@ -115,8 +120,10 @@ pub struct AuthService {
 
 impl AuthService {
     pub fn new() -> Arc<Self> {
+        let (session_changed, _) = watch::channel(());
         Arc::new(Self {
             session: RwLock::new(None),
+            session_changed,
             pending_oauth_callback: RwLock::new(None),
             client_token: RwLock::new(None),
             clerk_fapi_host: RwLock::new(None),
@@ -196,6 +203,8 @@ impl AuthService {
             active_organization_id: organization.id,
             active_organization_role: organization.role,
         });
+        drop(current);
+        self.session_changed.send_replace(());
         Ok((generation, became_signed_in))
     }
 
@@ -216,6 +225,10 @@ impl AuthService {
             .map_err(|_| "auth_unavailable".to_string())?;
         let was_signed_in = current.is_some();
         *current = None;
+        drop(current);
+        if was_signed_in {
+            self.session_changed.send_replace(());
+        }
         Ok(was_signed_in)
     }
 
@@ -276,16 +289,37 @@ impl AuthService {
 async fn ensure_or_request_refresh_with<F>(
     service: &AuthService,
     min_seconds: i64,
+    refresh_wait: Duration,
     request_refresh: F,
 ) -> Result<Option<NativeSession>, String>
 where
     F: FnOnce(&str) -> Result<(), String>,
 {
+    // Subscribe before the first check so a refresh racing with admission is
+    // either observed by `ensure` or retained as an unread watch change.
+    let mut session_changes = service.session_changed.subscribe();
     match service.ensure(min_seconds).await {
         Ok(session) => Ok(Some(session)),
         Err(error) if error == "session_expiring" => {
             request_refresh(crate::ipc::EV_AUTH_REFRESH_REQUIRED)?;
-            Ok(None)
+            match tokio::time::timeout(refresh_wait, async {
+                loop {
+                    session_changes
+                        .changed()
+                        .await
+                        .map_err(|_| "auth_unavailable".to_string())?;
+                    match service.ensure(min_seconds).await {
+                        Ok(session) => return Ok(Some(session)),
+                        Err(error) if error == "session_expiring" => continue,
+                        Err(error) => return Err(error),
+                    }
+                }
+            })
+            .await
+            {
+                Ok(result) => result,
+                Err(_) => Ok(None),
+            }
         }
         Err(error) => Err(error),
     }
@@ -298,7 +332,7 @@ pub async fn ensure_or_request_refresh(
     service: &AuthService,
     min_seconds: i64,
 ) -> Result<Option<NativeSession>, String> {
-    ensure_or_request_refresh_with(service, min_seconds, |event| {
+    ensure_or_request_refresh_with(service, min_seconds, CLERK_SESSION_REFRESH_WAIT, |event| {
         app.emit(event, serde_json::json!({}))
             .map_err(|error| format!("auth_refresh_request_failed: {error}"))
     })
@@ -647,6 +681,7 @@ pub fn sync_clerk_session(
     if service.should_upsert_user(&user)? {
         store.upsert_user(&user)?;
     }
+    let user_id = user.id.clone();
     let (generation, became_signed_in) = service.synchronize(
         token.clone(),
         expires_at,
@@ -658,6 +693,12 @@ pub fn sync_clerk_session(
         bridge.update_auth(token, expires_at, generation);
     }
     if became_signed_in {
+        // Nothing from an earlier process epoch is live, so this is the moment
+        // to answer whatever it left open: an admission nobody replied to, a
+        // run with no owner, an exported copy of source with no reviewer. Doing
+        // it here rather than from a surface is what makes recovery independent
+        // of which page the person opens.
+        crate::review::reconcile_for_user(&app, &user_id);
         // Each window runs its own Clerk instance over one shared native client.
         // Broadcasting the transition lets every window reload and reflect this
         // session, so the Console renders Home instead of the signed-out
@@ -680,8 +721,18 @@ pub fn clear_clerk_session(
     service: tauri::State<'_, Arc<AuthService>>,
     bridge_slot: tauri::State<'_, Arc<crate::BridgeSlot>>,
 ) -> Result<(), String> {
+    // Read before clearing: once the service forgets the account, nothing can
+    // say whose reviewers these were.
+    let outgoing = service.current_user_id();
     let was_signed_in = service.clear()?;
     if was_signed_in {
+        // A review outlives the surface that started it, which is the point -
+        // but it must not outlive the account that asked for it. Stopping is a
+        // request to the coordinator, which still owns closing the sessions and
+        // settling every run exactly once.
+        if let Some(user_id) = outgoing {
+            crate::review::stop_reviews_for_user(&app, &user_id);
+        }
         if let Some(bridge) = bridge_slot.get("clear_clerk_session") {
             bridge.clear_auth();
         }
@@ -701,6 +752,8 @@ pub fn clear_clerk_session(
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::{
         append_fapi_response_chunk, clerk_fapi_client, ensure_or_request_refresh_with,
         is_clerk_frontend_api_url, load_client_token_with, save_client_token_with,
@@ -964,7 +1017,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn expiring_session_requests_clerk_refresh_with_the_auth_event() {
+    async fn expiring_session_waits_through_stale_sync_until_fresh_session_arrives() {
         let service = AuthService::new();
         let expires_at = chrono::Utc::now().timestamp() + 5;
         service
@@ -976,18 +1029,64 @@ mod tests {
             )
             .expect("unexpired session");
         let mut emitted_event = None;
+        let refresh_service = service.clone();
 
-        let session = ensure_or_request_refresh_with(&service, 10, |event| {
-            emitted_event = Some(event.to_string());
-            Ok(())
-        })
-        .await
-        .expect("refresh request");
+        let session =
+            ensure_or_request_refresh_with(&service, 10, Duration::from_secs(1), |event| {
+                emitted_event = Some(event.to_string());
+                tokio::spawn(async move {
+                    tokio::task::yield_now().await;
+                    refresh_service
+                        .synchronize(
+                            "still-stale".into(),
+                            chrono::Utc::now().timestamp() + 5,
+                            user(),
+                            ActiveOrganization::default(),
+                        )
+                        .expect("stale synchronization is still an unexpired session");
+                    tokio::task::yield_now().await;
+                    refresh_service
+                        .synchronize(
+                            "fresh".into(),
+                            chrono::Utc::now().timestamp() + 600,
+                            user(),
+                            ActiveOrganization::default(),
+                        )
+                        .expect("fresh synchronization");
+                });
+                Ok(())
+            })
+            .await
+            .expect("refresh request");
 
-        assert!(session.is_none());
+        let session = session.expect("the admitted caller must receive the fresh session");
+        assert_eq!(session.token, "fresh");
         assert_eq!(
             emitted_event.as_deref(),
             Some(crate::ipc::EV_AUTH_REFRESH_REQUIRED)
         );
+    }
+
+    #[tokio::test]
+    async fn expiring_session_refresh_wait_remains_bounded() {
+        let service = AuthService::new();
+        service
+            .synchronize(
+                "token".into(),
+                chrono::Utc::now().timestamp() + 5,
+                user(),
+                ActiveOrganization::default(),
+            )
+            .expect("unexpired session");
+
+        let session = tokio::time::timeout(
+            Duration::from_millis(100),
+            ensure_or_request_refresh_with(&service, 10, Duration::from_millis(5), |_| Ok(())),
+        )
+        .await
+        .expect("refresh admission must honor its own deadline")
+        .expect("refresh event");
+
+        assert!(session.is_none());
     }
 }

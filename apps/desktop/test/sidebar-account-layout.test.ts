@@ -24,7 +24,61 @@ test("the unified rail has no workspace mode switcher", () => {
   assert.match(sidebarSource, /const openRepositoryTarget = \(target: string\): void =>/);
 });
 
-test("the unified home composer restores its repository picker without a framed surface", () => {
+test("the unified rail defaults to tasks expanded and repositories collapsed", () => {
+  assert.match(
+    sidebarSource,
+    /const DEFAULT_PANELS = \{ repositoriesCollapsed: true, tasksCollapsed: false \};/,
+    "a new rail should prioritize the Tasks list",
+  );
+  assert.match(sidebarSource, /useState\(DEFAULT_PANELS\)/);
+  assert.match(sidebarSource, /setPanels\(DEFAULT_PANELS\)/);
+  assert.match(sidebarSource, /selectedRepositoryId: string \| null;/);
+  assert.match(sidebarSource, /if \(!selectedRepositoryId\) return;/);
+  assert.match(sidebarSource, /\}, \[selectedRepositoryId\]\);/);
+});
+
+test("repository worktrees start collapsed when the Repositories drawer opens", () => {
+  assert.match(
+    sidebarSource,
+    /const \[collapsed, setCollapsed\] = useState\(true\);/,
+    "worktree visibility must always be an explicit user choice",
+  );
+});
+
+test("the unified home composer restores its repository picker with the shared prompt border", () => {
+  const composerSource = readFileSync(
+    new URL("../ui/console/HarnessComposer.tsx", import.meta.url),
+    "utf8",
+  );
+  const consoleSource = readFileSync(
+    new URL("../ui/console/main.tsx", import.meta.url),
+    "utf8",
+  );
+  const tokenSource = readFileSync(
+    new URL("../ui/styles/index.css", import.meta.url),
+    "utf8",
+  );
+
+  assert.match(composerSource, /aria-label="Choose repository"/);
+  assert.match(composerSource, /'Repositories'/);
+  assert.match(composerSource, /Don't use a repository/);
+  assert.doesNotMatch(composerSource, /\?\? 'Task'/);
+  // The Home composer alone carries the primary ambient glow.
+  // Drag-over also highlights the same border, so the check allows the drag variant.
+  assert.match(
+    composerSource,
+    /layout === 'home'\s*\? 'rounded-card border bg-card px-4 shadow-home-composer focus-within:shadow-home-composer-focus ' \+ \((?:focusCallout(?:\s*\|\|\s*dragOver)?) \? 'border-primary' : 'border-border-strong focus-within:border-border-strong'\)/,
+  );
+  assert.match(composerSource, /(?:focusCallout(?:\s*\|\|\s*dragOver)?) \? 'border-primary' : 'border-border-strong focus-within:border-border-strong'/);
+  assert.match(tokenSource, /--shadow-home-composer: var\(--home-composer-shadow\)/);
+  assert.match(tokenSource, /--shadow-home-composer-focus: var\(--home-composer-focus-shadow\)/);
+  assert.doesNotMatch(composerSource, /rounded-t-dock[^']*shadow-home-composer/);
+  assert.match(consoleSource, /const \[homeRepositoryId, setHomeRepositoryId\] = useState<string \| null>\(null\)/);
+  assert.match(consoleSource, /const selectedRepositoryId = repositoryOptions\.some\(\(repository\) => repository\.id === homeRepositoryId\)/);
+  assert.match(consoleSource, /onChange: \(repositoryId\) => \{\s*if \(repositoryId !== selectedRepositoryId\) setHomeWorkMode\('plan'\);\s*setHomeRepositoryId\(repositoryId\);/);
+});
+
+test("a repository plus returns to Home without creating a worktree and focuses its prompt", () => {
   const composerSource = readFileSync(
     new URL("../ui/console/HarnessComposer.tsx", import.meta.url),
     "utf8",
@@ -34,15 +88,14 @@ test("the unified home composer restores its repository picker without a framed 
     "utf8",
   );
 
-  assert.match(composerSource, /aria-label="Choose repository"/);
-  assert.match(composerSource, /'Repositories'/);
-  assert.match(composerSource, /Don't use a repository/);
-  assert.doesNotMatch(composerSource, /\?\? 'Task'/);
-  assert.match(composerSource, /layout === 'home'\s*\? 'rounded-card bg-card px-4'/);
-  assert.doesNotMatch(composerSource, /layout === 'home'\s*\?[^:]*border/);
-  assert.doesNotMatch(composerSource, /layout === 'home'\s*\?[^:]*shadow/);
-  assert.match(consoleSource, /const selectedRepositoryId = activeThread\?\.repositoryId \?\? null/);
-  assert.match(consoleSource, /onRepositoryChange=\{selectRepository\}/);
+  assert.match(sidebarSource, /onStartRepositoryWork: \(repositoryId: string\) => void;/);
+  assert.match(sidebarSource, /onStartRepositoryWork\(p\.id\);/);
+  assert.match(consoleSource, /const startRepositoryWork = useCallback\(\(repositoryId: string\): void => \{[\s\S]*setHomeRepositoryId\(repositoryId\);[\s\S]*setHomeComposerFocusRequest\(\(request\) => request \+ 1\);[\s\S]*navigate\('home'\);/);
+  assert.match(consoleSource, /onStartRepositoryWork=\{startRepositoryWork\}/);
+  assert.match(consoleSource, /focusRequest: homeComposerFocusRequest,/);
+  assert.match(composerSource, /setFocusCallout\(true\);[\s\S]*inputRef\.current\?\.focus\(\);/);
+  assert.match(composerSource, /onCollapse: \(\) => setFocusCallout\(false\)/);
+  assert.match(composerSource, /inputRef\.current\?\.focus\(\);/);
 });
 
 test("the rail starts with primary navigation and section headers stay transparent on hover", () => {

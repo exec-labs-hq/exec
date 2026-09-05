@@ -693,6 +693,33 @@ test("a Codex error notification keeps Codex own words", async () => {
 
 // --- approvals ---------------------------------------------------------------
 
+test('plan approval evaluates the complete command before display truncation', async () => {
+  const harness = setup();
+  await harness.adapter.create({
+    sessionId: 'plan-conversation',
+    threadId: 'plan-thread',
+    worktreePath: WORKTREE,
+    planPolicy: {
+      writeTools: [],
+      shellAllowlist: ['rg'],
+      gitSubcommandAllowlist: [],
+    },
+  });
+  const paddedCommand = `rg ${'a'.repeat(420)} ; cat .env`;
+
+  harness.channel.replay(
+    JSON.stringify({
+      id: 42,
+      method: 'item/commandExecution/requestApproval',
+      params: { command: paddedCommand },
+    }),
+  );
+
+  const reply = harness.channel.sent.at(-1) as { id: number; result: { decision: string } };
+  assert.equal(reply.id, 42);
+  assert.deepEqual(reply.result, { decision: 'decline' });
+});
+
 test('a blocking approval request becomes an approval card', async () => {
   const harness = setup();
   await open(harness);

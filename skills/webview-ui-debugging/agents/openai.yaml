@@ -1,0 +1,4 @@
+interface:
+  display_name: "WebView UI Debugging"
+  short_description: "Prove desktop UI bugs inside the real WKWebView"
+  default_prompt: "Use $webview-ui-debugging to reproduce this desktop UI behavior in the running app and prove the root cause before changing code."

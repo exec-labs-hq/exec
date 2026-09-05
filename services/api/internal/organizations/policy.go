@@ -40,6 +40,12 @@ const (
 	CapabilityDomainsManage       Capability = "domains.manage"
 	CapabilityUsageReadSelf       Capability = "usage.read_self"
 	CapabilityUsageReadAll        Capability = "usage.read_all"
+	// Cadence plans. These are coarse org-role gates: any active member may read
+	// and create/edit plans. Per-plan ownership (only the owner may edit,
+	// confirm, or ingest a specific plan) is enforced server-side in the plans
+	// service against the authenticated user, never by role alone.
+	CapabilityPlansRead  Capability = "plans.read"
+	CapabilityPlansWrite Capability = "plans.write"
 )
 
 // memberCapabilities is the floor every member of an organization receives.
@@ -47,6 +53,8 @@ var memberCapabilities = []Capability{
 	CapabilityOrganizationRead,
 	CapabilityMembersRead,
 	CapabilityUsageReadSelf,
+	CapabilityPlansRead,
+	CapabilityPlansWrite,
 }
 
 // adminOnlyCapabilities are added on top of the member floor.

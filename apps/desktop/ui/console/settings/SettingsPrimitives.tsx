@@ -13,6 +13,7 @@
  */
 import { Icon } from '@astryxdesign/core/Icon';
 import type { IconType } from '@astryxdesign/core/Icon';
+import { LoadingIndicator } from '../../shared/LoadingIndicator.js';
 
 /** Visual weight of an action, not its semantics. */
 export type SettingsButtonVariant = 'secondary' | 'primary' | 'quiet' | 'danger';
@@ -68,7 +69,13 @@ export function SettingsButton({
       className={`${BUTTON_BASE} ${BUTTON_VARIANT[variant]}`}
     >
       {icon && <Icon icon={icon} size="xsm" color="inherit" />}
-      {busy ? busyLabel ?? label : label}
+      {busy ? (
+        <LoadingIndicator
+          label={busyLabel ?? label}
+          shade="inherit"
+          labelClassName="truncate"
+        />
+      ) : label}
     </button>
   );
 }

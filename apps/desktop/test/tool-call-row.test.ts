@@ -87,6 +87,6 @@ test('tool and payload rows stay within the transcript width', () => {
   assert.match(markup, /overflow-x-hidden/);
   assert.match(
     threadViewSource,
-    /className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto pb-6"/,
+    /className="thread-scroller min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto"/,
   );
 });

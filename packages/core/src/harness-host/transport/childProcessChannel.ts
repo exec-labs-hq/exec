@@ -20,6 +20,7 @@ import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import { StringDecoder } from 'node:string_decoder';
 import type { Readable } from 'node:stream';
 
+import { processDiagnostics, redactDiagnosticText, StderrTail } from '../../diagnostics/recorder.js';
 import type { JsonRpcChannel } from './jsonRpc.js';
 
 /** Injected in tests so no test spawns a real process. */
@@ -94,10 +95,13 @@ export class ChildProcessChannel implements JsonRpcChannel {
   private exited = false;
   private readonly logTag: string;
   private readonly logSink: (message: string) => void;
+  private readonly stderrTail: StderrTail;
+  private readonly diagnostics = processDiagnostics();
 
   constructor(options: ChildProcessChannelOptions) {
     this.logTag = options.logTag;
     this.logSink = options.log ?? ((message) => process.stderr.write(`${message}\n`));
+    this.stderrTail = new StderrTail(options.cwd);
 
     const spawnFn = options.spawnFn ?? spawn;
     this.child = spawnFn(options.command, options.args ?? [], {
@@ -108,6 +112,9 @@ export class ChildProcessChannel implements JsonRpcChannel {
       // and everything it starts.
       detached: false,
     });
+    if (typeof this.child.pid === 'number' && this.child.pid > 0) {
+      this.diagnostics?.childStarted(this.logTag, this.child.pid);
+    }
 
     if (this.child.stdout) {
       // Pi RPC's protocol is strict JSONL: only LF terminates a record. Node's
@@ -123,7 +130,10 @@ export class ChildProcessChannel implements JsonRpcChannel {
     if (this.child.stderr) {
       // stderr is diagnostics, not protocol, but keeping the same splitter
       // avoids a second subtly different stream implementation.
-      readLfDelimited(this.child.stderr, (line) => this.log(`stderr: ${line}`));
+      readLfDelimited(this.child.stderr, (line) => {
+        this.stderrTail.push(line);
+        this.log(`stderr: ${redactDiagnosticText(line, options.cwd)}`);
+      });
     }
 
     this.child.on('error', (error) => {
@@ -131,6 +141,12 @@ export class ChildProcessChannel implements JsonRpcChannel {
       this.finish(`could not start ${options.command}: ${error.message}`);
     });
     this.child.on('exit', (code, signal) => {
+      this.diagnostics?.childExited({
+        childName: this.logTag,
+        exitCode: code,
+        signal,
+        stderrTail: this.stderrTail.snapshot(),
+      });
       this.finish(
         signal
           ? `the agent process stopped (${signal})`

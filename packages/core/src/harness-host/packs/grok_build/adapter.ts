@@ -9,6 +9,7 @@
 import * as acp from '@agentclientprotocol/sdk';
 
 import { AdapterError } from '../../adapter.js';
+import { newEventEpoch } from '../../eventEpoch.js';
 import type {
   AdapterEventSink,
   AdapterSession,
@@ -57,6 +58,8 @@ interface GrokBuildSession extends AdapterSession {
   activeTurnId: string | null;
   activeExecTurnId: string | null;
   eventCounter: number;
+  /** Unique per opened session, so counter-numbered ids never repeat across runs. */
+  readonly eventEpoch: string;
   prompting: boolean;
   closed: boolean;
   readonly transcriptProtocol: 'v1' | 'v2';
@@ -166,6 +169,7 @@ export class GrokBuildAdapter implements HarnessAdapter {
       activeTurnId: null,
       activeExecTurnId: null,
       eventCounter: 0,
+      eventEpoch: newEventEpoch(),
       prompting: false,
       closed: false,
       transcriptProtocol: request.transcriptProtocol ?? 'v1',
@@ -535,7 +539,7 @@ export class GrokBuildAdapter implements HarnessAdapter {
 
   private nextEventId(session: GrokBuildSession, prefix: string): string {
     session.eventCounter += 1;
-    return `${prefix}:${session.eventCounter}`;
+    return `${prefix}:${session.eventEpoch}:${session.eventCounter}`;
   }
 
   private toAdapterError(error: unknown, fallback: string): AdapterError {

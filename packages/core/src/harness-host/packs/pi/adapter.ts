@@ -7,6 +7,7 @@
  */
 
 import { AdapterError } from '../../adapter.js';
+import { newEventEpoch } from '../../eventEpoch.js';
 import { randomUUID } from 'node:crypto';
 import type {
   AdapterEventSink,
@@ -40,6 +41,7 @@ import {
   PI_COMMAND,
   PI_EVENT,
   type PiAssistantMessage,
+  type PiAssistantMessageEvent,
   type PiCommandDescriptor,
   type PiModel,
   type PiStateResult,
@@ -51,6 +53,7 @@ import {
   persistPreparedArtifacts,
   prepareJsonBlock,
   prepareTextBlock,
+  storableToolOutputRelation,
   type ArtifactContentClient,
   TranscriptEmitter,
 } from '../../transcriptV2.js';
@@ -83,9 +86,19 @@ interface PiSession extends AdapterSession {
     started: boolean;
     terminalStatus: PiTaskTerminalStatus | null;
   } | null;
+  /**
+   * The assistant message currently being streamed, opened by `message_start`.
+   *
+   * Deltas carry no identity of their own, so this is what makes a live tail and
+   * the durable item that replaces it the same thing. It is closed by
+   * `message_end`, superseded by the next `message_start`, and cleared by any
+   * turn or task terminal, so no item can be left open.
+   */
   activeMessageId: string | null;
   messageCounter: number;
   eventCounter: number;
+  /** Unique per opened session, so counter-numbered ids never repeat across runs. */
+  readonly eventEpoch: string;
   closed: boolean;
   readonly transcriptProtocol: 'v1' | 'v2';
   readonly toolSnapshots: Map<string, { name: string; input: unknown }>;
@@ -162,6 +175,7 @@ export class PiAdapter implements HarnessAdapter {
       activeMessageId: null,
       messageCounter: 0,
       eventCounter: 0,
+      eventEpoch: newEventEpoch(),
       closed: false,
       transcriptProtocol: request.transcriptProtocol ?? 'v1',
       toolSnapshots: new Map(),
@@ -411,6 +425,8 @@ export class PiAdapter implements HarnessAdapter {
 
       case PI_EVENT.agentSettled: {
         session.isStreaming = false;
+        // No live item outlives its task, however the task ended.
+        session.activeMessageId = null;
         const task = session.activeTask;
         const terminalStatus = task?.terminalStatus ?? null;
         if (task) {
@@ -443,6 +459,10 @@ export class PiAdapter implements HarnessAdapter {
         session.activeMessageId = null;
         return;
 
+      case PI_EVENT.messageStart:
+        this.onMessageStart(session, event);
+        return;
+
       case PI_EVENT.turnEnd:
         session.activeMessageId = null;
         if (session.activeTask) {
@@ -472,16 +492,44 @@ export class PiAdapter implements HarnessAdapter {
     }
   }
 
-  private onMessageUpdate(session: PiSession, event: JsonlObject): void {
+  /**
+   * Open the assistant message the following deltas belong to.
+   *
+   * Pi emits `message_start` for user and tool-result messages too, so the role
+   * decides whether anything is opened at all. A message left open by an
+   * interrupted or retried stream is superseded here rather than lingering: the
+   * durable item that follows is authoritative either way.
+   */
+  private onMessageStart(session: PiSession, event: JsonlObject): void {
     const message = asAssistantMessage(event.message);
-    const update = asObject(event.assistantMessageEvent);
-    if (
-      message?.role !== 'assistant' ||
-      update?.type !== 'text_delta' ||
-      typeof update.delta !== 'string'
-    )
+    if (message?.role !== 'assistant') return;
+    // Cleared first so the counter fallback inside `messageId` cannot hand this
+    // message the previous one's id.
+    session.activeMessageId = null;
+    session.activeMessageId = this.messageId(session, message);
+  }
+
+  /**
+   * Forward one streamed assistant text fragment.
+   *
+   * `message_update` carries no message, by design, so identity comes from the
+   * item `message_start` opened. A fragment that arrives with nothing open is
+   * dropped rather than invented: showing text under a fabricated id would leave
+   * a tail that the durable item can never reconcile.
+   *
+   * Content indices are not tracked. Pi streams one content block at a time and
+   * the committed message joins its text parts with nothing, so arrival order
+   * alone reproduces the final text exactly.
+   */
+  private onMessageUpdate(session: PiSession, event: JsonlObject): void {
+    const update = asObject(event.assistantMessageEvent) as PiAssistantMessageEvent | null;
+    if (update?.type !== 'text_delta' || typeof update.delta !== 'string') return;
+    if (update.delta === '') return;
+    const itemId = session.activeMessageId;
+    if (itemId === null) {
+      this.log('dropped a Pi text delta that arrived before its message started');
       return;
-    const itemId = this.messageId(session, message);
+    }
     this.emit(session, this.nextEventId(session, `delta:${itemId}`), {
       kind: 'message_delta',
       itemId,
@@ -492,7 +540,9 @@ export class PiAdapter implements HarnessAdapter {
   private async onMessageEnd(session: PiSession, event: JsonlObject): Promise<void> {
     const message = asAssistantMessage(event.message);
     if (message?.role !== 'assistant') return;
-    const itemId = this.messageId(session, message);
+    // The open item wins over anything derivable from this frame, so the stored
+    // message always lands on the id the live text was shown under.
+    const itemId = session.activeMessageId ?? this.messageId(session, message);
     const text = assistantText(message);
     if (text === null) return;
     if (session.transcriptProtocol === 'v2') {
@@ -521,22 +571,33 @@ export class PiAdapter implements HarnessAdapter {
   }
 
   /**
-   * Pi 0.83 assistant messages do not carry an `id` in RPC events.
-   * Their creation timestamp is stable across update and end frames, so it is
-   * the preferred native identity. The turn-local fallback covers older or
-   * extension-produced messages that omit both fields without dropping text.
+   * Mint the item identity for one assistant message.
+   *
+   * Pi assistant messages carry no `id` in RPC events, only a creation
+   * timestamp. A timestamp is not a uniqueness contract: two messages produced
+   * inside the same millisecond would share one, and two items sharing a key
+   * means one silently overwrites the other in the transcript.
+   *
+   * So identity is minted here, from a per-session counter that no vendor can
+   * collide, and the vendor timestamp is kept only as the disambiguating
+   * metadata it actually is. The counter keeps the key stable across replays of
+   * the same session, which is what makes a recorded transcript reproducible,
+   * and the timestamp keeps it distinct across two bindings of one conversation,
+   * where the counter restarts from zero.
+   *
+   * Callers anchor the result at `message_start` and reuse it for every delta
+   * and for the completion, so identity never depends on a field repeating.
    */
   private messageId(session: PiSession, message: PiAssistantMessage): string {
     if (typeof message.id === 'string' && message.id !== '') return message.id;
-    if (typeof message.timestamp === 'number' && Number.isFinite(message.timestamp)) {
-      return `assistant-${message.timestamp}`;
-    }
-    if (session.activeMessageId) return session.activeMessageId;
     session.messageCounter += 1;
-    session.activeMessageId = session.transcriptProtocol === 'v2'
+    const ordinal = session.messageCounter;
+    if (typeof message.timestamp === 'number' && Number.isFinite(message.timestamp)) {
+      return `assistant-${message.timestamp}-${ordinal}`;
+    }
+    return session.transcriptProtocol === 'v2'
       ? `live-${randomUUID()}`
-      : `${session.activeTask?.nativeTurnId ?? 'turn'}:message:${session.messageCounter}`;
-    return session.activeMessageId;
+      : `${session.activeTask?.nativeTurnId ?? `turn:${session.eventEpoch}`}:message:${ordinal}`;
   }
 
   private async onToolEvent(session: PiSession, event: JsonlObject, completed: boolean): Promise<void> {
@@ -558,7 +619,7 @@ export class PiAdapter implements HarnessAdapter {
           revision,
           1,
           'Output',
-          'tool_output',
+          storableToolOutputRelation(snapshot?.name ?? name),
         ));
       }
       const canonicalKey = `tool/${itemId}`;
@@ -718,7 +779,7 @@ export class PiAdapter implements HarnessAdapter {
 
   private nextEventId(session: PiSession, prefix: string): string {
     session.eventCounter += 1;
-    return `${prefix}:${session.eventCounter}`;
+    return `${prefix}:${session.eventEpoch}:${session.eventCounter}`;
   }
 
   private toAdapterError(error: unknown, fallback: string): AdapterError {

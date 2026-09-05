@@ -82,3 +82,34 @@ test('a failed durable handler stops the native process before later output is o
   assert.deepEqual(signals, ['SIGTERM']);
   assert.deepEqual(exits, ['Exec could not save the agent response']);
 });
+
+test('child stderr is redacted before it reaches the transient diagnostic sink', async () => {
+  const child = new EventEmitter() as EventEmitter & {
+    stdin: PassThrough;
+    stdout: PassThrough;
+    stderr: PassThrough;
+    kill: () => boolean;
+    pid: number;
+  };
+  child.stdin = new PassThrough();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  child.kill = () => true;
+  child.pid = 44;
+  const logs: string[] = [];
+  new ChildProcessChannel({
+    command: 'fixture-agent',
+    cwd: '/Users/alice/private-worktree',
+    logTag: 'fixture',
+    log: (message) => logs.push(message),
+    spawnFn: () => child as never,
+  });
+
+  child.stderr.write('Authorization: Bearer sk-secret-value /Users/alice/private-worktree/a.ts\n');
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(logs.length, 1);
+  assert.equal(logs[0]!.includes('sk-secret-value'), false);
+  assert.equal(logs[0]!.includes('/Users/alice/private-worktree'), false);
+  child.emit('exit', 1, null);
+});

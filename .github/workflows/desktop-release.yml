@@ -1,0 +1,123 @@
+name: desktop-release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing Git tag to package into a draft release
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  signed-macos-package:
+    runs-on: macos-latest
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag }}
+      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify release tag and signing configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF_TYPE" = tag
+          test "$GITHUB_REF_NAME" = "$RELEASE_TAG"
+          test -n "$APPLE_CERTIFICATE"
+          test -n "$APPLE_CERTIFICATE_PASSWORD"
+          test -n "$APPLE_SIGNING_IDENTITY"
+          test -n "$APPLE_ID"
+          test -n "$APPLE_PASSWORD"
+          test -n "$APPLE_TEAM_ID"
+          test "$(git rev-list -n 1 "$RELEASE_TAG")" = "$GITHUB_SHA"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Create or verify the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --draft --title "$RELEASE_TAG"
+          fi
+          test "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" = true
+
+      - name: Build, sign, and notarize the macOS bundles
+        working-directory: apps/desktop
+        run: |
+          npm ci
+          npm run tauri -- build --bundles app,dmg --ci
+
+      - name: Locate and validate signed bundle artifacts
+        id: artifacts
+        working-directory: apps/desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP="$(find src-tauri/target/release/bundle/macos -maxdepth 1 -type d -name '*.app' -print -quit)"
+          DMG="$(find src-tauri/target/release/bundle/dmg -maxdepth 1 -type f -name '*.dmg' -print -quit)"
+          test -n "$APP"
+          test -n "$DMG"
+          EXECUTABLE="$(find "$APP/Contents/MacOS" -maxdepth 1 -type f -perm -111 -print -quit)"
+          DSYM="$(find src-tauri/target/release -type d -name '*.dSYM' -print -quit)"
+          test -n "$EXECUTABLE"
+          test -n "$DSYM"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign --display --verbose=4 "$APP"
+          xcrun stapler validate "$APP"
+          dwarfdump --uuid "$EXECUTABLE" | sort > /tmp/exec-app-uuids
+          dwarfdump --uuid "$DSYM" | sort > /tmp/exec-dsym-uuids
+          test -n "$(comm -12 /tmp/exec-app-uuids /tmp/exec-dsym-uuids)"
+          echo "app=$APP" >> "$GITHUB_OUTPUT"
+          echo "dmg=$DMG" >> "$GITHUB_OUTPUT"
+          echo "dsym=$DSYM" >> "$GITHUB_OUTPUT"
+
+      - name: Prove fatal evidence from the signed app
+        run: node scripts/verify-desktop-fatal-evidence.mjs --app "apps/desktop/${{ steps.artifacts.outputs.app }}" --all
+
+      - name: Archive matching dSYM
+        id: archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-artifacts
+          ARCHIVE="release-artifacts/Exec-${RELEASE_TAG}-${GITHUB_SHA}.dSYM.zip"
+          ditto -c -k --sequesterRsrc --keepParent "apps/desktop/${{ steps.artifacts.outputs.dsym }}" "$ARCHIVE"
+          echo "path=$ARCHIVE" >> "$GITHUB_OUTPUT"
+
+      # The GitHub artifact is a 90-day recovery copy. The draft-release asset
+      # is the retained source of truth and must remain for every supported
+      # version, so symbolication outlives the local crash-record window.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exec-macos-${{ inputs.release_tag }}
+          retention-days: 90
+          path: |
+            apps/desktop/${{ steps.artifacts.outputs.app }}
+            apps/desktop/${{ steps.artifacts.outputs.dmg }}
+            ${{ steps.archive.outputs.path }}
+
+      - name: Attach package and dSYM to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$RELEASE_TAG" \
+            "apps/desktop/${{ steps.artifacts.outputs.dmg }}" \
+            "${{ steps.archive.outputs.path }}" \
+            --clobber

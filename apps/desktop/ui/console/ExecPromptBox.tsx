@@ -183,7 +183,7 @@ export function ExecPromptBox({
                 <div
                   role="listbox"
                   aria-label="Choose repository"
-                  className="absolute bottom-[calc(100%+7px)] left-0 z-50 w-[280px] overflow-hidden rounded-card border border-border-strong bg-card/98 p-1.5 shadow-floating backdrop-blur-xl"
+                  className="absolute bottom-[calc(100%+7px)] left-0 z-50 w-[280px] overflow-hidden rounded-card border border-border-strong bg-card/98 p-1.5 backdrop-blur-xl"
                 >
                   <label className="mb-1 flex h-8 items-center gap-1.5 rounded-sm px-2 text-muted-foreground">
                     <Icon icon={SearchGlyph} size="xsm" color="inherit" />
@@ -288,9 +288,9 @@ export function ExecPromptBox({
     <form
       onSubmit={(event) => void submit(event)}
       className={
-        'flex w-full min-w-0 items-end gap-2 overflow-hidden border border-border-strong bg-card/90 backdrop-blur-xl ' +
-        'transition-[border-color,box-shadow] duration-(--duration-medium) focus-within:border-border-strong ' +
-        (compact ? 'rounded-card px-2.5 py-1.5 shadow-inset-hairline' : 'rounded-t-2xl border-b-0 px-3 py-2.5 shadow-floating')
+        'flex w-full min-w-0 items-end gap-2 overflow-hidden border border-border-strong bg-card/90 shadow-inset-hairline backdrop-blur-xl ' +
+        'transition-[border-color] duration-(--duration-medium) focus-within:border-border-strong ' +
+        (compact ? 'rounded-card px-2.5 py-1.5' : 'rounded-t-dock border-b-0 px-3 py-2.5')
       }
     >
       <button

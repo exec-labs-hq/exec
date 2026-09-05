@@ -12,7 +12,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { HarnessHost, type HostTransport } from '../src/harness-host/host.js';
+import {
+  HarnessHost,
+  type HostTransport,
+} from '../src/harness-host/host.js';
+import type { HarnessSessionOperationRecorder } from '../src/diagnostics/recorder.js';
 import {
   AdapterError,
   type AdapterSession,
@@ -58,9 +62,12 @@ class FakeAdapter implements HarnessAdapter {
   private sendGate: Promise<void> | null = null;
   private openSendGate: () => void = () => {};
   detectCalls = 0;
+  createCalls = 0;
+  resumeCalls = 0;
   failDetect = false;
   failSend: AdapterError | null = null;
   throwOnSend = false;
+  private readonly sessions = new Map<string, AdapterSession>();
 
   constructor(harnessId = 'fake') {
     this.harnessId = harnessId;
@@ -83,6 +90,7 @@ class FakeAdapter implements HarnessAdapter {
   }
 
   private ready(session: AdapterSession): AdapterSessionReady {
+    this.sessions.set(session.sessionId, session);
     return {
       session,
       capabilities: CAPABILITIES,
@@ -91,11 +99,22 @@ class FakeAdapter implements HarnessAdapter {
     };
   }
 
+  /** Simulates adapter-owned metadata changing after the Host bound a session. */
+  mutateLiveSession(
+    sessionId: string,
+    changes: Partial<Pick<AdapterSession, 'modelId' | 'worktreePath'>>,
+  ): void {
+    const session = this.sessions.get(sessionId);
+    assert.ok(session, `expected fake session ${sessionId} to exist`);
+    Object.assign(session, changes);
+  }
+
   async create(request: {
     sessionId: string;
     worktreePath: string;
     modelId?: string;
   }): Promise<AdapterSessionReady> {
+    this.createCalls += 1;
     return this.ready({
       sessionId: request.sessionId,
       nativeSessionId: `native-${request.sessionId}`,
@@ -110,6 +129,7 @@ class FakeAdapter implements HarnessAdapter {
     nativeSessionId: string;
     modelId?: string;
   }): Promise<AdapterSessionReady> {
+    this.resumeCalls += 1;
     return this.ready({
       sessionId: request.sessionId,
       nativeSessionId: request.nativeSessionId,
@@ -175,11 +195,13 @@ interface Harness {
   adapter: FakeAdapter;
   frames: HarnessHostToHost[];
   logs: string[];
+  sessionOperations: Parameters<HarnessSessionOperationRecorder['sessionOperation']>[0][];
 }
 
 function setup(): Harness {
   const frames: HarnessHostToHost[] = [];
   const logs: string[] = [];
+  const sessionOperations: Parameters<HarnessSessionOperationRecorder['sessionOperation']>[0][] = [];
   const transport: HostTransport = {
     send: (frame) => frames.push(frame),
     log: (message) => logs.push(message),
@@ -189,9 +211,12 @@ function setup(): Harness {
     hostVersion: 'harness-host/test',
     adapters: [adapter],
     transport,
+    sessionOperationRecorder: {
+      sessionOperation: (outcome) => sessionOperations.push(outcome),
+    },
     now: () => 1_700_000_000_000,
   });
-  return { host, adapter, frames, logs };
+  return { host, adapter, frames, logs, sessionOperations };
 }
 
 function line(frame: unknown): string {
@@ -846,6 +871,295 @@ test('resume rebinds to the vendor session id the ledger recorded', async () => 
     assert.fail('resume must produce a ready session');
   }
   assert.equal(response.payload.binding.nativeSessionId, 'thread_abc');
+});
+
+test('a matching duplicate resume reuses the live binding without contacting the adapter', async () => {
+  const harness = setup();
+  await openSession(harness);
+
+  await harness.host.handleLine(
+    line({
+      t: 'request',
+      id: 'resume-live-binding',
+      payload: {
+        op: 'session.resume',
+        sessionId: 'conversation-1',
+        threadId: 'thread-1',
+        harnessId: 'fake',
+        worktreePath: '/Users/example/exec/worktrees/repo/wt-1',
+        nativeSessionId: 'native-conversation-1',
+      },
+    }),
+  );
+
+  const response = responses(harness).at(-1);
+  if (response?.t !== 'response' || response.payload?.op !== 'session.ready') {
+    assert.fail('a matching duplicate resume must return the existing ready binding');
+  }
+  assert.equal(harness.adapter.resumeCalls, 0, 'the live binding must avoid a second native resume');
+  assert.equal(response.payload.binding.bindingGeneration, 1, 'duplicate admission must preserve generation');
+  assert.equal((response.payload as { reused?: boolean }).reused, true);
+  assert.deepEqual(harness.adapter.closed, [], 'duplicate admission must not retire the live binding');
+  assert.deepEqual(harness.sessionOperations, [
+    { operation: 'session.create', outcomeCode: 'ready', requestId: 'create-conversation-1', durationMs: 0 },
+    { operation: 'session.resume', outcomeCode: 'reused', requestId: 'resume-live-binding', durationMs: 0 },
+  ]);
+});
+
+test('a matching duplicate resume uses the Host-captured identity after adapter metadata changes', async () => {
+  const harness = setup();
+  await openSession(harness);
+  harness.adapter.mutateLiveSession('conversation-1', {
+    modelId: 'vendor-pinned-model',
+    worktreePath: '/private/var/folders/normalized-worktree',
+  });
+
+  await harness.host.handleLine(
+    line({
+      t: 'request',
+      id: 'resume-after-vendor-metadata-change',
+      payload: {
+        op: 'session.resume',
+        sessionId: 'conversation-1',
+        threadId: 'thread-1',
+        harnessId: 'fake',
+        worktreePath: '/Users/example/exec/worktrees/repo/wt-1',
+        nativeSessionId: 'native-conversation-1',
+        modelId: 'selected-model-alias',
+      },
+    }),
+  );
+
+  const response = responses(harness).at(-1);
+  if (response?.t !== 'response' || response.payload?.op !== 'session.ready') {
+    assert.fail('adapter metadata changes must not turn a matching resume into a conflict');
+  }
+  assert.equal((response.payload as { reused?: boolean }).reused, true);
+  assert.equal(harness.adapter.resumeCalls, 0);
+});
+
+for (const identityCase of [
+  ['harness id', { harnessId: 'other' }],
+  ['thread id', { threadId: 'thread-other' }],
+  ['worktree path', { worktreePath: '/Users/example/exec/worktrees/repo/wt-other' }],
+  ['native session id', { nativeSessionId: 'native-other' }],
+  ['transcript protocol', { transcriptProtocol: 'v2' }],
+] as const) {
+  test(`a duplicate resume with a different ${identityCase[0]} is refused before adapter invocation`, async () => {
+    const harness = setup();
+    await openSession(harness);
+
+    await harness.host.handleLine(
+      line({
+        t: 'request',
+        id: `resume-identity-${identityCase[0].replaceAll(' ', '-')}`,
+        payload: {
+          op: 'session.resume',
+          sessionId: 'conversation-1',
+          threadId: 'thread-1',
+          harnessId: 'fake',
+          worktreePath: '/Users/example/exec/worktrees/repo/wt-1',
+          nativeSessionId: 'native-conversation-1',
+          ...identityCase[1],
+        },
+      }),
+    );
+
+    const response = responses(harness).at(-1);
+    if (response?.t !== 'response') assert.fail('identity conflict must settle the request');
+    assert.equal(response.ok, false);
+    assert.equal(response.error?.code, 'invalid_request');
+    assert.equal(harness.adapter.resumeCalls, 0);
+  });
+}
+
+test('a reused idle ready response equals the original attachment except for its reuse marker', async () => {
+  const harness = setup();
+  await openSession(harness);
+  const original = responses(harness).at(-1);
+  if (original?.t !== 'response' || original.payload?.op !== 'session.ready') {
+    assert.fail('session creation must produce a ready response');
+  }
+
+  await harness.host.handleLine(
+    line({
+      t: 'request',
+      id: 'resume-equal-ready-payload',
+      payload: {
+        op: 'session.resume',
+        sessionId: 'conversation-1',
+        threadId: 'thread-1',
+        harnessId: 'fake',
+        worktreePath: '/Users/example/exec/worktrees/repo/wt-1',
+        nativeSessionId: 'native-conversation-1',
+      },
+    }),
+  );
+
+  const reused = responses(harness).at(-1);
+  if (reused?.t !== 'response' || reused.payload?.op !== 'session.ready') {
+    assert.fail('duplicate resume must return the existing ready result');
+  }
+  assert.equal((reused.payload as { reused?: boolean }).reused, true);
+  assert.deepEqual(
+    { ...reused.payload, reused: false },
+    original.payload,
+    'a matching idle resume must be the original ready payload except for its explicit reuse marker',
+  );
+});
+
+test('a reused ready response reports the live phase and current catalogs from the shared builder', async () => {
+  const harness = setup();
+  await openSession(harness);
+  const currentModels = [{ id: 'fake-2', displayName: 'Fake 2', isDefault: true }];
+  const currentCommands = [{ id: 'fake.current', slash: '/current', title: 'Current command', executable: true }];
+  harness.host.emit('conversation-1', 'models-current', { kind: 'models_changed', models: currentModels });
+  harness.host.emit('conversation-1', 'commands-current', { kind: 'commands_changed', commands: currentCommands });
+  await harness.host.handleLine(
+    line({
+      t: 'request',
+      id: 'send-in-flight-turn',
+      payload: {
+        op: 'session.send',
+        sessionId: 'conversation-1',
+        execTurnId: 'turn-in-flight',
+        text: 'keep working',
+      },
+    }),
+  );
+
+  await harness.host.handleLine(
+    line({
+      t: 'request',
+      id: 'resume-in-flight-turn',
+      payload: {
+        op: 'session.resume',
+        sessionId: 'conversation-1',
+        threadId: 'thread-1',
+        harnessId: 'fake',
+        worktreePath: '/Users/example/exec/worktrees/repo/wt-1',
+        nativeSessionId: 'native-conversation-1',
+      },
+    }),
+  );
+
+  const reused = responses(harness).at(-1);
+  if (reused?.t !== 'response' || reused.payload?.op !== 'session.ready') {
+    assert.fail('duplicate resume must return the existing ready result');
+  }
+  assert.equal((reused.payload as { reused?: boolean }).reused, true);
+  assert.equal(reused.payload.binding.phase, 'working');
+  assert.deepEqual(reused.payload.models, currentModels);
+  assert.deepEqual(reused.payload.commands, currentCommands);
+});
+
+test('a duplicate create is refused before it can replace a live binding', async () => {
+  const harness = setup();
+  await openSession(harness);
+
+  await harness.host.handleLine(
+    line({
+      t: 'request',
+      id: 'create-duplicate-binding',
+      payload: {
+        op: 'session.create',
+        sessionId: 'conversation-1',
+        threadId: 'thread-1',
+        harnessId: 'fake',
+        worktreePath: '/Users/example/exec/worktrees/repo/wt-1',
+      },
+    }),
+  );
+
+  const response = responses(harness).at(-1);
+  if (response?.t !== 'response') assert.fail('duplicate create must settle the request');
+  assert.equal(response.ok, false);
+  assert.equal(response.error?.code, 'invalid_request');
+  assert.equal(harness.sessionOperations.at(-1)?.outcomeCode, 'duplicate_create');
+  assert.equal(harness.adapter.createCalls, 1, 'the duplicate must not create a second native session');
+  assert.deepEqual(harness.adapter.closed, [], 'the original binding must remain attached');
+});
+
+test('a mismatched duplicate resume is refused before it can replace the live binding', async () => {
+  const harness = setup();
+  await openSession(harness);
+
+  await harness.host.handleLine(
+    line({
+      t: 'request',
+      id: 'resume-mismatched-binding',
+      payload: {
+        op: 'session.resume',
+        sessionId: 'conversation-1',
+        threadId: 'thread-1',
+        harnessId: 'fake',
+        worktreePath: '/Users/example/exec/worktrees/repo/wt-1',
+        nativeSessionId: 'another-native-conversation',
+      },
+    }),
+  );
+
+  const response = responses(harness).at(-1);
+  if (response?.t !== 'response') assert.fail('duplicate admission must settle the request');
+  assert.equal(response.ok, false);
+  assert.equal(response.error?.code, 'invalid_request');
+  assert.equal(harness.adapter.resumeCalls, 0, 'a conflict must not contact the native adapter');
+  assert.deepEqual(harness.sessionOperations.at(-1), {
+    operation: 'session.resume',
+    outcomeCode: 'identity_conflict',
+    requestId: 'resume-mismatched-binding',
+    durationMs: 0,
+  });
+
+  await harness.host.handleLine(
+    line({
+      t: 'request',
+      id: 'send-existing-binding',
+      payload: {
+        op: 'session.send',
+        sessionId: 'conversation-1',
+        execTurnId: 'turn-after-conflict',
+        text: 'still attached',
+      },
+    }),
+  );
+  assert.deepEqual(harness.adapter.sent, ['still attached'], 'the original binding must remain usable');
+});
+
+test('duplicate admission for one binding does not block another binding', async () => {
+  const harness = setup();
+  await openSession(harness, 'conversation-1');
+  await openSession(harness, 'conversation-2');
+
+  await harness.host.handleLine(
+    line({
+      t: 'request',
+      id: 'resume-conversation-1',
+      payload: {
+        op: 'session.resume',
+        sessionId: 'conversation-1',
+        threadId: 'thread-1',
+        harnessId: 'fake',
+        worktreePath: '/Users/example/exec/worktrees/repo/wt-1',
+        nativeSessionId: 'native-conversation-1',
+      },
+    }),
+  );
+
+  await harness.host.handleLine(
+    line({
+      t: 'request',
+      id: 'send-conversation-2',
+      payload: {
+        op: 'session.send',
+        sessionId: 'conversation-2',
+        execTurnId: 'turn-conversation-2',
+        text: 'independent binding',
+      },
+    }),
+  );
+  assert.equal(harness.adapter.resumeCalls, 0);
+  assert.deepEqual(harness.adapter.sent, ['independent binding']);
 });
 
 test('an unknown harness id is refused with a user-safe message', async () => {

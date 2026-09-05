@@ -39,6 +39,7 @@ import type {
   OrganizationSummary,
 } from '../../shared/organization-types.js';
 import { TeamGlyph } from '../../shared/icons.js';
+import { LoadingIndicator } from '../../shared/LoadingIndicator.js';
 
 const PAGE_SIZE = 25;
 
@@ -197,6 +198,11 @@ function MembersSection({ organization }: { organization: OrganizationSummary })
 
   return (
     <SettingsGroup title="Members" labelledBy="workspace-members-heading">
+      {members.length === 0 && loading && (
+        <div className="py-3">
+          <LoadingIndicator label="Loading members" className="type-caption text-muted-foreground" />
+        </div>
+      )}
       {members.length === 0 && !loading && (
         <SettingsEmpty
           title="No members yet."
@@ -354,6 +360,11 @@ function InvitationsSection({ organization }: { organization: OrganizationSummar
         </SettingsGroup>
       )}
       <SettingsGroup title="Pending invitations" labelledBy="workspace-invitations-heading">
+        {invitations.length === 0 && loading && (
+          <div className="py-3">
+            <LoadingIndicator label="Loading invitations" className="type-caption text-muted-foreground" />
+          </div>
+        )}
         {invitations.length === 0 && !loading && (
           <SettingsEmpty
             title="No pending invitations"
@@ -398,10 +409,12 @@ export function WorkspaceSettingsPage(): React.JSX.Element {
           description="Loading workspace details."
         />
         <SettingsGroup>
-          <SettingsEmpty
-            title="Loading your workspace..."
-            description="Workspace details appear once your account information loads."
-          />
+          <div className="py-3">
+            <LoadingIndicator
+              label="Loading your workspace"
+              className="type-caption text-muted-foreground"
+            />
+          </div>
         </SettingsGroup>
       </>
     );

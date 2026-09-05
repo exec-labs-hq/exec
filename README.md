@@ -57,7 +57,11 @@ make test
 make build
 ```
 
-`make dev` loads the root `.env`, starts the local API dependencies when required, and starts Tauri with Vite.
+`make dev` is the complete local foreground workflow.
+It starts Postgres, waits for its health check, applies migrations, starts the API, proves API readiness, then starts Tauri and Vite.
+API and Desktop output share the invoking terminal with timestamps and stable labels, including diagnostics forwarded from supervised hosts.
+Ctrl-C stops the foreground API and Desktop process trees while leaving Postgres running for inspection.
+Run `make stop` from another terminal to gracefully stop standard local Exec development processes from this checkout, then remove the local Postgres container and local API image.
 
 ## Secrets and configuration
 

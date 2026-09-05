@@ -11,6 +11,7 @@
 //! A renderer watchdog must never pre-empt a request the host is still bounding.
 
 pub mod organizations;
+pub mod plans;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -108,6 +109,7 @@ pub struct Request<'a> {
     pub method: reqwest::Method,
     pub segments: &'a [&'a str],
     pub query: &'a [(&'a str, String)],
+    pub headers: &'a [(&'a str, String)],
     pub body: Option<serde_json::Value>,
 }
 
@@ -117,6 +119,7 @@ impl<'a> Request<'a> {
             method: reqwest::Method::GET,
             segments,
             query: &[],
+            headers: &[],
             body: None,
         }
     }
@@ -126,11 +129,20 @@ impl<'a> Request<'a> {
         self
     }
 
+    /// Attach request headers (e.g. `If-Match` for an optimistic-concurrency
+    /// precondition). Values are applied verbatim; callers pass only vetted,
+    /// non-secret metadata.
+    pub fn with_headers(mut self, headers: &'a [(&'a str, String)]) -> Self {
+        self.headers = headers;
+        self
+    }
+
     pub fn post(segments: &'a [&'a str], body: impl Serialize) -> Result<Self, ServiceError> {
         Ok(Self {
             method: reqwest::Method::POST,
             segments,
             query: &[],
+            headers: &[],
             body: Some(serde_json::to_value(body).map_err(|_| ServiceError::internal())?),
         })
     }
@@ -140,6 +152,7 @@ impl<'a> Request<'a> {
             method: reqwest::Method::PATCH,
             segments,
             query: &[],
+            headers: &[],
             body: Some(serde_json::to_value(body).map_err(|_| ServiceError::internal())?),
         })
     }
@@ -149,6 +162,7 @@ impl<'a> Request<'a> {
             method: reqwest::Method::DELETE,
             segments,
             query: &[],
+            headers: &[],
             body: None,
         }
     }
@@ -211,6 +225,9 @@ async fn send_raw(app: &AppHandle, request: Request<'_>) -> Result<Vec<u8>, Serv
         .http
         .request(request.method, url)
         .bearer_auth(&session.token);
+    for (name, value) in request.headers {
+        outgoing = outgoing.header(*name, value);
+    }
     if let Some(body) = request.body {
         outgoing = outgoing.json(&body);
     }

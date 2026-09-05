@@ -12,6 +12,7 @@ import { ExecmClient, type ExecmChildLike } from '../src/memory/execmClient.js';
 type Sent = Record<string, unknown>;
 
 class FakeExecm implements ExecmChildLike {
+  pid = 4343;
   received: Sent[] = [];
   /** Number of times the client escalated to terminating this process. */
   kills = 0;
@@ -305,4 +306,25 @@ test('calling any method before ready rejects instead of hanging', async () => {
   const fake = new FakeExecm();
   const client = new ExecmClient({ dataDir: '/tmp/execm-test', binaryPath: 'execm', spawnFn: () => fake });
   await assert.rejects(client.search({ query: 'x' }), /not ready/);
+});
+
+test('execm records typed child start and exit without exposing daemon output', async () => {
+  const fake = new FakeExecm();
+  const starts: number[] = [];
+  const exits: number[] = [];
+  const client = new ExecmClient({
+    dataDir: '/tmp/execm-test', binaryPath: 'execm', spawnFn: () => fake,
+    diagnostics: {
+      childStarted: (_name, pid) => starts.push(pid),
+      childRestarted: () => undefined,
+      childExited: (event) => exits.push(event.exitCode ?? -1),
+    },
+  });
+  const started = client.start();
+  fake.sendReady();
+  await started;
+  fake.simulateExit();
+
+  assert.deepEqual(starts, [4343]);
+  assert.deepEqual(exits, [1]);
 });

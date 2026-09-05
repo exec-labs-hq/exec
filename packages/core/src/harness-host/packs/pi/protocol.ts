@@ -26,6 +26,7 @@ export const PI_EVENT = {
   agentSettled: 'agent_settled',
   extensionUiRequest: 'extension_ui_request',
   messageEnd: 'message_end',
+  messageStart: 'message_start',
   messageUpdate: 'message_update',
   toolExecutionEnd: 'tool_execution_end',
   toolExecutionStart: 'tool_execution_start',
@@ -54,13 +55,40 @@ export interface PiCommandDescriptor {
   readonly source?: 'extension' | 'prompt' | 'skill' | string;
 }
 
-/** Pi assistant messages expose content and a stable creation timestamp. */
+/**
+ * Pi assistant messages expose content and a creation timestamp.
+ *
+ * There is no `id`: `AssistantMessage` in `@earendil-works/pi-ai` carries only a
+ * timestamp, and `message_start` and `message_end` repeat the same one for one
+ * message. Exec still anchors its own item identity at `message_start` rather
+ * than trusting that, because timestamp stability is a provider implementation
+ * detail and not a protocol guarantee.
+ */
 export interface PiAssistantMessage {
   readonly id?: string;
   readonly role?: string;
   readonly content?: unknown;
   readonly text?: string;
   readonly timestamp?: number;
+}
+
+/**
+ * The streaming half of `message_update`.
+ *
+ * Pi deliberately omits the cumulative assistant message from this frame - see
+ * `dist/modes/json-event.js` in the Pi package, which strips it and documents
+ * that `message_start` supplies the initial message and `message_end` the final
+ * authoritative one. A reader that waits for `message.role === 'assistant'`
+ * here waits forever, which is exactly how Exec came to drop every Pi delta.
+ *
+ * `text_delta` is the only member that is assistant prose. `thinking_delta` is
+ * reasoning, which the committed message does not contain, and `toolcall_delta`
+ * belongs to the tool item lifecycle.
+ */
+export interface PiAssistantMessageEvent {
+  readonly type?: string;
+  readonly contentIndex?: number;
+  readonly delta?: string;
 }
 
 /** Durable current state returned by the documented `get_state` command. */

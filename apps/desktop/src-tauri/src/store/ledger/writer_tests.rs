@@ -221,6 +221,53 @@ fn a_new_binding_starts_in_creating_and_only_becomes_ready_with_a_native_session
 }
 
 #[test]
+fn live_reuse_repairs_only_a_stale_failed_conversation_state() {
+    let store = store_with_binding();
+
+    store
+        .set_conversation_state("user-1", "codex-1", ConversationState::Failed, 200)
+        .unwrap();
+    assert!(store
+        .repair_failed_conversation_state("user-1", "codex-1", ConversationState::Working, 201)
+        .unwrap());
+    let repaired = store
+        .conversation_binding("user-1", "codex-1")
+        .unwrap()
+        .unwrap();
+    assert_eq!(repaired.state, "working");
+    assert_eq!(repaired.native_session_id.as_deref(), Some("thread_abc"));
+
+    store
+        .set_conversation_state("user-1", "codex-1", ConversationState::Idle, 202)
+        .unwrap();
+    assert!(!store
+        .repair_failed_conversation_state("user-1", "codex-1", ConversationState::Working, 203)
+        .unwrap());
+    let current = store
+        .conversation_binding("user-1", "codex-1")
+        .unwrap()
+        .unwrap();
+    assert_eq!(current.state, "idle");
+    assert_eq!(current.native_session_id.as_deref(), Some("thread_abc"));
+}
+
+#[test]
+fn live_reuse_does_not_repair_terminal_host_phases() {
+    assert_eq!(
+        ConversationState::recoverable_from_live_phase(SessionPhase::Working),
+        Some(ConversationState::Working),
+    );
+    assert_eq!(
+        ConversationState::recoverable_from_live_phase(SessionPhase::Failed),
+        None,
+    );
+    assert_eq!(
+        ConversationState::recoverable_from_live_phase(SessionPhase::Closed),
+        None,
+    );
+}
+
+#[test]
 fn a_completed_native_message_is_durable_once_while_streaming_deltas_are_transient() {
     let store = store_with_binding();
     store
@@ -2076,6 +2123,37 @@ fn the_first_committed_task_names_the_conversation_without_overwriting_a_chosen_
 }
 
 #[test]
+fn a_person_chosen_title_does_not_reorder_the_conversation_list() {
+    let store = store_with_binding();
+    touch(&store, "codex-1", 100);
+    touch(&store, "conversation-1", 200);
+
+    let before: Vec<String> = store
+        .conversation_list_page("user-1", "thread-1", None, 50)
+        .unwrap()
+        .items
+        .into_iter()
+        .map(|item| item.conversation_id)
+        .collect();
+
+    store
+        .set_conversation_user_title("user-1", "codex-1", "Chosen name")
+        .unwrap();
+
+    let after = store
+        .conversation_list_page("user-1", "thread-1", None, 50)
+        .unwrap();
+    let ids: Vec<String> = after
+        .items
+        .iter()
+        .map(|item| item.conversation_id.clone())
+        .collect();
+    assert_eq!(ids, before);
+    assert_eq!(after.items[1].title, "Chosen name");
+    assert_eq!(after.items[1].updated_at, 100);
+}
+
+#[test]
 fn the_conversation_list_pages_by_a_stable_cursor_without_repeating_or_skipping_a_row() {
     let store = store_with_conversation();
     for index in 0..7 {
@@ -2301,6 +2379,29 @@ fn an_archived_worktree_leaves_the_active_conversation_list() {
             "a {state} worktree must not list conversations"
         );
     }
+}
+
+#[test]
+fn archiving_a_worktree_rejects_late_conversation_admission() {
+    let store = store_with_binding();
+    store
+        .connection
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE threads SET state='archiving' WHERE id='thread-1'",
+            [],
+        )
+        .unwrap();
+
+    let error = store
+        .create_conversation_binding(binding("late-session", "codex"))
+        .unwrap_err();
+    assert!(matches!(error, LedgerError::UnknownConversation));
+    assert!(store
+        .conversation_binding("user-1", "late-session")
+        .unwrap()
+        .is_none());
 }
 
 #[test]

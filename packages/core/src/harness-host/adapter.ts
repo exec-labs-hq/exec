@@ -25,6 +25,8 @@ import type {
   HarnessId,
   HarnessInventoryItem,
   HarnessModel,
+  PlanEnforcement,
+  PlanToolPolicy,
 } from './protocol.js';
 
 /** One live native session, from the adapter's point of view. */
@@ -38,6 +40,7 @@ export interface AdapterSession {
   /** The only directory this session may work in. */
   readonly worktreePath: string;
   readonly modelId: string | null;
+  readonly planPolicy?: PlanToolPolicy;
   readonly transcriptProtocol?: 'v1' | 'v2';
 }
 
@@ -51,6 +54,7 @@ export interface CreateSessionRequest {
   readonly bindingGeneration: number;
   readonly threadId: string;
   readonly worktreePath: string;
+  readonly planPolicy?: PlanToolPolicy;
   readonly modelId?: string;
   readonly transcriptProtocol?: 'v1' | 'v2';
 }
@@ -103,6 +107,13 @@ export type AdapterEventSink = (sessionId: string | null, event: AdapterEvent) =
 export interface FlowControlledAdapterEventSink {
   emitDurable(sessionId: string, event: AdapterEvent): Promise<void>;
   emitCoalesced(sessionId: string | null, event: AdapterEvent): void;
+  /**
+   * Hand over one visible text fragment.
+   *
+   * The pack does not learn whether the pipe took it, because the pack must not
+   * act on that: the host holds a refused fragment and delivers it in order once
+   * the pipe frees up, and orders any durable completion behind it.
+   */
   tryEmitTransient(sessionId: string | null, event: AdapterEvent): boolean;
 }
 
@@ -116,6 +127,8 @@ export interface HarnessAdapter {
   /** Build identity of this adapter, recorded on every binding for pinning. */
   readonly adapterVersion: string;
   readonly supportedTranscriptProtocols?: readonly ('v1' | 'v2')[];
+  /** Absent means this adapter must never receive an in-place plan path. */
+  readonly planEnforcement?: PlanEnforcement;
 
   /** Is it installed, signed in, and version-compatible? Never throws. */
   detect(request: DetectRequest): Promise<HarnessInventoryItem>;

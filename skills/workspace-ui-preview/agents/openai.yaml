@@ -1,0 +1,4 @@
+interface:
+  display_name: "Workspace UI Preview"
+  short_description: "Render local UI previews and screenshots"
+  default_prompt: "Use $workspace-ui-preview to render this component with realistic dummy data and show me the actual screenshots."

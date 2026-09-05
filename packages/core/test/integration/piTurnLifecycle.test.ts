@@ -179,9 +179,13 @@ test('a Pi tool iteration cannot settle or disown the surrounding Exec task', as
     })),
     { execTurnId: EXEC_TURN_ID, terminalStatus: 'completed' },
   );
+  // Found by its content, not by its key: item identity is minted by Exec and
+  // is deliberately not a function of any vendor field a test could predict.
   const finalAssistantIndex = events.findIndex((frame) =>
     frame.envelope.event.kind === 'item_upsert'
-      && frame.envelope.event.canonicalKey === `message/assistant-${finalAssistant.timestamp}`
+      && frame.envelope.event.semanticType === 'assistant.message'
+      && frame.envelope.event.blocks.some((block) =>
+        block.storage.kind === 'inline_text' && block.storage.text === 'exec-core')
   );
   const terminalIndex = events.findIndex((frame) =>
     frame.envelope.event.kind === 'turn' && frame.envelope.event.status === 'completed'

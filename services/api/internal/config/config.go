@@ -20,9 +20,9 @@ type Inference struct {
 }
 
 type Config struct {
-	Addr, DatabaseURL, Env string
-	Auth                   Auth
-	Inference              Inference
+	Addr, DatabaseURL, Env, DiagnosticsDirectory, DiagnosticsLevel, LogLevel string
+	Auth                                                                     Auth
+	Inference                                                                Inference
 }
 
 func Load() Config {
@@ -38,17 +38,21 @@ func Load() Config {
 	if env == "" {
 		env = "development"
 	}
-	return Config{Addr: addr, DatabaseURL: os.Getenv("DATABASE_URL"), Env: env, Inference: Inference{
-		OpenAIAPIKey:          os.Getenv("OPENAI_API_KEY"),
-		RealtimeModel:         stringValue("EXEC_REALTIME_MODEL", "gpt-realtime"),
-		RealtimeVoice:         stringValue("EXEC_REALTIME_VOICE", "ash"),
-		RealtimeAllowedModels: csvValue("EXEC_REALTIME_ALLOWED_MODELS", stringValue("EXEC_REALTIME_MODEL", "gpt-realtime")),
-		RealtimeAllowedVoices: csvValue("EXEC_REALTIME_ALLOWED_VOICES", stringValue("EXEC_REALTIME_VOICE", "ash")),
-	}, Auth: Auth{
-		ClerkSecretKey:            os.Getenv("CLERK_SECRET_KEY"),
-		ClerkWebhookSigningSecret: os.Getenv("CLERK_WEBHOOK_SIGNING_SECRET"),
-		ClerkAuthorizedParties:    csvValue("CLERK_AUTHORIZED_PARTIES", "tauri://localhost,http://tauri.localhost,http://localhost:5173"),
-	}}
+	return Config{Addr: addr, DatabaseURL: os.Getenv("DATABASE_URL"), Env: env,
+		DiagnosticsDirectory: os.Getenv("EXEC_DIAGNOSTICS_DIR"),
+		DiagnosticsLevel:     stringValue("EXEC_DIAGNOSTIC_LEVEL", "info"),
+		LogLevel:             stringValue("EXEC_LOG_LEVEL", "info"),
+		Inference: Inference{
+			OpenAIAPIKey:          os.Getenv("OPENAI_API_KEY"),
+			RealtimeModel:         stringValue("EXEC_REALTIME_MODEL", "gpt-realtime"),
+			RealtimeVoice:         stringValue("EXEC_REALTIME_VOICE", "ash"),
+			RealtimeAllowedModels: csvValue("EXEC_REALTIME_ALLOWED_MODELS", stringValue("EXEC_REALTIME_MODEL", "gpt-realtime")),
+			RealtimeAllowedVoices: csvValue("EXEC_REALTIME_ALLOWED_VOICES", stringValue("EXEC_REALTIME_VOICE", "ash")),
+		}, Auth: Auth{
+			ClerkSecretKey:            os.Getenv("CLERK_SECRET_KEY"),
+			ClerkWebhookSigningSecret: os.Getenv("CLERK_WEBHOOK_SIGNING_SECRET"),
+			ClerkAuthorizedParties:    csvValue("CLERK_AUTHORIZED_PARTIES", "tauri://localhost,http://tauri.localhost,http://localhost:5173"),
+		}}
 }
 
 func stringValue(key, fallback string) string {

@@ -10,10 +10,58 @@
 // before that user-facing wiring lands.
 #![allow(dead_code)]
 
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
 use rusqlite::params;
 use serde::Serialize;
 
-use super::{db_error, migrations, Store};
+use super::{artifacts::ArtifactStore, db_error, migrations, Store};
+
+const RETENTION_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
+const TOMBSTONE_RETENTION_SECONDS: i64 = 30 * 24 * 60 * 60;
+
+pub(crate) fn spawn_retention(store: Arc<Store>, conversations_root: PathBuf) {
+    tauri::async_runtime::spawn(async move {
+        loop {
+            let store = store.clone();
+            let root = conversations_root.clone();
+            let result = tauri::async_runtime::spawn_blocking(move || {
+                purge_expired_conversations(
+                    &store,
+                    &ArtifactStore::new(root),
+                    chrono::Utc::now().timestamp() - TOMBSTONE_RETENTION_SECONDS,
+                )
+            })
+            .await;
+            if let Ok(Err(error)) = result {
+                eprintln!("[storage] conversation retention deferred: {error}");
+            }
+            tokio::time::sleep(RETENTION_INTERVAL).await;
+        }
+    });
+}
+
+fn purge_expired_conversations(
+    store: &Store,
+    artifacts: &ArtifactStore,
+    cutoff: i64,
+) -> Result<u64, String> {
+    let mut purged = 0_u64;
+    for user_id in store.tombstoned_conversation_users(cutoff)? {
+        let result = store.purge_tombstoned_conversations(&user_id, cutoff)?;
+        purged = purged.saturating_add(result.conversations);
+        for conversation_id in result.conversation_ids {
+            if let Err(error) = artifacts.remove_conversation_storage(&conversation_id) {
+                eprintln!(
+                    "[storage] conversation folder cleanup deferred for {conversation_id}: {error}"
+                );
+            }
+        }
+    }
+    Ok(purged)
+}
 
 /// A non-sensitive snapshot of the local database's operational health.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -36,9 +84,10 @@ impl StoreHealth {
 }
 
 /// Counts from a deliberate physical purge of already-tombstoned history.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RetentionResult {
+    pub conversation_ids: Vec<String>,
     pub conversations: u64,
     pub turns: u64,
     pub items: u64,
@@ -46,17 +95,26 @@ pub(crate) struct RetentionResult {
     pub artifact_links: u64,
 }
 
-/// Metadata for an artifact whose database references have all been removed.
-/// The filesystem layer receives only these content identities, never a raw
-/// persisted path supplied by an untrusted caller.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct UnreferencedArtifact {
-    pub id: String,
-    pub sha256: String,
-}
-
 impl Store {
+    fn tombstoned_conversation_users(&self, cutoff: i64) -> Result<Vec<String>, String> {
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let mut statement = connection
+            .prepare(
+                "SELECT DISTINCT user_id FROM conversations \
+                 WHERE deleted_at IS NOT NULL AND deleted_at <= ?1 ORDER BY user_id",
+            )
+            .map_err(db_error)?;
+        let users = statement
+            .query_map([cutoff], |row| row.get(0))
+            .map_err(db_error)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(db_error)?;
+        Ok(users)
+    }
+
     /// Check SQLite integrity and verify that the external-content FTS index
     /// has exactly the same document count as its source view.
     pub(crate) fn health_check(&self) -> Result<StoreHealth, String> {
@@ -138,9 +196,10 @@ impl Store {
     /// Physically remove history only after its parent conversation was
     /// previously tombstoned and the explicit retention cutoff has passed.
     ///
-    /// The order below respects every foreign key.  Artifact objects are not
-    /// removed here: a later artifact garbage-collection pass can prove that a
-    /// content-addressed file is unreferenced before touching it.
+    /// The order below respects every foreign key. Artifact rows are owned by
+    /// the conversation and are deleted in this transaction. The caller uses
+    /// the returned ids to remove the corresponding private folders after the
+    /// database commit succeeds.
     pub(crate) fn purge_tombstoned_conversations(
         &self,
         user_id: &str,
@@ -154,6 +213,19 @@ impl Store {
 
         let conversation_filter = "SELECT id FROM conversations \
             WHERE user_id=?1 AND deleted_at IS NOT NULL AND deleted_at <= ?2";
+        let conversation_ids = {
+            let mut statement = transaction
+                .prepare(&format!(
+                    "SELECT id FROM conversations WHERE id IN ({conversation_filter}) ORDER BY id"
+                ))
+                .map_err(db_error)?;
+            let rows = statement
+                .query_map(params![user_id, cutoff], |row| row.get(0))
+                .map_err(db_error)?
+                .collect::<Result<Vec<String>, _>>()
+                .map_err(db_error)?;
+            rows
+        };
         let evidence = transaction
             .execute(
                 &format!(
@@ -234,6 +306,14 @@ impl Store {
                 params![user_id, cutoff],
             )
             .map_err(db_error)?;
+        transaction
+            .execute(
+                &format!(
+                    "DELETE FROM artifact_objects WHERE conversation_id IN ({conversation_filter})"
+                ),
+                params![user_id, cutoff],
+            )
+            .map_err(db_error)?;
         let delete_conversations = conversation_filter.replacen("SELECT id", "DELETE", 1);
         let conversations = transaction
             .execute(&delete_conversations, params![user_id, cutoff])
@@ -241,97 +321,13 @@ impl Store {
         transaction.commit().map_err(db_error)?;
 
         Ok(RetentionResult {
+            conversation_ids,
             conversations: conversations as u64,
             turns: turns as u64,
             items: items as u64,
             evidence: evidence as u64,
             artifact_links: artifact_links as u64,
         })
-    }
-
-    /// Find artifact objects that have no live ledger or execution-evidence
-    /// reference and are old enough for an explicit cleanup policy.
-    pub(crate) fn unreferenced_artifacts(
-        &self,
-        user_id: &str,
-        created_before: i64,
-    ) -> Result<Vec<UnreferencedArtifact>, String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
-        let mut statement = connection
-            .prepare(
-                "SELECT artifact.id, artifact.sha256 \
-                 FROM artifact_objects AS artifact \
-                 WHERE artifact.user_id=?1 \
-                   AND artifact.deleted_at IS NULL \
-                   AND artifact.created_at <= ?2 \
-                   AND NOT EXISTS ( \
-                     SELECT 1 FROM conversation_item_artifacts AS link \
-                     WHERE link.artifact_id=artifact.id \
-                   ) \
-                   AND NOT EXISTS ( \
-                     SELECT 1 FROM turn_execution_evidence AS evidence \
-                     WHERE evidence.patch_artifact_id=artifact.id \
-                        OR evidence.verification_artifact_id=artifact.id \
-                   ) \
-                 ORDER BY artifact.created_at ASC, artifact.id ASC",
-            )
-            .map_err(db_error)?;
-        let artifacts = statement
-            .query_map(params![user_id, created_before], |row| {
-                Ok(UnreferencedArtifact {
-                    id: row.get(0)?,
-                    sha256: row.get(1)?,
-                })
-            })
-            .map_err(db_error)?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(db_error)?;
-        Ok(artifacts)
-    }
-
-    /// Record that a content-addressed file was successfully removed.
-    ///
-    /// This runs after filesystem GC, never before it.  A failed file removal
-    /// therefore leaves the database retryable rather than creating a dangling
-    /// reference to data that no longer exists.
-    pub(crate) fn mark_artifacts_deleted(
-        &self,
-        user_id: &str,
-        artifact_ids: &[String],
-        now: i64,
-    ) -> Result<u64, String> {
-        if artifact_ids.is_empty() {
-            return Ok(0);
-        }
-        let mut connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
-        let transaction = connection.transaction().map_err(db_error)?;
-        let mut marked = 0_u64;
-        for id in artifact_ids {
-            marked += transaction
-                .execute(
-                    "UPDATE artifact_objects SET deleted_at=?1, entity_version=entity_version+1 \
-                     WHERE id=?2 AND user_id=?3 AND deleted_at IS NULL \
-                       AND NOT EXISTS ( \
-                         SELECT 1 FROM conversation_item_artifacts AS link \
-                         WHERE link.artifact_id=artifact_objects.id \
-                       ) \
-                       AND NOT EXISTS ( \
-                         SELECT 1 FROM turn_execution_evidence AS evidence \
-                         WHERE evidence.patch_artifact_id=artifact_objects.id \
-                            OR evidence.verification_artifact_id=artifact_objects.id \
-                       )",
-                    params![now, id, user_id],
-                )
-                .map_err(db_error)? as u64;
-        }
-        transaction.commit().map_err(db_error)?;
-        Ok(marked)
     }
 }
 
@@ -447,42 +443,29 @@ mod tests {
     }
 
     #[test]
-    fn artifact_gc_candidates_must_have_no_ledger_or_evidence_reference() {
+    fn retention_removes_the_purged_conversation_folder() {
         let store = store_with_conversation();
-        let connection = store.connection.lock().unwrap();
-        connection
-            .execute_batch(
-                "INSERT INTO artifact_objects( \
-                   id,user_id,sha256,byte_count,media_type,classification,storage_path,created_at \
-                 ) VALUES \
-                   ('free','user-1','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',1,'text/plain','other','aa/free',1), \
-                   ('linked','user-1','bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',1,'text/plain','other','bb/linked',1); \
-                 INSERT INTO conversation_items( \
-                   id,conversation_id,user_id,sequence,source,kind,content_origin,rights_basis,created_at \
-                 ) VALUES('item-link','conversation-1','user-1',1,'host','artifact_ref','system_generated','system',1); \
-                 INSERT INTO conversation_item_artifacts( \
-                   id,conversation_item_id,artifact_id,relation,created_at \
-                 ) VALUES('link-1','item-link','linked','other',1);",
+        let root = std::env::temp_dir().join(format!(
+            "exec-retention-artifacts-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let conversation = root.join("conversation-1");
+        std::fs::create_dir_all(&conversation).unwrap();
+        std::fs::write(conversation.join("tool-output.txt"), b"complete output").unwrap();
+        store
+            .connection
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE conversations SET deleted_at=10 WHERE id='conversation-1'",
+                [],
             )
             .unwrap();
-        drop(connection);
 
-        assert_eq!(
-            store.unreferenced_artifacts("user-1", 10).unwrap(),
-            vec![UnreferencedArtifact {
-                id: "free".into(),
-                sha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
-            }]
-        );
-        assert_eq!(
-            store
-                .mark_artifacts_deleted("user-1", &["free".into()], 20)
-                .unwrap(),
-            1
-        );
-        assert!(store
-            .unreferenced_artifacts("user-1", 10)
-            .unwrap()
-            .is_empty());
+        let purged = purge_expired_conversations(&store, &ArtifactStore::new(&root), 10).unwrap();
+
+        assert_eq!(purged, 1);
+        assert!(!conversation.exists());
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

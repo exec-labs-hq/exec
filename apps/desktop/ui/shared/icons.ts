@@ -13,6 +13,23 @@
 import {
   Archive,
   ArrowLeft,
+  Bold,
+  Bot,
+  Braces,
+  Heading1,
+  Heading2,
+  Heading3,
+  Italic,
+  Link2,
+  ListOrdered,
+  ListChecks,
+  List,
+  Quote,
+  Redo2,
+  Square,
+  Strikethrough,
+  Table,
+  Undo2,
   ArrowRight,
   ArrowUp,
   AudioLines,
@@ -21,29 +38,42 @@ import {
   ChevronDown,
   ChevronRight,
   Check,
+  CircleAlert,
+  CircleCheck,
   CircleHelp,
   Clock,
   Code2,
+  Copy,
   Cpu,
   Database,
   ExternalLink,
+  Eye,
+  FastForward,
   FileCode,
+  FileText,
+  Image,
   FilePlus2,
   Folder,
   FolderGit2,
   FolderPlus,
+  Globe2,
   Github,
   GitBranch,
+  GitPullRequestCreate,
   History,
+  Info,
   Keyboard,
   LayoutDashboard,
+  Lightbulb,
   ListTodo,
   Lock,
+  Minus,
   Map,
   MessageSquare,
   Mic,
   MicOff,
   Minimize2,
+  MoreHorizontal,
   Maximize2,
   Moon,
   PanelLeft,
@@ -52,9 +82,13 @@ import {
   Pencil,
   Pin,
   Plus,
+  RotateCcw,
   RotateCw,
   Search,
   Settings,
+  SignalHigh,
+  SignalLow,
+  SignalMedium,
   Sun,
   ShieldCheck,
   SlidersHorizontal,
@@ -65,6 +99,7 @@ import {
   Trash2,
   User,
   Users,
+  WandSparkles,
   Waypoints,
   X,
   Zap,
@@ -103,8 +138,16 @@ export const PinGlyph: IconType = Pin;
 export const EditGlyph: IconType = Pencil;
 /** Forget action for destructive memory removal. */
 export const ForgetGlyph: IconType = Trash2;
+/** Copy a file reference or path into the system clipboard. */
+export const CopyGlyph: IconType = Copy;
 /** Open source/provenance refs. */
 export const OpenRefGlyph: IconType = ExternalLink;
+/** Plan priority glyphs use distinct silhouettes as well as semantic tone. */
+export const PriorityNoneGlyph: IconType = Minus;
+export const PriorityLowGlyph: IconType = SignalLow;
+export const PriorityMediumGlyph: IconType = SignalMedium;
+export const PriorityHighGlyph: IconType = SignalHigh;
+export const PriorityUrgentGlyph: IconType = CircleAlert;
 
 // --- IDE workspace redesign glyphs (2026-07-15) ---------------------------------
 
@@ -124,6 +167,8 @@ export const AddRepositoryGlyph: IconType = FolderPlus;
 export const RepositoriesGlyph: IconType = FolderGit2;
 /** Repositories section. */
 export const RepoGlyph: IconType = GitBranch;
+/** Create pull request action glyph. */
+export const CreatePullRequestGlyph: IconType = GitPullRequestCreate;
 /** GitHub clone action glyph. */
 export const GitHubGlyph: IconType = Github;
 /** Voice Threads section — voice workspaces (not conversations). */
@@ -132,6 +177,10 @@ export const ThreadsGlyph: IconType = Waypoints;
 export const RecentsGlyph: IconType = History;
 /** Tasks artifact panel. */
 export const TasksGlyph: IconType = ListTodo;
+/** Plans destination, shared by the sidebar and workspace panel. */
+export const PlanGlyph: IconType = ListTodo;
+/** Neutral fallback when a configured coding harness has no known vendor mark. */
+export const HarnessGlyph: IconType = Bot;
 /** Tool-execution artifact panel. */
 export const ToolGlyph: IconType = SquareTerminal;
 /** Attachment control in the voice capsule. */
@@ -166,11 +215,15 @@ export const KeyboardGlyph: IconType = Keyboard;
 export const LockGlyph: IconType = Lock;
 export const MuteGlyph: IconType = MicOff;
 export const EndGlyph: IconType = X;
+/** Additional compact actions that do not fit in the current toolbar width. */
+export const MoreGlyph: IconType = MoreHorizontal;
 export const ArchiveGlyph: IconType = Archive;
 export const ScaffoldGlyph: IconType = FilePlus2;
 /** Increase or restore the typed composer's bounded drafting area. */
 export const ExpandComposerGlyph: IconType = Maximize2;
 export const CollapseComposerGlyph: IconType = Minimize2;
+/** A calm, decorative cue for a recoverable local panel state. */
+export const RecoveryGlyph: IconType = Lightbulb;
 
 // --- sidebar / right-panel glyphs -----------------------------------------------
 
@@ -180,6 +233,8 @@ export const SearchRowGlyph: IconType = Search;
 export const WorkspacesRowGlyph: IconType = Clock;
 /** Help control at the bottom of the rail. */
 export const HelpGlyph: IconType = CircleHelp;
+/** Details about the surface you are on, revealed on demand. */
+export const InfoGlyph: IconType = Info;
 /** Right-panel toggle. */
 export const PanelToggleGlyph: IconType = PanelRight;
 /** Section expand/collapse chevrons. */
@@ -188,8 +243,61 @@ export const ChevronRightGlyph: IconType = ChevronRight;
 /** Folder + file glyphs for the file tree. */
 export const FolderGlyph: IconType = Folder;
 export const FileGlyph: IconType = FileCode;
+/** Attachment chips: a quiet monochrome glyph for the kind of file attached. */
+export const DocumentGlyph: IconType = FileText;
+/** A browser workspace tab. */
+export const BrowserGlyph: IconType = Globe2;
+export const ImageFileGlyph: IconType = Image;
 /** Window back/forward navigation (top strip, after the traffic lights). */
 export const BackGlyph: IconType = ArrowLeft;
 export const ForwardGlyph: IconType = ArrowRight;
+/** Advance a confirmed plan into its implementation workspace. */
+export const FastForwardGlyph: IconType = FastForward;
 /** Left-sidebar open/close toggle (top strip). */
 export const SidebarToggleGlyph: IconType = PanelLeft;
+
+// --- plan detail surface glyphs (2026-08-27) ------------------------------------
+
+/** Document toolbar: inline marks, block prefixes, and history. */
+export const BoldGlyph: IconType = Bold;
+export const ItalicGlyph: IconType = Italic;
+export const StrikethroughGlyph: IconType = Strikethrough;
+export const InlineCodeGlyph: IconType = Braces;
+export const Heading1Glyph: IconType = Heading1;
+export const Heading2Glyph: IconType = Heading2;
+export const Heading3Glyph: IconType = Heading3;
+export const BulletListGlyph: IconType = List;
+export const OrderedListGlyph: IconType = ListOrdered;
+export const TaskListGlyph: IconType = ListChecks;
+export const LinkGlyph: IconType = Link2;
+export const QuoteGlyph: IconType = Quote;
+export const TableGlyph: IconType = Table;
+export const UndoGlyph: IconType = Undo2;
+export const RedoGlyph: IconType = Redo2;
+
+/** Composer: the two modes, and the send/stop pair. */
+export const CommentModeGlyph: IconType = MessageSquare;
+export const BrainstormModeGlyph: IconType = WandSparkles;
+export const SendGlyph: IconType = ArrowUp;
+export const StopGlyph: IconType = Square;
+
+/**
+ * Plan comment threads: jump to the anchored text, resolve a thread, reopen it.
+ * Handing a thread to an agent is a text action, not an icon: it opens the
+ * composer, so it reads as a sentence rather than a glyph.
+ */
+export const JumpToAnchorGlyph: IconType = ExternalLink;
+export const ResolveThreadGlyph: IconType = CircleCheck;
+export const ReopenThreadGlyph: IconType = RotateCcw;
+
+/** Plan rail: who authored a mark. */
+export const HumanMarkGlyph: IconType = User;
+export const AgentMarkGlyph: IconType = Bot;
+/** AI review action - a compact action mark rather than an agent avatar. */
+export const AiReviewGlyph: IconType = WandSparkles;
+/** Opening the AI review of a worktree's saved changes. */
+export const ReviewGlyph: IconType = Eye;
+/** Artifacts library, reached from the plan header. */
+export const ArtifactsGlyph: IconType = Archive;
+/** Dismiss the composer's anchor chip. */
+export const XGlyph: IconType = X;

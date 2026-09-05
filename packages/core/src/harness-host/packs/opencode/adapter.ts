@@ -6,6 +6,7 @@
  */
 
 import { AdapterError } from '../../adapter.js';
+import { newEventEpoch } from '../../eventEpoch.js';
 import type {
   AdapterEventSink,
   AdapterSession,
@@ -58,6 +59,8 @@ interface OpenCodeSession extends AdapterSession {
   activeExecTurnId: string | null;
   readonly transcriptProtocol: 'v1' | 'v2';
   eventCounter: number;
+  /** Unique per opened session, so counter-numbered ids never repeat across runs. */
+  readonly eventEpoch: string;
   prompting: boolean;
   closed: boolean;
 }
@@ -135,6 +138,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
       activeExecTurnId: null,
       transcriptProtocol: request.transcriptProtocol ?? 'v1',
       eventCounter: 0,
+      eventEpoch: newEventEpoch(),
       prompting: false,
       closed: false,
     };
@@ -580,7 +584,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
 
   private nextEventId(session: OpenCodeSession, prefix: string): string {
     session.eventCounter += 1;
-    return `${prefix}:${session.eventCounter}`;
+    return `${prefix}:${session.eventEpoch}:${session.eventCounter}`;
   }
 
   private toAdapterError(error: unknown, fallback: string): AdapterError {

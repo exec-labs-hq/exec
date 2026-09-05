@@ -43,3 +43,31 @@ test("the Console cannot render without an active cloud Workspace", () => {
     "ExecConsoleApp must render inside the organization gate",
   );
 });
+
+test("two side panels never share a split workspace", () => {
+  // The rule lived in four call sites and one had drifted: opening the files
+  // panel closed the sidebar, but opening the sidebar left the files panel
+  // where it was. One function owns it now, and every caller goes through it.
+  const rule = consoleSource.match(
+    /const showSidePanel = useCallback\([\s\S]*?\}, \[hasWorkspaceSplit\]\);/,
+  )?.[0];
+  assert.ok(rule, "the side-panel rule must exist in one place");
+  assert.match(rule, /filesPanelOpen: hasWorkspaceSplit && open \? false : current\.filesPanelOpen/);
+  assert.match(rule, /sidebarOpen: hasWorkspaceSplit && open \? false : current\.sidebarOpen/);
+
+  // Closing is never redirected: both panels may be shut at once.
+  assert.ok(
+    !/if \(!open\)/.test(rule),
+    "closing one panel must never open or close the other",
+  );
+
+  // Outside the rule, only split reconciliation and workspace reset may touch
+  // the paired state.
+  const direct = [...consoleSource.matchAll(/setWorkspaceRailVisibility\(/g)];
+  assert.equal(direct.length, 3,
+    `panel state is set in ${direct.length} places; keep it inside the rule, split reconciliation, and workspace reset`);
+
+  // The toggles ask the rule rather than flipping the state themselves.
+  assert.match(consoleSource, /onClick=\{\(\) => showSidePanel\('left', !sidebarOpen\)\}/);
+  assert.match(consoleSource, /onClick=\{\(\) => showSidePanel\('right', !rightPanel\)\}/);
+});

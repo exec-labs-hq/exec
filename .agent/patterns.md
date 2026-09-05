@@ -276,3 +276,130 @@ When the sidecar protocol schema changes, four files must stay in sync:
 4. `packages/core/test/golden/sidecar-protocol.ndjson` - golden fixture (version hash must match)
 
 Run `npm --prefix packages/core run protocol` after any schema change, then update the golden fixture hash.
+
+## Pattern: WebKit-Safe Focus and Layout in Interactive Controls
+
+**Problem:** The desktop app renders in WKWebView, not Chromium.
+WebKit does not move focus to a `<button>` on mouse press, so a `focusout` fires with `relatedTarget === null`.
+Treating that as "focus left this component" and collapsing a container removes the pressed control from layout before mouseup, so no `click` and no `submit` ever fire.
+A Chrome or headless-Chrome reproduction passes, because Chromium focuses the button.
+
+```tsx
+// Wrong: a null relatedTarget is not proof that focus left the component.
+onBlur={(event) => {
+  const next = event.relatedTarget;
+  if (!(next instanceof Node) || !event.currentTarget.contains(next)) setExpanded(false);
+}}
+
+// Right: collapse only on a real focus move outside. A pointer press outside
+// is already handled by the document-level pointerdown listener.
+onBlur={(event) => {
+  const composer = event.currentTarget;
+  if (collapsesOnFocusOut(event.relatedTarget, (t) => t instanceof Node && composer.contains(t))) {
+    setExpanded(false);
+  }
+}}
+```
+
+Related rules for anything the pointer can press:
+
+- Never change layout on `pointerdown` in a way that moves the pressed element.
+  If `pointerdown` hits A and `pointerup` hits B, the browser dispatches `click` on their common ancestor and the intended control never fires.
+- Growth inside a vertically centered page (`justify-center`) moves every control on that page, not just the growing one.
+- Extract the focus or collapse rule into a pure function so the invariant is testable without a DOM.
+
+Source: `apps/desktop/ui/console/composer-focus.ts`, `apps/desktop/ui/console/HarnessComposer.tsx`, `apps/desktop/test/composer-focus.test.ts`.
+Debugging procedure: `skills/webview-ui-debugging/SKILL.md`.
+
+## Pattern: A Generated Projection Beside An Authoritative File
+
+**Problem:** A coding harness reads the repository, not the product.
+Anything a team knows only through the API - plan comment threads, for example - is invisible to the agent asked to do the work.
+The obvious fix, writing that context into the authoritative file, is wrong: `plan.md` has one writer, a digest guard, an immutable revision history, and a parser that turns its checkboxes into sub-plans.
+
+**Rule:** Project it into a separate generated file beside the authoritative one, and name it in the managed `AGENTS.md` block so agents know it exists.
+
+```
+API (source of truth)
+      │  build the whole document, never merge
+      ▼
+.exec/plans/<slug>/notes.md   generated, atomic replace, removed when empty
+.exec/plans/<slug>/plan.md    untouched: one writer, digest-guarded
+```
+
+A projection that is committed must earn it:
+
+- **Complete.** No cap, no truncation, no "most recent 500". A partial record is worse than an obviously absent one.
+- **Deterministic.** Identical input produces identical bytes. No clock reads, no relative ages, no locale formatting, one trailing newline. A file that rewrites itself on every open puts the whole team in a diff they did not cause.
+- **Generated, and it says so.** First line declares that edits are overwritten, and the writer replaces the file whole.
+- **Absent when empty.** No comments means no file, not an empty file, so a plan nobody discussed adds nothing to the repository.
+- **Non-blocking.** A failed write is retried on the next change; the durable truth is in the API, so a projection failure must never surface as an error to the person.
+
+Keep the builder a pure function (`plan-notes.ts`) so byte-determinism and completeness are unit-testable with no IO, and keep the writer in the native layer with the same atomic temp-plus-rename discipline as every other file the app owns.
+
+Source: `apps/desktop/ui/console/cadence/plan/plan-notes.ts`, `exec_write_plan_notes` in `apps/desktop/src-tauri/src/exec/mod.rs`, `apps/desktop/test/plan-comment-threads.test.ts`.
+
+## Pattern: The Plan Canvas
+
+The plan document surface is a first-party CodeMirror 6 stack in
+`apps/desktop/ui/console/editor/canvas/`. It is not a generic markdown editor,
+and several of its rules exist because breaking them is silent.
+
+**`plan.md` bytes are the only truth.** Everything the canvas adds - rendered
+diagrams, the outline, block addresses - is derived per render and never
+persisted. An unedited document must round-trip byte-identical.
+
+**The durable task marker must survive.** A checklist line really is
+`- [ ] Title <!-- exec:task=t3 -->`. The Rust side writes that marker and
+`plan-identity.ts` parses it; deleting it orphans a sub-plan. It is concealed in
+the view with `Decoration.replace({})` plus `EditorView.atomicRanges`, never
+edited out. Two regexes must stay in agreement: `TASK_MARKER` in
+`decorations/concealMarkers.ts` and `TASK_LINE` in `cadence/plan-identity.ts`.
+If they drift, the reader sees something inconsistent with what the engine acted on.
+
+**A CodeMirror theme must declare `{ dark }`.** Without it CodeMirror layers its
+light base theme underneath, and that base theme styles selectors the app theme
+never mentions (`.cm-gutters`, `.cm-panels`), so no amount of token styling on
+top can reach them. `canvasTheme(dark)` takes the flag as a parameter and the
+hook binds it to `useThemeMode()`. This was a real defect: it painted a
+near-white bar down the side of every plan.
+
+**Configuration changes go through a `Compartment`, never a view rebuild.**
+Rebuilding the view discards the undo history, which would make an agent's write
+the one thing on the page that cannot be taken back. Read-only, appearance, and
+display mode are all compartments for this reason.
+
+**Structure is derived once and shared.** `structure/model.ts` produces the
+block tree that serves both the rail's Contents list and the agent address
+space. Deriving it twice would let navigation and editing disagree about where a
+section is, and the disagreement would show up as an agent editing a block the
+person was not looking at.
+
+**An agent edit is addressed and hash-guarded.** Agents do not return rewritten
+files. They return `PlanEdit[]`, each naming a block and carrying the content
+hash of the bytes it was shown. `applyPlanEdits` validates every address and
+hash against the current document *before* writing anything, then applies them
+as exactly one transaction, so the set is all-or-nothing and one `Cmd+Z`
+reverses it. A stale hash is refused, and the person's bytes win. Hash the exact
+bytes including trailing whitespace: normalising lets a whitespace-only change
+slip past the guard, which is the case the guard exists for.
+
+**Capture the address and hash before the agent runs, not after.** Resolving at
+apply time would overwrite whatever occupies that position by then and the guard
+would be decorative. See `plan-targeted-fix.ts`.
+
+**A new diagram or block type is a registration, not an editor change.** Call
+`registerModality(['lang'], { id, label, render })`. A fence with no registered
+modality degrades to a labelled source block and is never an error, which is
+what makes it safe for an agent to invent a fence language. Renderer output is
+sanitised in `blocks/sanitize.ts` regardless of what the renderer promises, and
+every render is bounded by the queue in `blocks/renderQueue.ts`.
+
+**Navigation moves the viewport, never the caret.** `scrollToHeading` does not
+touch the selection and does not focus the view. Someone clicking a section in
+the rail is reading, and dropping them into edit mode is a side effect they
+would not notice until they typed.
+
+Source: `apps/desktop/ui/console/editor/canvas/`,
+`apps/desktop/ui/console/cadence/plan/PlanProperties.tsx`,
+`apps/desktop/test/plan-canvas.test.ts`.

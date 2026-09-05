@@ -32,6 +32,24 @@ import type {
   OrganizationRole,
   OrganizationSummary,
 } from './organization-types.js';
+import type {
+  CommentState,
+  CreatePlanInput,
+  CurrentTaskRead,
+  IngestResult,
+  PlanDetail,
+  PlanPriority,
+  PlanListPage,
+  PublishDocumentInput,
+  PublishResult,
+  PublishSubPlanInput,
+  RemotePlan,
+  WorkingPlanReadResult,
+  WorkingPlanWriteResult,
+  PlanContentDriftResult,
+  PlanGitPropagationObservation,
+  AIReviewPreparation,
+} from './plan-types.js';
 import {
   gitFileAtBaseArgs,
   gitFileAtHeadArgs,
@@ -306,8 +324,11 @@ export interface RepositorySharingStatus {
 // state by hand. `import.meta.env.DEV` is false in `vite build`, so this whole
 // branch is dead-code-eliminated from the shipped app — and `make dev` (Tauri)
 // keeps MOCK false because `__TAURI_INTERNALS__` is present.
+// `import.meta.env` is a Vite injection, so it is absent when this module is
+// imported by a plain Node test runner. Optional access keeps importing the
+// module side-effect-free outside the bundler rather than throwing at load.
 const MOCK =
-  import.meta.env.DEV &&
+  import.meta.env?.DEV === true &&
   typeof window !== 'undefined' &&
   !('__TAURI_INTERNALS__' in window);
 
@@ -539,6 +560,28 @@ export const listHarnessConversationPage = (
       limit,
     });
 
+/** Save a person-chosen title in the durable local conversation ledger. */
+export const renameHarnessConversation = (
+  conversationId: string,
+  title: string,
+): Promise<void> =>
+  MOCK
+    ? Promise.resolve()
+    : invokeFinite('harness_conversation_rename', {
+      conversation_id: conversationId,
+      title,
+    });
+
+/** Conversations backed by sessions admitted in the current Harness Host epoch. */
+export const listCurrentHarnessConversations = (
+  threadId: string,
+): Promise<ConversationListItem[]> =>
+  MOCK
+    ? Promise.resolve(mockConversationPage(null, CONVERSATION_PAGE_SIZE).items.filter((item) => item.isActive))
+    : invokeFinite<ConversationListItem[]>('harness_thread_current_conversations', {
+      thread_id: threadId,
+    });
+
 /**
  * Open one saved conversation: claim the worktree's durable restore pointer and
  * read the page that paints it, in one store operation.
@@ -575,6 +618,19 @@ export const getHarnessModels = (threadId: string, harnessId: string): Promise<M
     ? Promise.resolve({ op: 'models.list', harnessId, models: [] })
     : invokeHarness<ModelsListResult>('harness_models', {
       thread_id: threadId,
+      harness_id: harnessId,
+    });
+
+export const getPlanHarnessModels = (
+  planId: string,
+  repositoryId: string,
+  harnessId: string,
+): Promise<ModelsListResult> =>
+  MOCK
+    ? Promise.resolve({ op: 'models.list', harnessId, models: [] })
+    : invokeHarness<ModelsListResult>('plan_harness_models', {
+      plan_id: planId,
+      repository_id: repositoryId,
       harness_id: harnessId,
     });
 
@@ -716,6 +772,106 @@ export const closeHarnessSession = (conversationId: string): Promise<Acknowledge
     ? Promise.resolve({ op: 'acknowledged' })
     : invokeHarness('harness_session_close', { conversation_id: conversationId });
 
+export const createPlanHarnessSession = (
+  planId: string,
+  repositoryId: string,
+  harnessId: string,
+  modelId?: string | null,
+): Promise<SessionReadyResult> =>
+  MOCK
+    ? Promise.reject(new Error('Coding agents are unavailable in the browser preview.'))
+    : invokeHarness('plan_harness_session_create', {
+      plan_id: planId,
+      repository_id: repositoryId,
+      harness_id: harnessId,
+      model_id: modelId ?? null,
+    });
+
+export const sendPlanHarnessText = (
+  planId: string,
+  sessionId: string,
+  text: string,
+): Promise<AcknowledgedResult> =>
+  MOCK
+    ? Promise.reject(new Error('Coding agents are unavailable in the browser preview.'))
+    : invokeHarness('plan_harness_session_send', {
+      plan_id: planId,
+      session_id: sessionId,
+      text,
+    });
+
+export const interruptPlanHarnessSession = (
+  planId: string,
+  sessionId: string,
+): Promise<AcknowledgedResult> =>
+  MOCK
+    ? Promise.reject(new Error('Coding agents are unavailable in the browser preview.'))
+    : invokeHarness('plan_harness_session_interrupt', {
+      plan_id: planId,
+      session_id: sessionId,
+    });
+
+export const closePlanHarnessSession = (
+  planId: string,
+  sessionId: string,
+): Promise<AcknowledgedResult> =>
+  MOCK
+    ? Promise.resolve({ op: 'acknowledged', sessionId })
+    : invokeHarness('plan_harness_session_close', {
+      plan_id: planId,
+      session_id: sessionId,
+    });
+
+/**
+ * The short-lived session behind one Markdown document turn.
+ *
+ * Deliberately separate from a chat session: a document turn creates no durable
+ * conversation, appears in no transcript, and is owned by the thread whose
+ * worktree holds the file rather than by a conversation a person can reopen.
+ */
+export const createDocumentHarnessSession = (
+  threadId: string,
+  harnessId: string,
+  modelId?: string | null,
+): Promise<SessionReadyResult> =>
+  MOCK
+    ? Promise.reject(new Error('Coding agents are unavailable in the browser preview.'))
+    : invokeHarness('document_harness_session_create', {
+      thread_id: threadId,
+      harness_id: harnessId,
+      model_id: modelId ?? null,
+    });
+
+export const sendDocumentHarnessText = (
+  threadId: string,
+  sessionId: string,
+  text: string,
+): Promise<AcknowledgedResult> =>
+  MOCK
+    ? Promise.reject(new Error('Coding agents are unavailable in the browser preview.'))
+    : invokeHarness('document_harness_session_send', {
+      thread_id: threadId,
+      session_id: sessionId,
+      text,
+    });
+
+export const closeDocumentHarnessSession = (
+  threadId: string,
+  sessionId: string,
+): Promise<AcknowledgedResult> =>
+  MOCK
+    ? Promise.resolve({ op: 'acknowledged', sessionId })
+    : invokeHarness('document_harness_session_close', {
+      thread_id: threadId,
+      session_id: sessionId,
+    });
+
+/** Durably archive one standalone Task after its coding session has stopped. */
+export const archiveTaskConversation = (conversationId: string): Promise<{ conversationId: string }> =>
+  MOCK
+    ? Promise.resolve({ conversationId })
+    : invokeHarness<{ conversationId: string }>('archive_task_conversation', { conversation_id: conversationId });
+
 export const invokeHarnessCommand = (
   conversationId: string,
   commandId: string,
@@ -825,6 +981,44 @@ export const readDirectory = async (path: string): Promise<FileNode[]> => {
   const { SAMPLE_FILES } = await import('../console/workspace-model.js');
   return structuredClone(SAMPLE_FILES);
 };
+
+/** Create exactly one item beneath the supplied active-worktree folder. */
+export const createWorkspaceEntry = (
+  threadId: string,
+  parentPath: string,
+  name: string,
+  kind: FileNode['kind'],
+): Promise<FileNode> =>
+  MOCK
+    ? Promise.resolve({ name, path: `${parentPath.replace(/\/$/, '')}/${name}`, kind })
+    : invokeFinite<FileNode>('create_workspace_entry', {
+      thread_id: threadId,
+      parent_path: parentPath,
+      name,
+      kind,
+    });
+
+/** Rename exactly one item in the active worktree without replacing another item. */
+export const renameWorkspaceEntry = (
+  threadId: string,
+  path: string,
+  name: string,
+): Promise<FileNode> =>
+  MOCK
+    ? Promise.resolve({ name, path: `${path.slice(0, path.length - (path.split('/').at(-1)?.length ?? 0))}${name}`, kind: 'file' })
+    : invokeFinite<FileNode>('rename_workspace_entry', { thread_id: threadId, path, name });
+
+/** Copy an operating-system file reference, suitable for Finder paste. */
+export const copyWorkspaceEntry = (threadId: string, path: string): Promise<void> =>
+  MOCK ? Promise.resolve() : invokeFinite('copy_workspace_entry', { thread_id: threadId, path });
+
+/** Move an active-worktree item to the operating system Trash. */
+export const trashWorkspaceEntry = (threadId: string, path: string): Promise<void> =>
+  MOCK ? Promise.resolve() : invokeFinite('trash_workspace_entry', { thread_id: threadId, path });
+
+/** Reveal an active-worktree item in Finder without accepting an arbitrary machine path. */
+export const revealWorkspaceEntry = (threadId: string, path: string): Promise<void> =>
+  MOCK ? Promise.resolve() : invokeFinite('reveal_workspace_entry', { thread_id: threadId, path });
 
 const registerMockRepository = async (path: string): Promise<Repository> => {
   const workspace = await getMockWorkspace();
@@ -993,6 +1187,81 @@ export const readWorkspaceFile = async (path: string): Promise<FileContents> => 
   const file = SAMPLE_FILES.find((item) => item.path === path);
   return { content: file?.content ?? '', language: file?.badge === 'ts' ? 'typescript' : 'plaintext', readOnly: false };
 };
+
+/**
+ * Write a new Markdown document into the active native worktree.
+ *
+ * Called on the first save of a document, not when its tab is opened. Native
+ * refuses a name that is already taken rather than replacing what is there.
+ */
+export const createMarkdownWorkspaceFile = async (
+  threadId: string,
+  title: string,
+  content: string,
+): Promise<FileMetadata> => {
+  if (!MOCK) return invokeFinite<FileMetadata>('create_markdown_file', {
+    thread_id: threadId,
+    title,
+    content,
+  });
+  const workspace = await getMockWorkspace();
+  const thread = workspace.threads.find((item) => item.id === threadId);
+  if (!thread) throw new Error('The active workspace is unavailable.');
+  const name = title.toLowerCase().endsWith('.md') ? title : `${title}.md`;
+  return {
+    path: `${thread.worktreePath}/${name}`,
+    name,
+    size: content.length,
+    modifiedAt: Date.now(),
+    language: 'markdown',
+    contentKind: 'text',
+    mode: 'editable',
+  };
+};
+
+/** Persist a Markdown document's visible title as its filename. */
+export const renameMarkdownWorkspaceFile = (
+  threadId: string,
+  path: string,
+  title: string,
+): Promise<FileMetadata> => {
+  if (!MOCK) return invokeFinite<FileMetadata>('rename_markdown_file', {
+    thread_id: threadId,
+    path,
+    title,
+  });
+  const extension = path.match(/\.[^.]+$/)?.[0] ?? '.md';
+  const name = title.endsWith(extension) ? title : `${title}${extension}`;
+  return Promise.resolve({
+    path: `${path.slice(0, path.length - path.split('/').at(-1)!.length)}${name}`,
+    name,
+    size: 0,
+    modifiedAt: Date.now(),
+    language: 'markdown',
+    contentKind: 'text',
+    mode: 'editable',
+  });
+};
+
+/**
+ * Put one Markdown document back to bytes a person already had.
+ *
+ * Separate from `writeWorkspaceFile` because a restore must succeed in the
+ * states an ordinary save refuses: a document an agent deleted, replaced with a
+ * link, or turned into something the editor will not open.
+ */
+export const restoreMarkdownWorkspaceFile = (
+  threadId: string,
+  path: string,
+  content: string,
+): Promise<FileMetadata> =>
+  MOCK
+    ? getFileMetadata(path)
+    : invokeFinite<FileMetadata>('restore_markdown_file', {
+      thread_id: threadId,
+      path,
+      content,
+    });
 
 export const readWorkspaceFileRange = (path: string, offset: number, maxBytes = 512 * 1024): Promise<FileChunk> =>
   MOCK ? Promise.resolve({ offset, nextOffset: offset, content: '', eof: true }) : invokeFinite('read_file_range', { path, offset, max_bytes: maxBytes });
@@ -1172,9 +1441,9 @@ export const onWindowResized = (handler: () => void): Promise<UnlistenFn> =>
  * `onPtyData` to subscribe and `ptyClose` to clean up when the terminal
  * component unmounts.
  */
-/** Rust derives cwd from the authenticated thread record. The WebView never supplies a terminal path. */
-export const ptyCreate = (id: string, threadId: string, cols: number, rows: number): Promise<void> =>
-  MOCK ? Promise.resolve() : invokeFinite('pty_create', { id, thread_id: threadId, cols, rows });
+/** Native code admits this path only when it resolves inside the authenticated thread worktree. */
+export const ptyCreate = (id: string, threadId: string, cwd: string, cols: number, rows: number): Promise<void> =>
+  MOCK ? Promise.resolve() : invokeFinite('pty_create', { id, thread_id: threadId, cwd, cols, rows });
 
 /** Send raw input (keystrokes, paste, control sequences) to a PTY. */
 export const ptyWrite = (id: string, data: string): Promise<void> =>
@@ -1187,6 +1456,10 @@ export const ptyResize = (id: string, cols: number, rows: number): Promise<void>
 /** Kill the shell and release all PTY resources. */
 export const ptyClose = (id: string): Promise<void> =>
   MOCK ? Promise.resolve() : invokeFinite('pty_close', { id });
+
+/** Close every terminal owned by one worktree before its files are removed. */
+export const ptyCloseThread = (threadId: string): Promise<void> =>
+  MOCK ? Promise.resolve() : invokeFinite('pty_close_thread', { thread_id: threadId });
 
 /**
  * Listen for raw output from a PTY.  The payload is a base64 string; decode
@@ -1302,6 +1575,595 @@ export const organizationUpdate = (
 
 export const organizationArchive = (organizationId: string): Promise<{ organization: OrganizationSummary }> =>
   MOCK ? cloudUnavailable() : invokeFinite('organization_archive', { organization_id: organizationId });
+
+// --- cadence plans ----------------------------------------------------------
+//
+// Same layering as organizations: React -> finite Tauri command -> bounded Rust
+// cloud client -> Go API. Content truth is disk; these read the org-scoped
+// index. In browser mock mode there is no cloud, so reads report the
+// recoverable unavailable state rather than fabricating a plan.
+
+export const planList = (
+  organizationId: string,
+  options?: { repositoryId?: string; status?: string; cursor?: string; limit?: number },
+): Promise<PlanListPage> =>
+  MOCK ? cloudUnavailable() : invokeFinite('plan_list', {
+    organization_id: organizationId,
+    repository_id: options?.repositoryId ?? null,
+    status: options?.status ?? null,
+    cursor: options?.cursor ?? null,
+    limit: options?.limit ?? null,
+  });
+
+export const planGet = (organizationId: string, planId: string): Promise<PlanDetail> =>
+  MOCK ? cloudUnavailable() : invokeFinite('plan_get', {
+    organization_id: organizationId, plan_id: planId,
+  });
+
+export const planCreate = (
+  organizationId: string,
+  input: CreatePlanInput,
+): Promise<{ plan: RemotePlan }> =>
+  MOCK ? cloudUnavailable() : invokeFinite('plan_create', {
+    organization_id: organizationId,
+    id: input.id,
+    title: input.title,
+    slug: input.slug,
+    canonical_remote: input.canonicalRemote,
+    repository_origin: input.repositoryOrigin,
+    repository_name: input.repositoryName,
+    branch: input.branch,
+    base_commit: input.baseCommit,
+  });
+
+/**
+ * Record a comment, or a reply to one. `parentCommentId` is the only thing that
+ * distinguishes the two, and the API refuses a reply to a reply.
+ */
+export const planAddComment = (
+  organizationId: string, planId: string, commentId: string, planRevisionId: string,
+  parentCommentId: string | null, anchorSection: string, anchorSelection: string,
+  body: string, idempotencyKey: string,
+): Promise<PlanDetail> => invokeFinite('plan_add_comment', {
+  organization_id: organizationId, plan_id: planId, comment_id: commentId,
+  plan_revision_id: planRevisionId, parent_comment_id: parentCommentId,
+  anchor_section: anchorSection, anchor_selection: anchorSelection,
+  body, idempotency_key: idempotencyKey,
+});
+
+/** Resolve or reopen one thread. Replies have no state of their own. */
+export const planSetCommentState = (
+  organizationId: string, planId: string, commentId: string,
+  state: CommentState, idempotencyKey: string,
+): Promise<PlanDetail> => invokeFinite('plan_set_comment_state', {
+  organization_id: organizationId, plan_id: planId, comment_id: commentId,
+  state, idempotency_key: idempotencyKey,
+});
+
+export const planSetPriority = (
+  organizationId: string, planId: string, priority: PlanPriority, expectedVersion: number, idempotencyKey: string,
+): Promise<PlanDetail> => invokeFinite('plan_set_priority', {
+  organization_id: organizationId, plan_id: planId, priority, expected_version: expectedVersion, idempotency_key: idempotencyKey,
+});
+
+export const planStartAIReview = (
+  organizationId: string,
+  planId: string,
+  runId: string,
+  planRevisionId: string,
+  harnessId: string,
+  modelId: string,
+  idempotencyKey: string,
+): Promise<PlanDetail> => invokeFinite('plan_start_ai_review', {
+  organization_id: organizationId,
+  plan_id: planId,
+  run_id: runId,
+  plan_revision_id: planRevisionId,
+  harness_id: harnessId,
+  model_id: modelId,
+  idempotency_key: idempotencyKey,
+});
+
+export type StorageUsage = {
+  totalBytes: number;
+};
+
+export const getStorageUsage = (): Promise<StorageUsage> =>
+  MOCK ? Promise.resolve({ totalBytes: 0 }) : invokeFinite('storage_usage');
+
+export const reclaimStorage = (): Promise<StorageUsage> =>
+  MOCK ? Promise.resolve({ totalBytes: 0 }) : invokeFinite('storage_reclaim');
+
+// --- .exec disk projector + ingest ------------------------------------------
+//
+// These are local commands that own disk truth and then call the cloud to index.
+// exec_publish writes the immutable revision + atomic pointer BEFORE indexing;
+// exec_reindex retries indexing idempotently; exec_ingest rescans the mutable
+// progress area and settles id-keyed task transitions.
+
+export const execReadPlan = (
+  planId: string,
+): Promise<WorkingPlanReadResult> =>
+  MOCK ? cloudUnavailable() : invokeFinite('exec_read_plan', {
+    plan_id: planId,
+  });
+
+export const execWritePlan = (
+  planId: string,
+  body: string,
+  expectedDigest: string | null,
+): Promise<WorkingPlanWriteResult> =>
+  MOCK ? cloudUnavailable() : invokeFinite('exec_write_plan', {
+    plan_id: planId,
+    body,
+    expected_digest: expectedDigest,
+  });
+
+/**
+ * Write the generated `notes.md` beside a plan, or remove it when `body` is
+ * empty. The projection is built in the renderer; this only moves bytes.
+ */
+export const execWritePlanNotes = (
+  slug: string,
+  worktreePath: string,
+  body: string,
+): Promise<void> =>
+  MOCK ? cloudUnavailable() : invokeFinite('exec_write_plan_notes', {
+    slug,
+    worktree_path: worktreePath,
+    body,
+  });
+
+/** Materialize a revision-keyed, isolated implementation snapshot. */
+export const execMaterializePlanImplementationSnapshot = (
+  planId: string,
+  slug: string,
+  planRevisionId: string,
+  worktreePath: string,
+  body: string,
+): Promise<void> =>
+  MOCK ? cloudUnavailable() : invokeFinite('exec_materialize_plan_implementation_snapshot', {
+    plan_id: planId,
+    slug,
+    plan_revision_id: planRevisionId,
+    worktree_path: worktreePath,
+    body,
+  });
+
+export interface PlanWorktreeBindingRecord {
+  planId: string;
+  slug?: string | null;
+  threadId: string;
+  worktreePath: string;
+}
+
+export interface PlanImplementationWorktreeRecord {
+  planId: string;
+  threadId: string;
+  worktreePath: string;
+  confirmedPlanRevisionId: string;
+}
+
+export const execBindPlanWorktree = (
+  planId: string,
+  threadId: string,
+  worktreePath: string,
+): Promise<PlanWorktreeBindingRecord> =>
+  MOCK ? cloudUnavailable() : invokeFinite('exec_bind_plan_worktree', {
+    plan_id: planId,
+    thread_id: threadId,
+    worktree_path: worktreePath,
+  });
+
+export const execGetPlanImplementationWorktree = (
+  planId: string,
+): Promise<PlanImplementationWorktreeRecord | null> =>
+  MOCK ? Promise.resolve(null) : invokeFinite('exec_get_plan_implementation_worktree', {
+    plan_id: planId,
+  });
+
+export const execClaimPlanImplementationWorktree = (
+  planId: string,
+  threadId: string,
+  confirmedPlanRevisionId: string,
+): Promise<PlanImplementationWorktreeRecord> =>
+  MOCK ? cloudUnavailable() : invokeFinite('exec_claim_plan_implementation_worktree', {
+    plan_id: planId,
+    thread_id: threadId,
+    confirmed_plan_revision_id: confirmedPlanRevisionId,
+  });
+
+export interface PlanBaseDrift {
+  plannedCommit: string;
+  currentCommit: string;
+}
+
+export const execPlanBaseDrift = (planId: string): Promise<PlanBaseDrift | null> =>
+  MOCK ? Promise.resolve(null) : invokeFinite('exec_plan_base_drift', { plan_id: planId });
+
+/** Clear an implementation claim only after its workspace is no longer active. */
+export const execReleaseUnusablePlanImplementationWorktree = (planId: string): Promise<boolean> =>
+  MOCK ? Promise.resolve(false) : invokeFinite('exec_release_unusable_plan_implementation_worktree', {
+    plan_id: planId,
+  });
+
+export const execListPlanWorktreeBindings = (): Promise<PlanWorktreeBindingRecord[]> =>
+  MOCK ? Promise.resolve([]) : invokeFinite('exec_list_plan_worktree_bindings');
+
+/** A plan directory checked out in an active repository worktree. */
+export interface WorktreePlan {
+  threadId: string;
+  worktreePath: string;
+  slug: string;
+  /** Present only when the checkout carries a revision manifest. */
+  planId: string | null;
+}
+
+export const execScanWorktreePlans = (): Promise<WorktreePlan[]> =>
+  MOCK ? Promise.resolve([]) : invokeFinite('exec_scan_worktree_plans');
+
+export const execRecoverPlanWorktreeBindings = (): Promise<PlanWorktreeBindingRecord[]> =>
+  MOCK ? Promise.resolve([]) : invokeFinite('exec_recover_plan_worktree_bindings');
+
+export const execPlanContentDrift = (
+  slug: string,
+  worktreePath: string,
+): Promise<PlanContentDriftResult> =>
+  MOCK ? Promise.resolve({ confirmed: false, contentDrift: false }) : invokeFinite('exec_plan_content_drift', {
+    slug,
+    worktree_path: worktreePath,
+  });
+
+export const execPlanGitPropagation = (
+  slug: string,
+  worktreePath: string,
+): Promise<PlanGitPropagationObservation> =>
+  MOCK
+    ? Promise.resolve({
+        confirmedBlob: '',
+        observedHeadCommit: null,
+        committedHere: false,
+        shared: false,
+        state: 'not_committed',
+      })
+    : invokeFinite('exec_plan_git_propagation', {
+        slug,
+        worktree_path: worktreePath,
+    });
+
+export const execPrepareAIReview = (
+  slug: string,
+  runId: string,
+  worktreePath: string,
+): Promise<AIReviewPreparation> => invokeFinite('exec_prepare_ai_review', {
+  slug,
+  run_id: runId,
+  worktree_path: worktreePath,
+});
+
+export const execIngestAIReview = (
+  organizationId: string,
+  planId: string,
+  slug: string,
+  runId: string,
+  worktreePath: string,
+  harnessId: string,
+  modelId: string,
+  planRevisionId: string,
+  planDigest: string,
+): Promise<PlanDetail> => invokeFinite('exec_ingest_ai_review', {
+  organization_id: organizationId,
+  plan_id: planId,
+  slug,
+  run_id: runId,
+  worktree_path: worktreePath,
+  harness_id: harnessId,
+  model_id: modelId,
+  plan_revision_id: planRevisionId,
+  plan_digest: planDigest,
+});
+
+/**
+ * AI review lifecycle, owned entirely by the native coordinator.
+ *
+ * The renderer submits and projects. It holds no review timer, creates no
+ * review session, and decides no review outcome, so navigating away from a
+ * plan - or unmounting the whole surface - cannot orphan an admitted review.
+ */
+export interface ReviewerSelection {
+  runId: string;
+  harnessId: string;
+  modelId: string;
+}
+
+export interface ReviewOperationStatus {
+  operationId: string;
+  batchId: string;
+  phase: 'requested' | 'preparing' | 'admitted' | 'failed';
+  /** True once the phase is an answer, so a poller knows when to stop. */
+  settled: boolean;
+  reasonCode: string | null;
+}
+
+/**
+ * Admit one review submission. Resolves as soon as native has durably claimed
+ * the admission, which is before any provider work has started, so this promise
+ * is an acknowledgement rather than a result.
+ */
+export const reviewStartPlanBatch = (request: {
+  operationId: string;
+  batchId: string;
+  organizationId: string;
+  planId: string;
+  slug: string;
+  worktreePath: string;
+  planRevisionId: string;
+  reviewers: ReviewerSelection[];
+}): Promise<{ operationId: string }> => invokeFinite('review_start_plan_batch', {
+  operation_id: request.operationId,
+  batch_id: request.batchId,
+  organization_id: request.organizationId,
+  plan_id: request.planId,
+  slug: request.slug,
+  worktree_path: request.worktreePath,
+  plan_revision_id: request.planRevisionId,
+  reviewers: request.reviewers,
+});
+
+export interface WorkspaceReviewRun {
+  id: string;
+  batchId: string;
+  harnessId: string;
+  modelId: string;
+  reviewerOrder: number;
+  commentLimit: number;
+  state: 'queued' | 'running' | 'succeeded' | 'failed' | 'stopped';
+  reasonCode: string | null;
+  startedAt: number | null;
+  completedAt: number | null;
+}
+
+/**
+ * One workspace submission against one captured Git tree.
+ *
+ * `state` and `completedAt` are derived from the runs, never stored. Staleness
+ * is likewise derived: it is `treeOid` compared with whatever the worktree is
+ * saved at right now, so a stored answer could never go out of date silently.
+ */
+export interface WorkspaceReviewBatch {
+  id: string;
+  threadId: string;
+  repositoryId: string;
+  baseCommit: string;
+  headCommit: string;
+  treeOid: string;
+  changedFileCount: number;
+  createdAt: number;
+  state: 'running' | 'completed';
+  completedAt: number | null;
+  runs: WorkspaceReviewRun[];
+}
+
+/** One immutable finding. Title and body are bounded plain text. */
+export interface WorkspaceReviewComment {
+  id: string;
+  runId: string;
+  path: string | null;
+  startLine: number | null;
+  endLine: number | null;
+  severity: 'low' | 'med' | 'high';
+  title: string;
+  body: string;
+  harnessId: string;
+  modelId: string;
+}
+
+/**
+ * Source reconstructed from the immutable Git tree a reviewer actually read.
+ *
+ * `unavailable` is a successful answer for a finding without a file anchor or
+ * whose retained Git objects can no longer produce a text diff. Consumers must
+ * preserve the comment rather than inventing a live-file comparison.
+ */
+export type WorkspaceReviewFindingView =
+  | {
+    kind: 'diff';
+    change: ChangeEntry;
+    original: string;
+    modified: string;
+    language: string;
+    currentTreeOid: string | null;
+  }
+  | {
+    kind: 'unavailable';
+    currentTreeOid: string | null;
+  };
+
+/**
+ * Admit one workspace review against the worktree this thread owns.
+ *
+ * `secretsAcknowledged` answers a refusal, it does not pre-empt one. Native
+ * checks the captured range - which includes committed branch work a worktree
+ * listing does not show - and refuses until the person has been shown what
+ * matched and said to continue.
+ */
+export const reviewStartWorkspaceBatch = (request: {
+  operationId: string;
+  batchId: string;
+  threadId: string;
+  reviewers: ReviewerSelection[];
+  secretsAcknowledged: boolean;
+}): Promise<{ operationId: string }> => invokeFinite('review_start_workspace_batch', {
+  operation_id: request.operationId,
+  batch_id: request.batchId,
+  thread_id: request.threadId,
+  reviewers: request.reviewers,
+  secrets_acknowledged: request.secretsAcknowledged,
+});
+
+/**
+ * Workspace source-disclosure approvals, owned by native.
+ *
+ * Consent is a gate on admission rather than renderer state, so these read and
+ * write the same durable facts the coordinator checks. A surface that skipped
+ * them would simply be refused.
+ */
+export const reviewConsentedProviders = (): Promise<string[]> =>
+  MOCK ? Promise.resolve([]) : invokeFinite('review_consented_providers', {});
+
+export const reviewGrantProviderConsent = (harnessId: string): Promise<void> =>
+  invokeFinite('review_grant_provider_consent', { harness_id: harnessId });
+
+export const reviewRevokeProviderConsent = (): Promise<void> =>
+  invokeFinite('review_revoke_provider_consent', {});
+
+/**
+ * Which of these paths look like credentials, according to the list admission
+ * enforces. Asked so the warning can be shown before a submission rather than
+ * after a refusal.
+ */
+export const reviewSecretShapedPaths = (paths: readonly string[]): Promise<string[]> =>
+  MOCK ? Promise.resolve([]) : invokeFinite('review_secret_shaped_paths', { paths });
+
+export const reviewListWorkspaceBatches = (threadId: string): Promise<WorkspaceReviewBatch[]> =>
+  MOCK ? Promise.resolve([]) : invokeFinite('review_list_workspace_batches', { thread_id: threadId });
+
+export const reviewWorkspaceComments = (batchId: string): Promise<WorkspaceReviewComment[]> =>
+  MOCK ? Promise.resolve([]) : invokeFinite('review_workspace_comments', { batch_id: batchId });
+
+/**
+ * Resolve one finding to the source tree it reviewed. The native boundary owns
+ * account authorization and Git object lookup, so the renderer never turns a
+ * model-provided path into a filesystem read.
+ */
+export const reviewWorkspaceFindingView = (
+  batchId: string,
+  commentId: string,
+): Promise<WorkspaceReviewFindingView> =>
+  MOCK
+    ? Promise.resolve({ kind: 'unavailable', currentTreeOid: null })
+    : invokeFinite('review_workspace_finding_view', {
+      batch_id: batchId,
+      comment_id: commentId,
+    });
+
+/**
+ * The Git tree the worktree is saved at right now.
+ *
+ * Comparing this with a batch's `treeOid` is the whole of staleness. Null means
+ * the answer is unknown - an unborn repository, or a worktree that has gone
+ * away - which is treated as "not current" rather than guessed at.
+ */
+export const reviewCurrentTree = (threadId: string): Promise<string | null> =>
+  MOCK ? Promise.resolve(null) : invokeFinite('review_current_tree', { thread_id: threadId });
+
+/** Read an admission's durable state, for a caller that missed its event. */
+export const reviewOperationStatus = (
+  operationId: string,
+): Promise<ReviewOperationStatus | null> =>
+  invokeFinite('review_operation_status', { operation_id: operationId });
+
+/** Stop one unfinished reviewer. Its peers' accepted comments are untouched. */
+export const reviewStopRun = (runId: string): Promise<void> =>
+  invokeFinite('review_stop_run', { run_id: runId });
+
+/** Stop every unfinished reviewer in one submission. */
+export const reviewStopBatch = (batchId: string): Promise<void> =>
+  invokeFinite('review_stop_batch', { batch_id: batchId });
+
+/** Answer everything a previous application process left open. */
+export const reviewReconcile = (): Promise<void> => invokeFinite('review_reconcile', {});
+
+export interface ReviewChanged {
+  scope: 'plan' | 'workspace';
+  scopeId: string;
+  batchId: string;
+  runId: string | null;
+  phase: 'admitted' | 'failed' | 'running' | 'settled';
+}
+
+/**
+ * Bounded projection-change notice. It carries identifiers and state only:
+ * comment bodies are read through the authenticated projection, so an event can
+ * never become a second, unvalidated copy of review output.
+ */
+export const onReviewChanged = (handler: (change: ReviewChanged) => void): Promise<UnlistenFn> =>
+  MOCK ? Promise.resolve(() => {}) : listen<ReviewChanged>('review:changed', (event) => handler(event.payload));
+
+export const execReadAIProposal = (
+  slug: string,
+  proposalId: string,
+  worktreePath: string,
+): Promise<{ body: string }> => invokeFinite('exec_read_ai_proposal', {
+  slug,
+  proposal_id: proposalId,
+  worktree_path: worktreePath,
+});
+
+export const execPublish = (
+  organizationId: string,
+  planId: string,
+  repositoryId: string,
+  expectedWorkingDigest: string,
+  documents: PublishDocumentInput[],
+  subPlans: PublishSubPlanInput[],
+): Promise<PublishResult> =>
+  MOCK ? cloudUnavailable() : invokeFinite('exec_publish', {
+    organization_id: organizationId,
+    plan_id: planId,
+    repository_id: repositoryId,
+    expected_working_digest: expectedWorkingDigest,
+    documents: documents.map((doc) => ({
+      logical_path: doc.logicalPath,
+      kind: doc.kind,
+      exec_task_id: doc.execTaskId ?? null,
+      body: doc.body,
+    })),
+    sub_plans: subPlans.map((sub) => ({
+      exec_task_id: sub.execTaskId,
+      title: sub.title,
+      position: sub.position,
+      kind: sub.kind,
+    })),
+  });
+
+export const execReindex = (
+  organizationId: string,
+  planId: string,
+): Promise<PublishResult> =>
+  MOCK ? cloudUnavailable() : invokeFinite('exec_reindex', {
+    organization_id: organizationId, plan_id: planId,
+  });
+
+export const execIngest = (
+  organizationId: string,
+  planId: string,
+  slug: string,
+  worktreePath: string,
+): Promise<IngestResult> =>
+  MOCK ? cloudUnavailable() : invokeFinite('exec_ingest', {
+    organization_id: organizationId, plan_id: planId, slug, worktree_path: worktreePath,
+  });
+
+/** Open a plan run: clear any previous declaration so a reused worktree cannot
+ *  attribute the last agent's task to a fresh one. */
+export const execPrepareCurrentTask = (
+  slug: string,
+  worktreePath: string,
+): Promise<void> =>
+  MOCK ? Promise.resolve() : invokeFinite('exec_prepare_current_task', {
+    slug, worktree_path: worktreePath,
+  });
+
+/** Read what the agent declared it is working on. Absence is normal and is not
+ *  an error: it means the agent has not chosen a task yet. */
+export const execReadCurrentTask = (
+  slug: string,
+  worktreePath: string,
+): Promise<CurrentTaskRead> =>
+  MOCK ? Promise.resolve({ declaration: null, reason: null }) : invokeFinite('exec_read_current_task', {
+    slug, worktree_path: worktreePath,
+  });
 
 export const organizationMembersList = (
   organizationId: string,

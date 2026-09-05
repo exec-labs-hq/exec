@@ -9,7 +9,7 @@ import { TerminalPane } from './TerminalPane.js';
 import { centerTerminalBottomGutter } from './terminal-layout.js';
 
 interface TerminalViewProps {
-  sessionId: string;
+  slotId: string;
   title: string;
   threadId: string;
   cwd: string;
@@ -18,7 +18,7 @@ interface TerminalViewProps {
 }
 
 
-export function TerminalView({ sessionId, title, threadId, cwd, bottomInset, onMinimize }: TerminalViewProps): React.JSX.Element {
+export function TerminalView({ slotId, title, threadId, cwd, bottomInset, onMinimize }: TerminalViewProps): React.JSX.Element {
   const bottomGutter = centerTerminalBottomGutter(bottomInset);
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
@@ -38,7 +38,7 @@ export function TerminalView({ sessionId, title, threadId, cwd, bottomInset, onM
       {/* Keep the bottom clearance inside xterm so FitAddon fits rows above the
           docked composer and the prompt never lands under the overlay. */}
       <div className="min-h-0 flex-1">
-        <TerminalPane sessionId={sessionId} threadId={threadId} active bottomGutter={bottomGutter} />
+        <TerminalPane slotId={slotId} threadId={threadId} cwd={cwd} active bottomGutter={bottomGutter} />
       </div>
     </div>
   );

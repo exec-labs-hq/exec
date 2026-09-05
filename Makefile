@@ -23,22 +23,25 @@ export PATH := $(HOME)/.cargo/bin:$(PATH)
 MACOS_CLANG_RUNTIME := $(shell if [ "$$(uname -s)" = "Darwin" ] && command -v xcrun >/dev/null 2>&1; then clang_bin="$$(xcrun --find clang 2>/dev/null)"; if [ -n "$$clang_bin" ]; then clang_usr="$$(dirname "$$(dirname "$$clang_bin")")"; find "$$clang_usr/lib/clang" -path '*/lib/darwin/libclang_rt.osx.a' -print 2>/dev/null | sort | tail -n 1 | xargs dirname 2>/dev/null; fi; fi)
 export LIBRARY_PATH := $(if $(MACOS_CLANG_RUNTIME),$(MACOS_CLANG_RUNTIME)$(if $(LIBRARY_PATH),:$(LIBRARY_PATH)),$(LIBRARY_PATH))
 
-.PHONY: help install dev run api migrate migrate-status env-check design ui voice-input-smoke \
+.PHONY: help install dev dev-smoke run api migrate migrate-status env-check design ui voice-input-smoke \
         harness-check harness-map \
         sqlite-db sqlite-db-path sqlite-db-snapshot sqlite-db-check \
         transcript-scale transcript-soak \
         infra infra-check stop \
         engine engine-prereqs engine-test memory-engine memory-engine-test \
         typecheck lint test build build-core build-desktop protocol protocol-check \
-        verify reliability-check reliability-faults auth-release-check gates gates-rust gates-ts gates-go clean perms
+        verify reliability-check reliability-faults auth-release-check fatal-deps fatal-package-proof \
+        fatal-package-proof-test \
+        gates gates-rust gates-ts gates-go clean perms
 
 help:
 	@echo "Exec — root make targets:"
 	@echo ""
 	@echo "  make install       Install package-local JS deps for core and desktop."
 	@echo "  make infra         Start local pgvector Postgres for API/dev work."
-	@echo "  make stop          Stop local API infra containers and remove local API images."
-	@echo "  make dev           Full local stack: env + DB migration + API + Tauri/Vite."
+	@echo "  make stop          Stop local Exec development, then remove API containers and images."
+	@echo "  make dev           Start the full local stack in this terminal with labeled diagnostics."
+	@echo "  make dev-smoke     Bounded API startup verification."
 	@echo "  make run           Alias for make dev."
 	@echo "  make api           Apply migrations, then run only the local Go API."
 	@echo "  make migrate       Apply all pending forward API migrations."
@@ -53,6 +56,8 @@ help:
 	@echo "  make voice-input-smoke  Verify the narrow Voice Input Host handshake."
 	@echo "  make engine        Check native tools, then build execd release binary."
 	@echo "  make memory-engine       Build execm (local memory engine) release binary."
+	@echo "  make fatal-package-proof APP=/path/to/Exec.app  Verify packaged fatal evidence."
+	@echo "  make fatal-package-proof-test  Test the packaged fatal-evidence verifier."
 	@echo "  make memory-engine-test  Run execm's Rust unit + protocol-smoke tests."
 	@echo "  make typecheck     Type-check core and desktop."
 	@echo "  make protocol      Regenerate the TypeScript/Rust host protocol contracts."
@@ -64,7 +69,7 @@ help:
 	@echo "  make harness-check  Gate: no clean entry point reaches the legacy coding loop."
 	@echo "  make harness-map    Print the Harness Host cutover dependency map."
 	@echo "  make gates         Reliability + Rust + TS + desktop build gates."
-	@echo "  make clean         Remove build artifacts."
+	@echo "  make clean         Remove regenerable build output (never source or deps)."
 	@echo "  make perms         Open macOS Accessibility settings."
 
 install:
@@ -103,6 +108,7 @@ infra-check:
 	fi
 
 stop:
+	@node "$(ROOT)/scripts/stop-dev-supervisors.mjs" --root "$(ROOT)"
 	@if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then \
 		cd $(API) && docker compose $(DOCKER_COMPOSE_ENV) down --remove-orphans --rmi local; \
 		docker image rm exec-api:local >/dev/null 2>&1 || true; \
@@ -169,6 +175,9 @@ api: migrate
 dev: env-check infra engine
 	@"$(ROOT)/scripts/dev-stack.sh"
 
+dev-smoke: env-check infra engine
+	@"$(ROOT)/scripts/dev-stack.sh" --smoke
+
 run: dev
 
 design:
@@ -218,6 +227,19 @@ protocol:
 protocol-check:
 	npm --prefix $(CORE) run protocol:check
 
+fatal-deps:
+	@if cd $(TAURI) && cargo tree -p exec-fatal-record --edges normal --prefix none | grep -E '(^| )(app-native|tauri|rusqlite|tokio)( |$$)'; then \
+		echo "exec-fatal-record must remain independent of application runtime dependencies"; \
+		exit 1; \
+	fi
+
+fatal-package-proof:
+	@test -n "$(APP)" || (echo "APP=/path/to/Exec.app is required"; exit 2)
+	node scripts/verify-desktop-fatal-evidence.mjs --app "$(APP)"
+
+fatal-package-proof-test:
+	node --test scripts/verify-desktop-fatal-evidence.test.mjs
+
 lint:
 	npm --prefix $(CORE) run lint
 
@@ -265,16 +287,61 @@ gates-ts:
 	npm --prefix $(DESKTOP) test
 	npm --prefix $(DESKTOP) run design:check
 
-gates-go:
-	cd $(API) && go vet ./...
-	cd $(API) && go test ./...
+# Both database URLs are set here on purpose. Every Go suite that asserts
+# database behaviour skips without them, and a skipped gate reads exactly like a
+# passing one. The migration round-trip needs its own disposable database
+# because it migrates down and back up; it is derived from DATABASE_URL unless
+# EXEC_TEST_MIGRATION_DATABASE_URL is already set.
+#
+# -count=1 because these suites assert against a live database, and Go's test
+# cache cannot see that the database changed underneath a cached pass.
+gates-go: env-check infra-check
+	@set -a; . "$(COMPOSE_ENV_FILE)"; set +a; \
+	migration_url="$${EXEC_TEST_MIGRATION_DATABASE_URL:-$$(printf '%s' "$$DATABASE_URL" | sed -E 's#/[^/?]+(\?|$$)#/exec_migration_test\1#')}"; \
+	if ! psql "$$DATABASE_URL" -tAc "SELECT 1 FROM pg_database WHERE datname='exec_migration_test'" | grep -q 1; then \
+		psql "$$DATABASE_URL" -q -c 'CREATE DATABASE exec_migration_test' \
+			|| { echo "Could not create exec_migration_test. Create it, or set EXEC_TEST_MIGRATION_DATABASE_URL."; exit 1; }; \
+	fi; \
+	cd "$(API)" && go vet ./... \
+	&& EXEC_TEST_DATABASE_URL="$$DATABASE_URL" EXEC_TEST_MIGRATION_DATABASE_URL="$$migration_url" go test -count=1 ./...
 
 gates: reliability-check auth-release-check harness-check protocol-check gates-rust gates-ts gates-go memory-engine-test build
 	@echo "All gates green."
 
+# Rust crates that produce a target/ directory. Keep this list in sync when
+# adding a new crate, otherwise its artifacts grow unnoticed. The old clean
+# target only covered src-tauri, which is how engine/ and memory/ silently
+# accumulated gigabytes of dead build output.
+RUST_CRATES := $(TAURI) $(ENGINE) $(MEMORY)
+
+# Remove regenerable build output only.
+#
+# Deliberately in scope (all gitignored, all rebuilt from source):
+#   - Rust target/ dirs, via cargo clean so only cargo-owned files are touched
+#   - compiled JS bundles in dist/
+#
+# Deliberately NOT in scope, do not add them:
+#   - source code of any kind
+#   - node_modules (restoring needs network + a clean lockfile)
+#   - .env, credentials, the SQLite database, planning/
 clean:
-	cd $(TAURI) && cargo clean
-	rm -rf $(DESKTOP)/dist $(CORE)/dist
+	@set -e; \
+	for crate in $(RUST_CRATES); do \
+		if [ ! -f "$$crate/Cargo.toml" ]; then \
+			echo "skip (not a crate): $$crate"; \
+			continue; \
+		fi; \
+		echo "cargo clean: $$crate"; \
+		(cd "$$crate" && cargo clean); \
+	done; \
+	for bundle in "$(DESKTOP)/dist" "$(CORE)/dist"; do \
+		case "$$bundle" in \
+			*/dist) [ -d "$$bundle" ] && echo "remove: $$bundle" && rm -rf "$$bundle" ;; \
+			*) echo "refusing unexpected path: $$bundle"; exit 1 ;; \
+		esac; \
+	done; \
+	echo ""; \
+	df -h "$(ROOT)" | tail -1 | awk '{print $$4" free ("$$5" used)"}'
 
 perms:
 	open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"

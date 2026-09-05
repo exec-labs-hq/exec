@@ -145,6 +145,36 @@
       "file": "scripts/transcript-soak.mjs",
       "fingerprint": "import { execFileSync } from 'node:child_process';",
       "reason": "Operator-only soak telemetry samples fixed absolute ps and lsof commands for one validated numeric PID. Both probes have finite timeouts, bounded captured output, no shell, no mutation, and optional failures that do not interrupt database sampling. Boundary reviewed 2026-08-11."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/verify-desktop-fatal-evidence.mjs",
+      "fingerprint": "import { spawn } from 'node:child_process';",
+      "reason": "Credentialed release-proof harness launches only the single executable resolved from the supplied signed .app bundle. It owns an isolated temporary HOME, discards child output by design, enforces a 20-second deadline with SIGKILL, and waits for close before inspecting the bounded local artifact. Covered by verify-desktop-fatal-evidence.test.mjs."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/dev-stack.test.mjs",
+      "fingerprint": "import { execFile as execFileCallback } from 'node:child_process';",
+      "reason": "Hermetic shell-launcher test runs only a copied launcher against a temporary .env and fixture-local command stubs. Every bash invocation has a five-second timeout, fixture directories are uniquely created and removed in finally blocks, and the test covers Postgres health preflight, diagnostic defaults, API/Desktop modes, and foreground-supervisor delegation."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/dev-supervisor.mjs",
+      "fingerprint": "import { spawn } from 'node:child_process';",
+      "reason": "Foreground development supervisor starts only fixed Bash service modes from the current repository. API and Desktop run in isolated process groups with fully drained, capped, redacted output; loopback readiness has an explicit deadline; SIGINT, SIGTERM, and either child exit trigger TERM, bounded grace, KILL fallback, and truthful exit propagation. Hermetic lifecycle tests cover readiness ordering, failure cleanup, output bounds, and secret redaction."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/stop-dev-supervisors.mjs",
+      "fingerprint": "import { execFile as execFileCallback } from 'node:child_process';",
+      "reason": "Unified development-stop helper runs only fixed-argv pgrep and lsof probes with five-second timeouts and 64 KiB output caps. Supervisor matching uses an escaped current-checkout path. Direct API and Vite listeners require the expected checkout cwd, while the desktop match uses the exact debug executable path. It signals only initially matched PIDs with SIGTERM, waits a bounded 15 seconds per shutdown phase, and lets supervisors retain their existing process-group TERM/KILL cleanup. No escalation reaches a rediscovered or unrelated PID; timeout blocks Docker teardown. Focused tests cover path scoping, no-match, signaling, lifecycle ordering, completion, and timeout."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/dev-stop.test.mjs",
+      "fingerprint": "import { execFile as execFileCallback } from 'node:child_process';",
+      "reason": "Hermetic Makefile lifecycle test invokes only make against a temporary checkout with fixture-local node and Docker stubs. Each invocation has a five-second timeout and every temporary directory is removed in a finally block. The test proves supervisor stopping precedes Docker teardown and that a failed stop prevents Docker commands."
     }
   ]
 }

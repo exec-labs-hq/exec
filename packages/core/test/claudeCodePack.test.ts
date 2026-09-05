@@ -180,6 +180,23 @@ test('Claude Agent captures the native session, catalog, and native slash comman
   await harness.adapter.close(ready.session);
 });
 
+test('plan sessions ignore user and repository Claude settings', async () => {
+  const harness = setup();
+  const ready = await harness.adapter.create({
+    sessionId: 'plan-conversation',
+    threadId: 'plan-thread',
+    worktreePath: WORKTREE,
+    planPolicy: {
+      writeTools: [],
+      shellAllowlist: [],
+      gitSubcommandAllowlist: [],
+    },
+  });
+
+  assert.deepEqual(harness.sdkOptions?.settingSources, []);
+  await harness.adapter.close(ready.session);
+});
+
 test('Claude Agent restores only the exact persisted native session', async () => {
   const harness = setup();
   const ready = await harness.adapter.resume({
@@ -400,7 +417,7 @@ test('Claude Code V2 stops reading the native stream while a durable item is bac
   await harness.adapter.close(ready.session);
 });
 
-test('Claude Code V2 commits an owner item before streaming oversized content locally', async () => {
+test('Claude Code V2 bounds oversized assistant text without storing a private file', async () => {
   const events: Recorded[] = [];
   const order: string[] = [];
   let streamedBytes = 0;
@@ -460,27 +477,16 @@ test('Claude Code V2 commits an owner item before streaming oversized content lo
   );
   await flush();
 
-  assert.deepEqual(order, ['event:item_upsert', 'content:open']);
-  assert.equal(streamedBytes, Buffer.byteLength(body));
-  assert.equal(opened?.execTurnId, 'turn-large');
-  assert.equal(opened?.ownerCanonicalKey, 'message/assistant-large');
-  assert.equal(opened?.semanticType, 'assistant.text');
+  assert.deepEqual(order, ['event:item_upsert']);
+  assert.equal(streamedBytes, 0);
+  assert.equal(opened, undefined);
   const owner = events.find((entry) => entry.event.kind === 'item_upsert')?.event;
   assert.equal(owner?.kind, 'item_upsert');
   if (owner?.kind !== 'item_upsert') assert.fail('expected a large assistant owner item');
-  assert.deepEqual(owner.blocks, [{
-    contentModelVersion: 1,
-    blockKey: 'text',
-    ordinal: 0,
-    revision: 1,
-    semanticType: 'assistant.text',
-    mediaType: 'text/plain',
-    complete: false,
-    storage: {
-      kind: 'artifact',
-      artifactStreamKey: opened?.artifactStreamKey,
-    },
-  }]);
+  assert.equal(owner.blocks?.[0]?.storage.kind, 'inline_text');
+  if (owner.blocks?.[0]?.storage.kind !== 'inline_text') assert.fail('expected bounded inline text');
+  assert.ok(Buffer.byteLength(owner.blocks[0].storage.text) <= 64 * 1024);
+  assert.match(owner.blocks[0].storage.text, /bytes omitted/);
   await harness.adapter.close(ready.session);
 });
 

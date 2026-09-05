@@ -19,13 +19,26 @@ A task is Done only when ALL of these pass:
 [ ] Desktop TS:   npm --prefix apps/desktop run typecheck (zero errors)
 [ ] Desktop TS:   npm --prefix apps/desktop test (all pass)
 [ ] Desktop TS:   npm --prefix apps/desktop run build (zero errors)
-[ ] Go API:       go vet ./... && go test ./... (all pass)
+[ ] Go API:       go vet ./... && go test ./... (all pass, and nothing skipped)
 [ ] Reliability:  node scripts/check-reliability.mjs (audit passed)
 [ ] Fault harness: node scripts/reliability-faults.mjs (exit 0)
 [ ] Realtime audit: node scripts/check-no-cascaded-voice.mjs (no retired voice stack)
 [ ] Realtime eval:  node scripts/realtime-eval.mjs (all measurable thresholds pass)
 [ ] Diff check:   git diff --check (no trailing whitespace)
 ```
+
+A skipped test is not a passing test. The Go suites that assert database
+behaviour skip when their database is absent, so both variables must be set:
+
+```
+EXEC_TEST_DATABASE_URL            the shared test database (integration suites)
+EXEC_TEST_MIGRATION_DATABASE_URL  a disposable database the migration
+                                  round-trip may migrate down and back up
+```
+
+In CI both are required and their absence fails the run rather than skipping it.
+Locally, run with both set before claiming a Go gate passed; `make infra` starts
+Postgres and `createdb exec_migration_test` creates the second database.
 
 Never declare Done if any of these fail, unless the failure is:
 1. A pre-existing failure that was present before your change (must be verified independently).
@@ -165,11 +178,11 @@ node scripts/reliability-faults.mjs
 
 ## Bounded Startup Verification
 
-For changes that touch the startup or shutdown sequence, verify with a bounded `make dev`:
+For changes that touch the startup or shutdown sequence, verify with the bounded API-startup path:
 
 ```sh
-# Uses scripts/run-bounded.mjs to terminate the stack after a time limit
-node scripts/run-bounded.mjs --timeout-ms 45000 -- make dev
+# Starts the stack, verifies API readiness, then terminates its temporary API process
+make dev-smoke
 ```
 
 A healthy startup shows:

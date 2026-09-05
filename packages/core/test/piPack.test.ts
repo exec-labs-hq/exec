@@ -1,4 +1,16 @@
-/** Pi pack tests replay a documented JSONL exchange rather than a hand-written API. */
+/**
+ * Pi pack tests replay a documented JSONL exchange rather than a hand-written API.
+ *
+ * Two fixtures, two different kinds of trust:
+ *
+ * - `handshake.ndjson` holds synthetic replies to the three commands Exec sends
+ *   when it opens a session. Those are request/response pairs whose contents are
+ *   chosen by the test, and nothing about streaming depends on them.
+ * - `tool-stream.ndjson` is a real `pi --mode rpc` recording, and it is the only
+ *   source for what Pi pushes. Streaming assertions must never be written by
+ *   hand: the fixture that was, described a frame Pi does not emit, and the pack
+ *   dropped every delta in production while this suite stayed green.
+ */
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -17,9 +29,22 @@ import type { HarnessEvent } from '../src/harness-host/protocol.js';
 import type { JsonRpcChannel } from '../src/harness-host/transport/jsonRpc.js';
 import { assertTaskLifecycleContract } from './integration/taskLifecycleContract.js';
 
-const FIXTURE = readFileSync(join(import.meta.dirname, 'golden/pi/session.ndjson'), 'utf8')
+const HANDSHAKE = readFileSync(join(import.meta.dirname, 'golden/pi/handshake.ndjson'), 'utf8')
   .trim()
   .split('\n');
+/** Everything Pi pushed during a recorded tool-using task, in recorded order. */
+const RECORDED_STREAM = readFileSync(join(import.meta.dirname, 'golden/pi/tool-stream.ndjson'), 'utf8')
+  .trim()
+  .split('\n')
+  .filter((line) => (JSON.parse(line) as { type?: string }).type !== 'response');
+/** The tool call the recording actually made. */
+const RECORDED_TOOL_ID = (() => {
+  for (const line of RECORDED_STREAM) {
+    const frame = JSON.parse(line) as { type?: string; toolCallId?: string };
+    if (frame.type === 'tool_execution_start' && frame.toolCallId) return frame.toolCallId;
+  }
+  throw new Error('the recording no longer contains a tool call');
+})();
 const WORKTREE = '/tmp/exec-worktree';
 const SESSION_FILE = '/home/example/.pi/agent/sessions/project/session-123.jsonl';
 
@@ -32,7 +57,7 @@ class ReplayChannel implements JsonRpcChannel {
   private nextCommands: Array<Record<string, unknown>> | null = null;
 
   constructor() {
-    for (const line of FIXTURE.slice(0, 3)) {
+    for (const line of HANDSHAKE) {
       const frame = JSON.parse(line) as Record<string, unknown>;
       this.commandReplies.set(String(frame.command), frame.data as Record<string, unknown>);
     }
@@ -217,7 +242,7 @@ test('user task text and selected Pi command reach prompt without rewriting', as
   const ready = await open(harness);
   const exact = '  Fix /auth\nwithout changing its public API. 😀  ';
   await harness.adapter.send(ready.session, exact, { execTurnId: 'exec-turn-1' });
-  for (const line of FIXTURE.slice(3)) await harness.channel.replay(line);
+  for (const line of RECORDED_STREAM) await harness.channel.replay(line);
   await harness.adapter.invokeCommand(
     ready.session,
     ready.commands[0],
@@ -235,23 +260,28 @@ test('recorded Pi stream maps to message, activity, turn, and phase events', asy
   const ready = await open(harness);
   harness.events.length = 0;
   await harness.adapter.send(ready.session, 'Run the fixture', { execTurnId: 'exec-turn-1' });
-  for (const line of FIXTURE.slice(3)) await harness.channel.replay(line);
+  for (const line of RECORDED_STREAM) await harness.channel.replay(line);
 
-  assert.deepEqual(
-    harness.events.map((entry) => entry.event.kind),
-    [
-      'turn',
-      'phase_changed',
-      'message_delta',
-      'activity',
-      'activity',
-      'message_completed',
-      'turn',
-      'phase_changed',
-    ],
-  );
-  assert.equal((harness.events[2].event as { text: string }).text, 'Done');
-  assert.equal((harness.events[5].event as { text: string }).text, 'Done');
+  const kinds = harness.events.map((entry) => entry.event.kind);
+  // A task is bracketed by its turn and phase, whatever happens inside it.
+  assert.deepEqual(kinds.slice(0, 2), ['turn', 'phase_changed']);
+  assert.deepEqual(kinds.slice(-2), ['turn', 'phase_changed']);
+  assert.ok(kinds.includes('activity'), 'the recorded tool call is reported');
+
+  // Every assistant message shows its text before it is stored, and the stored
+  // text is exactly what was shown.
+  let live = '';
+  let completions = 0;
+  for (const { event } of harness.events) {
+    if (event.kind === 'message_delta') live += event.text;
+    if (event.kind !== 'message_completed') continue;
+    completions += 1;
+    assert.ok(live.length > 0, 'a message was stored without ever being shown');
+    assert.equal(event.text, live, 'the stored message repeats the live text exactly');
+    live = '';
+  }
+  assert.equal(completions, 2, 'the recording commits two assistant messages');
+  assert.equal(live, '', 'no live text is left over after the last stored message');
   assert.equal(new Set(harness.events.map((entry) => entry.eventId)).size, harness.events.length);
 });
 
@@ -268,25 +298,54 @@ test('Pi V2 maps recorded output to stable current-state items', async () => {
   events.length = 0;
   const session = { sessionId: 'conversation-v2' } as AdapterSession;
   await harness.adapter.send(session, 'Run the fixture', { execTurnId: 'exec-turn-1' });
-  for (const line of FIXTURE.slice(3)) {
+  for (const line of RECORDED_STREAM) {
     await harness.channel.replay(line);
   }
 
   const upserts = events
     .map((entry) => entry.event)
     .filter((event) => event.kind === 'item_upsert');
+  // Ordering follows the recording: the first message is stored before the tool
+  // it asked for runs, and the tool is opened at revision 0 and completed at 1.
   assert.deepEqual(
-    upserts.map((event) => [event.canonicalKey, event.revision]),
+    upserts.map((event) => [
+      event.kind === 'item_upsert' ? event.semanticType : '',
+      event.revision,
+    ]),
     [
-      ['tool/tool-1', 0],
-      ['tool/tool-1', 1],
-      ['message/assistant-1786005703948', 1],
+      ['assistant.message', 1],
+      ['tool.call', 0],
+      ['tool.call', 1],
+      ['assistant.message', 1],
     ],
   );
-  const assistant = upserts[2];
-  assert.equal(assistant?.kind, 'item_upsert');
-  if (assistant?.kind !== 'item_upsert') assert.fail('expected an assistant item upsert');
-  assert.deepEqual(assistant.blocks[0]?.storage, { kind: 'inline_text', text: 'Done' });
+  assert.deepEqual(
+    upserts
+      .filter((event) => event.kind === 'item_upsert' && event.semanticType === 'tool.call')
+      .map((event) => (event.kind === 'item_upsert' ? event.canonicalKey : '')),
+    [`tool/${RECORDED_TOOL_ID}`, `tool/${RECORDED_TOOL_ID}`],
+    'the tool item is keyed by the id Pi assigned it',
+  );
+
+  // Each stored assistant message carries the text its own deltas carried, under
+  // the same item id, so a live tail is replaced rather than duplicated.
+  const live = new Map<string, string>();
+  for (const { event } of events) {
+    if (event.kind !== 'message_delta') continue;
+    live.set(event.itemId, `${live.get(event.itemId) ?? ''}${event.text}`);
+  }
+  const messages = upserts.filter(
+    (event) => event.kind === 'item_upsert' && event.semanticType === 'assistant.message',
+  );
+  assert.equal(messages.length, live.size, 'one stored message per streamed message');
+  for (const event of messages) {
+    if (event.kind !== 'item_upsert') assert.fail('expected an item upsert');
+    assert.deepEqual(
+      event.blocks[0]?.storage,
+      { kind: 'inline_text', text: live.get(event.nativeItemId ?? '') },
+      `${event.canonicalKey} must store the text it streamed`,
+    );
+  }
 
   events.length = 0;
   await harness.channel.replay(JSON.stringify({
@@ -328,7 +387,7 @@ test('Pi V2 canonical keys are identical across fresh RPC processes', async () =
     });
     events.length = 0;
     await harness.adapter.send(ready.session, 'Run the fixture', { execTurnId: 'exec-turn-1' });
-    for (const line of FIXTURE.slice(3)) {
+    for (const line of RECORDED_STREAM) {
       await harness.channel.replay(line);
     }
     return events.flatMap((entry) => entry.event.kind === 'item_upsert'
@@ -489,4 +548,61 @@ test('Pi detects installation without inspecting credentials and rejects a stale
       (reason: unknown) => reason as AdapterError,
     );
   assert.equal(error.code, 'unknown_session');
+});
+
+/**
+ * The ledger deduplicates transcript events on `(conversation, eventId)` for the
+ * whole life of a conversation, so a pack must never reissue an id it already
+ * used in an earlier run of the same conversation.
+ *
+ * Before the per-open event epoch, a session counter restarted at zero on every
+ * resume: the second run reissued `task:1:started` and `phase-working:2`, the
+ * ledger recognised both as replays, and the conversation never reported that
+ * it was working even though the agent answered normally.
+ */
+test('a resumed Pi conversation never reissues an event id from an earlier run', async () => {
+  const first = setup();
+  const firstReady = await first.adapter.create({
+    sessionId: 'conversation-restart',
+    bindingGeneration: 1,
+    threadId: 'thread-1',
+    worktreePath: WORKTREE,
+  });
+  first.events.length = 0;
+  await first.adapter.send(firstReady.session, 'First task', { execTurnId: 'exec-turn-1' });
+  for (const line of RECORDED_STREAM) await first.channel.replay(line);
+
+  // A new app run: the pack opens the same conversation again from its file.
+  const second = setup();
+  const secondReady = await second.adapter.resume({
+    sessionId: 'conversation-restart',
+    bindingGeneration: 1,
+    threadId: 'thread-1',
+    worktreePath: WORKTREE,
+    nativeSessionId: SESSION_FILE,
+  });
+  second.events.length = 0;
+  await second.adapter.send(secondReady.session, 'Second task', { execTurnId: 'exec-turn-2' });
+  for (const line of RECORDED_STREAM) await second.channel.replay(line);
+
+  // Events that borrow a native identity (a tool call, a timestamped message)
+  // repeat by design: that is the replay the ledger is right to collapse. The
+  // ids this pack numbers itself must not.
+  const numbered = (entries: Recorded[]): string[] => entries
+    .filter((entry) => entry.event.kind === 'turn' || entry.event.kind === 'phase_changed')
+    .map((entry) => entry.eventId);
+  const firstIds = new Set(numbered(first.events));
+  const repeated = numbered(second.events).filter((eventId) => firstIds.has(eventId));
+  assert.deepEqual(repeated, [], 'a second run must not reuse ids the ledger already stored');
+
+  // The state the Working indicator depends on must survive the second run.
+  const phases = second.events
+    .filter((entry) => entry.event.kind === 'phase_changed')
+    .map((entry) => (entry.event as { phase: string }).phase);
+  assert.ok(phases.includes('working'), 'a resumed conversation still reports that it is working');
+  assert.ok(
+    second.events.some((entry) => entry.event.kind === 'turn'
+      && (entry.event as { status: string }).status === 'started'),
+    'a resumed conversation still opens its turn',
+  );
 });

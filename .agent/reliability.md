@@ -218,11 +218,37 @@ Never tell the user it was cancelled or undone, keep the durable ledger as the s
 An unmatched or undeliverable successful `session.ready` response must enqueue session interruption and close at the bridge boundary; an immediate close alone races with session creation and is insufficient.
 Do not release turn ownership on timeout: the native turn may still be streaming, and disowning it makes the bridge reject its own work.
 
+**Persist recovery ownership before crossing a non-transactional boundary.**
+When a native admission creates both local state and a remote resource, record the complete idempotent request first, then durably mark the outbound boundary immediately before the request.
+After a lost response or restart, replay only that exact request and never settle an unconfirmed intent through a compatibility path that could create a different resource.
+When work allocates an external resource before its final domain row exists, persist a cleanup obligation before allocation and retire it only after cleanup has been verified.
+
 **Do not:**
 - Infer duplicate status from execution order, arrival order, or id magnitude.
 - Emit a competing response for an id that another caller already owns.
 - Bound a multi-phase native command with a single wrapper and call the phases bounded.
 - Let an unbounded `lock()` or condvar wait sit on any path a UI command can reach.
+
+## F8 - Expiring Credential Admission
+
+**Refresh before the admission boundary, not at the credential's expiry.**
+If a native request requires `M` seconds of remaining credential life, the renderer must request a new credential with a lead greater than `M`.
+The difference is the handoff margin for timer delay, provider work, and IPC delivery.
+Do not weaken `M` to compensate for a late renderer refresh because that can let the credential expire during the protected request.
+
+**A refresh request must bypass provider caches and remain single-flight.**
+A cached synchronization may publish the same nearly expired credential and falsely look like recovery.
+Timer-driven and native-required refreshes must explicitly bypass cache.
+Concurrent callers share one active forced refresh, while a forced refresh received during a non-forced synchronization queues exactly once.
+
+**Subscribe before requesting refresh, then revalidate every notification.**
+Subscribing afterward loses a fast refresh in the request-to-wait gap.
+A notification proves only that session state changed, not that the replacement satisfies the admission minimum.
+Waiters must re-run the authoritative freshness check after every change and continue within one fixed deadline when the result is still stale.
+
+**Credential recovery is part of the composed command deadline.**
+The bounded refresh wait plus the protected request bound must remain below the renderer watchdog with explicit IPC grace.
+On refresh timeout, return the existing retryable outcome and never continue with a credential known to be too old.
 
 ## General Reliability Principles
 

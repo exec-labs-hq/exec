@@ -1,0 +1,155 @@
+/**
+ * Shared anchored menu behavior for the workspace tab strip.
+ *
+ * Keeping dismissal, placement, and keyboard navigation in one place prevents
+ * a small interaction difference in one menu from becoming a workspace bug.
+ */
+import { Icon, type IconType } from '@astryxdesign/core/Icon';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+
+const VIEWPORT_MARGIN = 8;
+
+export interface WorkspaceMenuPosition {
+  x: number;
+  y: number;
+}
+
+function enabledItems(menu: HTMLDivElement): HTMLButtonElement[] {
+  return Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not([disabled])'));
+}
+
+export function WorkspacePopoverMenu({
+  target,
+  width,
+  ariaLabel,
+  trigger,
+  onDismiss,
+  children,
+}: {
+  target: WorkspaceMenuPosition | null;
+  width: number;
+  ariaLabel: string;
+  /** Returns the control that opened this menu, if it is still mounted. */
+  trigger: () => HTMLElement | null;
+  onDismiss: () => void;
+  children: React.ReactNode;
+}): React.JSX.Element | null {
+  const menuRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef(trigger);
+  const dismissRef = useRef(onDismiss);
+  const [placement, setPlacement] = useState<WorkspaceMenuPosition | null>(null);
+  triggerRef.current = trigger;
+  dismissRef.current = onDismiss;
+
+  useLayoutEffect(() => {
+    if (!target || !menuRef.current) {
+      setPlacement(null);
+      return;
+    }
+    const height = menuRef.current.getBoundingClientRect().height;
+    const left = Math.max(VIEWPORT_MARGIN, Math.min(target.x, window.innerWidth - width - VIEWPORT_MARGIN));
+    const top = Math.max(VIEWPORT_MARGIN, Math.min(target.y, window.innerHeight - height - VIEWPORT_MARGIN));
+    setPlacement((current) => current?.x === left && current.y === top ? current : { x: left, y: top });
+  }, [target, width]);
+
+  useEffect(() => {
+    if (!target) return;
+    const dismissOutside = (event: PointerEvent): void => {
+      const node = event.target as Node;
+      if (menuRef.current?.contains(node) || triggerRef.current()?.contains(node)) return;
+      dismissRef.current();
+    };
+    const dismissOnScroll = (): void => dismissRef.current();
+    window.addEventListener('pointerdown', dismissOutside);
+    window.addEventListener('scroll', dismissOnScroll, true);
+    window.addEventListener('resize', dismissOnScroll);
+    return () => {
+      window.removeEventListener('pointerdown', dismissOutside);
+      window.removeEventListener('scroll', dismissOnScroll, true);
+      window.removeEventListener('resize', dismissOnScroll);
+    };
+  }, [target]);
+
+  useEffect(() => {
+    if (!target) return;
+    const frame = window.requestAnimationFrame(() => enabledItems(menuRef.current ?? document.createElement('div'))[0]?.focus());
+    return () => window.cancelAnimationFrame(frame);
+  }, [target]);
+
+  if (!target) return null;
+
+  const dismissAndRestoreFocus = (): void => {
+    onDismiss();
+    window.requestAnimationFrame(() => triggerRef.current()?.focus());
+  };
+  const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      dismissAndRestoreFocus();
+      return;
+    }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    const menu = menuRef.current;
+    if (!menu) return;
+    const items = enabledItems(menu);
+    if (items.length === 0) return;
+    event.preventDefault();
+    const focusedIndex = items.indexOf(document.activeElement as HTMLButtonElement);
+    if (event.key === 'Home') items[0]?.focus();
+    else if (event.key === 'End') items.at(-1)?.focus();
+    else if (event.key === 'ArrowDown') items[(focusedIndex + 1 + items.length) % items.length]?.focus();
+    else items[(focusedIndex - 1 + items.length) % items.length]?.focus();
+  };
+  const fallback = {
+    x: Math.max(VIEWPORT_MARGIN, Math.min(target.x, window.innerWidth - width - VIEWPORT_MARGIN)),
+    y: Math.max(VIEWPORT_MARGIN, target.y),
+  };
+  const position = placement ?? fallback;
+
+  return createPortal(
+    <div
+      ref={menuRef}
+      role="menu"
+      aria-label={ariaLabel}
+      onKeyDown={onKeyDown}
+      className="fixed z-[90] max-h-[calc(100vh-16px)] overflow-y-auto rounded-card border border-border-strong bg-floating-panel p-1 shadow-floating"
+      style={{ left: position.x, top: position.y, width }}
+    >
+      {children}
+    </div>,
+    document.body,
+  );
+}
+
+export function WorkspaceMenuDivider(): React.JSX.Element {
+  return <div role="separator" className="my-1 h-px bg-border" />;
+}
+
+export function WorkspaceMenuRow({
+  label,
+  icon,
+  trailing,
+  destructive = false,
+  onClick,
+}: {
+  label: string;
+  icon: IconType;
+  trailing?: React.ReactNode;
+  destructive?: boolean;
+  onClick: () => void;
+}): React.JSX.Element {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      onClick={onClick}
+      className={'flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left type-caption outline-none transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:bg-muted ' +
+        (destructive ? 'text-danger' : 'text-foreground')}
+    >
+      <span className={destructive ? 'text-danger' : 'text-muted-foreground'}><Icon icon={icon} size="xsm" color="inherit" /></span>
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {trailing && <span className="text-muted-foreground">{trailing}</span>}
+    </button>
+  );
+}

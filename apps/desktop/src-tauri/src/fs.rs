@@ -3,15 +3,16 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 use tauri_plugin_dialog::DialogExt;
 
 use crate::auth::AuthService;
 use crate::reliability::ServiceError;
-use crate::store::Store;
+use crate::store::{Store, ThreadKind};
 
 const FINITE_FS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+const MARKDOWN_EXTENSION: &str = "md";
 
 fn fs_error(message: impl Into<String>) -> ServiceError {
     ServiceError::new("io_failed", message, true)
@@ -45,7 +46,7 @@ where
         .map_err(|_| ServiceError::internal())?
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum FileEntryKind {
     Folder,
@@ -185,6 +186,244 @@ fn kind_rank(kind: FileEntryKind) -> u8 {
         FileEntryKind::Folder => 0,
         FileEntryKind::File => 1,
     }
+}
+
+fn workspace_worktree(
+    store: &Arc<Store>,
+    user_id: &str,
+    thread_id: &str,
+) -> Result<PathBuf, ServiceError> {
+    let thread = store
+        .thread(user_id, thread_id)
+        .map_err(|_| ServiceError::internal())?
+        .ok_or_else(|| {
+            ServiceError::new(
+                "workspace_unavailable",
+                "The active workspace is unavailable.",
+                true,
+            )
+        })?;
+    if thread.kind != ThreadKind::Repository {
+        return Err(ServiceError::new(
+            "workspace_unavailable",
+            "Open a repository workspace before managing files.",
+            false,
+        ));
+    }
+    let roots = store
+        .registered_roots(user_id)
+        .map_err(|_| ServiceError::internal())?;
+    ensure_registered_path(Path::new(&thread.worktree_path), &roots)
+        .map_err(|_| fs_error("The active workspace folder is unavailable."))
+}
+
+fn workspace_path_has_git_metadata(path: &Path, worktree: &Path) -> bool {
+    path.strip_prefix(worktree)
+        .ok()
+        .is_some_and(|relative| relative.components().any(|part| part.as_os_str() == ".git"))
+}
+
+fn workspace_entry_path(worktree: &Path, requested: &Path) -> Result<PathBuf, ServiceError> {
+    if requested
+        .symlink_metadata()
+        .map_err(|_| fs_error("The file is no longer available."))?
+        .file_type()
+        .is_symlink()
+    {
+        return Err(ServiceError::new(
+            "invalid_file",
+            "Choose a file or folder from the workspace.",
+            false,
+        ));
+    }
+    let path = requested
+        .canonicalize()
+        .map_err(|_| fs_error("The file is no longer available."))?;
+    if path == worktree
+        || !path.starts_with(worktree)
+        || workspace_path_has_git_metadata(&path, worktree)
+    {
+        return Err(ServiceError::new(
+            "invalid_path",
+            "Choose a file inside the active workspace.",
+            false,
+        ));
+    }
+    let metadata = path
+        .symlink_metadata()
+        .map_err(|_| fs_error("The file is no longer available."))?;
+    if !metadata.is_file() && !metadata.is_dir() {
+        return Err(ServiceError::new(
+            "invalid_file",
+            "Choose a file or folder from the workspace.",
+            false,
+        ));
+    }
+    Ok(path)
+}
+
+fn workspace_directory_path(worktree: &Path, requested: &Path) -> Result<PathBuf, ServiceError> {
+    if requested
+        .symlink_metadata()
+        .map_err(|_| fs_error("The folder is no longer available."))?
+        .file_type()
+        .is_symlink()
+    {
+        return Err(ServiceError::new(
+            "invalid_path",
+            "Choose a folder inside the active workspace.",
+            false,
+        ));
+    }
+    let path = requested
+        .canonicalize()
+        .map_err(|_| fs_error("The folder is no longer available."))?;
+    if !path.starts_with(worktree)
+        || workspace_path_has_git_metadata(&path, worktree)
+        || !path.is_dir()
+    {
+        return Err(ServiceError::new(
+            "invalid_path",
+            "Choose a folder inside the active workspace.",
+            false,
+        ));
+    }
+    Ok(path)
+}
+
+fn workspace_entry_name(name: &str) -> Result<&str, ServiceError> {
+    let requested = name.trim();
+    if requested.is_empty()
+        || requested != name
+        || requested.len() > 255
+        || requested == "."
+        || requested == ".."
+        || requested.eq_ignore_ascii_case(".git")
+        || requested.ends_with('.')
+        || requested.chars().any(|character| {
+            character.is_control()
+                || matches!(
+                    character,
+                    '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'
+                )
+        })
+        || has_windows_reserved_stem(requested)
+    {
+        return Err(ServiceError::new(
+            "invalid_name",
+            "Use a short name without folder characters.",
+            false,
+        ));
+    }
+    Ok(requested)
+}
+
+fn workspace_file_entry(path: &Path) -> Result<FileEntry, ServiceError> {
+    let metadata = path
+        .symlink_metadata()
+        .map_err(|_| fs_error("The file is no longer available."))?;
+    let kind = if metadata.is_dir() {
+        FileEntryKind::Folder
+    } else if metadata.is_file() {
+        FileEntryKind::File
+    } else {
+        return Err(ServiceError::new(
+            "invalid_file",
+            "Choose a file or folder from the workspace.",
+            false,
+        ));
+    };
+    let name = path
+        .file_name()
+        .and_then(|value| value.to_str())
+        .ok_or_else(|| fs_error("The file name is unavailable."))?;
+    Ok(FileEntry {
+        name: name.to_owned(),
+        path: path.to_string_lossy().into_owned(),
+        kind,
+    })
+}
+
+fn create_workspace_entry_in_directory(
+    parent: &Path,
+    name: &str,
+    kind: FileEntryKind,
+) -> Result<FileEntry, ServiceError> {
+    let destination = parent.join(workspace_entry_name(name)?);
+    let created = match kind {
+        FileEntryKind::File => std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&destination)
+            .and_then(|file| file.sync_all()),
+        FileEntryKind::Folder => std::fs::create_dir(&destination),
+    };
+    match created {
+        Ok(()) => {
+            sync_parent_directory(parent);
+            workspace_file_entry(&destination)
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Err(ServiceError::new(
+            "name_taken",
+            "An item with that name already exists in this folder.",
+            false,
+        )),
+        Err(_) => Err(fs_error("The item could not be created.")),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn rename_workspace_entry_without_replacing(
+    source: &Path,
+    destination: &Path,
+) -> Result<(), ServiceError> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+
+    let source = CString::new(source.as_os_str().as_bytes())
+        .map_err(|_| fs_error("The item could not be renamed."))?;
+    let destination = CString::new(destination.as_os_str().as_bytes())
+        .map_err(|_| fs_error("The item could not be renamed."))?;
+    // `RENAME_EXCL` gives rename the only behaviour this UI can safely promise:
+    // a destination created by somebody else is never overwritten.
+    let result =
+        unsafe { libc::renamex_np(source.as_ptr(), destination.as_ptr(), libc::RENAME_EXCL) };
+    if result == 0 {
+        Ok(())
+    } else if std::io::Error::last_os_error().kind() == std::io::ErrorKind::AlreadyExists {
+        Err(ServiceError::new(
+            "name_taken",
+            "An item with that name already exists in this folder.",
+            false,
+        ))
+    } else {
+        Err(fs_error("The item could not be renamed."))
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn rename_workspace_entry_without_replacing(
+    _source: &Path,
+    _destination: &Path,
+) -> Result<(), ServiceError> {
+    Err(ServiceError::new(
+        "unavailable",
+        "Renaming files is not available on this device.",
+        false,
+    ))
+}
+
+fn rename_workspace_entry_in_place(source: &Path, name: &str) -> Result<FileEntry, ServiceError> {
+    let destination = source
+        .parent()
+        .ok_or_else(|| fs_error("The item has no parent folder."))?
+        .join(workspace_entry_name(name)?);
+    if destination == source {
+        return workspace_file_entry(source);
+    }
+    rename_workspace_entry_without_replacing(source, &destination)?;
+    sync_parent_directory(source.parent().expect("checked above"));
+    workspace_file_entry(&destination)
 }
 
 const EDITABLE_LIMIT: u64 = 25 * 1024 * 1024;
@@ -387,6 +626,518 @@ pub async fn read_file(
         })
     })
     .await
+}
+
+/// Write a new Markdown document at the root of one active workspace.
+///
+/// Called when a person saves a new document, not when they open one: a menu
+/// click used to leave an empty file behind whether or not anything was ever
+/// written in it. The thread id, rather than a renderer-provided path,
+/// establishes the directory so the command cannot be used to write elsewhere,
+/// and an existing name is refused rather than replaced.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn create_markdown_file(
+    thread_id: String,
+    title: String,
+    content: String,
+    store: tauri::State<'_, Arc<Store>>,
+    auth: tauri::State<'_, Arc<AuthService>>,
+) -> Result<FileMetadata, ServiceError> {
+    if content.len() > EDITABLE_LIMIT as usize {
+        return Err(ServiceError::new(
+            "file_too_large",
+            "This document is too large to save here.",
+            false,
+        ));
+    }
+    let user_id = current_user(&auth)?;
+    let store = store.inner().clone();
+    run_finite_fs(move || {
+        let worktree = markdown_worktree(&store, &user_id, &thread_id, "creating")?;
+        create_markdown_file_in_worktree(&worktree, &title, &content)
+    })
+    .await
+}
+
+/// Rename a Markdown file within its active worktree without allowing a
+/// renderer-supplied path to escape that workspace or replace another file.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn rename_markdown_file(
+    thread_id: String,
+    path: String,
+    title: String,
+    store: tauri::State<'_, Arc<Store>>,
+    auth: tauri::State<'_, Arc<AuthService>>,
+) -> Result<FileMetadata, ServiceError> {
+    let user_id = current_user(&auth)?;
+    let store = store.inner().clone();
+    run_finite_fs(move || {
+        let worktree = markdown_worktree(&store, &user_id, &thread_id, "renaming")?;
+        let roots = store
+            .registered_roots(&user_id)
+            .map_err(|_| ServiceError::internal())?;
+        let source = ensure_registered_path(Path::new(&path), &roots)
+            .map_err(|_| fs_error("The Markdown file is unavailable."))?;
+        if !source.starts_with(&worktree) {
+            return Err(ServiceError::new(
+                "invalid_path",
+                "The Markdown file is outside the active workspace.",
+                false,
+            ));
+        }
+        rename_markdown_file_in_place(&source, &title)
+    })
+    .await
+}
+
+/// Put one Markdown document back to bytes the person already had.
+///
+/// This exists because an ordinary save cannot do it. `write_file` requires an
+/// existing, editable, in-place file, which is exactly what an abnormal agent
+/// turn may have taken away: the document can be gone, replaced by a symbolic
+/// link, turned into something binary, or grown past the editor's limit. Those
+/// are the cases a restore is *for*, so refusing them would leave a person
+/// holding text that only exists in a locked editor.
+///
+/// It is narrow on purpose. The thread establishes the worktree, the parent
+/// folder is resolved and checked for containment before the file name is
+/// joined back on, only a Markdown name is accepted, and the write lands
+/// through one atomic rename that replaces a link rather than following it.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn restore_markdown_file(
+    thread_id: String,
+    path: String,
+    content: String,
+    store: tauri::State<'_, Arc<Store>>,
+    auth: tauri::State<'_, Arc<AuthService>>,
+) -> Result<FileMetadata, ServiceError> {
+    let user_id = current_user(&auth)?;
+    let store = store.inner().clone();
+    run_finite_fs(move || {
+        if content.len() as u64 > EDITABLE_LIMIT {
+            return Err(ServiceError::new(
+                "file_too_large",
+                "This document is too large to restore in the editor.",
+                false,
+            ));
+        }
+        let worktree = markdown_worktree(&store, &user_id, &thread_id, "restoring")?;
+        let requested = Path::new(&path);
+        let name = requested
+            .file_name()
+            .filter(|_| {
+                requested
+                    .extension()
+                    .and_then(|value| value.to_str())
+                    .is_some_and(|value| value.eq_ignore_ascii_case(MARKDOWN_EXTENSION))
+            })
+            .ok_or_else(|| {
+                ServiceError::new(
+                    "invalid_file",
+                    "Only Markdown files can be restored here.",
+                    false,
+                )
+            })?;
+        // The parent is resolved rather than the file, because the file itself
+        // may no longer exist - and resolving the file would follow a link the
+        // restore is meant to replace.
+        let roots = store
+            .registered_roots(&user_id)
+            .map_err(|_| ServiceError::internal())?;
+        let parent = requested
+            .parent()
+            .ok_or_else(|| fs_error("The Markdown document has no parent folder."))?;
+        let parent = ensure_registered_path(parent, &roots)
+            .map_err(|_| fs_error("The document's folder is unavailable."))?;
+        if !parent.starts_with(&worktree) {
+            return Err(ServiceError::new(
+                "invalid_path",
+                "The Markdown document is outside the active workspace.",
+                false,
+            ));
+        }
+        let destination = parent.join(name);
+        let permissions = destination
+            .symlink_metadata()
+            .ok()
+            .filter(|metadata| metadata.is_file())
+            .map(|metadata| metadata.permissions());
+        replace_file_atomically(&parent, &destination, &content, permissions)?;
+        inspect_file(&destination)
+    })
+    .await
+}
+
+/// The active repository worktree one Markdown command may act inside.
+///
+/// Shared by creation, rename, and restore so all three answer "which folder"
+/// the same way: from the thread, never from a renderer-supplied path.
+fn markdown_worktree(
+    store: &Arc<Store>,
+    user_id: &str,
+    thread_id: &str,
+    action: &str,
+) -> Result<PathBuf, ServiceError> {
+    let thread = store
+        .thread(user_id, thread_id)
+        .map_err(|_| ServiceError::internal())?
+        .ok_or_else(|| {
+            ServiceError::new(
+                "workspace_unavailable",
+                "The active workspace is unavailable.",
+                true,
+            )
+        })?;
+    if thread.kind != ThreadKind::Repository {
+        return Err(ServiceError::new(
+            "workspace_unavailable",
+            format!("Open a repository workspace before {action} a Markdown file."),
+            false,
+        ));
+    }
+    let roots = store
+        .registered_roots(user_id)
+        .map_err(|_| ServiceError::internal())?;
+    ensure_registered_path(Path::new(&thread.worktree_path), &roots)
+        .map_err(|_| fs_error("The active workspace folder is unavailable."))
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn create_workspace_entry(
+    thread_id: String,
+    parent_path: String,
+    name: String,
+    kind: FileEntryKind,
+    store: tauri::State<'_, Arc<Store>>,
+    auth: tauri::State<'_, Arc<AuthService>>,
+) -> Result<FileEntry, ServiceError> {
+    let user_id = current_user(&auth)?;
+    let store = store.inner().clone();
+    run_finite_fs(move || {
+        let worktree = workspace_worktree(&store, &user_id, &thread_id)?;
+        let parent = workspace_directory_path(&worktree, Path::new(&parent_path))?;
+        create_workspace_entry_in_directory(&parent, &name, kind)
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn rename_workspace_entry(
+    thread_id: String,
+    path: String,
+    name: String,
+    store: tauri::State<'_, Arc<Store>>,
+    auth: tauri::State<'_, Arc<AuthService>>,
+) -> Result<FileEntry, ServiceError> {
+    let user_id = current_user(&auth)?;
+    let store = store.inner().clone();
+    run_finite_fs(move || {
+        let worktree = workspace_worktree(&store, &user_id, &thread_id)?;
+        let source = workspace_entry_path(&worktree, Path::new(&path))?;
+        rename_workspace_entry_in_place(&source, &name)
+    })
+    .await
+}
+
+#[cfg(target_os = "macos")]
+fn copy_workspace_entry_to_clipboard(path: &Path, kind: FileEntryKind) -> Result<(), ServiceError> {
+    use objc2::runtime::ProtocolObject;
+    use objc2_app_kit::{NSPasteboard, NSPasteboardWriting};
+    use objc2_foundation::{NSArray, NSURL};
+
+    let url = match kind {
+        FileEntryKind::Folder => NSURL::from_directory_path(path),
+        FileEntryKind::File => NSURL::from_file_path(path),
+    }
+    .ok_or_else(|| fs_error("The item could not be copied."))?;
+    let item = ProtocolObject::<dyn NSPasteboardWriting>::from_retained(url);
+    let items = NSArray::from_retained_slice(&[item]);
+    let pasteboard = NSPasteboard::generalPasteboard();
+    pasteboard.clearContents();
+    if pasteboard.writeObjects(&items) {
+        Ok(())
+    } else {
+        Err(fs_error("The item could not be copied."))
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn copy_workspace_entry_to_clipboard(
+    _path: &Path,
+    _kind: FileEntryKind,
+) -> Result<(), ServiceError> {
+    Err(ServiceError::new(
+        "unavailable",
+        "Copying files is not available on this device.",
+        false,
+    ))
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn copy_workspace_entry(
+    thread_id: String,
+    path: String,
+    store: tauri::State<'_, Arc<Store>>,
+    auth: tauri::State<'_, Arc<AuthService>>,
+) -> Result<(), ServiceError> {
+    let user_id = current_user(&auth)?;
+    let store = store.inner().clone();
+    run_finite_fs(move || {
+        let worktree = workspace_worktree(&store, &user_id, &thread_id)?;
+        let source = workspace_entry_path(&worktree, Path::new(&path))?;
+        copy_workspace_entry_to_clipboard(&source, workspace_file_entry(&source)?.kind)
+    })
+    .await
+}
+
+#[cfg(target_os = "macos")]
+fn move_workspace_entry_to_trash(path: &Path, kind: FileEntryKind) -> Result<(), ServiceError> {
+    use objc2_foundation::{NSFileManager, NSURL};
+
+    let url = match kind {
+        FileEntryKind::Folder => NSURL::from_directory_path(path),
+        FileEntryKind::File => NSURL::from_file_path(path),
+    }
+    .ok_or_else(|| fs_error("The item could not be moved to Trash."))?;
+    NSFileManager::defaultManager()
+        .trashItemAtURL_resultingItemURL_error(&url, None)
+        .map_err(|_| fs_error("The item could not be moved to Trash."))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn move_workspace_entry_to_trash(_path: &Path, _kind: FileEntryKind) -> Result<(), ServiceError> {
+    Err(ServiceError::new(
+        "unavailable",
+        "Moving files to Trash is not available on this device.",
+        false,
+    ))
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn trash_workspace_entry(
+    thread_id: String,
+    path: String,
+    store: tauri::State<'_, Arc<Store>>,
+    auth: tauri::State<'_, Arc<AuthService>>,
+) -> Result<(), ServiceError> {
+    let user_id = current_user(&auth)?;
+    let store = store.inner().clone();
+    run_finite_fs(move || {
+        let worktree = workspace_worktree(&store, &user_id, &thread_id)?;
+        let source = workspace_entry_path(&worktree, Path::new(&path))?;
+        let kind = workspace_file_entry(&source)?.kind;
+        move_workspace_entry_to_trash(&source, kind)?;
+        sync_parent_directory(
+            source
+                .parent()
+                .expect("a workspace entry always has a parent"),
+        );
+        Ok(())
+    })
+    .await
+}
+
+/// Create `untitled.md`, then a numeric suffix only when the prior filename is
+/// already present. `create_new` closes the check-and-create race without ever
+/// overwriting a person's file.
+fn create_markdown_file_in_worktree(
+    worktree: &Path,
+    title: &str,
+    content: &str,
+) -> Result<FileMetadata, ServiceError> {
+    let name = markdown_file_name(title, MARKDOWN_EXTENSION)?;
+    let path = worktree.join(name);
+    // `create_new` is the whole guard: a name already in the worktree belongs to
+    // a file somebody else wrote, and saving over it because a draft happened to
+    // share its name would be the worst possible reading of "Save".
+    let mut file = match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+    {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            return Err(ServiceError::new(
+                "name_taken",
+                "A file with that name is already in this workspace. Choose another.",
+                false,
+            ));
+        }
+        Err(_) => return Err(fs_error("The Markdown file could not be created.")),
+    };
+    let written = file
+        .write_all(content.as_bytes())
+        .and_then(|()| file.sync_all());
+    if written.is_err() {
+        // A half-written new file is not a document anybody asked for, and it
+        // is safe to remove precisely because nothing existed here a moment ago.
+        let _ = std::fs::remove_file(&path);
+        return Err(fs_error("The Markdown file could not be saved safely."));
+    }
+    sync_parent_directory(worktree);
+    inspect_file(&path)
+}
+
+/// Rename by creating a same-filesystem hard link before removing the old
+/// name. Unlike a platform rename, this never overwrites a concurrently
+/// created destination. If cleanup fails both names remain, preserving data.
+fn rename_markdown_file_in_place(source: &Path, title: &str) -> Result<FileMetadata, ServiceError> {
+    let source_metadata = inspect_file(source)?;
+    if source_metadata.mode != FileMode::Editable {
+        return Err(ServiceError::new(
+            "unsupported_file",
+            "This Markdown file cannot be renamed in the editor.",
+            false,
+        ));
+    }
+    let extension = source
+        .extension()
+        .and_then(|value| value.to_str())
+        .filter(|value| value.eq_ignore_ascii_case(MARKDOWN_EXTENSION))
+        .ok_or_else(|| {
+            ServiceError::new(
+                "invalid_file",
+                "Only Markdown files can be renamed here.",
+                false,
+            )
+        })?;
+    let destination_name = markdown_file_name(title, extension)?;
+    let parent = source
+        .parent()
+        .ok_or_else(|| fs_error("The Markdown file has no parent folder."))?;
+    let destination = parent.join(destination_name);
+    if destination == source {
+        return inspect_file(source);
+    }
+    create_rename_destination(source, &destination)?;
+    if std::fs::remove_file(source).is_err() {
+        return Err(ServiceError::new(
+            "rename_incomplete",
+            "The file was renamed, but its old name is still present. Remove it from Files and try again.",
+            true,
+        ));
+    }
+    sync_parent_directory(parent);
+    inspect_file(&destination)
+}
+
+/// One Markdown file name rule, for creating and for renaming.
+///
+/// They were the same rule written once, in rename, until a new document could
+/// be named before it existed. Two copies of a validation rule is two answers
+/// to "is this name allowed", and the person meets whichever one they happen to
+/// reach first.
+fn markdown_file_name(title: &str, extension: &str) -> Result<String, ServiceError> {
+    let requested = title.trim();
+    if requested.is_empty()
+        || title != requested
+        || requested.len() > 160
+        || requested.starts_with('.')
+        || requested.ends_with('.')
+        || requested == "."
+        || requested == ".."
+        || requested.chars().any(|character| {
+            character.is_control()
+                || matches!(
+                    character,
+                    '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'
+                )
+        })
+    {
+        return Err(ServiceError::new(
+            "invalid_name",
+            "Use a short file name without folder characters.",
+            false,
+        ));
+    }
+    let name = if requested.to_ascii_lowercase().ends_with(".md") {
+        requested.to_string()
+    } else {
+        format!("{requested}.{extension}")
+    };
+    if has_windows_reserved_stem(&name) {
+        return Err(ServiceError::new(
+            "invalid_name",
+            "Use a different Markdown file name.",
+            false,
+        ));
+    }
+    Ok(name)
+}
+
+/** Windows reserves these names regardless of a trailing extension. */
+fn has_windows_reserved_stem(name: &str) -> bool {
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || stem
+            .strip_prefix("COM")
+            .or_else(|| stem.strip_prefix("LPT"))
+            .is_some_and(|number| {
+                matches!(number, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9")
+            })
+}
+
+/**
+ * Create the destination without clobbering an existing file.
+ *
+ * A hard link is an atomic same-filesystem no-replace operation. Filesystems
+ * that do not support it fall back to a `create_new` copy, which retains the
+ * same no-clobber property at the cost of a non-atomic move. The source is not
+ * removed until the copy is complete and synced.
+ */
+fn create_rename_destination(source: &Path, destination: &Path) -> Result<(), ServiceError> {
+    match std::fs::hard_link(source, destination) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Err(ServiceError::new(
+            "name_taken",
+            "A file with that name already exists.",
+            false,
+        )),
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::Unsupported | std::io::ErrorKind::CrossesDevices
+            ) =>
+        {
+            copy_rename_destination(source, destination)
+        }
+        Err(_) => Err(fs_error("The Markdown file could not be renamed.")),
+    }
+}
+
+fn copy_rename_destination(source: &Path, destination: &Path) -> Result<(), ServiceError> {
+    let mut input = std::fs::File::open(source)
+        .map_err(|_| fs_error("The Markdown file could not be renamed."))?;
+    let mut output = match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(destination)
+    {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            return Err(ServiceError::new(
+                "name_taken",
+                "A file with that name already exists.",
+                false,
+            ));
+        }
+        Err(_) => return Err(fs_error("The Markdown file could not be renamed.")),
+    };
+    let copied = (|| {
+        std::io::copy(&mut input, &mut output)
+            .map_err(|_| fs_error("The Markdown file could not be renamed."))?;
+        output
+            .sync_all()
+            .map_err(|_| fs_error("The Markdown file could not be renamed."))
+    })();
+    if copied.is_err() {
+        let _ = std::fs::remove_file(destination);
+    }
+    copied
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -592,11 +1343,31 @@ fn save_file_atomically(
     let parent = canonical
         .parent()
         .ok_or_else(|| fs_error("The file has no parent folder."))?;
-    let temp = parent.join(format!(".exec-save-{}.tmp", uuid::Uuid::new_v4()));
     let permissions = canonical
         .metadata()
         .map_err(|_| fs_error("The repository file is unavailable."))?
         .permissions();
+    replace_file_atomically(parent, canonical, content, Some(permissions))?;
+    inspect_file(canonical)
+}
+
+/// Put `content` at `destination` through a same-directory temporary file and
+/// one atomic rename.
+///
+/// The rename is what makes this safe against everything a partial write would
+/// leave behind, and it replaces whatever currently occupies the destination -
+/// including a symbolic link - without ever following it. Any failure removes
+/// the temporary file, so no stray `.exec-save-*.tmp` is left in a repository.
+///
+/// `permissions` is applied only when the caller has an original worth
+/// preserving. A destination that does not exist yet keeps the process default.
+fn replace_file_atomically(
+    parent: &Path,
+    destination: &Path,
+    content: &str,
+    permissions: Option<std::fs::Permissions>,
+) -> Result<(), ServiceError> {
+    let temp = parent.join(format!(".exec-save-{}.tmp", uuid::Uuid::new_v4()));
     let save = (|| -> Result<(), ServiceError> {
         let mut output = std::fs::OpenOptions::new()
             .write(true)
@@ -609,9 +1380,11 @@ fn save_file_atomically(
         output
             .sync_all()
             .map_err(|_| fs_error("The repository file could not be saved safely."))?;
-        std::fs::set_permissions(&temp, permissions)
-            .map_err(|_| fs_error("File permissions could not be preserved."))?;
-        std::fs::rename(&temp, canonical)
+        if let Some(permissions) = permissions {
+            std::fs::set_permissions(&temp, permissions)
+                .map_err(|_| fs_error("File permissions could not be preserved."))?;
+        }
+        std::fs::rename(&temp, destination)
             .map_err(|_| fs_error("The repository file could not be replaced atomically."))?;
         // The rename is atomic for consistency, but the directory entry itself is
         // only durable once the parent is synced. Without this a crash right after
@@ -623,8 +1396,7 @@ fn save_file_atomically(
     if save.is_err() {
         let _ = std::fs::remove_file(&temp);
     }
-    save?;
-    inspect_file(canonical)
+    save
 }
 
 /// Best-effort durability for a completed rename.
@@ -715,6 +1487,47 @@ pub async fn reveal_path(
     open_registered_path(path, true, store.inner().clone(), current_user(&auth)?).await
 }
 
+#[tauri::command(rename_all = "snake_case")]
+pub async fn reveal_workspace_entry(
+    thread_id: String,
+    path: String,
+    store: tauri::State<'_, Arc<Store>>,
+    auth: tauri::State<'_, Arc<AuthService>>,
+) -> Result<(), ServiceError> {
+    let user_id = current_user(&auth)?;
+    let store = store.inner().clone();
+    let source = run_finite_fs(move || {
+        let worktree = workspace_worktree(&store, &user_id, &thread_id)?;
+        workspace_entry_path(&worktree, Path::new(&path))
+    })
+    .await?;
+    #[cfg(target_os = "macos")]
+    let (program, args): (&str, Vec<OsString>) = (
+        "/usr/bin/open",
+        vec!["-R".into(), source.as_os_str().to_owned()],
+    );
+    #[cfg(not(target_os = "macos"))]
+    let (program, args): (&str, Vec<OsString>) = (
+        "xdg-open",
+        vec![source.parent().unwrap_or(&source).as_os_str().to_owned()],
+    );
+    crate::operation::process::run(
+        crate::operation::process::ProcessSpec::new(program, crate::operation::policy::FINITE_GIT)
+            .args(args)
+            .output_limit_bytes(64 * 1024),
+        None,
+    )
+    .await
+    .map(|_| ())
+    .map_err(|_| {
+        ServiceError::new(
+            "unavailable",
+            "The item could not be shown in Finder.",
+            true,
+        )
+    })
+}
+
 #[tauri::command]
 pub async fn open_path_external(
     path: String,
@@ -724,7 +1537,7 @@ pub async fn open_path_external(
     open_registered_path(path, false, store.inner().clone(), current_user(&auth)?).await
 }
 
-fn language_for_path(path: &Path) -> &'static str {
+pub(crate) fn language_for_path(path: &Path) -> &'static str {
     match path
         .extension()
         .and_then(|extension| extension.to_str())
@@ -871,6 +1684,126 @@ mod tests {
         assert_eq!(error.code, "file_too_large");
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "small");
         assert!(!leftover_temp_files(&root));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn markdown_creation_writes_the_document_that_was_saved() {
+        let root = temp_dir("markdown-create");
+
+        let metadata = create_markdown_file_in_worktree(&root, "notes", "# Notes\n").unwrap();
+
+        // The extension is added rather than demanded, and the content the
+        // person wrote is what lands: creation is a save, not a placeholder.
+        assert_eq!(metadata.name, "notes.md");
+        assert_eq!(
+            std::fs::read_to_string(root.join("notes.md")).unwrap(),
+            "# Notes\n"
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn markdown_creation_refuses_a_name_that_is_already_taken() {
+        let root = temp_dir("markdown-create-collision");
+        std::fs::write(root.join("notes.md"), "existing").unwrap();
+
+        let error = create_markdown_file_in_worktree(&root, "notes.md", "replacement").unwrap_err();
+
+        // Saving a new document over somebody else's file is the worst possible
+        // reading of Save, so the name is refused and theirs is untouched.
+        assert_eq!(error.code, "name_taken");
+        assert_eq!(
+            std::fs::read_to_string(root.join("notes.md")).unwrap(),
+            "existing"
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn markdown_creation_applies_the_same_name_rule_as_rename() {
+        let root = temp_dir("markdown-create-invalid");
+
+        for title in [
+            "",
+            " ",
+            ".md",
+            ".hidden",
+            "notes.",
+            "notes ",
+            "CON",
+            "folder/name",
+        ] {
+            let error = create_markdown_file_in_worktree(&root, title, "").unwrap_err();
+            assert_eq!(error.code, "invalid_name", "{title} must be refused");
+        }
+        assert_eq!(
+            std::fs::read_dir(&root).unwrap().count(),
+            0,
+            "nothing is left behind"
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn markdown_rename_rejects_hidden_and_portability_unsafe_names() {
+        let root = temp_dir("markdown-invalid-name");
+        let source = root.join("notes.md");
+        std::fs::write(&source, "notes").unwrap();
+
+        for title in [
+            "",
+            " ",
+            ".md",
+            ".hidden",
+            "notes.",
+            "notes ",
+            "CON",
+            "folder/name",
+        ] {
+            let error = rename_markdown_file_in_place(&source, title).unwrap_err();
+            assert_eq!(
+                error.code, "invalid_name",
+                "title {title:?} must be refused"
+            );
+            assert!(source.exists(), "invalid title must keep the source file");
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn markdown_rename_preserves_dotted_stems_and_refuses_a_taken_destination() {
+        let root = temp_dir("markdown-dotted-name");
+        let source = root.join("notes.md");
+        std::fs::write(&source, "notes").unwrap();
+
+        let renamed = rename_markdown_file_in_place(&source, "design.v2").unwrap();
+
+        assert_eq!(renamed.name, "design.v2.md");
+        assert_eq!(
+            std::fs::read_to_string(root.join("design.v2.md")).unwrap(),
+            "notes"
+        );
+        std::fs::write(&source, "second").unwrap();
+        let error = rename_markdown_file_in_place(&source, "design.v2").unwrap_err();
+        assert_eq!(error.code, "name_taken");
+        assert_eq!(std::fs::read_to_string(&source).unwrap(), "second");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn markdown_rename_copy_fallback_never_replaces_an_existing_destination() {
+        let root = temp_dir("markdown-copy-rename");
+        let source = root.join("notes.md");
+        let destination = root.join("renamed.md");
+        std::fs::write(&source, "source").unwrap();
+        std::fs::write(&destination, "existing").unwrap();
+
+        let error = copy_rename_destination(&source, &destination).unwrap_err();
+
+        assert_eq!(error.code, "name_taken");
+        assert_eq!(std::fs::read_to_string(&source).unwrap(), "source");
+        assert_eq!(std::fs::read_to_string(&destination).unwrap(), "existing");
         std::fs::remove_dir_all(root).unwrap();
     }
 

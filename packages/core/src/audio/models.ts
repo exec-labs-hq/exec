@@ -2,9 +2,9 @@
  * Model provisioning — puts the perception ONNX files where execd can load them.
  *
  * The engine needs a Silero VAD model on disk; this module makes
- * `~/.exec/models` exist and be populated, then hands back the absolute path
+ * the app-private models directory exists and is populated, then hands back the absolute path
  * for the engine `config` message (`silero_model`).
- * Data flow: `ensureModels() → download-if-missing → ~/.exec/models →
+ * Data flow: `ensureModels() → download-if-missing → private models directory →
  * paths → EngineClient.config({silero_model})`.
  *
  * Sources (checked in this order, per model):
@@ -17,7 +17,6 @@
  */
 
 import { mkdir, rename, stat, writeFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 /** Where the Silero VAD v5 ONNX model is downloaded from (~2.2 MB). */
@@ -42,7 +41,7 @@ export interface ModelPaths {
 
 /** Injection points so tests never touch the network or the real home dir. */
 export interface EnsureModelsOptions {
-  /** Target directory. Default: `~/.exec/models`. */
+  /** Target directory. Default: `$EXEC_PRIVATE_ROOT/models`. */
   modelsDir?: string;
   /** HTTP fetch. Default: the global fetch (Node ≥ 18 builtin). */
   fetchFn?: typeof fetch;
@@ -56,7 +55,9 @@ export interface EnsureModelsOptions {
  * surface that and run voice without perception rather than crash.
  */
 export async function ensureModels(opts: EnsureModelsOptions = {}): Promise<ModelPaths> {
-  const dir = opts.modelsDir ?? join(homedir(), '.exec', 'models');
+  const privateRoot = process.env.EXEC_PRIVATE_ROOT;
+  const dir = opts.modelsDir ?? (privateRoot ? join(privateRoot, 'models') : null);
+  if (!dir) throw new Error('the Exec private storage root is unavailable');
   const fetchFn = opts.fetchFn ?? fetch;
   await mkdir(dir, { recursive: true });
 

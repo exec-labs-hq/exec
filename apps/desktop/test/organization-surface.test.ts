@@ -34,6 +34,7 @@ test('the first workspace gate spans the Console grid and centers a compact form
   assert.match(surface, /justify-center/);
   assert.match(surface, /max-w-\[360px\]/);
   assert.match(surface, /text-center/);
+  assert.match(surface, /className="mt-3"/, 'the wordmark and gate content use the compact 12px gap');
   assert.match(status, /text-center/);
   assert.match(create, /<Button/);
   assert.match(create, /className="w-full"/);
@@ -126,6 +127,13 @@ test('the first cloud call never races the background session bridge', () => {
     refresh.indexOf('publishNativeSession(') < refresh.indexOf('organizationBootstrap('),
     'the session must be published before the first bootstrap',
   );
+});
+
+test('background and required session refreshes bypass cache and remain single-flight', () => {
+  assert.match(sessionBridge, /createSingleFlightRefresh/);
+  assert.match(sessionBridge, /skipCache: forceRefresh/);
+  assert.match(sessionBridge, /safelySynchronize\(true\)/);
+  assert.match(sessionBridge, /safelySynchronize\(false\)/);
 });
 
 test('a late response from an older selection cannot overwrite a newer one', () => {

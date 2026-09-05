@@ -12,6 +12,16 @@ version = "0.1.0"
 edition = "2021"
 description = "Resident voice-agent overlay — Rust core + Tauri webview faces"
 
+[workspace]
+members = ["crates/exec-fatal-record"]
+resolver = "2"
+
+[profile.release]
+# Release crash records are joined to macOS .ips reports and symbolicated with
+# the separately retained dSYM. Do not ship full debug info in the application.
+debug = "line-tables-only"
+split-debuginfo = "packed"
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 typify = "0.4"
@@ -56,6 +66,7 @@ window-vibrancy = "0.6"
 # code points, so truncating on them can split a flag, a family emoji, or an
 # accented letter. Unicode grapheme segmentation is the only correct boundary.
 unicode-segmentation = "1.13"
+exec-fatal-record = { path = "crates/exec-fatal-record" }
 
 # Kill a supervised host's whole process group on shutdown: the `tsx` wrapper
 # spawns the real `node` interpreter as a child, while std's Child::kill only
@@ -72,6 +83,9 @@ libc = "0.2"
 [target.'cfg(target_os = "macos")'.dependencies]
 core-graphics = "0.24"
 core-foundation = "0.10"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSPasteboard"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSArray", "NSError", "NSFileManager", "NSURL"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

@@ -73,7 +73,7 @@ export function Composer({
     <form
       onSubmit={(event) => void submit(event)}
       className={
-        'relative flex w-full min-w-0 flex-col overflow-visible rounded-t-2xl border border-b-0 ' +
+        'relative flex w-full min-w-0 flex-col overflow-visible rounded-t-dock border border-b-0 ' +
         'border-border bg-card/90 shadow-panel ' +
         'backdrop-blur-xl transition-[border-color,box-shadow] duration-(--duration-medium) ease-emphasized ' +
         'focus-within:border-border-strong focus-within:shadow-floating'

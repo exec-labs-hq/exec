@@ -12,6 +12,7 @@ import {
 import { installClerkFapiTransport } from "../shared/clerk-fapi-transport.js";
 import { TauriClerkProvider } from "../shared/TauriClerkProvider.js";
 import { ExecWordmark } from "../shared/ExecWordmark.js";
+import { LoadingIndicator } from "../shared/LoadingIndicator.js";
 import {
   clerkOAuthFlowParams,
   createClerkOAuthTransport,
@@ -72,7 +73,7 @@ function AuthApp(): React.JSX.Element {
       </Show>
       <Show when="signed-in">
         <main className="grid min-h-screen place-items-center bg-background text-sm text-muted-foreground">
-          Opening Exec...
+          <LoadingIndicator label="Opening Exec" />
         </main>
       </Show>
     </TauriClerkProvider>
@@ -99,18 +100,13 @@ function AuthProviderState({
     <main className="flex min-h-screen items-center justify-center bg-background px-6">
       <section className="flex w-full max-w-2xl flex-col items-start gap-3 text-left">
         <ExecWordmark />
-        <p
-          className={
-            failed
-              ? "type-caption text-destructive"
-              : "type-caption text-muted-foreground"
-          }
-          role={failed ? "alert" : "status"}
-        >
-          {failed
-            ? "Sign-in isn't available right now. Please try again."
-            : "Preparing secure sign-in..."}
-        </p>
+        {failed ? (
+          <p className="type-caption text-destructive" role="alert">
+            Sign-in isn't available right now. Please try again.
+          </p>
+        ) : (
+          <LoadingIndicator label="Preparing secure sign-in" className="type-caption text-muted-foreground" />
+        )}
         {failed && (
           <button
             type="button"
@@ -242,18 +238,11 @@ function OAuthSignIn(): React.JSX.Element {
             onClick={authenticate}
           />
         </div>
-        {message && (
-          <p
-            className={
-              message.kind === "error"
-                ? "type-caption text-destructive"
-                : "type-caption text-muted-foreground"
-            }
-            role={message.kind === "error" ? "alert" : "status"}
-          >
-            {message.text}
-          </p>
-        )}
+        {message && (message.kind === "error" ? (
+          <p className="type-caption text-destructive" role="alert">{message.text}</p>
+        ) : (
+          <LoadingIndicator label={message.text} className="type-caption text-muted-foreground" />
+        ))}
       </section>
     </main>
   );
@@ -283,7 +272,9 @@ function ProviderButton({
       autoFocus={provider === "github"}
       className="type-button flex h-9 min-w-44 items-center justify-center gap-2 rounded-sm border border-border bg-card px-3.5 text-foreground transition-colors duration-(--duration-fast) hover:border-border-strong hover:bg-muted focus-visible:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong disabled:cursor-wait disabled:opacity-60"
     >
-      {provider === "github" ? <GitHubMark /> : <GoogleMark />}
+      {isActive && !canReopenProvider
+        ? <LoadingIndicator label={`Opening ${label} sign-in`} shade="inherit" visuallyHidden />
+        : provider === "github" ? <GitHubMark /> : <GoogleMark />}
       {canReopenProvider
         ? `Open ${label} again`
         : isActive

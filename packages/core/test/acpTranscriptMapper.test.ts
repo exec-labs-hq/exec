@@ -242,6 +242,7 @@ test('ACP large tool output is written exactly through the artifact channel afte
     sessionUpdate: 'tool_call',
     toolCallId: 'tool-large',
     title: 'Large output',
+    kind: 'execute',
     status: 'in_progress',
     rawOutput: exactOutput,
   }, (prefix) => prefix);
@@ -252,19 +253,26 @@ test('ACP large tool output is written exactly through the artifact channel afte
   assert.equal(opens[0]?.bindingGeneration, 9);
   assert.equal(opens[0]?.execTurnId, 'exec-turn-artifact');
   assert.equal(opens[0]?.ownerCanonicalKey, 'tool/tool-large');
-  assert.equal(opens[0]?.blockKey, 'raw-output');
+  assert.equal(opens[0]?.blockKey, 'raw-output.full');
   assert.equal(opens[0]?.maximumBytes, Buffer.byteLength(exactOutput));
   assert.equal(Buffer.concat(writes).toString('utf8'), exactOutput);
   const item = events[0]?.event;
   assert.equal(item?.kind, 'item_upsert');
   if (item?.kind === 'item_upsert') {
-    assert.deepEqual(item.blocks, [{
+    assert.equal(item.blocks.length, 2);
+    assert.equal(item.blocks[0]?.semanticType, 'tool.output.preview');
+    assert.equal(item.blocks[0]?.storage.kind, 'inline_text');
+    if (item.blocks[0]?.storage.kind === 'inline_text') {
+      assert.match(item.blocks[0].storage.text, /bytes omitted/);
+      assert.ok(Buffer.byteLength(item.blocks[0].storage.text) <= 64 * 1024);
+    }
+    assert.deepEqual(item.blocks[1], {
       contentModelVersion: 1,
-      blockKey: 'raw-output',
-      ordinal: 1,
+      blockKey: 'raw-output.full',
+      ordinal: 10_001,
       revision: 0,
       semanticType: 'tool.output',
-      relation: 'output',
+      relation: 'tool_output',
       label: 'Output',
       mediaType: 'text/plain',
       complete: false,
@@ -272,7 +280,7 @@ test('ACP large tool output is written exactly through the artifact channel afte
         kind: 'artifact',
         artifactStreamKey: opens[0]?.artifactStreamKey,
       },
-    }], 'the authoritative item manifest must reserve its artifact block before streaming');
+    }, 'the authoritative item manifest reserves the complete artifact beside its bounded preview');
   }
 
   await mapper.handleUpdate(session, state, {

@@ -51,6 +51,7 @@ pub(crate) struct ArtifactIntegrity {
     pub size_mismatches: u64,
     pub digest_mismatches: u64,
     pub path_mismatches: u64,
+    pub files_without_rows: u64,
     pub broken_references: u64,
 }
 
@@ -65,6 +66,7 @@ pub(crate) struct StagingIntegrity {
 }
 
 struct ArtifactRecord {
+    conversation_id: String,
     sha256: String,
     byte_count: u64,
     storage_path: PathBuf,
@@ -188,16 +190,17 @@ fn database_snapshot(connection: &Connection, now: i64) -> Result<DatabaseSnapsh
 
     let mut statement = connection
         .prepare(
-            "SELECT sha256,byte_count,storage_path FROM artifact_objects WHERE deleted_at IS NULL",
+            "SELECT conversation_id,sha256,byte_count,storage_path FROM artifact_objects WHERE deleted_at IS NULL",
         )
         .map_err(db_error)?;
     let artifacts = statement
         .query_map([], |row| {
-            let byte_count: i64 = row.get(1)?;
+            let byte_count: i64 = row.get(2)?;
             Ok(ArtifactRecord {
-                sha256: row.get(0)?,
+                conversation_id: row.get(0)?,
+                sha256: row.get(1)?,
                 byte_count: byte_count.try_into().unwrap_or(u64::MAX),
-                storage_path: PathBuf::from(row.get::<_, String>(2)?),
+                storage_path: PathBuf::from(row.get::<_, String>(3)?),
             })
         })
         .map_err(db_error)?
@@ -262,16 +265,35 @@ fn inspect_artifacts(
         size_mismatches: 0,
         digest_mismatches: 0,
         path_mismatches: 0,
+        files_without_rows: 0,
         broken_references,
     };
+    let row_paths = records
+        .iter()
+        .map(|record| record.storage_path.clone())
+        .collect::<HashSet<_>>();
+    report.files_without_rows = store
+        .stored_files()
+        .map(|files| {
+            files
+                .into_iter()
+                .filter(|path| !row_paths.contains(path))
+                .count() as u64
+        })
+        .unwrap_or(1);
     for record in records {
         report.bytes = report.bytes.saturating_add(record.byte_count);
-        let Ok(path) = store.local_path(&record.sha256) else {
-            report.missing_files += 1;
+        let Ok(path) = store.owned_local_path(&record.conversation_id, &record.storage_path) else {
+            if record.storage_path.is_file() {
+                report.path_mismatches += 1;
+            } else {
+                report.missing_files += 1;
+            }
             continue;
         };
-        if path != record.storage_path {
-            report.path_mismatches += 1;
+        if !path.is_file() {
+            report.missing_files += 1;
+            continue;
         }
         match path.metadata() {
             Ok(metadata) if metadata.len() != record.byte_count => report.size_mismatches += 1,
@@ -362,6 +384,7 @@ fn artifact_healthy(report: &ArtifactIntegrity) -> bool {
         && report.size_mismatches == 0
         && report.digest_mismatches == 0
         && report.path_mismatches == 0
+        && report.files_without_rows == 0
         && report.broken_references == 0
 }
 

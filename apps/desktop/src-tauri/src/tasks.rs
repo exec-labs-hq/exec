@@ -7,6 +7,7 @@ use tauri::State;
 use uuid::Uuid;
 
 use crate::auth::AuthService;
+use crate::harness_host::runtime::HarnessHostRuntime;
 use crate::reliability::ServiceError;
 use crate::store::tasks::TaskPage;
 use crate::store::{Store, Thread, ThreadKind};
@@ -15,6 +16,69 @@ const TASK_COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub(crate) struct TaskService {
     root: PathBuf,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ArchivedTaskResult {
+    conversation_id: String,
+}
+
+/// Archive one standalone Task through the native lifecycle rather than merely
+/// hiding it in the renderer. A Task is a conversation inside a shared scope,
+/// so only the conversation is soft-archived and its durable history remains.
+#[tauri::command(rename_all = "snake_case")]
+pub(crate) async fn archive_task_conversation(
+    runtime: State<'_, Arc<HarnessHostRuntime>>,
+    store: State<'_, Arc<Store>>,
+    auth: State<'_, Arc<AuthService>>,
+    conversation_id: String,
+) -> Result<ArchivedTaskResult, ServiceError> {
+    let user_id = current_user(&auth)?;
+    let runtime = runtime.inner().clone();
+    let store = store.inner().clone();
+    let candidate_store = store.clone();
+    let candidate_user = user_id.clone();
+    let candidate_conversation = conversation_id.clone();
+    let thread_id = tauri::async_runtime::spawn_blocking(move || {
+        candidate_store.task_archive_candidate(&candidate_user, &candidate_conversation)
+    })
+    .await
+    .map_err(|_| ServiceError::internal())?
+    .map_err(internal_task_error)?;
+
+    // This exclusive lease closes the same admission boundary used by sends,
+    // resumes, commands, and decisions while this single Task is retired.
+    let _archive_admission = runtime.admit_thread_archive(&user_id, &thread_id).await;
+
+    crate::harness_host::runtime::close_conversation_for_archive(
+        runtime,
+        user_id.clone(),
+        conversation_id.clone(),
+    )
+    .await?;
+
+    let archive_store = store;
+    let archive_user = user_id;
+    let archive_conversation = conversation_id.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        archive_store.archive_task_conversation(
+            &archive_user,
+            &archive_conversation,
+            chrono::Utc::now().timestamp(),
+        )
+    })
+    .await
+    .map_err(|_| ServiceError::internal())?
+    .map_err(|_| {
+        ServiceError::new(
+            "task_unavailable",
+            "This task is no longer available.",
+            true,
+        )
+    })?;
+
+    Ok(ArchivedTaskResult { conversation_id })
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -255,6 +319,7 @@ fn internal_task_error(_error: String) -> ServiceError {
 mod tests {
     use super::*;
     use crate::auth::PublicUser;
+    use crate::store::ledger::NewConversationBinding;
 
     struct TemporaryDirectory(PathBuf);
 
@@ -360,6 +425,88 @@ mod tests {
         service.reconcile_orphans(&store).unwrap();
         assert!(live_path.is_dir());
         assert!(!orphan_path.exists());
+    }
+
+    #[test]
+    fn archive_task_conversation_is_durable_and_owner_scoped() {
+        let temporary = TemporaryDirectory::new();
+        let service = TaskService::new(temporary.0.join("work_scopes")).unwrap();
+        let store = Store::open_in_memory().unwrap();
+        store.upsert_user(&test_user()).unwrap();
+        store
+            .upsert_user(&PublicUser {
+                id: "user-2".into(),
+                email: "person-two@example.com".into(),
+                ..test_user()
+            })
+            .unwrap();
+
+        let scope_id = Uuid::new_v4().to_string();
+        let scope = service.new_scope(&scope_id).unwrap();
+        let thread = Thread {
+            id: scope_id.clone(),
+            repository_id: None,
+            kind: ThreadKind::Task,
+            title: "Tasks".into(),
+            branch: String::new(),
+            worktree_path: scope.path.to_string_lossy().into_owned(),
+            last_active: 1,
+            pinned: false,
+            created_at: 1,
+            updated_at: 1,
+            state: "active".into(),
+            archive_commit: None,
+            archived_at: None,
+        };
+        store.ensure_task_scope("user-1", &thread).unwrap();
+        scope.commit();
+        store
+            .create_conversation_binding(NewConversationBinding {
+                id: "task-1",
+                thread_id: &scope_id,
+                user_id: "user-1",
+                title: "Durable task",
+                title_source: "user",
+                harness_id: "codex",
+                selected_model_id: None,
+                adapter_version: None,
+                transcript_protocol: "v1",
+                now: 1,
+            })
+            .unwrap();
+
+        assert!(store
+            .archive_task_conversation("user-2", "task-1", 2)
+            .is_err());
+        assert_eq!(
+            store
+                .tasks_page("user-1", &thread.id, None, 50)
+                .unwrap()
+                .tasks
+                .len(),
+            1
+        );
+
+        store
+            .archive_task_conversation("user-1", "task-1", 2)
+            .unwrap();
+        assert!(store
+            .tasks_page("user-1", &thread.id, None, 50)
+            .unwrap()
+            .tasks
+            .is_empty());
+        assert!(store
+            .conversation_binding("user-1", "task-1")
+            .unwrap()
+            .is_none());
+        assert_eq!(
+            store
+                .purge_tombstoned_conversations("user-1", i64::MAX)
+                .unwrap()
+                .conversations,
+            0,
+            "archive is retained history, not a deletion tombstone"
+        );
     }
 
     #[cfg(unix)]

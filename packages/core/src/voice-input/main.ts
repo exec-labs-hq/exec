@@ -21,6 +21,7 @@ import { ensureModels } from '../audio/models.js';
 import { EngineClient } from '../audio/engineClient.js';
 import { applyEnv, CONFIG_DIR, loadConfig, type VoxConfig } from '../config.js';
 import { loadRepoDotenv } from '../env.js';
+import { configureProcessDiagnostics, DiagnosticRecorder } from '../diagnostics/recorder.js';
 import { ExecmClient } from '../memory/execmClient.js';
 import { VoiceInputMemoryService } from './memoryService.js';
 import {
@@ -67,6 +68,8 @@ let voiceMuted = false;
 let shuttingDown = false;
 let stdinClosedEarly = false;
 const pending: HostToVoiceInput[] = [];
+const diagnostics = DiagnosticRecorder.fromEnvironment('exec.voice-input', 'core');
+configureProcessDiagnostics(diagnostics);
 
 function send(message: VoiceInputToHost, onFlushed?: () => void): void {
   process.stdout.write(encodeVoiceInputMessage(message), onFlushed);
@@ -80,8 +83,8 @@ function fatal(message: string): void {
   if (shuttingDown) return;
   shuttingDown = true;
   diag(`fatal: ${message}`);
-  send({ t: 'fatal', message }, () => process.exit(1));
-  setTimeout(() => process.exit(1), 2000).unref();
+  send({ t: 'fatal', message }, () => void diagnostics.close().finally(() => process.exit(1)));
+  setTimeout(() => void diagnostics.close().finally(() => process.exit(1)), 2000).unref();
 }
 
 process.on('uncaughtException', (error) => {
@@ -467,6 +470,7 @@ async function shutdown(active: Runtime): Promise<void> {
   } catch (error) {
     diag(`shutdown error (${errorMessage(error)})`);
   }
+  await diagnostics.close();
   process.exit(0);
 }
 

@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
-# One-command local Exec stack: env -> migrate -> API readiness -> Tauri.
-# The API is a child owned by this script and is always stopped on exit.
+# One-command local Exec stack.
+#
+# `make dev` runs one foreground supervisor. The API and desktop keep their
+# process ownership boundaries, while Docker remains the owner of Postgres.
+# The TypeScript hosts, execd, and execm remain children of the desktop process
+# because their stdin/stdout are protocol pipes owned by the Rust desktop host.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -10,42 +14,177 @@ DESKTOP_DIR="$ROOT/apps/desktop"
 BOUNDED=(node "$ROOT/scripts/run-bounded.mjs")
 MODE="${1:-dev}"
 
-if [[ ! -f "$ENV_FILE" ]]; then
-  echo "Missing $ENV_FILE" >&2
-  echo "Create it with: cp $ROOT/.env.example $ENV_FILE" >&2
+die() {
+  echo "$*" >&2
   exit 1
-fi
+}
 
-set -a
-# shellcheck disable=SC1090
-source "$ENV_FILE"
-set +a
+require_command() {
+  local command="$1"
+  if ! command -v "$command" >/dev/null 2>&1; then
+    echo "$command is required." >&2
+    exit 127
+  fi
+}
 
-# The API binary is launched from the repo root by this script. Resolve the
-# versioned direct-pricing catalog relative to services/api for local runs.
-DIRECT_PRICING_FILE="${DIRECT_PRICING_FILE:-pricing.json}"
-if [[ "$DIRECT_PRICING_FILE" != /* ]]; then
-  DIRECT_PRICING_FILE="$API_DIR/$DIRECT_PRICING_FILE"
-fi
-export DIRECT_PRICING_FILE
+load_environment() {
+  if [[ ! -f "$ENV_FILE" ]]; then
+    echo "Missing $ENV_FILE" >&2
+    echo "Create it with: cp $ROOT/.env.example $ENV_FILE" >&2
+    exit 1
+  fi
 
-required=(DATABASE_URL CLERK_SECRET_KEY VITE_CLERK_PUBLISHABLE_KEY)
-missing=()
-for name in "${required[@]}"; do
-  if [[ -z "${!name:-}" ]]; then missing+=("$name"); fi
-done
-if (( ${#missing[@]} > 0 )); then
-  echo "Missing required root .env values: ${missing[*]}" >&2
-  exit 1
-fi
+  set -a
+  # shellcheck disable=SC1090
+  source "$ENV_FILE"
+  set +a
 
-command -v go >/dev/null || { echo "Go is required." >&2; exit 127; }
-command -v node >/dev/null || { echo "Node.js is required." >&2; exit 127; }
-command -v curl >/dev/null || { echo "curl is required." >&2; exit 127; }
+  # Resolve the versioned direct-pricing catalog relative to services/api for
+  # local API processes.
+  DIRECT_PRICING_FILE="${DIRECT_PRICING_FILE:-pricing.json}"
+  if [[ "$DIRECT_PRICING_FILE" != /* ]]; then
+    DIRECT_PRICING_FILE="$API_DIR/$DIRECT_PRICING_FILE"
+  fi
+  export DIRECT_PRICING_FILE
 
-API_BIN="$(mktemp "${TMPDIR:-/tmp}/exec-api.XXXXXX")"
+  local required=(DATABASE_URL CLERK_SECRET_KEY VITE_CLERK_PUBLISHABLE_KEY)
+  local missing=()
+  local name
+  for name in "${required[@]}"; do
+    if [[ -z "${!name:-}" ]]; then
+      missing+=("$name")
+    fi
+  done
+  if (( ${#missing[@]} > 0 )); then
+    die "Missing required root .env values: ${missing[*]}"
+  fi
+}
+
+enable_development_diagnostics() {
+  # Normal local development should surface safe lifecycle and request evidence.
+  # Explicit environment settings always win, including quieter levels selected
+  # for a targeted investigation.
+  export EXEC_LOG_LEVEL="${EXEC_LOG_LEVEL:-debug}"
+  export EXEC_DIAGNOSTIC_LEVEL="${EXEC_DIAGNOSTIC_LEVEL:-debug}"
+}
+
+api_ready_url() {
+  printf 'http://127.0.0.1:%s/health' "${EXEC_API_PORT:-8080}"
+}
+
+api_is_ready() {
+  curl --connect-timeout 1 --max-time 2 --fail --silent "$(api_ready_url)" >/dev/null 2>&1
+}
+
+assert_api_is_not_running() {
+  local ready_url
+  ready_url="$(api_ready_url)"
+  if api_is_ready; then
+    echo "[dev] another API is already responding at $ready_url" >&2
+    echo "[dev] stop the previous process before running make dev (inspect with: lsof -nP -iTCP:${EXEC_API_PORT:-8080} -sTCP:LISTEN)" >&2
+    exit 1
+  fi
+}
+
+wait_for_api() {
+  local api_pid="${1:-}"
+  local ready_url
+  ready_url="$(api_ready_url)"
+  local _
+  for _ in $(seq 1 80); do
+    if [[ -n "$api_pid" ]] && ! kill -0 "$api_pid" 2>/dev/null; then
+      wait "$api_pid" || true
+      die "[dev] API exited before becoming ready"
+    fi
+    if api_is_ready; then
+      if [[ -z "$api_pid" ]] || kill -0 "$api_pid" 2>/dev/null; then
+        return 0
+      fi
+      wait "$api_pid" || true
+      die "[dev] API exited while another process answered readiness"
+    fi
+    sleep 0.25
+  done
+  die "[dev] API readiness timed out at $ready_url"
+}
+
+postgres_health_status() {
+  local container status
+  container="$(cd "$API_DIR" && docker compose --env-file "$ENV_FILE" ps -q postgres 2>/dev/null || true)"
+  if [[ -z "$container" ]]; then
+    printf 'missing'
+    return
+  fi
+  status="$(docker inspect --format '{{.State.Health.Status}}' "$container" 2>/dev/null || true)"
+  printf '%s' "${status:-unknown}"
+}
+
+wait_for_postgres() {
+  local attempt status
+  echo "[dev] waiting for Postgres health"
+  for attempt in $(seq 1 120); do
+    status="$(postgres_health_status)"
+    if [[ "$status" == "healthy" ]]; then
+      echo "[dev] Postgres healthy"
+      return
+    fi
+    if (( attempt == 1 || attempt % 10 == 0 )); then
+      echo "[dev] Postgres is not ready yet (status: $status)"
+    fi
+    sleep 0.5
+  done
+  die "[dev] Postgres readiness timed out (last status: $status)"
+}
+
+run_preflight() {
+  load_environment
+  require_command docker
+  if ! docker info >/dev/null 2>&1; then
+    die "[dev] Docker daemon is not running"
+  fi
+  wait_for_postgres
+}
+
+run_migrations() {
+  echo "[dev] applying API migrations"
+  (
+    cd "$API_DIR"
+    "${BOUNDED[@]}" --timeout-ms 120000 -- go run ./cmd/migrate up
+  )
+}
+
+run_api() {
+  load_environment
+  enable_development_diagnostics
+  require_command go
+  require_command node
+  require_command curl
+
+  run_migrations
+  assert_api_is_not_running
+
+  echo "[dev] starting API at $(api_ready_url)"
+  cd "$API_DIR"
+  exec go run ./cmd/api
+}
+
+run_desktop() {
+  load_environment
+  enable_development_diagnostics
+  require_command node
+  require_command curl
+
+  echo "[dev] waiting for API at $(api_ready_url)"
+  wait_for_api
+  echo "[dev] API ready"
+  echo "[dev] starting desktop"
+  cd "$DESKTOP_DIR"
+  exec npm run tauri dev
+}
+
+API_BIN=""
 API_PID=""
-cleanup() {
+cleanup_smoke() {
   local status=$?
   trap - EXIT INT TERM
   if [[ -n "$API_PID" ]] && kill -0 "$API_PID" 2>/dev/null; then
@@ -54,74 +193,71 @@ cleanup() {
       kill -0 "$API_PID" 2>/dev/null || break
       sleep 0.1
     done
-    if kill -0 "$API_PID" 2>/dev/null; then kill -KILL "$API_PID" 2>/dev/null || true; fi
+    if kill -0 "$API_PID" 2>/dev/null; then
+      kill -KILL "$API_PID" 2>/dev/null || true
+    fi
     wait "$API_PID" 2>/dev/null || true
   fi
-  rm -f "$API_BIN"
+  [[ -z "$API_BIN" ]] || rm -f "$API_BIN"
   exit "$status"
 }
-trap cleanup EXIT INT TERM
 
-echo "[dev] applying API migrations"
-(cd "$API_DIR" && "${BOUNDED[@]}" --timeout-ms 120000 -- go run ./cmd/migrate up)
+run_smoke() {
+  run_preflight
+  enable_development_diagnostics
+  require_command go
+  require_command node
+  require_command curl
 
-echo "[dev] building API"
-(cd "$API_DIR" && "${BOUNDED[@]}" --timeout-ms 180000 -- go build -o "$API_BIN" ./cmd/api)
+  API_BIN="$(mktemp "${TMPDIR:-/tmp}/exec-api.XXXXXX")"
+  trap cleanup_smoke EXIT INT TERM
 
-READY_URL="http://127.0.0.1:${EXEC_API_PORT:-8080}/health"
-if curl --connect-timeout 1 --max-time 2 --fail --silent "$READY_URL" >/dev/null 2>&1; then
-  echo "[dev] another API is already responding at $READY_URL" >&2
-  echo "[dev] stop the previous process before running make dev (inspect with: lsof -nP -iTCP:8080 -sTCP:LISTEN)" >&2
-  exit 1
-fi
+  run_migrations
+  echo "[dev] building API"
+  (
+    cd "$API_DIR"
+    "${BOUNDED[@]}" --timeout-ms 180000 -- go build -o "$API_BIN" ./cmd/api
+  )
+  assert_api_is_not_running
 
-echo "[dev] starting API at $READY_URL"
-"${BOUNDED[@]}" --timeout-ms 0 -- "$API_BIN" &
-API_PID=$!
-# Catch immediate bind/config failures before a stale listener can satisfy the
-# HTTP readiness probe.
-sleep 0.2
-if ! kill -0 "$API_PID" 2>/dev/null; then
-  wait "$API_PID" || true
-  echo "[dev] API exited during startup" >&2
-  exit 1
-fi
-
-ready=false
-for _ in $(seq 1 80); do
+  echo "[dev] starting API at $(api_ready_url)"
+  "${BOUNDED[@]}" --timeout-ms 0 -- "$API_BIN" &
+  API_PID=$!
+  sleep 0.2
   if ! kill -0 "$API_PID" 2>/dev/null; then
     wait "$API_PID" || true
-    echo "[dev] API exited before becoming ready" >&2
-    exit 1
+    die "[dev] API exited during startup"
   fi
-  if curl --connect-timeout 1 --max-time 2 --fail --silent --show-error "$READY_URL" >/dev/null 2>&1; then
-    # Confirm the response came from the child we just launched, not a process
-    # that won the port after our preflight check.
-    if kill -0 "$API_PID" 2>/dev/null; then
-      ready=true
-      break
-    fi
-    wait "$API_PID" || true
-    echo "[dev] API exited while another process answered readiness" >&2
-    exit 1
-  fi
-  sleep 0.25
-done
-if [[ "$ready" != true ]]; then
-  echo "[dev] API readiness timed out at $READY_URL" >&2
-  exit 1
-fi
-echo "[dev] API ready"
-
-if [[ "$MODE" == "--smoke" ]]; then
+  wait_for_api "$API_PID"
+  echo "[dev] API ready"
   echo "[dev] stack smoke passed"
-  exit 0
-fi
-if [[ "$MODE" != "dev" ]]; then
-  echo "Unknown mode: $MODE" >&2
-  exit 2
-fi
+}
 
-echo "[dev] starting desktop (Ctrl-C stops desktop and API)"
-cd "$DESKTOP_DIR"
-npm run tauri dev
+run_foreground() {
+  load_environment
+  enable_development_diagnostics
+  require_command node
+  exec node "$ROOT/scripts/dev-supervisor.mjs" --api-port "${EXEC_API_PORT:-8080}"
+}
+
+case "$MODE" in
+  dev)
+    run_foreground
+    ;;
+  preflight)
+    run_preflight
+    ;;
+  api)
+    run_api
+    ;;
+  desktop)
+    run_desktop
+    ;;
+  --smoke)
+    run_smoke
+    ;;
+  *)
+    echo "Unknown mode: $MODE" >&2
+    exit 2
+    ;;
+esac

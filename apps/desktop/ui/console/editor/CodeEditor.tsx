@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Spinner } from '@astryxdesign/core/Spinner';
+import { LoadingIndicator } from '../../shared/LoadingIndicator.js';
 import Editor, { type Monaco, type OnMount } from '@monaco-editor/react';
 import type { EditWorkspaceTab } from '../workspace-tabs.js';
 import { defineExecMonacoTheme, EXEC_MONACO_THEME } from './monacoTheme.js';
+import { surfaceBottomInset } from './composer-clearance.js';
 import './monacoWorkers.js';
 
 interface CodeEditorProps {
@@ -89,7 +90,7 @@ export function CodeEditor({ tab, worktreePath, bottomInset, onChange, onSave, o
   if (tab.content === null) {
     return (
       <div className="grid h-full place-items-center p-6 text-muted-foreground">
-        <Spinner size="sm" shade="subtle" aria-label="Loading file" />
+        <LoadingIndicator size="sm" label="Loading file" visuallyHidden />
       </div>
     );
   }
@@ -99,7 +100,7 @@ export function CodeEditor({ tab, worktreePath, bottomInset, onChange, onSave, o
       <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border px-3 text-[11.5px] text-muted-foreground">
         <span className="rounded-sm bg-muted px-2 py-1 font-mono text-foreground">{relativePath}</span>
         {tab.readOnly && <span>Preview limited to 2 MB</span>}
-        {saving && <span className="ml-auto" role="status">Saving…</span>}
+        {saving && <LoadingIndicator label="Saving file" className="ml-auto text-[11.5px]" />}
         {saveError && <span className="ml-auto text-danger" role="alert">{saveError}</span>}
         <button
           type="button"
@@ -127,9 +128,11 @@ export function CodeEditor({ tab, worktreePath, bottomInset, onChange, onSave, o
             lineHeight: 21,
             lineNumbersMinChars: 3,
             minimap: { enabled: false },
-            // The workspace shell measures the docked composer. Keep the final
-            // source line above its current rendered height, not a fixed value.
-            padding: { top: 14, bottom: bottomInset },
+            // The workspace shell measures the docked composer. Padding the
+            // scrollable content - rather than shrinking the pane - lets the
+            // final source line scroll clear of the composer, and follows it
+            // smoothly as it expands. See composer-clearance.ts.
+            padding: { top: 14, bottom: surfaceBottomInset(bottomInset) },
             renderLineHighlight: 'all',
             scrollBeyondLastLine: false,
             smoothScrolling: true,

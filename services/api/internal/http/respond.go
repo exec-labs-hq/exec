@@ -5,18 +5,28 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"log"
 	"net"
 	nethttp "net/http"
 	"time"
 
 	"github.com/exec/api/internal/http/requestctx"
+	"github.com/exec/api/internal/observability"
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 )
 
 type trackedWriter struct {
 	nethttp.ResponseWriter
 	wroteHeader bool
+}
+
+func routePattern(request *nethttp.Request) string {
+	if context := chi.RouteContext(request.Context()); context != nil {
+		if pattern := context.RoutePattern(); pattern != "" {
+			return pattern
+		}
+	}
+	return "/unmatched"
 }
 
 func (w *trackedWriter) WriteHeader(status int) {
@@ -55,30 +65,35 @@ func (w *trackedWriter) ReadFrom(reader io.Reader) (int64, error) {
 	return io.Copy(struct{ io.Writer }{w.ResponseWriter}, reader)
 }
 
-func recoverPanics(next nethttp.Handler) nethttp.Handler {
-	return nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
-		tracked := &trackedWriter{ResponseWriter: w}
-		defer func() {
-			if recover() == nil {
-				return
-			}
-			requestID := w.Header().Get("X-Request-ID")
-			log.Printf("request panic recovered request_id=%s path=%q", requestID, r.URL.Path)
-			if tracked.wroteHeader {
-				// The stream already has a status/body. A second JSON envelope would
-				// corrupt it; returning closes the response and gives the client EOF.
-				return
-			}
-			w.Header().Set("Content-Type", "application/json")
-			w.Header().Set("Cache-Control", "no-store")
-			w.WriteHeader(nethttp.StatusInternalServerError)
-			_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{
-				"code": "internal", "message": "The request could not be completed.",
-				"request_id": requestID, "retryable": false,
-			}})
-		}()
-		next.ServeHTTP(tracked, r)
-	})
+func recoverPanics(diagnostics *observability.Recorder) func(nethttp.Handler) nethttp.Handler {
+	return func(next nethttp.Handler) nethttp.Handler {
+		return nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
+			tracked := &trackedWriter{ResponseWriter: w}
+			defer func() {
+				recovered := recover()
+				if recovered == nil {
+					return
+				}
+				requestID := w.Header().Get("X-Request-ID")
+				if diagnostics != nil {
+					diagnostics.RecordRecoveredPanic(requestID, r.Header.Get("traceparent"), routePattern(r), recovered, r.Context())
+				}
+				if tracked.wroteHeader {
+					// The stream already has a status/body. A second JSON envelope would
+					// corrupt it; returning closes the response and gives the client EOF.
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("Cache-Control", "no-store")
+				w.WriteHeader(nethttp.StatusInternalServerError)
+				_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{
+					"code": "internal", "message": "The request could not be completed.",
+					"request_id": requestID, "retryable": false,
+				}})
+			}()
+			next.ServeHTTP(tracked, r)
+		})
+	}
 }
 
 func finiteRequest(next nethttp.Handler) nethttp.Handler {

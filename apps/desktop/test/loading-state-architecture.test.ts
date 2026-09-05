@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+const read = (path: string): string =>
+  readFileSync(new URL(`../ui/${path}`, import.meta.url), 'utf8');
+
+const loading = read('shared/LoadingIndicator.tsx');
+const rightPanel = read('console/RightPanel.tsx');
+
+test('one presentational loading primitive delegates status and labels to Astryx Spinner', () => {
+  assert.match(loading, /@astryxdesign\/core\/Spinner/);
+  assert.match(loading, /<Spinner[\s\S]*aria-label=\{label\}/);
+  assert.match(loading, /aria-hidden="true"/);
+  assert.doesNotMatch(loading, /Promise|setTimeout|useState|useEffect/);
+});
+
+test('ordinary waits use the shared loading indicator while richer loading surfaces remain specialized', () => {
+  for (const path of [
+    'console/RightPanel.tsx',
+    'console/ConversationsPane.tsx',
+    'console/PromptDestinationPicker.tsx',
+    'console/AgentSettingsPage.tsx',
+    'console/HarnessComposer.tsx',
+    'console/HarnessModelPicker.tsx',
+    'console/HarnessThreadView.tsx',
+    'console/editor/CodeEditor.tsx',
+    'console/editor/DiffView.tsx',
+    'console/editor/OutputView.tsx',
+    'console/editor/LargeFileView.tsx',
+    'console/review/WorkspaceReviewPane.tsx',
+    'console/PrivacyDataSettingsPage.tsx',
+    'console/settings/SettingsPrimitives.tsx',
+    'console/settings/WorkspaceSettingsPage.tsx',
+    'console/cadence/PlanListBody.tsx',
+    'console/cadence/PlanBoardBody.tsx',
+    'console/cadence/plan/PlanComposer.tsx',
+    'console/cadence/plan/PlanHeader.tsx',
+    'console/cadence/plan/PlanReviewGroup.tsx',
+    'console/review/ReviewProgress.tsx',
+    'organization/OrganizationGate.tsx',
+    'auth/main.tsx',
+  ]) {
+    assert.match(read(path), /LoadingIndicator/, `${path} must use the shared loading contract`);
+  }
+
+  assert.match(read('console/cadence/plan/PlanSkeleton.tsx'), /Loading plan/);
+  assert.match(read('console/turnlog/ThreadPrimitives.tsx'), /ThreadLoadingIndicator/);
+});
+
+test('the Changes review badge names its count on hover and never uses a custom rotating icon', () => {
+  assert.match(rightPanel, /function reviewCommentCountLabel/);
+  assert.match(rightPanel, /<Tooltip content=\{reviewCommentCountLabel\(badge\)\} hasHoverIndication=\{false\}>/);
+  assert.doesNotMatch(rightPanel, /animate-spin/);
+});
+
+test('review finding opening and sidebar waits never fall back to text-only loading states', () => {
+  assert.match(read('console/review/WorkspaceReviewPane.tsx'), /<LoadingIndicator size="sm" label="Opening finding" visuallyHidden \/>/);
+  assert.match(read('console/RightPanel.tsx'), /<LoadingIndicator label="Loading changes"/);
+  assert.match(read('console/RightPanel.tsx'), /<LoadingIndicator label="Loading files"/);
+  assert.match(read('console/RightPanel.tsx'), /<LoadingIndicator label="Searching files"/);
+  assert.doesNotMatch(read('console/RightPanel.tsx'), />Loading changes…</);
+  assert.doesNotMatch(read('console/ConversationsPane.tsx'), />Loading conversations…</);
+});

@@ -1,7 +1,5 @@
-import { Button } from "@astryxdesign/core/Button";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Selector } from "@astryxdesign/core/Selector";
-import type { Repository } from "../workspace-model.js";
 
 export function PageHeader({
   title,
@@ -30,12 +28,14 @@ export function PageHeader({
     </header>
   );
 }
+/** A read-only repository filter. Options are supplied by the caller so it can
+ * be driven by the repositories actually present in the plan index. */
 export function RepositorySelect({
-  repositories,
+  options,
   value,
   onChange,
 }: {
-  repositories: Repository[];
+  options: Array<{ id: string; name: string }>;
   value: string;
   onChange: (value: string) => void;
 }): React.JSX.Element {
@@ -49,40 +49,25 @@ export function RepositorySelect({
         onChange={onChange}
         options={[
           { value: "all", label: "All repositories" },
-          ...repositories.map((repository) => ({
-            value: repository.id,
-            label: repository.name,
-          })),
+          ...options.map((option) => ({ value: option.id, label: option.name })),
         ]}
       />
     </div>
   );
 }
-export function EmptyCadence({
-  kind,
-  onNew,
+
+/** A quiet, read-only empty state for the cadence library surfaces. These views
+ * never create work, so they carry no action - creation lives in New work. */
+export function CadenceEmpty({
+  title,
+  description,
 }: {
-  kind: "kanban" | "artifacts";
-  onNew: () => void;
+  title: string;
+  description: string;
 }): React.JSX.Element {
   return (
     <div className="grid h-full place-items-center px-6">
-      <EmptyState
-        title={kind === "kanban" ? "No cadence tasks yet" : "No plans yet"}
-        description={
-          kind === "kanban"
-            ? "Use cadence when work needs a concise plan, teammate review, and verification."
-            : "A concise plan.md appears here for each cadence task."
-        }
-        actions={
-          <Button
-            label="Create cadence task"
-            variant="primary"
-            size="sm"
-            onClick={onNew}
-          />
-        }
-      />
+      <EmptyState title={title} description={description} />
     </div>
   );
 }

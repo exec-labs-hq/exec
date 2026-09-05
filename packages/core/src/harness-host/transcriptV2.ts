@@ -17,6 +17,8 @@ import type {
 const MAX_INLINE_TEXT_BYTES = 64 * 1024;
 const MAX_INLINE_JSON_BYTES = 16 * 1024;
 const MAX_CONTENT_CHUNK_BYTES = 256 * 1024;
+const TRUNCATED_EDGE_BYTES = 32 * 1024;
+const MAX_FULL_OUTPUT_PATH_BYTES = 4 * 1024;
 
 /**
  * How many durable transcript events one session may have waiting for the pipe.
@@ -73,6 +75,14 @@ export class TranscriptEmitter {
     private readonly flow: FlowControlledAdapterEventSink | undefined,
   ) {}
 
+  /**
+   * Deliver visible assistant text.
+   *
+   * A pack hands text over and moves on. Whether the pipe can take it now, and
+   * what happens if it cannot, belongs to the host: it owns the pipe, the event
+   * sequence, and the session's lifetime, so it is the only layer that can hold
+   * a fragment safely and release it when the session ends.
+   */
   transient(session: AdapterSession, event: AdapterEvent): void {
     if (session.transcriptProtocol === 'v2') {
       if (!this.flow) throw new Error('V2 transcript sink is unavailable');
@@ -171,10 +181,37 @@ export function prepareTextBlock(
   if (bytes.byteLength <= MAX_INLINE_TEXT_BYTES) {
     return { block: inlineTextBlock(blockKey, semanticType, value, revision, ordinal, label) };
   }
+  if (!isStoredToolOutput(semanticType, relation)) {
+    const preview = truncatedText(bytes, false);
+    return {
+      block: {
+        contentModelVersion: 1,
+        blockKey,
+        ordinal,
+        revision,
+        semanticType,
+        ...(label ? { label } : {}),
+        mediaType: 'text/plain',
+        complete: true,
+        storage: { kind: 'inline_text', text: preview },
+      },
+    };
+  }
   return {
-    artifact: {
+    block: {
+      contentModelVersion: 1,
       blockKey,
       ordinal,
+      revision,
+      semanticType: `${semanticType}.preview`,
+      ...(label ? { label } : {}),
+      mediaType: 'text/plain',
+      complete: true,
+      storage: { kind: 'inline_text', text: truncatedText(bytes, true) },
+    },
+    artifact: {
+      blockKey: `${blockKey}.full`,
+      ordinal: ordinal + 10_000,
       revision,
       semanticType,
       ...(relation ? { relation } : {}),
@@ -225,10 +262,36 @@ export function prepareJsonBlock(
   if (bytes.byteLength <= MAX_INLINE_JSON_BYTES) {
     return { block: inlineJsonBlock(blockKey, semanticType, value, revision, ordinal, label) };
   }
+  if (!isStoredToolOutput(semanticType, relation)) {
+    return {
+      block: {
+        contentModelVersion: 1,
+        blockKey,
+        ordinal,
+        revision,
+        semanticType,
+        ...(label ? { label } : {}),
+        mediaType: 'text/plain',
+        complete: true,
+        storage: { kind: 'inline_text', text: truncatedText(bytes, false) },
+      },
+    };
+  }
   return {
-    artifact: {
+    block: {
+      contentModelVersion: 1,
       blockKey,
       ordinal,
+      revision,
+      semanticType: `${semanticType}.preview`,
+      ...(label ? { label } : {}),
+      mediaType: 'text/plain',
+      complete: true,
+      storage: { kind: 'inline_text', text: truncatedText(bytes, true) },
+    },
+    artifact: {
+      blockKey: `${blockKey}.full`,
+      ordinal: ordinal + 10_000,
       revision,
       semanticType,
       ...(relation ? { relation } : {}),
@@ -237,6 +300,17 @@ export function prepareJsonBlock(
       bytes,
     },
   };
+}
+
+function isStoredToolOutput(_semanticType: string, relation?: string): boolean {
+  return relation === 'tool_output';
+}
+
+export function storableToolOutputRelation(toolName: string | null | undefined): 'tool_output' | undefined {
+  const normalized = toolName?.replace(/[^a-z]/giu, '').toLowerCase() ?? '';
+  return /^(?:read|fileread|notebookread|view|viewimage|imageview)$/u.test(normalized)
+    ? undefined
+    : 'tool_output';
 }
 
 export async function persistPreparedArtifacts(
@@ -285,10 +359,31 @@ export function inlinePreparedBlocks(
   prepared: readonly PreparedContentBlock[],
 ): HarnessContentBlockV1[] {
   return prepared.flatMap((entry) => {
-    if (entry.block) return [entry.block];
-    if (!entry.artifact) return [];
-    return [artifactPlaceholderBlock(ownerCanonicalKey, entry.artifact)];
+    const blocks: HarnessContentBlockV1[] = [];
+    if (entry.block) blocks.push(entry.block);
+    if (entry.artifact) blocks.push(artifactPlaceholderBlock(ownerCanonicalKey, entry.artifact));
+    return blocks;
   });
+}
+
+function truncatedText(bytes: Uint8Array, stored: boolean): string {
+  const omitted = Math.max(0, bytes.byteLength - (TRUNCATED_EDGE_BYTES * 2));
+  const notice = stored
+    ? `\n\n[${omitted} bytes omitted. Full output path is recorded after storage completes.]\n\n`
+    : `\n\n[${omitted} bytes omitted.]\n\n`;
+  const noticeBytes = Buffer.byteLength(notice, 'utf8');
+  // Native storage replaces the pending sentence with the absolute owned path
+  // in the same transaction that links the completed artifact. Reserve enough
+  // bytes now so that durable preview always remains within the ledger bound.
+  const contentBudget = MAX_INLINE_TEXT_BYTES - noticeBytes - MAX_FULL_OUTPUT_PATH_BYTES;
+  const headBytes = Math.min(TRUNCATED_EDGE_BYTES, contentBudget);
+  const tailBytes = Math.min(
+    TRUNCATED_EDGE_BYTES,
+    contentBudget - headBytes,
+  );
+  const head = Buffer.from(bytes.subarray(0, headBytes)).toString('utf8');
+  const tail = Buffer.from(bytes.subarray(bytes.byteLength - tailBytes)).toString('utf8');
+  return `${head}${notice}${tail}`;
 }
 
 export function artifactPlaceholderBlock(

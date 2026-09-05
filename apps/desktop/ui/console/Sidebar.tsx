@@ -21,39 +21,38 @@ import {
   ChevronDownGlyph,
   ChevronRightGlyph,
   ProfileGlyph,
-  FileGlyph,
   ForgetGlyph,
   NewGlyph,
+  PlanGlyph,
   RepoGlyph,
   SearchRowGlyph,
   SettingsGlyph,
   TaskConversationGlyph,
-  TasksGlyph,
   ThreadsGlyph,
 } from '../shared/icons.js';
+import { isPlansRoute } from './cadence/cadence-model.js';
 import { ExecCommandPalette } from './ExecCommandPalette.js';
 import { RepositoryMenu, type RepositoryAction } from './modals/RepositoryMenu.js';
 import type { Repository, Thread, Workspace } from './workspace-model.js';
-import type { CadenceTask } from './cadence/cadence-model.js';
 import type { TaskState } from './task-model.js';
 
 export interface SidebarProps {
   workspace: Workspace;
   activeThreadId: string | null;
+  selectedRepositoryId: string | null;
   activeTaskConversationId: string | null;
   activePage: string;
   width: number;
   onResizeWidth: (width: number) => void;
   onNavigate: (target: string) => void;
   onRepositoryAction: (action: RepositoryAction) => void;
-  onCreateThread: (repositoryId: string) => void;
+  onStartRepositoryWork: (repositoryId: string) => void;
   onRemoveThread: (threadId: string) => void;
   onDeleteRepository: (repositoryId: string) => void;
   taskState: TaskState;
   onOpenTask: (conversationId: string) => void;
   onArchiveTask?: (conversationId: string) => void;
   onLoadMoreTasks?: () => void;
-  cadenceTasks?: CadenceTask[];
 }
 
 // --- shared row styles ----------------------------------------------------------
@@ -74,6 +73,9 @@ const PANEL_HEADER =
 
 const COLLAPSED_COUNT =
   'ml-1 rounded-sm bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground';
+
+/** Fresh rails prioritize standalone tasks without overriding saved panel choices. */
+const DEFAULT_PANELS = { repositoriesCollapsed: true, tasksCollapsed: false };
 
 // --- repositories tree --------------------------------------------------------------
 
@@ -125,7 +127,6 @@ function RepositoryGroup({
   onCreateThread,
   onRemoveThread,
   onDeleteRepository,
-  cadenceTasks,
   activePage,
 }: {
   repository: Repository;
@@ -135,10 +136,9 @@ function RepositoryGroup({
   onCreateThread: () => void;
   onRemoveThread: (threadId: string) => void;
   onDeleteRepository: () => void;
-  cadenceTasks: CadenceTask[];
   activePage: string;
 }): React.JSX.Element {
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(true);
   return (
     <div className="mb-1">
       <div className="flex items-center gap-1.5 rounded-sm pl-3 pr-1.5 py-1 text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground">
@@ -172,16 +172,6 @@ function RepositoryGroup({
       </div>
       {!collapsed && (
         <>
-          {cadenceTasks.map((task) => {
-            const active = activePage.includes(task.id);
-            return (
-              <button key={task.id} type="button" title={`${task.title} · ${task.status.replace('_', ' ')}`} onClick={() => onNavigate(`cadence-task:${task.id}`)} className={`flex w-full min-w-0 items-center gap-2 rounded-sm py-1 pl-6 pr-2 text-left text-[12.5px] transition-colors ${active ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}>
-                <span className={task.status === 'done' ? 'text-success' : task.status === 'review' ? 'text-act' : task.status === 'in_progress' ? 'text-primary' : 'text-muted-foreground'} aria-hidden="true">●</span>
-                <span className="truncate">{task.title}</span>
-                <span className="sr-only">{task.status.replace('_', ' ')}</span>
-              </button>
-            );
-          })}
           {threads.map((t) => (
             <ThreadLeaf
               key={t.id}
@@ -202,20 +192,20 @@ function RepositoryGroup({
 export function Sidebar({
   workspace,
   activeThreadId,
+  selectedRepositoryId,
   activeTaskConversationId,
   activePage,
   width,
   onResizeWidth,
   onNavigate,
   onRepositoryAction,
-  onCreateThread,
+  onStartRepositoryWork,
   onRemoveThread,
   onDeleteRepository,
   taskState,
   onOpenTask,
   onArchiveTask,
   onLoadMoreTasks,
-  cadenceTasks = [],
 }: SidebarProps): React.JSX.Element {
   const { repositories, threads } = workspace;
 
@@ -225,13 +215,13 @@ export function Sidebar({
   const repositoryMenuAnchor = useRef<HTMLButtonElement>(null);
   const { user } = useUser();
   const panelStorageKey = `exec.rail.panels.${user?.id ?? 'anonymous'}`;
-  const [panels, setPanels] = useState({ repositoriesCollapsed: false, tasksCollapsed: false });
+  const [panels, setPanels] = useState(DEFAULT_PANELS);
 
   useEffect(() => {
     try {
       const raw = window.localStorage.getItem(panelStorageKey);
       if (!raw) {
-        setPanels({ repositoriesCollapsed: false, tasksCollapsed: false });
+        setPanels(DEFAULT_PANELS);
         return;
       }
       const parsed = JSON.parse(raw) as Partial<typeof panels>;
@@ -240,7 +230,7 @@ export function Sidebar({
         tasksCollapsed: Boolean(parsed.tasksCollapsed),
       });
     } catch {
-      setPanels({ repositoriesCollapsed: false, tasksCollapsed: false });
+      setPanels(DEFAULT_PANELS);
     }
   }, [panelStorageKey]);
 
@@ -259,6 +249,17 @@ export function Sidebar({
       return { repositoriesCollapsed: false, tasksCollapsed: true };
     });
   }, [activeThreadId]);
+
+  // Choosing a repository from Home changes the work context before a
+  // worktree exists. Expand the matching navigation surface immediately rather
+  // than waiting for a later Free flow or Plan action to create a thread.
+  useEffect(() => {
+    if (!selectedRepositoryId) return;
+    setPanels((current) => {
+      if (!current.repositoriesCollapsed && current.tasksCollapsed) return current;
+      return { repositoriesCollapsed: false, tasksCollapsed: true };
+    });
+  }, [selectedRepositoryId]);
 
   /** Threads point directly at repositories; the old Repository hop is gone. */
   const threadsFor = (repositoryId: string): Thread[] =>
@@ -310,7 +311,10 @@ export function Sidebar({
         />
       {/* Primary actions. */}
       <div className="flex flex-col gap-0.5">
-        <button className={`${ACTION_ROW} ${activePage === 'new' ? 'bg-accent text-foreground' : ''}`} onClick={() => onNavigate('new')}>
+        {/* 'new' rather than 'home': it clears the previous selection, focuses
+            the prompt, and calls out where to type. Routing straight to 'home'
+            landed on the page with nothing pointing at the one control. */}
+        <button className={`${ACTION_ROW} ${activePage === 'home' ? 'bg-accent text-foreground' : ''}`} onClick={() => onNavigate('new')}>
           <Icon icon={NewGlyph} size="sm" color="inherit" />
           New
         </button>
@@ -323,13 +327,12 @@ export function Sidebar({
           <Icon icon={SearchRowGlyph} size="sm" color="inherit" />
           Search
         </button>
-        <button className={`${ACTION_ROW} ${activePage === 'kanban' ? 'bg-accent text-foreground' : ''}`} onClick={() => onNavigate('kanban')}>
-          <Icon icon={TasksGlyph} size="sm" color="inherit" />
-          Kanban
-        </button>
-        <button className={`${ACTION_ROW} ${activePage === 'artifacts' ? 'bg-accent text-foreground' : ''}`} onClick={() => onNavigate('artifacts')}>
-          <Icon icon={FileGlyph} size="sm" color="inherit" />
-          Artifacts
+        {/* One destination for the plan collection. `Kanban` and `Artifacts`
+            were two entries over the same index; the aliases still resolve here,
+            so an old link or bookmark keeps this row highlighted. */}
+        <button className={`${ACTION_ROW} ${isPlansRoute(activePage) ? 'bg-accent text-foreground' : ''}`} onClick={() => onNavigate('plans')}>
+          <Icon icon={PlanGlyph} size="sm" color="inherit" />
+          Plans
         </button>
       </div>
 
@@ -392,11 +395,10 @@ export function Sidebar({
                   onNavigate={openRepositoryTarget}
                   onCreateThread={() => {
                     setPanels({ repositoriesCollapsed: false, tasksCollapsed: true });
-                    onCreateThread(p.id);
+                    onStartRepositoryWork(p.id);
                   }}
                   onRemoveThread={onRemoveThread}
                   onDeleteRepository={() => onDeleteRepository(p.id)}
-                  cadenceTasks={cadenceTasks.filter((task) => task.repositoryId === p.id)}
                   activePage={activePage}
                 />
               ))}

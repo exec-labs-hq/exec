@@ -9,6 +9,7 @@
 
 import type { ProcessResult } from '../../../reliability/processSupervisor.js';
 import { AdapterError } from '../../adapter.js';
+import { newEventEpoch } from '../../eventEpoch.js';
 import type {
   AdapterEventSink,
   AdapterSession,
@@ -60,6 +61,8 @@ interface CommandCodeSession extends AdapterSession {
   activeRun: Promise<void> | null;
   abort: AbortController | null;
   eventCounter: number;
+  /** Unique per opened session, so counter-numbered ids never repeat across runs. */
+  readonly eventEpoch: string;
   activeExecTurnId: string | null;
   readonly transcriptProtocol: 'v1' | 'v2';
   closed: boolean;
@@ -139,6 +142,7 @@ export class CommandCodeAdapter implements HarnessAdapter {
       activeRun: null,
       abort: null,
       eventCounter: 0,
+      eventEpoch: newEventEpoch(),
       activeExecTurnId: null,
       transcriptProtocol: request.transcriptProtocol ?? 'v1',
       closed: false,
@@ -307,7 +311,7 @@ export class CommandCodeAdapter implements HarnessAdapter {
 
   private nextEventId(session: CommandCodeSession, prefix: string): string {
     session.eventCounter += 1;
-    return `${prefix}:${session.eventCounter}`;
+    return `${prefix}:${session.eventEpoch}:${session.eventCounter}`;
   }
 }
 

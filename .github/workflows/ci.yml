@@ -51,6 +51,7 @@ jobs:
       - run: npm test
       - run: npm run design:check
       - run: npm run build
+      - run: node --test ../../scripts/verify-desktop-fatal-evidence.test.mjs
       - run: node scripts/check-auth-release-safety.mjs
         working-directory: ${{ github.workspace }}
 
@@ -72,6 +73,12 @@ jobs:
             apps/desktop/src-tauri/target
           key: cargo-desktop-${{ runner.os }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.toml', 'apps/desktop/src-tauri/Cargo.lock') }}
       - run: cargo fmt --check
+      - name: Enforce fatal recorder dependency boundary
+        run: |
+          if cargo tree -p exec-fatal-record --edges normal --prefix none | grep -E '(^| )(app-native|tauri|rusqlite|tokio)( |$)'; then
+            echo "exec-fatal-record must remain independent of application runtime dependencies"
+            exit 1
+          fi
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
 
@@ -97,12 +104,19 @@ jobs:
     env:
       DATABASE_URL: postgres://exec:exec@127.0.0.1:5432/exec_test?sslmode=disable
       EXEC_TEST_DATABASE_URL: postgres://exec:exec@127.0.0.1:5432/exec_test?sslmode=disable
+      # Migration reversibility is proven by migrating a database down and back
+      # up with data in it, which no other suite can share. It gets its own
+      # database rather than a skip, because a rollback that destroys review
+      # comments is exactly the failure nobody discovers until an incident.
+      EXEC_TEST_MIGRATION_DATABASE_URL: postgres://exec:exec@127.0.0.1:5432/exec_migration_test?sslmode=disable
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: services/api/go.mod
           cache-dependency-path: services/api/go.sum
+      - name: Create the disposable migration database
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE exec_migration_test'
       - run: go run ./cmd/migrate up
       - run: go vet ./...
       - run: go test ./...
@@ -161,3 +175,14 @@ jobs:
       - run: cargo fmt --check --manifest-path packages/memory/Cargo.toml
       - run: cargo clippy --all-targets --manifest-path packages/memory/Cargo.toml -- -D warnings
       - run: cargo test --manifest-path packages/memory/Cargo.toml
+
+  runtime-diagnostics:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: cargo fmt --manifest-path packages/runtime-diagnostics/Cargo.toml --all -- --check
+      - run: cargo clippy --manifest-path packages/runtime-diagnostics/Cargo.toml --all-targets -- -D warnings
+      - run: cargo test --manifest-path packages/runtime-diagnostics/Cargo.toml

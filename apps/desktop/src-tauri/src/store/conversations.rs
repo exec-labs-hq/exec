@@ -6,7 +6,7 @@
 //! artifacts: it answers "what conversations exist in this worktree" from one
 //! bounded query, and the timeline is loaded only when a conversation is opened.
 
-use rusqlite::params;
+use rusqlite::{params, OptionalExtension, Row};
 use serde::Serialize;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -23,6 +23,10 @@ pub(crate) const CONVERSATION_PAGE_LIMIT: i64 = 50;
 /// This is the whole budget: an ellipsis added by truncation is counted inside
 /// it, so no derived title can exceed this length.
 const DERIVED_TITLE_LIMIT: usize = 64;
+
+/// A manually chosen conversation name can be slightly longer than a generated
+/// label, while still remaining compact in tab and list navigation.
+pub(crate) const USER_TITLE_LIMIT: usize = 80;
 
 /// Never break a derived title before this fraction of the limit when backing
 /// off to a word boundary. Below it, a hard cut reads better than one word.
@@ -123,6 +127,19 @@ impl ConversationCursor {
 }
 
 impl Store {
+    /// Normalize the one-line title a person chose for a saved conversation.
+    ///
+    /// Tabs enforce the same bound for immediate feedback, but this native
+    /// boundary owns it too so an IPC caller cannot write an invisible or
+    /// unbounded label into the database.
+    pub(crate) fn user_conversation_title(value: &str) -> Option<String> {
+        let title = value.trim();
+        (!title.is_empty()
+            && !title.chars().any(char::is_control)
+            && title.graphemes(true).count() <= USER_TITLE_LIMIT)
+            .then(|| title.to_owned())
+    }
+
     /// One metadata-only page of the conversations that belong to one worktree.
     ///
     /// Ordering is `(updated_at DESC, conversation_id DESC)` so the tie-breaker
@@ -204,24 +221,7 @@ impl Store {
                         .map(|cursor| cursor.conversation_id.as_str()),
                     limit + 1,
                 ],
-                |row| {
-                    let agent_id: String = row.get(2)?;
-                    let model_id: Option<String> = row.get(3)?;
-                    let state: String = row.get(4)?;
-                    let binding_state: String = row.get(5)?;
-                    let has_open_turn: bool = row.get::<_, i64>(9)? == 1;
-                    Ok(ConversationListItem {
-                        conversation_id: row.get(0)?,
-                        title: row.get(1)?,
-                        agent_display_name: row.get(7)?,
-                        agent_id: (!agent_id.is_empty()).then_some(agent_id),
-                        model_display_name: row.get(8)?,
-                        model_id: model_id.filter(|model_id| !model_id.is_empty()),
-                        activity: conversation_activity(&state, &binding_state, has_open_turn),
-                        updated_at: row.get(6)?,
-                        is_active: row.get::<_, i64>(10)? == 1,
-                    })
-                },
+                conversation_list_item_from_row,
             )?
             .collect::<Result<Vec<_>, _>>()?;
 
@@ -239,6 +239,80 @@ impl Store {
         };
 
         Ok(ConversationListPage { items, next_cursor })
+    }
+
+    /// Metadata for sessions the current Harness Host epoch says are live.
+    ///
+    /// The supplied identities come from the bridge's binding-generation
+    /// registry, not from conversation history or the thread restore pointer.
+    /// Each lookup is ownership- and thread-scoped, and the one prepared query
+    /// is reused for the bounded set of sessions the current Host knows about.
+    pub(crate) fn conversation_list_items_for_sessions(
+        &self,
+        user_id: &str,
+        thread_id: &str,
+        session_ids: &[String],
+    ) -> Result<Vec<ConversationListItem>, LedgerError> {
+        if session_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let guard = self
+            .connection
+            .lock()
+            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let mut statement = guard.prepare(
+            "SELECT conversation.id, \
+                    conversation.title, \
+                    conversation.harness_id, \
+                    conversation.selected_model_id, \
+                    conversation.state, \
+                    conversation.binding_state, \
+                    conversation.updated_at, \
+                    agent_label.display_name, \
+                    model_label.display_name, \
+                    EXISTS( \
+                      SELECT 1 FROM conversation_turns AS turn \
+                      WHERE turn.conversation_id = conversation.id \
+                        AND turn.terminal_state IS NULL \
+                    ), \
+                    thread.last_active_conversation_id IS NOT NULL \
+                      AND thread.last_active_conversation_id = conversation.id \
+             FROM conversations AS conversation \
+             JOIN threads AS thread ON thread.id = conversation.thread_id \
+             LEFT JOIN harness_display_labels AS agent_label \
+               ON agent_label.user_id = ?2 \
+              AND agent_label.harness_id = conversation.harness_id \
+              AND agent_label.model_id = ?3 \
+             LEFT JOIN harness_display_labels AS model_label \
+               ON model_label.user_id = ?2 \
+              AND model_label.harness_id = conversation.harness_id \
+              AND conversation.selected_model_id IS NOT NULL \
+              AND conversation.selected_model_id <> ?3 \
+              AND model_label.model_id = conversation.selected_model_id \
+             WHERE conversation.thread_id = ?1 \
+               AND conversation.user_id = ?2 \
+               AND conversation.id = ?4 \
+               AND conversation.deleted_at IS NULL \
+               AND conversation.archived_at IS NULL \
+               AND conversation.binding_state = 'active' \
+               AND conversation.state NOT IN ('failed', 'closed') \
+               AND thread.user_id = ?2 \
+               AND thread.deleted_at IS NULL \
+               AND thread.state = 'active'",
+        )?;
+        let mut items = Vec::with_capacity(session_ids.len());
+        for session_id in session_ids {
+            let item = statement
+                .query_row(
+                    params![thread_id, user_id, AGENT_LABEL_KEY, session_id],
+                    conversation_list_item_from_row,
+                )
+                .optional()?;
+            if let Some(item) = item {
+                items.push(item);
+            }
+        }
+        Ok(items)
     }
 
     /// Remember the human labels an agent inventory or model catalog reported
@@ -292,6 +366,25 @@ impl Store {
     }
 }
 
+fn conversation_list_item_from_row(row: &Row<'_>) -> rusqlite::Result<ConversationListItem> {
+    let agent_id: String = row.get(2)?;
+    let model_id: Option<String> = row.get(3)?;
+    let state: String = row.get(4)?;
+    let binding_state: String = row.get(5)?;
+    let has_open_turn: bool = row.get::<_, i64>(9)? == 1;
+    Ok(ConversationListItem {
+        conversation_id: row.get(0)?,
+        title: row.get(1)?,
+        agent_display_name: row.get(7)?,
+        agent_id: (!agent_id.is_empty()).then_some(agent_id),
+        model_display_name: row.get(8)?,
+        model_id: model_id.filter(|model_id| !model_id.is_empty()),
+        activity: conversation_activity(&state, &binding_state, has_open_turn),
+        updated_at: row.get(6)?,
+        is_active: row.get::<_, i64>(10)? == 1,
+    })
+}
+
 /// One agent or model label to remember.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct HarnessDisplayLabel<'a> {
@@ -312,7 +405,10 @@ pub(crate) fn conversation_activity(
     if state == "creating" {
         return ConversationListActivity::Preparing;
     }
-    if has_open_turn && matches!(state, "working" | "waiting") {
+    if has_open_turn && state == "waiting" {
+        return ConversationListActivity::NeedsAttention;
+    }
+    if has_open_turn && state == "working" {
         return ConversationListActivity::Working;
     }
     ConversationListActivity::Idle
@@ -492,6 +588,11 @@ mod tests {
             conversation_activity("working", "active", true),
             ConversationListActivity::Working
         );
+        assert_eq!(
+            conversation_activity("waiting", "active", true),
+            ConversationListActivity::NeedsAttention,
+            "a real approval or question must reach the workspace as needs input"
+        );
         // A crash leaves `working` behind with no open turn. The row must not
         // claim work that no process is doing.
         assert_eq!(
@@ -514,5 +615,37 @@ mod tests {
             conversation_activity("idle", "active", false),
             ConversationListActivity::Idle
         );
+    }
+
+    #[test]
+    fn current_epoch_session_lookup_ignores_history_order_and_restore_selection() {
+        let store = crate::store::tests::store_with_conversation();
+
+        let items = store
+            .conversation_list_items_for_sessions("user-1", "thread-1", &["conversation-1".into()])
+            .unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].conversation_id, "conversation-1");
+        assert!(
+            !items[0].is_active,
+            "the restore pointer is intentionally independent from Host liveness"
+        );
+
+        assert!(store
+            .conversation_list_items_for_sessions(
+                "another-user",
+                "thread-1",
+                &["conversation-1".into()],
+            )
+            .unwrap()
+            .is_empty());
+        assert!(store
+            .conversation_list_items_for_sessions(
+                "user-1",
+                "another-thread",
+                &["conversation-1".into()],
+            )
+            .unwrap()
+            .is_empty());
     }
 }

@@ -607,7 +607,7 @@ export function MemoryPage(): React.JSX.Element {
               width="100%"
             />
             <Button
-              label={loading ? 'Searching' : 'Search'}
+              label="Search"
               type="submit"
               variant="primary"
               isLoading={loading}

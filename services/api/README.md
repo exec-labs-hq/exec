@@ -22,11 +22,11 @@ an external API by accident.
 
 ## Local Run
 
-From the repository root, the normal path is one command after infra exists:
+From the repository root, the normal path is one command:
 
 ```bash
 cp .env.example .env   # first setup only; fill the required values
-make dev               # ensure DB -> migrate -> API readiness -> desktop stack
+make dev               # start Postgres, API, and Desktop in one foreground terminal
 ```
 
 To run only the API from the root:
@@ -125,18 +125,20 @@ From the repo root:
 
 ```bash
 make infra           # start local Postgres; safe if already running
-make dev             # ensure DB, migrate, start/wait for API, run desktop
+make dev             # start the full local stack with labeled foreground diagnostics
 make api             # migrate and run only the API
 make migrate         # forward-only local migration
 make migrate-status  # inspect local migration state
-make stop            # stop local containers and remove local API images
+make stop            # stop local Exec development, containers, and local API images
 ```
 
 `make dev` idempotently runs Compose for Postgres, so a missing local container
-or volume is created automatically; Docker itself must already be running. It
-then applies forward migrations because the local database and application are
-one developer-owned unit. Ctrl-C stops the API/desktop processes but leaves the
-Postgres container running for fast subsequent starts; `make stop` removes it.
+or volume is created automatically; Docker itself must already be running.
+It waits for the Compose health check, applies forward migrations, then starts
+the API and Desktop in the current terminal with timestamped owner labels.
+Ctrl-C stops the foreground API and Desktop process trees but leaves Postgres
+running, which keeps database evidence available for investigation.
+Run `make stop` to gracefully stop standard local Exec development processes from this checkout, then remove the Postgres container and local API image.
 
 ## Deployment Migration Contract
 

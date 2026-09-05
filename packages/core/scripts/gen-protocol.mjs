@@ -52,6 +52,16 @@ const contracts = [
     // Every number on this seam is a counter, a token count, or a timestamp.
     isFractional: () => false,
   },
+  {
+    name: 'diagnostics',
+    rootType: 'DiagnosticEventSchema',
+    source: 'src/diagnostics/contract.ts',
+    schemaPath: 'src/diagnostics/contract.schema.json',
+    generatedTsPath: 'src/diagnostics/contract.generated.ts',
+    rustVersionPath: '../../apps/desktop/src-tauri/src/diagnostics/contract_version.generated.rs',
+    versionConstant: 'DIAGNOSTIC_CONTRACT_VERSION',
+    isFractional: () => false,
+  },
 ];
 
 function canonical(value) {

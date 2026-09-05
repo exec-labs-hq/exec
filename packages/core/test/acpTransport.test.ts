@@ -84,7 +84,9 @@ test('ACP prompt stays alive while the agent continues publishing session update
     }))
     .onRequest(acp.methods.agent.session.new, () => ({ sessionId: 'native-session-1' }))
     .onRequest(acp.methods.agent.session.prompt, async ({ params, client }) => {
-      await new Promise((resolve) => setTimeout(resolve, 15));
+      // Keep enough scheduler headroom for a loaded CI runner. Without the
+      // renewal this still exceeds the deadline; with it, the turn completes.
+      await new Promise((resolve) => setTimeout(resolve, 60));
       await client.notify(acp.methods.client.session.update, {
         sessionId: params.sessionId,
         update: {
@@ -93,7 +95,7 @@ test('ACP prompt stays alive while the agent continues publishing session update
           content: { type: 'text', text: 'Still working' },
         },
       });
-      await new Promise((resolve) => setTimeout(resolve, 15));
+      await new Promise((resolve) => setTimeout(resolve, 60));
       return { stopReason: 'end_turn' };
     });
   agent.connect(agentStream);
@@ -102,7 +104,7 @@ test('ACP prompt stays alive while the agent continues publishing session update
     stream: clientStream,
     onSessionUpdate: () => {},
     onPermissionRequest: async () => ({ outcome: { outcome: 'cancelled' } }),
-    requestTimeoutMs: 20,
+    requestTimeoutMs: 100,
   });
   const session = await client.newSession({ cwd: '/tmp/exec-worktree', mcpServers: [] });
   const result = await client.prompt({

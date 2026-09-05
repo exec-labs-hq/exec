@@ -4,18 +4,22 @@
 //! Tauri authority. This module starts it lazily, retains process ownership in
 //! Rust, and exposes only typed, bounded operations to the renderer.
 
+use std::collections::{HashMap, VecDeque};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use base64::Engine;
 use serde::Serialize;
 use serde_json::Value;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use uuid::Uuid;
+
+use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
+use tokio::sync::{OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock};
 
 use crate::operation::process::ChildProcessRegistry;
 use crate::reliability::ServiceError;
@@ -23,7 +27,7 @@ use crate::store::artifacts::{
     ArtifactStore, FinalizeStagingRequest, NewArtifactIngest, MAX_ARTIFACT_BYTES,
 };
 use crate::store::conversations::{
-    ConversationListPage, HarnessDisplayLabel, CONVERSATION_PAGE_LIMIT,
+    ConversationListItem, ConversationListPage, HarnessDisplayLabel, CONVERSATION_PAGE_LIMIT,
 };
 use crate::store::ledger::{
     AppendItem, BeginUserTurn, BindNativeSession, ContentOrigin, ConversationBinding,
@@ -40,23 +44,64 @@ use super::bridge::{
 use super::commit_health::{CommitHealthMonitor, StorageHealth};
 use super::deadlines;
 use super::diagnostics::{TranscriptDiagnosticCounters, TranscriptDiagnosticSnapshot};
+use super::protocol;
 use super::protocol::{
     AcknowledgedResult, ConfigurationProbeRequest, ConfigurationProbeResult,
     HarnessConfigurationTargetKind, HarnessEventEnvelope, HarnessId, HarnessModel, HarnessRequest,
     HarnessResponse, InventoryRefreshRequest, InventoryResult, ModelsListRequest, ModelsListResult,
-    SessionCloseRequest, SessionCreateRequest, SessionCreateRequestTranscriptProtocol,
-    SessionInterruptRequest, SessionInvokeCommandRequest, SessionReadyResult,
-    SessionReconcileRequest, SessionReconcileRequestReason, SessionRespondRequest,
-    SessionResumeRequest, SessionResumeRequestTranscriptProtocol, SessionSendRequest,
-    StringUnknownRecord,
+    PlanToolPolicy, SessionCloseRequest, SessionCreateRequest,
+    SessionCreateRequestTranscriptProtocol, SessionInterruptRequest, SessionInvokeCommandRequest,
+    SessionReadyResult, SessionReconcileRequest, SessionReconcileRequestReason,
+    SessionRespondRequest, SessionResumeRequest, SessionResumeRequestTranscriptProtocol,
+    SessionSendRequest, StringUnknownRecord,
 };
 
 // Capability lifetime exceeds the longest owned batch task plus final fsync
 // and commit. The token remains single-use, path-scoped, and byte-bound.
 const ARTIFACT_GRANT_TTL_SECONDS: i64 = 20 * 60;
+const MAX_ACTIVE_PLAN_SESSIONS: usize = 16;
+
+fn plan_tool_policy() -> PlanToolPolicy {
+    PlanToolPolicy {
+        write_tools: vec![
+            "write".into(),
+            "edit".into(),
+            "delete".into(),
+            "move".into(),
+            "rename".into(),
+            "patch".into(),
+            "apply_patch".into(),
+            "notebookedit".into(),
+        ],
+        shell_allowlist: vec![
+            "rg".into(),
+            "grep".into(),
+            "ls".into(),
+            "find".into(),
+            "cat".into(),
+            "head".into(),
+            "tail".into(),
+            "wc".into(),
+            "file".into(),
+            "tree".into(),
+            "git".into(),
+        ],
+        git_subcommand_allowlist: vec![
+            "log".into(),
+            "show".into(),
+            "diff".into(),
+            "status".into(),
+            "ls-files".into(),
+            "rev-parse".into(),
+            "cat-file".into(),
+            "blame".into(),
+        ],
+    }
+}
 
 /// Renderer event carrying a validated, sequence-checked visible harness event.
 pub const HARNESS_EVENT: &str = "harness:event";
+const HARNESS_RESYNCHRONISE: &str = "harness:resynchronise";
 /// A sequence gap requires an authoritative snapshot reload for this chat.
 /// Safe turn-scoped notice used to preserve visible output and suppress success.
 pub const HARNESS_PERSISTENCE_FAILURE: &str = "harness:persistence-failure";
@@ -122,6 +167,42 @@ enum RuntimeState {
     },
 }
 
+/// A stable, in-process key for work admission. The SQLite thread state is
+/// durable admission truth; this gate closes the interval between validating
+/// that state and completing a bounded request to the Harness Host.
+#[derive(Clone, Eq, Hash, PartialEq)]
+struct ThreadAdmissionKey {
+    user_id: String,
+    thread_id: String,
+}
+
+/// What a short-lived session is being used for.
+///
+/// Ownership alone cannot tell these apart, because both carry an opaque owner
+/// id, and they have different admission rules: any number of plan and review
+/// sessions may run together, while a document turn is deliberately a singleton
+/// so that exactly one agent can be writing a person's open document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ScopedSessionKind {
+    Plan,
+    Document,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PlanSessionOwnership {
+    user_id: String,
+    plan_id: String,
+    harness_id: String,
+    kind: ScopedSessionKind,
+    repository_audit: Option<RepositoryAudit>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RepositoryAudit {
+    path: PathBuf,
+    fingerprint: String,
+}
+
 /// One lazily-started host process for this desktop lifetime.
 ///
 /// Starting a host entails a bounded native process handshake, so it happens on
@@ -138,10 +219,52 @@ pub struct HarnessHostRuntime {
     commit_health: Arc<CommitHealthMonitor>,
     health_supervisor_generation: Arc<AtomicU64>,
     diagnostics: Arc<TranscriptDiagnosticCounters>,
+    diagnostics_directory: Option<PathBuf>,
+    diagnostic_channel: String,
+    admission_gates: Mutex<HashMap<ThreadAdmissionKey, Weak<RwLock<()>>>>,
+    plan_sessions: Arc<Mutex<HashMap<String, PlanSessionOwnership>>>,
+    review_watchers: Arc<Mutex<HashMap<String, UnboundedSender<ReviewSessionSignal>>>>,
+    /// Review sessions that have been closed, newest last.
+    ///
+    /// A close is not a promise that the adapter has stopped emitting. An event
+    /// that arrives after the watcher is gone has no conversation to belong to,
+    /// and letting it reach the ledger would quarantine a session that simply
+    /// finished and show the person a failure that did not happen. Bounded
+    /// because at most three reviewers run at once and this only has to outlive
+    /// a close.
+    retired_review_sessions: Arc<Mutex<VecDeque<String>>>,
+}
+
+/// How many closed review sessions stay recognizable.
+const RETIRED_REVIEW_SESSIONS: usize = 64;
+
+/// What a review session's own turn did, reduced to the only three answers a
+/// coordinator can act on.
+///
+/// A review session is not a conversation. Its transcript is never shown, never
+/// persisted, and never replayed, so the coordinator needs to know that the
+/// turn ended and whether it ended cleanly - nothing else. Reducing the event
+/// stream here rather than in the coordinator keeps harness protocol details
+/// from leaking into review lifecycle code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ReviewSessionSignal {
+    /// The turn finished. Whether it produced valid output is a disk question.
+    TurnCompleted,
+    /// The turn ended without completing, or the adapter reported an error.
+    TurnFailed,
+    /// The agent is waiting for a person who will never answer, because a
+    /// review session has no surface. Treated as a failure so the run settles
+    /// instead of burning its whole ten-minute deadline in silence.
+    NeedsAttention,
 }
 
 impl HarnessHostRuntime {
-    pub fn new(store: Arc<Store>, artifact_root: PathBuf) -> Self {
+    pub fn new(
+        store: Arc<Store>,
+        artifact_root: PathBuf,
+        diagnostics_directory: Option<PathBuf>,
+        diagnostic_channel: String,
+    ) -> Self {
         Self {
             state: Mutex::new(RuntimeState::Vacant),
             started: Condvar::new(),
@@ -152,7 +275,105 @@ impl HarnessHostRuntime {
             commit_health: Arc::new(CommitHealthMonitor::new()),
             health_supervisor_generation: Arc::new(AtomicU64::new(0)),
             diagnostics: Arc::new(TranscriptDiagnosticCounters::default()),
+            diagnostics_directory,
+            diagnostic_channel,
+            admission_gates: Mutex::new(HashMap::new()),
+            plan_sessions: Arc::new(Mutex::new(HashMap::new())),
+            review_watchers: Arc::new(Mutex::new(HashMap::new())),
+            retired_review_sessions: Arc::new(Mutex::new(VecDeque::new())),
         }
+    }
+
+    pub(crate) fn has_active_plan_sessions(&self) -> bool {
+        self.plan_sessions
+            .lock()
+            .map(|sessions| !sessions.is_empty())
+            .unwrap_or(true)
+    }
+
+    pub(crate) fn has_active_turns(&self) -> bool {
+        self.state
+            .lock()
+            .map(|state| match &*state {
+                RuntimeState::Running { bridge, .. } => bridge.has_active_turns(),
+                RuntimeState::Vacant | RuntimeState::Starting => false,
+            })
+            .unwrap_or(true)
+    }
+
+    /// Start watching one review session's turn outcome.
+    ///
+    /// Registered before Host admission, like the plan-session entry itself, so
+    /// an event emitted during adapter startup is already routed rather than
+    /// dropped as belonging to nobody.
+    pub(crate) fn watch_review_session(
+        &self,
+        session_id: &str,
+    ) -> UnboundedReceiver<ReviewSessionSignal> {
+        let (sender, receiver) = unbounded_channel();
+        self.review_watchers
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(session_id.to_owned(), sender);
+        receiver
+    }
+
+    /// Stop watching one review session, and remember that it was one.
+    ///
+    /// Only a session this runtime actually watched is retired, so an ordinary
+    /// plan session closing here does not quietly acquire review semantics.
+    pub(crate) fn unwatch_review_session(&self, session_id: &str) {
+        let watched = self
+            .review_watchers
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(session_id)
+            .is_some();
+        if !watched {
+            return;
+        }
+        let mut retired = self
+            .retired_review_sessions
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        retired.push_back(session_id.to_owned());
+        while retired.len() > RETIRED_REVIEW_SESSIONS {
+            retired.pop_front();
+        }
+    }
+
+    fn admission_gate(&self, user_id: &str, thread_id: &str) -> Arc<RwLock<()>> {
+        let key = ThreadAdmissionKey {
+            user_id: user_id.to_owned(),
+            thread_id: thread_id.to_owned(),
+        };
+        let mut gates = self
+            .admission_gates
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        gates.retain(|_, gate| gate.strong_count() > 0);
+        if let Some(gate) = gates.get(&key).and_then(Weak::upgrade) {
+            return gate;
+        }
+        let gate = Arc::new(RwLock::new(()));
+        gates.insert(key, Arc::downgrade(&gate));
+        gate
+    }
+
+    pub(crate) async fn admit_thread_execution(
+        &self,
+        user_id: &str,
+        thread_id: &str,
+    ) -> OwnedRwLockReadGuard<()> {
+        self.admission_gate(user_id, thread_id).read_owned().await
+    }
+
+    pub(crate) async fn admit_thread_archive(
+        &self,
+        user_id: &str,
+        thread_id: &str,
+    ) -> OwnedRwLockWriteGuard<()> {
+        self.admission_gate(user_id, thread_id).write_owned().await
     }
 
     fn bridge(&self, app: &AppHandle, user_id: &str) -> Result<Arc<HarnessHostBridge>, String> {
@@ -177,6 +398,9 @@ impl HarnessHostRuntime {
                     };
                     drop(state);
                     stale.shutdown();
+                    if let Ok(mut sessions) = self.plan_sessions.lock() {
+                        sessions.clear();
+                    }
                     return self.bridge(app, user_id);
                 }
                 RuntimeState::Starting => {
@@ -218,6 +442,9 @@ impl HarnessHostRuntime {
                 commit_health: self.commit_health.clone(),
                 diagnostics: self.diagnostics.clone(),
                 user_id: user_id.to_owned(),
+                plan_sessions: self.plan_sessions.clone(),
+                review_watchers: self.review_watchers.clone(),
+                retired_review_sessions: self.retired_review_sessions.clone(),
             });
             HarnessHostBridge::spawn(
                 &core_root,
@@ -226,6 +453,8 @@ impl HarnessHostRuntime {
                 HarnessHostLaunchConfig {
                     executable_paths,
                     sensitive_environment,
+                    diagnostics_directory: self.diagnostics_directory.clone(),
+                    diagnostic_channel: self.diagnostic_channel.clone(),
                 },
             )
             .map(Arc::new)
@@ -334,6 +563,12 @@ impl HarnessHostRuntime {
         user_id: String,
         request: HarnessRequest,
     ) -> Result<HarnessResponse, ServiceError> {
+        if let Some(context) = app.try_state::<Arc<exec_fatal_record::SentinelContextWriter>>() {
+            // The context deliberately contains only a fixed classification.
+            // Request bodies, ids, worktree paths, and native payloads are not
+            // safe for the fatal sentinel.
+            context.publish("harness.request_admitted");
+        }
         match tokio::time::timeout(
             deadlines::HARNESS_NATIVE_DEADLINE,
             self.request_within_phase_bounds(app, user_id, request),
@@ -383,20 +618,64 @@ impl HarnessHostRuntime {
         &self,
         user_id: &str,
         request: HarnessRequest,
-    ) -> Option<Result<HarnessResponse, ServiceError>> {
+    ) -> Result<Option<Result<HarnessResponse, ServiceError>>, ServiceError> {
         let bridge = match self.state.lock() {
             Ok(state) => match &*state {
                 RuntimeState::Running {
                     user_id: running_user_id,
                     bridge,
                 } if running_user_id == user_id => Some(bridge.clone()),
-                RuntimeState::Vacant | RuntimeState::Starting | RuntimeState::Running { .. } => {
-                    None
+                RuntimeState::Vacant | RuntimeState::Running { .. } => None,
+                // `Starting` is not known-absent. Archive must leave the
+                // workspace intact until that bounded lifecycle settles.
+                RuntimeState::Starting => {
+                    return Err(ServiceError::new(
+                        "harness_starting",
+                        "Coding agents are still starting. Try again shortly.",
+                        true,
+                    ));
                 }
             },
-            Err(_) => None,
-        }?;
-        Some(bridge.request(request).await.map_err(service_error))
+            Err(_) => {
+                return Err(ServiceError::new(
+                    "harness_unavailable",
+                    "Coding agents are unavailable right now.",
+                    true,
+                ));
+            }
+        };
+        let response = match bridge {
+            Some(bridge) => Some(bridge.request(request).await.map_err(service_error)),
+            None => None,
+        };
+        Ok(response)
+    }
+
+    /// Session identities admitted by the current Host process for this user.
+    ///
+    /// `Vacant` is authoritative absence. `Starting` is not: publishing an empty
+    /// result while the next epoch is still attaching would make a live agent
+    /// flicker to stopped, so readers retry instead and keep their last value.
+    fn current_session_ids(&self, user_id: &str) -> Result<Vec<String>, ServiceError> {
+        match self.state.lock() {
+            Ok(state) => match &*state {
+                RuntimeState::Running {
+                    user_id: running_user_id,
+                    bridge,
+                } if running_user_id == user_id => Ok(bridge.current_session_ids()),
+                RuntimeState::Vacant | RuntimeState::Running { .. } => Ok(Vec::new()),
+                RuntimeState::Starting => Err(ServiceError::new(
+                    "harness_starting",
+                    "Coding agents are still starting. Try again shortly.",
+                    true,
+                )),
+            },
+            Err(_) => Err(ServiceError::new(
+                "harness_unavailable",
+                "Coding agents are unavailable right now.",
+                true,
+            )),
+        }
     }
 
     pub fn shutdown(&self) {
@@ -412,6 +691,9 @@ impl HarnessHostRuntime {
         self.started.notify_all();
         if let Some(bridge) = bridge {
             bridge.shutdown();
+        }
+        if let Ok(mut sessions) = self.plan_sessions.lock() {
+            sessions.clear();
         }
     }
 
@@ -430,6 +712,85 @@ impl HarnessHostRuntime {
             }
         }
     }
+
+    fn require_plan_session(
+        &self,
+        user_id: &str,
+        plan_id: &str,
+        session_id: &str,
+    ) -> Result<PlanSessionOwnership, ServiceError> {
+        self.plan_sessions
+            .lock()
+            .map_err(|_| ServiceError::internal())?
+            .get(session_id)
+            .filter(|owner| owner.user_id == user_id && owner.plan_id == plan_id)
+            .cloned()
+            .ok_or_else(|| {
+                ServiceError::new(
+                    "plan_session_unavailable",
+                    "This plan request is no longer available.",
+                    false,
+                )
+            })
+    }
+
+    fn require_plan_session_if_present(
+        &self,
+        user_id: &str,
+        plan_id: &str,
+        session_id: &str,
+    ) -> Result<bool, ServiceError> {
+        let sessions = self
+            .plan_sessions
+            .lock()
+            .map_err(|_| ServiceError::internal())?;
+        let Some(owner) = sessions.get(session_id) else {
+            return Ok(false);
+        };
+        if owner.user_id != user_id || owner.plan_id != plan_id {
+            return Err(ServiceError::new(
+                "plan_session_unavailable",
+                "This plan request is no longer available.",
+                false,
+            ));
+        }
+        Ok(true)
+    }
+
+    fn remove_plan_session(&self, session_id: &str) {
+        if let Ok(mut sessions) = self.plan_sessions.lock() {
+            sessions.remove(session_id);
+        }
+    }
+
+    async fn audit_plan_session(&self, session_id: &str) {
+        let ownership = self
+            .plan_sessions
+            .lock()
+            .ok()
+            .and_then(|sessions| sessions.get(session_id).cloned());
+        let Some(PlanSessionOwnership {
+            harness_id,
+            repository_audit: Some(before),
+            ..
+        }) = ownership
+        else {
+            return;
+        };
+        match crate::git::repository_fingerprint(&before.path).await {
+            Ok(after) if after == before.fingerprint => {}
+            Ok(_) => {
+                eprintln!(
+                    "[plan-policy] repository fingerprint changed during a {harness_id} plan session; source attribution is unknown"
+                );
+            }
+            Err(_) => {
+                eprintln!(
+                    "[plan-policy] repository fingerprint could not be verified after session {session_id}"
+                );
+            }
+        }
+    }
 }
 
 struct DesktopEventObserver {
@@ -441,12 +802,81 @@ struct DesktopEventObserver {
     artifact_recovery_gate: Arc<Mutex<()>>,
     user_id: String,
     diagnostics: Arc<TranscriptDiagnosticCounters>,
+    plan_sessions: Arc<Mutex<HashMap<String, PlanSessionOwnership>>>,
+    review_watchers: Arc<Mutex<HashMap<String, UnboundedSender<ReviewSessionSignal>>>>,
+    retired_review_sessions: Arc<Mutex<VecDeque<String>>>,
+}
+
+impl DesktopEventObserver {
+    /// Hand one review session's turn outcome to its native watcher.
+    ///
+    /// The send is unbounded and non-blocking, and a closed receiver is not an
+    /// error: the coordinator stops listening as soon as its run settles, and a
+    /// late event from a session being closed must not stall the event loop or
+    /// log noise. Returns whether this event belonged to a review session, so
+    /// the caller knows to stop before the ledger and the renderer.
+    fn route_review_signal(&self, envelope: &HarnessEventEnvelope) -> bool {
+        let Some(session_id) = envelope.session_id.as_deref() else {
+            return false;
+        };
+        let watchers = self
+            .review_watchers
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let Some(watcher) = watchers.get(session_id) else {
+            // A closed review session still belongs to review. Its late events
+            // are dropped here rather than falling through to a ledger that has
+            // no conversation for them, which would quarantine a session that
+            // finished normally and report a failure to the person.
+            return self
+                .retired_review_sessions
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .iter()
+                .any(|retired| retired == session_id);
+        };
+        let signal = match &envelope.event {
+            protocol::HarnessEvent::ApprovalRequestEvent(_)
+            | protocol::HarnessEvent::QuestionEvent(_) => Some(ReviewSessionSignal::NeedsAttention),
+            protocol::HarnessEvent::SessionErrorEvent(_) => Some(ReviewSessionSignal::TurnFailed),
+            protocol::HarnessEvent::TurnEvent(turn) => match turn.status {
+                protocol::TurnEventStatus::Started => None,
+                protocol::TurnEventStatus::Completed => Some(ReviewSessionSignal::TurnCompleted),
+                _ => Some(ReviewSessionSignal::TurnFailed),
+            },
+            _ => None,
+        };
+        if let Some(signal) = signal {
+            let _ = watcher.send(signal);
+        }
+        true
+    }
 }
 
 impl EventObserver for DesktopEventObserver {
     fn observe(&self, envelope: HarnessEventEnvelope) -> Result<(), ObserveError> {
         self.diagnostics.observed();
+        // A review session has no transcript, no renderer listener, and no
+        // ledger row. Routing it first is what keeps review activity out of a
+        // person's conversation history entirely.
+        if self.route_review_signal(&envelope) {
+            return Ok(());
+        }
         if let Some(conversation_id) = envelope.session_id.as_deref() {
+            let sessions = self
+                .plan_sessions
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let is_plan_session = sessions
+                .get(conversation_id)
+                .is_some_and(|owner| owner.user_id == self.user_id);
+            drop(sessions);
+            if is_plan_session {
+                if let Err(error) = self.app.emit(HARNESS_EVENT, envelope) {
+                    eprintln!("[harness-host] could not publish a plan event: {error}");
+                }
+                return Ok(());
+            }
             let commit = self.commit_health.begin();
             if let Err(error) = self.store.append_harness_event(
                 conversation_id,
@@ -744,16 +1174,27 @@ impl DesktopEventObserver {
                 false,
             ));
         }
-        let finalized = match self.artifacts.finalize_staging(FinalizeStagingRequest {
-            staging_name: &ingest.staging_name,
-            capability_token: &request.capability_token,
-            expected_token_hash: &ingest.capability_token_hash,
-            declared_bytes: byte_count,
-            declared_sha256: &request.sha256,
-            maximum_bytes: ingest.maximum_bytes,
-            now,
-            expires_at: ingest.expires_at,
-        }) {
+        let finalized = match self
+            .artifacts
+            .finalize_staging(FinalizeStagingRequest {
+                staging_name: &ingest.staging_name,
+                capability_token: &request.capability_token,
+                expected_token_hash: &ingest.capability_token_hash,
+                declared_bytes: byte_count,
+                declared_sha256: &request.sha256,
+                maximum_bytes: ingest.maximum_bytes,
+                now,
+                expires_at: ingest.expires_at,
+            })
+            .and_then(|finalized| {
+                self.artifacts.assign_to_conversation(
+                    finalized,
+                    &ingest.conversation_id,
+                    ingest.label.as_deref(),
+                    &ingest.media_type,
+                    now,
+                )
+            }) {
             Ok(finalized) => finalized,
             Err(_) => {
                 let _ = self.store.release_artifact_ingest(&ingest.id, now);
@@ -764,6 +1205,12 @@ impl DesktopEventObserver {
             .store
             .finish_artifact_ingest(&ingest, &finalized.artifact, true, now)
             .map_err(|_| content_failure("Exec could not save local output.", true))?;
+        if let Err(error) = self
+            .app
+            .emit(HARNESS_RESYNCHRONISE, ingest.conversation_id.clone())
+        {
+            eprintln!("[harness-host] could not refresh finalized output: {error}");
+        }
         Ok(content_finalized(
             request.session_id,
             request.artifact_stream_key,
@@ -823,6 +1270,12 @@ impl DesktopEventObserver {
                 .store
                 .finish_artifact_ingest(&ingest, &finalized.artifact, false, now)
                 .map_err(|_| content_failure("Exec could not preserve local output.", true))?;
+            if let Err(error) = self
+                .app
+                .emit(HARNESS_RESYNCHRONISE, ingest.conversation_id.clone())
+            {
+                eprintln!("[harness-host] could not refresh preserved output: {error}");
+            }
             (Some(artifact_id), finalized.artifact.byte_count as i64)
         } else {
             self.store
@@ -1015,6 +1468,7 @@ pub async fn harness_models(
             HarnessRequest::ModelsListRequest(ModelsListRequest {
                 harness_id: HarnessId(harness_id),
                 op: "models.list".into(),
+                plan_policy: None,
                 thread_id,
                 worktree_path: scope.working_directory,
             }),
@@ -1036,6 +1490,573 @@ pub async fn harness_models(
             true,
         )),
     }
+}
+
+/// Read a coding agent's model catalog in the repository context owned by a
+/// plan. The renderer supplies only the plan id, never a path or thread id.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn plan_harness_models(
+    app: AppHandle,
+    runtime: State<'_, Arc<HarnessHostRuntime>>,
+    auth: State<'_, Arc<crate::auth::AuthService>>,
+    plan_id: String,
+    repository_id: String,
+    harness_id: String,
+) -> Result<ModelsListResult, ServiceError> {
+    validate_harness_selection(&harness_id, None)?;
+    let user_id = authenticated_user(&auth)?;
+    let runtime = runtime.inner().clone();
+    let scope = owned_plan_repository(
+        runtime.store.clone(),
+        user_id.clone(),
+        plan_id,
+        repository_id,
+    )
+    .await?;
+    let response = runtime
+        .clone()
+        .request(
+            app,
+            user_id.clone(),
+            HarnessRequest::ModelsListRequest(ModelsListRequest {
+                harness_id: HarnessId(harness_id),
+                op: "models.list".into(),
+                plan_policy: Some(plan_tool_policy()),
+                thread_id: scope.scope_id,
+                worktree_path: scope.working_directory,
+            }),
+        )
+        .await?;
+    match response {
+        HarnessResponse::ModelsListResult(result) => {
+            remember_display_labels(
+                &runtime,
+                &user_id,
+                &[(result.harness_id.0.clone(), None, result.models.clone())],
+            )
+            .await;
+            Ok(result)
+        }
+        _ => Err(unexpected_response()),
+    }
+}
+
+/// Create a short-lived plan session. It is registered before Host admission
+/// so any event emitted during adapter startup is recognized as non-ledger
+/// plan activity rather than a malformed conversation event.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn plan_harness_session_create(
+    app: AppHandle,
+    runtime: State<'_, Arc<HarnessHostRuntime>>,
+    auth: State<'_, Arc<crate::auth::AuthService>>,
+    plan_id: String,
+    repository_id: String,
+    harness_id: String,
+    model_id: Option<String>,
+) -> Result<SessionReadyResult, ServiceError> {
+    let user_id = authenticated_user(&auth)?;
+    open_plan_session(
+        app,
+        runtime.inner().clone(),
+        user_id,
+        plan_id,
+        Some(repository_id),
+        harness_id,
+        model_id,
+        None,
+    )
+    .await
+}
+
+/// Open one short-lived plan-scoped session.
+///
+/// Shared by the renderer command above and the native review coordinator, so
+/// there is exactly one admission path: one capacity check, one ownership
+/// registration, and one reclaim on every failure. A second copy of this
+/// sequence is how a session gets created and then abandoned with nobody able
+/// to close it.
+///
+/// `review_watch` is set only by the coordinator. When present the session's
+/// turn outcome is routed to a native watcher instead of the renderer, and the
+/// receiver is returned to the caller through the passed-in slot so it is
+/// registered strictly before Host admission.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn open_plan_session(
+    app: AppHandle,
+    runtime: Arc<HarnessHostRuntime>,
+    user_id: String,
+    plan_id: String,
+    repository_id: Option<String>,
+    harness_id: String,
+    model_id: Option<String>,
+    review_watch: Option<&mut Option<UnboundedReceiver<ReviewSessionSignal>>>,
+) -> Result<SessionReadyResult, ServiceError> {
+    let audit_repository = repository_id.is_some();
+    let scope = match repository_id {
+        Some(repository_id) => {
+            owned_plan_repository(
+                runtime.store.clone(),
+                user_id.clone(),
+                plan_id.clone(),
+                repository_id,
+            )
+            .await?
+        }
+        None => {
+            owned_plan_implementation_worktree(
+                runtime.store.clone(),
+                user_id.clone(),
+                plan_id.clone(),
+            )
+            .await?
+        }
+    };
+    open_scoped_session(
+        app,
+        runtime,
+        user_id,
+        plan_id,
+        scope.scope_id,
+        scope.working_directory,
+        harness_id,
+        model_id,
+        ScopedSessionKind::Plan,
+        audit_repository,
+        review_watch,
+    )
+    .await
+}
+
+/// Open one short-lived session in a caller-chosen working directory.
+///
+/// Plan work resolves that directory from the plan's own execution scope. A
+/// workspace review passes its `.git`-free export instead, which is the whole
+/// point: the reviewer's working directory is the exported source, and nothing
+/// hands it the repository the export came from.
+///
+/// `owner_id` is the ownership key the session is later checked against - a
+/// plan id, a review batch id, or the thread that owns a Markdown document. It
+/// never becomes a path.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn open_scoped_session(
+    app: AppHandle,
+    runtime: Arc<HarnessHostRuntime>,
+    user_id: String,
+    owner_id: String,
+    scope_id: String,
+    working_directory: String,
+    harness_id: String,
+    model_id: Option<String>,
+    kind: ScopedSessionKind,
+    audit_repository: bool,
+    review_watch: Option<&mut Option<UnboundedReceiver<ReviewSessionSignal>>>,
+) -> Result<SessionReadyResult, ServiceError> {
+    validate_harness_selection(&harness_id, model_id.as_deref())?;
+    let plan_id = owner_id;
+    let scope = PlanExecutionTarget {
+        scope_id,
+        working_directory,
+    };
+    let repository_audit = if audit_repository {
+        let path = PathBuf::from(&scope.working_directory);
+        let fingerprint = crate::git::repository_fingerprint(&path)
+            .await
+            .map_err(|_| {
+                ServiceError::new(
+                    "plan_repository_unavailable",
+                    "Exec could not verify that this project is safe to inspect.",
+                    true,
+                )
+            })?;
+        Some(RepositoryAudit { path, fingerprint })
+    } else {
+        None
+    };
+    let session_id = Uuid::new_v4().to_string();
+    if let Some(slot) = review_watch {
+        *slot = Some(runtime.watch_review_session(&session_id));
+    }
+    {
+        let mut sessions = runtime
+            .plan_sessions
+            .lock()
+            .map_err(|_| ServiceError::internal())?;
+        if sessions.len() >= MAX_ACTIVE_PLAN_SESSIONS {
+            drop(sessions);
+            runtime.unwatch_review_session(&session_id);
+            return Err(ServiceError::new(
+                "plan_session_capacity",
+                "Too many plan requests are already running. Finish one and try again.",
+                true,
+            ));
+        }
+        // The document singleton is decided here, inside the same lock that
+        // admits the session. Deciding it in the renderer only holds for one
+        // window of one renderer process, and a reload leaves an orphan that a
+        // second turn would then run alongside.
+        if kind == ScopedSessionKind::Document
+            && sessions
+                .values()
+                .any(|owner| owner.user_id == user_id && owner.kind == ScopedSessionKind::Document)
+        {
+            drop(sessions);
+            runtime.unwatch_review_session(&session_id);
+            return Err(ServiceError::new(
+                "document_session_active",
+                "An agent is already editing a document. Wait for it to finish.",
+                true,
+            ));
+        }
+        sessions.insert(
+            session_id.clone(),
+            PlanSessionOwnership {
+                user_id: user_id.clone(),
+                plan_id: plan_id.clone(),
+                harness_id: harness_id.clone(),
+                kind,
+                repository_audit,
+            },
+        );
+    }
+
+    let response = runtime
+        .clone()
+        .request(
+            app,
+            user_id.clone(),
+            HarnessRequest::SessionCreateRequest(SessionCreateRequest {
+                harness_id: HarnessId(harness_id.clone()),
+                model_id,
+                op: "session.create".into(),
+                plan_policy: (kind == ScopedSessionKind::Plan).then(plan_tool_policy),
+                session_id: session_id.clone(),
+                thread_id: scope.scope_id,
+                worktree_path: scope.working_directory,
+                transcript_protocol: Some(SessionCreateRequestTranscriptProtocol::V1),
+            }),
+        )
+        .await;
+    let ready = match response {
+        Ok(HarnessResponse::SessionReadyResult(ready)) => ready,
+        Ok(_) => {
+            let error = unexpected_response();
+            reclaim_unacknowledged_session(&runtime, &user_id, &session_id, &error).await;
+            runtime.remove_plan_session(&session_id);
+            runtime.unwatch_review_session(&session_id);
+            return Err(error);
+        }
+        Err(error) => {
+            reclaim_unacknowledged_session(&runtime, &user_id, &session_id, &error).await;
+            runtime.remove_plan_session(&session_id);
+            runtime.unwatch_review_session(&session_id);
+            return Err(error);
+        }
+    };
+    if let Err(error) = ensure_ready_binding(&ready, &session_id, &harness_id) {
+        reclaim_unacknowledged_session(&runtime, &user_id, &session_id, &error).await;
+        runtime.remove_plan_session(&session_id);
+        runtime.unwatch_review_session(&session_id);
+        return Err(error);
+    }
+    Ok(ready)
+}
+
+/// Send one bounded prompt into an already-open plan-scoped session.
+pub(crate) async fn send_plan_session_text(
+    app: AppHandle,
+    runtime: Arc<HarnessHostRuntime>,
+    user_id: String,
+    plan_id: &str,
+    session_id: &str,
+    text: String,
+) -> Result<(), ServiceError> {
+    runtime.require_plan_session(&user_id, plan_id, session_id)?;
+    match runtime
+        .request(
+            app,
+            user_id,
+            HarnessRequest::SessionSendRequest(SessionSendRequest {
+                exec_turn_id: Uuid::new_v4().to_string(),
+                op: "session.send".into(),
+                session_id: session_id.to_owned(),
+                text,
+            }),
+        )
+        .await?
+    {
+        HarnessResponse::AcknowledgedResult(_) => Ok(()),
+        _ => Err(unexpected_response()),
+    }
+}
+
+/// Ask a session to abandon its current turn, without closing it.
+///
+/// Best effort by design: an adapter that cannot be interrupted is still closed
+/// immediately afterwards, and closing is what actually proves the agent can no
+/// longer write.
+pub(crate) async fn interrupt_plan_session(
+    runtime: Arc<HarnessHostRuntime>,
+    user_id: &str,
+    session_id: &str,
+) {
+    let _ = runtime
+        .request_if_running(
+            user_id,
+            HarnessRequest::SessionInterruptRequest(SessionInterruptRequest {
+                op: "session.interrupt".into(),
+                session_id: session_id.to_owned(),
+            }),
+        )
+        .await;
+}
+
+/// Close one scoped session, and forget it only once closure is proven.
+///
+/// Idempotent for a session that is genuinely closed, and retryable for one
+/// that is not. The ownership record is what makes a retry reach the agent at
+/// all: dropping it after a failed close turns the next attempt into "unknown
+/// session", which is reported as success and lets a caller restore a file that
+/// an agent may still be writing.
+///
+/// A Host that is not running for this account is proof of closure by a
+/// different route - the process that owned the agent is gone - so that case
+/// forgets the session as well.
+///
+/// The cost of this ordering is that a session whose close keeps failing holds
+/// its capacity slot until it succeeds. That is the correct direction to be
+/// wrong in: a leaked slot is visible and bounded, while a falsely closed agent
+/// is neither.
+pub(crate) async fn close_plan_session(
+    runtime: Arc<HarnessHostRuntime>,
+    user_id: &str,
+    session_id: &str,
+) -> Result<(), ServiceError> {
+    let outcome = runtime
+        .request_if_running(
+            user_id,
+            HarnessRequest::SessionCloseRequest(SessionCloseRequest {
+                op: "session.close".into(),
+                session_id: session_id.to_owned(),
+            }),
+        )
+        .await;
+    match outcome {
+        Ok(Some(Err(error))) | Err(error) => Err(error),
+        Ok(Some(Ok(HarnessResponse::AcknowledgedResult(_))) | None) => {
+            runtime.audit_plan_session(session_id).await;
+            runtime.remove_plan_session(session_id);
+            runtime.unwatch_review_session(session_id);
+            runtime.forget_session(session_id);
+            Ok(())
+        }
+        // A close that answered with something else is not an acknowledged
+        // close, so it may not retire the session either.
+        Ok(Some(Ok(_))) => Err(unexpected_response()),
+    }
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn plan_harness_session_send(
+    app: AppHandle,
+    runtime: State<'_, Arc<HarnessHostRuntime>>,
+    auth: State<'_, Arc<crate::auth::AuthService>>,
+    plan_id: String,
+    session_id: String,
+    text: String,
+) -> Result<AcknowledgedResult, ServiceError> {
+    if text.trim().is_empty() {
+        return Err(ServiceError::new(
+            "empty_task",
+            "Enter a task before sending it.",
+            false,
+        ));
+    }
+    if text.len() > crate::store::ledger::MAX_TEXT_BYTES {
+        return Err(ServiceError::new(
+            "task_too_large",
+            "This task is too large to send as one message.",
+            false,
+        ));
+    }
+    let user_id = authenticated_user(&auth)?;
+    let runtime = runtime.inner().clone();
+    runtime.require_plan_session(&user_id, &plan_id, &session_id)?;
+    match runtime
+        .request(
+            app,
+            user_id,
+            HarnessRequest::SessionSendRequest(SessionSendRequest {
+                exec_turn_id: Uuid::new_v4().to_string(),
+                op: "session.send".into(),
+                session_id,
+                text,
+            }),
+        )
+        .await?
+    {
+        HarnessResponse::AcknowledgedResult(result) => Ok(result),
+        _ => Err(unexpected_response()),
+    }
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn plan_harness_session_interrupt(
+    app: AppHandle,
+    runtime: State<'_, Arc<HarnessHostRuntime>>,
+    auth: State<'_, Arc<crate::auth::AuthService>>,
+    plan_id: String,
+    session_id: String,
+) -> Result<AcknowledgedResult, ServiceError> {
+    let user_id = authenticated_user(&auth)?;
+    let runtime = runtime.inner().clone();
+    runtime.require_plan_session(&user_id, &plan_id, &session_id)?;
+    match runtime
+        .request(
+            app,
+            user_id,
+            HarnessRequest::SessionInterruptRequest(SessionInterruptRequest {
+                op: "session.interrupt".into(),
+                session_id,
+            }),
+        )
+        .await?
+    {
+        HarnessResponse::AcknowledgedResult(result) => Ok(result),
+        _ => Err(unexpected_response()),
+    }
+}
+
+/// Close is idempotent for an already-closed plan session, but a live session
+/// owned by another plan or account is never accepted as that case.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn plan_harness_session_close(
+    runtime: State<'_, Arc<HarnessHostRuntime>>,
+    auth: State<'_, Arc<crate::auth::AuthService>>,
+    plan_id: String,
+    session_id: String,
+) -> Result<AcknowledgedResult, ServiceError> {
+    let user_id = authenticated_user(&auth)?;
+    let runtime = runtime.inner().clone();
+    let exists = runtime.require_plan_session_if_present(&user_id, &plan_id, &session_id)?;
+    if !exists {
+        return Ok(AcknowledgedResult {
+            op: "acknowledged".into(),
+            session_id: Some(session_id),
+        });
+    }
+    let response = runtime
+        .request_if_running(
+            &user_id,
+            HarnessRequest::SessionCloseRequest(SessionCloseRequest {
+                op: "session.close".into(),
+                session_id: session_id.clone(),
+            }),
+        )
+        .await?;
+    if let Some(result) = response {
+        match result? {
+            HarnessResponse::AcknowledgedResult(_) => {}
+            _ => return Err(unexpected_response()),
+        }
+    }
+    runtime.audit_plan_session(&session_id).await;
+    runtime.remove_plan_session(&session_id);
+    runtime.forget_session(&session_id);
+    Ok(AcknowledgedResult {
+        op: "acknowledged".into(),
+        session_id: Some(session_id),
+    })
+}
+
+/// Open one short-lived session that edits a Markdown document in place.
+///
+/// The document surface has no plan, so the thread that owns the worktree is
+/// the ownership key. Rust resolves the working directory from that thread for
+/// the same reason the plan path resolves it from a plan: the renderer names a
+/// document it already has open, never a process working directory.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn document_harness_session_create(
+    app: AppHandle,
+    runtime: State<'_, Arc<HarnessHostRuntime>>,
+    auth: State<'_, Arc<crate::auth::AuthService>>,
+    thread_id: String,
+    harness_id: String,
+    model_id: Option<String>,
+) -> Result<SessionReadyResult, ServiceError> {
+    let user_id = authenticated_user(&auth)?;
+    let runtime = runtime.inner().clone();
+    let worktree_path =
+        owned_document_worktree(runtime.store.clone(), user_id.clone(), thread_id.clone()).await?;
+    open_scoped_session(
+        app,
+        runtime,
+        user_id,
+        thread_id.clone(),
+        // Distinct from the thread's chat scope on purpose: a document turn is
+        // not part of the conversation a person is having in the same worktree,
+        // and nothing should be able to confuse the two.
+        format!("document:{thread_id}"),
+        worktree_path,
+        harness_id,
+        model_id,
+        ScopedSessionKind::Document,
+        false,
+        None,
+    )
+    .await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn document_harness_session_send(
+    app: AppHandle,
+    runtime: State<'_, Arc<HarnessHostRuntime>>,
+    auth: State<'_, Arc<crate::auth::AuthService>>,
+    thread_id: String,
+    session_id: String,
+    text: String,
+) -> Result<AcknowledgedResult, ServiceError> {
+    if text.trim().is_empty() {
+        return Err(ServiceError::new(
+            "empty_request",
+            "Enter what you want changed before sending it.",
+            false,
+        ));
+    }
+    if text.len() > crate::store::ledger::MAX_TEXT_BYTES {
+        return Err(ServiceError::new(
+            "request_too_large",
+            "This request is too large to send as one message.",
+            false,
+        ));
+    }
+    let user_id = authenticated_user(&auth)?;
+    let runtime = runtime.inner().clone();
+    send_plan_session_text(app, runtime, user_id, &thread_id, &session_id, text).await?;
+    Ok(AcknowledgedResult {
+        op: "acknowledged".into(),
+        session_id: Some(session_id),
+    })
+}
+
+/// Close is idempotent for an already-closed document session, but a live
+/// session owned by another thread or account is never accepted as that case.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn document_harness_session_close(
+    runtime: State<'_, Arc<HarnessHostRuntime>>,
+    auth: State<'_, Arc<crate::auth::AuthService>>,
+    thread_id: String,
+    session_id: String,
+) -> Result<AcknowledgedResult, ServiceError> {
+    let user_id = authenticated_user(&auth)?;
+    let runtime = runtime.inner().clone();
+    let exists = runtime.require_plan_session_if_present(&user_id, &thread_id, &session_id)?;
+    if exists {
+        close_plan_session(runtime, &user_id, &session_id).await?;
+    }
+    Ok(AcknowledgedResult {
+        op: "acknowledged".into(),
+        session_id: Some(session_id),
+    })
 }
 
 /// Cache the human labels a reachable coding agent just reported.
@@ -1654,6 +2675,7 @@ pub async fn harness_session_create(
     validate_harness_selection(&harness_id, model_id.as_deref())?;
     let user_id = authenticated_user(&auth)?;
     let runtime = runtime.inner().clone();
+    let _admission = runtime.admit_thread_execution(&user_id, &thread_id).await;
     let scope = owned_execution_scope(
         runtime.store.clone(),
         tasks.inner().clone(),
@@ -1696,6 +2718,7 @@ pub async fn harness_session_create(
                 harness_id: HarnessId(harness_id),
                 model_id,
                 op: "session.create".into(),
+                plan_policy: None,
                 session_id: conversation_id.clone(),
                 thread_id,
                 worktree_path: scope.working_directory,
@@ -1758,15 +2781,8 @@ pub async fn harness_session_resume(
 ) -> Result<SessionReadyResult, ServiceError> {
     let user_id = authenticated_user(&auth)?;
     let runtime = runtime.inner().clone();
-    let binding_store = runtime.store.clone();
-    let binding_user_id = user_id.clone();
-    let binding_conversation_id = conversation_id.clone();
-    let binding = run_ledger(move || {
-        binding_store
-            .conversation_binding(&binding_user_id, &binding_conversation_id)?
-            .ok_or(LedgerError::UnknownConversation)
-    })
-    .await?;
+    let (binding, _admission) =
+        active_binding_with_admission(&runtime, &user_id, &conversation_id).await?;
     let native_session_id = match binding.native_session_id.clone() {
         Some(native_session_id) => native_session_id,
         None => {
@@ -1801,6 +2817,7 @@ pub async fn harness_session_resume(
                 model_id: binding.selected_model_id.clone(),
                 native_session_id,
                 op: "session.resume".into(),
+                plan_policy: None,
                 session_id: conversation_id.clone(),
                 thread_id: binding.thread_id,
                 worktree_path: scope.working_directory,
@@ -1850,6 +2867,30 @@ pub async fn harness_session_resume(
         )
         .await;
         return Err(error);
+    }
+
+    // The current Host epoch already owns this exact attachment.
+    // Rebinding here would overwrite an in-flight conversation state and queue
+    // reconciliation against a turn the live Host is already streaming.
+    if ready.reused {
+        if let Some(state) = ConversationState::recoverable_from_live_phase(ready.binding.phase) {
+            let repair_store = runtime.store.clone();
+            let repair_user_id = user_id.clone();
+            let repair_conversation_id = conversation_id.clone();
+            // A successful live response remains usable if the best-effort
+            // repair cannot reach SQLite. Returning an error here would
+            // recreate the false recovery surface this branch prevents.
+            let _ = run_ledger(move || {
+                repair_store.repair_failed_conversation_state(
+                    &repair_user_id,
+                    &repair_conversation_id,
+                    state,
+                    chrono::Utc::now().timestamp(),
+                )
+            })
+            .await;
+        }
+        return Ok(ready);
     }
 
     let bind_store = runtime.store.clone();
@@ -1979,15 +3020,8 @@ pub async fn harness_session_send(
     let user_id = authenticated_user(&auth)?;
     let runtime = runtime.inner().clone();
     require_writable_transcript(&runtime)?;
-    let binding_store = runtime.store.clone();
-    let binding_user_id = user_id.clone();
-    let binding_conversation_id = conversation_id.clone();
-    let binding = run_ledger(move || {
-        binding_store
-            .conversation_binding(&binding_user_id, &binding_conversation_id)?
-            .ok_or(LedgerError::UnknownConversation)
-    })
-    .await?;
+    let (binding, _admission) =
+        active_binding_with_admission(&runtime, &user_id, &conversation_id).await?;
 
     let item_id = Uuid::new_v4().to_string();
     let turn_id = Uuid::new_v4().to_string();
@@ -2068,16 +3102,8 @@ pub async fn harness_session_interrupt(
 ) -> Result<AcknowledgedResult, ServiceError> {
     let user_id = authenticated_user(&auth)?;
     let runtime = runtime.inner().clone();
-    let store = runtime.store.clone();
-    let binding_user_id = user_id.clone();
-    let owned_conversation_id = conversation_id.clone();
-    run_ledger(move || {
-        store
-            .conversation_binding(&binding_user_id, &owned_conversation_id)?
-            .ok_or(LedgerError::UnknownConversation)
-            .map(|_| ())
-    })
-    .await?;
+    let (_binding, _admission) =
+        active_binding_with_admission(&runtime, &user_id, &conversation_id).await?;
 
     match runtime
         .clone()
@@ -2101,14 +3127,11 @@ pub async fn harness_session_interrupt(
 /// Closing is an explicit lifecycle action even when the remote process has
 /// already disappeared, so the durable binding cannot remain writable or leak
 /// its sequence guard entry after an intentional close.
-#[tauri::command(rename_all = "snake_case")]
-pub async fn harness_session_close(
-    runtime: State<'_, Arc<HarnessHostRuntime>>,
-    auth: State<'_, Arc<crate::auth::AuthService>>,
+pub(crate) async fn close_conversation_for_archive(
+    runtime: Arc<HarnessHostRuntime>,
+    user_id: String,
     conversation_id: String,
 ) -> Result<AcknowledgedResult, ServiceError> {
-    let user_id = authenticated_user(&auth)?;
-    let runtime = runtime.inner().clone();
     let store = runtime.store.clone();
     let binding_user_id = user_id.clone();
     let owned_conversation_id = conversation_id.clone();
@@ -2120,20 +3143,38 @@ pub async fn harness_session_close(
     })
     .await?;
 
-    let response = runtime
-        .request_if_running(
+    let response = tokio::time::timeout(
+        deadlines::HARNESS_NATIVE_DEADLINE,
+        runtime.request_if_running(
             &user_id,
             HarnessRequest::SessionCloseRequest(SessionCloseRequest {
                 op: "session.close".into(),
                 session_id: conversation_id.clone(),
             }),
+        ),
+    )
+    .await
+    .map_err(|_| {
+        ServiceError::new(
+            HARNESS_TIMEOUT_CODE,
+            "Exec stopped waiting for the coding agent. Try again.",
+            true,
         )
-        .await;
+    })?;
+
+    let acknowledgement = match response? {
+        Some(Ok(HarnessResponse::AcknowledgedResult(result))) => result,
+        Some(Ok(_)) => return Err(unexpected_response()),
+        Some(Err(error)) => return Err(error),
+        None => AcknowledgedResult {
+            op: "acknowledged".into(),
+            session_id: Some(conversation_id.clone()),
+        },
+    };
 
     runtime.forget_session(&conversation_id);
     let store = runtime.store.clone();
     let closed_conversation_id = conversation_id;
-    let acknowledgement_session_id = closed_conversation_id.clone();
     run_ledger(move || {
         store.set_conversation_state(
             &user_id,
@@ -2143,16 +3184,38 @@ pub async fn harness_session_close(
         )
     })
     .await?;
+    Ok(acknowledgement)
+}
 
-    match response {
-        Some(Ok(HarnessResponse::AcknowledgedResult(result))) => Ok(result),
-        Some(Ok(_)) => Err(unexpected_response()),
-        Some(Err(error)) => Err(error),
-        None => Ok(AcknowledgedResult {
-            op: "acknowledged".into(),
-            session_id: Some(acknowledgement_session_id),
-        }),
+/// Stop every live coding session owned by an already-admitted archive target.
+/// A failure is intentionally fail-closed: callers must keep the target intact
+/// rather than remove a directory while an agent might still be using it.
+pub(crate) async fn close_thread_sessions_for_archive(
+    runtime: Arc<HarnessHostRuntime>,
+    user_id: String,
+    thread_id: String,
+) -> Result<(), ServiceError> {
+    let store = runtime.store.clone();
+    let lookup_user_id = user_id.clone();
+    let lookup_thread_id = thread_id;
+    let conversation_ids =
+        run_ledger(move || store.conversation_ids_for_thread(&lookup_user_id, &lookup_thread_id))
+            .await?;
+    for conversation_id in conversation_ids {
+        close_conversation_for_archive(runtime.clone(), user_id.clone(), conversation_id).await?;
     }
+    Ok(())
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn harness_session_close(
+    runtime: State<'_, Arc<HarnessHostRuntime>>,
+    auth: State<'_, Arc<crate::auth::AuthService>>,
+    conversation_id: String,
+) -> Result<AcknowledgedResult, ServiceError> {
+    let user_id = authenticated_user(&auth)?;
+    let runtime = runtime.inner().clone();
+    close_conversation_for_archive(runtime, user_id, conversation_id).await
 }
 
 /// Invoke a harness-declared slash command. Rust records the exact native token
@@ -2188,15 +3251,8 @@ pub async fn harness_session_invoke_command(
     let user_id = authenticated_user(&auth)?;
     let runtime = runtime.inner().clone();
     require_writable_transcript(&runtime)?;
-    let binding_store = runtime.store.clone();
-    let binding_user_id = user_id.clone();
-    let binding_conversation_id = conversation_id.clone();
-    let binding = run_ledger(move || {
-        binding_store
-            .conversation_binding(&binding_user_id, &binding_conversation_id)?
-            .ok_or(LedgerError::UnknownConversation)
-    })
-    .await?;
+    let (binding, _admission) =
+        active_binding_with_admission(&runtime, &user_id, &conversation_id).await?;
 
     let command_text = native_command_text(&command_slash, argument_text.as_deref())?;
     let item_id = Uuid::new_v4().to_string();
@@ -2280,6 +3336,38 @@ fn require_writable_transcript(runtime: &HarnessHostRuntime) -> Result<(), Servi
     Ok(())
 }
 
+/// Admit a conversation operation under its owning thread's shared lease.
+/// The first lookup only identifies the gate. The second lookup happens after
+/// taking the lease, so a concurrent archive state transition wins cleanly.
+async fn active_binding_with_admission(
+    runtime: &Arc<HarnessHostRuntime>,
+    user_id: &str,
+    conversation_id: &str,
+) -> Result<(ConversationBinding, OwnedRwLockReadGuard<()>), ServiceError> {
+    let store = runtime.store.clone();
+    let lookup_user_id = user_id.to_owned();
+    let lookup_conversation_id = conversation_id.to_owned();
+    let initial = run_ledger(move || {
+        store
+            .active_conversation_binding(&lookup_user_id, &lookup_conversation_id)?
+            .ok_or(LedgerError::UnknownConversation)
+    })
+    .await?;
+    let admission = runtime
+        .admit_thread_execution(user_id, &initial.thread_id)
+        .await;
+    let store = runtime.store.clone();
+    let lookup_user_id = user_id.to_owned();
+    let lookup_conversation_id = conversation_id.to_owned();
+    let binding = run_ledger(move || {
+        store
+            .active_conversation_binding(&lookup_user_id, &lookup_conversation_id)?
+            .ok_or(LedgerError::UnknownConversation)
+    })
+    .await?;
+    Ok((binding, admission))
+}
+
 /// Produces the transcript text from the native command token the composer
 /// selected. The internal adapter ID authorizes execution but must never leak
 /// into a person's conversation history.
@@ -2356,16 +3444,8 @@ pub async fn harness_session_respond(
 
     let user_id = authenticated_user(&auth)?;
     let runtime = runtime.inner().clone();
-    let binding_store = runtime.store.clone();
-    let binding_user_id = user_id.clone();
-    let binding_conversation_id = conversation_id.clone();
-    run_ledger(move || {
-        binding_store
-            .conversation_binding(&binding_user_id, &binding_conversation_id)?
-            .ok_or(LedgerError::UnknownConversation)
-            .map(|_| ())
-    })
-    .await?;
+    let (_binding, _admission) =
+        active_binding_with_admission(&runtime, &user_id, &conversation_id).await?;
 
     let response = runtime
         .clone()
@@ -2511,7 +3591,12 @@ pub async fn harness_artifact_read_range(
             .ok_or_else(local_output_read_error)?;
         let bytes = runtime
             .artifacts
-            .read_range(&identity.sha256, offset, length)
+            .read_owned_range(
+                &identity.conversation_id,
+                &identity.storage_path,
+                offset,
+                length,
+            )
             .map_err(|_| local_output_read_error())?;
         Ok(HarnessArtifactRange {
             artifact_id,
@@ -2607,7 +3692,11 @@ pub async fn harness_artifact_save_copy(
             .ok_or_else(local_output_read_error)?;
         runtime
             .artifacts
-            .export_copy(&identity.sha256, &destination)
+            .export_owned_copy(
+                &identity.conversation_id,
+                &identity.storage_path,
+                &destination,
+            )
             .map_err(|_| local_output_read_error())?;
         Ok(true)
     })
@@ -2636,7 +3725,7 @@ pub async fn harness_artifact_open_local(
             .ok_or_else(local_output_read_error)?;
         runtime
             .artifacts
-            .local_path(&identity.sha256)
+            .owned_local_path(&identity.conversation_id, &identity.storage_path)
             .map_err(|_| local_output_read_error())
     })
     .await
@@ -2687,6 +3776,51 @@ pub async fn harness_thread_conversation_page(
     let limit = limit.unwrap_or(CONVERSATION_PAGE_LIMIT);
     run_ledger(move || store.conversation_list_page(&user_id, &thread_id, cursor.as_deref(), limit))
         .await
+}
+
+/// Persist a person-chosen name for one saved conversation.
+///
+/// This stays on the local ledger path rather than calling a harness. A title
+/// is conversation metadata, and changing it must never restart, interrupt, or
+/// otherwise affect a coding session.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn harness_conversation_rename(
+    runtime: State<'_, Arc<HarnessHostRuntime>>,
+    auth: State<'_, Arc<crate::auth::AuthService>>,
+    conversation_id: String,
+    title: String,
+) -> Result<(), ServiceError> {
+    let user_id = authenticated_user(&auth)?;
+    let title = Store::user_conversation_title(&title).ok_or_else(|| {
+        ServiceError::new(
+            "invalid_title",
+            "Use a title of up to 80 characters.",
+            false,
+        )
+    })?;
+    let store = runtime.inner().store.clone();
+    run_ledger(move || store.set_conversation_user_title(&user_id, &conversation_id, &title)).await
+}
+
+/// Current-Host-epoch sessions in one owned worktree, metadata only.
+///
+/// This is deliberately separate from conversation browsing. History order and
+/// the thread restore pointer say nothing about whether a native session is
+/// alive, while the bridge's binding generations exist only for this process
+/// epoch and disappear on close, quarantine, or Host replacement.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn harness_thread_current_conversations(
+    runtime: State<'_, Arc<HarnessHostRuntime>>,
+    auth: State<'_, Arc<crate::auth::AuthService>>,
+    thread_id: String,
+) -> Result<Vec<ConversationListItem>, ServiceError> {
+    let user_id = authenticated_user(&auth)?;
+    let session_ids = runtime.current_session_ids(&user_id)?;
+    let store = runtime.inner().store.clone();
+    run_ledger(move || {
+        store.conversation_list_items_for_sessions(&user_id, &thread_id, &session_ids)
+    })
+    .await
 }
 
 /// Restore only the conversation selected by the thread's durable pointer.
@@ -2877,6 +4011,110 @@ struct ExecutionScope {
     working_directory: String,
 }
 
+struct PlanExecutionTarget {
+    scope_id: String,
+    working_directory: String,
+}
+
+async fn owned_plan_repository(
+    store: Arc<Store>,
+    user_id: String,
+    plan_id: String,
+    repository_id: String,
+) -> Result<PlanExecutionTarget, ServiceError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let repository = store
+            .repository(&user_id, &repository_id)?
+            .ok_or_else(|| "repository unavailable".to_string())?;
+        if !Path::new(&repository.path).is_dir() {
+            return Err("repository unavailable".to_string());
+        }
+        Ok(PlanExecutionTarget {
+            scope_id: format!("plan:{plan_id}"),
+            working_directory: repository.path,
+        })
+    })
+    .await
+    .map_err(|_| ServiceError::internal())?
+    .map_err(|_| {
+        ServiceError::new(
+            "plan_repository_unavailable",
+            "Open this plan's repository in Exec, then try again.",
+            true,
+        )
+    })
+}
+
+async fn owned_plan_implementation_worktree(
+    store: Arc<Store>,
+    user_id: String,
+    plan_id: String,
+) -> Result<PlanExecutionTarget, ServiceError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let binding = store
+            .plan_worktree_binding(&user_id, &plan_id)?
+            .ok_or_else(|| "plan worktree unavailable".to_string())?;
+        let thread = store
+            .thread(&user_id, &binding.thread_id)?
+            .ok_or_else(|| "plan thread unavailable".to_string())?;
+        if thread.kind != ThreadKind::Repository
+            || thread.state != "active"
+            || thread.worktree_path != binding.worktree_path
+            || !Path::new(&thread.worktree_path).is_dir()
+        {
+            return Err("plan thread unavailable".to_string());
+        }
+        Ok(PlanExecutionTarget {
+            scope_id: format!("plan:{}", binding.plan_id),
+            working_directory: binding.worktree_path,
+        })
+    })
+    .await
+    .map_err(|_| ServiceError::internal())?
+    .map_err(|_| {
+        ServiceError::new(
+            "plan_worktree_unavailable",
+            "This plan does not have an active implementation workspace.",
+            true,
+        )
+    })
+}
+
+/// The checked-out repository a Markdown document session may run in.
+///
+/// Only an active repository worktree qualifies, which is the same rule the
+/// native Markdown file commands enforce. A Task thread is excluded because a
+/// document tab cannot exist in one, and admitting it here would widen where a
+/// document turn can run for no reachable case.
+async fn owned_document_worktree(
+    store: Arc<Store>,
+    user_id: String,
+    thread_id: String,
+) -> Result<String, ServiceError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let thread = store
+            .thread(&user_id, &thread_id)
+            .map_err(|_| ())?
+            .ok_or(())?;
+        if thread.kind != ThreadKind::Repository
+            || thread.state != "active"
+            || !Path::new(&thread.worktree_path).is_dir()
+        {
+            return Err(());
+        }
+        Ok(thread.worktree_path)
+    })
+    .await
+    .map_err(|_| ServiceError::internal())?
+    .map_err(|_| {
+        ServiceError::new(
+            "workspace_unavailable",
+            "The active workspace is unavailable.",
+            true,
+        )
+    })
+}
+
 async fn owned_execution_scope(
     store: Arc<Store>,
     tasks: Arc<TaskService>,
@@ -3065,6 +4303,37 @@ mod tests {
         )));
     }
 
+    #[tokio::test]
+    async fn archive_admission_waits_for_an_already_admitted_execution() {
+        let temporary = TemporaryDirectory::new();
+        let runtime = Arc::new(HarnessHostRuntime::new(
+            Arc::new(Store::open_in_memory().unwrap()),
+            temporary.0.join("artifacts"),
+            None,
+            "test".into(),
+        ));
+        let execution = runtime.admit_thread_execution("user-1", "thread-1").await;
+        let (ready, mut archived) = tokio::sync::oneshot::channel();
+        let archive_runtime = runtime.clone();
+        tauri::async_runtime::spawn(async move {
+            let _archive = archive_runtime
+                .admit_thread_archive("user-1", "thread-1")
+                .await;
+            let _ = ready.send(());
+        });
+
+        tokio::task::yield_now().await;
+        assert!(
+            archived.try_recv().is_err(),
+            "archive must wait for admitted work"
+        );
+        drop(execution);
+        tokio::time::timeout(Duration::from_secs(1), archived)
+            .await
+            .expect("archive must proceed after the admitted request finishes")
+            .expect("archive task must signal completion");
+    }
+
     fn insert_test_user(store: &Store) {
         store
             .upsert_user(&PublicUser {
@@ -3210,5 +4479,43 @@ mod tests {
                 .await
                 .is_err()
         );
+    }
+
+    #[test]
+    fn plan_session_registry_enforces_plan_and_user_ownership() {
+        let temporary = TemporaryDirectory::new();
+        let runtime = HarnessHostRuntime::new(
+            Arc::new(Store::open_in_memory().unwrap()),
+            temporary.0.join("artifacts"),
+            None,
+            "test".into(),
+        );
+        runtime.plan_sessions.lock().unwrap().insert(
+            "session-1".into(),
+            PlanSessionOwnership {
+                user_id: "user-1".into(),
+                plan_id: "plan-1".into(),
+                harness_id: "codex".into(),
+                kind: ScopedSessionKind::Plan,
+                repository_audit: None,
+            },
+        );
+
+        assert!(runtime
+            .require_plan_session("user-1", "plan-1", "session-1")
+            .is_ok());
+        assert!(runtime
+            .require_plan_session("user-2", "plan-1", "session-1")
+            .is_err());
+        assert!(runtime
+            .require_plan_session("user-1", "plan-2", "session-1")
+            .is_err());
+        assert!(!runtime
+            .require_plan_session_if_present("user-1", "plan-1", "already-closed")
+            .unwrap());
+        runtime.remove_plan_session("session-1");
+        assert!(runtime
+            .require_plan_session("user-1", "plan-1", "session-1")
+            .is_err());
     }
 }

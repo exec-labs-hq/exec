@@ -63,6 +63,16 @@ export type HarnessId = string;
  */
 export type HarnessTier = 'A' | 'B' | 'C';
 
+/** How a pack prevents a plan session from changing the repository it reads. */
+export type PlanEnforcement = 'approval_gate' | 'approval_gate_and_native' | 'none';
+
+/** Deny-by-default tool contract attached only to in-place plan sessions. */
+export interface PlanToolPolicy {
+  readonly writeTools: readonly string[];
+  readonly shellAllowlist: readonly string[];
+  readonly gitSubcommandAllowlist: readonly string[];
+}
+
 /** Whether a harness can be used right now, and if not, why not. */
 export type HarnessReadiness =
   | 'ready'
@@ -94,6 +104,8 @@ export type SessionPhase =
  * feature.
  */
 export interface HarnessCapabilities {
+  /** Absent is deliberately equivalent to `none`. */
+  planEnforcement?: PlanEnforcement;
   /** Where credentials live. `none` means the harness needs no sign-in. */
   authentication: 'native_cli' | 'api_key' | 'both' | 'none';
   /** When a model may be chosen, if at all. */
@@ -249,6 +261,7 @@ export interface ModelsListRequest {
   harnessId: HarnessId;
   threadId: string;
   worktreePath: string;
+  planPolicy?: PlanToolPolicy;
 }
 
 /**
@@ -263,6 +276,7 @@ export interface SessionCreateRequest {
   threadId: string;
   harnessId: HarnessId;
   worktreePath: string;
+  planPolicy?: PlanToolPolicy;
   modelId?: string;
   /** Persisted per conversation. V2 is selected only by an independent release gate. */
   transcriptProtocol?: 'v1' | 'v2';
@@ -275,6 +289,7 @@ export interface SessionResumeRequest {
   threadId: string;
   harnessId: HarnessId;
   worktreePath: string;
+  planPolicy?: PlanToolPolicy;
   nativeSessionId: string;
   modelId?: string;
   /** Must equal the protocol persisted when this conversation was created. */
@@ -498,6 +513,8 @@ export interface ModelsListResult {
  */
 export interface SessionReadyResult {
   op: 'session.ready';
+  /** True only when the current Host epoch already owned this attachment. */
+  reused: boolean;
   binding: HarnessBinding;
   capabilities: HarnessCapabilities;
   models: HarnessModel[];

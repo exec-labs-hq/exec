@@ -37,6 +37,7 @@ import { HARNESS_PACKS_ENV, loadPacks, type HarnessHostLaunchOptions } from './r
 import type { AdapterEventSink, FlowControlledAdapterEventSink } from './adapter.js';
 import type { HarnessHostToHost } from './protocol.js';
 import { HARNESS_RATE_TRACE_PATH_ENV, HarnessRateTraceWriter } from './rateTrace.js';
+import { configureProcessDiagnostics, DiagnosticRecorder } from '../diagnostics/recorder.js';
 
 /** Build identity reported in `ready`, for support and compatibility pinning. */
 const HOST_VERSION = 'harness-host/0.1.0';
@@ -45,6 +46,9 @@ if (!isProtocolPipe(process.stdout)) {
   process.stderr.write('[harness-host] stdout must be a supervised IPC pipe\n');
   process.exit(78);
 }
+
+const diagnostics = DiagnosticRecorder.fromEnvironment('exec.harness-host', 'core');
+configureProcessDiagnostics(diagnostics);
 
 const outbound = new HarnessOutboundArbiter(process.stdout as WritableProtocolStream);
 const content = new HostContentClient((line) => outbound.sendControl(line));
@@ -70,6 +74,9 @@ const transport: HostTransport = {
   },
   trySendTransient(sessionId, createLine) {
     return outbound.trySendTransient(sessionId, createLine);
+  },
+  whenIdle() {
+    return outbound.whenIdle();
   },
   forgetSession(sessionId) {
     outbound.forgetSession(sessionId);
@@ -120,6 +127,7 @@ const host = new HarnessHost({
   installationUrls,
   transport,
   rateTrace,
+  sessionOperationRecorder: diagnostics,
 });
 sink.emit = host.eventSink();
 v2Sink.emit = host.flowControlledEventSink();
@@ -184,6 +192,7 @@ void consumeInput().catch((error: unknown) => {
   outbound.close('host_closing');
   await content.close();
   rateTrace?.close();
+  await diagnostics.close();
 });
 
 /** Keep inbound concurrency finite while preserving the reserved urgent lane. */

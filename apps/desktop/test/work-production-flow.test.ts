@@ -18,19 +18,31 @@ test('Tasks have no seeded identities, fallback messages, or dummy response path
 
 test('Tasks and navigation cross only the typed finite native task command', () => {
   assert.match(ipc, /invokeFinite<TaskPage>\('load_tasks'/);
+  assert.match(ipc, /invokeHarness<\{ conversationId: string \}>\('archive_task_conversation', \{ conversation_id: conversationId \}\)/);
   assert.match(main, /loadTasks\(\)/);
   assert.doesNotMatch(ipc, /load_work_workspace|create_work_project|get_work_project|save_work_project_instructions/);
   assert.doesNotMatch(ipc, /pick_work_context_file|import_work_context_file|remove_work_context_item/);
 });
 
+test('standalone task archive waits for a durable native archive before changing the UI', () => {
+  assert.match(main, /const archiveTask = async \(conversationId: string\): Promise<void> =>/);
+  assert.match(main, /await archiveTaskConversation\(conversationId\);[\s\S]*setTaskState/);
+  assert.doesNotMatch(main, /TODO: Implement backend archive operation/);
+});
+
 test('Tasks reuse the canonical harness composer and transcript', () => {
-  assert.match(main, /createHarnessSession\(scopeId, harnessId, modelId\)/);
+  // The destination arrives with the send and is resolved once, so a Task send
+  // cannot be retargeted by whichever model the composer happened to hold.
+  assert.match(main, /createHarnessSession\(scopeId, target\.harnessId, target\.modelId\)/);
   assert.match(main, /sendHarnessText\(ready\.binding\.sessionId, text\)/);
   assert.match(main, /activeTaskConversationId \? \(\s*<HarnessThreadView/s);
   assert.match(main, /renderTaskComposer\(activeTask\?\.scopeId \?\? taskState\.scopeId, 'docked', !!activeTaskConversationId\)/);
-  assert.match(main, /if \(!activeThread\) \{\s*return renderTaskComposer\(taskState\.scopeId, 'home', false, \{/);
+  assert.match(main, /return renderTaskComposer\(taskState\.scopeId, 'home', false, \{/);
+  // Home starts the selected work mode directly, with Plan as the default.
+  assert.match(main, /onCapture: \(text, workMode\) => \{[\s\S]*startPlanFlow\(selectedRepositoryId, text\);[\s\S]*startFreeFlow\(/);
+  assert.match(main, /const \[homeWorkMode, setHomeWorkMode\] = useState<HomeWorkMode>\('plan'\);/);
   assert.match(main, /onEnsureSession=\{ensureHarnessSession\}/);
-  assert.match(main, /onRepositoryChange=\{selectRepository\}/);
+  assert.match(main, /onChange: \(repositoryId\) => \{\s*if \(repositoryId !== selectedRepositoryId\) setHomeWorkMode\('plan'\);\s*setHomeRepositoryId\(repositoryId\);/);
   assert.match(home, /composer: ReactNode/);
   assert.doesNotMatch(home, /ExecPromptBox/);
 });

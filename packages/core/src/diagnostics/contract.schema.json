@@ -1,0 +1,1157 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "anyOf": [
+    {
+      "$ref": "#/definitions/RequestAdmittedEvent"
+    },
+    {
+      "$ref": "#/definitions/RequestCompletedEvent"
+    },
+    {
+      "$ref": "#/definitions/RequestCancelledEvent"
+    },
+    {
+      "$ref": "#/definitions/HealthChangedEvent"
+    },
+    {
+      "$ref": "#/definitions/ChildStartedEvent"
+    },
+    {
+      "$ref": "#/definitions/ChildRestartedEvent"
+    },
+    {
+      "$ref": "#/definitions/ChildExitedEvent"
+    },
+    {
+      "$ref": "#/definitions/HarnessSessionOperationEvent"
+    },
+    {
+      "$ref": "#/definitions/RecorderLifecycleEvent"
+    },
+    {
+      "$ref": "#/definitions/ClockStepEvent"
+    },
+    {
+      "$ref": "#/definitions/DesktopPanicEvent"
+    },
+    {
+      "$ref": "#/definitions/ApiPanicEvent"
+    },
+    {
+      "$ref": "#/definitions/PreviousRunUncleanEvent"
+    }
+  ],
+  "definitions": {
+    "ApiPanicEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "attributes": {
+          "additionalProperties": false,
+          "properties": {
+            "panic_type": {
+              "type": "string"
+            },
+            "route": {
+              "type": "string"
+            },
+            "stack": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "route",
+            "panic_type",
+            "stack"
+          ],
+          "type": "object"
+        },
+        "build": {
+          "$ref": "#/definitions/DiagnosticBuild"
+        },
+        "correlation": {
+          "$ref": "#/definitions/DiagnosticCorrelation"
+        },
+        "dropped_since_last": {
+          "type": "integer"
+        },
+        "kind": {
+          "const": "api.panic",
+          "type": "string"
+        },
+        "monotonic_ms": {
+          "type": "integer"
+        },
+        "occurred_at_ms": {
+          "type": "integer"
+        },
+        "resource": {
+          "$ref": "#/definitions/DiagnosticResource"
+        },
+        "schema_version": {
+          "const": 1,
+          "type": "integer"
+        },
+        "sequence": {
+          "type": "integer"
+        },
+        "severity": {
+          "$ref": "#/definitions/DiagnosticSeverity"
+        }
+      },
+      "required": [
+        "attributes",
+        "build",
+        "dropped_since_last",
+        "kind",
+        "monotonic_ms",
+        "occurred_at_ms",
+        "resource",
+        "schema_version",
+        "sequence",
+        "severity"
+      ],
+      "type": "object"
+    },
+    "ChildExitedEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "attributes": {
+          "additionalProperties": false,
+          "properties": {
+            "abnormal": {
+              "type": "boolean"
+            },
+            "child_name": {
+              "type": "string"
+            },
+            "exit_code": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "signal": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "stderr_tail": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "child_name",
+            "exit_code",
+            "signal",
+            "abnormal",
+            "stderr_tail"
+          ],
+          "type": "object"
+        },
+        "build": {
+          "$ref": "#/definitions/DiagnosticBuild"
+        },
+        "correlation": {
+          "$ref": "#/definitions/DiagnosticCorrelation"
+        },
+        "dropped_since_last": {
+          "type": "integer"
+        },
+        "kind": {
+          "const": "child.exited",
+          "type": "string"
+        },
+        "monotonic_ms": {
+          "type": "integer"
+        },
+        "occurred_at_ms": {
+          "type": "integer"
+        },
+        "resource": {
+          "$ref": "#/definitions/DiagnosticResource"
+        },
+        "schema_version": {
+          "const": 1,
+          "type": "integer"
+        },
+        "sequence": {
+          "type": "integer"
+        },
+        "severity": {
+          "$ref": "#/definitions/DiagnosticSeverity"
+        }
+      },
+      "required": [
+        "attributes",
+        "build",
+        "dropped_since_last",
+        "kind",
+        "monotonic_ms",
+        "occurred_at_ms",
+        "resource",
+        "schema_version",
+        "sequence",
+        "severity"
+      ],
+      "type": "object"
+    },
+    "ChildRestartedEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "attributes": {
+          "additionalProperties": false,
+          "properties": {
+            "child_name": {
+              "type": "string"
+            },
+            "generation": {
+              "type": "integer"
+            },
+            "reason_code": {
+              "type": "string"
+            },
+            "restart_count": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "child_name",
+            "generation",
+            "restart_count",
+            "reason_code"
+          ],
+          "type": "object"
+        },
+        "build": {
+          "$ref": "#/definitions/DiagnosticBuild"
+        },
+        "correlation": {
+          "$ref": "#/definitions/DiagnosticCorrelation"
+        },
+        "dropped_since_last": {
+          "type": "integer"
+        },
+        "kind": {
+          "const": "child.restarted",
+          "type": "string"
+        },
+        "monotonic_ms": {
+          "type": "integer"
+        },
+        "occurred_at_ms": {
+          "type": "integer"
+        },
+        "resource": {
+          "$ref": "#/definitions/DiagnosticResource"
+        },
+        "schema_version": {
+          "const": 1,
+          "type": "integer"
+        },
+        "sequence": {
+          "type": "integer"
+        },
+        "severity": {
+          "$ref": "#/definitions/DiagnosticSeverity"
+        }
+      },
+      "required": [
+        "attributes",
+        "build",
+        "dropped_since_last",
+        "kind",
+        "monotonic_ms",
+        "occurred_at_ms",
+        "resource",
+        "schema_version",
+        "sequence",
+        "severity"
+      ],
+      "type": "object"
+    },
+    "ChildStartedEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "attributes": {
+          "additionalProperties": false,
+          "properties": {
+            "child_name": {
+              "type": "string"
+            },
+            "child_pid": {
+              "type": "integer"
+            },
+            "generation": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "child_name",
+            "child_pid",
+            "generation"
+          ],
+          "type": "object"
+        },
+        "build": {
+          "$ref": "#/definitions/DiagnosticBuild"
+        },
+        "correlation": {
+          "$ref": "#/definitions/DiagnosticCorrelation"
+        },
+        "dropped_since_last": {
+          "type": "integer"
+        },
+        "kind": {
+          "const": "child.started",
+          "type": "string"
+        },
+        "monotonic_ms": {
+          "type": "integer"
+        },
+        "occurred_at_ms": {
+          "type": "integer"
+        },
+        "resource": {
+          "$ref": "#/definitions/DiagnosticResource"
+        },
+        "schema_version": {
+          "const": 1,
+          "type": "integer"
+        },
+        "sequence": {
+          "type": "integer"
+        },
+        "severity": {
+          "$ref": "#/definitions/DiagnosticSeverity"
+        }
+      },
+      "required": [
+        "attributes",
+        "build",
+        "dropped_since_last",
+        "kind",
+        "monotonic_ms",
+        "occurred_at_ms",
+        "resource",
+        "schema_version",
+        "sequence",
+        "severity"
+      ],
+      "type": "object"
+    },
+    "ClockStepEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "attributes": {
+          "additionalProperties": false,
+          "properties": {
+            "delta_ms": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "delta_ms"
+          ],
+          "type": "object"
+        },
+        "build": {
+          "$ref": "#/definitions/DiagnosticBuild"
+        },
+        "correlation": {
+          "$ref": "#/definitions/DiagnosticCorrelation"
+        },
+        "dropped_since_last": {
+          "type": "integer"
+        },
+        "kind": {
+          "const": "clock.step",
+          "type": "string"
+        },
+        "monotonic_ms": {
+          "type": "integer"
+        },
+        "occurred_at_ms": {
+          "type": "integer"
+        },
+        "resource": {
+          "$ref": "#/definitions/DiagnosticResource"
+        },
+        "schema_version": {
+          "const": 1,
+          "type": "integer"
+        },
+        "sequence": {
+          "type": "integer"
+        },
+        "severity": {
+          "$ref": "#/definitions/DiagnosticSeverity"
+        }
+      },
+      "required": [
+        "attributes",
+        "build",
+        "dropped_since_last",
+        "kind",
+        "monotonic_ms",
+        "occurred_at_ms",
+        "resource",
+        "schema_version",
+        "sequence",
+        "severity"
+      ],
+      "type": "object"
+    },
+    "DesktopPanicEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "attributes": {
+          "additionalProperties": false,
+          "properties": {
+            "primary_written": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "primary_written"
+          ],
+          "type": "object"
+        },
+        "build": {
+          "$ref": "#/definitions/DiagnosticBuild"
+        },
+        "correlation": {
+          "$ref": "#/definitions/DiagnosticCorrelation"
+        },
+        "dropped_since_last": {
+          "type": "integer"
+        },
+        "kind": {
+          "const": "desktop.panic",
+          "type": "string"
+        },
+        "monotonic_ms": {
+          "type": "integer"
+        },
+        "occurred_at_ms": {
+          "type": "integer"
+        },
+        "resource": {
+          "$ref": "#/definitions/DiagnosticResource"
+        },
+        "schema_version": {
+          "const": 1,
+          "type": "integer"
+        },
+        "sequence": {
+          "type": "integer"
+        },
+        "severity": {
+          "$ref": "#/definitions/DiagnosticSeverity"
+        }
+      },
+      "required": [
+        "attributes",
+        "build",
+        "dropped_since_last",
+        "kind",
+        "monotonic_ms",
+        "occurred_at_ms",
+        "resource",
+        "schema_version",
+        "sequence",
+        "severity"
+      ],
+      "type": "object"
+    },
+    "DiagnosticBuild": {
+      "additionalProperties": false,
+      "properties": {
+        "app_version": {
+          "type": "string"
+        },
+        "arch": {
+          "type": "string"
+        },
+        "channel": {
+          "enum": [
+            "development",
+            "packaged",
+            "service"
+          ],
+          "type": "string"
+        },
+        "commit_sha": {
+          "type": "string"
+        },
+        "os": {
+          "type": "string"
+        },
+        "os_version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "app_version",
+        "commit_sha",
+        "channel",
+        "os",
+        "os_version",
+        "arch"
+      ],
+      "type": "object"
+    },
+    "DiagnosticCorrelation": {
+      "additionalProperties": false,
+      "description": "W3C-shaped IDs. Adapters validate their exact hexadecimal lengths.",
+      "properties": {
+        "organization_id": {
+          "type": "string"
+        },
+        "parent_span_id": {
+          "type": "string"
+        },
+        "request_id": {
+          "type": "string"
+        },
+        "span_id": {
+          "type": "string"
+        },
+        "trace_id": {
+          "type": "string"
+        },
+        "user_id": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "DiagnosticEventSchema": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/RequestAdmittedEvent"
+        },
+        {
+          "$ref": "#/definitions/RequestCompletedEvent"
+        },
+        {
+          "$ref": "#/definitions/RequestCancelledEvent"
+        },
+        {
+          "$ref": "#/definitions/HealthChangedEvent"
+        },
+        {
+          "$ref": "#/definitions/ChildStartedEvent"
+        },
+        {
+          "$ref": "#/definitions/ChildRestartedEvent"
+        },
+        {
+          "$ref": "#/definitions/ChildExitedEvent"
+        },
+        {
+          "$ref": "#/definitions/HarnessSessionOperationEvent"
+        },
+        {
+          "$ref": "#/definitions/RecorderLifecycleEvent"
+        },
+        {
+          "$ref": "#/definitions/ClockStepEvent"
+        },
+        {
+          "$ref": "#/definitions/DesktopPanicEvent"
+        },
+        {
+          "$ref": "#/definitions/ApiPanicEvent"
+        },
+        {
+          "$ref": "#/definitions/PreviousRunUncleanEvent"
+        }
+      ]
+    },
+    "DiagnosticResource": {
+      "additionalProperties": false,
+      "properties": {
+        "parent_pid": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "pid": {
+          "type": "integer"
+        },
+        "process_epoch": {
+          "type": "string"
+        },
+        "process_started_at": {
+          "type": "string"
+        },
+        "runtime": {
+          "$ref": "#/definitions/DiagnosticRuntime"
+        },
+        "service_name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "service_name",
+        "runtime",
+        "process_epoch",
+        "pid",
+        "parent_pid",
+        "process_started_at"
+      ],
+      "type": "object"
+    },
+    "DiagnosticRuntime": {
+      "description": "Canonical cross-runtime diagnostic contract.\n\nThis is intentionally a closed, TypeScript-authored schema source. Runtime adapters may only construct one of these typed variants: accepting an arbitrary attribute map would turn diagnostics into an accidental sink for prompts, commands, paths, and credentials.",
+      "enum": [
+        "desktop",
+        "core",
+        "engine",
+        "memory",
+        "api"
+      ],
+      "type": "string"
+    },
+    "DiagnosticSeverity": {
+      "enum": [
+        "debug",
+        "info",
+        "warn",
+        "error",
+        "fatal"
+      ],
+      "type": "string"
+    },
+    "HarnessSessionOperationEvent": {
+      "additionalProperties": false,
+      "description": "Terminal outcome of a Harness Host attachment operation.\n\nThe allowlist deliberately excludes session ids, worktree paths, vendor errors, prompts, and raw protocol payloads.",
+      "properties": {
+        "attributes": {
+          "additionalProperties": false,
+          "properties": {
+            "duration_ms": {
+              "type": "integer"
+            },
+            "operation": {
+              "enum": [
+                "session.create",
+                "session.resume"
+              ],
+              "type": "string"
+            },
+            "outcome_code": {
+              "enum": [
+                "ready",
+                "reused",
+                "identity_conflict",
+                "duplicate_create",
+                "unknown_harness",
+                "not_installed",
+                "needs_sign_in",
+                "incompatible_version",
+                "unknown_session",
+                "unsupported_capability",
+                "invalid_request",
+                "native_protocol_error",
+                "timeout",
+                "internal_error"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "operation",
+            "outcome_code",
+            "duration_ms"
+          ],
+          "type": "object"
+        },
+        "build": {
+          "$ref": "#/definitions/DiagnosticBuild"
+        },
+        "correlation": {
+          "$ref": "#/definitions/DiagnosticCorrelation"
+        },
+        "dropped_since_last": {
+          "type": "integer"
+        },
+        "kind": {
+          "const": "harness.session_operation",
+          "type": "string"
+        },
+        "monotonic_ms": {
+          "type": "integer"
+        },
+        "occurred_at_ms": {
+          "type": "integer"
+        },
+        "resource": {
+          "$ref": "#/definitions/DiagnosticResource"
+        },
+        "schema_version": {
+          "const": 1,
+          "type": "integer"
+        },
+        "sequence": {
+          "type": "integer"
+        },
+        "severity": {
+          "$ref": "#/definitions/DiagnosticSeverity"
+        }
+      },
+      "required": [
+        "attributes",
+        "build",
+        "dropped_since_last",
+        "kind",
+        "monotonic_ms",
+        "occurred_at_ms",
+        "resource",
+        "schema_version",
+        "sequence",
+        "severity"
+      ],
+      "type": "object"
+    },
+    "HealthChangedEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "attributes": {
+          "additionalProperties": false,
+          "properties": {
+            "reason_code": {
+              "type": "string"
+            },
+            "state": {
+              "enum": [
+                "healthy",
+                "recovering",
+                "unavailable",
+                "unknown"
+              ],
+              "type": "string"
+            },
+            "subsystem": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "subsystem",
+            "state",
+            "reason_code"
+          ],
+          "type": "object"
+        },
+        "build": {
+          "$ref": "#/definitions/DiagnosticBuild"
+        },
+        "correlation": {
+          "$ref": "#/definitions/DiagnosticCorrelation"
+        },
+        "dropped_since_last": {
+          "type": "integer"
+        },
+        "kind": {
+          "const": "health.changed",
+          "type": "string"
+        },
+        "monotonic_ms": {
+          "type": "integer"
+        },
+        "occurred_at_ms": {
+          "type": "integer"
+        },
+        "resource": {
+          "$ref": "#/definitions/DiagnosticResource"
+        },
+        "schema_version": {
+          "const": 1,
+          "type": "integer"
+        },
+        "sequence": {
+          "type": "integer"
+        },
+        "severity": {
+          "$ref": "#/definitions/DiagnosticSeverity"
+        }
+      },
+      "required": [
+        "attributes",
+        "build",
+        "dropped_since_last",
+        "kind",
+        "monotonic_ms",
+        "occurred_at_ms",
+        "resource",
+        "schema_version",
+        "sequence",
+        "severity"
+      ],
+      "type": "object"
+    },
+    "PreviousRunUncleanEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "attributes": {
+          "additionalProperties": false,
+          "properties": {
+            "classification": {
+              "enum": [
+                "signal_terminated",
+                "panic_correlated",
+                "unknown_abrupt"
+              ],
+              "type": "string"
+            },
+            "signal": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "classification",
+            "signal"
+          ],
+          "type": "object"
+        },
+        "build": {
+          "$ref": "#/definitions/DiagnosticBuild"
+        },
+        "correlation": {
+          "$ref": "#/definitions/DiagnosticCorrelation"
+        },
+        "dropped_since_last": {
+          "type": "integer"
+        },
+        "kind": {
+          "const": "previous_run.unclean",
+          "type": "string"
+        },
+        "monotonic_ms": {
+          "type": "integer"
+        },
+        "occurred_at_ms": {
+          "type": "integer"
+        },
+        "resource": {
+          "$ref": "#/definitions/DiagnosticResource"
+        },
+        "schema_version": {
+          "const": 1,
+          "type": "integer"
+        },
+        "sequence": {
+          "type": "integer"
+        },
+        "severity": {
+          "$ref": "#/definitions/DiagnosticSeverity"
+        }
+      },
+      "required": [
+        "attributes",
+        "build",
+        "dropped_since_last",
+        "kind",
+        "monotonic_ms",
+        "occurred_at_ms",
+        "resource",
+        "schema_version",
+        "sequence",
+        "severity"
+      ],
+      "type": "object"
+    },
+    "RecorderLifecycleEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "attributes": {
+          "additionalProperties": false,
+          "properties": {
+            "reason_code": {
+              "type": "string"
+            },
+            "state": {
+              "enum": [
+                "started",
+                "rotated",
+                "shutdown",
+                "degraded"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "state",
+            "reason_code"
+          ],
+          "type": "object"
+        },
+        "build": {
+          "$ref": "#/definitions/DiagnosticBuild"
+        },
+        "correlation": {
+          "$ref": "#/definitions/DiagnosticCorrelation"
+        },
+        "dropped_since_last": {
+          "type": "integer"
+        },
+        "kind": {
+          "const": "recorder.lifecycle",
+          "type": "string"
+        },
+        "monotonic_ms": {
+          "type": "integer"
+        },
+        "occurred_at_ms": {
+          "type": "integer"
+        },
+        "resource": {
+          "$ref": "#/definitions/DiagnosticResource"
+        },
+        "schema_version": {
+          "const": 1,
+          "type": "integer"
+        },
+        "sequence": {
+          "type": "integer"
+        },
+        "severity": {
+          "$ref": "#/definitions/DiagnosticSeverity"
+        }
+      },
+      "required": [
+        "attributes",
+        "build",
+        "dropped_since_last",
+        "kind",
+        "monotonic_ms",
+        "occurred_at_ms",
+        "resource",
+        "schema_version",
+        "sequence",
+        "severity"
+      ],
+      "type": "object"
+    },
+    "RequestAdmittedEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "attributes": {
+          "additionalProperties": false,
+          "properties": {
+            "method": {
+              "type": "string"
+            },
+            "route": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "route",
+            "method"
+          ],
+          "type": "object"
+        },
+        "build": {
+          "$ref": "#/definitions/DiagnosticBuild"
+        },
+        "correlation": {
+          "$ref": "#/definitions/DiagnosticCorrelation"
+        },
+        "dropped_since_last": {
+          "type": "integer"
+        },
+        "kind": {
+          "const": "request.admitted",
+          "type": "string"
+        },
+        "monotonic_ms": {
+          "type": "integer"
+        },
+        "occurred_at_ms": {
+          "type": "integer"
+        },
+        "resource": {
+          "$ref": "#/definitions/DiagnosticResource"
+        },
+        "schema_version": {
+          "const": 1,
+          "type": "integer"
+        },
+        "sequence": {
+          "type": "integer"
+        },
+        "severity": {
+          "$ref": "#/definitions/DiagnosticSeverity"
+        }
+      },
+      "required": [
+        "attributes",
+        "build",
+        "dropped_since_last",
+        "kind",
+        "monotonic_ms",
+        "occurred_at_ms",
+        "resource",
+        "schema_version",
+        "sequence",
+        "severity"
+      ],
+      "type": "object"
+    },
+    "RequestCancelledEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "attributes": {
+          "additionalProperties": false,
+          "properties": {
+            "reason_code": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "reason_code"
+          ],
+          "type": "object"
+        },
+        "build": {
+          "$ref": "#/definitions/DiagnosticBuild"
+        },
+        "correlation": {
+          "$ref": "#/definitions/DiagnosticCorrelation"
+        },
+        "dropped_since_last": {
+          "type": "integer"
+        },
+        "kind": {
+          "const": "request.cancelled",
+          "type": "string"
+        },
+        "monotonic_ms": {
+          "type": "integer"
+        },
+        "occurred_at_ms": {
+          "type": "integer"
+        },
+        "resource": {
+          "$ref": "#/definitions/DiagnosticResource"
+        },
+        "schema_version": {
+          "const": 1,
+          "type": "integer"
+        },
+        "sequence": {
+          "type": "integer"
+        },
+        "severity": {
+          "$ref": "#/definitions/DiagnosticSeverity"
+        }
+      },
+      "required": [
+        "attributes",
+        "build",
+        "dropped_since_last",
+        "kind",
+        "monotonic_ms",
+        "occurred_at_ms",
+        "resource",
+        "schema_version",
+        "sequence",
+        "severity"
+      ],
+      "type": "object"
+    },
+    "RequestCompletedEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "attributes": {
+          "additionalProperties": false,
+          "properties": {
+            "duration_ms": {
+              "type": "integer"
+            },
+            "method": {
+              "type": "string"
+            },
+            "outcome": {
+              "enum": [
+                "ok",
+                "error"
+              ],
+              "type": "string"
+            },
+            "route": {
+              "type": "string"
+            },
+            "status_code": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "route",
+            "method",
+            "status_code",
+            "duration_ms",
+            "outcome"
+          ],
+          "type": "object"
+        },
+        "build": {
+          "$ref": "#/definitions/DiagnosticBuild"
+        },
+        "correlation": {
+          "$ref": "#/definitions/DiagnosticCorrelation"
+        },
+        "dropped_since_last": {
+          "type": "integer"
+        },
+        "kind": {
+          "const": "request.completed",
+          "type": "string"
+        },
+        "monotonic_ms": {
+          "type": "integer"
+        },
+        "occurred_at_ms": {
+          "type": "integer"
+        },
+        "resource": {
+          "$ref": "#/definitions/DiagnosticResource"
+        },
+        "schema_version": {
+          "const": 1,
+          "type": "integer"
+        },
+        "sequence": {
+          "type": "integer"
+        },
+        "severity": {
+          "$ref": "#/definitions/DiagnosticSeverity"
+        }
+      },
+      "required": [
+        "attributes",
+        "build",
+        "dropped_since_last",
+        "kind",
+        "monotonic_ms",
+        "occurred_at_ms",
+        "resource",
+        "schema_version",
+        "sequence",
+        "severity"
+      ],
+      "type": "object"
+    }
+  },
+  "x-protocol-hash": "37ffc01e34ca5dc46ee297e916f035c208139e8855787ae4ad642aeb61257bae",
+  "x-protocol-version": 939507742
+}

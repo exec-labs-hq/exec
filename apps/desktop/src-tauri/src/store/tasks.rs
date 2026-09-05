@@ -150,7 +150,7 @@ impl Store {
                   AND conversation.selected_model_id<>'' \
                   AND model_label.model_id=conversation.selected_model_id \
                  WHERE conversation.user_id=?1 AND conversation.thread_id=?2 \
-                   AND conversation.deleted_at IS NULL \
+                   AND conversation.deleted_at IS NULL AND conversation.archived_at IS NULL \
                    AND thread.user_id=?1 AND thread.kind='task' \
                    AND thread.state='active' AND thread.deleted_at IS NULL \
                    AND (?3 IS NULL OR conversation.updated_at < ?3 \
@@ -190,6 +190,34 @@ impl Store {
             tasks,
             next_cursor,
         })
+    }
+
+    /// Validate that the caller is about to archive a currently visible
+    /// standalone Task, before the runtime closes its coding session.
+    pub(crate) fn task_archive_candidate(
+        &self,
+        user_id: &str,
+        conversation_id: &str,
+    ) -> Result<String, String> {
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let thread_id: Option<String> = connection
+            .query_row(
+                "SELECT thread.id \
+                 FROM conversations AS conversation \
+                 JOIN threads AS thread ON thread.id = conversation.thread_id \
+                 WHERE conversation.id = ?1 AND conversation.user_id = ?2 \
+                   AND conversation.deleted_at IS NULL AND conversation.archived_at IS NULL \
+                   AND thread.user_id = ?2 AND thread.kind = 'task' \
+                   AND thread.state = 'active' AND thread.deleted_at IS NULL",
+                params![conversation_id, user_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(db_error)?;
+        thread_id.ok_or_else(|| "unknown active Task".to_string())
     }
 
     pub(crate) fn live_task_scope_paths(&self) -> Result<Vec<String>, String> {

@@ -504,6 +504,10 @@
           "description": "Whether a session survives a process restart and can be resumed.",
           "type": "boolean"
         },
+        "planEnforcement": {
+          "$ref": "#/definitions/PlanEnforcement",
+          "description": "Absent is deliberately equivalent to `none`."
+        },
         "pluginsOrExtensions": {
           "description": "Whether the harness exposes plugins, extensions, or MCP configuration.",
           "type": "boolean"
@@ -1575,6 +1579,9 @@
           "const": "models.list",
           "type": "string"
         },
+        "planPolicy": {
+          "$ref": "#/definitions/PlanToolPolicy"
+        },
         "threadId": {
           "type": "string"
         },
@@ -1630,6 +1637,45 @@
       "required": [
         "kind",
         "phase"
+      ],
+      "type": "object"
+    },
+    "PlanEnforcement": {
+      "description": "How a pack prevents a plan session from changing the repository it reads.",
+      "enum": [
+        "approval_gate",
+        "approval_gate_and_native",
+        "none"
+      ],
+      "type": "string"
+    },
+    "PlanToolPolicy": {
+      "additionalProperties": false,
+      "description": "Deny-by-default tool contract attached only to in-place plan sessions.",
+      "properties": {
+        "gitSubcommandAllowlist": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "shellAllowlist": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "writeTools": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "writeTools",
+        "shellAllowlist",
+        "gitSubcommandAllowlist"
       ],
       "type": "object"
     },
@@ -1693,6 +1739,9 @@
         "op": {
           "const": "session.create",
           "type": "string"
+        },
+        "planPolicy": {
+          "$ref": "#/definitions/PlanToolPolicy"
         },
         "sessionId": {
           "type": "string"
@@ -1830,10 +1879,15 @@
         "op": {
           "const": "session.ready",
           "type": "string"
+        },
+        "reused": {
+          "description": "True only when the current Host epoch already owned this attachment.",
+          "type": "boolean"
         }
       },
       "required": [
         "op",
+        "reused",
         "binding",
         "capabilities",
         "models",
@@ -1915,6 +1969,9 @@
         "op": {
           "const": "session.resume",
           "type": "string"
+        },
+        "planPolicy": {
+          "$ref": "#/definitions/PlanToolPolicy"
         },
         "sessionId": {
           "type": "string"
@@ -2046,6 +2103,6 @@
     "harnessHostToHost"
   ],
   "type": "object",
-  "x-protocol-hash": "650d1c73b7d3dd3a03c90ff2ff564e857d893e852402d6b16f23dbb671146701",
-  "x-protocol-version": 1695358067
+  "x-protocol-hash": "72f4004cf60251a5ea5a562d366a67201bf5b9ab3b7cb573ec27e17f186a1e2f",
+  "x-protocol-version": 1928593484
 }

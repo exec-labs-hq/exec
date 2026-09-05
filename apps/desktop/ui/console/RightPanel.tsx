@@ -3,28 +3,43 @@
  * Setup/Run/Terminal strip. Native data comes from scoped Rust filesystem and
  * Git commands; only the browser design harness uses fixtures.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Icon } from '@astryxdesign/core/Icon';
-import { ChevronDownGlyph, ChevronRightGlyph, ConversationsGlyph, EndGlyph, ExpandComposerGlyph, FileGlyph, FolderGlyph, NewGlyph, RefreshGlyph, RepoGlyph, SearchRowGlyph } from '../shared/icons.js';
-import { getGitStatus, readDirectory, type ConversationListItem } from '../shared/ipc.js';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useUser } from '@clerk/react';
+import { Button } from '@astryxdesign/core/Button';
+import { Icon, type IconType } from '@astryxdesign/core/Icon';
+import { Tooltip } from '@astryxdesign/core/Tooltip';
+import { AiReviewGlyph, ChevronDownGlyph, ChevronRightGlyph, ConversationsGlyph, CreatePullRequestGlyph, FileGlyph, FolderGlyph, RefreshGlyph, RepoGlyph, ReviewGlyph, WorkGlyph } from '../shared/icons.js';
+import { useCadence } from './cadence/CadenceProvider.js';
+import { PlanPanel } from './cadence/PlanPanel.js';
+import {
+  copyWorkspaceEntry,
+  createWorkspaceEntry,
+  getGitStatus,
+  readDirectory,
+  renameWorkspaceEntry,
+  revealWorkspaceEntry,
+  trashWorkspaceEntry,
+  type ConversationListItem,
+  type WorkspaceReviewComment,
+} from '../shared/ipc.js';
 import { ConversationsPane } from './ConversationsPane.js';
 import { errorMessage } from '../shared/operations.js';
 import { fileIconName, folderIconName, iconUrl, loadIconManifest, type IconManifest } from './material-icons.js';
+import type { PlanWorkContext } from '../shared/plan-types.js';
 import type { ChangeEntry, FileNode, Repository, Thread } from './workspace-model.js';
 import type { UnsavedWorkspaceChange } from './workspace-tabs.js';
-import { TerminalPane, closeTerminalSession, createTerminalSessionId } from './editor/TerminalPane.js';
+import { TerminalStrip } from './editor/TerminalStrip.js';
 import { createGitStatusRefreshController, type GitStatusRefreshController } from './git-status-refresh.js';
 import { visibleGitStatus } from './git-change-status.js';
-
-interface TerminalStripSession {
-  id: string;
-  title: number;
-}
-
-function worktreeName(path: string): string {
-  const normalized = path.replace(/\\/g, '/').replace(/\/+$/, '');
-  return (normalized.split('/').filter(Boolean).at(-1) ?? 'terminal').toLowerCase();
-}
+import { WorkspaceReviewPane } from './review/WorkspaceReviewPane.js';
+import { useWorkspaceReview, type WorkspaceReview } from './review/useWorkspaceReview.js';
+import { canStartReview, startWorkspaceReview } from './review/start-review.js';
+import { reviewFindingGroupContext, type ComposerContextItem } from './composer-context.js';
+import { LoadingIndicator } from '../shared/LoadingIndicator.js';
+import type { WorkspaceReviewFindingGroup } from './review/workspace-review-finding-groups.js';
+import { WorkspaceEntryNameDialog, type WorkspaceEntryNameMode } from './WorkspaceEntryNameDialog.js';
+import { WorkspaceEntryTrashDialog } from './WorkspaceEntryTrashDialog.js';
+import { WorkspaceFileContextMenu, type WorkspaceFileAction, type WorkspaceFileMenuTarget } from './WorkspaceFileContextMenu.js';
 
 function folderName(path: string | null, fallback: string): string {
   if (!path) return fallback;
@@ -34,6 +49,12 @@ function folderName(path: string | null, fallback: string): string {
 
 function nearestFolderName(path: string): string {
   return path.split('/').filter(Boolean).at(-1) ?? path;
+}
+
+function parentDirectory(path: string): string {
+  const normalized = path.replace(/\\/g, '/').replace(/\/+$/, '');
+  const divider = normalized.lastIndexOf('/');
+  return divider > 0 ? normalized.slice(0, divider) : normalized;
 }
 
 /** Toggle chip for the search bar (match case / whole word / regex). */
@@ -97,13 +118,97 @@ interface TreeNode extends FileNode {
   children?: TreeNode[];
 }
 
-type RightPanelTab = 'all' | 'search' | 'changes' | 'conversations';
+type RightPanelTab = 'all' | 'changes' | 'conversations' | 'plan';
+
+/**
+ * The two views inside Changes.
+ *
+ * Deliberately not part of `RightPanelTab`: adding a sixth top-level
+ * destination would split one workspace concept across the tab strip, and the
+ * strip is already dense. Reached through the Review action at the right of
+ * the destination row, which appears only while Changes is open.
+ */
+type ChangesView = 'files' | 'ai_review';
+
+/**
+ * The one action bar under both Changes views, in the order the work happens:
+ * ask for an AI review, then open a pull request.
+ *
+ * Review sits here rather than at the edge of the destination row because it
+ * is an action on the changes listed above it, not a sixth destination. There
+ * is still exactly one review control: this one.
+ *
+ * Create a PR is a visual placeholder for a workflow planned for a later
+ * release. It intentionally has no callback: that workflow starts only once it
+ * has its own approved implementation.
+ */
+function GitChangeActions({
+  reviewLabel,
+  reviewIcon,
+  reviewPressed,
+  reviewDisabled,
+  reviewBusy,
+  onReview,
+}: {
+  reviewLabel: string;
+  reviewIcon: IconType;
+  /** True while the review itself is the view on screen. */
+  reviewPressed: boolean;
+  reviewDisabled: boolean;
+  reviewBusy: boolean;
+  onReview: () => void;
+}): React.JSX.Element {
+  return (
+    <div className="flex shrink-0 flex-col gap-1.5 border-t border-border bg-sidebar px-3 py-2">
+      <Button
+        label={reviewLabel}
+        icon={<Icon icon={reviewIcon} size="xsm" color="inherit" />}
+        size="sm"
+        variant="secondary"
+        aria-pressed={reviewPressed}
+        isDisabled={reviewDisabled}
+        isLoading={reviewBusy}
+        onClick={onReview}
+        className="w-full rounded-compact-control"
+      />
+      <Button
+        label="Create a PR"
+        icon={<Icon icon={CreatePullRequestGlyph} size="xsm" color="inherit" />}
+        size="sm"
+        variant="primary"
+        className="w-full rounded-compact-control"
+      />
+    </div>
+  );
+}
+
+/**
+ * The review control's word, which is also what it will do when pressed.
+ *
+ * With the file list showing it only navigates. With the review already on
+ * screen it runs one, and it has to say so.
+ */
+function reviewActionLabel(review: WorkspaceReview, isAction: boolean): string {
+  if (!isAction) return 'Review';
+  if (review.isReviewing) return 'Reviewing\u2026';
+  if (review.isPreparing) return 'Preparing\u2026';
+  return review.latest ? 'Review again' : 'Run review';
+}
+
+function reviewCommentCountLabel(count: number): string {
+  return `${count} AI review comment${count === 1 ? '' : 's'}`;
+}
 
 interface FileSearchResult {
   path: string;
   name: string;
   relPath: string;
   file: FileNode;
+}
+
+interface TerminalOpenRequest {
+  id: number;
+  cwd: string;
 }
 
 const SEARCH_DEBOUNCE_MS = 160;
@@ -149,13 +254,35 @@ export interface RightPanelProps {
   repository: Repository | null;
   thread: Thread | null;
   changesVersion: number;
+  /** Bumped only when file names or membership change, never ordinary saves. */
+  filesVersion: number;
+  /** One-shot request from the completion card to reveal the Git Changes tab. */
+  gitChangesRequest?: number;
+  /** One-shot request from the completion card to open the AI review. */
+  reviewRequest?: number;
   unsavedChanges: UnsavedWorkspaceChange[];
   activeFilePath?: string;
-  /** Open one file in the center workspace; folders remain tree-only rows. */
-  onOpenFile: (file: FileNode) => void;
+  /**
+   * Open one file in the center workspace; folders remain tree-only rows.
+   *
+   * `split` asks for the file's tab to land in the split pane on that side,
+   * which is the same placement the tab strip's own split actions perform.
+   */
+  onOpenFile: (file: FileNode, options?: { split?: 'left' | 'right' }) => void;
+  /** Keep open editors aligned with a path changed by a Files action. */
+  onWorkspaceEntryRenamed?: (fromPath: string, entry: FileNode) => void;
+  /** Close mutable editors whose backing entry was moved to Trash. */
+  onWorkspaceEntryTrashed?: (path: string) => void;
+  /** Bump the worktree file and Git views after a completed filesystem change. */
+  onWorkspaceFilesChanged?: () => void;
+  /** Prevent an action from moving or deleting the document an agent is writing. */
+  getWorkspaceEntryStatus?: (path: string) => { dirtyCount: number; agentIsEditing: boolean };
   onOpenChange: (change: ChangeEntry) => void;
+  /** Open a finding against the immutable source tree its reviewer saw. */
+  onOpenReviewFinding: (request: ReviewFindingOpenRequest) => Promise<void>;
   onOpenUnsavedChange: (change: UnsavedWorkspaceChange) => void;
   /** Called with a new panel width (px) while the left-edge handle is dragged. */
+  width: number;
   onResizeWidth: (width: number) => void;
   /** The conversation shown in the center workspace, if any. */
   activeConversationId?: string | null;
@@ -168,7 +295,25 @@ export interface RightPanelProps {
   /** Terminal session ids currently docked in center workspace tabs. */
   expandedTerminalIds: ReadonlySet<string>;
   /** Open a terminal instance as an untitled center panel. */
-  onExpandTerminal: (terminalId: string, title: string, threadId: string, cwd: string) => void;
+  onExpandTerminal: (slotId: string, title: string, threadId: string, cwd: string) => void;
+  /** Open the full plan editor for a plan bound to the active worktree. */
+  onOpenPlan?: (planId: string) => void;
+  /** Resolved current plan work for the active worktree, when there is any. */
+  planWork?: PlanWorkContext | null;
+  /** Insert an unsent plain-text draft into the workspace composer. */
+  /** Attach review findings to the composer as removable context. */
+  onAttachReviewContext?: (items: readonly ComposerContextItem[]) => void;
+  /** Reveal where remembered review-provider approvals can be cleared. */
+  onOpenReviewSettings?: () => void;
+}
+
+export interface ReviewFindingOpenRequest {
+  threadId: string;
+  batchId: string;
+  reviewedTreeOid: string;
+  comment: WorkspaceReviewComment;
+  /** Every report rendered on the one consensus card. */
+  group: WorkspaceReviewFindingGroup;
 }
 
 export function RightPanel({
@@ -176,11 +321,20 @@ export function RightPanel({
   repository,
   thread,
   changesVersion,
+  filesVersion,
+  gitChangesRequest = 0,
+  reviewRequest = 0,
   unsavedChanges,
   activeFilePath,
   onOpenFile,
+  onWorkspaceEntryRenamed,
+  onWorkspaceEntryTrashed,
+  onWorkspaceFilesChanged,
+  getWorkspaceEntryStatus,
   onOpenChange,
+  onOpenReviewFinding,
   onOpenUnsavedChange,
+  width,
   onResizeWidth,
   activeConversationId,
   conversationsVersion,
@@ -188,10 +342,27 @@ export function RightPanel({
   onNewConversation,
   expandedTerminalIds,
   onExpandTerminal,
+  onOpenPlan,
+  planWork = null,
+  onAttachReviewContext,
+  onOpenReviewSettings,
 }: RightPanelProps): React.JSX.Element {
+  const { user } = useUser();
   const [tab, setTab] = useState<RightPanelTab>('all');
-  // File-search state is owned by the Search tab, not layered over Files.
+  // Remembered per worktree for this session: a person triaging review comments
+  // returns to Changes expecting the view they left.
+  const [changesView, setChangesView] = useState<ChangesView>('files');
+  const [reviewFilterPath, setReviewFilterPath] = useState<string | null>(null);
+  const handledGitChangesRequest = useRef(0);
+  const handledReviewRequest = useRef(0);
+  // The Plan tab is scoped to the repository, so it is present wherever a
+  // repository is. The worktree only decides which plan gets pinned on top.
+  const { getPlanByThread } = useCadence();
+  const planForThread = thread ? getPlanByThread(thread.id) : null;
+  // File search belongs to Files. Its query controls which mutually exclusive
+  // Files content view is rendered below the persistent header.
   const [query, setQuery] = useState('');
+  const [searchScopePath, setSearchScopePath] = useState<string | null>(null);
   const [matchCase, setMatchCase] = useState(false);
   const [wholeWord, setWholeWord] = useState(false);
   const [useRegex, setUseRegex] = useState(false);
@@ -202,9 +373,9 @@ export function RightPanel({
   const [excludeGlobs, setExcludeGlobs] = useState('');
   const [collapsedSections, setCollapsedSections] = useState<Record<RightPanelTab, boolean>>({
     all: false,
-    search: false,
     changes: false,
     conversations: false,
+    plan: false,
   });
   const [collapsedChangeFolders, setCollapsedChangeFolders] = useState<Record<string, boolean>>({});
   const [tree, setTree] = useState<TreeNode[]>([]);
@@ -215,32 +386,55 @@ export function RightPanel({
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [searchLimited, setSearchLimited] = useState(false);
+  const [fileMenuTarget, setFileMenuTarget] = useState<WorkspaceFileMenuTarget | null>(null);
+  const [nameDialog, setNameDialog] = useState<{
+    mode: WorkspaceEntryNameMode;
+    target: FileNode;
+    parentPath: string;
+  } | null>(null);
+  const [trashTarget, setTrashTarget] = useState<FileNode | null>(null);
+  const [fileActionBusy, setFileActionBusy] = useState(false);
+  const [fileActionError, setFileActionError] = useState<string | null>(null);
+  const [terminalOpenRequest, setTerminalOpenRequest] = useState<TerminalOpenRequest | null>(null);
   const [changes, setChanges] = useState<ChangeEntry[]>([]);
   const [changesLoading, setChangesLoading] = useState(false);
   const [changesError, setChangesError] = useState<string | null>(null);
-  /** Terminal instances, the active one, and whether the strip is open. */
-  const [terminals, setTerminals] = useState<TerminalStripSession[]>(() => [
-    { id: createTerminalSessionId(), title: 1 },
-  ]);
-  const [activeTerminal, setActiveTerminal] = useState<string>(() => terminals[0]?.id ?? '');
-  const [terminalCollapsed, setTerminalCollapsed] = useState(true);
-  /** Terminal content height in px, drag-resizable while expanded. */
-  const [bottomH, setBottomH] = useState(280);
+  const [openingReviewCommentId, setOpeningReviewCommentId] = useState<string | null>(null);
+  const [reviewFindingOpenError, setReviewFindingOpenError] = useState<string | null>(null);
+  const reviewFindingOpenGeneration = useRef(0);
   const asideRef = useRef<HTMLElement>(null);
+  const fileMenuTriggerRef = useRef<HTMLElement | null>(null);
+  const terminalOpenRequestId = useRef(0);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const gitRefreshRef = useRef<GitStatusRefreshController | null>(null);
-  const terminalThreadIdRef = useRef(thread?.id ?? null);
 
-  // A terminal is owned by one thread worktree.
-  // A thread switch must not retain a shell, scrollback, or cwd from another thread.
   useEffect(() => {
-    const nextThreadId = thread?.id ?? null;
-    if (terminalThreadIdRef.current === nextThreadId) return;
-    terminals.forEach((terminal) => closeTerminalSession(terminal.id));
-    const replacement = { id: createTerminalSessionId(), title: 1 };
-    setTerminals([replacement]);
-    setActiveTerminal(replacement.id);
-    setTerminalCollapsed(true);
-    terminalThreadIdRef.current = nextThreadId;
+    if (gitChangesRequest === 0 || gitChangesRequest === handledGitChangesRequest.current) return;
+    handledGitChangesRequest.current = gitChangesRequest;
+    setTab('changes');
+    // A completion card is asking for the file list. Landing on review comments
+    // for an earlier version of the work would answer a different question.
+    setChangesView('files');
+  }, [gitChangesRequest]);
+
+  // Review from the completion card lands on the review itself, not on the
+  // file list with a second click still to make.
+  useEffect(() => {
+    if (reviewRequest === 0 || reviewRequest === handledReviewRequest.current) return;
+    handledReviewRequest.current = reviewRequest;
+    setTab('changes');
+    setReviewFilterPath(null);
+    setChangesView('ai_review');
+  }, [reviewRequest]);
+
+  // The submode is per worktree. Carrying one worktree's choice into another is
+  // how a person ends up reading one task's review beside another task's files.
+  useEffect(() => {
+    setChangesView('files');
+    setReviewFilterPath(null);
+    reviewFindingOpenGeneration.current += 1;
+    setOpeningReviewCommentId(null);
+    setReviewFindingOpenError(null);
   }, [thread?.id]);
 
   // Material Icon Theme manifest — lazy-loaded once; rows fall back to the
@@ -251,73 +445,16 @@ export function RightPanel({
     return () => { active = false; };
   }, []);
 
-  const addTerminal = (): void => {
-    setTerminals((items) => {
-      const title = (items.at(-1)?.title ?? 0) + 1;
-      const next = { id: createTerminalSessionId(), title };
-      setActiveTerminal(next.id);
-      return [...items, next];
-    });
-    setTerminalCollapsed(false);
-  };
-
-  const killTerminal = (id: string): void => {
-    setTerminals((items) => {
-      // Always keep at least one terminal open.
-      if (items.length <= 1) return items;
-      closeTerminalSession(id);
-      const remaining = items.filter((value) => value.id !== id);
-      setActiveTerminal((current) => (current === id ? remaining.at(-1)?.id ?? current : current));
-      return remaining;
-    });
-  };
-
-  // Drag the LEFT edge to resize the whole panel: width grows as the pointer
-  // moves left (panel is anchored to the window's right edge). Listeners live
-  // on window so the drag survives the pointer leaving the 6px handle.
-  const startWidthDrag = useCallback(
-    (e: React.PointerEvent) => {
-      e.preventDefault();
-      const root = document.getElementById('root');
-      if (root) root.dataset.resizing = 'true';
-      const onMove = (ev: PointerEvent) => {
-        onResizeWidth(Math.min(640, Math.max(260, window.innerWidth - ev.clientX)));
-      };
-      const stop = () => {
-        window.removeEventListener('pointermove', onMove);
-        window.removeEventListener('pointerup', stop);
-        document.body.style.cursor = '';
-        if (root) delete root.dataset.resizing;
-      };
-      window.addEventListener('pointermove', onMove);
-      window.addEventListener('pointerup', stop);
-      document.body.style.cursor = 'col-resize';
-    },
-    [onResizeWidth],
-  );
-
-  // Drag the divider above the terminal to resize the bottom panel height.
-  const startBottomDrag = useCallback((e: React.PointerEvent) => {
-    e.preventDefault();
-    const onMove = (ev: PointerEvent) => {
-      const rect = asideRef.current?.getBoundingClientRect();
-      if (!rect) return;
-      // Subtract the ~41px tab strip so bottomH tracks the content area only.
-      setBottomH(Math.min(rect.height - 180, Math.max(96, rect.bottom - ev.clientY - 41)));
-    };
-    const stop = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', stop);
-      document.body.style.cursor = '';
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', stop);
-    document.body.style.cursor = 'row-resize';
-  }, []);
   useEffect(() => {
     let active = true;
     setTree([]);
     setTreeError(null);
+    setSearchScopePath(null);
+    setFileMenuTarget(null);
+    setNameDialog(null);
+    setTrashTarget(null);
+    setFileActionError(null);
+    setTerminalOpenRequest(null);
     if (!rootPath) return () => { active = false; };
     setTreeLoading(true);
     void readDirectory(rootPath)
@@ -331,7 +468,7 @@ export function RightPanel({
         if (active) setTreeLoading(false);
       });
     return () => { active = false; };
-  }, [rootPath]);
+  }, [filesVersion, rootPath]);
 
   useEffect(() => {
     setChanges([]);
@@ -390,7 +527,7 @@ export function RightPanel({
     setSearchError(null);
     setSearchLimited(false);
 
-    if (tab !== 'search' || !rootPath || !trimmedQuery) {
+    if (tab !== 'all' || !rootPath || !trimmedQuery) {
       setSearchResults([]);
       setSearchLoading(false);
       return () => { active = false; };
@@ -406,7 +543,7 @@ export function RightPanel({
       }
 
       void (async () => {
-        const folders = [rootPath];
+        const folders = [searchScopePath ?? rootPath];
         const visitedFolders = new Set<string>();
         const results: FileSearchResult[] = [];
         let inspectedEntries = 0;
@@ -459,7 +596,7 @@ export function RightPanel({
       active = false;
       window.clearTimeout(timer);
     };
-  }, [excludeGlobs, includeGlobs, matchCase, query, rootPath, tab, useRegex, wholeWord]);
+  }, [excludeGlobs, includeGlobs, matchCase, query, rootPath, searchScopePath, tab, useRegex, wholeWord]);
 
   useEffect(() => {
     setCollapsedChangeFolders({});
@@ -486,8 +623,136 @@ export function RightPanel({
     }
   };
 
+  const showFileActionError = (error: unknown): void => {
+    setFileActionError(errorMessage(error));
+  };
+
+  const copyText = (value: string): void => {
+    if (!navigator.clipboard?.writeText) {
+      setFileActionError('Copying is unavailable in this window.');
+      return;
+    }
+    void navigator.clipboard.writeText(value).catch(showFileActionError);
+  };
+
+  const entryStatus = (path: string): { dirtyCount: number; agentIsEditing: boolean } =>
+    getWorkspaceEntryStatus?.(path) ?? { dirtyCount: 0, agentIsEditing: false };
+
+  const openFileMenu = (event: React.MouseEvent<HTMLButtonElement>, target: FileNode): void => {
+    event.preventDefault();
+    event.currentTarget.focus();
+    fileMenuTriggerRef.current = event.currentTarget;
+    setFileActionError(null);
+    setFileMenuTarget({ ...target, x: event.clientX, y: event.clientY });
+  };
+
+  const openFileMenuFromKeyboard = (event: React.KeyboardEvent<HTMLButtonElement>, target: FileNode): void => {
+    if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+    event.preventDefault();
+    const bounds = event.currentTarget.getBoundingClientRect();
+    fileMenuTriggerRef.current = event.currentTarget;
+    setFileActionError(null);
+    setFileMenuTarget({ ...target, x: bounds.left, y: bounds.bottom });
+  };
+
+  const selectFileAction = (action: WorkspaceFileAction, target: WorkspaceFileMenuTarget): void => {
+    const parentPath = target.kind === 'folder' ? target.path : parentDirectory(target.path);
+    const protectAgentDocument = (): boolean => {
+      if (!entryStatus(target.path).agentIsEditing) return true;
+      setFileActionError('Finish the current document task before changing this item.');
+      return false;
+    };
+    switch (action) {
+      case 'open-split-right':
+        onOpenFile(target, { split: 'right' });
+        return;
+      case 'open-split-left':
+        onOpenFile(target, { split: 'left' });
+        return;
+      case 'new-file':
+        setNameDialog({ mode: 'file', target, parentPath });
+        return;
+      case 'new-folder':
+        setNameDialog({ mode: 'folder', target, parentPath });
+        return;
+      case 'copy':
+        if (thread) void copyWorkspaceEntry(thread.id, target.path).catch(showFileActionError);
+        return;
+      case 'copy-path':
+        copyText(target.path);
+        return;
+      case 'copy-relative-path':
+        if (rootPath) copyText(relativePath(rootPath, target.path));
+        return;
+      case 'open-terminal':
+        setTerminalOpenRequest({ id: ++terminalOpenRequestId.current, cwd: parentPath });
+        return;
+      case 'reveal':
+        if (thread) void revealWorkspaceEntry(thread.id, target.path).catch(showFileActionError);
+        return;
+      case 'rename':
+        if (protectAgentDocument()) setNameDialog({ mode: 'rename', target, parentPath });
+        return;
+      case 'delete':
+        if (protectAgentDocument()) setTrashTarget(target);
+        return;
+    }
+  };
+
+  const submitEntryName = async (name: string): Promise<void> => {
+    if (!nameDialog || !thread || fileActionBusy) return;
+    setFileActionBusy(true);
+    setFileActionError(null);
+    try {
+      if (nameDialog.mode === 'rename') {
+        if (entryStatus(nameDialog.target.path).agentIsEditing) {
+          throw new Error('Finish the current document task before changing this item.');
+        }
+        const entry = await renameWorkspaceEntry(thread.id, nameDialog.target.path, name);
+        onWorkspaceEntryRenamed?.(nameDialog.target.path, entry);
+      } else {
+        const entry = await createWorkspaceEntry(
+          thread.id,
+          nameDialog.parentPath,
+          name,
+          nameDialog.mode === 'file' ? 'file' : 'folder',
+        );
+        if (entry.kind === 'file') onOpenFile(entry);
+      }
+      setNameDialog(null);
+      onWorkspaceFilesChanged?.();
+    } catch (error) {
+      showFileActionError(error);
+    } finally {
+      setFileActionBusy(false);
+    }
+  };
+
+  const confirmMoveToTrash = async (): Promise<void> => {
+    if (!trashTarget || !thread || fileActionBusy) return;
+    if (entryStatus(trashTarget.path).agentIsEditing) {
+      setFileActionError('Finish the current document task before changing this item.');
+      return;
+    }
+    setFileActionBusy(true);
+    setFileActionError(null);
+    try {
+      await trashWorkspaceEntry(thread.id, trashTarget.path);
+      onWorkspaceEntryTrashed?.(trashTarget.path);
+      setTrashTarget(null);
+      onWorkspaceFilesChanged?.();
+    } catch (error) {
+      showFileActionError(error);
+    } finally {
+      setFileActionBusy(false);
+    }
+  };
+
   const branch = thread?.branch ?? repository?.baseBranch ?? 'main';
   const rootLabel = repository?.name ?? folderName(rootPath, 'Repository');
+  const rootMenuTarget: WorkspaceFileMenuTarget | null = rootPath
+    ? { name: rootLabel, path: rootPath, kind: 'folder', isRoot: true, x: 0, y: 0 }
+    : null;
   const sectionCollapsed = collapsedSections[tab];
   const toggleSection = (): void => {
     setCollapsedSections((current) => ({ ...current, [tab]: !current[tab] }));
@@ -515,12 +780,16 @@ export function RightPanel({
           type="button"
           key={node.path}
           onClick={() => void toggleFolder(node)}
+          onContextMenu={(event) => openFileMenu(event, node)}
+          onKeyDown={(event) => openFileMenuFromKeyboard(event, node)}
           className="flex w-full items-center gap-2 rounded-sm py-[5px] pr-2 text-left text-[13px] text-foreground hover:bg-muted"
           style={{ paddingLeft: 8 + depth * 14 }}
           aria-expanded={node.expanded}
         >
           <span className="flex w-3 shrink-0 justify-center text-muted-foreground">
-            {node.loading ? '…' : <Icon icon={node.expanded ? ChevronDownGlyph : ChevronRightGlyph} size="xsm" color="inherit" />}
+            {node.loading
+              ? <LoadingIndicator size="sm" label={`Loading ${node.name}`} visuallyHidden />
+              : <Icon icon={node.expanded ? ChevronDownGlyph : ChevronRightGlyph} size="xsm" color="inherit" />}
           </span>
           {icons ? (
             <img src={iconUrl(folderIconName(icons, node.name, !!node.expanded))} alt="" className="h-4 w-4 shrink-0" loading="lazy" decoding="async" />
@@ -534,6 +803,8 @@ export function RightPanel({
           type="button"
           key={node.path}
           onClick={() => onOpenFile(node)}
+          onContextMenu={(event) => openFileMenu(event, node)}
+          onKeyDown={(event) => openFileMenuFromKeyboard(event, node)}
           className={'flex w-full items-center gap-2.5 rounded-sm py-[5px] pr-2 text-left text-[13px] text-foreground ' +
             (activeFilePath === node.path ? 'bg-accent' : 'hover:bg-muted')}
           style={{ paddingLeft: 23 + depth * 14 }}
@@ -580,6 +851,60 @@ export function RightPanel({
     ];
   })();
 
+  // Saved Git paths only. A review describes committed and saved content, so
+  // an unsaved editor buffer is not part of what a reviewer was given.
+  const savedChangedPaths = useMemo(() => changes.map((change) => change.path), [changes]);
+  // Not gated on the Changes destination being open. The tab strip carries this
+  // worktree's current review count, and a badge that only appears once you
+  // have already looked is a badge that tells you nothing.
+  const workspaceReview = useWorkspaceReview({
+    threadId: thread?.id ?? null,
+    userId: user?.id,
+    enabled: !!thread?.worktreePath,
+  });
+
+  const openReviewFinding = useCallback(async (group: WorkspaceReviewFindingGroup): Promise<void> => {
+    const displayed = workspaceReview.displayed;
+    if (!thread || !displayed || openingReviewCommentId) return;
+    const comment = group.representative;
+    const generation = reviewFindingOpenGeneration.current + 1;
+    reviewFindingOpenGeneration.current = generation;
+    setOpeningReviewCommentId(comment.id);
+    setReviewFindingOpenError(null);
+    try {
+      await onOpenReviewFinding({
+        threadId: thread.id,
+        batchId: displayed.id,
+        reviewedTreeOid: displayed.treeOid,
+        comment,
+        group,
+      });
+    } catch {
+      if (generation === reviewFindingOpenGeneration.current) {
+        setReviewFindingOpenError("Couldn't open this finding. Try again.");
+      }
+    } finally {
+      if (generation === reviewFindingOpenGeneration.current) {
+        setOpeningReviewCommentId(null);
+      }
+    }
+  }, [onOpenReviewFinding, openingReviewCommentId, thread, workspaceReview.displayed]);
+
+  // With the review already on screen the Review control stops being
+  // navigation and becomes the action, which is also what decides its word,
+  // its glyph, and whether it can be pressed at all. It lives in the action bar
+  // below the changes it acts on.
+  const reviewIsAction = changesView === 'ai_review' && !!thread?.worktreePath;
+  const reviewRunnable = canStartReview(workspaceReview, savedChangedPaths.length)
+    && !workspaceReview.isReviewing;
+  const openOrRunReview = (): void => {
+    if (!reviewIsAction) {
+      setChangesView('ai_review');
+      return;
+    }
+    startWorkspaceReview(workspaceReview);
+  };
+
   const changeGroups = visibleChanges.reduce<Record<string, VisibleChange[]>>((groups, change) => {
     const slash = change.path.lastIndexOf('/');
     const folder = slash < 0 ? '.' : change.path.slice(0, slash);
@@ -597,29 +922,53 @@ export function RightPanel({
 
   const tabIcon = (id: RightPanelTab) => {
     if (id === 'all') return FolderGlyph;
-    if (id === 'search') return SearchRowGlyph;
     if (id === 'changes') return RepoGlyph;
+    if (id === 'plan') return WorkGlyph;
     return ConversationsGlyph;
   };
 
-  const TabBtn = ({ id, label }: { id: RightPanelTab; label: string }): React.JSX.Element => (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      onClick={() => setTab(id)}
-      className={
-        'relative flex h-7 w-7 items-center justify-center rounded-sm transition-colors duration-(--duration-fast) ' +
-        (tab === id ? 'bg-accent text-foreground' : 'text-muted-foreground hover:text-foreground')
-      }
-    >
-      <Icon icon={tabIcon(id)} size="xsm" color="inherit" />
-    </button>
-  );
+  const TabBtn = ({ id, label, badge = 0 }: {
+    id: RightPanelTab;
+    label: string;
+    /** Present only for the latest completed review of the current saved tree. */
+    badge?: number;
+  }): React.JSX.Element => {
+    const button = (
+      <button
+        type="button"
+        aria-label={badge > 0 ? `${label}, ${reviewCommentCountLabel(badge)}` : label}
+        title={badge > 0 ? undefined : label}
+        onClick={() => {
+          // Pressing the destination you are already in is how you get back to
+          // its default view, so Changes always has a way home from the review.
+          if (id === 'changes' && tab === 'changes') setChangesView('files');
+          setTab(id);
+        }}
+        className={
+          'relative flex h-7 w-7 items-center justify-center rounded-sm transition-colors duration-(--duration-fast) ' +
+          (tab === id ? 'bg-accent text-foreground' : 'text-muted-foreground hover:text-foreground')
+        }
+      >
+        <Icon icon={tabIcon(id)} size="xsm" color="inherit" />
+        {badge > 0 && (
+          /* A dot, not a number. At 28px a count is unreadable, and the exact
+             figure is one click away inside the destination it belongs to. */
+          <span
+            aria-hidden="true"
+            className="absolute right-1 top-1 h-1.5 w-1.5 rounded-pill bg-primary"
+          />
+        )}
+      </button>
+    );
+    return badge > 0 ? (
+      <Tooltip content={reviewCommentCountLabel(badge)} hasHoverIndication={false}>
+        {button}
+      </Tooltip>
+    ) : button;
+  };
 
-  const renderSearchPane = (): React.JSX.Element => (
-    <div className="flex min-h-full flex-col gap-1.5 pt-1">
-      <div className="grid grid-cols-[12px_minmax(0,1fr)] gap-x-0.5 gap-y-0.5 px-2 pb-2">
+  const renderFileSearchControls = (): React.JSX.Element => (
+    <div className="grid shrink-0 grid-cols-[12px_minmax(0,1fr)] gap-x-0.5 gap-y-0.5 px-2 pb-1 pt-1">
         <button
           type="button"
           aria-label={replaceOpen ? 'Collapse replace' : 'Expand replace'}
@@ -631,17 +980,38 @@ export function RightPanel({
         </button>
         <div className="flex h-8 min-w-0 items-center gap-1 rounded-sm border border-border bg-background px-2 focus-within:border-border-strong">
           <input
-            autoFocus={tab === 'search'}
+            ref={searchInputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search"
+            placeholder={searchScopePath && rootPath ? `Search in ${relativePath(rootPath, searchScopePath)}` : 'Search'}
             aria-label="Search files"
             className="min-w-0 flex-1 bg-transparent text-[12.5px] text-foreground outline-none placeholder:text-muted-foreground"
           />
           <SearchToggle label="Aa" title="Match case" active={matchCase} onClick={() => setMatchCase((v) => !v)} />
           <SearchToggle label="ab" title="Match whole word" active={wholeWord} onClick={() => setWholeWord((v) => !v)} underline />
           <SearchToggle label=".*" title="Use regular expression" active={useRegex} onClick={() => setUseRegex((v) => !v)} />
+          <button
+            type="button"
+            aria-label="Toggle search details"
+            aria-expanded={showFilters}
+            onClick={() => setShowFilters((v) => !v)}
+            className="flex h-4 min-w-[18px] items-center justify-center px-0.5 text-[12px] leading-none text-muted-foreground transition-colors duration-(--duration-fast) hover:text-foreground"
+          >
+            <span className="-translate-y-[3px] leading-none">...</span>
+          </button>
         </div>
+        {searchScopePath && rootPath && (
+          <div className="col-start-2 flex items-center gap-2 px-1 pb-0.5 text-[11px] text-muted-foreground">
+            <span className="min-w-0 flex-1 truncate">In {relativePath(rootPath, searchScopePath)}</span>
+            <button
+              type="button"
+              onClick={() => setSearchScopePath(null)}
+              className="shrink-0 rounded-sm px-1 text-foreground transition-colors duration-(--duration-fast) hover:bg-muted"
+            >
+              Clear
+            </button>
+          </div>
+        )}
         {replaceOpen && (
           <>
             <span aria-hidden="true" />
@@ -657,18 +1027,6 @@ export function RightPanel({
             </div>
           </>
         )}
-        <span aria-hidden="true" />
-        <div className="flex justify-end">
-          <button
-            type="button"
-            aria-label="Toggle search details"
-            aria-expanded={showFilters}
-            onClick={() => setShowFilters((v) => !v)}
-            className="flex h-4 min-w-[18px] items-center justify-center px-0.5 text-[12px] leading-none text-muted-foreground transition-colors duration-(--duration-fast) hover:text-foreground"
-          >
-            <span className="-translate-y-[3px] leading-none">...</span>
-          </button>
-        </div>
         {showFilters && (
           <div className="col-start-2 flex flex-col gap-1.5 pt-0.5">
             <label className="flex flex-col gap-1">
@@ -691,45 +1049,72 @@ export function RightPanel({
             </label>
           </div>
         )}
-      </div>
-      <div className="flex flex-col">
-        {!query.trim() ? null : searchLoading && searchResults.length === 0 ? (
-          <p className="px-2 py-2 text-[13px] text-muted-foreground" role="status">Searching files…</p>
-        ) : searchError ? (
-          <p className="px-2 py-2 text-[13px] text-danger" role="alert">{searchError}</p>
-        ) : searchResults.length === 0 ? (
-          <p className="px-2 py-2 text-[13px] text-muted-foreground">No files match your search.</p>
-        ) : (
-          <>
-            {searchLimited && (
-              <p className="px-2 py-1.5 text-[12px] text-muted-foreground">Showing first {SEARCH_RESULT_LIMIT} matching files.</p>
-            )}
-            {searchResults.map((result) => (
-              <button
-                type="button"
-                key={result.path}
-                title={result.relPath}
-                onClick={() => onOpenFile(result.file)}
-                className={'flex w-full items-center gap-2.5 rounded-sm px-2 py-1.5 text-left text-[13px] text-foreground ' +
-                  (activeFilePath === result.path ? 'bg-accent' : 'hover:bg-muted')}
-              >
-                <span className="flex w-4 shrink-0 justify-center">
-                  {icons ? (
-                    <img src={iconUrl(fileIconName(icons, result.name))} alt="" className="h-4 w-4" loading="lazy" decoding="async" />
-                  ) : (
-                    <FileBadge badge={result.file.badge} />
-                  )}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate">{result.name}</span>
-                  <span className="block truncate text-[11px] text-muted-foreground">{result.relPath}</span>
-                </span>
-              </button>
-            ))}
-          </>
-        )}
-      </div>
     </div>
+  );
+
+  const renderSearchResults = (): React.JSX.Element => (
+    <div className="flex flex-col">
+      {searchLoading && searchResults.length === 0 ? (
+        <LoadingIndicator label="Searching files" className="px-2 py-2 text-[13px] text-muted-foreground" />
+      ) : searchError ? (
+        <p className="px-2 py-2 text-[13px] text-danger" role="alert">{searchError}</p>
+      ) : searchResults.length === 0 ? (
+        <p className="px-2 py-2 text-[13px] text-muted-foreground">No files match your search.</p>
+      ) : (
+        <>
+          {searchLimited && (
+            <p className="px-2 py-1.5 text-[12px] text-muted-foreground">Showing first {SEARCH_RESULT_LIMIT} matching files.</p>
+          )}
+          {searchResults.map((result) => (
+            <button
+              type="button"
+              key={result.path}
+              title={result.relPath}
+              onClick={() => onOpenFile(result.file)}
+              onContextMenu={(event) => openFileMenu(event, result.file)}
+              onKeyDown={(event) => openFileMenuFromKeyboard(event, result.file)}
+              className={'flex w-full items-center gap-2.5 rounded-sm px-2 py-1.5 text-left text-[13px] text-foreground ' +
+                (activeFilePath === result.path ? 'bg-accent' : 'hover:bg-muted')}
+            >
+              <span className="flex w-4 shrink-0 justify-center">
+                {icons ? (
+                  <img src={iconUrl(fileIconName(icons, result.name))} alt="" className="h-4 w-4" loading="lazy" decoding="async" />
+                ) : (
+                  <FileBadge badge={result.file.badge} />
+                )}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate">{result.name}</span>
+                <span className="block truncate text-[11px] text-muted-foreground">{result.relPath}</span>
+              </span>
+            </button>
+          ))}
+        </>
+      )}
+    </div>
+  );
+
+  // Drag the left edge to resize the existing files rail.
+  // This rail behavior predates the center-split feature and remains separate.
+  const startWidthDrag = useCallback(
+    (event: React.PointerEvent) => {
+      event.preventDefault();
+      const root = document.getElementById('root');
+      if (root) root.dataset.resizing = 'true';
+      const onMove = (moveEvent: PointerEvent): void => {
+        onResizeWidth(Math.min(640, Math.max(260, window.innerWidth - moveEvent.clientX)));
+      };
+      const stop = (): void => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', stop);
+        document.body.style.cursor = '';
+        if (root) delete root.dataset.resizing;
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', stop);
+      document.body.style.cursor = 'col-resize';
+    },
+    [onResizeWidth],
   );
 
   return (
@@ -737,7 +1122,7 @@ export function RightPanel({
       ref={asideRef}
       className="relative flex min-h-0 flex-col border-l border-border bg-sidebar"
     >
-      {/* Left-edge resize handle (drag to widen/narrow the whole panel). */}
+      {/* Existing left-edge files-rail handle. */}
       <div
         role="separator"
         aria-orientation="vertical"
@@ -748,14 +1133,27 @@ export function RightPanel({
       {/* Panel destinations */}
       <header className="flex items-center gap-1.5 px-3 py-2">
         <TabBtn id="all" label="All files" />
-        <TabBtn id="search" label="Search files" />
-        <TabBtn id="changes" label="Changes" />
+        <TabBtn id="changes" label="Changes" badge={workspaceReview.currentCommentCount} />
         <TabBtn id="conversations" label="Conversations" />
+        {repository && <TabBtn id="plan" label="Plan" />}
       </header>
 
       {/* Saved conversations own their own scroller so a long history can be
           windowed without measuring a shared container. */}
-      {tab === 'conversations' ? (
+      {tab === 'plan' ? (
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <PlanPanel
+            repository={repository}
+            activePlan={planForThread ? {
+              planId: planForThread.planId,
+              slug: planForThread.binding.slug,
+              worktreePath: planForThread.binding.worktreePath,
+            } : null}
+            work={planWork?.planId === planForThread?.planId ? planWork : null}
+            onOpenPlan={(planId) => onOpenPlan?.(planId)}
+          />
+        </div>
+      ) : tab === 'conversations' ? (
         <ConversationsPane
           threadId={thread?.id ?? null}
           activeConversationId={activeConversationId ?? null}
@@ -763,95 +1161,171 @@ export function RightPanel({
           onOpenConversation={onOpenConversation}
           onNewConversation={onNewConversation}
         />
-      ) : (
-        /* Lazy file tree: only the root is fetched on thread selection; each
-           folder reads one additional level when expanded. */
-        <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-        {tab === 'search' ? (
-          renderSearchPane()
-        ) : tab === 'changes' ? (
-          changesLoading && visibleChanges.length === 0 ? (
-            <p className="px-2 py-2 text-[13px] text-muted-foreground" role="status">Loading changes…</p>
-          ) : changesError && visibleChanges.length === 0 ? (
-            <p className="px-2 py-2 text-[13px] text-danger" role="alert">{changesError}</p>
-          ) : visibleChanges.length === 0 ? (
-            <div className="grid min-h-40 place-items-center text-center text-[13px] text-muted-foreground">
-              <span>No changes in this worktree.</span>
+      ) : tab === 'changes' ? (
+        <div className="flex min-h-0 flex-1 flex-col">
+          {changesView === 'ai_review' ? (
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <WorkspaceReviewPane
+                review={workspaceReview}
+                hasWorktree={!!thread?.worktreePath}
+                changedPaths={savedChangedPaths}
+                hasUnsavedBuffers={unsavedChanges.length > 0}
+                filterPath={reviewFilterPath}
+                onClearFilter={() => setReviewFilterPath(null)}
+                onOpenFinding={openReviewFinding}
+                openingCommentId={openingReviewCommentId}
+                findingOpenError={reviewFindingOpenError}
+                onSendToComposer={(findings) =>
+                  onAttachReviewContext?.(findings.map(reviewFindingGroupContext))}
+                onOpenSettings={() => onOpenReviewSettings?.()}
+                onExitReview={() => setChangesView('files')}
+              />
             </div>
           ) : (
-            <div className="flex flex-col">
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  title={rootPath ?? rootLabel}
-                  onClick={toggleSection}
-                  className="flex min-w-0 flex-1 items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[13px] font-medium text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
-                  aria-expanded={!sectionCollapsed}
-                >
-                  <span className="flex w-3 shrink-0 justify-center">
-                    <Icon icon={sectionCollapsed ? ChevronRightGlyph : ChevronDownGlyph} size="xsm" color="inherit" />
-                  </span>
-                  <Icon icon={FolderGlyph} size="xsm" color="inherit" />
-                  <span className="truncate">{rootLabel}</span>
-                </button>
-                <button
-                  type="button"
-                  aria-label="Refresh working tree"
-                  title="Refresh working tree"
-                  onClick={() => gitRefreshRef.current?.refresh()}
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground"
-                >
-                  <span className={changesLoading ? 'animate-spin' : undefined}>
-                    <Icon icon={RefreshGlyph} size="xsm" color="inherit" />
-                  </span>
-                </button>
+          <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+            {changesLoading && visibleChanges.length === 0 ? (
+              <LoadingIndicator label="Loading changes" className="px-2 py-2 text-[13px] text-muted-foreground" />
+            ) : changesError && visibleChanges.length === 0 ? (
+              <p className="px-2 py-2 text-[13px] text-danger" role="alert">{changesError}</p>
+            ) : visibleChanges.length === 0 ? (
+              <div className="grid min-h-40 place-items-center text-center text-[13px] text-muted-foreground">
+                <span>No changes in this worktree.</span>
               </div>
-              {!sectionCollapsed && Object.entries(changeGroups).map(([folder, entries]) => {
-                const folderCollapsed = collapsedChangeFolders[folder] ?? false;
-                return (
-                  <section key={folder}>
-                    {folder !== '.' && (
-                      <button
-                        type="button"
-                        title={folder}
-                        onClick={() => toggleChangeFolder(folder)}
-                        className="flex w-full items-center gap-2 rounded-sm py-1.5 pr-2 text-left text-[13px] font-medium text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
-                        style={{ paddingLeft: 24 }}
-                        aria-expanded={!folderCollapsed}
-                      >
-                        <span className="flex w-3 shrink-0 justify-center">
-                          <Icon icon={folderCollapsed ? ChevronRightGlyph : ChevronDownGlyph} size="xsm" color="inherit" />
-                        </span>
-                        <Icon icon={FolderGlyph} size="xsm" color="inherit" />
-                        <span className="min-w-0 truncate">{nearestFolderName(folder)}</span>
-                      </button>
-                    )}
-                    {!folderCollapsed && entries.map((change) => {
-                      const visibleStatus = visibleGitStatus(change.status);
-                      return (
+            ) : (
+              <div className="flex flex-col">
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    title={rootPath ?? rootLabel}
+                    onClick={toggleSection}
+                    onContextMenu={rootMenuTarget ? (event) => openFileMenu(event, rootMenuTarget) : undefined}
+                    onKeyDown={rootMenuTarget ? (event) => openFileMenuFromKeyboard(event, rootMenuTarget) : undefined}
+                    className="flex min-w-0 flex-1 items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[13px] font-medium text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
+                    aria-expanded={!sectionCollapsed}
+                  >
+                    <span className="flex w-3 shrink-0 justify-center">
+                      <Icon icon={sectionCollapsed ? ChevronRightGlyph : ChevronDownGlyph} size="xsm" color="inherit" />
+                    </span>
+                    <Icon icon={FolderGlyph} size="xsm" color="inherit" />
+                    <span className="truncate">{rootLabel}</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Refresh working tree"
+                    title="Refresh working tree"
+                    onClick={() => gitRefreshRef.current?.refresh()}
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground"
+                  >
+                    {changesLoading
+                      ? <LoadingIndicator size="sm" label="Refreshing working tree" visuallyHidden />
+                      : <Icon icon={RefreshGlyph} size="xsm" color="inherit" />}
+                  </button>
+                </div>
+                {!sectionCollapsed && Object.entries(changeGroups).map(([folder, entries]) => {
+                  const folderCollapsed = collapsedChangeFolders[folder] ?? false;
+                  return (
+                    <section key={folder}>
+                      {folder !== '.' && (
                         <button
                           type="button"
-                          key={`${change.source}:${change.path}`}
-                          onClick={() => openVisibleChange(change)}
-                          className="group/change flex w-full items-center gap-2 rounded-sm py-1.5 pr-2 text-left text-[13px] text-foreground hover:bg-muted"
-                          style={{ paddingLeft: folder === '.' ? 31 : 51 }}
+                          title={folder}
+                          onClick={() => toggleChangeFolder(folder)}
+                          className="flex w-full items-center gap-2 rounded-sm py-1.5 pr-2 text-left text-[13px] font-medium text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
+                          style={{ paddingLeft: 24 }}
+                          aria-expanded={!folderCollapsed}
                         >
-                          <span className="min-w-0 flex-1 truncate">{change.title}</span>
-                          <span className={`shrink-0 font-medium ${visibleStatus.className}`}>{visibleStatus.label}</span>
+                          <span className="flex w-3 shrink-0 justify-center">
+                            <Icon icon={folderCollapsed ? ChevronRightGlyph : ChevronDownGlyph} size="xsm" color="inherit" />
+                          </span>
+                          {icons ? (
+                            <img src={iconUrl(folderIconName(icons, nearestFolderName(folder), !folderCollapsed))} alt="" className="h-4 w-4 shrink-0" loading="lazy" decoding="async" />
+                          ) : (
+                            <Icon icon={FolderGlyph} size="xsm" color="inherit" />
+                          )}
+                          <span className="min-w-0 truncate">{nearestFolderName(folder)}</span>
                         </button>
-                      );
-                    })}
-                  </section>
-                );
-              })}
-            </div>
-          )
-        ) : (
+                      )}
+                      {!folderCollapsed && entries.map((change) => {
+                        const visibleStatus = visibleGitStatus(change.status);
+                        const reviewCount = workspaceReview.countsByPath[change.path] ?? 0;
+                        return (
+                          /* A row with two destinations: the file itself, and
+                             what the reviewers said about it. Two buttons in a
+                             container rather than one, so both are reachable by
+                             keyboard and neither is nested inside the other. */
+                          <div
+                            key={`${change.source}:${change.path}`}
+                            className="group/change flex w-full items-center gap-2 rounded-sm py-1.5 pr-2 text-[13px] text-foreground hover:bg-muted"
+                            style={{ paddingLeft: folder === '.' ? 23 : 37 }}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => openVisibleChange(change)}
+                              className="flex min-w-0 flex-1 items-center gap-2 text-left outline-none focus-visible:underline"
+                            >
+                              <span className="flex w-4 shrink-0 justify-center">
+                                {icons ? (
+                                  <img src={iconUrl(fileIconName(icons, change.title))} alt="" className="h-4 w-4" loading="lazy" decoding="async" />
+                                ) : (
+                                  <FileBadge />
+                                )}
+                              </span>
+                              <span className="min-w-0 truncate">{change.title}</span>
+                            </button>
+                            {reviewCount > 0 && (
+                              <button
+                                type="button"
+                                aria-label={`${reviewCount} AI review comment${reviewCount === 1 ? '' : 's'} on ${change.path}`}
+                                onClick={() => {
+                                  setReviewFilterPath(change.path);
+                                  setChangesView('ai_review');
+                                }}
+                                className="shrink-0 rounded-compact-control px-1 type-micro text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-accent hover:text-foreground focus-visible:bg-accent focus-visible:text-foreground"
+                              >
+                                {reviewCount}
+                              </button>
+                            )}
+                            <span className={`shrink-0 font-medium ${visibleStatus.className}`}>{visibleStatus.label}</span>
+                          </div>
+                        );
+                      })}
+                    </section>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+          )}
+          <GitChangeActions
+            reviewLabel={reviewActionLabel(workspaceReview, reviewIsAction)}
+            reviewIcon={reviewIsAction ? AiReviewGlyph : ReviewGlyph}
+            reviewPressed={changesView === 'ai_review'}
+            reviewDisabled={reviewIsAction && !reviewRunnable}
+            reviewBusy={workspaceReview.isReviewing || workspaceReview.isPreparing}
+            onReview={openOrRunReview}
+          />
+        </div>
+      ) : (
+        <>
+          {tab === 'all' && renderFileSearchControls()}
+          {tab === 'all' && fileActionError && !nameDialog && !trashTarget && (
+            <p className="mx-2 rounded-sm border border-destructive/30 px-3 py-2 text-[12px] text-foreground" role="alert">
+              {fileActionError}
+            </p>
+          )}
+          {/* Lazy file tree: only the root is fetched on thread selection; each
+             folder reads one additional level when expanded. */}
+          <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+          {tab === 'all' && query.trim() ? (
+            renderSearchResults()
+          ) : (
           <div className="flex flex-col">
             <button
               type="button"
               title={rootPath ?? rootLabel}
               onClick={toggleSection}
+              onContextMenu={rootMenuTarget ? (event) => openFileMenu(event, rootMenuTarget) : undefined}
+              onKeyDown={rootMenuTarget ? (event) => openFileMenuFromKeyboard(event, rootMenuTarget) : undefined}
               className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[13px] font-medium text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
               aria-expanded={!sectionCollapsed}
             >
@@ -863,7 +1337,7 @@ export function RightPanel({
             </button>
             {!sectionCollapsed && (
               treeLoading ? (
-                <p className="px-2 py-2 text-[13px] text-muted-foreground" role="status">Loading files…</p>
+                <LoadingIndicator label="Loading files" className="px-2 py-2 text-[13px] text-muted-foreground" />
               ) : treeError ? (
                 <p className="px-2 py-2 text-[13px] text-danger" role="alert">{treeError}</p>
               ) : tree.length === 0 ? (
@@ -873,129 +1347,44 @@ export function RightPanel({
               ) : renderNodes(tree)
             )}
           </div>
-        )}
-        </div>
+          )}
+          </div>
+        </>
       )}
 
-      {/* Bottom terminal strip — collapsible via the chevron; the content
-          height is drag-resizable while expanded, with multiple instances. */}
-      <div className="relative flex shrink-0 flex-col border-t border-border">
-        {!terminalCollapsed && (
-          <div
-            role="separator"
-            aria-orientation="horizontal"
-            aria-label="Resize terminal panel"
-            onPointerDown={startBottomDrag}
-            className="absolute -top-[3px] left-0 z-20 h-1.5 w-full cursor-row-resize after:absolute after:content-[''] after:inset-x-0 after:top-1/2 after:h-[3px] after:-translate-y-1/2 after:bg-transparent after:transition-colors hover:after:bg-text-primary/30"
-          />
-        )}
-        <div className="flex items-center gap-2 px-3 py-2">
-          <button
-            type="button"
-            onClick={() => setTerminalCollapsed((v) => !v)}
-            aria-label={terminalCollapsed ? 'Expand terminal' : 'Collapse terminal'}
-            aria-expanded={!terminalCollapsed}
-            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
-          >
-            <span className={'flex transition-transform duration-(--duration-fast) ' + (terminalCollapsed ? 'rotate-180' : '')}>
-              <Icon icon={ChevronDownGlyph} size="xsm" color="inherit" />
-            </span>
-          </button>
-          <div className="flex min-w-0 flex-1 items-center gap-4 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {terminals.map((terminal) => (
-              <div
-                key={terminal.id}
-                className={
-                  'group/term relative flex shrink-0 items-center whitespace-nowrap rounded-sm py-1 text-[12.5px] transition-colors duration-(--duration-fast) ' +
-                  (activeTerminal === terminal.id ? 'font-medium text-foreground' : 'text-muted-foreground hover:text-foreground')
-                }
-              >
-                <button
-                  type="button"
-                  onClick={() => { setActiveTerminal(terminal.id); setTerminalCollapsed(false); }}
-                  className="whitespace-nowrap px-1 outline-none"
-                >
-                  Terminal {terminal.title}
-                </button>
-                {/* Close overlays the label's tail on hover instead of taking
-                    its own slot at the end of the row. Hidden when it is the
-                    last terminal, since at least one must remain open. */}
-                {terminals.length > 1 && (
-                  <button
-                    type="button"
-                    aria-label={`Kill Terminal ${terminal.title}`}
-                    title="Kill terminal"
-                    onClick={() => killTerminal(terminal.id)}
-                    className="absolute right-0 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded bg-sidebar text-muted-foreground opacity-0 outline-none transition-[opacity,color] duration-(--duration-fast) hover:text-foreground group-hover/term:opacity-100 focus-visible:opacity-100"
-                  >
-                    <Icon icon={EndGlyph} size="xsm" color="inherit" />
-                  </button>
-                )}
-                {activeTerminal === terminal.id && (
-                  <span className="absolute -bottom-1.5 left-1 right-1 h-0.5 rounded-full bg-act" />
-                )}
-              </div>
-            ))}
-          </div>
-          <button
-            type="button"
-            onClick={addTerminal}
-            aria-label="New terminal"
-            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
-          >
-            <Icon icon={NewGlyph} size="xsm" color="inherit" />
-          </button>
-        </div>
-        {/*
-          Only one visible surface owns a terminal session at a time. When a
-          session is expanded into the center editor, the right panel shows a
-          quiet placeholder instead of a second live terminal mirror.
-        */}
-        <div
-          className="relative overflow-hidden transition-[height] duration-(--duration-medium) ease-emphasized"
-          style={{ height: terminalCollapsed ? 0 : bottomH }}
-        >
-          {terminals.map((terminal) => {
-            const cwd = thread?.worktreePath ?? repository?.path ?? '';
-            const isActive = terminal.id === activeTerminal;
-            const isExpanded = expandedTerminalIds.has(terminal.id);
-            return (
-              <div
-                key={terminal.id}
-                className="absolute inset-0"
-                style={{
-                  visibility: isActive ? 'visible' : 'hidden',
-                  pointerEvents: isActive ? 'auto' : 'none',
-                }}
-              >
-                {isExpanded ? (
-                  <div className="flex h-full items-center justify-center px-4 text-center text-[12.5px] text-muted-foreground">
-                    <div className="rounded-sm border border-border bg-sidebar/70 px-3 py-2">
-                      <div className="font-medium text-foreground">Open in center</div>
-                      <div className="mt-0.5">Close the center tab to dock it back here.</div>
-                    </div>
-                  </div>
-                ) : thread ? (
-                  <TerminalPane key={`${thread.id}:${terminal.id}`} sessionId={terminal.id} threadId={thread.id} active={isActive && !terminalCollapsed} />
-                ) : null}
-              </div>
-            );
-          })}
-          {/* Expand the active terminal into a center panel. */}
-          <button
-            type="button"
-            aria-label="Expand active terminal"
-            title="Open in center"
-            onClick={() => {
-              const cwd = thread?.worktreePath ?? repository?.path ?? '';
-              if (thread) onExpandTerminal(activeTerminal, worktreeName(cwd), thread.id, cwd);
-            }}
-            className="absolute bottom-2 right-2 z-10 flex h-7 w-7 items-center justify-center rounded-sm border border-border bg-sidebar/90 text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:text-foreground"
-          >
-            <Icon icon={ExpandComposerGlyph} size="xsm" color="inherit" />
-          </button>
-        </div>
-      </div>
+      {thread && <TerminalStrip key={thread.id} threadId={thread.id} cwd={thread.worktreePath ?? repository?.path ?? ''} openRequest={terminalOpenRequest} expandedSlotIds={expandedTerminalIds} onExpand={(slotId, title, terminalCwd) => onExpandTerminal(slotId, title, thread.id, terminalCwd)} />}
+      <WorkspaceFileContextMenu
+        target={fileMenuTarget}
+        trigger={() => fileMenuTriggerRef.current}
+        onAction={selectFileAction}
+        onDismiss={() => setFileMenuTarget(null)}
+      />
+      <WorkspaceEntryNameDialog
+        mode={nameDialog?.mode ?? null}
+        initialName={nameDialog?.mode === 'rename' ? nameDialog.target.name : ''}
+        busy={fileActionBusy}
+        error={nameDialog ? fileActionError : null}
+        onClose={() => {
+          if (!fileActionBusy) {
+            setNameDialog(null);
+            setFileActionError(null);
+          }
+        }}
+        onSubmit={(name) => void submitEntryName(name)}
+      />
+      <WorkspaceEntryTrashDialog
+        entryName={trashTarget?.name ?? null}
+        dirtyCount={trashTarget ? entryStatus(trashTarget.path).dirtyCount : 0}
+        busy={fileActionBusy}
+        error={trashTarget ? fileActionError : null}
+        onClose={() => {
+          if (!fileActionBusy) {
+            setTrashTarget(null);
+            setFileActionError(null);
+          }
+        }}
+        onConfirm={() => void confirmMoveToTrash()}
+      />
     </aside>
   );
 }

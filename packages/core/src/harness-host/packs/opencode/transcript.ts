@@ -13,6 +13,7 @@ import {
   persistPreparedArtifacts,
   prepareJsonBlock,
   prepareTextBlock,
+  storableToolOutputRelation,
   TranscriptEmitter,
   type ArtifactContentClient,
   type PreparedContentBlock,
@@ -224,7 +225,7 @@ export class OpenCodeTranscriptMapper {
     if (!canonicalKey || !callId) return;
     const state = object(part.state) ?? {};
     const revision = toolRevision(state.status);
-    const prepared = prepareToolBlocks(state, revision);
+    const prepared = prepareToolBlocks(state, revision, string(part.tool));
     await this.durable(session, `upsert:${canonicalKey}:${revision}`, itemUpsert({
       canonicalKey,
       nativeItemId: callId,
@@ -266,6 +267,7 @@ function adapterEvent(
 function prepareToolBlocks(
   state: Record<string, unknown>,
   revision: number,
+  toolName?: string,
 ): PreparedContentBlock[] {
   const prepared: PreparedContentBlock[] = [];
   if (Object.hasOwn(state, 'input') && state.input !== undefined) {
@@ -275,7 +277,7 @@ function prepareToolBlocks(
   }
   if (typeof state.output === 'string') {
     prepared.push(prepareTextBlock(
-      'output', 'tool.output', state.output, revision, 1, 'Output', 'tool_output',
+      'output', 'tool.output', state.output, revision, 1, 'Output', storableToolOutputRelation(toolName),
     ));
   }
   if (typeof state.error === 'string') {

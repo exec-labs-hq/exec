@@ -8,10 +8,11 @@ export interface ModalProps {
   subtitle?: string;
   onClose: () => void;
   onSubmit?: () => void;
-  children: ReactNode;
+  children?: ReactNode;
   footer?: ReactNode;
   width?: number;
   busy?: boolean;
+  density?: 'default' | 'compact';
 }
 
 /** Shared form-dialog shell. Astryx owns focus trapping, Escape, backdrop,
@@ -27,6 +28,7 @@ export function Modal({
   footer,
   width = 640,
   busy = false,
+  density = 'default',
 }: ModalProps): React.JSX.Element {
   useEffect(() => {
     if (!open) return;
@@ -38,7 +40,7 @@ export function Modal({
 
   return (
     <Dialog
-      className="exec-modal"
+      className={`exec-modal${density === 'compact' ? ' exec-modal--compact' : ''}`}
       isOpen={open}
       onOpenChange={(next) => {
         if (!next) onClose();
@@ -63,7 +65,7 @@ export function Modal({
         <Layout
           height="auto"
           header={<DialogHeader title={title} subtitle={subtitle} onOpenChange={() => onClose()} />}
-          content={<LayoutContent>{children}</LayoutContent>}
+          content={children != null ? <LayoutContent>{children}</LayoutContent> : undefined}
           footer={footer ? <LayoutFooter>{footer}</LayoutFooter> : undefined}
         />
       </form>

@@ -1,13 +1,16 @@
 /**
  * Accessible dynamic tab strip for Exec Console chats and opened files.
- * Why: the workspace must expose real working contexts rather than fixed
- * Activity/Tasks/Code views, while keeping close and new-chat actions reachable.
- * How it fits: ExecConsoleApp owns tab state and passes selection/close/create intents;
- * this component handles roving keyboard focus and horizontal overflow only.
+ *
+ * ExecConsoleApp owns tab state and this component owns roving focus, inline
+ * display-title editing, and the two anchored workspace menus.
  */
-import { useEffect, useRef } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
-import { EndGlyph, NewGlyph } from '../shared/icons.js';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { DocumentGlyph, EndGlyph, NewGlyph, PinGlyph } from '../shared/icons.js';
+import { HarnessIcon } from './HarnessIcon.js';
+import { WorkspaceTabContextMenu, type WorkspaceTabMenuTarget } from './WorkspaceTabContextMenu.js';
+import { WorkspaceTabCreateMenu, type WorkspaceTabCreateMenuTarget } from './WorkspaceTabCreateMenu.js';
 import type { WorkspaceTab } from './workspace-tabs.js';
 
 export interface WorkspaceTabsProps {
@@ -15,19 +18,44 @@ export interface WorkspaceTabsProps {
   activeId: string;
   onActivate: (id: string) => void;
   onClose: (id: string) => void;
-  onNewChat: () => void;
+  onNewTerminal: () => void;
+  onNewMarkdown: () => void;
+  onNewHarnessChat: (harnessId: string, modelId: string | null) => void;
+  onRename: (id: string, title: string) => void;
+  onTogglePin: (id: string) => void;
+  onSplit: (id: string, side: 'left' | 'right') => void;
+  /**
+   * The document an agent is currently writing. It is named in the strip so a
+   * turn running behind another tab is never invisible, and so the reason a
+   * close does nothing is on screen where the close is.
+   */
+  agentOwnedTabId?: string | null;
+  /** A split pane has its own strip but cannot create an unrelated tab there. */
+  allowNewChat?: boolean;
 }
 
-/** Text-only tabs matching the minimal reference, with close revealed on intent. */
 export function WorkspaceTabs({
   tabs,
   activeId,
   onActivate,
   onClose,
-  onNewChat,
+  onNewTerminal,
+  onNewMarkdown,
+  onNewHarnessChat,
+  onRename,
+  onTogglePin,
+  onSplit,
+  agentOwnedTabId = null,
+  allowNewChat = true,
 }: WorkspaceTabsProps): React.JSX.Element {
   const tabRefs = useRef(new Map<string, HTMLButtonElement>());
+  const tabContainerRefs = useRef(new Map<string, HTMLDivElement>());
+  const createButtonRef = useRef<HTMLButtonElement>(null);
   const focusAfterMutation = useRef(false);
+  const [contextMenu, setContextMenu] = useState<WorkspaceTabMenuTarget | null>(null);
+  const [createMenu, setCreateMenu] = useState<WorkspaceTabCreateMenuTarget | null>(null);
+  const [editingTabId, setEditingTabId] = useState<string | null>(null);
+  const [editingTitle, setEditingTitle] = useState('');
 
   // Closing a focused tab or creating from the plus must not drop keyboard
   // focus into the document body after React replaces the strip item.
@@ -44,7 +72,7 @@ export function WorkspaceTabs({
     tabRefs.current.get(tab.id)?.focus();
   };
 
-  const onKeyDown = (event: React.KeyboardEvent, index: number): void => {
+  const onTabKeyDown = (event: React.KeyboardEvent, index: number): void => {
     let next: number | null = null;
     if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
     if (event.key === 'ArrowLeft') next = (index - 1 + tabs.length) % tabs.length;
@@ -55,6 +83,34 @@ export function WorkspaceTabs({
     moveFocus(next);
   };
 
+  const beginRename = (id: string): void => {
+    const tab = tabs.find((item) => item.id === id);
+    if (!tab) return;
+    setEditingTitle(tab.title);
+    setEditingTabId(id);
+  };
+
+  const cancelRename = (): void => {
+    const tabId = editingTabId;
+    setEditingTabId(null);
+    if (tabId) window.requestAnimationFrame(() => tabRefs.current.get(tabId)?.focus());
+  };
+
+  const finishRename = (): void => {
+    if (!editingTabId) return;
+    const tabId = editingTabId;
+    const title = editingTitle.trim();
+    if (title) onRename(tabId, title);
+    setEditingTabId(null);
+    window.requestAnimationFrame(() => tabRefs.current.get(tabId)?.focus());
+  };
+
+  const createWorkspaceTab = (action: () => void): void => {
+    focusAfterMutation.current = true;
+    action();
+  };
+  const editingTab = editingTabId ? tabs.find((tab) => tab.id === editingTabId) ?? null : null;
+
   return (
     <div className="flex h-9 min-w-0 shrink-0 items-stretch border-b border-border bg-sidebar/55 px-2">
       <div
@@ -64,13 +120,38 @@ export function WorkspaceTabs({
       >
         {tabs.map((tab, index) => {
           const active = tab.id === activeId;
+          const editing = tab.id === editingTabId;
+          const agentOwned = tab.id === agentOwnedTabId;
           const hasErrors = (tab.kind === 'edit' || tab.kind === 'diff') && tab.hasErrors;
-          const contextLabel = tab.kind === 'diff' ? 'Working Tree' : null;
-          const typeLabel =
-            tab.kind === 'chat' ? 'chat' : tab.kind === 'diff' ? 'diff' : tab.kind === 'terminal' ? 'terminal' : 'file';
+          const contextLabel = tab.kind === 'diff'
+            ? tab.reviewFinding ? 'Reviewed snapshot' : 'Working Tree'
+            : tab.kind === 'review-finding' ? 'AI review' : null;
+          const isReviewFinding = (tab.kind === 'diff' && tab.reviewFinding !== null)
+            || tab.kind === 'review-finding';
+          const visibleContextLabel = isReviewFinding ? null : contextLabel;
+          // A Markdown draft counts as unsaved even when it is empty: it is not
+          // on disk at all, and the dot is the only thing that says so.
+          const dirty = tab.kind === 'markdown'
+            ? tab.path === null || tab.content !== tab.savedContent
+            : tab.kind === 'edit' || tab.kind === 'diff' ? tab.dirty : false;
+          const typeLabel = tab.kind === 'chat'
+            ? 'chat'
+            : tab.kind === 'diff'
+              ? 'diff'
+              : tab.kind === 'review-finding'
+                ? 'review finding'
+                : tab.kind === 'terminal'
+                  ? 'terminal'
+                  : tab.kind === 'markdown'
+                    ? 'markdown document'
+                    : 'file';
           return (
             <div
               key={tab.id}
+              ref={(node) => {
+                if (node) tabContainerRefs.current.set(tab.id, node);
+                else tabContainerRefs.current.delete(tab.id);
+              }}
               className={
                 'group/tab relative flex min-w-[112px] max-w-[204px] shrink-0 items-stretch ' +
                 (hasErrors ? 'text-destructive' : active ? 'text-foreground' : 'text-muted-foreground')
@@ -84,59 +165,178 @@ export function WorkspaceTabs({
                 type="button"
                 role="tab"
                 aria-selected={active}
-                aria-label={`${tab.title}${contextLabel ? ` [${contextLabel}]` : ''}, ${typeLabel}${hasErrors ? ', contains errors' : ''}`}
-                tabIndex={active ? 0 : -1}
+                aria-label={`${tab.title}${contextLabel ? ` [${contextLabel}]` : ''}, ${typeLabel}${agentOwned ? ', an agent is editing this document' : ''}${hasErrors ? ', contains errors' : ''}`}
+                tabIndex={editing ? -1 : active ? 0 : -1}
                 onClick={() => onActivate(tab.id)}
-                onKeyDown={(event) => onKeyDown(event, index)}
-                className={
-                  'flex min-w-0 flex-1 items-center py-0 pl-2 pr-8 text-left outline-none ' +
-                  'hover:text-foreground focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-agent'
-                }
-              >
-                <span className="flex min-w-0 flex-1 items-center gap-1 text-[11.5px]">
-                  {(tab.kind === 'edit' || tab.kind === 'diff') && tab.dirty && <span className="mr-1 text-primary" aria-label="Unsaved">●</span>}
-                  <span className="min-w-0 truncate">{tab.title}</span>
-                  {contextLabel && <span className="shrink-0 text-muted-foreground">[{contextLabel}]</span>}
-                </span>
-              </button>
-              <button
-                type="button"
-                aria-label={`Close ${tab.title}`}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  focusAfterMutation.current = true;
-                  onClose(tab.id);
+                onKeyDown={(event) => onTabKeyDown(event, index)}
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  onActivate(tab.id);
+                  setContextMenu({ id: tab.id, x: event.clientX, y: event.clientY });
                 }}
                 className={
-                  'absolute right-1 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground ' +
-                  'opacity-0 outline-none transition-[opacity,color,background] duration-(--duration-fast) ' +
-                  'group-hover/tab:opacity-100 group-focus-within/tab:opacity-100 hover:bg-accent ' +
-                  'hover:text-foreground focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-agent'
+                  'flex min-w-0 flex-1 items-center py-0 pl-2 pr-8 text-left outline-none ' +
+                  'hover:text-foreground focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-agent ' +
+                  (editing ? 'pointer-events-none opacity-0' : '')
                 }
               >
-                <Icon icon={EndGlyph} size="xsm" color="inherit" />
+                <span className="flex min-w-0 flex-1 items-center gap-1 type-hint normal-case tracking-normal">
+                  {tab.kind === 'chat' && tab.harnessId && <HarnessIcon harnessId={tab.harnessId} label="" />}
+                  {tab.kind === 'markdown' && <Icon icon={DocumentGlyph} size="xsm" color="inherit" />}
+                  {agentOwned ? (
+                    <span
+                      aria-hidden="true"
+                      title="An agent is editing this document"
+                      className="mr-1 h-1.5 w-1.5 shrink-0 animate-pulse rounded-pill bg-agent"
+                    />
+                  ) : dirty && (
+                    <span className="mr-1 text-primary" aria-label="Unsaved">●</span>
+                  )}
+                  <span className="min-w-0 truncate">{tab.title}</span>
+                  {tab.pinned && (
+                    <span aria-label="Pinned tab" className="shrink-0 text-muted-foreground">
+                      <Icon icon={PinGlyph} size="xsm" color="inherit" />
+                    </span>
+                  )}
+                  {visibleContextLabel && <span className="shrink-0 text-muted-foreground">[{visibleContextLabel}]</span>}
+                </span>
               </button>
-              {active && (
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-px bg-foreground"
-                />
+              {!editing && (
+                <button
+                  type="button"
+                  aria-label={`Close ${tab.title}`}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    focusAfterMutation.current = true;
+                    onClose(tab.id);
+                  }}
+                  className={
+                    'absolute right-1 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground ' +
+                    'opacity-0 outline-none transition-[opacity,color,background] duration-(--duration-fast) ' +
+                    'group-hover/tab:opacity-100 group-focus-within/tab:opacity-100 hover:bg-accent ' +
+                    'hover:text-foreground focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-agent'
+                  }
+                >
+                  <Icon icon={EndGlyph} size="xsm" color="inherit" />
+                </button>
               )}
+              {active && <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-px bg-foreground" />}
             </div>
           );
         })}
       </div>
-      <button
-        type="button"
-        aria-label="New chat"
-        onClick={() => {
+      {editingTab && (
+        <InlineTabTitleEditor
+          anchor={() => tabContainerRefs.current.get(editingTab.id) ?? null}
+          title={editingTitle}
+          originalTitle={editingTab.title}
+          onTitleChange={setEditingTitle}
+          onCommit={finishRename}
+          onCancel={cancelRename}
+        />
+      )}
+      {allowNewChat && (
+        <button
+          ref={createButtonRef}
+          type="button"
+          aria-label="New workspace tab"
+          aria-haspopup="menu"
+          aria-expanded={createMenu !== null}
+          onClick={() => {
+            const rect = createButtonRef.current?.getBoundingClientRect();
+            if (!rect) return;
+            setCreateMenu((current) => current ? null : { x: rect.right, y: rect.bottom + 4 });
+          }}
+          className="ml-1 flex h-6 w-6 shrink-0 self-center items-center justify-center rounded-sm text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-accent hover:text-foreground focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-agent"
+        >
+          <Icon icon={NewGlyph} size="sm" color="inherit" />
+        </button>
+      )}
+      <WorkspaceTabContextMenu
+        target={contextMenu}
+        tab={contextMenu ? tabs.find((tab) => tab.id === contextMenu.id) ?? null : null}
+        trigger={() => contextMenu ? tabRefs.current.get(contextMenu.id) ?? null : null}
+        onDismiss={() => setContextMenu(null)}
+        onClose={(id) => {
           focusAfterMutation.current = true;
-          onNewChat();
+          onClose(id);
         }}
-        className="ml-1 flex h-6 w-6 shrink-0 self-center items-center justify-center rounded-sm text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-accent hover:text-foreground focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-agent"
-      >
-        <Icon icon={NewGlyph} size="sm" color="inherit" />
-      </button>
+        onRequestRename={beginRename}
+        onTogglePin={onTogglePin}
+        onSplit={onSplit}
+      />
+      <WorkspaceTabCreateMenu
+        target={createMenu}
+        trigger={() => createButtonRef.current}
+        onDismiss={() => setCreateMenu(null)}
+        onNewTerminal={() => createWorkspaceTab(onNewTerminal)}
+        onNewMarkdown={() => createWorkspaceTab(onNewMarkdown)}
+        onNewHarnessChat={(harnessId, modelId) => createWorkspaceTab(() => onNewHarnessChat(harnessId, modelId))}
+      />
     </div>
+  );
+}
+
+/** A body-level title field keeps the tablist composed solely of tabs. */
+function InlineTabTitleEditor({
+  anchor,
+  title,
+  originalTitle,
+  onTitleChange,
+  onCommit,
+  onCancel,
+}: {
+  anchor: () => HTMLDivElement | null;
+  title: string;
+  originalTitle: string;
+  onTitleChange: (value: string) => void;
+  onCommit: () => void;
+  onCancel: () => void;
+}): React.JSX.Element | null {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [rect, setRect] = useState<DOMRect | null>(null);
+
+  useLayoutEffect(() => {
+    const updateRect = (): void => setRect(anchor()?.getBoundingClientRect() ?? null);
+    updateRect();
+    window.addEventListener('resize', updateRect);
+    window.addEventListener('scroll', updateRect, true);
+    return () => {
+      window.removeEventListener('resize', updateRect);
+      window.removeEventListener('scroll', updateRect, true);
+    };
+  }, [anchor]);
+
+  useEffect(() => {
+    inputRef.current?.focus();
+    inputRef.current?.select();
+  }, []);
+
+  if (!rect) return null;
+  return createPortal(
+    <form
+      className="fixed z-[91] flex items-center"
+      style={{ left: rect.left, top: rect.top, width: rect.width, height: rect.height }}
+      onSubmit={(event) => {
+        event.preventDefault();
+        onCommit();
+      }}
+    >
+      <input
+        ref={inputRef}
+        aria-label={`Change title for ${originalTitle}`}
+        value={title}
+        maxLength={80}
+        onChange={(event) => onTitleChange(event.target.value)}
+        onBlur={onCommit}
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape') return;
+          event.preventDefault();
+          onCancel();
+        }}
+        className="h-6 min-w-0 flex-1 rounded-sm border border-border-strong bg-background px-1.5 type-hint normal-case tracking-normal text-foreground outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-agent"
+      />
+    </form>,
+    document.body,
   );
 }

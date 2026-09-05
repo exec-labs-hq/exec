@@ -224,6 +224,24 @@ body {
   --astryx-dialog-padding-inline: 26px;
 }
 
+/* Single-object Files actions should read as compact decisions, not full
+   workflows. The local type, control, and radius tokens preserve the shared
+   component behavior while giving rename, create, and trash the same precise
+   desktop density. */
+.exec-modal--compact {
+  --astryx-dialog-padding-block-start: var(--spacing-5);
+  --astryx-dialog-padding-block-end: var(--spacing-5);
+  --astryx-dialog-padding-inline: var(--spacing-4);
+  --_dialog-radius: var(--radius-small);
+  --radius-element: var(--radius-compact-control);
+  --text-heading-2-size: var(--text-heading-4-size);
+  --text-heading-2-leading: var(--text-heading-4-leading);
+  --text-body-size: var(--type-caption-size);
+  --text-body-leading: var(--type-caption-line-height);
+  --text-label-size: var(--type-button-size);
+  --text-label-leading: var(--type-button-line-height);
+}
+
 /* Monaco scrollbar → match the app's thin, subtle native overlay scrollbar
    (the one on the right panel's file list) instead of Monaco's chunky default.
    Monaco renders its own scrollbar DOM (it virtualizes scrolling and cannot
@@ -292,6 +310,43 @@ body {
   background-clip: padding-box;
 }
 
+/* --- Kanban scrollers -------------------------------------------------------
+   The board scrolls horizontally as one surface and each lane scrolls
+   vertically on its own, so two scrollbars can be visible at once. Both are
+   inset overlay bars that stay nearly invisible at rest, because a chunky
+   platform bar beside a 300px lane reads as chrome and breaks the density the
+   board is built for. Same treatment as `.thread-scroller`, narrower track. */
+.kanban-scroller {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--foreground) 14%, transparent) transparent;
+}
+.kanban-scroller::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+  background: transparent;
+}
+.kanban-scroller::-webkit-scrollbar-track {
+  background: transparent;
+}
+.kanban-scroller::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--foreground) 16%, transparent);
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background-clip: padding-box;
+  transition: background var(--duration-fast, 120ms) ease;
+}
+.kanban-scroller:hover::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--foreground) 28%, transparent);
+  background-clip: padding-box;
+}
+.kanban-scroller::-webkit-scrollbar-thumb:active {
+  background: color-mix(in srgb, var(--foreground) 42%, transparent);
+  background-clip: padding-box;
+}
+.kanban-scroller::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
 /* Sleeker controls across all cadence surfaces. Astryx Button and Selector both
    read `var(--radius-element)`, so lowering it on the cadence root cascades to
    every button/selector/input at once - no per-component overrides, and the
@@ -309,4 +364,17 @@ body {
 .quiet-selector button:focus,
 .quiet-selector button:focus-visible {
   outline: none !important;
+}
+
+/* Review annotation inside a Monaco view zone -----------------------------------
+   Monaco answers any focused element inside the editor with its own blue focus
+   outline (`--vscode-focusBorder`), a colour this product does not own and one
+   that no design token can reach. The annotation card is focused
+   programmatically so assistive tech lands on the finding, and its action
+   carries the Exec focus ring, so both opt out of Monaco's.
+   The element selector keeps this above Monaco's `[tabindex="-1"]:focus` rule
+   regardless of the order Monaco injects its stylesheet. */
+.monaco-editor section.exec-review-annotation:focus,
+.monaco-editor .exec-review-annotation button:focus {
+  outline: none;
 }

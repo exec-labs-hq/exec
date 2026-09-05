@@ -12,6 +12,7 @@ import { Readable, Writable } from 'node:stream';
 
 import * as acp from '@agentclientprotocol/sdk';
 
+import { processDiagnostics, redactDiagnosticText, StderrTail } from '../../diagnostics/recorder.js';
 import { allowlistedEnvironment, type SpawnFn } from './childProcessChannel.js';
 
 /** Mirrors the Rust bridge request deadline so a silent ACP peer cannot wedge
@@ -36,9 +37,12 @@ export class AcpChildProcess {
   private readonly closedPromise: Promise<void>;
   private resolveClosed!: () => void;
   private outputPauseCount = 0;
+  private readonly stderrTail: StderrTail;
+  private readonly diagnostics = processDiagnostics();
 
   constructor(options: AcpChildProcessOptions) {
     this.logSink = options.log ?? ((message) => process.stderr.write(`${message}\n`));
+    this.stderrTail = new StderrTail(options.cwd);
     const spawnFn = options.spawnFn ?? spawn;
     this.child = spawnFn(options.command, options.args, {
       cwd: options.cwd,
@@ -46,16 +50,28 @@ export class AcpChildProcess {
       stdio: ['pipe', 'pipe', 'pipe'],
       detached: false,
     });
+    if (typeof this.child.pid === 'number' && this.child.pid > 0) {
+      this.diagnostics?.childStarted(options.logTag, this.child.pid);
+    }
     this.closedPromise = new Promise((resolve) => {
       this.resolveClosed = resolve;
     });
 
     this.child.stderr?.on('data', (chunk: Buffer | string) => {
       const text = String(chunk).trim();
-      if (text !== '') this.log(`stderr: ${text}`);
+      if (text !== '') {
+        for (const line of text.split(/\r?\n/)) this.stderrTail.push(line);
+        this.log(`stderr: ${redactDiagnosticText(text, options.cwd)}`);
+      }
     });
     this.child.on('error', (error) => this.finish(`could not start ${options.command}: ${error.message}`));
     this.child.on('exit', (code, signal) => {
+      this.diagnostics?.childExited({
+        childName: options.logTag,
+        exitCode: code,
+        signal,
+        stderrTail: this.stderrTail.snapshot(),
+      });
       this.finish(
         signal
           ? `the agent process stopped (${signal})`

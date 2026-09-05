@@ -1,19 +1,55 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
-import { Spinner } from '@astryxdesign/core/Spinner';
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { LoadingIndicator } from '../shared/LoadingIndicator.js';
+import { errorMessage } from '../shared/operations.js';
 import type {
   HarnessCommand,
   HarnessInventoryItem,
   HarnessModel,
   SessionReadyResult,
 } from '../../../../packages/core/src/harness-host/protocol.js';
-import { getHarnessInventory } from '../shared/ipc.js';
-import { ChevronDownGlyph, EndGlyph, FolderGlyph, RunGlyph, SearchGlyph, VoiceModeGlyph } from '../shared/icons.js';
-import { HarnessIcon } from './HarnessIcon.js';
+import { ChevronDownGlyph, EndGlyph, FolderGlyph, RunGlyph, SearchGlyph, VoiceModeGlyph, XGlyph } from '../shared/icons.js';
+import {
+  SEND_FAILURE_FALLBACK,
+  withContext,
+  type ComposerContextItem,
+  type ComposerSendFailure,
+  type ComposerSubmitRequest,
+} from './composer-context.js';
+import {
+  extractPathsFromDataTransfer,
+  extractPathsFromText,
+  createPastedTextAttachment,
+  formatAttachmentsForSubmit,
+  MAX_ATTACHMENTS,
+  mergeAttachments,
+  mergePastedTextAttachment,
+  removeAttachment,
+  useTauriFileDrop,
+  type PromptAttachment,
+} from './prompt-attachments.js';
+import { PromptAttachmentChips } from './PromptAttachmentChips.js';
+import { PromptDestinationPicker } from './PromptDestinationPicker.js';
+import { showsPromptDestinationPicker, type PromptDestinationOptions } from './prompt-destination.js';
+import type { SessionTargetRequest } from './session-target.js';
+import { HarnessModelPicker } from './HarnessModelPicker.js';
+import { useReadyHarnesses } from './harness-inventory.js';
+import { useExpandableComposer } from './useExpandableComposer.js';
 
 interface RepositoryOption {
   id: string;
   name: string;
+}
+
+export type HomeWorkMode = 'plan' | 'free-flow';
+
+const PLAN_HARNESS_IDS = new Set(['claude_code', 'codex']);
+
+/** Plan sessions use only agents whose repository-read boundary is enforced. */
+function planHarnessInventory(inventory: HarnessInventoryItem[]): HarnessInventoryItem[] {
+  return inventory.filter((item) => PLAN_HARNESS_IDS.has(item.harnessId));
 }
 
 interface HarnessComposerProps {
@@ -25,8 +61,59 @@ interface HarnessComposerProps {
   isWorking: boolean;
   isUnavailable: boolean;
   onLoadModels: (harnessId: string) => Promise<HarnessModel[]>;
-  onEnsureSession: (harnessId: string, modelId: string | null) => Promise<SessionReadyResult>;
+  /**
+   * Prepare the session this send is aimed at.
+   *
+   * The request names its destination. The composer must never leave the target
+   * to be inferred from which agent and model it happens to be holding: an
+   * asynchronously resolved model default once made a saved conversation look
+   * like a different one, and the send silently went somewhere else.
+   */
+  onEnsureSession: (request: SessionTargetRequest) => Promise<SessionReadyResult>;
   onSubmitText: (text: string, ready: SessionReadyResult) => Promise<void>;
+  /** Block submit for caller-owned prerequisites, such as a missing repository. */
+  isSubmitDisabled?: boolean;
+  /** When provided, submit is captured by the caller instead of starting a
+   * session. Home uses this to start the selected work mode without an
+   * intermediate choice screen. */
+  onCapture?: (text: string, workMode: HomeWorkMode) => void;
+  /** The repository-backed Home work mode. Plan is intentionally the default. */
+  homeWorkMode?: HomeWorkMode;
+  onHomeWorkModeChange?: (workMode: HomeWorkMode) => void;
+  /** One-shot seed for the input. Applied when it transitions to a new
+   * non-empty value, so it never clobbers what the person is typing. */
+  initialText?: string;
+  /** Called after an initial seed has been copied into the editable draft. */
+  onInitialTextApplied?: (text: string) => void;
+  /** Monotonic request to focus the Home prompt after navigation. */
+  focusRequest?: number;
+  /**
+   * One-shot request to send a message the composer did not type.
+   *
+   * It takes the same send path as pressing Enter, so an outside surface can
+   * never reach the harness by a route with different rules. When the composer
+   * cannot send - no agent chosen, a turn already running, submit blocked by
+   * the caller - the ask is left in the draft instead, and the person sends it.
+   */
+  submitRequest?: ComposerSubmitRequest | null;
+  /**
+   * Called once a request has been answered, by sending it or by leaving it in
+   * the draft. The caller drops it here: a request left standing would be
+   * answered again by the next composer to mount, which is a turn nobody asked
+   * for.
+   */
+  onSubmitRequestHandled?: (id: number) => void;
+  /**
+   * One-shot notice that a send started outside the composer failed.
+   *
+   * Speech reaches the harness by its own route, so without this a spoken task
+   * could fail while the surface that owns the draft stayed silent. Shaped like
+   * {@link ComposerSubmitRequest} so every outside surface is answered through
+   * one pattern, exactly once per id.
+   */
+  sendFailure?: ComposerSendFailure | null;
+  /** Called once a failure has been shown, so it cannot be raised twice. */
+  onSendFailureHandled?: (id: number) => void;
   onInvokeCommand: (
     conversationId: string,
     commandId: string,
@@ -40,14 +127,66 @@ interface HarnessComposerProps {
   repositoryOptions?: RepositoryOption[];
   selectedRepositoryId?: string | null;
   onRepositoryChange?: (repositoryId: string | null) => void;
+  /** Attached context, shown as chips above the input and sent ahead of the
+   * typed message. Owned by the caller, because what is attached outlives any
+   * one draft. */
+  contextItems?: readonly ComposerContextItem[];
+  onRemoveContextItem?: (id: string) => void;
+  /** Drop every attachment at once, from the collapsed count token. */
+  onContextCleared?: () => void;
+  /** Called once a submit has carried the attachments, so they can be cleared. */
+  onContextConsumed?: () => void;
+  /**
+   * Where this prompt can be sent, when the caller has more than one answer.
+   *
+   * Owned by the workspace rather than assembled here, because a destination is
+   * a durable conversation or a document the centre is rendering - neither of
+   * which a composer can see. Home and standalone Tasks omit it: they have one
+   * place to send to.
+   */
+  destination?: PromptDestinationOptions;
 }
-
-const EXPANDED_INPUT_HEIGHT = 'min(110px, 12vh)';
 
 const toolButton =
   'flex h-7 items-center gap-1.5 rounded-sm px-1.5 text-muted-foreground outline-none ' +
   'transition-[background,color] duration-(--duration-fast) hover:bg-muted hover:text-foreground ' +
   'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-agent';
+
+/**
+ * Which agent the composer offers.
+ *
+ * Order matters and each step is a rule, not a preference:
+ *
+ * 1. The person's pick wins, while that agent is still available. An agent
+ *    that was disabled or removed cannot linger as a selection that would fail
+ *    on send.
+ * 2. Otherwise the open conversation's agent, which is immutable once bound.
+ * 3. Otherwise, for an unbound draft only, the first available agent. Someone
+ *    who configured an agent has already made this choice; making them make it
+ *    again on every new chat is the bug, not the safeguard.
+ *
+ * A conversation bound to an agent that is not available resolves to nothing
+ * rather than to a different agent: naming the wrong agent for saved history
+ * would be a lie, and sending to it would be worse.
+ */
+function resolveHarnessId({
+  picked,
+  conversationHarnessId,
+  boundToConversation,
+  inventory,
+}: {
+  picked: string | null;
+  conversationHarnessId: string | null;
+  boundToConversation: boolean;
+  inventory: HarnessInventoryItem[];
+}): string | null {
+  const available = (id: string | null): boolean =>
+    id !== null && inventory.some((item) => item.harnessId === id);
+  if (available(picked)) return picked;
+  if (available(conversationHarnessId)) return conversationHarnessId;
+  if (boundToConversation) return null;
+  return inventory[0]?.harnessId ?? null;
+}
 
 function defaultModel(item: HarnessInventoryItem | null): string | null {
   return item?.models.find((model) => model.isDefault)?.id ?? item?.models[0]?.id ?? null;
@@ -81,6 +220,17 @@ export function HarnessComposer({
   onLoadModels,
   onEnsureSession,
   onSubmitText,
+  isSubmitDisabled = false,
+  onCapture,
+  homeWorkMode = 'plan',
+  onHomeWorkModeChange,
+  initialText,
+  submitRequest = null,
+  onSubmitRequestHandled,
+  sendFailure = null,
+  onSendFailureHandled,
+  onInitialTextApplied,
+  focusRequest = 0,
   onInvokeCommand,
   onInterrupt,
   onSelectionChange,
@@ -89,46 +239,103 @@ export function HarnessComposer({
   repositoryOptions = [],
   selectedRepositoryId = null,
   onRepositoryChange,
+  contextItems = [],
+  onRemoveContextItem,
+  onContextCleared,
+  onContextConsumed,
+  destination,
 }: HarnessComposerProps): React.JSX.Element {
-  const [inventory, setInventory] = useState<HarnessInventoryItem[]>([]);
-  const [harnessId, setHarnessId] = useState<string | null>(activeHarnessId);
+  // A repository selection switches Home's submit action into outcome capture.
+  // The work-mode selector remains visible before that selection so Home's
+  // primary workflow is discoverable from its initial state.
+  const captureMode = onCapture !== undefined && selectedRepositoryId !== null;
+  const { items: inventory, status: inventoryStatus } = useReadyHarnesses();
+  const selectableInventory = useMemo(
+    () => captureMode && homeWorkMode === 'plan' ? planHarnessInventory(inventory) : inventory,
+    [captureMode, homeWorkMode, inventory],
+  );
+  // What the person picked, or what the open conversation set. The agent the
+  // composer actually offers is derived from this below: a picked agent that
+  // is no longer available must not linger, and a fresh draft must not sit on
+  // "Choose agent" when there is an agent to choose.
+  const [pickedHarnessId, setPickedHarnessId] = useState<string | null>(activeHarnessId);
   const [modelId, setModelId] = useState<string | null>(activeModelId);
   const [commands, setCommands] = useState<HarnessCommand[]>([]);
   const [commandsLoading, setCommandsLoading] = useState(false);
   const [commandIndex, setCommandIndex] = useState(0);
   const [modelsByHarness, setModelsByHarness] = useState<Record<string, HarnessModel[]>>({});
   const [modelsLoadingFor, setModelsLoadingFor] = useState<string | null>(null);
-  const [text, setText] = useState('');
+  const [modelsLoadFailedFor, setModelsLoadFailedFor] = useState<string | null>(null);
+  const [text, setText] = useState(initialText ?? '');
+  const [attachments, setAttachments] = useState<PromptAttachment[]>([]);
+  const [dragOver, setDragOver] = useState(false);
+  // Seed the composer once whenever a new non-empty draft is handed in (Free
+  // flow carries the Home outcome here). Guarded so it never overwrites live
+  // typing and never re-fires for an unchanged or empty seed.
+  const appliedInitialTextRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!initialText || initialText === appliedInitialTextRef.current) return;
+    appliedInitialTextRef.current = initialText;
+    setText(initialText);
+    onInitialTextApplied?.(initialText);
+  }, [initialText, onInitialTextApplied]);
   const [submitting, setSubmitting] = useState(false);
   const [preparing, setPreparing] = useState(false);
-  const [expanded, setExpanded] = useState(false);
-  const [picker, setPicker] = useState<'harness' | 'model' | 'repository' | null>(null);
+  const [picker, setPicker] = useState<'destination' | 'harness' | 'model' | 'repository' | 'work-mode' | null>(null);
+  const [conversationOpening, setConversationOpening] = useState(false);
   const [repositorySearch, setRepositorySearch] = useState('');
+  const [homeNotice, setHomeNotice] = useState<'free-flow' | 'repository-required' | null>(null);
+  // The one send error on screen. A send that fails must always reach exactly
+  // one visible outcome: this used to be an empty `catch`, so a rejected send
+  // looked identical to the application ignoring the person.
+  //
+  // It carries the exact text that failed, not just the message. Retry must
+  // resend what was attempted, and what was attempted is not always the draft:
+  // a review fix and a spoken task both send text the draft never held.
+  const [sendError, setSendError] = useState<{ message: string; text: string } | null>(null);
+  const [focusCallout, setFocusCallout] = useState(false);
+  const {
+    composerRef,
+    textareaRef: inputRef,
+    controlsExpanded,
+    expand,
+    onBlur,
+  } = useExpandableComposer({
+    value: text,
+    forceExpanded: isWorking,
+    onCollapse: () => setFocusCallout(false),
+  });
+  const harnessId = resolveHarnessId({
+    picked: pickedHarnessId,
+    conversationHarnessId: activeHarnessId,
+    boundToConversation: activeConversationId !== null,
+    inventory: selectableInventory,
+  });
   const selectorRef = useRef<HTMLDivElement>(null);
   const selectedHarnessIdRef = useRef<string | null>(harnessId);
   selectedHarnessIdRef.current = harnessId;
+  const previousActiveConversationIdRef = useRef(activeConversationId);
 
   useEffect(() => {
-    let cancelled = false;
-    void getHarnessInventory().then((result) => {
-      if (cancelled) return;
-      // Only surface agents that are both installed/ready AND enabled by the
-      // user. `enabled` is the desktop preference that decides whether a
-      // ready agent appears in the composer; a ready-but-disabled agent is
-      // "Installed, disabled" and must stay hidden here.
-      const ready = result.items.filter((item) => item.readiness === 'ready' && item.enabled === true);
-      setInventory(ready);
-      setHarnessId((current) => current && ready.some((item) => item.harnessId === current) ? current : null);
-    }).catch(() => {
-      if (!cancelled) setInventory([]);
-    });
-    return () => { cancelled = true; };
-  }, []);
+    if (!focusRequest) return;
+    setFocusCallout(true);
+    inputRef.current?.focus();
+  }, [focusRequest]);
 
   useEffect(() => {
-    if (activeHarnessId) setHarnessId(activeHarnessId);
+    const conversationChanged = activeConversationId !== previousActiveConversationIdRef.current;
+    previousActiveConversationIdRef.current = activeConversationId;
+    // A saved conversation owns its agent and effective model. In particular,
+    // a null model means the harness native default, not the model chosen for
+    // the tab that was active before this one.
+    if (conversationChanged) {
+      setPickedHarnessId(activeHarnessId);
+      setModelId(activeModelId);
+      return;
+    }
+    if (activeHarnessId) setPickedHarnessId(activeHarnessId);
     if (activeModelId) setModelId(activeModelId);
-  }, [activeHarnessId, activeModelId]);
+  }, [activeConversationId, activeHarnessId, activeModelId]);
 
   // Commands are session-scoped. Clear the previous conversation's discovery
   // data when tabs switch so a slash command is always resolved for the chat
@@ -155,26 +362,38 @@ export function HarnessComposer({
     };
   }, [picker]);
 
-  const harness = inventory.find((item) => item.harnessId === harnessId) ?? null;
+  useEffect(() => {
+    if (!homeNotice) return;
+    const timeout = window.setTimeout(() => setHomeNotice(null), 4_000);
+    return () => window.clearTimeout(timeout);
+  }, [homeNotice]);
+
+  const harness = selectableInventory.find((item) => item.harnessId === harnessId) ?? null;
   const selectedModel = modelId ?? defaultModel(harness);
   const models = harnessId ? modelsByHarness[harnessId] ?? harness?.models ?? [] : [];
 
-  const loadModels = (nextHarnessId: string): void => {
-    const next = inventory.find((item) => item.harnessId === nextHarnessId);
+  const loadModels = (nextHarnessId: string, force = false): void => {
+    const next = selectableInventory.find((item) => item.harnessId === nextHarnessId);
     if (!next
       || next.capabilities.modelSelection === 'none'
       || next.capabilities.modelSelection === 'native_default_only'
-      || modelsByHarness[nextHarnessId] !== undefined) return;
+      || (!force && modelsByHarness[nextHarnessId] !== undefined)) return;
+    setModelsLoadFailedFor((current) => current === nextHarnessId ? null : current);
     setModelsLoadingFor(nextHarnessId);
     void onLoadModels(nextHarnessId)
       .then((loaded) => {
         setModelsByHarness((current) => ({ ...current, [nextHarnessId]: loaded }));
-        if (selectedHarnessIdRef.current === nextHarnessId) {
+        // Only an unbound draft takes a catalog default. A bound conversation
+        // already has an effective model - possibly the harness native default,
+        // stored as null - and seeding a concrete id over it would make the next
+        // send look like a deliberate model change.
+        if (selectedHarnessIdRef.current === nextHarnessId && activeConversationId === null) {
           setModelId((current) => current ?? loaded.find((model) => model.isDefault)?.id ?? loaded[0]?.id ?? null);
         }
       })
       .catch(() => {
         // Leave failures uncached so selecting the harness again retries its catalog.
+        setModelsLoadFailedFor(nextHarnessId);
       })
       .finally(() => {
         setModelsLoadingFor((current) => current === nextHarnessId ? null : current);
@@ -183,7 +402,7 @@ export function HarnessComposer({
 
   useEffect(() => {
     if (harnessId) loadModels(harnessId);
-  }, [harnessId, inventory]);
+  }, [harnessId, selectableInventory]);
 
   useEffect(() => {
     onSelectionChange?.(harnessId, selectedModel);
@@ -194,7 +413,7 @@ export function HarnessComposer({
   const supportsExecutableCommands = harness?.capabilities.executableCommands !== false;
   const isPassThroughMode = !supportsCommandDiscovery || !supportsExecutableCommands;
 
-  const showCommandPalette = text.startsWith('/');
+  const showCommandPalette = !captureMode && text.startsWith('/');
   const visibleCommands = showCommandPalette && !isPassThroughMode
     ? commandMatch(commands.filter((command) => command.executable), text)
     : [];
@@ -214,7 +433,13 @@ export function HarnessComposer({
     setPreparing(true);
     setCommandsLoading(true);
     try {
-      const ready = await onEnsureSession(harnessId, selectedModel);
+      const ready = await onEnsureSession({
+        conversationId: activeConversationId,
+        harnessId,
+        // A bound conversation owns its model, so only what the person actually
+        // picked travels. An unbound draft needs a concrete model to start with.
+        modelId: activeConversationId === null ? selectedModel : modelId,
+      });
       setCommands(ready.commands);
       setModelsByHarness((current) => ({ ...current, [harnessId]: ready.models }));
       return ready;
@@ -226,13 +451,46 @@ export function HarnessComposer({
 
   const submit = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
-    const value = text.trim();
-    if (!value || submitting || !harnessId || isUnavailable) return;
+    await sendComposer(text);
+  };
+
+  /**
+   * The one path a message takes to the harness.
+   *
+   * The draft is passed in rather than read from state so a caller that has
+   * just produced an ask can send it in the same commit, and so this function
+   * has exactly one source of truth for what is being sent.
+   */
+  const sendComposer = async (draft: string): Promise<void> => {
+    const typed = draft.trim();
+    // Attached context is a message on its own: a person who attaches a finding
+    // and presses Enter has said everything they meant to say.
+    const withCtx = withContext(contextItems, typed);
+    const value = formatAttachmentsForSubmit(attachments, withCtx);
+    if (!value || submitting || isSubmitDisabled || isUnavailable || !harnessId) return;
+    if (planRequiresRepository) {
+      setHomeNotice('repository-required');
+      return;
+    }
+    // A new attempt supersedes the previous one's error, so a stale failure
+    // never sits above a send that is currently running.
+    setSendError(null);
     setSubmitting(true);
     try {
+      // Capture mode is the Home entry. It deliberately starts no agent
+      // session, and starts the chosen work mode directly from Home.
+      if (captureMode) {
+        onCapture?.(value, homeWorkMode);
+        setText('');
+        setAttachments([]);
+        onContextConsumed?.();
+        return;
+      }
+
       // For harnesses WITH command discovery, try to execute as a known command
-      if (value.startsWith('/') && !isPassThroughMode && commands.length > 0) {
-        const [slash, ...argument] = value.split(/\s+/);
+      // Commands are what the person typed, never the attached context.
+      if (typed.startsWith('/') && !isPassThroughMode && commands.length > 0) {
+        const [slash, ...argument] = typed.split(/\s+/);
         const command = commands.find((candidate) => candidate.slash === slash);
         if (command?.executable) {
           const ready = await ensureSession();
@@ -246,6 +504,7 @@ export function HarnessComposer({
               argument.join(' ') || null,
             );
             setText('');
+            setAttachments([]);
             return;
           }
         }
@@ -257,323 +516,595 @@ export function HarnessComposer({
       if (!ready) return;
       await onSubmitText(value, ready);
       setText('');
-    } catch {
-      // Preserve the draft so a transient harness failure is recoverable.
+      setAttachments([]);
+      onContextConsumed?.();
+    } catch (reason) {
+      // The draft is preserved so a transient harness failure is recoverable.
+      // Silence was the defect: a person who pressed Enter must always learn
+      // whether their message went, and the failure already carries a message
+      // written for them to read.
+      setSendError({ message: errorMessage(reason, SEND_FAILURE_FALLBACK), text: draft });
     } finally {
       setSubmitting(false);
     }
   };
 
   const chooseHarness = (nextHarnessId: string): void => {
-    const next = inventory.find((item) => item.harnessId === nextHarnessId) ?? null;
-    setHarnessId(nextHarnessId);
+    const next = selectableInventory.find((item) => item.harnessId === nextHarnessId) ?? null;
+    if (!next) return;
+    setPickedHarnessId(nextHarnessId);
     setModelId(defaultModel(next));
     setCommands([]);
     setPicker(null);
   };
 
-  const chooseModel = (nextModelId: string | null): void => {
+  const chooseModel = (nextModelId: string): void => {
     setModelId(nextModelId);
     setCommands([]);
     setPicker(null);
   };
 
+  const chooseHomeWorkMode = (nextMode: HomeWorkMode): void => {
+    onHomeWorkModeChange?.(nextMode);
+    setHomeNotice(nextMode === 'free-flow' ? 'free-flow' : null);
+    setPicker(null);
+  };
+
   const handleTextChange = (next: string): void => {
+    // Typed paths like '/var/folders/.../Screenshot 2026-09-02 at 1.03.39 AM.png'
+    // (quoted to keep spaces) become chips instead of staying in the draft.
+    // Unquoted absolute paths without spaces are also promoted, keeping the
+    // typed prompt readable while preserving the reference.
+    const { paths, remaining } = extractPathsFromText(next);
+    if (paths.length > 0) {
+      setAttachments((current) => mergeAttachments(current, paths));
+      setText(remaining);
+      setSendError(null);
+      if (remaining.trim().startsWith('/') && !isPassThroughMode && commands.length === 0 && !captureMode) {
+        void ensureSession();
+      }
+      return;
+    }
     setText(next);
+    // Editing the draft supersedes the attempt that failed.
+    setSendError(null);
     // Only fetch commands for harnesses that support command discovery
-    if (next.startsWith('/') && !isPassThroughMode && commands.length === 0) {
+    if (!captureMode && next.startsWith('/') && !isPassThroughMode && commands.length === 0) {
       void ensureSession();
     }
   };
 
-  const disabled = !harnessId || submitting || preparing || isUnavailable;
-  const controlsExpanded = expanded || isWorking;
-  const selectedModelLabel = useMemo(
-    () => models.find((model) => model.id === selectedModel)?.displayName ?? 'Default model',
-    [models, selectedModel],
-  );
+  const handleDragOver = (event: React.DragEvent<HTMLFormElement>): void => {
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+    setDragOver(true);
+  };
+
+  const handleDragLeave = (event: React.DragEvent<HTMLFormElement>): void => {
+    event.preventDefault();
+    // Only clear when leaving the form itself, not a child.
+    if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragOver(false);
+  };
+
+  const handleDrop = (event: React.DragEvent<HTMLFormElement>): void => {
+    event.preventDefault();
+    setDragOver(false);
+    const paths = extractPathsFromDataTransfer(event.dataTransfer);
+    if (paths.length > 0) {
+      setAttachments((current) => mergeAttachments(current, paths));
+      expand();
+      // Tauri may also provide file paths via dataTransfer.files[].path;
+      // the helper already covers text/plain and text/uri-list fallbacks.
+      return;
+    }
+    // If the drop was plain text that contains a single absolute path with
+    // spaces (not captured as multiple tokens), treat the whole string as a
+    // path when it looks like one.
+    const plain = event.dataTransfer.getData('text/plain');
+    if (plain && plain.trim() && plain.trim().includes('/') && !plain.includes('\n')) {
+      const candidate = plain.trim().replace(/^['"]|['"]$/g, '');
+      if (candidate.includes('/')) {
+        setAttachments((current) => mergeAttachments(current, [candidate]));
+        expand();
+      }
+    }
+  };
+
+  const handlePaste = (event: React.ClipboardEvent<HTMLTextAreaElement>): void => {
+    const plain = event.clipboardData?.getData('text/plain') ?? '';
+    if (!plain) return;
+    const trimmed = plain.trim();
+    const looksLikeSinglePath = (trimmed.startsWith('/') || trimmed.startsWith('~/') || trimmed.startsWith('file://'))
+      && trimmed.includes('/')
+      && !trimmed.includes('\n')
+      && trimmed.length > 2
+      && trimmed.length < 4096;
+    if (looksLikeSinglePath) {
+      // Single-path paste becomes a chip, not inserted text.
+      const { paths } = extractPathsFromText(trimmed);
+      const effective = paths.length > 0 ? paths : [trimmed.replace(/^['"]|['"]$/g, '').trim()];
+      const valid = effective.filter((candidate) => candidate.includes('/'));
+      if (valid.length > 0) {
+        event.preventDefault();
+        setAttachments((current) => mergeAttachments(current, valid));
+        expand();
+        return;
+      }
+    }
+
+    const pastedTextAttachment = createPastedTextAttachment(plain);
+    // Do not consume clipboard text when every existing attachment slot is in
+    // use. Falling back to normal textarea paste keeps the person's text safe.
+    if (!pastedTextAttachment || attachments.length >= MAX_ATTACHMENTS) return;
+    event.preventDefault();
+    setAttachments((current) => mergePastedTextAttachment(current, pastedTextAttachment));
+    expand();
+  };
+
+  const handleTauriDrop = useCallback((paths: string[]) => {
+    if (paths.length === 0) return;
+    setAttachments((current) => mergeAttachments(current, paths));
+    expand();
+  }, [expand]);
+
+  const handleTauriDragOver = useCallback((over: boolean) => {
+    setDragOver(over);
+  }, []);
+
+  useTauriFileDrop(handleTauriDrop, handleTauriDragOver, composerRef as React.RefObject<HTMLElement | null>);
+
+  const hasTypedPrompt = text.trim().length > 0;
+  const hasAttachments = attachments.length > 0;
+  const hasPrompt = hasTypedPrompt || hasAttachments;
+  const disabled = isSubmitDisabled || submitting || preparing || conversationOpening || isUnavailable || !harnessId;
   const selectedRepository = repositoryOptions.find((repository) => repository.id === selectedRepositoryId) ?? null;
   const filteredRepositories = repositoryOptions.filter((repository) =>
     repository.name.toLowerCase().includes(repositorySearch.trim().toLowerCase()),
   );
   const showRepositorySelector = layout === 'home' && !!onRepositoryChange;
+  const showWorkModeSelector = layout === 'home' && !!onCapture && !!onHomeWorkModeChange;
+  // Narrowed rather than a boolean, so the picker cannot be rendered without
+  // the destinations it exists to offer.
+  const pickerDestination = layout === 'docked' && showsPromptDestinationPicker(destination)
+    ? destination
+    : null;
+  // The work mode (Plan / Free flow) selector is only meaningful once a
+  // repository is chosen, so Home hides it until then.
+  const showWorkModeSelectorControl = showWorkModeSelector && selectedRepositoryId !== null;
+  const planRequiresRepository = showWorkModeSelector
+    && homeWorkMode === 'plan'
+    && selectedRepositoryId === null;
   const modelsLoading = modelsLoadingFor === harnessId;
+  const modelsLoadFailed = modelsLoadFailedFor === harnessId;
+
+  // A send asked for from outside, answered exactly once per request id. The
+  // guard is a ref rather than state so a re-render cannot repeat a turn, and
+  // an unsendable request degrades to a seeded draft rather than being lost.
+  const handledSubmitRequestRef = useRef(0);
+  useEffect(() => {
+    if (!submitRequest || submitRequest.id === handledSubmitRequestRef.current) return;
+    handledSubmitRequestRef.current = submitRequest.id;
+    onSubmitRequestHandled?.(submitRequest.id);
+    const canSend = !disabled && !isWorking && !captureMode && !planRequiresRepository;
+    if (!canSend) {
+      setText((current) => current.trim() ? current : submitRequest.text);
+      inputRef.current?.focus();
+      return;
+    }
+    void sendComposer(submitRequest.text);
+    // The request is the trigger; everything else is read when it fires.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [submitRequest]);
+
+  // A failure from a send that started elsewhere, shown once per id. Answering
+  // it here keeps one error on screen with one owner, so speech and typing
+  // cannot each raise their own.
+  const handledSendFailureRef = useRef(0);
+  useEffect(() => {
+    if (!sendFailure || sendFailure.id === handledSendFailureRef.current) return;
+    handledSendFailureRef.current = sendFailure.id;
+    onSendFailureHandled?.(sendFailure.id);
+    setSendError({
+      message: sendFailure.message || SEND_FAILURE_FALLBACK,
+      text: sendFailure.text,
+    });
+    // The failure is the trigger; everything else is read when it fires.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sendFailure]);
+
+  // An error belongs to the conversation it happened in, so it must not follow
+  // the person to another one.
+  useEffect(() => {
+    setSendError(null);
+  }, [activeConversationId]);
 
   return (
-    <form
-      onSubmit={(event) => void submit(event)}
-      className={
-        'relative flex w-full min-w-0 flex-col overflow-visible transition-[border-color,box-shadow] duration-(--duration-medium) ease-emphasized ' +
-        (layout === 'home'
-          ? 'rounded-card bg-card px-4'
-          : 'rounded-t-2xl border border-b-0 border-border bg-card/90 shadow-panel backdrop-blur-xl focus-within:border-border-strong focus-within:shadow-floating')
-      }
-    >
-      {/* Slash command palette */}
-      {showCommandPalette && (
-        <div className="absolute bottom-[calc(100%+8px)] left-0 right-0 max-h-64 overflow-y-auto rounded-card border border-border-strong bg-card shadow-floating">
-          {isPassThroughMode ? (
-            // Pass-through mode: show hint that command will be sent to harness
-            <div className="px-3 py-2.5">
-              <p className="type-caption text-foreground">
-                Type your command and press Enter
-              </p>
-              <p className="mt-1 type-caption text-muted-foreground">
-                {harness?.displayName ?? 'The agent'} will interpret it directly.
-              </p>
-            </div>
-          ) : commandsLoading ? (
-            // Loading state
-            <div className="flex items-center gap-2 px-3 py-2.5">
-              <Spinner size="sm" shade="subtle" />
-              <span className="type-caption text-muted-foreground">Loading commands...</span>
-            </div>
-          ) : visibleCommands.length > 0 ? (
-            // Command list
-            <div role="listbox" aria-label="Commands">
-              {visibleCommands.slice(0, 12).map((command, index) => (
-                <button
-                  key={command.id}
-                  type="button"
-                  role="option"
-                  aria-selected={index === commandIndex}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onMouseEnter={() => setCommandIndex(index)}
-                  onClick={() => selectCommand(command)}
-                  className={
-                    'flex w-full items-center gap-3 px-3 py-2 text-left transition-colors duration-(--duration-fast) ' +
-                    (index === commandIndex ? 'bg-muted' : 'hover:bg-muted')
-                  }
-                >
-                  <span className="font-mono text-[12px] text-foreground">{command.slash}</span>
-                  <span className="min-w-0 flex-1 truncate type-caption text-muted-foreground">
-                    {command.description ?? command.title}
-                  </span>
-                  {command.argumentHint && (
-                    <span className="shrink-0 font-mono text-[11px] text-muted-foreground/70">
-                      {command.argumentHint}
-                    </span>
-                  )}
-                </button>
-              ))}
-            </div>
-          ) : commands.length === 0 ? (
-            // No commands loaded yet
-            <div className="px-3 py-2.5">
-              <p className="type-caption text-muted-foreground">Loading commands...</p>
-            </div>
-          ) : (
-            // No matching commands
-            <div className="px-3 py-2.5">
-              <p className="type-caption text-muted-foreground">No matching commands</p>
-            </div>
-          )}
+    <>
+      {/* A failed send is scoped to the draft that failed, so its explanation and
+          its retry sit directly above the composer rather than in a global
+          surface. In flow, so it never covers the last message. */}
+      {sendError && (
+        <div className="mb-2 w-full min-w-0">
+          <Banner
+            status="error"
+            title="Couldn&rsquo;t send that message"
+            description={sendError.message}
+            container="card"
+            isDismissable
+            onDismiss={() => setSendError(null)}
+            endContent={sendError.text.trim() ? (
+              <Button
+                label="Try again"
+                variant="ghost"
+                size="sm"
+                onClick={() => void sendComposer(sendError.text)}
+              />
+            ) : undefined}
+          />
         </div>
       )}
-      <div ref={selectorRef} className={`flex h-9 shrink-0 items-center gap-1 ${layout === 'home' ? 'px-0' : 'border-b border-border/70 px-3'}`}>
-        {showRepositorySelector && (
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setPicker((current) => current === 'repository' ? null : 'repository')}
-              className="flex h-6 max-w-[168px] items-center gap-1 rounded-sm px-1.5 type-caption text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
-              aria-haspopup="listbox"
-              aria-expanded={picker === 'repository'}
-              aria-label={selectedRepository ? `Selected repository: ${selectedRepository.name}` : 'Choose repository'}
-              title={selectedRepository?.name ?? 'Choose repository'}
-            >
-              <Icon icon={FolderGlyph} size="xsm" color="inherit" />
-              <span className="truncate">{selectedRepository?.name ?? 'Repositories'}</span>
-              <Icon icon={ChevronDownGlyph} size="xsm" color="secondary" />
-            </button>
-            {picker === 'repository' && (
-              <div role="listbox" aria-label="Choose repository" className="absolute bottom-[calc(100%+6px)] left-0 z-40 w-[280px] overflow-hidden rounded-card border border-border-strong bg-card p-1.5 shadow-floating">
-                <label className="mb-1 flex h-8 items-center gap-1.5 rounded-sm px-2 text-muted-foreground">
-                  <Icon icon={SearchGlyph} size="xsm" color="inherit" />
-                  <input
-                    value={repositorySearch}
-                    onChange={(event) => setRepositorySearch(event.target.value)}
-                    placeholder="Search repositories"
-                    className="min-w-0 flex-1 bg-transparent text-[12.5px] text-foreground outline-none placeholder:text-muted-foreground"
-                  />
-                </label>
-                <div className="max-h-[160px] overflow-y-auto py-0.5">
-                  {filteredRepositories.length === 0 ? (
-                    <p className="px-2 py-2 text-[12.5px] text-muted-foreground">No repositories found.</p>
-                  ) : filteredRepositories.map((repository) => {
-                    const selected = repository.id === selectedRepositoryId;
-                    return (
-                      <button
-                        key={repository.id}
-                        type="button"
-                        role="option"
-                        aria-selected={selected}
-                        onClick={() => {
-                          onRepositoryChange(repository.id);
-                          setPicker(null);
-                          setRepositorySearch('');
-                        }}
-                        className="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-[12.5px] text-foreground transition-colors duration-(--duration-fast) hover:bg-muted"
-                      >
-                        <Icon icon={FolderGlyph} size="xsm" color="secondary" />
-                        <span className="min-w-0 flex-1 truncate">{repository.name}</span>
-                        {selected && <span className="text-[14px] leading-none text-foreground">✓</span>}
-                      </button>
-                    );
-                  })}
-                </div>
-                {selectedRepository && (
-                  <div className="mt-1 border-t border-border pt-1">
-                    <button
-                      type="button"
-                      className="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-[12.5px] text-foreground transition-colors duration-(--duration-fast) hover:bg-muted"
-                      onClick={() => {
-                        onRepositoryChange(null);
-                        setPicker(null);
-                        setRepositorySearch('');
-                      }}
-                    >
-                      <Icon icon={EndGlyph} size="xsm" color="inherit" />
-                      <span>Don't use a repository</span>
-                    </button>
-                  </div>
-                )}
+      <form
+        ref={composerRef}
+        onSubmit={(event) => void submit(event)}
+        onPointerDownCapture={expand}
+        onFocusCapture={expand}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+        onBlur={(event) => {
+          onBlur(event);
+        }}
+        className={
+          // The collapsed composer owns its simple bottom gap. Expanded actions
+          // are an overlay, never a second layout row beneath the textarea.
+          'relative flex w-full min-w-0 flex-col overflow-visible transition-[border-color,box-shadow,padding] duration-(--duration-medium) ease-emphasized ' +
+          (controlsExpanded ? '' : 'pb-4 ') +
+          (dragOver ? 'ring-1 ring-primary/20 ' : '') +
+          (layout === 'home'
+            ? 'rounded-card border bg-card px-4 shadow-home-composer focus-within:shadow-home-composer-focus ' + (focusCallout || dragOver ? 'border-primary' : 'border-border-strong focus-within:border-border-strong')
+            // The docked composer is defined by its border, like every other
+            // input on the surface. It sits on the pane, not above it.
+            : 'rounded-t-dock border border-b-0 border-border-strong bg-card/90 shadow-inset-hairline backdrop-blur-xl focus-within:border-border-strong')
+        }
+        aria-label="Prompt composer"
+      >
+        {/* Slash command palette */}
+        {showCommandPalette && (
+          <div className="absolute bottom-[calc(100%+8px)] left-0 right-0 max-h-64 overflow-y-auto rounded-card border border-border-strong bg-card">
+            {isPassThroughMode ? (
+              // Pass-through mode: show hint that command will be sent to harness
+              <div className="px-3 py-2.5">
+                <p className="type-caption text-foreground">
+                  Type your command and press Enter
+                </p>
+                <p className="mt-1 type-caption text-muted-foreground">
+                  {harness?.displayName ?? 'The agent'} will interpret it directly.
+                </p>
               </div>
-            )}
-          </div>
-        )}
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => {
-              if (inventory.length === 0) {
-                onOpenAgentSettings();
-                return;
-              }
-              setPicker((current) => current === 'harness' ? null : 'harness');
-            }}
-            className="flex h-6 max-w-[144px] items-center gap-1 rounded-sm px-1.5 type-caption text-foreground transition-colors duration-(--duration-fast) hover:bg-muted"
-            aria-haspopup="listbox"
-            aria-expanded={picker === 'harness'}
-            aria-label={harness ? `Selected agent: ${harness.displayName}` : 'Choose coding agent'}
-            title={harness?.displayName ?? 'Choose coding agent'}
-          >
-            {harness ? <><HarnessIcon harnessId={harness.harnessId} label="" /><span className="truncate">{harness.displayName}</span></> : <span className="truncate">{inventory.length > 0 ? 'Choose agent' : 'Connect an agent'}</span>}
-            <Icon icon={ChevronDownGlyph} size="xsm" color="secondary" />
-          </button>
-          {picker === 'harness' && (
-            <div role="listbox" aria-label="Choose coding agent" className="absolute bottom-[calc(100%+6px)] left-0 z-40 max-h-52 w-60 overflow-y-auto rounded-card border border-border-strong bg-card p-1 shadow-floating">
-              {inventory.map((item) => (
-                <button key={item.harnessId} type="button" role="option" aria-selected={item.harnessId === harnessId} onClick={() => chooseHarness(item.harnessId)} className={'flex h-7 w-full items-center gap-2 rounded-sm px-2 text-left type-caption transition-colors duration-(--duration-fast) hover:bg-muted ' + (item.harnessId === harnessId ? 'bg-muted text-foreground' : 'text-foreground')}>
-                  <HarnessIcon harnessId={item.harnessId} label="" />
-                  <span className="min-w-0 flex-1 truncate">{item.displayName}</span>
-                  {item.harnessId === harnessId && <span className="text-[11px] text-muted-foreground">Selected</span>}
-                </button>
-              ))}
-              <div className="mt-1 border-t border-border px-1 pt-1">
-                <button type="button" onClick={() => { setPicker(null); onOpenAgentSettings(); }} className="flex w-full rounded-sm px-2 py-1.5 text-left type-caption text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground">
-                  Manage agents
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-        {harness
-          && harness.capabilities.modelSelection !== 'none'
-          && harness.capabilities.modelSelection !== 'native_default_only'
-          && (modelsLoading || models.length > 0) && (
-          <div className="relative">
-            <button type="button" disabled={modelsLoading} onClick={() => setPicker((current) => current === 'model' ? null : 'model')} className="flex h-6 max-w-[132px] items-center gap-1 rounded-sm px-1.5 text-[12px] text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground disabled:cursor-wait disabled:opacity-70" aria-haspopup="listbox" aria-expanded={picker === 'model'}>
-              {modelsLoading ? <Spinner size="sm" shade="subtle" /> : null}
-              <span className="truncate">{modelsLoading ? 'Loading models' : selectedModelLabel}</span>
-              <Icon icon={ChevronDownGlyph} size="xsm" color="secondary" />
-            </button>
-            {picker === 'model' && (
-              <div role="listbox" aria-label="Choose model" className="absolute bottom-[calc(100%+6px)] left-0 z-40 max-h-52 w-60 overflow-y-auto rounded-card border border-border-strong bg-card p-1 shadow-floating">
-                {models.map((model) => (
-                  <button key={model.id} type="button" role="option" aria-selected={model.id === selectedModel} onClick={() => chooseModel(model.id)} className={'flex h-7 w-full items-center rounded-sm px-2 text-left type-caption transition-colors duration-(--duration-fast) hover:bg-muted ' + (model.id === selectedModel ? 'bg-muted text-foreground' : 'text-foreground')}>
-                    <span className="min-w-0 flex-1 truncate">{model.displayName}</span>
-                    {model.id === selectedModel && <span className="text-[11px] text-muted-foreground">Selected</span>}
+            ) : commandsLoading ? (
+              // Loading state
+              <LoadingIndicator label="Loading commands" className="px-3 py-2.5 type-caption text-muted-foreground" />
+            ) : visibleCommands.length > 0 ? (
+              // Command list
+              <div role="listbox" aria-label="Commands">
+                {visibleCommands.slice(0, 12).map((command, index) => (
+                  <button
+                    key={command.id}
+                    type="button"
+                    role="option"
+                    aria-selected={index === commandIndex}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onMouseEnter={() => setCommandIndex(index)}
+                    onClick={() => selectCommand(command)}
+                    className={
+                      'flex w-full items-center gap-3 px-3 py-2 text-left transition-colors duration-(--duration-fast) ' +
+                      (index === commandIndex ? 'bg-muted' : 'hover:bg-muted')
+                    }
+                  >
+                    <span className="font-mono text-[12px] text-foreground">{command.slash}</span>
+                    <span className="min-w-0 flex-1 truncate type-caption text-muted-foreground">
+                      {command.description ?? command.title}
+                    </span>
+                    {command.argumentHint && (
+                      <span className="shrink-0 font-mono text-[11px] text-muted-foreground/70">
+                        {command.argumentHint}
+                      </span>
+                    )}
                   </button>
                 ))}
               </div>
+            ) : commands.length === 0 ? (
+              // No commands loaded yet
+              <LoadingIndicator label="Loading commands" className="px-3 py-2.5 type-caption text-muted-foreground" />
+            ) : (
+              // No matching commands
+              <div className="px-3 py-2.5">
+                <p className="type-caption text-muted-foreground">No matching commands</p>
+              </div>
             )}
           </div>
         )}
-        {harness?.tier === 'B' && (
-          <span
-            className="type-hint normal-case tracking-normal text-muted-foreground"
-            title="Compatibility mode: this agent has a reduced native integration."
-          >
-            Compatibility mode
-          </span>
+        <div
+          ref={selectorRef}
+          className={'flex min-h-9 shrink-0 items-center gap-1 ' + (layout === 'home' ? 'flex-wrap py-1' : 'h-9 border-b border-border/70 px-3')}
+        >
+          {showRepositorySelector && (
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setPicker((current) => current === 'repository' ? null : 'repository')}
+                className="flex h-6 max-w-[168px] items-center gap-1 rounded-sm px-1.5 type-caption text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
+                aria-haspopup="listbox"
+                aria-expanded={picker === 'repository'}
+                aria-label={selectedRepository ? `Selected repository: ${selectedRepository.name}` : 'Choose repository'}
+                title={selectedRepository?.name ?? 'Choose repository'}
+              >
+                <Icon icon={FolderGlyph} size="xsm" color="inherit" />
+                <span className="truncate">{selectedRepository?.name ?? 'Repositories'}</span>
+                <Icon icon={ChevronDownGlyph} size="xsm" color="secondary" />
+              </button>
+              {picker === 'repository' && (
+                <div role="listbox" aria-label="Choose repository" className="absolute bottom-[calc(100%+6px)] left-0 z-40 w-[280px] overflow-hidden rounded-card border border-border-strong bg-card p-1.5">
+                  <label className="mb-1 flex h-8 items-center gap-1.5 rounded-sm px-2 text-muted-foreground">
+                    <Icon icon={SearchGlyph} size="xsm" color="inherit" />
+                    <input
+                      value={repositorySearch}
+                      onChange={(event) => setRepositorySearch(event.target.value)}
+                      placeholder="Search repositories"
+                      className="min-w-0 flex-1 bg-transparent text-[12.5px] text-foreground outline-none placeholder:text-muted-foreground"
+                    />
+                  </label>
+                  <div className="max-h-[160px] overflow-y-auto py-0.5">
+                    {filteredRepositories.length === 0 ? (
+                      <p className="px-2 py-2 text-[12.5px] text-muted-foreground">No repositories found.</p>
+                    ) : filteredRepositories.map((repository) => {
+                      const selected = repository.id === selectedRepositoryId;
+                      return (
+                        <button
+                          key={repository.id}
+                          type="button"
+                          role="option"
+                          aria-selected={selected}
+                          onClick={() => {
+                            onRepositoryChange(repository.id);
+                            setPicker(null);
+                            setRepositorySearch('');
+                          }}
+                          className="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-[12.5px] text-foreground transition-colors duration-(--duration-fast) hover:bg-muted"
+                        >
+                          <Icon icon={FolderGlyph} size="xsm" color="secondary" />
+                          <span className="min-w-0 flex-1 truncate">{repository.name}</span>
+                          {selected && <span className="text-[14px] leading-none text-foreground">✓</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {selectedRepository && (
+                    <div className="mt-1 border-t border-border pt-1">
+                      <button
+                        type="button"
+                        className="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-[12.5px] text-foreground transition-colors duration-(--duration-fast) hover:bg-muted"
+                        onClick={() => {
+                          onRepositoryChange(null);
+                          setPicker(null);
+                          setRepositorySearch('');
+                        }}
+                      >
+                        <Icon icon={EndGlyph} size="xsm" color="inherit" />
+                        <span>Don't use a repository</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+          <HarnessModelPicker
+            inventory={selectableInventory}
+            harnessId={harnessId}
+            modelId={selectedModel}
+            models={models}
+            modelsLoading={modelsLoading}
+            modelsLoadFailed={modelsLoadFailed}
+            inventoryLoading={inventoryStatus === 'loading'}
+            picker={picker === 'harness' || picker === 'model' ? picker : null}
+            onPickerChange={setPicker}
+            onHarnessChange={chooseHarness}
+            onModelChange={chooseModel}
+            onRetryModels={() => {
+              if (harnessId) loadModels(harnessId, true);
+            }}
+            onOpenAgentSettings={onOpenAgentSettings}
+          />
+          {(pickerDestination || contextItems.length > 0) && (
+            /* Destination and attachment both describe this outgoing message.
+               The cluster stays right-aligned, with an attachment retaining the
+               final position and the destination immediately before it. */
+            <div className="ml-auto flex min-w-0 items-center gap-1">
+              {pickerDestination && (
+                <PromptDestinationPicker
+                  options={pickerDestination}
+                  open={picker === 'destination'}
+                  onOpenChange={(open) => setPicker(open ? 'destination' : null)}
+                  onOpeningChange={setConversationOpening}
+                />
+              )}
+              {contextItems.length > 0 && (
+                /* Attached context is another fact about this send, not a second
+                   row of chrome above the prompt. No "Attached" label: a token
+                   with a remove control is self-evident, and many attachments
+                   collapse to a count because a composer is not a file list. */
+                <div className="flex min-w-0 items-center gap-1">
+                  {contextItems.length === 1 && contextItems[0] ? (
+                    <span
+                      title={contextItems[0].detail}
+                      className="flex h-6 min-w-0 max-w-[13rem] items-center gap-1 rounded-pill bg-muted pl-2 pr-0.5 type-micro text-muted-foreground"
+                    >
+                      <span className="min-w-0 truncate">{contextItems[0].label}</span>
+                      <button
+                        type="button"
+                        aria-label={`Remove ${contextItems[0].detail}`}
+                        onClick={() => onRemoveContextItem?.(contextItems[0]!.id)}
+                        className="grid h-5 w-5 shrink-0 place-items-center rounded-pill transition-colors duration-(--duration-fast) hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
+                      >
+                        <Icon icon={XGlyph} size="xsm" color="inherit" />
+                      </button>
+                    </span>
+                  ) : (
+                    <span
+                      title={contextItems.map((item) => item.detail).join('\n')}
+                      className="flex h-6 items-center gap-1 rounded-pill bg-muted pl-2 pr-0.5 type-micro text-muted-foreground"
+                    >
+                      <span>{contextItems.length} findings</span>
+                      <button
+                        type="button"
+                        aria-label="Remove attached findings"
+                        onClick={() => onContextCleared?.()}
+                        className="grid h-5 w-5 shrink-0 place-items-center rounded-pill transition-colors duration-(--duration-fast) hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
+                      >
+                        <Icon icon={XGlyph} size="xsm" color="inherit" />
+                      </button>
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+          {showWorkModeSelectorControl && (
+            <div className="relative ml-auto shrink-0">
+              <button
+                type="button"
+                onClick={() => setPicker((current) => current === 'work-mode' ? null : 'work-mode')}
+                className="flex h-6 items-center gap-1 rounded-sm px-1.5 text-[12px] text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
+                aria-haspopup="listbox"
+                aria-expanded={picker === 'work-mode'}
+                aria-label={`Selected work mode: ${homeWorkMode === 'plan' ? 'Plan' : 'Free flow'}`}
+              >
+                <span>{homeWorkMode === 'plan' ? 'Plan' : 'Free flow'}</span>
+                <Icon icon={ChevronDownGlyph} size="xsm" color="secondary" />
+              </button>
+              {picker === 'work-mode' && (
+                <div
+                  role="listbox"
+                  aria-label="Choose work mode"
+                  className="absolute bottom-[calc(100%+6px)] right-0 z-40 w-44 overflow-hidden rounded-card border border-border-strong bg-card p-1"
+                >
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={homeWorkMode === 'plan'}
+                    onClick={() => chooseHomeWorkMode('plan')}
+                    className={'flex h-8 w-full items-center rounded-sm px-2 text-left type-caption transition-colors duration-(--duration-fast) hover:bg-muted ' + (homeWorkMode === 'plan' ? 'bg-muted text-foreground' : 'text-foreground')}
+                  >
+                    <span className="min-w-0 flex-1">Plan</span>
+                    {homeWorkMode === 'plan' && <span className="text-[11px] text-muted-foreground">Selected</span>}
+                  </button>
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={homeWorkMode === 'free-flow'}
+                    onClick={() => chooseHomeWorkMode('free-flow')}
+                    className={'flex h-8 w-full items-center rounded-sm px-2 text-left type-caption transition-colors duration-(--duration-fast) hover:bg-muted ' + (homeWorkMode === 'free-flow' ? 'bg-muted text-foreground' : 'text-foreground')}
+                  >
+                    <span className="min-w-0 flex-1">Free flow</span>
+                    {homeWorkMode === 'free-flow' && <span className="text-[11px] text-muted-foreground">Selected</span>}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+        {dragOver && (
+          <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded-[inherit] border border-dashed border-primary/40 bg-primary/[0.04] backdrop-blur-[1px]">
+            <p className="rounded-sm bg-card px-2.5 py-1 text-[12px] font-medium text-foreground shadow-sm">Drop file to attach as path</p>
+          </div>
         )}
-      </div>
-      <textarea
-        rows={1}
-        value={text}
-        onChange={(event) => handleTextChange(event.target.value)}
-        onFocus={() => setExpanded(true)}
-        onBlur={() => { if (!text.trim()) setExpanded(false); }}
-        onKeyDown={(event) => {
-          // Handle command palette navigation
-          if (showCommandPalette && visibleCommands.length > 0) {
-            if (event.key === 'ArrowDown') {
+        <PromptAttachmentChips
+          attachments={attachments}
+          onRemove={(id) => setAttachments((current) => removeAttachment(current, id))}
+          className={layout === 'home' ? 'px-0' : 'px-4'}
+        />
+        <textarea
+          ref={inputRef}
+          rows={1}
+          value={text}
+          onChange={(event) => handleTextChange(event.target.value)}
+          onPaste={handlePaste}
+          onKeyDown={(event) => {
+            // Handle command palette navigation
+            if (showCommandPalette && visibleCommands.length > 0) {
+              if (event.key === 'ArrowDown') {
+                event.preventDefault();
+                setCommandIndex((i) => Math.min(i + 1, visibleCommands.length - 1));
+                return;
+              }
+              if (event.key === 'ArrowUp') {
+                event.preventDefault();
+                setCommandIndex((i) => Math.max(i - 1, 0));
+                return;
+              }
+              if (event.key === 'Tab') {
+                event.preventDefault();
+                const selected = visibleCommands[commandIndex];
+                if (selected) selectCommand(selected);
+                return;
+              }
+            }
+            // Escape closes command palette
+            if (event.key === 'Escape' && showCommandPalette) {
               event.preventDefault();
-              setCommandIndex((i) => Math.min(i + 1, visibleCommands.length - 1));
+              setText('');
               return;
             }
-            if (event.key === 'ArrowUp') {
+            // Enter submits
+            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
-              setCommandIndex((i) => Math.max(i - 1, 0));
-              return;
+              event.currentTarget.form?.requestSubmit();
             }
-            if (event.key === 'Tab') {
-              event.preventDefault();
-              const selected = visibleCommands[commandIndex];
-              if (selected) selectCommand(selected);
-              return;
-            }
+          }}
+          placeholder={placeholder ?? (harness ? `Ask ${harness.displayName}, or type / for commands` : 'Choose an agent to start')}
+          aria-label="Task for coding agent"
+          className={
+            'block w-full resize-none bg-transparent pt-3.5 text-[14.5px] leading-6 text-foreground outline-none placeholder:text-muted-foreground/70 transition-[height] duration-(--duration-medium) ease-emphasized ' +
+            (layout === 'home'
+              ? (controlsExpanded ? 'pl-0 pr-12' : 'px-0')
+              : (controlsExpanded ? 'pl-4 pr-12' : 'px-4'))
           }
-          // Escape closes command palette
-          if (event.key === 'Escape' && showCommandPalette) {
-            event.preventDefault();
-            setText('');
-            return;
-          }
-          // Enter submits
-          if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-            event.preventDefault();
-            event.currentTarget.form?.requestSubmit();
-          }
-        }}
-        placeholder={placeholder ?? (harness ? `Ask ${harness.displayName}, or type / for commands` : 'Choose an agent to start')}
-        aria-label="Task for coding agent"
-        style={expanded ? { height: EXPANDED_INPUT_HEIGHT } : undefined}
-        className={'block w-full resize-none overflow-y-auto bg-transparent pt-3.5 text-[14.5px] leading-6 text-foreground outline-none placeholder:text-muted-foreground/70 transition-[height,padding] duration-(--duration-medium) ease-emphasized ' + (layout === 'home' ? 'px-0' : 'px-4') + (expanded ? ' pb-2' : ' pb-3.5')}
-      />
-      <div className={'grid overflow-hidden transition-[grid-template-rows,opacity] duration-(--duration-medium) ease-emphasized ' + (controlsExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0')}>
-        <div className="min-h-0 overflow-hidden">
-          <div className={`flex items-center gap-1 pb-2 pt-1 ${layout === 'home' ? 'px-0' : 'px-2.5'}`}>
-            <div className="ml-auto flex items-center gap-1">
-              {onEnterVoice && (
-                <button type="button" onClick={onEnterVoice} className={`${toolButton} h-8 w-8 justify-center`} aria-label="Switch to voice" title="Voice mode">
-                  <Icon icon={VoiceModeGlyph} size="sm" color="inherit" />
-                </button>
-              )}
-              {isWorking && activeConversationId ? (
-                <button type="button" onClick={() => void onInterrupt(activeConversationId)} className="flex h-8 items-center justify-center rounded-sm bg-muted px-2 type-button text-foreground transition-[opacity,transform] duration-(--duration-fast) hover:bg-accent active:scale-95" aria-label="Cancel running task">
-                  Cancel
-                </button>
-              ) : (
-                <button type="submit" disabled={disabled || !text.trim()} className="flex h-8 w-8 items-center justify-center rounded-sm bg-agent text-primary-foreground shadow-control transition-[opacity,transform] duration-(--duration-fast) enabled:hover:brightness-110 enabled:active:scale-95 disabled:bg-muted disabled:text-muted-foreground" aria-label="Send task">
-                  <Icon icon={RunGlyph} size="sm" color="inherit" />
-                </button>
-              )}
+        />
+        <div className={'absolute bottom-3 right-4 z-10 grid overflow-hidden transition-[grid-template-rows,opacity] duration-(--duration-medium) ease-emphasized ' + (controlsExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0')}>
+          <div className="min-h-0 overflow-hidden">
+            <div className="flex items-center gap-1">
+              <div className="ml-auto flex items-center gap-1">
+                {onEnterVoice && (
+                  <button type="button" onClick={onEnterVoice} className={`${toolButton} h-8 w-8 justify-center`} aria-label="Switch to voice" title="Voice mode">
+                    <Icon icon={VoiceModeGlyph} size="sm" color="inherit" />
+                  </button>
+                )}
+                {isWorking && activeConversationId ? (
+                  <button type="button" onClick={() => void onInterrupt(activeConversationId)} className="flex h-8 items-center justify-center rounded-sm bg-muted px-2 type-button text-foreground transition-[opacity,transform] duration-(--duration-fast) hover:bg-accent active:scale-95" aria-label="Cancel running task">
+                    Cancel
+                  </button>
+                ) : (
+                  <button type="submit" disabled={disabled || !hasPrompt} className="flex h-8 w-8 items-center justify-center rounded-sm bg-agent text-foreground dark:text-primary-foreground shadow-control transition-[opacity,transform] duration-(--duration-fast) enabled:hover:brightness-110 enabled:active:scale-95 disabled:bg-muted disabled:text-muted-foreground" aria-label="Send task">
+                    <Icon icon={RunGlyph} size="sm" color="inherit" />
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>
-      </div>
-    </form>
+        {homeNotice && (
+          <div
+            className="absolute bottom-[calc(100%+8px)] right-0 z-40 rounded-sm border border-border-strong bg-card px-3 py-2 type-caption text-foreground shadow-panel"
+            role="status"
+            aria-live="polite"
+          >
+            {homeNotice === 'free-flow'
+              ? 'Plan is recommended to make your work more effective.'
+              : 'Choose a repository to create a plan.'}
+          </div>
+        )}
+      </form>
+    </>
   );
 }
