@@ -67,6 +67,8 @@ make memory-engine-test # Run execm Rust unit + protocol-smoke tests
 make test             # Core TS tests
 make typecheck        # Core + desktop typecheck
 make build            # Core + desktop build
+make desktop-app      # Exec.app at apps/desktop/release/ for local desktop QA
+make desktop-dmg      # Exec.app plus an installable local DMG
 make verify           # Full core verification
 make reliability-check # Reliability audit
 make reliability-faults # Cross-layer fault harness

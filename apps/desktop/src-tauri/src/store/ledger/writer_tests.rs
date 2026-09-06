@@ -553,6 +553,71 @@ fn begin_user_turn_rolls_back_item_and_turn_together() {
 }
 
 #[test]
+fn begin_user_turn_commits_pasted_attachment_with_its_item() {
+    let store = store_with_binding();
+    let sha256 = "a".repeat(64);
+    let path = "/private/conversations/codex-1/pasted-text.txt";
+
+    store
+        .begin_user_turn_with_attachments(
+            BeginUserTurn {
+                item: user_message(
+                    "user-pasted",
+                    "codex-1",
+                    "Attached 1 file:\nPasted text.txt",
+                ),
+                turn: turn_for("turn-pasted", "user-pasted"),
+            },
+            &[NewUserAttachment {
+                id: "artifact-pasted",
+                link_id: "link-pasted",
+                sha256: &sha256,
+                byte_count: 19,
+                media_type: "text/plain",
+                storage_path: path,
+            }],
+        )
+        .unwrap();
+
+    let connection = store.connection.lock().unwrap();
+    let stored: (String, String, i64, String, String) = connection
+        .query_row(
+            "SELECT conversation_id,sha256,byte_count,media_type,storage_path \
+             FROM artifact_objects WHERE id='artifact-pasted'",
+            [],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        stored,
+        (
+            "codex-1".into(),
+            sha256,
+            19,
+            "text/plain".into(),
+            path.into()
+        )
+    );
+    let relation: String = connection
+        .query_row(
+            "SELECT relation FROM conversation_item_artifacts WHERE id='link-pasted' \
+             AND conversation_item_id='user-pasted' AND artifact_id='artifact-pasted'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(relation, "attachment");
+}
+
+#[test]
 fn turn_owned_event_uses_exact_exec_turn_id_instead_of_latest_open_turn() {
     let store = store_with_binding();
     for (item_id, turn_id, text) in [

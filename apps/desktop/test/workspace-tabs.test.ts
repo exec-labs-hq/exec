@@ -220,7 +220,7 @@ test('pinning moves a tab to the pinned group and unpinning restores its origina
   assert.equal(state.tabs[0]?.id, second.id);
 
   state = toggleTabPinned(state, second.id);
-  assert.deepEqual(state.tabs.map((tab) => tab.title), ['Untitled', 'One', 'Two']);
+  assert.deepEqual(state.tabs.map((tab) => tab.title), ['New chat', 'One', 'Two']);
 });
 
 test('tab rename refuses an empty display title', () => {

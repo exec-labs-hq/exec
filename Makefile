@@ -11,6 +11,7 @@ ROOT := $(CURDIR)
 CORE := $(ROOT)/packages/core
 DESKTOP := $(ROOT)/apps/desktop
 TAURI := $(DESKTOP)/src-tauri
+DESKTOP_RELEASE_DIR := $(DESKTOP)/release
 ENGINE := $(ROOT)/packages/engine
 MEMORY := $(ROOT)/packages/memory
 API := $(ROOT)/services/api
@@ -29,7 +30,7 @@ export LIBRARY_PATH := $(if $(MACOS_CLANG_RUNTIME),$(MACOS_CLANG_RUNTIME)$(if $(
         transcript-scale transcript-soak \
         infra infra-check stop \
         engine engine-prereqs engine-test memory-engine memory-engine-test \
-        typecheck lint test build build-core build-desktop protocol protocol-check \
+        typecheck lint test build build-core build-desktop desktop-app desktop-dmg protocol protocol-check \
         verify reliability-check reliability-faults auth-release-check fatal-deps fatal-package-proof \
         fatal-package-proof-test \
         gates gates-rust gates-ts gates-go clean perms
@@ -63,6 +64,8 @@ help:
 	@echo "  make protocol      Regenerate the TypeScript/Rust host protocol contracts."
 	@echo "  make test          Run core TS tests."
 	@echo "  make build         Build core and desktop frontend."
+	@echo "  make desktop-app   Build Exec.app for local desktop testing."
+	@echo "  make desktop-dmg   Build Exec.app and an installable DMG."
 	@echo "  make verify        Full core verification."
 	@echo "  make reliability-check  Audit reviewed blocking/process/failure boundaries."
 	@echo "  make reliability-faults Run bounded cross-layer fault-injection suites."
@@ -251,6 +254,36 @@ build-core:
 
 build-desktop:
 	npm --prefix $(DESKTOP) run build
+
+# Tauri's bundle flags intentionally override the default development setting
+# (`bundle.active: false`). This matches the release workflow while keeping the
+# production signing and notarization policy in that workflow.
+desktop-app:
+	npm --prefix $(DESKTOP) run tauri -- build --bundles app
+	@source_app="$(TAURI)/target/release/bundle/macos/Exec.app"; \
+	target_app="$(DESKTOP_RELEASE_DIR)/Exec.app"; \
+	if [ ! -d "$$source_app" ]; then \
+		echo "Exec.app was not produced where expected."; \
+		exit 1; \
+	fi; \
+	mkdir -p "$(DESKTOP_RELEASE_DIR)"; \
+	rm -rf "$$target_app"; \
+	ditto "$$source_app" "$$target_app"; \
+	echo "Desktop app: $$target_app"; \
+	echo "Open it with: open \"$$target_app\""
+
+# A distribution DMG contains the same Exec.app. Build both in one Tauri
+# invocation, rather than packaging a stale app from a previous build.
+desktop-dmg:
+	npm --prefix $(DESKTOP) run tauri -- build --bundles app,dmg
+	@app_bundle="$$(find "$(TAURI)/target/release/bundle/macos" -maxdepth 1 -type d -name '*.app' -print -quit)"; \
+	dmg_file="$$(find "$(TAURI)/target/release/bundle/dmg" -maxdepth 1 -type f -name '*.dmg' -print -quit)"; \
+	if [ -z "$$app_bundle" ] || [ -z "$$dmg_file" ]; then \
+		echo "Exec.app or the DMG was not produced where expected."; \
+		exit 1; \
+	fi; \
+	echo "Desktop app: $$app_bundle"; \
+	echo "Desktop DMG: $$dmg_file"
 
 build: build-core build-desktop
 

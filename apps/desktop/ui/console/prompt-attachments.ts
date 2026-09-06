@@ -2,9 +2,9 @@
  * File-attachment helpers for the workspace prompt.
  *
  * Attachments are path references or in-memory pasted text, not uploads. The
- * prompt holds them as lightweight chips and merges them into the submitted
- * text at send time. This keeps the composer text readable while preserving
- * every reference the harness needs.
+ * prompt holds them as lightweight chips. File paths merge into the submitted
+ * text, while pasted text is materialized by the native conversation store.
+ * This keeps the composer readable without exposing private storage paths.
  */
 
 import { useEffect } from "react";
@@ -77,11 +77,11 @@ export function createPromptAttachment(path: string): PromptPathAttachment | nul
 /**
  * Create the virtual attachment used for a large plain-text paste.
  *
- * Keeping the text in memory avoids fabricating a filesystem path that the
- * selected agent could not read and adds no storage or cleanup lifecycle.
+ * The body stays in memory only until submit. Native code then persists it as
+ * a conversation-owned file and gives the harness that private file path.
  */
 export function createPastedTextAttachment(text: string): PromptPastedTextAttachment | null {
-  if (!text.trim() || text.length < LARGE_PASTE_CHARACTER_THRESHOLD) return null;
+  if (!text.trim() || text.length <= LARGE_PASTE_CHARACTER_THRESHOLD) return null;
   return { kind: "pasted-text", id: createId(), name: "Pasted text.txt", text };
 }
 
@@ -169,6 +169,49 @@ function attachmentsBlock(attachments: readonly PromptAttachment[]): string {
         : item.path
     )),
   ].join("\n");
+}
+
+/** Pasted bodies use a native file hand-off rather than an inline prompt body. */
+export function pastedTextAttachments(
+  attachments: readonly PromptAttachment[],
+): PromptPastedTextAttachment[] {
+  return attachments.filter(
+    (attachment): attachment is PromptPastedTextAttachment => attachment.kind === "pasted-text",
+  );
+}
+
+/** Existing file attachments remain direct path references in the agent prompt. */
+export function formatPathAttachmentsForSubmit(
+  attachments: readonly PromptAttachment[],
+  typedValue: string,
+): string {
+  return formatAttachmentsForSubmit(
+    attachments.filter(
+      (attachment): attachment is PromptPathAttachment => attachment.kind === "path",
+    ),
+    typedValue,
+  );
+}
+
+/**
+ * The transcript names pasted files but never leaks their private storage
+ * location or repeats their clipboard body. Native code replaces each label
+ * with its owned absolute path only in the harness request.
+ */
+export function formatAttachmentDisplayForSubmit(
+  attachments: readonly PromptAttachment[],
+  typedValue: string,
+): string {
+  if (attachments.length === 0) return typedValue.trim();
+  const heading = attachments.length === 1
+    ? "Attached 1 file:"
+    : `Attached ${attachments.length} files:`;
+  const names = attachments.map((attachment) => (
+    attachment.kind === "pasted-text" ? attachment.name : attachment.path
+  ));
+  const block = [heading, ...names].join("\n");
+  const trimmed = typedValue.trim();
+  return trimmed ? `${block}\n\n${trimmed}` : block;
 }
 
 /**

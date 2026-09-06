@@ -22,13 +22,16 @@ import {
   extractPathsFromDataTransfer,
   extractPathsFromText,
   createPastedTextAttachment,
-  formatAttachmentsForSubmit,
+  formatAttachmentDisplayForSubmit,
+  formatPathAttachmentsForSubmit,
   MAX_ATTACHMENTS,
   mergeAttachments,
   mergePastedTextAttachment,
   removeAttachment,
+  pastedTextAttachments,
   useTauriFileDrop,
   type PromptAttachment,
+  type PromptPastedTextAttachment,
 } from './prompt-attachments.js';
 import { PromptAttachmentChips } from './PromptAttachmentChips.js';
 import { PromptDestinationPicker } from './PromptDestinationPicker.js';
@@ -70,13 +73,23 @@ interface HarnessComposerProps {
    * like a different one, and the send silently went somewhere else.
    */
   onEnsureSession: (request: SessionTargetRequest) => Promise<SessionReadyResult>;
-  onSubmitText: (text: string, ready: SessionReadyResult) => Promise<void>;
+  onSubmitText: (
+    text: string,
+    pastedText: readonly PromptPastedTextAttachment[],
+    displayText: string,
+    ready: SessionReadyResult,
+  ) => Promise<void>;
   /** Block submit for caller-owned prerequisites, such as a missing repository. */
   isSubmitDisabled?: boolean;
   /** When provided, submit is captured by the caller instead of starting a
    * session. Home uses this to start the selected work mode without an
    * intermediate choice screen. */
-  onCapture?: (text: string, workMode: HomeWorkMode) => void;
+  onCapture?: (
+    text: string,
+    workMode: HomeWorkMode,
+    pastedText: readonly PromptPastedTextAttachment[],
+    displayText: string,
+  ) => void;
   /** The repository-backed Home work mode. Plan is intentionally the default. */
   homeWorkMode?: HomeWorkMode;
   onHomeWorkModeChange?: (workMode: HomeWorkMode) => void;
@@ -85,6 +98,10 @@ interface HarnessComposerProps {
   initialText?: string;
   /** Called after an initial seed has been copied into the editable draft. */
   onInitialTextApplied?: (text: string) => void;
+  /** One-shot pasted-text chips carried into a newly created workspace. */
+  initialPastedTextAttachments?: readonly PromptPastedTextAttachment[];
+  /** Called after carried pasted-text chips are owned by this composer. */
+  onInitialPastedTextAttachmentsApplied?: (attachments: readonly PromptPastedTextAttachment[]) => void;
   /** Monotonic request to focus the Home prompt after navigation. */
   focusRequest?: number;
   /**
@@ -230,6 +247,8 @@ export function HarnessComposer({
   sendFailure = null,
   onSendFailureHandled,
   onInitialTextApplied,
+  initialPastedTextAttachments = [],
+  onInitialPastedTextAttachmentsApplied,
   focusRequest = 0,
   onInvokeCommand,
   onInterrupt,
@@ -279,6 +298,14 @@ export function HarnessComposer({
     setText(initialText);
     onInitialTextApplied?.(initialText);
   }, [initialText, onInitialTextApplied]);
+  const initialPastedTextKey = initialPastedTextAttachments.map((attachment) => attachment.id).join('|');
+  const appliedInitialPastedTextRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!initialPastedTextKey || initialPastedTextKey === appliedInitialPastedTextRef.current) return;
+    appliedInitialPastedTextRef.current = initialPastedTextKey;
+    setAttachments((current) => current.length === 0 ? [...initialPastedTextAttachments] : current);
+    onInitialPastedTextAttachmentsApplied?.(initialPastedTextAttachments);
+  }, [initialPastedTextAttachments, initialPastedTextKey, onInitialPastedTextAttachmentsApplied]);
   const [submitting, setSubmitting] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [picker, setPicker] = useState<'destination' | 'harness' | 'model' | 'repository' | 'work-mode' | null>(null);
@@ -466,8 +493,13 @@ export function HarnessComposer({
     // Attached context is a message on its own: a person who attaches a finding
     // and presses Enter has said everything they meant to say.
     const withCtx = withContext(contextItems, typed);
-    const value = formatAttachmentsForSubmit(attachments, withCtx);
-    if (!value || submitting || isSubmitDisabled || isUnavailable || !harnessId) return;
+    // Path attachments are already agent-readable. Pasted text is deliberately
+    // absent here: native code writes it into the private conversation store
+    // and sends the resulting file path to the harness.
+    const pathAttachmentText = formatPathAttachmentsForSubmit(attachments, withCtx);
+    const pastedText = pastedTextAttachments(attachments);
+    const displayText = formatAttachmentDisplayForSubmit(attachments, withCtx);
+    if ((!pathAttachmentText && pastedText.length === 0) || submitting || isSubmitDisabled || isUnavailable || !harnessId) return;
     if (planRequiresRepository) {
       setHomeNotice('repository-required');
       return;
@@ -480,7 +512,9 @@ export function HarnessComposer({
       // Capture mode is the Home entry. It deliberately starts no agent
       // session, and starts the chosen work mode directly from Home.
       if (captureMode) {
-        onCapture?.(value, homeWorkMode);
+        // Home creates its conversation after capture. Preserve the raw pasted
+        // bytes separately so that later session send can materialize them.
+        onCapture?.(pathAttachmentText, homeWorkMode, pastedText, displayText);
         setText('');
         setAttachments([]);
         onContextConsumed?.();
@@ -489,7 +523,7 @@ export function HarnessComposer({
 
       // For harnesses WITH command discovery, try to execute as a known command
       // Commands are what the person typed, never the attached context.
-      if (typed.startsWith('/') && !isPassThroughMode && commands.length > 0) {
+      if (attachments.length === 0 && typed.startsWith('/') && !isPassThroughMode && commands.length > 0) {
         const [slash, ...argument] = typed.split(/\s+/);
         const command = commands.find((candidate) => candidate.slash === slash);
         if (command?.executable) {
@@ -514,7 +548,7 @@ export function HarnessComposer({
       // Send the text as-is (including /commands) - the harness will interpret it
       const ready = await ensureSession();
       if (!ready) return;
-      await onSubmitText(value, ready);
+      await onSubmitText(pathAttachmentText, pastedText, displayText, ready);
       setText('');
       setAttachments([]);
       onContextConsumed?.();

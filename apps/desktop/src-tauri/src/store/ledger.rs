@@ -546,6 +546,21 @@ pub(crate) struct BeginUserTurn<'a> {
     pub turn: NewTurn<'a>,
 }
 
+/// A private file attached to the user item that opens a turn.
+///
+/// The byte file is already durable when this reaches the ledger. This writer
+/// commits its object row and user-item link in the same transaction as the
+/// item and turn, so integrity scans never accept an untracked private file.
+#[derive(Debug, Clone)]
+pub(crate) struct NewUserAttachment<'a> {
+    pub id: &'a str,
+    pub link_id: &'a str,
+    pub sha256: &'a str,
+    pub byte_count: u64,
+    pub media_type: &'a str,
+    pub storage_path: &'a str,
+}
+
 /// One completed turn's execution evidence.
 #[derive(Debug, Clone)]
 pub(crate) struct NewTurnEvidence<'a> {
@@ -1280,6 +1295,16 @@ impl Store {
     /// Persist a user item and its owning turn in one transaction before any
     /// native harness receives the task.
     pub(crate) fn begin_user_turn(&self, input: BeginUserTurn<'_>) -> Result<i64, LedgerError> {
+        self.begin_user_turn_with_attachments(input, &[])
+    }
+
+    /// Persist a user item, its owned files, and its turn in one transaction
+    /// before any native harness receives the task.
+    pub(crate) fn begin_user_turn_with_attachments(
+        &self,
+        input: BeginUserTurn<'_>,
+        attachments: &[NewUserAttachment<'_>],
+    ) -> Result<i64, LedgerError> {
         if input.item.id != input.turn.user_item_id
             || input.item.conversation_id != input.turn.conversation_id
             || input.item.turn_id.is_some()
@@ -1295,6 +1320,7 @@ impl Store {
         let transaction = guard.transaction_with_behavior(TransactionBehavior::Immediate)?;
         append_item_in_transaction(&transaction, &input.item)?;
         let ordinal = begin_turn_in_transaction(&transaction, &input.turn)?;
+        insert_user_attachments_in_transaction(&transaction, &input.item, attachments)?;
         if ordinal == 1 {
             name_conversation_from_first_task(&transaction, &input)?;
         }
@@ -2001,6 +2027,56 @@ impl Store {
             .collect::<Result<Vec<_>, _>>()?;
         Ok(items)
     }
+}
+
+fn insert_user_attachments_in_transaction(
+    transaction: &Transaction<'_>,
+    item: &AppendItem<'_>,
+    attachments: &[NewUserAttachment<'_>],
+) -> Result<(), LedgerError> {
+    for attachment in attachments {
+        if attachment.id.is_empty()
+            || attachment.link_id.is_empty()
+            || attachment.sha256.len() != 64
+            || !attachment
+                .sha256
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit())
+            || attachment.media_type.is_empty()
+            || attachment.storage_path.is_empty()
+        {
+            return Err(LedgerError::InvalidEvent(
+                "user attachment metadata is invalid".into(),
+            ));
+        }
+        let byte_count =
+            i64::try_from(attachment.byte_count).map_err(|_| LedgerError::TooLarge {
+                field: "attachment.byte_count",
+                bytes: usize::MAX,
+            })?;
+        transaction.execute(
+            "INSERT INTO artifact_objects( \
+               id,user_id,conversation_id,sha256,byte_count,media_type,classification,storage_path,created_at \
+             ) VALUES(?1,?2,?3,?4,?5,?6,'other',?7,?8)",
+            params![
+                attachment.id,
+                item.user_id,
+                item.conversation_id,
+                attachment.sha256,
+                byte_count,
+                attachment.media_type,
+                attachment.storage_path,
+                item.now,
+            ],
+        )?;
+        transaction.execute(
+            "INSERT INTO conversation_item_artifacts( \
+               id,conversation_item_id,artifact_id,relation,created_at \
+             ) VALUES(?1,?2,?3,'attachment',?4)",
+            params![attachment.link_id, item.id, attachment.id, item.now],
+        )?;
+    }
+    Ok(())
 }
 
 pub(super) fn content_block_id(

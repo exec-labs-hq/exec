@@ -7,6 +7,8 @@ node_modules/
 # --- build output (restore: `make build` / `cargo build`) ------------------
 dist/
 target/
+# Local macOS application bundle from `make desktop-app`.
+apps/desktop/release/
 # TS incremental compile cache (restore: `make typecheck`).
 *.tsbuildinfo
 # Tauri-generated JSON schemas (restore: regenerated on `tauri build`/`dev`).

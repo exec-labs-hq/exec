@@ -755,10 +755,25 @@ export const resumeHarnessSession = (conversationId: string): Promise<SessionRea
     ? Promise.reject(new Error('Coding agents are unavailable in the browser preview.'))
     : invokeHarness('harness_session_resume', { conversation_id: conversationId });
 
-export const sendHarnessText = (conversationId: string, text: string): Promise<AcknowledgedResult> =>
+/** A large clipboard paste that native code stores in private conversation storage. */
+export interface PastedTextAttachmentInput {
+  text: string;
+}
+
+export const sendHarnessText = (
+  conversationId: string,
+  text: string,
+  pastedTextAttachments: readonly PastedTextAttachmentInput[] = [],
+  displayText?: string,
+): Promise<AcknowledgedResult> =>
   MOCK
     ? Promise.reject(new Error('Coding agents are unavailable in the browser preview.'))
-    : invokeHarness('harness_session_send', { conversation_id: conversationId, text });
+    : invokeHarness('harness_session_send', {
+      conversation_id: conversationId,
+      text,
+      pasted_text_attachments: pastedTextAttachments,
+      display_text: displayText,
+    });
 
 /** Cooperatively stop the active native turn without closing its chat. */
 export const interruptHarnessSession = (conversationId: string): Promise<AcknowledgedResult> =>

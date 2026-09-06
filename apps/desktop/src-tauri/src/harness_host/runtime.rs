@@ -12,7 +12,7 @@ use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use base64::Engine;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
@@ -24,7 +24,7 @@ use tokio::sync::{OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock};
 use crate::operation::process::ChildProcessRegistry;
 use crate::reliability::ServiceError;
 use crate::store::artifacts::{
-    ArtifactStore, FinalizeStagingRequest, NewArtifactIngest, MAX_ARTIFACT_BYTES,
+    ArtifactStore, FinalizeStagingRequest, NewArtifactIngest, StoredArtifact, MAX_ARTIFACT_BYTES,
 };
 use crate::store::conversations::{
     ConversationListItem, ConversationListPage, HarnessDisplayLabel, CONVERSATION_PAGE_LIMIT,
@@ -32,7 +32,7 @@ use crate::store::conversations::{
 use crate::store::ledger::{
     AppendItem, BeginUserTurn, BindNativeSession, ContentOrigin, ConversationBinding,
     ConversationState, ItemKind, ItemSource, LedgerError, LedgerItem, LedgerTurn,
-    NewConversationBinding, NewTurn, TurnTerminalState,
+    NewConversationBinding, NewTurn, NewUserAttachment, TurnTerminalState,
 };
 use crate::store::{Store, ThreadKind};
 use crate::tasks::TaskService;
@@ -106,6 +106,21 @@ const HARNESS_RESYNCHRONISE: &str = "harness:resynchronise";
 /// Safe turn-scoped notice used to preserve visible output and suppress success.
 pub const HARNESS_PERSISTENCE_FAILURE: &str = "harness:persistence-failure";
 pub const HARNESS_STORAGE_HEALTH: &str = "harness:storage-health";
+const MAX_PASTED_TEXT_ATTACHMENTS: usize = 10;
+
+/// Renderer-provided clipboard text. Native code turns this into a private
+/// conversation artifact before it is visible to the coding harness.
+#[derive(Debug, Deserialize)]
+pub(crate) struct PastedTextAttachmentInput {
+    text: String,
+}
+
+#[derive(Debug, Clone)]
+struct PastedTextArtifact {
+    id: String,
+    link_id: String,
+    artifact: StoredArtifact,
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -2698,7 +2713,7 @@ pub async fn harness_session_create(
             id: &binding_conversation_id,
             thread_id: &binding_thread_id,
             user_id: &binding_user_id,
-            title: "New conversation",
+            title: "New chat",
             title_source: "generated",
             harness_id: &binding_harness_id,
             selected_model_id: binding_model_id.as_deref(),
@@ -2992,6 +3007,38 @@ fn schedule_native_reconciliation(
     });
 }
 
+/// Add private paths for pasted-text files to the harness-only request.
+///
+/// The durable transcript deliberately receives the renderer's display text
+/// instead, so it contains `Pasted text.txt` and never an app-private path.
+fn text_with_pasted_attachment_paths(text: String, artifacts: &[PastedTextArtifact]) -> String {
+    if artifacts.is_empty() {
+        return text;
+    }
+    let heading = if artifacts.len() == 1 {
+        "Attached 1 pasted text file:"
+    } else {
+        "Attached pasted text files:"
+    };
+    let paths = artifacts
+        .iter()
+        .map(|artifact| artifact.artifact.storage_path.to_string_lossy())
+        .collect::<Vec<_>>();
+    let references = format!(
+        "{heading}\n{}",
+        paths
+            .iter()
+            .map(|path| path.as_ref())
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    if text.trim().is_empty() {
+        references
+    } else {
+        format!("{references}\n\n{text}")
+    }
+}
+
 /// Append the exact human task before asking the native harness to act. A
 /// failure is visible in the durable turn record and never silently loses work.
 #[tauri::command(rename_all = "snake_case")]
@@ -3001,8 +3048,28 @@ pub async fn harness_session_send(
     auth: State<'_, Arc<crate::auth::AuthService>>,
     conversation_id: String,
     text: String,
+    pasted_text_attachments: Option<Vec<PastedTextAttachmentInput>>,
+    display_text: Option<String>,
 ) -> Result<AcknowledgedResult, ServiceError> {
-    if text.trim().is_empty() {
+    let pasted_text_attachments = pasted_text_attachments.unwrap_or_default();
+    if pasted_text_attachments.len() > MAX_PASTED_TEXT_ATTACHMENTS {
+        return Err(ServiceError::new(
+            "too_many_attachments",
+            "Attach up to ten files at a time.",
+            false,
+        ));
+    }
+    if pasted_text_attachments.iter().any(|attachment| {
+        attachment.text.trim().is_empty()
+            || attachment.text.len() > crate::store::ledger::MAX_TEXT_BYTES
+    }) {
+        return Err(ServiceError::new(
+            "attachment_too_large",
+            "One pasted file is too large to attach.",
+            false,
+        ));
+    }
+    if text.trim().is_empty() && pasted_text_attachments.is_empty() {
         return Err(ServiceError::new(
             "empty_task",
             "Enter a task before sending it.",
@@ -3016,6 +3083,14 @@ pub async fn harness_session_send(
             false,
         ));
     }
+    let display_text = display_text.unwrap_or_else(|| text.clone());
+    if display_text.trim().is_empty() || display_text.len() > crate::store::ledger::MAX_TEXT_BYTES {
+        return Err(ServiceError::new(
+            "task_too_large",
+            "This task is too large to send as one message.",
+            false,
+        ));
+    }
 
     let user_id = authenticated_user(&auth)?;
     let runtime = runtime.inner().clone();
@@ -3023,48 +3098,126 @@ pub async fn harness_session_send(
     let (binding, _admission) =
         active_binding_with_admission(&runtime, &user_id, &conversation_id).await?;
 
+    // Do filesystem work off the UI runtime. A file becomes visible only after
+    // its contents are fsynced and atomically renamed into the conversation's
+    // private folder.
+    let artifact_store = runtime.artifacts.clone();
+    let artifact_conversation_id = conversation_id.clone();
+    let pasted_artifacts = tauri::async_runtime::spawn_blocking(move || {
+        let now = chrono::Utc::now().timestamp();
+        let mut created = Vec::with_capacity(pasted_text_attachments.len());
+        for attachment in pasted_text_attachments {
+            match artifact_store.store_pasted_text(&artifact_conversation_id, &attachment.text, now)
+            {
+                Ok(artifact) => created.push(PastedTextArtifact {
+                    id: Uuid::new_v4().to_string(),
+                    link_id: Uuid::new_v4().to_string(),
+                    artifact,
+                }),
+                Err(error) => {
+                    let paths = created
+                        .iter()
+                        .map(|created: &PastedTextArtifact| created.artifact.storage_path.clone())
+                        .collect::<Vec<_>>();
+                    let _ = artifact_store.remove_owned_files(&artifact_conversation_id, &paths);
+                    return Err(error);
+                }
+            }
+        }
+        Ok(created)
+    })
+    .await
+    .map_err(|_| ServiceError::internal())?
+    .map_err(|_| {
+        ServiceError::new(
+            "attachment_unavailable",
+            "The pasted file could not be prepared. Try again.",
+            true,
+        )
+    })?;
+
+    let harness_text = text_with_pasted_attachment_paths(text, &pasted_artifacts);
     let item_id = Uuid::new_v4().to_string();
     let turn_id = Uuid::new_v4().to_string();
     let append_store = runtime.store.clone();
     let append_user_id = user_id.clone();
     let append_conversation_id = conversation_id.clone();
-    let append_text = text.clone();
+    let append_text = display_text;
     let append_harness_id = binding.harness_id.clone();
     let append_model_id = binding.selected_model_id.clone();
     let append_adapter_version = binding.adapter_version.clone();
     let append_turn_id = turn_id.clone();
-    run_ledger(move || {
+    let append_artifacts = pasted_artifacts.clone();
+    let ledger_result = run_ledger(move || {
         let now = chrono::Utc::now().timestamp();
-        append_store.begin_user_turn(BeginUserTurn {
-            item: AppendItem {
-                id: &item_id,
-                conversation_id: &append_conversation_id,
-                user_id: &append_user_id,
-                source: ItemSource::User,
-                kind: ItemKind::UserMessage,
-                native_event_id: None,
-                turn_id: None,
-                parent_item_id: None,
-                content_origin: ContentOrigin::HumanProvided,
-                rights_basis: "user_authored",
-                text_content: Some(&append_text),
-                payload_json: None,
-                now,
+        let attachment_paths = append_artifacts
+            .iter()
+            .map(|attachment| {
+                attachment
+                    .artifact
+                    .storage_path
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect::<Vec<_>>();
+        let attachments = append_artifacts
+            .iter()
+            .zip(&attachment_paths)
+            .map(|(attachment, storage_path)| NewUserAttachment {
+                id: &attachment.id,
+                link_id: &attachment.link_id,
+                sha256: &attachment.artifact.sha256,
+                byte_count: attachment.artifact.byte_count,
+                media_type: "text/plain",
+                storage_path,
+            })
+            .collect::<Vec<_>>();
+        append_store.begin_user_turn_with_attachments(
+            BeginUserTurn {
+                item: AppendItem {
+                    id: &item_id,
+                    conversation_id: &append_conversation_id,
+                    user_id: &append_user_id,
+                    source: ItemSource::User,
+                    kind: ItemKind::UserMessage,
+                    native_event_id: None,
+                    turn_id: None,
+                    parent_item_id: None,
+                    content_origin: ContentOrigin::HumanProvided,
+                    rights_basis: "user_authored",
+                    text_content: Some(&append_text),
+                    payload_json: None,
+                    now,
+                },
+                turn: NewTurn {
+                    id: &append_turn_id,
+                    conversation_id: &append_conversation_id,
+                    user_item_id: &item_id,
+                    native_turn_id: None,
+                    harness_id: &append_harness_id,
+                    model_id: append_model_id.as_deref(),
+                    adapter_version: append_adapter_version.as_deref(),
+                    now,
+                },
             },
-            turn: NewTurn {
-                id: &append_turn_id,
-                conversation_id: &append_conversation_id,
-                user_item_id: &item_id,
-                native_turn_id: None,
-                harness_id: &append_harness_id,
-                model_id: append_model_id.as_deref(),
-                adapter_version: append_adapter_version.as_deref(),
-                now,
-            },
-        })?;
+            &attachments,
+        )?;
         Ok(())
     })
-    .await?;
+    .await;
+    if let Err(error) = ledger_result {
+        let cleanup_store = runtime.artifacts.clone();
+        let cleanup_conversation_id = conversation_id.clone();
+        let cleanup_paths = pasted_artifacts
+            .iter()
+            .map(|attachment| attachment.artifact.storage_path.clone())
+            .collect::<Vec<_>>();
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            cleanup_store.remove_owned_files(&cleanup_conversation_id, &cleanup_paths)
+        })
+        .await;
+        return Err(error);
+    }
 
     let response = runtime
         .clone()
@@ -3075,7 +3228,7 @@ pub async fn harness_session_send(
                 exec_turn_id: turn_id.clone(),
                 op: "session.send".into(),
                 session_id: conversation_id,
-                text,
+                text: harness_text,
             }),
         )
         .await;
@@ -4287,6 +4440,27 @@ mod tests {
         );
         assert_eq!(native_command_text("/compact", None).unwrap(), "/compact");
         assert!(native_command_text("claude:compact", None).is_err());
+    }
+
+    #[test]
+    fn pasted_text_harness_request_uses_the_private_path_not_the_clipboard_body() {
+        let path = PathBuf::from("/private/conversations/conv-1/pasted-text.txt");
+        let text = text_with_pasted_attachment_paths(
+            "Summarize the file.".into(),
+            &[PastedTextArtifact {
+                id: "artifact-1".into(),
+                link_id: "link-1".into(),
+                artifact: StoredArtifact {
+                    sha256: "a".repeat(64),
+                    byte_count: 14,
+                    storage_path: path.clone(),
+                },
+            }],
+        );
+
+        assert!(text.contains(path.to_string_lossy().as_ref()));
+        assert!(text.contains("Summarize the file."));
+        assert!(!text.contains("clipboard body"));
     }
 
     #[test]

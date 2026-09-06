@@ -192,6 +192,84 @@ impl ArtifactStore {
         sha256(token.as_bytes()) == expected_hash
     }
 
+    /// Atomically write a pasted-text attachment into the private folder owned
+    /// by one conversation. The caller persists its ledger rows immediately
+    /// afterwards, or removes this exact file if that transaction fails.
+    pub(crate) fn store_pasted_text(
+        &self,
+        conversation_id: &str,
+        text: &str,
+        now: i64,
+    ) -> Result<StoredArtifact, String> {
+        let bytes = text.as_bytes();
+        if bytes.is_empty() || bytes.len() as u64 > MAX_ARTIFACT_BYTES {
+            return Err("pasted text is outside the supported size".into());
+        }
+        let conversation = safe_component(conversation_id, "conversation");
+        let directory = self.root.join(conversation);
+        fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+        let metadata = fs::symlink_metadata(&directory).map_err(|error| error.to_string())?;
+        if !metadata.is_dir() || metadata.file_type().is_symlink() {
+            return Err("conversation storage is not an owned directory".into());
+        }
+
+        let timestamp = chrono::DateTime::from_timestamp(now, 0)
+            .ok_or("artifact timestamp is invalid")?
+            .format("%Y-%m-%d-%H%M%S");
+        let digest = sha256(bytes);
+        let nonce = &uuid::Uuid::new_v4().simple().to_string()[..8];
+        let name = format!("{timestamp}-pasted-text-{}-{nonce}.txt", &digest[..8]);
+        let destination = directory.join(&name);
+        let staging = directory.join(format!(".{name}.partial"));
+        let write_result = (|| -> Result<(), String> {
+            let mut options = OpenOptions::new();
+            options.create_new(true).write(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.mode(0o600);
+            }
+            let mut file = options.open(&staging).map_err(|error| error.to_string())?;
+            file.write_all(bytes).map_err(|error| error.to_string())?;
+            file.sync_all().map_err(|error| error.to_string())?;
+            fs::rename(&staging, &destination).map_err(|error| error.to_string())?;
+            sync_directory(&directory);
+            Ok(())
+        })();
+        if write_result.is_err() {
+            let _ = fs::remove_file(&staging);
+        }
+        write_result?;
+
+        Ok(StoredArtifact {
+            sha256: digest,
+            byte_count: bytes.len() as u64,
+            storage_path: destination,
+        })
+    }
+
+    /// Remove files created for a send whose database transaction did not
+    /// commit. Every target is revalidated against its conversation owner.
+    pub(crate) fn remove_owned_files(
+        &self,
+        conversation_id: &str,
+        paths: &[PathBuf],
+    ) -> Result<(), String> {
+        for path in paths {
+            let owned = self.owned_local_path(conversation_id, path)?;
+            match fs::remove_file(owned) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.to_string()),
+            }
+        }
+        let directory = self
+            .root
+            .join(safe_component(conversation_id, "conversation"));
+        sync_directory(&directory);
+        Ok(())
+    }
+
     /// Move a verified stream into the folder owned by its conversation.
     ///
     /// The content-addressed staging location is never durable authority. The
@@ -1356,6 +1434,34 @@ mod tests {
             root.join("objects")
         );
         assert_eq!(fs::read(&first.storage_path).unwrap(), b"large tool output");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn pasted_text_is_atomically_owned_by_its_conversation() {
+        let root = temp_dir("pasted-text");
+        let store = ArtifactStore::new(&root);
+        let body = "first line\nsecond line";
+
+        let artifact = store
+            .store_pasted_text("conversation-1", body, 100)
+            .unwrap();
+
+        assert_eq!(
+            artifact.storage_path.parent(),
+            Some(root.join("conversation-1").as_path())
+        );
+        assert!(artifact
+            .storage_path
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().contains("pasted-text")));
+        assert_eq!(fs::read(&artifact.storage_path).unwrap(), body.as_bytes());
+        assert_eq!(
+            store
+                .owned_local_path("conversation-1", &artifact.storage_path)
+                .unwrap(),
+            artifact.storage_path
+        );
         fs::remove_dir_all(root).unwrap();
     }
 

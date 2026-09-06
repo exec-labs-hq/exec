@@ -34,7 +34,7 @@ test('Tasks reuse the canonical harness composer and transcript', () => {
   // The destination arrives with the send and is resolved once, so a Task send
   // cannot be retargeted by whichever model the composer happened to hold.
   assert.match(main, /createHarnessSession\(scopeId, target\.harnessId, target\.modelId\)/);
-  assert.match(main, /sendHarnessText\(ready\.binding\.sessionId, text\)/);
+  assert.match(main, /sendHarnessText\(ready\.binding\.sessionId, text, pastedText, _displayText\)/);
   assert.match(main, /activeTaskConversationId \? \(\s*<HarnessThreadView/s);
   assert.match(main, /renderTaskComposer\(activeTask\?\.scopeId \?\? taskState\.scopeId, 'docked', !!activeTaskConversationId\)/);
   assert.match(main, /return renderTaskComposer\(taskState\.scopeId, 'home', false, \{/);

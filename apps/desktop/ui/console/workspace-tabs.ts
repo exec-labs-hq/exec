@@ -184,7 +184,7 @@ function createId(prefix: 'chat' | 'edit' | 'diff' | 'review-finding' | 'termina
 }
 
 /** Label a chat carries until its first question names it. */
-export const UNTITLED_CHAT_TITLE = 'Untitled';
+export const UNTITLED_CHAT_TITLE = 'New chat';
 
 /** Budget for a derived chat label. Tabs truncate visually; this keeps the
  * window title and tooltip readable rather than a full paragraph. */

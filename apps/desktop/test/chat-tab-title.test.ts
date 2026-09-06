@@ -44,6 +44,7 @@ test('one unbroken token still truncates instead of collapsing to nothing', () =
 });
 
 test('a question with no words leaves the placeholder in place', () => {
+  assert.equal(UNTITLED_CHAT_TITLE, 'New chat');
   assert.equal(chatTabTitle('   \n\t '), UNTITLED_CHAT_TITLE);
   const state = boundChat('conv_1');
   assert.equal(nameChatFromFirstMessage(state, 'conv_1', '   ').tabs[0]?.title, UNTITLED_CHAT_TITLE);
@@ -75,8 +76,8 @@ test('both send paths name the chat, and only after the send is accepted', () =>
     mainSource.indexOf('const submitHarnessText'),
     mainSource.indexOf('const ensureTaskHarnessSession'),
   );
-  const sendAt = submit.indexOf('await sendHarnessText(ready.binding.sessionId, text)');
-  const nameAt = submit.indexOf('nameChatFromFirstMessage(current, ready.binding.sessionId, text)');
+  const sendAt = submit.indexOf('await sendHarnessText(ready.binding.sessionId, text, pastedText, displayText)');
+  const nameAt = submit.indexOf('nameChatFromFirstMessage(current, ready.binding.sessionId, displayText)');
   assert.ok(sendAt >= 0 && nameAt > sendAt, 'a rejected send must not rename the tab');
 
   const freeFlow = mainSource.slice(

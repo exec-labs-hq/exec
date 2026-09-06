@@ -96,6 +96,7 @@ import { PlanWorkStrip } from './PlanWorkStrip.js';
 import { NavigationGuardProvider, useConfirmLeave } from './navigation-guard.js';
 import { parseCadenceRoute } from './cadence/cadence-model.js';
 import type { HomeWorkMode } from './HarnessComposer.js';
+import type { PromptPastedTextAttachment } from './prompt-attachments.js';
 import { useMultipleConversationTargets } from './conversation-targets.js';
 import { resolveSessionTarget, type SessionTargetRequest } from './session-target.js';
 import {
@@ -367,6 +368,12 @@ function ExecConsoleApp(): React.JSX.Element {
    * when no agent was chosen upstream: the outcome arrives as an editable
    * draft and the person still picks the agent and model before anything runs. */
   const [pendingComposerText, setPendingComposerText] = useState('');
+  /** Large clipboard pastes carried from Home when the person has not picked
+   * an agent yet. The next workspace composer owns them until it sends or
+   * removes their chips. */
+  const [pendingComposerPastedText, setPendingComposerPastedText] = useState<
+    PromptPastedTextAttachment[]
+  >([]);
   /** Monotonic request from a review finding to reveal the text composer. */
   const [workspaceComposerFocusRequest, setWorkspaceComposerFocusRequest] = useState(0);
   // Attached prompt context, owned here because it outlives any one draft and
@@ -831,9 +838,12 @@ function ExecConsoleApp(): React.JSX.Element {
     repositoryId: string,
     prompt: string,
     agent: { harnessId: string; modelId: string | null } | null,
+    pastedText: readonly PromptPastedTextAttachment[] = [],
+    displayText: string = prompt,
   ): Promise<void> => {
     const outcome = prompt.trim();
-    if (!outcome || repositoryFlowBusy) return;
+    const displayOutcome = displayText.trim();
+    if ((!outcome && pastedText.length === 0) || !displayOutcome || repositoryFlowBusy) return;
     setRepositoryFlowBusy(true);
     setRepositoryFlowError(null);
     try {
@@ -841,6 +851,7 @@ function ExecConsoleApp(): React.JSX.Element {
       setWorkspace((current) => ({ ...current, threads: [thread, ...current.threads] }));
       if (!agent) {
         setPendingComposerText(outcome);
+        setPendingComposerPastedText([...pastedText]);
         openThreadWorkspace(thread.id, true);
         return;
       }
@@ -849,7 +860,7 @@ function ExecConsoleApp(): React.JSX.Element {
       // Send before navigating. A failure then keeps the person on the choice
       // screen with the outcome still typed, rather than opening a workspace
       // whose transcript is silently empty.
-      await sendHarnessText(ready.binding.sessionId, outcome);
+      await sendHarnessText(ready.binding.sessionId, outcome, pastedText, displayOutcome);
       openThreadWorkspace(thread.id, true, {
         id: ready.binding.sessionId,
         harnessId: ready.binding.harnessId,
@@ -857,7 +868,7 @@ function ExecConsoleApp(): React.JSX.Element {
       });
       // Free flow sends the outcome itself, so it names the chat itself too.
       // Queued after the tabs above, so it observes the bound chat.
-      setWorkspaceTabs((current) => nameChatFromFirstMessage(current, ready.binding.sessionId, outcome));
+      setWorkspaceTabs((current) => nameChatFromFirstMessage(current, ready.binding.sessionId, displayOutcome));
     } catch (error) {
       if (!(error instanceof Error && error.name === 'cancelled')) {
         setRepositoryFlowError(error instanceof Error ? error.message : String(error));
@@ -1377,7 +1388,7 @@ function ExecConsoleApp(): React.JSX.Element {
   // local snapshot paints before a best-effort native resume, so a slow or
   // failed process never hides durable history. Saved conversations stay in the
   // Conversations list until the person opens one: entering a worktree must not
-  // mount a tab per conversation. The temporary Untitled tab remains available
+  // mount a tab per conversation. The temporary New chat tab remains available
   // as a deliberate new chat.
   useEffect(() => {
     if (!activeThread) return;
@@ -1895,11 +1906,16 @@ function ExecConsoleApp(): React.JSX.Element {
 
   /** Send an exact user task to the selected harness after its native session
    * has been created or resumed through the Rust-owned lifecycle boundary. */
-  const submitHarnessText = async (text: string, ready: Awaited<ReturnType<typeof ensureHarnessSession>>): Promise<void> => {
-    await sendHarnessText(ready.binding.sessionId, text);
+  const submitHarnessText = async (
+    text: string,
+    pastedText: readonly { text: string }[],
+    displayText: string,
+    ready: Awaited<ReturnType<typeof ensureHarnessSession>>,
+  ): Promise<void> => {
+    await sendHarnessText(ready.binding.sessionId, text, pastedText, displayText);
     // The first question names the chat, so the tab and window title stop
-    // reading "Untitled". Named after the send is accepted, never before.
-    setWorkspaceTabs((current) => nameChatFromFirstMessage(current, ready.binding.sessionId, text));
+    // reading "New chat". Named after the send is accepted, never before.
+    setWorkspaceTabs((current) => nameChatFromFirstMessage(current, ready.binding.sessionId, displayText));
   };
 
   const ensureTaskHarnessSession = async (
@@ -1936,9 +1952,11 @@ function ExecConsoleApp(): React.JSX.Element {
 
   const submitTaskHarnessText = async (
     text: string,
+    pastedText: readonly { text: string }[],
+    _displayText: string,
     ready: Awaited<ReturnType<typeof createHarnessSession>>,
   ): Promise<void> => {
-    await sendHarnessText(ready.binding.sessionId, text);
+    await sendHarnessText(ready.binding.sessionId, text, pastedText, _displayText);
     if (taskPendingReadyRef.current?.binding.sessionId === ready.binding.sessionId) {
       taskPendingReadyRef.current = null;
     }
@@ -1969,7 +1987,12 @@ function ExecConsoleApp(): React.JSX.Element {
       selectedRepositoryId: string | null;
       focusRequest: number;
       onChange: (repositoryId: string | null) => void;
-      onCapture: (text: string, workMode: HomeWorkMode) => void;
+      onCapture: (
+        text: string,
+        workMode: HomeWorkMode,
+        pastedText: readonly PromptPastedTextAttachment[],
+        displayText: string,
+      ) => void;
       workMode: HomeWorkMode;
       onWorkModeChange: (workMode: HomeWorkMode) => void;
       onAgentChange: (harnessId: string | null, modelId: string | null) => void;
@@ -2066,17 +2089,19 @@ function ExecConsoleApp(): React.JSX.Element {
       onWorkModeChange: setHomeWorkMode,
       // A selected repository starts the selected work mode directly. Without
       // a repository, HarnessComposer remains in normal task mode.
-      onCapture: (text, workMode) => {
+      onCapture: (text, workMode, pastedText, displayText) => {
         if (!selectedRepositoryId) return;
         setHomeWorkMode('plan');
         if (workMode === 'plan') {
-          void startPlanFlow(selectedRepositoryId, text);
+          void startPlanFlow(selectedRepositoryId, displayText);
           return;
         }
         void startFreeFlow(
           selectedRepositoryId,
           text,
           homeAgent.harnessId ? { harnessId: homeAgent.harnessId, modelId: homeAgent.modelId } : null,
+          pastedText,
+          displayText,
         );
       },
     });
@@ -2084,7 +2109,7 @@ function ExecConsoleApp(): React.JSX.Element {
 
   const submitVoiceHarnessText = async (request: SessionTargetRequest, text: string): Promise<void> => {
     const ready = await ensureHarnessSession(request);
-    await submitHarnessText(text, ready);
+    await submitHarnessText(text, [], text, ready);
   };
 
   // Voice carries task text only. Harness and model remain explicit workspace
@@ -2891,6 +2916,7 @@ function ExecConsoleApp(): React.JSX.Element {
                   onEnsureSession={ensureHarnessSession}
                   onSubmitText={submitHarnessText}
                   initialText={pendingComposerText}
+                  initialPastedTextAttachments={pendingComposerPastedText}
                   focusRequest={workspaceComposerFocusRequest}
                   submitRequest={composerSubmitRequest}
                   sendFailure={composerSendFailure}
@@ -2907,6 +2933,11 @@ function ExecConsoleApp(): React.JSX.Element {
                   onContextConsumed={() => setComposerContext([])}
                   onInitialTextApplied={(text) => {
                     setPendingComposerText((current) => current === text ? '' : current);
+                  }}
+                  onInitialPastedTextAttachmentsApplied={(attachments) => {
+                    setPendingComposerPastedText((current) => (
+                      current === attachments ? [] : current
+                    ));
                   }}
                   onInvokeCommand={async (conversationId, commandId, commandSlash, argumentText) => {
                     await invokeHarnessCommand(conversationId, commandId, commandSlash, argumentText);

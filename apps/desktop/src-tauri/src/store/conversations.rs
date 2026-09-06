@@ -22,11 +22,11 @@ pub(crate) const CONVERSATION_PAGE_LIMIT: i64 = 50;
 ///
 /// This is the whole budget: an ellipsis added by truncation is counted inside
 /// it, so no derived title can exceed this length.
-const DERIVED_TITLE_LIMIT: usize = 64;
+const DERIVED_TITLE_LIMIT: usize = 48;
 
-/// A manually chosen conversation name can be slightly longer than a generated
-/// label, while still remaining compact in tab and list navigation.
-pub(crate) const USER_TITLE_LIMIT: usize = 80;
+/// Manually chosen conversation names use the same compact bound as generated
+/// labels, keeping tab and list navigation predictable.
+pub(crate) const USER_TITLE_LIMIT: usize = 48;
 
 /// Never break a derived title before this fraction of the limit when backing
 /// off to a word boundary. Below it, a hard cut reads better than one word.

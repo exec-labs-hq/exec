@@ -116,7 +116,12 @@ async function mount(options: {
       destinations.push(request);
       return { binding: { sessionId: 'conv_1' }, commands: [], models: READY_AGENT.models };
     },
-    onSubmitText: async (text: string, ready: { binding: { sessionId: string } }) => {
+    onSubmitText: async (
+      text: string,
+      _pastedText: readonly { text: string }[],
+      _displayText: string,
+      ready: { binding: { sessionId: string } },
+    ) => {
       if (remainingFailures > 0) {
         remainingFailures -= 1;
         throw options.failWith;

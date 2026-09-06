@@ -53,7 +53,11 @@ const { resetReadyHarnesses } = await import('../ui/console/harness-inventory.js
 interface ComposerView {
   root: Root;
   container: HTMLElement;
-  sent: string[];
+  sent: Array<{
+    text: string;
+    pastedText: readonly { text: string }[];
+    displayText: string;
+  }>;
   textarea: () => HTMLTextAreaElement;
   paste: (text: string) => Promise<boolean>;
   submit: () => Promise<void>;
@@ -62,7 +66,7 @@ interface ComposerView {
 async function mountComposer(layout: 'home' | 'docked'): Promise<ComposerView> {
   const container = browser.document.createElement('div') as unknown as HTMLElement;
   browser.document.body.appendChild(container as never);
-  const sent: string[] = [];
+  const sent: ComposerView['sent'] = [];
   resetReadyHarnesses();
   const root = createRoot(container);
 
@@ -80,7 +84,11 @@ async function mountComposer(layout: 'home' | 'docked'): Promise<ComposerView> {
         commands: [],
         models: READY_AGENT.models,
       }),
-      onSubmitText: async (text: string) => { sent.push(text); },
+      onSubmitText: async (
+        text: string,
+        pastedText: readonly { text: string }[],
+        displayText: string,
+      ) => { sent.push({ text, pastedText: pastedText.map(({ text: body }) => ({ text: body })), displayText }); },
       onInvokeCommand: async () => undefined,
       onInterrupt: async () => undefined,
       onOpenAgentSettings: () => undefined,
@@ -119,29 +127,38 @@ async function mountComposer(layout: 'home' | 'docked'): Promise<ComposerView> {
   };
 }
 
-test('a pasted text attachment starts at the large-paste boundary and preserves its contents', () => {
+test('a pasted text attachment starts above the large-paste boundary and preserves its contents', () => {
   const {
     LARGE_PASTE_CHARACTER_THRESHOLD,
     createPastedTextAttachment,
-    formatAttachmentsForSubmit,
+    formatAttachmentDisplayForSubmit,
+    formatPathAttachmentsForSubmit,
+    pastedTextAttachments,
   } = attachmentModule;
-  const shortPaste = 'a'.repeat(LARGE_PASTE_CHARACTER_THRESHOLD - 1);
-  const largePaste = `first line\n${'b'.repeat(LARGE_PASTE_CHARACTER_THRESHOLD - 11)}`;
+  const shortPaste = 'a'.repeat(LARGE_PASTE_CHARACTER_THRESHOLD);
+  const largePaste = `first line\n${'b'.repeat(LARGE_PASTE_CHARACTER_THRESHOLD - 10)}`;
 
   assert.equal(
     createPastedTextAttachment(shortPaste),
     null,
-    'a paste below the boundary stays in the textarea',
+    'a paste at or below the boundary stays in the textarea',
   );
 
   const attachment = createPastedTextAttachment(largePaste);
-  assert.ok(attachment, 'a paste at the boundary becomes an attachment');
+  assert.ok(attachment, 'a paste above the boundary becomes an attachment');
   assert.equal(attachment.kind, 'pasted-text');
   assert.equal(attachment.name, 'Pasted text.txt');
-  assert.equal(attachment.text, largePaste, 'the outgoing task receives the complete pasted text');
+  assert.equal(attachment.text, largePaste, 'native storage receives the complete pasted text');
+  assert.deepEqual(pastedTextAttachments([attachment]), [attachment]);
   assert.equal(
-    formatAttachmentsForSubmit([attachment], 'Summarize this.'),
-    `Attached 1 file:\nPasted text.txt:\n${largePaste}\n\nSummarize this.`,
+    formatPathAttachmentsForSubmit([attachment], 'Summarize this.'),
+    'Summarize this.',
+    'the harness text does not inline pasted text',
+  );
+  assert.equal(
+    formatAttachmentDisplayForSubmit([attachment], 'Summarize this.'),
+    'Attached 1 file:\nPasted text.txt\n\nSummarize this.',
+    'the transcript retains only the clean chip label',
   );
 });
 
@@ -160,7 +177,7 @@ test('pasted text shares the attachment cap and can be removed before send', () 
     (_, index) => `/repo/file-${index}.ts`,
   );
   const files = mergeAttachments([], paths);
-  const pasted = createPastedTextAttachment('x'.repeat(LARGE_PASTE_CHARACTER_THRESHOLD));
+  const pasted = createPastedTextAttachment('x'.repeat(LARGE_PASTE_CHARACTER_THRESHOLD + 1));
   assert.ok(pasted);
 
   const withPaste = mergePastedTextAttachment(files, pasted);
@@ -189,9 +206,9 @@ test('the composer preserves path paste priority and never exposes pasted text i
   assert.doesNotMatch(chipsSource, /title=\{attachment\.text\}/);
 });
 
-test('home and workspace composers turn a large paste into a removable submitted attachment', async () => {
+test('home and workspace composers submit a pasted-text payload without inlining it', async () => {
   const { LARGE_PASTE_CHARACTER_THRESHOLD } = attachmentModule;
-  const largePaste = `notes:\n${'x'.repeat(LARGE_PASTE_CHARACTER_THRESHOLD - 7)}`;
+  const largePaste = `notes:\n${'x'.repeat(LARGE_PASTE_CHARACTER_THRESHOLD - 5)}`;
 
   for (const layout of ['home', 'docked'] as const) {
     const view = await mountComposer(layout);
@@ -206,8 +223,12 @@ test('home and workspace composers turn a large paste into a removable submitted
     await view.submit();
     assert.deepEqual(
       view.sent,
-      [`Attached 1 file:\nPasted text.txt:\n${largePaste}`],
-      `${layout} sends the virtual attachment through the normal submit path`,
+      [{
+        text: '',
+        pastedText: [{ text: largePaste }],
+        displayText: 'Attached 1 file:\nPasted text.txt',
+      }],
+      `${layout} keeps the clipboard body out of the harness text and transcript label`,
     );
     act(() => { view.root.unmount(); });
   }
@@ -220,8 +241,8 @@ test('short text and path pastes retain their established behavior', async () =>
   assert.equal(await view.paste('A short note.'), false, 'short text falls through to normal textarea paste');
   assert.equal(view.container.querySelector('[role="listitem"]'), null, 'short text creates no attachment');
 
-  const longPath = `/repo/${'file'.repeat(Math.ceil((LARGE_PASTE_CHARACTER_THRESHOLD - 6) / 4))}`;
-  assert.ok(longPath.length >= LARGE_PASTE_CHARACTER_THRESHOLD, 'the path crosses the large-paste threshold');
+  const longPath = `/repo/${'file'.repeat(Math.ceil((LARGE_PASTE_CHARACTER_THRESHOLD - 5) / 4))}`;
+  assert.ok(longPath.length > LARGE_PASTE_CHARACTER_THRESHOLD, 'the path crosses the large-paste threshold');
   assert.equal(await view.paste(longPath), true, 'a valid path keeps attachment priority');
   const pathChip = view.container.querySelector('[role="listitem"]') as HTMLElement | null;
   assert.ok(pathChip, 'the path becomes an attachment chip');
@@ -239,7 +260,7 @@ test('a full attachment row leaves a large paste for the textarea instead of dis
   }
 
   assert.equal(
-    await view.paste('x'.repeat(LARGE_PASTE_CHARACTER_THRESHOLD)),
+    await view.paste('x'.repeat(LARGE_PASTE_CHARACTER_THRESHOLD + 1)),
     false,
     'a full attachment row never consumes and loses a large paste',
   );
