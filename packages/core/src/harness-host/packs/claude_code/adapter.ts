@@ -8,10 +8,14 @@
  */
 
 import { spawn } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 
 import {
   query as sdkQuery,
   type CanUseTool,
+  type EffortLevel,
   type ModelInfo,
   type Options,
   type PermissionResult,
@@ -104,6 +108,8 @@ interface ClaudeCodeSession extends AdapterSession {
   activeTurnId: string | null;
   activeExecTurnId: string | null;
   modelId: string | null;
+  /** The effort this session is on, so an unchanged choice costs no round trip. */
+  effort: string | null;
   /** Resolves only after the SDK has confirmed the persisted native session. */
   readonly nativeSessionReady: Deferred<string>;
   closed: boolean;
@@ -201,6 +207,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       nativeSessionId: null,
       worktreePath: request.worktreePath,
       modelId: request.modelId ?? null,
+      effort: null,
       query,
       input,
       commands: new Map(),
@@ -225,7 +232,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     try {
       const initialization = await query.initializationResult();
       const [models, commands, nativeSessionId] = await Promise.all([
-        Promise.resolve(mapModels(initialization.models)),
+        Promise.resolve(mapModels(initialization.models, await persistedEffortLevel())),
         Promise.resolve(mapCommands(initialization.commands)),
         nativeSessionReady.wait(15_000, 'Claude Code did not confirm a persistent session.'),
       ]);
@@ -303,6 +310,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     context?: TurnDispatchContext,
   ): Promise<void> {
     const bound = this.require(session);
+    await this.applyEffort(bound, context?.effort);
     bound.activeExecTurnId = context?.execTurnId ?? null;
     const turnId = this.nextEventId(bound, 'turn');
     bound.activeTurnId = turnId;
@@ -721,6 +729,28 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     session.pendingApprovals.clear();
   }
 
+  /**
+   * Move Claude Code's effort to the one chosen for this turn.
+   *
+   * `applyFlagSettings` is the SDK's live control channel in streaming input
+   * mode, and its own documentation says `effortLevel` accepts `max` there as a
+   * session-scoped value that is never written to a settings file. So this
+   * changes the running session and touches nothing on disk.
+   *
+   * A refusal is logged, never fatal: the task still runs, at the effort the
+   * session was already on, which beats refusing to send someone's message
+   * because a dial would not move.
+   */
+  private async applyEffort(session: ClaudeCodeSession, effort: string | undefined): Promise<void> {
+    if (!effort || effort === session.effort) return;
+    try {
+      await session.query.applyFlagSettings({ effortLevel: effort as EffortLevel });
+      session.effort = effort;
+    } catch (error) {
+      this.log(`applyFlagSettings(effortLevel) failed: ${describe(error)}`);
+    }
+  }
+
   private require(session: AdapterSession): ClaudeCodeSession {
     const bound = this.sessions.get(session.sessionId);
     if (!bound || bound.closed) {
@@ -786,13 +816,53 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
   }
 }
 
-function mapModels(models: readonly ModelInfo[]): HarnessModel[] {
-  return models.map((model, index) => ({
-    id: model.value,
-    displayName: model.displayName,
-    isDefault: index === 0,
-    ...(model.description ? { description: model.description } : {}),
-  }));
+function mapModels(models: readonly ModelInfo[], persisted: string | null): HarnessModel[] {
+  return models.map((model, index) => {
+    // Reported per model by the SDK (`ModelInfo.supportedEffortLevels`), so a
+    // model that has no dial, or one that gains a rung in a later Claude Code,
+    // is right without an Exec release.
+    const efforts = model.supportsEffort === false ? [] : model.supportedEffortLevels ?? [];
+    // This person's own setting first, then Claude's documented default
+    // ("`'high'` - Deep reasoning (default)"). Showing `high` over a settings
+    // file that says `low` would both misreport the session and, now that the
+    // rung is really sent, quietly buy a stronger one than they configured.
+    const declared: readonly string[] = efforts;
+    const defaultEffort = persisted !== null && declared.includes(persisted)
+      ? persisted
+      : efforts.includes('high') ? 'high' : undefined;
+    return {
+      id: model.value,
+      displayName: model.displayName,
+      isDefault: index === 0,
+      ...(model.description ? { description: model.description } : {}),
+      ...(efforts.length > 0 ? { efforts: efforts.map((effort) => ({ id: effort })) } : {}),
+      ...(defaultEffort ? { defaultEffort } : {}),
+    };
+  });
+}
+
+/**
+ * The effort level this person has persisted for Claude Code, if any.
+ *
+ * `Settings.effortLevel` in `~/.claude/settings.json` - the same vendor-owned
+ * file Exec already points at for configuration, and the same field Claude's
+ * own `/effort` writes. Only that one field is read; nothing else in the file is
+ * parsed into anything, and a missing, unreadable, oversized, or malformed file
+ * is simply "no preference recorded" rather than a failure. Credentials live
+ * elsewhere and are never touched.
+ */
+async function persistedEffortLevel(): Promise<string | null> {
+  try {
+    const path = join(homedir(), '.claude', 'settings.json');
+    const raw = await readFile(path, { encoding: 'utf8' });
+    if (raw.length > 1_000_000) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null) return null;
+    const level = (parsed as { effortLevel?: unknown }).effortLevel;
+    return typeof level === 'string' && level.length > 0 && level.length <= 64 ? level : null;
+  } catch {
+    return null;
+  }
 }
 
 function mapCommands(commands: readonly SlashCommand[]): HarnessCommand[] {

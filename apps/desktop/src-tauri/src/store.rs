@@ -15,6 +15,28 @@ pub(crate) mod migrations;
 pub(crate) mod reviews;
 pub(crate) mod tasks;
 
+/// One row of `terminal_agent_definitions`, exactly as stored.
+///
+/// This is a storage record, not a domain type and not a renderer type. Argv
+/// tokens stay JSON-encoded here so the store never becomes a place where the
+/// launch contract can be reinterpreted; `terminal_agents` owns decoding them
+/// back into a validated `Vec<String>`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredTerminalAgent {
+    pub id: String,
+    pub label: String,
+    pub description: Option<String>,
+    pub program: String,
+    pub launch_args_json: String,
+    pub probe_args_json: String,
+    pub enabled: bool,
+    pub verified_at: Option<i64>,
+    pub verified_version: Option<String>,
+    pub schema_version: i64,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Repository {
@@ -509,6 +531,156 @@ impl Store {
                 .map_err(db_error)?;
         }
         Ok(())
+    }
+
+    // -----------------------------------------------------------------------
+    // Custom Terminal agent definitions
+    //
+    // Curated Terminal agents are compiled into the application and are never
+    // stored here. These rows are only a person's own CLI definitions.
+    // -----------------------------------------------------------------------
+
+    /// Every custom Terminal agent this user has defined, ordered for display.
+    pub fn terminal_agent_definitions(
+        &self,
+        user_id: &str,
+    ) -> Result<Vec<StoredTerminalAgent>, String> {
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let mut statement = connection
+            .prepare(
+                "SELECT id, label, description, program, launch_args, probe_args, enabled, \
+                        verified_at, verified_version, schema_version, created_at, updated_at \
+                 FROM terminal_agent_definitions WHERE user_id=?1 \
+                 ORDER BY label COLLATE NOCASE ASC, id ASC",
+            )
+            .map_err(db_error)?;
+        let rows = statement
+            .query_map([user_id], |row| {
+                Ok(StoredTerminalAgent {
+                    id: row.get(0)?,
+                    label: row.get(1)?,
+                    description: row.get(2)?,
+                    program: row.get(3)?,
+                    launch_args_json: row.get(4)?,
+                    probe_args_json: row.get(5)?,
+                    enabled: row.get::<_, i64>(6)? != 0,
+                    verified_at: row.get(7)?,
+                    verified_version: row.get(8)?,
+                    schema_version: row.get(9)?,
+                    created_at: row.get(10)?,
+                    updated_at: row.get(11)?,
+                })
+            })
+            .map_err(db_error)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(db_error)?;
+        Ok(rows)
+    }
+
+    /// One custom Terminal agent, scoped to its owner.
+    ///
+    /// The user scope is part of the lookup rather than a check afterwards, so
+    /// there is no shape of this call that can read another account's row.
+    pub fn terminal_agent_definition(
+        &self,
+        user_id: &str,
+        id: &str,
+    ) -> Result<Option<StoredTerminalAgent>, String> {
+        Ok(self
+            .terminal_agent_definitions(user_id)?
+            .into_iter()
+            .find(|definition| definition.id == id))
+    }
+
+    /// Insert or replace one custom Terminal agent.
+    ///
+    /// Callers must have completed a successful probe first: `verified_at` and
+    /// `verified_version` describe the exact program and argv being written, and
+    /// the launch path refuses to start a definition that has neither.
+    pub fn upsert_terminal_agent_definition(
+        &self,
+        user_id: &str,
+        definition: &StoredTerminalAgent,
+    ) -> Result<(), String> {
+        self.connection
+            .lock()
+            .map_err(|_| "workspace store lock poisoned".to_string())?
+            .execute(
+                "INSERT INTO terminal_agent_definitions( \
+                   user_id,id,label,description,program,launch_args,probe_args,enabled, \
+                   verified_at,verified_version,schema_version,created_at,updated_at \
+                 ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13) \
+                 ON CONFLICT(user_id,id) DO UPDATE SET \
+                   label=excluded.label, \
+                   description=excluded.description, \
+                   program=excluded.program, \
+                   launch_args=excluded.launch_args, \
+                   probe_args=excluded.probe_args, \
+                   enabled=excluded.enabled, \
+                   verified_at=excluded.verified_at, \
+                   verified_version=excluded.verified_version, \
+                   schema_version=excluded.schema_version, \
+                   updated_at=excluded.updated_at",
+                params![
+                    user_id,
+                    definition.id,
+                    definition.label,
+                    definition.description,
+                    definition.program,
+                    definition.launch_args_json,
+                    definition.probe_args_json,
+                    i64::from(definition.enabled),
+                    definition.verified_at,
+                    definition.verified_version,
+                    definition.schema_version,
+                    definition.created_at,
+                    definition.updated_at,
+                ],
+            )
+            .map_err(db_error)?;
+        Ok(())
+    }
+
+    /// Remove one custom Terminal agent. Returns whether a row was deleted.
+    pub fn delete_terminal_agent_definition(
+        &self,
+        user_id: &str,
+        id: &str,
+    ) -> Result<bool, String> {
+        let removed = self
+            .connection
+            .lock()
+            .map_err(|_| "workspace store lock poisoned".to_string())?
+            .execute(
+                "DELETE FROM terminal_agent_definitions WHERE user_id=?1 AND id=?2",
+                params![user_id, id],
+            )
+            .map_err(db_error)?;
+        Ok(removed > 0)
+    }
+
+    /// Flip enablement without touching verification or launch configuration.
+    pub fn set_terminal_agent_definition_enabled(
+        &self,
+        user_id: &str,
+        id: &str,
+        enabled: bool,
+        now: i64,
+    ) -> Result<bool, String> {
+        let updated = self
+            .connection
+            .lock()
+            .map_err(|_| "workspace store lock poisoned".to_string())?
+            .execute(
+                "UPDATE terminal_agent_definitions SET enabled=?3, updated_at=?4 \
+                 WHERE user_id=?1 AND id=?2",
+                params![user_id, id, i64::from(enabled), now],
+            )
+            .map_err(db_error)?;
+        Ok(updated > 0)
     }
 
     // Example: T4 registers `/Users/me/code/exec`, then persists that absolute
@@ -1306,6 +1478,40 @@ impl Store {
             )
             .optional()
             .map_err(db_error)
+    }
+
+    /// Every active repository worktree in one repository family.
+    ///
+    /// Feature: `planning/features/2026-09-07-filesystem-backed-agent-sessions.md`.
+    ///
+    /// Agent sessions groups a repository and its linked worktrees, so it needs
+    /// the whole family to decide which worktree a discovered session ran in
+    /// and therefore which one a resume would modify.
+    pub fn repository_threads(
+        &self,
+        user_id: &str,
+        repository_id: &str,
+    ) -> Result<Vec<Thread>, String> {
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let mut statement = connection
+            .prepare(
+                "SELECT id,repository_id,title,branch,worktree_path,last_active,pinned,created_at,updated_at,state,archive_commit,archived_at,kind \
+                 FROM threads \
+                 WHERE user_id=?1 AND repository_id=?2 AND kind='repository' \
+                   AND deleted_at IS NULL AND state='active' \
+                 ORDER BY last_active DESC \
+                 LIMIT 512",
+            )
+            .map_err(db_error)?;
+        let threads = statement
+            .query_map(params![user_id, repository_id], thread_from_row)
+            .map_err(db_error)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(db_error)?;
+        Ok(threads)
     }
 
     pub fn mark_thread_archiving(&self, user_id: &str, thread_id: &str) -> Result<(), String> {

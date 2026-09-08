@@ -145,6 +145,21 @@ export interface CodexTurnResult {
   turn: { id: string; status?: CodexTurnStatus };
 }
 
+/**
+ * One reasoning-effort rung a model advertises.
+ * Source: `ModelListResponse.json` -> `ReasoningEffortOption`.
+ *
+ * `reasoningEffort` is typed by the vendor as "a non-empty reasoning effort
+ * value advertised by the model" - a plain string, not an enum, and the catalog
+ * proves why: as of `codex-cli 0.153.4` the rungs range from four (`gpt-5.2`)
+ * to six (`gpt-5.6-sol`: low, medium, high, xhigh, max, ultra), and which model
+ * has which is not derivable from its name.
+ */
+export interface CodexReasoningEffortOption {
+  reasoningEffort: string;
+  description?: string;
+}
+
 /** One entry of `model/list`. Source: `ModelListResponse.json` -> `Model`. */
 export interface CodexModel {
   id: string;
@@ -152,6 +167,10 @@ export interface CodexModel {
   description?: string;
   isDefault?: boolean;
   hidden?: boolean;
+  /** Ordered weakest first by the vendor. Required by the schema. */
+  supportedReasoningEfforts?: CodexReasoningEffortOption[];
+  /** Per model, not per vendor: `gpt-6-astra` defaults to `low`. */
+  defaultReasoningEffort?: string;
 }
 
 export interface CodexModelListResult {

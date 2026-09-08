@@ -43,6 +43,7 @@ import {
   type PiAssistantMessage,
   type PiAssistantMessageEvent,
   type PiCommandDescriptor,
+  piThinkingLevels,
   type PiModel,
   type PiStateResult,
 } from './protocol.js';
@@ -80,6 +81,8 @@ interface PiSession extends AdapterSession {
   readonly commands: Map<string, HarnessCommand>;
   commandFingerprint: string;
   isStreaming: boolean;
+  /** The level Pi is currently on, so an unchanged choice costs no round trip. */
+  thinkingLevel: string | null;
   activeTask: {
     readonly nativeTurnId: string;
     readonly execTurnId: string | null;
@@ -171,6 +174,7 @@ export class PiAdapter implements HarnessAdapter {
       commands: new Map(),
       commandFingerprint: '',
       isStreaming: false,
+      thinkingLevel: null,
       activeTask: null,
       activeMessageId: null,
       messageCounter: 0,
@@ -209,10 +213,11 @@ export class PiAdapter implements HarnessAdapter {
       }
       session.nativeSessionId = sessionFile;
       session.isStreaming = state.isStreaming === true;
+      session.thinkingLevel = typeof state.thinkingLevel === 'string' ? state.thinkingLevel : null;
       Object.assign(session, { modelId: modelId(state.model) ?? request.modelId ?? null });
 
       const [models, commands] = await Promise.all([
-        this.listModels(client, state.model),
+        this.listModels(client, state.model, state.thinkingLevel),
         this.listCommands(client),
       ]);
       session.commandFingerprint = fingerprintCommands(commands);
@@ -244,6 +249,7 @@ export class PiAdapter implements HarnessAdapter {
     context?: TurnDispatchContext,
   ): Promise<void> {
     const bound = this.require(session);
+    await this.applyThinkingLevel(bound, context?.effort);
     this.beginTask(bound, context);
     try {
       await bound.client.request({
@@ -332,6 +338,25 @@ export class PiAdapter implements HarnessAdapter {
     });
   }
 
+  /**
+   * Move Pi's thinking level to the one chosen for this turn.
+   *
+   * Sent before the prompt because Pi applies the level to the run that
+   * follows, and skipped when it would not change anything so an unchanged
+   * setting costs no round trip. A refusal is logged, never fatal: the task
+   * still runs, at the level Pi was already on, which beats refusing to send
+   * someone's message because a dial would not move.
+   */
+  private async applyThinkingLevel(session: PiSession, effort: string | undefined): Promise<void> {
+    if (!effort || effort === session.thinkingLevel) return;
+    try {
+      await session.client.request({ type: PI_COMMAND.setThinkingLevel, level: effort });
+      session.thinkingLevel = effort;
+    } catch (error) {
+      this.log(`set_thinking_level failed: ${describe(error)}`);
+    }
+  }
+
   private async getState(client: JsonlRpcClient): Promise<PiStateResult> {
     return (await client.request({ type: PI_COMMAND.getState })) as unknown as PiStateResult;
   }
@@ -339,6 +364,7 @@ export class PiAdapter implements HarnessAdapter {
   private async listModels(
     client: JsonlRpcClient,
     current: PiModel | null | undefined,
+    currentThinkingLevel?: string,
   ): Promise<HarnessModel[]> {
     try {
       const result = await client.request({ type: PI_COMMAND.getAvailableModels });
@@ -350,11 +376,21 @@ export class PiAdapter implements HarnessAdapter {
         .map((model) => {
           const id = modelId(model);
           if (!id) return null;
+          // Pi reports each model's own thinking controls, so the ladder is
+          // derived from the catalog rather than from `get_available_thinking_levels`,
+          // which only ever answers for the model that happens to be selected.
+          const efforts = piThinkingLevels(model);
           return {
             id,
             displayName: model.displayName ?? model.name ?? id,
             isDefault: id === currentId,
             ...(typeof model.description === 'string' ? { description: model.description } : {}),
+            ...(efforts.length > 0 ? { efforts: efforts.map((level) => ({ id: level })) } : {}),
+            // The session's live level is the truthful default for the model it
+            // is running, and Pi's own default (`medium`) for the rest.
+            ...(id === currentId && currentThinkingLevel && efforts.includes(currentThinkingLevel)
+              ? { defaultEffort: currentThinkingLevel }
+              : efforts.includes('medium') ? { defaultEffort: 'medium' } : {}),
           };
         })
         .filter((model): model is HarnessModel => model !== null);

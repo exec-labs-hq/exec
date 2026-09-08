@@ -19,7 +19,7 @@ use tauri_plugin_dialog::DialogExt;
 use uuid::Uuid;
 
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
-use tokio::sync::{OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock};
+use tokio::sync::{Mutex as AsyncMutex, OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock};
 
 use crate::operation::process::ChildProcessRegistry;
 use crate::reliability::ServiceError;
@@ -191,6 +191,15 @@ struct ThreadAdmissionKey {
     thread_id: String,
 }
 
+/// A live attachment is per durable conversation, not merely per worktree.
+/// This key prevents an explicit resume and message admission from preparing
+/// the same agent session at the same time.
+#[derive(Clone, Eq, Hash, PartialEq)]
+struct ConversationAttachmentKey {
+    user_id: String,
+    conversation_id: String,
+}
+
 /// What a short-lived session is being used for.
 ///
 /// Ownership alone cannot tell these apart, because both carry an opaque owner
@@ -237,6 +246,7 @@ pub struct HarnessHostRuntime {
     diagnostics_directory: Option<PathBuf>,
     diagnostic_channel: String,
     admission_gates: Mutex<HashMap<ThreadAdmissionKey, Weak<RwLock<()>>>>,
+    attachment_gates: Mutex<HashMap<ConversationAttachmentKey, Weak<AsyncMutex<()>>>>,
     plan_sessions: Arc<Mutex<HashMap<String, PlanSessionOwnership>>>,
     review_watchers: Arc<Mutex<HashMap<String, UnboundedSender<ReviewSessionSignal>>>>,
     /// Review sessions that have been closed, newest last.
@@ -293,6 +303,7 @@ impl HarnessHostRuntime {
             diagnostics_directory,
             diagnostic_channel,
             admission_gates: Mutex::new(HashMap::new()),
+            attachment_gates: Mutex::new(HashMap::new()),
             plan_sessions: Arc::new(Mutex::new(HashMap::new())),
             review_watchers: Arc::new(Mutex::new(HashMap::new())),
             retired_review_sessions: Arc::new(Mutex::new(VecDeque::new())),
@@ -389,6 +400,27 @@ impl HarnessHostRuntime {
         thread_id: &str,
     ) -> OwnedRwLockWriteGuard<()> {
         self.admission_gate(user_id, thread_id).write_owned().await
+    }
+
+    /// Serialize connection preparation for one exact durable conversation.
+    /// Weak entries disappear once no request is waiting or preparing, keeping
+    /// this registry bounded to live work.
+    fn attachment_gate(&self, user_id: &str, conversation_id: &str) -> Arc<AsyncMutex<()>> {
+        let key = ConversationAttachmentKey {
+            user_id: user_id.to_owned(),
+            conversation_id: conversation_id.to_owned(),
+        };
+        let mut gates = self
+            .attachment_gates
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        gates.retain(|_, gate| gate.strong_count() > 0);
+        if let Some(gate) = gates.get(&key).and_then(Weak::upgrade) {
+            return gate;
+        }
+        let gate = Arc::new(AsyncMutex::new(()));
+        gates.insert(key, Arc::downgrade(&gate));
+        gate
     }
 
     fn bridge(&self, app: &AppHandle, user_id: &str) -> Result<Arc<HarnessHostBridge>, String> {
@@ -1795,6 +1827,9 @@ pub(crate) async fn send_plan_session_text(
                 op: "session.send".into(),
                 session_id: session_id.to_owned(),
                 text,
+                // A plan turn is authored by the surface, not composed by a
+                // person at an effort control, so it keeps the thread's effort.
+                effort: None,
             }),
         )
         .await?
@@ -1905,6 +1940,7 @@ pub async fn plan_harness_session_send(
                 op: "session.send".into(),
                 session_id,
                 text,
+                effort: None,
             }),
         )
         .await?
@@ -2795,7 +2831,43 @@ pub async fn harness_session_resume(
     conversation_id: String,
 ) -> Result<SessionReadyResult, ServiceError> {
     let user_id = authenticated_user(&auth)?;
-    let runtime = runtime.inner().clone();
+    resume_harness_session_serialized(
+        app,
+        runtime.inner().clone(),
+        tasks.inner().clone(),
+        user_id,
+        conversation_id,
+    )
+    .await
+}
+
+/// A single renderer usually shares resume work before it reaches native code,
+/// but the command boundary must preserve that invariant for simultaneous
+/// sends or a second window as well. The lock is scoped to one conversation,
+/// so unrelated coding agents still prepare concurrently.
+async fn resume_harness_session_serialized(
+    app: AppHandle,
+    runtime: Arc<HarnessHostRuntime>,
+    tasks: Arc<TaskService>,
+    user_id: String,
+    conversation_id: String,
+) -> Result<SessionReadyResult, ServiceError> {
+    let gate = runtime.attachment_gate(&user_id, &conversation_id);
+    let _preparing = gate.lock().await;
+    resume_harness_session(app, runtime, tasks, user_id, conversation_id).await
+}
+
+/// Restore the native attachment for one durable conversation.
+///
+/// Its serialized callers share this one validation, binding, and recovery
+/// sequence for every way a conversation can become attached.
+async fn resume_harness_session(
+    app: AppHandle,
+    runtime: Arc<HarnessHostRuntime>,
+    tasks: Arc<TaskService>,
+    user_id: String,
+    conversation_id: String,
+) -> Result<SessionReadyResult, ServiceError> {
     let (binding, _admission) =
         active_binding_with_admission(&runtime, &user_id, &conversation_id).await?;
     let native_session_id = match binding.native_session_id.clone() {
@@ -2816,7 +2888,7 @@ pub async fn harness_session_resume(
     };
     let scope = owned_execution_scope(
         runtime.store.clone(),
-        tasks.inner().clone(),
+        tasks.clone(),
         user_id.clone(),
         binding.thread_id.clone(),
     )
@@ -2931,8 +3003,50 @@ pub async fn harness_session_resume(
         })
     })
     .await?;
+
+    // The bind above moved this conversation from `creating` to `ready` in
+    // SQLite, and nothing else will tell an open view about it. A conversation
+    // that was resumed rather than created has no first turn, no streamed
+    // event, and therefore no other reason to refresh - so without this it
+    // renders its opening state forever.
+    //
+    // Announced here, at the boundary that owns the transition, rather than in
+    // the one caller that happened to notice: every resume path has the same
+    // gap. A view that is not open ignores it.
+    if let Err(error) = app.emit(HARNESS_RESYNCHRONISE, conversation_id.clone()) {
+        eprintln!("[harness-host] could not announce a resumed conversation: {error}");
+    }
+
     schedule_native_reconciliation(app, runtime.clone(), user_id, conversation_id);
     Ok(ready)
+}
+
+/// A renderer's cached session metadata is not proof that the current Host
+/// process still owns the native attachment. Before admitting a new message,
+/// restore the durable conversation when this Host epoch does not list it.
+///
+/// The check is only an optimization for live sessions. The per-conversation
+/// gate makes a waiter recheck after the active preparation settles, so only
+/// one request can start an attachment for this durable binding.
+async fn ensure_harness_session_connected(
+    app: AppHandle,
+    runtime: Arc<HarnessHostRuntime>,
+    tasks: Arc<TaskService>,
+    user_id: String,
+    conversation_id: String,
+) -> Result<(), ServiceError> {
+    let gate = runtime.attachment_gate(&user_id, &conversation_id);
+    let _preparing = gate.lock().await;
+    let connected = runtime
+        .current_session_ids(&user_id)
+        .map(|session_ids| session_ids.iter().any(|session_id| session_id == &conversation_id))
+        .unwrap_or(false);
+    if connected {
+        return Ok(());
+    }
+    resume_harness_session(app, runtime, tasks, user_id, conversation_id)
+        .await
+        .map(|_| ())
 }
 
 fn schedule_native_reconciliation(
@@ -3042,16 +3156,55 @@ fn text_with_pasted_attachment_paths(text: String, artifacts: &[PastedTextArtifa
 /// Append the exact human task before asking the native harness to act. A
 /// failure is visible in the durable turn record and never silently loses work.
 #[tauri::command(rename_all = "snake_case")]
+#[allow(clippy::too_many_arguments)]
 pub async fn harness_session_send(
     app: AppHandle,
     runtime: State<'_, Arc<HarnessHostRuntime>>,
     auth: State<'_, Arc<crate::auth::AuthService>>,
+    tasks: State<'_, Arc<TaskService>>,
+    sessions: State<'_, Arc<crate::agent_sessions::AgentSessionService>>,
     conversation_id: String,
     text: String,
     pasted_text_attachments: Option<Vec<PastedTextAttachmentInput>>,
     display_text: Option<String>,
+    // The vendor-native reasoning effort the person selected for this message,
+    // when the chosen model has a dial. Opaque here on purpose: the value came
+    // from the coding agent's own catalog, and this boundary only bounds it.
+    effort: Option<String>,
+    // `continuation_ticket` is a composed Agent sessions continuation, redeemed
+    // natively. See `planning/features/2026-09-07-filesystem-backed-agent-sessions.md`.
+    //
+    // The message text for a continuation is the native-composed handover to
+    // somebody's prior session. It stays in native memory and the renderer
+    // carries only this single-use handle, so the transcript location never
+    // passes through the renderer on its way to the selected coding agent.
+    continuation_ticket: Option<String>,
 ) -> Result<AcknowledgedResult, ServiceError> {
     let pasted_text_attachments = pasted_text_attachments.unwrap_or_default();
+
+    // Redeemed before any validation, so the bounds below apply to the text
+    // that will actually be sent rather than to the empty placeholder the
+    // renderer supplied. A ticket that names a harness other than the
+    // conversation's is refused after the binding is known, further down.
+    let (continuation_harness_id, text, display_text) = match continuation_ticket {
+        None => (None, text, display_text),
+        Some(ticket_id) => {
+            let user_id = authenticated_user(&auth)?;
+            let ticket = sessions
+                .take_continuation(&user_id, &ticket_id)
+                .ok_or_else(continuation_unavailable)?;
+            // A handover composed for a terminal is delivered by the terminal
+            // path. Accepting it here would send a message to an agent the
+            // person did not choose.
+            let crate::agent_sessions::ContinuationDestination::Managed(harness_id) =
+                ticket.destination
+            else {
+                return Err(continuation_unavailable());
+            };
+            (Some(harness_id), ticket.prompt, Some(ticket.display_text))
+        }
+    };
+    validate_effort(effort.as_deref())?;
     if pasted_text_attachments.len() > MAX_PASTED_TEXT_ATTACHMENTS {
         return Err(ServiceError::new(
             "too_many_attachments",
@@ -3094,9 +3247,29 @@ pub async fn harness_session_send(
 
     let user_id = authenticated_user(&auth)?;
     let runtime = runtime.inner().clone();
+    // A prompt is admitted only after its durable conversation has a native
+    // attachment in this Host epoch. This is deliberately before artifacts and
+    // the user turn are written, so a failed connection never records a task
+    // that the coding agent could not receive.
+    ensure_harness_session_connected(
+        app.clone(),
+        runtime.clone(),
+        tasks.inner().clone(),
+        user_id.clone(),
+        conversation_id.clone(),
+    )
+    .await?;
     require_writable_transcript(&runtime)?;
     let (binding, _admission) =
         active_binding_with_admission(&runtime, &user_id, &conversation_id).await?;
+
+    // A continuation was composed for one destination agent. Delivering it to a
+    // different one would hand another vendor history it was never chosen for.
+    if let Some(expected) = continuation_harness_id {
+        if expected != binding.harness_id {
+            return Err(continuation_unavailable());
+        }
+    }
 
     // Do filesystem work off the UI runtime. A file becomes visible only after
     // its contents are fsynced and atomically renamed into the conversation's
@@ -3229,6 +3402,7 @@ pub async fn harness_session_send(
                 op: "session.send".into(),
                 session_id: conversation_id,
                 text: harness_text,
+                effort,
             }),
         )
         .await;
@@ -4078,6 +4252,19 @@ fn acquire_until<T>(gate: &Mutex<T>, bound: Duration) -> Option<std::sync::Mutex
     }
 }
 
+/// A continuation that cannot be delivered: expired, already used, belonging to
+/// another account, or aimed at a different agent than the one being sent to.
+///
+/// One message for all four on purpose. Which of them happened is a fact about
+/// somebody's tickets, and none of the four is actionable in a different way.
+fn continuation_unavailable() -> ServiceError {
+    ServiceError::new(
+        "continuation_unavailable",
+        "This session could not be continued. Try again.",
+        false,
+    )
+}
+
 /// A request whose outcome is unknown, as opposed to one the host answered.
 ///
 /// The distinction is load-bearing: after a timeout the work may still be
@@ -4137,6 +4324,23 @@ fn authenticated_user(auth: &crate::auth::AuthService) -> Result<String, Service
             false,
         )
     })
+}
+
+/// Bound a vendor-native effort value without interpreting it.
+///
+/// Exec never enumerates the rungs - a vendor adds one between releases and an
+/// allowlist here would reject a setting the model genuinely offers. What this
+/// boundary owes is the same thing it owes every other opaque identifier: it is
+/// present, it is not empty, and it cannot be unbounded.
+fn validate_effort(effort: Option<&str>) -> Result<(), ServiceError> {
+    if effort.is_some_and(|value| value.is_empty() || value.len() > 64) {
+        return Err(ServiceError::new(
+            "invalid_effort",
+            "Choose an effort offered by the selected model.",
+            false,
+        ));
+    }
+    Ok(())
 }
 
 fn validate_harness_selection(

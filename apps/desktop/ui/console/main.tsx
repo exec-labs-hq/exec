@@ -53,12 +53,16 @@ import {
   restartExec,
   releaseVoiceInput,
   unbindVoiceConversation,
+  agentSessionContinue,
+  agentSessionResume,
   quitExec,
   startRegisterRepository,
   deleteRepository,
   startScaffold,
   createHarnessSession,
   closeHarnessSession,
+  type AgentSessionReason,
+  type AgentSessionSummary,
   invokeHarnessCommand,
   interruptHarnessSession,
   resumeHarnessSession,
@@ -86,7 +90,21 @@ import { WorkspaceTabContent } from './WorkspaceTabContent.js';
 import { MarkdownDocumentComposer } from './editor/MarkdownDocumentComposer.js';
 import { useDocumentAgent } from './editor/useDocumentAgent.js';
 import { originalPathForChange } from './diff-contracts.js';
-import { closeTerminalThread, createTerminalSessionId } from './editor/TerminalPane.js';
+import {
+  closeTerminalThread,
+  createTerminalSessionId,
+  sendTerminalContinuation,
+  sendTerminalPrompt,
+} from './editor/TerminalPane.js';
+import { reasonOf as agentSessionReasonOf } from './agent-sessions/agent-session-copy.js';
+import { launchableTerminalAgents, useTerminalAgentCatalog } from './terminal-agent-catalog.js';
+import {
+  findTerminalAgentTab,
+  terminalPromptSlotId,
+  type TerminalAgentTabRef,
+  type TerminalPromptAgent,
+} from './terminal-prompt.js';
+import { useTerminalTabRetention } from './editor/useTerminalTabRetention.js';
 import { ExecErrorBoundary } from './ExecErrorBoundary.js';
 import { HomePage } from './HomePage';
 import { CadenceProvider, useCadence } from './cadence/CadenceProvider.js';
@@ -120,6 +138,10 @@ import { buildPlanImplementationPrompt, type PlanImplementationRequest } from '.
 import { HarnessThreadView } from './HarnessThreadView.js';
 import { HarnessComposer } from './HarnessComposer.js';
 import { useComposerClearance } from './useComposerClearance.js';
+import {
+  resolveWorkspaceComposerOwner,
+  workspaceComposerDockInsets,
+} from './workspace-composer-layout.js';
 import { RightPanel, type ReviewFindingOpenRequest } from './RightPanel';
 import {
   clampWorkspaceSplitLeftWidth,
@@ -147,21 +169,20 @@ import { emptyTaskState, mergeTaskPage, taskStateFromPage } from './task-model.j
 import {
   activateTab,
   addBoundHarnessChat,
-  addChatTab,
   addHarnessDraftChat,
   bindHarnessChat,
   bindChatThread,
   chatTabDismissal,
   closeTab,
   createUntitledChat,
-  initialWorkspaceTabs,
-  initialThreadWorkspaceTabs,
+  emptyWorkspaceTabs,
   nameChatFromFirstMessage,
   openStoredChatTab,
   openDiffTab,
   openEditTab,
   openOutputTab,
   openReviewFindingTab,
+  nextTerminalAgentTitle,
   openTerminalTab,
   openDraftMarkdownTab,
   openMarkdownTab,
@@ -190,6 +211,7 @@ import {
   resolvePromptDocument,
   visiblePromptDocuments,
   type PromptDestinationOptions,
+  type PromptTerminalTabOption,
 } from './prompt-destination.js';
 import { VoiceCluster } from '../shared/cluster/VoiceCluster.js';
 import { ClerkSessionBridge } from '../shared/ClerkSessionBridge.js';
@@ -280,7 +302,7 @@ function ExecConsoleApp(): React.JSX.Element {
   /** File-tree refresh is reserved for create, rename, and delete operations. */
   const [filesVersion, setFilesVersion] = useState(0);
   /** Dynamic chat/file tabs. The state helper guarantees one active tab. */
-  const [workspaceTabs, setWorkspaceTabs] = useState(initialWorkspaceTabs);
+  const [workspaceTabs, setWorkspaceTabs] = useState(emptyWorkspaceTabs);
   const workspaceTabsRef = useRef(workspaceTabs);
   workspaceTabsRef.current = workspaceTabs;
   /** One moved tab may occupy the left or right half of the coding workspace. */
@@ -301,6 +323,8 @@ function ExecConsoleApp(): React.JSX.Element {
    * `resolvePromptDocument`.
    */
   const [pinnedPromptDocumentId, setPinnedPromptDocumentId] = useState<string | null>(null);
+  /** The open Terminal agent tab selected as this prompt box's destination. */
+  const [pinnedPromptTerminalTabId, setPinnedPromptTerminalTabId] = useState<string | null>(null);
   /** Bumped when a plan run is admitted, so the strip is right immediately. */
   const [planWorkWake, setPlanWorkWake] = useState(0);
   const [planBaseDrift, setPlanBaseDrift] = useState<{
@@ -318,8 +342,19 @@ function ExecConsoleApp(): React.JSX.Element {
    * conversation list refreshes from page one and merges by id. */
   const [conversationsVersion, setConversationsVersion] = useState(0);
   const [storageHealth, setStorageHealth] = useState<'healthy' | 'degraded' | 'stalled'>('healthy');
-  const workspaceTabsByThreadRef = useRef<Record<string, ReturnType<typeof initialWorkspaceTabs>>>({});
+  const workspaceTabsByThreadRef = useRef<Record<string, ReturnType<typeof emptyWorkspaceTabs>>>({});
   const harnessReadyByConversation = useRef<Record<string, Awaited<ReturnType<typeof createHarnessSession>>>>({});
+  /** One ACP resume per durable conversation. Both background restoration and
+   * a message sent immediately after opening the chat await this same promise. */
+  const pendingHarnessResumeByConversation = useRef<Record<string, Promise<Awaited<ReturnType<typeof createHarnessSession>>> | undefined>>({});
+  /**
+   * Background preparation has one moving target. Opening several saved chats
+   * while the page is settling must not launch every agent: only the chat that
+   * remains active, or was opened most recently, is warmed when the app is
+   * idle.
+   */
+  const pendingManagedWarmConversationId = useRef<string | null>(null);
+  const cancelPendingManagedWarm = useRef<(() => void) | null>(null);
   const taskPendingReadyRef = useRef<Awaited<ReturnType<typeof createHarnessSession>> | null>(null);
   const resumedConversationIds = useRef(new Set<string>());
   /** Both outer rails share this state so split mode can keep them exclusive. */
@@ -363,6 +398,20 @@ function ExecConsoleApp(): React.JSX.Element {
     setHomeAgent((current) => current.harnessId === harnessId && current.modelId === modelId
       ? current
       : { harnessId, modelId });
+  }, []);
+  /**
+   * The Terminal agent chosen in the Home composer, or null for a chat agent.
+   *
+   * Home captures rather than sends, so the target has to be remembered until
+   * the outcome arrives. Identity- and value-stable for the same reasons as the
+   * chat selection above.
+   */
+  const [homeTerminalAgent, setHomeTerminalAgent] = useState<TerminalPromptAgent | null>(null);
+  const handleHomeTerminalAgentChange = useCallback((agent: TerminalPromptAgent | null): void => {
+    setHomeTerminalAgent((current) => current?.id === (agent?.id ?? null) ? current : agent);
+    // Choosing a Terminal agent is choosing how to work: it runs the outcome in
+    // a terminal, so the mode on screen says Free flow rather than Plan.
+    if (agent) setHomeWorkMode('free-flow');
   }, []);
   /** One-shot text seeded into the next live composer. Free flow uses it only
    * when no agent was chosen upstream: the outcome arrives as an editable
@@ -413,15 +462,6 @@ function ExecConsoleApp(): React.JSX.Element {
   const [muted, setMuted] = useState(false);
   /** Input mode for the live workspace: voice panel (default) or text composer. */
   const [voiceMode, setVoiceMode] = useState(false);
-  /* The composer is part of the workspace, not a focus-follows affordance: it
-   * stays put whether or not Exec owns focus, so a task you were mid-way through
-   * typing is still there when you come back from a browser. `dock:changed` still
-   * drives the floating pill in the overlay window; the console no longer listens. */
-  const { composerDockRef, composerClearance } = useComposerClearance(
-    isLive && (!!activeThreadId || !!activeTaskConversationId),
-  );
-
-
   useEffect(() => {
     if (!activeThreadId) return;
     workspaceTabsByThreadRef.current[activeThreadId] = workspaceTabs;
@@ -439,18 +479,16 @@ function ExecConsoleApp(): React.JSX.Element {
     setActiveTaskConversationId(null);
     setActiveThreadId(threadId);
     const tabs = fresh
-      ? initialThreadWorkspaceTabs(threadId)
-      : workspaceTabsByThreadRef.current[threadId] ?? initialThreadWorkspaceTabs(threadId);
+      ? emptyWorkspaceTabs()
+      : workspaceTabsByThreadRef.current[threadId] ?? emptyWorkspaceTabs();
     const openedTabs = !boundSession
       ? tabs
-      : fresh
-        ? bindHarnessChat(tabs, tabs.activeId, boundSession)
-        : addBoundHarnessChat(tabs, {
-          threadId,
-          sessionId: boundSession.id,
-          harnessId: boundSession.harnessId,
-          selectedModelId: boundSession.modelId,
-        });
+      : addBoundHarnessChat(tabs, {
+        threadId,
+        sessionId: boundSession.id,
+        harnessId: boundSession.harnessId,
+        selectedModelId: boundSession.modelId,
+      });
     setWorkspaceTabs(openedTabs);
     setRouteDirect('live');
   }, []);
@@ -586,7 +624,7 @@ function ExecConsoleApp(): React.JSX.Element {
     if (v.threadId) setActiveTaskConversationId(null);
     setActiveThreadId(v.threadId);
     if (v.threadId) {
-      setWorkspaceTabs(workspaceTabsByThreadRef.current[v.threadId] ?? initialThreadWorkspaceTabs(v.threadId));
+      setWorkspaceTabs(workspaceTabsByThreadRef.current[v.threadId] ?? emptyWorkspaceTabs());
     }
     setRouteDirect(v.route);
   }, []);
@@ -878,6 +916,41 @@ function ExecConsoleApp(): React.JSX.Element {
     }
   };
 
+  /**
+   * Home entry aimed at a Terminal agent: one worktree, one terminal, the
+   * outcome delivered into it.
+   *
+   * The terminal is opened here rather than when the agent was chosen, so
+   * choosing one on Home never spawns a process. The agent runs as it is
+   * configured - a terminal program owns its own model choice - which is why no
+   * model travels with this.
+   */
+  const startTerminalAgentFlow = async (
+    repositoryId: string,
+    agent: TerminalPromptAgent,
+    prompt: string,
+  ): Promise<void> => {
+    const outcome = prompt.trim();
+    if (!outcome || repositoryFlowBusy) return;
+    setRepositoryFlowBusy(true);
+    setRepositoryFlowError(null);
+    try {
+      const thread = await runRepositoryOperation(await startCreateThreadWorktree(repositoryId, ''));
+      setWorkspace((current) => ({ ...current, threads: [thread, ...current.threads] }));
+      openThreadWorkspace(thread.id, true);
+      const target = openTerminalAgentTab(thread, agent);
+      // The terminal is being created as this runs, so the send waits for it.
+      // A failure surfaces on Home, beside the outcome that was typed.
+      await sendTerminalPrompt(target.threadId, target.slotId, agent.name, outcome);
+    } catch (error) {
+      if (!(error instanceof Error && error.name === 'cancelled')) {
+        setRepositoryFlowError(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      setRepositoryFlowBusy(false);
+    }
+  };
+
   /** Plan flow: create a real worktree, register a cloud plan bound to it, and
    * open the live plan.md editor. The worktree binding stays device-local; only
    * portable facts (repository identity, branch, slug) go to the cloud. */
@@ -1152,7 +1225,7 @@ function ExecConsoleApp(): React.JSX.Element {
         threads: current.threads.filter((item) => item.repositoryId !== repositoryId),
       }));
       setActiveThreadId(null);
-      setWorkspaceTabs(initialWorkspaceTabs());
+      setWorkspaceTabs(emptyWorkspaceTabs());
       setRouteDirect('home');
     } catch (error) {
       setRepositoryFlowError(error instanceof Error ? error.message : String(error));
@@ -1175,14 +1248,16 @@ function ExecConsoleApp(): React.JSX.Element {
     activeTaskConversationRef.current = conversationId;
     setActiveTaskConversationId(conversationId);
     setActiveThreadId(null);
-    setWorkspaceTabs(initialWorkspaceTabs());
+    setWorkspaceTabs(emptyWorkspaceTabs());
     setRouteDirect('live');
     void openHarnessConversation(conversationId).then((snapshot) => {
       setRestoredConversationSnapshots((current) => ({
         ...current,
         [snapshot.binding.id]: snapshot,
       }));
-      if (activeTaskConversationRef.current === conversationId) attemptNativeResume(snapshot.binding.id);
+      if (activeTaskConversationRef.current === conversationId) {
+        warmManagedConversationWhenIdle(snapshot.binding.id);
+      }
     }).catch((error) => {
       if (activeTaskConversationRef.current === conversationId) setTaskWorkspaceError(errorMessage(error));
     });
@@ -1215,17 +1290,22 @@ function ExecConsoleApp(): React.JSX.Element {
   const activeThread = workspace.threads.find((t) => t.id === activeThreadId) ?? null;
   const activeRepository =
     workspace.repositories.find((repository) => repository.id === activeThread?.repositoryId) ?? null;
-  const activeWorkspaceTab =
-    workspaceTabs.tabs.find((tab) => tab.id === workspaceTabs.activeId) ?? workspaceTabs.tabs[0]!;
+  // An empty active id is deliberate: it means the empty workspace is showing,
+  // so it must not fall back to the first tab.
+  const hasActiveWorkspaceTab = workspaceTabs.activeId !== '';
+  const activeWorkspaceTab = !hasActiveWorkspaceTab
+    ? null
+    : workspaceTabs.tabs.find((tab) => tab.id === workspaceTabs.activeId) ?? workspaceTabs.tabs[0] ?? null;
   const splitWorkspaceTab = workspaceSplit
     ? workspaceTabs.tabs.find((tab) => tab.id === workspaceSplit.tabId) ?? null
     : null;
   const primaryWorkspaceTabs = splitWorkspaceTab
     ? workspaceTabs.tabs.filter((tab) => tab.id !== splitWorkspaceTab.id)
     : workspaceTabs.tabs;
-  const primaryWorkspaceTab = primaryWorkspaceTabs.find((tab) => tab.id === workspaceTabs.activeId)
-    ?? primaryWorkspaceTabs[0]!;
-  const hasWorkspaceSplit = splitWorkspaceTab !== null && primaryWorkspaceTabs.length > 0;
+  const primaryWorkspaceTab = !hasActiveWorkspaceTab
+    ? null
+    : primaryWorkspaceTabs.find((tab) => tab.id === workspaceTabs.activeId) ?? primaryWorkspaceTabs[0] ?? null;
+  const hasWorkspaceSplit = splitWorkspaceTab !== null && primaryWorkspaceTab !== null;
   const physicalLeftWorkspaceTab = workspaceSplit?.side === 'left'
     ? splitWorkspaceTab
     : primaryWorkspaceTab;
@@ -1296,8 +1376,11 @@ function ExecConsoleApp(): React.JSX.Element {
     ? workspaceSplit?.side === 'left'
       ? [splitWorkspaceTab, primaryWorkspaceTab]
       : [primaryWorkspaceTab, splitWorkspaceTab]
-    : [activeWorkspaceTab];
+    : activeWorkspaceTab ? [activeWorkspaceTab] : [];
   const visibleWorkspaceDocuments = visiblePromptDocuments(centreWorkspaceTabs);
+  const composerFocusCandidate = activeWorkspaceTab?.kind !== 'terminal'
+    ? activeWorkspaceTab
+    : centreWorkspaceTabs.find((tab) => tab?.kind !== 'terminal') ?? null;
   /**
    * The document the prompt box edits, or null when it messages a conversation.
    *
@@ -1308,10 +1391,42 @@ function ExecConsoleApp(): React.JSX.Element {
   const promptDocument = resolvePromptDocument({
     pinnedTabId: pinnedPromptDocumentId,
     documents: visibleWorkspaceDocuments,
-    focusedTab: activeWorkspaceTab,
+    focusedTab: composerFocusCandidate,
   });
+  const composerOwnerTab = resolveWorkspaceComposerOwner(
+    centreWorkspaceTabs,
+    activeWorkspaceTab,
+    promptDocument,
+  );
+  const { items: terminalAgentCatalog } = useTerminalAgentCatalog();
+  /**
+   * The Terminal agents a prompt box may be aimed at.
+   *
+   * Only agents that can be started right now: offering anything else would put
+   * a destination in the selector that fails the moment it is used. A worktree
+   * is not required to choose one - Home creates its own - so this is not
+   * scoped to the active thread.
+   */
+  const promptTerminalAgents = useMemo<TerminalPromptAgent[]>(
+    () => launchableTerminalAgents(terminalAgentCatalog)
+      .map((agent) => ({ id: agent.id, name: agent.displayName, icon: agent.icon })),
+    [terminalAgentCatalog],
+  );
+  const composerDockInsets = activeTaskConversationId || !activeThread
+    ? { left: 0, right: 0 }
+    : workspaceComposerDockInsets(
+      composerOwnerTab?.id ?? null,
+      hasWorkspaceSplit ? physicalLeftWorkspaceTab?.id ?? null : null,
+      workspaceSplitContainerWidth,
+      hasWorkspaceSplit ? effectiveWorkspaceSplitLeftWidth : null,
+    );
+  /* The one composer remains mounted so focusing a terminal cannot discard a
+   * draft. It measures only while it has an eligible owner. */
+  const { composerDockRef, composerClearance } = useComposerClearance(
+    isLive && composerDockInsets !== null,
+  );
   const activeFilePath =
-    activeWorkspaceTab.kind === 'edit' || activeWorkspaceTab.kind === 'diff' || activeWorkspaceTab.kind === 'markdown'
+    activeWorkspaceTab?.kind === 'edit' || activeWorkspaceTab?.kind === 'diff' || activeWorkspaceTab?.kind === 'markdown'
       ? activeWorkspaceTab.path ?? undefined
       : undefined;
   // Where this worktree's messages can go. Durable, so the destination picker
@@ -1322,7 +1437,7 @@ function ExecConsoleApp(): React.JSX.Element {
     openChatTabs: workspaceTabs.tabs.filter(
       (tab) => tab.kind === 'chat' && tab.threadId === activeThread?.id,
     ).length,
-    hasUnsentDraft: activeWorkspaceTab.kind === 'chat' && !activeWorkspaceTab.sessionId,
+    hasUnsentDraft: composerOwnerTab?.kind === 'chat' && !composerOwnerTab.sessionId,
   });
 
   const activeTask = activeTaskConversationId
@@ -1355,34 +1470,90 @@ function ExecConsoleApp(): React.JSX.Element {
     wakeToken: planWorkWake,
   });
 
-  /** Reconnect one saved conversation to its coding agent, at most once per
-   * renderer lifetime, and never before its durable history is on screen.
+  /**
+   * Reattach one saved conversation exactly once at a time.
    *
-   * The paint fence is the ordering contract. Resume marks the conversation
-   * `resuming`, which is itself visible state, so starting it earlier could
-   * put reconnect UI in front of history a person has not seen yet. A single
-   * animation frame runs before the browser paints, so this waits for the
-   * frame after the one that committed the snapshot. A resume failure then
-   * stays scoped to a conversation whose saved history is already readable. */
-  const attemptNativeResume = (conversationId: string): void => {
-    if (resumedConversationIds.current.has(conversationId)) return;
-    resumedConversationIds.current.add(conversationId);
-    afterNextPaint(() => startNativeResume(conversationId));
+   * The chat view may begin restoring immediately after it paints while the
+   * person sends their next message. Sharing this operation prevents two
+   * overlapping ACP resumes from racing the connection that message needs.
+   */
+  const resumeManagedConversation = (conversationId: string): Promise<Awaited<ReturnType<typeof createHarnessSession>>> => {
+    const pending = pendingHarnessResumeByConversation.current[conversationId];
+    if (pending) return pending;
+
+    setConversationResumeStates((current) => ({ ...current, [conversationId]: 'resuming' }));
+    let resume: Promise<Awaited<ReturnType<typeof createHarnessSession>>>;
+    resume = Promise.resolve()
+      .then(() => resumeHarnessSession(conversationId))
+      .then((ready) => {
+        harnessReadyByConversation.current[conversationId] = ready;
+        setConversationResumeStates((current) => {
+          const next = { ...current };
+          delete next[conversationId];
+          return next;
+        });
+        return ready;
+      })
+      .catch((error: unknown) => {
+        delete harnessReadyByConversation.current[conversationId];
+        setConversationResumeStates((current) => ({ ...current, [conversationId]: 'failed' }));
+        throw error;
+      })
+      .finally(() => {
+        if (pendingHarnessResumeByConversation.current[conversationId] === resume) {
+          delete pendingHarnessResumeByConversation.current[conversationId];
+        }
+      });
+    pendingHarnessResumeByConversation.current[conversationId] = resume;
+    return resume;
   };
 
-  const startNativeResume = (conversationId: string): void => {
-    setConversationResumeStates((current) => ({ ...current, [conversationId]: 'resuming' }));
-    void resumeHarnessSession(conversationId).then((ready) => {
-      harnessReadyByConversation.current[conversationId] = ready;
-      setConversationResumeStates((current) => {
-        const next = { ...current };
-        delete next[conversationId];
-        return next;
-      });
-    }).catch(() => {
-      setConversationResumeStates((current) => ({ ...current, [conversationId]: 'failed' }));
+  /** Warm only the active or most recently opened saved conversation, at most
+   * once per renderer lifetime and never before its durable history is on
+   * screen.
+   *
+   * The paint fence keeps saved history ahead of preparation. `requestIdleCallback`
+   * keeps process startup out of the interaction path, with a short timer
+   * fallback for WebViews that do not provide it. The candidate is read when
+   * the callback runs, so rapid navigation still results in one warm-up.
+   */
+  const warmManagedConversationWhenIdle = (conversationId: string): void => {
+    pendingManagedWarmConversationId.current = conversationId;
+    if (cancelPendingManagedWarm.current) return;
+
+    const warm = (): void => {
+      cancelPendingManagedWarm.current = null;
+      const candidate = pendingManagedWarmConversationId.current;
+      pendingManagedWarmConversationId.current = null;
+      if (!candidate
+        || resumedConversationIds.current.has(candidate)
+        || harnessReadyByConversation.current[candidate]) return;
+
+      resumedConversationIds.current.add(candidate);
+      void resumeManagedConversation(candidate).catch(() => undefined);
+    };
+
+    const cancelPaint = afterNextPaint(() => {
+      const idleWindow = window as typeof window & {
+        requestIdleCallback?: (work: () => void, options: { timeout: number }) => number;
+        cancelIdleCallback?: (id: number) => void;
+      };
+      if (idleWindow.requestIdleCallback) {
+        const idleId = idleWindow.requestIdleCallback(warm, { timeout: 1_000 });
+        cancelPendingManagedWarm.current = () => idleWindow.cancelIdleCallback?.(idleId);
+        return;
+      }
+      const timeoutId = window.setTimeout(warm, 250);
+      cancelPendingManagedWarm.current = () => window.clearTimeout(timeoutId);
     });
+    cancelPendingManagedWarm.current = cancelPaint;
   };
+
+  useEffect(() => () => {
+    cancelPendingManagedWarm.current?.();
+    cancelPendingManagedWarm.current = null;
+    pendingManagedWarmConversationId.current = null;
+  }, []);
 
   // Restore the durable pointer, not a timestamp-sorted approximation. The
   // local snapshot paints before a best-effort native resume, so a slow or
@@ -1398,7 +1569,7 @@ function ExecConsoleApp(): React.JSX.Element {
       const conversation = snapshot.binding;
       setRestoredConversationSnapshots((current) => ({ ...current, [conversation.id]: snapshot }));
       setWorkspaceTabs((current) => openStoredChatTab(current, conversation));
-      attemptNativeResume(conversation.id);
+      warmManagedConversationWhenIdle(conversation.id);
     }).catch(() => setRepositoryFlowError('Conversation history could not be loaded. Try again.'));
     return () => { cancelled = true; };
   }, [activeThread?.id]);
@@ -1406,7 +1577,7 @@ function ExecConsoleApp(): React.JSX.Element {
   // A thread owns its chat tabs. Selecting another rail thread reuses its most
   // recent tab or creates an idle one; it never retargets an existing session's cwd.
   useEffect(() => {
-    if (!activeThread || activeWorkspaceTab.kind !== 'chat') return;
+    if (!activeThread || activeWorkspaceTab?.kind !== 'chat') return;
     if (activeWorkspaceTab.threadId === null) {
       setWorkspaceTabs((current) => bindChatThread(current, activeWorkspaceTab.id, activeThread.id));
       return;
@@ -1416,27 +1587,29 @@ function ExecConsoleApp(): React.JSX.Element {
       const existing = [...current.tabs].reverse().find(
         (tab) => tab.kind === 'chat' && tab.threadId === activeThread.id,
       );
-      return existing ? activateTab(current, existing.id) : addChatTab(current, activeThread.id);
+      // No conversation for this worktree yet: show its empty workspace, which
+      // asks for the first message, rather than a pre-made blank chat tab.
+      return existing ? activateTab(current, existing.id) : { ...current, activeId: '' };
     });
-  }, [activeThread?.id, activeWorkspaceTab.id, activeWorkspaceTab.kind === 'chat' ? activeWorkspaceTab.threadId : null]);
+  }, [activeThread?.id, activeWorkspaceTab?.id, activeWorkspaceTab?.kind === 'chat' ? activeWorkspaceTab.threadId : null]);
 
-  // Voice has no coding path of its own. Switching chats binds the input
-  // runtime to the active conversation only after that conversation already
-  // exists, so a final transcript can be delivered to its selected harness.
-  // The selected tab remains the source of truth across boot/recovery.
+  // Voice has no coding path of its own. The composer-owning chat binds input
+  // only after that conversation already exists, so a final transcript can be
+  // delivered to its selected harness.
+  // A terminal beside it can take focus without stealing that ownership.
   useEffect(() => {
     if (!voiceInputEnabled) return;
-    const sessionId = activeWorkspaceTab.kind === 'chat' ? activeWorkspaceTab.sessionId : null;
-    if (activeWorkspaceTab.kind !== 'chat') return;
+    const sessionId = composerOwnerTab?.kind === 'chat' ? composerOwnerTab.sessionId : null;
+    if (composerOwnerTab?.kind !== 'chat') return;
     if (!maySynchronizeConversation(health.core?.state, Boolean(sessionId), Boolean(activeThread))) return;
     setVoiceMode(false);
     let cancelled = false;
     void (async () => {
       try {
         await releaseVoiceInput();
-        if (cancelled || activeWorkspaceTab.kind !== 'chat' || !activeWorkspaceTab.sessionId || !activeThread ||
-            (activeWorkspaceTab.threadId !== null && activeWorkspaceTab.threadId !== activeThread.id)) return;
-        await bindVoiceConversation(activeWorkspaceTab.sessionId);
+        if (cancelled || composerOwnerTab.kind !== 'chat' || !composerOwnerTab.sessionId || !activeThread ||
+            (composerOwnerTab.threadId !== null && composerOwnerTab.threadId !== activeThread.id)) return;
+        await bindVoiceConversation(composerOwnerTab.sessionId);
         if (!cancelled) setConversationSyncFailed(false);
       } catch {
         // A rejection after healthy health can mean the runtime died between
@@ -1448,11 +1621,33 @@ function ExecConsoleApp(): React.JSX.Element {
       }
     })();
     return () => { cancelled = true; };
-  }, [activeThread?.id, activeWorkspaceTab.id, conversationRetry, health.core?.state, refresh, voiceInputEnabled]);
+  }, [activeThread?.id, composerOwnerTab?.id, conversationRetry, health.core?.state, refresh, voiceInputEnabled]);
 
-  /** Add a blank session tab and keep the workspace route visible. */
+  /**
+   * Terminal processes live as long as their tab, not as long as their view.
+   *
+   * Only the active tab renders, so without this a background terminal agent
+   * would be killed the moment somebody looked at another file. See
+   * `useTerminalTabRetention`.
+   */
+  useTerminalTabRetention(
+    useMemo(
+      () => workspaceTabs.tabs
+        .filter((tab) => tab.kind === 'terminal')
+        .map((tab) => ({
+          threadId: tab.threadId,
+          slotId: tab.slotId,
+          cwd: tab.cwd,
+          launch: tab.launch,
+        })),
+      [workspaceTabs.tabs],
+    ),
+  );
+
+  /** Show the empty workspace, which asks for the first message. A chat tab is
+   * created by sending, so an unused tab is never left behind. */
   const createChat = (): void => {
-    setWorkspaceTabs((current) => addChatTab(current, activeThreadId));
+    setWorkspaceTabs((current) => ({ ...current, activeId: '' }));
     setRouteDirect('live');
   };
 
@@ -1466,6 +1661,205 @@ function ExecConsoleApp(): React.JSX.Element {
       cwd: activeThread.worktreePath,
     }));
     setRouteDirect('live');
+  };
+
+  /**
+   * Open one Terminal agent as a center tab.
+   *
+   * The tab carries the agent's opaque id and a display snapshot. It never
+   * carries a program or arguments: native resolves those at spawn time from
+   * its own catalog, so nothing here can change what actually runs.
+   */
+  const createTerminalAgentTab = (agentId: string, agentName: string, icon: string): void => {
+    if (!activeThread) return;
+    setWorkspaceTabs((current) => openTerminalTab(current, {
+      slotId: createTerminalSessionId(),
+      title: nextTerminalAgentTitle(current, agentName),
+      threadId: activeThread.id,
+      cwd: activeThread.worktreePath,
+      launch: { kind: 'agent', agentId, agentName, icon },
+    }));
+    setRouteDirect('live');
+  };
+
+  /**
+   * The terminal this agent's prompts go to in a worktree, opened on the first
+   * message rather than when the agent was chosen, and brought to the front.
+   *
+   * A second message reuses that terminal instead of opening another copy of
+   * the same agent beside it. The slot is derived from the agent and worktree,
+   * so two messages sent in one interaction cannot produce two terminals.
+   */
+  const openTerminalAgentTab = (
+    thread: { id: string; worktreePath: string },
+    agent: TerminalPromptAgent,
+  ): TerminalAgentTabRef => {
+    // Matched by worktree as well as agent, so a tab list belonging to another
+    // worktree - which is what a just-created thread still sees - cannot match.
+    const existing = findTerminalAgentTab(workspaceTabs.tabs, thread.id, agent.id);
+    if (existing?.kind === 'terminal') {
+      setWorkspaceTabs((current) => activateTab(current, existing.id));
+      setRouteDirect('live');
+      return { threadId: thread.id, slotId: existing.slotId };
+    }
+    const slotId = terminalPromptSlotId(thread.id, agent.id);
+    setWorkspaceTabs((current) => openTerminalTab(current, {
+      slotId,
+      title: nextTerminalAgentTitle(current, agent.name),
+      threadId: thread.id,
+      cwd: thread.worktreePath,
+      launch: { kind: 'agent', agentId: agent.id, agentName: agent.name, icon: agent.icon },
+    }));
+    setRouteDirect('live');
+    return { threadId: thread.id, slotId };
+  };
+
+  /**
+   * Deliver a prompt from the workspace prompt box to a Terminal agent.
+   *
+   * Rejecting is the report: the composer keeps the draft and shows the reason,
+   * exactly as it does for a chat send that fails.
+   */
+  const submitTerminalAgentPrompt = async (agent: TerminalPromptAgent, text: string): Promise<void> => {
+    if (!activeThread) throw new Error('Open a repository before sending this to a terminal.');
+    const target = openTerminalAgentTab(activeThread, agent);
+    await sendTerminalPrompt(target.threadId, target.slotId, agent.name, text);
+  };
+
+  /** Deliver a prompt to the exact already-open Terminal agent tab selected. */
+  const submitTerminalTabPrompt = async (
+    terminal: PromptTerminalTabOption,
+    text: string,
+  ): Promise<void> => {
+    await sendTerminalPrompt(terminal.threadId, terminal.slotId, terminal.agentName, text);
+  };
+
+  /** The single destination for every "manage agents" affordance. */
+  const openAgentSettings = (): void => { navigate('settings:agents'); };
+
+  /**
+   * Reopen one Agent sessions row in its provider's native terminal UI.
+   *
+   * Feature: `planning/features/2026-09-07-filesystem-backed-agent-sessions.md`.
+   *
+   * Native code validates the provider session and returns an opaque ticket.
+   * This function only creates the central terminal tab that redeems it. Agent
+   * sessions never open an Exec chat, transcript-history, or Git surface.
+   *
+   * A failure is returned rather than thrown so the row that failed can say so
+   * in place, without a rail-wide error or a dialog.
+   */
+  const resumeAgentSession = async (
+    session: AgentSessionSummary,
+  ): Promise<AgentSessionReason | null> => {
+    const repositoryId = activeRepository?.id;
+    if (!repositoryId) return 'repository_unavailable';
+    try {
+      const outcome = await agentSessionResume(
+        repositoryId,
+        session.id,
+        activeThreadIdRef.current,
+      );
+      // Native already resolved the original worktree to a repository thread.
+      // Fall back to the active worktree only when the workspace list is stale
+      // so a missing row never blocks a valid session resume.
+      const existing = workspaceTabs.tabs.find(
+        (tab) => tab.kind === 'terminal'
+          && tab.launch.kind === 'agent-session'
+          && tab.launch.ticketId === outcome.ticketId,
+      );
+      if (existing) {
+        setWorkspaceTabs((current) => activateTab(current, existing.id));
+        setRouteDirect('live');
+        return null;
+      }
+      const thread = workspace.threads.find((item) => item.id === outcome.threadId)
+        ?? (activeThread && activeThread.repositoryId === activeRepository?.id ? activeThread : null);
+      if (!thread) return 'working_copy_unavailable';
+      setWorkspaceTabs((current) => openTerminalTab(current, {
+        slotId: createTerminalSessionId(),
+        title: nextTerminalAgentTitle(current, outcome.agentName),
+        threadId: outcome.threadId,
+        cwd: thread.worktreePath,
+        launch: {
+          kind: 'agent-session',
+          ticketId: outcome.ticketId,
+          agentName: outcome.agentName,
+          icon: outcome.icon,
+        },
+      }));
+      setRouteDirect('live');
+      return null;
+    } catch (error) {
+      return agentSessionReasonOf(error);
+    }
+  };
+
+  /**
+   * Start a fresh session that continues a previous one.
+   *
+   * The source is never resumed, mutated, or marked. Native code composes the
+   * handover and keeps it: what arrives here is a single-use ticket plus, for a
+   * chat destination, the short line the visible timeline will show. The
+   * handover text never exists in this layer.
+   */
+  const continueAgentSession = async (
+    session: AgentSessionSummary,
+    destinationAgentId: string,
+  ): Promise<AgentSessionReason | null> => {
+    const repositoryId = activeRepository?.id;
+    const thread = activeThread;
+    if (!repositoryId || !thread) return 'repository_unavailable';
+    try {
+      const outcome = await agentSessionContinue(
+        repositoryId,
+        session.id,
+        destinationAgentId,
+        thread.id,
+      );
+
+      if (outcome.kind === 'terminal') {
+        // Exactly the path the prompt box takes to a terminal agent: reuse the
+        // terminal already running it in this worktree, or open one, then type.
+        const target = openTerminalAgentTab(thread, {
+          id: outcome.agentId,
+          name: outcome.agentName,
+          icon: outcome.icon,
+        });
+        await sendTerminalContinuation(
+          target.threadId,
+          target.slotId,
+          outcome.agentName,
+          outcome.ticketId,
+        );
+        return null;
+      }
+
+      const chat = createUntitledChat(thread.id);
+      const ready = await createHarnessSession(thread.id, outcome.harnessId, null);
+      harnessReadyByConversation.current[ready.binding.sessionId] = ready;
+      setWorkspaceTabs((current) => bindHarnessChat(
+        { tabs: [...current.tabs, chat], activeId: chat.id },
+        chat.id,
+        {
+          id: ready.binding.sessionId,
+          harnessId: ready.binding.harnessId,
+          modelId: ready.binding.modelId,
+        },
+      ));
+      setRouteDirect('live');
+      // The empty text is deliberate: the ticket is what carries the message,
+      // and native code refuses a ticket composed for a different agent.
+      await sendHarnessText(ready.binding.sessionId, '', [], outcome.displayText, outcome.ticketId);
+      setWorkspaceTabs((current) => nameChatFromFirstMessage(
+        current,
+        ready.binding.sessionId,
+        outcome.displayText,
+      ));
+      return null;
+    } catch (error) {
+      return agentSessionReasonOf(error);
+    }
   };
 
   /**
@@ -1491,7 +1885,9 @@ function ExecConsoleApp(): React.JSX.Element {
    * agent is contacted; native resume only starts after that history is on
    * screen, and its failure leaves saved history readable.
    */
-  const openSavedConversation = async (item: ConversationListItem): Promise<boolean> => {
+  const openSavedConversation = async (
+    item: { conversationId: string },
+  ): Promise<boolean> => {
     if (!activeThread) return false;
     const threadId = activeThread.id;
     setRouteDirect('live');
@@ -1508,7 +1904,7 @@ function ExecConsoleApp(): React.JSX.Element {
         harnessId: snapshot.binding.harnessId,
         selectedModelId: snapshot.binding.selectedModelId,
       }));
-      attemptNativeResume(snapshot.binding.id);
+      warmManagedConversationWhenIdle(snapshot.binding.id);
       return true;
     } catch {
       // The conversation could not be opened at all, so no tab was created and
@@ -1862,8 +2258,8 @@ function ExecConsoleApp(): React.JSX.Element {
    * from this thread id and the signed-in user before it starts a harness. */
   const ensureHarnessSession = async (request: SessionTargetRequest) => {
     if (!activeThread) throw new Error('Choose an active worktree before starting a coding conversation.');
-    let chat = activeWorkspaceTab.kind === 'chat'
-      ? activeWorkspaceTab
+    let chat = composerOwnerTab?.kind === 'chat'
+      ? composerOwnerTab
       : createUntitledChat(activeThread.id);
     if (chat.threadId !== activeThread.id) chat = { ...chat, threadId: activeThread.id };
 
@@ -1878,9 +2274,7 @@ function ExecConsoleApp(): React.JSX.Element {
     if (target.kind === 'resume') {
       const cached = harnessReadyByConversation.current[target.conversationId];
       if (cached) return cached;
-      const ready = await resumeHarnessSession(target.conversationId);
-      harnessReadyByConversation.current[target.conversationId] = ready;
-      return ready;
+      return resumeManagedConversation(target.conversationId);
     }
 
     // A bound conversation is immutable. Choosing another harness or a
@@ -1911,8 +2305,15 @@ function ExecConsoleApp(): React.JSX.Element {
     pastedText: readonly { text: string }[],
     displayText: string,
     ready: Awaited<ReturnType<typeof ensureHarnessSession>>,
+    effort: string | null = null,
   ): Promise<void> => {
-    await sendHarnessText(ready.binding.sessionId, text, pastedText, displayText);
+    await sendHarnessText(ready.binding.sessionId, text, pastedText, displayText, undefined, effort);
+    setConversationResumeStates((current) => {
+      if (!current[ready.binding.sessionId]) return current;
+      const next = { ...current };
+      delete next[ready.binding.sessionId];
+      return next;
+    });
     // The first question names the chat, so the tab and window title stop
     // reading "New chat". Named after the send is accepted, never before.
     setWorkspaceTabs((current) => nameChatFromFirstMessage(current, ready.binding.sessionId, displayText));
@@ -1934,9 +2335,7 @@ function ExecConsoleApp(): React.JSX.Element {
     if (target.kind === 'resume') {
       const cached = harnessReadyByConversation.current[target.conversationId];
       if (cached) return cached;
-      const ready = await resumeHarnessSession(target.conversationId);
-      harnessReadyByConversation.current[target.conversationId] = ready;
-      return ready;
+      return resumeManagedConversation(target.conversationId);
     }
     const pending = taskPendingReadyRef.current;
     if (pending?.binding.threadId === scopeId
@@ -1955,8 +2354,9 @@ function ExecConsoleApp(): React.JSX.Element {
     pastedText: readonly { text: string }[],
     _displayText: string,
     ready: Awaited<ReturnType<typeof createHarnessSession>>,
+    effort: string | null = null,
   ): Promise<void> => {
-    await sendHarnessText(ready.binding.sessionId, text, pastedText, _displayText);
+    await sendHarnessText(ready.binding.sessionId, text, pastedText, _displayText, undefined, effort);
     if (taskPendingReadyRef.current?.binding.sessionId === ready.binding.sessionId) {
       taskPendingReadyRef.current = null;
     }
@@ -1996,6 +2396,9 @@ function ExecConsoleApp(): React.JSX.Element {
       workMode: HomeWorkMode;
       onWorkModeChange: (workMode: HomeWorkMode) => void;
       onAgentChange: (harnessId: string | null, modelId: string | null) => void;
+      /** Terminal agents Home can start, empty until a repository is chosen. */
+      terminalAgents: readonly TerminalPromptAgent[];
+      onTerminalAgentChange: (agent: TerminalPromptAgent | null) => void;
     },
   ): React.JSX.Element => {
     const activeHarnessId = reuseActiveConversation
@@ -2062,6 +2465,8 @@ function ExecConsoleApp(): React.JSX.Element {
         homeWorkMode={homeEntry?.workMode}
         onHomeWorkModeChange={homeEntry?.onWorkModeChange}
         onSelectionChange={homeEntry?.onAgentChange}
+        terminalAgents={homeEntry?.terminalAgents}
+        onTerminalAgentChange={homeEntry?.onTerminalAgentChange}
         onOpenAgentSettings={() => navigate('settings:agents')}
       />
     );
@@ -2081,10 +2486,19 @@ function ExecConsoleApp(): React.JSX.Element {
       selectedRepositoryId,
       focusRequest: homeComposerFocusRequest,
       onChange: (repositoryId) => {
-        if (repositoryId !== selectedRepositoryId) setHomeWorkMode('plan');
+        // Choosing a Terminal agent has already answered how this work happens,
+        // so choosing where it happens must not overwrite that answer with Plan
+        // and silently drop the agent.
+        if (repositoryId !== selectedRepositoryId && !homeTerminalAgent) setHomeWorkMode('plan');
         setHomeRepositoryId(repositoryId);
       },
       onAgentChange: handleHomeAgentChange,
+      // Every agent a person has installed is offered here, whether or not a
+      // repository has been chosen yet. Hiding half of them until an unrelated
+      // control is set makes the selector look broken; a terminal does need a
+      // worktree, so Home asks for the repository when the outcome is sent.
+      terminalAgents: promptTerminalAgents,
+      onTerminalAgentChange: handleHomeTerminalAgentChange,
       workMode: homeWorkMode,
       onWorkModeChange: setHomeWorkMode,
       // A selected repository starts the selected work mode directly. Without
@@ -2092,6 +2506,12 @@ function ExecConsoleApp(): React.JSX.Element {
       onCapture: (text, workMode, pastedText, displayText) => {
         if (!selectedRepositoryId) return;
         setHomeWorkMode('plan');
+        // A Terminal agent is its own way of working: it takes the outcome as
+        // its first message in a terminal, with no plan and no conversation.
+        if (homeTerminalAgent) {
+          void startTerminalAgentFlow(selectedRepositoryId, homeTerminalAgent, text);
+          return;
+        }
         if (workMode === 'plan') {
           void startPlanFlow(selectedRepositoryId, displayText);
           return;
@@ -2116,8 +2536,8 @@ function ExecConsoleApp(): React.JSX.Element {
   // controls, so no spoken phrase can change a coding agent or session.
   useCoreEvent('voice:transcript', ({ messageId, text }) => {
     if (!text.trim()) return;
-    if (activeWorkspaceTab.kind !== 'chat') return;
-    if (!activeWorkspaceTab.harnessId) return;
+    if (composerOwnerTab?.kind !== 'chat') return;
+    if (!composerOwnerTab.harnessId) return;
 
     const delivered = deliveredVoiceTranscriptIds.current;
     if (delivered.has(messageId)) return;
@@ -2131,9 +2551,9 @@ function ExecConsoleApp(): React.JSX.Element {
     // by name, so a spoken sentence can never open a different one.
     void submitVoiceHarnessText(
       {
-        conversationId: activeWorkspaceTab.sessionId,
-        harnessId: activeWorkspaceTab.harnessId,
-        modelId: activeWorkspaceTab.selectedModelId,
+        conversationId: composerOwnerTab.sessionId,
+        harnessId: composerOwnerTab.harnessId,
+        modelId: composerOwnerTab.selectedModelId,
       },
       text,
     ).catch((reason) => {
@@ -2151,7 +2571,7 @@ function ExecConsoleApp(): React.JSX.Element {
   // Shared reading-column shell: session pane, static pages, and alerts all
   const workspaceTitle = activeTaskConversationId
     ? activeTask?.title ?? 'Task'
-    : activeWorkspaceTab.title;
+    : activeWorkspaceTab?.title ?? activeRepository?.name ?? 'Exec';
   const showSidePanel = useCallback((side: 'left' | 'right', open: boolean): void => {
     setWorkspaceRailVisibility((current) => side === 'left'
       ? {
@@ -2305,80 +2725,111 @@ function ExecConsoleApp(): React.JSX.Element {
     documentAgentRef.current.stop();
   }, [activeThreadId]);
   const reconnectWorkspaceConversation = async (conversationId: string): Promise<void> => {
-    setConversationResumeStates((current) => ({ ...current, [conversationId]: 'resuming' }));
-    try {
-      const ready = await resumeHarnessSession(conversationId);
-      harnessReadyByConversation.current[conversationId] = ready;
-      setConversationResumeStates((current) => {
-        const next = { ...current };
-        delete next[conversationId];
-        return next;
-      });
-    } catch (error) {
-      setConversationResumeStates((current) => ({ ...current, [conversationId]: 'failed' }));
-      throw error;
-    }
+    await resumeManagedConversation(conversationId);
   };
-  const renderWorkspaceTabContent = (tab: WorkspaceTab): React.JSX.Element => (
-    <WorkspaceTabContent
-      tab={tab}
-      worktreePath={activeThread?.worktreePath ?? null}
-      bottomInset={composerClearance.height + composerClearance.gap}
-      terminalBottomInset={composerClearance.height}
-      currentTask={planWorkContext?.currentTask ?? null}
-      snapshots={restoredConversationSnapshots}
-      resumeState={tab.kind === 'chat' && tab.sessionId ? conversationResumeStates[tab.sessionId] : undefined}
-      onReconnect={reconnectWorkspaceConversation}
-      onStartNewChat={startNewHarnessChat}
-      onOpenOutput={(conversationId, output) => setWorkspaceTabs((current) => openOutputTab(current, {
-        ...output,
-        conversationId,
-      }))}
-      onConversationStateChange={(conversationId, state) => {
-        setHarnessConversationStates((current) => current[conversationId] === state
-          ? current
-          : { ...current, [conversationId]: state });
-        if (['ready', 'idle', 'failed', 'closed'].includes(state)) void refreshTasks();
-      }}
-      onViewChanges={showGitChanges}
-      onReviewChanges={showGitReview}
-      agentOwnedDocumentId={documentAgent.state.run?.tabId ?? null}
-      onMarkdownChange={(markdown, content) => setWorkspaceTabs((current) => updateMarkdownTab(current, markdown.id, {
-        content,
-      }))}
-      onMarkdownSave={saveMarkdownDocument}
-      onEditDiagnosticsChange={(edit, hasErrors) => setWorkspaceTabs((current) => updateEditTab(current, edit.path, { hasErrors }))}
-      onEditChange={(edit, content) => setWorkspaceTabs((current) => updateEditTab(current, edit.path, {
-        content,
-        dirty: content !== edit.savedContent,
-      }))}
-      onEditSave={async (edit) => {
-        if (edit.content === null) return;
-        const metadata = await writeWorkspaceFile(edit.path, edit.content, edit.metadata?.modifiedAt);
-        setWorkspaceTabs((current) => updateEditTab(current, edit.path, {
-          dirty: false,
-          savedContent: edit.content,
-          metadata,
-        }));
-        setChangesVersion((version) => version + 1);
-      }}
-      onDiffModeChange={(diff, mode) => setWorkspaceTabs((current) => updateDiffTab(current, diff.path, { mode }))}
-      onDiffChange={(diff, content) => setWorkspaceTabs((current) => updateDiffTab(current, diff.path, {
-        content,
-        dirty: content !== diff.savedContent,
-      }))}
-      onDiffSave={async (diff) => {
-        if (diff.content === null || diff.mode !== 'edit') return;
-        await writeWorkspaceFile(diff.path, diff.content);
-        setWorkspaceTabs((current) => updateDiffTab(current, diff.path, {
-          dirty: false,
-          savedContent: diff.content,
-        }));
-        setChangesVersion((version) => version + 1);
-      }}
-      onFixReviewFinding={fixReviewFindingWithAI}
-      onMinimizeTerminal={closeWorkspaceTab}
-    />
+  const renderWorkspaceTabContent = (tab: WorkspaceTab): React.JSX.Element => {
+    const composerOwnsTab = composerOwnerTab?.id === tab.id;
+    return (
+      <WorkspaceTabContent
+        tab={tab}
+        worktreePath={activeThread?.worktreePath ?? null}
+        bottomInset={composerOwnsTab ? composerClearance.height + composerClearance.gap : 0}
+        currentTask={planWorkContext?.currentTask ?? null}
+        snapshots={restoredConversationSnapshots}
+        resumeState={tab.kind === 'chat' && tab.sessionId ? conversationResumeStates[tab.sessionId] : undefined}
+        onReconnect={reconnectWorkspaceConversation}
+        onStartNewChat={startNewHarnessChat}
+        onOpenOutput={(conversationId, output) => setWorkspaceTabs((current) => openOutputTab(current, {
+          ...output,
+          conversationId,
+        }))}
+        onConversationStateChange={(conversationId, state) => {
+          setHarnessConversationStates((current) => current[conversationId] === state
+            ? current
+            : { ...current, [conversationId]: state });
+          if (['ready', 'idle', 'failed', 'closed'].includes(state)) void refreshTasks();
+        }}
+        onViewChanges={showGitChanges}
+        onReviewChanges={showGitReview}
+        agentOwnedDocumentId={documentAgent.state.run?.tabId ?? null}
+        onMarkdownChange={(markdown, content) => setWorkspaceTabs((current) => updateMarkdownTab(current, markdown.id, {
+          content,
+        }))}
+        onMarkdownSave={saveMarkdownDocument}
+        onEditDiagnosticsChange={(edit, hasErrors) => setWorkspaceTabs((current) => updateEditTab(current, edit.path, { hasErrors }))}
+        onEditChange={(edit, content) => setWorkspaceTabs((current) => updateEditTab(current, edit.path, {
+          content,
+          dirty: content !== edit.savedContent,
+        }))}
+        onEditSave={async (edit) => {
+          if (edit.content === null) return;
+          const metadata = await writeWorkspaceFile(edit.path, edit.content, edit.metadata?.modifiedAt);
+          setWorkspaceTabs((current) => updateEditTab(current, edit.path, {
+            dirty: false,
+            savedContent: edit.content,
+            metadata,
+          }));
+          setChangesVersion((version) => version + 1);
+        }}
+        onDiffModeChange={(diff, mode) => setWorkspaceTabs((current) => updateDiffTab(current, diff.path, { mode }))}
+        onDiffChange={(diff, content) => setWorkspaceTabs((current) => updateDiffTab(current, diff.path, {
+          content,
+          dirty: content !== diff.savedContent,
+        }))}
+        onDiffSave={async (diff) => {
+          if (diff.content === null || diff.mode !== 'edit') return;
+          await writeWorkspaceFile(diff.path, diff.content);
+          setWorkspaceTabs((current) => updateDiffTab(current, diff.path, {
+            dirty: false,
+            savedContent: diff.content,
+          }));
+          setChangesVersion((version) => version + 1);
+        }}
+        onFixReviewFinding={fixReviewFindingWithAI}
+        onCloseTerminal={closeWorkspaceTab}
+      />
+    );
+  };
+  /** The empty workspace: what a worktree shows before its first message, and
+   * what New conversation returns to. A conversation tab is created by sending,
+   * never in advance. */
+  const renderEmptyWorkspaceCard = (): React.JSX.Element => (
+    <div className="flex h-full min-h-0 items-center justify-center overflow-y-auto px-6 py-10 sm:px-10">
+      <section
+        aria-labelledby="empty-workspace-heading"
+        className="w-full max-w-[640px] rounded-card border border-border-strong bg-home-card p-5 shadow-panel sm:p-6"
+      >
+        <p className="type-micro uppercase tracking-[0.12em] text-muted-foreground">New conversation</p>
+        <h1 id="empty-workspace-heading" className="mt-2 type-display text-foreground">Start with a message</h1>
+        <p className="mt-1.5 max-w-[52ch] type-caption text-muted-foreground">
+          Type your task, then choose a coding agent, model, and effort.
+        </p>
+        <div className="mt-5">
+          <HarnessComposer
+            layout="home"
+            placeholder="Describe the task you want to complete"
+            activeHarnessId={null}
+            activeModelId={null}
+            activeConversationId={null}
+            isWorking={false}
+            isUnavailable={storageHealth === 'stalled'}
+            onLoadModels={async (harnessId) => {
+              if (!activeThread) throw new Error('Choose an active worktree before loading models.');
+              return (await getHarnessModels(activeThread.id, harnessId)).models;
+            }}
+            onEnsureSession={ensureHarnessSession}
+            onSubmitText={submitHarnessText}
+            onInvokeCommand={async (conversationId, commandId, commandSlash, argumentText) => {
+              await invokeHarnessCommand(conversationId, commandId, commandSlash, argumentText);
+            }}
+            onInterrupt={async (conversationId) => {
+              await interruptHarnessSession(conversationId);
+            }}
+            onOpenAgentSettings={openAgentSettings}
+          />
+        </div>
+      </section>
+    </div>
   );
   const activateWorkspaceTab = (id: string): void => {
     const tab = workspaceTabs.tabs.find((item) => item.id === id);
@@ -2398,6 +2849,9 @@ function ExecConsoleApp(): React.JSX.Element {
       onNewTerminal={createTerminalTab}
       onNewMarkdown={() => void createMarkdownTab()}
       onNewHarnessChat={startNewHarnessChat}
+      onNewTerminalAgent={createTerminalAgentTab}
+      onManageAgents={openAgentSettings}
+      canUseTerminals={activeThread !== null}
       onRename={renameWorkspaceTab}
       onTogglePin={(id) => setWorkspaceTabs((current) => toggleTabPinned(current, id))}
       onSplit={moveWorkspaceTabToSplit}
@@ -2410,35 +2864,79 @@ function ExecConsoleApp(): React.JSX.Element {
    * the control cannot offer different destinations depending on the aim it
    * currently has.
    */
+  const promptTerminalTabs: PromptTerminalTabOption[] = activeThread
+    ? workspaceTabs.tabs.flatMap((tab) =>
+      // A resumed agent session is offered alongside a freshly launched agent:
+      // both are an agent waiting on a keyboard in this worktree, and the prompt
+      // box reaches them the same way.
+      tab.kind === 'terminal'
+      && tab.threadId === activeThread.id
+      && tab.launch.kind !== 'shell'
+        ? [{
+          tabId: tab.id,
+          threadId: tab.threadId,
+          slotId: tab.slotId,
+          title: tab.title,
+          agentId: tab.launch.kind === 'agent' ? tab.launch.agentId : null,
+          agentName: tab.launch.agentName,
+          icon: tab.launch.icon,
+        }]
+        : [],
+    )
+    : [];
+  const selectedPromptTerminalTabId = promptTerminalTabs.some(
+    (terminal) => terminal.tabId === pinnedPromptTerminalTabId,
+  )
+    ? pinnedPromptTerminalTabId
+    : null;
   const promptDestination: PromptDestinationOptions | undefined = activeThread
     ? {
       threadId: activeThread.id,
-      activeConversationId: activeWorkspaceTab.kind === 'chat' ? activeWorkspaceTab.sessionId : null,
-      activeConversationTitle: activeWorkspaceTab.kind === 'chat' ? activeWorkspaceTab.title : UNTITLED_CHAT_TITLE,
+      activeConversationId: composerOwnerTab?.kind === 'chat' ? composerOwnerTab.sessionId : null,
+      activeConversationTitle: composerOwnerTab?.kind === 'chat' ? composerOwnerTab.title : UNTITLED_CHAT_TITLE,
       hasMultipleConversations: hasMultipleConversationTargets,
       documents: openWorkspaceDocuments.map((document) => ({ tabId: document.id, title: document.title })),
       selectedDocumentTabId: promptDocument?.id ?? null,
+      terminalTabs: promptTerminalTabs,
+      selectedTerminalTabId: selectedPromptTerminalTabId,
       // Choosing a conversation releases the document too: it may still be open
       // in the other half of a split, and a released pick must not re-claim the
       // prompt the moment the conversation opens.
       onOpenConversation: async (item) => {
         const opened = await openSavedConversation(item);
-        if (opened) setPinnedPromptDocumentId(null);
+        if (opened) {
+          setPinnedPromptDocumentId(null);
+          setPinnedPromptTerminalTabId(null);
+        }
         return opened;
       },
       onNewConversation: () => {
         setPinnedPromptDocumentId(null);
+        setPinnedPromptTerminalTabId(null);
         createChat();
       },
-      onSelectConversation: () => setPinnedPromptDocumentId(null),
+      onSelectConversation: () => {
+        setPinnedPromptDocumentId(null);
+        setPinnedPromptTerminalTabId(null);
+      },
       // Revealed before it is aimed at, unless a pane is already showing it -
       // activating a tab that lives in the split pane would shuffle what the
       // main pane is showing, and the person can already see it there.
       onSelectDocument: (tabId) => {
         setPinnedPromptDocumentId(tabId);
+        setPinnedPromptTerminalTabId(null);
         if (!visibleWorkspaceDocuments.some((document) => document.id === tabId)) {
           activateWorkspaceTab(tabId);
         }
+      },
+      // Revealed before it is aimed at, on the same rule as a document: nobody
+      // should be typing at an agent they cannot see. A terminal already showing
+      // in the split pane is left where it is, since activating it would shuffle
+      // what the main pane shows.
+      onSelectTerminalTab: (tabId) => {
+        setPinnedPromptDocumentId(null);
+        setPinnedPromptTerminalTabId(tabId);
+        if (!centreWorkspaceTabs.some((tab) => tab?.id === tabId)) activateWorkspaceTab(tabId);
       },
     }
     : undefined;
@@ -2652,7 +3150,7 @@ function ExecConsoleApp(): React.JSX.Element {
           />
         </section>
         <section className="min-h-0 flex-1 overflow-hidden" hidden={!isLive}>
-          {hasWorkspaceSplit && splitWorkspaceTab && !activeTaskConversationId ? (
+          {hasWorkspaceSplit && splitWorkspaceTab && primaryWorkspaceTab && !activeTaskConversationId ? (
             <div
               ref={workspaceSplitContainerRef}
               className="grid h-full min-w-0 grid-cols-[minmax(0,1fr)_1px_minmax(0,1fr)]"
@@ -2721,7 +3219,7 @@ function ExecConsoleApp(): React.JSX.Element {
               )}
             </div>
           ) : (
-            <ExecErrorBoundary scope="center" resetKeys={[activeThread?.id, activeWorkspaceTab.id]}>
+            <ExecErrorBoundary scope="center" resetKeys={[activeThread?.id, activeWorkspaceTab?.id ?? 'empty-workspace']}>
               {activeTaskConversationId ? (
                 <HarnessThreadView
                   key={activeTaskConversationId}
@@ -2750,8 +3248,10 @@ function ExecConsoleApp(): React.JSX.Element {
                   Choose an agent below and send a task to begin.
                 </p>
               </div>
-              ) : (
+              ) : activeWorkspaceTab ? (
                 renderWorkspaceTabContent(activeWorkspaceTab)
+              ) : (
+                renderEmptyWorkspaceCard()
               )}
             </ExecErrorBoundary>
           )}
@@ -2830,8 +3330,10 @@ function ExecConsoleApp(): React.JSX.Element {
         {isLive && (
           <div
             ref={composerDockRef}
+            hidden={composerDockInsets === null}
+            style={composerDockInsets ? { left: composerDockInsets.left, right: composerDockInsets.right } : undefined}
             className={
-              'pointer-events-none absolute inset-x-0 bottom-0 z-20 flex min-w-0 flex-col items-center px-4 sm:px-6 ' +
+              'pointer-events-none absolute bottom-0 z-20 flex min-w-0 flex-col items-center px-4 sm:px-6 ' +
               (voiceMode ? 'pb-5' : '')
             }
           >
@@ -2880,6 +3382,7 @@ function ExecConsoleApp(): React.JSX.Element {
                   onRevert={() => documentAgent.revert(promptDocument.id)}
                   onDismissNotice={documentAgent.dismissNotice}
                   onOpenAgentSettings={() => navigate('settings:agents')}
+                  onSubmitToTerminalTab={submitTerminalTabPrompt}
                 />
               ) : voiceMode ? (
                 <VoiceCluster
@@ -2902,13 +3405,13 @@ function ExecConsoleApp(): React.JSX.Element {
                   onOpenWork={() => navigate('new')}
                   onEscape={() => undefined}
                 />
-              ) : (
+              ) : activeWorkspaceTab ? (
                 <HarnessComposer
-                  activeHarnessId={activeWorkspaceTab.kind === 'chat' ? activeWorkspaceTab.harnessId : null}
-                  activeModelId={activeWorkspaceTab.kind === 'chat' ? activeWorkspaceTab.selectedModelId : null}
-                  activeConversationId={activeWorkspaceTab.kind === 'chat' ? activeWorkspaceTab.sessionId : null}
-                  isWorking={activeWorkspaceTab.kind === 'chat' && (harnessConversationStates[activeWorkspaceTab.sessionId ?? ''] === 'working' || harnessConversationStates[activeWorkspaceTab.sessionId ?? ''] === 'creating')}
-                  isUnavailable={storageHealth === 'stalled' || (activeWorkspaceTab.kind === 'chat' && harnessConversationStates[activeWorkspaceTab.sessionId ?? ''] === 'quarantined')}
+                  activeHarnessId={composerOwnerTab?.kind === 'chat' ? composerOwnerTab.harnessId : null}
+                  activeModelId={composerOwnerTab?.kind === 'chat' ? composerOwnerTab.selectedModelId : null}
+                  activeConversationId={composerOwnerTab?.kind === 'chat' ? composerOwnerTab.sessionId : null}
+                  isWorking={composerOwnerTab?.kind === 'chat' && (harnessConversationStates[composerOwnerTab.sessionId ?? ''] === 'working' || harnessConversationStates[composerOwnerTab.sessionId ?? ''] === 'creating')}
+                  isUnavailable={storageHealth === 'stalled'}
                   onLoadModels={async (harnessId) => {
                     if (!activeThread) throw new Error('Choose an active worktree before loading models.');
                     return (await getHarnessModels(activeThread.id, harnessId)).models;
@@ -2948,8 +3451,11 @@ function ExecConsoleApp(): React.JSX.Element {
                   onEnterVoice={voiceInputEnabled ? () => setVoiceMode(true) : undefined}
                   onOpenAgentSettings={() => navigate('settings:agents')}
                   destination={promptDestination}
+                  terminalAgents={promptTerminalAgents}
+                  onSubmitToTerminalAgent={submitTerminalAgentPrompt}
+                  onSubmitToTerminalTab={submitTerminalTabPrompt}
                 />
-              )}
+              ) : null}
             </div>
           </div>
         )}
@@ -2970,17 +3476,19 @@ function ExecConsoleApp(): React.JSX.Element {
           reviewRequest={reviewRequest}
           unsavedChanges={unsavedWorkspaceChanges}
           activeFilePath={activeFilePath}
-          expandedTerminalIds={new Set(workspaceTabs.tabs
-            .filter((tab) => tab.kind === 'terminal')
-            .map((tab) => tab.slotId))}
-          onExpandTerminal={(slotId, title, threadId, cwd) =>
-            setWorkspaceTabs((current) => openTerminalTab(current, { slotId, title, threadId, cwd }))
+          onOpenTerminal={(cwd) =>
+            setWorkspaceTabs((current) => openTerminalTab(current, {
+              slotId: createTerminalSessionId(),
+              title: 'Terminal',
+              threadId: activeThread.id,
+              cwd,
+            }))
           }
           onOpenFile={openWorkspaceFile}
           onWorkspaceEntryRenamed={(fromPath, entry) =>
             setWorkspaceTabs((current) => reconcileRenamedWorkspaceEntry(current, fromPath, entry))}
           onWorkspaceEntryTrashed={(path) =>
-            setWorkspaceTabs((current) => removeWorkspaceEntryTabs(current, path, activeThread.id))}
+            setWorkspaceTabs((current) => removeWorkspaceEntryTabs(current, path))}
           onWorkspaceFilesChanged={() => {
             setFilesVersion((version) => version + 1);
             setChangesVersion((version) => version + 1);
@@ -2998,10 +3506,11 @@ function ExecConsoleApp(): React.JSX.Element {
           onOpenUnsavedChange={openUnsavedWorkspaceChange}
           width={rightWidth}
           onResizeWidth={setRightWidth}
-          activeConversationId={activeWorkspaceTab.kind === 'chat' ? activeWorkspaceTab.sessionId : null}
-          conversationsVersion={conversationsVersion}
-          onOpenConversation={openSavedConversation}
+          activeConversationId={composerOwnerTab?.kind === 'chat' ? composerOwnerTab.sessionId : null}
           onNewConversation={createChat}
+          onResumeAgentSession={resumeAgentSession}
+          onContinueAgentSession={continueAgentSession}
+          onManageAgents={openAgentSettings}
           onOpenPlan={(planId) => navigate(`cadence-plan:${planId}`)}
           planWork={planWorkContext}
           onAttachReviewContext={(items) =>

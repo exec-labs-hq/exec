@@ -60,14 +60,15 @@ export function WorkspacePopoverMenu({
       if (menuRef.current?.contains(node) || triggerRef.current()?.contains(node)) return;
       dismissRef.current();
     };
-    const dismissOnScroll = (): void => dismissRef.current();
+    const dismissOnResize = (): void => dismissRef.current();
     window.addEventListener('pointerdown', dismissOutside);
-    window.addEventListener('scroll', dismissOnScroll, true);
-    window.addEventListener('resize', dismissOnScroll);
+    // The menu is fixed to the viewport. Scrolling inside it, or a tiny
+    // trackpad gesture over the workspace, does not invalidate that placement
+    // and must not be mistaken for an outside dismissal.
+    window.addEventListener('resize', dismissOnResize);
     return () => {
       window.removeEventListener('pointerdown', dismissOutside);
-      window.removeEventListener('scroll', dismissOnScroll, true);
-      window.removeEventListener('resize', dismissOnScroll);
+      window.removeEventListener('resize', dismissOnResize);
     };
   }, [target]);
 

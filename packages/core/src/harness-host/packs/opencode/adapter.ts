@@ -30,7 +30,7 @@ import {
   OpenCodeTransportError,
   type OpenCodeCommand,
   type OpenCodeConnection,
-  type OpenCodeProvider,
+  type OpenCodeModelCatalog,
 } from '../../transport/opencode.js';
 import { TranscriptEmitter, type ArtifactContentClient } from '../../transcriptV2.js';
 import { OPENCODE_CAPABILITIES } from './capabilities.js';
@@ -153,9 +153,9 @@ export class OpenCodeAdapter implements HarnessAdapter {
         if (nativeSessionId === '') throw new OpenCodeTransportError('OpenCode did not create a conversation.');
         session.nativeSessionId = nativeSessionId;
       }
-      const [commands, providers] = await Promise.all([connection.listCommands(), connection.listModels()]);
+      const [commands, modelCatalog] = await Promise.all([connection.listCommands(), connection.listModels()]);
       for (const command of commands) session.commands.set(commandId(command.name), command);
-      for (const model of modelsFromProviders(providers)) session.models.set(model.id, model);
+      for (const model of modelsFromProviders(modelCatalog)) session.models.set(model.id, model);
       if (request.modelId && !session.models.has(request.modelId)) {
         throw new AdapterError('invalid_request', 'Choose an OpenCode model from the OpenCode model list.');
       }
@@ -200,6 +200,8 @@ export class OpenCodeAdapter implements HarnessAdapter {
         ...(execTurnId ? { messageID: openCodeMessageId(execTurnId) } : {}),
         parts: [{ type: 'text', text: exactText }],
         ...(toOpenCodeModel(bound.modelId) ? { model: toOpenCodeModel(bound.modelId) } : {}),
+        // The variant name the model itself advertised, handed straight back.
+        ...(context?.effort ? { variant: context.effort } : {}),
       });
     }, 'OpenCode could not accept that task.');
   }
@@ -604,11 +606,27 @@ function commandsFromOpenCode(commands: readonly OpenCodeCommand[]): HarnessComm
 
 function commandId(name: string): string { return `opencode:${name}`; }
 
-function modelsFromProviders(providers: readonly OpenCodeProvider[]): HarnessModel[] {
-  return providers.flatMap((provider) => Object.entries(provider.models ?? {}).map(([key, model]) => {
+function modelsFromProviders(catalog: OpenCodeModelCatalog): HarnessModel[] {
+  return catalog.providers.flatMap((provider) => Object.entries(provider.models ?? {}).map(([key, model]) => {
     const modelId = model.id ?? key;
-    // `/provider` does not guarantee a default-model field. Do not invent one.
-    return { id: `${provider.id}/${modelId}`, displayName: model.name ?? modelId, isDefault: false };
+    // Variants are OpenCode's effort ladder, already ordered weakest first by
+    // the catalog. Read, never inferred: two models from one provider routinely
+    // offer different ones.
+    const efforts = Object.keys(model.variants ?? {});
+    // OpenCode's own resolution, so the rung Exec shows is the rung OpenCode
+    // would run with no variant sent: a variant literally named `default` when
+    // the model has one, and otherwise the first - which is the weakest. Naming
+    // `medium` here instead would quietly buy a stronger rung than OpenCode
+    // itself would have chosen, and now that the choice is really sent, quietly
+    // pay for it.
+    const defaultEffort = efforts.includes('default') ? 'default' : efforts[0];
+    return {
+      id: `${provider.id}/${modelId}`,
+      displayName: model.name ?? modelId,
+      isDefault: catalog.defaultModels[provider.id] === modelId,
+      ...(efforts.length > 0 ? { efforts: efforts.map((variant) => ({ id: variant })) } : {}),
+      ...(defaultEffort ? { defaultEffort } : {}),
+    };
   }));
 }
 

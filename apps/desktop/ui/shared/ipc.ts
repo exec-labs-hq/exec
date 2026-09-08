@@ -710,6 +710,173 @@ export const disableRepositorySharing = (repositoryId: string): Promise<boolean>
     ? Promise.resolve(true)
     : invokeFinite<boolean>('collection_disable_repository_sharing', { repository_id: repositoryId });
 
+// --- agent sessions --------------------------------------------------------------
+//
+// Feature: `planning/features/2026-09-07-filesystem-backed-agent-sessions.md`.
+//
+// The whole surface speaks in opaque ids. There is no path, no provider
+// directory, no native session id, and no argument anywhere in these types, in
+// either direction: native code resolves all of it at the moment of an action
+// from data it owns.
+
+/** The closed set of failure detail this feature returns. */
+export type AgentSessionReason =
+  | 'source_unavailable'
+  | 'source_permission_denied'
+  | 'source_changed'
+  | 'source_format_changed'
+  | 'source_limited'
+  | 'repository_unavailable'
+  | 'working_copy_unavailable'
+  | 'resume_unsupported'
+  | 'destination_unavailable'
+  | 'catalog_changed'
+  | 'timed_out'
+  | 'internal';
+
+export type AgentSessionStatus =
+  | 'uninitialized'
+  | 'ready'
+  | 'empty'
+  | 'partial'
+  | 'failed'
+  | 'changed';
+
+export interface AgentSessionSummary {
+  /** Process-local, snapshot-scoped. Never a path and never bookmarkable. */
+  id: string;
+  /** `exec` is a conversation Exec owns; `provider` is one it has never opened. */
+  origin: 'exec' | 'provider';
+  experience: 'managed' | 'terminal';
+  agentId: string;
+  title: string;
+  /** Seconds since the Unix epoch. */
+  updatedAt: number;
+  resume: 'available' | 'unavailable';
+  resumeReason: AgentSessionReason | null;
+  /** Present only when this session belongs to another worktree. */
+  workingCopyLabel: string | null;
+  canContinue: boolean;
+  stale: boolean;
+}
+
+export interface AgentSessionCatalogPage {
+  repositoryId: string;
+  generation: number;
+  status: AgentSessionStatus;
+  rows: AgentSessionSummary[];
+  nextCursor: string | null;
+  updatedAt: number | null;
+  reason: AgentSessionReason | null;
+  total: number;
+}
+
+export interface AgentSessionResumeOutcome {
+  kind: 'terminal';
+  ticketId: string;
+  threadId: string;
+  title: string;
+  agentId: string;
+  agentName: string;
+  icon: string;
+}
+
+/**
+ * A composed continuation.
+ *
+ * Note what is absent: the message. The handover names the location of the
+ * prior session and stays in native memory; this side carries a single-use
+ * ticket that the delivering command redeems natively -
+ * {@link sendHarnessText} for a chat agent, {@link ptyWriteAgentPrompt} for a
+ * terminal agent. There is nothing for JavaScript to do with the text except
+ * hand it straight back.
+ */
+export type AgentSessionContinueOutcome =
+  | { kind: 'managed'; harnessId: string; ticketId: string; displayText: string }
+  | { kind: 'terminal'; agentId: string; agentName: string; icon: string; ticketId: string };
+
+/** One page of the current snapshot. Never starts a scan. */
+export const agentSessionCatalogPage = (
+  repositoryId: string,
+  cursor: string | null,
+  limit?: number,
+): Promise<AgentSessionCatalogPage> =>
+  MOCK
+    ? Promise.resolve({
+      repositoryId,
+      generation: 0,
+      status: 'empty',
+      rows: [],
+      nextCursor: null,
+      updatedAt: null,
+      reason: null,
+      total: 0,
+    })
+    : invokeFinite('agent_session_catalog_page', {
+      repository_id: repositoryId,
+      cursor,
+      limit,
+    });
+
+/** Rebuild the snapshot and return its first page. Single-flight in native. */
+export const agentSessionCatalogRefresh = (
+  repositoryId: string,
+  threadId: string | null,
+  limit?: number,
+): Promise<AgentSessionCatalogPage> =>
+  MOCK
+    ? Promise.resolve({
+      repositoryId,
+      generation: 0,
+      status: 'empty',
+      rows: [],
+      nextCursor: null,
+      updatedAt: null,
+      reason: null,
+      total: 0,
+    })
+    : invokeFinite('agent_session_catalog_refresh', {
+      repository_id: repositoryId,
+      thread_id: threadId,
+      limit,
+    });
+
+/** Reopen one session in the provider's native terminal UI. */
+export const agentSessionResume = (
+  repositoryId: string,
+  sessionId: string,
+  threadId: string | null,
+): Promise<AgentSessionResumeOutcome> =>
+  MOCK
+    ? Promise.reject(new Error('Agent sessions are unavailable in the browser preview.'))
+    : invokeFinite('agent_session_resume', {
+      repository_id: repositoryId,
+      session_id: sessionId,
+      thread_id: threadId,
+    });
+
+/**
+ * Compose the handover that starts a new session from a previous one.
+ *
+ * Chat and terminal destinations both, validated natively against the catalog
+ * that owns each: enabled harnesses for one, the curated terminal agents for
+ * the other.
+ */
+export const agentSessionContinue = (
+  repositoryId: string,
+  sessionId: string,
+  destinationAgentId: string,
+  threadId: string | null,
+): Promise<AgentSessionContinueOutcome> =>
+  MOCK
+    ? Promise.reject(new Error('Agent sessions are unavailable in the browser preview.'))
+    : invokeFinite('agent_session_continue', {
+      repository_id: repositoryId,
+      session_id: sessionId,
+      destination_agent_id: destinationAgentId,
+      thread_id: threadId,
+    });
+
 /** Subscribe to validated native harness events for the active conversation. */
 export const onHarnessEvent = (handler: (event: HarnessEventEnvelope) => void): Promise<UnlistenFn> =>
   MOCK ? Promise.resolve(() => {}) : listen<HarnessEventEnvelope>('harness:event', (event) => handler(event.payload));
@@ -765,6 +932,22 @@ export const sendHarnessText = (
   text: string,
   pastedTextAttachments: readonly PastedTextAttachmentInput[] = [],
   displayText?: string,
+  /**
+   * A continuation ticket from {@link agentSessionContinue}.
+   *
+   * When present, native code supplies the handover itself and `text` is
+   * ignored. This is how a session location reaches a destination agent
+   * without ever existing in the renderer.
+   */
+  continuationTicket?: string,
+  /**
+   * The vendor-native reasoning effort selected for this message.
+   *
+   * Opaque on purpose: it came from the coding agent's own model catalog and is
+   * handed back to it unchanged. Omitted when the model has no effort dial, in
+   * which case the agent keeps whatever effort the conversation already had.
+   */
+  effort?: string | null,
 ): Promise<AcknowledgedResult> =>
   MOCK
     ? Promise.reject(new Error('Coding agents are unavailable in the browser preview.'))
@@ -773,6 +956,8 @@ export const sendHarnessText = (
       text,
       pasted_text_attachments: pastedTextAttachments,
       display_text: displayText,
+      continuation_ticket: continuationTicket,
+      effort: effort ?? null,
     });
 
 /** Cooperatively stop the active native turn without closing its chat. */
@@ -1287,6 +1472,82 @@ export const searchLargeWorkspaceFile = (path: string, query: string, cursor = 0
 export const writeWorkspaceFile = (path: string, content: string, expectedModifiedAt?: number): Promise<FileMetadata> =>
   MOCK ? getFileMetadata(path) : invokeFinite('write_file', { path, content, expected_modified_at: expectedModifiedAt });
 
+// --- documents ---------------------------------------------------------------
+// Opening, reading and reopening PDFs, images and Office files in the center
+// pane. See ui/console/editor/document/ and src-tauri/src/doc/.
+
+/**
+ * How the center pane should render a file. Decided in Rust, from bytes.
+ *
+ * Office documents are `unsupported` by decision. Rendering them faithfully
+ * needs a full document layout engine, so Exec says so immediately and hands the
+ * person to an application that already has one, rather than showing a spinner
+ * that ends in an apology.
+ */
+export type DocumentViewerKind = 'pdf' | 'image' | 'unsupported';
+
+/**
+ * A recognised format, or an unrecognised one carrying its extension.
+ *
+ * The extension is present only on `unknown`, which is what lets a message say
+ * ".xyz file" instead of inventing a description for something it did not
+ * recognise.
+ */
+export interface DocumentFormat {
+  kind:
+    | 'pdf' | 'png' | 'jpeg' | 'gif' | 'webp' | 'bmp' | 'svg' | 'ico' | 'avif' | 'heic' | 'tiff'
+    | 'word' | 'powerpoint' | 'excel' | 'openDocument'
+    | 'legacyWord' | 'legacyPowerpoint' | 'legacyExcel'
+    | 'accessDatabase' | 'keynote' | 'numbers' | 'pages' | 'archive' | 'unknown';
+  extension?: string;
+}
+
+export interface DocumentSource {
+  /**
+   * Bearer token for `exec-doc://`. Unguessable, meaningless once released, and
+   * the only way the webview can reach the file's bytes.
+   */
+  capabilityId: string;
+  name: string;
+  size: number;
+  format: DocumentFormat;
+  viewerKind: DocumentViewerKind;
+  /**
+   * The largest size this file's viewer accepts.
+   *
+   * Reported by the same code that enforces it, so the number a person is told
+   * is provably the number that was applied. A limit written down twice is a
+   * limit that will eventually be wrong in one of the two places.
+   */
+  sizeLimit: number;
+}
+
+/**
+ * Opens a document for reading.
+ *
+ * The path is validated against the registered repository roots here and never
+ * again, because after this there is no path: the returned capability is backed
+ * by an already-open descriptor.
+ */
+export const openDocument = (path: string): Promise<DocumentSource> =>
+  MOCK
+    ? Promise.resolve({
+      capabilityId: 'mock',
+      name: path.split('/').pop() ?? 'Document',
+      size: 0,
+      format: { kind: 'unknown', extension: path.split('.').pop() ?? '' },
+      viewerKind: 'unsupported' as const,
+      sizeLimit: 0,
+    })
+    : invokeFinite('open_document', { path });
+
+/** Closes a document. Idempotent, so teardown never has to check first. */
+export const closeDocument = (capabilityId: string): Promise<void> =>
+  MOCK ? mockCmd('close_document', { capabilityId }) : invokeFinite('close_document', { capability_id: capabilityId });
+
+/** The URL a viewer reads bytes from. Carries no path by construction. */
+export const documentUrl = (capabilityId: string): string => `exec-doc://${capabilityId}`;
+
 export const revealWorkspacePath = (path: string): Promise<void> =>
   MOCK ? mockCmd('reveal_path', { path }) : invokeFinite('reveal_path', { path });
 
@@ -1460,9 +1721,65 @@ export const onWindowResized = (handler: () => void): Promise<UnlistenFn> =>
 export const ptyCreate = (id: string, threadId: string, cwd: string, cols: number, rows: number): Promise<void> =>
   MOCK ? Promise.resolve() : invokeFinite('pty_create', { id, thread_id: threadId, cwd, cols, rows });
 
+/**
+ * Start one Terminal agent in the active repository thread.
+ *
+ * Note what this call cannot say: there is no `cwd`, `program`, `args`, `env`,
+ * or shell parameter. The renderer names an agent by opaque id and native code
+ * resolves everything else from data it owns. That asymmetry with `ptyCreate`
+ * is the point, and it is why a Terminal agent cannot be turned into an
+ * arbitrary local command by anything on this side of the boundary.
+ */
+export const ptyCreateAgent = (
+  id: string,
+  threadId: string,
+  agentId: string,
+  cols: number,
+  rows: number,
+): Promise<void> =>
+  MOCK
+    ? Promise.resolve()
+    : invokeFinite('pty_create_agent', {
+        id,
+        thread_id: threadId,
+        agent_id: agentId,
+        cols,
+        rows,
+      });
+
+/**
+ * Reopen a previously discovered Terminal agent session.
+ *
+ * The ticket is minted by `agentSessionResume` after native code has resolved
+ * the row, revalidated its file, and asked the Terminal agent catalog for a
+ * program. Like {@link ptyCreateAgent}, this call carries no directory, no
+ * program, and no arguments - and unlike it, not even an agent id, because the
+ * ticket already names one.
+ */
+export const ptyCreateAgentSession = (
+  id: string,
+  ticketId: string,
+  cols: number,
+  rows: number,
+): Promise<void> =>
+  MOCK
+    ? Promise.resolve()
+    : invokeFinite('pty_create_agent_session', { id, ticket_id: ticketId, cols, rows });
+
 /** Send raw input (keystrokes, paste, control sequences) to a PTY. */
 export const ptyWrite = (id: string, data: string): Promise<void> =>
   MOCK ? Promise.resolve() : invokeFinite('pty_write', { id, data });
+
+/**
+ * Type a composed Agent sessions handover into a terminal agent.
+ *
+ * The renderer owns the timing and native code owns the text: the handover
+ * names the location of somebody's prior session, so it is redeemed from a
+ * single-use ticket here rather than carried through this layer. The submit key
+ * stays with the caller, which re-checks the wire before pressing it.
+ */
+export const ptyWriteAgentPrompt = (id: string, ticketId: string): Promise<void> =>
+  MOCK ? Promise.resolve() : invokeFinite('pty_write_agent_prompt', { id, ticket_id: ticketId });
 
 /** Notify a PTY of a terminal resize so the shell reflows its output. */
 export const ptyResize = (id: string, cols: number, rows: number): Promise<void> =>
@@ -1503,6 +1820,156 @@ export const onPtyExit = (
   MOCK
     ? Promise.resolve(() => {})
     : listen<PtyExitPayload>(`pty-exit-${id}`, (e) => handler(e.payload));
+
+// --- Terminal agents -------------------------------------------------------
+
+/**
+ * Why an agent cannot be launched right now.
+ *
+ * These are native reason codes, not copy. `agent-readiness.ts` owns the single
+ * exhaustive mapping to a sentence and a recovery action, so the same failure
+ * cannot be described two different ways in two surfaces.
+ */
+export type AgentReason =
+  | 'not_found'
+  | 'not_executable'
+  | 'timed_out'
+  | 'non_zero_exit'
+  | 'unsupported_platform'
+  | 'definition_unavailable'
+  | 'disabled'
+  | 'not_verified'
+  | 'invalid'
+  | 'internal';
+
+export type AgentReadiness =
+  | 'ready'
+  | 'not_installed'
+  | 'needs_setup'
+  | 'needs_sign_in'
+  | 'unsupported_platform'
+  | 'error';
+
+export interface TerminalAgentDetail {
+  /** Read-only display of how the agent starts. Never a shell command string. */
+  startsAs: string;
+  /** Whether native found a runnable program. */
+  found: boolean;
+  /**
+   * File name of the resolved program, never its directory.
+   *
+   * Native deliberately withholds the full path: a resolved executable is
+   * routinely under a home directory, and the renderer has no use for one.
+   */
+  location: string | null;
+  /**
+   * The program a person typed, for custom agents only.
+   *
+   * Their own input, echoed back so the editor can show it. `null` for curated
+   * agents, whose program Exec discovered rather than being told.
+   */
+  program: string | null;
+  launchArgs: string[];
+  probeArgs: string[];
+  /** Curated descriptors are compiled in and are not editable. */
+  editable: boolean;
+}
+
+export interface TerminalAgentCatalogItem {
+  id: string;
+  experience: 'terminal';
+  source: 'curated' | 'custom';
+  displayName: string;
+  description: string;
+  icon: string;
+  order: number;
+  enabled: boolean;
+  readiness: AgentReadiness;
+  reason: AgentReason | null;
+  version: string | null;
+  installationUrl: string | null;
+  terminal: TerminalAgentDetail;
+}
+
+export interface TerminalAgentCatalog {
+  /** Advances on every mutation, so a reader can invalidate without polling. */
+  revision: number;
+  items: TerminalAgentCatalogItem[];
+}
+
+export interface TerminalAgentDraft {
+  label: string;
+  description: string | null;
+  program: string;
+  /** Literal argv tokens. Never a command string; nothing splits these again. */
+  launchArgs: string[];
+  probeArgs: string[];
+  enabled: boolean;
+}
+
+export interface TerminalAgentVerification {
+  verified: boolean;
+  version: string | null;
+  reason: AgentReason | null;
+}
+
+/**
+ * The Terminal agent catalog. Filesystem discovery only, so this is safe to
+ * call when a menu opens: it never spawns a process and never waits on one.
+ */
+export const getTerminalAgentCatalog = (): Promise<TerminalAgentCatalog> =>
+  MOCK
+    ? Promise.resolve({ revision: 0, items: [] })
+    : invokeFinite('terminal_agent_catalog', {});
+
+/** Ask for background version probes. Completion arrives as a catalog event. */
+export const refreshTerminalAgents = (): Promise<void> =>
+  MOCK ? Promise.resolve() : invokeFinite('terminal_agent_refresh', {});
+
+/** Optional preflight. Saving verifies on its own; this only reports early. */
+export const testTerminalAgentDraft = (
+  draft: TerminalAgentDraft,
+): Promise<TerminalAgentVerification> =>
+  MOCK
+    ? Promise.resolve({ verified: true, version: null, reason: null })
+    : invokeFinite('terminal_agent_test_draft', { draft });
+
+/**
+ * Create or update a custom agent. Verification happens inside this call, so a
+ * rejected save has persisted nothing.
+ */
+export const saveTerminalAgent = (
+  draft: TerminalAgentDraft,
+  agentId?: string,
+): Promise<string> =>
+  MOCK
+    ? Promise.resolve('terminal:custom:mock')
+    : invokeFinite('terminal_agent_save', { agent_id: agentId ?? null, draft });
+
+export const removeTerminalAgent = (agentId: string): Promise<void> =>
+  MOCK ? Promise.resolve() : invokeFinite('terminal_agent_remove', { agent_id: agentId });
+
+export const setTerminalAgentEnabled = (agentId: string, enabled: boolean): Promise<void> =>
+  MOCK
+    ? Promise.resolve()
+    : invokeFinite('terminal_agent_set_enabled', { agent_id: agentId, enabled });
+
+/** Point a curated agent at an explicit executable, or clear the override. */
+export const setTerminalAgentExecutable = (
+  agentId: string,
+  path: string | null,
+): Promise<void> =>
+  MOCK
+    ? Promise.resolve()
+    : invokeFinite('terminal_agent_set_executable', { agent_id: agentId, path });
+
+/** Fires when the catalog's content changed. Payload is the new revision. */
+export const onTerminalAgentsChanged = (
+  handler: (revision: number) => void,
+): Promise<UnlistenFn> =>
+  MOCK
+    ? Promise.resolve(() => {})
+    : listen<number>('terminal-agents-changed', (event) => handler(event.payload));
 
 // --- memory console commands (feature spec T14 / T15) -------------------------------
 

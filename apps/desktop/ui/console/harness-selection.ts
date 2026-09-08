@@ -21,6 +21,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HarnessModel } from '../../../../packages/core/src/harness-host/protocol.js';
 import { getHarnessModels } from '../shared/ipc.js';
+import { rememberHarnessModels } from './harness-model-cache.js';
 import { useReadyHarnesses, type ReadyHarnesses } from './harness-inventory.js';
 
 export interface HarnessSelection extends ReadyHarnesses {
@@ -85,6 +86,9 @@ export function useHarnessSelection(threadId: string | null): HarnessSelection {
     void getHarnessModels(threadId, forHarnessId)
       .then((result) => {
         setCatalogs((current) => ({ ...current, [forHarnessId]: result.models }));
+        // Shared with every other prompt surface, including the ones that have
+        // no worktree of their own to read a catalog in.
+        rememberHarnessModels(forHarnessId, result.models);
         if (harnessIdRef.current !== forHarnessId) return;
         setModelId((current) => current && result.models.some((model) => model.id === current)
           ? current

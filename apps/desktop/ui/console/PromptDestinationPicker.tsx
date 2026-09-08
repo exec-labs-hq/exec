@@ -29,13 +29,10 @@ interface PromptDestinationPickerProps {
 /**
  * The docked prompt box's destination picker.
  *
- * Two kinds of destination, and they are not alike, which is why they are
- * listed apart. Documents are whatever the centre is rendering right now: a
- * bounded, synchronous fact about the screen, so they are listed first and
- * never page. Conversations are durable rows that outlive every tab, so they
- * stay metadata-only and cursor-paged exactly as the right panel lists them.
- * Rust owns their stable newest-first ordering, so this component appends
- * returned pages without re-sorting renderer copies.
+ * Documents, conversations, and Terminal agents are listed apart because they
+ * have different lifecycles. Terminal options are already-open tabs, so they
+ * are synchronous and never paged. Conversations remain durable rows that are
+ * cursor-paged in Rust-owned newest-first order.
  */
 export function PromptDestinationPicker({
   options,
@@ -49,9 +46,12 @@ export function PromptDestinationPicker({
     activeConversationTitle,
     documents,
     selectedDocumentTabId,
+    terminalTabs,
+    selectedTerminalTabId,
     onOpenConversation,
     onNewConversation,
     onSelectDocument,
+    onSelectTerminalTab,
     onSelectConversation,
   } = options;
   const [items, setItems] = useState<ConversationListItem[]>([]);
@@ -101,8 +101,9 @@ export function PromptDestinationPicker({
   // A chosen document owns the whole control: no conversation row may also
   // claim to be where the next message goes.
   const selectedDocument = documents.find((document) => document.tabId === selectedDocumentTabId) ?? null;
-  const conversationSelected = selectedDocument === null;
-  const selectedTitle = selectedDocument?.title ?? activeConversationTitle;
+  const selectedTerminal = terminalTabs.find((terminal) => terminal.tabId === selectedTerminalTabId) ?? null;
+  const conversationSelected = selectedDocument === null && selectedTerminal === null;
+  const selectedTitle = selectedDocument?.title ?? selectedTerminal?.title ?? activeConversationTitle;
   const newConversationTitle = conversationSelected && activeConversationId === null
     ? activeConversationTitle
     : 'New conversation';
@@ -218,7 +219,33 @@ export function PromptDestinationPicker({
                 })}
               </div>
             )}
-            {documents.length > 0 && (
+            {terminalTabs.length > 0 && (
+              <div role="group" aria-label="Terminal agents">
+                <p aria-hidden="true" className="px-2 pb-0.5 pt-1.5 type-micro text-muted-foreground">Terminal agents</p>
+                {terminalTabs.map((terminal) => {
+                  const selected = terminal.tabId === selectedTerminalTabId;
+                  return (
+                    <button
+                      key={terminal.tabId}
+                      type="button"
+                      role="option"
+                      aria-selected={selected}
+                      onClick={() => {
+                        onSelectTerminalTab(terminal.tabId);
+                        onOpenChange(false);
+                      }}
+                      title={terminal.title}
+                      className={optionClassName(selected)}
+                    >
+                      <HarnessIcon harnessId={terminal.icon} label="" />
+                      <span className="min-w-0 flex-1 truncate">{terminal.title}</span>
+                      {selected && <Icon icon={CheckGlyph} size="xsm" color="inherit" />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {(documents.length > 0 || terminalTabs.length > 0) && (
               <p aria-hidden="true" className="px-2 pb-0.5 pt-1.5 type-micro text-muted-foreground">Conversations</p>
             )}
             <button

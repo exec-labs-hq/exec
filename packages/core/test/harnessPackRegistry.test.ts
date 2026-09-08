@@ -120,26 +120,28 @@ test('the real registry exposes every released harness pack by default', () => {
   );
   assert.equal(pi.stage, 'stable');
   assert.equal(claude.stage, 'stable');
-  assert.equal(antigravity.stage, 'stable');
-  assert.equal(commandCode.stage, 'stable');
-  assert.equal(copilot.stage, 'stable');
-  assert.equal(grokBuild.stage, 'stable');
-  assert.equal(kimi.stage, 'stable');
   assert.equal(opencode.stage, 'stable');
+
+  // Feature 2026-09-07-chat-and-terminal-agents: these five moved to the
+  // Terminal agent experience. They stay compiled so saved conversations keep
+  // rendering, but the default gate must not offer them as a new chat.
+  for (const demoted of [antigravity, commandCode, copilot, grokBuild, kimi]) {
+    assert.equal(
+      demoted.stage,
+      'development',
+      `${demoted.harnessId} is a Terminal agent now and must not load as a chat pack`,
+    );
+  }
+
   assert.deepEqual(
     ids(selectPacks(PACK_REGISTRATIONS, undefined).enabled),
-    [
-      'claude_code',
-      'codex',
-      'pi',
-      'antigravity_cli',
-      'command_code',
-      'copilot',
-      'grok_build',
-      'kimi_code',
-      'opencode',
-    ],
-    'the shipped build exposes every released pack by default',
+    ['claude_code', 'codex', 'pi', 'opencode'],
+    'the default gate exposes exactly the four chat agents',
+  );
+  assert.deepEqual(
+    ids(selectPacks(PACK_REGISTRATIONS, 'kimi_code').enabled),
+    ['kimi_code'],
+    'a demoted pack stays compiled and reachable for transcript rendering',
   );
   assert.deepEqual(
     ids(selectPacks(PACK_REGISTRATIONS, 'codex').enabled),

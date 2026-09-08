@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import {
   addBoundHarnessChat,
   addHarnessDraftChat,
   chatTabDismissal,
   getUnsavedWorkspaceChanges,
-  initialThreadWorkspaceTabs,
+  createUntitledChat,
   isSavedMarkdownTab,
   openDraftMarkdownTab,
   openEditTab,
@@ -19,7 +20,38 @@ import {
   updateDiffTab,
   updateDiffTabById,
   updateMarkdownTab,
+  type WorkspaceTabsState,
 } from '../ui/console/workspace-tabs.js';
+import { fileIconName, loadIconManifest } from '../ui/console/material-icons.js';
+
+/** A workspace holding one unbound chat tab, the starting point most of these
+ * cases need. Production code opens a worktree with no tabs at all. */
+function chatTabState(threadId: string): WorkspaceTabsState {
+  const tab = createUntitledChat(threadId);
+  return { tabs: [tab], activeId: tab.id };
+}
+
+
+const workspaceTabsSource = readFileSync(
+  new URL('../ui/console/WorkspaceTabs.tsx', import.meta.url),
+  'utf8',
+);
+
+test('every workspace tab has a stable leading icon', () => {
+  assert.match(workspaceTabsSource, /loadIconManifest/);
+  assert.match(workspaceTabsSource, /fileIconName/);
+  assert.match(workspaceTabsSource, /tab\.launch\.kind === 'agent'/);
+  assert.match(workspaceTabsSource, /ToolGlyph/);
+  assert.match(workspaceTabsSource, /iconUrl/);
+});
+
+test('document families and unsupported files resolve to intentional tab icons', async () => {
+  const manifest = await loadIconManifest();
+  assert.equal(fileIconName(manifest, 'report.pdf'), 'pdf');
+  assert.equal(fileIconName(manifest, 'slides.pptx'), 'powerpoint');
+  assert.equal(fileIconName(manifest, 'brief.docx'), 'word');
+  assert.equal(fileIconName(manifest, 'unknown.exec-unsupported'), manifest.file);
+});
 
 const markdownMetadata = {
   path: '/repo/notes.md',
@@ -32,7 +64,7 @@ const markdownMetadata = {
 };
 
 test('worktree restoration focuses its durable conversation even when another chat is open', () => {
-  let state = initialThreadWorkspaceTabs('thread-1');
+  let state = chatTabState('thread-1');
   state = openStoredChatTab(state, {
     id: 'codex-older',
     threadId: 'thread-1',
@@ -53,7 +85,7 @@ test('worktree restoration focuses its durable conversation even when another ch
 });
 
 test('loading historical chats without activation cannot override the durable restore pointer', () => {
-  let state = initialThreadWorkspaceTabs('thread-1');
+  let state = chatTabState('thread-1');
   for (const id of ['newest', 'middle', 'oldest']) {
     state = openStoredChatTab(state, {
       id,
@@ -75,7 +107,7 @@ test('loading historical chats without activation cannot override the durable re
 });
 
 test('native-session recovery starts a clean chat with the selected harness and model', () => {
-  const state = addHarnessDraftChat(initialThreadWorkspaceTabs('thread-1'), {
+  const state = addHarnessDraftChat(chatTabState('thread-1'), {
     threadId: 'thread-1',
     harnessId: 'codex',
     selectedModelId: 'gpt-5.6-codex',
@@ -89,7 +121,7 @@ test('native-session recovery starts a clean chat with the selected harness and 
 });
 
 test('a new implementation session preserves an existing worktree layout', () => {
-  let state = initialThreadWorkspaceTabs('thread-1');
+  let state = chatTabState('thread-1');
   state = openStoredChatTab(state, {
     id: 'previous-session',
     threadId: 'thread-1',
@@ -116,7 +148,7 @@ test('a new implementation session preserves an existing worktree layout', () =>
 });
 
 test('dismissing a chat tab detaches the view without closing its durable conversation', () => {
-  let state = initialThreadWorkspaceTabs('thread-1');
+  let state = chatTabState('thread-1');
   state = openStoredChatTab(state, {
     id: 'conversation-1',
     threadId: 'thread-1',
@@ -136,7 +168,7 @@ test('dismissing a chat tab detaches the view without closing its durable conver
 });
 
 test('terminal tabs deduplicate by both worktree and slot identity', () => {
-  let state = initialThreadWorkspaceTabs('thread-a');
+  let state = chatTabState('thread-a');
   state = openTerminalTab(state, {
     slotId: 'slot-1', title: 'repo', threadId: 'thread-a', cwd: '/repo/a',
   });
@@ -155,7 +187,7 @@ test('terminal tabs deduplicate by both worktree and slot identity', () => {
 });
 
 test('a live-file refresh cannot overwrite a review snapshot with the same path', () => {
-  let state = initialThreadWorkspaceTabs('thread-1');
+  let state = chatTabState('thread-1');
   const finding = {
     comment: {
       id: 'finding-1',
@@ -206,7 +238,7 @@ test('a live-file refresh cannot overwrite a review snapshot with the same path'
 });
 
 test('pinning moves a tab to the pinned group and unpinning restores its original order', () => {
-  let state = initialThreadWorkspaceTabs('thread-1');
+  let state = chatTabState('thread-1');
   state = openTerminalTab(state, {
     slotId: 'one', title: 'One', threadId: 'thread-1', cwd: '/repo',
   });
@@ -224,14 +256,14 @@ test('pinning moves a tab to the pinned group and unpinning restores its origina
 });
 
 test('tab rename refuses an empty display title', () => {
-  const state = initialThreadWorkspaceTabs('thread-1');
+  const state = chatTabState('thread-1');
   const unchanged = renameTab(state, state.activeId, '   ');
 
   assert.equal(unchanged, state);
 });
 
 test('Markdown tabs deduplicate by path and report unsaved content', () => {
-  let state = initialThreadWorkspaceTabs('thread-1');
+  let state = chatTabState('thread-1');
   state = openMarkdownTab(state, {
     path: markdownMetadata.path,
     threadId: 'thread-1',
@@ -267,7 +299,7 @@ test('Markdown tabs deduplicate by path and report unsaved content', () => {
 });
 
 test('renaming a Markdown file repoints every live workspace file tab without changing review snapshots', () => {
-  let state = initialThreadWorkspaceTabs('thread-1');
+  let state = chatTabState('thread-1');
   state = openEditTab(state, { name: 'notes.md', path: '/repo/notes.md' });
   state = openMarkdownTab(state, {
     path: markdownMetadata.path,
@@ -295,7 +327,7 @@ test('a new Markdown document is a draft until it is saved', () => {
   // The menu item used to write an empty file straight into the repository, so
   // every click - including the ones a person changed their mind about - left
   // an `untitled-N.md` behind for somebody to find and delete.
-  let state = initialThreadWorkspaceTabs('thread-1');
+  let state = chatTabState('thread-1');
   state = openDraftMarkdownTab(state, 'thread-1');
   const draft = state.tabs.find((tab) => tab.kind === 'markdown');
   assert.ok(draft && draft.kind === 'markdown');
@@ -317,7 +349,7 @@ test('a new Markdown document is a draft until it is saved', () => {
 test('an unsaved draft is not reported as an unsaved change to a file', () => {
   // The Changes panel lists edits to files in the worktree. A draft is not an
   // edit to a file; it is a document that is not in the worktree at all.
-  let state = initialThreadWorkspaceTabs('thread-1');
+  let state = chatTabState('thread-1');
   state = openDraftMarkdownTab(state, 'thread-1');
   const draft = state.tabs.find((tab) => tab.kind === 'markdown')!;
   state = updateMarkdownTab(state, draft.id, { content: 'typed but never saved\n' });

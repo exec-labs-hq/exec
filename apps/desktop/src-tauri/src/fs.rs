@@ -28,7 +28,11 @@ fn current_user(auth: &AuthService) -> Result<String, ServiceError> {
     })
 }
 
-async fn run_finite_fs<T, F>(work: F) -> Result<T, ServiceError>
+/// Runs filesystem work off the UI thread under one shared finite budget.
+///
+/// Visible to the crate so the document module reuses this timeout policy
+/// rather than growing a second one that could drift from it.
+pub(crate) async fn run_finite_fs<T, F>(work: F) -> Result<T, ServiceError>
 where
     T: Send + 'static,
     F: FnOnce() -> Result<T, ServiceError> + Send + 'static,

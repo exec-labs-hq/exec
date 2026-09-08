@@ -41,10 +41,13 @@
 // Hide the console window on Windows release builds; harmless elsewhere.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod agent_sessions;
 mod auth;
+mod bounded_command;
 mod cloud_api;
 mod context;
 mod diagnostics;
+mod doc;
 mod exec;
 mod fs;
 mod git;
@@ -52,6 +55,7 @@ mod git;
 mod harness_host;
 mod hotkey;
 mod instance_lock;
+mod login_env;
 // Shared bounded NDJSON writer for supervised child processes.
 mod ipc;
 mod ndjson;
@@ -72,6 +76,7 @@ mod startup;
 mod state;
 mod store;
 mod tasks;
+mod terminal_agents;
 mod usage_sync;
 mod voice_input;
 
@@ -376,7 +381,19 @@ fn main() {
     sentinel_context.publish("desktop.started");
     let sentinel_context_for_setup = sentinel_context.clone();
 
+    // Minted before the builder so the protocol handler and the commands share
+    // one registry. Two registries would mean a capability that exists for the
+    // command layer and does not exist for the reader.
+    let document_registry = doc::DocumentRegistry::new();
+    let registry_for_protocol = document_registry.clone();
+
     tauri::Builder::default()
+        .manage(document_registry)
+        // Serves document bytes from an open descriptor, addressed only by an
+        // opaque capability. See src/doc/protocol.rs.
+        .register_uri_scheme_protocol(doc::protocol::SCHEME, move |_app, request| {
+            doc::protocol::handle(&registry_for_protocol, &request)
+        })
         // Autostart via launch agent; actual enable/disable is a console setting later.
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
@@ -533,6 +550,8 @@ fn main() {
             store::collection_disable_repository_sharing,
             tasks::load_tasks,
             workspace_paths::get_repository_defaults,
+            doc::open_document,
+            doc::close_document,
             fs::pick_folder,
             fs::read_dir,
             fs::get_file_metadata,
@@ -563,10 +582,24 @@ fn main() {
             repository_operations::start_archive_worktree,
             tasks::archive_task_conversation,
             pty::pty_create,
+            pty::pty_create_agent,
             pty::pty_write,
+            pty::pty_write_agent_prompt,
             pty::pty_resize,
             pty::pty_close,
-            pty::pty_close_thread
+            pty::pty_close_thread,
+            terminal_agents::terminal_agent_catalog,
+            terminal_agents::terminal_agent_refresh,
+            terminal_agents::terminal_agent_test_draft,
+            terminal_agents::terminal_agent_save,
+            terminal_agents::terminal_agent_remove,
+            terminal_agents::terminal_agent_set_enabled,
+            terminal_agents::terminal_agent_set_executable,
+            agent_sessions::agent_session_catalog_page,
+            agent_sessions::agent_session_catalog_refresh,
+            agent_sessions::agent_session_resume,
+            agent_sessions::agent_session_continue,
+            pty::pty_create_agent_session
         ])
         .on_window_event(handle_window_event)
         .setup(move |app| {
@@ -796,8 +829,26 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let status = Arc::new(AppStatus::default());
     app.manage(status.clone());
 
-    // PTY manager: one map of live shell processes for the console terminal strip.
+    // PTY manager: one map of live shell and Terminal agent processes.
     app.manage(pty::PtyManager::new());
+
+    // Terminal agent catalog, detection cache, and launch resolution.
+    app.manage(terminal_agents::TerminalAgentService::new());
+
+    // Agent sessions: the provider index, its per-repository snapshots, and the
+    // Terminal resume tickets only native code can redeem. Process memory only;
+    // a restart rebuilds it from the provider files, which are authoritative.
+    app.manage(agent_sessions::AgentSessionService::new());
+
+    // The login-shell environment is deliberately NOT warmed here. Capturing it
+    // runs the person's profile and retains whatever that profile exports,
+    // secrets included, for the life of the process. Paying that on every Exec
+    // launch, for everyone, before anybody has elected to use a Terminal agent,
+    // is not a trade this application gets to make on their behalf.
+    //
+    // It is captured lazily by the three actions that genuinely need it:
+    // launching a Terminal agent, testing a draft, and the explicit background
+    // refresh behind a Terminal agent surface. See `login_env`.
 
     // Long user-owned repository operations live only for this desktop process.
     // The manager is intentionally in-memory: closing an operation cancels it,

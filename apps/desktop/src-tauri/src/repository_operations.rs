@@ -832,7 +832,13 @@ fn validate_template_repository_name(template: &str, name: &str) -> Result<(), S
 /// GUI applications do not reliably inherit the interactive shell's PATH.
 /// Add only well-known system and package-manager locations for the current
 /// platform, then execute the resolved binary directly rather than a shell.
-fn developer_tool_paths() -> Vec<PathBuf> {
+///
+/// This is the *static* safety net. `login_env` prefers the person's real login
+/// `PATH` and appends this list behind it, so a machine using a version manager
+/// resolves correctly even when its shim directory is not enumerated here.
+/// Keep this list to locations that are conventional and stable; guessing at
+/// per-user layouts belongs in the login snapshot, not in a compiled constant.
+pub(crate) fn developer_tool_paths() -> Vec<PathBuf> {
     let mut paths = env::var_os("PATH")
         .as_deref()
         .map(env::split_paths)
@@ -888,10 +894,29 @@ fn developer_tool_paths() -> Vec<PathBuf> {
             paths.push(path);
         }
     }
+
+    // Per-user tool directories. Every coding CLI Exec can launch as a Terminal
+    // agent is distributed through one of these, and none of them is ever on a
+    // GUI process's inherited PATH.
+    //
+    // Version-manager *shim* directories are included; their versioned install
+    // roots are not, because picking a version out of one is the manager's job
+    // and a wrong guess is worse than a miss.
     if let Some(home) = env::var_os("HOME").map(PathBuf::from) {
-        let local_bin = home.join(".local/bin");
-        if !paths.contains(&local_bin) {
-            paths.push(local_bin);
+        for relative in [
+            ".local/bin",              // pipx, pip --user, uv
+            ".bun/bin",                // bun
+            ".cargo/bin",              // rustup
+            ".volta/bin",              // volta shims
+            ".asdf/shims",             // asdf shims
+            ".local/share/mise/shims", // mise shims
+            ".deno/bin",               // deno
+            "go/bin",                  // go install
+        ] {
+            let path = home.join(relative);
+            if !paths.contains(&path) {
+                paths.push(path);
+            }
         }
     }
     paths

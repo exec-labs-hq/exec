@@ -469,6 +469,7 @@ export class HarnessHost {
         try {
           await bound.adapter.send(bound.session, request.text, {
             execTurnId: request.execTurnId,
+            ...(request.effort ? { effort: request.effort } : {}),
           });
         } catch (error) {
           bound.activeTurn = null;
@@ -966,7 +967,7 @@ export class HarnessHost {
     const eventGeneration = adapterEvent.bindingGeneration ?? bound?.bindingGeneration;
     if (bound && eventGeneration !== bound.bindingGeneration) {
       if (strict) {
-        throw new AdapterError('unknown_session', 'This coding conversation was reconnected.', true);
+        throw new AdapterError('unknown_session', 'This coding conversation changed while it was being prepared.', true);
       }
       // Name the relationship and carry both counters: which side is ahead is the
       // whole diagnosis, and neither number contains user content.

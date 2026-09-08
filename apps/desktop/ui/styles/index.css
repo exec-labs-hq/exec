@@ -159,6 +159,14 @@
   --type-prompt-size: 14.5px;
   --type-prompt-line-height: 1.655;
 
+  /* The one line a person reads when a surface has nothing to show: an empty
+   * state, or a document that cannot be displayed. A step above caption so the
+   * reason registers before the explanation under it, and much tighter leading
+   * than the prompt above because this is a title that may wrap to two lines,
+   * not a paragraph someone is editing. */
+  --type-message-size: 14.5px;
+  --type-message-line-height: 1.35;
+
   /* Opaque composition against the card surface keeps 10px plan metadata at
      4.97:1 contrast in dark mode. Transparent muted text would compound its
      alpha and fail contrast at this size. */
@@ -475,6 +483,114 @@
   font-family: var(--font-sans-family);
   font-size: var(--type-button-size);
   font-weight: 500;
+}
+
+/** The title of an empty or unavailable surface. See --type-message-size. */
+@utility type-message {
+  font-family: var(--font-sans-family);
+  font-size: var(--type-message-size);
+  line-height: var(--type-message-line-height);
+}
+
+/* The selectable text drawn over a rendered PDF page.
+
+   PDF.js positions one transparent span per run of glyphs so the page can be
+   selected, copied, searched and read aloud while still looking exactly as its
+   author drew it. The spans must be invisible but not hidden: `visibility:
+   hidden` or `opacity: 0` would remove them from selection and from the
+   accessibility tree, which is the entire point of having them.
+
+   The transforms and per-span positions come from PDF.js at render time. Only
+   the containing box and the paint behaviour belong here. */
+.pdf-text-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  line-height: 1;
+  text-align: initial;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  z-index: 1;
+}
+
+.pdf-text-layer :is(span, br) {
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0 0;
+  user-select: text;
+  /* Transparent rather than hidden, so the glyph boxes stay selectable. */
+  color: transparent;
+}
+
+/* Positioning the glyph boxes over the painted page.
+
+   PDF.js writes per-item custom properties onto each element and expects the
+   host stylesheet to turn them into a font size and a transform. Leaving that
+   out does not look broken, because the layer is transparent, but every glyph
+   box ends up at the wrong size and the wrong place: selecting a line selects
+   the wrong characters, copied text comes out of order, and a marked search
+   result lands beside the word it matched.
+
+   The element's own font is never the document's font, so the box is stretched
+   horizontally to match the width the real glyphs occupy on the canvas. That is
+   what --scale-x carries. */
+.pdf-text-layer > :not(.markedContent),
+.pdf-text-layer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  --scale-x: 1;
+  --rotate: 0deg;
+  font-size: calc(var(--total-scale-factor, 1) * var(--font-height));
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x));
+}
+
+/* Marked content is a grouping construct in the file, not a box on the page. */
+.pdf-text-layer .markedContent {
+  display: contents;
+}
+
+.pdf-text-layer ::selection {
+  background: color-mix(in srgb, var(--ring) 40%, transparent);
+}
+
+/* Search matches.
+
+   Painted over the text layer rather than into it, so selection, copy and the
+   accessibility tree keep reading the same nodes they did before a search.
+
+   Every match is quiet and the current one is not. A single colour for both
+   would answer neither "where are the matches" nor "which one am I on", and the
+   contrast between the two is what lets the eye jump straight to the right one
+   on a page holding a dozen. */
+::highlight(exec-find) {
+  background: color-mix(in srgb, var(--ring) 24%, transparent);
+}
+
+::highlight(exec-find-active) {
+  background: color-mix(in srgb, var(--ring) 62%, transparent);
+}
+
+/* The surface an image with transparency sits on.
+
+   A flat colour cannot do this job. A dark icon disappears on a dark plate and a
+   white one disappears on a light plate, and repositories are full of both:
+   favicons, logos, and icon sets are mostly transparent PNGs and SVGs. A
+   checkerboard is the one honest answer, because it reads as "nothing is here"
+   rather than as a colour the image might actually contain.
+
+   Kept deliberately low contrast so it registers as texture and never competes
+   with the image on top of it. Both squares derive from theme tokens, so it
+   inverts correctly with the theme instead of being a fixed grey. */
+@utility image-transparency {
+  --image-checker-square: color-mix(in srgb, var(--foreground) 6%, var(--background));
+  background-color: var(--background);
+  background-image:
+    linear-gradient(45deg, var(--image-checker-square) 25%, transparent 25%, transparent 75%, var(--image-checker-square) 75%),
+    linear-gradient(45deg, var(--image-checker-square) 25%, transparent 25%, transparent 75%, var(--image-checker-square) 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 8px 8px;
 }
 
 /* --- rendered Markdown document ---------------------------------------------

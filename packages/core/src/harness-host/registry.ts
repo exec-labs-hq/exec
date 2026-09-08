@@ -75,6 +75,23 @@ export interface HarnessHostLaunchOptions {
  * Tier A is stable now that the workspace selector and real Settings actions
  * are wired. Future packs start as `development` until their full product
  * surface and contract suite are ready.
+ *
+ * ## Stage also encodes the chat/terminal split
+ *
+ * Feature `2026-09-07-chat-and-terminal-agents` limits the chat experience to
+ * Claude Code, Codex, Pi, and OpenCode. The five packs that used to be chat
+ * agents - Copilot, Kimi Code, Command Code, Grok Build, Antigravity - are now
+ * Terminal agents and are marked `development` here.
+ *
+ * `development` is deliberately not the same as deleted. Their adapters stay
+ * compiled so a saved conversation from before the change still opens and still
+ * renders with its cached labels. What changes is that the default gate no
+ * longer loads them, so they cannot be started as a new chat.
+ *
+ * Each of them has a curated Terminal agent descriptor in
+ * `src-tauri/src/terminal_agents.rs` carrying the same `executable_key`, so a
+ * path the person chose while it was a chat harness still applies. Nobody loses
+ * an agent, a transcript, or a setting in this move.
  */
 export const PACK_REGISTRATIONS: readonly PackRegistration[] = [
   {
@@ -115,7 +132,10 @@ export const PACK_REGISTRATIONS: readonly PackRegistration[] = [
     // Antigravity documents one-shot `agy -p` automation rather than a
     // structured interactive protocol, so it uses the bounded batch mapper.
     harnessId: ANTIGRAVITY_CLI_HARNESS_ID,
-    stage: 'stable',
+    // Demoted to a Terminal agent by feature
+    // 2026-09-07-chat-and-terminal-agents. The pack stays compiled so saved
+    // conversations keep rendering, but it is never offered as a chat choice.
+    stage: 'development',
     installationUrl: 'https://antigravity.google/docs/cli-getting-started',
     create: (emit, options, emitV2, content) => new AntigravityCliAdapter({
       emit,
@@ -128,7 +148,10 @@ export const PACK_REGISTRATIONS: readonly PackRegistration[] = [
     // Command Code's print mode has no native interactive event stream, so it
     // uses the same bounded batch mapper with its own launch descriptor.
     harnessId: COMMAND_CODE_HARNESS_ID,
-    stage: 'stable',
+    // Demoted to a Terminal agent by feature
+    // 2026-09-07-chat-and-terminal-agents. The pack stays compiled so saved
+    // conversations keep rendering, but it is never offered as a chat choice.
+    stage: 'development',
     installationUrl: 'https://commandcode.ai/docs/quickstart',
     create: (emit, options, emitV2, content) => new CommandCodeAdapter({
       emit,
@@ -141,7 +164,10 @@ export const PACK_REGISTRATIONS: readonly PackRegistration[] = [
     // Copilot's ACP server remains isolated behind its concrete descriptor even
     // though transcript projection is shared with the other ACP harnesses.
     harnessId: COPILOT_HARNESS_ID,
-    stage: 'stable',
+    // Demoted to a Terminal agent by feature
+    // 2026-09-07-chat-and-terminal-agents. The pack stays compiled so saved
+    // conversations keep rendering, but it is never offered as a chat choice.
+    stage: 'development',
     installationUrl: 'https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli',
     create: (emit, options, emitV2, content) => new CopilotAdapter({
       emit,
@@ -154,7 +180,10 @@ export const PACK_REGISTRATIONS: readonly PackRegistration[] = [
     // Grok Build documents `grok agent stdio` as an ACP server and shares only
     // the protocol-family transcript mapper.
     harnessId: GROK_BUILD_HARNESS_ID,
-    stage: 'stable',
+    // Demoted to a Terminal agent by feature
+    // 2026-09-07-chat-and-terminal-agents. The pack stays compiled so saved
+    // conversations keep rendering, but it is never offered as a chat choice.
+    stage: 'development',
     installationUrl: 'https://x.ai/news/grok-build-cli',
     create: (emit, options, emitV2, content) => new GrokBuildAdapter({
       emit,
@@ -167,7 +196,10 @@ export const PACK_REGISTRATIONS: readonly PackRegistration[] = [
     // Kimi's structured ACP surface keeps its own capabilities and launch
     // descriptor while sharing the protocol-family transcript mapper.
     harnessId: KIMI_CODE_HARNESS_ID,
-    stage: 'stable',
+    // Demoted to a Terminal agent by feature
+    // 2026-09-07-chat-and-terminal-agents. The pack stays compiled so saved
+    // conversations keep rendering, but it is never offered as a chat choice.
+    stage: 'development',
     installationUrl: 'https://www.kimi.com/help/kimi-code/cli-getting-started',
     create: (emit, options, emitV2, content) => new KimiCodeAdapter({
       emit,

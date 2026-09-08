@@ -13,7 +13,7 @@ import { CodeEditor } from './editor/CodeEditor.js';
 import { DiffView } from './editor/DiffView.js';
 import { OutputView } from './editor/OutputView.js';
 import { TerminalView } from './editor/TerminalView.js';
-import { UnsupportedFileView } from './editor/UnsupportedFileView.js';
+import { DocumentView } from './editor/document/DocumentView.js';
 import { ReviewFindingView } from './review/ReviewFindingView.js';
 import type {
   DiffWorkspaceTab,
@@ -36,7 +36,6 @@ export function WorkspaceTabContent({
   tab,
   worktreePath,
   bottomInset,
-  terminalBottomInset,
   currentTask,
   snapshots,
   resumeState,
@@ -56,12 +55,11 @@ export function WorkspaceTabContent({
   onDiffChange,
   onDiffSave,
   onFixReviewFinding,
-  onMinimizeTerminal,
+  onCloseTerminal,
 }: {
   tab: WorkspaceTab;
   worktreePath: string | null;
   bottomInset: number;
-  terminalBottomInset: number;
   currentTask: PlanWorkTask | null;
   snapshots: Record<string, HarnessConversationSnapshot>;
   resumeState: 'resuming' | 'failed' | undefined;
@@ -82,7 +80,8 @@ export function WorkspaceTabContent({
   onDiffChange: (tab: DiffWorkspaceTab, content: string) => void;
   onDiffSave: (tab: DiffWorkspaceTab) => Promise<void>;
   onFixReviewFinding: (finding: ReviewFindingContext) => void;
-  onMinimizeTerminal: (tabId: string) => void;
+  /** Close a terminal tab. The right-rail strip it used to minimise into is gone. */
+  onCloseTerminal: (tabId: string) => void;
 }): React.JSX.Element {
   if (tab.kind === 'chat') {
     if (!tab.sessionId) {
@@ -124,8 +123,23 @@ export function WorkspaceTabContent({
     );
   }
   if (tab.kind === 'edit' && tab.metadata?.mode === 'large-readonly') return <LargeFileView metadata={tab.metadata} />;
+  // A file that cannot be edited as text is not a dead end. It is a document:
+  // classified from its bytes and either rendered, or explained in one sentence
+  // with a way forward. See editor/document/.
+  //
+  // Two different reasons arrive here. `binary` means the bytes are not text,
+  // which is every PDF, image and Office file. `metadata-only` means the bytes
+  // are text but there are too many of them, which is a size problem wearing a
+  // format problem's clothing, so it is flagged rather than left to be guessed
+  // at from the extension.
   if (tab.kind === 'edit' && tab.metadata && ['metadata-only', 'binary'].includes(tab.metadata.mode)) {
-    return <UnsupportedFileView metadata={tab.metadata} />;
+    return (
+      <DocumentView
+        key={tab.metadata.path}
+        path={tab.metadata.path}
+        oversizeText={tab.metadata.mode === 'metadata-only'}
+      />
+    );
   }
   if (tab.kind === 'edit') {
     return (
@@ -146,12 +160,13 @@ export function WorkspaceTabContent({
   if (tab.kind === 'terminal') {
     return (
       <TerminalView
+        key={tab.id}
         slotId={tab.slotId}
         title={tab.title}
         threadId={tab.threadId}
         cwd={tab.cwd}
-        bottomInset={terminalBottomInset}
-        onMinimize={() => onMinimizeTerminal(tab.id)}
+        launch={tab.launch}
+        onClose={() => onCloseTerminal(tab.id)}
       />
     );
   }

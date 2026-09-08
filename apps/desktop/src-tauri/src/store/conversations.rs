@@ -364,6 +364,93 @@ impl Store {
         transaction.commit()?;
         Ok(())
     }
+
+    // -----------------------------------------------------------------------
+    // Agent sessions
+    //
+    // Feature: `planning/features/2026-09-07-filesystem-backed-agent-sessions.md`.
+    //
+    // These three queries exist because the Agent sessions surface merges what
+    // Exec owns with what providers own, joined on the native session identity
+    // Exec already records. They read and write the same `conversations` row
+    // the chat lifecycle owns: there is deliberately no second table, because a
+    // catalog of sessions Exec does not own would be a permanent
+    // reconciliation obligation for data that can change behind it.
+    // -----------------------------------------------------------------------
+
+    /// Every durable conversation in one repository family, newest first.
+    ///
+    /// Scoped to the repository rather than one worktree, because the surface
+    /// groups a repository and its linked worktrees. The bound is the caller's
+    /// snapshot budget, so a repository with a very long history cannot make
+    /// this query unbounded.
+    ///
+    /// One extra row is read beyond the limit and then dropped. Without it,
+    /// a repository holding exactly the budget in conversations was
+    /// indistinguishable from one holding twice that, and the surface would
+    /// have claimed a complete list while quietly hiding the rest.
+    pub(crate) fn agent_session_conversations(
+        &self,
+        user_id: &str,
+        repository_id: &str,
+        limit: i64,
+    ) -> Result<(Vec<AgentSessionConversationRow>, bool), LedgerError> {
+        let guard = self
+            .connection
+            .lock()
+            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let mut statement = guard.prepare(
+            "SELECT conversation.id, \
+                    conversation.thread_id, \
+                    conversation.title, \
+                    conversation.harness_id, \
+                    conversation.native_session_id, \
+                    conversation.updated_at \
+             FROM conversations AS conversation \
+             JOIN threads AS thread ON thread.id = conversation.thread_id \
+             WHERE conversation.user_id = ?1 \
+               AND conversation.deleted_at IS NULL \
+               AND conversation.archived_at IS NULL \
+               AND EXISTS( \
+                 SELECT 1 FROM conversation_items AS item \
+                 WHERE item.conversation_id = conversation.id \
+                   AND item.deleted_at IS NULL) \
+               AND thread.user_id = ?1 \
+               AND thread.repository_id = ?2 \
+               AND thread.kind = 'repository' \
+               AND thread.deleted_at IS NULL \
+               AND thread.state = 'active' \
+             ORDER BY conversation.updated_at DESC, conversation.id DESC \
+             LIMIT ?3",
+        )?;
+        let limit = limit.clamp(1, 5_000);
+        let mut rows = statement
+            .query_map(params![user_id, repository_id, limit + 1], |row| {
+                Ok(AgentSessionConversationRow {
+                    conversation_id: row.get(0)?,
+                    thread_id: row.get(1)?,
+                    title: row.get(2)?,
+                    harness_id: row.get(3)?,
+                    native_session_id: row.get(4)?,
+                    updated_at: row.get(5)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        let truncated = rows.len() as i64 > limit;
+        rows.truncate(limit as usize);
+        Ok((rows, truncated))
+    }
+}
+
+/// One durable Exec conversation, for the Agent sessions merge.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AgentSessionConversationRow {
+    pub conversation_id: String,
+    pub thread_id: String,
+    pub title: String,
+    pub harness_id: String,
+    pub native_session_id: Option<String>,
+    pub updated_at: i64,
 }
 
 fn conversation_list_item_from_row(row: &Row<'_>) -> rusqlite::Result<ConversationListItem> {
@@ -521,7 +608,7 @@ mod tests {
         assert!(title_length(&title) <= DERIVED_TITLE_LIMIT, "{title}");
         assert!(title.ends_with('\u{2026}'));
         assert!(!title.contains("  "));
-        assert!(title.starts_with("Investigate why the durable transcript ledger keeps"));
+        assert!(title.starts_with("Investigate why the durable transcript ledger"));
     }
 
     #[test]

@@ -57,10 +57,22 @@ test('files clear the composer the same way the conversation does', () => {
   assert.doesNotMatch(threadView, /Math\.max\(24, bottomInset \+ 16\)/);
 });
 
-test('the shell measures the composer once and feeds every file surface', () => {
-  assert.match(mainSource, /<WorkspaceTabContent[\s\S]{0,240}bottomInset=\{composerClearance\.height \+ composerClearance\.gap\}/);
+test('the shell clears only the pane that owns the one composer', () => {
+  assert.match(mainSource, /const composerOwnsTab = composerOwnerTab\?\.id === tab\.id/);
+  assert.match(mainSource, /bottomInset=\{composerOwnsTab \? composerClearance\.height \+ composerClearance\.gap : 0\}/);
+  // A terminal never carries a prompt box, so it has no composer to clear.
+  assert.match(workspaceTabContent, /<TerminalView[\s\S]{0,220}bottomInset=\{0\}/);
+  assert.doesNotMatch(workspaceTabContent, /terminalBottomInset/);
+  assert.match(mainSource, /useComposerClearance\(\s*isLive && composerDockInsets !== null/);
   assert.match(workspaceTabContent, /<CodeEditor[\s\S]{0,180}bottomInset=\{bottomInset\}/);
   assert.match(workspaceTabContent, /<DiffView[\s\S]{0,120}bottomInset=\{bottomInset\}/);
   assert.match(mainSource, /useComposerClearance/);
   assert.match(clearanceHook, /const observer = new ResizeObserver\(measure\);/);
+});
+
+test('the dock stays mounted but is scoped to its owning split pane', () => {
+  assert.match(mainSource, /const composerOwnerTab = resolveWorkspaceComposerOwner/);
+  assert.match(mainSource, /const composerDockInsets = activeTaskConversationId \|\| !activeThread[\s\S]{0,220}workspaceComposerDockInsets/);
+  assert.match(mainSource, /hidden=\{composerDockInsets === null\}/);
+  assert.match(mainSource, /style=\{composerDockInsets \? \{ left: composerDockInsets\.left, right: composerDockInsets\.right \} : undefined\}/);
 });

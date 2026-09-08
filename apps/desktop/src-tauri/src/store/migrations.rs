@@ -1353,6 +1353,73 @@ BEGIN
 END;
 "#;
 
+// Custom Terminal agents: a person's own coding CLI, launchable from the
+// workspace like a curated one.
+//
+// Only *custom* definitions live here. Curated descriptors are compiled into
+// the application and must never be duplicated into a database that would then
+// disagree with the shipped catalog after an update.
+//
+// Two things this table deliberately does not own:
+//   - Enablement. `harness_enablements` already models exactly this preference
+//     per user, and its `harness_id` column is free text over a namespaced id
+//     space, so curated and custom Terminal agents key into it without a second
+//     table that could drift.
+//   - Executable overrides for curated agents. `harness_installations` owns
+//     those, keyed by the descriptor's `executable_key`, so a person who chose a
+//     path while an agent was a chat harness keeps that choice after it becomes
+//     a Terminal agent.
+//
+// `launch_args` and `probe_args` are JSON arrays of literal argv tokens. They
+// are never a command string: nothing in the launch path parses, splits, or
+// interprets them, and no shell ever sees them.
+//
+// `verified_at` is not nullable-by-accident. A custom definition can only be
+// written by a path that just ran its probe successfully, so a NULL here means
+// a record predates its verification and must not launch.
+const MIGRATION_V20: &str = r#"
+CREATE TABLE terminal_agent_definitions(
+  user_id TEXT NOT NULL REFERENCES users(id),
+  id TEXT NOT NULL,
+  label TEXT NOT NULL,
+  description TEXT,
+  program TEXT NOT NULL,
+  launch_args TEXT NOT NULL,
+  probe_args TEXT NOT NULL,
+  enabled INTEGER NOT NULL CHECK(enabled IN (0, 1)),
+  verified_at INTEGER,
+  verified_version TEXT,
+  schema_version INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY(user_id, id)
+);
+
+CREATE INDEX terminal_agent_definitions_user_idx
+  ON terminal_agent_definitions(user_id, enabled, label);
+"#;
+
+// Agent sessions join the provider files a coding agent owns with the
+// conversations Exec owns, on `(harness_id, native_session_id)`. That pair is
+// already recorded on every bound conversation; what it lacked was an index, so
+// the lookup that runs before every resume was a scan of the table.
+//
+// The index is deliberately not unique. A history written before this feature
+// existed can legitimately hold more than one conversation for one native
+// session - a forked resume is the obvious case - and a migration that refused
+// to apply to those databases would be a worse outcome than a lookup that
+// resolves them by recency. Uniqueness is enforced where it can be enforced
+// honestly: at adoption time, by claiming only a conversation whose
+// `native_session_id` is still NULL.
+//
+// The partial predicate keeps unbound conversations - every draft chat - out of
+// the index entirely.
+const MIGRATION_V21: &str = r#"
+CREATE INDEX conversations_native_session_idx
+  ON conversations(user_id, harness_id, native_session_id)
+  WHERE native_session_id IS NOT NULL;
+"#;
+
 struct Migration {
     version: i64,
     sql: &'static str,
@@ -1454,6 +1521,16 @@ const MIGRATIONS: &[Migration] = &[
         version: 19,
         sql: MIGRATION_V19,
         suspends_foreign_keys: true,
+    },
+    Migration {
+        version: 20,
+        sql: MIGRATION_V20,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 21,
+        sql: MIGRATION_V21,
+        suspends_foreign_keys: false,
     },
 ];
 
@@ -2021,6 +2098,8 @@ mod tests {
         (17, "f99d8836fa0b4360"),
         (18, "1b0b33ab93acd554"),
         (19, "a1889a70040e707b"),
+        (20, "8693bcbadf5a5510"),
+        (21, "fa683d0cd87e7681"),
     ];
 
     fn fresh() -> Connection {
@@ -2123,7 +2202,7 @@ mod tests {
 
         assert_eq!(
             run(&connection).unwrap(),
-            vec![8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+            (8..=latest_version()).collect::<Vec<_>>()
         );
         let repository_thread: (Option<String>, String, String) = connection
             .query_row(
@@ -2289,7 +2368,7 @@ mod tests {
 
         assert_eq!(
             run(&connection).unwrap(),
-            vec![9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+            (9..=latest_version()).collect::<Vec<_>>()
         );
         let preserved_threads = connection
             .prepare("SELECT id,kind FROM threads ORDER BY id")
@@ -2465,7 +2544,7 @@ mod tests {
 
         assert_eq!(
             run(&connection).unwrap(),
-            vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+            (1..=latest_version()).collect::<Vec<_>>()
         );
         let violations: i64 = connection
             .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
@@ -2642,7 +2721,7 @@ mod tests {
 
         assert_eq!(
             run(&connection).unwrap(),
-            vec![6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+            (6..=latest_version()).collect::<Vec<_>>()
         );
 
         let (owner, unsendable, cost): (Option<String>, Option<String>, String) = connection
@@ -2726,7 +2805,7 @@ mod tests {
 
         assert_eq!(
             run(&connection).unwrap(),
-            vec![4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+            (4..=latest_version()).collect::<Vec<_>>()
         );
         let legacy: (String, i64, Option<String>, i64, Option<String>, String) = connection
             .query_row(

@@ -435,6 +435,7 @@ mod tests {
                 op: "session.send".into(),
                 session_id: "session-1".into(),
                 text: "fix the bridge".into(),
+                effort: None,
             })
         )));
     }

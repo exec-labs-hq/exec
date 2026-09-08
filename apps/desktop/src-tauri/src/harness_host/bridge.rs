@@ -132,7 +132,7 @@ impl RequestError {
             Self::Rejected => "Exec is busy finishing another request. Try again.".into(),
             Self::TimedOut => "The coding agent did not respond in time.".into(),
             Self::Disconnected => "Exec lost its connection to the coding agent.".into(),
-            Self::Quarantined => "This conversation needs to reconnect.".into(),
+            Self::Quarantined => "This coding conversation could not continue. Try again.".into(),
         }
     }
 
@@ -1547,6 +1547,7 @@ mod tests {
                         op: "session.send".into(),
                         session_id: "conversation-1".into(),
                         text: "start".into(),
+                        effort: None,
                     },
                 ))
                 .await
@@ -1757,6 +1758,7 @@ mod tests {
                     op: "session.send".into(),
                     session_id: "session-bad".into(),
                     text: "do not send".into(),
+                    effort: None,
                 },
             ))
             .await;
@@ -2046,6 +2048,7 @@ mod tests {
                 op: "session.send".into(),
                 session_id: "conversation-1".into(),
                 text: "my secret task text".into(),
+                effort: None,
             }),
         );
 
@@ -2068,6 +2071,7 @@ mod tests {
                 op: "session.send".into(),
                 session_id: "c1".into(),
                 text: "go".into(),
+                effort: None,
             }),
         );
 

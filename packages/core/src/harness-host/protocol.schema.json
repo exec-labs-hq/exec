@@ -1081,11 +1081,22 @@
       "additionalProperties": false,
       "description": "One model a harness advertises. Always a vendor-native identifier.",
       "properties": {
+        "defaultEffort": {
+          "description": "The rung the harness would use on its own. Per model, not per vendor.",
+          "type": "string"
+        },
         "description": {
           "type": "string"
         },
         "displayName": {
           "type": "string"
+        },
+        "efforts": {
+          "description": "Effort rungs this model offers, ordered weakest first exactly as the harness reported them.\n\nAbsent or empty means this model has no effort dial, or that this harness does not expose one. Both are the same fact for a caller: there is nothing to choose, so nothing is offered. Never inferred from the model id.",
+          "items": {
+            "$ref": "#/definitions/HarnessModelEffort"
+          },
+          "type": "array"
         },
         "id": {
           "type": "string"
@@ -1099,6 +1110,24 @@
         "id",
         "displayName",
         "isDefault"
+      ],
+      "type": "object"
+    },
+    "HarnessModelEffort": {
+      "additionalProperties": false,
+      "description": "One reasoning-effort rung a model advertises.\n\nThe id is a vendor-native string and is deliberately not an enum. Codex alone currently ships six rungs across its catalog - `low`, `medium`, `high`, `xhigh`, `max`, `ultra` - and adds them between releases. Any fixed union here would silently truncate a model's ladder the first time a vendor extends it, which is exactly the failure this replaced: a model with six rungs was shown with four because the list was inferred from its name instead of read from the harness.",
+      "properties": {
+        "description": {
+          "description": "The vendor's own one-line explanation, when it gives one.",
+          "type": "string"
+        },
+        "id": {
+          "description": "Vendor-native effort value, passed back unchanged when a turn is sent.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
       ],
       "type": "object"
     },
@@ -2005,6 +2034,10 @@
       "additionalProperties": false,
       "description": "Send the user's exact task text.\n\n`text` is passed through byte for byte. There is no prompt assembly, no memory injection, and no rewriting anywhere in this seam.",
       "properties": {
+        "effort": {
+          "description": "Vendor-native reasoning effort for this turn.\n\nCarried per turn rather than per session because that is what the vendor protocol offers and what the product needs: the effort control sits in the composer beside the model, so raising it has to affect the next message rather than only the next conversation.\n\nAbsent means \"whatever this model already uses\". An adapter whose harness has no such concept ignores it.",
+          "type": "string"
+        },
         "execTurnId": {
           "description": "Exec-owned durable turn created atomically before native dispatch.",
           "type": "string"
@@ -2103,6 +2136,6 @@
     "harnessHostToHost"
   ],
   "type": "object",
-  "x-protocol-hash": "72f4004cf60251a5ea5a562d366a67201bf5b9ab3b7cb573ec27e17f186a1e2f",
-  "x-protocol-version": 1928593484
+  "x-protocol-hash": "d5a6a5e4e9e1bebc6656d493925604963d8209d80d086c3547dbe3b90928b455",
+  "x-protocol-version": 3584468452
 }

@@ -26,7 +26,9 @@ const mainSource = readFileSync(
 test('the workspace composer names its destination and keeps the selector scoped to a worktree', () => {
   assert.match(pickerSource, /Send to/);
   assert.match(pickerSource, /aria-label=\{`Send to \$\{selectedTitle\}`\}/);
-  assert.match(composerSource, /const pickerDestination = layout === 'docked' && showsPromptDestinationPicker\(destination\)/);
+  // Aimed at a Terminal agent the control is absent: a conversation or document
+  // destination beside a named terminal agent would contradict it.
+  assert.match(composerSource, /const pickerDestination = layout === 'docked' && !terminalAgent && showsPromptDestinationPicker\(destination\)/);
   assert.match(mainSource, /threadId: activeThread\.id,/);
   // Destinations are durable conversations, not open tabs: a worktree's history
   // does not disappear because its tabs were closed or a restart restored one.
@@ -62,7 +64,9 @@ test('every open document can be chosen, and the chosen one is on screen', () =>
   // set comes from the panes rather than from the tab strip.
   assert.match(mainSource, /const visibleWorkspaceDocuments = visiblePromptDocuments\(centreWorkspaceTabs\);/);
   assert.match(mainSource, /const centreWorkspaceTabs = hasWorkspaceSplit[\s\S]{0,220}\[activeWorkspaceTab\];/);
-  assert.match(mainSource, /focusedTab: activeWorkspaceTab,/);
+  // A terminal is never a document, so the pane a document follows is the
+  // nearest one that can hold a document.
+  assert.match(mainSource, /focusedTab: composerFocusCandidate,/);
   // A pick survives exactly as long as the document is still on screen.
   assert.match(destinationSource, /documents\.find\(\(document\) => document\.id === pinnedTabId\)/);
   assert.match(destinationSource, /documents\.find\(\(document\) => document\.id === focusedTab\?\.id\) \?\? null/);
@@ -113,7 +117,13 @@ test('selecting a saved destination awaits the existing durable conversation-ope
   assert.match(pickerSource, /if \(await onOpenConversation\(item\)\) onOpenChange\(false\)/);
   assert.match(pickerSource, /onOpeningChange\?\.\(true\)/);
   assert.match(composerSource, /conversationOpening/);
-  assert.match(mainSource, /const openSavedConversation = async \(item: ConversationListItem\): Promise<boolean>/);
+  // The parameter is the minimal shape this path actually uses, so Agent
+  // sessions can reopen a conversation through the same durable code path
+  // without fabricating a list row to satisfy a type.
+  assert.match(
+    mainSource,
+    /const openSavedConversation = async \(\s*item: \{ conversationId: string \},\s*\): Promise<boolean>/,
+  );
   assert.match(mainSource, /const snapshot = await openHarnessConversation\(item\.conversationId\)/);
 });
 

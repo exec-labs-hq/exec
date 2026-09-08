@@ -42,6 +42,51 @@ function materialIcons(): Plugin {
   };
 }
 
+/**
+ * Serves PDF.js character maps and standard fonts from the application itself.
+ *
+ * Without these, PDF.js silently falls back to substitute glyphs for any text
+ * outside the Latin range, so a Japanese, Korean, Chinese or Arabic document
+ * renders as boxes. Its default is to fetch them from a CDN, which would be both
+ * a network dependency for reading a local file and a way for the act of opening
+ * a document to tell someone else that you opened it.
+ *
+ * Copied verbatim rather than bundled: they are thousands of small binary
+ * lookup tables that Rollup would turn into thousands of emitted assets.
+ */
+function pdfjsAssets(): Plugin {
+  const packageDir = fileURLToPath(new URL('node_modules/pdfjs-dist', import.meta.url));
+  const directories = ['cmaps', 'standard_fonts'] as const;
+  const prefix = '/pdfjs/';
+  return {
+    name: 'pdfjs-assets',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (!req.url || !req.url.startsWith(prefix)) return next();
+        const relative = decodeURIComponent(req.url.slice(prefix.length).split('?')[0] ?? '');
+        // Anchored to a known directory and a flat file name, so no request can
+        // traverse out of the package.
+        if (!/^(?:cmaps|standard_fonts)\/[a-zA-Z0-9._-]+$/.test(relative)) return next();
+        fs.readFile(path.join(packageDir, relative), (err, buf) => {
+          if (err) { next(); return; }
+          res.setHeader('Content-Type', 'application/octet-stream');
+          res.setHeader('Cache-Control', 'max-age=31536000, immutable');
+          res.end(buf);
+        });
+      });
+    },
+    closeBundle() {
+      for (const directory of directories) {
+        fs.cpSync(
+          path.join(packageDir, directory),
+          fileURLToPath(new URL(`dist/pdfjs/${directory}`, import.meta.url)),
+          { recursive: true },
+        );
+      }
+    },
+  };
+}
+
 /** Serves the official local harness browser icons in development and bundles them for Tauri. */
 function harnessAssets(): Plugin {
   const assetsDir = path.join(repoRoot, 'assets', 'harnesses');
@@ -93,7 +138,7 @@ export default defineConfig({
   envDir: repoRoot,
   // tailwindcss(): Tailwind v4 has no config file — the Vite plugin scans the
   // pages and compiles ui/styles/index.css, our single token/@theme source.
-  plugins: [react(), tailwindcss(), materialIcons(), harnessAssets()],
+  plugins: [react(), tailwindcss(), materialIcons(), harnessAssets(), pdfjsAssets()],
   // Tauri prints its own build output; don't wipe it from the terminal.
   clearScreen: false,
   server: {

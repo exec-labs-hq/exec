@@ -1,9 +1,14 @@
 /**
  * Coding agents: a list, then one agent's detail.
  *
- * There is no filter field. The inventory is a bounded set of supported tools
- * that fits on screen, so a search box would only add a control the user has to
- * read past on the way to the row they can already see.
+ * Two experiences share this page. Managed agents open an Exec conversation;
+ * Terminal agents open the vendor's own CLI in a center tab. The split is
+ * product vocabulary, not plumbing: see
+ * `planning/features/2026-09-07-chat-and-terminal-agents.md`.
+ *
+ * The filter exists because custom Terminal agents make the catalog unbounded.
+ * It did not exist while this page listed only a fixed set of integrations, and
+ * that was the right call then.
  *
  * The previous layout stacked a second horizontal tab strip under the settings
  * tabs, so two tab rows competed for the same axis and a fifteen-agent inventory
@@ -33,6 +38,7 @@ import { BackGlyph, CheckGlyph, ChevronRightGlyph, CodeGlyph } from '../shared/i
 import { LoadingIndicator } from '../shared/LoadingIndicator.js';
 import { HarnessIcon } from './HarnessIcon.js';
 import { resetReadyHarnesses } from './harness-inventory.js';
+import { TerminalAgentSettings } from './TerminalAgentSettings.js';
 import {
   SettingsButton,
   SettingsEmpty,
@@ -124,6 +130,9 @@ export function AgentSettingsPage(): React.JSX.Element {
   const [apiKey, setApiKey] = useState('');
   const [savingTarget, setSavingTarget] = useState<string | null>(null);
   const [savingEnablement, setSavingEnablement] = useState(false);
+  const [filter, setFilter] = useState('');
+  /** The open Terminal agent, or null. Independent of the chat selection. */
+  const [selectedTerminalId, setSelectedTerminalId] = useState<string | null>(null);
 
   const refresh = async (): Promise<void> => {
     setLoading(true);
@@ -169,6 +178,12 @@ export function AgentSettingsPage(): React.JSX.Element {
     () => inventory.find((item) => item.harnessId === selectedId) ?? null,
     [inventory, selectedId],
   );
+
+  const visibleInventory = useMemo(() => {
+    const needle = filter.trim().toLowerCase();
+    if (needle === '') return inventory;
+    return inventory.filter((item) => item.displayName.toLowerCase().includes(needle));
+  }, [filter, inventory]);
 
   const applyInventory = (items: HarnessInventoryItem[]): void => {
     // Enabling, disabling, or configuring an agent changes which agents a
@@ -332,7 +347,7 @@ export function AgentSettingsPage(): React.JSX.Element {
           <p className="mt-3 type-hint normal-case tracking-normal text-muted-foreground">{selected.readinessDetail}</p>
         )}
 
-        <SettingsGroup title="Configuration" note={`Managed by ${selected.displayName}`} labelledBy="agent-configuration-heading">
+        <SettingsGroup title="Configuration" note={`Set up in ${selected.displayName}`} labelledBy="agent-configuration-heading">
           {selected.configuration.length === 0 ? (
             <SettingsEmpty
               title="Nothing to configure"
@@ -384,7 +399,7 @@ export function AgentSettingsPage(): React.JSX.Element {
                       />
                     )
                   ) : (
-                    <span className="type-hint normal-case tracking-normal text-muted-foreground">Managed by agent</span>
+                    <span className="type-hint normal-case tracking-normal text-muted-foreground">Set up in the agent</span>
                   )}
                 </>
               )}
@@ -463,12 +478,25 @@ export function AgentSettingsPage(): React.JSX.Element {
     );
   }
 
+  // List to detail, one detail at a time. An open Terminal agent replaces the
+  // list exactly as an open chat agent does above, rather than appearing below
+  // fifteen rows the person has to scroll past to reach what they clicked.
+  if (selectedTerminalId !== null) {
+    return (
+      <TerminalAgentSettings
+        filter={filter}
+        selectedId={selectedTerminalId}
+        onSelect={setSelectedTerminalId}
+      />
+    );
+  }
+
   return (
     <>
       <SettingsHeader
         id="agents-heading"
         title="Agents"
-        description="Connect the coding tools you want to use in this workspace."
+        description="Choose how coding tools open in Exec."
         icon={CodeGlyph}
         actions={(
           <SettingsButton
@@ -482,7 +510,18 @@ export function AgentSettingsPage(): React.JSX.Element {
 
       {error && <SettingsError message={error} />}
 
-      <SettingsGroup>
+      <div className="mt-3">
+        <label className="sr-only" htmlFor="agent-filter">Filter agents</label>
+        <SettingsInput
+          id="agent-filter"
+          type="search"
+          value={filter}
+          onChange={setFilter}
+          placeholder="Filter agents"
+        />
+      </div>
+
+      <SettingsGroup title="Managed agents" labelledBy="chat-agents-heading">
         {loading && inventory.length === 0 ? (
           <div className="border-b border-border py-4">
             <LoadingIndicator
@@ -495,7 +534,12 @@ export function AgentSettingsPage(): React.JSX.Element {
             title="No coding agents are available yet."
             description="Install a supported coding tool, then refresh this page."
           />
-        ) : inventory.map((item) => (
+        ) : visibleInventory.length === 0 ? (
+          <SettingsEmpty
+            title={`No managed agents match "${filter}".`}
+            description="Clear the filter to see every agent."
+          />
+        ) : visibleInventory.map((item) => (
           <button
             key={item.harnessId}
             type="button"
@@ -516,6 +560,14 @@ export function AgentSettingsPage(): React.JSX.Element {
           </button>
         ))}
       </SettingsGroup>
+
+      <div className="pt-2">
+        <TerminalAgentSettings
+          filter={filter}
+          selectedId={selectedTerminalId}
+          onSelect={setSelectedTerminalId}
+        />
+      </div>
 
       {/* Approving a provider for AI review is a decision about where a person's
           uncommitted code may go, so it is reversible in one place they can

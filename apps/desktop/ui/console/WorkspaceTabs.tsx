@@ -7,8 +7,9 @@
 import { Icon } from '@astryxdesign/core/Icon';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { DocumentGlyph, EndGlyph, NewGlyph, PinGlyph } from '../shared/icons.js';
+import { FileGlyph, HarnessGlyph, EndGlyph, NewGlyph, PinGlyph, ReviewGlyph, ToolGlyph } from '../shared/icons.js';
 import { HarnessIcon } from './HarnessIcon.js';
+import { fileIconName, iconUrl, loadIconManifest, type IconManifest } from './material-icons.js';
 import { WorkspaceTabContextMenu, type WorkspaceTabMenuTarget } from './WorkspaceTabContextMenu.js';
 import { WorkspaceTabCreateMenu, type WorkspaceTabCreateMenuTarget } from './WorkspaceTabCreateMenu.js';
 import type { WorkspaceTab } from './workspace-tabs.js';
@@ -21,6 +22,10 @@ export interface WorkspaceTabsProps {
   onNewTerminal: () => void;
   onNewMarkdown: () => void;
   onNewHarnessChat: (harnessId: string, modelId: string | null) => void;
+  onNewTerminalAgent: (agentId: string, agentName: string, icon: string) => void;
+  onManageAgents: () => void;
+  /** False outside a repository thread, where native refuses to open a PTY. */
+  canUseTerminals?: boolean;
   onRename: (id: string, title: string) => void;
   onTogglePin: (id: string) => void;
   onSplit: (id: string, side: 'left' | 'right') => void;
@@ -34,6 +39,33 @@ export interface WorkspaceTabsProps {
   allowNewChat?: boolean;
 }
 
+function tabFileName(tab: WorkspaceTab): string | null {
+  if (tab.kind === 'edit') return tab.path;
+  if (tab.kind === 'diff') return tab.relPath;
+  if (tab.kind === 'markdown') return tab.path ?? `${tab.title}.md`;
+  if (tab.kind === 'output') return tab.title;
+  return null;
+}
+
+function WorkspaceTabIcon({ tab, manifest }: { tab: WorkspaceTab; manifest: IconManifest | null }): React.JSX.Element {
+  if (tab.kind === 'chat') {
+    return tab.harnessId
+      ? <HarnessIcon harnessId={tab.harnessId} label="" />
+      : <Icon icon={HarnessGlyph} size="xsm" color="inherit" />;
+  }
+  if (tab.kind === 'terminal') {
+    return tab.launch.kind === 'agent' || tab.launch.kind === 'agent-session'
+      ? <HarnessIcon harnessId={tab.launch.icon} label="" />
+      : <Icon icon={ToolGlyph} size="xsm" color="inherit" />;
+  }
+  if (tab.kind === 'review-finding') return <Icon icon={ReviewGlyph} size="xsm" color="inherit" />;
+  const fileName = tabFileName(tab);
+  if (manifest && fileName) {
+    return <img alt="" aria-hidden="true" className="size-4 shrink-0 object-contain" src={iconUrl(fileIconName(manifest, fileName))} />;
+  }
+  return <Icon icon={FileGlyph} size="xsm" color="inherit" />;
+}
+
 export function WorkspaceTabs({
   tabs,
   activeId,
@@ -42,6 +74,9 @@ export function WorkspaceTabs({
   onNewTerminal,
   onNewMarkdown,
   onNewHarnessChat,
+  onNewTerminalAgent,
+  onManageAgents,
+  canUseTerminals = true,
   onRename,
   onTogglePin,
   onSplit,
@@ -56,6 +91,15 @@ export function WorkspaceTabs({
   const [createMenu, setCreateMenu] = useState<WorkspaceTabCreateMenuTarget | null>(null);
   const [editingTabId, setEditingTabId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState('');
+  const [iconManifest, setIconManifest] = useState<IconManifest | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadIconManifest().then((manifest) => {
+      if (!cancelled) setIconManifest(manifest);
+    });
+    return () => { cancelled = true; };
+  }, []);
 
   // Closing a focused tab or creating from the plus must not drop keyboard
   // focus into the document body after React replaces the strip item.
@@ -181,8 +225,7 @@ export function WorkspaceTabs({
                 }
               >
                 <span className="flex min-w-0 flex-1 items-center gap-1 type-hint normal-case tracking-normal">
-                  {tab.kind === 'chat' && tab.harnessId && <HarnessIcon harnessId={tab.harnessId} label="" />}
-                  {tab.kind === 'markdown' && <Icon icon={DocumentGlyph} size="xsm" color="inherit" />}
+                  <WorkspaceTabIcon tab={tab} manifest={iconManifest} />
                   {agentOwned ? (
                     <span
                       aria-hidden="true"
@@ -272,6 +315,11 @@ export function WorkspaceTabs({
         onNewTerminal={() => createWorkspaceTab(onNewTerminal)}
         onNewMarkdown={() => createWorkspaceTab(onNewMarkdown)}
         onNewHarnessChat={(harnessId, modelId) => createWorkspaceTab(() => onNewHarnessChat(harnessId, modelId))}
+        onNewTerminalAgent={(agentId, agentName, icon) =>
+          createWorkspaceTab(() => onNewTerminalAgent(agentId, agentName, icon))
+        }
+        onManageAgents={onManageAgents}
+        canUseTerminals={canUseTerminals}
       />
     </div>
   );

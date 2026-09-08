@@ -35,7 +35,7 @@ export interface OpenCodeConnection {
   getSession(sessionId: string): Promise<OpenCodeSession>;
   listMessages(sessionId: string, limit?: number): Promise<OpenCodeMessage[]>;
   listCommands(): Promise<OpenCodeCommand[]>;
-  listModels(): Promise<OpenCodeProvider[]>;
+  listModels(): Promise<OpenCodeModelCatalog>;
   prompt(sessionId: string, body: OpenCodePrompt): Promise<void>;
   command(sessionId: string, body: OpenCodeCommandRequest): Promise<void>;
   abort(sessionId: string): Promise<void>;
@@ -61,13 +61,33 @@ export interface OpenCodeCommand {
 export interface OpenCodeProvider {
   readonly id: string;
   readonly name?: string;
-  readonly models?: Readonly<Record<string, { readonly id?: string; readonly name?: string }>>;
+  readonly models?: Readonly<Record<string, {
+    readonly id?: string;
+    readonly name?: string;
+    /**
+     * Model variants, keyed weakest first by OpenCode's own catalog.
+     *
+     * This is how OpenCode expresses reasoning effort: a variant name is what
+     * `prompt.variant` takes, and the body behind it is the provider payload
+     * (`{"reasoningEffort":"high"}` and friends) that Exec never has to read.
+     * Absent means this model has no effort to choose.
+     */
+    readonly variants?: Readonly<Record<string, unknown>>;
+  }>>;
+}
+
+/** The configured providers and per-provider defaults exposed by OpenCode. */
+export interface OpenCodeModelCatalog {
+  readonly providers: readonly OpenCodeProvider[];
+  readonly defaultModels: Readonly<Record<string, string>>;
 }
 
 export interface OpenCodePrompt {
   readonly messageID?: string;
   readonly parts: readonly [{ readonly type: 'text'; readonly text: string }];
   readonly model?: { readonly providerID: string; readonly modelID: string };
+  /** One of the selected model's variant names. OpenCode's reasoning effort. */
+  readonly variant?: string;
 }
 
 export interface OpenCodeCommandRequest {
@@ -153,7 +173,7 @@ export class OpenCodeServer implements OpenCodeConnection {
     return this.client.listMessages(sessionId, limit);
   }
   listCommands(): Promise<OpenCodeCommand[]> { return this.client.listCommands(); }
-  listModels(): Promise<OpenCodeProvider[]> { return this.client.listModels(); }
+  listModels(): Promise<OpenCodeModelCatalog> { return this.client.listModels(); }
   prompt(sessionId: string, body: OpenCodePrompt): Promise<void> { return this.client.prompt(sessionId, body); }
   command(sessionId: string, body: OpenCodeCommandRequest): Promise<void> { return this.client.command(sessionId, body); }
   abort(sessionId: string): Promise<void> { return this.client.abort(sessionId); }
@@ -251,9 +271,17 @@ export class OpenCodeHttpClient implements OpenCodeConnection {
     return this.request('/command', { method: 'GET' });
   }
 
-  async listModels(): Promise<OpenCodeProvider[]> {
-    const result = await this.request<{ all?: OpenCodeProvider[] }>('/provider', { method: 'GET' });
-    return result.all ?? [];
+  async listModels(): Promise<OpenCodeModelCatalog> {
+    // `/provider` describes every provider OpenCode knows about. The native
+    // model picker uses the configured subset and its defaults instead.
+    const result = await this.request<{
+      providers?: OpenCodeProvider[];
+      default?: Record<string, string>;
+    }>('/config/providers', { method: 'GET' });
+    return {
+      providers: result.providers ?? [],
+      defaultModels: result.default ?? {},
+    };
   }
 
   async prompt(sessionId: string, body: OpenCodePrompt): Promise<void> {

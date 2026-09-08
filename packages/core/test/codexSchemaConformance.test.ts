@@ -282,12 +282,46 @@ test('the response fields the adapter reads still exist', () => {
 
   const modelList = read('v2', 'ModelListResponse.json');
   assert.ok(modelList.properties?.data, 'model/list no longer returns data');
-  for (const field of ['id', 'displayName', 'isDefault', 'hidden']) {
+  for (const field of [
+    'id',
+    'displayName',
+    'isDefault',
+    'hidden',
+    // The effort ladder Exec shows is this list, in this order. Inferring it
+    // from a model name is what this replaced, so losing the field must fail
+    // here rather than silently truncating a model's rungs in the composer.
+    'supportedReasoningEfforts',
+    'defaultReasoningEffort',
+  ]) {
     assert.ok(
       modelList.definitions?.Model?.properties?.[field],
       `Model no longer has ${field}`,
     );
   }
+  assert.ok(
+    modelList.definitions?.ReasoningEffortOption?.properties?.reasoningEffort,
+    'ReasoningEffortOption no longer carries reasoningEffort',
+  );
+  // Deliberately checked as an open string rather than an enum: the vendor
+  // documents it as "a non-empty reasoning effort value advertised by the
+  // model", and the catalog already ranges from four rungs to six.
+  assert.equal(
+    modelList.definitions?.ReasoningEffort?.type,
+    'string',
+    'ReasoningEffort is no longer an open vendor string',
+  );
+});
+
+test('the turn parameter that carries the chosen effort still exists', () => {
+  if (!schema) {
+    skip('codex is not installed');
+    return;
+  }
+  const turnStart = read('v2', 'TurnStartParams.json');
+  assert.ok(
+    turnStart.properties?.effort,
+    'turn/start no longer accepts effort, so the effort control would be inert',
+  );
 });
 
 test('the notification payload fields the adapter reads still exist', () => {

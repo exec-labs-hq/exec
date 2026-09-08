@@ -18,7 +18,7 @@ test('one presentational loading primitive delegates status and labels to Astryx
 test('ordinary waits use the shared loading indicator while richer loading surfaces remain specialized', () => {
   for (const path of [
     'console/RightPanel.tsx',
-    'console/ConversationsPane.tsx',
+    'console/agent-sessions/AgentSessionsPane.tsx',
     'console/PromptDestinationPicker.tsx',
     'console/AgentSettingsPage.tsx',
     'console/HarnessComposer.tsx',
@@ -60,5 +60,5 @@ test('review finding opening and sidebar waits never fall back to text-only load
   assert.match(read('console/RightPanel.tsx'), /<LoadingIndicator label="Loading files"/);
   assert.match(read('console/RightPanel.tsx'), /<LoadingIndicator label="Searching files"/);
   assert.doesNotMatch(read('console/RightPanel.tsx'), />Loading changes…</);
-  assert.doesNotMatch(read('console/ConversationsPane.tsx'), />Loading conversations…</);
+  assert.doesNotMatch(read('console/agent-sessions/AgentSessionsPane.tsx'), />Loading sessions…</);
 });

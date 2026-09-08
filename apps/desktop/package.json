@@ -41,6 +41,7 @@
     "material-icon-theme": "^5.37.0",
     "mermaid": "^11.17.2",
     "monaco-editor": "^0.56.0",
+    "pdfjs-dist": "6.3.289",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "tailwindcss": "^4.3.2",

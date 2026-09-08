@@ -23,6 +23,7 @@ import {
   extractPathsFromText,
   createPastedTextAttachment,
   formatAttachmentDisplayForSubmit,
+  formatAttachmentsForSubmit,
   formatPathAttachmentsForSubmit,
   MAX_ATTACHMENTS,
   mergeAttachments,
@@ -35,9 +36,17 @@ import {
 } from './prompt-attachments.js';
 import { PromptAttachmentChips } from './PromptAttachmentChips.js';
 import { PromptDestinationPicker } from './PromptDestinationPicker.js';
-import { showsPromptDestinationPicker, type PromptDestinationOptions } from './prompt-destination.js';
+import {
+  showsPromptDestinationPicker,
+  type PromptDestinationOptions,
+  type PromptTerminalTabOption,
+} from './prompt-destination.js';
+import type { TerminalPromptAgent } from './terminal-prompt.js';
 import type { SessionTargetRequest } from './session-target.js';
 import { HarnessModelPicker } from './HarnessModelPicker.js';
+import { useModelEffort } from './model-effort-store.js';
+import { rememberHarnessModels, useRememberedHarnessModels } from './harness-model-cache.js';
+import { readLastChatAgent, rememberLastChatAgent } from './last-chat-agent.js';
 import { useReadyHarnesses } from './harness-inventory.js';
 import { useExpandableComposer } from './useExpandableComposer.js';
 
@@ -78,6 +87,13 @@ interface HarnessComposerProps {
     pastedText: readonly PromptPastedTextAttachment[],
     displayText: string,
     ready: SessionReadyResult,
+    /**
+     * The vendor-native reasoning effort chosen for this message, or null when
+     * the model has no dial. Passed with the send rather than read from the
+     * composer afterwards, for the same reason the agent and model are: what
+     * was on screen when Enter was pressed is what has to travel.
+     */
+    effort: string | null,
   ) => Promise<void>;
   /** Block submit for caller-owned prerequisites, such as a missing repository. */
   isSubmitDisabled?: boolean;
@@ -162,6 +178,35 @@ interface HarnessComposerProps {
    * place to send to.
    */
   destination?: PromptDestinationOptions;
+  /**
+   * Terminal agents this prompt box can also be aimed at.
+   *
+   * A Terminal agent has no structured turn: what a person types is typed into
+   * its terminal. Only a surface that can put one somewhere passes these - the
+   * workspace, and Home once a repository is chosen - which is why they arrive
+   * as props instead of being read from the catalog here. A standalone Task has
+   * no worktree, passes none, and is unchanged.
+   */
+  terminalAgents?: readonly TerminalPromptAgent[];
+  /**
+   * The effective Terminal agent target, announced as it changes.
+   *
+   * Nothing is started by choosing one - no terminal is opened, no process is
+   * spawned - because choosing where a message will go is not sending it. A
+   * caller that has to act on the target when it is finally sent (Home, which
+   * captures rather than sends) keeps it from here.
+   */
+  onTerminalAgentChange?: (agent: TerminalPromptAgent | null) => void;
+  /**
+   * Deliver this prompt to a Terminal agent.
+   *
+   * The caller opens that agent's terminal at this point, not when it was
+   * chosen. Rejecting is how a failure is reported, exactly as for a chat send:
+   * the message stays in the draft and the reason is shown above the composer.
+   */
+  onSubmitToTerminalAgent?: (agent: TerminalPromptAgent, text: string) => Promise<void>;
+  /** Deliver a prompt into an already-open Terminal agent tab. */
+  onSubmitToTerminalTab?: (terminal: PromptTerminalTabOption, text: string) => Promise<void>;
 }
 
 const toolButton =
@@ -178,9 +223,10 @@ const toolButton =
  *    that was disabled or removed cannot linger as a selection that would fail
  *    on send.
  * 2. Otherwise the open conversation's agent, which is immutable once bound.
- * 3. Otherwise, for an unbound draft only, the first available agent. Someone
- *    who configured an agent has already made this choice; making them make it
- *    again on every new chat is the bug, not the safeguard.
+ * 3. Otherwise, for an unbound draft only, the agent this person last sent to,
+ *    and failing that the first available one. Someone who configured an agent
+ *    has already made this choice; making them make it again on every new chat
+ *    is the bug, not the safeguard.
  *
  * A conversation bound to an agent that is not available resolves to nothing
  * rather than to a different agent: naming the wrong agent for saved history
@@ -189,11 +235,13 @@ const toolButton =
 function resolveHarnessId({
   picked,
   conversationHarnessId,
+  lastUsedHarnessId,
   boundToConversation,
   inventory,
 }: {
   picked: string | null;
   conversationHarnessId: string | null;
+  lastUsedHarnessId: string | null;
   boundToConversation: boolean;
   inventory: HarnessInventoryItem[];
 }): string | null {
@@ -202,6 +250,9 @@ function resolveHarnessId({
   if (available(picked)) return picked;
   if (available(conversationHarnessId)) return conversationHarnessId;
   if (boundToConversation) return null;
+  // A remembered agent is a hint, never an authority: a tool can be uninstalled
+  // between sessions, and a stored id is not evidence that it still exists.
+  if (available(lastUsedHarnessId)) return lastUsedHarnessId;
   return inventory[0]?.harnessId ?? null;
 }
 
@@ -263,6 +314,10 @@ export function HarnessComposer({
   onContextCleared,
   onContextConsumed,
   destination,
+  terminalAgents = [],
+  onTerminalAgentChange,
+  onSubmitToTerminalAgent,
+  onSubmitToTerminalTab,
 }: HarnessComposerProps): React.JSX.Element {
   // A repository selection switches Home's submit action into outcome capture.
   // The work-mode selector remains visible before that selection so Home's
@@ -278,6 +333,14 @@ export function HarnessComposer({
   // is no longer available must not linger, and a fresh draft must not sit on
   // "Choose agent" when there is an agent to choose.
   const [pickedHarnessId, setPickedHarnessId] = useState<string | null>(activeHarnessId);
+  // The Terminal agent this box is aimed at, or null when it is aimed at a chat
+  // agent. Kept beside the chat pick rather than merged with it: the two answer
+  // different questions, and a Terminal agent has no model or command catalog.
+  const [pickedTerminalAgentId, setPickedTerminalAgentId] = useState<string | null>(null);
+  // Read once per composer. This is a preference from a previous session, not a
+  // live input: re-reading it mid-session would let a send in another tab move
+  // the agent named in front of the person who is typing.
+  const [lastUsed] = useState(readLastChatAgent);
   const [modelId, setModelId] = useState<string | null>(activeModelId);
   const [commands, setCommands] = useState<HarnessCommand[]>([]);
   const [commandsLoading, setCommandsLoading] = useState(false);
@@ -311,7 +374,9 @@ export function HarnessComposer({
   const [picker, setPicker] = useState<'destination' | 'harness' | 'model' | 'repository' | 'work-mode' | null>(null);
   const [conversationOpening, setConversationOpening] = useState(false);
   const [repositorySearch, setRepositorySearch] = useState('');
-  const [homeNotice, setHomeNotice] = useState<'free-flow' | 'repository-required' | null>(null);
+  const [homeNotice, setHomeNotice] = useState<
+    'free-flow' | 'repository-required' | 'terminal-repository-required' | null
+  >(null);
   // The one send error on screen. A send that fails must always reach exactly
   // one visible outcome: this used to be an empty `catch`, so a rejected send
   // looked identical to the application ignoring the person.
@@ -332,9 +397,15 @@ export function HarnessComposer({
     forceExpanded: isWorking,
     onCollapse: () => setFocusCallout(false),
   });
-  const harnessId = resolveHarnessId({
+  // A chosen agent that has been removed or disabled must not linger as a
+  // target that would fail on send.
+  const terminalAgent = pickedTerminalAgentId
+    ? terminalAgents.find((agent) => agent.id === pickedTerminalAgentId) ?? null
+    : null;
+  const harnessId = terminalAgent ? null : resolveHarnessId({
     picked: pickedHarnessId,
     conversationHarnessId: activeHarnessId,
+    lastUsedHarnessId: lastUsed?.harnessId ?? null,
     boundToConversation: activeConversationId !== null,
     inventory: selectableInventory,
   });
@@ -396,8 +467,51 @@ export function HarnessComposer({
   }, [homeNotice]);
 
   const harness = selectableInventory.find((item) => item.harnessId === harnessId) ?? null;
-  const selectedModel = modelId ?? defaultModel(harness);
-  const models = harnessId ? modelsByHarness[harnessId] ?? harness?.models ?? [] : [];
+  const rememberedModels = useRememberedHarnessModels(harnessId);
+  // Live first, then whatever this agent reported last time. Home has no
+  // worktree to read a catalog in, so without the remembered one it would offer
+  // no model and no effort where every other surface offers both.
+  const models = harnessId
+    ? modelsByHarness[harnessId] ?? (harness?.models?.length ? harness.models : rememberedModels)
+    : [];
+  // A catalog default when there is a catalog, and otherwise the model this
+  // person last used with this same agent. Home cannot read a catalog - there
+  // is no worktree to run an agent in yet - so without the memory it would open
+  // on a blank where every other surface opens on a real model.
+  const selectedModel = modelId
+    ?? models.find((model) => model.isDefault)?.id
+    ?? models[0]?.id
+    ?? defaultModel(harness)
+    ?? (harnessId && lastUsed?.harnessId === harnessId ? lastUsed.modelId : null);
+  const terminalDestination = destination?.terminalTabs.find(
+    (terminal) => terminal.tabId === destination.selectedTerminalTabId,
+  ) ?? null;
+  /**
+   * The Terminal agent this prompt is aimed at, however it was aimed.
+   *
+   * Two controls can aim at a Terminal agent - this box's agent selector, and
+   * the destination selector's list of open terminals - and they must never
+   * disagree about which agent the next message reaches. Resolving both here
+   * means the agent selector names the terminal destination the moment one is
+   * chosen, instead of continuing to show a chat agent that will not be used.
+   */
+  const aimedTerminalAgent: TerminalPromptAgent | null = terminalAgent
+    ?? (terminalDestination
+      ? {
+        // A resumed session has no catalog id, so it is identified by its tab.
+        // Nothing in the catalog then matches it, which is correct: the agent is
+        // named in the button, and no catalog row claims to be the one selected.
+        id: terminalDestination.agentId ?? terminalDestination.tabId,
+        name: terminalDestination.agentName,
+        icon: terminalDestination.icon,
+      }
+      : null);
+  // The same preference the selector shows, read from the same place. The value
+  // travels with the send rather than being read from the control afterwards,
+  // so what was on screen when Enter was pressed is what the agent receives.
+  const { effort: selectedEffort } = useModelEffort(
+    models.find((model) => model.id === selectedModel) ?? null,
+  );
 
   const loadModels = (nextHarnessId: string, force = false): void => {
     const next = selectableInventory.find((item) => item.harnessId === nextHarnessId);
@@ -410,6 +524,7 @@ export function HarnessComposer({
     void onLoadModels(nextHarnessId)
       .then((loaded) => {
         setModelsByHarness((current) => ({ ...current, [nextHarnessId]: loaded }));
+        rememberHarnessModels(nextHarnessId, loaded);
         // Only an unbound draft takes a catalog default. A bound conversation
         // already has an effective model - possibly the harness native default,
         // stored as null - and seeding a concrete id over it would make the next
@@ -435,12 +550,27 @@ export function HarnessComposer({
     onSelectionChange?.(harnessId, selectedModel);
   }, [harnessId, onSelectionChange, selectedModel]);
 
+  useEffect(() => {
+    onTerminalAgentChange?.(terminalAgent);
+  }, [onTerminalAgentChange, terminalAgent]);
+
+  // A plan is authored into a document by an agent whose repository-read
+  // boundary is enforced, which a terminal program driving its own interface is
+  // not. Terminal agents stay listed - hiding an agent someone has installed is
+  // its own confusion - but choosing Plan releases one rather than leaving the
+  // mode and the agent contradicting each other.
+  useEffect(() => {
+    if (captureMode && homeWorkMode === 'plan') setPickedTerminalAgentId(null);
+  }, [captureMode, homeWorkMode]);
+
   // Check if harness supports command discovery
   const supportsCommandDiscovery = harness?.capabilities.commandDiscovery !== 'none';
   const supportsExecutableCommands = harness?.capabilities.executableCommands !== false;
   const isPassThroughMode = !supportsCommandDiscovery || !supportsExecutableCommands;
 
-  const showCommandPalette = !captureMode && text.startsWith('/');
+  // Slash commands are a chat-agent protocol. A Terminal agent reads its own
+  // input, so a leading slash is text it interprets, not a palette to open.
+  const showCommandPalette = !captureMode && !terminalAgent && text.startsWith('/');
   const visibleCommands = showCommandPalette && !isPassThroughMode
     ? commandMatch(commands.filter((command) => command.executable), text)
     : [];
@@ -469,6 +599,12 @@ export function HarnessComposer({
       });
       setCommands(ready.commands);
       setModelsByHarness((current) => ({ ...current, [harnessId]: ready.models }));
+      rememberHarnessModels(harnessId, ready.models);
+      // What was actually used, recorded once it is known to have worked. Home
+      // has no worktree to read a model catalog in, so without this memory it
+      // has nothing to show but "Choose model" on a machine that has been
+      // sending to the same agent all week.
+      rememberLastChatAgent(harnessId, selectedModel);
       return ready;
     } finally {
       setPreparing(false);
@@ -499,7 +635,20 @@ export function HarnessComposer({
     const pathAttachmentText = formatPathAttachmentsForSubmit(attachments, withCtx);
     const pastedText = pastedTextAttachments(attachments);
     const displayText = formatAttachmentDisplayForSubmit(attachments, withCtx);
-    if ((!pathAttachmentText && pastedText.length === 0) || submitting || isSubmitDisabled || isUnavailable || !harnessId) return;
+    if (
+      (!pathAttachmentText && pastedText.length === 0)
+      || submitting
+      || isSubmitDisabled
+      || (isUnavailable && !terminalDestination)
+    ) return;
+    if (!terminalAgent && !harnessId) return;
+    // A terminal runs in a worktree, and Home makes one from a repository. The
+    // agent is offered before that choice is made, so this is where the missing
+    // piece is named - rather than hiding the agent and explaining nothing.
+    if (terminalRequiresRepository) {
+      setHomeNotice('terminal-repository-required');
+      return;
+    }
     if (planRequiresRepository) {
       setHomeNotice('repository-required');
       return;
@@ -514,7 +663,40 @@ export function HarnessComposer({
       if (captureMode) {
         // Home creates its conversation after capture. Preserve the raw pasted
         // bytes separately so that later session send can materialize them.
-        onCapture?.(pathAttachmentText, homeWorkMode, pastedText, displayText);
+        //
+        // Aimed at a Terminal agent there is no conversation and no private
+        // store to hand a pasted body to, so the capture carries everything
+        // inline - the same text the terminal send below would have built.
+        onCapture?.(
+          terminalAgent ? formatAttachmentsForSubmit(attachments, withCtx) : pathAttachmentText,
+          homeWorkMode,
+          terminalAgent ? [] : pastedText,
+          displayText,
+        );
+        setText('');
+        setAttachments([]);
+        onContextConsumed?.();
+        return;
+      }
+
+      // A Terminal agent has one input, the keyboard, and no private store to
+      // hand a pasted body to. So everything travels as text: attached paths as
+      // paths, a pasted body inline, exactly as the person would have typed it.
+      if (terminalAgent) {
+        if (!onSubmitToTerminalAgent) return;
+        await onSubmitToTerminalAgent(terminalAgent, formatAttachmentsForSubmit(attachments, withCtx));
+        setText('');
+        setAttachments([]);
+        onContextConsumed?.();
+        return;
+      }
+
+      if (terminalDestination) {
+        if (!onSubmitToTerminalTab) return;
+        await onSubmitToTerminalTab(
+          terminalDestination,
+          formatAttachmentsForSubmit(attachments, withCtx),
+        );
         setText('');
         setAttachments([]);
         onContextConsumed?.();
@@ -548,7 +730,7 @@ export function HarnessComposer({
       // Send the text as-is (including /commands) - the harness will interpret it
       const ready = await ensureSession();
       if (!ready) return;
-      await onSubmitText(pathAttachmentText, pastedText, displayText, ready);
+      await onSubmitText(pathAttachmentText, pastedText, displayText, ready, selectedEffort);
       setText('');
       setAttachments([]);
       onContextConsumed?.();
@@ -566,9 +748,43 @@ export function HarnessComposer({
   const chooseHarness = (nextHarnessId: string): void => {
     const next = selectableInventory.find((item) => item.harnessId === nextHarnessId) ?? null;
     if (!next) return;
+    setPickedTerminalAgentId(null);
     setPickedHarnessId(nextHarnessId);
     setModelId(defaultModel(next));
     setCommands([]);
+    destination?.onSelectConversation();
+    setPicker(null);
+  };
+
+  /**
+   * Aim the box at a Terminal agent.
+   *
+   * When that agent is already running in this worktree, the prompt is aimed at
+   * the terminal it is running in and that terminal is brought to the front.
+   * The agent is right there with its own output and its own input box, and
+   * typing at it from behind another tab is the version of this that feels
+   * broken - the message lands somewhere the person cannot see.
+   *
+   * With no terminal open this stays deliberately inert: nothing opens and
+   * nothing starts. The terminal is opened by the first message actually sent
+   * to it, so choosing an agent to think about cannot spawn a process nobody
+   * asked for.
+   */
+  const chooseTerminalAgent = (agent: TerminalPromptAgent): void => {
+    const running = destination?.terminalTabs.find((terminal) => terminal.agentId === agent.id);
+    if (running) {
+      // Aimed as a destination rather than as a bare agent, so one send has one
+      // target: the terminal the person is now looking at, not a second copy of
+      // the same agent opened beside it.
+      setPickedTerminalAgentId(null);
+      destination?.onSelectTerminalTab(running.tabId);
+      setCommands([]);
+      setPicker(null);
+      return;
+    }
+    setPickedTerminalAgentId(agent.id);
+    setCommands([]);
+    destination?.onSelectConversation();
     setPicker(null);
   };
 
@@ -577,6 +793,7 @@ export function HarnessComposer({
     setCommands([]);
     setPicker(null);
   };
+
 
   const chooseHomeWorkMode = (nextMode: HomeWorkMode): void => {
     onHomeWorkModeChange?.(nextMode);
@@ -594,7 +811,7 @@ export function HarnessComposer({
       setAttachments((current) => mergeAttachments(current, paths));
       setText(remaining);
       setSendError(null);
-      if (remaining.trim().startsWith('/') && !isPassThroughMode && commands.length === 0 && !captureMode) {
+      if (remaining.trim().startsWith('/') && !isPassThroughMode && commands.length === 0 && !captureMode && !terminalAgent) {
         void ensureSession();
       }
       return;
@@ -603,7 +820,7 @@ export function HarnessComposer({
     // Editing the draft supersedes the attempt that failed.
     setSendError(null);
     // Only fetch commands for harnesses that support command discovery
-    if (!captureMode && next.startsWith('/') && !isPassThroughMode && commands.length === 0) {
+    if (!captureMode && !terminalAgent && next.startsWith('/') && !isPassThroughMode && commands.length === 0) {
       void ensureSession();
     }
   };
@@ -690,7 +907,8 @@ export function HarnessComposer({
   const hasTypedPrompt = text.trim().length > 0;
   const hasAttachments = attachments.length > 0;
   const hasPrompt = hasTypedPrompt || hasAttachments;
-  const disabled = isSubmitDisabled || submitting || preparing || conversationOpening || isUnavailable || !harnessId;
+  const disabled = isSubmitDisabled || submitting || preparing || conversationOpening || (isUnavailable && !terminalDestination)
+    || (!harnessId && !terminalAgent && !terminalDestination);
   const selectedRepository = repositoryOptions.find((repository) => repository.id === selectedRepositoryId) ?? null;
   const filteredRepositories = repositoryOptions.filter((repository) =>
     repository.name.toLowerCase().includes(repositorySearch.trim().toLowerCase()),
@@ -699,7 +917,10 @@ export function HarnessComposer({
   const showWorkModeSelector = layout === 'home' && !!onCapture && !!onHomeWorkModeChange;
   // Narrowed rather than a boolean, so the picker cannot be rendered without
   // the destinations it exists to offer.
-  const pickerDestination = layout === 'docked' && showsPromptDestinationPicker(destination)
+  // Hidden while the box is aimed at a Terminal agent: a conversation or
+  // document destination would contradict the agent named right beside it.
+  // Choosing a chat agent, or opening a conversation, brings it back.
+  const pickerDestination = layout === 'docked' && !terminalAgent && showsPromptDestinationPicker(destination)
     ? destination
     : null;
   // The work mode (Plan / Free flow) selector is only meaningful once a
@@ -707,6 +928,9 @@ export function HarnessComposer({
   const showWorkModeSelectorControl = showWorkModeSelector && selectedRepositoryId !== null;
   const planRequiresRepository = showWorkModeSelector
     && homeWorkMode === 'plan'
+    && selectedRepositoryId === null;
+  const terminalRequiresRepository = showWorkModeSelector
+    && terminalAgent !== null
     && selectedRepositoryId === null;
   const modelsLoading = modelsLoadingFor === harnessId;
   const modelsLoadFailed = modelsLoadFailedFor === harnessId;
@@ -941,6 +1165,9 @@ export function HarnessComposer({
             modelsLoading={modelsLoading}
             modelsLoadFailed={modelsLoadFailed}
             inventoryLoading={inventoryStatus === 'loading'}
+            terminalAgents={terminalAgents}
+            terminalAgent={aimedTerminalAgent}
+            onTerminalAgentChange={chooseTerminalAgent}
             picker={picker === 'harness' || picker === 'model' ? picker : null}
             onPickerChange={setPicker}
             onHarnessChange={chooseHarness}
@@ -1096,7 +1323,13 @@ export function HarnessComposer({
               event.currentTarget.form?.requestSubmit();
             }
           }}
-          placeholder={placeholder ?? (harness ? `Ask ${harness.displayName}, or type / for commands` : 'Choose an agent to start')}
+          placeholder={placeholder ?? (terminalAgent
+            ? `Message ${terminalAgent.name}`
+            : terminalDestination
+              ? `Message ${terminalDestination.title}`
+            : harness
+              ? `Ask ${harness.displayName}, or type / for commands`
+              : 'Choose an agent to start')}
           aria-label="Task for coding agent"
           className={
             'block w-full resize-none bg-transparent pt-3.5 text-[14.5px] leading-6 text-foreground outline-none placeholder:text-muted-foreground/70 transition-[height] duration-(--duration-medium) ease-emphasized ' +
@@ -1114,13 +1347,17 @@ export function HarnessComposer({
                     <Icon icon={VoiceModeGlyph} size="sm" color="inherit" />
                   </button>
                 )}
-                {isWorking && activeConversationId ? (
+                {isWorking && activeConversationId && !terminalDestination ? (
                   <button type="button" onClick={() => void onInterrupt(activeConversationId)} className="flex h-8 items-center justify-center rounded-sm bg-muted px-2 type-button text-foreground transition-[opacity,transform] duration-(--duration-fast) hover:bg-accent active:scale-95" aria-label="Cancel running task">
                     Cancel
                   </button>
                 ) : (
-                  <button type="submit" disabled={disabled || !hasPrompt} className="flex h-8 w-8 items-center justify-center rounded-sm bg-agent text-foreground dark:text-primary-foreground shadow-control transition-[opacity,transform] duration-(--duration-fast) enabled:hover:brightness-110 enabled:active:scale-95 disabled:bg-muted disabled:text-muted-foreground" aria-label="Send task">
-                    <Icon icon={RunGlyph} size="sm" color="inherit" />
+                  <button type="submit" disabled={disabled || !hasPrompt} className="flex h-8 w-8 items-center justify-center rounded-sm bg-agent text-foreground dark:text-primary-foreground shadow-control transition-[opacity,transform] duration-(--duration-fast) enabled:hover:brightness-110 enabled:active:scale-95 disabled:bg-muted disabled:text-muted-foreground" aria-label={submitting || preparing ? 'Sending task' : 'Send task'}>
+                    {submitting || preparing ? (
+                      <LoadingIndicator label="Sending task" visuallyHidden />
+                    ) : (
+                      <Icon icon={RunGlyph} size="sm" color="inherit" />
+                    )}
                   </button>
                 )}
               </div>
@@ -1135,7 +1372,9 @@ export function HarnessComposer({
           >
             {homeNotice === 'free-flow'
               ? 'Plan is recommended to make your work more effective.'
-              : 'Choose a repository to create a plan.'}
+              : homeNotice === 'terminal-repository-required'
+                ? `Choose a repository for ${terminalAgent?.name ?? 'this agent'} to work in.`
+                : 'Choose a repository to create a plan.'}
           </div>
         )}
       </form>

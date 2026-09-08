@@ -90,6 +90,9 @@ export function SettingsInput({
   mono = false,
   autoComplete,
   ariaLabel,
+  disabled = false,
+  onKeyDown,
+  onBlur,
 }: {
   id: string;
   value: string;
@@ -99,6 +102,10 @@ export function SettingsInput({
   mono?: boolean;
   autoComplete?: string;
   ariaLabel?: string;
+  disabled?: boolean;
+  /** For inputs that commit on a key, such as the argument-chip editor. */
+  onKeyDown?: (event: React.KeyboardEvent<HTMLInputElement>) => void;
+  onBlur?: () => void;
 }): React.JSX.Element {
   return (
     <input
@@ -107,6 +114,9 @@ export function SettingsInput({
       value={value}
       onChange={(event) => onChange(event.target.value)}
       spellCheck={false}
+      disabled={disabled}
+      {...(onKeyDown ? { onKeyDown } : {})}
+      {...(onBlur ? { onBlur } : {})}
       {...(placeholder ? { placeholder } : {})}
       {...(autoComplete ? { autoComplete } : {})}
       {...(ariaLabel ? { 'aria-label': ariaLabel } : {})}
@@ -201,21 +211,25 @@ export function SettingsGroup({
   note,
   children,
   labelledBy,
+  action,
 }: {
   title?: string;
   note?: string;
   children: React.ReactNode;
   labelledBy?: string;
+  /** One compact action aligned to the section title, such as "Add". */
+  action?: React.ReactNode;
 }): React.JSX.Element {
   // A label reference is only announced when the element it points at exists, so
   // an unlabelled group stays an unlabelled section rather than a broken one.
   const labelId = title && labelledBy ? labelledBy : undefined;
   return (
     <section className="mt-6" {...(labelId ? { 'aria-labelledby': labelId } : {})}>
-      {(title || note) && (
+      {(title || note || action) && (
         <div className="flex items-baseline justify-between gap-3">
-          {title && <h2 {...(labelId ? { id: labelId } : {})} className="type-hint text-muted-foreground">{title}</h2>}
+          {title && <h2 {...(labelId ? { id: labelId } : {})} className="type-hint normal-case tracking-normal text-muted-foreground">{title}</h2>}
           {note && <span className="type-hint normal-case tracking-normal text-muted-foreground">{note}</span>}
+          {action && <span className="shrink-0">{action}</span>}
         </div>
       )}
       <div className="mt-1.5 border-t border-border">{children}</div>

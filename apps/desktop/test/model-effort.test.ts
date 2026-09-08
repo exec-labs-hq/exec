@@ -1,0 +1,179 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+import type { HarnessModel } from '../../../packages/core/src/harness-host/protocol.js';
+import {
+  defaultModelEffort,
+  modelEffortLabel,
+  modelEfforts,
+  nextModelEffort,
+  resolveModelEffort,
+  stepModelEffort,
+} from '../ui/console/model-effort.js';
+
+const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8');
+
+const pickerSource = read('../ui/console/HarnessModelPicker.tsx');
+const selectorSource = read('../ui/console/ModelEffortSelector.tsx');
+const storeSource = read('../ui/console/model-effort-store.ts');
+const composerSource = read('../ui/console/HarnessComposer.tsx');
+const planComposerSource = read('../ui/console/cadence/plan/PlanComposer.tsx');
+const mainSource = read('../ui/console/main.tsx');
+const destinationSource = read('../ui/console/prompt-destination.ts');
+const codexAdapterSource = read('../../../packages/core/src/harness-host/packs/codex/adapter.ts');
+const codexProtocolSource = read('../../../packages/core/src/harness-host/packs/codex/protocol.ts');
+const hostSource = read('../../../packages/core/src/harness-host/host.ts');
+const runtimeSource = read('../src-tauri/src/harness_host/runtime.rs');
+const ipcSource = read('../ui/shared/ipc.ts');
+
+const model = (id: string, efforts: string[], defaultEffort?: string): HarnessModel => ({
+  id,
+  displayName: id,
+  isDefault: false,
+  ...(efforts.length > 0 ? { efforts: efforts.map((effort) => ({ id: effort })) } : {}),
+  ...(defaultEffort ? { defaultEffort } : {}),
+});
+
+// Ladders observed from `codex app-server` `model/list` on codex-cli 0.153.4.
+const SOL = model('gpt-5.6-sol', ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'], 'low');
+const LUNA = model('gpt-5.6-luna', ['low', 'medium', 'high', 'xhigh', 'max'], 'medium');
+const PLAIN = model('some-model', []);
+
+test('a ladder is whatever the harness reported, however long that is', () => {
+  assert.equal(modelEfforts(SOL).length, 6);
+  assert.equal(modelEfforts(LUNA).length, 5);
+  // Absent is not empty-by-guess: a harness that reports no rungs has no dial,
+  // and nothing is inferred from the model id.
+  assert.deepEqual(modelEfforts(PLAIN), []);
+  assert.deepEqual(modelEfforts(null), []);
+});
+
+test('a rung shipped after this build still reads as a word', () => {
+  assert.equal(modelEffortLabel('xhigh'), 'Extra high');
+  assert.equal(modelEffortLabel('ultra'), 'Ultra');
+  assert.equal(modelEffortLabel('beyond-ultra'), 'Beyond ultra');
+});
+
+test("a ladder opens on the harness's own default, not on a rung Exec preferred", () => {
+  // `gpt-6-astra` really does default to `low`. Opening on `medium` would both
+  // misreport the model and, now that the choice is sent, silently pay for a
+  // rung nobody asked for.
+  assert.equal(defaultModelEffort(SOL), 'low');
+  assert.equal(defaultModelEffort(LUNA), 'medium');
+  // Only where a harness declares nothing does Exec choose, and it prefers the
+  // rung every vendor ships as its own default.
+  assert.equal(defaultModelEffort(model('m', ['low', 'medium', 'high'])), 'medium');
+  assert.equal(defaultModelEffort(model('m', ['fast', 'slow'])), 'fast');
+  assert.equal(defaultModelEffort(PLAIN), null);
+});
+
+test('clicking climbs one rung and wraps, so the whole ladder is reachable', () => {
+  const rungs = modelEfforts(SOL);
+  assert.equal(nextModelEffort(rungs, 'high'), 'xhigh');
+  assert.equal(nextModelEffort(rungs, 'max'), 'ultra');
+  assert.equal(nextModelEffort(rungs, 'ultra'), 'low');
+});
+
+test('an arrow key is a direction, so it stops at the ends instead of wrapping', () => {
+  const rungs = modelEfforts(SOL);
+  assert.equal(stepModelEffort(rungs, 'ultra', 1), 'ultra');
+  assert.equal(stepModelEffort(rungs, 'low', -1), 'low');
+  assert.equal(stepModelEffort(rungs, 'xhigh', 1), 'max');
+});
+
+test('effort is remembered per model and never carried onto a model that lacks the rung', () => {
+  const chosen = { 'gpt-5.6-sol': 'ultra' };
+  assert.equal(resolveModelEffort(chosen, SOL).effort, 'ultra');
+  // A model that has never been touched opens on its own default.
+  assert.equal(resolveModelEffort(chosen, LUNA).effort, 'medium');
+  // `ultra` is not on Luna's ladder, so it is not a rung there.
+  assert.equal(resolveModelEffort({ 'gpt-5.6-luna': 'ultra' }, LUNA).effort, 'medium');
+  assert.equal(resolveModelEffort(chosen, PLAIN).effort, null);
+});
+
+test('the meter draws any ladder length and keeps bars and label on one line', () => {
+  // A fixed table of bar heights is what dropped a model's sixth rung.
+  assert.match(selectorSource, /function barHeight\(index: number, count: number\): number/);
+  assert.match(selectorSource, /MIN_BAR \+ \(\(MAX_BAR - MIN_BAR\) \* index\) \/ \(count - 1\)/);
+  // Bars and label are centred on each other, with the label's line box
+  // collapsed so nothing is centred against invisible leading, and the meter
+  // nudged to the text's optical centre rather than its box centre.
+  assert.match(selectorSource, /className="flex h-6 shrink-0 items-center gap-1 rounded-sm px-1\.5 text-\[11px\] leading-none/);
+  assert.match(selectorSource, /className="flex h-\[10px\] -translate-y-\[0\.5px\] items-end gap-\[2px\]">/);
+  assert.match(selectorSource, /lit \? 'effort-bar-rise bg-foreground' : 'bg-border-strong'/);
+  // Remounted on every change, because a CSS animation cannot be retriggered on
+  // a node that never left.
+  assert.match(selectorSource, /key=\{`\$\{rung\.id\}:\$\{effort\}`\}/);
+  assert.match(selectorSource, /animationDelay: lit \? `\$\{rungIndex \* 26\}ms` : '0ms',/);
+  assert.match(selectorSource, /role="slider"/);
+  assert.match(selectorSource, /aria-valuetext=\{label\}/);
+});
+
+test('every prompt box shows one effort for one model, with no per-composer copy', () => {
+  assert.match(composerSource, /<HarnessModelPicker/);
+  assert.match(planComposerSource, /<HarnessModelPicker/);
+  assert.doesNotMatch(planComposerSource, /ModelEffortSelector/);
+  assert.match(pickerSource, /useModelEffort\(\s*modelSelectionAvailable \? selectedModel : null,\s*\);/);
+  assert.match(storeSource, /window\.localStorage\.setItem\(STORAGE_KEY/);
+  assert.match(storeSource, /useSyncExternalStore\(subscribe/);
+});
+
+test('the ladder is read from the coding agent, never inferred from a model name', () => {
+  // Verified against the vendor's own generated schema:
+  // `codex app-server generate-json-schema` -> v2/ModelListResponse.json.
+  assert.match(codexProtocolSource, /supportedReasoningEfforts\?: CodexReasoningEffortOption\[\];/);
+  assert.match(codexProtocolSource, /defaultReasoningEffort\?: string;/);
+  assert.match(codexAdapterSource, /const efforts = \(model\.supportedReasoningEfforts \?\? \[\]\)/);
+  // A default that is not on the ladder would strand the control in a state it
+  // cannot return to.
+  assert.match(codexAdapterSource, /efforts\.some\(\(effort\) => effort\.id === model\.defaultReasoningEffort\)/);
+});
+
+test('the chosen effort actually reaches the coding agent, unchanged', () => {
+  // `TurnStartParams.effort`: "Override the reasoning effort for this turn and
+  // subsequent turns." Per turn, so raising the meter affects the next message.
+  assert.match(codexAdapterSource, /\.\.\.\(context\?\.effort \? \{ effort: context\.effort \} : \{\}\),/);
+  assert.match(hostSource, /\.\.\.\(request\.effort \? \{ effort: request\.effort \} : \{\}\),/);
+  assert.match(composerSource, /onSubmitText\(pathAttachmentText, pastedText, displayText, ready, selectedEffort\)/);
+  assert.match(mainSource, /sendHarnessText\(ready\.binding\.sessionId, text, pastedText, displayText, undefined, effort\)/);
+  assert.match(ipcSource, /effort: effort \?\? null,/);
+  // Bounded but never enumerated: an allowlist here would reject a rung the
+  // vendor genuinely offers.
+  assert.match(runtimeSource, /fn validate_effort\(effort: Option<&str>\) -> Result<\(\), ServiceError>/);
+  assert.match(runtimeSource, /value\.is_empty\(\) \|\| value\.len\(\) > 64/);
+  assert.match(runtimeSource, /validate_effort\(effort\.as_deref\(\)\)\?;/);
+});
+
+test('a prompt box opens on a real agent and a real model, never on a blank', () => {
+  assert.match(pickerSource, /const effectiveModelId = modelId\s*\?\? models\.find\(\(model\) => model\.isDefault\)\?\.id\s*\?\? models\[0\]\?\.id/);
+  assert.match(composerSource, /const selectedModel = modelId\s*\?\? models\.find\(\(model\) => model\.isDefault\)\?\.id\s*\?\? models\[0\]\?\.id/);
+  // Home has no worktree to read a catalog in, so it falls back to what was
+  // last actually used rather than to nothing.
+  assert.match(composerSource, /rememberLastChatAgent\(harnessId, selectedModel\);/);
+  assert.match(composerSource, /lastUsedHarnessId: lastUsed\?\.harnessId \?\? null,/);
+  assert.match(composerSource, /lastUsed\?\.harnessId === harnessId \? lastUsed\.modelId : null/);
+  assert.match(composerSource, /if \(available\(lastUsedHarnessId\)\) return lastUsedHarnessId;/);
+});
+
+test('choosing a Terminal agent as the destination renames the agent selector beside it', () => {
+  assert.match(composerSource, /const aimedTerminalAgent: TerminalPromptAgent \| null = terminalAgent\s*\?\? \(terminalDestination/);
+  assert.match(composerSource, /terminalAgent=\{aimedTerminalAgent\}/);
+  assert.match(pickerSource, /terminalAgent\?: TerminalPromptAgent \| null;/);
+  assert.doesNotMatch(pickerSource, /terminalAgentId/);
+  assert.match(destinationSource, /agentId: string \| null;/);
+  assert.match(mainSource, /agentId: tab\.launch\.kind === 'agent' \? tab\.launch\.agentId : null,/);
+});
+
+test('aiming at a running Terminal agent brings its terminal to the front', () => {
+  assert.match(
+    mainSource,
+    /onSelectTerminalTab: \(tabId\) => \{[\s\S]*if \(!centreWorkspaceTabs\.some\(\(tab\) => tab\?\.id === tabId\)\) activateWorkspaceTab\(tabId\);/,
+  );
+  assert.match(
+    composerSource,
+    /const running = destination\?\.terminalTabs\.find\(\(terminal\) => terminal\.agentId === agent\.id\);/,
+  );
+  assert.match(composerSource, /destination\?\.onSelectTerminalTab\(running\.tabId\);/);
+  assert.match(mainSource, /&& tab\.launch\.kind !== 'shell'/);
+});

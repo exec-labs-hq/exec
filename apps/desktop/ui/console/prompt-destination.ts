@@ -31,6 +31,30 @@ export interface PromptDocumentOption {
   title: string;
 }
 
+/** An already-open Terminal agent tab the prompt box can write to. */
+export interface PromptTerminalTabOption {
+  tabId: string;
+  threadId: string;
+  slotId: string;
+  title: string;
+  /**
+   * The catalog agent running in this terminal, or null for a resumed session.
+   *
+   * Carried so the composer's agent selector can name the agent a chosen
+   * terminal destination belongs to. Without it the two controls describe the
+   * same send differently: one names the terminal, the other keeps naming a
+   * chat agent the message will never reach.
+   *
+   * A resumed agent session is a terminal like any other and can be prompted
+   * like any other, but it was opened from a ticket rather than from the
+   * catalog, so there is no catalog id to report. Null is that fact, not a
+   * missing value.
+   */
+  agentId: string | null;
+  agentName: string;
+  icon: string;
+}
+
 /**
  * Everything the destination picker needs, as one value.
  *
@@ -49,12 +73,18 @@ export interface PromptDestinationOptions {
   documents: readonly PromptDocumentOption[];
   /** The chosen document, or null while the destination is a conversation. */
   selectedDocumentTabId: string | null;
+  /** Terminal agent tabs open in this worktree, in tab order. */
+  terminalTabs: readonly PromptTerminalTabOption[];
+  /** The selected Terminal agent tab, if any. */
+  selectedTerminalTabId: string | null;
   /** Opens a saved conversation and makes it the destination. */
   onOpenConversation: (item: ConversationListItem) => Promise<boolean>;
   /** Starts a conversation and makes it the destination. */
   onNewConversation: () => void;
   /** Aim at a document, revealing it first when it is not already on screen. */
   onSelectDocument: (tabId: string) => void;
+  /** Aim at an open Terminal agent tab. */
+  onSelectTerminalTab: (tabId: string) => void;
   /** Aim at the open conversation again, releasing any chosen document. */
   onSelectConversation: () => void;
 }
@@ -68,7 +98,11 @@ export interface PromptDestinationOptions {
 export function showsPromptDestinationPicker(
   options: PromptDestinationOptions | undefined,
 ): options is PromptDestinationOptions {
-  return !!options && (options.hasMultipleConversations || options.documents.length > 0);
+  return !!options && (
+    options.hasMultipleConversations
+    || options.documents.length > 0
+    || options.terminalTabs.length > 0
+  );
 }
 
 /**

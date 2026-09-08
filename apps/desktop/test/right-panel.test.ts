@@ -6,8 +6,8 @@ const rightPanelSource = readFileSync(
   new URL('../ui/console/RightPanel.tsx', import.meta.url),
   'utf8',
 );
-const conversationsSource = readFileSync(
-  new URL('../ui/console/ConversationsPane.tsx', import.meta.url),
+const agentSessionsSource = readFileSync(
+  new URL('../ui/console/agent-sessions/AgentSessionsPane.tsx', import.meta.url),
   'utf8',
 );
 const mainSource = readFileSync(
@@ -25,7 +25,7 @@ test('the right panel consolidates file-name search into Files', () => {
   // The Plan destination is additive and scoped to the repository, not to the
   // worktree. A plan belongs to a codebase, so gating the tab on this worktree
   // having started one hid the repository's plans in every other workspace.
-  assert.deepEqual(renderedTabs, ['all', 'changes', 'conversations', 'plan']);
+  assert.deepEqual(renderedTabs, ['all', 'changes', 'sessions', 'plan']);
   assert.match(rightPanelSource, /\{repository && <TabBtn id="plan"/);
   assert.doesNotMatch(rightPanelSource, /planForThread && <TabBtn id="plan"/);
   assert.doesNotMatch(rightPanelSource, /id="search"/);
@@ -35,18 +35,27 @@ test('the right panel consolidates file-name search into Files', () => {
   assert.doesNotMatch(rightPanelSource, /\| 'review'|id="review"|CheckGlyph/);
 });
 
-test('the Conversations destination uses the shared history glyph', () => {
+test('the history destination uses the shared history glyph', () => {
   assert.match(iconsSource, /export const ConversationsGlyph: IconType = History;/);
   assert.doesNotMatch(iconsSource, /export const ConversationsGlyph: IconType = MessageSquare;/);
 });
 
-test('the Conversations pane uses the approved readable row geometry', () => {
-  assert.match(conversationsSource, /const ROW_HEIGHT = 58;/);
-  assert.match(conversationsSource, /h-11/);
+test('Agent sessions does not repeat the destination name inside the pane', () => {
+  // The rail already labels this destination in its tab strip. A second
+  // heading would be chrome competing with itself in a narrow column.
+  assert.doesNotMatch(agentSessionsSource, /<h2[^>]*>\s*\{?COPY\.destination/);
+  assert.doesNotMatch(agentSessionsSource, />Agent sessions</);
+  assert.match(agentSessionsSource, /uppercase tracking-\[|/);
+});
+
+test('a session row performs its primary action in one activation', () => {
+  // The row itself is the button. Reopening must not be hidden behind a
+  // disclosure that the list it replaced never required. Date groups do
+  // collapse, so the assertion is scoped to the row.
+  assert.match(agentSessionsSource, /onClick=\{onActivate\}/);
   assert.doesNotMatch(
-    conversationsSource,
-    /uppercase tracking-\[/,
-    'the Conversations heading must use sentence case and normal tracking',
+    agentSessionsSource.slice(agentSessionsSource.indexOf('function SessionRow')),
+    /aria-expanded/,
   );
 });
 

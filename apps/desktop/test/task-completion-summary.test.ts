@@ -89,7 +89,7 @@ test('Changes owns both of its views without adding a sixth top-level destinatio
   assert.match(rightPanelSource, /type ChangesView = 'files' \| 'ai_review'/);
   assert.match(
     rightPanelSource,
-    /type RightPanelTab = 'all' \| 'changes' \| 'conversations' \| 'plan'/,
+    /type RightPanelTab = 'all' \| 'changes' \| 'sessions' \| 'plan'/,
     'the review view is a submode of Changes, never a tab of its own',
   );
   // Reached from one Review action in the Changes action bar, which is itself

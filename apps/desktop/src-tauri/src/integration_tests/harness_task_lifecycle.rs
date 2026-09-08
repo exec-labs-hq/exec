@@ -224,6 +224,7 @@ async fn multi_iteration_native_task_commits_once_without_quarantining_the_bindi
             op: "session.send".into(),
             session_id: CONVERSATION_ID.into(),
             text: "Read package metadata".into(),
+            effort: None,
         }))
         .await
         .expect("the task must be admitted");

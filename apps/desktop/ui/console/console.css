@@ -171,6 +171,54 @@ body {
   }
 }
 
+/* --- model effort meter ------------------------------------------------------------
+   Raising the effort should feel like a level rising, not like a colour
+   swapping. Two motions carry that, both transform/opacity only, both keyed off
+   the shared motion tokens so reduced-motion collapses them to nothing:
+
+   - each newly-lit bar springs up from its own base with a short overshoot,
+     staggered left to right by an inline delay, so the change reads as a wave
+     climbing the meter rather than as five things repainting at once;
+   - the rung's name is replaced rather than edited, so it crossfades up a
+     couple of pixels instead of flickering between two words.
+
+   `transform-origin: bottom` matters: a meter grows from its base. Scaling from
+   the centre would make the bars appear to shrink downwards as they light. */
+
+@keyframes effort-bar-rise {
+  0% {
+    transform: scaleY(0.55);
+  }
+  100% {
+    transform: scaleY(1);
+  }
+}
+.effort-bar-rise {
+  transform-origin: bottom;
+  animation: effort-bar-rise var(--duration-medium) var(--motion-ease-emphasized) both;
+}
+
+@keyframes effort-label-in {
+  0% {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.effort-label-in {
+  animation: effort-label-in var(--duration-medium) var(--motion-ease-standard) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .effort-bar-rise,
+  .effort-label-in {
+    animation: none;
+  }
+}
+
 /* --- #alerts: per-window skin of the shared ApprovalGate ----------------------------
    Kept as CSS on purpose: ApprovalGate renders its Deny/Allow with NO box
    utilities so each window can skin them — overlay.css uses a bare `button`

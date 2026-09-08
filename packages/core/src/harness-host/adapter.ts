@@ -120,6 +120,15 @@ export interface FlowControlledAdapterEventSink {
 export interface TurnDispatchContext {
   /** Exact durable Exec turn that owns native output from this dispatch. */
   readonly execTurnId: string;
+  /**
+   * Vendor-native reasoning effort chosen for this turn, when the model has a
+   * dial and the person moved it.
+   *
+   * Passed through unchanged, because the value came from the harness in the
+   * first place. An adapter whose harness has no such concept ignores it rather
+   * than translating it into something it invented.
+   */
+  readonly effort?: string;
 }
 
 export interface HarnessAdapter {

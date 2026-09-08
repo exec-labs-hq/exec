@@ -75,7 +75,9 @@ test("the unified home composer restores its repository picker with the shared p
   assert.doesNotMatch(composerSource, /rounded-t-dock[^']*shadow-home-composer/);
   assert.match(consoleSource, /const \[homeRepositoryId, setHomeRepositoryId\] = useState<string \| null>\(null\)/);
   assert.match(consoleSource, /const selectedRepositoryId = repositoryOptions\.some\(\(repository\) => repository\.id === homeRepositoryId\)/);
-  assert.match(consoleSource, /onChange: \(repositoryId\) => \{\s*if \(repositoryId !== selectedRepositoryId\) setHomeWorkMode\('plan'\);\s*setHomeRepositoryId\(repositoryId\);/);
+  // Changing repository returns to Plan, unless a Terminal agent has already
+  // answered how the work happens: that answer must survive choosing where.
+  assert.match(consoleSource, /if \(repositoryId !== selectedRepositoryId && !homeTerminalAgent\) setHomeWorkMode\('plan'\);\s*setHomeRepositoryId\(repositoryId\);/);
 });
 
 test("a repository plus returns to Home without creating a worktree and focuses its prompt", () => {

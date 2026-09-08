@@ -69,13 +69,39 @@ export interface ReviewFindingWorkspaceTab extends WorkspaceTabBase<'review-find
   finding: ReviewFindingContext;
 }
 
+/**
+ * What a terminal tab starts.
+ *
+ * A discriminant, not a label or an executable name. Deciding "is this an
+ * agent?" by inspecting a title would make a rename change what gets spawned.
+ */
+export type TerminalLaunch =
+  | { kind: 'shell' }
+  | {
+      kind: 'agent';
+      /** Opaque catalog id. The only launch input the renderer supplies. */
+      agentId: string;
+      /** Snapshot for display while the tab is open. Never used to launch. */
+      agentName: string;
+      icon: string;
+    }
+  | {
+      kind: 'agent-session';
+      /** Opaque, process-local, minted by native code after revalidation. */
+      ticketId: string;
+      /** Snapshot for display while the tab is open. Never used to launch. */
+      agentName: string;
+      icon: string;
+    };
+
 export interface TerminalWorkspaceTab extends WorkspaceTabBase<'terminal'> {
-  /** Stable worktree-local terminal strip slot. */
+  /** Stable worktree-local terminal slot. */
   slotId: string;
   /** Immutable owner of the PTY and its worktree. */
   threadId: string;
   /** Display-only worktree path. Rust derives the actual cwd from threadId. */
   cwd: string;
+  launch: TerminalLaunch;
 }
 
 /**
@@ -245,19 +271,9 @@ export function createUntitledChat(threadId: string | null = null): ChatWorkspac
   };
 }
 
-export function initialWorkspaceTabs(): WorkspaceTabsState {
-  const tab = createUntitledChat();
-  return { tabs: [tab], activeId: tab.id };
-}
-
-export function initialThreadWorkspaceTabs(threadId: string | null): WorkspaceTabsState {
-  const tab = createUntitledChat(threadId);
-  return { tabs: [tab], activeId: tab.id };
-}
-
-export function addChatTab(state: WorkspaceTabsState, threadId: string | null = null): WorkspaceTabsState {
-  const tab = createUntitledChat(threadId);
-  return { tabs: [...state.tabs, tab], activeId: tab.id };
+/** A new worktree has a workspace, but no conversation tab until first send. */
+export function emptyWorkspaceTabs(): WorkspaceTabsState {
+  return { tabs: [], activeId: '' };
 }
 
 /** Start a deliberately fresh harness conversation without carrying over the
@@ -327,10 +343,16 @@ export function openStoredChatTab(
   return { tabs: [...state.tabs, tab], activeId: options.activate === false ? state.activeId : tab.id };
 }
 
-/** Open (or focus) a terminal instance as an untitled center panel. */
+/** Open (or focus) a terminal instance as a center panel. */
 export function openTerminalTab(
   state: WorkspaceTabsState,
-  input: { slotId: string; title: string; threadId: string; cwd: string },
+  input: {
+    slotId: string;
+    title: string;
+    threadId: string;
+    cwd: string;
+    launch?: TerminalLaunch;
+  },
 ): WorkspaceTabsState {
   const existing = state.tabs.find(
     (tab) => tab.kind === 'terminal' && tab.threadId === input.threadId && tab.slotId === input.slotId,
@@ -343,8 +365,34 @@ export function openTerminalTab(
     slotId: input.slotId,
     threadId: input.threadId,
     cwd: input.cwd,
+    launch: input.launch ?? { kind: 'shell' },
   };
   return { tabs: [...state.tabs, tab], activeId: tab.id };
+}
+
+/**
+ * A title that tells two tabs of the same agent apart.
+ *
+ * Three tabs of the same agent are otherwise indistinguishable in the tab strip.
+ * Numbering counts what is currently open, so closing the second tab leaves the
+ * third numbered 3: renumbering live tabs would rename a terminal
+ * somebody is looking at, which is worse than a gap in the sequence.
+ */
+export function nextTerminalAgentTitle(
+  state: WorkspaceTabsState,
+  agentName: string,
+): string {
+  const taken = new Set(
+    state.tabs
+      .filter((tab): tab is TerminalWorkspaceTab => tab.kind === 'terminal')
+      .filter((tab) => tab.launch.kind === 'agent' && tab.launch.agentName === agentName)
+      .map((tab) => tab.title),
+  );
+  if (!taken.has(agentName)) return agentName;
+  for (let index = 2; ; index += 1) {
+    const candidate = `${agentName} ${index}`;
+    if (!taken.has(candidate)) return candidate;
+  }
 }
 
 /**
@@ -584,7 +632,9 @@ export function closeTab(state: WorkspaceTabsState, id: string): WorkspaceTabsSt
   const index = state.tabs.findIndex((tab) => tab.id === id);
   if (index < 0) return state;
   const tabs = state.tabs.filter((tab) => tab.id !== id);
-  if (tabs.length === 0) return initialWorkspaceTabs();
+  // Closing the last tab leaves the workspace empty rather than conjuring an
+  // unasked-for conversation. The empty workspace invites the first message.
+  if (tabs.length === 0) return emptyWorkspaceTabs();
   if (id !== state.activeId) return { ...state, tabs };
   const next = tabs[index] ?? tabs[index - 1];
   return { tabs, activeId: next?.id ?? tabs[0]!.id };
@@ -685,7 +735,6 @@ export function reconcileRenamedWorkspaceEntry(
 export function removeWorkspaceEntryTabs(
   state: WorkspaceTabsState,
   entryPath: string,
-  fallbackThreadId: string | null,
 ): WorkspaceTabsState {
   const tabs = state.tabs.filter((tab) => {
     if ((tab.kind !== 'edit' && tab.kind !== 'diff' && tab.kind !== 'markdown')
@@ -693,10 +742,7 @@ export function removeWorkspaceEntryTabs(
     return !isWorkspaceEntryPath(tab.path, entryPath);
   });
   if (tabs.length === state.tabs.length) return state;
-  if (tabs.length === 0) {
-    const fallback = createUntitledChat(fallbackThreadId);
-    return { tabs: [fallback], activeId: fallback.id };
-  }
+  if (tabs.length === 0) return emptyWorkspaceTabs();
   const activeId = tabs.some((tab) => tab.id === state.activeId) ? state.activeId : tabs[0]!.id;
   return { tabs, activeId };
 }

@@ -335,12 +335,30 @@ export class CodexAdapter implements HarnessAdapter {
       const result = (await client.request(CODEX_METHOD.modelList, {})) as unknown as CodexModelListResult;
       return (result.data ?? [])
         .filter((model) => model.hidden !== true)
-        .map((model) => ({
-          id: model.id,
-          displayName: model.displayName ?? model.id,
-          isDefault: model.isDefault === true,
-          ...(model.description ? { description: model.description } : {}),
-        }));
+        .map((model) => {
+          // Reported, never inferred. The ladder differs per model within one
+          // catalog, so the only reliable source is the catalog itself.
+          const efforts = (model.supportedReasoningEfforts ?? [])
+            .filter((option) => typeof option?.reasoningEffort === 'string' && option.reasoningEffort !== '')
+            .map((option) => ({
+              id: option.reasoningEffort,
+              ...(option.description ? { description: option.description } : {}),
+            }));
+          return {
+            id: model.id,
+            displayName: model.displayName ?? model.id,
+            isDefault: model.isDefault === true,
+            ...(model.description ? { description: model.description } : {}),
+            ...(efforts.length > 0 ? { efforts } : {}),
+            // Only meaningful as one of the rungs above. A default that is not
+            // on the ladder would put the control in a state it cannot return
+            // to, so it is dropped rather than shown.
+            ...(model.defaultReasoningEffort
+              && efforts.some((effort) => effort.id === model.defaultReasoningEffort)
+              ? { defaultEffort: model.defaultReasoningEffort }
+              : {}),
+          };
+        });
     } catch (error) {
       this.log(`model/list failed: ${describe(error)}`);
       return [];
@@ -360,6 +378,11 @@ export class CodexAdapter implements HarnessAdapter {
         threadId: this.requireThreadId(bound),
         // Byte for byte. No prompt assembly, no memory injection, no rewriting.
         input: [{ type: 'text', text: exactText }],
+        // The vendor's own value, returned to it unchanged. Source:
+        // `TurnStartParams.json` -> `effort`, "Override the reasoning effort for
+        // this turn and subsequent turns". Omitted entirely when nothing was
+        // chosen, so the thread keeps whatever effort it already had.
+        ...(context?.effort ? { effort: context.effort } : {}),
       })) as unknown as CodexTurnResult;
       const turnId = result.turn?.id;
       if (typeof turnId === 'string') bound.activeTurnId = turnId;

@@ -249,6 +249,34 @@ test('the model catalog comes from Codex and hides what Codex hides', async () =
 });
 
 /**
+ * The effort ladder is the model's, not Exec's.
+ *
+ * Exec used to infer it from the model name and showed four rungs for a model
+ * that has six. Two models in the same recorded catalog have different ladders
+ * and different defaults, which is why nothing here can be a constant.
+ */
+test('each model carries the effort ladder and default Codex reported for it', async () => {
+  const harness = setup();
+
+  const ready = await open(harness);
+
+  const sol = ready.models.find((model) => model.id === 'gpt-5.6-sol');
+  const luna = ready.models.find((model) => model.id === 'gpt-5.6-luna');
+  assert.deepEqual(
+    sol?.efforts?.map((effort) => effort.id),
+    ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+    'a rung Codex advertises must never be dropped',
+  );
+  assert.deepEqual(
+    luna?.efforts?.map((effort) => effort.id),
+    ['low', 'medium', 'high', 'xhigh', 'max'],
+  );
+  // Per model, inside one catalog.
+  assert.equal(sol?.defaultEffort, 'low');
+  assert.equal(luna?.defaultEffort, 'medium');
+});
+
+/**
  * Codex exposes no slash commands through the app-server. Shipping a hard-coded
  * list would be inventing a capability the protocol does not have.
  */
@@ -359,6 +387,29 @@ test('the user text reaches turn/start byte for byte', async () => {
   const params = turn.params as { threadId: string; input: Array<{ type: string; text: string }> };
   assert.equal(params.threadId, THREAD_ID);
   assert.deepEqual(params.input, [{ type: 'text', text: exact }]);
+});
+
+/**
+ * A chosen effort has to reach the vendor, or the control is decoration.
+ *
+ * Sent per turn because that is what `TurnStartParams.effort` is - "override the
+ * reasoning effort for this turn and subsequent turns" - so raising the meter
+ * affects the very next message rather than only the next conversation.
+ */
+test('the chosen effort reaches turn/start, and nothing is sent when none was chosen', async () => {
+  const harness = setup();
+  const ready = await open(harness);
+
+  await harness.adapter.send(ready.session, 'think harder', {
+    execTurnId: 'turn-1',
+    effort: 'ultra',
+  });
+  await harness.adapter.send(ready.session, 'as before', { execTurnId: 'turn-2' });
+
+  const turns = harness.channel.requestsFor('turn/start');
+  assert.equal((turns[0]?.params as Record<string, unknown>).effort, 'ultra');
+  // Absent, not null: the thread keeps whatever effort it already had.
+  assert.ok(!('effort' in (turns[1]?.params as Record<string, unknown>)));
 });
 
 // --- event mapping -----------------------------------------------------------

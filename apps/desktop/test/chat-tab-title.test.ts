@@ -6,7 +6,6 @@ import {
   UNTITLED_CHAT_TITLE,
   chatTabTitle,
   createUntitledChat,
-  initialThreadWorkspaceTabs,
   nameChatFromFirstMessage,
   bindHarnessChat,
   type WorkspaceTabsState,
@@ -16,7 +15,8 @@ const mainSource = readFileSync(new URL('../ui/console/main.tsx', import.meta.ur
 
 /** A thread workspace whose single chat is bound to one live session. */
 function boundChat(sessionId: string): WorkspaceTabsState {
-  const tabs = initialThreadWorkspaceTabs('thread_1');
+  const tab = createUntitledChat('thread_1');
+  const tabs: WorkspaceTabsState = { tabs: [tab], activeId: tab.id };
   return bindHarnessChat(tabs, tabs.activeId, { id: sessionId, harnessId: 'pi', modelId: null });
 }
 

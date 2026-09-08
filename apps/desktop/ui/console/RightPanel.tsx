@@ -8,7 +8,7 @@ import { useUser } from '@clerk/react';
 import { Button } from '@astryxdesign/core/Button';
 import { Icon, type IconType } from '@astryxdesign/core/Icon';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
-import { AiReviewGlyph, ChevronDownGlyph, ChevronRightGlyph, ConversationsGlyph, CreatePullRequestGlyph, FileGlyph, FolderGlyph, RefreshGlyph, RepoGlyph, ReviewGlyph, WorkGlyph } from '../shared/icons.js';
+import { AiReviewGlyph, ChevronDownGlyph, ChevronRightGlyph, CreatePullRequestGlyph, FileGlyph, FolderGlyph, RefreshGlyph, RepoGlyph, ReviewGlyph, ToolGlyph, WorkGlyph } from '../shared/icons.js';
 import { useCadence } from './cadence/CadenceProvider.js';
 import { PlanPanel } from './cadence/PlanPanel.js';
 import {
@@ -19,16 +19,16 @@ import {
   renameWorkspaceEntry,
   revealWorkspaceEntry,
   trashWorkspaceEntry,
-  type ConversationListItem,
+  type AgentSessionReason,
+  type AgentSessionSummary,
   type WorkspaceReviewComment,
 } from '../shared/ipc.js';
-import { ConversationsPane } from './ConversationsPane.js';
 import { errorMessage } from '../shared/operations.js';
+import { AgentSessionsPane } from './agent-sessions/AgentSessionsPane.js';
 import { fileIconName, folderIconName, iconUrl, loadIconManifest, type IconManifest } from './material-icons.js';
 import type { PlanWorkContext } from '../shared/plan-types.js';
 import type { ChangeEntry, FileNode, Repository, Thread } from './workspace-model.js';
 import type { UnsavedWorkspaceChange } from './workspace-tabs.js';
-import { TerminalStrip } from './editor/TerminalStrip.js';
 import { createGitStatusRefreshController, type GitStatusRefreshController } from './git-status-refresh.js';
 import { visibleGitStatus } from './git-change-status.js';
 import { WorkspaceReviewPane } from './review/WorkspaceReviewPane.js';
@@ -118,7 +118,7 @@ interface TreeNode extends FileNode {
   children?: TreeNode[];
 }
 
-type RightPanelTab = 'all' | 'changes' | 'conversations' | 'plan';
+type RightPanelTab = 'all' | 'changes' | 'sessions' | 'plan';
 
 /**
  * The two views inside Changes.
@@ -286,16 +286,26 @@ export interface RightPanelProps {
   onResizeWidth: (width: number) => void;
   /** The conversation shown in the center workspace, if any. */
   activeConversationId?: string | null;
-  /** Bumped whenever durable conversation metadata may have changed. */
-  conversationsVersion: number;
-  /** Open or focus exactly one center tab for a saved conversation. */
-  onOpenConversation: (item: ConversationListItem) => void;
   /** Create one blank draft chat. No conversation exists until the first task. */
   onNewConversation: () => void;
+  /**
+   * Reopen one agent session. Resolves to the reason it failed, or null.
+   *
+   * Feature: `planning/features/2026-09-07-filesystem-backed-agent-sessions.md`.
+   */
+  onResumeAgentSession: (session: AgentSessionSummary) => Promise<AgentSessionReason | null>;
+  /** Start a new session from a previous one, in the chosen destination. */
+  onContinueAgentSession: (
+    session: AgentSessionSummary,
+    destinationAgentId: string,
+  ) => Promise<AgentSessionReason | null>;
+  /** The one destination for every "manage agents" affordance. */
+  onManageAgents: () => void;
   /** Terminal session ids currently docked in center workspace tabs. */
-  expandedTerminalIds: ReadonlySet<string>;
+
   /** Open a terminal instance as an untitled center panel. */
-  onExpandTerminal: (slotId: string, title: string, threadId: string, cwd: string) => void;
+  /** Open a shell terminal as a center tab, rooted at one folder. */
+  onOpenTerminal: (cwd: string) => void;
   /** Open the full plan editor for a plan bound to the active worktree. */
   onOpenPlan?: (planId: string) => void;
   /** Resolved current plan work for the active worktree, when there is any. */
@@ -337,11 +347,11 @@ export function RightPanel({
   width,
   onResizeWidth,
   activeConversationId,
-  conversationsVersion,
-  onOpenConversation,
   onNewConversation,
-  expandedTerminalIds,
-  onExpandTerminal,
+  onResumeAgentSession,
+  onContinueAgentSession,
+  onManageAgents,
+  onOpenTerminal,
   onOpenPlan,
   planWork = null,
   onAttachReviewContext,
@@ -374,7 +384,7 @@ export function RightPanel({
   const [collapsedSections, setCollapsedSections] = useState<Record<RightPanelTab, boolean>>({
     all: false,
     changes: false,
-    conversations: false,
+    sessions: false,
     plan: false,
   });
   const [collapsedChangeFolders, setCollapsedChangeFolders] = useState<Record<string, boolean>>({});
@@ -395,7 +405,6 @@ export function RightPanel({
   const [trashTarget, setTrashTarget] = useState<FileNode | null>(null);
   const [fileActionBusy, setFileActionBusy] = useState(false);
   const [fileActionError, setFileActionError] = useState<string | null>(null);
-  const [terminalOpenRequest, setTerminalOpenRequest] = useState<TerminalOpenRequest | null>(null);
   const [changes, setChanges] = useState<ChangeEntry[]>([]);
   const [changesLoading, setChangesLoading] = useState(false);
   const [changesError, setChangesError] = useState<string | null>(null);
@@ -404,7 +413,6 @@ export function RightPanel({
   const reviewFindingOpenGeneration = useRef(0);
   const asideRef = useRef<HTMLElement>(null);
   const fileMenuTriggerRef = useRef<HTMLElement | null>(null);
-  const terminalOpenRequestId = useRef(0);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const gitRefreshRef = useRef<GitStatusRefreshController | null>(null);
 
@@ -454,7 +462,6 @@ export function RightPanel({
     setNameDialog(null);
     setTrashTarget(null);
     setFileActionError(null);
-    setTerminalOpenRequest(null);
     if (!rootPath) return () => { active = false; };
     setTreeLoading(true);
     void readDirectory(rootPath)
@@ -685,7 +692,9 @@ export function RightPanel({
         if (rootPath) copyText(relativePath(rootPath, target.path));
         return;
       case 'open-terminal':
-        setTerminalOpenRequest({ id: ++terminalOpenRequestId.current, cwd: parentPath });
+        // Terminals are center tabs now. The right rail asks for one; it does
+        // not own one.
+        onOpenTerminal(parentPath);
         return;
       case 'reveal':
         if (thread) void revealWorkspaceEntry(thread.id, target.path).catch(showFileActionError);
@@ -924,7 +933,7 @@ export function RightPanel({
     if (id === 'all') return FolderGlyph;
     if (id === 'changes') return RepoGlyph;
     if (id === 'plan') return WorkGlyph;
-    return ConversationsGlyph;
+    return ToolGlyph;
   };
 
   const TabBtn = ({ id, label, badge = 0 }: {
@@ -1134,12 +1143,12 @@ export function RightPanel({
       <header className="flex items-center gap-1.5 px-3 py-2">
         <TabBtn id="all" label="All files" />
         <TabBtn id="changes" label="Changes" badge={workspaceReview.currentCommentCount} />
-        <TabBtn id="conversations" label="Conversations" />
+        <TabBtn id="sessions" label="Agent sessions" />
         {repository && <TabBtn id="plan" label="Plan" />}
       </header>
 
-      {/* Saved conversations own their own scroller so a long history can be
-          windowed without measuring a shared container. */}
+      {/* Agent sessions owns its own scroller so a long history can be paged
+          without measuring a shared container. */}
       {tab === 'plan' ? (
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <PlanPanel
@@ -1153,13 +1162,15 @@ export function RightPanel({
             onOpenPlan={(planId) => onOpenPlan?.(planId)}
           />
         </div>
-      ) : tab === 'conversations' ? (
-        <ConversationsPane
+      ) : tab === 'sessions' ? (
+        <AgentSessionsPane
+          repositoryId={repository?.id ?? null}
           threadId={thread?.id ?? null}
           activeConversationId={activeConversationId ?? null}
-          refreshToken={conversationsVersion}
-          onOpenConversation={onOpenConversation}
-          onNewConversation={onNewConversation}
+          onResume={onResumeAgentSession}
+          onContinue={onContinueAgentSession}
+          onNewSession={onNewConversation}
+          onManageAgents={onManageAgents}
         />
       ) : tab === 'changes' ? (
         <div className="flex min-h-0 flex-1 flex-col">
@@ -1352,7 +1363,6 @@ export function RightPanel({
         </>
       )}
 
-      {thread && <TerminalStrip key={thread.id} threadId={thread.id} cwd={thread.worktreePath ?? repository?.path ?? ''} openRequest={terminalOpenRequest} expandedSlotIds={expandedTerminalIds} onExpand={(slotId, title, terminalCwd) => onExpandTerminal(slotId, title, thread.id, terminalCwd)} />}
       <WorkspaceFileContextMenu
         target={fileMenuTarget}
         trigger={() => fileMenuTriggerRef.current}

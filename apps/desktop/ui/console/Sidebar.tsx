@@ -407,24 +407,35 @@ export function Sidebar({
         </section>
 
         <section className={`${PANEL_SECTION} ${panels.tasksCollapsed ? 'max-h-7 min-h-7 grow-0 shrink-0 basis-auto grid-rows-[auto_0fr]' : 'max-h-full min-h-[92px] grow basis-0 grid-rows-[auto_1fr]'}`}>
-          <button
-            type="button"
-            className={`${PANEL_HEADER} mb-1 w-full`}
-            aria-expanded={!panels.tasksCollapsed}
-            aria-controls="sidebar-tasks"
-            onClick={() => setPanels((current) => {
-              if (current.tasksCollapsed) return { repositoriesCollapsed: true, tasksCollapsed: false };
-              return { ...current, tasksCollapsed: true };
-            })}
-          >
-            <Icon icon={panels.tasksCollapsed ? ChevronRightGlyph : ChevronDownGlyph} size="xsm" color="inherit" />
-            <span className="truncate">Tasks</span>
-            {panels.tasksCollapsed && (
-              <span className={COLLAPSED_COUNT}>
-                {taskState.tasks.length}
-              </span>
-            )}
-          </button>
+          <div className="relative mb-1 flex h-6 items-center gap-1">
+            <button
+              type="button"
+              className={`${PANEL_HEADER} flex-1`}
+              aria-expanded={!panels.tasksCollapsed}
+              aria-controls="sidebar-tasks"
+              onClick={() => setPanels((current) => {
+                if (current.tasksCollapsed) return { repositoriesCollapsed: true, tasksCollapsed: false };
+                return { ...current, tasksCollapsed: true };
+              })}
+            >
+              <Icon icon={panels.tasksCollapsed ? ChevronRightGlyph : ChevronDownGlyph} size="xsm" color="inherit" />
+              <span className="truncate">Tasks</span>
+              {panels.tasksCollapsed && (
+                <span className={COLLAPSED_COUNT}>
+                  {taskState.tasks.length}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              className="ml-auto flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground"
+              aria-label="New task"
+              title="New task"
+              onClick={() => onNavigate('new')}
+            >
+              <Icon icon={NewGlyph} size="xsm" color="inherit" />
+            </button>
+          </div>
           <div className={'min-h-0 overflow-hidden transition-opacity duration-(--duration-wake) ' + (panels.tasksCollapsed ? 'opacity-0' : 'opacity-100')}>
             <div
               id="sidebar-tasks"

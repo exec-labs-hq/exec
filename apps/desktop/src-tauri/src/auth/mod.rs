@@ -682,12 +682,24 @@ pub fn sync_clerk_session(
         store.upsert_user(&user)?;
     }
     let user_id = user.id.clone();
+    // Read before synchronizing: after the swap nothing can say who the
+    // previous account was.
+    let previous_user_id = service.current_user_id();
     let (generation, became_signed_in) = service.synchronize(
         token.clone(),
         expires_at,
         user,
         organization.unwrap_or_default(),
     )?;
+    // Agent sessions caches row metadata, private source paths, resolved
+    // command lines, and composed continuation excerpts in process memory. None
+    // of that may survive the account that authorized it, so an account switch
+    // drops it here rather than letting it age out of a bounded cache.
+    if let Some(sessions) = app.try_state::<Arc<crate::agent_sessions::AgentSessionService>>() {
+        if let Some(previous) = previous_user_id.filter(|previous| previous != &user_id) {
+            sessions.forget_user(&previous);
+        }
+    }
     crate::usage_sync::schedule(app.clone());
     if let Some(bridge) = bridge_slot.get("sync_clerk_session") {
         bridge.update_auth(token, expires_at, generation);
@@ -732,6 +744,11 @@ pub fn clear_clerk_session(
         // settling every run exactly once.
         if let Some(user_id) = outgoing {
             crate::review::stop_reviews_for_user(&app, &user_id);
+            if let Some(sessions) =
+                app.try_state::<Arc<crate::agent_sessions::AgentSessionService>>()
+            {
+                sessions.forget_user(&user_id);
+            }
         }
         if let Some(bridge) = bridge_slot.get("clear_clerk_session") {
             bridge.clear_auth();

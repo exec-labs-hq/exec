@@ -18,10 +18,15 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { LoadingIndicator } from '../../shared/LoadingIndicator.js';
+import { errorMessage } from '../../shared/operations.js';
 import { SendGlyph, StopGlyph, UndoGlyph } from '../../shared/icons.js';
 import { HarnessModelPicker, type HarnessModelPickerKind } from '../HarnessModelPicker.js';
 import { PromptDestinationPicker } from '../PromptDestinationPicker.js';
-import { showsPromptDestinationPicker, type PromptDestinationOptions } from '../prompt-destination.js';
+import {
+  showsPromptDestinationPicker,
+  type PromptDestinationOptions,
+  type PromptTerminalTabOption,
+} from '../prompt-destination.js';
 import { useHarnessSelection } from '../harness-selection.js';
 import { useExpandableComposer } from '../useExpandableComposer.js';
 import type { DocumentAgentPhase, DocumentAgentRecovery } from './useDocumentAgent.js';
@@ -63,6 +68,7 @@ export function MarkdownDocumentComposer({
   onRevert,
   onDismissNotice,
   onOpenAgentSettings,
+  onSubmitToTerminalTab,
 }: {
   /** The worktree the turn runs in. Native resolves it; this only names it. */
   threadId: string;
@@ -87,12 +93,18 @@ export function MarkdownDocumentComposer({
   onRevert: () => void;
   onDismissNotice: () => void;
   onOpenAgentSettings: () => void;
+  onSubmitToTerminalTab?: (terminal: PromptTerminalTabOption, text: string) => Promise<void>;
 }): React.JSX.Element {
   const [text, setText] = useState('');
   const [picker, setPicker] = useState<HarnessModelPickerKind | 'destination' | null>(null);
+  const [terminalSending, setTerminalSending] = useState(false);
+  const [terminalSendError, setTerminalSendError] = useState<string | null>(null);
   // Narrowed rather than a boolean, so the picker cannot be rendered without
   // the destinations it exists to offer.
   const pickerDestination = showsPromptDestinationPicker(destination) ? destination : null;
+  const terminalDestination = pickerDestination?.terminalTabs.find(
+    (terminal) => terminal.tabId === pickerDestination.selectedTerminalTabId,
+  ) ?? null;
   const selection = useHarnessSelection(threadId);
   const working = phase !== null;
   const { composerRef, textareaRef, controlsExpanded, expand, onBlur } = useExpandableComposer({
@@ -104,14 +116,26 @@ export function MarkdownDocumentComposer({
     ?? 'The agent';
   // Stop is offered for exactly as long as it can do something: once a turn is
   // settling or blocked, the way out is the recovery offer, not a second stop.
-  const canStop = phase === 'running';
+  const canStop = phase === 'running' && terminalDestination === null;
   const elapsed = useElapsed(phase === 'running' ? startedAt : null);
-  const canSubmit = !working && !busyElsewhere && selection.ready && text.trim().length > 0;
+  const canSubmit = !terminalSending && text.trim().length > 0 && (terminalDestination
+    ? !!onSubmitToTerminalTab
+    : !working && !busyElsewhere && selection.ready);
   const showNotice = !working && !busyElsewhere && !!notice;
 
   const submit = (event: FormEvent): void => {
     event.preventDefault();
     if (!canSubmit) return;
+    if (terminalDestination) {
+      if (!onSubmitToTerminalTab) return;
+      setTerminalSending(true);
+      setTerminalSendError(null);
+      void onSubmitToTerminalTab(terminalDestination, text.trim())
+        .then(() => setText(''))
+        .catch((reason) => setTerminalSendError(errorMessage(reason, `Couldn't send that message to ${terminalDestination.agentName}.`)))
+        .finally(() => setTerminalSending(false));
+      return;
+    }
     onSubmit({
       instruction: text.trim(),
       harnessId: selection.harnessId,
@@ -150,6 +174,12 @@ export function MarkdownDocumentComposer({
             )}
           </div>
         </div>
+      )}
+
+      {terminalSendError && (
+        <p className="mx-auto mb-1.5 max-w-[680px] type-caption text-danger" role="status">
+          {terminalSendError}
+        </p>
       )}
 
       <form
@@ -269,9 +299,11 @@ export function MarkdownDocumentComposer({
           ref={textareaRef}
           rows={1}
           value={text}
-          disabled={working || busyElsewhere}
+          disabled={terminalSending || (!terminalDestination && (working || busyElsewhere))}
           aria-label={`Ask an agent to edit ${documentTitle}`}
-          placeholder="Ask an agent to edit this document..."
+          placeholder={terminalDestination
+            ? `Message ${terminalDestination.title}`
+            : 'Ask an agent to edit this document...'}
           onChange={(event) => setText(event.currentTarget.value)}
           onKeyDown={(event) => {
             if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;

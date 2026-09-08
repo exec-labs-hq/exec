@@ -184,6 +184,24 @@ export interface HarnessInventoryItem {
   models: HarnessModel[];
 }
 
+/**
+ * One reasoning-effort rung a model advertises.
+ *
+ * The id is a vendor-native string and is deliberately not an enum. Codex alone
+ * currently ships six rungs across its catalog - `low`, `medium`, `high`,
+ * `xhigh`, `max`, `ultra` - and adds them between releases. Any fixed union here
+ * would silently truncate a model's ladder the first time a vendor extends it,
+ * which is exactly the failure this replaced: a model with six rungs was shown
+ * with four because the list was inferred from its name instead of read from
+ * the harness.
+ */
+export interface HarnessModelEffort {
+  /** Vendor-native effort value, passed back unchanged when a turn is sent. */
+  id: string;
+  /** The vendor's own one-line explanation, when it gives one. */
+  description?: string;
+}
+
 /** One model a harness advertises. Always a vendor-native identifier. */
 export interface HarnessModel {
   id: string;
@@ -191,6 +209,17 @@ export interface HarnessModel {
   /** True when the harness would pick this model on its own. */
   isDefault: boolean;
   description?: string;
+  /**
+   * Effort rungs this model offers, ordered weakest first exactly as the
+   * harness reported them.
+   *
+   * Absent or empty means this model has no effort dial, or that this harness
+   * does not expose one. Both are the same fact for a caller: there is nothing
+   * to choose, so nothing is offered. Never inferred from the model id.
+   */
+  efforts?: HarnessModelEffort[];
+  /** The rung the harness would use on its own. Per model, not per vendor. */
+  defaultEffort?: string;
 }
 
 /**
@@ -308,6 +337,18 @@ export interface SessionSendRequest {
   /** Exec-owned durable turn created atomically before native dispatch. */
   execTurnId: string;
   text: string;
+  /**
+   * Vendor-native reasoning effort for this turn.
+   *
+   * Carried per turn rather than per session because that is what the vendor
+   * protocol offers and what the product needs: the effort control sits in the
+   * composer beside the model, so raising it has to affect the next message
+   * rather than only the next conversation.
+   *
+   * Absent means "whatever this model already uses". An adapter whose harness
+   * has no such concept ignores it.
+   */
+  effort?: string;
 }
 
 /** Execute one native command the adapter previously declared executable. */

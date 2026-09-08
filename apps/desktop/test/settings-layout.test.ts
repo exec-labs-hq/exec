@@ -93,13 +93,43 @@ test('the agents pane opens as a list rather than guessing an agent', () => {
   assert.match(agentsPage, /const \[selectedId, setSelectedId\] = useState<string \| null>\(null\)/);
 });
 
-test('the agents list has no filter field for a bounded inventory', () => {
-  // Supported agents are a fixed, on-screen set. A search box would only be a
-  // control to read past on the way to a row that is already visible.
-  assert.doesNotMatch(agentsPage, /Filter agents/);
-  assert.doesNotMatch(agentsPage, /SearchGlyph/);
-  // The list renders the inventory itself, with no filtered copy to drift from it.
-  assert.match(agentsPage, /inventory\.map\(\(item\) =>/);
+test('the agents list filters, because custom terminal agents are unbounded', () => {
+  // This inverts an earlier rule deliberately. While the page listed only a
+  // fixed set of integrations, a search box was a control to read past. Feature
+  // 2026-09-07-chat-and-terminal-agents lets a person define their own terminal
+  // agents, so the catalog no longer has a ceiling.
+  assert.match(agentsPage, /Filter agents/);
+  assert.match(agentsPage, /visibleInventory\.map\(\(item\) =>/);
+  // One filter drives both sections, so they cannot disagree about what matches.
+  assert.match(agentsPage, /<TerminalAgentSettings[\s\S]*?filter=\{filter\}/);
+});
+
+test('the two agent experiences use the approved product names', () => {
+  assert.match(agentsPage, /title="Managed agents"/);
+  const terminal = read('../ui/console/TerminalAgentSettings.tsx');
+  assert.match(terminal, /title="Terminal agents"/);
+  assert.doesNotMatch(agentsPage, /title="Chat agents"/);
+});
+
+test('terminal agents are visually separated from the managed catalog', () => {
+  assert.match(
+    agentsPage,
+    /<div className="pt-2">\s*<TerminalAgentSettings/,
+    'the second top-level catalog needs more separation than an ordinary settings group',
+  );
+});
+
+test('settings section headings use sentence case', () => {
+  assert.match(
+    primitives,
+    /<h2[^>]*className="type-hint normal-case tracking-normal text-muted-foreground"/,
+  );
+});
+
+test('adding a terminal agent has a visible path back to the terminal agent list', () => {
+  const terminal = read('../ui/console/TerminalAgentSettings.tsx');
+  assert.match(terminal, /Back to terminal agents/);
+  assert.match(terminal, /if \(adding\)[\s\S]*?onClick=\{closeEditor\}/);
 });
 
 test('the agents pane keeps its reviewed failure copy', () => {

@@ -898,7 +898,7 @@ export function HarnessThreadView({
       setState('ready');
       onStateChangeRef.current?.('ready');
     } catch {
-      setError('Could not reconnect this coding conversation. Try again.');
+      setError('Could not prepare this coding conversation. Try again.');
     } finally {
       setReconnecting(false);
     }
@@ -1035,14 +1035,15 @@ export function HarnessThreadView({
         <div className="mx-auto w-full max-w-[900px] px-8 pt-3">
         {resumeState === 'resuming' && (
           <LoadingIndicator
-            label="Reconnecting to this coding conversation"
+            label="Preparing this coding conversation"
+            visuallyHidden
             className="py-2 type-caption text-muted-foreground"
           />
         )}
         {resumeState === 'failed' && (
           <div className="my-3 flex items-center justify-between gap-3 rounded-sm border border-border bg-muted px-3 py-2">
             <p className="type-caption text-muted-foreground">
-              This chat is still available to read, but it could not reconnect.
+              This chat is still available to read. Send a message to try again.
             </p>
             {onStartNewChat && (
               <button
@@ -1197,13 +1198,13 @@ export function HarnessThreadView({
               <Banner
                 status="error"
                 container="card"
-                title="This conversation needs to reconnect."
-                description="Reconnecting keeps this saved history and does not repeat the last task."
+                title="The latest response was not saved completely."
+                description="Your saved history is available. Send a new message to continue."
                 endContent={(
                   <div className="flex shrink-0 items-center gap-1">
                   {onReconnect && (
                     <Button
-                      label="Reconnect"
+                      label="Try again"
                       isLoading={reconnecting}
                       isDisabled={reconnecting}
                       onClick={() => { void reconnect(); }}
