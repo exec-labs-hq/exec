@@ -57,6 +57,19 @@ interface RepositoryOption {
 
 export type HomeWorkMode = 'plan' | 'free-flow';
 
+/**
+ * A change of agent or model that cannot apply to the open conversation.
+ *
+ * `harnessId` is null for a model-only switch. The label is resolved when the
+ * switch is made rather than when it is shown, so the strip names what the
+ * person actually clicked even if a catalog reloads behind it.
+ */
+interface PromptSwitch {
+  readonly harnessId: string | null;
+  readonly modelId: string | null;
+  readonly label: string;
+}
+
 const PLAN_HARNESS_IDS = new Set(['claude_code', 'codex']);
 
 /** Plan sessions use only agents whose repository-read boundary is enforced. */
@@ -208,6 +221,18 @@ interface HarnessComposerProps {
   /** Deliver a prompt into an already-open Terminal agent tab. */
   onSubmitToTerminalTab?: (terminal: PromptTerminalTabOption, text: string) => Promise<void>;
 }
+
+/**
+ * An action in the switch tab.
+ *
+ * Sized to the composer's own row controls rather than to a dialog button: the
+ * tab is chrome on the prompt box, so a 28px filled button reads as a second
+ * toolbar bolted on top of the first.
+ */
+const stripAction =
+  'flex h-6 shrink-0 items-center rounded-sm px-2 type-caption outline-none ' +
+  'transition-[background,color,filter] duration-(--duration-fast) ' +
+  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-agent ';
 
 const toolButton =
   'flex h-7 items-center gap-1.5 rounded-sm px-1.5 text-muted-foreground outline-none ' +
@@ -375,8 +400,20 @@ export function HarnessComposer({
   const [conversationOpening, setConversationOpening] = useState(false);
   const [repositorySearch, setRepositorySearch] = useState('');
   const [homeNotice, setHomeNotice] = useState<
-    'free-flow' | 'repository-required' | 'terminal-repository-required' | null
+    'free-flow' | 'terminal-repository-required' | null
   >(null);
+  /**
+   * A switch of agent or model asked for while a conversation is open.
+   *
+   * A conversation is frozen to the agent and model it was created with, so
+   * changing either cannot apply to the conversation on screen: the next
+   * message would start a different one. That used to happen silently - the
+   * transcript was replaced by an empty chat and nothing said why - so the
+   * change is held here until the person confirms it.
+   */
+  const [pendingSwitch, setPendingSwitch] = useState<PromptSwitch | null>(null);
+  /** A confirmed switch, still waiting for the message that will start it. */
+  const [armedSwitch, setArmedSwitch] = useState<PromptSwitch | null>(null);
   // The one send error on screen. A send that fails must always reach exactly
   // one visible outcome: this used to be an empty `catch`, so a rejected send
   // looked identical to the application ignoring the person.
@@ -399,8 +436,12 @@ export function HarnessComposer({
   });
   // A chosen agent that has been removed or disabled must not linger as a
   // target that would fail on send.
+  // Without a repository, Home sends a plain task to a managed agent. A
+  // terminal agent needs a worktree, so it is not offered until a repository
+  // has been chosen.
+  const offeredTerminalAgents = layout === 'home' && selectedRepositoryId === null ? [] : terminalAgents;
   const terminalAgent = pickedTerminalAgentId
-    ? terminalAgents.find((agent) => agent.id === pickedTerminalAgentId) ?? null
+    ? offeredTerminalAgents.find((agent) => agent.id === pickedTerminalAgentId) ?? null
     : null;
   const harnessId = terminalAgent ? null : resolveHarnessId({
     picked: pickedHarnessId,
@@ -429,11 +470,16 @@ export function HarnessComposer({
     if (conversationChanged) {
       setPickedHarnessId(activeHarnessId);
       setModelId(activeModelId);
+      setPendingSwitch(null);
+      setArmedSwitch(null);
       return;
     }
+    // A confirmed switch is the person's most recent instruction, so the
+    // binding must not quietly overwrite it on the next unrelated render.
+    if (armedSwitch) return;
     if (activeHarnessId) setPickedHarnessId(activeHarnessId);
     if (activeModelId) setModelId(activeModelId);
-  }, [activeConversationId, activeHarnessId, activeModelId]);
+  }, [activeConversationId, activeHarnessId, activeModelId, armedSwitch]);
 
   // Commands are session-scoped. Clear the previous conversation's discovery
   // data when tabs switch so a slash command is always resolved for the chat
@@ -483,6 +529,10 @@ export function HarnessComposer({
     ?? models[0]?.id
     ?? defaultModel(harness)
     ?? (harnessId && lastUsed?.harnessId === harnessId ? lastUsed.modelId : null);
+  /** A conversation exists, so its agent and model are already frozen. */
+  const boundConversation = activeConversationId !== null;
+  const modelLabel = (id: string | null): string =>
+    (id ? models.find((model) => model.id === id)?.displayName : null) ?? id ?? 'its default model';
   const terminalDestination = destination?.terminalTabs.find(
     (terminal) => terminal.tabId === destination.selectedTerminalTabId,
   ) ?? null;
@@ -649,13 +699,12 @@ export function HarnessComposer({
       setHomeNotice('terminal-repository-required');
       return;
     }
-    if (planRequiresRepository) {
-      setHomeNotice('repository-required');
-      return;
-    }
     // A new attempt supersedes the previous one's error, so a stale failure
     // never sits above a send that is currently running.
     setSendError(null);
+    // Sending while a switch is waiting to be answered answers it: this message
+    // continues the chat that is open, so the question is no longer standing.
+    if (pendingSwitch) setPendingSwitch(null);
     setSubmitting(true);
     try {
       // Capture mode is the Home entry. It deliberately starts no agent
@@ -748,12 +797,20 @@ export function HarnessComposer({
   const chooseHarness = (nextHarnessId: string): void => {
     const next = selectableInventory.find((item) => item.harnessId === nextHarnessId) ?? null;
     if (!next) return;
+    setPicker(null);
+    // Choosing the agent that is already chosen is not a choice. It used to
+    // reset the model to this agent's catalog default, which forked the
+    // conversation for someone who had changed nothing at all.
+    if (nextHarnessId === harnessId && !terminalAgent) return;
+    if (boundConversation) {
+      setPendingSwitch({ harnessId: nextHarnessId, modelId: defaultModel(next), label: next.displayName });
+      return;
+    }
     setPickedTerminalAgentId(null);
     setPickedHarnessId(nextHarnessId);
     setModelId(defaultModel(next));
     setCommands([]);
     destination?.onSelectConversation();
-    setPicker(null);
   };
 
   /**
@@ -789,9 +846,39 @@ export function HarnessComposer({
   };
 
   const chooseModel = (nextModelId: string): void => {
+    setPicker(null);
+    // The row the menu already marks as selected is not a change of mind. A
+    // conversation that stored no model shows the agent's default here, so
+    // acting on that row must continue the conversation, never replace it.
+    if (nextModelId === selectedModel) return;
+    if (boundConversation) {
+      setPendingSwitch({ harnessId: null, modelId: nextModelId, label: modelLabel(nextModelId) });
+      return;
+    }
     setModelId(nextModelId);
     setCommands([]);
-    setPicker(null);
+  };
+
+  /** Take the switch, to start with the next message rather than right now. */
+  const confirmSwitch = (next: PromptSwitch): void => {
+    if (next.harnessId) {
+      setPickedTerminalAgentId(null);
+      setPickedHarnessId(next.harnessId);
+      destination?.onSelectConversation();
+    }
+    setModelId(next.modelId);
+    setCommands([]);
+    setPendingSwitch(null);
+    setArmedSwitch(next);
+  };
+
+  /** Put the conversation's own agent and model back. */
+  const keepThisChat = (): void => {
+    setPendingSwitch(null);
+    setArmedSwitch(null);
+    setPickedHarnessId(activeHarnessId);
+    setModelId(activeModelId);
+    setCommands([]);
   };
 
 
@@ -926,9 +1013,6 @@ export function HarnessComposer({
   // The work mode (Plan / Free flow) selector is only meaningful once a
   // repository is chosen, so Home hides it until then.
   const showWorkModeSelectorControl = showWorkModeSelector && selectedRepositoryId !== null;
-  const planRequiresRepository = showWorkModeSelector
-    && homeWorkMode === 'plan'
-    && selectedRepositoryId === null;
   const terminalRequiresRepository = showWorkModeSelector
     && terminalAgent !== null
     && selectedRepositoryId === null;
@@ -943,7 +1027,7 @@ export function HarnessComposer({
     if (!submitRequest || submitRequest.id === handledSubmitRequestRef.current) return;
     handledSubmitRequestRef.current = submitRequest.id;
     onSubmitRequestHandled?.(submitRequest.id);
-    const canSend = !disabled && !isWorking && !captureMode && !planRequiresRepository;
+    const canSend = !disabled && !isWorking && !captureMode;
     if (!canSend) {
       setText((current) => current.trim() ? current : submitRequest.text);
       inputRef.current?.focus();
@@ -976,6 +1060,7 @@ export function HarnessComposer({
     setSendError(null);
   }, [activeConversationId]);
 
+
   return (
     <>
       {/* A failed send is scoped to the draft that failed, so its explanation and
@@ -999,6 +1084,60 @@ export function HarnessComposer({
               />
             ) : undefined}
           />
+        </div>
+      )}
+      {/* A switch of agent or model, answered where it was asked for.
+          Attached to the prompt box because that is where the change was made
+          and where its consequence lands: the next message. In flow above the
+          composer, so it can never cover the conversation it is about. */}
+      {(pendingSwitch || armedSwitch) && (
+        <div
+          className={
+            // A tab on the prompt box, not a banner over it. Inset equally on
+            // both sides to the box's own text margin, and overlapping the box
+            // border by a hairline so the two read as one object rather than
+            // two stacked cards.
+            // `self-stretch` rather than `w-full`: the composer is docked in a
+            // centring column, where a plain flex item shrinks to its content.
+            // Stretching takes the box's width and the margins take it back in
+            // equally on both sides.
+            '-mb-px flex self-stretch items-center gap-3 rounded-t-card '
+            + 'border border-b-0 border-border-strong bg-card px-3 py-1.5 '
+            + (layout === 'home' ? 'mx-4' : 'mx-3')
+          }
+          /* A question with actions is a group; the answer to it is a status. */
+          role={pendingSwitch ? 'group' : 'status'}
+          aria-label={pendingSwitch ? 'Switch agent or model' : undefined}
+          aria-live={pendingSwitch ? undefined : 'polite'}
+        >
+          {pendingSwitch ? (
+            <>
+              <p className="min-w-0 flex-1 truncate type-caption text-foreground">
+                Start a new chat with {pendingSwitch.label}?
+              </p>
+              <div className="flex shrink-0 items-center gap-1">
+                <button type="button" onClick={keepThisChat} className={stripAction + 'text-muted-foreground hover:bg-muted hover:text-foreground'}>
+                  Continue this chat
+                </button>
+                <button
+                  type="button"
+                  onClick={() => confirmSwitch(pendingSwitch)}
+                  className={stripAction + 'border border-border-strong bg-muted text-foreground hover:border-border-strong hover:brightness-110'}
+                >
+                  New chat
+                </button>
+              </div>
+            </>
+          ) : armedSwitch && (
+            <>
+              <p className="min-w-0 flex-1 truncate type-caption text-muted-foreground">
+                Next message starts a new chat with <span className="text-foreground">{armedSwitch.label}</span>.
+              </p>
+              <button type="button" onClick={keepThisChat} className={stripAction + 'text-muted-foreground hover:bg-muted hover:text-foreground'}>
+                Undo
+              </button>
+            </>
+          )}
         </div>
       )}
       <form
@@ -1165,7 +1304,7 @@ export function HarnessComposer({
             modelsLoading={modelsLoading}
             modelsLoadFailed={modelsLoadFailed}
             inventoryLoading={inventoryStatus === 'loading'}
-            terminalAgents={terminalAgents}
+            terminalAgents={offeredTerminalAgents}
             terminalAgent={aimedTerminalAgent}
             onTerminalAgentChange={chooseTerminalAgent}
             picker={picker === 'harness' || picker === 'model' ? picker : null}
@@ -1372,9 +1511,7 @@ export function HarnessComposer({
           >
             {homeNotice === 'free-flow'
               ? 'Plan is recommended to make your work more effective.'
-              : homeNotice === 'terminal-repository-required'
-                ? `Choose a repository for ${terminalAgent?.name ?? 'this agent'} to work in.`
-                : 'Choose a repository to create a plan.'}
+              : `Choose a repository for ${terminalAgent?.name ?? 'this agent'} to work in.`}
           </div>
         )}
       </form>

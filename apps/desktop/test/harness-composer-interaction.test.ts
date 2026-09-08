@@ -58,7 +58,7 @@ test("the Home mode selector is visible before repository selection and Plan ask
   assert.match(mainSource, /\(!scopeId && !capturesRepositoryWork\) \|\| storageHealth === 'stalled'/);
   assert.match(mainSource, /onEnsureSession=\{\(request\) => ensureTaskHarnessSession\(/);
   assert.match(composerSource, /const showWorkModeSelector = layout === 'home' && !!onCapture && !!onHomeWorkModeChange;/);
-  assert.match(composerSource, /setHomeNotice\('repository-required'\);/);
+  assert.match(composerSource, /setHomeNotice\('terminal-repository-required'\);/);
 });
 
 test("repository import enters Home before any worktree is created", () => {

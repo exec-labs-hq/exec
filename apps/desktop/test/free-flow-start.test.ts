@@ -32,8 +32,10 @@ test('Home defaults to Plan and starts either work mode without a choice page', 
   assert.match(composerSource, /homeWorkMode = 'plan'/);
   assert.match(composerSource, /aria-label=\{`Selected work mode: \$\{homeWorkMode === 'plan' \? 'Plan' : 'Free flow'\}`\}/);
   assert.match(composerSource, /const showWorkModeSelector = layout === 'home' && !!onCapture && !!onHomeWorkModeChange;/);
-  assert.match(composerSource, /const planRequiresRepository = showWorkModeSelector\s*&& homeWorkMode === 'plan'\s*&& selectedRepositoryId === null;/);
-  assert.match(composerSource, /if \(planRequiresRepository\) \{\s*setHomeNotice\('repository-required'\);\s*return;/);
+  // No repository means the send is an ordinary task, so nothing blocks it and
+  // only managed agents are offered.
+  assert.doesNotMatch(composerSource, /planRequiresRepository/);
+  assert.match(composerSource, /const offeredTerminalAgents = layout === 'home' && selectedRepositoryId === null \? \[\] : terminalAgents;/);
   assert.match(composerSource, /aria-label="Choose work mode"/);
   assert.match(composerSource, /chooseHomeWorkMode\('free-flow'\)/);
   assert.doesNotMatch(composerSource, /role="radiogroup"/);
