@@ -68,6 +68,7 @@ import {
   type CodexDecision,
   type CodexItemNotification,
   type CodexModelListResult,
+  type CodexTokenUsageNotification,
   type CodexThreadResult,
   type CodexTurnNotification,
   type CodexTurnResult,
@@ -543,6 +544,28 @@ export class CodexAdapter implements HarnessAdapter {
         return;
       }
 
+      case CODEX_EVENT.tokenUsageUpdated: {
+        const notification = params as unknown as CodexTokenUsageNotification;
+        // This adapter owns exactly one native Codex thread. Do not let a
+        // malformed or future multiplexed notification pollute its accounting.
+        if (
+          typeof notification.threadId === 'string'
+          && session.nativeSessionId !== null
+          && notification.threadId !== session.nativeSessionId
+        ) {
+          return;
+        }
+        const usage = codexThreadUsageEvent(notification);
+        if (usage === null) return;
+        this.eventCounter += 1;
+        this.emitCoalesced(
+          session,
+          `usage:${notification.turnId ?? 'thread'}:${session.eventEpoch}:${this.eventCounter}`,
+          usage,
+        );
+        return;
+      }
+
       case CODEX_EVENT.agentMessageDelta: {
         const delta = params as unknown as CodexAgentMessageDelta;
         if (typeof delta.itemId !== 'string' || typeof delta.delta !== 'string') return;
@@ -838,6 +861,54 @@ function readCommand(params: JsonObject): string | undefined {
 
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Codex's `tokenUsage.total` is a running counter for the native thread.
+ *
+ * We intentionally do not map `last`: its schema does not promise that it is
+ * the active Exec turn, while `total` has unambiguous replacement semantics.
+ * Keeping that distinction on the event lets the durable usage ledger replace
+ * snapshots rather than adding each progress update again.
+ */
+function codexThreadUsageEvent(
+  notification: CodexTokenUsageNotification,
+): Extract<HarnessEvent, { kind: 'usage' }> | null {
+  const total = notification.tokenUsage?.total;
+  if (!total) return null;
+  const inputTokens = nonNegativeInteger(total.inputTokens);
+  const cachedReadTokens = nonNegativeInteger(total.cachedInputTokens);
+  const cachedWriteTokens = nonNegativeInteger(total.cacheWriteInputTokens);
+  const outputTokens = nonNegativeInteger(total.outputTokens);
+  const reasoningOutputTokens = nonNegativeInteger(total.reasoningOutputTokens);
+  const totalTokens = nonNegativeInteger(total.totalTokens);
+  if (
+    inputTokens === undefined
+    && cachedReadTokens === undefined
+    && cachedWriteTokens === undefined
+    && outputTokens === undefined
+    && reasoningOutputTokens === undefined
+    && totalTokens === undefined
+  ) {
+    return null;
+  }
+  return {
+    kind: 'usage',
+    scope: 'thread',
+    aggregation: 'cumulative',
+    ...(inputTokens !== undefined ? { inputTokens } : {}),
+    ...(cachedReadTokens !== undefined ? { cachedReadTokens } : {}),
+    ...(cachedWriteTokens !== undefined ? { cachedWriteTokens } : {}),
+    ...(outputTokens !== undefined ? { outputTokens } : {}),
+    ...(reasoningOutputTokens !== undefined ? { reasoningOutputTokens } : {}),
+    ...(totalTokens !== undefined ? { totalTokens } : {}),
+  };
+}
+
+function nonNegativeInteger(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+    ? value
+    : undefined;
 }
 
 function codexCanonicalKey(turnId: string, itemId: string): string {

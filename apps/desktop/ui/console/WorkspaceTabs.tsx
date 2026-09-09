@@ -157,13 +157,22 @@ export function WorkspaceTabs({
     action();
   };
   const editingTab = editingTabId ? tabs.find((tab) => tab.id === editingTabId) ?? null : null;
+  // An empty strip is not a container of anything: it drops its hairline and
+  // its surface so the canvas below reads as one uninterrupted space, and the
+  // create control becomes the single deliberate object in the row.
+  const empty = tabs.length === 0;
 
   return (
-    <div className="flex h-9 min-w-0 shrink-0 items-stretch border-b border-border bg-sidebar/55 px-2">
+    <div
+      className={
+        'flex h-9 min-w-0 shrink-0 items-stretch gap-1 pl-2 pr-1.5 '
+        + (empty ? 'bg-transparent' : 'border-b border-border bg-sidebar/55')
+      }
+    >
       <div
         role="tablist"
         aria-label="Open chats and files"
-        className="flex min-w-0 max-w-[calc(100%-32px)] items-stretch overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="flex min-w-0 flex-1 items-stretch overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {tabs.map((tab, index) => {
           const active = tab.id === activeId;
@@ -295,7 +304,13 @@ export function WorkspaceTabs({
             if (!rect) return;
             setCreateMenu((current) => current ? null : { x: rect.right, y: rect.bottom + 4 });
           }}
-          className="ml-1 flex h-6 w-6 shrink-0 self-center items-center justify-center rounded-sm text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-accent hover:text-foreground focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-agent"
+          className={
+            'flex shrink-0 self-center items-center justify-center rounded-sm outline-none '
+            + 'transition-colors duration-(--duration-fast) focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-agent '
+            + (empty
+              ? 'h-7 w-7 border border-border bg-muted text-muted-foreground hover:bg-accent hover:text-foreground'
+              : 'h-6 w-6 text-muted-foreground hover:bg-accent hover:text-foreground')
+          }
         >
           <Icon icon={NewGlyph} size="sm" color="inherit" />
         </button>

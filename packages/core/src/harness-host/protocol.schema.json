@@ -2095,11 +2095,47 @@
       ],
       "type": "object"
     },
+    "UsageAggregation": {
+      "description": "Whether a usage report is new work or a running counter. Consumers must replace a prior `cumulative` report for the same scope rather than add it to their ledger. This keeps live thread counters from inflating project totals when a harness reports progress more than once in one turn.",
+      "enum": [
+        "incremental",
+        "cumulative"
+      ],
+      "type": "string"
+    },
+    "UsageCostSource": {
+      "description": "The confidence a harness assigns to a reported USD amount. `harness_estimated` is deliberately distinct from reconciled provider billing. Exec never upgrades an estimate to a billed amount.",
+      "enum": [
+        "harness_reported",
+        "harness_estimated"
+      ],
+      "type": "string"
+    },
     "UsageEvent": {
       "additionalProperties": false,
-      "description": "Token or cost accounting the harness reported. Never inferred by Exec.",
+      "description": "Token or cost accounting the harness reported. Never inferred by Exec. USD values use integer microdollars so totals remain exact across persistence and aggregation. A missing field is unknown, never zero.",
       "properties": {
+        "aggregation": {
+          "$ref": "#/definitions/UsageAggregation",
+          "description": "Whether these values are a delta or a running counter for `scope`."
+        },
+        "cachedReadCostUsdMicros": {
+          "type": "integer"
+        },
         "cachedReadTokens": {
+          "type": "integer"
+        },
+        "cachedWriteCostUsdMicros": {
+          "type": "integer"
+        },
+        "cachedWriteTokens": {
+          "type": "integer"
+        },
+        "costSource": {
+          "$ref": "#/definitions/UsageCostSource",
+          "description": "The confidence of every USD field in this event."
+        },
+        "inputCostUsdMicros": {
           "type": "integer"
         },
         "inputTokens": {
@@ -2109,7 +2145,20 @@
           "const": "usage",
           "type": "string"
         },
+        "outputCostUsdMicros": {
+          "type": "integer"
+        },
         "outputTokens": {
+          "type": "integer"
+        },
+        "reasoningOutputTokens": {
+          "type": "integer"
+        },
+        "scope": {
+          "$ref": "#/definitions/UsageScope",
+          "description": "The vendor scope these counters describe."
+        },
+        "totalCostUsdMicros": {
           "type": "integer"
         },
         "totalTokens": {
@@ -2120,6 +2169,14 @@
         "kind"
       ],
       "type": "object"
+    },
+    "UsageScope": {
+      "description": "The native scope a harness used when it measured usage.",
+      "enum": [
+        "turn",
+        "thread"
+      ],
+      "type": "string"
     }
   },
   "description": "The generated contract root. Both directions in one type so a single schema, a single hash, and a single version cover the whole seam.",
@@ -2136,6 +2193,6 @@
     "harnessHostToHost"
   ],
   "type": "object",
-  "x-protocol-hash": "d5a6a5e4e9e1bebc6656d493925604963d8209d80d086c3547dbe3b90928b455",
-  "x-protocol-version": 3584468452
+  "x-protocol-hash": "db9c3bd3ab9fddc8f0663a73e3c89b6bd59668962607dc93024f92faabd3d0b8",
+  "x-protocol-version": 3684449235
 }

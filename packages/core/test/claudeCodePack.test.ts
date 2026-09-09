@@ -303,6 +303,14 @@ test('the SDK stream maps deltas, messages, tool activity, turn state, and usage
   );
   assert.equal((harness.events[2]?.event as { text: string }).text, 'Done');
   assert.equal((harness.events[3]?.event as { text: string }).text, 'Done');
+  assert.deepEqual(harness.events.at(-1)?.event, {
+    kind: 'usage',
+    scope: 'turn',
+    aggregation: 'incremental',
+    inputTokens: 12,
+    outputTokens: 5,
+    cachedReadTokens: 3,
+  });
   assertTaskLifecycleContract(harness.events, { terminalStatus: 'completed' });
   assert.equal(new Set(harness.events.map((entry) => entry.eventId)).size, harness.events.length);
   await harness.adapter.close(ready.session);

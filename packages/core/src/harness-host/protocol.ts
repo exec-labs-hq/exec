@@ -736,13 +736,48 @@ export interface QuestionEvent {
   choices?: string[];
 }
 
-/** Token or cost accounting the harness reported. Never inferred by Exec. */
+/** The native scope a harness used when it measured usage. */
+export type UsageScope = 'turn' | 'thread';
+
+/**
+ * Whether a usage report is new work or a running counter.
+ * Consumers must replace a prior `cumulative` report for the same scope rather
+ * than add it to their ledger. This keeps live thread counters from inflating
+ * project totals when a harness reports progress more than once in one turn.
+ */
+export type UsageAggregation = 'incremental' | 'cumulative';
+
+/**
+ * The confidence a harness assigns to a reported USD amount.
+ * `harness_estimated` is deliberately distinct from reconciled provider
+ * billing. Exec never upgrades an estimate to a billed amount.
+ */
+export type UsageCostSource = 'harness_reported' | 'harness_estimated';
+
+/**
+ * Token or cost accounting the harness reported. Never inferred by Exec.
+ * USD values use integer microdollars so totals remain exact across persistence
+ * and aggregation. A missing field is unknown, never zero.
+ */
 export interface UsageEvent {
   kind: 'usage';
+  /** The vendor scope these counters describe. */
+  scope?: UsageScope;
+  /** Whether these values are a delta or a running counter for `scope`. */
+  aggregation?: UsageAggregation;
   inputTokens?: number;
   outputTokens?: number;
   cachedReadTokens?: number;
+  cachedWriteTokens?: number;
+  reasoningOutputTokens?: number;
   totalTokens?: number;
+  /** The confidence of every USD field in this event. */
+  costSource?: UsageCostSource;
+  inputCostUsdMicros?: number;
+  outputCostUsdMicros?: number;
+  cachedReadCostUsdMicros?: number;
+  cachedWriteCostUsdMicros?: number;
+  totalCostUsdMicros?: number;
 }
 
 /** A recoverable or terminal failure inside a session. */

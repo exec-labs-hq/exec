@@ -122,6 +122,27 @@ export interface PiAssistantMessage {
   readonly content?: unknown;
   readonly text?: string;
   readonly timestamp?: number;
+  readonly usage?: PiUsage;
+}
+
+/** The per-response usage Pi attaches to final assistant messages. */
+export interface PiUsage {
+  readonly input?: number;
+  readonly output?: number;
+  readonly cacheRead?: number;
+  readonly cacheWrite?: number;
+  readonly reasoning?: number;
+  readonly totalTokens?: number;
+  readonly cost?: PiUsageCost;
+}
+
+/** Pi's own USD estimate, split by token category when it is available. */
+export interface PiUsageCost {
+  readonly input?: number;
+  readonly output?: number;
+  readonly cacheRead?: number;
+  readonly cacheWrite?: number;
+  readonly total?: number;
 }
 
 /**

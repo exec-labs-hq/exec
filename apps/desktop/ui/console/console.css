@@ -264,6 +264,14 @@ body {
   flex: 0 0 auto !important;
 }
 
+/* The collapse above trades stretch for overflow: a form taller than the
+   dialog's max-height would otherwise be clipped by the dialog's own
+   overflow:hidden wrapper, hiding the footer actions behind the last row.
+   Scrolling that wrapper keeps every modal complete on a short window. */
+.exec-modal > div {
+  overflow-y: auto;
+}
+
 /* Breathing room above the modal title. Uses the Dialog component's own
    padding custom properties (see astryx-dialog theming hooks) instead of
    overriding layout internals. */

@@ -28,6 +28,7 @@ import {
   getRepositoryDefaults,
   getGitFileAtHead,
   getHarnessModels,
+  getCodingHarnessUsageReport,
   getState,
   startCreateThreadWorktree,
   startArchiveThreadWorktree,
@@ -63,6 +64,7 @@ import {
   closeHarnessSession,
   type AgentSessionReason,
   type AgentSessionSummary,
+  type CodingHarnessUsageReport,
   invokeHarnessCommand,
   interruptHarnessSession,
   resumeHarnessSession,
@@ -87,6 +89,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { Sidebar } from './Sidebar';
 import { WorkspaceTabs } from './WorkspaceTabs.js';
 import { WorkspaceTabContent } from './WorkspaceTabContent.js';
+import { EmptyWorkspaceWelcome } from './EmptyWorkspaceWelcome.js';
 import { MarkdownDocumentComposer } from './editor/MarkdownDocumentComposer.js';
 import { useDocumentAgent } from './editor/useDocumentAgent.js';
 import { originalPathForChange } from './diff-contracts.js';
@@ -159,6 +162,13 @@ import { ProgressModal } from './modals/ProgressModal.js';
 import { ExecRecovery } from './ExecRecovery.js';
 import { MemoryPage, PAGES, PlaceholderPage } from './Pages';
 import { SettingsPage, routeForSettingsTab, settingsTabForRoute } from './SettingsPage.js';
+import { UsageModal } from './usage/UsageModal.js';
+import {
+  emptyUsageOverview,
+  usageLookbackDays,
+  usageOverviewFromReport,
+} from './usage/usage-report.js';
+import type { UsageMetric, UsagePeriod, UsageScope } from './usage/usage-model.js';
 import {
   getInitialWorkspace,
   type ChangeEntry,
@@ -231,6 +241,7 @@ import {
   PanelToggleGlyph,
   SettingsGlyph,
   SidebarToggleGlyph,
+  UsageGlyph,
 } from '../shared/icons';
 
 // --- live-state vocabulary -----------------------------------------------------
@@ -244,6 +255,8 @@ const LIVE_STATES: ReadonlySet<SessionState> = new Set([
   'speaking',
   'acting',
 ]);
+
+const ALL_PROJECT_USAGE_SCOPE: UsageScope = { kind: 'all-projects' };
 
 type WorkspaceSplit = {
   tabId: string;
@@ -278,6 +291,14 @@ function ExecConsoleApp(): React.JSX.Element {
     || route === 'voice'
     || route === 'perms'
     || route.startsWith('settings:');
+  /** One shared period keeps the compact modal and Settings report in sync. */
+  const [usagePeriod, setUsagePeriod] = useState<UsagePeriod>('7d');
+  const [usageMetric, setUsageMetric] = useState<UsageMetric>('cost');
+  /** Null keeps Usage closed. A project scope reuses the same report and modal. */
+  const [usageScope, setUsageScope] = useState<UsageScope | null>(null);
+  const [usageReport, setUsageReport] = useState<CodingHarnessUsageReport | null>(null);
+  const [usageLoading, setUsageLoading] = useState(false);
+  const [usageRefresh, setUsageRefresh] = useState(0);
   const [taskState, setTaskState] = useState(emptyTaskState);
   const [activeTaskConversationId, setActiveTaskConversationId] = useState<string | null>(null);
   const activeTaskConversationRef = useRef<string | null>(null);
@@ -1379,6 +1400,55 @@ function ExecConsoleApp(): React.JSX.Element {
   const activeThread = workspace.threads.find((t) => t.id === activeThreadId) ?? null;
   const activeRepository =
     workspace.repositories.find((repository) => repository.id === activeThread?.repositoryId) ?? null;
+  const usageRequested = usageScope !== null || route === 'settings:usage';
+  const requestedUsageLookbackDays = usageLookbackDays(usagePeriod);
+  useEffect(() => {
+    if (!usageRequested) return;
+    let current = true;
+    setUsageLoading(true);
+    void getCodingHarnessUsageReport(null, requestedUsageLookbackDays)
+      .then((report) => {
+        if (current) setUsageReport(report);
+      })
+      .catch(() => {
+        // This is a read-only local convenience surface. A source failure must
+        // never block the workspace or replace a previously good projection.
+      })
+      .finally(() => {
+        if (current) setUsageLoading(false);
+      });
+    return () => { current = false; };
+  }, [requestedUsageLookbackDays, usageRefresh, usageRequested]);
+
+  // A selected period is a data contract, not just a label. Keep a previous
+  // report out of view while the matching bounded scan is in flight.
+  const usageReportForPeriod = usageReport?.lookbackDays === requestedUsageLookbackDays
+    ? usageReport
+    : null;
+  const usageAwaitingCurrentPeriod = usageRequested && usageReportForPeriod === null;
+
+  const globalUsageOverview = useMemo(() => {
+    const overview = usageReportForPeriod
+      ? usageOverviewFromReport(usageReportForPeriod, usagePeriod, ALL_PROJECT_USAGE_SCOPE)
+      : emptyUsageOverview(usagePeriod);
+    if (usageAwaitingCurrentPeriod) return { ...overview, updatedLabel: 'Loading local usage…' };
+    return usageLoading ? { ...overview, updatedLabel: 'Refreshing local usage…' } : overview;
+  }, [usageAwaitingCurrentPeriod, usageLoading, usagePeriod, usageReportForPeriod]);
+  const modalUsageOverview = useMemo(
+    () => usageScope && usageReportForPeriod
+      ? usageOverviewFromReport(usageReportForPeriod, usagePeriod, usageScope)
+      : emptyUsageOverview(usagePeriod),
+    [usagePeriod, usageReportForPeriod, usageScope],
+  );
+  const openUsage = useCallback((scope: UsageScope): void => {
+    setUsageScope(scope);
+    setUsageRefresh((value) => value + 1);
+  }, []);
+  const openUsageProject = useCallback((projectId: string): void => {
+    const project = usageReportForPeriod?.repositories.find((repository) => repository.repositoryId === projectId);
+    if (!project) return;
+    openUsage({ kind: 'project', projectId, projectName: project.repositoryName });
+  }, [openUsage, usageReportForPeriod]);
   // An empty active id is deliberate: it means the empty workspace is showing,
   // so it must not fall back to the first tab.
   const hasActiveWorkspaceTab = workspaceTabs.activeId !== '';
@@ -1504,6 +1574,8 @@ function ExecConsoleApp(): React.JSX.Element {
   );
   const composerDockInsets = activeTaskConversationId || !activeThread
     ? { left: 0, right: 0 }
+    : activeWorkspaceTab === null
+      ? { left: 0, right: 0 }
     : workspaceComposerDockInsets(
       composerOwnerTab?.id ?? null,
       hasWorkspaceSplit ? physicalLeftWorkspaceTab?.id ?? null : null,
@@ -2900,47 +2972,6 @@ function ExecConsoleApp(): React.JSX.Element {
       />
     );
   };
-  /** The empty workspace: what a worktree shows before its first message, and
-   * what New conversation returns to. A conversation tab is created by sending,
-   * never in advance. */
-  const renderEmptyWorkspaceCard = (): React.JSX.Element => (
-    <div className="flex h-full min-h-0 items-center justify-center overflow-y-auto px-6 py-10 sm:px-10">
-      <section
-        aria-labelledby="empty-workspace-heading"
-        className="w-full max-w-[640px] rounded-card border border-border-strong bg-home-card p-5 shadow-panel sm:p-6"
-      >
-        <p className="type-micro uppercase tracking-[0.12em] text-muted-foreground">New conversation</p>
-        <h1 id="empty-workspace-heading" className="mt-2 type-display text-foreground">Start with a message</h1>
-        <p className="mt-1.5 max-w-[52ch] type-caption text-muted-foreground">
-          Type your task, then choose a coding agent, model, and effort.
-        </p>
-        <div className="mt-5">
-          <HarnessComposer
-            layout="home"
-            placeholder="Describe the task you want to complete"
-            activeHarnessId={null}
-            activeModelId={null}
-            activeConversationId={null}
-            isWorking={false}
-            isUnavailable={storageHealth === 'stalled'}
-            onLoadModels={async (harnessId) => {
-              if (!activeThread) throw new Error('Choose an active worktree before loading models.');
-              return (await getHarnessModels(activeThread.id, harnessId)).models;
-            }}
-            onEnsureSession={ensureHarnessSession}
-            onSubmitText={submitHarnessText}
-            onInvokeCommand={async (conversationId, commandId, commandSlash, argumentText) => {
-              await invokeHarnessCommand(conversationId, commandId, commandSlash, argumentText);
-            }}
-            onInterrupt={async (conversationId) => {
-              await interruptHarnessSession(conversationId);
-            }}
-            onOpenAgentSettings={openAgentSettings}
-          />
-        </div>
-      </section>
-    </div>
-  );
   const activateWorkspaceTab = (id: string): void => {
     const tab = workspaceTabs.tabs.find((item) => item.id === id);
     if (!tab || tab.id === workspaceTabs.activeId) return;
@@ -3125,6 +3156,15 @@ function ExecConsoleApp(): React.JSX.Element {
             onClick={toggleTheme}
           >
             <Icon icon={themeMode === 'dark' ? LightModeGlyph : DarkModeGlyph} size="sm" color="inherit" />
+          </button>
+          <button
+            className={`flex h-7 w-7 items-center justify-center rounded-sm transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground ${usageScope ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}
+            aria-label="Usage across projects"
+            title="Usage across projects"
+            aria-pressed={usageScope?.kind === 'all-projects'}
+            onClick={() => openUsage({ kind: 'all-projects' })}
+          >
+            <Icon icon={UsageGlyph} size="sm" color="inherit" />
           </button>
           {/* One control, two directions. Settings is a full-window page, so the
               chrome that opened it is also where it closes: a second bar inside
@@ -3373,7 +3413,10 @@ function ExecConsoleApp(): React.JSX.Element {
               ) : activeWorkspaceTab ? (
                 renderWorkspaceTabContent(activeWorkspaceTab)
               ) : (
-                renderEmptyWorkspaceCard()
+                <EmptyWorkspaceWelcome
+                  repositoryName={activeRepository?.name ?? null}
+                  branch={activeThread?.branch ?? null}
+                />
               )}
             </ExecErrorBoundary>
           )}
@@ -3419,9 +3462,39 @@ function ExecConsoleApp(): React.JSX.Element {
               activeTab={settingsTabForRoute(route)}
               onTabChange={(tab) => setRouteDirect(routeForSettingsTab(tab))}
               perms={perms}
+              usage={{
+                period: usagePeriod,
+                onPeriodChange: setUsagePeriod,
+                metric: usageMetric,
+                onMetricChange: setUsageMetric,
+                overview: globalUsageOverview,
+                onProjectSelect: openUsageProject,
+              }}
               onClose={closeSettings}
             />
           </div>
+        )}
+
+        {usageScope && (
+          <UsageModal
+            open
+            onClose={() => setUsageScope(null)}
+            period={usagePeriod}
+            onPeriodChange={setUsagePeriod}
+            metric={usageMetric}
+            onMetricChange={setUsageMetric}
+            overview={usageAwaitingCurrentPeriod
+              ? { ...modalUsageOverview, updatedLabel: 'Loading local usage…' }
+              : usageLoading
+                ? { ...modalUsageOverview, updatedLabel: 'Refreshing local usage…' }
+                : modalUsageOverview}
+            scope={usageScope}
+            onProjectSelect={openUsageProject}
+            onViewFullUsage={() => {
+              setUsageScope(null);
+              navigate('settings:usage');
+            }}
+          />
         )}
 
         {coreUnavailable && (
@@ -3534,7 +3607,7 @@ function ExecConsoleApp(): React.JSX.Element {
                   onOpenWork={() => navigate('new')}
                   onEscape={() => undefined}
                 />
-              ) : activeWorkspaceTab?.kind === 'plan' ? null : activeWorkspaceTab ? (
+              ) : activeWorkspaceTab?.kind === 'plan' ? null : (
                 <HarnessComposer
                   activeHarnessId={composerOwnerTab?.kind === 'chat' ? composerOwnerTab.harnessId : null}
                   activeModelId={composerOwnerTab?.kind === 'chat' ? composerOwnerTab.selectedModelId : null}
@@ -3584,7 +3657,7 @@ function ExecConsoleApp(): React.JSX.Element {
                   onSubmitToTerminalAgent={submitTerminalAgentPrompt}
                   onSubmitToTerminalTab={submitTerminalTabPrompt}
                 />
-              ) : null}
+              )}
             </div>
           </div>
         )}

@@ -644,6 +644,8 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       ) {
         this.emit(session, this.nextEventId(session, 'usage'), {
           kind: 'usage',
+          scope: 'turn',
+          aggregation: 'incremental',
           inputTokens,
           outputTokens,
           cachedReadTokens,

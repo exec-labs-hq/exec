@@ -597,6 +597,7 @@ fn main() {
             terminal_agents::terminal_agent_set_executable,
             agent_sessions::agent_session_catalog_page,
             agent_sessions::agent_session_catalog_refresh,
+            agent_sessions::coding_harness_usage_report,
             agent_sessions::agent_session_resume,
             agent_sessions::agent_session_continue,
             pty::pty_create_agent_session
@@ -839,6 +840,7 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // Terminal resume tickets only native code can redeem. Process memory only;
     // a restart rebuilds it from the provider files, which are authoritative.
     app.manage(agent_sessions::AgentSessionService::new());
+    app.manage(agent_sessions::usage::CodingHarnessUsageService::new());
 
     // The login-shell environment is deliberately NOT warmed here. Capturing it
     // runs the person's profile and retains whatever that profile exports,

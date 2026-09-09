@@ -41,6 +41,7 @@ import {
   CircleAlert,
   CircleCheck,
   CircleHelp,
+  ChartNoAxesCombined,
   Clock,
   Code2,
   Copy,
@@ -114,6 +115,8 @@ import type { IconType } from '@astryxdesign/core/Icon';
 export const SkillsGlyph: IconType = Sparkles;
 /** Settings nav destination. */
 export const SettingsGlyph: IconType = Settings;
+/** Global and project usage reporting. */
+export const UsageGlyph: IconType = ChartNoAxesCombined;
 /** Theme toggle — shown while in dark mode (tap to go light). */
 export const LightModeGlyph: IconType = Sun;
 /** Theme toggle — shown while in light mode (tap to go dark). */

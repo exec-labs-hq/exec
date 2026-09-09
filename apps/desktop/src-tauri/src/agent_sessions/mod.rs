@@ -44,6 +44,7 @@ mod providers;
 mod repository_match;
 mod resume;
 pub mod types;
+pub(crate) mod usage;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -65,6 +66,8 @@ use types::{
     session_error, AgentExperience, AgentSessionCatalogPage, AgentSessionContinueOutcome,
     AgentSessionReason, AgentSessionResumeOutcome, MAX_ROWS_PER_SNAPSHOT,
 };
+
+pub use usage::CodingHarnessUsageReport;
 
 /// One composed continuation, held natively until it is delivered.
 ///
@@ -467,6 +470,55 @@ pub async fn agent_session_catalog_refresh(
         let refresh = refresh_context(&context, &repository_id, thread_id)?;
         let snapshot = context.service.catalog.refresh(refresh);
         Ok(page(&snapshot, None, limit))
+    })
+    .await
+}
+
+/// Read the local, numeric usage projection for the caller's repositories.
+///
+/// The renderer may narrow this to an owned repository id, but never supplies
+/// a filesystem path, provider root, or session identifier.  Parsing and Git
+/// identity resolution happen on the blocking worker; the command returns no
+/// transcript data or raw provider errors.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn coding_harness_usage_report(
+    app: AppHandle,
+    window: WebviewWindow,
+    repository_id: Option<String>,
+    lookback_days: Option<u16>,
+    store: State<'_, Arc<Store>>,
+    auth: State<'_, Arc<AuthService>>,
+    service: State<'_, Arc<usage::CodingHarnessUsageService>>,
+) -> Result<CodingHarnessUsageReport, ServiceError> {
+    if window.label() != "console" {
+        return Err(session_error(AgentSessionReason::Internal));
+    }
+    let user_id = auth
+        .current_user_id()
+        .ok_or_else(|| session_error(AgentSessionReason::Internal))?;
+    let home = app
+        .path()
+        .home_dir()
+        .map_err(|_| session_error(AgentSessionReason::SourceUnavailable))?;
+    let lookback_days = lookback_days.unwrap_or(7);
+    if !usage::valid_lookback_days(lookback_days) {
+        return Err(session_error(AgentSessionReason::Internal));
+    }
+    let store = store.inner().clone();
+    let service = service.inner().clone();
+    on_worker(move || {
+        let workspace = store
+            .load_workspace(&user_id)
+            .map_err(|_| ServiceError::internal())?;
+        let repositories = match repository_id {
+            Some(repository_id) => vec![workspace
+                .repositories
+                .into_iter()
+                .find(|repository| repository.id == repository_id)
+                .ok_or_else(|| session_error(AgentSessionReason::RepositoryUnavailable))?],
+            None => workspace.repositories,
+        };
+        Ok(service.report(&home, repositories, lookback_days))
     })
     .await
 }

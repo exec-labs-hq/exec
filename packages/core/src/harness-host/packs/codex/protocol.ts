@@ -215,10 +215,24 @@ export interface CodexTurnNotification {
   turn: { id: string; status?: CodexTurnStatus; error?: { message?: string } | null };
 }
 
-/** `thread/tokenUsage/updated` params. Field names are read defensively. */
+/** One token counter set in `thread/tokenUsage/updated`. */
+export interface CodexTokenUsageBreakdown {
+  inputTokens?: number;
+  cachedInputTokens?: number;
+  cacheWriteInputTokens?: number;
+  outputTokens?: number;
+  reasoningOutputTokens?: number;
+  totalTokens?: number;
+}
+
+/** `thread/tokenUsage/updated` params from Codex's app-server schema. */
 export interface CodexTokenUsageNotification {
   threadId?: string;
-  usage?: Record<string, unknown>;
+  turnId?: string;
+  tokenUsage?: {
+    last?: CodexTokenUsageBreakdown;
+    total?: CodexTokenUsageBreakdown;
+  };
 }
 
 /** `error` notification params. */

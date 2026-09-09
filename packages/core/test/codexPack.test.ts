@@ -445,6 +445,82 @@ test('a real recorded turn maps to ordered Exec events', async () => {
   assertTaskLifecycleContract(harness.events, { terminalStatus: 'completed' });
 });
 
+test('Codex forwards the native cumulative thread token counter without inventing cost', async () => {
+  const harness = setup();
+  await open(harness);
+  harness.events.length = 0;
+
+  harness.channel.replay(JSON.stringify({
+    method: 'thread/tokenUsage/updated',
+    params: {
+      threadId: THREAD_ID,
+      turnId: 'turn-1',
+      tokenUsage: {
+        // `last` deliberately differs. The durable accounting path must use
+        // the vendor's whole-thread counter, not assume `last` is this turn.
+        last: {
+          inputTokens: 10,
+          cachedInputTokens: 2,
+          cacheWriteInputTokens: 3,
+          outputTokens: 4,
+          reasoningOutputTokens: 5,
+          totalTokens: 24,
+        },
+        total: {
+          inputTokens: 910,
+          cachedInputTokens: 220,
+          cacheWriteInputTokens: 30,
+          outputTokens: 145,
+          reasoningOutputTokens: 120,
+          totalTokens: 1_085,
+        },
+      },
+    },
+  }));
+
+  assert.deepEqual(harness.events.map((entry) => entry.event), [{
+    kind: 'usage',
+    scope: 'thread',
+    aggregation: 'cumulative',
+    inputTokens: 910,
+    cachedReadTokens: 220,
+    cachedWriteTokens: 30,
+    outputTokens: 145,
+    reasoningOutputTokens: 120,
+    totalTokens: 1_085,
+  }]);
+  assert.equal(
+    'totalCostUsdMicros' in harness.events[0]!.event,
+    false,
+    'Codex token telemetry is not a USD invoice',
+  );
+});
+
+test('Codex ignores a token counter for a different native thread', async () => {
+  const harness = setup();
+  await open(harness);
+  harness.events.length = 0;
+
+  harness.channel.replay(JSON.stringify({
+    method: 'thread/tokenUsage/updated',
+    params: {
+      threadId: 'another-thread',
+      turnId: 'turn-1',
+      tokenUsage: {
+        total: {
+          inputTokens: 1,
+          cachedInputTokens: 0,
+          outputTokens: 1,
+          reasoningOutputTokens: 0,
+          totalTokens: 2,
+        },
+      },
+    },
+  }));
+
+  assert.deepEqual(harness.events, []);
+});
+
 test('Codex V2 maps a recorded native item to one stable current-state revision', async () => {
   const events: Recorded[] = [];
   const harness = setup(undefined, recordingV2Sink(events));

@@ -285,6 +285,53 @@ test('recorded Pi stream maps to message, activity, turn, and phase events', asy
   assert.equal(new Set(harness.events.map((entry) => entry.eventId)).size, harness.events.length);
 });
 
+test('Pi forwards final per-response usage and retains its USD calculation as an estimate', async () => {
+  const harness = setup();
+  const ready = await open(harness);
+  harness.events.length = 0;
+  await harness.adapter.send(ready.session, 'Run the fixture', { execTurnId: 'exec-turn-1' });
+  for (const line of RECORDED_STREAM) await harness.channel.replay(line);
+
+  const usage = harness.events
+    .map((entry) => entry.event)
+    .filter((event) => event.kind === 'usage');
+  assert.deepEqual(usage, [
+    {
+      kind: 'usage',
+      scope: 'turn',
+      aggregation: 'incremental',
+      inputTokens: 10,
+      outputTokens: 105,
+      cachedReadTokens: 0,
+      cachedWriteTokens: 2_102,
+      reasoningOutputTokens: 48,
+      totalTokens: 2_217,
+      costSource: 'harness_estimated',
+      inputCostUsdMicros: 30,
+      outputCostUsdMicros: 1_575,
+      cachedReadCostUsdMicros: 0,
+      cachedWriteCostUsdMicros: 7_883,
+      totalCostUsdMicros: 9_488,
+    },
+    {
+      kind: 'usage',
+      scope: 'turn',
+      aggregation: 'incremental',
+      inputTokens: 6,
+      outputTokens: 10,
+      cachedReadTokens: 1_591,
+      cachedWriteTokens: 448,
+      totalTokens: 2_055,
+      costSource: 'harness_estimated',
+      inputCostUsdMicros: 18,
+      outputCostUsdMicros: 150,
+      cachedReadCostUsdMicros: 477,
+      cachedWriteCostUsdMicros: 1_680,
+      totalCostUsdMicros: 2_325,
+    },
+  ]);
+});
+
 test('Pi V2 maps recorded output to stable current-state items', async () => {
   const events: Recorded[] = [];
   const harness = setup(undefined, recordingV2Sink(events));

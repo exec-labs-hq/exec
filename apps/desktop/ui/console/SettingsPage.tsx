@@ -29,6 +29,7 @@ import { GeneralSettingsPage } from './settings/GeneralSettingsPage.js';
 import { PermissionsSettingsPage } from './settings/PermissionsSettingsPage.js';
 import { SettingsEmpty, SettingsGroup, SettingsHeader } from './settings/SettingsPrimitives.js';
 import { WorkspaceSettingsPage } from './settings/WorkspaceSettingsPage.js';
+import { UsageSettingsPage } from './settings/UsageSettingsPage.js';
 import {
   CodeGlyph,
   LockGlyph,
@@ -37,16 +38,18 @@ import {
   ShieldGlyph,
   TeamGlyph,
   ToolGlyph,
+  UsageGlyph,
   VoiceModeGlyph,
 } from '../shared/icons.js';
 import type { PermsChangedPayload } from '../shared/events.js';
+import type { UsageMetric, UsageOverview, UsagePeriod } from './usage/usage-model.js';
 
 /**
  * Models are intentionally absent: a model belongs to the coding agent that
  * provides it and is chosen per conversation, so a settings section could only
  * ever restate what the Agents section and the composer already own.
  */
-export type SettingsTab = 'general' | 'workspace' | 'agents' | 'voice' | 'permissions' | 'privacy' | 'environment' | 'git';
+export type SettingsTab = 'general' | 'workspace' | 'agents' | 'usage' | 'voice' | 'permissions' | 'privacy' | 'environment' | 'git';
 
 const TABS: ReadonlyArray<{ id: SettingsTab; label: string; icon: IconType }> = [
   { id: 'general', label: 'General', icon: SettingsGlyph },
@@ -54,6 +57,7 @@ const TABS: ReadonlyArray<{ id: SettingsTab; label: string; icon: IconType }> = 
   // `workspace`; the code, API, and database call the same thing an organization.
   { id: 'workspace', label: 'Team', icon: TeamGlyph },
   { id: 'agents', label: 'Agents', icon: CodeGlyph },
+  { id: 'usage', label: 'Usage', icon: UsageGlyph },
   { id: 'voice', label: 'Voice & Audio', icon: VoiceModeGlyph },
   { id: 'permissions', label: 'Permissions', icon: ShieldGlyph },
   { id: 'privacy', label: 'Privacy & Data', icon: LockGlyph },
@@ -114,10 +118,23 @@ function PlaceholderSettingsTab({
   );
 }
 
-function sectionContent(activeTab: SettingsTab, perms: PermsChangedPayload | null): React.JSX.Element {
+function sectionContent(
+  activeTab: SettingsTab,
+  perms: PermsChangedPayload | null,
+  usage: {
+    period: UsagePeriod;
+    onPeriodChange: (period: UsagePeriod) => void;
+    metric: UsageMetric;
+    onMetricChange: (metric: UsageMetric) => void;
+    overview: UsageOverview;
+    onProjectSelect: (projectId: string) => void;
+  },
+): React.JSX.Element {
   switch (activeTab) {
     case 'agents':
       return <AgentSettingsPage />;
+    case 'usage':
+      return <UsageSettingsPage {...usage} />;
     case 'permissions':
       return <PermissionsSettingsPage perms={perms} />;
     case 'privacy':
@@ -157,11 +174,20 @@ export function SettingsPage({
   activeTab,
   onTabChange,
   perms,
+  usage,
   onClose,
 }: {
   activeTab: SettingsTab;
   onTabChange: (tab: SettingsTab) => void;
   perms: PermsChangedPayload | null;
+  usage: {
+    period: UsagePeriod;
+    onPeriodChange: (period: UsagePeriod) => void;
+    metric: UsageMetric;
+    onMetricChange: (metric: UsageMetric) => void;
+    overview: UsageOverview;
+    onProjectSelect: (projectId: string) => void;
+  };
   /** Leave settings and return to the surface underneath. */
   onClose?: () => void;
 }): React.JSX.Element {
@@ -273,7 +299,7 @@ export function SettingsPage({
             aria-labelledby={`settings-tab-${activeTab}`}
             className="mx-auto w-full max-w-[880px] px-8 pb-10 pt-5"
           >
-            {sectionContent(activeTab, perms)}
+            {sectionContent(activeTab, perms, usage)}
           </div>
         </div>
       </div>

@@ -347,6 +347,26 @@ test('the notification payload fields the adapter reads still exist', () => {
     const document = read('v2', file);
     assert.ok((document.required ?? []).includes('turn'), `${file} no longer requires turn`);
   }
+
+  const tokenUsage = read('v2', 'ThreadTokenUsageUpdatedNotification.json');
+  assert.deepEqual(
+    [...(tokenUsage.required ?? [])].sort(),
+    ['threadId', 'tokenUsage', 'turnId'],
+    'thread/tokenUsage/updated payload changed',
+  );
+  const threadUsage = tokenUsage.definitions?.ThreadTokenUsage;
+  assert.ok((threadUsage?.required ?? []).includes('total'), 'ThreadTokenUsage no longer has total');
+  const breakdown = tokenUsage.definitions?.TokenUsageBreakdown;
+  for (const field of [
+    'inputTokens',
+    'cachedInputTokens',
+    'cacheWriteInputTokens',
+    'outputTokens',
+    'reasoningOutputTokens',
+    'totalTokens',
+  ]) {
+    assert.ok(breakdown?.properties?.[field], `TokenUsageBreakdown no longer has ${field}`);
+  }
 });
 
 test('the recorded fixtures still parse as the shapes the adapter reads', () => {
