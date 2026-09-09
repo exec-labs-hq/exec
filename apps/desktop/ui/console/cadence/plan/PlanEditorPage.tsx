@@ -6,11 +6,11 @@
  * plan's worktree, then indexes it. The checklist is parsed from the confirmed
  * document, so one implementation/verification item is one sub-plan.
  *
- * This file composes; it holds no IO of its own. Each concern below has exactly
- * one owner, and `usePlanDocument` is the only module permitted to write
+ * This file composes and holds no IO. Each concern has one owner, and `usePlanDocument` alone writes
  * plan.md.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Button } from "@astryxdesign/core/Button";
 import { useUser } from "@clerk/react";
 import type { CanvasApi } from "../../editor/canvas/index.js";
@@ -54,25 +54,25 @@ export function PlanEditorPage({
   onNavigate,
   onBindPlanRepository,
   onStartPlanImplementation,
+  inspectorHost = null,
 }: {
   planId: string;
   onNavigate: (target: string) => void;
   onBindPlanRepository: (plan: RemotePlan) => Promise<void>;
   onStartPlanImplementation: (request: PlanImplementationRequest) => Promise<void>;
+  inspectorHost?: HTMLElement | null;
 }): React.JSX.Element {
   const { organizationId, getPlanBinding, refreshPlans } = useCadence();
   const { user } = useUser();
   const binding = getPlanBinding(planId);
   const status = usePlanStatus();
   const editorRef = useRef<CanvasApi | null>(null);
-  // The rendered half navigates itself. Contents has to work in both modes, so
-  // the outline is given both and uses whichever is on screen.
+  // Contents follows whichever document mode is on screen.
   const previewRef = useRef<PreviewApi | null>(null);
   const planKey = useMemo(() => planKeyFor(planId), [planId]);
 
   const { detail, setDetail, loadError, reload } = usePlanDetail(planId);
   const document = usePlanDocument({ planId, detail });
-  // A plan always opens rendered. See `PlanDocument`.
   const [documentMode, setDocumentMode] = useState<DocumentMode>('preview');
   const publish = usePlanPublish({
     planId, organizationId, detail, binding, document, status, reload, refreshPlans,
@@ -233,11 +233,36 @@ export function PlanEditorPage({
   const submitTooltip = mode === "brainstorm"
     ? (canBrainstorm ? undefined : "Connect an agent to continue") : (canComment ? undefined : commentBlocked);
 
+  const inspector = (
+    <PlanRail
+      className="h-full border-l-0 bg-transparent"
+      detail={detail}
+      userId={user?.id}
+      hasBinding={!!binding}
+      agent={agent}
+      review={review}
+      displayNameOf={comments.displayNameOf}
+      draft={document.draft}
+      headings={outline.structure.headings}
+      activeHeading={outline.activeHeading}
+      onSelectHeading={outline.selectHeading}
+      comments={(
+        <PlanCommentsPanel
+          planId={detail.plan.id}
+          comments={comments}
+          draft={document.draft}
+          editorRef={editorRef}
+          onRequestWriting={() => setDocumentMode('developer')}
+          canSendToAgent={canBrainstorm && !isAgentBusy && !run.isSubmitting}
+          onSendToAgent={sendThreadToAgent}
+        />
+      )}
+    />
+  );
+
   return (
-    // The rail narrows before it disappears: extra width becomes gutter around
-    // the fixed document measure, never a wider column of prose.
-    <div className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)] min-[980px]:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_340px]">
-      <main className="flex min-h-0 flex-col">
+    <>
+      <main className="flex h-full min-h-0 flex-col">
         <PlanHeader
           plan={detail.plan}
           publish={status.publish}
@@ -332,30 +357,7 @@ export function PlanEditorPage({
           />
         )}
       </main>
-      <PlanRail
-        className="max-[979px]:hidden"
-        detail={detail}
-        userId={user?.id}
-        hasBinding={!!binding}
-        agent={agent}
-        review={review}
-        displayNameOf={comments.displayNameOf}
-        draft={document.draft}
-        headings={outline.structure.headings}
-        activeHeading={outline.activeHeading}
-        onSelectHeading={outline.selectHeading}
-        comments={(
-          <PlanCommentsPanel
-            planId={detail.plan.id}
-            comments={comments}
-            draft={document.draft}
-            editorRef={editorRef}
-            onRequestWriting={() => setDocumentMode('developer')}
-            canSendToAgent={canBrainstorm && !isAgentBusy && !run.isSubmitting}
-            onSendToAgent={sendThreadToAgent}
-          />
-        )}
-      />
+      {inspectorHost ? createPortal(inspector, inspectorHost) : null}
       <PlanRunModal
         open={run.open}
         hasAgentSelection={run.hasAgentSelection}
@@ -366,6 +368,6 @@ export function PlanEditorPage({
         onConfigureAgent={run.configureAgent}
         onSubmit={run.submit}
       />
-    </div>
+    </>
   );
 }

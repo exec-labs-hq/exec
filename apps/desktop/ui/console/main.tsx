@@ -108,7 +108,8 @@ import { useTerminalTabRetention } from './editor/useTerminalTabRetention.js';
 import { ExecErrorBoundary } from './ExecErrorBoundary.js';
 import { HomePage } from './HomePage';
 import { CadenceProvider, useCadence } from './cadence/CadenceProvider.js';
-import { CadenceSurface } from './cadence/CadenceSurface.js';
+import { PlansPage } from './cadence/PlansPage.js';
+import { ArchivedPlanPage } from './cadence/plan/ArchivedPlanPage.js';
 import { ActivePlanWorkProvider, usePlanWorkContext } from './cadence/usePlanWorkContext.js';
 import { PlanWorkStrip } from './PlanWorkStrip.js';
 import { NavigationGuardProvider, useConfirmLeave } from './navigation-guard.js';
@@ -186,6 +187,7 @@ import {
   openTerminalTab,
   openDraftMarkdownTab,
   openMarkdownTab,
+  openPlanTab,
   getUnsavedWorkspaceChanges,
   renameTab,
   reconcileRenamedWorkspaceEntry,
@@ -287,6 +289,7 @@ function ExecConsoleApp(): React.JSX.Element {
     bindPlanWorktree,
     bindPlanRepository,
     getPlanBinding,
+    plans,
   } = useCadence();
   /** SQLite-backed repository/thread metadata. The browser harness resolves the
    * same call from its in-memory fixture so both paths use one render flow. */
@@ -303,6 +306,8 @@ function ExecConsoleApp(): React.JSX.Element {
   const [filesVersion, setFilesVersion] = useState(0);
   /** Dynamic chat/file tabs. The state helper guarantees one active tab. */
   const [workspaceTabs, setWorkspaceTabs] = useState(emptyWorkspaceTabs);
+  /** DOM owned by RightPanel where the active Plan tab portals its inspector. */
+  const [planInspectorHost, setPlanInspectorHost] = useState<HTMLDivElement | null>(null);
   const workspaceTabsRef = useRef(workspaceTabs);
   workspaceTabsRef.current = workspaceTabs;
   /** One moved tab may occupy the left or right half of the coding workspace. */
@@ -983,7 +988,19 @@ function ExecConsoleApp(): React.JSX.Element {
         slug,
         threadId: thread.id,
       });
-      navigate(`cadence-plan:${planId}`);
+      // Planning is a workspace surface. Carry the repository's already-open
+      // Plan tabs into the new planning worktree, then focus this plan.
+      const currentThread = workspace.threads.find((item) => item.id === activeThreadIdRef.current);
+      const carriedPlans = currentThread?.repositoryId === repositoryId
+        ? workspaceTabsRef.current.tabs.filter((tab) => tab.kind === 'plan')
+        : [];
+      const tabs = openPlanTab(
+        { tabs: carriedPlans, activeId: carriedPlans.at(-1)?.id ?? '' },
+        { planId, title },
+      );
+      workspaceTabsByThreadRef.current[thread.id] = tabs;
+      openThreadWorkspace(thread.id);
+      setWorkspaceRailVisibility((current) => ({ ...current, filesPanelOpen: true }));
     } catch (error) {
       if (!(error instanceof Error && error.name === 'cancelled')) {
         setRepositoryFlowError(error instanceof Error ? error.message : String(error));
@@ -991,6 +1008,68 @@ function ExecConsoleApp(): React.JSX.Element {
     } finally {
       setRepositoryFlowBusy(false);
     }
+  };
+
+  /** Open a cloud plan in a repository workspace, reusing its local binding. */
+  const openPlanInWorkspace = async (planId: string): Promise<boolean> => {
+    const currentTab = workspaceTabsRef.current.tabs.find(
+      (candidate) => candidate.id === workspaceTabsRef.current.activeId,
+    );
+    if (currentTab?.kind === 'plan' && currentTab.planId !== planId && !(await confirmLeave())) {
+      return false;
+    }
+    const plan = plans.find((candidate) => candidate.id === planId);
+    if (!plan) return false;
+    const repository = workspace.repositories.find((candidate) => planMatchesRepository(plan, candidate));
+    if (!repository) {
+      navigateNow(`archived-plan:${planId}`);
+      return true;
+    }
+
+    const binding = getPlanBinding(planId);
+    let thread = binding?.threadId
+      ? workspace.threads.find((candidate) => candidate.id === binding.threadId) ?? null
+      : null;
+    if (!thread) {
+      const current = workspace.threads.find((candidate) => candidate.id === activeThreadIdRef.current);
+      thread = current?.repositoryId === repository.id
+        ? current
+        : workspace.threads
+          .filter((candidate) => candidate.repositoryId === repository.id)
+          .sort((left, right) => right.lastActive - left.lastActive)[0] ?? null;
+    }
+    if (!thread) {
+      thread = await runRepositoryOperation(await startCreateThreadWorktree(repository.id, ''));
+      setWorkspace((current) => ({ ...current, threads: [thread!, ...current.threads] }));
+    }
+    if (
+      !binding ||
+      binding.threadId !== thread.id ||
+      binding.worktreePath !== thread.worktreePath ||
+      binding.repositoryId !== repository.id
+    ) {
+      await bindPlanWorktree(planId, {
+        planId,
+        repositoryId: repository.id,
+        worktreePath: thread.worktreePath,
+        slug: plan.slug,
+        threadId: thread.id,
+      });
+    }
+
+    const base = thread.id === activeThreadIdRef.current
+      ? workspaceTabsRef.current
+      : workspaceTabsByThreadRef.current[thread.id] ?? emptyWorkspaceTabs();
+    const tabs = openPlanTab(base, { planId, title: plan.title });
+    workspaceTabsByThreadRef.current[thread.id] = tabs;
+    if (thread.id === activeThreadIdRef.current) {
+      setWorkspaceTabs(tabs);
+      setRouteDirect('live');
+    } else {
+      openThreadWorkspace(thread.id);
+    }
+    setWorkspaceRailVisibility((current) => ({ ...current, filesPanelOpen: true }));
+    return true;
   };
 
   /**
@@ -1086,7 +1165,17 @@ function ExecConsoleApp(): React.JSX.Element {
             await closeHarnessSession(sessionId);
           },
           openWorkspace: (thread, session, { fresh }): void => {
-            openThreadWorkspace(thread.id, fresh, session);
+            // The admitted chat is a new tab beside the originating plan. Run
+            // may change worktrees, but it must not replace the planning UI.
+            let tabs = fresh
+              ? emptyWorkspaceTabs()
+              : workspaceTabsByThreadRef.current[thread.id] ?? emptyWorkspaceTabs();
+            for (const planTab of workspaceTabsRef.current.tabs.filter((tab) => tab.kind === 'plan')) {
+              tabs = openPlanTab(tabs, { planId: planTab.planId, title: planTab.title });
+            }
+            tabs = openPlanTab(tabs, { planId: request.plan.id, title: request.plan.title });
+            workspaceTabsByThreadRef.current[thread.id] = tabs;
+            openThreadWorkspace(thread.id, false, session);
           },
           nameWorkspaceChat: (sessionId, planTitle): void => {
             setWorkspaceTabs((current) => nameChatFromFirstMessage(current, sessionId, planTitle));
@@ -1151,12 +1240,12 @@ function ExecConsoleApp(): React.JSX.Element {
       );
       return 'refused';
     }
-    const open = parseCadenceRoute(route);
-    if (open?.kind !== 'plan') return 'unaffected';
-    const binding = getPlanBinding(open.planId);
-    // A binding this session does not know is not proof of safety, so it counts
-    // as at risk.
-    if (binding && (!binding.threadId || !doomedThreadIds.has(binding.threadId))) return 'unaffected';
+    const activePlan = workspaceTabsRef.current.tabs.find(
+      (tab) => tab.id === workspaceTabsRef.current.activeId && tab.kind === 'plan',
+    );
+    if (!activePlan || !activeThreadIdRef.current || !doomedThreadIds.has(activeThreadIdRef.current)) {
+      return 'unaffected';
+    }
     if (!(await confirmLeave())) return 'refused';
     setRouteDirect('home');
     return 'unmounted';
@@ -1296,6 +1385,7 @@ function ExecConsoleApp(): React.JSX.Element {
   const activeWorkspaceTab = !hasActiveWorkspaceTab
     ? null
     : workspaceTabs.tabs.find((tab) => tab.id === workspaceTabs.activeId) ?? workspaceTabs.tabs[0] ?? null;
+  const activePlanId = activeWorkspaceTab?.kind === 'plan' ? activeWorkspaceTab.planId : null;
   const splitWorkspaceTab = workspaceSplit
     ? workspaceTabs.tabs.find((tab) => tab.id === workspaceSplit.tabId) ?? null
     : null;
@@ -1876,6 +1966,14 @@ function ExecConsoleApp(): React.JSX.Element {
     setRouteDirect('live');
   };
 
+  /** Create a separate planning worktree and open its blank Plan tab. */
+  const createPlanTab = (): void => {
+    if (!activeRepository || repositoryFlowBusy) return;
+    void confirmLeave().then((mayLeave) => {
+      if (mayLeave) void startPlanFlow(activeRepository.id, 'Untitled plan');
+    });
+  };
+
   /**
    * Open, or focus, exactly one center tab for a saved conversation.
    *
@@ -1959,8 +2057,16 @@ function ExecConsoleApp(): React.JSX.Element {
       documentAgent.stop();
       return;
     }
-    if (!dismissWorkspaceTabs([id])) return;
-    setWorkspaceTabs((current) => closeTab(current, id));
+    const tab = workspaceTabsRef.current.tabs.find((candidate) => candidate.id === id);
+    const close = (): void => {
+      if (!dismissWorkspaceTabs([id])) return;
+      setWorkspaceTabs((current) => closeTab(current, id));
+    };
+    if (tab?.kind === 'plan' && workspaceTabsRef.current.activeId === id) {
+      void confirmLeave().then((mayLeave) => { if (mayLeave) close(); });
+      return;
+    }
+    close();
   };
 
   /** A saved chat title belongs to its durable conversation, not just this tab. */
@@ -1986,7 +2092,7 @@ function ExecConsoleApp(): React.JSX.Element {
 
   const moveWorkspaceTabToSplit = (id: string, side: WorkspaceSplit['side']): void => {
     const movingTab = workspaceTabsRef.current.tabs.find((tab) => tab.id === id);
-    if (!movingTab) return;
+    if (!movingTab || movingTab.kind === 'plan') return;
     // Generate the replacement outside the React state updater. Updaters must
     // remain pure because Strict Mode can invoke them more than once.
     const replacement = workspaceTabsRef.current.tabs.length === 1
@@ -2591,7 +2697,7 @@ function ExecConsoleApp(): React.JSX.Element {
     showSidePanel('right', true);
     setReviewRequest((request) => request + 1);
   }, [showSidePanel]);
-  const cadenceTitle = cadenceRoute?.kind === 'plans' ? 'Plans' : cadenceRoute?.kind === 'plan' ? 'Plan' : null;
+  const cadenceTitle = cadenceRoute?.kind === 'archived-plan' ? 'Archived plan' : cadenceRoute ? 'Plans' : null;
   const windowTitle = isSettingsRoute
     ? 'Settings - Exec'
     : isLive ? `${workspaceTitle} - Exec` : isHome ? 'Exec' : `${cadenceTitle ?? pageSpec?.title ?? 'Exec'} - Exec`;
@@ -2787,6 +2893,10 @@ function ExecConsoleApp(): React.JSX.Element {
         }}
         onFixReviewFinding={fixReviewFindingWithAI}
         onCloseTerminal={closeWorkspaceTab}
+        planInspectorHost={planInspectorHost}
+        onNavigate={navigate}
+        onBindPlanRepository={bindPlanRepositoryForPlan}
+        onStartPlanImplementation={startPlanImplementation}
       />
     );
   };
@@ -2833,8 +2943,19 @@ function ExecConsoleApp(): React.JSX.Element {
   );
   const activateWorkspaceTab = (id: string): void => {
     const tab = workspaceTabs.tabs.find((item) => item.id === id);
-    if (tab?.kind === 'chat' && tab.threadId) setActiveThreadId(tab.threadId);
-    setWorkspaceTabs((current) => activateTab(current, id));
+    if (!tab || tab.id === workspaceTabs.activeId) return;
+    const activate = (): void => {
+      if (tab.kind === 'chat' && tab.threadId) setActiveThreadId(tab.threadId);
+      if (tab.kind === 'plan') {
+        setWorkspaceRailVisibility((current) => ({ ...current, filesPanelOpen: true }));
+      }
+      setWorkspaceTabs((current) => activateTab(current, id));
+    };
+    if (activeWorkspaceTab?.kind === 'plan') {
+      void confirmLeave().then((mayLeave) => { if (mayLeave) activate(); });
+      return;
+    }
+    activate();
   };
   const renderWorkspaceTabStrip = (
     tabs: WorkspaceTab[],
@@ -2848,6 +2969,7 @@ function ExecConsoleApp(): React.JSX.Element {
       onClose={closeWorkspaceTab}
       onNewTerminal={createTerminalTab}
       onNewMarkdown={() => void createMarkdownTab()}
+      onNewPlan={createPlanTab}
       onNewHarnessChat={startNewHarnessChat}
       onNewTerminalAgent={createTerminalAgentTab}
       onManageAgents={openAgentSettings}
@@ -3124,10 +3246,10 @@ function ExecConsoleApp(): React.JSX.Element {
             {planWorkContext && (
               <PlanWorkStrip
                 context={planWorkContext}
-                onOpenPlan={(planId) => navigate(`cadence-plan:${planId}`)}
+                onOpenPlan={(planId) => { void openPlanInWorkspace(planId); }}
               />
             )}
-            {planBaseDrift?.threadId === activeThread.id && (
+            {activeThread && planBaseDrift?.threadId === activeThread.id && (
               <p className="shrink-0 border-b border-border px-3 py-1.5 type-caption text-muted-foreground">
                 Base moved since this plan was written ({planBaseDrift.plannedCommit.slice(0, 7)} to {planBaseDrift.currentCommit.slice(0, 7)}).
               </p>
@@ -3184,7 +3306,7 @@ function ExecConsoleApp(): React.JSX.Element {
                 {planWorkContext && (
                   <PlanWorkStrip
                     context={planWorkContext}
-                    onOpenPlan={(planId) => navigate(`cadence-plan:${planId}`)}
+                    onOpenPlan={(planId) => { void openPlanInWorkspace(planId); }}
                   />
                 )}
                 {planBaseDrift && planBaseDrift.threadId === activeThread?.id && (
@@ -3257,14 +3379,21 @@ function ExecConsoleApp(): React.JSX.Element {
           )}
         </section>
         <section className="min-h-0 flex-1 overflow-hidden" hidden={!cadenceRoute}>
-          {cadenceRoute && (
-            <CadenceSurface
-              route={cadenceRoute}
-              onNavigate={navigate}
-              onBindPlanRepository={bindPlanRepositoryForPlan}
-              onStartPlanImplementation={startPlanImplementation}
+          {cadenceRoute?.kind === 'plans' ? (
+            <PlansPage
+              initialView={cadenceRoute.view}
+              unavailablePlanIds={new Set(plans
+                .filter((plan) => !workspace.repositories.some((repository) => planMatchesRepository(plan, repository)))
+                .map((plan) => plan.id))}
+              onOpenPlan={(planId) => {
+                void openPlanInWorkspace(planId).catch((error: unknown) => {
+                  setRepositoryFlowError(errorMessage(error));
+                });
+              }}
             />
-          )}
+          ) : cadenceRoute?.kind === 'archived-plan' ? (
+            <ArchivedPlanPage planId={cadenceRoute.planId} />
+          ) : null}
         </section>
         <section className="min-h-0 flex-1 overflow-hidden" hidden={isHome || isLive || isSettingsRoute || !!cadenceRoute}>
           {route === 'memory' ? (
@@ -3405,7 +3534,7 @@ function ExecConsoleApp(): React.JSX.Element {
                   onOpenWork={() => navigate('new')}
                   onEscape={() => undefined}
                 />
-              ) : activeWorkspaceTab ? (
+              ) : activeWorkspaceTab?.kind === 'plan' ? null : activeWorkspaceTab ? (
                 <HarnessComposer
                   activeHarnessId={composerOwnerTab?.kind === 'chat' ? composerOwnerTab.harnessId : null}
                   activeModelId={composerOwnerTab?.kind === 'chat' ? composerOwnerTab.selectedModelId : null}
@@ -3511,7 +3640,9 @@ function ExecConsoleApp(): React.JSX.Element {
           onResumeAgentSession={resumeAgentSession}
           onContinueAgentSession={continueAgentSession}
           onManageAgents={openAgentSettings}
-          onOpenPlan={(planId) => navigate(`cadence-plan:${planId}`)}
+          onOpenPlan={(planId) => { void openPlanInWorkspace(planId); }}
+          activePlanId={activePlanId}
+          onPlanInspectorHostChange={setPlanInspectorHost}
           planWork={planWorkContext}
           onAttachReviewContext={(items) =>
             // Attaching the same finding twice is one chip, not two, however

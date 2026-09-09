@@ -22,6 +22,7 @@ export interface WorkspaceSplitLayout {
  */
 export const WORKSPACE_SPLIT_LAYOUTS = {
   chat: { defaultLeftRatio: 0.5, status: 'planned' },
+  plan: { defaultLeftRatio: 0.5, status: 'planned' },
   edit: { defaultLeftRatio: 0.5, status: 'planned' },
   diff: { defaultLeftRatio: 0.5, status: 'planned' },
   'review-finding': { defaultLeftRatio: 0.5, status: 'planned' },

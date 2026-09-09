@@ -25,10 +25,12 @@ export type PlansView = "list" | "board";
  */
 export function PlansPage({
   initialView,
-  onNavigate,
+  unavailablePlanIds,
+  onOpenPlan,
 }: {
   initialView: PlansView;
-  onNavigate: (target: string) => void;
+  unavailablePlanIds: ReadonlySet<string>;
+  onOpenPlan: (planId: string) => void;
 }): React.JSX.Element {
   const { plans } = useCadence();
   const [view, setView] = useState<PlansView>(initialView);
@@ -103,9 +105,9 @@ export function PlansPage({
           a surface nobody is looking at. `query` and `repositoryId` live here, so
           a round trip through the other view never loses them. */}
       {view === "list" ? (
-        <PlanListBody query={query} onNavigate={onNavigate} />
+        <PlanListBody query={query} unavailablePlanIds={unavailablePlanIds} onOpenPlan={onOpenPlan} />
       ) : (
-        <PlanBoardBody repositoryId={repositoryId} onNavigate={onNavigate} />
+        <PlanBoardBody repositoryId={repositoryId} unavailablePlanIds={unavailablePlanIds} onOpenPlan={onOpenPlan} />
       )}
     </div>
   );

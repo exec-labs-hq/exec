@@ -6,8 +6,8 @@
  * and the eye has to find its bearings twice.
  *
  * This draws the layout that is arriving, at the measurements it will arrive
- * at - same 52px header, same 16px top inset, same 680px prose measure inside
- * the 960px lane, same rail width. When the real content lands, text replaces
+ * at - same 52px header, same 16px top inset, and same 680px prose measure inside
+ * the 960px lane. The workspace right sidebar owns its own stable width. When the real content lands, text replaces
  * placeholder in place and nothing moves.
  *
  * Three details keep it from looking like a loading screen:
@@ -41,33 +41,13 @@ function Paragraph({ widths }: { widths: number[] }): React.JSX.Element {
   );
 }
 
-/** A `label` / `value` placeholder row, on the rail's own label column. */
-function RailRow({ value }: { value: number }): React.JSX.Element {
-  return (
-    <div className="flex min-h-[26px] items-center gap-2">
-      <div className="h-[9px] w-[42px] shrink-0 rounded-pill bg-muted opacity-70" />
-      <div style={{ width: `${value}%` }} className="h-[9px] rounded-pill bg-muted" />
-    </div>
-  );
-}
-
-/** A collapsed rail group header, matching `PlanRailGroup`'s 36px row. */
-function RailGroupHeader({ width }: { width: number }): React.JSX.Element {
-  return (
-    <div className="flex h-9 items-center gap-1.5 border-b border-border px-3">
-      <div className="size-3 shrink-0 rounded-compact-control bg-muted opacity-70" />
-      <div style={{ width }} className="h-[9px] rounded-pill bg-muted" />
-    </div>
-  );
-}
-
 export function PlanSkeleton(): React.JSX.Element {
   return (
-    <div className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)] min-[980px]:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_340px]">
+    <main className="flex h-full min-h-0 flex-col motion-safe:animate-pulse">
       {/* One announcement for the whole surface. */}
       <p role="status" className="sr-only">Loading plan</p>
 
-      <main aria-hidden="true" className="flex min-h-0 flex-col motion-safe:animate-pulse">
+      <div aria-hidden="true" className="flex min-h-0 flex-1 flex-col">
         {/* Header: the same 52px band, with the breadcrumb and action cluster
             where they will be, so the top edge does not shift. */}
         <header className="grid h-[52px] shrink-0 grid-cols-[minmax(0,1fr)_auto] content-center gap-x-3 px-5">
@@ -112,37 +92,7 @@ export function PlanSkeleton(): React.JSX.Element {
             </div>
           </div>
         </div>
-      </main>
-
-      <aside
-        aria-hidden="true"
-        className="flex min-h-0 flex-col border-l border-border bg-sidebar/45 max-[979px]:hidden motion-safe:animate-pulse"
-      >
-        {/* Properties, open, matching the group that opens by default. */}
-        <RailGroupHeader width={64} />
-        <div className="px-3 pb-3 pt-1">
-          <RailRow value={54} />
-          <RailRow value={38} />
-          <RailRow value={62} />
-          <RailRow value={44} />
-
-          {/* Contents, at the subsection rhythm. */}
-          <div className="mt-3.5">
-            <div className="mb-1 flex h-4 items-center">
-              <div className="h-[9px] w-[52px] rounded-pill bg-muted opacity-70" />
-            </div>
-            <div className="flex flex-col gap-2 py-1">
-              {[74, 58, 66, 48, 62].map((width, index) => (
-                <Line key={index} width={width} />
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* The two collapsed groups below, which cost one header row each. */}
-        <RailGroupHeader width={62} />
-        <RailGroupHeader width={70} />
-      </aside>
-    </div>
+      </div>
+    </main>
   );
 }

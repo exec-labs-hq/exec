@@ -348,12 +348,13 @@ test('the transcript gains one delimiter and no live state in scrollback', () =>
 
 // --- Plans home --------------------------------------------------------------
 
-test('Plans is one destination, and the old links still reach it', () => {
+test('Plans is one organization destination and plan detail is workspace-only', () => {
   // Board is the default: lifecycle is what the collection is opened to read.
   assert.deepEqual(parseCadenceRoute('plans'), { kind: 'plans', view: 'board' });
   assert.deepEqual(parseCadenceRoute('kanban'), { kind: 'plans', view: 'board' });
   assert.deepEqual(parseCadenceRoute('artifacts'), { kind: 'plans', view: 'list' });
-  assert.deepEqual(parseCadenceRoute('cadence-plan:plan_1'), { kind: 'plan', planId: 'plan_1' });
+  assert.equal(parseCadenceRoute('cadence-plan:plan_1'), null);
+  assert.deepEqual(parseCadenceRoute('archived-plan:plan_1'), { kind: 'archived-plan', planId: 'plan_1' });
   assert.equal(parseCadenceRoute('nonsense'), null);
 
   for (const route of ['plans', 'artifacts', 'kanban']) assert.ok(isPlansRoute(route), route);

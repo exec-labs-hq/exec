@@ -17,7 +17,7 @@
  *    Settings is filterable because custom agents make it unbounded; this is
  *    not.
  */
-import { DocumentGlyph, ToolGlyph } from '../shared/icons.js';
+import { DocumentGlyph, PlanGlyph, ToolGlyph } from '../shared/icons.js';
 import { HarnessIcon } from './HarnessIcon.js';
 import { useReadyHarnesses } from './harness-inventory.js';
 import { readLastChatAgent, rememberLastChatAgent } from './last-chat-agent.js';
@@ -89,6 +89,7 @@ export function WorkspaceTabCreateMenu({
   onDismiss,
   onNewTerminal,
   onNewMarkdown,
+  onNewPlan,
   onNewHarnessChat,
   onNewTerminalAgent,
   onManageAgents,
@@ -99,6 +100,7 @@ export function WorkspaceTabCreateMenu({
   onDismiss: () => void;
   onNewTerminal: () => void;
   onNewMarkdown: () => void;
+  onNewPlan: () => void;
   onNewHarnessChat: (harnessId: string, modelId: string | null) => void;
   onNewTerminalAgent: (agentId: string, agentName: string, icon: string) => void;
   onManageAgents: () => void;
@@ -166,6 +168,7 @@ export function WorkspaceTabCreateMenu({
         <WorkspaceMenuRow label="New terminal" icon={ToolGlyph} onClick={() => invoke(onNewTerminal)} />
       ) : null}
       <WorkspaceMenuRow label="New markdown" icon={DocumentGlyph} onClick={() => invoke(onNewMarkdown)} />
+      <WorkspaceMenuRow label="New plan" icon={PlanGlyph} onClick={() => invoke(onNewPlan)} />
 
       <WorkspaceMenuDivider />
 

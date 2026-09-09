@@ -7,7 +7,7 @@
 import { Icon } from '@astryxdesign/core/Icon';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { FileGlyph, HarnessGlyph, EndGlyph, NewGlyph, PinGlyph, ReviewGlyph, ToolGlyph } from '../shared/icons.js';
+import { FileGlyph, HarnessGlyph, EndGlyph, NewGlyph, PinGlyph, PlanGlyph, ReviewGlyph, ToolGlyph } from '../shared/icons.js';
 import { HarnessIcon } from './HarnessIcon.js';
 import { fileIconName, iconUrl, loadIconManifest, type IconManifest } from './material-icons.js';
 import { WorkspaceTabContextMenu, type WorkspaceTabMenuTarget } from './WorkspaceTabContextMenu.js';
@@ -21,6 +21,7 @@ export interface WorkspaceTabsProps {
   onClose: (id: string) => void;
   onNewTerminal: () => void;
   onNewMarkdown: () => void;
+  onNewPlan: () => void;
   onNewHarnessChat: (harnessId: string, modelId: string | null) => void;
   onNewTerminalAgent: (agentId: string, agentName: string, icon: string) => void;
   onManageAgents: () => void;
@@ -58,6 +59,7 @@ function WorkspaceTabIcon({ tab, manifest }: { tab: WorkspaceTab; manifest: Icon
       ? <HarnessIcon harnessId={tab.launch.icon} label="" />
       : <Icon icon={ToolGlyph} size="xsm" color="inherit" />;
   }
+  if (tab.kind === 'plan') return <Icon icon={PlanGlyph} size="xsm" color="inherit" />;
   if (tab.kind === 'review-finding') return <Icon icon={ReviewGlyph} size="xsm" color="inherit" />;
   const fileName = tabFileName(tab);
   if (manifest && fileName) {
@@ -73,6 +75,7 @@ export function WorkspaceTabs({
   onClose,
   onNewTerminal,
   onNewMarkdown,
+  onNewPlan,
   onNewHarnessChat,
   onNewTerminalAgent,
   onManageAgents,
@@ -180,6 +183,8 @@ export function WorkspaceTabs({
             : tab.kind === 'edit' || tab.kind === 'diff' ? tab.dirty : false;
           const typeLabel = tab.kind === 'chat'
             ? 'chat'
+            : tab.kind === 'plan'
+              ? 'plan'
             : tab.kind === 'diff'
               ? 'diff'
               : tab.kind === 'review-finding'
@@ -314,6 +319,7 @@ export function WorkspaceTabs({
         onDismiss={() => setCreateMenu(null)}
         onNewTerminal={() => createWorkspaceTab(onNewTerminal)}
         onNewMarkdown={() => createWorkspaceTab(onNewMarkdown)}
+        onNewPlan={() => createWorkspaceTab(onNewPlan)}
         onNewHarnessChat={(harnessId, modelId) => createWorkspaceTab(() => onNewHarnessChat(harnessId, modelId))}
         onNewTerminalAgent={(agentId, agentName, icon) =>
           createWorkspaceTab(() => onNewTerminalAgent(agentId, agentName, icon))

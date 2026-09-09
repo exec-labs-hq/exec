@@ -5,7 +5,7 @@
  * silently work in the primary pane while drifting in the split pane.
  */
 import type { HarnessConversationSnapshot } from '../shared/ipc.js';
-import type { PlanWorkTask } from '../shared/plan-types.js';
+import type { PlanWorkTask, RemotePlan } from '../shared/plan-types.js';
 import { HarnessThreadView } from './HarnessThreadView.js';
 import { LargeFileView } from './editor/LargeFileView.js';
 import { MarkdownDocumentView } from './editor/MarkdownDocumentView.js';
@@ -15,6 +15,8 @@ import { OutputView } from './editor/OutputView.js';
 import { TerminalView } from './editor/TerminalView.js';
 import { DocumentView } from './editor/document/DocumentView.js';
 import { ReviewFindingView } from './review/ReviewFindingView.js';
+import { PlanEditorPage } from './cadence/plan/PlanEditorPage.js';
+import type { PlanImplementationRequest } from './cadence/plan/plan-run.js';
 import type {
   DiffWorkspaceTab,
   EditWorkspaceTab,
@@ -56,6 +58,10 @@ export function WorkspaceTabContent({
   onDiffSave,
   onFixReviewFinding,
   onCloseTerminal,
+  planInspectorHost,
+  onNavigate,
+  onBindPlanRepository,
+  onStartPlanImplementation,
 }: {
   tab: WorkspaceTab;
   worktreePath: string | null;
@@ -82,7 +88,23 @@ export function WorkspaceTabContent({
   onFixReviewFinding: (finding: ReviewFindingContext) => void;
   /** Close a terminal tab. The right-rail strip it used to minimise into is gone. */
   onCloseTerminal: (tabId: string) => void;
+  planInspectorHost: HTMLElement | null;
+  onNavigate: (target: string) => void;
+  onBindPlanRepository: (plan: RemotePlan) => Promise<void>;
+  onStartPlanImplementation: (request: PlanImplementationRequest) => Promise<void>;
 }): React.JSX.Element {
+  if (tab.kind === 'plan') {
+    return (
+      <PlanEditorPage
+        key={tab.planId}
+        planId={tab.planId}
+        inspectorHost={planInspectorHost}
+        onNavigate={onNavigate}
+        onBindPlanRepository={onBindPlanRepository}
+        onStartPlanImplementation={onStartPlanImplementation}
+      />
+    );
+  }
   if (tab.kind === 'chat') {
     if (!tab.sessionId) {
       return (

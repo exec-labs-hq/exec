@@ -22,6 +22,17 @@ export interface ChatWorkspaceTab extends WorkspaceTabBase<'chat'> {
   selectedModelId: string | null;
 }
 
+/**
+ * A cloud-backed plan opened inside the repository workspace.
+ *
+ * The tab owns only stable identity and display chrome. Plan bytes, revisions,
+ * comments, reviews, and agent state remain with the mounted Plan surface so a
+ * tab snapshot can never become a second source of truth.
+ */
+export interface PlanWorkspaceTab extends WorkspaceTabBase<'plan'> {
+  planId: string;
+}
+
 export interface EditWorkspaceTab extends WorkspaceTabBase<'edit'> {
   path: string;
   content: string | null;
@@ -164,6 +175,7 @@ export interface OutputWorkspaceTab extends WorkspaceTabBase<'output'> {
 
 export type WorkspaceTab =
   | ChatWorkspaceTab
+  | PlanWorkspaceTab
   | EditWorkspaceTab
   | DiffWorkspaceTab
   | ReviewFindingWorkspaceTab
@@ -203,7 +215,7 @@ export function chatTabDismissal(_tab: ChatWorkspaceTab): ChatTabDismissal {
 }
 
 let fallbackId = 0;
-function createId(prefix: 'chat' | 'edit' | 'diff' | 'review-finding' | 'terminal' | 'markdown' | 'output'): string {
+function createId(prefix: 'chat' | 'plan' | 'edit' | 'diff' | 'review-finding' | 'terminal' | 'markdown' | 'output'): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return `${prefix}:${crypto.randomUUID()}`;
   fallbackId += 1;
   return `${prefix}:local-${fallbackId}`;
@@ -312,6 +324,30 @@ export function addBoundHarnessChat(
     sessionId: input.sessionId,
     harnessId: input.harnessId,
     selectedModelId: input.selectedModelId,
+  };
+  return { tabs: [...state.tabs, tab], activeId: tab.id };
+}
+
+/** Open or focus one plan. A plan id has exactly one tab in a workspace. */
+export function openPlanTab(
+  state: WorkspaceTabsState,
+  input: { planId: string; title: string },
+): WorkspaceTabsState {
+  const existing = state.tabs.find(
+    (tab): tab is PlanWorkspaceTab => tab.kind === 'plan' && tab.planId === input.planId,
+  );
+  if (existing) {
+    const title = input.title.trim() || existing.title;
+    const tabs = title === existing.title
+      ? state.tabs
+      : state.tabs.map((tab) => tab.id === existing.id ? { ...tab, title } : tab);
+    return { tabs, activeId: existing.id };
+  }
+  const tab: PlanWorkspaceTab = {
+    id: createId('plan'),
+    kind: 'plan',
+    planId: input.planId,
+    title: input.title.trim() || 'Untitled plan',
   };
   return { tabs: [...state.tabs, tab], activeId: tab.id };
 }
@@ -646,7 +682,7 @@ export function renameTab(state: WorkspaceTabsState, id: string, title: string):
   if (!nextTitle) return state;
   let changed = false;
   const tabs = state.tabs.map((tab) => {
-    if (tab.id !== id || tab.title === nextTitle) return tab;
+    if (tab.id !== id || tab.kind === 'plan' || tab.title === nextTitle) return tab;
     changed = true;
     return { ...tab, title: nextTitle };
   });

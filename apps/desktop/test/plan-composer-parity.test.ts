@@ -7,7 +7,6 @@ const workspaceComposer = read('../ui/console/HarnessComposer.tsx');
 const planComposer = read('../ui/console/cadence/plan/PlanComposer.tsx');
 const planDocument = read('../ui/console/cadence/plan/PlanDocument.tsx');
 const planPage = read('../ui/console/cadence/plan/PlanEditorPage.tsx');
-const cadenceSurface = read('../ui/console/cadence/CadenceSurface.tsx');
 const main = read('../ui/console/main.tsx');
 const picker = read('../ui/console/HarnessModelPicker.tsx');
 const planAgent = read('../ui/console/cadence/plan/usePlanAgent.ts');
@@ -116,7 +115,6 @@ test('selecting AI uses the registered repository without preparing a checkout',
   assert.match(planPage, /agentSelectionAvailable=\{!!binding\}/);
   assert.match(planPage, /onModeChange=\{changeMode\}/);
   assert.doesNotMatch(planPage, /usePlanScopePreparation/);
-  assert.doesNotMatch(cadenceSurface, /onPreparePlanScope/);
   assert.doesNotMatch(main, /startPreparePlanScope|preparePlanScope/);
   assert.match(planTurn, /repositoryId/);
 });

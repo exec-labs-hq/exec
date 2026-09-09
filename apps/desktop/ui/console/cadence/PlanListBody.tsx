@@ -11,6 +11,8 @@ import {
   type PlanDisplayStatus,
 } from "./plan-ui.js";
 import { LoadingIndicator } from "../../shared/LoadingIndicator.js";
+import { Icon } from "@astryxdesign/core/Icon";
+import { ArchiveGlyph } from "../../shared/icons.js";
 
 // Within a repository, plans read in lifecycle order so active work sits above
 // finished work. The Board owns lifecycle as the *primary* grouping; the List
@@ -37,10 +39,12 @@ const STATUS_ORDER: Record<PlanDisplayStatus, number> = {
  */
 export function PlanListBody({
   query,
-  onNavigate,
+  unavailablePlanIds,
+  onOpenPlan,
 }: {
   query: string;
-  onNavigate: (target: string) => void;
+  unavailablePlanIds: ReadonlySet<string>;
+  onOpenPlan: (planId: string) => void;
 }): React.JSX.Element {
   const { plans, plansStatus, plansError, refreshPlans } = useCadence();
 
@@ -125,14 +129,19 @@ export function PlanListBody({
                 <button
                   key={plan.id}
                   type="button"
-                  onClick={() => onNavigate(`cadence-plan:${plan.id}`)}
-                  className="grid min-h-11 w-full grid-cols-[minmax(180px,1.6fr)_minmax(110px,1fr)_120px_54px] items-center gap-3 border-b border-border px-1 text-left text-[12px] transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+                  onClick={() => onOpenPlan(plan.id)}
+                  className={`grid min-h-11 w-full grid-cols-[minmax(180px,1.6fr)_minmax(110px,1fr)_120px_54px] items-center gap-3 border-b border-border px-1 text-left text-[12px] transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70 ${unavailablePlanIds.has(plan.id) ? "bg-muted/25" : ""}`}
                 >
                   <span className="truncate font-medium text-foreground">{plan.title}</span>
                   <span className="truncate font-mono text-[11px] text-muted-foreground">
                     {plan.slug}/plan.md
                   </span>
-                  <PlanStatusPill plan={plan} />
+                  {unavailablePlanIds.has(plan.id) ? (
+                    <span className="inline-flex w-fit items-center gap-1 rounded-pill bg-muted px-2 py-0.5 type-micro text-muted-foreground">
+                      <Icon icon={ArchiveGlyph} size="xsm" color="inherit" />
+                      Archived
+                    </span>
+                  ) : <PlanStatusPill plan={plan} />}
                   <span className="text-right text-muted-foreground">
                     {relativeAgeIso(plan.updatedAt)}
                   </span>

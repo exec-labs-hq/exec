@@ -8,7 +8,7 @@ import { useUser } from '@clerk/react';
 import { Button } from '@astryxdesign/core/Button';
 import { Icon, type IconType } from '@astryxdesign/core/Icon';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
-import { AiReviewGlyph, ChevronDownGlyph, ChevronRightGlyph, CreatePullRequestGlyph, FileGlyph, FolderGlyph, RefreshGlyph, RepoGlyph, ReviewGlyph, ToolGlyph, WorkGlyph } from '../shared/icons.js';
+import { AiReviewGlyph, BackGlyph, ChevronDownGlyph, ChevronRightGlyph, CreatePullRequestGlyph, FileGlyph, FolderGlyph, RefreshGlyph, RepoGlyph, ReviewGlyph, ToolGlyph, WorkGlyph } from '../shared/icons.js';
 import { useCadence } from './cadence/CadenceProvider.js';
 import { PlanPanel } from './cadence/PlanPanel.js';
 import {
@@ -308,6 +308,10 @@ export interface RightPanelProps {
   onOpenTerminal: (cwd: string) => void;
   /** Open the full plan editor for a plan bound to the active worktree. */
   onOpenPlan?: (planId: string) => void;
+  /** Plan currently occupying the center workspace, if any. */
+  activePlanId?: string | null;
+  /** Mount point for that Plan tab's single inspector instance. */
+  onPlanInspectorHostChange?: (host: HTMLDivElement | null) => void;
   /** Resolved current plan work for the active worktree, when there is any. */
   planWork?: PlanWorkContext | null;
   /** Insert an unsent plain-text draft into the workspace composer. */
@@ -353,12 +357,15 @@ export function RightPanel({
   onManageAgents,
   onOpenTerminal,
   onOpenPlan,
+  activePlanId = null,
+  onPlanInspectorHostChange,
   planWork = null,
   onAttachReviewContext,
   onOpenReviewSettings,
 }: RightPanelProps): React.JSX.Element {
   const { user } = useUser();
   const [tab, setTab] = useState<RightPanelTab>('all');
+  const [planView, setPlanView] = useState<'inspector' | 'list'>('list');
   // Remembered per worktree for this session: a person triaging review comments
   // returns to Changes expecting the view they left.
   const [changesView, setChangesView] = useState<ChangesView>('files');
@@ -367,8 +374,34 @@ export function RightPanel({
   const handledReviewRequest = useRef(0);
   // The Plan tab is scoped to the repository, so it is present wherever a
   // repository is. The worktree only decides which plan gets pinned on top.
-  const { getPlanByThread } = useCadence();
+  const { getPlanBinding, getPlanByThread, plans } = useCadence();
   const planForThread = thread ? getPlanByThread(thread.id) : null;
+  const selectedPlan = activePlanId
+    ? plans.find((candidate) => candidate.id === activePlanId) ?? null
+    : null;
+  const selectedPlanBinding = activePlanId ? getPlanBinding(activePlanId) : null;
+  const planPanelActive = selectedPlan && selectedPlanBinding
+    ? {
+        planId: selectedPlan.id,
+        slug: selectedPlanBinding.slug,
+        worktreePath: selectedPlanBinding.worktreePath,
+      }
+    : planForThread ? {
+        planId: planForThread.planId,
+        slug: planForThread.binding.slug,
+        worktreePath: planForThread.binding.worktreePath,
+      } : null;
+
+  // A Plan tab brings its matching inspector into view. Back changes only this
+  // local destination and never navigates or unmounts the center document.
+  useEffect(() => {
+    if (!activePlanId) {
+      setPlanView('list');
+      return;
+    }
+    setTab('plan');
+    setPlanView('inspector');
+  }, [activePlanId]);
   // File search belongs to Files. Its query controls which mutually exclusive
   // Files content view is rendered below the persistent header.
   const [query, setQuery] = useState('');
@@ -1151,16 +1184,32 @@ export function RightPanel({
           without measuring a shared container. */}
       {tab === 'plan' ? (
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <PlanPanel
-            repository={repository}
-            activePlan={planForThread ? {
-              planId: planForThread.planId,
-              slug: planForThread.binding.slug,
-              worktreePath: planForThread.binding.worktreePath,
-            } : null}
-            work={planWork?.planId === planForThread?.planId ? planWork : null}
-            onOpenPlan={(planId) => onOpenPlan?.(planId)}
-          />
+          {activePlanId && planView === 'inspector' ? (
+            <>
+              <div className="flex h-9 shrink-0 items-center border-b border-border px-2">
+                <button
+                  type="button"
+                  aria-label="All plans"
+                  onClick={() => setPlanView('list')}
+                  className="flex h-7 items-center gap-1.5 rounded-sm px-2 type-button text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
+                >
+                  <Icon icon={BackGlyph} size="xsm" color="inherit" />
+                  <span>All plans</span>
+                </button>
+              </div>
+              <div ref={onPlanInspectorHostChange} className="min-h-0 flex-1 overflow-hidden" />
+            </>
+          ) : (
+            <PlanPanel
+              repository={repository}
+              activePlan={planPanelActive}
+              work={planWork?.planId === planPanelActive?.planId ? planWork : null}
+              onOpenPlan={(planId) => {
+                if (planId === activePlanId) setPlanView('inspector');
+                onOpenPlan?.(planId);
+              }}
+            />
+          )}
         </div>
       ) : tab === 'sessions' ? (
         <AgentSessionsPane

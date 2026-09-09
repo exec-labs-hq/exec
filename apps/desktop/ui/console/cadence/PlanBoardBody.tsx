@@ -5,7 +5,7 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { Popover } from "@astryxdesign/core/Popover";
 import { useUser } from "@clerk/react";
 import type { PlanPriority, RemotePlan } from "../../shared/plan-types.js";
-import { CheckGlyph } from "../../shared/icons.js";
+import { ArchiveGlyph, CheckGlyph } from "../../shared/icons.js";
 import { HarnessIcon } from "../HarnessIcon.js";
 import { useCadence, type PlanCardDetail } from "./CadenceProvider.js";
 import { CadenceEmpty } from "./cadence-ui.js";
@@ -98,7 +98,7 @@ function OwnerAvatar({ owner }: { owner: PlanOwner }): React.JSX.Element | null 
   );
 }
 
-function PriorityPicker({ plan }: { plan: RemotePlan }): React.JSX.Element {
+function PriorityPicker({ plan, readOnly = false }: { plan: RemotePlan; readOnly?: boolean }): React.JSX.Element {
   const { setPlanPriority } = useCadence();
   const { user, isLoaded } = useUser();
   const [open, setOpen] = useState(false);
@@ -108,7 +108,7 @@ function PriorityPicker({ plan }: { plan: RemotePlan }): React.JSX.Element {
   // keeps a staged desktop update safe if it briefly reads an older API row.
   const currentPriority: PlanPriority = plan.priority ?? "none";
   const label = planPriorityLabel(currentPriority);
-  const canSetPriority = isLoaded && user?.id === plan.ownerUserId;
+  const canSetPriority = !readOnly && isLoaded && user?.id === plan.ownerUserId;
 
   const choosePriority = useCallback(async (priority: PlanPriority): Promise<void> => {
     if (priority === currentPriority) {
@@ -219,12 +219,14 @@ function PlanCard({
   planKey,
   laneTitle,
   showRepository,
+  unavailable,
   onOpen,
 }: {
   plan: RemotePlan;
   planKey: string;
   laneTitle: string;
   showRepository: boolean;
+  unavailable: boolean;
   onOpen: () => void;
 }): React.JSX.Element {
   const { planCardDetail, requestPlanCardDetail, membersByUserId } = useCadence();
@@ -268,7 +270,7 @@ function PlanCard({
   });
 
   const ariaLabel = [
-    `Open plan ${plan.title}`,
+    `Open ${unavailable ? "archived " : ""}plan ${plan.title}`,
     laneTitle,
     priority !== "none" ? `${planPriorityLabel(priority)} priority` : null,
     progress?.label,
@@ -279,7 +281,7 @@ function PlanCard({
   return (
     <div
       ref={node}
-      className="group relative rounded-card border border-border bg-card px-3 pb-3 pt-2.5 transition-[border-color,background-color] duration-(--duration-fast) hover:border-border-strong hover:bg-accent/40"
+      className={`group relative rounded-card border border-border px-3 pb-3 pt-2.5 transition-[border-color,background-color] duration-(--duration-fast) hover:border-border-strong ${unavailable ? "bg-muted/30 hover:bg-muted/45" : "bg-card hover:bg-accent/40"}`}
     >
       {/* A native button owns the whole card action. The progress ring is a
           sibling rather than a focusable child of a button, which keeps both
@@ -296,14 +298,19 @@ function PlanCard({
         <div className="flex items-center justify-between gap-2">
           <div className="flex shrink-0 items-center gap-1.5">
             <div className="pointer-events-auto shrink-0">
-              <PriorityPicker plan={plan} />
+              <PriorityPicker plan={plan} readOnly={unavailable} />
             </div>
             <span className="type-micro font-mono tracking-[-0.01em] text-kanban-micro-foreground">
               {planKey}
             </span>
           </div>
           <div className="type-micro ml-auto min-w-0 text-right text-kanban-micro-foreground">
-            {showRepository && plan.repositoryName && (
+            {unavailable ? (
+              <span className="inline-flex items-center gap-1 rounded-pill bg-muted px-1.5 py-0.5 text-muted-foreground">
+                <Icon icon={ArchiveGlyph} size="xsm" color="inherit" />
+                Archived
+              </span>
+            ) : showRepository && plan.repositoryName && (
               <span className="block max-w-full truncate">{plan.repositoryName}</span>
             )}
           </div>
@@ -350,12 +357,14 @@ function Lane({
   plans,
   keys,
   showRepository,
+  unavailablePlanIds,
   onOpen,
 }: {
   meta: ColumnMeta;
   plans: RemotePlan[];
   keys: Map<string, string>;
   showRepository: boolean;
+  unavailablePlanIds: ReadonlySet<string>;
   onOpen: (planId: string) => void;
 }): React.JSX.Element {
   return (
@@ -391,6 +400,7 @@ function Lane({
                 planKey={keys.get(plan.id) ?? ""}
                 laneTitle={meta.title}
                 showRepository={showRepository}
+                unavailable={unavailablePlanIds.has(plan.id)}
                 onOpen={() => onOpen(plan.id)}
               />
             ))}
@@ -403,10 +413,12 @@ function Lane({
 
 export function PlanBoardBody({
   repositoryId,
-  onNavigate,
+  unavailablePlanIds,
+  onOpenPlan,
 }: {
   repositoryId: string;
-  onNavigate: (target: string) => void;
+  unavailablePlanIds: ReadonlySet<string>;
+  onOpenPlan: (planId: string) => void;
 }): React.JSX.Element {
   const { plans, plansStatus, refreshPlans } = useCadence();
   const boardRef = useRef<HTMLDivElement | null>(null);
@@ -462,11 +474,6 @@ export function PlanBoardBody({
     }
     return map;
   }, [visible]);
-
-  const open = useCallback(
-    (planId: string) => onNavigate(`cadence-plan:${planId}`),
-    [onNavigate],
-  );
 
   if (plansStatus === "loading" && plans.length === 0) {
     return (
@@ -528,7 +535,8 @@ export function PlanBoardBody({
             plans={plansByColumn[meta.id]}
             keys={keys}
             showRepository={repositoryId === "all"}
-            onOpen={open}
+            unavailablePlanIds={unavailablePlanIds}
+            onOpen={onOpenPlan}
           />
         ))}
       </div>

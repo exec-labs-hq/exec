@@ -1,8 +1,7 @@
-/** The cadence surfaces are all read-only views over the real cloud plan index.
- * A route id is always a plan id. */
+/** The organization Plans destination is a read-only view over the cloud plan index. */
 export type CadenceRoute =
   | { kind: "plans"; view: "list" | "board" }
-  | { kind: "plan"; planId: string };
+  | { kind: "archived-plan"; planId: string };
 
 /** Every route string that resolves to the Plans home, and the view it opens.
  *
@@ -32,11 +31,8 @@ export function parseCadenceRoute(route: string): CadenceRoute | null {
   // an unknown string to Plans with a non-string view.
   const view = PLANS_ROUTES.get(route);
   if (view) return { kind: "plans", view };
-  const separator = route.indexOf(":");
-  if (separator < 0) return null;
-  const kind = route.slice(0, separator);
-  const planId = route.slice(separator + 1);
-  if (!planId) return null;
-  if (kind === "cadence-plan") return { kind: "plan", planId };
+  if (route.startsWith("archived-plan:") && route.length > "archived-plan:".length) {
+    return { kind: "archived-plan", planId: route.slice("archived-plan:".length) };
+  }
   return null;
 }

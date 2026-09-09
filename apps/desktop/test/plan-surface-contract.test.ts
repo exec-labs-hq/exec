@@ -408,13 +408,6 @@ test('every abnormal end of a turn leaves the draft unchanged', () => {
   assert.ok(!run.slice(run.indexOf('} catch (error) {')).includes('replace('));
 });
 
-test('the plan surface is keyed by plan id', () => {
-  // Without a key React reuses one instance across two plans, so a draft, a
-  // digest, and a slug can briefly belong to different plans at once.
-  const surface = readCode('../CadenceSurface.tsx');
-  assert.ok(surface.includes('key={route.planId}'), 'a plan is an identity, not a prop');
-});
-
 test('the document is not writable until its SQLite row has been read', () => {
   // Typing into a document with no digest behind it is typing that the seeding
   // read will overwrite the moment it lands.
@@ -709,9 +702,9 @@ test('the loading skeleton is the arriving layout, not a spinner', () => {
   // it must be built from the same measurements as the real surface.
   const document_ = readCode('PlanDocument.tsx');
   const header = readCode('PlanHeader.tsx');
-  const grid = /grid-cols-\[minmax\(0,1fr\)\] min-\[980px\]:grid-cols-\[minmax\(0,1fr\)_300px\] xl:grid-cols-\[minmax\(0,1fr\)_340px\]/;
-  assert.match(page, grid);
-  assert.match(skeleton, grid, 'the skeleton must use the page grid, or the rail edge jumps');
+  assert.match(page, /<main className="flex h-full min-h-0 flex-col">/);
+  assert.match(skeleton, /<main className="flex h-full min-h-0 flex-col motion-safe:animate-pulse">/);
+  assert.doesNotMatch(skeleton, /<aside/, 'the workspace owns the stable inspector column');
   assert.match(header, /h-\[52px\]/);
   assert.match(skeleton, /h-\[52px\]/, 'the header band must not change height when it fills');
   // A plan opens rendered, and the formatting strip belongs to the writing
@@ -727,6 +720,6 @@ test('the loading skeleton is the arriving layout, not a spinner', () => {
   for (const pulse of skeleton.match(/animate-pulse/g) ?? []) assert.equal(pulse, 'animate-pulse');
   assert.ok(!/(?<!motion-safe:)animate-pulse/.test(skeleton), 'the pulse must be motion-safe only');
   assert.ok(skeleton.includes('role="status"'), 'one polite announcement for the whole surface');
-  assert.equal((skeleton.match(/aria-hidden="true"/g) ?? []).length, 2,
-    'both lanes are hidden from assistive tech behind that one message');
+  assert.equal((skeleton.match(/aria-hidden="true"/g) ?? []).length, 1,
+    'the workspace document lane is hidden behind that one message');
 });

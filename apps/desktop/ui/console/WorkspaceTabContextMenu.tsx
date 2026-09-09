@@ -27,7 +27,7 @@ export function WorkspaceTabContextMenu({
   onDismiss,
 }: {
   target: WorkspaceTabMenuTarget | null;
-  tab: { id: string; title: string; pinned?: boolean } | null;
+  tab: { id: string; title: string; kind: string; pinned?: boolean } | null;
   trigger: () => HTMLElement | null;
   onClose: (id: string) => void;
   onRequestRename: (id: string) => void;
@@ -36,6 +36,7 @@ export function WorkspaceTabContextMenu({
   onDismiss: () => void;
 }): React.JSX.Element | null {
   if (!target || !tab || target.id !== tab.id) return null;
+  const isPlan = tab.kind === 'plan';
 
   const invoke = (action: (id: string) => void): void => {
     action(tab.id);
@@ -51,17 +52,21 @@ export function WorkspaceTabContextMenu({
       trigger={trigger}
       onDismiss={onDismiss}
     >
-      <WorkspaceMenuRow
-        label="Move Tab to Split Right"
-        icon={PanelToggleGlyph}
-        onClick={() => invoke((id) => onSplit(id, 'right'))}
-      />
-      <WorkspaceMenuRow
-        label="Move Tab to Split Left"
-        icon={SidebarToggleGlyph}
-        onClick={() => invoke((id) => onSplit(id, 'left'))}
-      />
-      <WorkspaceMenuDivider />
+      {!isPlan && (
+        <>
+          <WorkspaceMenuRow
+            label="Move Tab to Split Right"
+            icon={PanelToggleGlyph}
+            onClick={() => invoke((id) => onSplit(id, 'right'))}
+          />
+          <WorkspaceMenuRow
+            label="Move Tab to Split Left"
+            icon={SidebarToggleGlyph}
+            onClick={() => invoke((id) => onSplit(id, 'left'))}
+          />
+          <WorkspaceMenuDivider />
+        </>
+      )}
       <WorkspaceMenuRow
         label={tab.pinned ? 'Unpin Tab' : 'Pin Tab'}
         icon={PinGlyph}
@@ -69,15 +74,19 @@ export function WorkspaceTabContextMenu({
       />
       <WorkspaceMenuDivider />
       <WorkspaceMenuRow label="Close" icon={EndGlyph} onClick={() => invoke(onClose)} />
-      <WorkspaceMenuDivider />
-      <WorkspaceMenuRow
-        label="Change Title"
-        icon={EditGlyph}
-        onClick={() => {
-          onRequestRename(tab.id);
-          onDismiss();
-        }}
-      />
+      {!isPlan && (
+        <>
+          <WorkspaceMenuDivider />
+          <WorkspaceMenuRow
+            label="Change Title"
+            icon={EditGlyph}
+            onClick={() => {
+              onRequestRename(tab.id);
+              onDismiss();
+            }}
+          />
+        </>
+      )}
     </WorkspacePopoverMenu>
   );
 }

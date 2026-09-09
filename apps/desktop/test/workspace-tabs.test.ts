@@ -11,6 +11,7 @@ import {
   openDraftMarkdownTab,
   openEditTab,
   openMarkdownTab,
+  openPlanTab,
   openDiffTab,
   openTerminalTab,
   openStoredChatTab,
@@ -145,6 +146,39 @@ test('a new implementation session preserves an existing worktree layout', () =>
   const active = state.tabs.find((tab) => tab.id === state.activeId);
   assert.equal(active?.kind, 'chat');
   assert.equal(active?.kind === 'chat' ? active.sessionId : null, 'new-session');
+});
+
+test('plans are first-class tabs deduplicated by plan identity', () => {
+  let state = chatTabState('thread-1');
+  state = openPlanTab(state, { planId: 'plan-auth', title: 'Authentication' });
+  const planTabId = state.activeId;
+
+  state = openTerminalTab(state, {
+    slotId: 'terminal-1', title: 'Terminal', threadId: 'thread-1', cwd: '/repo',
+  });
+  state = openPlanTab(state, { planId: 'plan-auth', title: 'Renamed remotely' });
+
+  assert.equal(state.activeId, planTabId);
+  assert.equal(state.tabs.filter((tab) => tab.kind === 'plan').length, 1);
+  const plan = state.tabs.find((tab) => tab.id === planTabId);
+  assert.ok(plan?.kind === 'plan');
+  assert.equal(plan.planId, 'plan-auth');
+  assert.equal(plan.title, 'Renamed remotely');
+});
+
+test('an implementation chat can open beside its originating Plan tab', () => {
+  let state = openPlanTab({ tabs: [], activeId: '' }, {
+    planId: 'plan-auth', title: 'Authentication',
+  });
+  state = addBoundHarnessChat(state, {
+    threadId: 'implementation-thread',
+    sessionId: 'implementation-session',
+    harnessId: 'codex',
+    selectedModelId: 'gpt-5.6-codex',
+  });
+
+  assert.deepEqual(state.tabs.map((tab) => tab.kind), ['plan', 'chat']);
+  assert.equal(state.activeId, state.tabs[1]?.id);
 });
 
 test('dismissing a chat tab detaches the view without closing its durable conversation', () => {

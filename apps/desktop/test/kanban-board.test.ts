@@ -232,7 +232,7 @@ test('priority is a separate persisted interaction, with distinct glyphs and no 
   assert.ok(boardSource.includes('function PriorityPicker'));
   assert.ok(boardSource.includes('user?.id === plan.ownerUserId'));
   assert.ok(boardSource.includes('await setPlanPriority(plan.id, priority, plan.version)'));
-  assert.ok(card.includes('<PriorityPicker plan={plan} />'));
+  assert.ok(card.includes('<PriorityPicker plan={plan} readOnly={unavailable} />'));
   assert.ok(card.includes('pointer-events-auto'));
   assert.ok(glyphSource.includes('PriorityUrgentGlyph'));
   assert.ok(glyphSource.includes('PriorityHighGlyph'));
@@ -277,7 +277,8 @@ test('creator attribution is real and the visual update age stays quiet', () => 
 
 test('the card trims only its top inset while preserving side and footer breathing room', () => {
   const card = boardSource.slice(boardSource.indexOf('function PlanCard'), boardSource.indexOf('function Lane'));
-  assert.ok(card.includes('bg-card px-3 pb-3 pt-2.5'));
+  assert.ok(card.includes('px-3 pb-3 pt-2.5'));
+  assert.ok(card.includes('"bg-card hover:bg-accent/40"'));
   assert.ok(!card.includes('bg-card p-3'));
 });
 
@@ -441,10 +442,10 @@ test('the repository is suppressed when a single repository is selected', () => 
 
 test('the repository shares the metadata row and owns its right edge', () => {
   const card = boardSource.slice(boardSource.indexOf('function PlanCard'), boardSource.indexOf('function Lane'));
-  const idRow = card.slice(card.indexOf('{planKey}') - 800, card.indexOf('{planKey}') + 400);
+  const idRow = card.slice(card.indexOf('{planKey}') - 800, card.indexOf('{planKey}') + 900);
   assert.ok(idRow.includes('plan.repositoryName'), 'repository must sit on the identifier line');
   assert.ok(idRow.includes('ml-auto min-w-0 text-right'));
-  assert.ok(!/bg-muted px-1\.5 py-0\.5/.test(card), 'the repository must not be a per-card pill');
+  assert.ok(card.includes('Archived'), 'an unavailable repository must be distinguished from the repository label');
 });
 
 test('a card does not repeat the status glyph of the lane it already sits in', () => {
