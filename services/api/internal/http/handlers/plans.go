@@ -1,9 +1,7 @@
 package handlers
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -23,11 +21,6 @@ import (
 // specific message, never as a generic malformed request: someone who wrote
 // several hundred pages is owed an explanation they can act on.
 const maxPlanRequestBytes = 2 << 20
-
-// errRequestTooLarge distinguishes "more than this endpoint can carry" from
-// "not valid JSON", which are the same error to a decoder and completely
-// different problems to a person.
-var errRequestTooLarge = errors.New("request too large")
 
 // Plans adapts HTTP to the plans service. It holds no policy and no SQL: it
 // validates shapes, resolves the verified actor and organization, and renders
@@ -473,24 +466,7 @@ func (h *Plans) writeDetail(w http.ResponseWriter, r *http.Request, orgID string
 // --- helpers ----------------------------------------------------------------
 
 func decodePlanJSON(w http.ResponseWriter, r *http.Request, dst any) error {
-	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
-		return errors.New("content type")
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxPlanRequestBytes)
-	d := json.NewDecoder(r.Body)
-	d.DisallowUnknownFields()
-	if err := d.Decode(dst); err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			return errRequestTooLarge
-		}
-		return err
-	}
-	var trailing any
-	if err := d.Decode(&trailing); !errors.Is(err, io.EOF) {
-		return errors.New("trailing json")
-	}
-	return nil
+	return decodeJSONLimit(w, r, dst, maxPlanRequestBytes)
 }
 
 func writePlanError(w http.ResponseWriter, r *http.Request, err error) {

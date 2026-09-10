@@ -21,8 +21,10 @@ import {
   planGet,
   planList,
   planSetPriority,
+  notificationsReconcile,
 } from "../../shared/ipc.js";
 import type { OrganizationMember } from "../../shared/organization-types.js";
+import { PLANS_SOURCE, planConditions } from "../notifications/plan-conditions.js";
 import type { ServiceError } from "../../shared/operations.js";
 import type {
   CreatePlanInput,
@@ -173,9 +175,18 @@ export function CadenceProvider({
         if (!result.nextCursor) break;
         cursor = result.nextCursor;
       }
-      setPlans([...byId.values()]);
+      const loaded = [...byId.values()];
+      setPlans(loaded);
       setPlansScope(organizationId);
       setPlansStatus("ready");
+      // The index answered, so the inbox can be told what is open - including
+      // that nothing is. Only reachable from the success path: reconciling
+      // after a failed read would clear a workspace's plan alerts on a blip.
+      void notificationsReconcile(PLANS_SOURCE, planConditions(loaded)).catch(
+        // An inbox that could not be updated is a stale count, corrected by the
+        // next read. It must never fail loading the plans somebody asked for.
+        () => undefined,
+      );
     } catch (error) {
       if (token !== loadToken.current) return;
       setPlansError(asServiceError(error));

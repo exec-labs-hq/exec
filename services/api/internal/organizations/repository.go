@@ -334,7 +334,7 @@ func (r *Repository) Members(ctx context.Context, organizationID string, cursor 
 	} else {
 		rows, err = r.pool.Query(ctx, base+` AND (m.created_at,m.user_id) < ($2,$3)
 			ORDER BY m.created_at DESC, m.user_id DESC LIMIT $4`,
-			organizationID, cursor.CreatedAt, cursor.ID, limit+1)
+			organizationID, cursor.At, cursor.ID, limit+1)
 	}
 	if err != nil {
 		return Page[MembershipView]{}, err
@@ -355,7 +355,7 @@ func (r *Repository) Members(ctx context.Context, organizationID string, cursor 
 		return Page[MembershipView]{}, err
 	}
 	return paginate(items, limit, func(v MembershipView) Cursor {
-		return Cursor{CreatedAt: v.CreatedAt, ID: v.UserID}
+		return Cursor{At: v.CreatedAt, ID: v.UserID}
 	}), nil
 }
 
@@ -375,7 +375,7 @@ func (r *Repository) Invitations(ctx context.Context, organizationID, status str
 	} else {
 		rows, err = r.pool.Query(ctx, base+` AND (created_at,id) < ($3,$4)
 			ORDER BY created_at DESC, id DESC LIMIT $5`,
-			organizationID, status, cursor.CreatedAt, cursor.ID, limit+1)
+			organizationID, status, cursor.At, cursor.ID, limit+1)
 	}
 	if err != nil {
 		return Page[Invitation]{}, err
@@ -398,7 +398,7 @@ func (r *Repository) Invitations(ctx context.Context, organizationID, status str
 		return Page[Invitation]{}, err
 	}
 	return paginate(items, limit, func(v Invitation) Cursor {
-		return Cursor{CreatedAt: v.CreatedAt, ID: v.ID}
+		return Cursor{At: v.CreatedAt, ID: v.ID}
 	}), nil
 }
 

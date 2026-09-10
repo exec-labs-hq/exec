@@ -141,7 +141,7 @@ export function PrivacyDataSettingsPage(): React.JSX.Element {
       <SettingsHeader
         id="privacy-data-heading"
         title="Privacy & Data"
-        description="Decide which repositories may help improve future versions of Exec."
+        description="Decide which Projects may help improve future versions of Exec."
         icon={LockGlyph}
         actions={(
           <SettingsButton
@@ -178,23 +178,23 @@ export function PrivacyDataSettingsPage(): React.JSX.Element {
 
       <SettingsGroup title="Improve Exec" labelledBy="improve-exec-heading">
         <SettingsRow
-          title="New repositories start local only"
+          title="New Projects start local only"
           description="When you enable sharing for a repository, eligible future task messages and coding-agent responses may be collected to improve Exec. Existing conversations stay local."
         />
       </SettingsGroup>
 
       <SettingsGroup
-        title="Repositories"
+        title="Projects"
         labelledBy="repositories-heading"
         note={loading ? 'Sharing applies only to future activity.' : `${repositories.length} total, future activity only`}
       >
         {loading ? (
           <div className="border-b border-border py-4">
-            <LoadingIndicator label="Loading repositories" className="type-hint normal-case tracking-normal text-muted-foreground" />
+            <LoadingIndicator label="Loading Projects" className="type-hint normal-case tracking-normal text-muted-foreground" />
           </div>
         ) : repositories.length === 0 ? (
           <SettingsEmpty
-            title="No repositories yet."
+            title="No Projects yet."
             description="Add a repository to choose its sharing preference."
           />
         ) : repositories.map((repository) => {

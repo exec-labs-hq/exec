@@ -160,7 +160,7 @@ function sectionContent(
         <PlaceholderSettingsTab
           icon={RepoGlyph}
           title="Git"
-          description="Review repository and worktree defaults."
+          description="Review Project and workspace defaults."
         />
       );
     case 'workspace':

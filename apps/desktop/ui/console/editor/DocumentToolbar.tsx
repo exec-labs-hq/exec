@@ -34,6 +34,7 @@ import {
   UndoGlyph,
 } from '../../shared/icons.js';
 import { WorkspaceMenuRow, WorkspacePopoverMenu } from '../WorkspacePopoverMenu.js';
+import { ModeToggle } from '../../shared/ModeToggle.js';
 import { insertLink, toggleInlineMark, toggleLinePrefix } from './canvas/markdown-ops.js';
 import type { CanvasApi, TextRange } from './canvas/index.js';
 
@@ -42,7 +43,7 @@ export type DocumentMode = 'preview' | 'developer';
 
 const MODES: Array<{ mode: DocumentMode; label: string; glyph: typeof DocumentGlyph }> = [
   { mode: 'preview', label: 'Preview', glyph: DocumentGlyph },
-  { mode: 'developer', label: 'Developer', glyph: CodeGlyph },
+  { mode: 'developer', label: 'Edit', glyph: CodeGlyph },
 ];
 
 /**
@@ -63,53 +64,15 @@ export function DocumentModeToggle({
   mode: DocumentMode;
   onChange: (mode: DocumentMode) => void;
 }): React.JSX.Element {
-  const buttons = useRef<Array<HTMLButtonElement | null>>([]);
   return (
-    <div
-      role="radiogroup"
-      aria-label="Document mode"
-      className="relative grid h-7 w-[60px] shrink-0 grid-cols-2 items-center rounded-pill border border-border bg-muted/40 p-0.5"
-    >
-      <span
-        aria-hidden="true"
-        className={
-          'pointer-events-none absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-pill bg-accent '
-          + 'transition-transform duration-(--duration-segment) ease-emphasized '
-          + (mode === 'developer' ? 'translate-x-full' : '')
-        }
-      />
-      {MODES.map((entry, index) => (
-        <Tooltip key={entry.mode} content={entry.label} hasHoverIndication={false}>
-          <button
-            ref={(element) => {
-              buttons.current[index] = element;
-            }}
-            type="button"
-            role="radio"
-            aria-label={entry.label}
-            aria-checked={mode === entry.mode}
-            tabIndex={mode === entry.mode ? 0 : -1}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => onChange(entry.mode)}
-            onKeyDown={(event) => {
-              if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-              event.preventDefault();
-              const step = event.key === 'ArrowLeft' ? MODES.length - 1 : 1;
-              const next = (index + step) % MODES.length;
-              onChange(MODES[next]!.mode);
-              buttons.current[next]?.focus();
-            }}
-            className={
-              'relative z-10 flex h-6 w-full items-center justify-center rounded-pill '
-              + 'transition-colors duration-(--duration-segment) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70 '
-              + (mode === entry.mode ? 'text-foreground' : 'text-muted-foreground hover:text-foreground')
-            }
-          >
-            <Icon icon={entry.glyph} size="xsm" color="inherit" />
-          </button>
-        </Tooltip>
-      ))}
-    </div>
+    <ModeToggle
+      ariaLabel="Document mode"
+      value={mode}
+      items={MODES.map((entry) => ({ value: entry.mode, ...entry }))}
+      onChange={onChange}
+      preserveFocus
+      className="w-[60px]"
+    />
   );
 }
 

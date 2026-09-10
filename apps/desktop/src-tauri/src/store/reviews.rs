@@ -176,10 +176,7 @@ impl Store {
         request_hash: &str,
     ) -> Result<AdmissionClaim, String> {
         let now = chrono::Utc::now().timestamp();
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let connection = self.lock_connection()?;
         let inserted = connection
             .execute(
                 "INSERT OR IGNORE INTO review_batch_operations( \
@@ -225,9 +222,7 @@ impl Store {
     /// Move a claimed admission to `preparing`. Only a live phase advances, so a
     /// late worker cannot reopen an operation that already answered.
     pub(crate) fn mark_review_admission_preparing(&self, operation_id: &str) -> Result<(), String> {
-        self.connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+        self.lock_connection()?
             .execute(
                 "UPDATE review_batch_operations SET phase='preparing' \
                  WHERE operation_id=?1 AND phase='requested'",
@@ -253,9 +248,7 @@ impl Store {
         let phase = if admitted { "admitted" } else { "failed" };
         let reason = if admitted { None } else { reason_code };
         let changed = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+            .lock_connection()?
             .execute(
                 "UPDATE review_batch_operations \
                  SET phase=?2, reason_code=?3, completed_at=?4 \
@@ -271,9 +264,7 @@ impl Store {
         operation_id: &str,
         user_id: &str,
     ) -> Result<Option<AdmissionRecord>, String> {
-        self.connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+        self.lock_connection()?
             .query_row(
                 "SELECT operation_id,requested_batch_id,scope,scope_id,phase,reason_code \
                  FROM review_batch_operations WHERE operation_id=?1 AND user_id=?2",
@@ -293,9 +284,7 @@ impl Store {
         user_id: &str,
         batch_id: &str,
     ) -> Result<Option<AdmissionRecord>, String> {
-        self.connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+        self.lock_connection()?
             .query_row(
                 "SELECT operation_id,requested_batch_id,scope,scope_id,phase,reason_code \
                  FROM review_batch_operations \
@@ -317,10 +306,7 @@ impl Store {
         &self,
         user_id: &str,
     ) -> Result<Vec<AdmissionRecord>, String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let connection = self.lock_connection()?;
         let mut statement = connection
             .prepare(
                 "SELECT operation_id,requested_batch_id,scope,scope_id,phase,reason_code \
@@ -342,9 +328,7 @@ impl Store {
     #[cfg(test)]
     pub(crate) fn record_review_run(&self, record: &RunRecord) -> Result<(), String> {
         let now = chrono::Utc::now().timestamp();
-        self.connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+        self.lock_connection()?
             .execute(
                 "INSERT INTO review_run_operations( \
                    run_id,batch_id,user_id,scope,scope_id,reviewer_order, \
@@ -404,10 +388,7 @@ impl Store {
             return Err("invalid plan review admission journal".to_string());
         }
         let now = chrono::Utc::now().timestamp();
-        let mut connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let mut connection = self.lock_connection()?;
         let transaction = connection.transaction().map_err(db_error)?;
         for record in records {
             transaction
@@ -447,10 +428,7 @@ impl Store {
         user_id: &str,
         batch_id: &str,
     ) -> Result<bool, String> {
-        let mut connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let mut connection = self.lock_connection()?;
         let transaction = connection.transaction().map_err(db_error)?;
         let phase: Option<String> = transaction
             .query_row(
@@ -489,10 +467,7 @@ impl Store {
         expected_runs: usize,
     ) -> Result<bool, String> {
         let now = chrono::Utc::now().timestamp();
-        let mut connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let mut connection = self.lock_connection()?;
         let transaction = connection.transaction().map_err(db_error)?;
         let confirmed = transaction
             .execute(
@@ -522,9 +497,7 @@ impl Store {
         run_id: &str,
     ) -> Result<bool, String> {
         let changed = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+            .lock_connection()?
             .execute(
                 "UPDATE review_run_operations SET stop_requested=1 \
                  WHERE user_id=?1 AND run_id=?2 AND scope='plan' AND domain_admitted=0",
@@ -542,9 +515,7 @@ impl Store {
         user_id: &str,
         batch_id: &str,
     ) -> Result<(), String> {
-        self.connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+        self.lock_connection()?
             .execute(
                 "DELETE FROM review_run_operations \
                  WHERE user_id=?1 AND batch_id=?2 AND scope='plan' AND domain_admitted=0",
@@ -559,9 +530,7 @@ impl Store {
         run_id: &str,
         pending: bool,
     ) -> Result<(), String> {
-        self.connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+        self.lock_connection()?
             .execute(
                 "UPDATE review_run_operations SET terminal_delivery_pending=?2 WHERE run_id=?1",
                 params![run_id, i64::from(pending)],
@@ -574,9 +543,7 @@ impl Store {
     /// artifact cleanup have both succeeded, so a surviving row always means
     /// there is still something to finish or erase.
     pub(crate) fn forget_review_run(&self, run_id: &str) -> Result<(), String> {
-        self.connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+        self.lock_connection()?
             .execute(
                 "DELETE FROM review_run_operations WHERE run_id=?1",
                 params![run_id],
@@ -591,10 +558,7 @@ impl Store {
     /// driving - queued behind session admission, or left by a process that died
     /// - is exactly the run a signal alone cannot settle.
     pub(crate) fn journaled_runs_for_user(&self, user_id: &str) -> Result<Vec<RunRecord>, String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let connection = self.lock_connection()?;
         let mut statement = connection
             .prepare(
                 "SELECT run_id,batch_id,user_id,scope,scope_id,reviewer_order, \
@@ -618,10 +582,7 @@ impl Store {
         user_id: &str,
         current_epoch: &str,
     ) -> Result<Vec<RunRecord>, String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let connection = self.lock_connection()?;
         let mut statement = connection
             .prepare(
                 "SELECT run_id,batch_id,user_id,scope,scope_id,reviewer_order, \
@@ -649,9 +610,7 @@ impl Store {
         thread_id: &str,
         process_epoch: &str,
     ) -> Result<(), String> {
-        self.connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+        self.lock_connection()?
             .execute(
                 "INSERT INTO workspace_review_cleanup_operations( \
                    batch_id,user_id,thread_id,process_epoch,created_at \
@@ -676,9 +635,7 @@ impl Store {
         tree_oid: &str,
     ) -> Result<(), String> {
         let changed = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+            .lock_connection()?
             .execute(
                 "UPDATE workspace_review_cleanup_operations SET tree_oid=?2 WHERE batch_id=?1",
                 params![batch_id, tree_oid],
@@ -693,9 +650,7 @@ impl Store {
     /// Forget only a cleanup obligation whose Git pin and export are proven
     /// absent. This is idempotent so completion can race recovery safely.
     pub(crate) fn forget_workspace_review_cleanup(&self, batch_id: &str) -> Result<(), String> {
-        self.connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+        self.lock_connection()?
             .execute(
                 "DELETE FROM workspace_review_cleanup_operations WHERE batch_id=?1",
                 params![batch_id],
@@ -712,9 +667,7 @@ impl Store {
         user_id: &str,
         batch_id: &str,
     ) -> Result<(), String> {
-        self.connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+        self.lock_connection()?
             .execute(
                 "DELETE FROM review_run_operations \
                  WHERE user_id=?1 AND batch_id=?2 AND scope='workspace'",
@@ -731,10 +684,7 @@ impl Store {
         user_id: &str,
         current_epoch: &str,
     ) -> Result<Vec<WorkspaceCleanupRecord>, String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let connection = self.lock_connection()?;
         let mut statement = connection
             .prepare(
                 "SELECT batch_id,user_id,thread_id,tree_oid \
@@ -773,9 +723,7 @@ impl Store {
         consent_version: i64,
     ) -> Result<bool, String> {
         let granted: Option<i64> = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+            .lock_connection()?
             .query_row(
                 "SELECT consent_version FROM review_provider_consent \
                  WHERE user_id=?1 AND harness_id=?2",
@@ -796,9 +744,7 @@ impl Store {
         consent_version: i64,
     ) -> Result<(), String> {
         let now = chrono::Utc::now().timestamp();
-        self.connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+        self.lock_connection()?
             .execute(
                 "INSERT INTO review_provider_consent(user_id,harness_id,consent_version,granted_at) \
                  VALUES(?1,?2,?3,?4) \
@@ -816,10 +762,7 @@ impl Store {
         user_id: &str,
         consent_version: i64,
     ) -> Result<Vec<String>, String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let connection = self.lock_connection()?;
         let mut statement = connection
             .prepare(
                 "SELECT harness_id FROM review_provider_consent \
@@ -833,9 +776,7 @@ impl Store {
     }
 
     pub(crate) fn revoke_review_consent(&self, user_id: &str) -> Result<(), String> {
-        self.connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+        self.lock_connection()?
             .execute(
                 "DELETE FROM review_provider_consent WHERE user_id=?1",
                 params![user_id],
@@ -1025,10 +966,7 @@ impl Store {
         admission: &WorkspaceReviewAdmission,
     ) -> Result<(), String> {
         let now = chrono::Utc::now().timestamp();
-        let mut connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let mut connection = self.lock_connection()?;
         let transaction = connection.transaction().map_err(db_error)?;
         insert_workspace_review(&transaction, admission, now, None)?;
         transaction.commit().map_err(db_error)
@@ -1045,10 +983,7 @@ impl Store {
         admission: &WorkspaceReviewAdmission,
     ) -> Result<bool, String> {
         let now = chrono::Utc::now().timestamp();
-        let mut connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let mut connection = self.lock_connection()?;
         let transaction = connection.transaction().map_err(db_error)?;
         let admitted = transaction
             .execute(
@@ -1071,9 +1006,7 @@ impl Store {
     pub(crate) fn start_workspace_review_run(&self, run_id: &str) -> Result<bool, String> {
         let now = chrono::Utc::now().timestamp();
         let changed = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+            .lock_connection()?
             .execute(
                 "UPDATE workspace_review_runs SET state='running', started_at=?2 \
                  WHERE id=?1 AND state='queued'",
@@ -1097,10 +1030,7 @@ impl Store {
         comments: &[WorkspaceReviewCommentInput],
     ) -> Result<bool, String> {
         let now = chrono::Utc::now().timestamp();
-        let mut connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let mut connection = self.lock_connection()?;
         let transaction = connection.transaction().map_err(db_error)?;
         let changed = transaction
             .execute(
@@ -1169,10 +1099,7 @@ impl Store {
         user_id: &str,
         thread_id: &str,
     ) -> Result<Vec<WorkspaceReviewBatch>, String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let connection = self.lock_connection()?;
         let mut batch_statement = connection
             .prepare(
                 "SELECT id,thread_id,repository_id,base_commit,head_commit,tree_oid, \
@@ -1240,10 +1167,7 @@ impl Store {
         user_id: &str,
         batch_id: &str,
     ) -> Result<Vec<WorkspaceReviewComment>, String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let connection = self.lock_connection()?;
         let mut statement = connection
             .prepare(
                 "SELECT c.id,c.run_id,c.path,c.start_line,c.end_line,c.severity,c.title,c.body, \
@@ -1284,10 +1208,7 @@ impl Store {
         user_id: &str,
         batch_id: &str,
     ) -> Result<Option<WorkspaceReviewBatch>, String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let connection = self.lock_connection()?;
         let batch = connection
             .query_row(
                 "SELECT id,thread_id,repository_id,base_commit,head_commit,tree_oid, \
@@ -1350,10 +1271,7 @@ impl Store {
         &self,
         user_id: &str,
     ) -> Result<Vec<(String, String, String)>, String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let connection = self.lock_connection()?;
         let mut statement = connection
             .prepare(
                 "SELECT b.id, t.worktree_path, b.tree_oid \
@@ -1391,10 +1309,7 @@ impl Store {
         user_id: &str,
         thread_id: &str,
     ) -> Result<Vec<(String, String)>, String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let connection = self.lock_connection()?;
         let mut statement = connection
             .prepare(
                 "SELECT id,tree_oid FROM workspace_review_batches \
@@ -1418,10 +1333,7 @@ impl Store {
         user_id: &str,
         thread_id: &str,
     ) -> Result<Vec<(String, Option<String>)>, String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let connection = self.lock_connection()?;
         let mut statement = connection
             .prepare(
                 "SELECT batch_id,tree_oid FROM workspace_review_cleanup_operations \
@@ -1448,10 +1360,7 @@ impl Store {
         user_id: &str,
         repository_id: &str,
     ) -> Result<Vec<(String, String)>, String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let connection = self.lock_connection()?;
         let mut statement = connection
             .prepare(
                 "SELECT t.id,t.worktree_path FROM threads t \
@@ -1482,9 +1391,7 @@ impl Store {
         reason_code: &str,
     ) -> Result<(), String> {
         let now = chrono::Utc::now().timestamp();
-        self.connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+        self.lock_connection()?
             .execute(
                 "UPDATE workspace_review_runs \
                  SET state='failed', reason_code=?3, completed_at=?4 \

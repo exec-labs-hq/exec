@@ -56,6 +56,8 @@ mod harness_host;
 mod hotkey;
 mod instance_lock;
 mod login_env;
+mod loops;
+mod notifications;
 // Shared bounded NDJSON writer for supervised child processes.
 mod ipc;
 mod ndjson;
@@ -471,6 +473,29 @@ fn main() {
             cloud_api::plans::plan_set_comment_state,
             cloud_api::plans::plan_set_priority,
             cloud_api::plans::plan_start_ai_review,
+            cloud_api::loops::cloud_loop_list,
+            cloud_api::loops::cloud_loop_get,
+            cloud_api::loops::cloud_loop_runs,
+            loops::commands::exec_list_loops,
+            loops::commands::exec_get_loop,
+            loops::commands::exec_create_loop,
+            loops::commands::exec_update_loop,
+            loops::commands::exec_delete_loop,
+            loops::commands::exec_list_loop_runs,
+            loops::commands::exec_start_loop_run,
+            loops::commands::exec_stop_loop_run,
+            loops::commands::exec_retry_loop_run,
+            loops::commands::exec_retry_loop_sync,
+            loops::commands::exec_open_loop_run,
+            loops::commands::exec_read_loop_run_report,
+            loops::commands::exec_acknowledge_loop_attention,
+            loops::commands::exec_loop_diagnostics,
+            loops::commands::exec_list_loop_workspaces,
+            notifications::commands::exec_list_notifications,
+            notifications::commands::exec_notification_summary,
+            notifications::commands::exec_mark_notifications_read,
+            notifications::commands::exec_dismiss_notification,
+            notifications::commands::exec_reconcile_notifications,
             review::review_start_plan_batch,
             review::review_start_workspace_batch,
             review::review_list_workspace_batches,
@@ -974,6 +999,10 @@ fn finish_application_setup(
         store::lifecycle::spawn_retention(store.clone(), private.conversations.clone());
         storage::reconciler::spawn(store, visible, private);
     }
+    // Loops run in the background from here on. Starting is non-blocking and
+    // does nothing at all while signed out, so a person who never opens Loops
+    // pays a timer and one indexed query for it.
+    loops::start(app.clone());
     let callback_app = app.clone();
     app.deep_link().on_open_url(move |event| {
         for url in event.urls() {

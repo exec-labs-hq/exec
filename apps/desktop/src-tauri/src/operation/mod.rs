@@ -78,6 +78,19 @@ pub struct OperationCancellation {
 }
 
 impl OperationCancellation {
+    /// A cancellation signal owned by its caller rather than by a tracked
+    /// operation.
+    ///
+    /// Some supervised work is not a user-visible operation with a progress
+    /// snapshot - a background Loop worker holding a lease, for example - but
+    /// still has to be able to stop a process the moment it loses the right to
+    /// keep running. Sending `true` on the returned sender, or dropping it,
+    /// cancels every process started with the paired receiver.
+    pub fn detached() -> (watch::Sender<bool>, Self) {
+        let (sender, receiver) = watch::channel(false);
+        (sender, Self { receiver })
+    }
+
     #[cfg(test)]
     pub fn is_cancelled(&self) -> bool {
         *self.receiver.borrow()

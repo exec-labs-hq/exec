@@ -592,10 +592,7 @@ impl Store {
         &self,
         binding: NewConversationBinding<'_>,
     ) -> Result<(), LedgerError> {
-        let mut guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let mut guard = self.lock_connection().map_err(LedgerError::Database)?;
         let transaction = guard.transaction_with_behavior(TransactionBehavior::Immediate)?;
 
         let thread_owner: Option<String> = transaction
@@ -648,10 +645,7 @@ impl Store {
         &self,
         binding: BindNativeSession<'_>,
     ) -> Result<(), LedgerError> {
-        let guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let guard = self.lock_connection().map_err(LedgerError::Database)?;
         let changed = guard.execute(
             "UPDATE conversations SET \
                native_session_id = ?1, \
@@ -692,10 +686,7 @@ impl Store {
         state: ConversationState,
         now: i64,
     ) -> Result<(), LedgerError> {
-        let guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let guard = self.lock_connection().map_err(LedgerError::Database)?;
         let changed = guard.execute(
             "UPDATE conversations SET state = ?1, updated_at = ?2, \
                entity_version = entity_version + 1 \
@@ -717,10 +708,7 @@ impl Store {
         conversation_id: &str,
         title: &str,
     ) -> Result<(), LedgerError> {
-        let guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let guard = self.lock_connection().map_err(LedgerError::Database)?;
         let changed = guard.execute(
             "UPDATE conversations SET title = ?1, title_source = 'user', \
                entity_version = entity_version + 1 \
@@ -745,10 +733,7 @@ impl Store {
         state: ConversationState,
         now: i64,
     ) -> Result<bool, LedgerError> {
-        let guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let guard = self.lock_connection().map_err(LedgerError::Database)?;
         let changed = guard.execute(
             "UPDATE conversations SET state = ?1, updated_at = ?2, \
                entity_version = entity_version + 1 \
@@ -765,10 +750,7 @@ impl Store {
         conversation_id: &str,
         now: i64,
     ) -> Result<(), LedgerError> {
-        let guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let guard = self.lock_connection().map_err(LedgerError::Database)?;
         let changed = guard.execute(
             "UPDATE conversations SET state = 'failed', updated_at = ?1, \
                entity_version = entity_version + 1 \
@@ -789,10 +771,7 @@ impl Store {
         exec_turn_id: Option<&str>,
         now: i64,
     ) -> Result<(), LedgerError> {
-        let mut guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let mut guard = self.lock_connection().map_err(LedgerError::Database)?;
         let transaction = guard.transaction()?;
         let changed = transaction.execute(
             "UPDATE conversations SET state='failed', binding_state='quarantined', updated_at=?1, \
@@ -823,10 +802,7 @@ impl Store {
     /// point yields zero or one complete item, never a partial one.
     pub(crate) fn append_item(&self, item: AppendItem<'_>) -> Result<AppendOutcome, LedgerError> {
         validate_append_item(&item)?;
-        let mut guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let mut guard = self.lock_connection().map_err(LedgerError::Database)?;
         let transaction = guard.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let outcome = append_item_in_transaction(&transaction, &item)?;
         transaction.commit()?;
@@ -844,10 +820,7 @@ impl Store {
     ) -> Result<UpsertResult, LedgerError> {
         let mut mutation = mutation;
         validate_item_mutation(&mutation)?;
-        let mut guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let mut guard = self.lock_connection().map_err(LedgerError::Database)?;
         let transaction = guard.transaction_with_behavior(TransactionBehavior::Immediate)?;
         mutation.post_settlement = mutation
             .turn_id
@@ -884,10 +857,7 @@ impl Store {
         if let HarnessEvent::ItemUpsertEvent(event) = &envelope.event {
             return self.append_item_upsert_event(conversation_id, envelope, event, now);
         }
-        let mut guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let mut guard = self.lock_connection().map_err(LedgerError::Database)?;
         let transaction = guard.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let existing: Option<i64> = transaction
             .query_row(
@@ -1098,10 +1068,7 @@ impl Store {
         event: &ItemUpsertEvent,
         now: i64,
     ) -> Result<(), LedgerError> {
-        let mut guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let mut guard = self.lock_connection().map_err(LedgerError::Database)?;
         let transaction = guard.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let user_id: String = transaction
             .query_row(
@@ -1281,10 +1248,7 @@ impl Store {
     /// Deduplicates on `native_turn_id` for the same reason items do: a resumed
     /// session may re-announce a turn it already started.
     pub(crate) fn begin_turn(&self, turn: NewTurn<'_>) -> Result<i64, LedgerError> {
-        let mut guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let mut guard = self.lock_connection().map_err(LedgerError::Database)?;
         let transaction = guard.transaction_with_behavior(TransactionBehavior::Immediate)?;
 
         let ordinal = begin_turn_in_transaction(&transaction, &turn)?;
@@ -1313,10 +1277,7 @@ impl Store {
                 "user item and turn boundary do not match".into(),
             ));
         }
-        let mut guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let mut guard = self.lock_connection().map_err(LedgerError::Database)?;
         let transaction = guard.transaction_with_behavior(TransactionBehavior::Immediate)?;
         append_item_in_transaction(&transaction, &input.item)?;
         let ordinal = begin_turn_in_transaction(&transaction, &input.turn)?;
@@ -1336,10 +1297,7 @@ impl Store {
         terminal_state: TurnTerminalState,
         now: i64,
     ) -> Result<(), LedgerError> {
-        let mut guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let mut guard = self.lock_connection().map_err(LedgerError::Database)?;
         let transaction = guard.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let changed = transaction.execute(
             "UPDATE conversation_turns SET lifecycle_state='finalizing',terminal_state=?1, \
@@ -1375,10 +1333,7 @@ impl Store {
                 "turn settlement identity must not be empty".into(),
             ));
         }
-        let mut guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let mut guard = self.lock_connection().map_err(LedgerError::Database)?;
         let transaction = guard.transaction_with_behavior(TransactionBehavior::Immediate)?;
         settle_turn_in_transaction(&transaction, &settlement)?;
         transaction.commit()?;
@@ -1389,10 +1344,7 @@ impl Store {
         &self,
         turn_id: &str,
     ) -> Result<Option<OutputDisposition>, LedgerError> {
-        let guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let guard = self.lock_connection().map_err(LedgerError::Database)?;
         let value: Option<String> = guard
             .query_row(
                 "SELECT output_disposition FROM conversation_turns WHERE id=?1",
@@ -1417,10 +1369,7 @@ impl Store {
         conversation_id: &str,
         turn_id: &str,
     ) -> Result<NativeReconciliationPlan, LedgerError> {
-        let mut guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let mut guard = self.lock_connection().map_err(LedgerError::Database)?;
         let transaction = guard.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let candidate: Option<(String, i64, Option<String>)> = transaction
             .query_row(
@@ -1461,10 +1410,7 @@ impl Store {
         user_id: &str,
         conversation_id: &str,
     ) -> Result<Vec<String>, LedgerError> {
-        let guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let guard = self.lock_connection().map_err(LedgerError::Database)?;
         let mut statement = guard.prepare(
             "SELECT turn.id FROM conversation_turns AS turn \
              JOIN conversations AS conversation ON conversation.id=turn.conversation_id \
@@ -1485,10 +1431,7 @@ impl Store {
         turn_id: &str,
         succeeded: bool,
     ) -> Result<(), LedgerError> {
-        let mut guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let mut guard = self.lock_connection().map_err(LedgerError::Database)?;
         let transaction = guard.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let changed = transaction.execute(
             "UPDATE conversation_turns SET lifecycle_state=?1, \
@@ -1512,10 +1455,7 @@ impl Store {
         &self,
         evidence: NewTurnEvidence<'_>,
     ) -> Result<(), LedgerError> {
-        let guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let guard = self.lock_connection().map_err(LedgerError::Database)?;
         guard.execute(
             "INSERT INTO turn_execution_evidence( \
                id, turn_id, thread_id, git_head_before, git_head_after, \
@@ -1550,10 +1490,7 @@ impl Store {
         after_sequence: i64,
         limit: i64,
     ) -> Result<Vec<LedgerItem>, LedgerError> {
-        let guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let guard = self.lock_connection().map_err(LedgerError::Database)?;
         conversation_timeline_from_connection(
             &guard,
             user_id,
@@ -1575,10 +1512,7 @@ impl Store {
         before_sequence: Option<i64>,
         limit: i64,
     ) -> Result<Vec<LedgerItem>, LedgerError> {
-        let guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let guard = self.lock_connection().map_err(LedgerError::Database)?;
         conversation_timeline_before_from_connection(
             &guard,
             user_id,
@@ -1593,10 +1527,7 @@ impl Store {
         user_id: &str,
         conversation_id: &str,
     ) -> Result<Vec<LedgerTurn>, LedgerError> {
-        let guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let guard = self.lock_connection().map_err(LedgerError::Database)?;
         conversation_turns_from_connection(&guard, user_id, conversation_id)
     }
 
@@ -1610,10 +1541,7 @@ impl Store {
             return Ok(Vec::new());
         };
         let newest = items.last().map(|item| item.sequence).unwrap_or(oldest);
-        let guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let guard = self.lock_connection().map_err(LedgerError::Database)?;
         conversation_turns_for_window_from_connection(
             &guard,
             user_id,
@@ -1628,10 +1556,7 @@ impl Store {
         user_id: &str,
         conversation_id: &str,
     ) -> Result<Option<ConversationBinding>, LedgerError> {
-        let guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let guard = self.lock_connection().map_err(LedgerError::Database)?;
         conversation_binding_from_connection(&guard, user_id, conversation_id)
     }
 
@@ -1643,10 +1568,7 @@ impl Store {
         user_id: &str,
         conversation_id: &str,
     ) -> Result<Option<ConversationBinding>, LedgerError> {
-        let guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let guard = self.lock_connection().map_err(LedgerError::Database)?;
         guard
             .query_row(
                 "SELECT conversation.id, conversation.thread_id, conversation.title, \
@@ -1676,10 +1598,7 @@ impl Store {
         user_id: &str,
         thread_id: &str,
     ) -> Result<Vec<String>, LedgerError> {
-        let guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let guard = self.lock_connection().map_err(LedgerError::Database)?;
         let mut statement = guard.prepare(
             "SELECT conversation.id \
              FROM conversations AS conversation \
@@ -1705,10 +1624,7 @@ impl Store {
         conversation_id: &str,
         now: i64,
     ) -> Result<(), LedgerError> {
-        let mut guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let mut guard = self.lock_connection().map_err(LedgerError::Database)?;
         let transaction = guard.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let thread_id: Option<String> = transaction
             .query_row(
@@ -1748,10 +1664,7 @@ impl Store {
         &self,
         conversation_id: &str,
     ) -> Result<Option<HostConversation>, LedgerError> {
-        let guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let guard = self.lock_connection().map_err(LedgerError::Database)?;
         guard
             .query_row(
                 "SELECT user_id FROM conversations \
@@ -1768,10 +1681,7 @@ impl Store {
     }
 
     fn latest_open_turn_id(&self, conversation_id: &str) -> Result<Option<String>, LedgerError> {
-        let guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let guard = self.lock_connection().map_err(LedgerError::Database)?;
         guard
             .query_row(
                 "SELECT id FROM conversation_turns \
@@ -1789,10 +1699,7 @@ impl Store {
         conversation_id: &str,
         native_turn_id: &str,
     ) -> Result<Option<String>, LedgerError> {
-        let guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let guard = self.lock_connection().map_err(LedgerError::Database)?;
         guard
             .query_row(
                 "SELECT id FROM conversation_turns \
@@ -1811,10 +1718,7 @@ impl Store {
         conversation_id: &str,
         native_turn_id: &str,
     ) -> Result<Option<String>, LedgerError> {
-        let mut guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let mut guard = self.lock_connection().map_err(LedgerError::Database)?;
         let transaction = guard.transaction_with_behavior(TransactionBehavior::Immediate)?;
 
         let existing: Option<String> = transaction
@@ -1856,10 +1760,7 @@ impl Store {
         user_id: &str,
         thread_id: &str,
     ) -> Result<Option<ConversationBinding>, LedgerError> {
-        let guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let guard = self.lock_connection().map_err(LedgerError::Database)?;
         thread_last_active_binding_from_connection(&guard, user_id, thread_id)
     }
 
@@ -1872,10 +1773,7 @@ impl Store {
         thread_id: &str,
         limit: i64,
     ) -> Result<Option<ThreadConversationRestore>, LedgerError> {
-        let guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let guard = self.lock_connection().map_err(LedgerError::Database)?;
         let Some(binding) = thread_last_active_binding_from_connection(&guard, user_id, thread_id)?
         else {
             return Ok(None);
@@ -1925,10 +1823,7 @@ impl Store {
         conversation_id: &str,
         limit: i64,
     ) -> Result<ThreadConversationRestore, LedgerError> {
-        let mut guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let mut guard = self.lock_connection().map_err(LedgerError::Database)?;
         let transaction = guard.transaction_with_behavior(TransactionBehavior::Immediate)?;
         // Ownership is resolved from durable state, never from the caller: the
         // renderer supplies only a conversation id.
@@ -1983,10 +1878,7 @@ impl Store {
         query: &str,
         limit: i64,
     ) -> Result<Vec<LedgerItem>, LedgerError> {
-        let guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let guard = self.lock_connection().map_err(LedgerError::Database)?;
         let mut statement = guard.prepare(
             "SELECT item.id, item.sequence, item.source, item.kind, item.turn_id, \
                     item.parent_item_id, item.text_content, item.payload_json, \

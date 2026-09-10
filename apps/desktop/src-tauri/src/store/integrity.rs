@@ -90,10 +90,7 @@ impl Store {
     ) -> Result<TranscriptIntegrityReport, String> {
         let started = Instant::now();
         let database_path = {
-            let connection = self
-                .connection
-                .lock()
-                .map_err(|_| "workspace store lock poisoned".to_string())?;
+            let connection = self.lock_connection()?;
             connection.path().map(PathBuf::from)
         };
         let snapshot = if let Some(path) = database_path {
@@ -107,10 +104,7 @@ impl Store {
                 .map_err(db_error)?;
             database_snapshot(&connection, now)?
         } else {
-            let connection = self
-                .connection
-                .lock()
-                .map_err(|_| "workspace store lock poisoned".to_string())?;
+            let connection = self.lock_connection()?;
             database_snapshot(&connection, now)?
         };
         let artifact_report = inspect_artifacts(

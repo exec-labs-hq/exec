@@ -45,7 +45,7 @@ test("repository worktrees start collapsed when the Repositories drawer opens", 
   );
 });
 
-test("the unified home composer restores its repository picker with the shared prompt border", () => {
+test("the unified home composer restores its Project picker with the shared prompt border", () => {
   const composerSource = readFileSync(
     new URL("../ui/console/HarnessComposer.tsx", import.meta.url),
     "utf8",
@@ -59,9 +59,11 @@ test("the unified home composer restores its repository picker with the shared p
     "utf8",
   );
 
-  assert.match(composerSource, /aria-label="Choose repository"/);
-  assert.match(composerSource, /'Repositories'/);
-  assert.match(composerSource, /Don't use a repository/);
+  // The picker chooses a Project. `repository` remains the internal type name
+  // and the Git object; it is not what this control is called.
+  assert.match(composerSource, /aria-label="Choose Project"/);
+  assert.match(composerSource, /'Projects'/);
+  assert.match(composerSource, /Do not use a Project/);
   assert.doesNotMatch(composerSource, /\?\? 'Task'/);
   // The Home composer alone carries the primary ambient glow.
   // Drag-over also highlights the same border, so the check allows the drag variant.

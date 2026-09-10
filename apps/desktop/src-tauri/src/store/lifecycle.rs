@@ -97,10 +97,7 @@ pub(crate) struct RetentionResult {
 
 impl Store {
     fn tombstoned_conversation_users(&self, cutoff: i64) -> Result<Vec<String>, String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let connection = self.lock_connection()?;
         let mut statement = connection
             .prepare(
                 "SELECT DISTINCT user_id FROM conversations \
@@ -118,10 +115,7 @@ impl Store {
     /// Check SQLite integrity and verify that the external-content FTS index
     /// has exactly the same document count as its source view.
     pub(crate) fn health_check(&self) -> Result<StoreHealth, String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let connection = self.lock_connection()?;
         let quick_checks = connection
             .prepare("PRAGMA quick_check")
             .map_err(db_error)?
@@ -180,10 +174,7 @@ impl Store {
     /// The index contains no information that is absent from SQLite's
     /// canonical `conversation_items` table.
     pub(crate) fn rebuild_search_index(&self) -> Result<(), String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let connection = self.lock_connection()?;
         connection
             .execute(
                 "INSERT INTO conversation_search_fts(conversation_search_fts) VALUES('rebuild')",
@@ -205,10 +196,7 @@ impl Store {
         user_id: &str,
         cutoff: i64,
     ) -> Result<RetentionResult, String> {
-        let mut connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let mut connection = self.lock_connection()?;
         let transaction = connection.transaction().map_err(db_error)?;
 
         let conversation_filter = "SELECT id FROM conversations \

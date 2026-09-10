@@ -5,6 +5,7 @@
  * display-title editing, and the two anchored workspace menus.
  */
 import { Icon } from '@astryxdesign/core/Icon';
+import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { FileGlyph, HarnessGlyph, EndGlyph, NewGlyph, PinGlyph, PlanGlyph, ReviewGlyph, ToolGlyph } from '../shared/icons.js';
@@ -259,23 +260,25 @@ export function WorkspaceTabs({
                 </span>
               </button>
               {!editing && (
-                <button
-                  type="button"
-                  aria-label={`Close ${tab.title}`}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    focusAfterMutation.current = true;
-                    onClose(tab.id);
-                  }}
-                  className={
-                    'absolute right-1 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground ' +
-                    'opacity-0 outline-none transition-[opacity,color,background] duration-(--duration-fast) ' +
-                    'group-hover/tab:opacity-100 group-focus-within/tab:opacity-100 hover:bg-accent ' +
-                    'hover:text-foreground focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-agent'
-                  }
-                >
-                  <Icon icon={EndGlyph} size="xsm" color="inherit" />
-                </button>
+                <Tooltip content="Close tab" hasHoverIndication={false}>
+                  <button
+                    type="button"
+                    aria-label={`Close ${tab.title}`}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      focusAfterMutation.current = true;
+                      onClose(tab.id);
+                    }}
+                    className={
+                      'absolute right-1 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground ' +
+                      'opacity-0 outline-none transition-[opacity,color,background] duration-(--duration-fast) ' +
+                      'group-hover/tab:opacity-100 group-focus-within/tab:opacity-100 hover:bg-accent ' +
+                      'hover:text-foreground focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-agent'
+                    }
+                  >
+                    <Icon icon={EndGlyph} size="xsm" color="inherit" />
+                  </button>
+                </Tooltip>
               )}
               {active && <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-px bg-foreground" />}
             </div>
@@ -293,27 +296,29 @@ export function WorkspaceTabs({
         />
       )}
       {allowNewChat && (
-        <button
-          ref={createButtonRef}
-          type="button"
-          aria-label="New workspace tab"
-          aria-haspopup="menu"
-          aria-expanded={createMenu !== null}
-          onClick={() => {
-            const rect = createButtonRef.current?.getBoundingClientRect();
-            if (!rect) return;
-            setCreateMenu((current) => current ? null : { x: rect.right, y: rect.bottom + 4 });
-          }}
-          className={
-            'flex shrink-0 self-center items-center justify-center rounded-sm outline-none '
-            + 'transition-colors duration-(--duration-fast) focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-agent '
-            + (empty
-              ? 'h-7 w-7 border border-border bg-muted text-muted-foreground hover:bg-accent hover:text-foreground'
-              : 'h-6 w-6 text-muted-foreground hover:bg-accent hover:text-foreground')
-          }
-        >
-          <Icon icon={NewGlyph} size="sm" color="inherit" />
-        </button>
+        <Tooltip content="New workspace tab" hasHoverIndication={false}>
+          <button
+            ref={createButtonRef}
+            type="button"
+            aria-label="New workspace tab"
+            aria-haspopup="menu"
+            aria-expanded={createMenu !== null}
+            onClick={() => {
+              const rect = createButtonRef.current?.getBoundingClientRect();
+              if (!rect) return;
+              setCreateMenu((current) => current ? null : { x: rect.right, y: rect.bottom + 4 });
+            }}
+            className={
+              'flex shrink-0 self-center items-center justify-center rounded-sm outline-none '
+              + 'transition-colors duration-(--duration-fast) focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-agent '
+              + (empty
+                ? 'h-7 w-7 border border-border bg-muted text-muted-foreground hover:bg-accent hover:text-foreground'
+                : 'h-6 w-6 text-muted-foreground hover:bg-accent hover:text-foreground')
+            }
+          >
+            <Icon icon={NewGlyph} size="sm" color="inherit" />
+          </button>
+        </Tooltip>
       )}
       <WorkspaceTabContextMenu
         target={contextMenu}

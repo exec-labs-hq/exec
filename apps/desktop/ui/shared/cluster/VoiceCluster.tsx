@@ -7,6 +7,7 @@
  */
 import { useEffect } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
+import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { useReducedMotion } from 'framer-motion';
 import { ThinkingOrb, type OrbState } from 'thinking-orbs';
 import type { SessionState } from '../events.js';
@@ -88,25 +89,26 @@ export function VoiceCluster({
     >
       <div className={`${shellBase} ${needsAttention ? 'border-border-strong ring-1 ring-inset ring-agent/30' : 'border-border'}`}>
         <div className="flex justify-start">
-          <button
-            type="button"
-            className={`${controlBase} ${muted ? 'border-danger/45 bg-danger/15 text-danger' : ''}`}
-            aria-label={muted ? 'Unmute microphone' : 'Mute microphone'}
-            title={muted ? 'Unmute mic' : 'Mute mic'}
-            aria-pressed={muted}
-            onClick={() => onMuteChange?.(!muted)}
-          >
-            <Icon icon={muted ? MuteGlyph : MicGlyph} size="sm" color="inherit" />
-          </button>
+          <Tooltip content={muted ? 'Unmute microphone' : 'Mute microphone'} hasHoverIndication={false}>
+            <button
+              type="button"
+              className={`${controlBase} ${muted ? 'border-danger/45 bg-danger/15 text-danger' : ''}`}
+              aria-label={muted ? 'Unmute microphone' : 'Mute microphone'}
+              aria-pressed={muted}
+              onClick={() => onMuteChange?.(!muted)}
+            >
+              <Icon icon={muted ? MuteGlyph : MicGlyph} size="sm" color="inherit" />
+            </button>
+          </Tooltip>
         </div>
 
-        <button
-          type="button"
-          className="mx-auto flex h-16 w-16 items-center justify-center rounded-full outline-none transition-[opacity,transform] duration-(--duration-fast) hover:opacity-90 active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-agent"
-          aria-label={statusLabel}
-          title={state === 'idle' || state === 'background' ? 'Start voice' : 'Stop voice'}
-          onClick={onActivate}
-        >
+        <Tooltip content={state === 'idle' || state === 'background' ? 'Start voice' : 'Stop voice'} hasHoverIndication={false}>
+          <button
+            type="button"
+            className="mx-auto flex h-16 w-16 items-center justify-center rounded-full outline-none transition-[opacity,transform] duration-(--duration-fast) hover:opacity-90 active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-agent"
+            aria-label={statusLabel}
+            onClick={onActivate}
+          >
           {orbState === 'listening' ? (
             <ThinkingOrb
               state="listening"
@@ -122,18 +124,20 @@ export function VoiceCluster({
               aria-label={statusLabel}
             />
           )}
-        </button>
+          </button>
+        </Tooltip>
 
         <div className="flex justify-end">
-          <button
-            type="button"
-            className={controlBase}
-            aria-label={workspaceLabel}
-            title={workspaceLabel}
-            onClick={onOpenWork}
-          >
-            <Icon icon={WorkGlyph} size="sm" color="inherit" />
-          </button>
+          <Tooltip content={workspaceLabel} hasHoverIndication={false}>
+            <button
+              type="button"
+              className={controlBase}
+              aria-label={workspaceLabel}
+              onClick={onOpenWork}
+            >
+              <Icon icon={WorkGlyph} size="sm" color="inherit" />
+            </button>
+          </Tooltip>
         </div>
 
         <span className="sr-only" aria-live={needsAttention ? 'assertive' : 'polite'}>

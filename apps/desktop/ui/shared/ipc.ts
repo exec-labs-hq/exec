@@ -22,6 +22,22 @@ import type {
 } from '../../../../packages/core/src/harness-host/protocol.js';
 import type { OperationSnapshot, ServiceError } from './operations.js';
 import type {
+  LoopDefinitionInput,
+  LoopDiagnostics,
+  LoopRun,
+  LoopState,
+  LoopView,
+  LoopWorkspaceEntry,
+  ReportRead,
+  RunLocation,
+  StartRunOutcome,
+} from './loop-types.js';
+import type {
+  InboxFilter,
+  Notification,
+  NotificationSummary,
+} from './notification-types.js';
+import type {
   CreateOrganizationResult,
   InviteResponse,
   OrganizationBootstrap,
@@ -2892,3 +2908,322 @@ export const organizationMutationGet = (
   operationId: string,
 ): Promise<{ operation: OrganizationOperation; organization?: OrganizationSummary }> =>
   MOCK ? cloudUnavailable() : invokeFinite('organization_mutation_get', { operation_id: operationId });
+
+// --- Loops -----------------------------------------------------------------
+//
+// Every Loop command is local: the computer that owns a Loop decides when it runs,
+// so none of these wait on the network and none of them fail when it is absent.
+// The organization's copy is published in the background and read separately by
+// the team view.
+
+/**
+ * Browser-only Loop fixtures.
+ *
+ * They exist so the Loops surfaces can be reviewed at real density - long
+ * names, a Run that needs a person, a paused Loop, a waiting queue - without a
+ * native store. Native builds never reach them: `MOCK` is false whenever the
+ * Tauri runtime is present, and `import.meta.env.DEV` is false in the shipped
+ * bundle, so the whole branch is eliminated from it.
+ */
+function mockLoops(): LoopView[] {
+  const now = Date.now();
+  const hour = 3_600_000;
+  const base = {
+    organizationId: 'org_dev',
+    maxRunSeconds: 7200,
+    version: 1,
+    createdAtMs: now - 96 * hour,
+    updatedAtMs: now - hour,
+    latestDecision: null,
+    syncState: 'synced' as const,
+  };
+  const run = (overrides: Partial<LoopRun>): LoopRun => ({
+    id: 'run_dev_1',
+    loopId: 'loop_dev_1',
+    projectId: 'repository-1',
+    triggerKind: 'schedule',
+    status: 'ready',
+    scheduledForMs: now - hour,
+    version: 1,
+    definitionVersion: 1,
+    name: 'Dependency drift',
+    maxRunSeconds: 7200,
+    deadlineAtMs: now + hour,
+    startedAtMs: now - hour,
+    terminalAtMs: null,
+    reasonCode: null,
+    createdAtMs: now - hour,
+    updatedAtMs: now - hour,
+    ...overrides,
+  });
+  return [
+    {
+      ...base,
+      id: 'loop_dev_1',
+      projectId: 'repository-1',
+      projectName: 'Exec',
+      name: 'Dependency drift',
+      objective:
+        'Check every direct dependency for a newer release, summarise what changed, and flag anything with a breaking note.',
+      type: 'scheduled',
+      state: 'enabled',
+      schedule: { localTime: '01:00', weekdays: 0b111_1111, timezone: 'Asia/Calcutta' },
+      nextDueAtMs: now + 9 * hour,
+      latestRun: run({}),
+    },
+    {
+      ...base,
+      id: 'loop_dev_2',
+      projectId: 'repository-1',
+      projectName: 'Exec',
+      name: 'Flaky test sweep',
+      objective: 'Run the desktop suite three times and report every test that did not agree with itself.',
+      type: 'scheduled',
+      state: 'enabled',
+      schedule: { localTime: '09:30', weekdays: 0b001_1111, timezone: 'Asia/Calcutta' },
+      nextDueAtMs: now + 20 * hour,
+      latestRun: run({
+        id: 'run_dev_2',
+        loopId: 'loop_dev_2',
+        name: 'Flaky test sweep',
+        status: 'queued',
+        reasonCode: 'project_at_capacity',
+      }),
+    },
+    {
+      ...base,
+      id: 'loop_dev_3',
+      projectId: 'repository-2',
+      projectName: 'execd',
+      name: 'Audio callback budget audit',
+      objective: 'Measure worst-case time spent in the render callback and report anything over budget.',
+      type: 'goal',
+      state: 'enabled',
+      schedule: null,
+      nextDueAtMs: null,
+      latestRun: run({
+        id: 'run_dev_3',
+        loopId: 'loop_dev_3',
+        projectId: 'repository-2',
+        name: 'Audio callback budget audit',
+        status: 'blocked',
+        reasonCode: 'workspace_repair_required',
+        triggerKind: 'run_now',
+      }),
+    },
+    {
+      ...base,
+      id: 'loop_dev_4',
+      projectId: 'repository-2',
+      projectName: 'execd',
+      name: 'Weekly release notes',
+      objective: 'Collect merged work since the last tag and draft the release notes.',
+      type: 'scheduled',
+      state: 'paused',
+      schedule: { localTime: '17:00', weekdays: 0b000_0100, timezone: 'Asia/Calcutta' },
+      nextDueAtMs: null,
+      latestRun: null,
+    },
+  ];
+}
+
+export const loopList = (): Promise<LoopView[]> =>
+  MOCK ? Promise.resolve(mockLoops()) : invokeFinite('exec_list_loops');
+
+export const loopGet = (loopId: string): Promise<LoopView> =>
+  invokeFinite('exec_get_loop', { loop_id: loopId });
+
+export const loopCreate = (definition: LoopDefinitionInput): Promise<LoopView> =>
+  invokeFinite('exec_create_loop', { definition });
+
+/** `expectedVersion` is refused if it is stale, so two windows cannot silently
+ *  overwrite each other's edit. */
+export const loopUpdate = (
+  loopId: string,
+  expectedVersion: number,
+  definition: LoopDefinitionInput,
+  state?: LoopState,
+): Promise<LoopView> =>
+  invokeFinite('exec_update_loop', {
+    loop_id: loopId,
+    expected_version: expectedVersion,
+    definition,
+    state: state ?? null,
+  });
+
+export const loopDelete = (loopId: string, expectedVersion: number): Promise<void> =>
+  invokeFinite('exec_delete_loop', { loop_id: loopId, expected_version: expectedVersion });
+
+/**
+ * One page of a Loop's Runs, newest first.
+ *
+ * `after` is the last Run already held, not an offset: history grows at the
+ * top, so an offset page would skip or repeat rows whenever a Run is admitted
+ * while somebody is reading.
+ */
+export const loopRunList = (
+  loopId: string,
+  limit?: number,
+  after?: { createdAtMs: number; id: string } | null,
+): Promise<LoopRun[]> =>
+  MOCK
+    ? Promise.resolve(
+        after
+          ? []
+          : mockLoops()
+              .filter((loop) => loop.id === loopId)
+              .flatMap((loop) => (loop.latestRun ? [loop.latestRun] : [])),
+      )
+    : invokeFinite('exec_list_loop_runs', {
+        loop_id: loopId,
+        limit: limit ?? null,
+        after_created_at_ms: after?.createdAtMs ?? null,
+        after_run_id: after?.id ?? null,
+      });
+
+/** `requestId` makes a retried click return the Run it already created rather
+ *  than starting a second one. */
+export const loopRunStart = (loopId: string, requestId: string): Promise<StartRunOutcome> =>
+  invokeFinite('exec_start_loop_run', { loop_id: loopId, request_id: requestId });
+
+export const loopRunStop = (runId: string, expectedVersion: number): Promise<LoopRun> =>
+  invokeFinite('exec_stop_loop_run', { run_id: runId, expected_version: expectedVersion });
+
+export const loopRunRetry = (runId: string, expectedVersion: number): Promise<LoopRun> =>
+  invokeFinite('exec_retry_loop_run', { run_id: runId, expected_version: expectedVersion });
+
+export const loopSyncRetry = (target: 'loop' | 'run', targetId: string): Promise<void> =>
+  invokeFinite('exec_retry_loop_sync', { target, target_id: targetId });
+
+export const loopRunLocation = (runId: string): Promise<RunLocation> =>
+  invokeFinite('exec_open_loop_run', { run_id: runId });
+
+/**
+ * A Run's report.
+ *
+ * The report is a file in the repository under `.exec/loops`, so it is read from
+ * the Run's own worktree when this computer produced it, and from the Project
+ * checkout once it has been committed and pulled. Reading happens natively, so
+ * the renderer never handles a path and can only ask for this Run's own report.
+ */
+export const loopRunReport = (
+  projectId: string,
+  loopId: string,
+  runId: string,
+): Promise<ReportRead> =>
+  invokeFinite('exec_read_loop_run_report', {
+    project_id: projectId,
+    loop_id: loopId,
+    run_id: runId,
+  });
+
+/**
+ * Mark one Run as seen.
+ *
+ * This never rewrites what happened: the Run keeps its status and its reason.
+ * What it records is that somebody looked, which is the only honest way for a
+ * problem to leave the list.
+ */
+export const loopAttentionAcknowledge = (runId: string): Promise<void> =>
+  MOCK ? Promise.resolve() : invokeFinite('exec_acknowledge_loop_attention', { run_id: runId });
+
+/** Whether the background work behind Loops is keeping up. */
+export const loopDiagnostics = (): Promise<LoopDiagnostics> =>
+  MOCK
+    ? Promise.resolve({
+        subsystems: [],
+        waitingDepth: 0,
+        executingDepth: 0,
+        projectsAtCapacity: 0,
+        oldestWaitingAgeMs: null,
+        outboxDepth: 0,
+      })
+    : invokeFinite('exec_loop_diagnostics');
+
+// --- Notifications ---------------------------------------------------------
+//
+// One inbox for every producer. The renderer reconciles the sources whose truth
+// it owns - the cloud plan index, read by the window that reads it - and reads
+// the same list every other surface reads.
+
+/** One page of the inbox. The cursor is both halves or neither. */
+export const notificationList = (
+  filter: InboxFilter,
+  after?: { occurredAtMs: number; id: string },
+): Promise<Notification[]> =>
+  MOCK
+    ? Promise.resolve([])
+    : invokeFinite('exec_list_notifications', {
+        filter: filter.kind,
+        source: filter.kind === 'source' ? filter.source : null,
+        after_occurred_at_ms: after?.occurredAtMs ?? null,
+        after_id: after?.id ?? null,
+      });
+
+/** The badge and the per-source rail counts, in one round trip. */
+export const notificationSummary = (): Promise<NotificationSummary> =>
+  MOCK
+    ? Promise.resolve({ unread: 0, openBySource: {} })
+    : invokeFinite('exec_notification_summary');
+
+/** Mark rows read. No ids means everything, which is what opening the inbox does. */
+export const notificationsMarkRead = (ids: string[] = []): Promise<void> =>
+  MOCK ? Promise.resolve() : invokeFinite('exec_mark_notifications_read', { ids });
+
+export const notificationDismiss = (id: string): Promise<void> =>
+  MOCK ? Promise.resolve() : invokeFinite('exec_dismiss_notification', { id });
+
+/**
+ * State every condition currently open for one source.
+ *
+ * Only call this having actually read the source. An empty list means "nothing
+ * is open", which closes rows; calling it because a read failed would clear a
+ * workspace's alerts on a network blip.
+ */
+export const notificationsReconcile = (
+  source: string,
+  open: OpenCondition[],
+): Promise<void> =>
+  MOCK ? Promise.resolve() : invokeFinite('exec_reconcile_notifications', { source, open });
+
+/** One condition a producer reports as open right now. */
+export interface OpenCondition {
+  kind: string;
+  subjectId: string;
+  subjectKind: string;
+  groupKey?: string | null;
+  projectId?: string | null;
+  reasonCode?: string | null;
+  /** Ids, counts, and the subject's own name. Never prose. */
+  params: Record<string, unknown>;
+  itemCount?: number;
+  occurredAtMs?: number;
+}
+
+/** Run-backed workspaces the Project tree may show. Already bounded natively. */
+export const loopWorkspaceList = (): Promise<LoopWorkspaceEntry[]> =>
+  MOCK ? Promise.resolve([]) : invokeFinite('exec_list_loop_workspaces');
+
+/**
+ * The organization's copy of a Loop, for reading a Loop that runs on somebody
+ * else's computer. Read-only by construction: there is no command here that could ask
+ * another machine to do anything.
+ */
+export const cloudLoopList = (
+  organizationId: string,
+  projectId?: string,
+): Promise<unknown> =>
+  MOCK ? cloudUnavailable() : invokeFinite('cloud_loop_list', {
+    organization_id: organizationId,
+    project_id: projectId ?? null,
+    cursor: null,
+    limit: null,
+  });
+
+export const cloudLoopRuns = (
+  organizationId: string,
+  loopId: string,
+): Promise<unknown> =>
+  MOCK ? cloudUnavailable() : invokeFinite('cloud_loop_runs', {
+    organization_id: organizationId, loop_id: loopId, cursor: null, limit: null,
+  });

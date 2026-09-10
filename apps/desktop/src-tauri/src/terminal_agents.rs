@@ -287,7 +287,9 @@ const MANAGED_SESSION_RESUME_PROFILES: &[ManagedSessionResumeProfile] = &[
     },
 ];
 
-fn managed_session_resume_profile(provider_id: &str) -> Option<&'static ManagedSessionResumeProfile> {
+fn managed_session_resume_profile(
+    provider_id: &str,
+) -> Option<&'static ManagedSessionResumeProfile> {
     MANAGED_SESSION_RESUME_PROFILES
         .iter()
         .find(|profile| profile.provider_id == provider_id)
@@ -1073,7 +1075,11 @@ impl TerminalAgentService {
             .harness_executable_paths(user_id)
             .map_err(|_| ServiceError::internal())?;
         let program = self
-            .discover_program(profile.executable_key, profile.program_candidates, &overrides)
+            .discover_program(
+                profile.executable_key,
+                profile.program_candidates,
+                &overrides,
+            )
             .ok_or_else(|| agent_error(REASON_NOT_FOUND))?;
         let args = profile
             .args
@@ -1110,8 +1116,12 @@ impl TerminalAgentService {
         let Ok(overrides) = store.harness_executable_paths(user_id) else {
             return false;
         };
-        self.discover_program(profile.executable_key, profile.program_candidates, &overrides)
-            .is_some()
+        self.discover_program(
+            profile.executable_key,
+            profile.program_candidates,
+            &overrides,
+        )
+        .is_some()
     }
 
     /// Curated agent ids that could be launched right now, for surfaces that

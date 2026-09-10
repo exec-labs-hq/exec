@@ -187,7 +187,7 @@ function PriorityPicker({ plan, readOnly = false }: { plan: RemotePlan; readOnly
             })}
           </div>
           {failed && (
-            <p role="status" className="px-2 pb-1 pt-1 text-[var(--type-hint-size)] text-danger">
+            <p role="status" className="px-2 pb-1 pt-1 text-[11.5px] text-danger">
               Couldn't update priority. Try again.
             </p>
           )}
@@ -321,7 +321,7 @@ function PlanCard({
         </h3>
 
         {summary && (
-          <p className="mt-1 truncate text-[var(--type-caption-size)] leading-(--type-caption-line-height) text-muted-foreground">
+          <p className="mt-1 truncate text-[12.5px] leading-(--type-caption-line-height) text-muted-foreground">
             {summary}
           </p>
         )}
@@ -381,14 +381,14 @@ function Lane({
         <h2 className="text-[12.5px] font-medium tracking-[-0.01em] text-foreground">
           {meta.title}
         </h2>
-        <span className="text-[var(--type-hint-size)] tabular-nums text-muted-foreground">
+        <span className="text-[11.5px] tabular-nums text-muted-foreground">
           {plans.length}
         </span>
       </header>
 
       <div className="kanban-scroller min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         {plans.length === 0 ? (
-          <p className="pt-1 text-[var(--type-hint-size)] leading-(--type-hint-line-height) text-muted-foreground">
+          <p className="pt-1 text-[11.5px] leading-(--type-hint-line-height) text-muted-foreground">
             {meta.empty}
           </p>
         ) : (

@@ -9,6 +9,8 @@ import (
 	"context"
 	"database/sql"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"gorm.io/driver/postgres"
@@ -18,6 +20,18 @@ import (
 type Handles struct {
 	Pool *pgxpool.Pool
 	ORM  *gorm.DB
+}
+
+// Querier is the read/write surface shared by a pgx pool and a pgx transaction.
+//
+// It lives here so a helper that must run either standalone or inside somebody
+// else's transaction can be written once. Domain packages depend on this rather
+// than on each other, which is what keeps a shared helper from dragging one
+// bounded context into another.
+type Querier interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+	QueryRow(context.Context, string, ...any) pgx.Row
 }
 
 // Open initializes database clients when databaseURL is set. An empty URL is a

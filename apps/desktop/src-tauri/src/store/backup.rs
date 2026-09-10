@@ -240,10 +240,7 @@ impl Store {
         // A leftover staging file from an earlier crash is not a backup.
         let _ = std::fs::remove_file(&staging);
 
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let connection = self.lock_connection()?;
         // `VACUUM INTO` takes a read lock for the duration and refuses to run
         // inside a transaction, so it cannot capture a half-written ledger
         // append.

@@ -18,6 +18,7 @@ import (
 	apihttp "github.com/exec/api/internal/http"
 	"github.com/exec/api/internal/http/handlers"
 	authmw "github.com/exec/api/internal/http/middleware"
+	"github.com/exec/api/internal/loops"
 	"github.com/exec/api/internal/observability"
 	"github.com/exec/api/internal/organizations"
 	"github.com/exec/api/internal/plans"
@@ -95,6 +96,9 @@ func main() {
 		// truth for reviewer validation.
 		planRepo := plans.NewRepository(dbHandles.Pool)
 		httpDeps.Plans = &handlers.Plans{Service: plans.NewService(planRepo, organizationService)}
+		// Loops need no membership gateway: reads are gated by the organization
+		// capability plus Project visibility, and writes by Loop ownership.
+		httpDeps.Loops = &handlers.Loops{Service: loops.NewService(loops.NewRepository(dbHandles.Pool))}
 		if cfg.Inference.OpenAIAPIKey != "" {
 			httpDeps.Realtime = &handlers.Realtime{Minter: &realtime.Minter{
 				APIKey: cfg.Inference.OpenAIAPIKey, Model: cfg.Inference.RealtimeModel,

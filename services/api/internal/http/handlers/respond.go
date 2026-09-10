@@ -35,18 +35,41 @@ func writeError(w http.ResponseWriter, r *http.Request, status int, code, msg st
 	}
 	writeJSON(w, status, e)
 }
+
+// defaultRequestBytes bounds an ordinary request body. Endpoints that legitimately
+// carry more, because the domain allows a long objective or a whole plan
+// aggregate, pass their own bound to decodeJSONLimit.
+const defaultRequestBytes = 16 << 10
+
+// errRequestTooLarge distinguishes "more than this endpoint can carry" from "not
+// valid JSON", which are the same error to a decoder and completely different
+// problems to a person.
+var errRequestTooLarge = errors.New("request too large")
+
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
+	return decodeJSONLimit(w, r, dst, defaultRequestBytes)
+}
+
+// decodeJSONLimit is the one JSON entry point: it requires the JSON content
+// type, bounds the body, refuses unknown fields so a typo is reported instead of
+// silently dropped, and refuses trailing content so one request cannot smuggle a
+// second document past validation.
+func decodeJSONLimit(w http.ResponseWriter, r *http.Request, dst any, limit int64) error {
 	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
 		return errors.New("content type")
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	d := json.NewDecoder(r.Body)
 	d.DisallowUnknownFields()
-	if e := d.Decode(dst); e != nil {
-		return e
+	if err := d.Decode(dst); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			return errRequestTooLarge
+		}
+		return err
 	}
-	var x any
-	if err := d.Decode(&x); !errors.Is(err, io.EOF) {
+	var trailing any
+	if err := d.Decode(&trailing); !errors.Is(err, io.EOF) {
 		return errors.New("trailing json")
 	}
 	return nil

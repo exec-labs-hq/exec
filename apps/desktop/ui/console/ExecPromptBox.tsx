@@ -190,7 +190,7 @@ export function ExecPromptBox({
                     <input
                       value={repositorySearch}
                       onChange={(event) => setRepositorySearch(event.target.value)}
-                      placeholder="Search repositories"
+                      placeholder="Search Projects"
                       className="min-w-0 flex-1 bg-transparent text-[12.5px] text-foreground outline-none placeholder:text-muted-foreground"
                     />
                   </label>
@@ -198,7 +198,7 @@ export function ExecPromptBox({
                   <div className="max-h-[160px] overflow-y-auto py-0.5">
                     {filteredRepositorys.length === 0 ? (
                       <p className="px-2 py-2 text-[12.5px] text-muted-foreground">
-                        {repositoryOptions.length === 0 ? 'No repository exists.' : 'No repositories found.'}
+                        {repositoryOptions.length === 0 ? 'No Project exists.' : 'No Projects found.'}
                       </p>
                     ) : filteredRepositorys.map((repository) => {
                       const selected = repository.id === selectedRepositoryId;

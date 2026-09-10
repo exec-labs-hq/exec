@@ -12,7 +12,8 @@ interface HomePageProps {
   onOpenGitHub: () => void;
   onStartFromScratch: () => void;
   onOpenProfile: () => void;
-  onOpenRecentRepository: (id: string) => void;
+  /** The inbox: what happened while this person was not looking. */
+  notifications: ReactNode;
 }
 
 export function HomePage({
@@ -22,15 +23,13 @@ export function HomePage({
   onOpenGitHub,
   onStartFromScratch,
   onOpenProfile,
-  onOpenRecentRepository,
+  notifications,
 }: HomePageProps): React.JSX.Element {
   const actions = [
-    { title: 'Start from scratch', detail: 'New repository', icon: ScaffoldGlyph, action: onStartFromScratch, primary: false },
+    { title: 'Start from scratch', detail: 'New Project', icon: ScaffoldGlyph, action: onStartFromScratch, primary: false },
     { title: 'Clone from GitHub', detail: 'From GitHub', icon: GitHubGlyph, action: onOpenGitHub, primary: false },
-    { title: 'Open Repository', detail: 'Local folder', icon: FolderGlyph, action: onOpenRepository, primary: false },
+    { title: 'Open Project', detail: 'Local folder', icon: FolderGlyph, action: onOpenRepository, primary: false },
   ];
-  const recent = [...workspace.repositories].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 6);
-
   return (
     <div className="mx-auto flex min-h-full w-full max-w-[720px] flex-col justify-center px-6 py-10 sm:px-10">
       <ExecBrandHeader className="mb-6" onOpenProfile={onOpenProfile} />
@@ -66,33 +65,10 @@ export function HomePage({
         ))}
       </div>
 
-      <section className="mt-9" aria-labelledby="recent-repositories-heading">
-        <div className="mb-2.5 flex items-center text-[11.5px] text-muted-foreground">
-          <h2 id="recent-repositories-heading" className="font-normal">Recent repositories</h2>
-          {recent.length > 0 && <span className="ml-auto">View all ({workspace.repositories.length})</span>}
-        </div>
-        {recent.length === 0 ? (
-          <div className="border-t border-border py-3 text-[12px] text-muted-foreground">
-            Repositories you open will appear here.
-          </div>
-        ) : (
-          <div className="flex flex-col border-t border-border pt-1">
-            {recent.map((repository) => (
-              <button
-                type="button"
-                key={repository.id}
-                onClick={() => onOpenRecentRepository(repository.id)}
-                className="group -mx-2 flex items-center rounded-sm px-2 py-2 text-left text-[12.5px] text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
-              >
-                <span className="min-w-0 flex-1 truncate">{repository.name}</span>
-                <span className="ml-6 max-w-[45%] shrink-0 truncate text-[11.5px] text-muted-foreground">
-                  {repository.path}
-                </span>
-              </button>
-            ))}
-          </div>
-        )}
-      </section>
+      {/* Where Recent Projects used to be. The sidebar already lists every
+          Project, so that section was the same list twice; this is the thing a
+          person actually comes back to Home to find out. */}
+      {notifications}
     </div>
   );
 }

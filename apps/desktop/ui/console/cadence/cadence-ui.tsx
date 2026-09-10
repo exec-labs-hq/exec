@@ -42,13 +42,13 @@ export function RepositorySelect({
   return (
     <div className="quiet-selector">
       <Selector
-        label="Filter by repository"
+        label="Filter by Project"
         isLabelHidden
         size="sm"
         value={value}
         onChange={onChange}
         options={[
-          { value: "all", label: "All repositories" },
+          { value: "all", label: "All Projects" },
           ...options.map((option) => ({ value: option.id, label: option.name })),
         ]}
       />

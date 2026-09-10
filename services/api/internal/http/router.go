@@ -19,6 +19,7 @@ type Dependencies struct {
 	Organizations     *handlers.Organizations
 	OrganizationUsage *handlers.OrganizationUsage
 	Plans             *handlers.Plans
+	Loops             *handlers.Loops
 	// OrganizationMemberships authorizes routes that act on a user's own data
 	// inside an organization they belong to but may not have active.
 	OrganizationMemberships authmw.OrganizationMembership
@@ -62,6 +63,9 @@ func NewRouter(o ...Dependencies) nethttp.Handler {
 		}
 		if d.Plans != nil {
 			mountPlans(p, d.Plans)
+		}
+		if d.Loops != nil {
+			mountLoops(p, d.Loops)
 		}
 	})
 	return r
@@ -135,6 +139,24 @@ func mountPlans(r chi.Router, h *handlers.Plans) {
 		scoped.With(capability(organizations.CapabilityPlansWrite)).Post("/{plan_id}/ai-reviews/{run_id}/start", h.MarkAIReviewRunRunning)
 		scoped.With(capability(organizations.CapabilityPlansWrite)).Post("/{plan_id}/ai-reviews", h.IngestAIReview)
 		scoped.With(capability(organizations.CapabilityPlansWrite)).Patch("/{plan_id}/priority", h.UpdatePriority)
+	})
+}
+
+// mountLoops registers the org-scoped Loop routes.
+//
+// Both write routes are PUTs of complete state addressed by a client-reserved
+// id, because the sender is a device republishing what it already decided. That
+// makes every write idempotent, which is the only property that survives the
+// retries a laptop on an unreliable network will perform. Ownership is enforced
+// inside the service, not by the capability alone.
+func mountLoops(r chi.Router, h *handlers.Loops) {
+	r.Route("/v1/organizations/{organization_id}/loops", func(scoped chi.Router) {
+		scoped.Use(authmw.RequireActiveOrganization)
+		scoped.With(capability(organizations.CapabilityLoopsRead)).Get("/", h.List)
+		scoped.With(capability(organizations.CapabilityLoopsRead)).Get("/{loop_id}", h.Get)
+		scoped.With(capability(organizations.CapabilityLoopsWrite)).Put("/{loop_id}", h.Put)
+		scoped.With(capability(organizations.CapabilityLoopsRead)).Get("/{loop_id}/runs", h.ListRuns)
+		scoped.With(capability(organizations.CapabilityLoopsWrite)).Put("/{loop_id}/runs/{run_id}", h.PutRun)
 	})
 }
 

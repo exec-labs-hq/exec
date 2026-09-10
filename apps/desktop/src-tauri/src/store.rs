@@ -11,7 +11,9 @@ pub(crate) mod data_collection;
 pub(crate) mod integrity;
 pub(crate) mod ledger;
 pub(crate) mod lifecycle;
+pub(crate) mod loops;
 pub(crate) mod migrations;
+pub(crate) mod notifications;
 pub(crate) mod reviews;
 pub(crate) mod tasks;
 
@@ -319,6 +321,23 @@ impl StoreOpenError {
 }
 
 impl Store {
+    /// Take the database lock. The one door to the local database.
+    ///
+    /// A poisoned lock means a previous holder panicked mid-transaction, so the
+    /// only safe answer is to refuse rather than to reason about what it left
+    /// behind.
+    ///
+    /// This does not reduce contention and is not a performance measure: it is
+    /// the same mutex, taken the same way. What it buys is that the refusal is
+    /// worded once. Callers hold the guard for a short, IO-free transaction and
+    /// drop it; anything slow - Git, the filesystem, the network - happens after
+    /// the guard is gone, which is the actual protection against a stalled UI.
+    pub(crate) fn lock_connection(&self) -> Result<std::sync::MutexGuard<'_, Connection>, String> {
+        self.connection
+            .lock()
+            .map_err(|_| "workspace store lock poisoned".to_string())
+    }
+
     pub(crate) fn requires_upgrade(
         path: &Path,
     ) -> Result<bool, migrations::MigrationPreflightError> {
@@ -393,9 +412,7 @@ impl Store {
 
     pub fn upsert_user(&self, user: &crate::auth::PublicUser) -> Result<(), String> {
         let now = chrono::Utc::now().timestamp();
-        self.connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+        self.lock_connection()?
             .execute(
                 "INSERT INTO users( \
                    id,email,email_verified,display_name,given_name,family_name,avatar_url,updated_at,last_seen_at \
@@ -428,10 +445,7 @@ impl Store {
         &self,
         user_id: &str,
     ) -> Result<std::collections::HashMap<String, String>, String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let connection = self.lock_connection()?;
         let mut statement = connection
             .prepare(
                 "SELECT harness_id, executable_path FROM harness_installations \
@@ -456,10 +470,7 @@ impl Store {
         &self,
         user_id: &str,
     ) -> Result<std::collections::HashSet<String>, String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let connection = self.lock_connection()?;
         let mut statement = connection
             .prepare(
                 "SELECT harness_id FROM harness_enablements \
@@ -483,9 +494,7 @@ impl Store {
         enabled: bool,
         now: i64,
     ) -> Result<(), String> {
-        self.connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+        self.lock_connection()?
             .execute(
                 "INSERT INTO harness_enablements(user_id,harness_id,enabled,updated_at) \
                  VALUES(?1,?2,?3,?4) \
@@ -508,10 +517,7 @@ impl Store {
         executable_path: Option<&str>,
         now: i64,
     ) -> Result<(), String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let connection = self.lock_connection()?;
         if let Some(executable_path) = executable_path {
             connection
                 .execute(
@@ -545,10 +551,7 @@ impl Store {
         &self,
         user_id: &str,
     ) -> Result<Vec<StoredTerminalAgent>, String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let connection = self.lock_connection()?;
         let mut statement = connection
             .prepare(
                 "SELECT id, label, description, program, launch_args, probe_args, enabled, \
@@ -605,9 +608,7 @@ impl Store {
         user_id: &str,
         definition: &StoredTerminalAgent,
     ) -> Result<(), String> {
-        self.connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+        self.lock_connection()?
             .execute(
                 "INSERT INTO terminal_agent_definitions( \
                    user_id,id,label,description,program,launch_args,probe_args,enabled, \
@@ -651,9 +652,7 @@ impl Store {
         id: &str,
     ) -> Result<bool, String> {
         let removed = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+            .lock_connection()?
             .execute(
                 "DELETE FROM terminal_agent_definitions WHERE user_id=?1 AND id=?2",
                 params![user_id, id],
@@ -671,9 +670,7 @@ impl Store {
         now: i64,
     ) -> Result<bool, String> {
         let updated = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+            .lock_connection()?
             .execute(
                 "UPDATE terminal_agent_definitions SET enabled=?3, updated_at=?4 \
                  WHERE user_id=?1 AND id=?2",
@@ -686,9 +683,7 @@ impl Store {
     // Example: T4 registers `/Users/me/code/exec`, then persists that absolute
     // path here. The path is machine-local; sync copies only portable metadata.
     pub fn insert_repository(&self, user_id: &str, repository: &Repository) -> Result<(), String> {
-        self.connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+        self.lock_connection()?
             .execute(
                 "INSERT INTO repositories( \
                    id,user_id,name,remote_url,origin,color,avatar_url,created_at,updated_at,path,base_branch \
@@ -712,9 +707,7 @@ impl Store {
     }
 
     pub fn insert_thread(&self, user_id: &str, thread: &Thread) -> Result<(), String> {
-        self.connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+        self.lock_connection()?
             .execute(
                 "INSERT INTO threads( \
                    id,repository_id,user_id,title,pinned,last_active,created_at,updated_at,branch,worktree_path,state,archive_commit,archived_at,kind \
@@ -740,14 +733,42 @@ impl Store {
         Ok(())
     }
 
+    /// Record a Thread whose row may already exist, re-pointing it at the
+    /// workspace that exists now.
+    ///
+    /// A Loop Run's Thread id is derived from the Run id, so a retry after an
+    /// interrupted attempt addresses the same row. If the worktree it named was
+    /// deleted and rebuilt, the row has to follow it: leaving the old branch and
+    /// path in place would point a person at a directory that is not there.
+    pub fn upsert_thread(&self, user_id: &str, thread: &Thread) -> Result<(), String> {
+        self.lock_connection()?
+            .execute(
+                "UPDATE threads SET repository_id = ?2, title = ?3, last_active = ?4, \
+                   updated_at = ?5, branch = ?6, worktree_path = ?7, state = ?8, \
+                   archive_commit = NULL, archived_at = NULL, deleted_at = NULL, kind = ?9 \
+                 WHERE id = ?1 AND user_id = ?10",
+                params![
+                    thread.id,
+                    thread.repository_id,
+                    thread.title,
+                    thread.last_active,
+                    thread.updated_at,
+                    thread.branch,
+                    thread.worktree_path,
+                    thread.state,
+                    thread.kind.as_str(),
+                    user_id,
+                ],
+            )
+            .map_err(db_error)?;
+        Ok(())
+    }
+
     /// Seed the built-in default model profiles if none exist yet. Idempotent:
     /// safe to call on every boot. Built-ins are user_id NULL.
     pub fn seed_default_model_profiles(&self) -> Result<(), String> {
         let now = chrono::Utc::now().timestamp();
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let connection = self.lock_connection()?;
         let realtime_model = std::env::var("EXEC_REALTIME_MODEL")
             .ok()
             .filter(|value| !value.trim().is_empty())
@@ -819,10 +840,7 @@ impl Store {
         user_id: &str,
         purpose: &str,
     ) -> Result<Option<ModelProfile>, String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let connection = self.lock_connection()?;
         // Prefer a user-owned default, fall back to the built-in (user_id NULL).
         connection
             .query_row(
@@ -855,9 +873,7 @@ impl Store {
     /// auditable chain. Idempotent on the session id.
     #[allow(dead_code)]
     pub fn insert_realtime_session(&self, session: NewRealtimeSession<'_>) -> Result<(), String> {
-        self.connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+        self.lock_connection()?
             .execute(
                 "INSERT INTO realtime_sessions( \
                    id,conversation_id,user_id,provider,model,voice,predecessor_id,surface,started_at \
@@ -888,9 +904,7 @@ impl Store {
         reason: &str,
         ended_at: i64,
     ) -> Result<(), String> {
-        self.connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+        self.lock_connection()?
             .execute(
                 "UPDATE realtime_sessions SET ended_at=?2, end_reason=?3 \
                  WHERE id=?1 AND ended_at IS NULL",
@@ -904,9 +918,7 @@ impl Store {
     /// a re-record after a server write succeeded must not create a duplicate.
     #[allow(dead_code)]
     pub fn record_usage_event(&self, usage: NewUsageEvent<'_>) -> Result<(), String> {
-        self.connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+        self.lock_connection()?
             .execute(
                 "INSERT INTO usage_events( \
                    id,request_id,user_id,organization_id,thread_id,realtime_session_id,capability,path,provider, \
@@ -961,10 +973,7 @@ impl Store {
     /// rejected event can never wedge the drain behind it.
     #[allow(dead_code)]
     pub fn next_unsynced_usage_batch(&self, limit: i64) -> Result<Option<UsageBatch>, String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let connection = self.lock_connection()?;
         let owner: Option<Option<String>> = connection
             .query_row(
                 "SELECT organization_id FROM usage_events \
@@ -1026,10 +1035,7 @@ impl Store {
         reason: &str,
         now: i64,
     ) -> Result<(), String> {
-        let mut connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let mut connection = self.lock_connection()?;
         let transaction = connection.transaction().map_err(db_error)?;
         {
             let mut statement = transaction
@@ -1051,9 +1057,7 @@ impl Store {
     /// Mark a usage row reconciled once the server has accepted it.
     #[allow(dead_code)]
     pub fn mark_usage_synced(&self, request_id: &str, now: i64) -> Result<(), String> {
-        self.connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+        self.lock_connection()?
             .execute(
                 "UPDATE usage_events SET synced_at=?2, updated_at=?2 WHERE request_id=?1",
                 params![request_id, now],
@@ -1067,9 +1071,7 @@ impl Store {
         user_id: &str,
         repository_id: &str,
     ) -> Result<Option<Repository>, String> {
-        self.connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+        self.lock_connection()?
             .query_row(
                 "SELECT id,name,path,base_branch,origin,remote_url,color,avatar_url,created_at,updated_at \
                  FROM repositories WHERE id=?1 AND user_id=?2 AND deleted_at IS NULL",
@@ -1081,10 +1083,7 @@ impl Store {
     }
 
     pub(crate) fn managed_worktree_paths(&self) -> Result<Vec<ManagedWorktreePath>, String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let connection = self.lock_connection()?;
         let mut statement = connection
             .prepare(
                 "SELECT t.user_id,t.id,t.worktree_path,\
@@ -1129,10 +1128,7 @@ impl Store {
         previous_path: &str,
         next_path: &str,
     ) -> Result<(), String> {
-        let mut connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let mut connection = self.lock_connection()?;
         let transaction = connection.transaction().map_err(db_error)?;
         let changed = transaction
             .execute(
@@ -1172,10 +1168,7 @@ impl Store {
         thread_id: &str,
         previous_path: &str,
     ) -> Result<(), String> {
-        let mut connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let mut connection = self.lock_connection()?;
         let transaction = connection.transaction().map_err(db_error)?;
         let changed = transaction
             .execute(
@@ -1209,9 +1202,7 @@ impl Store {
     }
 
     pub fn plan_draft(&self, user_id: &str, plan_id: &str) -> Result<Option<PlanDraft>, String> {
-        self.connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+        self.lock_connection()?
             .query_row(
                 "SELECT plan_id,body,digest,updated_at FROM plan_drafts \
                  WHERE user_id=?1 AND plan_id=?2 AND kind='plan'",
@@ -1237,10 +1228,7 @@ impl Store {
         digest: &str,
         expected_digest: Option<&str>,
     ) -> Result<(), String> {
-        let mut connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let mut connection = self.lock_connection()?;
         let transaction = connection.transaction().map_err(db_error)?;
         let now = chrono::Utc::now().timestamp();
         let changed = match expected_digest {
@@ -1271,9 +1259,7 @@ impl Store {
         plan_id: &str,
         revision: &LocalPlanRevision,
     ) -> Result<(), String> {
-        self.connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+        self.lock_connection()?
             .execute(
                 "INSERT INTO local_plan_revisions(\
                  user_id,plan_id,revision_id,aggregate_digest,tree_hash,documents_json,sub_plans_json,created_at\
@@ -1421,9 +1407,7 @@ impl Store {
         user_id: &str,
         plan_id: &str,
     ) -> Result<Option<LocalPlanRevision>, String> {
-        self.connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+        self.lock_connection()?
             .query_row(
                 "SELECT revision_id,aggregate_digest,tree_hash,documents_json,sub_plans_json,\
                         base_branch,base_commit,planned_against_commit,working_tree_dirty \
@@ -1453,9 +1437,7 @@ impl Store {
         user_id: &str,
         path: &str,
     ) -> Result<Option<Repository>, String> {
-        self.connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+        self.lock_connection()?
             .query_row(
                 "SELECT id,name,path,base_branch,origin,remote_url,color,avatar_url,created_at,updated_at \
                  FROM repositories WHERE path=?1 AND user_id=?2 AND deleted_at IS NULL",
@@ -1467,9 +1449,7 @@ impl Store {
     }
 
     pub fn thread(&self, user_id: &str, thread_id: &str) -> Result<Option<Thread>, String> {
-        self.connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+        self.lock_connection()?
             .query_row(
                 "SELECT id,repository_id,title,branch,worktree_path,last_active,pinned,created_at,updated_at,state,archive_commit,archived_at,kind \
                  FROM threads WHERE id=?1 AND user_id=?2 AND deleted_at IS NULL AND state='active'",
@@ -1492,10 +1472,7 @@ impl Store {
         user_id: &str,
         repository_id: &str,
     ) -> Result<Vec<Thread>, String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let connection = self.lock_connection()?;
         let mut statement = connection
             .prepare(
                 "SELECT id,repository_id,title,branch,worktree_path,last_active,pinned,created_at,updated_at,state,archive_commit,archived_at,kind \
@@ -1516,10 +1493,7 @@ impl Store {
 
     pub fn mark_thread_archiving(&self, user_id: &str, thread_id: &str) -> Result<(), String> {
         let now = chrono::Utc::now().timestamp();
-        let changed = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+        let changed = self.lock_connection()?
             .execute(
                 "UPDATE threads SET state='archiving',updated_at=?1 WHERE id=?2 AND user_id=?3 AND kind='repository' AND deleted_at IS NULL AND state='active'",
                 params![now, thread_id, user_id],
@@ -1533,10 +1507,7 @@ impl Store {
 
     pub fn restore_thread_active(&self, user_id: &str, thread_id: &str) -> Result<(), String> {
         let now = chrono::Utc::now().timestamp();
-        let changed = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+        let changed = self.lock_connection()?
             .execute(
                 "UPDATE threads SET state='active',archive_commit=NULL,updated_at=?1 \
                  WHERE id=?2 AND user_id=?3 AND kind='repository' AND deleted_at IS NULL AND state='archiving'",
@@ -1559,9 +1530,7 @@ impl Store {
         archive_commit: &str,
     ) -> Result<(), String> {
         let changed = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+            .lock_connection()?
             .execute(
                 "UPDATE threads SET archive_commit=?1,updated_at=?2 \
                  WHERE id=?3 AND user_id=?4 AND kind='repository' AND deleted_at IS NULL \
@@ -1585,10 +1554,7 @@ impl Store {
     /// the worktree remains usable and admission must be reopened.
     pub fn recover_interrupted_archives(&self) -> Result<(), String> {
         let rows = {
-            let connection = self
-                .connection
-                .lock()
-                .map_err(|_| "workspace store lock poisoned".to_string())?;
+            let connection = self.lock_connection()?;
             let mut statement = connection
                 .prepare(
                     "SELECT id,user_id,worktree_path,archive_commit FROM threads \
@@ -1634,10 +1600,7 @@ impl Store {
         archive_commit: &str,
         archived_at: i64,
     ) -> Result<(), String> {
-        let mut connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let mut connection = self.lock_connection()?;
         let transaction = connection.transaction().map_err(db_error)?;
         let changed = transaction
             .execute(
@@ -1664,10 +1627,7 @@ impl Store {
     }
 
     pub fn registered_roots(&self, user_id: &str) -> Result<Vec<String>, String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let connection = self.lock_connection()?;
         let mut statement = connection
             .prepare(
                 "SELECT path FROM repositories WHERE user_id=?1 AND deleted_at IS NULL \
@@ -1688,9 +1648,7 @@ impl Store {
         user_id: &str,
         plan_id: &str,
     ) -> Result<Option<PlanWorktreeBinding>, String> {
-        self.connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+        self.lock_connection()?
             .query_row(
                 "SELECT plan_id,thread_id,worktree_path,created_at FROM plan_worktree_bindings \
                  WHERE user_id=?1 AND plan_id=?2",
@@ -1716,10 +1674,7 @@ impl Store {
         worktree_path: &str,
     ) -> Result<PlanWorktreeBinding, String> {
         let now = chrono::Utc::now().timestamp();
-        let mut connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let mut connection = self.lock_connection()?;
         let transaction = connection.transaction().map_err(db_error)?;
         let thread_worktree: Option<String> = transaction
             .query_row(
@@ -1753,10 +1708,7 @@ impl Store {
         &self,
         user_id: &str,
     ) -> Result<Vec<PlanWorktreeBinding>, String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let connection = self.lock_connection()?;
         let mut statement = connection
             .prepare(
                 "SELECT plan_id,thread_id,worktree_path,created_at FROM plan_worktree_bindings \
@@ -1786,9 +1738,7 @@ impl Store {
         user_id: &str,
         plan_id: &str,
     ) -> Result<Option<PlanImplementationWorktree>, String> {
-        self.connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+        self.lock_connection()?
             .query_row(
                 "SELECT implementation.plan_id,implementation.thread_id,implementation.worktree_path,\
                         implementation.confirmed_plan_revision_id,implementation.created_at,implementation.updated_at \
@@ -1949,9 +1899,7 @@ impl Store {
         plan_id: &str,
     ) -> Result<bool, String> {
         let changed = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?
+            .lock_connection()?
             .execute(
                 "DELETE FROM plan_implementation_worktrees AS implementation \
                  WHERE implementation.user_id=?1 AND implementation.plan_id=?2 \
@@ -1977,10 +1925,7 @@ impl Store {
         user_id: &str,
         worktree_path: &str,
     ) -> Result<Option<String>, String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let connection = self.lock_connection()?;
         connection
             .query_row(
                 "SELECT r.base_branch FROM threads t \
@@ -1996,10 +1941,7 @@ impl Store {
     }
 
     pub fn load_workspace(&self, user_id: &str) -> Result<WorkspaceStore, String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let connection = self.lock_connection()?;
         let mut repositories_statement = connection
             .prepare(
                 "SELECT id,name,path,base_branch,origin,remote_url,color,avatar_url,created_at,updated_at \
@@ -2035,10 +1977,7 @@ impl Store {
     /// transaction so a deleted repository cannot reappear through stale threads.
     pub fn soft_delete_repository(&self, user_id: &str, repository_id: &str) -> Result<(), String> {
         let now = chrono::Utc::now().timestamp();
-        let mut connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let mut connection = self.lock_connection()?;
         let transaction = connection.transaction().map_err(db_error)?;
         let changed = transaction
             .execute(

@@ -191,7 +191,7 @@ export function WorkspaceTabCreateMenu({
 
         <SectionLabel>Terminal agents</SectionLabel>
         {!canUseTerminals ? (
-          <QuietRow>Open a repository to use terminals.</QuietRow>
+          <QuietRow>Open a Project to use terminals.</QuietRow>
         ) : loading && terminalAgents.length === 0 ? (
           <QuietRow>Loading agents...</QuietRow>
         ) : terminalAgents.length === 0 ? (

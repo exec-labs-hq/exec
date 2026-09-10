@@ -46,6 +46,14 @@ const (
 	// service against the authenticated user, never by role alone.
 	CapabilityPlansRead  Capability = "plans.read"
 	CapabilityPlansWrite Capability = "plans.write"
+	// Loops. Reading is an ordinary member capability, so a team can see what
+	// their organization automates. Writing is narrower than it looks: the
+	// capability admits the request, and the loops service then requires the
+	// authenticated user to be the Loop's owner, because a Loop's records are
+	// claims about what happened on one specific person's Mac and only that Mac
+	// can make them. There is no device registry yet to widen this safely.
+	CapabilityLoopsRead  Capability = "loops.read"
+	CapabilityLoopsWrite Capability = "loops.write"
 )
 
 // memberCapabilities is the floor every member of an organization receives.
@@ -55,6 +63,8 @@ var memberCapabilities = []Capability{
 	CapabilityUsageReadSelf,
 	CapabilityPlansRead,
 	CapabilityPlansWrite,
+	CapabilityLoopsRead,
+	CapabilityLoopsWrite,
 }
 
 // adminOnlyCapabilities are added on top of the member floor.

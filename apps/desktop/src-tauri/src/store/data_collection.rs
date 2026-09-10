@@ -76,10 +76,7 @@ impl Store {
         &self,
         user_id: &str,
     ) -> Result<Vec<RepositorySharingStatus>, String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let connection = self.lock_connection()?;
         let mut statement = connection
             .prepare(
                 "SELECT repository.id,policy.id,policy.effective_at \
@@ -115,10 +112,7 @@ impl Store {
         user_id: &str,
         repository_id: &str,
     ) -> Result<RepositorySharingStatus, String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let connection = self.lock_connection()?;
         let policy = connection
             .query_row(
                 "SELECT id,effective_at FROM repository_data_policies \
@@ -153,10 +147,7 @@ impl Store {
         repository_id: &str,
         now: i64,
     ) -> Result<RepositorySharingStatus, String> {
-        let mut connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let mut connection = self.lock_connection()?;
         let transaction = connection.transaction().map_err(db_error)?;
         let owned = transaction
             .query_row(
@@ -217,10 +208,7 @@ impl Store {
         repository_id: &str,
         now: i64,
     ) -> Result<bool, String> {
-        let mut connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let mut connection = self.lock_connection()?;
         let transaction = connection.transaction().map_err(db_error)?;
         let changed = transaction
             .execute(
@@ -245,10 +233,7 @@ impl Store {
         now: i64,
         limit: i64,
     ) -> Result<Vec<PendingCollectionUpload>, String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let connection = self.lock_connection()?;
         let mut statement = connection
             .prepare(
                 "SELECT id,payload_sha256,payload_json FROM cloud_collection_outbox \
@@ -307,10 +292,7 @@ impl Store {
         receipt_id: &str,
         now: i64,
     ) -> Result<u64, String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let connection = self.lock_connection()?;
         connection
             .execute(
                 "UPDATE cloud_collection_outbox SET receipt_id=?1,delivered_at=?2,last_error=NULL \
@@ -322,10 +304,7 @@ impl Store {
     }
 
     fn record_collection_failure(&self, outbox_id: &str, now: i64) -> Result<(), String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let connection = self.lock_connection()?;
         connection.execute(
             "UPDATE cloud_collection_outbox \
              SET attempt_count=attempt_count+1,next_attempt_at=?1,last_error='temporarily unavailable' \

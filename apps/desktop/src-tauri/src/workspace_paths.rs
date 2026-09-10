@@ -25,6 +25,13 @@ pub struct PrivateRoots {
     pub backups: PathBuf,
     pub diagnostics: PathBuf,
     pub work_scopes: PathBuf,
+    /// Loop Run reports.
+    ///
+    /// Deliberately here rather than inside a Run's worktree. A worktree is a
+    /// disposable sandbox that has to stay disposable; a report is the outcome
+    /// and has to outlive it. Keeping it out also keeps it out of the person's
+    /// Git status and out of anything a future harness might commit.
+    pub loop_reports: PathBuf,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -54,11 +61,12 @@ impl PrivateRoots {
             backups: app_data.join("backups"),
             diagnostics: app_data.join("diagnostics"),
             work_scopes: app_data.join("work_scopes"),
+            loop_reports: app_data.join("loops").join("reports"),
             root: app_data.to_path_buf(),
         }
     }
 
-    pub fn all(&self) -> [&Path; 8] {
+    pub fn all(&self) -> [&Path; 9] {
         [
             &self.root,
             &self.models,
@@ -68,6 +76,7 @@ impl PrivateRoots {
             &self.backups,
             &self.diagnostics,
             &self.work_scopes,
+            &self.loop_reports,
         ]
     }
 }

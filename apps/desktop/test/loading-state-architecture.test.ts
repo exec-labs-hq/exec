@@ -50,7 +50,7 @@ test('ordinary waits use the shared loading indicator while richer loading surfa
 
 test('the Changes review badge names its count on hover and never uses a custom rotating icon', () => {
   assert.match(rightPanel, /function reviewCommentCountLabel/);
-  assert.match(rightPanel, /<Tooltip content=\{reviewCommentCountLabel\(badge\)\} hasHoverIndication=\{false\}>/);
+  assert.match(rightPanel, /<Tooltip content=\{badge > 0 \? reviewCommentCountLabel\(badge\) : label\} hasHoverIndication=\{false\}>/);
   assert.doesNotMatch(rightPanel, /animate-spin/);
 });
 

@@ -92,6 +92,10 @@ for (const path of walk(uiRoot)) {
   if (extname(path) === '.tsx') {
     const nonColorUtilities = new Set([
       '0', '2', '4', '8', 'auto', 'base', 'black', 'block', 'center', 'clip', 'current',
+      // `border-collapse` and `border-separate` are table-layout utilities, not
+      // colors. They read like `border-<name>` to the pattern above, which is
+      // why they have to be named here alongside `solid` and `dashed`.
+      'collapse', 'separate',
       'dashed', 'dotted', 'double', 'ellipsis', 'end', 'inherit', 'inline', 'justify',
       'left', 'lg', 'none', 'normal', 'pill', 'right', 'sm', 'solid', 'start',
       'transcript', 'transparent', 'truncate', 'white', 'wrap', 'xl', 'xs',

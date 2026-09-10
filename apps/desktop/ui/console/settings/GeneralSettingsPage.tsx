@@ -101,7 +101,7 @@ function AccountGroup(): React.JSX.Element {
       />
       <SettingsRow
         title="This device"
-        description="Signing out closes your account here. Your local repositories and conversations stay on this device."
+        description="Signing out closes your account here. Your local Projects and conversations stay on this device."
         control={<SettingsButton label="Sign out" variant="danger" onClick={() => void signOut()} />}
       />
     </SettingsGroup>

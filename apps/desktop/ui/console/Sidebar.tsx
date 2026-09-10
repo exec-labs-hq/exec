@@ -10,6 +10,7 @@
  * renders them and calls back. It holds no state of its own.
  */
 import { Icon } from '@astryxdesign/core/Icon';
+import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { useClerk, useUser } from '@clerk/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { execClerkAppearance } from '../shared/clerk-appearance.js';
@@ -23,14 +24,22 @@ import {
   ProfileGlyph,
   ForgetGlyph,
   NewGlyph,
+  LoopGlyph,
   PlanGlyph,
-  RepoGlyph,
+  FolderGlyph,
+  FolderOpenGlyph,
   SearchRowGlyph,
   SettingsGlyph,
   TaskConversationGlyph,
   ThreadsGlyph,
 } from '../shared/icons.js';
 import { isPlansRoute } from './cadence/cadence-model.js';
+import { StatusDot } from '@astryxdesign/core/StatusDot';
+import { isLoopsRoute } from './loops/loops-route.js';
+import { useLoops } from './loops/useLoops.js';
+import { useNotifications } from './notifications/useNotifications.js';
+import { runStatusMeta } from './loops/loop-ui.js';
+import { loopWorkspaceTitle, type LoopWorkspaceEntry } from '../shared/loop-types.js';
 import { ExecCommandPalette } from './ExecCommandPalette.js';
 import { RepositoryMenu, type RepositoryAction } from './modals/RepositoryMenu.js';
 import type { Repository, Thread, Workspace } from './workspace-model.js';
@@ -85,11 +94,14 @@ function ThreadLeaf({
   active,
   onOpen,
   onRemove,
+  run,
 }: {
   thread: Thread;
   active: boolean;
   onOpen: () => void;
   onRemove: () => void;
+  /** Present when this workspace belongs to a Loop Run. */
+  run?: LoopWorkspaceEntry;
 }): React.JSX.Element {
   return (
     <div className={'group/thread flex items-center rounded-sm ' + (active ? 'bg-accent' : 'hover:bg-muted')}>
@@ -98,22 +110,36 @@ function ThreadLeaf({
         className={'flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-1 pl-6 text-left text-[12.5px] ' +
           (active ? 'text-foreground' : 'text-muted-foreground group-hover/thread:text-foreground')}
       >
+        {/* One glyph for every workspace in the tree. A Run-backed workspace is
+            already named as one and carries its own state dot, and repeating
+            the Loops mark down the tree only devalued the destination it
+            belongs to. */}
         <Icon icon={ThreadsGlyph} size="xsm" color="inherit" />
-        <span className="truncate">{thread.title}</span>
-        {thread.queued ? (
+        <span className="truncate">{run ? loopWorkspaceTitle(run) : thread.title}</span>
+        {run ? (
+          // State by icon and accessible words, never by colour alone.
+          <span className="ml-auto shrink-0" title={runStatusMeta(run.status).label}>
+            <StatusDot
+              variant={runStatusMeta(run.status).variant}
+              label={`${loopWorkspaceTitle(run)}: ${runStatusMeta(run.status).label}`}
+            />
+          </span>
+        ) : thread.queued ? (
           <span className="ml-auto rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-foreground">Queued</span>
         ) : thread.activity ? (
           <span className="ml-auto h-2 w-2 rounded-full bg-primary" aria-label="Background reply ready" />
         ) : null}
       </button>
-      <button
-        type="button"
-        aria-label={`Archive ${thread.title}`}
-        onClick={onRemove}
-        className="mr-1 hidden h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-background hover:text-foreground group-hover/thread:flex focus-visible:flex"
-      >
-        <Icon icon={ArchiveGlyph} size="xsm" color="inherit" />
-      </button>
+      <Tooltip content="Archive" hasHoverIndication={false}>
+        <button
+          type="button"
+          aria-label={`Archive ${thread.title}`}
+          onClick={onRemove}
+          className="mr-1 hidden h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-background hover:text-foreground group-hover/thread:flex focus-visible:flex"
+        >
+          <Icon icon={ArchiveGlyph} size="xsm" color="inherit" />
+        </button>
+      </Tooltip>
     </div>
   );
 }
@@ -128,6 +154,7 @@ function RepositoryGroup({
   onRemoveThread,
   onDeleteRepository,
   activePage,
+  runWorkspaces,
 }: {
   repository: Repository;
   threads: Thread[];
@@ -137,6 +164,7 @@ function RepositoryGroup({
   onRemoveThread: (threadId: string) => void;
   onDeleteRepository: () => void;
   activePage: string;
+  runWorkspaces: Map<string, LoopWorkspaceEntry>;
 }): React.JSX.Element {
   const [collapsed, setCollapsed] = useState(true);
   return (
@@ -150,25 +178,34 @@ function RepositoryGroup({
           onClick={() => setCollapsed((value) => !value)}
         >
           <Icon icon={collapsed ? ChevronRightGlyph : ChevronDownGlyph} size="xsm" color="inherit" />
-          <Icon icon={RepoGlyph} size="xsm" color="inherit" />
+          {/* Closed and open folders, so the disclosure state is readable from
+              the icon and not only from the chevron beside it. */}
+          <Icon icon={collapsed ? FolderGlyph : FolderOpenGlyph} size="xsm" color="inherit" />
           <span className="truncate text-[13px] font-medium text-foreground">{repository.name}</span>
         </button>
-        <button
-          type="button"
-          className="flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-background hover:text-destructive"
-          aria-label={`Delete ${repository.name}`}
-          onClick={onDeleteRepository}
-        >
-          <Icon icon={ForgetGlyph} size="xsm" color="inherit" />
-        </button>
-        <button
-          type="button"
-          className="flex h-6 w-6 items-center justify-center rounded-sm hover:bg-background"
-          aria-label={`New workspace in ${repository.name}`}
-          onClick={onCreateThread}
-        >
-          <Icon icon={NewGlyph} size="xsm" color="inherit" />
-        </button>
+        {/* No Loops control on this row. It was a third action on a dense row
+            for a destination that is one click away in the rail, and the
+            Project-scoped view is reachable from the Loops index itself. */}
+        <Tooltip content="Delete" hasHoverIndication={false}>
+          <button
+            type="button"
+            className="flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-background hover:text-destructive"
+            aria-label={`Delete ${repository.name}`}
+            onClick={onDeleteRepository}
+          >
+            <Icon icon={ForgetGlyph} size="xsm" color="inherit" />
+          </button>
+        </Tooltip>
+        <Tooltip content="New workspace" hasHoverIndication={false}>
+          <button
+            type="button"
+            className="flex h-6 w-6 items-center justify-center rounded-sm hover:bg-background"
+            aria-label={`New workspace in ${repository.name}`}
+            onClick={onCreateThread}
+          >
+            <Icon icon={NewGlyph} size="xsm" color="inherit" />
+          </button>
+        </Tooltip>
       </div>
       {!collapsed && (
         <>
@@ -177,6 +214,7 @@ function RepositoryGroup({
               key={t.id}
               thread={t}
               active={t.id === activeThreadId}
+              run={runWorkspaces.get(t.id)}
               onOpen={() => onNavigate(`thread:${t.id}`)}
               onRemove={() => onRemoveThread(t.id)}
             />
@@ -211,6 +249,17 @@ export function Sidebar({
 
   /** Whether the command palette launcher is open. UI-only rail state. */
   const [paletteOpen, setPaletteOpen] = useState(false);
+  // Read from the shared Loops snapshot rather than threaded through props: the
+  // sidebar shows the same authoritative local state Home does, and a missed
+  // event costs a few seconds of staleness rather than a wrong count.
+  const { workspaces: runWorkspaces } = useLoops();
+  // The rails count *open* problems, which is a different question from the
+  // bell's unread count: this one clears when the problem does, not when
+  // somebody looks. Both come from the one inbox snapshot, so no two numbers
+  // on this screen can disagree.
+  const { summary: notifications } = useNotifications();
+  const attentionCount = notifications.openBySource.loops ?? 0;
+  const planAttentionCount = notifications.openBySource.plans ?? 0;
   const [repositoryMenuOpen, setRepositoryMenuOpen] = useState(false);
   const repositoryMenuAnchor = useRef<HTMLButtonElement>(null);
   const { user } = useUser();
@@ -333,6 +382,15 @@ export function Sidebar({
         <button className={`${ACTION_ROW} ${isPlansRoute(activePage) ? 'bg-accent text-foreground' : ''}`} onClick={() => onNavigate('plans')}>
           <Icon icon={PlanGlyph} size="sm" color="inherit" />
           Plans
+          {planAttentionCount > 0 && <RailCount count={planAttentionCount} noun="plan" />}
+        </button>
+        {/* Loops always opens the index, never the Loop somebody looked at
+            last: a destination that reopens an arbitrary previous item is a
+            destination people stop trusting. */}
+        <button className={`${ACTION_ROW} ${isLoopsRoute(activePage) ? 'bg-accent text-foreground' : ''}`} onClick={() => onNavigate('loops')}>
+          <Icon icon={LoopGlyph} size="sm" color="inherit" />
+          Loops
+          {attentionCount > 0 && <RailCount count={attentionCount} noun="Run" />}
         </button>
       </div>
 
@@ -350,23 +408,25 @@ export function Sidebar({
               })}
             >
               <Icon icon={panels.repositoriesCollapsed ? ChevronRightGlyph : ChevronDownGlyph} size="xsm" color="inherit" />
-              <span className="truncate">Repositories</span>
+              <span className="truncate">Projects</span>
               {panels.repositoriesCollapsed && (
                 <span className={COLLAPSED_COUNT}>
                   {repositories.length}
                 </span>
               )}
             </button>
-            <button
-              ref={repositoryMenuAnchor}
-              className="ml-auto flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground"
-              aria-label="Add repository"
-              aria-haspopup="menu"
-              aria-expanded={repositoryMenuOpen}
-              onClick={() => setRepositoryMenuOpen((value) => !value)}
-            >
-              <Icon icon={AddRepositoryGlyph} size="xsm" color="inherit" />
-            </button>
+            <Tooltip content="Add Project" hasHoverIndication={false}>
+              <button
+                ref={repositoryMenuAnchor}
+                className="ml-auto flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground"
+                aria-label="Add Project"
+                aria-haspopup="menu"
+                aria-expanded={repositoryMenuOpen}
+                onClick={() => setRepositoryMenuOpen((value) => !value)}
+              >
+                <Icon icon={AddRepositoryGlyph} size="xsm" color="inherit" />
+              </button>
+            </Tooltip>
             <RepositoryMenu
               open={repositoryMenuOpen}
               anchorRef={repositoryMenuAnchor}
@@ -385,7 +445,7 @@ export function Sidebar({
               className="h-full min-h-0 overflow-x-hidden overflow-y-auto pb-1"
             >
               {repositories.length === 0 ? (
-                <p className="px-2 py-1 text-[13px] text-muted-foreground">Add a repository to start.</p>
+                <p className="px-2 py-1 text-[13px] text-muted-foreground">Add a Project to start.</p>
               ) : repositories.map((p) => (
                 <RepositoryGroup
                   key={p.id}
@@ -400,6 +460,7 @@ export function Sidebar({
                   onRemoveThread={onRemoveThread}
                   onDeleteRepository={() => onDeleteRepository(p.id)}
                   activePage={activePage}
+                  runWorkspaces={runWorkspaces}
                 />
               ))}
             </div>
@@ -426,15 +487,16 @@ export function Sidebar({
                 </span>
               )}
             </button>
-            <button
-              type="button"
-              className="ml-auto flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground"
-              aria-label="New task"
-              title="New task"
-              onClick={() => onNavigate('new')}
-            >
-              <Icon icon={NewGlyph} size="xsm" color="inherit" />
-            </button>
+            <Tooltip content="New task" hasHoverIndication={false}>
+              <button
+                type="button"
+                className="ml-auto flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground"
+                aria-label="New task"
+                onClick={() => onNavigate('new')}
+              >
+                <Icon icon={NewGlyph} size="xsm" color="inherit" />
+              </button>
+            </Tooltip>
           </div>
           <div className={'min-h-0 overflow-hidden transition-opacity duration-(--duration-wake) ' + (panels.tasksCollapsed ? 'opacity-0' : 'opacity-100')}>
             <div
@@ -463,14 +525,16 @@ export function Sidebar({
                       <Icon icon={TaskConversationGlyph} size="xsm" color="inherit" />
                       <span className="truncate">{task.title}</span>
                     </button>
-                    <button
-                      type="button"
-                      aria-label={`Archive ${task.title}`}
-                      onClick={() => onArchiveTask?.(task.conversationId)}
-                      className="mr-1 hidden h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-background hover:text-foreground group-hover/task:flex focus-visible:flex"
-                    >
-                      <Icon icon={ArchiveGlyph} size="xsm" color="inherit" />
-                    </button>
+                    <Tooltip content="Archive" hasHoverIndication={false}>
+                      <button
+                        type="button"
+                        aria-label={`Archive ${task.title}`}
+                        onClick={() => onArchiveTask?.(task.conversationId)}
+                        className="mr-1 hidden h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-background hover:text-foreground group-hover/task:flex focus-visible:flex"
+                      >
+                        <Icon icon={ArchiveGlyph} size="xsm" color="inherit" />
+                      </button>
+                    </Tooltip>
                   </div>
                 );
               })}
@@ -525,6 +589,24 @@ export function Sidebar({
  * means the rail matches the other rail rows exactly, and Clerk's account UI is
  * asked to open at its own full size with only Exec's palette applied.
  */
+/**
+ * How many things on this destination are waiting for somebody.
+ *
+ * Quiet, and announced only when it changes: a number that re-announces itself
+ * on every poll is a number people mute.
+ */
+function RailCount({ count, noun }: { count: number; noun: string }): React.JSX.Element {
+  return (
+    <span
+      className="ml-auto rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-foreground"
+      aria-live="polite"
+      aria-label={`${count} ${count === 1 ? `${noun} needs` : `${noun}s need`} attention`}
+    >
+      {count}
+    </span>
+  );
+}
+
 function AccountButton({ onOpenTeamSettings }: { onOpenTeamSettings: () => void }): React.JSX.Element {
   const { user } = useUser();
   const { openUserProfile } = useClerk();

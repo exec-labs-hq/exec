@@ -67,6 +67,7 @@ window-vibrancy = "0.6"
 # accented letter. Unicode grapheme segmentation is the only correct boundary.
 unicode-segmentation = "1.13"
 exec-fatal-record = { path = "crates/exec-fatal-record" }
+chrono-tz = "0.10.4"
 
 # Kill a supervised host's whole process group on shutdown: the `tsx` wrapper
 # spawns the real `node` interpreter as a child, while std's Child::kill only

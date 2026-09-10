@@ -1420,6 +1420,424 @@ CREATE INDEX conversations_native_session_idx
   WHERE native_session_id IS NOT NULL;
 "#;
 
+// Loops: a reusable objective bound to a Project, and the Runs it produces.
+//
+// This Mac is the authority. The organization's Postgres carries a lagging
+// projection so teammates can see that a Loop exists and how its Runs went, but
+// nothing here waits on it: a laptop with no network still runs its Loops, and
+// the outbox at the bottom of this migration catches up afterwards. That is the
+// same division 000006_plans.sql already established, where disk owns the truth
+// and the cloud indexes it.
+//
+// Every timestamp is milliseconds since the epoch and says so in its name. The
+// rest of this schema stores seconds, and a lease that expires 1000 times too
+// early is not the kind of mistake that announces itself, so the unit lives in
+// the column name rather than in somebody's memory.
+//
+// These are the first STRICT tables in the database. They carry queue state,
+// leases, and deadlines, where a value silently stored as text and later
+// compared as a number is a scheduler that stops.
+const MIGRATION_V22: &str = r#"
+CREATE TABLE loops(
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  organization_id TEXT NOT NULL,
+  repository_id TEXT NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  objective TEXT NOT NULL,
+  loop_type TEXT NOT NULL CHECK(loop_type IN ('goal', 'scheduled')),
+  state TEXT NOT NULL CHECK(state IN ('enabled', 'paused')),
+  schedule_local_time TEXT,
+  schedule_weekdays INTEGER,
+  schedule_timezone TEXT,
+  max_run_seconds INTEGER NOT NULL CHECK(max_run_seconds BETWEEN 60 AND 86400),
+  version INTEGER NOT NULL CHECK(version > 0),
+  -- The instant of the next occurrence, and the latest occurrence already
+  -- considered. Both are resolved UTC, so a timezone database update changes
+  -- future occurrences without rewriting the identity of an admitted Run.
+  next_due_at_ms INTEGER,
+  schedule_cursor_ms INTEGER,
+  created_at_ms INTEGER NOT NULL,
+  updated_at_ms INTEGER NOT NULL,
+  deleted_at_ms INTEGER,
+  CHECK(length(name) BETWEEN 1 AND 120),
+  CHECK(length(objective) BETWEEN 1 AND 16384),
+  -- Daily is the mask 127. There is deliberately no second field saying so.
+  CHECK(
+    (loop_type = 'goal'
+      AND schedule_local_time IS NULL AND schedule_weekdays IS NULL AND schedule_timezone IS NULL)
+    OR
+    (loop_type = 'scheduled'
+      AND schedule_local_time IS NOT NULL AND schedule_timezone IS NOT NULL
+      AND schedule_weekdays BETWEEN 1 AND 127)
+  )
+) STRICT;
+
+-- Schedule reconciliation walks enabled, undeleted Loops in due order.
+CREATE INDEX loops_due_idx ON loops(user_id, state, next_due_at_ms)
+  WHERE deleted_at_ms IS NULL;
+CREATE INDEX loops_repository_idx ON loops(user_id, repository_id, updated_at_ms DESC)
+  WHERE deleted_at_ms IS NULL;
+
+-- One occurrence of one Loop.
+--
+-- The definition fields are snapshotted rather than joined. A Run is a record of
+-- what this Mac was asked to do at the moment it was admitted, and editing a
+-- Loop must not rewrite the history of what already ran under the old wording.
+CREATE TABLE loop_runs(
+  id TEXT PRIMARY KEY,
+  loop_id TEXT NOT NULL REFERENCES loops(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL,
+  organization_id TEXT NOT NULL,
+  repository_id TEXT NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
+  trigger_kind TEXT NOT NULL CHECK(trigger_kind IN ('goal_initial', 'schedule', 'run_now')),
+  scheduled_for_ms INTEGER,
+  -- The idempotency identity of the trigger, derived only from validated opaque
+  -- ids and a resolved UTC instant, never from a name or an objective. It is
+  -- what makes a clock that jumps backwards, or a reconciliation pass that runs
+  -- twice, produce one Run instead of two.
+  activation_key TEXT NOT NULL UNIQUE,
+  status TEXT NOT NULL CHECK(status IN (
+    'queued', 'preparing', 'ready', 'blocked', 'failed', 'time_limit_exceeded', 'stopped')),
+  version INTEGER NOT NULL DEFAULT 1 CHECK(version > 0),
+  definition_version INTEGER NOT NULL CHECK(definition_version > 0),
+  snapshot_name TEXT NOT NULL,
+  snapshot_objective TEXT NOT NULL,
+  snapshot_max_run_seconds INTEGER NOT NULL CHECK(snapshot_max_run_seconds BETWEEN 60 AND 86400),
+  -- Fixed before any filesystem work so a retry writes a byte-identical report.
+  report_timestamp_ms INTEGER NOT NULL,
+  -- Set when the Run reaches ready, from its snapshotted limit. A retry never
+  -- extends it, and the limit never burns while the Run is queued.
+  deadline_at_ms INTEGER,
+  started_at_ms INTEGER,
+  terminal_at_ms INTEGER,
+  reason_code TEXT,
+  created_at_ms INTEGER NOT NULL,
+  updated_at_ms INTEGER NOT NULL,
+  CHECK((trigger_kind = 'schedule') = (scheduled_for_ms IS NOT NULL)),
+  CHECK(status <> 'ready' OR (deadline_at_ms IS NOT NULL AND started_at_ms IS NOT NULL)),
+  CHECK((status IN ('failed', 'time_limit_exceeded', 'stopped')) = (terminal_at_ms IS NOT NULL)),
+  -- A state a person is expected to act on has to say why.
+  CHECK(status NOT IN ('blocked', 'failed') OR reason_code IS NOT NULL)
+) STRICT;
+
+-- One Loop has at most one Run doing something, and at most one waiting behind
+-- it. Both are partial unique indexes rather than application checks, because
+-- two admission paths racing is exactly when an application check is skipped.
+CREATE UNIQUE INDEX loop_runs_one_active_idx ON loop_runs(loop_id)
+  WHERE status IN ('preparing', 'ready');
+CREATE UNIQUE INDEX loop_runs_one_queued_idx ON loop_runs(loop_id)
+  WHERE status = 'queued';
+-- Capacity counts by Project, and history reads by Loop.
+CREATE INDEX loop_runs_capacity_idx ON loop_runs(repository_id, status);
+CREATE INDEX loop_runs_loop_created_idx ON loop_runs(loop_id, created_at_ms DESC);
+CREATE INDEX loop_runs_attention_idx ON loop_runs(user_id, status, updated_at_ms DESC);
+
+-- The durable queue. SQLite is the source of truth for what work exists; the
+-- in-process wake channel is a hint, never the only copy.
+--
+-- There is no reconciling state and no process identity. This release starts no
+-- long-lived process, and every side effect a worker performs is idempotent
+-- under the Run id, so an expired lease is recovered by bumping the fence and
+-- queueing the job again rather than by proving what an unknown process did.
+CREATE TABLE loop_run_jobs(
+  run_id TEXT PRIMARY KEY REFERENCES loop_runs(id) ON DELETE CASCADE,
+  state TEXT NOT NULL CHECK(state IN ('queued', 'claimed', 'succeeded', 'dead', 'cancelled')),
+  -- No ceiling here on purpose. The retry limit is a tuned constant in Rust with
+  -- a test; encoding it as a constraint turns exhaustion into a failed write and
+  -- makes changing it cost a migration.
+  attempt INTEGER NOT NULL DEFAULT 0 CHECK(attempt >= 0),
+  -- Incremented on every claim. A worker whose lease expired cannot settle a job
+  -- that has since been claimed by somebody else.
+  fence INTEGER NOT NULL DEFAULT 0 CHECK(fence >= 0),
+  claimed_by TEXT,
+  lease_until_ms INTEGER,
+  not_before_ms INTEGER NOT NULL,
+  last_reason_code TEXT,
+  created_at_ms INTEGER NOT NULL,
+  updated_at_ms INTEGER NOT NULL,
+  CHECK((state = 'claimed') = (claimed_by IS NOT NULL AND lease_until_ms IS NOT NULL)),
+  CHECK(state <> 'dead' OR last_reason_code IS NOT NULL)
+) STRICT;
+
+CREATE INDEX loop_run_jobs_claim_idx ON loop_run_jobs(state, not_before_ms);
+CREATE INDEX loop_run_jobs_lease_idx ON loop_run_jobs(state, lease_until_ms);
+
+-- The isolated workspace a Run owns.
+--
+-- The row is written before any Git work so a crash leaves evidence of what was
+-- being created rather than an anonymous directory. The Thread row remains the
+-- only owner of the worktree path; this table never duplicates it. thread_id
+-- carries no foreign key because the allocation is deliberately recorded before
+-- the Thread exists.
+CREATE TABLE loop_workspaces(
+  run_id TEXT PRIMARY KEY REFERENCES loop_runs(id) ON DELETE CASCADE,
+  thread_id TEXT NOT NULL UNIQUE,
+  branch_name TEXT NOT NULL,
+  state TEXT NOT NULL CHECK(state IN ('reserved', 'provisioned')),
+  claim_fence INTEGER NOT NULL CHECK(claim_fence >= 0),
+  created_at_ms INTEGER NOT NULL,
+  updated_at_ms INTEGER NOT NULL
+) STRICT;
+
+-- Where a Run's report was written.
+--
+-- The file lives inside the Run's worktree, at a path relative to the repository
+-- root, and it is meant to be committed. That is the point: once it is on the
+-- main branch, every teammate gets it with an ordinary pull, a later Run of the
+-- same Loop can read what the previous one concluded, and a coding agent working
+-- in the repository finds it where the rest of `.exec` already lives.
+--
+-- Because the path is repository-relative it resolves in two places without
+-- translation: the Run's own worktree on the Mac that produced it, and any
+-- clone that has pulled the commit. relative_path is derived from validated
+-- ids, never from user text.
+CREATE TABLE loop_run_reports(
+  run_id TEXT PRIMARY KEY REFERENCES loop_runs(id) ON DELETE CASCADE,
+  relative_path TEXT NOT NULL,
+  byte_length INTEGER NOT NULL CHECK(byte_length BETWEEN 1 AND 65536),
+  sha256 TEXT NOT NULL CHECK(length(sha256) = 64),
+  written_at_ms INTEGER NOT NULL,
+  CHECK(relative_path NOT LIKE '/%' AND relative_path NOT LIKE '%..%')
+) STRICT;
+
+-- Why a due occurrence did, or did not, become a Run.
+--
+-- "Why did my Loop not run last night" is the question this feature will be
+-- asked most, and a counter of skips cannot answer it. Each row is one decision
+-- with a finite reason code. The table is swept to a bounded number of rows per
+-- Loop, because diagnostics that grow without limit become the problem.
+CREATE TABLE loop_admission_decisions(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  loop_id TEXT NOT NULL REFERENCES loops(id) ON DELETE CASCADE,
+  occurrence_ms INTEGER,
+  decided_at_ms INTEGER NOT NULL,
+  decision TEXT NOT NULL CHECK(decision IN ('admitted', 'skipped')),
+  reason_code TEXT NOT NULL,
+  run_id TEXT
+) STRICT;
+
+CREATE INDEX loop_admission_decisions_loop_idx
+  ON loop_admission_decisions(loop_id, decided_at_ms DESC, id DESC);
+
+-- One operating-system notification per Run state, at most once.
+--
+-- The drainer marks a row attempted before it calls the operating system, which
+-- accepts a narrow window where a crash loses the notification, and refuses the
+-- alternative where a restart delivers the same one repeatedly. The durable
+-- attention shown in the app does not depend on this table at all.
+CREATE TABLE loop_notification_effects(
+  run_id TEXT NOT NULL REFERENCES loop_runs(id) ON DELETE CASCADE,
+  run_version INTEGER NOT NULL,
+  state TEXT NOT NULL CHECK(state IN ('pending', 'attempted')),
+  available_at_ms INTEGER NOT NULL,
+  attempted_at_ms INTEGER,
+  PRIMARY KEY(run_id, run_version),
+  CHECK((state = 'attempted') = (attempted_at_ms IS NOT NULL))
+) STRICT;
+
+CREATE INDEX loop_notification_effects_pending_idx
+  ON loop_notification_effects(state, available_at_ms);
+
+-- Work owed to the organization's read model.
+--
+-- One row per target, not one per transition. A payload is complete state, so a
+-- newer one supersedes an older one entirely: an offline burst of ten changes
+-- drains as one request instead of ten, and no version gap can ever form.
+-- serial_key is the Loop, so two projections about one Loop cannot be in flight
+-- at once and cannot arrive out of order.
+CREATE TABLE loop_sync_outbox(
+  target_kind TEXT NOT NULL CHECK(target_kind IN ('loop', 'run')),
+  target_id TEXT NOT NULL,
+  serial_key TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  organization_id TEXT NOT NULL,
+  loop_id TEXT NOT NULL,
+  payload TEXT NOT NULL CHECK(length(payload) BETWEEN 2 AND 65536),
+  payload_version INTEGER NOT NULL CHECK(payload_version > 0),
+  state TEXT NOT NULL CHECK(state IN ('pending', 'claimed', 'dead')),
+  claimed_by TEXT,
+  lease_until_ms INTEGER,
+  attempt INTEGER NOT NULL DEFAULT 0 CHECK(attempt >= 0),
+  not_before_ms INTEGER NOT NULL,
+  last_reason_code TEXT,
+  created_at_ms INTEGER NOT NULL,
+  updated_at_ms INTEGER NOT NULL,
+  PRIMARY KEY(target_kind, target_id),
+  CHECK((state = 'claimed') = (claimed_by IS NOT NULL AND lease_until_ms IS NOT NULL)),
+  CHECK(state <> 'dead' OR last_reason_code IS NOT NULL)
+) STRICT;
+
+CREATE INDEX loop_sync_outbox_claim_idx
+  ON loop_sync_outbox(user_id, organization_id, state, not_before_ms);
+CREATE INDEX loop_sync_outbox_serial_idx ON loop_sync_outbox(serial_key, state);
+"#;
+
+// A Run that went wrong stays wrong forever unless somebody can say "I have
+// seen this".
+//
+// Attention is derived from Run status, and a Run's status is history: it is
+// the record of what happened and must not be rewritten to clear a banner. So
+// acknowledgement is its own fact beside the status, and the surfaces that ask
+// "what needs me" filter on it. The column is nullable because the absence of
+// an acknowledgement is the normal case and deserves no row-level ceremony.
+//
+// The index carries the same predicate the attention query uses, so the sweep
+// that powers Home stays a bounded index read as history grows.
+//
+// The report gains the commit that carries it. A report written into a Run's
+// worktree and never committed exists only as long as that directory does, so
+// the workspace can never be reclaimed without destroying it. Committing the
+// report on the Run's own branch moves it into the repository's object store,
+// where it survives the worktree, stays readable, and is already in the shape a
+// person needs to publish it. The column records which commit that was, so
+// reading a report after the workspace is gone is a lookup rather than a guess.
+const MIGRATION_V23: &str = r#"
+ALTER TABLE loop_runs ADD COLUMN attention_ack_at_ms INTEGER;
+ALTER TABLE loop_run_reports ADD COLUMN commit_sha TEXT;
+
+DROP INDEX IF EXISTS loop_runs_attention_idx;
+CREATE INDEX loop_runs_attention_idx
+  ON loop_runs(user_id, status, updated_at_ms DESC)
+  WHERE attention_ack_at_ms IS NULL;
+"#;
+
+// A schedule cannot fire while Exec is not running, and a person asking "why
+// did my Loop not run last night" deserves an answer better than a guess. A
+// monotonic clock cannot give one: it is reset by every restart and says
+// nothing about the hours the process did not exist. This records the last
+// moment Exec was demonstrably doing background work, in wall-clock time, so a
+// gap in that record is evidence rather than inference.
+const MIGRATION_V24: &str = r#"
+CREATE TABLE loop_availability(
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  observed_at_ms INTEGER NOT NULL
+) STRICT;
+"#;
+
+// One workspace per Loop, not one per Run.
+//
+// A Run's workspace is a full checkout. Keyed by Run, a Loop that runs nightly
+// produced a new one every night, and the expensive part is not the checkout:
+// it is everything a checkout does not contain. `node_modules`, `target`, and
+// `.venv` are ignored by Git, so they are absent from a fresh worktree and are
+// rebuilt from nothing by whatever runs there - once per Run, forever.
+//
+// A Loop can only ever have one Run executing at a time, which is what makes
+// the Loop the right owner: its Runs are sequential, so they can share one
+// directory and reuse everything in it that Git does not track. Disk then
+// settles at one checkout per Loop instead of growing with history.
+//
+// `last_run_id` is which Run most recently used the workspace. It is what the
+// reaper's retention questions are asked about, and what decides whether the
+// report a person is reading is still the one in the working tree.
+const MIGRATION_V25: &str = r#"
+ALTER TABLE loop_workspaces RENAME TO loop_workspaces_by_run;
+
+CREATE TABLE loop_workspaces(
+  loop_id TEXT PRIMARY KEY REFERENCES loops(id) ON DELETE CASCADE,
+  thread_id TEXT NOT NULL UNIQUE,
+  branch_name TEXT NOT NULL,
+  state TEXT NOT NULL CHECK(state IN ('reserved', 'provisioned')),
+  last_run_id TEXT NOT NULL REFERENCES loop_runs(id) ON DELETE CASCADE,
+  claim_fence INTEGER NOT NULL CHECK(claim_fence >= 0),
+  created_at_ms INTEGER NOT NULL,
+  updated_at_ms INTEGER NOT NULL
+) STRICT;
+
+CREATE INDEX loop_workspaces_last_run_idx ON loop_workspaces(last_run_id);
+
+-- Each Loop adopts the workspace of its most recent Run, keeping that Run's
+-- thread_id so the directory already on disk is adopted rather than abandoned.
+-- The other rows are dropped: their directories belong to Thread rows, which
+-- are how Exec has always owned and removed a workspace.
+INSERT INTO loop_workspaces(loop_id, thread_id, branch_name, state, last_run_id,
+                            claim_fence, created_at_ms, updated_at_ms)
+SELECT r.loop_id, w.thread_id, w.branch_name, w.state, w.run_id, w.claim_fence,
+       w.created_at_ms, MAX(w.updated_at_ms)
+FROM loop_workspaces_by_run w
+JOIN loop_runs r ON r.id = w.run_id
+GROUP BY r.loop_id;
+
+DROP TABLE loop_workspaces_by_run;
+"#;
+
+// One inbox, every producer.
+//
+// Two shapes share this table because mixing them is what makes notification
+// systems rot. An **event** happened and is true forever: a Run finished, a
+// digest of what was due while Exec was away. An **alert** is true right now: a
+// Run is blocked, a plan is blocked, six plan tasks need evidence. An alert has
+// to stop being shown when its condition ends - including when somebody else
+// ends it, on another computer - and an event must never stop being shown
+// because a later state changed. `shape` is the column every rule below reads.
+//
+// `dedupe_key` is the identity of the thing being said. For an alert it is the
+// kind and its subject, so re-observing a condition updates one row instead of
+// growing a list. For an event it includes a version or an instant, so a pass
+// that runs twice writes once. Every producer is therefore idempotent by
+// construction rather than by care.
+//
+// `occurred_at_ms` and `observed_at_ms` are separate because a plan blocked by a
+// teammate at nine can reach this computer at two. The list is ordered by when
+// it happened; whether to interrupt somebody is decided by when Exec learned.
+//
+// `read_at_ms` and `dismissed_at_ms` belong to the person. No producer and no
+// background pass may write them. Everything else is written only by producers.
+//
+// `params` carries ids and counts, never prose: the sentence a person reads is
+// built in the interface, so copy is not a migration and nothing internal can
+// leak into somebody's inbox.
+const MIGRATION_V26: &str = r#"
+CREATE TABLE notifications(
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  organization_id TEXT NOT NULL,
+  shape TEXT NOT NULL CHECK(shape IN ('alert', 'event')),
+  source TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  severity TEXT NOT NULL CHECK(severity IN ('action', 'info')),
+  dedupe_key TEXT NOT NULL,
+  subject_kind TEXT NOT NULL,
+  subject_id TEXT NOT NULL,
+  group_key TEXT,
+  project_id TEXT,
+  reason_code TEXT,
+  params TEXT NOT NULL CHECK(length(params) BETWEEN 2 AND 4096),
+  item_count INTEGER NOT NULL CHECK(item_count >= 1),
+  version INTEGER NOT NULL CHECK(version >= 1),
+  occurred_at_ms INTEGER NOT NULL,
+  observed_at_ms INTEGER NOT NULL,
+  resolved_at_ms INTEGER,
+  delivered_at_ms INTEGER,
+  read_at_ms INTEGER,
+  dismissed_at_ms INTEGER,
+  -- An event cannot resolve. It did not stop having happened.
+  CHECK(shape = 'alert' OR resolved_at_ms IS NULL)
+) STRICT;
+
+CREATE UNIQUE INDEX notifications_identity_idx
+  ON notifications(user_id, organization_id, dedupe_key);
+
+-- The inbox, and the badge, and the per-source rail counts: one index each,
+-- because each is a different question asked on every refresh.
+CREATE INDEX notifications_inbox_idx
+  ON notifications(user_id, organization_id, occurred_at_ms DESC, id DESC)
+  WHERE dismissed_at_ms IS NULL;
+
+CREATE INDEX notifications_unread_idx
+  ON notifications(user_id, organization_id)
+  WHERE read_at_ms IS NULL AND dismissed_at_ms IS NULL AND resolved_at_ms IS NULL;
+
+CREATE INDEX notifications_open_idx
+  ON notifications(user_id, organization_id, source)
+  WHERE shape = 'alert' AND resolved_at_ms IS NULL AND dismissed_at_ms IS NULL;
+
+CREATE INDEX notifications_delivery_idx
+  ON notifications(user_id, observed_at_ms)
+  WHERE delivered_at_ms IS NULL;
+"#;
+
 struct Migration {
     version: i64,
     sql: &'static str,
@@ -1530,6 +1948,31 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 21,
         sql: MIGRATION_V21,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 22,
+        sql: MIGRATION_V22,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 23,
+        sql: MIGRATION_V23,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 24,
+        sql: MIGRATION_V24,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 25,
+        sql: MIGRATION_V25,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 26,
+        sql: MIGRATION_V26,
         suspends_foreign_keys: false,
     },
 ];
@@ -2100,6 +2543,11 @@ mod tests {
         (19, "a1889a70040e707b"),
         (20, "8693bcbadf5a5510"),
         (21, "fa683d0cd87e7681"),
+        (22, "db0a37c9c364377f"),
+        (23, "8895c122949229ea"),
+        (24, "2dbc6172ebf642de"),
+        (25, "5627c84e81683046"),
+        (26, "c38012447126f1fe"),
     ];
 
     fn fresh() -> Connection {

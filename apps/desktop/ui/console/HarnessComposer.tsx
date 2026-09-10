@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
+import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { LoadingIndicator } from '../shared/LoadingIndicator.js';
@@ -10,7 +11,8 @@ import type {
   HarnessModel,
   SessionReadyResult,
 } from '../../../../packages/core/src/harness-host/protocol.js';
-import { ChevronDownGlyph, EndGlyph, FolderGlyph, RunGlyph, SearchGlyph, VoiceModeGlyph, XGlyph } from '../shared/icons.js';
+import { ChevronDownGlyph, EndGlyph, FolderGlyph, LoopGlyph, PlanGlyph, RunGlyph, SearchGlyph, TaskConversationGlyph, VoiceModeGlyph, XGlyph } from '../shared/icons.js';
+import { ModeToggle } from '../shared/ModeToggle.js';
 import {
   SEND_FAILURE_FALLBACK,
   withContext,
@@ -55,7 +57,20 @@ interface RepositoryOption {
   name: string;
 }
 
-export type HomeWorkMode = 'plan' | 'free-flow';
+/**
+ * What Home does with what you type.
+ *
+ * `loop` is only offered once a Project is chosen, because a Loop is bound to
+ * one Project by definition. Choosing it hands the sentence to the Loop form
+ * instead of starting a session, so nothing is sent to a coding agent from this
+ * mode. */
+export type HomeWorkMode = 'plan' | 'free-flow' | 'loop';
+
+const WORK_MODES = [
+  { value: 'plan', label: 'Plan', glyph: PlanGlyph },
+  { value: 'free-flow', label: 'Free flow', glyph: TaskConversationGlyph },
+  { value: 'loop', label: 'Loop', glyph: LoopGlyph },
+] as const;
 
 /**
  * A change of agent or model that cannot apply to the open conversation.
@@ -396,7 +411,7 @@ export function HarnessComposer({
   }, [initialPastedTextAttachments, initialPastedTextKey, onInitialPastedTextAttachmentsApplied]);
   const [submitting, setSubmitting] = useState(false);
   const [preparing, setPreparing] = useState(false);
-  const [picker, setPicker] = useState<'destination' | 'harness' | 'model' | 'repository' | 'work-mode' | null>(null);
+  const [picker, setPicker] = useState<'destination' | 'harness' | 'model' | 'repository' | null>(null);
   const [conversationOpening, setConversationOpening] = useState(false);
   const [repositorySearch, setRepositorySearch] = useState('');
   const [homeNotice, setHomeNotice] = useState<
@@ -1158,7 +1173,7 @@ export function HarnessComposer({
           (controlsExpanded ? '' : 'pb-4 ') +
           (dragOver ? 'ring-1 ring-primary/20 ' : '') +
           (layout === 'home'
-            ? 'rounded-card border bg-card px-4 shadow-home-composer focus-within:shadow-home-composer-focus ' + (focusCallout || dragOver ? 'border-primary' : 'border-border-strong focus-within:border-border-strong')
+            ? 'rounded-card border bg-card pl-4 pr-1 shadow-home-composer focus-within:shadow-home-composer-focus ' + (focusCallout || dragOver ? 'border-primary' : 'border-border-strong focus-within:border-border-strong')
             // The docked composer is defined by its border, like every other
             // input on the surface. It sits on the pane, not above it.
             : 'rounded-t-dock border border-b-0 border-border-strong bg-card/90 shadow-inset-hairline backdrop-blur-xl focus-within:border-border-strong')
@@ -1223,7 +1238,7 @@ export function HarnessComposer({
         )}
         <div
           ref={selectorRef}
-          className={'flex min-h-9 shrink-0 items-center gap-1 ' + (layout === 'home' ? 'flex-wrap py-1' : 'h-9 border-b border-border/70 px-3')}
+          className={'flex w-full min-h-9 shrink-0 items-center gap-1 ' + (layout === 'home' ? 'flex-wrap py-1' : 'h-9 border-b border-border/70 px-3')}
         >
           {showRepositorySelector && (
             <div className="relative">
@@ -1233,27 +1248,27 @@ export function HarnessComposer({
                 className="flex h-6 max-w-[168px] items-center gap-1 rounded-sm px-1.5 type-caption text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
                 aria-haspopup="listbox"
                 aria-expanded={picker === 'repository'}
-                aria-label={selectedRepository ? `Selected repository: ${selectedRepository.name}` : 'Choose repository'}
-                title={selectedRepository?.name ?? 'Choose repository'}
+                aria-label={selectedRepository ? `Selected Project: ${selectedRepository.name}` : 'Choose Project'}
+                title={selectedRepository?.name ?? 'Choose Project'}
               >
                 <Icon icon={FolderGlyph} size="xsm" color="inherit" />
-                <span className="truncate">{selectedRepository?.name ?? 'Repositories'}</span>
+                <span className="truncate">{selectedRepository?.name ?? 'Projects'}</span>
                 <Icon icon={ChevronDownGlyph} size="xsm" color="secondary" />
               </button>
               {picker === 'repository' && (
-                <div role="listbox" aria-label="Choose repository" className="absolute bottom-[calc(100%+6px)] left-0 z-40 w-[280px] overflow-hidden rounded-card border border-border-strong bg-card p-1.5">
+                <div role="listbox" aria-label="Choose Project" className="absolute bottom-[calc(100%+6px)] left-0 z-40 w-[280px] overflow-hidden rounded-card border border-border-strong bg-card p-1.5">
                   <label className="mb-1 flex h-8 items-center gap-1.5 rounded-sm px-2 text-muted-foreground">
                     <Icon icon={SearchGlyph} size="xsm" color="inherit" />
                     <input
                       value={repositorySearch}
                       onChange={(event) => setRepositorySearch(event.target.value)}
-                      placeholder="Search repositories"
+                      placeholder="Search Projects"
                       className="min-w-0 flex-1 bg-transparent text-[12.5px] text-foreground outline-none placeholder:text-muted-foreground"
                     />
                   </label>
                   <div className="max-h-[160px] overflow-y-auto py-0.5">
                     {filteredRepositories.length === 0 ? (
-                      <p className="px-2 py-2 text-[12.5px] text-muted-foreground">No repositories found.</p>
+                      <p className="px-2 py-2 text-[12.5px] text-muted-foreground">No Projects found.</p>
                     ) : filteredRepositories.map((repository) => {
                       const selected = repository.id === selectedRepositoryId;
                       return (
@@ -1288,7 +1303,7 @@ export function HarnessComposer({
                         }}
                       >
                         <Icon icon={EndGlyph} size="xsm" color="inherit" />
-                        <span>Don't use a repository</span>
+                        <span>Do not use a Project</span>
                       </button>
                     </div>
                   )}
@@ -1341,14 +1356,16 @@ export function HarnessComposer({
                       className="flex h-6 min-w-0 max-w-[13rem] items-center gap-1 rounded-pill bg-muted pl-2 pr-0.5 type-micro text-muted-foreground"
                     >
                       <span className="min-w-0 truncate">{contextItems[0].label}</span>
-                      <button
-                        type="button"
-                        aria-label={`Remove ${contextItems[0].detail}`}
-                        onClick={() => onRemoveContextItem?.(contextItems[0]!.id)}
-                        className="grid h-5 w-5 shrink-0 place-items-center rounded-pill transition-colors duration-(--duration-fast) hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
-                      >
-                        <Icon icon={XGlyph} size="xsm" color="inherit" />
-                      </button>
+                      <Tooltip content="Remove attachment" hasHoverIndication={false}>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${contextItems[0].detail}`}
+                          onClick={() => onRemoveContextItem?.(contextItems[0]!.id)}
+                          className="grid h-5 w-5 shrink-0 place-items-center rounded-pill transition-colors duration-(--duration-fast) hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
+                        >
+                          <Icon icon={XGlyph} size="xsm" color="inherit" />
+                        </button>
+                      </Tooltip>
                     </span>
                   ) : (
                     <span
@@ -1356,14 +1373,16 @@ export function HarnessComposer({
                       className="flex h-6 items-center gap-1 rounded-pill bg-muted pl-2 pr-0.5 type-micro text-muted-foreground"
                     >
                       <span>{contextItems.length} findings</span>
-                      <button
-                        type="button"
-                        aria-label="Remove attached findings"
-                        onClick={() => onContextCleared?.()}
-                        className="grid h-5 w-5 shrink-0 place-items-center rounded-pill transition-colors duration-(--duration-fast) hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
-                      >
-                        <Icon icon={XGlyph} size="xsm" color="inherit" />
-                      </button>
+                      <Tooltip content="Remove attached findings" hasHoverIndication={false}>
+                        <button
+                          type="button"
+                          aria-label="Remove attached findings"
+                          onClick={() => onContextCleared?.()}
+                          className="grid h-5 w-5 shrink-0 place-items-center rounded-pill transition-colors duration-(--duration-fast) hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
+                        >
+                          <Icon icon={XGlyph} size="xsm" color="inherit" />
+                        </button>
+                      </Tooltip>
                     </span>
                   )}
                 </div>
@@ -1371,52 +1390,18 @@ export function HarnessComposer({
             </div>
           )}
           {showWorkModeSelectorControl && (
-            <div className="relative ml-auto shrink-0">
-              <button
-                type="button"
-                onClick={() => setPicker((current) => current === 'work-mode' ? null : 'work-mode')}
-                className="flex h-6 items-center gap-1 rounded-sm px-1.5 text-[12px] text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
-                aria-haspopup="listbox"
-                aria-expanded={picker === 'work-mode'}
-                aria-label={`Selected work mode: ${homeWorkMode === 'plan' ? 'Plan' : 'Free flow'}`}
-              >
-                <span>{homeWorkMode === 'plan' ? 'Plan' : 'Free flow'}</span>
-                <Icon icon={ChevronDownGlyph} size="xsm" color="secondary" />
-              </button>
-              {picker === 'work-mode' && (
-                <div
-                  role="listbox"
-                  aria-label="Choose work mode"
-                  className="absolute bottom-[calc(100%+6px)] right-0 z-40 w-44 overflow-hidden rounded-card border border-border-strong bg-card p-1"
-                >
-                  <button
-                    type="button"
-                    role="option"
-                    aria-selected={homeWorkMode === 'plan'}
-                    onClick={() => chooseHomeWorkMode('plan')}
-                    className={'flex h-8 w-full items-center rounded-sm px-2 text-left type-caption transition-colors duration-(--duration-fast) hover:bg-muted ' + (homeWorkMode === 'plan' ? 'bg-muted text-foreground' : 'text-foreground')}
-                  >
-                    <span className="min-w-0 flex-1">Plan</span>
-                    {homeWorkMode === 'plan' && <span className="text-[11px] text-muted-foreground">Selected</span>}
-                  </button>
-                  <button
-                    type="button"
-                    role="option"
-                    aria-selected={homeWorkMode === 'free-flow'}
-                    onClick={() => chooseHomeWorkMode('free-flow')}
-                    className={'flex h-8 w-full items-center rounded-sm px-2 text-left type-caption transition-colors duration-(--duration-fast) hover:bg-muted ' + (homeWorkMode === 'free-flow' ? 'bg-muted text-foreground' : 'text-foreground')}
-                  >
-                    <span className="min-w-0 flex-1">Free flow</span>
-                    {homeWorkMode === 'free-flow' && <span className="text-[11px] text-muted-foreground">Selected</span>}
-                  </button>
-                </div>
-              )}
-            </div>
+            <ModeToggle
+              ariaLabel="Work mode"
+              value={homeWorkMode}
+              items={WORK_MODES}
+              onChange={chooseHomeWorkMode}
+              className="ml-auto w-[90px]"
+            />
           )}
         </div>
         {dragOver && (
           <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded-[inherit] border border-dashed border-primary/40 bg-primary/[0.04] backdrop-blur-[1px]">
-            <p className="rounded-sm bg-card px-2.5 py-1 text-[12px] font-medium text-foreground shadow-sm">Drop file to attach as path</p>
+            <p className="rounded-sm border border-border bg-card px-2.5 py-1 text-[12px] font-medium text-foreground">Drop file to attach as path</p>
           </div>
         )}
         <PromptAttachmentChips
@@ -1482,22 +1467,26 @@ export function HarnessComposer({
             <div className="flex items-center gap-1">
               <div className="ml-auto flex items-center gap-1">
                 {onEnterVoice && (
-                  <button type="button" onClick={onEnterVoice} className={`${toolButton} h-8 w-8 justify-center`} aria-label="Switch to voice" title="Voice mode">
-                    <Icon icon={VoiceModeGlyph} size="sm" color="inherit" />
-                  </button>
+                  <Tooltip content="Switch to voice" hasHoverIndication={false}>
+                    <button type="button" onClick={onEnterVoice} className={`${toolButton} h-8 w-8 justify-center`} aria-label="Switch to voice">
+                      <Icon icon={VoiceModeGlyph} size="sm" color="inherit" />
+                    </button>
+                  </Tooltip>
                 )}
                 {isWorking && activeConversationId && !terminalDestination ? (
                   <button type="button" onClick={() => void onInterrupt(activeConversationId)} className="flex h-8 items-center justify-center rounded-sm bg-muted px-2 type-button text-foreground transition-[opacity,transform] duration-(--duration-fast) hover:bg-accent active:scale-95" aria-label="Cancel running task">
                     Cancel
                   </button>
                 ) : (
-                  <button type="submit" disabled={disabled || !hasPrompt} className="flex h-8 w-8 items-center justify-center rounded-sm bg-agent text-foreground dark:text-primary-foreground shadow-control transition-[opacity,transform] duration-(--duration-fast) enabled:hover:brightness-110 enabled:active:scale-95 disabled:bg-muted disabled:text-muted-foreground" aria-label={submitting || preparing ? 'Sending task' : 'Send task'}>
+                  <Tooltip content={submitting || preparing ? 'Sending task' : 'Send task'} hasHoverIndication={false}>
+                    <button type="submit" disabled={disabled || !hasPrompt} className="flex h-8 w-8 items-center justify-center rounded-sm bg-agent text-foreground dark:text-primary-foreground shadow-control transition-[opacity,transform] duration-(--duration-fast) enabled:hover:brightness-110 enabled:active:scale-95 disabled:bg-muted disabled:text-muted-foreground" aria-label={submitting || preparing ? 'Sending task' : 'Send task'}>
                     {submitting || preparing ? (
                       <LoadingIndicator label="Sending task" visuallyHidden />
                     ) : (
                       <Icon icon={RunGlyph} size="sm" color="inherit" />
                     )}
-                  </button>
+                    </button>
+                  </Tooltip>
                 )}
               </div>
             </div>

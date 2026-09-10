@@ -16,6 +16,7 @@
  */
 
 import { Icon } from '@astryxdesign/core/Icon';
+import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { DocumentGlyph, ImageFileGlyph, XGlyph } from '../shared/icons.js';
 import { splitAttachmentName, type PromptAttachment } from './prompt-attachments.js';
 
@@ -65,16 +66,18 @@ export function PromptAttachmentChips({
               <span className="min-w-0 truncate">{head}</span>
               {tail && <span className="shrink-0">{tail}</span>}
             </span>
-            <button
-              type="button"
-              aria-label={`Remove ${attachment.name}`}
-              onClick={() => onRemove(attachment.id)}
-              className="grid h-4 w-4 shrink-0 place-items-center rounded-pill text-muted-foreground/40 transition-[color,background-color] duration-(--duration-fast) group-hover:text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
-            >
-              <span className="grid scale-90 place-items-center">
-                <Icon icon={XGlyph} size="xsm" color="inherit" />
-              </span>
-            </button>
+            <Tooltip content="Remove attachment" hasHoverIndication={false}>
+              <button
+                type="button"
+                aria-label={`Remove ${attachment.name}`}
+                onClick={() => onRemove(attachment.id)}
+                className="grid h-4 w-4 shrink-0 place-items-center rounded-pill text-muted-foreground/40 transition-[color,background-color] duration-(--duration-fast) group-hover:text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
+              >
+                <span className="grid scale-90 place-items-center">
+                  <Icon icon={XGlyph} size="xsm" color="inherit" />
+                </span>
+              </button>
+            </Tooltip>
           </span>
         );
       })}

@@ -3039,7 +3039,11 @@ async fn ensure_harness_session_connected(
     let _preparing = gate.lock().await;
     let connected = runtime
         .current_session_ids(&user_id)
-        .map(|session_ids| session_ids.iter().any(|session_id| session_id == &conversation_id))
+        .map(|session_ids| {
+            session_ids
+                .iter()
+                .any(|session_id| session_id == &conversation_id)
+        })
         .unwrap_or(false);
     if connected {
         return Ok(());

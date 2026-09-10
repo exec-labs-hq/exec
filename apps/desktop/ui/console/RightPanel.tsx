@@ -72,20 +72,21 @@ function SearchToggle({
   onClick: () => void;
 }): React.JSX.Element {
   return (
-    <button
-      type="button"
-      title={title}
-      aria-label={title}
-      aria-pressed={active}
-      onClick={onClick}
-      className={
-        'flex h-5 min-w-[22px] items-center justify-center rounded px-1 text-[11px] leading-none transition-colors duration-(--duration-fast) ' +
-        (active ? 'bg-act/25 text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground') +
-        (underline ? ' [text-decoration:underline]' : '')
-      }
-    >
-      {label}
-    </button>
+    <Tooltip content={title} hasHoverIndication={false}>
+      <button
+        type="button"
+        aria-label={title}
+        aria-pressed={active}
+        onClick={onClick}
+        className={
+          'flex h-5 min-w-[22px] items-center justify-center rounded px-1 text-[11px] leading-none transition-colors duration-(--duration-fast) ' +
+          (active ? 'bg-act/25 text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground') +
+          (underline ? ' [text-decoration:underline]' : '')
+        }
+      >
+        {label}
+      </button>
+    </Tooltip>
   );
 }
 
@@ -791,7 +792,7 @@ export function RightPanel({
   };
 
   const branch = thread?.branch ?? repository?.baseBranch ?? 'main';
-  const rootLabel = repository?.name ?? folderName(rootPath, 'Repository');
+  const rootLabel = repository?.name ?? folderName(rootPath, 'Project');
   const rootMenuTarget: WorkspaceFileMenuTarget | null = rootPath
     ? { name: rootLabel, path: rootPath, kind: 'folder', isRoot: true, x: 0, y: 0 }
     : null;
@@ -975,51 +976,50 @@ export function RightPanel({
     /** Present only for the latest completed review of the current saved tree. */
     badge?: number;
   }): React.JSX.Element => {
-    const button = (
-      <button
-        type="button"
-        aria-label={badge > 0 ? `${label}, ${reviewCommentCountLabel(badge)}` : label}
-        title={badge > 0 ? undefined : label}
-        onClick={() => {
-          // Pressing the destination you are already in is how you get back to
-          // its default view, so Changes always has a way home from the review.
-          if (id === 'changes' && tab === 'changes') setChangesView('files');
-          setTab(id);
-        }}
-        className={
-          'relative flex h-7 w-7 items-center justify-center rounded-sm transition-colors duration-(--duration-fast) ' +
-          (tab === id ? 'bg-accent text-foreground' : 'text-muted-foreground hover:text-foreground')
-        }
-      >
-        <Icon icon={tabIcon(id)} size="xsm" color="inherit" />
-        {badge > 0 && (
-          /* A dot, not a number. At 28px a count is unreadable, and the exact
-             figure is one click away inside the destination it belongs to. */
-          <span
-            aria-hidden="true"
-            className="absolute right-1 top-1 h-1.5 w-1.5 rounded-pill bg-primary"
-          />
-        )}
-      </button>
-    );
-    return badge > 0 ? (
-      <Tooltip content={reviewCommentCountLabel(badge)} hasHoverIndication={false}>
-        {button}
+    const labelWithCount = badge > 0 ? `${label}, ${reviewCommentCountLabel(badge)}` : label;
+    return (
+      <Tooltip content={badge > 0 ? reviewCommentCountLabel(badge) : label} hasHoverIndication={false}>
+        <button
+          type="button"
+          aria-label={labelWithCount}
+          onClick={() => {
+            // Pressing the destination you are already in is how you get back to
+            // its default view, so Changes always has a way home from the review.
+            if (id === 'changes' && tab === 'changes') setChangesView('files');
+            setTab(id);
+          }}
+          className={
+            'relative flex h-7 w-7 items-center justify-center rounded-sm transition-colors duration-(--duration-fast) ' +
+            (tab === id ? 'bg-accent text-foreground' : 'text-muted-foreground hover:text-foreground')
+          }
+        >
+          <Icon icon={tabIcon(id)} size="xsm" color="inherit" />
+          {badge > 0 && (
+            /* A dot, not a number. At 28px a count is unreadable, and the exact
+               figure is one click away inside the destination it belongs to. */
+            <span
+              aria-hidden="true"
+              className="absolute right-1 top-1 h-1.5 w-1.5 rounded-pill bg-primary"
+            />
+          )}
+        </button>
       </Tooltip>
-    ) : button;
+    );
   };
 
   const renderFileSearchControls = (): React.JSX.Element => (
     <div className="grid shrink-0 grid-cols-[12px_minmax(0,1fr)] gap-x-0.5 gap-y-0.5 px-2 pb-1 pt-1">
-        <button
-          type="button"
-          aria-label={replaceOpen ? 'Collapse replace' : 'Expand replace'}
-          aria-expanded={replaceOpen}
-          onClick={() => setReplaceOpen((value) => !value)}
-          className="flex h-8 w-3 items-center justify-center text-muted-foreground opacity-75 transition-[color,opacity] duration-(--duration-fast) hover:text-foreground hover:opacity-100"
-        >
-          <Icon icon={replaceOpen ? ChevronDownGlyph : ChevronRightGlyph} size="xsm" color="inherit" />
-        </button>
+        <Tooltip content={replaceOpen ? 'Collapse replace' : 'Expand replace'} hasHoverIndication={false}>
+          <button
+            type="button"
+            aria-label={replaceOpen ? 'Collapse replace' : 'Expand replace'}
+            aria-expanded={replaceOpen}
+            onClick={() => setReplaceOpen((value) => !value)}
+            className="flex h-8 w-3 items-center justify-center text-muted-foreground opacity-75 transition-[color,opacity] duration-(--duration-fast) hover:text-foreground hover:opacity-100"
+          >
+            <Icon icon={replaceOpen ? ChevronDownGlyph : ChevronRightGlyph} size="xsm" color="inherit" />
+          </button>
+        </Tooltip>
         <div className="flex h-8 min-w-0 items-center gap-1 rounded-sm border border-border bg-background px-2 focus-within:border-border-strong">
           <input
             ref={searchInputRef}
@@ -1032,15 +1032,17 @@ export function RightPanel({
           <SearchToggle label="Aa" title="Match case" active={matchCase} onClick={() => setMatchCase((v) => !v)} />
           <SearchToggle label="ab" title="Match whole word" active={wholeWord} onClick={() => setWholeWord((v) => !v)} underline />
           <SearchToggle label=".*" title="Use regular expression" active={useRegex} onClick={() => setUseRegex((v) => !v)} />
-          <button
-            type="button"
-            aria-label="Toggle search details"
-            aria-expanded={showFilters}
-            onClick={() => setShowFilters((v) => !v)}
-            className="flex h-4 min-w-[18px] items-center justify-center px-0.5 text-[12px] leading-none text-muted-foreground transition-colors duration-(--duration-fast) hover:text-foreground"
-          >
-            <span className="-translate-y-[3px] leading-none">...</span>
-          </button>
+          <Tooltip content="Toggle search details" hasHoverIndication={false}>
+            <button
+              type="button"
+              aria-label="Toggle search details"
+              aria-expanded={showFilters}
+              onClick={() => setShowFilters((v) => !v)}
+              className="flex h-4 min-w-[18px] items-center justify-center px-0.5 text-[12px] leading-none text-muted-foreground transition-colors duration-(--duration-fast) hover:text-foreground"
+            >
+              <span className="-translate-y-[3px] leading-none">...</span>
+            </button>
+          </Tooltip>
         </div>
         {searchScopePath && rootPath && (
           <div className="col-start-2 flex items-center gap-2 px-1 pb-0.5 text-[11px] text-muted-foreground">
@@ -1269,17 +1271,18 @@ export function RightPanel({
                     <Icon icon={FolderGlyph} size="xsm" color="inherit" />
                     <span className="truncate">{rootLabel}</span>
                   </button>
-                  <button
-                    type="button"
-                    aria-label="Refresh working tree"
-                    title="Refresh working tree"
-                    onClick={() => gitRefreshRef.current?.refresh()}
-                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground"
-                  >
-                    {changesLoading
-                      ? <LoadingIndicator size="sm" label="Refreshing working tree" visuallyHidden />
-                      : <Icon icon={RefreshGlyph} size="xsm" color="inherit" />}
-                  </button>
+                  <Tooltip content="Refresh working tree" hasHoverIndication={false}>
+                    <button
+                      type="button"
+                      aria-label="Refresh working tree"
+                      onClick={() => gitRefreshRef.current?.refresh()}
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground"
+                    >
+                      {changesLoading
+                        ? <LoadingIndicator size="sm" label="Refreshing working tree" visuallyHidden />
+                        : <Icon icon={RefreshGlyph} size="xsm" color="inherit" />}
+                    </button>
+                  </Tooltip>
                 </div>
                 {!sectionCollapsed && Object.entries(changeGroups).map(([folder, entries]) => {
                   const folderCollapsed = collapsedChangeFolders[folder] ?? false;

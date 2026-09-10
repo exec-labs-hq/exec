@@ -8,6 +8,7 @@
  */
 import { useState, type FormEvent } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
+import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { CheckGlyph, ChevronDownGlyph, ReasoningGlyph, RunGlyph, TextModeGlyph, VoiceModeGlyph } from '../icons.js';
 
 export interface ComposerTargetOption {
@@ -169,19 +170,21 @@ export function Composer({
         </button>
 
         <div className="ml-auto flex items-center gap-1">
-          <button
-            type="button"
-            onClick={onEnterVoice}
-            className={`${toolBtn} h-8 w-8 justify-center`}
-            aria-label="Switch to voice"
-            title="Voice mode"
-          >
-            <Icon icon={VoiceModeGlyph} size="sm" color="inherit" />
-          </button>
-          <button
-            type="submit"
-            disabled={!canSend}
-            aria-label="Send"
+          <Tooltip content="Switch to voice" hasHoverIndication={false}>
+            <button
+              type="button"
+              onClick={onEnterVoice}
+              className={`${toolBtn} h-8 w-8 justify-center`}
+              aria-label="Switch to voice"
+            >
+              <Icon icon={VoiceModeGlyph} size="sm" color="inherit" />
+            </button>
+          </Tooltip>
+          <Tooltip content="Send" hasHoverIndication={false}>
+            <button
+              type="submit"
+              disabled={!canSend}
+              aria-label="Send"
             className={
               'flex h-8 w-8 items-center justify-center rounded-sm outline-none ' +
               'transition-[background,color,box-shadow,transform,opacity] duration-(--duration-fast) ' +
@@ -192,7 +195,8 @@ export function Composer({
             }
           >
             <Icon icon={RunGlyph} size="sm" color="inherit" />
-          </button>
+            </button>
+          </Tooltip>
         </div>
       </div>
         </div>

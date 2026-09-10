@@ -24,6 +24,7 @@ use rusqlite::{params, Connection, OpenFlags};
 use serde::Serialize;
 use serde_json::Value;
 
+use super::pricing;
 use super::providers::opencode;
 use super::repository_match;
 use super::types::RepositoryIdentity;
@@ -58,12 +59,12 @@ const UNAVAILABLE_HARNESSES: &[HarnessSpec] = &[
 /// A directory walk can encounter a long-lived history.  These caps keep a
 /// refresh finite while reporting the result as limited instead of silently
 /// calling it complete.
-const MAX_SCAN_DEPTH: usize = 3;
+const MAX_SCAN_DEPTH: usize = 5;
 const MAX_DIRECTORY_ENTRIES: usize = 20_000;
 const MAX_FILES_PER_PROVIDER: usize = 10_000;
 const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_RECORDS_PER_FILE: usize = 100_000;
-const PROVIDER_DEADLINE: Duration = Duration::from_secs(4);
+const PROVIDER_DEADLINE: Duration = Duration::from_secs(15);
 const MAX_LOOKBACK_DAYS: u16 = 365;
 
 #[derive(Clone, Copy)]
@@ -441,8 +442,24 @@ impl ReportAccumulator {
             let Some(identity) = repository_match::resolve_identity(directory) else {
                 continue;
             };
-            let Some(&repository_index) = self.targets_by_identity.get(&identity) else {
-                continue;
+            let repository_index = match self.targets_by_identity.get(&identity) {
+                Some(&index) => index,
+                None => {
+                    let index = self.targets.len();
+                    let repo_name = directory
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .unwrap_or("unnamed")
+                        .to_string();
+                    self.targets.push(Target {
+                        repository_id: format!("local:{}", directory.display()),
+                        repository_name: repo_name,
+                        identity: Some(identity),
+                    });
+                    self.targets_by_identity.insert(identity, index);
+                    self.repositories.push(RepositoryAccumulator::default());
+                    index
+                }
             };
             if file.total.events == 0 {
                 continue;
@@ -553,6 +570,7 @@ impl Default for ProviderScan {
 struct FileUsage {
     source_key: u64,
     recorded_cwd: Option<PathBuf>,
+    current_model: Option<String>,
     total: UsageAccumulator,
     daily: BTreeMap<String, UsageAccumulator>,
 }
@@ -799,11 +817,22 @@ fn parse_jsonl_usage(
 }
 
 fn parse_codex_record(record: &Value, file: &mut FileUsage, cutoff_timestamp: i64) {
-    if record.get("type").and_then(Value::as_str) == Some("session_meta") {
+    let record_type = record.get("type").and_then(Value::as_str);
+    if record_type == Some("session_meta") {
         record_working_directory(file, absolute_path(record.pointer("/payload/cwd")));
         return;
     }
-    if record.get("type").and_then(Value::as_str) != Some("token_usage_record") {
+    // Track current active model from turn_context, payload.model, or world_state
+    if let Some(model) = record
+        .pointer("/payload/turn_context/model")
+        .or_else(|| record.pointer("/payload/model"))
+        .or_else(|| record.pointer("/payload/state/model"))
+        .or_else(|| record.pointer("/payload/collaboration_mode/settings/model"))
+        .and_then(Value::as_str)
+    {
+        file.current_model = Some(model.to_string());
+    }
+    if record_type != Some("token_usage_record") {
         return;
     }
     let Some(timestamp) = timestamp(record) else {
@@ -812,14 +841,20 @@ fn parse_codex_record(record: &Value, file: &mut FileUsage, cutoff_timestamp: i6
     let Some(usage) = record.pointer("/payload/usage") else {
         return;
     };
+    let input = number(usage, "input_tokens");
+    let output = number(usage, "output_tokens");
+    let cached_read = number(usage, "cached_input_tokens");
+    let cache_write = number(usage, "cache_write_input_tokens");
+    let rates = pricing::lookup_model_rates(file.current_model.as_deref());
+    let cost = rates.calculate_cost_microusd(input, output, cached_read, cache_write);
     let parsed = ParsedUsage::from_fields(
-        number(usage, "input_tokens"),
-        number(usage, "output_tokens"),
-        number(usage, "cached_input_tokens"),
-        number(usage, "cache_write_input_tokens"),
+        input,
+        output,
+        cached_read,
+        cache_write,
         number(usage, "reasoning_output_tokens"),
         number_optional(usage, "total_tokens"),
-        None,
+        Some(cost),
     );
     file.record(timestamp, cutoff_timestamp, parsed);
 }
@@ -856,6 +891,17 @@ fn parse_claude_record(record: &Value, file: &mut FileUsage, cutoff_timestamp: i
         .saturating_add(output_tokens)
         .saturating_add(cached_read_tokens)
         .saturating_add(cache_write);
+    let model = record
+        .pointer("/message/model")
+        .or_else(|| record.get("model"))
+        .and_then(Value::as_str);
+    let rates = pricing::lookup_model_rates(model);
+    let cost = rates.calculate_cost_microusd(
+        input_tokens,
+        output_tokens,
+        cached_read_tokens,
+        cache_write,
+    );
     let parsed = ParsedUsage::from_fields(
         input_tokens,
         output_tokens,
@@ -863,7 +909,7 @@ fn parse_claude_record(record: &Value, file: &mut FileUsage, cutoff_timestamp: i
         cache_write,
         0,
         Some(total_tokens),
-        None,
+        Some(cost),
     );
     file.record(timestamp, cutoff_timestamp, parsed);
 }
@@ -893,14 +939,26 @@ fn parse_pi_record(record: &Value, file: &mut FileUsage, cutoff_timestamp: i64) 
     else {
         return;
     };
+    let input = number(usage, "input");
+    let output = number(usage, "output");
+    let cache_read = number(usage, "cacheRead");
+    let cache_write = number(usage, "cacheWrite");
+    let cost = cost_microusd(usage.pointer("/cost/total")).or_else(|| {
+        let model = record
+            .pointer("/message/model")
+            .or_else(|| record.get("model"))
+            .and_then(Value::as_str);
+        let rates = pricing::lookup_model_rates(model);
+        Some(rates.calculate_cost_microusd(input, output, cache_read, cache_write))
+    });
     let parsed = ParsedUsage::from_fields(
-        number(usage, "input"),
-        number(usage, "output"),
-        number(usage, "cacheRead"),
-        number(usage, "cacheWrite"),
+        input,
+        output,
+        cache_read,
+        cache_write,
         number(usage, "reasoning"),
         number_optional(usage, "totalTokens"),
-        cost_microusd(usage.pointer("/cost/total")),
+        cost,
     );
     file.record(timestamp, cutoff_timestamp, parsed);
 }
@@ -994,20 +1052,32 @@ fn scan_opencode(home: &Path, cutoff_timestamp: i64) -> ProviderScan {
         if timestamp < cutoff_timestamp {
             continue;
         }
+        let input = number(tokens, "input");
+        let output = number(tokens, "output");
+        let cache_read = tokens
+            .get("cache")
+            .map(|cache| number(cache, "read"))
+            .unwrap_or(0);
+        let cache_write = tokens
+            .get("cache")
+            .map(|cache| number(cache, "write"))
+            .unwrap_or(0);
+        let cost = cost_microusd(part.get("cost")).or_else(|| {
+            let model = part
+                .get("model")
+                .or_else(|| part.get("modelID"))
+                .and_then(Value::as_str);
+            let rates = pricing::lookup_model_rates(model);
+            Some(rates.calculate_cost_microusd(input, output, cache_read, cache_write))
+        });
         let parsed = ParsedUsage::from_fields(
-            number(tokens, "input"),
-            number(tokens, "output"),
-            tokens
-                .get("cache")
-                .map(|cache| number(cache, "read"))
-                .unwrap_or(0),
-            tokens
-                .get("cache")
-                .map(|cache| number(cache, "write"))
-                .unwrap_or(0),
+            input,
+            output,
+            cache_read,
+            cache_write,
             number(tokens, "reasoning"),
             number_optional(tokens, "total"),
-            cost_microusd(part.get("cost")),
+            cost,
         );
         let key = (directory.to_string_lossy().into_owned(), session_id);
         if !sessions.contains_key(&key) {
@@ -1157,21 +1227,25 @@ mod tests {
     }
 
     #[test]
-    fn claude_records_tokens_without_claiming_a_cost() {
+    fn claude_records_tokens_and_calculates_estimated_cost() {
         let mut file = FileUsage::default();
         parse_claude_record(
             &value(
-                r#"{"type":"assistant","cwd":"/tmp/project","timestamp":"2026-09-08T12:10:00Z","message":{"usage":{"input_tokens":10,"output_tokens":4,"cache_read_input_tokens":2,"cache_creation_input_tokens":3}}}"#,
+                r#"{"type":"assistant","cwd":"/tmp/project","timestamp":"2026-09-08T12:10:00Z","message":{"model":"claude-3-5-sonnet","usage":{"input_tokens":100000,"output_tokens":20000,"cache_read_input_tokens":50000,"cache_creation_input_tokens":10000}}}"#,
             ),
             &mut file,
             0,
         );
-        assert_eq!(file.total.total_tokens, 19);
+        assert_eq!(file.total.total_tokens, 180_000);
+        // Sonnet: in: $3/M, out: $15/M, cr: $0.30/M, cw: $3.75/M
+        // 100k * 3 = $0.30; 20k * 15 = $0.30; 50k * 0.30 = $0.015; 10k * 3.75 = $0.0375
+        // Total = 0.30 + 0.30 + 0.015 + 0.0375 = $0.6525 = 652_500 micro-USD
+        assert_eq!(file.total.cost_microusd, 652_500);
         assert_eq!(
             file.total.summary().cost.accuracy,
-            UsageCostAccuracy::Unavailable
+            UsageCostAccuracy::HarnessReported
         );
-        assert_eq!(file.total.summary().cost.cost_usd, None);
+        assert_eq!(file.total.summary().cost.cost_usd, Some(0.6525));
     }
 
     #[test]
@@ -1239,7 +1313,7 @@ mod tests {
         let project_report = report.repositories.first().expect("repository report");
         assert_eq!(project_report.summary.input_tokens, 10);
         assert_eq!(project_report.summary.cached_read_tokens, 2);
-        assert_eq!(project_report.summary.cost.cost_usd, None);
+        assert!(project_report.summary.cost.cost_usd.is_some());
         assert_eq!(project_report.by_harness[0].harness_id, "codex");
         let serialized = serde_json::to_string(&report).expect("serialized report");
         assert!(!serialized.contains(&project.to_string_lossy().to_string()));
@@ -1289,6 +1363,36 @@ mod tests {
             UsageCostAccuracy::HarnessReported
         );
         assert_eq!(project_report.by_harness[0].harness_id, "opencode");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn report_dynamically_allocates_repository_when_workspace_has_no_targets() {
+        let root = temporary_directory("dynamic-targets");
+        let project = root.join("my-cool-project");
+        let home = root.join("home");
+        fs::create_dir_all(project.join(".git")).expect("git directory");
+        let sessions = home.join(".codex/sessions/2026/09/09");
+        fs::create_dir_all(&sessions).expect("session directory");
+        let timestamp = Utc::now().to_rfc3339();
+        fs::write(
+            sessions.join("rollout.jsonl"),
+            format!(
+                "{{\"type\":\"session_meta\",\"payload\":{{\"cwd\":\"{}\"}}}}\n{{\"type\":\"token_usage_record\",\"timestamp\":\"{timestamp}\",\"payload\":{{\"usage\":{{\"input_tokens\":1000,\"cached_input_tokens\":200,\"cache_write_input_tokens\":300,\"output_tokens\":400,\"reasoning_output_tokens\":100,\"total_tokens\":1400}}}}}}\n",
+                project.display()
+            ),
+        )
+        .expect("session file");
+
+        // Pass an EMPTY repository list (e.g. unlinked or soft-deleted repository)
+        let report = CodingHarnessUsageService::new().report(&home, Vec::new(), 7);
+        assert_eq!(report.repositories.len(), 1);
+        let repo = &report.repositories[0];
+        assert_eq!(repo.repository_name, "my-cool-project");
+        assert_eq!(repo.summary.total_tokens, 1400);
+        assert!(repo.summary.cost.cost_usd.is_some());
+        assert_eq!(report.summary.total_tokens, 1400);
+        assert!(report.summary.cost.cost_usd.is_some());
         let _ = fs::remove_dir_all(root);
     }
 }

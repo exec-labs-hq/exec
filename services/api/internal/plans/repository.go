@@ -3,13 +3,14 @@ package plans
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"strconv"
 	"strings"
-	"time"
 
+	"github.com/exec/api/internal/cloudrepos"
+	"github.com/exec/api/internal/db"
+	"github.com/exec/api/internal/keyset"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -18,11 +19,7 @@ import (
 
 // Querier is satisfied by both a pool and a transaction so confirm can run every
 // write atomically while single reads run standalone.
-type Querier interface {
-	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
-	Query(context.Context, string, ...any) (pgx.Rows, error)
-	QueryRow(context.Context, string, ...any) pgx.Row
-}
+type Querier = db.Querier
 
 // Repository is the explicit pgx persistence layer for cadence plans. It holds
 // no policy: authorization lives in authz.go and orchestration in service.go.
@@ -70,51 +67,14 @@ func scanPlan(row pgx.Row) (Plan, error) {
 	return p, nil
 }
 
-// UpsertRepository resolves the cloud repository a plan belongs to. A remote
-// repository is deduplicated by its canonical remote within the organization; a
-// local-only repository (empty remote) always gets its own row and is solo.
+// UpsertRepository resolves the cloud repository a plan belongs to, using the
+// one shared identity rule in internal/cloudrepos.
 func (r *Repository) UpsertRepository(ctx context.Context, q Querier, orgID string, in CreatePlanInput) (string, error) {
-	remote := strings.TrimSpace(in.CanonicalRemote)
-	origin := "remote"
-	if in.RepositoryOrigin == "local" || remote == "" {
-		origin = "local"
-		remote = ""
-	}
-	if origin == "remote" {
-		var existing string
-		err := q.QueryRow(ctx,
-			`SELECT id FROM cloud_repositories
-			 WHERE organization_id = $1 AND canonical_remote = $2 AND deleted_at IS NULL`,
-			orgID, remote).Scan(&existing)
-		if err == nil {
-			return existing, nil
-		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return "", err
-		}
-	}
-	id := "repo_" + uuid.NewString()
-	_, err := q.Exec(ctx,
-		`INSERT INTO cloud_repositories (id, organization_id, canonical_remote, origin, display_name)
-		 VALUES ($1, $2, $3, $4, $5)
-		 ON CONFLICT (organization_id, canonical_remote)
-		   WHERE deleted_at IS NULL AND canonical_remote <> '' DO NOTHING`,
-		id, orgID, remote, origin, in.RepositoryName)
-	if err != nil {
-		return "", err
-	}
-	// Re-resolve: a concurrent create may have won the unique remote row.
-	if origin == "remote" {
-		var resolved string
-		if err := q.QueryRow(ctx,
-			`SELECT id FROM cloud_repositories
-			 WHERE organization_id = $1 AND canonical_remote = $2 AND deleted_at IS NULL`,
-			orgID, remote).Scan(&resolved); err != nil {
-			return "", err
-		}
-		return resolved, nil
-	}
-	return id, nil
+	return cloudrepos.Resolve(ctx, q, orgID, cloudrepos.Identity{
+		CanonicalRemote: in.CanonicalRemote,
+		Origin:          in.RepositoryOrigin,
+		DisplayName:     in.RepositoryName,
+	})
 }
 
 // CreatePlan inserts a plan row. The id is client-reserved for idempotency.
@@ -163,12 +123,12 @@ func (r *Repository) ListPlans(ctx context.Context, orgID string, f ListFilter) 
 		args = append(args, f.Status)
 		where = append(where, fmt.Sprintf("p.status = $%d", len(args)))
 	}
-	if f.Cursor != "" {
-		at, id, err := decodeCursor(f.Cursor)
-		if err != nil {
-			return nil, "", ErrValidation
-		}
-		args = append(args, at, id)
+	cursor, err := keyset.Decode(f.Cursor)
+	if err != nil {
+		return nil, "", ErrValidation
+	}
+	if cursor != nil {
+		args = append(args, cursor.At, cursor.ID)
 		where = append(where, fmt.Sprintf("(p.updated_at, p.id) < ($%d, $%d)", len(args)-1, len(args)))
 	}
 	args = append(args, limit+1)
@@ -193,7 +153,7 @@ func (r *Repository) ListPlans(ctx context.Context, orgID string, f ListFilter) 
 	next := ""
 	if len(out) > limit {
 		last := out[limit-1]
-		next = encodeCursor(last.UpdatedAt, last.ID)
+		next = keyset.Cursor{At: last.UpdatedAt, ID: last.ID}.Encode()
 		out = out[:limit]
 	}
 	return out, next, nil
@@ -930,24 +890,4 @@ func deref(p *string) string {
 		return ""
 	}
 	return *p
-}
-
-func encodeCursor(at time.Time, id string) string {
-	return base64.RawURLEncoding.EncodeToString([]byte(strconv.FormatInt(at.UnixNano(), 10) + ":" + id))
-}
-
-func decodeCursor(cursor string) (time.Time, string, error) {
-	raw, err := base64.RawURLEncoding.DecodeString(cursor)
-	if err != nil {
-		return time.Time{}, "", err
-	}
-	parts := strings.SplitN(string(raw), ":", 2)
-	if len(parts) != 2 {
-		return time.Time{}, "", errors.New("malformed cursor")
-	}
-	nanos, err := strconv.ParseInt(parts[0], 10, 64)
-	if err != nil {
-		return time.Time{}, "", err
-	}
-	return time.Unix(0, nanos).UTC(), parts[1], nil
 }

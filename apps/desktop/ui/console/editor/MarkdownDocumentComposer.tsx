@@ -326,7 +326,7 @@ export function MarkdownDocumentComposer({
         >
           <div className="min-h-0 overflow-hidden">
             {canStop && !recovery ? (
-              <Tooltip content="Stop and restore the document" hasHoverIndication={false}>
+              <Tooltip content="Stop and restore" hasHoverIndication={false}>
                 <button
                   type="button"
                   aria-label="Stop the agent"
@@ -341,7 +341,7 @@ export function MarkdownDocumentComposer({
               // document, but it runs with the agent's normal tool access, so
               // implying a sandbox here would be a promise nothing keeps.
               <Tooltip
-                content="Send to the agent. It works in this repository and can change other files."
+                content="Send to the agent"
                 hasHoverIndication={false}
               >
                 <button

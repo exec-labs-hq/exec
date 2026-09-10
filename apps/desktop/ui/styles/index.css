@@ -212,9 +212,13 @@
 
   --control: #ffffff;
   --control-foreground: #525252;
-  --control-shadow: 0 3px 10px rgb(27 25 23 / 14%);
-  --home-composer-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 16%, transparent), 0 8px 30px color-mix(in srgb, var(--primary) 9%, transparent);
-  --home-composer-focus-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 26%, transparent), 0 10px 36px color-mix(in srgb, var(--primary) 13%, transparent);
+  --panel-shadow: none;
+  --control-shadow: none;
+  --floating-shadow: none;
+  --inset-hairline-shadow: none;
+  --home-composer-shadow: none;
+  --home-composer-focus-shadow: none;
+  --shadow-color: transparent;
   --floating-panel: #ffffff;
   --user-message: #eee8e6;
   --brand-tile: #ffffff;
@@ -814,4 +818,5 @@
     animation-duration: 0ms !important;
     transition-duration: 0ms !important;
   }
+
 }

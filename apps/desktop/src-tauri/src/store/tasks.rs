@@ -67,10 +67,7 @@ impl TaskCursor {
 
 impl Store {
     pub(crate) fn task_scope(&self, user_id: &str) -> Result<Option<Thread>, String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let connection = self.lock_connection()?;
         select_task_scope(&connection, user_id)
     }
 
@@ -82,10 +79,7 @@ impl Store {
         candidate: &Thread,
     ) -> Result<(Thread, bool), String> {
         require_new_task_scope(candidate)?;
-        let mut connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let mut connection = self.lock_connection()?;
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(db_error)?;
@@ -127,10 +121,7 @@ impl Store {
         } else {
             limit.min(TASK_PAGE_LIMIT)
         };
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let connection = self.lock_connection()?;
         let mut statement = connection
             .prepare(
                 "SELECT conversation.id,conversation.thread_id,conversation.title, \
@@ -199,10 +190,7 @@ impl Store {
         user_id: &str,
         conversation_id: &str,
     ) -> Result<String, String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let connection = self.lock_connection()?;
         let thread_id: Option<String> = connection
             .query_row(
                 "SELECT thread.id \
@@ -221,10 +209,7 @@ impl Store {
     }
 
     pub(crate) fn live_task_scope_paths(&self) -> Result<Vec<String>, String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        let connection = self.lock_connection()?;
         let mut statement = connection
             .prepare(
                 "SELECT worktree_path FROM threads \

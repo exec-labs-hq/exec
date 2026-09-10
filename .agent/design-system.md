@@ -101,8 +101,12 @@ Never use raw hex values or `rgba()` for values that have token equivalents.
 | `type-hint` | Uppercase fine print, 11.5px |
 | `type-button` | Button labels, 13px medium |
 
-For sizes not covered by utilities, use the CSS custom properties directly:
-- `text-[var(--type-hint-size)]` not `text-[11.5px]`
+For sizes not covered by a utility, use the explicit pixel value that matches the token: `text-[11.5px]` for hint, `text-[12.5px]` for caption, `text-[10px]` for micro.
+
+**Never write `text-[var(--type-hint-size)]`.**
+Tailwind resolves a bare `var()` after `text-` as a *color*, so that class emits `color: var(--type-hint-size)` and no font size at all.
+The text stays at the inherited 16px and the colour silently becomes invalid.
+The named utilities (`text-hint`, `text-caption`) do resolve correctly, but `check-design-system.mjs` currently reads `text-<name>` as a colour utility and rejects them, so the pixel literal is the supported form until that guard learns the typography scale.
 
 ## Duration Tokens
 

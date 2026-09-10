@@ -129,7 +129,7 @@ export function QuickStartModal({ open, defaultParent, onClose, onBrowse, onStar
       {/* Full form — hidden while operation is running */}
       <Modal
         open={open && !active}
-        title="Create repository"
+        title="Create Project"
         subtitle="Create a local folder, Git repository, and first thread."
         onClose={requestClose}
         onSubmit={() => void beginCreate()}

@@ -84,8 +84,10 @@ import { afterNextPaint, useCoreEvent, useEmitOnceAfterPaint, usePerms, useServi
 import { ThemeProvider, useThemeMode } from '../shared/AppTheme.js';
 import { execClerkAppearance } from '../shared/clerk-appearance.js';
 import { Icon } from '@astryxdesign/core/Icon';
+import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
+import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Sidebar } from './Sidebar';
 import { WorkspaceTabs } from './WorkspaceTabs.js';
 import { WorkspaceTabContent } from './WorkspaceTabContent.js';
@@ -112,6 +114,14 @@ import { ExecErrorBoundary } from './ExecErrorBoundary.js';
 import { HomePage } from './HomePage';
 import { CadenceProvider, useCadence } from './cadence/CadenceProvider.js';
 import { PlansPage } from './cadence/PlansPage.js';
+import { composeLoopObjective } from '../shared/loop-types.js';
+import { NotificationBell } from './notifications/NotificationBell.js';
+import { NotificationInbox } from './notifications/NotificationInbox.js';
+import { NotificationsPage } from './notifications/NotificationsPage.js';
+import { NotificationProvider } from './notifications/useNotifications.js';
+import { LoopsRoot } from './loops/LoopsRoot.js';
+import { LoopsProvider } from './loops/useLoops.js';
+import { parseLoopsRoute } from './loops/loops-route.js';
 import { ArchivedPlanPage } from './cadence/plan/ArchivedPlanPage.js';
 import { ActivePlanWorkProvider, usePlanWorkContext } from './cadence/usePlanWorkContext.js';
 import { PlanWorkStrip } from './PlanWorkStrip.js';
@@ -227,7 +237,7 @@ import {
 } from './prompt-destination.js';
 import { VoiceCluster } from '../shared/cluster/VoiceCluster.js';
 import { ClerkSessionBridge } from '../shared/ClerkSessionBridge.js';
-import { OrganizationProvider } from '../shared/OrganizationProvider.js';
+import { OrganizationProvider, useOrganization } from '../shared/OrganizationProvider.js';
 import { OrganizationGate } from '../organization/OrganizationGate.js';
 import { installClerkDesktopBridge } from '../shared/clerk-desktop-bridge.js';
 import { installClerkFapiTransport } from '../shared/clerk-fapi-transport.js';
@@ -316,6 +326,7 @@ function ExecConsoleApp(): React.JSX.Element {
    * same call from its in-memory fixture so both paths use one render flow. */
   const [workspace, setWorkspace] = useState(getInitialWorkspace);
   const [repositoryAction, setRepositoryAction] = useState<RepositoryAction | null>(null);
+  const [repositoryDeleteTargetId, setRepositoryDeleteTargetId] = useState<string | null>(null);
   const [repositoryFlowError, setRepositoryFlowError] = useState<string | null>(null);
   const [repositoryFlowBusy, setRepositoryFlowBusy] = useState(false);
   const planImplementationStartingRef = useRef(false);
@@ -418,6 +429,14 @@ function ExecConsoleApp(): React.JSX.Element {
     { harnessId: null, modelId: null },
   );
   const [homeWorkMode, setHomeWorkMode] = useState<HomeWorkMode>('plan');
+  // What Home typed, handed to the Loop form. Held here rather than pushed
+  // through the route so a sentence somebody wrote is never in a URL, and it is
+  // cleared as soon as the form has taken it.
+  const [loopDraft, setLoopDraft] = useState<{
+    objective: string;
+    projectId: string;
+    notice?: string;
+  } | null>(null);
   // Identity-stable so the composer's selection effect does not re-run on every
   // parent render, and value-stable so an unchanged selection cannot re-render.
   const handleHomeAgentChange = useCallback((harnessId: string | null, modelId: string | null): void => {
@@ -534,12 +553,12 @@ function ExecConsoleApp(): React.JSX.Element {
       .then((stored) => {
         if (active) setWorkspace(stored);
       })
-      .catch(() => setRepositoryFlowError('Repositories could not be loaded. Try again.'));
+      .catch(() => setRepositoryFlowError('Projects could not be loaded. Try again.'));
     void getRepositoryDefaults()
       .then((defaults) => {
         if (active) setRepositoryDefaultsRoot(defaults.repositoriesRoot);
       })
-      .catch(() => setRepositoryFlowError('Repository defaults could not be loaded. Try again.'));
+      .catch(() => setRepositoryFlowError('Project defaults could not be loaded. Try again.'));
     return () => {
       active = false;
     };
@@ -870,7 +889,7 @@ function ExecConsoleApp(): React.JSX.Element {
 
   const openLocalRepository = async (): Promise<void> => {
     setRepositoryFlowError(null);
-    const path = await pickFolder('Open repository');
+    const path = await pickFolder('Open Project');
     if (!path) return;
     setRepositoryFlowBusy(true);
     try {
@@ -1301,8 +1320,7 @@ function ExecConsoleApp(): React.JSX.Element {
   };
 
   const handleDeleteRepository = async (repositoryId: string): Promise<void> => {
-    const repository = workspace.repositories.find((item) => item.id === repositoryId);
-    if (!repository || !window.confirm(`Delete "${repository.name}" and all its work trees?`)) return;
+    if (!workspace.repositories.some((item) => item.id === repositoryId)) return;
     const removedThreadIds = new Set(
       workspace.threads
         .filter((thread) => thread.repositoryId === repositoryId)
@@ -1395,6 +1413,16 @@ function ExecConsoleApp(): React.JSX.Element {
   };
 
   const cadenceRoute = parseCadenceRoute(route);
+  const loopsRoute = parseLoopsRoute(route);
+  // Only the team view needs this; everything else about Loops is local and
+  // works with no workspace and no network.
+  const activeOrganizationId = useOrganization().active?.id ?? null;
+  // The sentence Home carried into the Loop form belongs to that one visit. Left
+  // in place, it would reappear in the next new Loop somebody started from the
+  // Loops page, prefilled with something they wrote days ago.
+  useEffect(() => {
+    if (route !== 'loop-new' && loopDraft) setLoopDraft(null);
+  }, [route, loopDraft]);
   const pageSpec = PAGES[route];
   // Resolve the active thread directly to its repository (no Repository entity).
   const activeThread = workspace.threads.find((t) => t.id === activeThreadId) ?? null;
@@ -1883,7 +1911,7 @@ function ExecConsoleApp(): React.JSX.Element {
    * exactly as it does for a chat send that fails.
    */
   const submitTerminalAgentPrompt = async (agent: TerminalPromptAgent, text: string): Promise<void> => {
-    if (!activeThread) throw new Error('Open a repository before sending this to a terminal.');
+    if (!activeThread) throw new Error('Open a Project before sending this to a terminal.');
     const target = openTerminalAgentTab(activeThread, agent);
     await sendTerminalPrompt(target.threadId, target.slotId, agent.name, text);
   };
@@ -2690,6 +2718,25 @@ function ExecConsoleApp(): React.JSX.Element {
           void startTerminalAgentFlow(selectedRepositoryId, homeTerminalAgent, text);
           return;
         }
+        if (workMode === 'loop') {
+          // Loop mode starts nothing: it carries the objective into the Loop
+          // form, where a person names it and decides when it should run.
+          //
+          // A Loop has no conversation and no attachment store, so pasted
+          // text has nowhere else to go: it belongs in the objective, which
+          // is the whole of what every Run is asked to do. Dropping it - which
+          // is what happened before - lost part of what the person wrote.
+          const composed = composeLoopObjective(text, pastedText);
+          setLoopDraft({
+            objective: composed.objective,
+            projectId: selectedRepositoryId,
+            notice: composed.droppedPastedText
+              ? 'The pasted text was too long to include in a Loop objective, so only what you typed was carried over.'
+              : undefined,
+          });
+          navigate('loop-new');
+          return;
+        }
         if (workMode === 'plan') {
           void startPlanFlow(selectedRepositoryId, displayText);
           return;
@@ -3105,33 +3152,39 @@ function ExecConsoleApp(): React.JSX.Element {
         }
       >
         <div className="flex items-center gap-1">
-          <button
-            type="button"
-            className="flex h-7 w-7 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
-            aria-label={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
-            onClick={() => showSidePanel('left', !sidebarOpen)}
-          >
-            <Icon icon={SidebarToggleGlyph} size="sm" color="inherit" />
-          </button>
+          <Tooltip content={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'} hasHoverIndication={false}>
+            <button
+              type="button"
+              className="flex h-7 w-7 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
+              aria-label={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
+              onClick={() => showSidePanel('left', !sidebarOpen)}
+            >
+              <Icon icon={SidebarToggleGlyph} size="sm" color="inherit" />
+            </button>
+          </Tooltip>
           <span className="mx-1 h-4 w-px bg-border" />
-          <button
-            type="button"
-            className="flex h-7 w-7 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground disabled:opacity-25 disabled:hover:bg-transparent"
-            aria-label="Back"
-            disabled={!canBack}
-            onClick={goBack}
-          >
-            <Icon icon={BackGlyph} size="sm" color="inherit" />
-          </button>
-          <button
-            type="button"
-            className="flex h-7 w-7 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground disabled:opacity-25 disabled:hover:bg-transparent"
-            aria-label="Forward"
-            disabled={!canForward}
-            onClick={goForward}
-          >
-            <Icon icon={ForwardGlyph} size="sm" color="inherit" />
-          </button>
+          <Tooltip content="Back" hasHoverIndication={false}>
+            <button
+              type="button"
+              className="flex h-7 w-7 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground disabled:opacity-25 disabled:hover:bg-transparent"
+              aria-label="Back"
+              disabled={!canBack}
+              onClick={goBack}
+            >
+              <Icon icon={BackGlyph} size="sm" color="inherit" />
+            </button>
+          </Tooltip>
+          <Tooltip content="Forward" hasHoverIndication={false}>
+            <button
+              type="button"
+              className="flex h-7 w-7 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground disabled:opacity-25 disabled:hover:bg-transparent"
+              aria-label="Forward"
+              disabled={!canForward}
+              onClick={goForward}
+            >
+              <Icon icon={ForwardGlyph} size="sm" color="inherit" />
+            </button>
+          </Tooltip>
         </div>
 
         <div className="pointer-events-none absolute left-1/2 z-10 max-w-[44vw] -translate-x-1/2 truncate text-center text-[12px] font-medium text-muted-foreground">
@@ -3140,44 +3193,50 @@ function ExecConsoleApp(): React.JSX.Element {
 
         <div className="ml-auto flex items-center gap-1">
           {isLive && activeThread && (
-            <button
-              className={`flex h-7 w-7 items-center justify-center rounded-sm transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground ${showRight ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}
-              aria-label="Toggle files panel"
-              aria-pressed={showRight}
-              onClick={() => showSidePanel('right', !rightPanel)}
-          >
-            <Icon icon={PanelToggleGlyph} size="sm" color="inherit" />
-            </button>
+            <Tooltip content="Toggle files panel" hasHoverIndication={false}>
+              <button
+                className={`flex h-7 w-7 items-center justify-center rounded-sm transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground ${showRight ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}
+                aria-label="Toggle files panel"
+                aria-pressed={showRight}
+                onClick={() => showSidePanel('right', !rightPanel)}
+              >
+                <Icon icon={PanelToggleGlyph} size="sm" color="inherit" />
+              </button>
+            </Tooltip>
           )}
-          <button
-            className="flex h-7 w-7 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
-            aria-label={themeMode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-            title={themeMode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-            onClick={toggleTheme}
-          >
-            <Icon icon={themeMode === 'dark' ? LightModeGlyph : DarkModeGlyph} size="sm" color="inherit" />
-          </button>
-          <button
-            className={`flex h-7 w-7 items-center justify-center rounded-sm transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground ${usageScope ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}
-            aria-label="Usage across projects"
-            title="Usage across projects"
-            aria-pressed={usageScope?.kind === 'all-projects'}
-            onClick={() => openUsage({ kind: 'all-projects' })}
-          >
-            <Icon icon={UsageGlyph} size="sm" color="inherit" />
-          </button>
+          <NotificationBell active={route === 'notifications'} onOpen={() => navigate('notifications')} />
+          <Tooltip content={themeMode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} hasHoverIndication={false}>
+            <button
+              className="flex h-7 w-7 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
+              aria-label={themeMode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              onClick={toggleTheme}
+            >
+              <Icon icon={themeMode === 'dark' ? LightModeGlyph : DarkModeGlyph} size="sm" color="inherit" />
+            </button>
+          </Tooltip>
+          <Tooltip content="Usage across projects" hasHoverIndication={false}>
+            <button
+              className={`flex h-7 w-7 items-center justify-center rounded-sm transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground ${usageScope ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}
+              aria-label="Usage across projects"
+              aria-pressed={usageScope?.kind === 'all-projects'}
+              onClick={() => openUsage({ kind: 'all-projects' })}
+            >
+              <Icon icon={UsageGlyph} size="sm" color="inherit" />
+            </button>
+          </Tooltip>
           {/* One control, two directions. Settings is a full-window page, so the
               chrome that opened it is also where it closes: a second bar inside
               the page could only repeat this button and the title beside it. */}
-          <button
-            className={`flex h-7 w-7 items-center justify-center rounded-sm transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground ${isSettingsRoute ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}
-            aria-label={isSettingsRoute ? 'Close settings' : 'Settings'}
-            title={isSettingsRoute ? 'Close settings (Esc)' : 'Settings'}
-            aria-pressed={isSettingsRoute}
-            onClick={() => (isSettingsRoute ? closeSettings() : navigate('settings'))}
-          >
-            <Icon icon={isSettingsRoute ? EndGlyph : SettingsGlyph} size="sm" color="inherit" />
-          </button>
+          <Tooltip content={isSettingsRoute ? 'Close settings (Esc)' : 'Settings'} hasHoverIndication={false}>
+            <button
+              className={`flex h-7 w-7 items-center justify-center rounded-sm transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground ${isSettingsRoute ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}
+              aria-label={isSettingsRoute ? 'Close settings' : 'Settings'}
+              aria-pressed={isSettingsRoute}
+              onClick={() => (isSettingsRoute ? closeSettings() : navigate('settings'))}
+            >
+              <Icon icon={isSettingsRoute ? EndGlyph : SettingsGlyph} size="sm" color="inherit" />
+            </button>
+          </Tooltip>
         </div>
       </header>
 
@@ -3194,7 +3253,7 @@ function ExecConsoleApp(): React.JSX.Element {
         onRepositoryAction={handleRepositoryAction}
         onStartRepositoryWork={startRepositoryWork}
         onRemoveThread={(threadId) => void removeThread(threadId)}
-        onDeleteRepository={(repositoryId) => void handleDeleteRepository(repositoryId)}
+        onDeleteRepository={setRepositoryDeleteTargetId}
         taskState={taskState}
         onOpenTask={openTaskConversation}
         onArchiveTask={archiveTask}
@@ -3225,7 +3284,7 @@ function ExecConsoleApp(): React.JSX.Element {
           />
         </div>
       )}
-      {repositoryFlowBusy && <span className="sr-only" role="status">Adding repository…</span>}
+      {repositoryFlowBusy && <span className="sr-only" role="status">Adding Project…</span>}
       {repositoryOperation && repositoryAction === null && (
         <ProgressModal
           open
@@ -3254,6 +3313,22 @@ function ExecConsoleApp(): React.JSX.Element {
         onCompleted={startNewWorkForImportedRepository}
         completionOperation={repositoryOperation}
         onCancelCompletion={cancelCurrentRepositoryOperation}
+      />
+      <AlertDialog
+        isOpen={repositoryDeleteTargetId !== null}
+        onOpenChange={(open) => {
+          if (!open) setRepositoryDeleteTargetId(null);
+        }}
+        title="Delete this Project?"
+        description="Its Exec workspaces and conversations will be removed. Repository files will stay on disk."
+        actionLabel="Delete Project"
+        cancelLabel="Keep Project"
+        actionVariant="destructive"
+        onAction={() => {
+          const repositoryId = repositoryDeleteTargetId;
+          setRepositoryDeleteTargetId(null);
+          if (repositoryId) void handleDeleteRepository(repositoryId);
+        }}
       />
 
       {/* Column 2 — the editor: breadcrumb · tabs · artifacts · composer. */}
@@ -3305,10 +3380,12 @@ function ExecConsoleApp(): React.JSX.Element {
             onOpenGitHub={() => setRepositoryAction('github')}
             onStartFromScratch={() => setRepositoryAction('quick-start')}
             onOpenProfile={() => navigate('profile')}
-            onOpenRecentRepository={(id) => {
-              const repository = workspace.repositories.find((item) => item.id === id);
-              if (repository) void openRepositoryWithThread(repository);
-            }}
+            notifications={
+              <NotificationInbox
+                onOpen={(view) => { if (view.action) navigate(view.action.route); }}
+                onViewAll={() => navigate('notifications')}
+              />
+            }
           />
         </section>
         <section className="min-h-0 flex-1 overflow-hidden" hidden={!isLive}>
@@ -3421,6 +3498,27 @@ function ExecConsoleApp(): React.JSX.Element {
             </ExecErrorBoundary>
           )}
         </section>
+        <section className="relative min-h-0 flex-1 overflow-hidden" hidden={!loopsRoute}>
+          {loopsRoute ? (
+            <LoopsRoot
+              route={loopsRoute}
+              projects={workspace.repositories}
+              organizationId={activeOrganizationId}
+              draftObjective={loopDraft?.objective}
+              draftProjectId={loopDraft?.projectId}
+              draftNotice={loopDraft?.notice}
+              onNavigate={navigate}
+              onOpenThread={(threadId) => navigate(`thread:${threadId}`)}
+            />
+          ) : null}
+        </section>
+        <section className="min-h-0 flex-1 overflow-hidden" hidden={route !== 'notifications'}>
+          {route === 'notifications' ? (
+            <NotificationsPage
+              onOpen={(view) => { if (view.action) navigate(view.action.route); }}
+            />
+          ) : null}
+        </section>
         <section className="min-h-0 flex-1 overflow-hidden" hidden={!cadenceRoute}>
           {cadenceRoute?.kind === 'plans' ? (
             <PlansPage
@@ -3438,7 +3536,7 @@ function ExecConsoleApp(): React.JSX.Element {
             <ArchivedPlanPage planId={cadenceRoute.planId} />
           ) : null}
         </section>
-        <section className="min-h-0 flex-1 overflow-hidden" hidden={isHome || isLive || isSettingsRoute || !!cadenceRoute}>
+        <section className="min-h-0 flex-1 overflow-hidden" hidden={isHome || isLive || isSettingsRoute || route === 'notifications' || !!cadenceRoute || !!loopsRoute}>
           {route === 'memory' ? (
             <div className="h-full overflow-y-auto px-8 py-6"><MemoryPage /></div>
           ) : (
@@ -3768,7 +3866,17 @@ function HubRoot(): React.JSX.Element {
           <OrganizationProvider>
             <OrganizationGate>
               <CadenceProvider>
-                <ExecConsoleApp />
+                {/* Loops are local, so this provider sits inside the signed-in
+                    gate but needs nothing from the cloud: the attention count in
+                    Home and the sidebar comes from this Mac. */}
+                <LoopsProvider>
+                  {/* The inbox sits inside both, because it shows what either
+                      of them produced and reconciles the cloud sources the
+                      window owns. */}
+                  <NotificationProvider>
+                    <ExecConsoleApp />
+                  </NotificationProvider>
+                </LoopsProvider>
               </CadenceProvider>
             </OrganizationGate>
           </OrganizationProvider>

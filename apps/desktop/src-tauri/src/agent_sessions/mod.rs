@@ -44,6 +44,7 @@ mod providers;
 mod repository_match;
 mod resume;
 pub mod types;
+pub(crate) mod pricing;
 pub(crate) mod usage;
 
 use std::path::PathBuf;
@@ -580,15 +581,15 @@ pub async fn agent_session_resume(
                         resume::validated_session_id(native_session_id)?
                     };
                     context
-                    .agents
-                    .resolve_managed_session_resume_launch(
-                        &context.store,
-                        &context.user_id,
-                        row.provider_id,
-                        session_id,
-                        row.source_path.as_deref(),
-                    )
-                    .map_err(|_| session_error(AgentSessionReason::DestinationUnavailable))?
+                        .agents
+                        .resolve_managed_session_resume_launch(
+                            &context.store,
+                            &context.user_id,
+                            row.provider_id,
+                            session_id,
+                            row.source_path.as_deref(),
+                        )
+                        .map_err(|_| session_error(AgentSessionReason::DestinationUnavailable))?
                 },
                 format!("chat:{}", row.provider_id),
                 row.provider_id.to_string(),

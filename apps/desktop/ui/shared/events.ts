@@ -250,4 +250,12 @@ export interface EventPayloadMap {
   'auth:oauth-callback': string;
   'auth:session-changed': EmptyPayload;
   'startup:changed': StartupSnapshot;
+  // Loop events are hints to refetch, never carriers of content: they hold no
+  // objective text, no path, and no command output.
+  'exec://loops-changed': EmptyPayload;
+  'exec://loop-run-changed': LoopRunChangedPayload;
+}
+
+export interface LoopRunChangedPayload {
+  runId: string;
 }

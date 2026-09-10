@@ -10,6 +10,7 @@
 //!   Go route 15 s  <  Rust request 20 s  <  React IPC 45 s
 //! A renderer watchdog must never pre-empt a request the host is still bounding.
 
+pub mod loops;
 pub mod organizations;
 pub mod plans;
 
@@ -140,6 +141,21 @@ impl<'a> Request<'a> {
     pub fn post(segments: &'a [&'a str], body: impl Serialize) -> Result<Self, ServiceError> {
         Ok(Self {
             method: reqwest::Method::POST,
+            segments,
+            query: &[],
+            headers: &[],
+            body: Some(serde_json::to_value(body).map_err(|_| ServiceError::internal())?),
+        })
+    }
+
+    /// A complete-state write addressed by a client-reserved id.
+    ///
+    /// Used where the sender is publishing something it already decided, so a
+    /// repeat is not a second event. That is what makes a retry after a lost
+    /// response safe without an idempotency ledger on either side.
+    pub fn put(segments: &'a [&'a str], body: impl Serialize) -> Result<Self, ServiceError> {
+        Ok(Self {
+            method: reqwest::Method::PUT,
             segments,
             query: &[],
             headers: &[],

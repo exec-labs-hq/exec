@@ -371,7 +371,10 @@ test('Plans route aliases accept only own keys, never Object prototype propertie
 test('the sidebar has exactly one plan destination and highlights it for every alias', () => {
   const sidebar = read('console/Sidebar.tsx');
   assert.match(sidebar, /isPlansRoute\(activePage\)/);
-  assert.match(sidebar, />\s*Plans\s*</);
+  // The label may be followed by a count of what is waiting on this
+  // destination, exactly as Loops is, so the row is allowed to carry an
+  // expression after its text.
+  assert.match(sidebar, />\s*Plans\s*[<{]/);
   assert.doesNotMatch(sidebar, />\s*Kanban\s*</);
   assert.doesNotMatch(sidebar, />\s*Artifacts\s*</);
 });

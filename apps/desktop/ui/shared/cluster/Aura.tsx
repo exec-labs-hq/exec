@@ -54,7 +54,7 @@ export function Aura({ state, muted = false, className = '' }: AuraProps): React
       className={
         `relative isolate inline-flex h-12 w-28 shrink-0 overflow-hidden rounded-full bg-aura-background ` +
         `[clip-path:inset(0_round_999px)] [-webkit-mask-image:-webkit-radial-gradient(white,black)] ` +
-        `ring-1 ring-inset ring-white/[0.04] shadow-[0_6px_22px_-10px_var(--agent)] ` +
+        `ring-1 ring-inset ring-white/[0.04] shadow-control ` +
         `transition-[opacity,box-shadow] duration-(--duration-fast) ${subdued ? 'opacity-55' : 'opacity-100'} ${className}`
       }
       aria-hidden="true"

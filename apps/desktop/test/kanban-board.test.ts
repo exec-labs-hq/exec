@@ -468,7 +468,10 @@ test('the card footer pins the ring and quiet age and truncates only a real name
 });
 
 test('the summary exists only when real content resolves', () => {
-  assert.ok(/truncate text-\[var\(--type-caption-size\)\]/.test(boardSource));
+  // The pixel literal, not `text-[var(--type-caption-size)]`: Tailwind reads a
+  // bare var() after `text-` as a colour, so the token form emitted an invalid
+  // `color` and left the line at the inherited 16px.
+  assert.ok(/truncate text-\[12\.5px\]/.test(boardSource));
   assert.ok(boardSource.includes('{summary && ('));
   assert.ok(!boardSource.includes('min-h-[calc(var(--type-caption-size)*var(--type-caption-line-height))]'));
 });

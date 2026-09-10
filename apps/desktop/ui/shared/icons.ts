@@ -11,6 +11,7 @@
  * How it fits: lucide-react → this module → <Icon icon={Glyph}/> in Sidebar.
  */
 import {
+  Bell,
   Archive,
   ArrowLeft,
   Bold,
@@ -35,7 +36,9 @@ import {
   AudioLines,
   BookOpen,
   Boxes,
+  CalendarClock,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Check,
   CircleAlert,
@@ -55,6 +58,7 @@ import {
   Image,
   FilePlus2,
   Folder,
+  FolderOpen,
   FolderGit2,
   FolderPlus,
   Globe2,
@@ -76,7 +80,9 @@ import {
   Minimize2,
   MoreHorizontal,
   Maximize2,
+  LayoutGrid,
   Moon,
+  Orbit,
   PanelLeft,
   PanelRight,
   Paperclip,
@@ -102,6 +108,7 @@ import {
   Users,
   WandSparkles,
   Waypoints,
+  Webhook,
   X,
   Zap,
 } from 'lucide-react';
@@ -115,6 +122,8 @@ import type { IconType } from '@astryxdesign/core/Icon';
 export const SkillsGlyph: IconType = Sparkles;
 /** Settings nav destination. */
 export const SettingsGlyph: IconType = Settings;
+/** The inbox: everything that happened while somebody was not looking. */
+export const NotificationGlyph: IconType = Bell;
 /** Global and project usage reporting. */
 export const UsageGlyph: IconType = ChartNoAxesCombined;
 /** Theme toggle — shown while in dark mode (tap to go light). */
@@ -182,6 +191,29 @@ export const RecentsGlyph: IconType = History;
 export const TasksGlyph: IconType = ListTodo;
 /** Plans destination, shared by the sidebar and workspace panel. */
 export const PlanGlyph: IconType = ListTodo;
+/**
+ * Loops destination: work that repeats, on a schedule or on request.
+ *
+ * An orbit, not the two-arrow repeat mark. That mark is the one every media
+ * player uses for repeat-playback, and in this rail it sat two rows away from
+ * `RotateCw`, so the destination read as a second refresh control.
+ */
+export const LoopGlyph: IconType = Orbit;
+/**
+ * The three ways a Loop can start, each with its own mark.
+ *
+ * A person has to be able to tell a Loop that waits for them from one that
+ * keeps its own clock, at a glance and in a list. One shared glyph for all
+ * three would make the trigger invisible, which is the single most important
+ * fact about a Loop.
+ */
+export const GoalTriggerGlyph: IconType = Target;
+export const ScheduleTriggerGlyph: IconType = CalendarClock;
+export const EventTriggerGlyph: IconType = Webhook;
+/** Start a Loop from a sentence. */
+export const DescribeGlyph: IconType = WandSparkles;
+/** Start a Loop from a preset. */
+export const TemplateGlyph: IconType = LayoutGrid;
 /** Neutral fallback when a configured coding harness has no known vendor mark. */
 export const HarnessGlyph: IconType = Bot;
 /** Tool-execution artifact panel. */
@@ -243,8 +275,13 @@ export const PanelToggleGlyph: IconType = PanelRight;
 /** Section expand/collapse chevrons. */
 export const ChevronDownGlyph: IconType = ChevronDown;
 export const ChevronRightGlyph: IconType = ChevronRight;
+/** Step backwards in a compact pager, such as the schedule month preview. */
+export const ChevronLeftGlyph: IconType = ChevronLeft;
 /** Folder + file glyphs for the file tree. */
 export const FolderGlyph: IconType = Folder;
+/** A Project whose workspaces are expanded. Paired with FolderGlyph so the
+ *  disclosure state is legible from the icon as well as the chevron. */
+export const FolderOpenGlyph: IconType = FolderOpen;
 export const FileGlyph: IconType = FileCode;
 /** Attachment chips: a quiet monochrome glyph for the kind of file attached. */
 export const DocumentGlyph: IconType = FileText;

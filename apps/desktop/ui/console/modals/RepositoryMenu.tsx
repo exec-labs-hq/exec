@@ -15,7 +15,7 @@ interface RepositoryMenuProps {
 const actions = [
   { id: 'quick-start', label: 'Start from scratch', icon: ScaffoldGlyph },
   { id: 'github', label: 'Clone from GitHub', icon: GitHubGlyph },
-  { id: 'open', label: 'Open Repository', icon: FolderGlyph },
+  { id: 'open', label: 'Open Project', icon: FolderGlyph },
 ] as const;
 
 /** Anchored Repositorys menu. Arrow keys move through rows; Escape returns focus
@@ -47,7 +47,7 @@ export function RepositoryMenu({ open, onClose, onSelect, anchorRef }: Repositor
     <div
       ref={menuRef}
       role="menu"
-      aria-label="Add repository"
+      aria-label="Add Project"
       className="fixed z-[80] w-56 overflow-hidden rounded-card border border-border bg-card p-1.5 shadow-floating"
       style={{ left, top }}
       onKeyDown={(event) => {

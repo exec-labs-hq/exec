@@ -21,6 +21,7 @@ import {
 import { HarnessModelPicker, type HarnessModelPickerKind } from '../../HarnessModelPicker.js';
 import { PromptAttachmentChips } from '../../PromptAttachmentChips.js';
 import { useExpandableComposer } from '../../useExpandableComposer.js';
+import { ModeToggle } from '../../../shared/ModeToggle.js';
 import type { BrainstormRecovery } from './usePlanBrainstorm.js';
 import {
   extractPathsFromDataTransfer,
@@ -146,7 +147,6 @@ export function PlanComposer({
 }): React.JSX.Element {
   const [picker, setPicker] = useState<HarnessModelPickerKind | null>(null);
   const selectorRef = useRef<HTMLDivElement>(null);
-  const modeRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const {
     composerRef,
     textareaRef,
@@ -275,56 +275,14 @@ export function PlanComposer({
         aria-label="Plan composer"
       >
         <div ref={selectorRef} className="flex h-9 shrink-0 items-center gap-2 px-3">
-          <div
-            role="radiogroup"
-            aria-label="Plan action"
-            className="relative grid h-7 w-[60px] shrink-0 grid-cols-2 items-center rounded-pill border border-border bg-muted/40 p-0.5"
-          >
-            <span
-              aria-hidden="true"
-              className={
-                'pointer-events-none absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-pill transition-[transform,background-color] duration-(--duration-segment) ease-emphasized ' +
-                (mode === 'brainstorm' ? 'translate-x-full' : '') + ' ' +
-                // Comment is the neutral half, but the thumb sits on a card-
-                // coloured composer, so a card-coloured thumb disappeared. It
-                // takes the same weight as the agent tint, in neutral.
-                (mode === 'brainstorm' ? 'bg-primary/15' : 'bg-accent')
-              }
-            />
-            {MODES.map((entry, index) => (
-              <Tooltip key={entry.mode} content={entry.label} hasHoverIndication={false}>
-                <button
-                  ref={(element) => {
-                    modeRefs.current[index] = element;
-                  }}
-                  type="button"
-                  role="radio"
-                  aria-label={entry.accessibleLabel}
-                  aria-checked={mode === entry.mode}
-                  disabled={!canChangeMode}
-                  tabIndex={mode === entry.mode ? 0 : -1}
-                  onClick={() => onModeChange(entry.mode)}
-                  onKeyDown={(event) => {
-                    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-                    event.preventDefault();
-                    const step = event.key === 'ArrowLeft' ? MODES.length - 1 : 1;
-                    const nextIndex = (index + step) % MODES.length;
-                    onModeChange(MODES[nextIndex]!.mode);
-                    modeRefs.current[nextIndex]?.focus();
-                  }}
-                  className={
-                    'relative z-10 flex h-6 w-full items-center justify-center rounded-pill ' +
-                    'transition-colors duration-(--duration-segment) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70 disabled:opacity-40 ' +
-                    (mode === entry.mode
-                      ? (mode === 'brainstorm' && entry.mode === 'brainstorm' ? 'text-agent' : 'text-foreground')
-                      : 'text-muted-foreground hover:text-foreground')
-                  }
-                >
-                  <Icon icon={entry.glyph} size="xsm" color="inherit" />
-                </button>
-              </Tooltip>
-            ))}
-          </div>
+          <ModeToggle
+            ariaLabel="Plan action"
+            value={mode}
+            items={MODES.map((entry) => ({ value: entry.mode, ...entry }))}
+            onChange={onModeChange}
+            disabled={!canChangeMode}
+            className="w-[60px]"
+          />
 
           {mode === 'brainstorm' && !isAgentWorking && agentSelectionAvailable && (
             <HarnessModelPicker
@@ -397,7 +355,7 @@ export function PlanComposer({
 
         {isDragOver && (
           <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded-[inherit] border border-dashed border-primary/40 bg-primary/[0.04] backdrop-blur-[1px]">
-            <p className="rounded-sm bg-card px-2.5 py-1 text-[12px] font-medium text-foreground shadow-sm">Drop file to attach as path</p>
+            <p className="rounded-sm border border-border bg-card px-2.5 py-1 text-[12px] font-medium text-foreground">Drop file to attach as path</p>
           </div>
         )}
 
@@ -430,7 +388,7 @@ export function PlanComposer({
         <div className={'absolute bottom-3 right-4 z-10 grid overflow-hidden transition-[grid-template-rows,opacity] duration-(--duration-medium) ease-emphasized ' + (controlsExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0')}>
           <div className="min-h-0 overflow-hidden">
             {isAgentWorking && !recovery ? (
-              <Tooltip content="Stop and restore the plan" hasHoverIndication={false}>
+              <Tooltip content="Stop and restore" hasHoverIndication={false}>
                 <button
                   type="button"
                   aria-label="Stop the agent"

@@ -217,7 +217,12 @@ test('home and workspace composers submit a pasted-text payload without inlining
 
     const chip = view.container.querySelector('[role="listitem"]') as HTMLElement | null;
     assert.ok(chip, `${layout} renders the existing attachment chip`);
-    assert.equal(chip.textContent?.replace(/\s+/g, ' ').trim(), 'Pasted text.txt');
+    // The remove control carries an Astryx tooltip naming the chip, so the
+    // chip subtree now also contains that tooltip text alongside the label.
+    const chipText = chip.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+    assert.ok(chipText.includes('Pasted text.txt'), `${layout} chip labels the attachment`);
+    assert.ok(chipText.includes('Remove attachment'), `${layout} remove control names itself on hover`);
+    assert.doesNotMatch(chipText, /x{20}/, `${layout} keeps the clipboard body out of the chip and its tooltip`);
     assert.equal(chip.title, 'Pasted text.txt', 'clipboard text is not exposed on hover');
 
     await view.submit();

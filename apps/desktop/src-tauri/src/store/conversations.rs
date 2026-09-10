@@ -158,10 +158,7 @@ impl Store {
     ) -> Result<ConversationListPage, LedgerError> {
         let cursor = cursor.map(ConversationCursor::decode).transpose()?;
         let limit = limit.clamp(1, CONVERSATION_PAGE_LIMIT);
-        let guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let guard = self.lock_connection().map_err(LedgerError::Database)?;
 
         let mut statement = guard.prepare(
             "SELECT conversation.id, \
@@ -256,10 +253,7 @@ impl Store {
         if session_ids.is_empty() {
             return Ok(Vec::new());
         }
-        let guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let guard = self.lock_connection().map_err(LedgerError::Database)?;
         let mut statement = guard.prepare(
             "SELECT conversation.id, \
                     conversation.title, \
@@ -333,10 +327,7 @@ impl Store {
         if labels.is_empty() {
             return Ok(());
         }
-        let mut guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let mut guard = self.lock_connection().map_err(LedgerError::Database)?;
         let transaction = guard.transaction()?;
         {
             let mut statement = transaction.prepare_cached(
@@ -395,10 +386,7 @@ impl Store {
         repository_id: &str,
         limit: i64,
     ) -> Result<(Vec<AgentSessionConversationRow>, bool), LedgerError> {
-        let guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let guard = self.lock_connection().map_err(LedgerError::Database)?;
         let mut statement = guard.prepare(
             "SELECT conversation.id, \
                     conversation.thread_id, \
