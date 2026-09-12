@@ -44,6 +44,7 @@ import {
   SettingsRow,
   SettingsStatus,
 } from './settings/SettingsPrimitives.js';
+import { SettingsRowSkeleton } from '../shared/skeletons/index.js';
 
 /** The reason code native namespaced into the error's `code`, if present. */
 function nativeReason(failure: unknown): string | null {
@@ -635,9 +636,7 @@ export function TerminalAgentSettings({
       action={<SettingsButton label="Add terminal agent" onClick={() => setAdding(true)} />}
     >
       {status === 'loading' && visible.length === 0 ? (
-        <div className="py-3 type-hint normal-case tracking-normal text-muted-foreground">
-          Looking for installed coding agents
-        </div>
+        <SettingsRowSkeleton count={3} hasAvatar={true} />
       ) : visible.length === 0 ? (
         <SettingsEmpty
           title="No terminal agents match."
@@ -654,7 +653,7 @@ export function TerminalAgentSettings({
               // The accessible name carries experience and readiness so a
               // screen reader hears what a sighted user sees in one glance.
               aria-label={`${item.displayName}, Terminal agent, ${copy.label}`}
-              className="flex w-full items-center gap-2.5 border-b border-border px-1 py-2 text-left transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="group flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left outline-none transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:bg-muted"
             >
               <HarnessIcon harnessId={item.icon} label="" />
               <span className="min-w-0 flex-1">
@@ -669,7 +668,7 @@ export function TerminalAgentSettings({
                 label={copy.label}
                 tone={item.readiness === 'ready' && item.enabled ? 'success' : 'neutral'}
               />
-              <span aria-hidden="true" className="text-icon-secondary">
+              <span aria-hidden="true" className="flex shrink-0 text-muted-foreground transition-[color,transform] duration-(--duration-fast) group-hover:translate-x-0.5 group-hover:text-foreground">
                 <Icon icon={ChevronRightGlyph} size="xsm" color="inherit" />
               </span>
             </button>

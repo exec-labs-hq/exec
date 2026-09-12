@@ -32,6 +32,7 @@ import { PlanPriorityGlyph, PlanStatusGlyph, SubPlanProgressRing } from "./plan-
 import { planKeys } from "./plan-identity.js";
 import { planLaneStatus, relativeAgeIso, type PlanDisplayStatus } from "./plan-ui.js";
 import { LoadingIndicator } from "../../shared/LoadingIndicator.js";
+import { PlanBoardSkeleton } from "../../shared/skeletons/index.js";
 
 // The board is a read-only lens over the real cloud plan index. Status is earned
 // by the plan lifecycle, never by dragging, so there is no move affordance and no
@@ -486,11 +487,7 @@ export function PlanBoardBody({
   }, [visible]);
 
   if (plansStatus === "loading" && plans.length === 0) {
-    return (
-      <div className="grid min-h-0 flex-1 place-items-center">
-        <LoadingIndicator label="Loading plans" />
-      </div>
-    );
+    return <PlanBoardSkeleton />;
   }
 
   if (plansStatus === "error" && plans.length === 0) {

@@ -16,6 +16,7 @@ import { Icon } from "@astryxdesign/core/Icon";
 import * as ipc from "../../shared/ipc.js";
 import type { RunStatus } from "../../shared/loop-types.js";
 import { LoadingIndicator } from "../../shared/LoadingIndicator.js";
+import { LoopsGridSkeleton } from "../../shared/skeletons/index.js";
 import { ChevronRightGlyph } from "../../shared/icons.js";
 import { Dot, Fact, StatePill } from "./loop-surfaces.js";
 import { formatMoment, runStatusMeta, triggerLabel } from "./loop-ui.js";
@@ -96,11 +97,7 @@ export function TeamLoops({
     );
   }
   if (loops === null) {
-    return (
-      <div className="flex flex-1 items-center justify-center py-16">
-        <LoadingIndicator label="Loading your team's Loops" />
-      </div>
-    );
+    return <LoopsGridSkeleton />;
   }
 
   const rows = loops.filter((loop) => !localLoopIds.has(loop.id));

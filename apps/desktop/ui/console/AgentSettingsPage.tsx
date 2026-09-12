@@ -32,8 +32,9 @@ import {
   setHarnessExecutablePath,
   startHarnessSignIn,
 } from '../shared/ipc.js';
-import { BackGlyph, CheckGlyph, ChevronRightGlyph, CodeGlyph } from '../shared/icons.js';
+import { BackGlyph, ChevronRightGlyph, CodeGlyph } from '../shared/icons.js';
 import { LoadingIndicator } from '../shared/LoadingIndicator.js';
+import { SettingsRowSkeleton } from '../shared/skeletons/index.js';
 import { HarnessIcon } from './HarnessIcon.js';
 import { resetReadyHarnesses } from './harness-inventory.js';
 import { TerminalAgentSettings } from './TerminalAgentSettings.js';
@@ -53,7 +54,7 @@ import {
 function readinessCopy(item: HarnessInventoryItem): string {
   switch (item.readiness) {
     case 'ready':
-      return 'Ready';
+      return item.enabled ? 'Enabled' : 'Disabled';
     case 'not_installed':
       return 'Not installed';
     case 'needs_sign_in':
@@ -65,9 +66,12 @@ function readinessCopy(item: HarnessInventoryItem): string {
   }
 }
 
-/** Ready-but-disabled is a distinct state, so it gets its own words. */
+/** Status label reflecting enablement and readiness without internal terms. */
 function readinessLabel(item: HarnessInventoryItem): string {
-  return item.readiness === 'ready' && !item.enabled ? 'Installed, disabled' : readinessCopy(item);
+  if (item.readiness === 'ready') {
+    return item.enabled ? 'Enabled' : 'Disabled';
+  }
+  return readinessCopy(item);
 }
 
 function readinessTone(item: HarnessInventoryItem): SettingsStatusTone {
@@ -310,7 +314,6 @@ export function AgentSettingsPage(): React.JSX.Element {
                 <SettingsStatus
                   label={readinessLabel(selected)}
                   tone={readinessTone(selected)}
-                  {...(selected.readiness === 'ready' && selected.enabled ? { icon: CheckGlyph } : {})}
                 />
               </>
             )}
@@ -499,12 +502,7 @@ export function AgentSettingsPage(): React.JSX.Element {
 
       <SettingsGroup title="Managed agents" labelledBy="chat-agents-heading">
         {loading && inventory.length === 0 ? (
-          <div className="border-b border-border py-4">
-            <LoadingIndicator
-              label="Looking for installed coding agents"
-              className="type-hint normal-case tracking-normal text-muted-foreground"
-            />
-          </div>
+          <SettingsRowSkeleton count={3} hasAvatar={true} />
         ) : inventory.length === 0 ? (
           <SettingsEmpty
             title="No coding agents are available yet."
@@ -520,7 +518,7 @@ export function AgentSettingsPage(): React.JSX.Element {
             key={item.harnessId}
             type="button"
             onClick={() => openAgent(item.harnessId)}
-            className="flex w-full items-center gap-2.5 border-b border-border px-1 py-2 text-left transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="group flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left outline-none transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:bg-muted"
           >
             <HarnessIcon harnessId={item.harnessId} label="" />
             <span className="min-w-0 flex-1">
@@ -530,9 +528,10 @@ export function AgentSettingsPage(): React.JSX.Element {
             <SettingsStatus
               label={readinessLabel(item)}
               tone={readinessTone(item)}
-              {...(item.readiness === 'ready' && item.enabled ? { icon: CheckGlyph } : {})}
             />
-            <span aria-hidden="true" className="text-icon-secondary"><Icon icon={ChevronRightGlyph} size="xsm" color="inherit" /></span>
+            <span aria-hidden="true" className="flex shrink-0 text-muted-foreground transition-[color,transform] duration-(--duration-fast) group-hover:translate-x-0.5 group-hover:text-foreground">
+              <Icon icon={ChevronRightGlyph} size="xsm" color="inherit" />
+            </span>
           </button>
         ))}
       </SettingsGroup>

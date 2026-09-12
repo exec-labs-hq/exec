@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
 import { LoadingIndicator } from '../shared/LoadingIndicator.js';
+import { PickerMenuSkeleton } from '../shared/skeletons/index.js';
 import {
   CONVERSATION_PAGE_SIZE,
   listHarnessConversationPage,
@@ -284,7 +285,7 @@ export function PromptDestinationPicker({
             )}
 
             {loading === 'first' ? (
-              <LoadingIndicator label="Loading conversations" className="px-2 py-2 type-caption text-muted-foreground" />
+              <PickerMenuSkeleton count={3} />
             ) : loadError && items.length === 0 ? (
               <div className="px-2 py-2" role="status">
                 <p className="type-caption text-muted-foreground">Couldn&apos;t load conversations.</p>

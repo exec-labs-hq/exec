@@ -26,6 +26,7 @@ import type {
 import type { Repository } from "../workspace-model.js";
 import { execIngest } from "../../shared/ipc.js";
 import { LoadingIndicator } from "../../shared/LoadingIndicator.js";
+import { PlanChecklistSkeleton } from "../../shared/skeletons/index.js";
 import { HarnessIcon } from "../HarnessIcon.js";
 import { useReadyHarnesses } from "../harness-inventory.js";
 import { useCadence } from "./CadenceProvider.js";
@@ -268,7 +269,7 @@ function ActivePlanCard({
       {detail ? (
         <PlanChecklist className="border-t border-border px-2 py-1.5" subPlans={subPlans} work={work} />
       ) : (
-        <LoadingIndicator label="Loading checklist" className="border-t border-border px-3 py-2 type-caption text-muted-foreground" />
+        <div className="border-t border-border"><PlanChecklistSkeleton /></div>
       )}
     </article>
   );
@@ -360,7 +361,7 @@ function PlanRow({
       {open && (
         <div className="pb-2 pl-3 pr-1.5">
           {loading ? (
-            <LoadingIndicator label="Loading checklist" className="py-1 type-caption text-muted-foreground" />
+            <PlanChecklistSkeleton />
           ) : detail ? (
             <PlanChecklist subPlans={detail.subPlans} work={work} collapsible={false} />
           ) : (

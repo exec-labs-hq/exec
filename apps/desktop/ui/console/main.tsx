@@ -110,7 +110,7 @@ import {
   type TerminalAgentTabRef,
   type TerminalPromptAgent,
 } from './terminal-prompt.js';
-import { useTerminalTabRetention } from './editor/useTerminalTabRetention.js';
+import { useTerminalTabRetention, type RetainedTerminalTab } from './editor/useTerminalTabRetention.js';
 import { ExecErrorBoundary } from './ExecErrorBoundary.js';
 import { HomePage } from './HomePage';
 import { CadenceProvider, useCadence } from './cadence/CadenceProvider.js';
@@ -229,6 +229,12 @@ import {
   type ReviewFindingContext,
   type UnsavedWorkspaceChange,
   type WorkspaceTab,
+  pruneWorkspaceTabs,
+  loadStoredWorkspaceTabs,
+  saveStoredWorkspaceTabs,
+  removeStoredWorkspaceTabs,
+  MAX_WORKSPACE_TABS,
+  MAX_RETAINED_TERMINALS,
 } from './workspace-tabs.js';
 import {
   openPromptDocuments,
@@ -305,6 +311,7 @@ function ExecConsoleApp(): React.JSX.Element {
     || route === 'skills'
     || route === 'voice'
     || route === 'perms'
+    || route === 'notifications'
     || route.startsWith('settings:');
   /** One shared period keeps the compact modal and Settings report in sync. */
   const [usagePeriod, setUsagePeriod] = useState<UsagePeriod>('today');
@@ -518,7 +525,9 @@ function ExecConsoleApp(): React.JSX.Element {
   const [voiceMode, setVoiceMode] = useState(false);
   useEffect(() => {
     if (!activeThreadId) return;
-    workspaceTabsByThreadRef.current[activeThreadId] = workspaceTabs;
+    const pruned = pruneWorkspaceTabs(workspaceTabs, MAX_WORKSPACE_TABS);
+    workspaceTabsByThreadRef.current[activeThreadId] = pruned;
+    saveStoredWorkspaceTabs(activeThreadId, pruned);
   }, [activeThreadId, workspaceTabs]);
 
   /** Open a worktree's workspace. A caller that already created the harness
@@ -530,11 +539,21 @@ function ExecConsoleApp(): React.JSX.Element {
     fresh = false,
     boundSession?: { id: string; harnessId: string; modelId: string | null },
   ): void => {
+    const currentThreadId = activeThreadIdRef.current;
+    if (currentThreadId && currentThreadId !== threadId) {
+      const pruned = pruneWorkspaceTabs(workspaceTabsRef.current, MAX_WORKSPACE_TABS);
+      workspaceTabsByThreadRef.current[currentThreadId] = pruned;
+      saveStoredWorkspaceTabs(currentThreadId, pruned);
+    }
     setActiveTaskConversationId(null);
     setActiveThreadId(threadId);
+    const existing = workspaceTabsByThreadRef.current[threadId];
     const tabs = fresh
       ? emptyWorkspaceTabs()
-      : workspaceTabsByThreadRef.current[threadId] ?? emptyWorkspaceTabs();
+      : existing
+        ?? loadStoredWorkspaceTabs(threadId)
+        ?? emptyWorkspaceTabs();
+    workspaceTabsByThreadRef.current[threadId] = tabs;
     const openedTabs = !boundSession
       ? tabs
       : addBoundHarnessChat(tabs, {
@@ -675,10 +694,21 @@ function ExecConsoleApp(): React.JSX.Element {
 
   /** Apply a view without touching history (used by back/forward). */
   const applyView = useCallback((v: { route: string; threadId: string | null }) => {
+    const currentThreadId = activeThreadIdRef.current;
+    if (currentThreadId && currentThreadId !== v.threadId) {
+      const pruned = pruneWorkspaceTabs(workspaceTabsRef.current, MAX_WORKSPACE_TABS);
+      workspaceTabsByThreadRef.current[currentThreadId] = pruned;
+      saveStoredWorkspaceTabs(currentThreadId, pruned);
+    }
     if (v.threadId) setActiveTaskConversationId(null);
     setActiveThreadId(v.threadId);
     if (v.threadId) {
-      setWorkspaceTabs(workspaceTabsByThreadRef.current[v.threadId] ?? emptyWorkspaceTabs());
+      const existing = workspaceTabsByThreadRef.current[v.threadId];
+      const tabs = existing
+        ?? loadStoredWorkspaceTabs(v.threadId)
+        ?? emptyWorkspaceTabs();
+      workspaceTabsByThreadRef.current[v.threadId] = tabs;
+      setWorkspaceTabs(tabs);
     }
     setRouteDirect(v.route);
   }, []);
@@ -1358,6 +1388,7 @@ function ExecConsoleApp(): React.JSX.Element {
       const remaining = workspace.threads.filter((item) => item.id !== threadId);
       setWorkspace((current) => ({ ...current, threads: current.threads.filter((item) => item.id !== threadId) }));
       delete workspaceTabsByThreadRef.current[threadId];
+      removeStoredWorkspaceTabs(threadId);
       const repositoryHasThreadsLeft = remaining.some((item) => item.repositoryId === thread.repositoryId);
       if (activeThreadId === threadId) setActiveThreadId(remaining[0]?.id ?? null);
       // A surface that was already unmounted above is on home; asking it again
@@ -1396,7 +1427,10 @@ function ExecConsoleApp(): React.JSX.Element {
       const repositorySessionIds = new Set(repositoryTabs.flatMap((tab) => tab.kind === 'chat' && tab.sessionId ? [tab.sessionId] : []));
       for (const conversationId of repositorySessionIds) void unbindVoiceConversation(conversationId);
       void releaseVoiceInput();
-      for (const threadId of removedThreadIds) delete workspaceTabsByThreadRef.current[threadId];
+      for (const threadId of removedThreadIds) {
+        delete workspaceTabsByThreadRef.current[threadId];
+        removeStoredWorkspaceTabs(threadId);
+      }
 
       setWorkspace((current) => ({
         ...current,
@@ -1425,6 +1459,12 @@ function ExecConsoleApp(): React.JSX.Element {
 
   const openTaskConversationNow = (conversationId: string): void => {
     activeTaskConversationRef.current = conversationId;
+    const currentThreadId = activeThreadIdRef.current;
+    if (currentThreadId) {
+      const pruned = pruneWorkspaceTabs(workspaceTabsRef.current, MAX_WORKSPACE_TABS);
+      workspaceTabsByThreadRef.current[currentThreadId] = pruned;
+      saveStoredWorkspaceTabs(currentThreadId, pruned);
+    }
     setActiveTaskConversationId(conversationId);
     setActiveThreadId(null);
     setWorkspaceTabs(emptyWorkspaceTabs());
@@ -1728,6 +1768,28 @@ function ExecConsoleApp(): React.JSX.Element {
     wakeToken: planWorkWake,
   });
 
+  const [dismissedPlanWorkStripIds, setDismissedPlanWorkStripIds] = useState<Set<string>>(() => {
+    try {
+      const raw = window.localStorage.getItem('exec:dismissed_plan_strips');
+      return raw ? new Set(JSON.parse(raw)) : new Set();
+    } catch {
+      return new Set();
+    }
+  });
+
+  const dismissPlanWorkStrip = useCallback((planId: string) => {
+    setDismissedPlanWorkStripIds((prev) => {
+      const next = new Set(prev);
+      next.add(planId);
+      try {
+        window.localStorage.setItem('exec:dismissed_plan_strips', JSON.stringify([...next]));
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
+  }, []);
+
   /**
    * Reattach one saved conversation exactly once at a time.
    *
@@ -1826,7 +1888,7 @@ function ExecConsoleApp(): React.JSX.Element {
       if (cancelled || !snapshot) return;
       const conversation = snapshot.binding;
       setRestoredConversationSnapshots((current) => ({ ...current, [conversation.id]: snapshot }));
-      setWorkspaceTabs((current) => openStoredChatTab(current, conversation));
+      setWorkspaceTabs((current) => openStoredChatTab(current, conversation, { activate: !current.activeId }));
       warmManagedConversationWhenIdle(conversation.id);
     }).catch(() => setRepositoryFlowError('Conversation history could not be loaded. Try again.'));
     return () => { cancelled = true; };
@@ -1889,17 +1951,50 @@ function ExecConsoleApp(): React.JSX.Element {
    * `useTerminalTabRetention`.
    */
   useTerminalTabRetention(
-    useMemo(
-      () => workspaceTabs.tabs
-        .filter((tab) => tab.kind === 'terminal')
-        .map((tab) => ({
-          threadId: tab.threadId,
-          slotId: tab.slotId,
-          cwd: tab.cwd,
-          launch: tab.launch,
-        })),
-      [workspaceTabs.tabs],
-    ),
+    useMemo(() => {
+      const activeTerminals: RetainedTerminalTab[] = [];
+      const seen = new Set<string>();
+
+      for (const tab of workspaceTabs.tabs) {
+        if (tab.kind === 'terminal') {
+          const key = `${tab.threadId}:${tab.slotId}`;
+          if (!seen.has(key)) {
+            seen.add(key);
+            activeTerminals.push({
+              threadId: tab.threadId,
+              slotId: tab.slotId,
+              cwd: tab.cwd,
+              launch: tab.launch,
+            });
+          }
+        }
+      }
+
+      const backgroundTerminals: RetainedTerminalTab[] = [];
+      for (const threadTabs of Object.values(workspaceTabsByThreadRef.current)) {
+        for (const tab of threadTabs.tabs) {
+          if (tab.kind === 'terminal') {
+            const key = `${tab.threadId}:${tab.slotId}`;
+            if (!seen.has(key)) {
+              seen.add(key);
+              backgroundTerminals.push({
+                threadId: tab.threadId,
+                slotId: tab.slotId,
+                cwd: tab.cwd,
+                launch: tab.launch,
+              });
+            }
+          }
+        }
+      }
+
+      // Active workspace terminals have absolute retention priority; background terminals
+      // fill remaining slots up to the cap.
+      const cappedActive = activeTerminals.slice(-MAX_RETAINED_TERMINALS);
+      const remainingSlots = MAX_RETAINED_TERMINALS - cappedActive.length;
+      const cappedBackground = remainingSlots > 0 ? backgroundTerminals.slice(-remainingSlots) : [];
+      return [...cappedActive, ...cappedBackground];
+    }, [workspaceTabs.tabs, activeThreadId]),
   );
 
   /** Show the empty workspace, which asks for the first message. A chat tab is
@@ -2470,6 +2565,94 @@ function ExecConsoleApp(): React.JSX.Element {
       })));
   };
 
+  // Lazily hydrate content for active edit, markdown, or diff tabs restored from persistent storage.
+  useEffect(() => {
+    const active = workspaceTabs.tabs.find((tab) => tab.id === workspaceTabs.activeId);
+    if (!active) return;
+    if (active.kind === 'edit' && active.content === null && !active.error) {
+      const filePath = active.path;
+      let cancelled = false;
+      void getFileMetadata(filePath)
+        .then(async (metadata) => {
+          if (cancelled) return;
+          if (metadata.mode !== 'editable') {
+            setWorkspaceTabs((current) => updateEditTab(current, filePath, {
+              metadata,
+              language: metadata.language,
+              readOnly: true,
+              dirty: false,
+              error: null,
+            }));
+            return;
+          }
+          const loaded = await readWorkspaceFile(filePath);
+          if (cancelled) return;
+          setWorkspaceTabs((current) => updateEditTab(current, filePath, {
+            content: loaded.content,
+            savedContent: loaded.content,
+            language: loaded.language,
+            readOnly: false,
+            metadata,
+            dirty: false,
+            error: null,
+          }));
+        })
+        .catch((error: unknown) => {
+          if (cancelled) return;
+          setWorkspaceTabs((current) => updateEditTab(current, filePath, {
+            error: errorMessage(error),
+          }));
+        });
+      return () => { cancelled = true; };
+    }
+    if (active.kind === 'markdown' && active.path && active.metadata === null) {
+      const filePath = active.path;
+      const tabId = active.id;
+      let cancelled = false;
+      void getFileMetadata(filePath)
+        .then(async (metadata) => {
+          if (cancelled) return;
+          const loaded = await readWorkspaceFile(filePath);
+          if (cancelled) return;
+          setWorkspaceTabs((current) => updateMarkdownTab(current, tabId, {
+            content: loaded.content,
+            savedContent: loaded.content,
+            metadata,
+          }));
+        })
+        .catch(() => {});
+      return () => { cancelled = true; };
+    }
+    if (active.kind === 'diff' && active.content === null && !active.error && activeThread) {
+      const filePath = active.path;
+      const relPath = active.relPath;
+      let cancelled = false;
+      const modified = readWorkspaceFile(filePath);
+      const original = activeRepository
+        ? getGitFileAtHead(activeThread.worktreePath, relPath)
+        : Promise.resolve('');
+      void Promise.all([original, modified])
+        .then(([orig, loaded]) => {
+          if (cancelled) return;
+          setWorkspaceTabs((current) => updateDiffTab(current, filePath, {
+            original: orig ?? '',
+            content: loaded.content,
+            savedContent: loaded.content,
+            language: loaded.language,
+            dirty: false,
+            error: null,
+          }));
+        })
+        .catch((error: unknown) => {
+          if (cancelled) return;
+          setWorkspaceTabs((current) => updateDiffTab(current, filePath, {
+            error: errorMessage(error),
+          }));
+        });
+      return () => { cancelled = true; };
+    }
+  }, [workspaceTabs.activeId, workspaceTabs.tabs, activeThread, activeRepository]);
+
   /**
    * Attach one review finding and ask the agent to fix it.
    *
@@ -2604,8 +2787,21 @@ function ExecConsoleApp(): React.JSX.Element {
     });
 
     if (target.kind === 'resume') {
+      if (request.modelId && chat.selectedModelId !== request.modelId) {
+        setWorkspaceTabs((current) => ({
+          ...current,
+          tabs: current.tabs.map((tab) =>
+            tab.id === chat.id ? { ...tab, selectedModelId: request.modelId } : tab
+          ),
+        }));
+      }
       const cached = harnessReadyByConversation.current[target.conversationId];
-      if (cached) return cached;
+      if (cached) {
+        if (request.modelId && cached.binding) {
+          cached.binding.modelId = request.modelId;
+        }
+        return cached;
+      }
       return resumeManagedConversation(target.conversationId);
     }
 
@@ -2616,6 +2812,27 @@ function ExecConsoleApp(): React.JSX.Element {
 
     const ready = await createHarnessSession(activeThread.id, target.harnessId, target.modelId);
     harnessReadyByConversation.current[ready.binding.sessionId] = ready;
+    const now = Date.now();
+    setRestoredConversationSnapshots((current) => ({
+      ...current,
+      [ready.binding.sessionId]: {
+        binding: {
+          id: ready.binding.sessionId,
+          threadId: activeThread.id,
+          title: UNTITLED_CHAT_TITLE,
+          harnessId: ready.binding.harnessId,
+          nativeSessionId: ready.binding.nativeSessionId,
+          selectedModelId: ready.binding.modelId,
+          adapterVersion: ready.binding.adapterVersion,
+          state: 'idle',
+          lastSequence: 0,
+          createdAt: now,
+          updatedAt: now,
+        },
+        items: [],
+        turns: [],
+      },
+    }));
     setWorkspaceTabs((current) => {
       const hasChat = current.tabs.some((tab) => tab.id === chat.id);
       const withChat = hasChat
@@ -2735,10 +2952,14 @@ function ExecConsoleApp(): React.JSX.Element {
   ): React.JSX.Element => {
     const activeHarnessId = reuseActiveConversation
       ? activeTaskSnapshot?.binding.harnessId ?? activeTaskReady?.binding.harnessId ?? null
-      : null;
+      : layout === 'home'
+        ? homeAgent.harnessId
+        : null;
     const activeModelId = reuseActiveConversation
       ? activeTaskSnapshot?.binding.selectedModelId ?? activeTaskReady?.binding.modelId ?? null
-      : null;
+      : layout === 'home'
+        ? homeAgent.modelId
+        : null;
     // Repository-backed Home work does not need a Task scope because its Send
     // action only captures the outcome and opens the approach decision. A
     // standalone Task still must wait for its scope before it can create a
@@ -2837,7 +3058,6 @@ function ExecConsoleApp(): React.JSX.Element {
       // a repository, HarnessComposer remains in normal task mode.
       onCapture: (text, workMode, pastedText, displayText) => {
         if (!selectedRepositoryId) return;
-        setHomeWorkMode('plan');
         // A Terminal agent is its own way of working: it takes the outcome as
         // its first message in a terminal, with no plan and no conversation.
         if (homeTerminalAgent) {
@@ -3100,6 +3320,12 @@ function ExecConsoleApp(): React.JSX.Element {
             : { ...current, [conversationId]: state });
           if (['ready', 'idle', 'failed', 'closed'].includes(state)) void refreshTasks();
         }}
+        onSnapshotLoaded={(conversationId, snapshot) => {
+          setRestoredConversationSnapshots((current) => ({
+            ...current,
+            [conversationId]: snapshot,
+          }));
+        }}
         onViewChanges={showGitChanges}
         onReviewChanges={showGitReview}
         agentOwnedDocumentId={documentAgent.state.run?.tabId ?? null}
@@ -3332,7 +3558,10 @@ function ExecConsoleApp(): React.JSX.Element {
               </button>
             </Tooltip>
           )}
-          <NotificationBell active={route === 'notifications'} onOpen={() => navigate('notifications')} />
+          <NotificationBell
+            active={route === 'notifications' || (isSettingsRoute && settingsTabForRoute(route) === 'notifications')}
+            onOpen={() => (isSettingsRoute && settingsTabForRoute(route) === 'notifications' ? closeSettings() : navigate('settings:notifications'))}
+          />
           <Tooltip content={themeMode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} hasHoverIndication={false}>
             <button
               className="flex h-7 w-7 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
@@ -3486,10 +3715,11 @@ function ExecConsoleApp(): React.JSX.Element {
             {/* Directly below the tabs and above the canvas: the one line that
                 says what the agent is doing. Absent unless a plan is bound to
                 this worktree and there is something honest to report. */}
-            {planWorkContext && (
+            {planWorkContext && !dismissedPlanWorkStripIds.has(planWorkContext.planId) && (
               <PlanWorkStrip
                 context={planWorkContext}
                 onOpenPlan={(planId) => { void openPlanInWorkspace(planId); }}
+                onDismiss={() => dismissPlanWorkStrip(planWorkContext.planId)}
               />
             )}
             {activeThread && planBaseDrift?.threadId === activeThread.id && (
@@ -3548,10 +3778,11 @@ function ExecConsoleApp(): React.JSX.Element {
               )}
               <section aria-label="Main workspace split" className="flex min-h-0 min-w-0 flex-col overflow-hidden">
                 {renderWorkspaceTabStrip(primaryWorkspaceTabs, primaryWorkspaceTab.id)}
-                {planWorkContext && (
+                {planWorkContext && !dismissedPlanWorkStripIds.has(planWorkContext.planId) && (
                   <PlanWorkStrip
                     context={planWorkContext}
                     onOpenPlan={(planId) => { void openPlanInWorkspace(planId); }}
+                    onDismiss={() => dismissPlanWorkStrip(planWorkContext.planId)}
                   />
                 )}
                 {planBaseDrift && planBaseDrift.threadId === activeThread?.id && (
@@ -3701,6 +3932,10 @@ function ExecConsoleApp(): React.JSX.Element {
                 onRetry: refreshUsage,
               }}
               onClose={closeSettings}
+              onNavigate={navigate}
+              onOpenNotification={(view) => {
+                if (view.action) navigate(view.action.route);
+              }}
             />
           </div>
         )}
@@ -3864,6 +4099,16 @@ function ExecConsoleApp(): React.JSX.Element {
                   }}
                   onEnsureSession={ensureHarnessSession}
                   onSubmitText={submitHarnessText}
+                  onModelChange={(newModelId) => {
+                    if (composerOwnerTab?.kind === 'chat' && composerOwnerTab.id) {
+                      setWorkspaceTabs((current) => ({
+                        ...current,
+                        tabs: current.tabs.map((tab) =>
+                          tab.id === composerOwnerTab.id ? { ...tab, selectedModelId: newModelId } : tab
+                        ),
+                      }));
+                    }
+                  }}
                   initialText={pendingComposerText}
                   initialPastedTextAttachments={pendingComposerPastedText}
                   focusRequest={workspaceComposerFocusRequest}

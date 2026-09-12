@@ -10,6 +10,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { LockGlyph } from '../shared/icons.js';
 import { LoadingIndicator } from '../shared/LoadingIndicator.js';
+import { SettingsRowSkeleton } from '../shared/skeletons/index.js';
 import {
   SettingsButton,
   SettingsEmpty,
@@ -189,9 +190,7 @@ export function PrivacyDataSettingsPage(): React.JSX.Element {
         note={loading ? 'Sharing applies only to future activity.' : `${repositories.length} total, future activity only`}
       >
         {loading ? (
-          <div className="border-b border-border py-4">
-            <LoadingIndicator label="Loading Projects" className="type-hint normal-case tracking-normal text-muted-foreground" />
-          </div>
+          <SettingsRowSkeleton count={2} hasAvatar={false} />
         ) : repositories.length === 0 ? (
           <SettingsEmpty
             title="No Projects yet."

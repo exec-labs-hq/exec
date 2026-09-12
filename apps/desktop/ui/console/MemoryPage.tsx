@@ -21,6 +21,7 @@ import { MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { SegmentedControl } from '@astryxdesign/core/SegmentedControl';
 import { SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { TextInput } from '@astryxdesign/core/TextInput';
+import { MemoryListSkeleton } from '../shared/skeletons/index.js';
 import { useCoreEvent } from '../shared/react/index.js';
 import {
   memoryCreate,
@@ -643,6 +644,10 @@ export function MemoryPage(): React.JSX.Element {
                 }
               />
             </div>
+          ) : loading && visibleHits.length === 0 ? (
+            <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+              <MemoryListSkeleton count={4} />
+            </div>
           ) : visibleHits.length > 0 ? (
             <ul className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
               {visibleHits.map((hit) => (
@@ -661,7 +666,7 @@ export function MemoryPage(): React.JSX.Element {
             <div className="flex min-h-0 flex-1 items-center justify-center">
               <EmptyState
                 isCompact
-                title={loading ? 'Searching local memory...' : 'Nothing remembered yet.'}
+                title="Nothing remembered yet."
                 description={
                   query.trim()
                     ? 'No matching local memories.'

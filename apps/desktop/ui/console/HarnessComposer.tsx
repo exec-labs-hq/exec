@@ -4,6 +4,7 @@ import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { LoadingIndicator } from '../shared/LoadingIndicator.js';
+import { PickerMenuSkeleton } from '../shared/skeletons/index.js';
 import { errorMessage } from '../shared/operations.js';
 import type {
   HarnessCommand,
@@ -85,12 +86,6 @@ interface PromptSwitch {
   readonly label: string;
 }
 
-const PLAN_HARNESS_IDS = new Set(['claude_code', 'codex']);
-
-/** Plan sessions use only agents whose repository-read boundary is enforced. */
-function planHarnessInventory(inventory: HarnessInventoryItem[]): HarnessInventoryItem[] {
-  return inventory.filter((item) => PLAN_HARNESS_IDS.has(item.harnessId));
-}
 
 interface HarnessComposerProps {
   layout?: 'home' | 'docked';
@@ -183,6 +178,7 @@ interface HarnessComposerProps {
   ) => Promise<void>;
   onInterrupt: (conversationId: string) => Promise<void>;
   onSelectionChange?: (harnessId: string | null, modelId: string | null) => void;
+  onModelChange?: (modelId: string | null) => void;
   onEnterVoice?: () => void;
   onOpenAgentSettings: () => void;
   repositoryOptions?: RepositoryOption[];
@@ -344,6 +340,7 @@ export function HarnessComposer({
   onInvokeCommand,
   onInterrupt,
   onSelectionChange,
+  onModelChange,
   onEnterVoice,
   onOpenAgentSettings,
   repositoryOptions = [],
@@ -364,10 +361,9 @@ export function HarnessComposer({
   // primary workflow is discoverable from its initial state.
   const captureMode = onCapture !== undefined && selectedRepositoryId !== null;
   const { items: inventory, status: inventoryStatus } = useReadyHarnesses();
-  const selectableInventory = useMemo(
-    () => captureMode && homeWorkMode === 'plan' ? planHarnessInventory(inventory) : inventory,
-    [captureMode, homeWorkMode, inventory],
-  );
+  // Settings is the single source of truth: every installed and enabled agent
+  // remains offered in the selector without artificial secondary filtering.
+  const selectableInventory = inventory;
   // What the person picked, or what the open conversation set. The agent the
   // composer actually offers is derived from this below: a picked agent that
   // is no longer available must not linger, and a fresh draft must not sit on
@@ -469,6 +465,7 @@ export function HarnessComposer({
   const selectedHarnessIdRef = useRef<string | null>(harnessId);
   selectedHarnessIdRef.current = harnessId;
   const previousActiveConversationIdRef = useRef(activeConversationId);
+  const lastSyncedActiveModelIdRef = useRef<string | null>(activeModelId);
 
   useEffect(() => {
     if (!focusRequest) return;
@@ -485,6 +482,7 @@ export function HarnessComposer({
     if (conversationChanged) {
       setPickedHarnessId(activeHarnessId);
       setModelId(activeModelId);
+      lastSyncedActiveModelIdRef.current = activeModelId;
       setPendingSwitch(null);
       setArmedSwitch(null);
       return;
@@ -493,7 +491,10 @@ export function HarnessComposer({
     // binding must not quietly overwrite it on the next unrelated render.
     if (armedSwitch) return;
     if (activeHarnessId) setPickedHarnessId(activeHarnessId);
-    if (activeModelId) setModelId(activeModelId);
+    if (activeModelId !== lastSyncedActiveModelIdRef.current) {
+      lastSyncedActiveModelIdRef.current = activeModelId;
+      setModelId(activeModelId);
+    }
   }, [activeConversationId, activeHarnessId, activeModelId, armedSwitch]);
 
   // Commands are session-scoped. Clear the previous conversation's discovery
@@ -887,12 +888,30 @@ export function HarnessComposer({
     setArmedSwitch(next);
   };
 
+  /** Continue this conversation with the chosen model. */
+  const continueThisChat = (): void => {
+    if (pendingSwitch?.modelId && (!pendingSwitch.harnessId || pendingSwitch.harnessId === activeHarnessId)) {
+      const nextModel = pendingSwitch.modelId;
+      setModelId(nextModel);
+      onModelChange?.(nextModel);
+      onSelectionChange?.(activeHarnessId, nextModel);
+    } else {
+      setPickedHarnessId(activeHarnessId);
+      setModelId(activeModelId);
+    }
+    setPendingSwitch(null);
+    setArmedSwitch(null);
+    setCommands([]);
+  };
+
   /** Put the conversation's own agent and model back. */
   const keepThisChat = (): void => {
     setPendingSwitch(null);
     setArmedSwitch(null);
     setPickedHarnessId(activeHarnessId);
     setModelId(activeModelId);
+    onModelChange?.(activeModelId);
+    onSelectionChange?.(activeHarnessId, activeModelId);
     setCommands([]);
   };
 
@@ -1131,7 +1150,7 @@ export function HarnessComposer({
                 Start a new chat with {pendingSwitch.label}?
               </p>
               <div className="flex shrink-0 items-center gap-1">
-                <button type="button" onClick={keepThisChat} className={stripAction + 'text-muted-foreground hover:bg-muted hover:text-foreground'}>
+                <button type="button" onClick={continueThisChat} className={stripAction + 'text-muted-foreground hover:bg-muted hover:text-foreground'}>
                   Continue this chat
                 </button>
                 <button
@@ -1195,7 +1214,9 @@ export function HarnessComposer({
               </div>
             ) : commandsLoading ? (
               // Loading state
-              <LoadingIndicator label="Loading commands" className="px-3 py-2.5 type-caption text-muted-foreground" />
+              <div className="p-1">
+                <PickerMenuSkeleton count={3} />
+              </div>
             ) : visibleCommands.length > 0 ? (
               // Command list
               <div role="listbox" aria-label="Commands">
@@ -1227,7 +1248,9 @@ export function HarnessComposer({
               </div>
             ) : commands.length === 0 ? (
               // No commands loaded yet
-              <LoadingIndicator label="Loading commands" className="px-3 py-2.5 type-caption text-muted-foreground" />
+              <div className="p-1">
+                <PickerMenuSkeleton count={3} />
+              </div>
             ) : (
               // No matching commands
               <div className="px-3 py-2.5">

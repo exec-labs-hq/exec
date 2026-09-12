@@ -21,7 +21,16 @@ import {
   updateDiffTab,
   updateDiffTabById,
   updateMarkdownTab,
+  pruneWorkspaceTabs,
+  serializeWorkspaceTabs,
+  deserializeWorkspaceTabs,
+  loadStoredWorkspaceTabs,
+  saveStoredWorkspaceTabs,
+  removeStoredWorkspaceTabs,
+  MAX_WORKSPACE_TABS,
+  MAX_RETAINED_TERMINALS,
   type PlanWorkspaceTab,
+  type WorkspaceTab,
   type WorkspaceTabsState,
 } from '../ui/console/workspace-tabs.js';
 import { fileIconName, loadIconManifest } from '../ui/console/material-icons.js';
@@ -403,3 +412,281 @@ test('an unsaved draft is not reported as an unsaved change to a file', () => {
   state = updateMarkdownTab(state, draft.id, { content: 'typed but never saved\n' });
   assert.deepEqual(getUnsavedWorkspaceChanges(state, '/tmp/worktree'), []);
 });
+
+test('tab pruning caps tabs at MAX_WORKSPACE_TABS and drops the oldest unprotected tabs', () => {
+  assert.equal(MAX_WORKSPACE_TABS, 30);
+  assert.equal(MAX_RETAINED_TERMINALS, 10);
+
+  const makeEdit = (id: string, title: string, dirty = false, pinned = false): WorkspaceTab => ({
+    id,
+    kind: 'edit',
+    title,
+    path: `/repo/${title}`,
+    content: dirty ? 'modified' : '',
+    savedContent: '',
+    language: 'typescript',
+    dirty,
+    readOnly: false,
+    metadata: null,
+    error: null,
+    hasErrors: false,
+    pinned,
+  });
+
+  // Create 35 tabs: 1 pinned, 1 dirty edit, 1 active, and 32 plain edit tabs
+  const tabs: WorkspaceTab[] = [];
+  // Tab 0: Pinned tab (should never be dropped)
+  tabs.push(makeEdit('tab-pinned', 'pinned.ts', false, true));
+
+  // Tab 1: Dirty edit tab (should never be dropped)
+  tabs.push(makeEdit('tab-dirty', 'dirty.ts', true, false));
+
+  // Tabs 2 to 33: Ordinary unprotected tabs
+  for (let i = 2; i <= 33; i++) {
+    tabs.push(makeEdit(`tab-${i}`, `file-${i}.ts`, false, false));
+  }
+
+  // Tab 34: Active tab (should never be dropped)
+  tabs.push(makeEdit('tab-active', 'active.ts', false, false));
+
+  const state: WorkspaceTabsState = {
+    tabs,
+    activeId: 'tab-active',
+  };
+
+  assert.equal(state.tabs.length, 35);
+  const pruned = pruneWorkspaceTabs(state, 30);
+  assert.equal(pruned.tabs.length, 30);
+
+  // Active tab must remain
+  assert.equal(pruned.activeId, 'tab-active');
+  assert.ok(pruned.tabs.some((t) => t.id === 'tab-active'));
+
+  // Pinned and dirty tabs must remain
+  assert.ok(pruned.tabs.some((t) => t.id === 'tab-pinned'));
+  assert.ok(pruned.tabs.some((t) => t.id === 'tab-dirty'));
+
+  // The 5 oldest unprotected tabs (tab-2, tab-3, tab-4, tab-5, tab-6) were dropped
+  for (let i = 2; i <= 6; i++) {
+    assert.equal(pruned.tabs.some((t) => t.id === `tab-${i}`), false, `tab-${i} should have been pruned`);
+  }
+  // The rest (tab-7 through tab-33) remain
+  assert.ok(pruned.tabs.some((t) => t.id === 'tab-7'));
+});
+
+test('workspace tab serialization stores metadata only and restores tab structure', () => {
+  const tabs: WorkspaceTab[] = [
+    {
+      id: 'chat-tab-1',
+      threadId: 'thread-1',
+      kind: 'chat',
+      title: 'Fix issue',
+      sessionId: 'sess-123',
+      harnessId: 'codex',
+      selectedModelId: 'gpt-5.6-codex',
+    },
+    {
+      id: 'term-tab-1',
+      threadId: 'thread-1',
+      kind: 'terminal',
+      title: 'Terminal 1',
+      slotId: 'slot-abc',
+      cwd: '/repo',
+      launch: { kind: 'shell' },
+    },
+    {
+      id: 'edit-tab-1',
+      kind: 'edit',
+      title: 'main.ts',
+      path: '/repo/main.ts',
+      content: 'long file content that should NOT be serialized',
+      savedContent: 'long file content that should NOT be serialized',
+      language: 'typescript',
+      dirty: false,
+      readOnly: false,
+      metadata: null,
+      error: null,
+      hasErrors: false,
+    },
+    {
+      id: 'plan-tab-1',
+      kind: 'plan',
+      title: 'Migration Plan',
+      planId: 'plan-xyz',
+    },
+  ];
+
+  const state: WorkspaceTabsState = {
+    tabs,
+    activeId: 'term-tab-1',
+  };
+
+  const serialized = serializeWorkspaceTabs(state);
+  // Verify that full file content is never stored in serialized manifest
+  assert.ok(!serialized.includes('long file content'));
+
+  const restored = deserializeWorkspaceTabs(serialized);
+  assert.ok(restored);
+  assert.equal(restored.activeId, 'term-tab-1');
+  assert.equal(restored.tabs.length, 4);
+
+  const restoredChat = restored.tabs.find((t) => t.id === 'chat-tab-1');
+  assert.ok(restoredChat && restoredChat.kind === 'chat');
+  assert.equal(restoredChat.sessionId, 'sess-123');
+  assert.equal(restoredChat.harnessId, 'codex');
+
+  const restoredTerm = restored.tabs.find((t) => t.id === 'term-tab-1');
+  assert.ok(restoredTerm && restoredTerm.kind === 'terminal');
+  assert.equal(restoredTerm.slotId, 'slot-abc');
+
+  const restoredEdit = restored.tabs.find((t) => t.id === 'edit-tab-1');
+  assert.ok(restoredEdit && restoredEdit.kind === 'edit');
+  assert.equal(restoredEdit.path, '/repo/main.ts');
+  assert.equal(restoredEdit.content, null); // edit content reloaded on demand, not in manifest
+});
+
+test('loadStoredWorkspaceTabs and saveStoredWorkspaceTabs persist to memory storage', () => {
+  const store = new Map<string, string>();
+  const original = (globalThis as unknown as { localStorage?: unknown }).localStorage;
+  (globalThis as unknown as { localStorage: unknown }).localStorage = {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, val: string) => store.set(key, val),
+    removeItem: (key: string) => store.delete(key),
+  };
+  try {
+    const state: WorkspaceTabsState = {
+      tabs: [
+        {
+          id: 'chat-1',
+          threadId: 'thread-persistence',
+          kind: 'chat',
+          title: 'Persisted chat',
+          sessionId: 'sess-persisted',
+          harnessId: 'codex',
+          selectedModelId: 'gpt-5.6-codex',
+        },
+      ],
+      activeId: 'chat-1',
+    };
+
+    saveStoredWorkspaceTabs('thread-persistence', state);
+    const loaded = loadStoredWorkspaceTabs('thread-persistence');
+    assert.ok(loaded);
+    assert.equal(loaded.activeId, 'chat-1');
+    assert.equal(loaded.tabs.length, 1);
+    assert.equal(loaded.tabs[0]?.title, 'Persisted chat');
+
+    removeStoredWorkspaceTabs('thread-persistence');
+    const afterRemove = loadStoredWorkspaceTabs('thread-persistence');
+    assert.equal(afterRemove, null);
+  } finally {
+    if (original === undefined) {
+      delete (globalThis as unknown as { localStorage?: unknown }).localStorage;
+    } else {
+      (globalThis as unknown as { localStorage: unknown }).localStorage = original;
+    }
+  }
+});
+
+test('terminal agent prompt is omitted from serialization so it never re-executes on restore', () => {
+  const state: WorkspaceTabsState = {
+    tabs: [
+      {
+        id: 'term-agent',
+        kind: 'terminal',
+        title: 'Claude Agent',
+        slotId: 'slot-1',
+        threadId: 'thread-1',
+        cwd: '/work/repo',
+        launch: {
+          kind: 'agent',
+          agentId: 'claude-code',
+          agentName: 'Claude Agent',
+          icon: 'terminal',
+          prompt: 'Do not run this automatically on restore!',
+        },
+      },
+    ],
+    activeId: 'term-agent',
+  };
+
+  const serialized = serializeWorkspaceTabs(state);
+  const deserialized = deserializeWorkspaceTabs(serialized);
+  assert.ok(deserialized);
+  const tab = deserialized.tabs[0];
+  assert.equal(tab?.kind, 'terminal');
+  if (tab?.kind === 'terminal') {
+    assert.equal(tab.launch.kind, 'agent');
+    if (tab.launch.kind === 'agent') {
+      assert.equal(tab.launch.prompt, undefined);
+    }
+  }
+});
+
+test('agent-session launch with dead native ticket safely deserializes as a shell', () => {
+  const state: WorkspaceTabsState = {
+    tabs: [
+      {
+        id: 'term-agent-session',
+        kind: 'terminal',
+        title: 'Claude (Old Session)',
+        slotId: 'slot-old',
+        threadId: 'thread-1',
+        cwd: '/work/repo',
+        launch: {
+          kind: 'agent-session',
+          ticketId: 'dead-ticket-12345',
+          agentName: 'Claude',
+          icon: 'terminal',
+        },
+      },
+    ],
+    activeId: 'term-agent-session',
+  };
+
+  const serialized = serializeWorkspaceTabs(state);
+  const deserialized = deserializeWorkspaceTabs(serialized);
+  assert.ok(deserialized);
+  const tab = deserialized.tabs[0];
+  assert.equal(tab?.kind, 'terminal');
+  if (tab?.kind === 'terminal') {
+    assert.equal(tab.launch.kind, 'shell');
+    assert.equal(tab.title, 'Terminal');
+  }
+});
+
+test('saveStoredWorkspaceTabs handles quota exceptions gracefully without throwing', () => {
+  const original = (globalThis as unknown as { localStorage?: unknown }).localStorage;
+  (globalThis as unknown as { localStorage: unknown }).localStorage = {
+    getItem: () => null,
+    setItem: () => {
+      throw new Error('QuotaExceededError');
+    },
+    removeItem: () => {},
+  };
+  try {
+    const state: WorkspaceTabsState = {
+      tabs: [{
+        id: 't1',
+        kind: 'chat',
+        title: 't1',
+        sessionId: null,
+        threadId: null,
+        harnessId: null,
+        selectedModelId: null,
+      }],
+      activeId: 't1',
+    };
+    // Should not throw
+    assert.doesNotThrow(() => {
+      saveStoredWorkspaceTabs('thread-quota', state);
+    });
+  } finally {
+    if (original === undefined) {
+      delete (globalThis as unknown as { localStorage?: unknown }).localStorage;
+    } else {
+      (globalThis as unknown as { localStorage: unknown }).localStorage = original;
+    }
+  }
+});
+

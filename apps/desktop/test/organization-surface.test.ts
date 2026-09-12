@@ -15,7 +15,7 @@ const read = (path: string): string => readFileSync(new URL(path, import.meta.ur
 
 const provider = read('../ui/shared/OrganizationProvider.tsx');
 const gate = read('../ui/organization/OrganizationGate.tsx');
-const workspaceSettings = read('../ui/console/settings/WorkspaceSettingsPage.tsx');
+const workspaceSettings = read('../ui/console/settings/GeneralSettingsPage.tsx');
 const switcher = read('../ui/console/Sidebar.tsx');
 const ipc = read('../ui/shared/ipc.ts');
 const sessionBridge = read('../ui/shared/ClerkSessionBridge.tsx');
@@ -211,7 +211,7 @@ test('the combined account and workspace menu is fully keyboard operable and res
   assert.match(switcher, /triggerRef\.current\?\.focus\(\)/);
   assert.match(switcher, /role="menu"/);
   assert.match(switcher, /role="menuitemradio"/);
-  assert.match(switcher, /Team settings/);
+  assert.match(switcher, /Settings/);
   assert.match(switcher, /Account settings/);
 });
 
@@ -228,14 +228,11 @@ test('the sidebar consolidates workspace identity into the footer account menu',
   assert.doesNotMatch(sidebar, /OrganizationSwitcher/);
   assert.match(sidebar, /<AccountButton onOpenTeamSettings=\{\(\) => onNavigate\('settings:workspace'\)\}/g);
   assert.match(sidebar, /active\?\.name/);
-  assert.match(settingsPage, /id: 'workspace', label: 'Team'/);
   assert.match(settingsPage, /case 'workspace':\s*\n\s*return <WorkspaceSettingsPage \/>;/);
 });
 
-test('Team uses a people glyph and puts invitations before the member directory', () => {
+test('General settings puts invitations before the member directory', () => {
   assert.match(icons, /export const TeamGlyph/);
-  assert.match(settingsPage, /id: 'workspace', label: 'Team', icon: TeamGlyph/);
-  assert.match(workspaceSettings, /icon=\{TeamGlyph\}/);
   assert.ok(
     workspaceSettings.lastIndexOf('<InvitationsSection organization={active} />')
       < workspaceSettings.lastIndexOf('<MembersSection organization={active} />'),

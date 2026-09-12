@@ -11,6 +11,7 @@ import {
   type PlanDisplayStatus,
 } from "./plan-ui.js";
 import { LoadingIndicator } from "../../shared/LoadingIndicator.js";
+import { PlanListSkeleton } from "../../shared/skeletons/index.js";
 import { Icon } from "@astryxdesign/core/Icon";
 import { ArchiveGlyph } from "../../shared/icons.js";
 
@@ -75,11 +76,7 @@ export function PlanListBody({
   }, [plans, query]);
 
   if (plansStatus === "loading" && plans.length === 0) {
-    return (
-      <div className="grid min-h-0 flex-1 place-items-center">
-        <LoadingIndicator label="Loading plans" />
-      </div>
-    );
+    return <PlanListSkeleton />;
   }
 
   if (plansStatus === "error" && plans.length === 0) {

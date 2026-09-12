@@ -1,5 +1,5 @@
 import { Icon } from '@astryxdesign/core/Icon';
-import { ChevronRightGlyph } from '../shared/icons.js';
+import { ChevronRightGlyph, XGlyph } from '../shared/icons.js';
 import { SubPlanStatusGlyph } from './cadence/plan-glyphs.js';
 import { planWorkSentence } from './cadence/plan-work-context.js';
 import type { PlanWorkContext, SubPlanStatus } from '../shared/plan-types.js';
@@ -7,14 +7,8 @@ import type { PlanWorkContext, SubPlanStatus } from '../shared/plan-types.js';
 /**
  * One line above the transcript saying what the agent is working on.
  *
- * The whole thing is a single row and a single target. That is a hard
- * constraint, not a preference: the workspace already carries a title bar, a tab
- * strip, and a docked composer, and a fourth band with its own button and its
- * own metrics stops being orientation and starts being a panel.
- *
  * It holds two facts, the task and the state, plus the plan title for context.
- * Progress counts live in the Plan rail. The question the agent is waiting on
- * lives in the conversation. Neither is repeated here.
+ * A close button on the right allows dismissing the banner if not needed.
  *
  * When the row is too narrow, content gives way in a fixed order - plan title
  * first, then the task title - so the task id, the agent, and the state always
@@ -28,9 +22,11 @@ import type { PlanWorkContext, SubPlanStatus } from '../shared/plan-types.js';
 export function PlanWorkStrip({
   context,
   onOpenPlan,
+  onDismiss,
 }: {
   context: PlanWorkContext;
   onOpenPlan: (planId: string) => void;
+  onDismiss?: () => void;
 }): React.JSX.Element {
   const sentence = planWorkSentence(context);
   const task = context.currentTask;
@@ -39,7 +35,7 @@ export function PlanWorkStrip({
     <div
       role="region"
       aria-label="Current plan work"
-      className="shrink-0 border-b border-border bg-background"
+      className="flex h-8 w-full shrink-0 items-center border-b border-border bg-background"
     >
       {/* One polite announcement per meaningful change. Tool activity is not a
           meaningful change: the transcript is already narrating it, and
@@ -50,7 +46,7 @@ export function PlanWorkStrip({
         type="button"
         aria-label={`${sentence}. Open plan`}
         onClick={() => onOpenPlan(context.planId)}
-        className="flex h-8 w-full items-center gap-2 px-3 text-left transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+        className="flex h-full min-w-0 flex-1 items-center gap-2 pl-3 pr-2 text-left transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
       >
         <SubPlanStatusGlyph status={glyphStatus(context)} align="center" />
 
@@ -83,6 +79,20 @@ export function PlanWorkStrip({
           <Icon icon={ChevronRightGlyph} size="xsm" color="inherit" />
         </span>
       </button>
+
+      {onDismiss && (
+        <button
+          type="button"
+          aria-label="Dismiss plan work banner"
+          onClick={(event) => {
+            event.stopPropagation();
+            onDismiss();
+          }}
+          className="flex h-full w-8 shrink-0 items-center justify-center text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+        >
+          <Icon icon={XGlyph} size="xsm" color="inherit" />
+        </button>
+      )}
     </div>
   );
 }

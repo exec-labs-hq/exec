@@ -174,7 +174,11 @@ test('General reads the account from Clerk and never stores it', () => {
   assert.match(generalPage, /signOut/);
   // Account fields belong to Clerk. A local copy here would drift from the
   // identity the native services are synchronized against.
-  assert.doesNotMatch(generalPage, /useState/);
+  const accountGroup = generalPage.slice(
+    generalPage.indexOf('function AccountGroup'),
+    generalPage.indexOf('function GeneralSection'),
+  );
+  assert.doesNotMatch(accountGroup, /useState/);
   assert.doesNotMatch(generalPage, /localStorage/);
 });
 
@@ -183,10 +187,11 @@ test('General degrades instead of claiming an account it has not loaded', () => 
   assert.match(generalPage, /if \(!isSignedIn \|\| !user\)/);
 });
 
-test('General does not duplicate the real Team destination with stale future copy', () => {
+test('General consolidates account and team workspace settings without stale copy', () => {
   assert.doesNotMatch(generalPage, /Shared workspaces are on the way/);
-  assert.doesNotMatch(generalPage, /title="Team"/);
-  assert.match(settingsPage, /id: 'workspace', label: 'Team'/);
+  assert.match(generalPage, /title="Workspace"/);
+  assert.match(generalPage, /title="Members"/);
+  assert.match(settingsPage, /id: 'general', label: 'General'/);
 });
 
 test('the replaced permissions placeholder does not come back', () => {
@@ -194,3 +199,12 @@ test('the replaced permissions placeholder does not come back', () => {
   assert.doesNotMatch(pages, /PermRow/);
   assert.doesNotMatch(settingsPage, /PermsPage/);
 });
+
+test('notifications is integrated as a first-class settings tab', () => {
+  assert.match(settingsPage, /NotificationsPage/);
+  assert.match(settingsPage, /id: 'notifications', label: 'Notifications'/);
+  assert.match(settingsPage, /case 'notifications': return 'settings:notifications';/);
+  assert.match(settingsPage, /case 'notifications': return 'notifications';/);
+  assert.match(consoleMain, /settings:notifications/);
+});
+

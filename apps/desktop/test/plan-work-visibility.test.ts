@@ -439,3 +439,16 @@ test('a listed binding carries the slug the Plan panel needs to read files', () 
   assert.doesNotMatch(listed, /slug: None/);
   assert.match(listed, /resolve_plan_slug/);
 });
+
+test('PlanWorkStrip provides a close button allowing dismissal of the banner', () => {
+  const strip = read('console/PlanWorkStrip.tsx');
+  const main = read('console/main.tsx');
+
+  assert.match(strip, /onDismiss\?: \(\) => void/);
+  assert.match(strip, /aria-label="Dismiss plan work banner"/);
+  assert.match(strip, /<Icon icon=\{XGlyph\}/);
+  assert.match(strip, /onDismiss\(\)/);
+
+  assert.match(main, /dismissPlanWorkStrip/);
+  assert.match(main, /!dismissedPlanWorkStripIds\.has\(planWorkContext\.planId\)/);
+});

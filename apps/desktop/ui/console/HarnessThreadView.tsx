@@ -62,6 +62,7 @@ import {
   toolChipText,
 } from './turnlog/tool-presentation.js';
 import { LoadingIndicator } from '../shared/LoadingIndicator.js';
+import { ThreadTranscriptSkeleton } from '../shared/skeletons/index.js';
 
 function appendItems(current: HarnessLedgerItem[], next: HarnessLedgerItem[]): HarnessLedgerItem[] {
   if (next.length === 0) return current;
@@ -488,6 +489,7 @@ interface HarnessThreadViewProps {
   onViewChanges?: () => void;
   /** Open the AI review of this worktree's saved changes. */
   onReviewChanges?: () => void;
+  onSnapshotLoaded?: (snapshot: HarnessConversationSnapshot) => void;
   /** Open one payload in the centre pane, the way the file tree opens a file. */
   onOpenOutput?: (input: {
     blockId: string;
@@ -509,6 +511,7 @@ export function HarnessThreadView({
   onStartNewChat,
   onReconnect,
   onStateChange,
+  onSnapshotLoaded,
   onViewChanges,
   onReviewChanges,
   onOpenOutput,
@@ -516,7 +519,8 @@ export function HarnessThreadView({
   const seed = initialSnapshot?.binding.id === conversationId ? initialSnapshot : undefined;
   const [items, setItems] = useState<HarnessLedgerItem[]>(() => seed?.items ?? []);
   const [turns, setTurns] = useState<HarnessLedgerTurn[]>(() => seed?.turns ?? []);
-  const [state, setState] = useState(() => seed?.binding.state ?? 'creating');
+  const [state, setState] = useState(() => seed?.binding.state ?? (conversationId ? 'idle' : 'creating'));
+  const [initialLoading, setInitialLoading] = useState(() => !seed && Boolean(conversationId));
   const [error, setError] = useState<string | null>(null);
   const [decisionError, setDecisionError] = useState<string | null>(null);
   const [answeredRequests, setAnsweredRequests] = useState<Set<string>>(() => new Set());
@@ -537,8 +541,16 @@ export function HarnessThreadView({
   const queuedLiveTailFollowRef = useRef(false);
   const itemsRef = useRef(items);
   itemsRef.current = items;
+  const turnsRef = useRef(turns);
+  turnsRef.current = turns;
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const initialSnapshotRef = useRef(initialSnapshot);
+  initialSnapshotRef.current = initialSnapshot;
   const onStateChangeRef = useRef(onStateChange);
   onStateChangeRef.current = onStateChange;
+  const onSnapshotLoadedRef = useRef(onSnapshotLoaded);
+  onSnapshotLoadedRef.current = onSnapshotLoaded;
   // This latch survives React StrictMode's development-only effect replay, so
   // one restored completion causes one Git read rather than a duplicate pair.
   const completionSummaryRequestKey = useRef<string | null>(null);
@@ -549,8 +561,10 @@ export function HarnessThreadView({
     const initial = initialSnapshot?.binding.id === conversationId ? initialSnapshot : undefined;
     setItems(initial?.items ?? []);
     setTurns(initial?.turns ?? []);
-    setState(initial?.binding.state ?? 'creating');
-    onStateChangeRef.current?.(initial?.binding.state ?? 'creating');
+    const nextState = initial?.binding.state ?? (conversationId ? 'idle' : 'creating');
+    setState(nextState);
+    onStateChangeRef.current?.(nextState);
+    setInitialLoading(!initial && Boolean(conversationId));
     setError(null);
     setDecisionError(null);
     setAnsweredRequests(new Set());
@@ -577,9 +591,12 @@ export function HarnessThreadView({
           lastSequence.current = lastLoadedSequence(snapshot.items, 0);
           setState(snapshot.binding.state);
           onStateChangeRef.current?.(snapshot.binding.state);
+          setInitialLoading(false);
+          onSnapshotLoaded?.(snapshot);
           scrollToBottom('instant');
           return;
         }
+        setInitialLoading(false);
         let hasMore = true;
         while (hasMore && !cancelled) {
           const snapshot = await getHarnessConversationSnapshot(conversationId, lastSequence.current);
@@ -698,8 +715,34 @@ export function HarnessThreadView({
       unlisten?.();
       unlistenResynchronise?.();
       unlistenPersistenceFailure?.();
+      if (conversationId && itemsRef.current.length > 0) {
+        const baseBinding = initialSnapshotRef.current?.binding;
+        const binding = baseBinding ? {
+          ...baseBinding,
+          state: stateRef.current,
+          lastSequence: lastSequence.current,
+          updatedAt: Date.now(),
+        } : {
+          id: conversationId,
+          threadId: '',
+          title: '',
+          harnessId: '',
+          nativeSessionId: null,
+          selectedModelId: null,
+          adapterVersion: null,
+          state: stateRef.current,
+          lastSequence: lastSequence.current,
+          createdAt: 0,
+          updatedAt: Date.now(),
+        };
+        onSnapshotLoadedRef.current?.({
+          binding,
+          items: itemsRef.current,
+          turns: turnsRef.current,
+        });
+      }
     };
-  }, [conversationId, initialSnapshot]);
+  }, [conversationId]);
 
   useEffect(() => {
     if (!worktreePath || !latestCompletedTurn) {
@@ -1034,11 +1077,9 @@ export function HarnessThreadView({
         {/* Centered content container */}
         <div className="mx-auto w-full max-w-[900px] px-8 pt-3">
         {resumeState === 'resuming' && (
-          <LoadingIndicator
-            label="Preparing this coding conversation"
-            visuallyHidden
-            className="py-2 type-caption text-muted-foreground"
-          />
+          <span className="sr-only" role="status">
+            Preparing this coding conversation
+          </span>
         )}
         {resumeState === 'failed' && (
           <div className="my-3 flex items-center justify-between gap-3 rounded-sm border border-border bg-muted px-3 py-2">
@@ -1058,12 +1099,13 @@ export function HarnessThreadView({
         )}
         {error ? (
           <p className="py-12 text-center type-caption text-danger" role="alert">{error}</p>
+        ) : initialLoading ? (
+          <ThreadTranscriptSkeleton />
         ) : timeline.length === 0 && visibleTails.length === 0 ? (
           isWorking ? (
-            <LoadingIndicator
-              label="Preparing your coding conversation"
-              className="justify-center py-20 text-center type-caption text-muted-foreground"
-            />
+            <div className="flex h-32 items-center justify-center">
+              <LoadingIndicator label="Working" className="type-caption text-muted-foreground" />
+            </div>
           ) : (
             <p className="py-20 text-center type-caption text-muted-foreground">
               Send a task to start this coding conversation.

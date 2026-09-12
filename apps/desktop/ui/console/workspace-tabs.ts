@@ -903,3 +903,301 @@ export function getUnsavedWorkspaceChanges(
   changes.sort((left, right) => left.path.localeCompare(right.path));
   return changes;
 }
+
+export const MAX_WORKSPACE_TABS = 30;
+export const MAX_RETAINED_TERMINALS = 10;
+
+/** Prune excess tabs to keep memory and tab bars bounded, protecting active, pinned, and dirty tabs. */
+export function pruneWorkspaceTabs(
+  state: WorkspaceTabsState,
+  maxTabs: number = MAX_WORKSPACE_TABS,
+): WorkspaceTabsState {
+  if (state.tabs.length <= maxTabs) return state;
+  const excess = state.tabs.length - maxTabs;
+
+  const isProtected = (tab: WorkspaceTab): boolean => {
+    if (tab.id === state.activeId) return true;
+    if (tab.pinned) return true;
+    if (tab.kind === 'edit' && tab.dirty) return true;
+    if (tab.kind === 'markdown' && tab.content !== tab.savedContent) return true;
+    if (tab.kind === 'diff' && tab.dirty) return true;
+    return false;
+  };
+
+  const droppableIndices: number[] = [];
+  for (let i = 0; i < state.tabs.length; i++) {
+    const tab = state.tabs[i];
+    if (tab && !isProtected(tab)) {
+      droppableIndices.push(i);
+    }
+  }
+
+  const dropIndicesSet = new Set(droppableIndices.slice(0, excess));
+  if (dropIndicesSet.size === 0) return state;
+
+  const nextTabs = state.tabs.filter((_, idx) => !dropIndicesSet.has(idx));
+  const activeStillExists = nextTabs.some((t) => t.id === state.activeId);
+  return {
+    tabs: nextTabs,
+    activeId: activeStillExists ? state.activeId : (nextTabs[0]?.id ?? ''),
+  };
+}
+
+export interface SerializedWorkspaceTab {
+  id: string;
+  kind: WorkspaceTab['kind'];
+  title: string;
+  pinned?: boolean;
+  unpinnedIndex?: number;
+  sessionId?: string | null;
+  threadId?: string | null;
+  harnessId?: string | null;
+  selectedModelId?: string | null;
+  planId?: string;
+  path?: string;
+  language?: string;
+  readOnly?: boolean;
+  relPath?: string;
+  worktreePath?: string;
+  mode?: 'diff' | 'edit';
+  slotId?: string;
+  cwd?: string;
+  launch?: TerminalLaunch;
+}
+
+export interface SerializedWorkspaceTabsState {
+  version: 1;
+  activeId: string;
+  tabs: SerializedWorkspaceTab[];
+}
+
+export function serializeWorkspaceTabs(state: WorkspaceTabsState): string {
+  const serialized: SerializedWorkspaceTabsState = {
+    version: 1,
+    activeId: state.activeId,
+    tabs: state.tabs.map((tab) => {
+      const base: SerializedWorkspaceTab = {
+        id: tab.id,
+        kind: tab.kind,
+        title: tab.title,
+        pinned: tab.pinned,
+        unpinnedIndex: tab.unpinnedIndex,
+      };
+      switch (tab.kind) {
+        case 'chat':
+          return {
+            ...base,
+            sessionId: tab.sessionId,
+            threadId: tab.threadId,
+            harnessId: tab.harnessId,
+            selectedModelId: tab.selectedModelId,
+          };
+        case 'terminal': {
+          let launch = tab.launch;
+          if (launch.kind === 'agent' && launch.prompt) {
+            launch = {
+              kind: 'agent',
+              agentId: launch.agentId,
+              agentName: launch.agentName,
+              icon: launch.icon,
+            };
+          }
+          return {
+            ...base,
+            slotId: tab.slotId,
+            threadId: tab.threadId,
+            cwd: tab.cwd,
+            launch,
+          };
+        }
+        case 'plan':
+          return {
+            ...base,
+            planId: tab.planId,
+          };
+        case 'edit':
+          return {
+            ...base,
+            path: tab.path,
+            language: tab.language,
+            readOnly: tab.readOnly,
+          };
+        case 'markdown':
+          return {
+            ...base,
+            path: tab.path ?? undefined,
+            threadId: tab.threadId,
+          };
+        case 'diff':
+          return {
+            ...base,
+            path: tab.path,
+            relPath: tab.relPath,
+            worktreePath: tab.worktreePath,
+            mode: tab.mode,
+            language: tab.language,
+          };
+        default:
+          return base;
+      }
+    }),
+  };
+  return JSON.stringify(serialized);
+}
+
+export function deserializeWorkspaceTabs(raw: string): WorkspaceTabsState | null {
+  try {
+    const parsed = JSON.parse(raw) as Partial<SerializedWorkspaceTabsState>;
+    if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.tabs)) return null;
+    const tabs: WorkspaceTab[] = [];
+    for (const item of parsed.tabs) {
+      if (!item.id || !item.kind || !item.title) continue;
+      switch (item.kind) {
+        case 'chat':
+          tabs.push({
+            id: item.id,
+            kind: 'chat',
+            title: item.title,
+            pinned: item.pinned,
+            unpinnedIndex: item.unpinnedIndex,
+            sessionId: item.sessionId ?? null,
+            threadId: item.threadId ?? null,
+            harnessId: item.harnessId ?? null,
+            selectedModelId: item.selectedModelId ?? null,
+          });
+          break;
+        case 'terminal': {
+          if (!item.slotId || !item.threadId || !item.cwd || !item.launch) continue;
+          const launch: TerminalLaunch = item.launch.kind === 'agent-session'
+            ? { kind: 'shell' }
+            : item.launch;
+          tabs.push({
+            id: item.id,
+            kind: 'terminal',
+            title: item.launch.kind === 'agent-session' ? 'Terminal' : item.title,
+            pinned: item.pinned,
+            unpinnedIndex: item.unpinnedIndex,
+            slotId: item.slotId,
+            threadId: item.threadId,
+            cwd: item.cwd,
+            launch,
+          });
+          break;
+        }
+        case 'plan':
+          if (!item.planId) continue;
+          tabs.push({
+            id: item.id,
+            kind: 'plan',
+            title: item.title,
+            pinned: item.pinned,
+            unpinnedIndex: item.unpinnedIndex,
+            planId: item.planId,
+          });
+          break;
+        case 'edit':
+          if (!item.path) continue;
+          tabs.push({
+            id: item.id,
+            kind: 'edit',
+            title: item.title,
+            pinned: item.pinned,
+            unpinnedIndex: item.unpinnedIndex,
+            path: item.path,
+            content: null,
+            savedContent: null,
+            language: item.language ?? 'plaintext',
+            dirty: false,
+            readOnly: item.readOnly ?? false,
+            metadata: null,
+            error: null,
+            hasErrors: false,
+          });
+          break;
+        case 'markdown':
+          if (!item.threadId) continue;
+          tabs.push({
+            id: item.id,
+            kind: 'markdown',
+            title: item.title,
+            pinned: item.pinned,
+            unpinnedIndex: item.unpinnedIndex,
+            path: item.path ?? null,
+            threadId: item.threadId,
+            content: '',
+            savedContent: '',
+            metadata: null,
+          });
+          break;
+        case 'diff':
+          if (!item.path || !item.relPath || !item.worktreePath) continue;
+          tabs.push({
+            id: item.id,
+            kind: 'diff',
+            title: item.title,
+            pinned: item.pinned,
+            unpinnedIndex: item.unpinnedIndex,
+            path: item.path,
+            relPath: item.relPath,
+            worktreePath: item.worktreePath,
+            mode: item.mode ?? 'diff',
+            original: null,
+            content: null,
+            savedContent: null,
+            language: item.language ?? 'plaintext',
+            dirty: false,
+            error: null,
+            hasErrors: false,
+            reviewFinding: null,
+          });
+          break;
+      }
+    }
+    const activeId = parsed.activeId && tabs.some((t) => t.id === parsed.activeId)
+      ? parsed.activeId
+      : (tabs[0]?.id ?? '');
+    return { tabs, activeId };
+  } catch {
+    return null;
+  }
+}
+
+const STORAGE_PREFIX = 'exec:workspace-tabs:';
+
+function getStorage(): { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem(key: string): void } | null {
+  if (typeof window !== 'undefined' && typeof window.localStorage !== 'undefined') {
+    return window.localStorage;
+  }
+  if (typeof globalThis !== 'undefined' && (globalThis as { localStorage?: { getItem(k: string): string | null; setItem(k: string, v: string): void; removeItem(k: string): void } }).localStorage) {
+    return (globalThis as { localStorage?: { getItem(k: string): string | null; setItem(k: string, v: string): void; removeItem(k: string): void } }).localStorage ?? null;
+  }
+  return null;
+}
+
+export function loadStoredWorkspaceTabs(threadId: string): WorkspaceTabsState | null {
+  const storage = getStorage();
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(`${STORAGE_PREFIX}${threadId}`);
+    return raw ? deserializeWorkspaceTabs(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveStoredWorkspaceTabs(threadId: string, state: WorkspaceTabsState): void {
+  const storage = getStorage();
+  if (!storage) return;
+  try {
+    const pruned = pruneWorkspaceTabs(state, MAX_WORKSPACE_TABS);
+    storage.setItem(`${STORAGE_PREFIX}${threadId}`, serializeWorkspaceTabs(pruned));
+  } catch {}
+}
+
+export function removeStoredWorkspaceTabs(threadId: string): void {
+  const storage = getStorage();
+  if (!storage) return;
+  try {
+    storage.removeItem(`${STORAGE_PREFIX}${threadId}`);
+  } catch {}
+}

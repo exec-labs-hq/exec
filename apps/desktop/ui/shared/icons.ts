@@ -212,6 +212,8 @@ export const DescribeGlyph: IconType = WandSparkles;
 export const TemplateGlyph: IconType = LayoutGrid;
 /** Neutral fallback when a configured coding harness has no known vendor mark. */
 export const HarnessGlyph: IconType = Bot;
+/** Coding agents selector in the workspace creation menu. */
+export const AgentGlyph: IconType = Sparkles;
 /** Tool-execution artifact panel. */
 export const ToolGlyph: IconType = SquareTerminal;
 /** Attachment control in the voice capsule. */

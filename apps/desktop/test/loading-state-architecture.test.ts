@@ -82,3 +82,20 @@ test('usage surfaces use Astryx Skeleton to avoid showing "unavailable" during l
 
   assert.match(main, /loading: usageAwaitingCurrentPeriod \|\| usageLoading/);
 });
+
+test('conversation transcript initial loading uses geometry-accurate ThreadTranscriptSkeleton instead of a spinner', () => {
+  const threadView = read('console/HarnessThreadView.tsx');
+  const skeletonPrimitives = read('shared/skeletons/SkeletonPrimitives.tsx');
+
+  assert.match(threadView, /import \{ ThreadTranscriptSkeleton \} from '\.\.\/shared\/skeletons\/index\.js'/);
+  assert.match(threadView, /initialLoading \? \(\s*<ThreadTranscriptSkeleton \/>\s*\) :/);
+  assert.doesNotMatch(threadView, /initialLoading \? \(\s*<div[^>]*>\s*<LoadingIndicator/);
+
+  // Background session warming must be a screen-reader announcement without visual layout jump
+  assert.match(threadView, /resumeState === 'resuming' && \(\s*<span className="sr-only" role="status">/);
+
+  // Skeleton structure must match real transcript layout geometry
+  assert.match(skeletonPrimitives, /export function ThreadTranscriptSkeleton/);
+  assert.match(skeletonPrimitives, /rounded-card border border-border bg-card\/60/);
+  assert.match(skeletonPrimitives, /max-w-\[680px\]/);
+});

@@ -59,6 +59,7 @@ export function WorkspaceTabContent({
   onDiffSave,
   onFixReviewFinding,
   onCloseTerminal,
+  onSnapshotLoaded,
   planInspectorHost,
   onNavigate,
   onBindPlanRepository,
@@ -76,6 +77,7 @@ export function WorkspaceTabContent({
   onStartNewChat: (harnessId: string, modelId: string | null) => void;
   onOpenOutput: (conversationId: string, output: WorkspaceOutputOpen) => void;
   onConversationStateChange: (conversationId: string, state: string) => void;
+  onSnapshotLoaded?: (conversationId: string, snapshot: HarnessConversationSnapshot) => void;
   onViewChanges: () => void;
   onReviewChanges: () => void;
   /** The one document an agent turn currently owns, if any. */
@@ -138,6 +140,7 @@ export function WorkspaceTabContent({
         }}
         onOpenOutput={(output) => onOpenOutput(tab.sessionId!, output)}
         onStateChange={(state) => onConversationStateChange(tab.sessionId!, state)}
+        onSnapshotLoaded={(snapshot) => onSnapshotLoaded?.(tab.sessionId!, snapshot)}
       />
     );
   }

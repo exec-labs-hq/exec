@@ -1,5 +1,6 @@
 import { Icon } from '@astryxdesign/core/Icon';
 import { LoadingIndicator } from '../shared/LoadingIndicator.js';
+import { PickerMenuSkeleton } from '../shared/skeletons/index.js';
 import type {
   HarnessInventoryItem,
   HarnessModel,
@@ -142,8 +143,12 @@ export function HarnessModelPicker({
         </button>
         {picker === 'harness' && (
           <div role="listbox" aria-label="Choose coding agent" className="absolute bottom-[calc(100%+6px)] left-0 z-40 max-h-52 w-60 overflow-y-auto rounded-card border border-border-strong bg-card p-1">
-            {showsSections && <SectionLabel>Chat</SectionLabel>}
-            {inventory.map((item) => (
+            {inventoryLoading && inventory.length === 0 && terminalAgents.length === 0 ? (
+              <PickerMenuSkeleton count={3} />
+            ) : (
+              <>
+                {showsSections && <SectionLabel>Chat</SectionLabel>}
+                {inventory.map((item) => (
               <button
                 key={item.harnessId}
                 type="button"
@@ -178,6 +183,8 @@ export function HarnessModelPicker({
                 {agent.id === terminalAgent?.id && <span className="text-[11px] text-muted-foreground">Selected</span>}
               </button>
             ))}
+              </>
+            )}
             <div className="mt-1 border-t border-border px-1 pt-1">
               <button
                 type="button"
@@ -229,7 +236,7 @@ export function HarnessModelPicker({
                 </button>
               ))}
               {modelsLoading && modelsForMenu.length === 0 && (
-                <LoadingIndicator label="Loading models" className="h-8 px-2 type-caption text-muted-foreground" />
+                <PickerMenuSkeleton count={3} />
               )}
               {!modelsLoading && modelsForMenu.length === 0 && onRetryModels && (
                 <button

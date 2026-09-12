@@ -555,7 +555,7 @@ export function Sidebar({
       {/* Footer account row with help + settings. */}
       <div className="-mx-3 flex flex-col gap-1.5 border-t border-border px-3 pt-2">
         <div className="flex items-center gap-1">
-          <AccountButton onOpenTeamSettings={() => onNavigate('settings:workspace')} />
+          <AccountButton onOpenTeamSettings={() => onNavigate('settings:workspace')} onOpenSettings={() => onNavigate('settings')} />
         </div>
       </div>
       </div>
@@ -607,7 +607,13 @@ function RailCount({ count, noun }: { count: number; noun: string }): React.JSX.
   );
 }
 
-function AccountButton({ onOpenTeamSettings }: { onOpenTeamSettings: () => void }): React.JSX.Element {
+function AccountButton({
+  onOpenTeamSettings,
+  onOpenSettings,
+}: {
+  onOpenTeamSettings?: () => void;
+  onOpenSettings?: () => void;
+}): React.JSX.Element {
   const { user } = useUser();
   const { openUserProfile } = useClerk();
   const { active, memberships, activate } = useOrganization();
@@ -655,7 +661,8 @@ function AccountButton({ onOpenTeamSettings }: { onOpenTeamSettings: () => void 
     }
     close(false);
     if (index === memberships.length) {
-      onOpenTeamSettings();
+      if (onOpenSettings) onOpenSettings();
+      else if (onOpenTeamSettings) onOpenTeamSettings();
       return;
     }
     openUserProfile(execClerkAppearance());
@@ -775,7 +782,7 @@ function AccountButton({ onOpenTeamSettings }: { onOpenTeamSettings: () => void 
               className={`flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[13px] outline-none transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground ${focused === memberships.length ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}
             >
               <Icon icon={SettingsGlyph} size="xsm" color="inherit" />
-              Team settings
+              Settings
             </button>
             <button
               ref={(node) => { itemRefs.current[memberships.length + 1] = node; }}

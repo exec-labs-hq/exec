@@ -19,6 +19,7 @@ import { useMemo, useState } from "react";
 import { Icon } from "@astryxdesign/core/Icon";
 import { Selector } from "@astryxdesign/core/Selector";
 import { LoadingIndicator } from "../../shared/LoadingIndicator.js";
+import { LoopsGridSkeleton } from "../../shared/skeletons/index.js";
 import {
   ChevronRightGlyph,
   DescribeGlyph,
@@ -149,9 +150,15 @@ export function LoopsPage({
 
   if (status === "loading" && allLoops.length === 0) {
     return (
-      <div className="flex h-full items-center justify-center bg-background">
-        <LoadingIndicator label="Loading Loops" />
-      </div>
+      <LoopsScreen>
+        <div className={`${COLUMN} flex min-h-full flex-1 flex-col`}>
+          <LoopsHeader
+            title="Loops"
+            subtitle="Bounded work Exec runs for a Project, on request or on a schedule."
+          />
+          <LoopsGridSkeleton />
+        </div>
+      </LoopsScreen>
     );
   }
 

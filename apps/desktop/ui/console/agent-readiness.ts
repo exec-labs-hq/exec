@@ -41,7 +41,7 @@ export interface AgentStatusCopy {
 export function readinessLabel(readiness: AgentReadiness): string {
   switch (readiness) {
     case 'ready':
-      return 'Ready';
+      return 'Enabled';
     case 'not_installed':
       return 'Not installed';
     case 'needs_setup':
@@ -67,7 +67,7 @@ export function agentStatusCopy(
   reason: AgentReason | null,
 ): AgentStatusCopy {
   if (readiness === 'ready') {
-    return { label: 'Ready', sentence: '', recovery: 'none' };
+    return { label: 'Enabled', sentence: '', recovery: 'none' };
   }
   const label = readinessLabel(readiness);
   if (reason === null) {

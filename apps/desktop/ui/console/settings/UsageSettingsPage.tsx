@@ -251,36 +251,34 @@ export function UsageSettingsPage({
       </SettingsGroup>
 
       <SettingsGroup title="Projects" note="Repository totals" labelledBy={`${headingId}-projects`}>
-        <div className="px-4">
-          {loading ? (
-            <>
-              {[140, 110, 160].map((width, i) => (
-                <SettingsRow
-                  key={i}
-                  title={<Skeleton width={width} height={14} radius={1} index={i} />}
-                  description={<Skeleton width={220} height={12} radius={1} index={i + 1} />}
-                  hint={<Skeleton width={90} height={11} radius={1} index={i + 2} />}
-                  control={<Skeleton width={48} height={14} radius={1} index={i + 3} />}
-                />
-              ))}
-            </>
-          ) : overview.projects.length === 0 ? (
-            <SettingsRow title="No project usage in this period." description="Recorded usage appears here after a coding harness reports it." />
-          ) : overview.projects.map((project) => (
-            <SettingsRow
-              key={project.id}
-              title={project.name}
-              description={projectDescription(project.harnesses, project.description)}
-              hint={`${formatUsageTokens(project.tokens.totalTokens)} processed tokens`}
-              control={(
-                <>
-                  <UsageCostValue cost={project.cost} />
-                  {onProjectSelect && <SettingsButton label="View" onClick={() => onProjectSelect(project.id)} variant="quiet" />}
-                </>
-              )}
-            />
-          ))}
-        </div>
+        {loading ? (
+          <>
+            {[140, 110, 160].map((width, i) => (
+              <SettingsRow
+                key={i}
+                title={<Skeleton width={width} height={14} radius={1} index={i} />}
+                description={<Skeleton width={220} height={12} radius={1} index={i + 1} />}
+                hint={<Skeleton width={90} height={11} radius={1} index={i + 2} />}
+                control={<Skeleton width={48} height={14} radius={1} index={i + 3} />}
+              />
+            ))}
+          </>
+        ) : overview.projects.length === 0 ? (
+          <SettingsRow title="No project usage in this period." description="Recorded usage appears here after a coding harness reports it." />
+        ) : overview.projects.map((project) => (
+          <SettingsRow
+            key={project.id}
+            title={project.name}
+            description={projectDescription(project.harnesses, project.description)}
+            hint={`${formatUsageTokens(project.tokens.totalTokens)} processed tokens`}
+            control={(
+              <>
+                <UsageCostValue cost={project.cost} />
+                {onProjectSelect && <SettingsButton label="View" onClick={() => onProjectSelect(project.id)} variant="quiet" />}
+              </>
+            )}
+          />
+        ))}
       </SettingsGroup>
     </>
   );

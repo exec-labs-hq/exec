@@ -113,9 +113,9 @@ test('selecting AI uses the registered repository without preparing a checkout',
   assert.match(planTurn, /repositoryId/);
 });
 
-test('home Plan mode offers only agents supported by the plan-session boundary', () => {
-  assert.match(workspaceComposer, /PLAN_HARNESS_IDS = new Set\(\['claude_code', 'codex'\]\)/);
-  assert.match(workspaceComposer, /captureMode && homeWorkMode === 'plan'/);
+test('prompt input box uses Settings as source of truth and offers all enabled agents without secondary filtering', () => {
+  assert.doesNotMatch(workspaceComposer, /PLAN_HARNESS_IDS/);
+  assert.match(workspaceComposer, /selectableInventory = inventory/);
   assert.match(workspaceComposer, /inventory=\{selectableInventory\}/);
 });
 

@@ -14,6 +14,7 @@
 import { SectionHeading } from '../loops/loop-surfaces.js';
 import type { NotificationView } from '../../shared/notification-types.js';
 import { NotificationRow } from './NotificationRow.js';
+import { NotificationListSkeleton } from '../../shared/skeletons/index.js';
 import { HOME_ROWS, useNotifications } from './useNotifications.js';
 
 export function NotificationInbox({
@@ -23,7 +24,7 @@ export function NotificationInbox({
   onOpen: (view: NotificationView) => void;
   onViewAll: () => void;
 }): React.JSX.Element {
-  const { rows, summary } = useNotifications();
+  const { rows, summary, loading } = useNotifications();
   const visible = rows.slice(0, HOME_ROWS);
 
   return (
@@ -48,7 +49,9 @@ export function NotificationInbox({
           )}
         </button>
       </SectionHeading>
-      {visible.length === 0 ? (
+      {loading && visible.length === 0 ? (
+        <NotificationListSkeleton count={3} dense />
+      ) : visible.length === 0 ? (
         <p className="border-t border-border py-3 text-[12px] text-muted-foreground">
           Nothing needs your attention.
         </p>

@@ -54,6 +54,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
 
 import { LoadingIndicator } from '../../shared/LoadingIndicator.js';
+import { AgentSessionsSkeleton } from '../../shared/skeletons/index.js';
 import {
   ChevronDownGlyph,
   ChevronRightGlyph,
@@ -280,10 +281,7 @@ export function AgentSessionsPane({
         {!effectiveRepositoryId ? (
           <EmptyState title={COPY.noRepository} />
         ) : view.initialLoading ? (
-          <LoadingIndicator
-            label={COPY.initialLoad}
-            className="px-2 py-2 text-[13px] text-muted-foreground"
-          />
+          <AgentSessionsSkeleton />
         ) : view.failure ? (
           <div className="px-2 py-2" role="alert">
             <p className="text-[13px] text-foreground">{COPY.fullFailure}</p>

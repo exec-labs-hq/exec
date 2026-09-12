@@ -30,9 +30,13 @@ import { PermissionsSettingsPage } from './settings/PermissionsSettingsPage.js';
 import { SettingsEmpty, SettingsGroup, SettingsHeader } from './settings/SettingsPrimitives.js';
 import { WorkspaceSettingsPage } from './settings/WorkspaceSettingsPage.js';
 import { UsageSettingsPage } from './settings/UsageSettingsPage.js';
+import { NotificationsPage } from './notifications/NotificationsPage.js';
+import { useNotifications } from './notifications/useNotifications.js';
+import { badgeLabel, type NotificationView } from '../shared/notification-types.js';
 import {
   CodeGlyph,
   LockGlyph,
+  NotificationGlyph,
   RepoGlyph,
   SettingsGlyph,
   ShieldGlyph,
@@ -49,13 +53,22 @@ import type { UsageMetric, UsageOverview, UsagePeriod } from './usage/usage-mode
  * provides it and is chosen per conversation, so a settings section could only
  * ever restate what the Agents section and the composer already own.
  */
-export type SettingsTab = 'general' | 'workspace' | 'agents' | 'usage' | 'voice' | 'permissions' | 'privacy' | 'environment' | 'git';
+export type SettingsTab =
+  | 'general'
+  | 'workspace'
+  | 'notifications'
+  | 'agents'
+  | 'usage'
+  | 'voice'
+  | 'permissions'
+  | 'privacy'
+  | 'environment'
+  | 'git';
 
 const TABS: ReadonlyArray<{ id: SettingsTab; label: string; icon: IconType }> = [
   { id: 'general', label: 'General', icon: SettingsGlyph },
-  // Team administration for the active Workspace. The stable route remains
-  // `workspace`; the code, API, and database call the same thing an organization.
   { id: 'workspace', label: 'Team', icon: TeamGlyph },
+  { id: 'notifications', label: 'Notifications', icon: NotificationGlyph },
   { id: 'agents', label: 'Agents', icon: CodeGlyph },
   { id: 'usage', label: 'Usage', icon: UsageGlyph },
   { id: 'voice', label: 'Voice & Audio', icon: VoiceModeGlyph },
@@ -72,6 +85,8 @@ export function settingsTabForRoute(route: string): SettingsTab {
   }
 
   switch (route) {
+    case 'workspace': return 'workspace';
+    case 'notifications': return 'notifications';
     case 'voice': return 'voice';
     case 'perms': return 'permissions';
     case 'skills': return 'agents';
@@ -85,6 +100,8 @@ export function routeForSettingsTab(tab: SettingsTab): string {
     case 'voice': return 'voice';
     case 'permissions': return 'perms';
     case 'privacy': return 'settings:privacy';
+    case 'workspace': return 'settings:workspace';
+    case 'notifications': return 'settings:notifications';
     case 'general': return 'settings';
     default: return `settings:${tab}`;
   }
@@ -133,6 +150,7 @@ function sectionContent(
     hasData?: boolean;
     onRetry?: () => void;
   },
+  onOpenNotification?: (view: NotificationView) => void,
 ): React.JSX.Element {
   switch (activeTab) {
     case 'agents':
@@ -143,6 +161,8 @@ function sectionContent(
       return <PermissionsSettingsPage perms={perms} />;
     case 'privacy':
       return <PrivacyDataSettingsPage />;
+    case 'notifications':
+      return <NotificationsPage onOpen={onOpenNotification ?? (() => {})} embedded />;
     case 'voice':
       return (
         <PlaceholderSettingsTab
@@ -180,6 +200,8 @@ export function SettingsPage({
   perms,
   usage,
   onClose,
+  onNavigate,
+  onOpenNotification,
 }: {
   activeTab: SettingsTab;
   onTabChange: (tab: SettingsTab) => void;
@@ -198,7 +220,10 @@ export function SettingsPage({
   };
   /** Leave settings and return to the surface underneath. */
   onClose?: () => void;
+  onNavigate?: (route: string) => void;
+  onOpenNotification?: (view: NotificationView) => void;
 }): React.JSX.Element {
+  const { summary } = useNotifications();
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   useEffect(() => {
@@ -220,7 +245,18 @@ export function SettingsPage({
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  const selected = TABS.findIndex((tab) => tab.id === activeTab);
+  const handleOpenNotification = (view: NotificationView): void => {
+    if (onOpenNotification) {
+      onOpenNotification(view);
+      return;
+    }
+    if (view.action) {
+      onClose?.();
+      onNavigate?.(view.action.route);
+    }
+  };
+
+  const selected = Math.max(0, TABS.findIndex((tab) => tab.id === activeTab));
 
   const focusTab = (index: number): void => {
     const tab = TABS[index];
@@ -273,6 +309,7 @@ export function SettingsPage({
                 key={tab.id}
                 ref={(node) => { tabRefs.current[index] = node; }}
                 id={`settings-tab-${tab.id}`}
+                aria-controls="settings-tabpanel"
                 type="button"
                 role="tab"
                 aria-selected={active}
@@ -291,6 +328,14 @@ export function SettingsPage({
               >
                 <Icon icon={tab.icon} size="sm" color="inherit" />
                 <span className="truncate">{tab.label}</span>
+                {tab.id === 'notifications' && summary.unread > 0 && (
+                  <span
+                    aria-label={`${summary.unread} unread`}
+                    className="ml-auto flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 text-[10px] font-medium tabular-nums text-primary-foreground"
+                  >
+                    {badgeLabel(summary.unread)}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -303,11 +348,12 @@ export function SettingsPage({
             label and its control a screen apart. */}
         <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
           <div
+            id="settings-tabpanel"
             role="tabpanel"
             aria-labelledby={`settings-tab-${activeTab}`}
             className="mx-auto w-full max-w-[880px] px-8 pb-10 pt-5"
           >
-            {sectionContent(activeTab, perms, usage)}
+            {sectionContent(activeTab, perms, usage, handleOpenNotification)}
           </div>
         </div>
       </div>

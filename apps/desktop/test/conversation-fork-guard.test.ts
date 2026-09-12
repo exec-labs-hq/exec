@@ -201,10 +201,31 @@ test('choosing another model asks first, and continuing stays in this chat', asy
 
   click(view.container, 'Continue this chat');
 
+  const modelControl = control(view.container, 'Selected model');
+  assert.match(modelControl?.textContent ?? '', /muse-spark-1\.3-contributor-free/);
+
   await send(view, 3, 'Who created you?');
   const request = view.requests.at(-1)!;
-  assert.equal(request.modelId, 'opencode/big-pickle');
-  assert.equal(targetOf(request, 'opencode/big-pickle'), 'resume', 'the follow-up stays in this chat');
+  assert.equal(request.modelId, 'opencode/muse-spark-1.3-contributor-free');
+  assert.equal(targetOf(request, 'opencode/muse-spark-1.3-contributor-free'), 'resume', 'the follow-up stays in this chat');
+
+  act(() => { view.root.unmount(); });
+});
+
+test('continuing this chat preserves the chosen model across unrelated re-renders', async () => {
+  const view = await mountOnOpenChat('opencode/big-pickle');
+
+  click(view.container, 'Selected model');
+  click(view.container, 'muse-spark-1.3-contributor-free', '[role="option"]');
+
+  click(view.container, 'Continue this chat');
+
+  const modelControl = control(view.container, 'Selected model');
+  assert.match(modelControl?.textContent ?? '', /muse-spark-1\.3-contributor-free/);
+
+  await view.render({});
+  const modelControlAfterRender = control(view.container, 'Selected model');
+  assert.match(modelControlAfterRender?.textContent ?? '', /muse-spark-1\.3-contributor-free/);
 
   act(() => { view.root.unmount(); });
 });

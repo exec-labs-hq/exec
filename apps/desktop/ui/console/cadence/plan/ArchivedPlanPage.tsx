@@ -5,6 +5,7 @@ import { LoadingIndicator } from '../../../shared/LoadingIndicator.js';
 import { MarkdownPreview } from '../../editor/MarkdownPreview.js';
 import { PROSE_WIDTH } from '../../editor/canvas/index.js';
 import { planKey as planKeyFor } from '../plan-identity.js';
+import { PlanSkeleton } from './PlanSkeleton.js';
 import { usePlanDetail } from './usePlanDetail.js';
 
 /** A preserved cloud snapshot whose repository is no longer available. */
@@ -22,7 +23,7 @@ export function ArchivedPlanPage({ planId }: { planId: string }): React.JSX.Elem
     );
   }
   if (!detail) {
-    return <div className="grid h-full place-items-center"><LoadingIndicator label="Loading archived plan" /></div>;
+    return <PlanSkeleton />;
   }
 
   return (

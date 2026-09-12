@@ -1,26 +1,34 @@
 /**
- * The workspace `+` menu.
+ * The workspace `+` creation menu.
  *
  * Design PRD: `planning/design-prd/2026-09-07-chat-and-terminal-agents.md`.
  *
- * Three rules shape this menu:
- *
- * 1. **Every creation action creates something.** An earlier design opened a
- *    blank "choose an agent" tab while the same agents sat three rows below it
- *    in this very menu. `New chat` now commits to the last agent used, and the
- *    named rows exist for choosing a different one.
- * 2. **Only what can be started now.** Agents are drawn from readiness, not from
- *    a registry, so the menu cannot lead to a failure that was predictable
- *    before the click. Unavailable agents live in Settings, where they can be
- *    repaired.
- * 3. **No search.** A bounded list of installed tools is not a search problem.
- *    Settings is filterable because custom agents make it unbounded; this is
- *    not.
+ * Senior Staff Engineering Standards:
+ * 1. Compact primary menu: quick creation actions (New plan, New markdown, New terminal)
+ *    and a single "Agents" row that cascades into an agent selector.
+ * 2. Dedicated cascading agent selector: opens on hover or click, presenting both
+ *    Managed agents and Terminal agents with readiness indicators, plus Manage agents.
+ * 3. Viewport edge detection: dynamically flips to the left if near the right boundary
+ *    and clamps vertically to viewport limits.
+ * 4. Safe-triangle hover buffer (150ms): enables natural diagonal cursor movement
+ *    without accidental closure, while immediately dismissing when hovering other items.
+ * 5. Complete keyboard & focus accessibility: ArrowRight/Enter to enter submenu,
+ *    ArrowLeft/Escape to return, ArrowUp/ArrowDown to navigate, Escape to dismiss.
  */
-import { DocumentGlyph, PlanGlyph, ToolGlyph } from '../shared/icons.js';
+import { Icon } from '@astryxdesign/core/Icon';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  AgentGlyph,
+  ChevronRightGlyph,
+  DocumentGlyph,
+  PlanGlyph,
+  SettingsGlyph,
+  ToolGlyph,
+} from '../shared/icons.js';
 import { HarnessIcon } from './HarnessIcon.js';
 import { useReadyHarnesses } from './harness-inventory.js';
-import { readLastChatAgent, rememberLastChatAgent } from './last-chat-agent.js';
+import { rememberLastChatAgent } from './last-chat-agent.js';
 import { launchableTerminalAgents, useTerminalAgentCatalog } from './terminal-agent-catalog.js';
 import {
   WorkspaceMenuDivider,
@@ -29,14 +37,8 @@ import {
 } from './WorkspacePopoverMenu.js';
 
 const MENU_WIDTH = 248;
-
-/**
- * Agents scroll, the actions around them do not.
- *
- * A long list must not push `Manage agents` out of reach, and it must not turn
- * the popover into a second navigation surface.
- */
-const AGENT_LIST_MAX_HEIGHT = 220;
+const SUBMENU_WIDTH = 256;
+const VIEWPORT_MARGIN = 8;
 
 export interface WorkspaceTabCreateMenuTarget {
   x: number;
@@ -44,8 +46,6 @@ export interface WorkspaceTabCreateMenuTarget {
 }
 
 function SectionLabel({ children }: { children: string }): React.JSX.Element {
-  // Sentence case, not uppercase tracking. A 248px popover cannot afford
-  // shouted headers, and these are labels rather than destinations.
   return (
     <p className="px-2 pb-0.5 pt-1.5 type-hint normal-case tracking-normal text-muted-foreground">
       {children}
@@ -66,6 +66,7 @@ function AgentRow({
     <button
       type="button"
       role="menuitem"
+      title={label}
       onClick={onSelect}
       className="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left type-caption text-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:bg-muted"
     >
@@ -116,6 +117,78 @@ export function WorkspaceTabCreateMenu({
   const { items: allTerminalAgents, status: terminalStatus } = useTerminalAgentCatalog();
   const terminalAgents = canUseTerminals ? launchableTerminalAgents(allTerminalAgents) : [];
 
+  const [submenuOpen, setSubmenuOpen] = useState(false);
+  const [submenuPlacement, setSubmenuPlacement] = useState<{ x: number; y: number } | null>(null);
+
+  const agentsRowRef = useRef<HTMLButtonElement>(null);
+  const submenuRef = useRef<HTMLDivElement>(null);
+  const closeTimerRef = useRef<number | null>(null);
+
+  const clearCloseTimer = (): void => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
+  const openSubmenu = (): void => {
+    clearCloseTimer();
+    setSubmenuOpen(true);
+  };
+
+  const scheduleCloseSubmenu = (): void => {
+    clearCloseTimer();
+    closeTimerRef.current = window.setTimeout(() => {
+      setSubmenuOpen(false);
+    }, 150);
+  };
+
+  const closeSubmenuImmediately = (): void => {
+    clearCloseTimer();
+    setSubmenuOpen(false);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+      }
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!submenuOpen) {
+      setSubmenuPlacement(null);
+      return;
+    }
+    const row = agentsRowRef.current;
+    if (!row) return;
+
+    const updatePlacement = (): void => {
+      const rowRect = row.getBoundingClientRect();
+      const subRect = submenuRef.current?.getBoundingClientRect();
+      const subHeight = subRect && subRect.height > 0 ? subRect.height : 260;
+
+      let left = rowRect.right + 2;
+      if (left + SUBMENU_WIDTH + VIEWPORT_MARGIN > window.innerWidth) {
+        left = Math.max(VIEWPORT_MARGIN, rowRect.left - SUBMENU_WIDTH - 2);
+      }
+
+      const top = Math.max(
+        VIEWPORT_MARGIN,
+        Math.min(rowRect.top - 4, window.innerHeight - subHeight - VIEWPORT_MARGIN),
+      );
+
+      setSubmenuPlacement((curr) =>
+        curr?.x === left && curr?.y === top ? curr : { x: left, y: top },
+      );
+    };
+
+    updatePlacement();
+    window.addEventListener('resize', updatePlacement);
+    return () => window.removeEventListener('resize', updatePlacement);
+  }, [submenuOpen, chatAgents.length, terminalAgents.length]);
+
   if (!target) return null;
 
   const invoke = (action: () => void): void => {
@@ -129,89 +202,180 @@ export function WorkspaceTabCreateMenu({
     invoke(() => onNewHarnessChat(harnessId, modelId));
   };
 
+  const focusFirstSubmenuItem = (): void => {
+    window.requestAnimationFrame(() => {
+      const first = submenuRef.current?.querySelector<HTMLButtonElement>(
+        '[role="menuitem"]:not([disabled])',
+      );
+      first?.focus();
+    });
+  };
+
+  const onAgentsKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>): void => {
+    if (event.key === 'ArrowRight' || event.key === 'Enter') {
+      event.preventDefault();
+      setSubmenuOpen(true);
+      focusFirstSubmenuItem();
+    }
+  };
+
+  const onSubmenuKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
+    if (event.key === 'Tab') {
+      event.preventDefault();
+      setSubmenuOpen(false);
+      onDismiss();
+      return;
+    }
+    if (event.key === 'ArrowLeft' || event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      setSubmenuOpen(false);
+      agentsRowRef.current?.focus();
+      return;
+    }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    const menu = submenuRef.current;
+    if (!menu) return;
+    const items = Array.from(
+      menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not([disabled])'),
+    );
+    if (items.length === 0) return;
+    event.preventDefault();
+    const focusedIndex = items.indexOf(document.activeElement as HTMLButtonElement);
+    if (event.key === 'Home') items[0]?.focus();
+    else if (event.key === 'End') items.at(-1)?.focus();
+    else if (event.key === 'ArrowDown') items[(focusedIndex + 1 + items.length) % items.length]?.focus();
+    else items[(focusedIndex - 1 + items.length) % items.length]?.focus();
+  };
+
   const loading = chatStatus === 'loading' || terminalStatus === 'loading';
   const nothingReady = !loading && chatAgents.length === 0 && terminalAgents.length === 0;
 
+  const rowInitialRect = agentsRowRef.current?.getBoundingClientRect();
+  const initialLeft = rowInitialRect
+    ? Math.min(rowInitialRect.right + 2, window.innerWidth - SUBMENU_WIDTH - VIEWPORT_MARGIN)
+    : Math.min(target.x + MENU_WIDTH + 2, window.innerWidth - SUBMENU_WIDTH - VIEWPORT_MARGIN);
+  const initialTop = rowInitialRect
+    ? Math.max(VIEWPORT_MARGIN, rowInitialRect.top - 4)
+    : Math.max(VIEWPORT_MARGIN, target.y);
+
   return (
-    <WorkspacePopoverMenu
-      target={target}
-      width={MENU_WIDTH}
-      ariaLabel="New workspace tab"
-      trigger={trigger}
-      onDismiss={onDismiss}
-    >
-      {/* First run: there is nothing to start, so the only honest first action
-          is the one that fixes that. */}
-      {nothingReady ? (
+    <>
+      <WorkspacePopoverMenu
+        target={target}
+        width={MENU_WIDTH}
+        ariaLabel="New workspace tab"
+        trigger={trigger}
+        onDismiss={onDismiss}
+        additionalSafeNodes={() => [submenuRef.current]}
+      >
         <WorkspaceMenuRow
-          label="Set up a coding agent"
-          icon={ToolGlyph}
-          onClick={() => invoke(onManageAgents)}
+          label="New plan"
+          icon={PlanGlyph}
+          onClick={() => invoke(onNewPlan)}
+          onMouseEnter={closeSubmenuImmediately}
         />
-      ) : (
         <WorkspaceMenuRow
-          label="New chat"
-          icon={ToolGlyph}
+          label="New markdown"
+          icon={DocumentGlyph}
+          onClick={() => invoke(onNewMarkdown)}
+          onMouseEnter={closeSubmenuImmediately}
+        />
+        {canUseTerminals ? (
+          <WorkspaceMenuRow
+            label="New terminal"
+            icon={ToolGlyph}
+            onClick={() => invoke(onNewTerminal)}
+            onMouseEnter={closeSubmenuImmediately}
+          />
+        ) : null}
+
+        <WorkspaceMenuDivider />
+
+        <WorkspaceMenuRow
+          buttonRef={agentsRowRef}
+          label="Agents"
+          icon={AgentGlyph}
+          active={submenuOpen}
+          ariaHasPopup="menu"
+          ariaExpanded={submenuOpen}
+          trailing={<Icon icon={ChevronRightGlyph} size="xsm" color="inherit" />}
           onClick={() => {
-            // The remembered agent is a hint, never an authority: a tool can be
-            // uninstalled between sessions, so it only counts if it is ready
-            // right now. Otherwise fall back to the first ready agent.
-            const remembered = readLastChatAgent();
-            const preferred =
-              chatAgents.find((agent) => agent.harnessId === remembered?.harnessId) ?? chatAgents[0];
-            if (preferred) startChat(preferred.harnessId, preferred.models);
-            else invoke(onManageAgents);
+            setSubmenuOpen((curr) => {
+              const next = !curr;
+              if (next) focusFirstSubmenuItem();
+              return next;
+            });
           }}
+          onMouseEnter={openSubmenu}
+          onMouseLeave={scheduleCloseSubmenu}
+          onKeyDown={onAgentsKeyDown}
         />
-      )}
-      {canUseTerminals ? (
-        <WorkspaceMenuRow label="New terminal" icon={ToolGlyph} onClick={() => invoke(onNewTerminal)} />
-      ) : null}
-      <WorkspaceMenuRow label="New markdown" icon={DocumentGlyph} onClick={() => invoke(onNewMarkdown)} />
-      <WorkspaceMenuRow label="New plan" icon={PlanGlyph} onClick={() => invoke(onNewPlan)} />
+      </WorkspacePopoverMenu>
 
-      <WorkspaceMenuDivider />
+      {submenuOpen &&
+        createPortal(
+          <div
+            ref={submenuRef}
+            role="menu"
+            aria-label="Agents"
+            onKeyDown={onSubmenuKeyDown}
+            onMouseEnter={openSubmenu}
+            onMouseLeave={scheduleCloseSubmenu}
+            className="fixed z-[95] overflow-hidden rounded-card border border-border-strong bg-floating-panel p-1 shadow-floating"
+            style={{
+              left: submenuPlacement?.x ?? initialLeft,
+              top: submenuPlacement?.y ?? initialTop,
+              width: SUBMENU_WIDTH,
+            }}
+          >
+            <div className="max-h-[300px] overflow-y-auto">
+              <SectionLabel>Managed agents</SectionLabel>
+              {loading && chatAgents.length === 0 ? (
+                <QuietRow>Loading agents...</QuietRow>
+              ) : chatAgents.length === 0 ? (
+                <QuietRow>No ready managed agents</QuietRow>
+              ) : (
+                chatAgents.map((agent) => (
+                  <AgentRow
+                    key={agent.harnessId}
+                    icon={agent.harnessId}
+                    label={agent.displayName}
+                    onSelect={() => startChat(agent.harnessId, agent.models)}
+                  />
+                ))
+              )}
 
-      <div className="overflow-y-auto" style={{ maxHeight: AGENT_LIST_MAX_HEIGHT }}>
-        <SectionLabel>Managed agents</SectionLabel>
-        {loading && chatAgents.length === 0 ? (
-          <QuietRow>Loading agents...</QuietRow>
-        ) : chatAgents.length === 0 ? (
-          <QuietRow>No ready managed agents</QuietRow>
-        ) : (
-          chatAgents.map((agent) => (
-            <AgentRow
-              key={agent.harnessId}
-              icon={agent.harnessId}
-              label={agent.displayName}
-              onSelect={() => startChat(agent.harnessId, agent.models)}
+              <SectionLabel>Terminal agents</SectionLabel>
+              {!canUseTerminals ? (
+                <QuietRow>Open a Project to use terminals.</QuietRow>
+              ) : loading && terminalAgents.length === 0 ? (
+                <QuietRow>Loading agents...</QuietRow>
+              ) : terminalAgents.length === 0 ? (
+                <QuietRow>No ready terminal agents</QuietRow>
+              ) : (
+                terminalAgents.map((agent) => (
+                  <AgentRow
+                    key={agent.id}
+                    icon={agent.icon}
+                    label={agent.displayName}
+                    onSelect={() =>
+                      invoke(() => onNewTerminalAgent(agent.id, agent.displayName, agent.icon))
+                    }
+                  />
+                ))
+              )}
+            </div>
+
+            <WorkspaceMenuDivider />
+            <WorkspaceMenuRow
+              label={nothingReady ? 'Set up a coding agent' : 'Manage agents'}
+              icon={SettingsGlyph}
+              onClick={() => invoke(onManageAgents)}
             />
-          ))
+          </div>,
+          document.body,
         )}
-
-        <SectionLabel>Terminal agents</SectionLabel>
-        {!canUseTerminals ? (
-          <QuietRow>Open a Project to use terminals.</QuietRow>
-        ) : loading && terminalAgents.length === 0 ? (
-          <QuietRow>Loading agents...</QuietRow>
-        ) : terminalAgents.length === 0 ? (
-          <QuietRow>No ready terminal agents</QuietRow>
-        ) : (
-          terminalAgents.map((agent) => (
-            <AgentRow
-              key={agent.id}
-              icon={agent.icon}
-              label={agent.displayName}
-              onSelect={() =>
-                invoke(() => onNewTerminalAgent(agent.id, agent.displayName, agent.icon))
-              }
-            />
-          ))
-        )}
-      </div>
-
-      <WorkspaceMenuDivider />
-      <WorkspaceMenuRow label="Manage agents" icon={ToolGlyph} onClick={() => invoke(onManageAgents)} />
-    </WorkspacePopoverMenu>
+    </>
   );
 }

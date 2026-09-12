@@ -134,10 +134,10 @@ export function SettingsInput({
 export type SettingsStatusTone = 'success' | 'attention' | 'neutral' | 'danger';
 
 const STATUS_TONE: Readonly<Record<SettingsStatusTone, string>> = {
-  success: 'bg-success/10 text-success',
-  attention: 'bg-act/10 text-act',
-  neutral: 'bg-muted text-muted-foreground',
-  danger: 'bg-danger/10 text-danger',
+  success: 'bg-success/12 text-success border border-success/20 dark:bg-success/20 dark:border-success/30 dark:text-success',
+  attention: 'bg-act/12 text-act border border-act/20 dark:bg-act/20 dark:border-act/30 dark:text-act',
+  neutral: 'bg-muted/70 text-muted-foreground border border-border/50 dark:bg-muted/40 dark:border-border/40',
+  danger: 'bg-danger/12 text-danger border border-danger/20 dark:bg-danger/20 dark:border-danger/30 dark:text-danger',
 };
 
 /** A short, non-interactive state. Never a verb: verbs are buttons. */
@@ -152,7 +152,7 @@ export function SettingsStatus({
 }): React.JSX.Element {
   return (
     <span
-      className={`inline-flex shrink-0 items-center gap-1 rounded-pill px-1.5 py-0.5 type-hint normal-case tracking-normal ${STATUS_TONE[tone]}`}
+      className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-pill px-2.5 py-0.5 type-hint font-medium normal-case tracking-normal select-none transition-colors ${STATUS_TONE[tone]}`}
     >
       {icon && <Icon icon={icon} size="xsm" color="inherit" />}
       {label}
@@ -226,13 +226,15 @@ export function SettingsGroup({
   return (
     <section className="mt-6" {...(labelId ? { 'aria-labelledby': labelId } : {})}>
       {(title || note || action) && (
-        <div className="flex items-baseline justify-between gap-3">
+        <div className="mb-2 flex items-baseline justify-between gap-3 px-1">
           {title && <h2 {...(labelId ? { id: labelId } : {})} className="type-hint normal-case tracking-normal text-muted-foreground">{title}</h2>}
           {note && <span className="type-hint normal-case tracking-normal text-muted-foreground">{note}</span>}
           {action && <span className="shrink-0">{action}</span>}
         </div>
       )}
-      <div className="mt-1.5 border-t border-border">{children}</div>
+      <div className="overflow-hidden rounded-card border border-border bg-card/60 shadow-inset-hairline divide-y divide-border">
+        {children}
+      </div>
     </section>
   );
 }
@@ -260,7 +262,7 @@ export function SettingsRow({
   children?: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <div className="border-b border-border py-3">
+    <div className="px-3.5 py-3">
       <div className="flex items-start justify-between gap-4">
         {leading && <span className="mt-0.5 shrink-0">{leading}</span>}
         <div className="min-w-0 flex-1">
@@ -290,7 +292,7 @@ export function SettingsField({
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <div className="border-b border-border py-3">
+    <div className="px-3.5 py-3">
       <label htmlFor={id} className="type-caption font-medium text-foreground">{label}</label>
       {hint && <p className="mt-0.5 type-hint normal-case tracking-normal text-muted-foreground">{hint}</p>}
       <div className="mt-1.5">{children}</div>
@@ -351,9 +353,7 @@ export function SettingsEmpty({
   description: string;
 }): React.JSX.Element {
   return (
-    /* Only a bottom hairline: the enclosing group already draws the top one, and
-       two coincident borders read as one heavier, brighter line. */
-    <div className="border-b border-border py-4">
+    <div className="px-3.5 py-4">
       <p className="type-caption font-medium text-foreground">{title}</p>
       <p className="mt-1 type-hint normal-case tracking-normal text-muted-foreground">{description}</p>
     </div>
@@ -370,7 +370,7 @@ export function SettingsError({ message }: { message: string }): React.JSX.Eleme
 /** Short read-only facts, such as what Exec supports for one agent. */
 export function SettingsTokenList({ items }: { items: readonly string[] }): React.JSX.Element {
   return (
-    <div className="flex flex-wrap gap-1 py-3">
+    <div className="flex flex-wrap gap-1 px-3.5 py-3">
       {items.map((item) => (
         <span key={item} className="rounded-pill bg-muted px-1.5 py-0.5 type-hint normal-case tracking-normal text-muted-foreground">
           {item}
