@@ -406,6 +406,15 @@ test('no plan surface draws a status mark with a font-dependent character', () =
   }
 });
 
+test('plan list rows render coding harness icon, priority, and rich plan metadata', () => {
+  const list = read('console/cadence/PlanListBody.tsx');
+  assert.match(list, /<HarnessIcon/);
+  assert.match(list, /<PriorityPicker/);
+  assert.match(list, /<SubPlanProgressRing/);
+  assert.match(list, /TaskConversationGlyph/);
+  assert.match(list, /planKeys/);
+});
+
 // --- workspace Plan tab visibility -------------------------------------------
 
 test('the Plan tab is resolved from the checkout, not only from a recorded binding', () => {

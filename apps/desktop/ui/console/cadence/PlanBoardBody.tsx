@@ -76,7 +76,7 @@ const PRIORITY_MENU_WIDTH = 176;
  * sides and paints its own popover surface under ours, which is what turned a
  * five-row menu into a large square panel with no radius of its own.
  */
-function PriorityPicker({ plan, readOnly = false }: { plan: RemotePlan; readOnly?: boolean }): React.JSX.Element {
+export function PriorityPicker({ plan, readOnly = false }: { plan: RemotePlan; readOnly?: boolean }): React.JSX.Element {
   const { setPlanPriority } = useCadence();
   const { user, isLoaded } = useUser();
   const trigger = useRef<HTMLButtonElement | null>(null);

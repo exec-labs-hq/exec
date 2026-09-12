@@ -1,9 +1,26 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
+import { Icon } from "@astryxdesign/core/Icon";
+import { useUser } from "@clerk/react";
 import type { RemotePlan } from "../../shared/plan-types.js";
-import { useCadence } from "./CadenceProvider.js";
+import {
+  ArchiveGlyph,
+  RepoGlyph,
+  TaskConversationGlyph,
+} from "../../shared/icons.js";
+import { HarnessIcon } from "../HarnessIcon.js";
+import { useReadyHarnesses } from "../harness-inventory.js";
+import { useCadence, type PlanCardDetail } from "./CadenceProvider.js";
 import { CadenceEmpty } from "./cadence-ui.js";
+import {
+  formatHarnessName,
+  planProgress,
+  planSummaryLine,
+  resolvePlanOwner,
+} from "./plan-card-data.js";
+import { SubPlanProgressRing } from "./plan-glyphs.js";
+import { planKeys } from "./plan-identity.js";
 import {
   planLaneStatus,
   PlanStatusPill,
@@ -12,8 +29,7 @@ import {
 } from "./plan-ui.js";
 import { LoadingIndicator } from "../../shared/LoadingIndicator.js";
 import { PlanListSkeleton } from "../../shared/skeletons/index.js";
-import { Icon } from "@astryxdesign/core/Icon";
-import { ArchiveGlyph } from "../../shared/icons.js";
+import { PriorityPicker } from "./PlanBoardBody.js";
 
 // Within a repository, plans read in lifecycle order so active work sits above
 // finished work. The Board owns lifecycle as the *primary* grouping; the List
@@ -28,6 +44,187 @@ const STATUS_ORDER: Record<PlanDisplayStatus, number> = {
   blocked: 3,
   done: 4,
 };
+
+function PlanListRow({
+  plan,
+  planKey,
+  unavailable,
+  onOpen,
+}: {
+  plan: RemotePlan;
+  planKey: string;
+  unavailable: boolean;
+  onOpen: () => void;
+}): React.JSX.Element {
+  const { planCardDetail, requestPlanCardDetail, membersByUserId } = useCadence();
+  const { user } = useUser();
+  const readyHarnesses = useReadyHarnesses();
+  const detail: PlanCardDetail | null = planCardDetail(plan);
+  const node = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const element = node.current;
+    if (!element) return;
+    if (typeof IntersectionObserver !== "function") {
+      requestPlanCardDetail(plan);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) requestPlanCardDetail(plan);
+      },
+      { rootMargin: "200px" },
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [plan, requestPlanCardDetail]);
+
+  const summary = planSummaryLine(detail?.body);
+  const progress = detail ? planProgress(detail.subPlans) : null;
+  const relativeAge = relativeAgeIso(plan.updatedAt);
+
+  const defaultHarnessId = readyHarnesses.items[0]?.harnessId || "codex";
+  const defaultHarness = {
+    id: defaultHarnessId,
+    name: formatHarnessName(defaultHarnessId),
+  };
+  const resolvedHarness = detail?.harness
+    ? { id: detail.harness.id, name: formatHarnessName(detail.harness.name || detail.harness.id) }
+    : defaultHarness;
+
+  const owner = resolvePlanOwner({
+    ownerUserId: plan.ownerUserId,
+    harness: resolvedHarness,
+    member: membersByUserId[plan.ownerUserId] ?? null,
+    currentUser: user
+      ? {
+          userId: user.id,
+          displayName: user.fullName?.trim() || user.username?.trim() || "",
+          avatarUrl: user.imageUrl ?? "",
+        }
+      : null,
+  });
+
+  const commentsCount = detail?.commentsCount ?? 0;
+
+  const ariaLabel = [
+    `Open ${unavailable ? "archived " : ""}plan ${plan.title}`,
+    planKey,
+    progress?.label,
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+  return (
+    <div
+      ref={node}
+      role="group"
+      aria-label={ariaLabel}
+      className={`group relative flex min-h-11 items-center gap-3 border-b border-border px-2 text-left text-[12px] transition-colors duration-(--duration-fast) hover:bg-muted/50 focus-within:bg-muted/30 ${
+        unavailable ? "bg-muted/20 hover:bg-muted/30" : ""
+      }`}
+    >
+      <button
+        type="button"
+        aria-label={ariaLabel}
+        onClick={onOpen}
+        className="absolute inset-0 z-0 cursor-pointer rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70 active:bg-accent/40"
+      />
+
+      {/* Left side: priority, key, harness icon, title, branch/file, summary */}
+      <div className="relative z-10 flex min-w-0 flex-1 items-center gap-2.5 pointer-events-none">
+        <div className="pointer-events-auto shrink-0">
+          <PriorityPicker plan={plan} readOnly={unavailable} />
+        </div>
+        {planKey && (
+          <span className="shrink-0 font-mono text-[11px] text-kanban-micro-foreground">
+            {planKey}
+          </span>
+        )}
+        <div
+          className="shrink-0 flex items-center"
+          title={owner.name || defaultHarness.name}
+        >
+          <HarnessIcon
+            harnessId={owner.harnessId ?? defaultHarness.id}
+            label={owner.name || defaultHarness.name}
+            size="md"
+          />
+        </div>
+        <span className="truncate font-medium text-foreground text-[12.5px]">
+          {plan.title}
+        </span>
+        {plan.branch ? (
+          <span
+            className="hidden sm:inline-flex shrink-0 items-center gap-1 font-mono text-[11px] text-muted-foreground max-w-[150px] truncate"
+            title={plan.branch}
+          >
+            <Icon icon={RepoGlyph} size="xsm" color="inherit" />
+            <span className="truncate">{plan.branch}</span>
+          </span>
+        ) : (
+          <span
+            className="hidden sm:inline-block shrink-0 font-mono text-[11px] text-muted-foreground/70 max-w-[150px] truncate"
+            title={`${plan.slug}/plan.md`}
+          >
+            {plan.slug}/plan.md
+          </span>
+        )}
+        {summary && (
+          <span
+            className="hidden xl:inline-block truncate text-[11.5px] text-muted-foreground max-w-[260px]"
+            title={summary}
+          >
+            {summary}
+          </span>
+        )}
+      </div>
+
+      {/* Right side: comments, progress, status pill, relative age */}
+      <div className="relative z-10 flex shrink-0 items-center gap-3.5 pointer-events-none">
+        {commentsCount > 0 && (
+          <span
+            className="inline-flex shrink-0 items-center gap-1 tabular-nums text-[11.5px] text-muted-foreground"
+            aria-label={`${commentsCount} ${commentsCount === 1 ? "comment" : "comments"}`}
+            title={`${commentsCount} ${commentsCount === 1 ? "comment" : "comments"}`}
+          >
+            <Icon icon={TaskConversationGlyph} size="xsm" color="inherit" />
+            <span aria-hidden="true">{commentsCount}</span>
+          </span>
+        )}
+        {progress && (
+          <button
+            type="button"
+            aria-label={`Open checklist for ${plan.title}: ${progress.label}`}
+            title="Open checklist"
+            onClick={onOpen}
+            className="pointer-events-auto flex shrink-0 items-center gap-1 rounded-sm tabular-nums text-[11.5px] text-muted-foreground transition-colors duration-(--duration-fast) hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
+          >
+            <SubPlanProgressRing progress={progress} />
+            <span>{progress.done}/{progress.total}</span>
+          </button>
+        )}
+        <div className="w-[100px] shrink-0">
+          {unavailable ? (
+            <span className="inline-flex w-fit items-center gap-1 rounded-pill bg-muted px-2 py-0.5 type-micro text-muted-foreground">
+              <Icon icon={ArchiveGlyph} size="xsm" color="inherit" />
+              Archived
+            </span>
+          ) : (
+            <PlanStatusPill plan={plan} />
+          )}
+        </div>
+        <span
+          className="w-10 shrink-0 text-right text-[11.5px] tabular-nums text-muted-foreground"
+          title={`Updated ${relativeAge}`}
+        >
+          <span className="sr-only">Updated </span>
+          {relativeAge}
+        </span>
+      </div>
+    </div>
+  );
+}
 
 /**
  * The List body of the Plans home: every plan in the organization, grouped by
@@ -48,6 +245,10 @@ export function PlanListBody({
   onOpenPlan: (planId: string) => void;
 }): React.JSX.Element {
   const { plans, plansStatus, plansError, refreshPlans } = useCadence();
+
+  // Keys are derived across the whole index, not the filtered view, so filtering
+  // can never renumber a card.
+  const keys = useMemo(() => planKeys(plans.map((plan) => plan.id)), [plans]);
 
   const groups = useMemo(() => {
     const term = query.trim().toLowerCase();
@@ -123,26 +324,13 @@ export function PlanListBody({
             </h2>
             <div>
               {rows.map((plan) => (
-                <button
+                <PlanListRow
                   key={plan.id}
-                  type="button"
-                  onClick={() => onOpenPlan(plan.id)}
-                  className={`grid min-h-11 w-full grid-cols-[minmax(180px,1.6fr)_minmax(110px,1fr)_120px_54px] items-center gap-3 border-b border-border px-1 text-left text-[12px] transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70 ${unavailablePlanIds.has(plan.id) ? "bg-muted/25" : ""}`}
-                >
-                  <span className="truncate font-medium text-foreground">{plan.title}</span>
-                  <span className="truncate font-mono text-[11px] text-muted-foreground">
-                    {plan.slug}/plan.md
-                  </span>
-                  {unavailablePlanIds.has(plan.id) ? (
-                    <span className="inline-flex w-fit items-center gap-1 rounded-pill bg-muted px-2 py-0.5 type-micro text-muted-foreground">
-                      <Icon icon={ArchiveGlyph} size="xsm" color="inherit" />
-                      Archived
-                    </span>
-                  ) : <PlanStatusPill plan={plan} />}
-                  <span className="text-right text-muted-foreground">
-                    {relativeAgeIso(plan.updatedAt)}
-                  </span>
-                </button>
+                  plan={plan}
+                  planKey={keys.get(plan.id) ?? ""}
+                  unavailable={unavailablePlanIds.has(plan.id)}
+                  onOpen={() => onOpenPlan(plan.id)}
+                />
               ))}
             </div>
           </section>
