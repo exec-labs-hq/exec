@@ -60,8 +60,12 @@ export interface PlanCardDetail {
   /** Confirmed plan body, when the plan has one. */
   body: string | null;
   subPlans: RemoteSubPlan[];
-  /** Harness attribution, when the plan is bound to a device-local thread. */
+  /** Harness attribution, when the plan is bound to a device-local thread or review. */
   harness: { id: string; name: string } | null;
+  /** Count of comments on this plan. */
+  commentsCount?: number;
+  /** High-level review verdict or status for this plan. */
+  reviewState?: "in_review" | "approved" | "changes_requested" | "open" | null;
 }
 
 interface CardDetailRequest {
@@ -412,6 +416,29 @@ export function CadenceProvider({
               // Attribution is a nicety. A failed lookup falls back to the owner.
             }
           }
+          if (!harness) {
+            const aiRun = detail.reviewRuns?.find((r) => r.harnessId);
+            if (aiRun?.harnessId) {
+              harness = { id: aiRun.harnessId, name: aiRun.harnessId };
+            } else {
+              const aiReviewer = detail.reviewers?.find((r) => r.harnessId);
+              if (aiReviewer?.harnessId) {
+                harness = { id: aiReviewer.harnessId, name: aiReviewer.harnessId };
+              }
+            }
+          }
+          const commentsCount = detail.comments?.length ?? 0;
+          const latestReview = detail.reviews?.[detail.reviews.length - 1];
+          const hasActiveRun = detail.reviewRuns?.some((r) => r.state === "running" || r.state === "queued");
+          const reviewState: PlanCardDetail["reviewState"] = hasActiveRun
+            ? "in_review"
+            : latestReview?.verdict === "approved"
+              ? "approved"
+              : latestReview?.verdict === "changes_requested"
+                ? "changes_requested"
+                : detail.plan.status === "review"
+                  ? "in_review"
+                  : null;
           const currentScope = detailScope.current;
           if (
             disposed.current ||
@@ -427,6 +454,8 @@ export function CadenceProvider({
               body: detail.confirmedPlanBody ?? null,
               subPlans: detail.subPlans,
               harness,
+              commentsCount,
+              reviewState,
             },
           }));
         } catch {

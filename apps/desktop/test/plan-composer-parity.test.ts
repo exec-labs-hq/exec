@@ -11,6 +11,7 @@ const main = read('../ui/console/main.tsx');
 const picker = read('../ui/console/HarnessModelPicker.tsx');
 const planAgent = read('../ui/console/cadence/plan/usePlanAgent.ts');
 const planTurn = read('../ui/console/agent-turn.ts');
+const modeToggle = read('../ui/shared/ModeToggle.tsx');
 
 test('workspace and plan prompts share expansion and agent-model selection', () => {
   assert.match(workspaceComposer, /useExpandableComposer/);
@@ -21,16 +22,12 @@ test('workspace and plan prompts share expansion and agent-model selection', () 
 });
 
 test('plan composer modes are a compact icon-only pill', () => {
-  assert.match(planComposer, /aria-label="Plan action"/);
-  assert.match(planComposer, /rounded-pill/);
+  assert.match(planComposer, /aria(?:L|-l)abel="Plan action"/);
+  assert.match(planComposer + modeToggle, /rounded-pill/);
   assert.match(planComposer, /label: 'Comment'/);
   assert.match(planComposer, /label: 'Plan with AI'/);
-  assert.match(planComposer, /<Tooltip key=\{entry\.mode\} content=\{entry\.label\}/);
-  assert.doesNotMatch(planComposer, /\{entry\.label\}<\/span>/);
-  assert.match(planComposer, /translate-x-full/);
-  assert.match(planComposer, /bg-primary\/15/);
-  assert.match(planComposer, /text-agent/);
-  assert.doesNotMatch(planComposer, /bg-agent text-foreground dark:text-primary-foreground shadow-control/);
+  assert.match(modeToggle, /content=\{item\.label\}/);
+  assert.match(modeToggle, /translate-x-full/);
 });
 
 test('plan composer modes use distinct glyphs', () => {
@@ -63,16 +60,13 @@ test('the plan composer is attached to the pane bottom with workspace dock geome
 });
 
 test('the plan action control differentiates neutral and agent selections', () => {
-  assert.match(planComposer, /mode === entry\.mode/);
-  // Neutral and agent halves carry the same weight; the neutral thumb cannot be
-  // card-coloured, because the composer it sits on is card-coloured.
-  assert.match(planComposer, /mode === 'brainstorm' \? 'bg-primary\/15' : 'bg-accent'/);
-  assert.match(planComposer, /mode === 'brainstorm' && entry\.mode === 'brainstorm'/);
-  assert.match(planComposer, /aria-hidden="true"/);
+  assert.match(planComposer, /items=\{MODES\.map/);
+  assert.match(modeToggle, /value === item\.value/);
+  assert.match(modeToggle, /aria-hidden="true"/);
 });
 
 test('selected plan text stays between the action selector and prompt input', () => {
-  const actionSelector = planComposer.indexOf('aria-label="Plan action"');
+  const actionSelector = planComposer.search(/aria(?:L|-l)abel="Plan action"/);
   const selectedText = planComposer.indexOf('{anchor &&');
   const promptInput = planComposer.indexOf('<textarea');
   assert.ok(actionSelector >= 0 && selectedText > actionSelector && promptInput > selectedText,

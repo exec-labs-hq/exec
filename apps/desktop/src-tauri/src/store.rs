@@ -1082,6 +1082,54 @@ impl Store {
             .map_err(db_error)
     }
 
+    /// Resolve a repository as a read-only local-observation target.
+    ///
+    /// A soft-deleted repository must stay absent from the workspace and must
+    /// never be restored by a reporting request. Its locally recorded path is
+    /// nevertheless still useful for safely matching coding-agent history by
+    /// Git identity while the checkout exists. This narrow lookup is therefore
+    /// intentionally separate from [`Self::repository`].
+    pub(crate) fn observation_repository(
+        &self,
+        user_id: &str,
+        repository_id: &str,
+    ) -> Result<Option<Repository>, String> {
+        self.lock_connection()?
+            .query_row(
+                "SELECT id,name,path,base_branch,origin,remote_url,color,avatar_url,created_at,updated_at \
+                 FROM repositories WHERE id=?1 AND user_id=?2",
+                params![repository_id, user_id],
+                repository_from_row,
+            )
+            .optional()
+            .map_err(db_error)
+    }
+
+    /// Return every named project a local observation may be attributed to.
+    ///
+    /// Tombstoned projects are excluded on purpose: a person who deleted a
+    /// project must not see its name resurface in an All Projects report. Their
+    /// activity is still shown, but through the opaque local-workspace
+    /// projection instead of a named row.
+    pub(crate) fn observation_repositories(
+        &self,
+        user_id: &str,
+    ) -> Result<Vec<Repository>, String> {
+        let connection = self.lock_connection()?;
+        let mut statement = connection
+            .prepare(
+                "SELECT id,name,path,base_branch,origin,remote_url,color,avatar_url,created_at,updated_at \
+                 FROM repositories WHERE user_id=?1 AND deleted_at IS NULL ORDER BY updated_at DESC",
+            )
+            .map_err(db_error)?;
+        let repositories = statement
+            .query_map([user_id], repository_from_row)
+            .map_err(db_error)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(db_error)?;
+        Ok(repositories)
+    }
+
     pub(crate) fn managed_worktree_paths(&self) -> Result<Vec<ManagedWorktreePath>, String> {
         let connection = self.lock_connection()?;
         let mut statement = connection
@@ -1491,6 +1539,30 @@ impl Store {
         Ok(threads)
     }
 
+    /// Resolve one active repository worktree owned by this user.
+    ///
+    /// All Projects resume is permitted only when the catalog already bound a
+    /// row to this exact thread. The lookup intentionally does not accept a
+    /// repository id or a path from the renderer as a substitute.
+    pub(crate) fn active_repository_thread(
+        &self,
+        user_id: &str,
+        thread_id: &str,
+    ) -> Result<Option<Thread>, String> {
+        self.lock_connection()?
+            .query_row(
+                "SELECT thread.id,thread.repository_id,thread.title,thread.branch,thread.worktree_path,thread.last_active,thread.pinned,thread.created_at,thread.updated_at,thread.state,thread.archive_commit,thread.archived_at,thread.kind \
+                 FROM threads AS thread JOIN repositories AS repository ON repository.id=thread.repository_id \
+                 WHERE thread.id=?1 AND thread.user_id=?2 AND thread.kind='repository' \
+                   AND thread.deleted_at IS NULL AND thread.state='active' \
+                   AND repository.user_id=?2 AND repository.deleted_at IS NULL LIMIT 1",
+                params![thread_id, user_id],
+                thread_from_row,
+            )
+            .optional()
+            .map_err(db_error)
+    }
+
     pub fn mark_thread_archiving(&self, user_id: &str, thread_id: &str) -> Result<(), String> {
         let now = chrono::Utc::now().timestamp();
         let changed = self.lock_connection()?
@@ -1673,25 +1745,74 @@ impl Store {
         thread_id: &str,
         worktree_path: &str,
     ) -> Result<PlanWorktreeBinding, String> {
+        // Resolve the thread's stored worktree path under a short-lived lock,
+        // then release it before validating the caller's path. Canonicalization
+        // performs blocking filesystem IO (stat + readlink), which must never
+        // run while the global connection mutex is held.
+        let stored_worktree: Option<String> = {
+            let connection = self.lock_connection()?;
+            connection
+                .query_row(
+                    "SELECT worktree_path FROM threads \
+                     WHERE id=?1 AND user_id=?2 AND kind='repository' \
+                       AND deleted_at IS NULL AND state='active'",
+                    params![thread_id, user_id],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(db_error)?
+        };
+        let Some(stored_worktree) = stored_worktree else {
+            return Err("unknown active repository thread".into());
+        };
+        // Match the caller's path against the thread's stored path off the lock.
+        // A worktree may be referenced through a symlinked prefix (for example
+        // the macOS `/tmp -> /private/tmp` alias), so both sides are compared
+        // canonically when a verbatim comparison fails.
+        if !worktree_paths_match(&stored_worktree, worktree_path) {
+            return Err("unknown active repository thread".into());
+        }
+
         let now = chrono::Utc::now().timestamp();
         let mut connection = self.lock_connection()?;
         let transaction = connection.transaction().map_err(db_error)?;
-        let thread_worktree: Option<String> = transaction
+        // Re-read the snapshot inside the write transaction. If the thread was
+        // relocated, archived, or deleted between the unlocked validation and
+        // now, refuse rather than persist a stale binding. This is a pure string
+        // comparison with no filesystem IO, so it is safe under the lock.
+        let current_worktree: Option<String> = transaction
             .query_row(
-                "SELECT worktree_path FROM threads WHERE id=?1 AND user_id=?2 AND kind='repository' AND deleted_at IS NULL AND state='active'",
+                "SELECT worktree_path FROM threads \
+                 WHERE id=?1 AND user_id=?2 AND kind='repository' \
+                   AND deleted_at IS NULL AND state='active'",
                 params![thread_id, user_id],
                 |row| row.get(0),
             )
             .optional()
             .map_err(db_error)?;
-        if thread_worktree.as_deref() != Some(worktree_path) {
-            return Err("unknown active repository thread".into());
+        if current_worktree.as_deref() != Some(stored_worktree.as_str()) {
+            return Err("managed worktree changed during plan binding".into());
         }
+
+        // A worktree hosts exactly one plan. The unique constraints on
+        // (user_id, thread_id) and (user_id, worktree_path) make the
+        // relationship one-to-one, so creating a plan in a worktree that already
+        // has one deliberately evicts the prior binding. We clear any row that
+        // collides on this plan, thread, or path before inserting the
+        // replacement. The binding table is the single source of truth for which
+        // plan owns a worktree; a caller holding an editor for an evicted plan
+        // must reconcile against list_plan_worktree_bindings.
+        transaction
+            .execute(
+                "DELETE FROM plan_worktree_bindings \
+                 WHERE user_id=?1 AND (plan_id=?2 OR thread_id=?3 OR worktree_path=?4)",
+                params![user_id, plan_id, thread_id, worktree_path],
+            )
+            .map_err(db_error)?;
         transaction
             .execute(
                 "INSERT INTO plan_worktree_bindings(user_id,plan_id,thread_id,worktree_path,created_at) \
-                 VALUES(?1,?2,?3,?4,?5) \
-                 ON CONFLICT(user_id,plan_id) DO UPDATE SET thread_id=excluded.thread_id,worktree_path=excluded.worktree_path,created_at=excluded.created_at",
+                 VALUES(?1,?2,?3,?4,?5)",
                 params![user_id, plan_id, thread_id, worktree_path, now],
             )
             .map_err(db_error)?;
@@ -2115,6 +2236,28 @@ fn db_error(error: rusqlite::Error) -> String {
     format!("workspace database error: {error}")
 }
 
+/// Report whether two worktree paths refer to the same checkout.
+///
+/// Paths are compared verbatim first, then canonically so a symlinked prefix
+/// (such as the macOS `/tmp -> /private/tmp` alias) still matches regardless of
+/// which side is stored non-canonically. Canonicalization performs blocking
+/// filesystem IO and must be called off the connection lock; a missing checkout
+/// simply yields no canonical match rather than an error.
+fn worktree_paths_match(left: &str, right: &str) -> bool {
+    if left == right {
+        return true;
+    }
+    let canonical = |path: &str| {
+        std::fs::canonicalize(path)
+            .ok()
+            .map(|resolved| resolved.to_string_lossy().into_owned())
+    };
+    match (canonical(left), canonical(right)) {
+        (Some(left), Some(right)) => left == right,
+        _ => false,
+    }
+}
+
 async fn run_store_command<T, F>(work: F) -> Result<T, crate::reliability::ServiceError>
 where
     T: Send + 'static,
@@ -2286,6 +2429,81 @@ pub(crate) mod tests {
             .unwrap();
         drop(connection);
         store
+    }
+
+    #[test]
+    fn observation_lookup_keeps_a_tombstoned_project_hidden_from_workspace_state() {
+        let store = store_with_conversation();
+        store
+            .soft_delete_repository("user-1", "repository-1")
+            .expect("tombstone repository");
+
+        assert!(store
+            .repository("user-1", "repository-1")
+            .expect("workspace lookup")
+            .is_none());
+        assert!(store
+            .load_workspace("user-1")
+            .expect("workspace")
+            .repositories
+            .is_empty());
+
+        // The singular lookup still resolves a tombstone: its path is a safe
+        // identity-matching target while the checkout exists.
+        let observed = store
+            .observation_repository("user-1", "repository-1")
+            .expect("observation lookup")
+            .expect("tombstoned repository remains a safe observation target");
+        assert_eq!(observed.id, "repository-1");
+        // The All Projects listing excludes it, so its name never resurfaces in
+        // a report after the person deleted the project.
+        assert!(store
+            .observation_repositories("user-1")
+            .expect("all observation targets")
+            .is_empty());
+    }
+
+    #[test]
+    fn all_agent_sessions_keep_active_exec_history_but_not_deleted_history() {
+        let store = store_with_conversation();
+        {
+            let connection = store.connection.lock().expect("store connection");
+            connection
+                .execute(
+                    "INSERT INTO conversation_items( \
+                       id,conversation_id,user_id,sequence,source,kind,content_origin,created_at \
+                     ) VALUES( \
+                       'item-1','conversation-1','user-1',1,'user','user_message','human_provided',1 \
+                     )",
+                    [],
+                )
+                .expect("conversation item");
+        }
+
+        let (active, truncated) = store
+            .all_agent_session_conversations("user-1", 10)
+            .expect("all active conversations");
+        assert!(!truncated);
+        assert_eq!(active.len(), 1);
+        assert_eq!(active[0].conversation_id, "conversation-1");
+        assert!(store
+            .active_repository_thread("user-1", "thread-1")
+            .expect("active thread")
+            .is_some());
+
+        store
+            .soft_delete_repository("user-1", "repository-1")
+            .expect("tombstone repository");
+
+        assert!(store
+            .all_agent_session_conversations("user-1", 10)
+            .expect("deleted conversations stay hidden")
+            .0
+            .is_empty());
+        assert!(store
+            .active_repository_thread("user-1", "thread-1")
+            .expect("deleted thread lookup")
+            .is_none());
     }
 
     #[test]
@@ -3031,5 +3249,121 @@ pub(crate) mod tests {
             .unwrap()
             .repositories
             .is_empty());
+    }
+
+    #[test]
+    fn bind_plan_worktree_replaces_existing_thread_binding() {
+        let store = store_with_conversation();
+        // First binding succeeds.
+        let first = store
+            .bind_plan_worktree("user-1", "plan-1", "thread-1", "/tmp/thread-1")
+            .expect("first binding succeeds");
+        assert_eq!(first.plan_id, "plan-1");
+        assert_eq!(first.thread_id, "thread-1");
+
+        // A second plan for the same thread evicts the first binding on the
+        // UNIQUE(user_id, thread_id) constraint instead of failing.
+        let second = store
+            .bind_plan_worktree("user-1", "plan-2", "thread-1", "/tmp/thread-1")
+            .expect("second binding rebinds thread-1 to plan-2");
+        assert_eq!(second.plan_id, "plan-2");
+        assert_eq!(second.thread_id, "thread-1");
+
+        let bindings = store
+            .list_plan_worktree_bindings("user-1")
+            .expect("list bindings");
+        assert_eq!(bindings.len(), 1);
+        assert_eq!(bindings[0].plan_id, "plan-2");
+        assert_eq!(bindings[0].thread_id, "thread-1");
+    }
+
+    #[test]
+    fn bind_plan_worktree_evicts_prior_binding_that_collides_on_worktree_path() {
+        let store = store_with_conversation();
+        // A second active repository thread pointed at the same checkout path.
+        // This exercises the UNIQUE(user_id, worktree_path) eviction arm, which
+        // is distinct from the thread_id arm above.
+        {
+            let connection = store.connection.lock().expect("store connection");
+            connection
+                .execute(
+                    "INSERT INTO threads(id,repository_id,user_id,title,last_active,created_at,updated_at,branch,worktree_path,kind) \
+                     VALUES('thread-2','repository-1','user-1','Thread Two',1,1,1,'thread-2','/tmp/thread-1','repository')",
+                    [],
+                )
+                .expect("second thread");
+        }
+
+        store
+            .bind_plan_worktree("user-1", "plan-1", "thread-1", "/tmp/thread-1")
+            .expect("first binding succeeds");
+        let rebound = store
+            .bind_plan_worktree("user-1", "plan-2", "thread-2", "/tmp/thread-1")
+            .expect("second binding evicts the worktree-path collision");
+        assert_eq!(rebound.plan_id, "plan-2");
+        assert_eq!(rebound.thread_id, "thread-2");
+
+        let bindings = store
+            .list_plan_worktree_bindings("user-1")
+            .expect("list bindings");
+        assert_eq!(bindings.len(), 1);
+        assert_eq!(bindings[0].plan_id, "plan-2");
+        assert_eq!(bindings[0].worktree_path, "/tmp/thread-1");
+    }
+
+    #[test]
+    fn bind_plan_worktree_rejects_a_path_that_is_not_the_thread_checkout() {
+        let store = store_with_conversation();
+        let error = store
+            .bind_plan_worktree("user-1", "plan-1", "thread-1", "/tmp/somewhere-else")
+            .expect_err("a path that is not the thread checkout is rejected");
+        assert_eq!(error, "unknown active repository thread");
+        assert!(store
+            .list_plan_worktree_bindings("user-1")
+            .expect("list bindings")
+            .is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn bind_plan_worktree_matches_a_symlinked_checkout_path() {
+        use std::os::unix::fs::symlink;
+
+        // A real checkout reached through a symlinked prefix: the thread stores
+        // the resolved path while the caller passes the symlinked alias (the
+        // macOS `/tmp -> /private/tmp` case). Binding must still succeed.
+        let root = std::env::temp_dir().join(format!("exec-bind-{}", uuid::Uuid::new_v4()));
+        let real = root.join("real");
+        let link = root.join("link");
+        std::fs::create_dir_all(&real).expect("create real checkout");
+        symlink(&real, &link).expect("create symlink alias");
+        let resolved = std::fs::canonicalize(&real)
+            .expect("canonicalize real checkout")
+            .to_string_lossy()
+            .into_owned();
+
+        let store = Store::open_in_memory().unwrap();
+        store.upsert_user(&user()).unwrap();
+        {
+            let connection = store.connection.lock().unwrap();
+            connection
+                .execute_batch(&format!(
+                    "INSERT INTO repositories(id,user_id,name,origin,created_at,updated_at,path,base_branch) \
+                       VALUES('repository-1','user-1','exec','local',1,1,'/tmp/exec','main'); \
+                     INSERT INTO threads(id,repository_id,user_id,title,last_active,created_at,updated_at,branch,worktree_path,kind) \
+                       VALUES('thread-1','repository-1','user-1','Thread',1,1,1,'thread-1','{}','repository');",
+                    resolved
+                ))
+                .unwrap();
+        }
+
+        let binding = store
+            .bind_plan_worktree("user-1", "plan-1", "thread-1", &link.to_string_lossy())
+            .expect("symlinked alias resolves to the stored checkout");
+        // The caller's path is persisted verbatim; matching is only for
+        // validation, not rewriting.
+        assert_eq!(binding.worktree_path, link.to_string_lossy());
+
+        std::fs::remove_dir_all(&root).ok();
     }
 }

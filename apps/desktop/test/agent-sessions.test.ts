@@ -274,7 +274,7 @@ test('every date group collapses, and only the recent ones start open', () => {
   assert.match(paneSource, /aria-expanded=\{!collapsed\}/);
   assert.match(paneSource, /aria-controls=\{listId\}/);
   assert.match(paneSource, /collapseOverrides\[group\.label\] \?\? !group\.recent/);
-  assert.match(paneSource, /RECENT_GROUPS: ReadonlySet<string> = new Set\(\[COPY\.today, COPY\.yesterday\]\)/);
+  assert.match(paneSource, /RECENT_GROUPS: ReadonlySet<string> = new Set\(\[COPY\.today\]\)/);
   // A closed group still says how much is behind it.
   assert.match(paneSource, /\{group\.rows\.length\}/);
 });
@@ -367,11 +367,11 @@ test('a Terminal session reopens in the worktree it ran in', () => {
   assert.match(region, /activateTab\(current, existing\.id\)/);
 });
 
-test('resuming a Managed session reuses the durable conversation-opening path', () => {
+test('resuming a session reuses the durable session resume path', () => {
   const region = mainSource.slice(
     mainSource.indexOf('const resumeAgentSession'),
     mainSource.indexOf('const continueAgentSession'),
   );
-  assert.match(region, /await openSavedConversation\(/);
+  assert.match(region, /await agentSessionResume\(/);
   assert.doesNotMatch(region, /resumeHarnessSession\(/, 'native resume stays owned by that path');
 });

@@ -855,24 +855,40 @@ pub(crate) fn developer_tool_paths() -> Vec<PathBuf> {
         PathBuf::from("/usr/local/bin"),
     ];
     #[cfg(target_os = "macos")]
-    let platform_paths = [
-        PathBuf::from("/usr/bin"),
-        PathBuf::from("/bin"),
-        PathBuf::from("/usr/sbin"),
-        PathBuf::from("/sbin"),
-        PathBuf::from("/usr/local/bin"),
-        PathBuf::from("/opt/homebrew/bin"),
-    ];
+    let platform_paths = {
+        let mut p = vec![
+            PathBuf::from("/usr/bin"),
+            PathBuf::from("/bin"),
+            PathBuf::from("/usr/sbin"),
+            PathBuf::from("/sbin"),
+            PathBuf::from("/usr/local/bin"),
+            PathBuf::from("/opt/homebrew/bin"),
+        ];
+        if let Some(home) = env::var_os("HOME").map(PathBuf::from) {
+            p.push(home.join(".local/bin"));
+            p.push(home.join(".cargo/bin"));
+            p.push(home.join("bin"));
+        }
+        p
+    };
     #[cfg(target_os = "linux")]
-    let platform_paths = [
-        PathBuf::from("/usr/bin"),
-        PathBuf::from("/bin"),
-        PathBuf::from("/usr/sbin"),
-        PathBuf::from("/sbin"),
-        PathBuf::from("/usr/local/bin"),
-        PathBuf::from("/home/linuxbrew/.linuxbrew/bin"),
-        PathBuf::from("/snap/bin"),
-    ];
+    let platform_paths = {
+        let mut p = vec![
+            PathBuf::from("/usr/bin"),
+            PathBuf::from("/bin"),
+            PathBuf::from("/usr/sbin"),
+            PathBuf::from("/sbin"),
+            PathBuf::from("/usr/local/bin"),
+            PathBuf::from("/home/linuxbrew/.linuxbrew/bin"),
+            PathBuf::from("/snap/bin"),
+        ];
+        if let Some(home) = env::var_os("HOME").map(PathBuf::from) {
+            p.push(home.join(".local/bin"));
+            p.push(home.join(".cargo/bin"));
+            p.push(home.join("bin"));
+        }
+        p
+    };
     #[cfg(target_os = "windows")]
     let platform_paths = [
         env::var_os("ProgramFiles")

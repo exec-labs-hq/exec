@@ -6,9 +6,11 @@
  * and the eye has to find its bearings twice.
  *
  * This draws the layout that is arriving, at the measurements it will arrive
- * at - same 52px header, same 16px top inset, and same 680px prose measure inside
- * the 960px lane. The workspace right sidebar owns its own stable width. When the real content lands, text replaces
- * placeholder in place and nothing moves.
+ * at - same 44px command bar, same 16px top inset, and same 680px prose measure
+ * inside the 960px lane. A plan opens rendered, so the bar carries only the
+ * breadcrumb and the action cluster. The workspace right sidebar owns its own
+ * stable width. When the real content lands, text replaces placeholder in place
+ * and nothing moves.
  *
  * Three details keep it from looking like a loading screen:
  *
@@ -48,17 +50,17 @@ export function PlanSkeleton(): React.JSX.Element {
       <p role="status" className="sr-only">Loading plan</p>
 
       <div aria-hidden="true" className="flex min-h-0 flex-1 flex-col">
-        {/* Header: the same 52px band, with the breadcrumb and action cluster
-            where they will be, so the top edge does not shift. */}
-        <header className="grid h-[52px] shrink-0 grid-cols-[minmax(0,1fr)_auto] content-center gap-x-3 px-5">
+        {/* Header: the same 44px command bar, breadcrumb left and the Edit /
+            Confirm / Run cluster right, so the top edge does not shift. */}
+        <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-4">
           <div className="flex items-center gap-1.5">
             <div className="h-[9px] w-20 rounded-pill bg-muted" />
             <div className="h-[9px] w-1 rounded-pill bg-muted opacity-50" />
             <div className="h-[9px] w-14 rounded-pill bg-muted" />
           </div>
-          <div className="flex items-center gap-1">
-            {/* Mode toggle, Confirm, Run: the cluster the plan arrives with. */}
-            <div className="h-7 w-[60px] rounded-pill bg-muted opacity-70" />
+          <div className="ml-auto flex items-center gap-1">
+            {/* Edit, Confirm, Run: the cluster the plan arrives with. */}
+            <div className="h-7 w-[54px] rounded-compact-control bg-muted opacity-70" />
             <div className="h-7 w-[68px] rounded-compact-control bg-muted opacity-70" />
             <div className="h-7 w-[62px] rounded-compact-control bg-muted" />
           </div>

@@ -14,7 +14,6 @@ test('one presentational loading primitive delegates status and labels to Astryx
   assert.match(loading, /aria-hidden="true"/);
   assert.doesNotMatch(loading, /Promise|setTimeout|useState|useEffect/);
 });
-
 test('ordinary waits use the shared loading indicator while richer loading surfaces remain specialized', () => {
   for (const path of [
     'console/RightPanel.tsx',
@@ -61,4 +60,25 @@ test('review finding opening and sidebar waits never fall back to text-only load
   assert.match(read('console/RightPanel.tsx'), /<LoadingIndicator label="Searching files"/);
   assert.doesNotMatch(read('console/RightPanel.tsx'), />Loading changes…</);
   assert.doesNotMatch(read('console/agent-sessions/AgentSessionsPane.tsx'), />Loading sessions…</);
+});
+
+test('usage surfaces use Astryx Skeleton to avoid showing "unavailable" during load', () => {
+  const usagePrimitives = read('console/usage/UsagePrimitives.tsx');
+  const usageModal = read('console/usage/UsageModal.tsx');
+  const usageSettingsPage = read('console/settings/UsageSettingsPage.tsx');
+  const main = read('console/main.tsx');
+
+  assert.match(usagePrimitives, /from '@astryxdesign\/core\/Skeleton'/);
+  assert.match(usagePrimitives, /UsageOverviewHeroSkeleton/);
+  assert.match(usagePrimitives, /UsageDailyChartSkeleton/);
+  assert.match(usagePrimitives, /UsageHarnessListSkeleton/);
+  assert.match(usagePrimitives, /UsageProjectListSkeleton/);
+  assert.match(usagePrimitives, /UsageMetricTilesSkeleton/);
+
+  assert.match(usageModal, /UsageOverviewHeroSkeleton/);
+  assert.match(usageModal, /loading\?: boolean/);
+  assert.match(usageSettingsPage, /from '@astryxdesign\/core\/Skeleton'/);
+  assert.match(usageSettingsPage, /loading\?: boolean/);
+
+  assert.match(main, /loading: usageAwaitingCurrentPeriod \|\| usageLoading/);
 });

@@ -251,9 +251,9 @@ export function SettingsRow({
   leading,
   children,
 }: {
-  title: string;
-  description?: string | null;
-  hint?: string | null;
+  title: React.ReactNode;
+  description?: React.ReactNode;
+  hint?: React.ReactNode;
   control?: React.ReactNode;
   /** A mark that identifies the row's subject, such as an account avatar. */
   leading?: React.ReactNode;

@@ -28,6 +28,37 @@ export interface TerminalPromptAgent {
   id: string;
   name: string;
   icon: string;
+  /**
+   * True when this agent's vendor documents starting it with a prompt.
+   *
+   * Answered by native code, which owns the reviewed argument form. A message
+   * delivered that way is a contract - the process starts holding it, or fails
+   * to start - so it is always preferred over typing, which can only infer
+   * when a program began reading its keyboard.
+   */
+  acceptsLaunchPrompt?: boolean;
+}
+
+/**
+ * The longest message that may be placed on a command line.
+ *
+ * Mirrors `MAX_LAUNCH_PROMPT_BYTES` in `src-tauri/src/terminal_agents.rs`.
+ */
+export const MAX_LAUNCH_PROMPT_LENGTH = 16 * 1024;
+
+/**
+ * Whether a message can be delivered by starting the agent with it.
+ *
+ * The same rule native code enforces, applied here so the composer picks the
+ * delivery that will be accepted rather than finding out by being refused. A
+ * message beginning with `-` is an option to every argument parser, so it is
+ * typed instead.
+ */
+export function launchPromptDeliverable(text: string): boolean {
+  const trimmed = text.trim();
+  return trimmed.length > 0
+    && trimmed.length <= MAX_LAUNCH_PROMPT_LENGTH
+    && !trimmed.startsWith('-');
 }
 
 /**

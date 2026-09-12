@@ -1,13 +1,13 @@
 /**
  * The UI contract for coding-usage reporting.
  *
- * These shapes intentionally distinguish a cost that a provider reported from
- * a local estimate and from a total that cannot be priced safely.  View code
- * must never infer a dollar amount from an absent value.
+ * These shapes intentionally distinguish a cost a provider reported from a
+ * subtotal and from a total that cannot be priced safely. View code must never
+ * infer a dollar amount from an absent value.
  */
 
 /** The time window the caller has loaded. */
-export type UsagePeriod = '7d' | '30d' | '90d';
+export type UsagePeriod = 'today' | '7d' | '30d' | '90d';
 
 /** The chart can always render tokens, even where a provider does not expose cost. */
 export type UsageMetric = 'cost' | 'tokens';
@@ -21,7 +21,7 @@ export type UsageCurrency = string;
  * `partial` means the value excludes at least one source with recorded tokens,
  * so the UI remains honest instead of presenting an apparently complete total.
  */
-export type UsageCostState = 'reported' | 'estimated' | 'partial' | 'unavailable';
+export type UsageCostState = 'reported' | 'partial' | 'unavailable';
 
 /** A cost is nullable by design - zero is a real result, not an unknown result. */
 export interface UsageCost {
@@ -43,7 +43,7 @@ export interface UsageTokenTotals {
   cacheReadTokens?: number;
   cacheWriteTokens?: number;
   reasoningTokens?: number;
-  /** A provider or rate-card-derived saving.  It is absent when it cannot be proven. */
+  /** A provider-reported saving. It is absent when it cannot be proven. */
   cacheSavings?: UsageCost;
 }
 
@@ -59,13 +59,25 @@ export interface UsageProject {
   harnesses: readonly string[];
 }
 
+/** One harness contribution to a single calendar day. */
+export interface UsageHarnessDailyContribution {
+  harnessId: string;
+  displayName: string;
+  tokens: number;
+  cost: UsageCost;
+}
+
 /** One daily aggregate in the currently selected period. */
 export interface UsageDailyPoint {
+  /** Full ISO date YYYY-MM-DD for stable identification. */
+  day?: string;
   /** Display label, usually a local calendar day such as "Sep 9". */
   label: string;
   /** Cost total in the same currency as the enclosing overview, if known. */
   cost: UsageCost;
   tokens: number;
+  /** Individual harness contributions on this calendar day. */
+  harnesses: readonly UsageHarnessDailyContribution[];
 }
 
 /** Read-only source health for the detailed Settings page. */
@@ -77,6 +89,29 @@ export interface UsageSourceStatus {
   description: string;
 }
 
+/** Aggregate metrics for one coding harness across the loaded scope. */
+export interface UsageHarnessSummary {
+  id: string;
+  name: string;
+  sessionsWithUsage: number;
+  cost: UsageCost;
+  tokens: UsageTokenTotals;
+  /** Percentage share of total usage (0-100). */
+  sharePercentage: number;
+}
+
+/** Aggregate metrics for one AI model across the loaded scope. */
+export interface UsageModelSummary {
+  id: string;
+  name: string;
+  harnesses: readonly string[];
+  sessionsWithUsage: number;
+  cost: UsageCost;
+  tokens: UsageTokenTotals;
+  /** Percentage share of total usage (0-100). */
+  sharePercentage: number;
+}
+
 /** Data already aggregated for either all repositories or one selected repository. */
 export interface UsageOverview {
   /** Human-readable selected date range, for example "Sep 3 - Sep 9, 2026". */
@@ -85,6 +120,10 @@ export interface UsageOverview {
   tokens: UsageTokenTotals;
   daily: readonly UsageDailyPoint[];
   projects: readonly UsageProject[];
+  /** Breakdown by coding harness across the active scope. */
+  harnesses: readonly UsageHarnessSummary[];
+  /** Breakdown by model across the active scope. */
+  models?: readonly UsageModelSummary[];
   sources?: readonly UsageSourceStatus[];
   /** Freshness belongs to the data source, not a client-side clock. */
   updatedLabel?: string;

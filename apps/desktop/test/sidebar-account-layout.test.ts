@@ -69,7 +69,7 @@ test("the unified home composer restores its Project picker with the shared prom
   // Drag-over also highlights the same border, so the check allows the drag variant.
   assert.match(
     composerSource,
-    /layout === 'home'\s*\? 'rounded-card border bg-card px-4 shadow-home-composer focus-within:shadow-home-composer-focus ' \+ \((?:focusCallout(?:\s*\|\|\s*dragOver)?) \? 'border-primary' : 'border-border-strong focus-within:border-border-strong'\)/,
+    /layout === 'home'\s*\? 'rounded-card border bg-card (?:px-4|pl-4 pr-1) shadow-home-composer focus-within:shadow-home-composer-focus ' \+ \((?:focusCallout(?:\s*\|\|\s*dragOver)?) \? 'border-primary' : 'border-border-strong focus-within:border-border-strong'\)/,
   );
   assert.match(composerSource, /(?:focusCallout(?:\s*\|\|\s*dragOver)?) \? 'border-primary' : 'border-border-strong focus-within:border-border-strong'/);
   assert.match(tokenSource, /--shadow-home-composer: var\(--home-composer-shadow\)/);

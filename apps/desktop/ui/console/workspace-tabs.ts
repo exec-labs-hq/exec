@@ -95,6 +95,11 @@ export type TerminalLaunch =
       /** Snapshot for display while the tab is open. Never used to launch. */
       agentName: string;
       icon: string;
+      /**
+       * A first message this agent is started with, where its vendor documents
+       * an interactive prompt form. Consumed by the first spawn.
+       */
+      prompt?: string;
     }
   | {
       kind: 'agent-session';

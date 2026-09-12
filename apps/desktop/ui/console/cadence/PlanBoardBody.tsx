@@ -2,20 +2,29 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Icon } from "@astryxdesign/core/Icon";
-import { Popover } from "@astryxdesign/core/Popover";
 import { useUser } from "@clerk/react";
 import type { PlanPriority, RemotePlan } from "../../shared/plan-types.js";
-import { ArchiveGlyph, CheckGlyph } from "../../shared/icons.js";
+import {
+  ArchiveGlyph,
+  CheckGlyph,
+  RepoGlyph,
+  TaskConversationGlyph,
+} from "../../shared/icons.js";
 import { HarnessIcon } from "../HarnessIcon.js";
+import {
+  WorkspacePopoverMenu,
+  type WorkspaceMenuPosition,
+} from "../WorkspacePopoverMenu.js";
+import { useReadyHarnesses } from "../harness-inventory.js";
 import { useCadence, type PlanCardDetail } from "./CadenceProvider.js";
 import { CadenceEmpty } from "./cadence-ui.js";
 import {
+  formatHarnessName,
   planProgress,
   PLAN_PRIORITY_ORDER,
   planPriorityLabel,
   planSummaryLine,
   resolvePlanOwner,
-  type PlanOwner,
 } from "./plan-card-data.js";
 import { PlanPriorityGlyph, PlanStatusGlyph, SubPlanProgressRing } from "./plan-glyphs.js";
 // PlanStatusGlyph is a lane-header mark only: repeating it on every card would
@@ -55,53 +64,22 @@ const COLUMNS: ColumnMeta[] = [
 
 const COLUMN_WIDTH = 300;
 
-const PRIORITY_OPTION_TONE: Record<PlanPriority, string> = {
-  none: "bg-muted text-muted-foreground",
-  urgent: "bg-danger/10 text-danger",
-  high: "bg-act/15 text-act",
-  medium: "bg-act/10 text-act",
-  low: "bg-agent/10 text-agent",
-};
+/** Wide enough for "No priority" and nothing wider. */
+const PRIORITY_MENU_WIDTH = 176;
 
-/** A 16px creator marker: harness mark, member avatar, or resilient monogram. */
-function OwnerAvatar({ owner }: { owner: PlanOwner }): React.JSX.Element | null {
-  const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
-
-  if (owner.kind === "harness" && owner.harnessId) {
-    return (
-      <span className="grid size-4 shrink-0 place-items-center">
-        <HarnessIcon harnessId={owner.harnessId} label="" size="md" />
-      </span>
-    );
-  }
-  if (owner.avatarUrl && failedAvatarUrl !== owner.avatarUrl) {
-    return (
-      <img
-        src={owner.avatarUrl}
-        alt=""
-        aria-hidden="true"
-        loading="lazy"
-        decoding="async"
-        onError={() => setFailedAvatarUrl(owner.avatarUrl ?? null)}
-        className="size-4 shrink-0 rounded-pill border border-border object-cover"
-      />
-    );
-  }
-  if (!owner.monogram) return null;
-  return (
-    <span
-      aria-hidden="true"
-      className="grid size-4 shrink-0 place-items-center rounded-pill border border-border bg-muted text-[8px] font-medium text-muted-foreground"
-    >
-      {owner.monogram}
-    </span>
-  );
-}
-
+/**
+ * The plan's priority, as a mark that opens the standard Exec menu.
+ *
+ * It deliberately uses the same anchored menu as the workspace selectors rather
+ * than the Astryx `Popover`: that component forces 12px of padding on all four
+ * sides and paints its own popover surface under ours, which is what turned a
+ * five-row menu into a large square panel with no radius of its own.
+ */
 function PriorityPicker({ plan, readOnly = false }: { plan: RemotePlan; readOnly?: boolean }): React.JSX.Element {
   const { setPlanPriority } = useCadence();
   const { user, isLoaded } = useUser();
-  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  const [menu, setMenu] = useState<WorkspaceMenuPosition | null>(null);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
   // The migration defaults every stored row to `none`; this fallback also
@@ -112,14 +90,14 @@ function PriorityPicker({ plan, readOnly = false }: { plan: RemotePlan; readOnly
 
   const choosePriority = useCallback(async (priority: PlanPriority): Promise<void> => {
     if (priority === currentPriority) {
-      setOpen(false);
+      setMenu(null);
       return;
     }
     setFailed(false);
     setPending(true);
     try {
       await setPlanPriority(plan.id, priority, plan.version);
-      setOpen(false);
+      setMenu(null);
     } catch {
       // The provider retains the last confirmed value and refreshes its index.
       // Keep this compact recovery copy local to the control that can retry it.
@@ -131,86 +109,78 @@ function PriorityPicker({ plan, readOnly = false }: { plan: RemotePlan; readOnly
 
   if (!canSetPriority) {
     return (
-      <span aria-hidden="true" title={label} className="flex size-5 items-center justify-center">
+      <span aria-label={`Priority: ${label}`} title={label} role="img" className="flex size-5 items-center justify-center">
         <PlanPriorityGlyph priority={currentPriority} size="sm" />
       </span>
     );
   }
 
   return (
-    <Popover
-      content={(
-        <div className="flex flex-col">
-          <div
-            role="menu"
-            aria-label="Set plan priority"
-            className="flex flex-col gap-1 p-1"
-            onKeyDown={(event) => {
-              const items = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')];
-              const index = items.indexOf(document.activeElement as HTMLButtonElement);
-              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                event.preventDefault();
-                const delta = event.key === "ArrowDown" ? 1 : -1;
-                items[(index + delta + items.length) % items.length]?.focus();
-              } else if (event.key === "Home") {
-                event.preventDefault();
-                items[0]?.focus();
-              } else if (event.key === "End") {
-                event.preventDefault();
-                items.at(-1)?.focus();
-              }
-            }}
-          >
-            {PLAN_PRIORITY_ORDER.map((priority) => {
-              const selected = priority === currentPriority;
-              return (
-                <button
-                  key={priority}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={selected}
-                  disabled={pending}
-                  onClick={() => void choosePriority(priority)}
-                  className={`type-micro flex h-7 w-full items-center rounded-compact-control px-1.5 text-left outline-none transition-colors duration-(--duration-fast) focus-visible:bg-accent disabled:cursor-wait disabled:opacity-60 ${selected ? "bg-accent" : "hover:bg-muted"}`}
-                >
-                  <span className={`inline-flex h-5 items-center gap-1.5 rounded-compact-control px-1.5 ${PRIORITY_OPTION_TONE[priority]}`}>
-                    <PlanPriorityGlyph priority={priority} size="sm" />
-                    <span>{planPriorityLabel(priority)}</span>
-                  </span>
-                  {selected && (
-                    <span aria-hidden="true" className="ml-auto text-muted-foreground">
-                      <Icon icon={CheckGlyph} size="xsm" color="inherit" />
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-          {failed && (
-            <p role="status" className="px-2 pb-1 pt-1 text-[11.5px] text-danger">
-              Couldn't update priority. Try again.
-            </p>
-          )}
-        </div>
-      )}
-      label="Set plan priority"
-      width={164}
-      placement="below"
-      alignment="start"
-      isOpen={open}
-      onOpenChange={setOpen}
-      isEnabled={!pending}
-      className="border border-border p-1 shadow-floating"
-    >
+    <>
       <button
+        ref={trigger}
         type="button"
-        aria-label={`Priority: ${label}. Change priority`}
         title={label}
-        className={`-ml-1 flex size-5 items-center justify-center rounded-compact-control outline-none transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:bg-muted focus-visible:ring-2 focus-visible:ring-ring/70 ${currentPriority === "none" ? "text-muted-foreground" : "text-foreground"}`}
+        aria-haspopup="menu"
+        aria-expanded={menu !== null}
+        aria-label={`Priority: ${label}. Change priority`}
+        onClick={() => {
+          const rect = trigger.current?.getBoundingClientRect();
+          if (!rect) return;
+          setFailed(false);
+          // The menu's own marks land exactly under the mark that opened it:
+          // 4px of menu padding plus a row's 8px inset, less the 3px the 14px
+          // glyph is inset inside its 20px hit target.
+          setMenu((current) => (current ? null : { x: rect.left - 9, y: rect.bottom + 6 }));
+        }}
+        className="flex size-5 items-center justify-center rounded-sm outline-none transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:bg-muted focus-visible:ring-2 focus-visible:ring-ring/70"
       >
         <PlanPriorityGlyph priority={currentPriority} size="sm" />
       </button>
-    </Popover>
+      <WorkspacePopoverMenu
+        target={menu}
+        width={PRIORITY_MENU_WIDTH}
+        ariaLabel="Set plan priority"
+        trigger={() => trigger.current}
+        onDismiss={() => setMenu(null)}
+      >
+        {/* A named level, not a row of bare marks: the icon grid made the
+            reader decode five silhouettes to find "High", and gave the chosen
+            level nowhere to say its own name. The current level is confirmed by
+            a trailing check, so no row has to sit permanently highlighted and
+            compete with the hovered one. */}
+        {PLAN_PRIORITY_ORDER.map((priority) => {
+          const selected = priority === currentPriority;
+          return (
+            <button
+              key={priority}
+              type="button"
+              role="menuitemradio"
+              aria-checked={selected}
+              aria-label={`Set priority to ${planPriorityLabel(priority)}`}
+              disabled={pending}
+              onClick={() => void choosePriority(priority)}
+              className="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left type-caption text-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:bg-muted disabled:cursor-wait disabled:opacity-60"
+            >
+              <span className="flex size-4 shrink-0 items-center justify-center">
+                <PlanPriorityGlyph priority={priority} size="sm" />
+              </span>
+              <span className="min-w-0 flex-1 truncate">{planPriorityLabel(priority)}</span>
+              {selected && (
+                <span className="text-muted-foreground">
+                  <Icon icon={CheckGlyph} size="xsm" color="inherit" />
+                </span>
+              )}
+            </button>
+          );
+        })}
+        {failed && (
+          <p role="status" className="px-2 pb-0.5 pt-1 type-hint normal-case tracking-normal text-danger">
+            Couldn't update priority. Try again.
+          </p>
+        )}
+      </WorkspacePopoverMenu>
+    </>
   );
 }
 
@@ -231,6 +201,7 @@ function PlanCard({
 }): React.JSX.Element {
   const { planCardDetail, requestPlanCardDetail, membersByUserId } = useCadence();
   const { user } = useUser();
+  const readyHarnesses = useReadyHarnesses();
   const detail: PlanCardDetail | null = planCardDetail(plan);
   const node = useRef<HTMLDivElement | null>(null);
 
@@ -256,11 +227,23 @@ function PlanCard({
 
   const summary = planSummaryLine(detail?.body);
   const progress = detail ? planProgress(detail.subPlans) : null;
-  const priority: PlanPriority = plan.priority ?? "none";
   const relativeAge = relativeAgeIso(plan.updatedAt);
+
+  // The Kanban board is for agents to track and execute work.
+  // Resolve the card to the active coding harness or the workspace's ready agent,
+  // falling back to "codex" so an agent, not a human username, owns the card.
+  const defaultHarnessId = readyHarnesses.items[0]?.harnessId || "codex";
+  const defaultHarness = {
+    id: defaultHarnessId,
+    name: formatHarnessName(defaultHarnessId),
+  };
+  const resolvedHarness = detail?.harness
+    ? { id: detail.harness.id, name: formatHarnessName(detail.harness.name || detail.harness.id) }
+    : defaultHarness;
+
   const owner = resolvePlanOwner({
     ownerUserId: plan.ownerUserId,
-    harness: detail?.harness ?? null,
+    harness: resolvedHarness,
     member: membersByUserId[plan.ownerUserId] ?? null,
     currentUser: user ? {
       userId: user.id,
@@ -269,10 +252,11 @@ function PlanCard({
     } : null,
   });
 
+  const commentsCount = detail?.commentsCount ?? 0;
+
   const ariaLabel = [
     `Open ${unavailable ? "archived " : ""}plan ${plan.title}`,
     laneTitle,
-    priority !== "none" ? `${planPriorityLabel(priority)} priority` : null,
     progress?.label,
   ]
     .filter(Boolean)
@@ -281,68 +265,94 @@ function PlanCard({
   return (
     <div
       ref={node}
-      className={`group relative rounded-card border border-border px-3 pb-3 pt-2.5 transition-[border-color,background-color] duration-(--duration-fast) hover:border-border-strong ${unavailable ? "bg-muted/30 hover:bg-muted/45" : "bg-card hover:bg-accent/40"}`}
+      role="group"
+      aria-label={ariaLabel}
+      className={`group relative rounded-card border border-border/50 p-4 transition-[border-color,background-color] duration-(--duration-fast) hover:border-border ${unavailable ? "bg-muted/30 hover:bg-muted/45" : "bg-card hover:bg-accent/40"}`}
     >
-      {/* A native button owns the whole card action. The progress ring is a
-          sibling rather than a focusable child of a button, which keeps both
-          controls valid and lets the ring expose its own tooltip on focus. */}
+      {/* A native button owns the whole card action. The checklist shortcut is
+          its sibling, so both remain valid controls and the visible count can
+          take a person directly to the checklist it describes. */}
       <button
         type="button"
         aria-label={ariaLabel}
         onClick={onOpen}
         className="absolute inset-0 z-0 cursor-pointer rounded-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70 active:bg-accent"
       />
-      <div className="pointer-events-none relative z-10">
-        {/* Priority and plan key are one identity cluster. Repository is the only
-            item that owns the opposite edge, so the row stays compact and level. */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex shrink-0 items-center gap-1.5">
-            <div className="pointer-events-auto shrink-0">
-              <PriorityPicker plan={plan} readOnly={unavailable} />
-            </div>
-            <span className="type-micro font-mono tracking-[-0.01em] text-kanban-micro-foreground">
-              {planKey}
-            </span>
+      <div className="pointer-events-none relative z-10 flex flex-col gap-2.5">
+        {/* The title is the card's subject, so it sits on the identity line
+            beside the harness that owns the work. The plan key and its priority
+            are metadata and live with the rest of it in the footer. */}
+        <div className="flex items-center gap-2.5">
+          <div className="shrink-0" title={owner.name || defaultHarness.name}>
+            <HarnessIcon
+              harnessId={owner.harnessId ?? defaultHarness.id}
+              label={owner.name || defaultHarness.name}
+              size="lg"
+            />
           </div>
-          <div className="type-micro ml-auto min-w-0 text-right text-kanban-micro-foreground">
-            {unavailable ? (
-              <span className="inline-flex items-center gap-1 rounded-pill bg-muted px-1.5 py-0.5 text-muted-foreground">
-                <Icon icon={ArchiveGlyph} size="xsm" color="inherit" />
-                Archived
-              </span>
-            ) : showRepository && plan.repositoryName && (
-              <span className="block max-w-full truncate">{plan.repositoryName}</span>
-            )}
-          </div>
+          <h3 className="min-w-0 flex-1 text-[13px] font-medium leading-[1.35] tracking-[-0.01em] text-foreground line-clamp-2">
+            {plan.title}
+          </h3>
         </div>
 
-        <h3 className="mt-1.5 line-clamp-2 text-[13px] font-semibold leading-[1.35] tracking-[-0.01em] text-foreground">
-          {plan.title}
-        </h3>
-
         {summary && (
-          <p className="mt-1 truncate text-[12.5px] leading-(--type-caption-line-height) text-muted-foreground">
+          <p className="truncate text-[12.5px] leading-(--type-caption-line-height) text-muted-foreground">
             {summary}
           </p>
         )}
 
-        <div className="type-micro mt-2.5 flex items-center gap-2 text-muted-foreground">
-          {owner.name && (
-            <div className="flex min-w-0 flex-1 items-center gap-1.5">
-              <OwnerAvatar owner={owner} />
-              <span className="truncate" title={owner.name}>{owner.name}</span>
-            </div>
-          )}
-          {!owner.name && <span aria-hidden="true" className="flex-1" />}
-          {progress && (
+        {(showRepository && plan.repositoryName) || plan.branch ? (
+          <div className="flex min-w-0 items-center gap-2 type-micro text-muted-foreground">
+            <Icon icon={RepoGlyph} size="xsm" color="inherit" />
+            {showRepository && plan.repositoryName && (
+              <span className="min-w-0 flex-1 truncate" title={plan.repositoryName}>
+                {plan.repositoryName}
+              </span>
+            )}
+            {plan.branch && (
+              <span className={`${showRepository && plan.repositoryName ? "max-w-1/2 " : "min-w-0 flex-1 "}truncate font-mono`} title={plan.branch}>
+                {plan.branch}
+              </span>
+            )}
+          </div>
+        ) : null}
+
+        <div className="flex items-center gap-2 border-t border-border/50 pt-2 type-micro text-muted-foreground">
+          {/* The 14px mark sits in a 20px hit target, so the negative inset is
+              what puts its left edge on the same line as the rows above it. */}
+          <div className="-my-0.5 -ml-[3px] flex shrink-0 items-center gap-1.5">
             <div className="pointer-events-auto">
-              <SubPlanProgressRing progress={progress} />
+              <PriorityPicker plan={plan} readOnly={unavailable} />
             </div>
+            <span className="font-mono text-kanban-micro-foreground">{planKey}</span>
+          </div>
+          {unavailable && (
+            <span className="inline-flex shrink-0 items-center gap-1" title="Archived plan">
+              <Icon icon={ArchiveGlyph} size="xsm" color="inherit" />
+              <span>Archived</span>
+            </span>
           )}
-          <span
-            title={`Updated ${relativeAge}`}
-            className="shrink-0 tabular-nums"
-          >
+          <div className="flex min-w-0 items-center gap-2">
+            {commentsCount > 0 && (
+              <span className="inline-flex shrink-0 items-center gap-1 tabular-nums" aria-label={`${commentsCount} ${commentsCount === 1 ? "comment" : "comments"}`}>
+                <Icon icon={TaskConversationGlyph} size="xsm" color="inherit" />
+                <span aria-hidden="true">{commentsCount}</span>
+              </span>
+            )}
+            {progress && (
+              <button
+                type="button"
+                aria-label={`Open checklist for ${plan.title}: ${progress.label}`}
+                title="Open checklist"
+                onClick={onOpen}
+                className="pointer-events-auto flex shrink-0 items-center gap-1 rounded-sm tabular-nums transition-colors duration-(--duration-fast) hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
+              >
+                <SubPlanProgressRing progress={progress} />
+                <span>{progress.done}/{progress.total}</span>
+              </button>
+            )}
+          </div>
+          <span title={`Updated ${relativeAge}`} className="ml-auto shrink-0 tabular-nums">
             <span className="sr-only">Updated </span>
             {relativeAge}
           </span>

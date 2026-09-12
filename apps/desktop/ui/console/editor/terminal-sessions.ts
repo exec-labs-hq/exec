@@ -22,7 +22,21 @@ export type SessionState = 'idle' | 'starting' | 'live' | 'closing' | 'closed';
  */
 export type TerminalLaunch =
   | { kind: 'shell' }
-  | { kind: 'agent'; agentId: string; agentName: string; icon: string }
+  | {
+    kind: 'agent';
+    agentId: string;
+    agentName: string;
+    icon: string;
+    /**
+     * A first message this agent is started with, where its vendor documents
+     * an interactive prompt form.
+     *
+     * It belongs to the first spawn and nothing else: it is not part of the
+     * session's identity, and it is dropped once the program has it, so a
+     * restart never re-asks a question that was already answered.
+     */
+    prompt?: string;
+  }
   /**
    * Reopen a previously discovered session of a Terminal agent.
    *
@@ -37,6 +51,9 @@ const SHELL_LAUNCH: TerminalLaunch = { kind: 'shell' };
 
 function sameLaunch(left: TerminalLaunch, right: TerminalLaunch): boolean {
   if (left.kind !== right.kind) return false;
+  // Compared by agent, deliberately not by prompt: one slot runs one program,
+  // and a second message to a running agent is a message, not a different
+  // launch.
   if (left.kind === 'agent' && right.kind === 'agent') return left.agentId === right.agentId;
   if (left.kind === 'agent-session' && right.kind === 'agent-session') {
     return left.ticketId === right.ticketId;
@@ -415,7 +432,15 @@ export class TerminalSessionOwner {
           void this.reconcile(session);
         },
       });
-      if (this.isCurrent(session, generation, wireId)) this.transition(session, 'live');
+      if (this.isCurrent(session, generation, wireId)) {
+        // The program now holds the initial prompt, so the launch stops
+        // carrying it. A restart of this slot starts the agent, not the
+        // conversation it had the first time.
+        if (session.launch.kind === 'agent' && session.launch.prompt !== undefined) {
+          session.launch = { ...session.launch, prompt: undefined };
+        }
+        this.transition(session, 'live');
+      }
     } catch (error) {
       if (this.isCurrent(session, generation, wireId)) {
         session.wireId = null;

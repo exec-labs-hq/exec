@@ -15,8 +15,17 @@ export interface WorkspaceMenuPosition {
   y: number;
 }
 
+/**
+ * Arrow keys walk commands and single-choice rows alike: a menu that sets one
+ * value from a set uses `menuitemradio`, and leaving it out of this query would
+ * silently give that menu no keyboard navigation at all.
+ */
 function enabledItems(menu: HTMLDivElement): HTMLButtonElement[] {
-  return Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not([disabled])'));
+  return Array.from(
+    menu.querySelectorAll<HTMLButtonElement>(
+      '[role="menuitem"]:not([disabled]),[role="menuitemradio"]:not([disabled])',
+    ),
+  );
 }
 
 export function WorkspacePopoverMenu({
@@ -74,7 +83,16 @@ export function WorkspacePopoverMenu({
 
   useEffect(() => {
     if (!target) return;
-    const frame = window.requestAnimationFrame(() => enabledItems(menuRef.current ?? document.createElement('div'))[0]?.focus());
+    const frame = window.requestAnimationFrame(() => {
+      const menu = menuRef.current;
+      if (!menu) return;
+      const items = enabledItems(menu);
+      // A menu that holds a current value opens on that value, the way a
+      // platform menu does. A command menu has no checked row and opens on its
+      // first action as before.
+      const checked = items.find((item) => item.getAttribute('aria-checked') === 'true');
+      (checked ?? items[0])?.focus();
+    });
     return () => window.cancelAnimationFrame(frame);
   }, [target]);
 

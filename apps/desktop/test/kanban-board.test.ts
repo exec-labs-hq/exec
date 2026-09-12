@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
+  formatHarnessName,
   monogramOf,
   planPriorityLabel,
   planProgress,
@@ -10,11 +11,20 @@ import {
   resolvePlanOwner,
 } from '../ui/console/cadence/plan-card-data.js';
 import { planKey, planKeys } from '../ui/console/cadence/plan-identity.js';
+import { workspacePlanGroupStatus } from '../ui/console/cadence/plan-repository-match.js';
 import { planDisplayStatus, planLaneStatus, planStatusMeta } from '../ui/console/cadence/plan-ui.js';
 import type { RemoteSubPlan } from '../ui/shared/plan-types.js';
 
 const boardSource = readFileSync(
   new URL('../ui/console/cadence/PlanBoardBody.tsx', import.meta.url),
+  'utf8',
+);
+const panelSource = readFileSync(
+  new URL('../ui/console/cadence/PlanPanel.tsx', import.meta.url),
+  'utf8',
+);
+const railGroupSource = readFileSync(
+  new URL('../ui/console/cadence/plan/PlanRailGroup.tsx', import.meta.url),
   'utf8',
 );
 const glyphSource = readFileSync(
@@ -23,6 +33,10 @@ const glyphSource = readFileSync(
 );
 const providerSource = readFileSync(
   new URL('../ui/console/cadence/CadenceProvider.tsx', import.meta.url),
+  'utf8',
+);
+const menuSource = readFileSync(
+  new URL('../ui/console/WorkspacePopoverMenu.tsx', import.meta.url),
   'utf8',
 );
 const tokenSource = readFileSync(
@@ -140,16 +154,16 @@ test('priority labels are explicit and have a neutral default', () => {
 });
 
 test('a missing description removes the summary row so the card is actually shorter', () => {
-  assert.ok(boardSource.includes('{summary && ('), 'the summary row must be conditional');
+  const summary = planSummaryLine(null);
+  assert.equal(summary, '');
   assert.ok(!boardSource.includes('min-h-[calc(var(--type-caption-size)*var(--type-caption-line-height))]'));
   assert.ok(!boardSource.includes('w-3/4 rounded-pill bg-muted'), 'hydration must not paint a fake description');
-  assert.ok(!/planSummaryLine\(detail\?\.body, plan\.branch\)/.test(boardSource));
 });
 
-test('an unresolved owner renders no invented identity', () => {
+test('an unresolved owner falls back to a real harness rather than invented person copy', () => {
   assert.ok(!boardSource.includes('ProfileGlyph'));
   assert.ok(!boardSource.includes('"Member"'));
-  assert.ok(boardSource.includes('{owner.name && ('));
+  assert.ok(boardSource.includes('owner.name || defaultHarness.name'));
 });
 
 test('a member with neither a display name nor an avatar resolves as unknown', () => {
@@ -186,23 +200,30 @@ test('the signed-in user fills an incomplete member mirror for their own card', 
   assert.equal(owner.avatarUrl, 'https://example.test/current-user.png');
 });
 
-test('priority and plan id form one compact left cluster opposite the repository', () => {
+test('the title shares the identity line with the harness that owns the work', () => {
   const card = boardSource.slice(boardSource.indexOf('function PlanCard'), boardSource.indexOf('function Lane'));
-  assert.ok(card.includes('flex items-center justify-between gap-2'));
-  assert.ok(card.includes('flex shrink-0 items-center gap-1.5'));
-  assert.ok(card.indexOf('<PriorityPicker plan={plan} />') < card.indexOf('{planKey}'));
-  assert.ok(card.indexOf('{planKey}') < card.indexOf('plan.repositoryName'));
-  assert.ok(!card.includes('grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]'));
-  assert.ok(card.includes('ml-auto min-w-0 text-right'), 'repository must stay at the right edge');
-  assert.ok(/text-\[13px\] font-semibold/.test(card), 'the title stays the dominant line');
+  assert.ok(card.includes('flex items-center gap-2.5'));
+  assert.ok(card.includes('<HarnessIcon'));
+  assert.ok(card.includes('size="lg"'));
+  assert.ok(/text-\[13px\] font-medium/.test(card), 'the title remains clear without overpowering the card');
+  assert.ok(card.indexOf('<HarnessIcon') < card.indexOf('<h3'), 'the harness icon leads the title');
+  assert.ok(!/<h3[^>]*mt-1/.test(card), 'the title no longer hangs under a metadata row');
+  assert.ok(!card.includes('className="flex h-5 items-center gap-1.5 type-micro"'), 'the old identity row is gone');
   assert.ok(tokenSource.includes('--type-micro-size: 10px'), 'the micro size must be a token');
   assert.ok(tokenSource.includes('@utility type-micro'), 'and exposed as a named type role');
 });
 
-test('the micro identifier uses the opaque contrast-safe token, not compounded muted alpha', () => {
+test('priority and the plan key are footer metadata, never a header above the title', () => {
   const card = boardSource.slice(boardSource.indexOf('function PlanCard'), boardSource.indexOf('function Lane'));
-  assert.ok(card.includes('text-kanban-micro-foreground'));
-  assert.ok(!card.includes('text-muted-foreground/80'));
+  const footer = card.slice(card.indexOf('border-t border-border/50 pt-2'));
+  assert.ok(footer.includes('<PriorityPicker plan={plan} readOnly={unavailable} />'));
+  assert.ok(footer.includes('{planKey}'));
+  assert.ok(footer.indexOf('<PriorityPicker') < footer.indexOf('{planKey}'), 'priority directly precedes the key');
+  assert.ok(card.indexOf('<h3') < card.indexOf('<PriorityPicker'), 'the subject reads before its metadata');
+  assert.equal(card.split('<PriorityPicker').length - 1, 1, 'priority has exactly one home on the card');
+});
+
+test('the micro identifier uses the opaque contrast-safe token, not compounded muted alpha', () => {
   const dark = tokenSource.slice(0, tokenSource.indexOf("[data-theme='light']"));
   const light = tokenSource.slice(tokenSource.indexOf("[data-theme='light']"));
   assert.ok(
@@ -227,59 +248,132 @@ test('the board and progress ring expose their promised keyboard interactions', 
   assert.ok(glyphSource.includes('event.stopPropagation()'));
 });
 
-test('priority is a separate persisted interaction, with distinct glyphs and no card-open event leak', () => {
-  const card = boardSource.slice(boardSource.indexOf('function PlanCard'), boardSource.indexOf('function Lane'));
+test('priority is a persisted named-level menu, not a row of bare marks', () => {
   assert.ok(boardSource.includes('function PriorityPicker'));
   assert.ok(boardSource.includes('user?.id === plan.ownerUserId'));
   assert.ok(boardSource.includes('await setPlanPriority(plan.id, priority, plan.version)'));
-  assert.ok(card.includes('<PriorityPicker plan={plan} readOnly={unavailable} />'));
-  assert.ok(card.includes('pointer-events-auto'));
-  assert.ok(glyphSource.includes('PriorityUrgentGlyph'));
-  assert.ok(glyphSource.includes('PriorityHighGlyph'));
-  assert.ok(glyphSource.includes('PriorityMediumGlyph'));
-  assert.ok(glyphSource.includes('PriorityLowGlyph'));
-  assert.ok(boardSource.includes('width={164}'));
-  assert.ok(boardSource.includes('alignment="start"'));
-  assert.ok(boardSource.includes('className={`type-micro flex h-7 w-full'));
-  assert.ok(boardSource.includes('PRIORITY_OPTION_TONE[priority]'));
-  assert.ok(boardSource.includes('className="flex flex-col gap-1 p-1"'));
-  assert.ok(boardSource.includes('inline-flex h-5 items-center gap-1.5 rounded-compact-control px-1.5'));
-  assert.ok(boardSource.includes('items-center rounded-compact-control px-1.5 text-left'));
-  assert.ok(boardSource.includes('justify-center rounded-compact-control outline-none'));
-  assert.ok(boardSource.includes('className="border border-border p-1 shadow-floating"'));
-  assert.ok(tokenSource.includes('--radius-compact-control-base: 5px'));
-  assert.ok(tokenSource.includes('--radius-compact-control: var(--radius-compact-control-base)'));
-  assert.ok(boardSource.includes('bg-danger/10 text-danger'));
-  assert.ok(boardSource.includes('bg-act/10 text-act'));
-  assert.ok(boardSource.includes('bg-agent/10 text-agent'));
-  assert.ok(!boardSource.includes('opacity-0 group-hover:opacity-100 focus-visible:opacity-100'));
-  assert.ok(!boardSource.includes('currentPriority !== "none" && <span className="font-medium">{label}</span>'));
-  assert.ok(boardSource.includes('<PlanPriorityGlyph priority={currentPriority} size="sm" />'));
+  assert.ok(boardSource.includes('aria-label={`Set priority to ${planPriorityLabel(priority)}`}'));
+  assert.ok(boardSource.includes('role="menuitemradio"'));
+  assert.ok(boardSource.includes('aria-checked={selected}'));
+  assert.ok(boardSource.includes('className="flex size-5 items-center justify-center rounded-sm'));
+  // Every option says its level out loud beside its mark, and the current one
+  // is confirmed the way a platform menu confirms a choice.
+  assert.ok(boardSource.includes('{planPriorityLabel(priority)}</span>'));
+  assert.ok(boardSource.includes('<PlanPriorityGlyph priority={priority} size="sm" />'));
   assert.ok(boardSource.includes('Icon icon={CheckGlyph}'));
-  assert.ok(!boardSource.includes('>✓</span>'));
-  assert.ok(boardSource.includes('selected ? "bg-accent"'));
+  assert.ok(boardSource.includes('<PlanPriorityGlyph priority={currentPriority} size="sm" />'));
+  assert.ok(!boardSource.includes('className="grid grid-cols-5 gap-0.5"'), 'the icon grid is retired');
+  assert.ok(!boardSource.includes('>Priority</p>'));
+  assert.ok(!boardSource.includes('PRIORITY_OPTION_TONE[priority]'));
+  assert.ok(!boardSource.includes('Icon icon={ChevronDownGlyph}'));
+  assert.ok(!boardSource.includes('bg-danger/10 text-danger'));
+  assert.ok(!boardSource.includes('bg-act/10 text-act'));
+  assert.ok(!boardSource.includes('bg-agent/10 text-agent'));
+  assert.ok(!boardSource.includes('opacity-0 group-hover:opacity-100 focus-visible:opacity-100'));
+});
+
+test('the priority menu is the house menu, so it cannot grow a padded square panel', () => {
+  // The Astryx Popover forces 12px of content padding at a specificity a
+  // utility class cannot reach, and paints its own popover surface under ours.
+  // That is what turned five rows into a large square panel with no radius of
+  // its own, sitting inside a second one.
+  assert.ok(!boardSource.includes('@astryxdesign/core/Popover'), 'the board must not re-adopt the padded popover');
+  assert.ok(!boardSource.includes('<Popover'));
+  assert.ok(!boardSource.includes('bg-floating-panel'), 'the shared menu owns the floating surface');
+  assert.ok(boardSource.includes('<WorkspacePopoverMenu'));
+  assert.ok(boardSource.includes('width={PRIORITY_MENU_WIDTH}'));
+  assert.ok(boardSource.includes('ariaLabel="Set plan priority"'));
+  assert.ok(boardSource.includes('trigger={() => trigger.current}'));
+  // One surface, one radius, one tight inset - the same panel as every other
+  // Exec menu.
+  assert.ok(menuSource.includes('rounded-card border border-border-strong bg-floating-panel p-1 shadow-floating'));
+  // House row metrics, so a priority row measures like a workspace row.
+  assert.ok(boardSource.includes('flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left type-caption text-foreground'));
+});
+
+test('the shared menu drives single-choice rows by keyboard and opens on the current value', () => {
+  assert.ok(
+    menuSource.includes('[role="menuitem"]:not([disabled]),[role="menuitemradio"]:not([disabled])'),
+    'a menuitemradio row must be reachable by arrow keys, not silently skipped',
+  );
+  assert.ok(menuSource.includes("item.getAttribute('aria-checked') === 'true'"));
+  assert.ok(menuSource.includes('(checked ?? items[0])?.focus()'));
+  assert.ok(menuSource.includes("['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)"));
+  assert.ok(menuSource.includes("event.key === 'Escape'"));
+});
+
+test('the priority menu opens in line with the mark that summoned it', () => {
+  const picker = boardSource.slice(boardSource.indexOf('function PriorityPicker'), boardSource.indexOf('function PlanCard'));
+  // 4px of menu padding plus a row's 8px inset, less the 3px the 14px glyph is
+  // inset inside its 20px hit target: the menu's marks land under the trigger's.
+  assert.ok(picker.includes('{ x: rect.left - 9, y: rect.bottom + 6 }'));
+  assert.ok(picker.includes('aria-expanded={menu !== null}'));
+  assert.ok(picker.includes('aria-haspopup="menu"'));
+});
+
+test('a priority level keeps a full silhouette, so no level renders as a faded icon', () => {
+  // The lucide `signal-*` family draws only the lit bar, which read on a card
+  // as a half-loaded glyph. The ladder now always draws three bars and dims the
+  // unlit ones instead.
+  assert.ok(!glyphSource.includes('PriorityLowGlyph'));
+  assert.ok(!glyphSource.includes('PriorityMediumGlyph'));
+  assert.ok(!glyphSource.includes('PriorityHighGlyph'));
+  assert.ok(!glyphSource.includes('PriorityNoneGlyph'));
+  assert.ok(!glyphSource.includes('PriorityUrgentGlyph'));
+  assert.ok(glyphSource.includes('PRIORITY_BAR_GEOMETRY'));
+  assert.equal((glyphSource.match(/PRIORITY_BAR_GEOMETRY = \[/g) ?? []).length, 1);
+  assert.ok(glyphSource.includes('index < lit ? 1 : 0.26'), 'unlit bars stay present but quiet');
+  assert.ok(glyphSource.includes('const PRIORITY_BARS: Record<PlanPriority, number>'));
+  for (const level of ['none: 0', 'low: 1', 'medium: 2', 'high: 3']) {
+    assert.ok(glyphSource.includes(level), `missing bar count: ${level}`);
+  }
+  // Two tones only: one attention family, plus danger for the one level that
+  // interrupts a person.
+  const tones = glyphSource.slice(glyphSource.indexOf('const PRIORITY_TONE'));
+  assert.ok(tones.includes('low: "text-act"'));
+  assert.ok(tones.includes('medium: "text-act"'));
+  assert.ok(tones.includes('high: "text-act"'));
+  assert.ok(tones.includes('urgent: "text-danger"'));
+  assert.ok(!tones.includes('text-agent'), 'indigo stays reserved for agent identity');
+});
+
+test('every priority mark is optically centred, so the footer row reads level', () => {
+  // A ladder hung from the box floor measures as aligned and still sits a pixel
+  // low beside a 10px metadata line, which is what made the footer look off.
+  const box = 14;
+  const baseline = Number(/PRIORITY_BAR_BASELINE = ([\d.]+)/.exec(glyphSource)?.[1]);
+  const heights = [...glyphSource.matchAll(/\{ x: [\d.]+, height: ([\d.]+) \}/g)].map((match) => Number(match[1]));
+  assert.equal(heights.length, 3, 'the ladder is always three bars');
+  const tallest = Math.max(...heights);
+  assert.equal(baseline - tallest / 2, box / 2, 'the lit ladder is centred on the glyph box');
+
+  const dash = /PRIORITY_BAR_DASH = \{ y: ([\d.]+), height: ([\d.]+) \}/.exec(glyphSource);
+  assert.ok(dash, 'no-priority dashes must keep explicit geometry');
+  assert.equal(Number(dash[1]) + Number(dash[2]) / 2, box / 2, 'the no-priority dashes share that axis');
+
+  const tile = /<rect x="1" y="1" width="12" height="12"/.exec(glyphSource);
+  assert.ok(tile, 'the urgent tile must stay centred in the same box');
 });
 
 test('creator attribution is real and the visual update age stays quiet', () => {
   const card = boardSource.slice(boardSource.indexOf('function PlanCard'), boardSource.indexOf('function Lane'));
-  assert.ok(boardSource.includes('{owner.name && ('));
-  assert.ok(boardSource.includes('<OwnerAvatar owner={owner} />'));
+  assert.ok(card.includes('defaultHarness'), 'card defaults to agent attribution');
+  assert.ok(card.includes('<HarnessIcon'));
   assert.ok(boardSource.includes('currentUser: user ? {'));
   assert.ok(boardSource.includes('displayName: user.fullName?.trim() || user.username?.trim() || ""'));
   assert.ok(boardSource.includes('className="sr-only">Updated </span>'));
   assert.ok(boardSource.includes('title={`Updated ${relativeAge}`}'));
   assert.ok(boardSource.includes('{relativeAge}'));
-  assert.ok(card.includes('className="type-micro mt-2.5 flex items-center gap-2 text-muted-foreground"'));
   assert.ok(!card.includes('text-[var(--type-hint-size)]'));
   assert.ok(!boardSource.includes('Updated {relativeAge}'));
   assert.ok(!boardSource.includes('font-medium leading-(--type-caption-line-height) tabular-nums text-foreground'));
 });
 
-test('the card trims only its top inset while preserving side and footer breathing room', () => {
+test('the card provides balanced padding and subtle elevation', () => {
   const card = boardSource.slice(boardSource.indexOf('function PlanCard'), boardSource.indexOf('function Lane'));
-  assert.ok(card.includes('px-3 pb-3 pt-2.5'));
-  assert.ok(card.includes('"bg-card hover:bg-accent/40"'));
-  assert.ok(!card.includes('bg-card p-3'));
+  assert.ok(card.includes('p-4'));
+  assert.ok(card.includes('bg-card'));
+  assert.ok(card.includes('hover:bg-accent/40'));
 });
 
 test('plan errors use approved safe copy and the shared Banner component', () => {
@@ -440,12 +534,14 @@ test('the repository is suppressed when a single repository is selected', () => 
   assert.ok(boardSource.includes('showRepository={repositoryId === "all"}'));
 });
 
-test('the repository shares the metadata row and owns its right edge', () => {
+test('the board shows only real repository provenance and no generated pull-request state', () => {
   const card = boardSource.slice(boardSource.indexOf('function PlanCard'), boardSource.indexOf('function Lane'));
-  const idRow = card.slice(card.indexOf('{planKey}') - 800, card.indexOf('{planKey}') + 900);
-  assert.ok(idRow.includes('plan.repositoryName'), 'repository must sit on the identifier line');
-  assert.ok(idRow.includes('ml-auto min-w-0 text-right'));
-  assert.ok(card.includes('Archived'), 'an unavailable repository must be distinguished from the repository label');
+  assert.ok(card.includes('plan.branch'));
+  assert.ok(card.includes('plan.repositoryName'));
+  assert.ok(card.includes('RepoGlyph'));
+  assert.ok(!card.includes('prMeta'));
+  assert.ok(!card.includes('CreatePullRequestGlyph'));
+  assert.ok(!card.includes('Merge PR'));
 });
 
 test('a card does not repeat the status glyph of the lane it already sits in', () => {
@@ -460,19 +556,20 @@ test('a lane has one left edge: header, cards, and empty line share the inset', 
   assert.ok(!/<p className="px-1 /.test(lane), 'the empty line must not add its own inset');
 });
 
-test('the card footer pins the ring and quiet age and truncates only a real name', () => {
-  assert.ok(boardSource.includes('min-w-0 flex-1'), 'the name group must be the shrinking one');
+test('the card footer aligns comment, honest progress, and quiet age', () => {
+  const card = boardSource.slice(boardSource.indexOf('function PlanCard'), boardSource.indexOf('function Lane'));
+  assert.ok(card.includes('flex min-w-0 items-center gap-2'));
+  assert.ok(card.includes('ml-auto shrink-0 tabular-nums'));
+  assert.ok(card.includes('SubPlanProgressRing'));
+  assert.ok(card.includes('TaskConversationGlyph'));
   assert.ok(boardSource.includes('shrink-0 tabular-nums'), 'the compact update age must not shrink');
   assert.ok(boardSource.includes('className="sr-only">Updated </span>'));
   assert.ok(!boardSource.includes('owner.name || "Member"'));
 });
 
 test('the summary exists only when real content resolves', () => {
-  // The pixel literal, not `text-[var(--type-caption-size)]`: Tailwind reads a
-  // bare var() after `text-` as a colour, so the token form emitted an invalid
-  // `color` and left the line at the inherited 16px.
-  assert.ok(/truncate text-\[12\.5px\]/.test(boardSource));
-  assert.ok(boardSource.includes('{summary && ('));
+  const summary = planSummaryLine('# Title\n\nReal body content here');
+  assert.equal(summary, 'Real body content here');
   assert.ok(!boardSource.includes('min-h-[calc(var(--type-caption-size)*var(--type-caption-line-height))]'));
 });
 
@@ -484,6 +581,8 @@ test('the progress ring shows no digit and exposes the exact count through Toolt
 
 test('the card aria-label carries the count, so it is not hover-only', () => {
   assert.ok(boardSource.includes('progress?.label'));
+  assert.ok(boardSource.includes('aria-label={`Open checklist for ${plan.title}: ${progress.label}`}'));
+  assert.ok(boardSource.includes('title="Open checklist"'));
 });
 
 // --- hydration contract ------------------------------------------------------
@@ -517,4 +616,58 @@ test('owner attribution follows every bounded member page, not only the first 25
 test('the board reaches priority only through the finite provider boundary', () => {
   assert.ok(providerSource.includes('planSetPriority('));
   assert.ok(!boardSource.includes('invokeFinite('));
+});
+
+test('formatHarnessName maps known and novel coding harness identifiers to human titles', () => {
+  assert.equal(formatHarnessName('codex'), 'Codex');
+  assert.equal(formatHarnessName('claude_code'), 'Claude Code');
+  assert.equal(formatHarnessName('pi'), 'Pi');
+  assert.equal(formatHarnessName('antigravity'), 'Antigravity');
+  assert.equal(formatHarnessName('copilot'), 'GitHub Copilot');
+  assert.equal(formatHarnessName('qwen_code'), 'Qwen Code');
+  assert.equal(formatHarnessName('custom_agent'), 'Custom Agent');
+});
+
+test('kanban card embeds real agent attribution, provenance, progress, and comments', () => {
+  const card = boardSource.slice(boardSource.indexOf('function PlanCard'), boardSource.indexOf('function Lane'));
+  assert.ok(card.includes('useReadyHarnesses()'), 'card connects to local ready harnesses');
+  assert.ok(card.includes('defaultHarness'), 'card defaults to an agent rather than human profile');
+  assert.ok(card.includes('size="lg"'), 'card gives the agent mark visual weight');
+  assert.ok(card.includes('plan.branch'), 'card renders branch provenance');
+  assert.ok(card.includes('RepoGlyph'), 'branch uses repo glyph');
+  assert.ok(!card.includes('planPrMeta'), 'a plan is not misrepresented as a pull request');
+  assert.ok(card.includes('commentsCount'), 'comments counter is tracked');
+  assert.ok(card.includes('TaskConversationGlyph'), 'comments use the shared recognisable glyph');
+  assert.ok(card.includes('border-t border-border/50'), 'hairline separates factual metadata');
+});
+
+test('sidebar places the active plan in its status group with an in-card checklist', () => {
+  assert.ok(panelSource.includes('ActivePlanCard'), 'active plan owns one card inside its group');
+  assert.ok(!panelSource.includes('PinnedPlan'), 'no detached current-plan region survives');
+  assert.ok(panelSource.includes('PlanRow'), 'plan row component exists');
+  assert.ok(panelSource.includes('HarnessIcon'), 'sidebar panel displays harness icons');
+  assert.ok(panelSource.includes('formatHarnessName'), 'sidebar panel formats harness names');
+  assert.ok(panelSource.includes('size="lg"'), 'active card uses the larger harness mark');
+  assert.ok(panelSource.includes('PlanChecklist className="border-t border-border px-2 py-1.5"'), 'checklist is inside the active card');
+  assert.ok(!panelSource.includes('PlanStatusPill'), 'the status group, not a dot inside the card, communicates lifecycle');
+  const activeCard = panelSource.slice(panelSource.indexOf('function ActivePlanCard'), panelSource.indexOf('function OpenPlanButton'));
+  assert.ok(activeCard.indexOf('{commentsCount > 0 && (') < activeCard.indexOf('{plan.branch && ('), 'comments begin the active card metadata line');
+  assert.ok(!activeCard.includes('ml-auto inline-flex shrink-0 items-center gap-1 tabular-nums'), 'comments do not float against the right edge');
+});
+
+test('workspace lifecycle grouping keeps all active plans in the three selectors', () => {
+  assert.equal(workspacePlanGroupStatus({ status: 'backlog' }), 'in_progress');
+  assert.equal(workspacePlanGroupStatus({ status: 'planning' }), 'in_progress');
+  assert.equal(workspacePlanGroupStatus({ status: 'in_progress' }), 'in_progress');
+  assert.equal(workspacePlanGroupStatus({ status: 'blocked' }), 'blocked');
+  assert.equal(workspacePlanGroupStatus({ status: 'review' }), 'review');
+});
+
+test('the selected workspace lifecycle group fills and scrolls while the other selectors remain visible', () => {
+  assert.ok(panelSource.includes('flex min-h-0 flex-1 flex-col overflow-hidden'));
+  assert.ok(panelSource.includes('className="flex min-h-0 flex-1 flex-col"'));
+  assert.ok(panelSource.includes('fillAvailable'));
+  assert.ok(railGroupSource.includes('const fillsAvailableSpace = fillAvailable || accordion?.fillAvailable === true'));
+  assert.ok(railGroupSource.includes('const fillsRail = fillsAvailableSpace && open'));
+  assert.ok(railGroupSource.includes('open ? "min-h-0 flex-1 overflow-y-auto" : "hidden"'));
 });

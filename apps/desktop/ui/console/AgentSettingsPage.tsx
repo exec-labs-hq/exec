@@ -27,8 +27,6 @@ import {
   getHarnessInventory,
   openExternalUrl,
   openHarnessConfiguration,
-  reviewConsentedProviders,
-  reviewRevokeProviderConsent,
   setHarnessEnabled,
   setHarnessApiKey,
   setHarnessExecutablePath,
@@ -116,9 +114,6 @@ function versionLine(item: HarnessInventoryItem): string {
 
 export function AgentSettingsPage(): React.JSX.Element {
   const [inventory, setInventory] = useState<HarnessInventoryItem[]>([]);
-  /** Providers approved to receive this workspace's source for AI review. */
-  const [reviewApprovals, setReviewApprovals] = useState<string[]>([]);
-  const [revoking, setRevoking] = useState(false);
   // `null` means the list is showing. Opening an agent is an explicit choice, so
   // the pane never guesses which of fifteen agents the user came for.
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -154,25 +149,6 @@ export function AgentSettingsPage(): React.JSX.Element {
   useEffect(() => {
     void refresh();
   }, []);
-
-  useEffect(() => {
-    void reviewConsentedProviders()
-      .then(setReviewApprovals)
-      .catch(() => setReviewApprovals([]));
-  }, []);
-
-  const revokeReviewApprovals = async (): Promise<void> => {
-    setRevoking(true);
-    try {
-      await reviewRevokeProviderConsent();
-      setReviewApprovals([]);
-      setError(null);
-    } catch {
-      setError('Could not clear the AI review approvals. Try again.');
-    } finally {
-      setRevoking(false);
-    }
-  };
 
   const selected = useMemo(
     () => inventory.find((item) => item.harnessId === selectedId) ?? null,
@@ -568,34 +544,6 @@ export function AgentSettingsPage(): React.JSX.Element {
           onSelect={setSelectedTerminalId}
         />
       </div>
-
-      {/* Approving a provider for AI review is a decision about where a person's
-          uncommitted code may go, so it is reversible in one place they can
-          find. Clearing it asks again on the next workspace review. */}
-      <SettingsGroup title="AI review" labelledBy="agents-review-consent-heading">
-        <SettingsRow
-          title="Approved providers"
-          description={reviewApprovals.length === 0
-            ? 'No provider has been approved to receive this workspace’s code for AI review.'
-            : 'These providers may receive exported source and change patches when you run a workspace AI review.'}
-          control={reviewApprovals.length > 0 ? (
-            <SettingsButton
-              label="Clear approvals"
-              variant="danger"
-              busy={revoking}
-              busyLabel="Clearing"
-              onClick={() => void revokeReviewApprovals()}
-            />
-          ) : undefined}
-        >
-          {reviewApprovals.length > 0 && (
-            <SettingsTokenList
-              items={reviewApprovals.map((harnessId) =>
-                inventory.find((item) => item.harnessId === harnessId)?.displayName ?? harnessId)}
-            />
-          )}
-        </SettingsRow>
-      </SettingsGroup>
     </>
   );
 }

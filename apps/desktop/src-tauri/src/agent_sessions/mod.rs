@@ -40,11 +40,11 @@
 pub mod catalog;
 mod continuation;
 mod index;
+mod integrations;
 mod providers;
 mod repository_match;
 mod resume;
 pub mod types;
-pub(crate) mod pricing;
 pub(crate) mod usage;
 
 use std::path::PathBuf;
@@ -58,8 +58,8 @@ use crate::store::Store;
 use crate::terminal_agents::{curated_agent, TerminalAgentService};
 
 use catalog::{
-    page, uninitialized_page, AgentSessionCatalog, ExecConversationRow, RefreshContext, Snapshot,
-    SnapshotKey, ThreadRef,
+    changed_page, page, uninitialized_page, AgentSessionCatalog, ExecConversationRow,
+    RefreshContext, Snapshot, SnapshotKey, ThreadRef,
 };
 use providers::ResumeContract;
 use resume::TicketBook;
@@ -234,6 +234,18 @@ struct CallContext {
     service: Arc<AgentSessionService>,
 }
 
+impl CallContext {
+    /// The Settings-enabled integration scope for this call, with curated
+    /// discovery already applied so uninstalled default-on agents are excluded.
+    fn enabled_integrations(&self) -> Result<Vec<integrations::EnabledIntegration>, ServiceError> {
+        let installed_curated = self
+            .agents
+            .installed_curated_ids(&self.store, &self.user_id);
+        integrations::resolve_enabled(&self.store, &self.user_id, &installed_curated)
+            .map_err(|_| ServiceError::internal())
+    }
+}
+
 fn call_context(
     app: &AppHandle,
     window: &WebviewWindow,
@@ -289,9 +301,87 @@ fn refresh_context(
     repository_id: &str,
     active_thread_id: Option<String>,
 ) -> Result<RefreshContext, ServiceError> {
+    let enabled_integrations = context.enabled_integrations()?;
+    refresh_context_for_integrations(
+        context,
+        repository_id,
+        active_thread_id,
+        enabled_integrations,
+    )
+}
+
+fn refresh_context_for_integrations(
+    context: &CallContext,
+    repository_id: &str,
+    active_thread_id: Option<String>,
+    enabled_integrations: Vec<integrations::EnabledIntegration>,
+) -> Result<RefreshContext, ServiceError> {
+    let launchable_terminal_agents = context
+        .agents
+        .launchable_curated_ids(&context.store, &context.user_id);
+    let launchable_managed_resume_providers = providers::adapters()
+        .iter()
+        .filter(|adapter| {
+            adapter.experience() == AgentExperience::Managed
+                && enabled_integrations
+                    .iter()
+                    .any(|integration| integration.id == adapter.provider_id())
+                && context.agents.managed_session_resume_is_launchable(
+                    &context.store,
+                    &context.user_id,
+                    adapter.provider_id(),
+                )
+        })
+        .map(|adapter| adapter.provider_id().to_string())
+        .collect();
+    if repository_id == "all" {
+        let workspace = context
+            .store
+            .load_workspace(&context.user_id)
+            .map_err(|_| ServiceError::internal())?;
+        let threads = workspace
+            .threads
+            .into_iter()
+            .map(|thread| ThreadRef {
+                thread_id: thread.id,
+                worktree_path: PathBuf::from(thread.worktree_path),
+            })
+            .collect();
+        let (stored_conversations, conversations_truncated) = context
+            .store
+            .all_agent_session_conversations(&context.user_id, MAX_ROWS_PER_SNAPSHOT as i64)
+            .map_err(|_| ServiceError::internal())?;
+        let conversations = stored_conversations
+            .into_iter()
+            .map(|row| ExecConversationRow {
+                conversation_id: row.conversation_id,
+                thread_id: row.thread_id,
+                title: row.title,
+                harness_id: row.harness_id,
+                native_session_id: row.native_session_id,
+                updated_at: row.updated_at,
+            })
+            .collect();
+        return Ok(RefreshContext {
+            key: scope(context, repository_id),
+            identity: types::RepositoryIdentity {
+                device: 0,
+                inode: 0,
+            },
+            home: context.home.clone(),
+            enabled_integrations,
+            active_thread_id: None,
+            threads,
+            conversations,
+            conversations_truncated,
+            launchable_terminal_agents,
+            launchable_managed_resume_providers,
+        });
+    }
+
     let repository = context
         .store
-        .repository(&context.user_id, repository_id)
+        .observation_repository(&context.user_id, repository_id)
         .map_err(|_| ServiceError::internal())?
         .ok_or_else(|| session_error(AgentSessionReason::RepositoryUnavailable))?;
 
@@ -333,25 +423,13 @@ fn refresh_context(
         key: scope(context, repository_id),
         identity,
         home: context.home.clone(),
+        enabled_integrations,
         active_thread_id,
         threads,
         conversations,
         conversations_truncated,
-        launchable_terminal_agents: context
-            .agents
-            .launchable_curated_ids(&context.store, &context.user_id),
-        launchable_managed_resume_providers: providers::adapters()
-            .iter()
-            .filter(|adapter| {
-                adapter.experience() == AgentExperience::Managed
-                    && context.agents.managed_session_resume_is_launchable(
-                        &context.store,
-                        &context.user_id,
-                        adapter.provider_id(),
-                    )
-            })
-            .map(|adapter| adapter.provider_id().to_string())
-            .collect(),
+        launchable_terminal_agents,
+        launchable_managed_resume_providers,
     })
 }
 
@@ -361,32 +439,52 @@ fn snapshot_or_build(
     repository_id: &str,
     active_thread_id: Option<String>,
 ) -> Result<Arc<Snapshot>, ServiceError> {
+    let enabled_integrations = context.enabled_integrations()?;
     if let Some(snapshot) = context
         .service
         .catalog
         .snapshot(&scope(context, repository_id))
     {
-        return Ok(snapshot);
+        if snapshot.matches_enabled_integrations(&enabled_integrations) {
+            return Ok(snapshot);
+        }
     }
-    let refresh = refresh_context(context, repository_id, active_thread_id)?;
+    let refresh = refresh_context_for_integrations(
+        context,
+        repository_id,
+        active_thread_id,
+        enabled_integrations,
+    )?;
     Ok(context.service.catalog.refresh(refresh))
 }
 
-/// Where a resumed session reopens, with no ownership gate.
+/// Where a resumed session reopens.
 ///
-/// Preference order is stable and explainable:
+/// A current-project session uses the stable, same-family preference order:
 ///
 /// 1. The worktree the session ran in, when Exec still owns it.
 /// 2. The active worktree the person asked from, when it is in this repo.
 /// 3. The most recently active worktree in this repository.
 ///
-/// All three are same-family checkouts, so resuming never leaves the project.
+/// All Projects is deliberately stricter: its row must already be bound to one
+/// exact active thread. It never falls back across project boundaries.
 fn resolve_resume_thread(
     context: &CallContext,
     repository_id: &str,
     row_thread: Option<&str>,
     requested_thread: Option<&str>,
 ) -> Result<String, ServiceError> {
+    if repository_id == "all" {
+        let Some(thread_id) = row_thread else {
+            return Err(session_error(AgentSessionReason::WorkingCopyUnavailable));
+        };
+        return context
+            .store
+            .active_repository_thread(&context.user_id, thread_id)
+            .map_err(|_| ServiceError::internal())?
+            .map(|thread| thread.id)
+            .ok_or_else(|| session_error(AgentSessionReason::WorkingCopyUnavailable));
+    }
     let threads = context
         .store
         .repository_threads(&context.user_id, repository_id)
@@ -441,7 +539,14 @@ pub async fn agent_session_catalog_page(
             .catalog
             .snapshot(&scope(&context, &repository_id))
         {
-            Some(snapshot) => Ok(page(&snapshot, cursor.as_deref(), limit)),
+            Some(snapshot) => {
+                let enabled_integrations = context.enabled_integrations()?;
+                if snapshot.matches_enabled_integrations(&enabled_integrations) {
+                    Ok(page(&snapshot, cursor.as_deref(), limit))
+                } else {
+                    Ok(changed_page(&repository_id))
+                }
+            }
             None => Ok(uninitialized_page(&repository_id)),
         }
     })
@@ -481,6 +586,7 @@ pub async fn agent_session_catalog_refresh(
 /// a filesystem path, provider root, or session identifier.  Parsing and Git
 /// identity resolution happen on the blocking worker; the command returns no
 /// transcript data or raw provider errors.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command(rename_all = "snake_case")]
 pub async fn coding_harness_usage_report(
     app: AppHandle,
@@ -489,6 +595,7 @@ pub async fn coding_harness_usage_report(
     lookback_days: Option<u16>,
     store: State<'_, Arc<Store>>,
     auth: State<'_, Arc<AuthService>>,
+    agents: State<'_, Arc<TerminalAgentService>>,
     service: State<'_, Arc<usage::CodingHarnessUsageService>>,
 ) -> Result<CodingHarnessUsageReport, ServiceError> {
     if window.label() != "console" {
@@ -506,20 +613,36 @@ pub async fn coding_harness_usage_report(
         return Err(session_error(AgentSessionReason::Internal));
     }
     let store = store.inner().clone();
+    let agents = agents.inner().clone();
     let service = service.inner().clone();
     on_worker(move || {
-        let workspace = store
-            .load_workspace(&user_id)
-            .map_err(|_| ServiceError::internal())?;
-        let repositories = match repository_id {
-            Some(repository_id) => vec![workspace
-                .repositories
-                .into_iter()
-                .find(|repository| repository.id == repository_id)
-                .ok_or_else(|| session_error(AgentSessionReason::RepositoryUnavailable))?],
-            None => workspace.repositories,
+        let installed_curated = agents.installed_curated_ids(&store, &user_id);
+        let enabled_integrations =
+            integrations::resolve_enabled(&store, &user_id, &installed_curated)
+                .map_err(|_| ServiceError::internal())?;
+        let (repositories, scope) = match repository_id {
+            Some(repository_id) => (
+                vec![store
+                    .observation_repository(&user_id, &repository_id)
+                    .map_err(|_| ServiceError::internal())?
+                    .ok_or_else(|| session_error(AgentSessionReason::RepositoryUnavailable))?],
+                usage::UsageProjectionScope::CurrentProject,
+            ),
+            None => (
+                store
+                    .observation_repositories(&user_id)
+                    .map_err(|_| ServiceError::internal())?,
+                usage::UsageProjectionScope::AllProjects,
+            ),
         };
-        Ok(service.report(&home, repositories, lookback_days))
+        Ok(service.report(
+            &home,
+            &user_id,
+            repositories,
+            enabled_integrations,
+            lookback_days,
+            scope,
+        ))
     })
     .await
 }
@@ -552,6 +675,7 @@ pub async fn agent_session_resume(
         // the renderer or the terminal argv except for Pi's reviewed path-based
         // resume contract.
         let _source = resume::revalidate_source(row, &resume::provider_roots(&context.home))?;
+        resume::revalidate_database_session(row, &context.home)?;
         let owning_thread = resolve_resume_thread(
             &context,
             &repository_id,
@@ -786,12 +910,5 @@ mod tests {
                 "no path may reach the message"
             );
         }
-    }
-
-    #[test]
-    fn a_row_origin_is_one_of_exactly_two_things() {
-        // Guards the merge contract: every row is either a conversation Exec
-        // owns or a session a provider owns, and nothing in between.
-        assert_ne!(types::RowOrigin::Exec, types::RowOrigin::Provider);
     }
 }

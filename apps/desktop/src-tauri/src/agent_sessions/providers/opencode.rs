@@ -21,9 +21,11 @@
 //! written. The session id is grammar-checked before it reaches SQL, and
 //! titles are sanitized before display like every other provider.
 
+use std::fs::File;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
-use rusqlite::{params, Connection, OpenFlags};
+use rusqlite::{params, Connection, Error, ErrorCode, OpenFlags, OptionalExtension};
 use serde_json::Value;
 
 use super::{AgentExperience, ResumeContract, SessionSourceAdapter};
@@ -35,6 +37,11 @@ pub const OPENCODE_PROVIDER_ID: &str = "opencode";
 /// Sessions read per refresh. The table is tiny (single digits on real
 /// machines); the bound keeps a pathological database from deciding memory.
 const MAX_SESSIONS_PER_REFRESH: usize = 2_000;
+const MIN_USABLE_UNIX_SECONDS: i64 = 946_684_800; // 2000-01-01 UTC.
+const MAX_TITLE_BYTES: usize = 4_096;
+const MAX_DIRECTORY_BYTES: usize = 4_096;
+const DATABASE_BUSY_TIMEOUT: Duration = Duration::from_millis(500);
+const RESUME_QUERY_TIMEOUT: Duration = Duration::from_secs(2);
 
 pub struct OpenCodeSource;
 
@@ -52,10 +59,7 @@ impl SessionSourceAdapter for OpenCodeSource {
     }
 
     fn roots(&self, home: &Path) -> Vec<PathBuf> {
-        vec![db_path(home)
-            .parent()
-            .map(Path::to_path_buf)
-            .unwrap_or_else(|| home.to_path_buf())]
+        vec![home.join(".local/share/opencode")]
     }
 
     fn is_candidate(&self, _file_name: &str) -> bool {
@@ -100,55 +104,190 @@ pub fn validated_session_id(raw: &str) -> Option<&str> {
     acceptable.then_some(raw)
 }
 
-fn open_read_only(path: &Path) -> Result<Connection, String> {
-    Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .map_err(|error| error.to_string())
-        .and_then(|connection| {
-            connection
-                .busy_timeout(std::time::Duration::from_millis(500))
-                .map_err(|error| error.to_string())?;
-            Ok(connection)
-        })
+#[derive(Debug, Clone, Default)]
+pub struct OpenCodeRead {
+    pub facts: Vec<OpenCodeSessionFact>,
+    pub examined: usize,
+    pub omitted: usize,
+    pub limited: bool,
 }
 
-/// Every session in the database, newest first, bounded.
-pub fn list_sessions(home: &Path) -> Result<Vec<OpenCodeSessionFact>, String> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenCodeReadError {
+    Missing,
+    PermissionDenied,
+    IncompatibleSchema,
+    TimedOut,
+    Unavailable,
+}
+
+fn open_read_only(path: &Path, deadline: Instant) -> Result<Connection, OpenCodeReadError> {
+    if Instant::now() >= deadline {
+        return Err(OpenCodeReadError::TimedOut);
+    }
+    match File::open(path) {
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+            return Err(OpenCodeReadError::PermissionDenied);
+        }
+        Err(_) => return Err(OpenCodeReadError::Unavailable),
+    }
+    let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|error| database_error(error, OpenCodeReadError::Unavailable))?;
+    connection
+        .busy_timeout(DATABASE_BUSY_TIMEOUT)
+        .map_err(|error| database_error(error, OpenCodeReadError::Unavailable))?;
+    // SQLite's lock timeout does not interrupt a CPU-heavy query plan. This
+    // gives the catalog's source deadline the same meaning for database and
+    // transcript readers.
+    connection.progress_handler(10_000, Some(move || Instant::now() >= deadline));
+    Ok(connection)
+}
+
+fn database_error(error: Error, fallback: OpenCodeReadError) -> OpenCodeReadError {
+    match error {
+        Error::SqliteFailure(sqlite, _) if sqlite.code == ErrorCode::OperationInterrupted => {
+            OpenCodeReadError::TimedOut
+        }
+        _ => fallback,
+    }
+}
+
+fn ensure_database(path: &Path) -> Result<(), OpenCodeReadError> {
+    match std::fs::metadata(path) {
+        Ok(metadata) if metadata.is_file() => Ok(()),
+        Ok(_) => Err(OpenCodeReadError::IncompatibleSchema),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            Err(OpenCodeReadError::Missing)
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+            Err(OpenCodeReadError::PermissionDenied)
+        }
+        Err(_) => Err(OpenCodeReadError::Unavailable),
+    }
+}
+
+fn has_usable_timestamp(timestamp: i64) -> bool {
+    let latest = chrono::Utc::now().timestamp();
+    (MIN_USABLE_UNIX_SECONDS..=latest).contains(&timestamp)
+}
+
+/// Every non-empty session in the database, newest first, bounded.
+///
+/// A `session` row alone is not evidence that anyone did work. OpenCode creates
+/// these rows before a prompt is sent, and listing them made the product show
+/// empty OpenCode sessions. A reviewed `message` row is the minimum durable
+/// activity evidence we can require without reading message contents.
+pub fn list_sessions(home: &Path, deadline: Instant) -> Result<OpenCodeRead, OpenCodeReadError> {
     let path = db_path(home);
-    let connection = open_read_only(&path)?;
+    ensure_database(&path)?;
+    let connection = open_read_only(&path, deadline)?;
     let mut statement = connection
         .prepare(
-            "SELECT id, directory, title, time_updated FROM session \
-             ORDER BY time_updated DESC LIMIT ?1",
+            "SELECT CASE WHEN length(id) BETWEEN 1 AND 128 THEN id END, \
+                    CASE WHEN length(directory) BETWEEN 1 AND ?1 THEN directory END, \
+                    CASE WHEN length(title) <= ?2 THEN title END, \
+                    time_updated, \
+                    EXISTS(SELECT 1 FROM message WHERE message.session_id=session.id) \
+             FROM session \
+             ORDER BY time_updated DESC LIMIT ?3",
         )
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| database_error(error, OpenCodeReadError::IncompatibleSchema))?;
     let rows = statement
-        .query_map(params![MAX_SESSIONS_PER_REFRESH as i64], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, i64>(3)?,
-            ))
-        })
-        .map_err(|error| error.to_string())?;
-    let mut facts = Vec::new();
+        .query_map(
+            params![
+                MAX_DIRECTORY_BYTES as i64,
+                MAX_TITLE_BYTES as i64,
+                (MAX_SESSIONS_PER_REFRESH + 1) as i64
+            ],
+            |row| {
+                Ok((
+                    row.get::<_, Option<String>>(0)?,
+                    row.get::<_, Option<String>>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                    row.get::<_, Option<i64>>(3)?,
+                    row.get::<_, i64>(4)?,
+                ))
+            },
+        )
+        .map_err(|error| database_error(error, OpenCodeReadError::IncompatibleSchema))?;
+    let mut result = OpenCodeRead::default();
     for row in rows {
-        let (id, directory, title, updated_ms) = row.map_err(|error| error.to_string())?;
-        if validated_session_id(&id).is_none() {
-            continue;
+        if Instant::now() >= deadline {
+            return Err(OpenCodeReadError::TimedOut);
         }
-        let directory = PathBuf::from(&directory);
+        if result.examined >= MAX_SESSIONS_PER_REFRESH {
+            result.limited = true;
+            break;
+        }
+        result.examined += 1;
+        let (id, directory, title, updated_ms, has_activity) =
+            row.map_err(|error| database_error(error, OpenCodeReadError::IncompatibleSchema))?;
+        let Some(session_id) = id.as_deref().and_then(validated_session_id) else {
+            result.omitted += 1;
+            continue;
+        };
+        let Some(directory) = directory.map(PathBuf::from) else {
+            result.omitted += 1;
+            continue;
+        };
         if !directory.is_absolute() {
+            result.omitted += 1;
             continue;
         }
-        facts.push(OpenCodeSessionFact {
-            session_id: id,
-            title: (!title.trim().is_empty()).then_some(title),
+        if has_activity == 0 {
+            result.omitted += 1;
+            continue;
+        }
+        let Some(updated_at) = updated_ms
+            .map(|timestamp| timestamp.div_euclid(1_000))
+            .filter(|timestamp| has_usable_timestamp(*timestamp))
+        else {
+            result.omitted += 1;
+            continue;
+        };
+        result.facts.push(OpenCodeSessionFact {
+            session_id: session_id.to_string(),
+            title: title.and_then(|title| (!title.trim().is_empty()).then_some(title)),
             directory,
-            updated_at: updated_ms.div_euclid(1_000),
+            updated_at,
         });
     }
-    Ok(facts)
+    Ok(result)
+}
+
+/// Re-read the directory of one session immediately before a resume.
+///
+/// This is intentionally a narrow query instead of a full refresh. A database
+/// row can disappear or point elsewhere between cataloging and a click. The
+/// caller compares the returned directory with the native-only catalog fact
+/// and refuses the action on any difference.
+pub fn session_directory(
+    home: &Path,
+    session_id: &str,
+) -> Result<Option<PathBuf>, OpenCodeReadError> {
+    let Some(session_id) = validated_session_id(session_id) else {
+        return Err(OpenCodeReadError::IncompatibleSchema);
+    };
+    let path = db_path(home);
+    ensure_database(&path)?;
+    let connection = open_read_only(&path, Instant::now() + RESUME_QUERY_TIMEOUT)?;
+    let row = connection
+        .query_row(
+            "SELECT CASE WHEN length(directory) BETWEEN 1 AND ?2 THEN directory END, \
+                    EXISTS(SELECT 1 FROM message WHERE message.session_id=session.id) \
+             FROM session WHERE id=?1 LIMIT 1",
+            params![session_id, MAX_DIRECTORY_BYTES as i64],
+            |row| Ok((row.get::<_, Option<String>>(0)?, row.get::<_, i64>(1)?)),
+        )
+        .optional()
+        .map_err(|error| database_error(error, OpenCodeReadError::IncompatibleSchema))?;
+    Ok(row
+        .and_then(|(directory, has_activity)| (has_activity != 0).then_some(directory).flatten())
+        .and_then(|directory| {
+            let directory = PathBuf::from(directory);
+            directory.is_absolute().then_some(directory)
+        }))
 }
 
 #[cfg(test)]
@@ -170,7 +309,79 @@ mod tests {
             uuid::Uuid::new_v4().simple()
         ));
         std::fs::create_dir_all(&home).expect("temp home");
-        assert!(list_sessions(&home).is_err());
+        assert!(matches!(
+            list_sessions(&home, Instant::now() + Duration::from_secs(1)),
+            Err(OpenCodeReadError::Missing)
+        ));
         let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn valid_rows_are_admitted_while_future_timestamps_are_omitted() {
+        let home = std::env::temp_dir().join(format!(
+            "exec-opencode-reader-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let database = db_path(&home);
+        std::fs::create_dir_all(database.parent().expect("database parent"))
+            .expect("database directory");
+        let workspace = home.join("workspace");
+        std::fs::create_dir_all(&workspace).expect("workspace");
+        let connection = Connection::open(&database).expect("database");
+        connection
+            .execute_batch(
+                "CREATE TABLE session( \
+                   id TEXT PRIMARY KEY, directory TEXT, title TEXT, time_updated INTEGER); \
+                 CREATE TABLE message(session_id TEXT NOT NULL);",
+            )
+            .expect("schema");
+        connection
+            .execute(
+                "INSERT INTO session(id,directory,title,time_updated) VALUES(?1,?2,NULL,?3)",
+                params![
+                    "ses_valid",
+                    workspace.to_string_lossy(),
+                    chrono::Utc::now().timestamp_millis()
+                ],
+            )
+            .expect("valid session");
+        connection
+            .execute(
+                "INSERT INTO session(id,directory,title,time_updated) VALUES(?1,?2,NULL,?3)",
+                params![
+                    "ses_invalid",
+                    workspace.to_string_lossy(),
+                    chrono::Utc::now()
+                        .timestamp_millis()
+                        .saturating_add(3_600_000)
+                ],
+            )
+            .expect("future session");
+        connection
+            .execute(
+                "INSERT INTO session(id,directory,title,time_updated) VALUES(?1,?2,NULL,?3)",
+                params![
+                    "ses_empty",
+                    workspace.to_string_lossy(),
+                    chrono::Utc::now().timestamp_millis()
+                ],
+            )
+            .expect("empty session");
+        connection
+            .execute(
+                "INSERT INTO message(session_id) VALUES(?1),(?2)",
+                params!["ses_valid", "ses_invalid"],
+            )
+            .expect("activity evidence");
+        drop(connection);
+
+        let read =
+            list_sessions(&home, Instant::now() + Duration::from_secs(1)).expect("read sessions");
+
+        assert_eq!(read.examined, 3);
+        assert_eq!(read.facts.len(), 1);
+        assert_eq!(read.facts[0].session_id, "ses_valid");
+        assert_eq!(read.omitted, 2);
+        let _ = std::fs::remove_dir_all(home);
     }
 }

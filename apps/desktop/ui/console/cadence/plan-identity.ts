@@ -4,13 +4,22 @@
  */
 import type { PublishDocumentInput, PublishSubPlanInput, SubPlanKind } from "../../shared/plan-types.js";
 
+/**
+ * The title a plan carries until a person names it.
+ *
+ * It doubles as the sentinel that tells an untouched draft from a real one, so
+ * the value a plan is created with and the value the reuse check looks for can
+ * never drift apart.
+ */
+export const UNTITLED_PLAN_TITLE = "Untitled plan";
+
 /** Derive a human plan title from the typed outcome (first non-empty line). */
 export function deriveTitle(prompt: string): string {
   const line = prompt
     .split("\n")
     .map((part) => part.trim())
     .find((part) => part.length > 0);
-  const title = (line ?? "Untitled plan").slice(0, 200);
+  const title = (line ?? UNTITLED_PLAN_TITLE).slice(0, 200);
   return title;
 }
 

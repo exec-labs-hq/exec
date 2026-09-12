@@ -50,6 +50,7 @@ function readOpen(storageKey: string, defaultOpen: boolean): boolean {
 
 type RailAccordion = {
   openKey: string | null;
+  fillAvailable: boolean;
   /** Opens this group, which closes whichever group was open. */
   open: (storageKey: string) => void;
   /** Opens this group, or closes it and leaves the rail with none open. */
@@ -61,6 +62,8 @@ const RailAccordionContext = createContext<RailAccordion | null>(null);
 export function PlanRailAccordion({
   defaultOpenKey = null,
   keepOneOpen = false,
+  fillAvailable = false,
+  className = "",
   children,
 }: {
   /** The group that is open when the rail is first shown. */
@@ -75,6 +78,10 @@ export function PlanRailAccordion({
    * no such payoff, and an all-collapsed state there is just a dead panel.
    */
   keepOneOpen?: boolean;
+  /** Makes every open group own and scroll the available rail height. */
+  fillAvailable?: boolean;
+  /** Flex layout supplied by the narrow rail that owns this accordion. */
+  className?: string;
   children: React.ReactNode;
 }): React.JSX.Element {
   const [openKey, setOpenKey] = useState<string | null>(defaultOpenKey);
@@ -83,13 +90,14 @@ export function PlanRailAccordion({
     <RailAccordionContext.Provider
       value={{
         openKey,
+        fillAvailable,
         open: (storageKey) => setOpenKey(storageKey),
         toggle: (storageKey) => setOpenKey(
           openKey === storageKey ? (keepOneOpen ? storageKey : null) : storageKey,
         ),
       }}
     >
-      {children}
+      <div className={className}>{children}</div>
     </RailAccordionContext.Provider>
   );
 }
@@ -100,6 +108,7 @@ export function PlanRailGroup({
   meta,
   defaultOpen = true,
   revealSignal = 0,
+  fillAvailable = false,
   children,
 }: {
   /** Stable identity, scoped to this plan rather than the visible title. */
@@ -109,6 +118,12 @@ export function PlanRailGroup({
   meta?: React.ReactNode;
   /** Only meaningful outside an accordion, where this group owns its state. */
   defaultOpen?: boolean;
+  /**
+   * Let an open accordion group own the remaining rail height and scroll its
+   * own content. This is for the workspace plan list only: the Canvas rail
+   * keeps its ordinary measured disclosures.
+   */
+  fillAvailable?: boolean;
   /**
    * A monotonic counter. Each increment expands this group, scrolls it into
    * view, and moves focus to its heading. A counter rather than a boolean, so
@@ -155,8 +170,11 @@ export function PlanRailGroup({
     heading.focus();
   }, [revealSignal, storageKey]);
 
+  const fillsAvailableSpace = fillAvailable || accordion?.fillAvailable === true;
+  const fillsRail = fillsAvailableSpace && open;
+
   return (
-    <section className="border-b border-border">
+    <section className={`${fillsRail ? "flex min-h-0 flex-1 flex-col" : "shrink-0"} border-b border-border`}>
       <h2>
         <button
           ref={headingRef}
@@ -171,26 +189,37 @@ export function PlanRailGroup({
           {meta}
         </button>
       </h2>
-      <div
-        id={regionId}
-        aria-hidden={!open}
-        inert={!open}
-        className={
-          "grid transition-[grid-template-rows] duration-(--duration-medium) ease-emphasized "
-          + (open ? "grid-rows-[1fr]" : "grid-rows-[0fr]")
-        }
-      >
-        <div className="min-h-0 overflow-hidden">
-          <div
-            className={
-              "px-3 pb-3 transition-opacity duration-(--duration-medium) "
-              + (open ? "opacity-100" : "opacity-0")
-            }
-          >
-            {children}
+      {fillsAvailableSpace ? (
+        <div
+          id={regionId}
+          aria-hidden={!open}
+          inert={!open}
+          className={open ? "min-h-0 flex-1 overflow-y-auto" : "hidden"}
+        >
+          <div className="px-3 pb-3">{children}</div>
+        </div>
+      ) : (
+        <div
+          id={regionId}
+          aria-hidden={!open}
+          inert={!open}
+          className={
+            "grid transition-[grid-template-rows] duration-(--duration-medium) ease-emphasized "
+            + (open ? "grid-rows-[1fr]" : "grid-rows-[0fr]")
+          }
+        >
+          <div className="min-h-0 overflow-hidden">
+            <div
+              className={
+                "px-3 pb-3 transition-opacity duration-(--duration-medium) "
+                + (open ? "opacity-100" : "opacity-0")
+              }
+            >
+              {children}
+            </div>
           </div>
         </div>
-      </div>
+      )}
     </section>
   );
 }

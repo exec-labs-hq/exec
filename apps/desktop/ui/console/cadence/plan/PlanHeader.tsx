@@ -1,5 +1,6 @@
 /**
- * Plan location, one status slot, one primary action.
+ * The plan's one command bar: identity, formatting, status, and actions on a
+ * single 44px line.
  *
  * The header no longer repeats the plan's title. The document's own `# ` line
  * is the title, written in the file and editable there; printing it again in
@@ -7,19 +8,27 @@
  * lie the moment someone edited the other. What is left is the breadcrumb the
  * title cannot express: which repository, and which plan key.
  *
- * The slot is a fixed-height line that shows exactly one message, chosen by a
- * stated precedence. The old header rendered every state it knew about at once,
- * which made the title jitter as states came and went.
+ * Everything lives on one row, vertically centred: the breadcrumb anchors the
+ * left; while writing, the formatting controls follow it past a hairline
+ * divider; the status and the actions sit at the right. There used to be a
+ * separate formatting strip stacked under this band, which read as a wide
+ * empty gap while reading and doubled the chrome while writing. One line
+ * removes the gap and keeps the eye on a single edge.
  *
- * The band is 52px: enough for the action cluster and the status line beneath
- * it, and no more. It was 58px when it was the only chrome above the document;
- * with the mode strip below it, the slack between Run and the first line of the
- * plan was the most visible thing on the page.
+ * The status shows exactly one message, chosen by a stated precedence, and
+ * truncates so it can never push the actions off the row.
+ *
+ * The action cluster is one quiet mode button, then Confirm, then Run. The
+ * mode button is labelled with where it goes - Edit while reading, Preview
+ * while writing - rather than a two-state pill, so there is one control in one
+ * place instead of a segmented switch to read.
  */
 import { Icon } from "@astryxdesign/core/Icon";
 import { LoadingIndicator } from "../../../shared/LoadingIndicator.js";
 import { Tooltip } from "@astryxdesign/core/Tooltip";
-import { FastForwardGlyph } from "../../../shared/icons.js";
+import { FastForwardGlyph, PlanGlyph } from "../../../shared/icons.js";
+import { DocumentModeButton, MarkdownFormatControls, type DocumentMode } from "../../editor/DocumentToolbar.js";
+import type { CanvasApi } from "../../editor/canvas/index.js";
 import type { RemotePlan } from "../../../shared/plan-types.js";
 import type { DraftState, PublishState } from "./plan-status.js";
 
@@ -59,7 +68,10 @@ function statusSlot(
   if (draft.kind === "saving") return { text: "Saving", tone: "text-muted-foreground", loading: true };
   if (draft.kind === "saved") return { text: "Saved", tone: "text-muted-foreground" };
   if (publish.kind === "confirmed") return { text: "Confirmed", tone: "text-success" };
-  if (!hasBinding) return { text: "Confirmed snapshot · read-only", tone: "text-muted-foreground" };
+  // The draft is editable and saves locally without a workspace; only Confirm
+  // and Run need one. So the resting message states the missing connection
+  // rather than claiming the document is read-only, which it is not.
+  if (!hasBinding) return { text: "Not connected to a workspace", tone: "text-muted-foreground" };
   if (contentDrift) {
     return { text: "Local draft differs from the confirmed plan", tone: "text-muted-foreground" };
   }
@@ -76,7 +88,10 @@ export function PlanHeader({
   planKey,
   onConfirm,
   onRetryIndex,
-  modeToggle,
+  documentMode,
+  onDocumentModeChange,
+  canvas,
+  formattingDisabled,
   contents,
   canRun,
   runTooltip,
@@ -93,15 +108,13 @@ export function PlanHeader({
   planKey: string;
   onConfirm: () => void;
   onRetryIndex: () => void;
-  /**
-   * Reading or writing, in the cluster rather than in a strip of its own.
-   *
-   * A plan's strip has nothing else in it while reading - no file name, no
-   * Save, no formatting - so a row held open for one control was a band of
-   * empty space above every plan. Here it also lines up with Confirm and Run
-   * on the one right edge this surface has.
-   */
-  modeToggle?: React.ReactNode;
+  /** Reading or writing. The one control that switches the document surface. */
+  documentMode: DocumentMode;
+  onDocumentModeChange: (mode: DocumentMode) => void;
+  /** The editor the inline formatting controls act on while writing. */
+  canvas: { current: CanvasApi | null };
+  /** The document is not the person's to change right now. */
+  formattingDisabled: boolean;
   /** Navigation for windows too narrow to show the rail. Absent otherwise. */
   contents?: React.ReactNode;
   canRun: boolean;
@@ -111,6 +124,7 @@ export function PlanHeader({
   onRun: () => void;
 }): React.JSX.Element {
   const slot = statusSlot(publish, draft, hasBinding, contentDrift, onRetryIndex);
+  const isWriting = documentMode === "developer";
   const isPublishing = publish.kind === "publishing";
   const canConfirm = canConfirmPlan(hasOrganization, hasBinding, isPublishing, isRunSubmitting);
   // One sentence per refusal, so the icon-only action never leaves a person
@@ -120,62 +134,79 @@ export function PlanHeader({
     : isRunSubmitting
       ? "A plan action is already in progress."
     : !hasBinding
-      ? "Choose Plan with AI to prepare this plan for editing."
+      ? "Choose Plan with AI to connect a workspace, then confirm."
       : "Confirm plan";
   return (
-    <header className="grid h-[52px] shrink-0 grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_auto] content-center gap-x-3 px-5">
-      {/* Location, not title. The document owns the title. */}
-      <p className="flex min-w-0 items-center gap-1.5 self-center type-button text-muted-foreground">
-        <span className="truncate">{plan.repositoryName}</span>
-        <span aria-hidden="true" className="opacity-50">/</span>
-        <span className="shrink-0 type-mono text-foreground">{planKey}</span>
-      </p>
-      {/* One compact action cluster: clear of the breadcrumb and easy to scan. */}
-      <div className="col-start-2 row-start-1 flex shrink-0 self-center items-center gap-1">
-        {/* The one bordered control in a cluster of quiet text actions, so it
-            gets a little more room than the 4px that separates the rest. */}
-        {modeToggle && <div className="mr-1.5 flex items-center">{modeToggle}</div>}
-        {contents}
-        {/* Confirm is a considered, occasional decision, so it reads as a
-            named action rather than a glyph a person has to hover to identify.
-            Quiet, because Run is the one primary action on this surface. */}
-        <Tooltip content={confirmTooltip} hasHoverIndication={false}>
-          <button
-            type="button"
-            disabled={!canConfirm}
-            onClick={onConfirm}
-            className="flex h-7 items-center gap-1.5 rounded-compact-control px-2 type-button text-muted-foreground transition-colors duration-(--duration-fast) enabled:hover:bg-muted enabled:hover:text-foreground disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
-          >
-            {isPublishing && <LoadingIndicator size="sm" label="Confirming plan" visuallyHidden />}
-            <span>Confirm</span>
-          </button>
-        </Tooltip>
-        <Tooltip content={runTooltip} hasHoverIndication={false}>
-          <button
-            type="button"
-            aria-label="Run plan"
-            disabled={!canRun}
-            onClick={onRun}
-            className="flex h-7 items-center gap-1 rounded-compact-control bg-primary px-2 type-button text-primary-foreground transition-[opacity,transform] duration-(--duration-fast) enabled:hover:opacity-90 enabled:active:scale-95 disabled:bg-muted disabled:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
-          >
-            <span>Run</span>
-            <Icon icon={FastForwardGlyph} size="xsm" color="inherit" />
-          </button>
-        </Tooltip>
+    <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-4">
+      {/* The plan's identity, the way Linear or Jira shows an issue: the short
+          key alone, behind a small mark, not the repository path. The project
+          is already named in the tab strip and the sidebar, so repeating it
+          here only crowded the one thing this line needs to say. */}
+      <div className="flex shrink-0 items-center gap-1.5 text-muted-foreground">
+        <Icon icon={PlanGlyph} size="xsm" color="inherit" />
+        <span className="type-mono text-foreground">{planKey}</span>
       </div>
-      {/* Fixed height: the title and actions must not move as messages come and go. */}
-      <div className="col-start-1 row-start-2 flex h-4 min-w-0 items-center gap-1.5 type-micro">
-        {slot?.loading && <LoadingIndicator size="sm" label="Saving plan" visuallyHidden />}
-        {slot && <span className={`truncate ${slot.tone}`}>{slot.text}</span>}
-        {slot?.action && (
-          <button
-            type="button"
-            onClick={slot.action.onClick}
-            className="shrink-0 text-warning underline-offset-2 hover:underline"
-          >
-            {slot.action.label}
-          </button>
+
+      {/* Formatting acts on the editor, so it joins the row only while writing,
+          right after the identity behind a hairline divider. */}
+      {isWriting && (
+        <>
+          <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border" />
+          <MarkdownFormatControls canvas={canvas} readOnly={formattingDisabled} />
+        </>
+      )}
+
+      {/* Status and actions sit at the right. The status truncates so it can
+          never push a button off the row; the actions never shrink. */}
+      <div className="ml-auto flex min-w-0 items-center gap-2">
+        {slot && (
+          <span className="flex min-w-0 items-center gap-1.5 type-micro">
+            {slot.loading && <LoadingIndicator size="sm" label="Saving plan" visuallyHidden />}
+            <span className={`truncate ${slot.tone}`}>{slot.text}</span>
+            {slot.action && (
+              <button
+                type="button"
+                onClick={slot.action.onClick}
+                className="shrink-0 text-warning underline-offset-2 hover:underline"
+              >
+                {slot.action.label}
+              </button>
+            )}
+          </span>
         )}
+
+        <div className="flex shrink-0 items-center gap-1">
+          {/* The one control that switches reading and writing, shared with
+              every other Markdown surface so it reads and behaves identically. */}
+          <DocumentModeButton mode={documentMode} onChange={onDocumentModeChange} />
+          {contents}
+          {/* Confirm is a considered, occasional decision, so it reads as a
+              named action rather than a glyph a person has to hover to identify.
+              Quiet, because Run is the one primary action on this surface. */}
+          <Tooltip content={confirmTooltip} hasHoverIndication={false}>
+            <button
+              type="button"
+              disabled={!canConfirm}
+              onClick={onConfirm}
+              className="flex h-7 items-center gap-1.5 rounded-compact-control bg-muted px-2.5 type-button text-foreground transition-colors duration-(--duration-fast) enabled:hover:bg-muted-foreground/15 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
+            >
+              {isPublishing && <LoadingIndicator size="sm" label="Confirming plan" visuallyHidden />}
+              <span>Confirm</span>
+            </button>
+          </Tooltip>
+          <Tooltip content={runTooltip} hasHoverIndication={false}>
+            <button
+              type="button"
+              aria-label="Run plan"
+              disabled={!canRun}
+              onClick={onRun}
+              className="flex h-7 items-center gap-1 rounded-compact-control bg-primary px-2 type-button text-primary-foreground transition-[opacity,transform] duration-(--duration-fast) enabled:hover:opacity-90 enabled:active:scale-95 disabled:bg-muted disabled:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
+            >
+              <span>Run</span>
+              <Icon icon={FastForwardGlyph} size="xsm" color="inherit" />
+            </button>
+          </Tooltip>
+        </div>
       </div>
     </header>
   );

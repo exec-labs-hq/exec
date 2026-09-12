@@ -21,6 +21,7 @@ import {
   updateDiffTab,
   updateDiffTabById,
   updateMarkdownTab,
+  type PlanWorkspaceTab,
   type WorkspaceTabsState,
 } from '../ui/console/workspace-tabs.js';
 import { fileIconName, loadIconManifest } from '../ui/console/material-icons.js';
@@ -179,6 +180,19 @@ test('an implementation chat can open beside its originating Plan tab', () => {
 
   assert.deepEqual(state.tabs.map((tab) => tab.kind), ['plan', 'chat']);
   assert.equal(state.activeId, state.tabs[1]?.id);
+});
+
+test('a new plan in an existing workspace preserves existing tabs and activates the plan tab', () => {
+  let state = chatTabState('thread-1');
+  state = openTerminalTab(state, {
+    slotId: 'terminal-1', title: 'Terminal', threadId: 'thread-1', cwd: '/repo',
+  });
+  state = openPlanTab(state, { planId: 'plan-new', title: 'Untitled plan' });
+
+  assert.equal(state.tabs.length, 3);
+  assert.deepEqual(state.tabs.map((tab) => tab.kind), ['chat', 'terminal', 'plan']);
+  assert.equal(state.activeId, state.tabs[2]?.id);
+  assert.equal((state.tabs[2] as PlanWorkspaceTab).planId, 'plan-new');
 });
 
 test('dismissing a chat tab detaches the view without closing its durable conversation', () => {

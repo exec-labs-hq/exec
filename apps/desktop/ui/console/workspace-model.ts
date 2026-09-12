@@ -43,6 +43,28 @@ export interface Workspace {
   threads: Thread[];
 }
 
+/**
+ * Choose the repository thread that should host a plan. Prefer the currently
+ * active thread when it belongs to the repository, otherwise the most recently
+ * active thread in that repository. Returns null when the repository has no
+ * thread yet, in which case the caller must create a worktree.
+ *
+ * Pure: `threads` is never mutated (only a filtered copy is sorted).
+ */
+export function latestRepositoryThread(
+  threads: Thread[],
+  repositoryId: string,
+  activeThreadId: string | null,
+): Thread | null {
+  const active = threads.find((candidate) => candidate.id === activeThreadId) ?? null;
+  if (active && active.repositoryId === repositoryId) return active;
+  return (
+    threads
+      .filter((candidate) => candidate.repositoryId === repositoryId)
+      .sort((left, right) => right.lastActive - left.lastActive)[0] ?? null
+  );
+}
+
 export interface FileNode {
   name: string;
   /** Absolute machine path returned by Rust. Never construct this in the UI. */

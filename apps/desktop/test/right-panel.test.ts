@@ -52,7 +52,7 @@ test('a session row performs its primary action in one activation', () => {
   // The row itself is the button. Reopening must not be hidden behind a
   // disclosure that the list it replaced never required. Date groups do
   // collapse, so the assertion is scoped to the row.
-  assert.match(agentSessionsSource, /onClick=\{onActivate\}/);
+  assert.match(agentSessionsSource, /onClick=\{resumable \? onActivate : continuable \? onContinue : undefined\}/);
   assert.doesNotMatch(
     agentSessionsSource.slice(agentSessionsSource.indexOf('function SessionRow')),
     /aria-expanded/,

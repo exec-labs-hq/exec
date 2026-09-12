@@ -34,12 +34,16 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use super::index::{ProviderOutcome, ProviderReport, SessionIndex};
+use super::integrations::{
+    canonical_id, integration_id_for_harness, EnabledIntegration, SessionSourceKind,
+};
 use super::providers::{adapters, ResumeContract, SessionSourceAdapter};
 use super::repository_match::fingerprint;
 use super::types::{
     AgentExperience, AgentSessionCatalogPage, AgentSessionReason, AgentSessionSummary, CatalogRow,
-    CatalogStatus, RepositoryIdentity, ResumeAvailability, RowOrigin, DEFAULT_PAGE_SIZE,
-    MAX_PAGE_SIZE, MAX_ROWS_PER_SNAPSHOT, MAX_SNAPSHOTS, PROVIDER_DEADLINE_MS, REFRESH_DEADLINE_MS,
+    CatalogStatus, CoverageState, IntegrationCoverage, RepositoryIdentity, ResumeAvailability,
+    RowOrigin, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, MAX_ROWS_PER_SNAPSHOT, MAX_SNAPSHOTS,
+    PROVIDER_DEADLINE_MS,
 };
 
 /// One durable Exec conversation, as the catalog needs it.
@@ -84,6 +88,8 @@ pub struct RefreshContext {
     pub key: SnapshotKey,
     pub identity: RepositoryIdentity,
     pub home: PathBuf,
+    /// The ordered Settings-derived scope. No scanner infers enablement itself.
+    pub enabled_integrations: Vec<EnabledIntegration>,
     pub active_thread_id: Option<String>,
     pub threads: Vec<ThreadRef>,
     pub conversations: Vec<ExecConversationRow>,
@@ -107,6 +113,11 @@ pub struct Snapshot {
     pub status: CatalogStatus,
     pub reason: Option<AgentSessionReason>,
     pub rows: Vec<CatalogRow>,
+    pub coverage: Vec<IntegrationCoverage>,
+    /// The Settings-derived set used to build this snapshot. Kept native-only
+    /// so a later Settings edit cannot leave rows or coverage from an old set
+    /// visible until a time-based refresh happens.
+    enabled_integrations: Vec<EnabledIntegration>,
     /// Opaque token to row index. The only way a renderer id becomes a row.
     tokens: HashMap<String, usize>,
 }
@@ -116,6 +127,10 @@ impl Snapshot {
         self.tokens
             .get(token)
             .and_then(|index| self.rows.get(*index))
+    }
+
+    pub fn matches_enabled_integrations(&self, integrations: &[EnabledIntegration]) -> bool {
+        self.enabled_integrations == integrations
     }
 }
 
@@ -187,54 +202,45 @@ impl AgentSessionCatalog {
         let _guard = lock.lock().unwrap_or_else(|error| error.into_inner());
 
         if let Some(existing) = self.snapshot(&context.key) {
-            if existing.built_at_instant >= arrived_at {
+            // A waiter may have resolved Settings after the refresh it joined
+            // began. It may adopt that work only when the resulting snapshot
+            // was built for the same enabled set; otherwise it must rebuild so
+            // a just-disabled integration cannot briefly reappear.
+            if existing.built_at_instant >= arrived_at
+                && existing.matches_enabled_integrations(&context.enabled_integrations)
+            {
                 return existing;
             }
         }
 
         let started = Instant::now();
-        let mut reports: Vec<ProviderReport> = Vec::new();
-        for adapter in adapters() {
-            // OpenCode sessions live in SQLite, not transcript files: the file
-            // walk below would only burn IO proving that. Its database is read
-            // once, right after this loop.
-            if adapter.provider_id() == super::providers::opencode::OPENCODE_PROVIDER_ID {
-                continue;
+        // Every enabled integration starts before we wait for any one of them.
+        // This prevents a slow earlier reader from starving a later integration.
+        // Each reader also receives its own short deadline, so the refresh has a
+        // bounded latency even when one provider's local files are pathological.
+        let reports = std::thread::scope(|scope| {
+            let mut workers = Vec::new();
+            // Unsupported integrations are visible through coverage, but have
+            // no reviewed local-history reader. Skipping them here keeps the
+            // worker count bounded by the compiled source set even when a
+            // person has many custom terminal agents.
+            for integration in context.enabled_integrations.iter().filter(|integration| {
+                !matches!(integration.session_source, SessionSourceKind::Unsupported)
+            }) {
+                let index = &self.index;
+                let home = &context.home;
+                let integration = integration.clone();
+                let deadline =
+                    started + std::time::Duration::from_millis(PROVIDER_DEADLINE_MS as u64);
+                workers.push(
+                    scope.spawn(move || index.refresh_integration(&integration, home, deadline)),
+                );
             }
-            let remaining = REFRESH_DEADLINE_MS.saturating_sub(started.elapsed().as_millis());
-            if remaining == 0 {
-                reports.push(ProviderReport {
-                    provider_id: adapter.provider_id(),
-                    outcome: ProviderOutcome::Failed(AgentSessionReason::TimedOut),
-                    examined: 0,
-                    parsed: 0,
-                });
-                continue;
-            }
-            let deadline = Instant::now()
-                + std::time::Duration::from_millis(PROVIDER_DEADLINE_MS.min(remaining) as u64);
-            reports.push(
-                self.index
-                    .refresh_provider(*adapter, &context.home, deadline),
-            );
-        }
-        // OpenCode's live database, read-only and bounded. A missing database
-        // is Absent (never an error); anything else fails only this provider.
-        {
-            let remaining = REFRESH_DEADLINE_MS.saturating_sub(started.elapsed().as_millis());
-            if remaining == 0 {
-                reports.push(ProviderReport {
-                    provider_id: super::providers::opencode::OPENCODE_PROVIDER_ID,
-                    outcome: ProviderOutcome::Failed(AgentSessionReason::TimedOut),
-                    examined: 0,
-                    parsed: 0,
-                });
-            } else {
-                let deadline = Instant::now()
-                    + std::time::Duration::from_millis(PROVIDER_DEADLINE_MS.min(remaining) as u64);
-                reports.push(self.index.refresh_opencode(&context.home, deadline));
-            }
-        }
+            workers
+                .into_iter()
+                .filter_map(|worker| worker.join().ok().flatten())
+                .collect::<Vec<_>>()
+        });
 
         let snapshot = Arc::new(self.build(context, &reports));
         record_refresh(&reports, &snapshot, started.elapsed().as_millis());
@@ -262,6 +268,11 @@ impl AgentSessionCatalog {
     /// Assemble the rows. Pure over its inputs and the index.
     fn build(&self, context: RefreshContext, reports: &[ProviderReport]) -> Snapshot {
         let generation = self.generation.fetch_add(1, Ordering::SeqCst);
+        let stale_providers: HashSet<&str> = reports
+            .iter()
+            .filter(|report| matches!(report.outcome, ProviderOutcome::Failed(_)))
+            .map(|report| canonical_id(report.provider_id))
+            .collect();
 
         // Worktree identity is resolved once here, not once per row.
         let threads: Vec<(ThreadRef, Option<(u64, u64)>)> = context
@@ -283,11 +294,27 @@ impl AgentSessionCatalog {
             })
             .and_then(|(_, identity)| *identity);
 
+        let enabled_ids: HashSet<&str> = context
+            .enabled_integrations
+            .iter()
+            .map(|integration| integration.id.as_str())
+            .collect();
         let mut provider_entries: HashMap<(String, String), super::index::IndexEntry> =
             HashMap::new();
-        for entry in self.index.rows_for(context.identity) {
+        let indexed_rows = if context.key.repository_id == "all" {
+            self.index.rows_all()
+        } else {
+            self.index.rows_for(context.identity)
+        };
+        for entry in indexed_rows {
+            if !enabled_ids.contains(canonical_id(entry.provider_id)) {
+                continue;
+            }
             provider_entries.insert(
-                (entry.provider_id.to_string(), entry.resume_locator.clone()),
+                (
+                    canonical_id(entry.provider_id).to_string(),
+                    entry.resume_locator.clone(),
+                ),
                 entry,
             );
         }
@@ -303,22 +330,26 @@ impl AgentSessionCatalog {
         //    one. The older durable rows stay untouched; they are simply not
         //    presented as separate copies of one agent session.
         for conversation in &context.conversations {
+            let integration_id = integration_id_for_harness(&conversation.harness_id);
+            if !enabled_ids.contains(integration_id) {
+                continue;
+            }
+            let provider_id = provider_key(integration_id);
             if let Some(native_session_id) = &conversation.native_session_id {
-                let binding = (conversation.harness_id.clone(), native_session_id.clone());
+                let binding = (integration_id.to_string(), native_session_id.clone());
                 if !seen_exec_bindings.insert(binding) {
                     continue;
                 }
             }
             let matched = conversation.native_session_id.as_ref().and_then(|native| {
-                provider_entries.remove(&(conversation.harness_id.clone(), native.clone()))
+                provider_entries.remove(&(integration_id.to_string(), native.clone()))
             });
             let recorded_cwd = matched.as_ref().map(|entry| entry.recorded_cwd.clone());
             let updated_at = matched
                 .as_ref()
                 .map(|entry| entry.updated_at.max(conversation.updated_at))
                 .unwrap_or(conversation.updated_at);
-            let provider_id = provider_key(&conversation.harness_id);
-            let (resume, resume_reason) = match conversation.native_session_id.as_ref() {
+            let (mut resume, mut resume_reason) = match conversation.native_session_id.as_ref() {
                 Some(_) => adapters()
                     .iter()
                     .find(|adapter| adapter.provider_id() == provider_id)
@@ -332,23 +363,38 @@ impl AgentSessionCatalog {
                     Some(AgentSessionReason::ResumeUnsupported),
                 ),
             };
+            if let Some(cwd) = &recorded_cwd {
+                if !cwd.is_dir() {
+                    resume = ResumeAvailability::Unavailable;
+                    resume_reason = Some(AgentSessionReason::WorkingCopyUnavailable);
+                }
+            }
             rows.push(CatalogRow {
                 token: mint_token(),
                 origin: RowOrigin::Exec,
+                integration_id: integration_id.to_string(),
                 provider_id,
-                experience: AgentExperience::Managed,
+                experience: adapters()
+                    .iter()
+                    .find(|adapter| adapter.provider_id() == provider_id)
+                    .map(|adapter| adapter.experience())
+                    .unwrap_or(AgentExperience::Managed),
                 native_session_id: conversation.native_session_id.clone(),
                 conversation_id: Some(conversation.conversation_id.clone()),
                 thread_id: Some(conversation.thread_id.clone()),
                 // OpenCode has no per-session source file; see the provider
                 // branch below for why this must stay None.
                 source_path: matched.as_ref().and_then(|entry| {
-                    (entry.provider_id != super::providers::opencode::OPENCODE_PROVIDER_ID)
+                    (entry.provider_id != super::providers::opencode::OPENCODE_PROVIDER_ID
+                        && entry.provider_id
+                            != super::providers::antigravity::ANTIGRAVITY_PROVIDER_ID)
                         .then(|| entry.path.clone())
                 }),
                 recorded_cwd: recorded_cwd.clone(),
                 source_fingerprint: matched.as_ref().and_then(|entry| {
-                    (entry.provider_id != super::providers::opencode::OPENCODE_PROVIDER_ID)
+                    (entry.provider_id != super::providers::opencode::OPENCODE_PROVIDER_ID
+                        && entry.provider_id
+                            != super::providers::antigravity::ANTIGRAVITY_PROVIDER_ID)
                         .then_some(entry.fingerprint)
                 }),
                 title: conversation.title.clone(),
@@ -361,7 +407,11 @@ impl AgentSessionCatalog {
                     conversation.thread_id.as_str(),
                     active_worktree,
                 ),
-                stale: false,
+                // Exec-owned conversation metadata remains current when a
+                // provider source fails. Only a joined provider fact is stale.
+                stale: matched
+                    .as_ref()
+                    .is_some_and(|entry| stale_providers.contains(canonical_id(entry.provider_id))),
             });
         }
 
@@ -371,7 +421,16 @@ impl AgentSessionCatalog {
                 continue;
             };
             let owning_thread = thread_for(&entry.recorded_cwd, &threads);
-            let (resume, resume_reason) = resume_availability(adapter, &context);
+            let (mut resume, mut resume_reason) = resume_availability(adapter, &context);
+            let has_safe_destination = if context.key.repository_id == "all" {
+                owning_thread.is_some()
+            } else {
+                !context.threads.is_empty()
+            };
+            if !entry.recorded_cwd.is_dir() || !has_safe_destination {
+                resume = ResumeAvailability::Unavailable;
+                resume_reason = Some(AgentSessionReason::WorkingCopyUnavailable);
+            }
             let title = entry
                 .title
                 .as_deref()
@@ -382,17 +441,18 @@ impl AgentSessionCatalog {
             rows.push(CatalogRow {
                 token: mint_token(),
                 origin: RowOrigin::Provider,
+                integration_id: canonical_id(adapter.provider_id()).to_string(),
                 provider_id: adapter.provider_id(),
                 experience: adapter.experience(),
                 native_session_id: Some(entry.resume_locator.clone()),
                 conversation_id: None,
                 thread_id: owning_thread.map(|thread| thread.thread_id.clone()),
-                // OpenCode sessions share one live database, not one file per
+                // OpenCode and Antigravity sessions share live databases, not one file per
                 // session: there is no single source file to revalidate, and
-                // the database fingerprint moves on every write. History is
-                // read from the database at adoption time instead.
+                // the database fingerprint moves on every write.
                 source_path: if entry.provider_id
                     == super::providers::opencode::OPENCODE_PROVIDER_ID
+                    || entry.provider_id == super::providers::antigravity::ANTIGRAVITY_PROVIDER_ID
                 {
                     None
                 } else {
@@ -401,6 +461,7 @@ impl AgentSessionCatalog {
                 recorded_cwd: Some(entry.recorded_cwd.clone()),
                 source_fingerprint: if entry.provider_id
                     == super::providers::opencode::OPENCODE_PROVIDER_ID
+                    || entry.provider_id == super::providers::antigravity::ANTIGRAVITY_PROVIDER_ID
                 {
                     None
                 } else {
@@ -410,12 +471,16 @@ impl AgentSessionCatalog {
                 updated_at: entry.updated_at,
                 resume,
                 resume_reason,
-                working_copy_label: label_for_cwd(
-                    &entry.recorded_cwd,
-                    directory_identity(&entry.recorded_cwd),
-                    active_worktree,
-                ),
-                stale: false,
+                working_copy_label: if context.key.repository_id == "all" {
+                    label_for_cwd(&entry.recorded_cwd, None, None)
+                } else {
+                    label_for_cwd(
+                        &entry.recorded_cwd,
+                        directory_identity(&entry.recorded_cwd),
+                        active_worktree,
+                    )
+                },
+                stale: stale_providers.contains(canonical_id(entry.provider_id)),
             });
         }
 
@@ -437,6 +502,7 @@ impl AgentSessionCatalog {
             rows.truncate(MAX_ROWS_PER_SNAPSHOT);
         }
 
+        let coverage = coverage_for(&context.enabled_integrations, reports, &rows);
         let (status, reason) = status_of(reports, rows.is_empty(), truncated);
         let tokens = rows
             .iter()
@@ -452,6 +518,8 @@ impl AgentSessionCatalog {
             status,
             reason,
             rows,
+            coverage,
+            enabled_integrations: context.enabled_integrations,
             tokens,
         }
     }
@@ -488,10 +556,11 @@ fn record_refresh(reports: &[ProviderReport], snapshot: &Snapshot, elapsed_ms: u
         .filter(|report| report.outcome != ProviderOutcome::Absent)
         .map(|report| {
             format!(
-                "{}:{}:{}/{}",
+                "{}:{}:{}/{}/{}",
                 report.provider_id,
                 outcome_code(report.outcome),
-                report.parsed,
+                report.admitted,
+                report.omitted,
                 report.examined
             )
         })
@@ -538,6 +607,7 @@ pub fn page(
                     generation: snapshot.generation,
                     status: CatalogStatus::Changed,
                     rows: Vec::new(),
+                    coverage: snapshot.coverage.clone(),
                     next_cursor: None,
                     updated_at: Some(snapshot.built_at),
                     reason: Some(AgentSessionReason::CatalogChanged),
@@ -560,6 +630,7 @@ pub fn page(
         generation: snapshot.generation,
         status: snapshot.status,
         rows,
+        coverage: snapshot.coverage.clone(),
         next_cursor,
         updated_at: Some(snapshot.built_at),
         reason: snapshot.reason,
@@ -574,9 +645,28 @@ pub fn uninitialized_page(repository_id: &str) -> AgentSessionCatalogPage {
         generation: 0,
         status: CatalogStatus::Uninitialized,
         rows: Vec::new(),
+        coverage: Vec::new(),
         next_cursor: None,
         updated_at: None,
         reason: None,
+        total: 0,
+    }
+}
+
+/// Tell the renderer that a cached snapshot no longer matches current Settings.
+///
+/// The renderer treats this exactly like an invalidated cursor and requests a
+/// fresh page, rather than briefly presenting a disabled agent as current.
+pub fn changed_page(repository_id: &str) -> AgentSessionCatalogPage {
+    AgentSessionCatalogPage {
+        repository_id: repository_id.to_string(),
+        generation: 0,
+        status: CatalogStatus::Changed,
+        rows: Vec::new(),
+        coverage: Vec::new(),
+        next_cursor: None,
+        updated_at: None,
+        reason: Some(AgentSessionReason::CatalogChanged),
         total: 0,
     }
 }
@@ -586,7 +676,7 @@ fn summarize(row: &CatalogRow) -> AgentSessionSummary {
         id: row.token.clone(),
         origin: row.origin,
         experience: row.experience,
-        agent_id: row.provider_id.to_string(),
+        agent_id: row.integration_id.clone(),
         title: row.title.clone(),
         updated_at: row.updated_at,
         resume: row.resume,
@@ -647,6 +737,78 @@ fn status_of(
     }
     let _ = present;
     (CatalogStatus::Ready, None)
+}
+
+/// Build exactly one visibility result for every integration Settings enabled.
+///
+/// Rows are evidence. Coverage is the explanation when evidence is absent, so
+/// this function never converts a missing reader, invalid source row, or empty
+/// scope into a fabricated session or a numeric zero.
+fn coverage_for(
+    integrations: &[EnabledIntegration],
+    reports: &[ProviderReport],
+    rows: &[CatalogRow],
+) -> Vec<IntegrationCoverage> {
+    let mut rows_by_integration: HashMap<&str, u64> = HashMap::new();
+    for row in rows {
+        *rows_by_integration
+            .entry(row.integration_id.as_str())
+            .or_default() += 1;
+    }
+
+    integrations
+        .iter()
+        .map(|integration| {
+            let report = reports
+                .iter()
+                .find(|report| canonical_id(report.provider_id) == integration.id);
+            let state = match (integration.session_source, report) {
+                (SessionSourceKind::Unsupported, _)
+                    if rows_by_integration.contains_key(integration.id.as_str()) =>
+                {
+                    CoverageState::Ready
+                }
+                (SessionSourceKind::Unsupported, _) => CoverageState::UnsupportedHistory,
+                (_, None) => CoverageState::Unavailable,
+                (_, Some(report)) => match report.outcome {
+                    ProviderOutcome::Absent => CoverageState::NoLocalHistory,
+                    ProviderOutcome::Complete => {
+                        if rows_by_integration.contains_key(integration.id.as_str()) {
+                            CoverageState::Ready
+                        } else if report.admitted > 0 {
+                            CoverageState::NoMatchingProject
+                        } else if report.omitted > 0 {
+                            CoverageState::Partial
+                        } else {
+                            CoverageState::NoLocalHistory
+                        }
+                    }
+                    ProviderOutcome::Partial => CoverageState::Partial,
+                    ProviderOutcome::Limited => CoverageState::Limited,
+                    ProviderOutcome::Failed(AgentSessionReason::SourcePermissionDenied) => {
+                        CoverageState::PermissionNeeded
+                    }
+                    ProviderOutcome::Failed(AgentSessionReason::SourceFormatChanged) => {
+                        CoverageState::UnsupportedVersion
+                    }
+                    ProviderOutcome::Failed(AgentSessionReason::TimedOut) => {
+                        CoverageState::TimedOut
+                    }
+                    ProviderOutcome::Failed(_) => CoverageState::Unavailable,
+                },
+            };
+            IntegrationCoverage {
+                integration_id: integration.id.clone(),
+                display_name: integration.display_name.clone(),
+                state,
+                records_examined: report.map(|report| report.examined as u64).unwrap_or(0),
+                records_admitted: report.map(|report| report.admitted as u64).unwrap_or(0),
+                records_omitted: report.map(|report| report.omitted as u64).unwrap_or(0),
+                stale: report
+                    .is_some_and(|report| matches!(report.outcome, ProviderOutcome::Failed(_))),
+            }
+        })
+        .collect()
 }
 
 /// Whether a discovered provider session can be reopened.
@@ -750,12 +912,15 @@ fn row_key(row: &CatalogRow) -> String {
         .unwrap_or_default()
 }
 
-/// A provider key for a harness id, kept as a `'static` string.
+/// A reviewed source-adapter key for a harness id, kept as a `'static` string.
 ///
-/// Rows carry `&'static str` because a provider is a compiled-in concept. A
-/// conversation whose harness has no session-source adapter still needs a key
-/// for its icon, and that key must not be a leaked allocation.
+/// Parser and resume behavior are compiled-in concepts. A conversation whose
+/// harness has no session-source adapter receives the safe fallback here, but
+/// keeps its real Settings identity in `CatalogRow::integration_id`.
 fn provider_key(harness_id: &str) -> &'static str {
+    if canonical_id(harness_id) == "antigravity" {
+        return "antigravity";
+    }
     for adapter in adapters() {
         if adapter.provider_id() == harness_id {
             return adapter.provider_id();
@@ -768,7 +933,7 @@ fn provider_key(harness_id: &str) -> &'static str {
         "kimi_code" => "kimi_code",
         "command_code" => "command_code",
         "grok_build" => "grok_build",
-        "antigravity_cli" => "antigravity_cli",
+        "antigravity" | "antigravity_cli" => "antigravity",
         _ => "unknown",
     }
 }
@@ -801,6 +966,18 @@ mod tests {
     use super::*;
 
     fn context(conversations: Vec<ExecConversationRow>) -> RefreshContext {
+        let enabled_integrations = ["codex", "pi"]
+            .into_iter()
+            .map(|id| {
+                let (session_source, usage_source) = super::super::integrations::capabilities(id);
+                EnabledIntegration {
+                    id: id.to_string(),
+                    display_name: id.to_string(),
+                    session_source,
+                    usage_source,
+                }
+            })
+            .collect();
         RefreshContext {
             key: SnapshotKey {
                 user_id: "user-1".into(),
@@ -812,6 +989,7 @@ mod tests {
             },
             home: std::env::temp_dir()
                 .join(format!("exec-catalog-{}", uuid::Uuid::new_v4().simple())),
+            enabled_integrations,
             active_thread_id: Some("thread-1".into()),
             threads: vec![ThreadRef {
                 thread_id: "thread-1".into(),
@@ -920,6 +1098,45 @@ mod tests {
         // Newest first.
         assert_eq!(snapshot.rows[0].conversation_id.as_deref(), Some("a"));
         assert_eq!(snapshot.status, CatalogStatus::Ready);
+    }
+
+    #[test]
+    fn a_disabled_exec_harness_cannot_bypass_the_settings_scope() {
+        let catalog = AgentSessionCatalog::new();
+        let mut hidden = conversation("hidden", None, 100);
+        hidden.harness_id = "droid".into();
+
+        let snapshot = catalog.refresh(context(vec![hidden]));
+
+        assert!(snapshot.rows.is_empty());
+        assert_eq!(snapshot.status, CatalogStatus::Empty);
+    }
+
+    #[test]
+    fn an_enabled_custom_exec_harness_keeps_its_settings_identity() {
+        let catalog = AgentSessionCatalog::new();
+        let mut custom = conversation("custom", None, 100);
+        custom.harness_id = "terminal:custom:local_agent".into();
+        let mut refresh = context(vec![custom]);
+        refresh.enabled_integrations = vec![EnabledIntegration {
+            id: "terminal:custom:local_agent".into(),
+            display_name: "Local agent".into(),
+            session_source: SessionSourceKind::Unsupported,
+            usage_source: super::super::integrations::UsageSourceKind::Unsupported,
+        }];
+
+        let snapshot = catalog.refresh(refresh);
+
+        assert_eq!(snapshot.rows.len(), 1);
+        assert_eq!(
+            snapshot.rows[0].integration_id,
+            "terminal:custom:local_agent"
+        );
+        assert_eq!(
+            page(&snapshot, None, Some(1)).rows[0].agent_id,
+            "terminal:custom:local_agent"
+        );
+        assert_eq!(snapshot.coverage[0].state, CoverageState::Ready);
     }
 
     #[test]
@@ -1066,6 +1283,8 @@ mod tests {
                 outcome: ProviderOutcome::Complete,
                 examined: 1,
                 parsed: 1,
+                admitted: 1,
+                omitted: 0,
             }],
             false,
             true,
@@ -1083,12 +1302,16 @@ mod tests {
                     outcome: ProviderOutcome::Complete,
                     examined: 3,
                     parsed: 1,
+                    admitted: 1,
+                    omitted: 0,
                 },
                 ProviderReport {
                     provider_id: "pi",
                     outcome: ProviderOutcome::Failed(AgentSessionReason::SourcePermissionDenied),
                     examined: 0,
                     parsed: 0,
+                    admitted: 0,
+                    omitted: 0,
                 },
             ],
             false,
@@ -1106,6 +1329,8 @@ mod tests {
                 outcome: ProviderOutcome::Absent,
                 examined: 0,
                 parsed: 0,
+                admitted: 0,
+                omitted: 0,
             }],
             true,
             false,

@@ -13,7 +13,7 @@
 // Tailwind utilities + @theme tokens; console.css (residual chrome + keyframes +
 // the shared-gate button skin) still loads via index.html <link>.
 import '../styles/index.css';
-import { Show, useClerk } from '@clerk/react';
+import { Show, useClerk, useUser } from '@clerk/react';
 import { StrictMode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
@@ -105,6 +105,7 @@ import { reasonOf as agentSessionReasonOf } from './agent-sessions/agent-session
 import { launchableTerminalAgents, useTerminalAgentCatalog } from './terminal-agent-catalog.js';
 import {
   findTerminalAgentTab,
+  launchPromptDeliverable,
   terminalPromptSlotId,
   type TerminalAgentTabRef,
   type TerminalPromptAgent,
@@ -140,7 +141,7 @@ import {
   type ComposerSendFailure,
   type ComposerSubmitRequest,
 } from './composer-context.js';
-import { deriveTitle, normalizeRemote, slugify } from './cadence/plan-identity.js';
+import { deriveTitle, normalizeRemote, slugify, UNTITLED_PLAN_TITLE } from './cadence/plan-identity.js';
 import {
   admitPlanImplementation,
   ImplementationWorkspaceUnavailableError,
@@ -181,6 +182,7 @@ import {
 import type { UsageMetric, UsagePeriod, UsageScope } from './usage/usage-model.js';
 import {
   getInitialWorkspace,
+  latestRepositoryThread,
   type ChangeEntry,
   type FileNode,
   type Repository,
@@ -284,6 +286,9 @@ type WorkspaceRailVisibility = {
  * here is a render input — the core owns every transition. */
 function ExecConsoleApp(): React.JSX.Element {
   const { openUserProfile } = useClerk();
+  // Owner identity for the empty-draft reuse check: a person only reopens their
+  // own untitled draft, never someone else's in the same organization.
+  const { user: currentUser } = useUser();
   /** Light/dark appearance, owned by ThemeProvider and toggled from the top bar. */
   const { mode: themeMode, toggle: toggleTheme } = useThemeMode();
   /** Which pane the user is looking at ('home', 'live', or a PAGES key). */
@@ -302,12 +307,15 @@ function ExecConsoleApp(): React.JSX.Element {
     || route === 'perms'
     || route.startsWith('settings:');
   /** One shared period keeps the compact modal and Settings report in sync. */
-  const [usagePeriod, setUsagePeriod] = useState<UsagePeriod>('7d');
-  const [usageMetric, setUsageMetric] = useState<UsageMetric>('cost');
+  const [usagePeriod, setUsagePeriod] = useState<UsagePeriod>('today');
+  // Tokens are the dependable activity measure. Cost is optional because a
+  // local coding agent may publish usage without a provider billing amount.
+  const [usageMetric, setUsageMetric] = useState<UsageMetric>('tokens');
   /** Null keeps Usage closed. A project scope reuses the same report and modal. */
   const [usageScope, setUsageScope] = useState<UsageScope | null>(null);
   const [usageReport, setUsageReport] = useState<CodingHarnessUsageReport | null>(null);
   const [usageLoading, setUsageLoading] = useState(false);
+  const [usageError, setUsageError] = useState<string | null>(null);
   const [usageRefresh, setUsageRefresh] = useState(0);
   const [taskState, setTaskState] = useState(emptyTaskState);
   const [activeTaskConversationId, setActiveTaskConversationId] = useState<string | null>(null);
@@ -330,6 +338,7 @@ function ExecConsoleApp(): React.JSX.Element {
   const [repositoryFlowError, setRepositoryFlowError] = useState<string | null>(null);
   const [repositoryFlowBusy, setRepositoryFlowBusy] = useState(false);
   const planImplementationStartingRef = useRef(false);
+  const planTabOpeningRef = useRef(false);
   const [repositoryOperation, setRepositoryOperation] = useState<OperationSnapshot | null>(null);
   const [repositoryDefaultsRoot, setRepositoryDefaultsRoot] = useState('');
   const repositoryOperationRef = useRef<OperationSnapshot | null>(null);
@@ -896,7 +905,7 @@ function ExecConsoleApp(): React.JSX.Element {
       await startNewWorkForImportedRepository(await runRepositoryOperation(await startRegisterRepository(path)));
     } catch (error) {
       if (!(error instanceof Error && error.name === 'cancelled')) {
-        setRepositoryFlowError(error instanceof Error ? error.message : String(error));
+        setRepositoryFlowError(errorMessage(error));
       }
     } finally {
       setRepositoryFlowBusy(false);
@@ -954,7 +963,7 @@ function ExecConsoleApp(): React.JSX.Element {
       setWorkspaceTabs((current) => nameChatFromFirstMessage(current, ready.binding.sessionId, displayOutcome));
     } catch (error) {
       if (!(error instanceof Error && error.name === 'cancelled')) {
-        setRepositoryFlowError(error instanceof Error ? error.message : String(error));
+        setRepositoryFlowError(errorMessage(error));
       }
     } finally {
       setRepositoryFlowBusy(false);
@@ -983,30 +992,42 @@ function ExecConsoleApp(): React.JSX.Element {
       const thread = await runRepositoryOperation(await startCreateThreadWorktree(repositoryId, ''));
       setWorkspace((current) => ({ ...current, threads: [thread, ...current.threads] }));
       openThreadWorkspace(thread.id, true);
+      // A brand new worktree has no terminal, so this is always a first
+      // message: it is carried by the launch wherever the agent accepts one.
+      if (agent.acceptsLaunchPrompt && launchPromptDeliverable(outcome)) {
+        openTerminalAgentTab(thread, agent, outcome);
+        return;
+      }
       const target = openTerminalAgentTab(thread, agent);
       // The terminal is being created as this runs, so the send waits for it.
       // A failure surfaces on Home, beside the outcome that was typed.
       await sendTerminalPrompt(target.threadId, target.slotId, agent.name, outcome);
     } catch (error) {
       if (!(error instanceof Error && error.name === 'cancelled')) {
-        setRepositoryFlowError(error instanceof Error ? error.message : String(error));
+        setRepositoryFlowError(errorMessage(error));
       }
     } finally {
       setRepositoryFlowBusy(false);
     }
   };
 
-  /** Plan flow: create a real worktree, register a cloud plan bound to it, and
+  /** Plan flow: create or resolve a worktree, register a cloud plan bound to it, and
    * open the live plan.md editor. The worktree binding stays device-local; only
    * portable facts (repository identity, branch, slug) go to the cloud. */
-  const startPlanFlow = async (repositoryId: string, prompt: string): Promise<void> => {
+  const startPlanFlow = async (
+    repositoryId: string,
+    prompt: string,
+    targetThread?: Thread | null,
+  ): Promise<void> => {
     const repository = workspace.repositories.find((item) => item.id === repositoryId);
     if (!repository) return;
     setRepositoryFlowBusy(true);
     setRepositoryFlowError(null);
     try {
-      const thread = await runRepositoryOperation(await startCreateThreadWorktree(repositoryId, ''));
-      setWorkspace((current) => ({ ...current, threads: [thread, ...current.threads] }));
+      const thread = targetThread ?? await runRepositoryOperation(await startCreateThreadWorktree(repositoryId, ''));
+      if (!targetThread) {
+        setWorkspace((current) => ({ ...current, threads: [thread, ...current.threads] }));
+      }
       const title = deriveTitle(prompt);
       const planId = `plan_${crypto.randomUUID().replace(/-/g, '')}`;
       const slug = `${slugify(title)}-${planId.slice(-6)}`;
@@ -1021,29 +1042,64 @@ function ExecConsoleApp(): React.JSX.Element {
         branch: thread.branch,
         baseCommit: '',
       });
-      await bindPlanWorktree(planId, {
-        planId,
-        repositoryId,
-        worktreePath: thread.worktreePath,
-        slug,
-        threadId: thread.id,
-      });
+      if (thread.worktreePath) {
+        try {
+          await bindPlanWorktree(planId, {
+            planId,
+            repositoryId,
+            worktreePath: thread.worktreePath,
+            slug,
+            threadId: thread.id,
+          });
+        } catch (error) {
+          // The durable device-local binding failed. Planning is a workspace
+          // surface that must still open, so fall back to an in-memory,
+          // repository-scoped binding. This is a deliberate degradation: the
+          // plan is no longer durably tied to the thread until it rebinds, so
+          // record why with a non-sensitive reason code for diagnosis.
+          console.warn(
+            `[plan] durable worktree binding failed for ${planId}; using in-memory binding: ${errorMessage(error)}`,
+          );
+          bindPlanRepository(planId, {
+            planId,
+            repositoryId,
+            worktreePath: thread.worktreePath,
+            slug,
+            threadId: null,
+          });
+        }
+      } else {
+        bindPlanRepository(planId, {
+          planId,
+          repositoryId,
+          worktreePath: repository.path,
+          slug,
+          threadId: null,
+        });
+      }
       // Planning is a workspace surface. Carry the repository's already-open
-      // Plan tabs into the new planning worktree, then focus this plan.
+      // Plan tabs into a fresh planning worktree, or append to the active workspace.
       const currentThread = workspace.threads.find((item) => item.id === activeThreadIdRef.current);
       const carriedPlans = currentThread?.repositoryId === repositoryId
         ? workspaceTabsRef.current.tabs.filter((tab) => tab.kind === 'plan')
         : [];
-      const tabs = openPlanTab(
-        { tabs: carriedPlans, activeId: carriedPlans.at(-1)?.id ?? '' },
-        { planId, title },
-      );
+      const base = targetThread
+        ? (thread.id === activeThreadIdRef.current
+            ? workspaceTabsRef.current
+            : workspaceTabsByThreadRef.current[thread.id] ?? emptyWorkspaceTabs())
+        : { tabs: carriedPlans, activeId: carriedPlans.at(-1)?.id ?? '' };
+      const tabs = openPlanTab(base, { planId, title });
       workspaceTabsByThreadRef.current[thread.id] = tabs;
-      openThreadWorkspace(thread.id);
+      if (thread.id === activeThreadIdRef.current) {
+        setWorkspaceTabs(tabs);
+        setRouteDirect('live');
+      } else {
+        openThreadWorkspace(thread.id);
+      }
       setWorkspaceRailVisibility((current) => ({ ...current, filesPanelOpen: true }));
     } catch (error) {
       if (!(error instanceof Error && error.name === 'cancelled')) {
-        setRepositoryFlowError(error instanceof Error ? error.message : String(error));
+        setRepositoryFlowError(errorMessage(error));
       }
     } finally {
       setRepositoryFlowBusy(false);
@@ -1071,12 +1127,7 @@ function ExecConsoleApp(): React.JSX.Element {
       ? workspace.threads.find((candidate) => candidate.id === binding.threadId) ?? null
       : null;
     if (!thread) {
-      const current = workspace.threads.find((candidate) => candidate.id === activeThreadIdRef.current);
-      thread = current?.repositoryId === repository.id
-        ? current
-        : workspace.threads
-          .filter((candidate) => candidate.repositoryId === repository.id)
-          .sort((left, right) => right.lastActive - left.lastActive)[0] ?? null;
+      thread = latestRepositoryThread(workspace.threads, repository.id, activeThreadIdRef.current);
     }
     if (!thread) {
       thread = await runRepositoryOperation(await startCreateThreadWorktree(repository.id, ''));
@@ -1314,7 +1365,7 @@ function ExecConsoleApp(): React.JSX.Element {
       if (!repositoryHasThreadsLeft && release === 'unaffected') navigate('home');
     } catch (error) {
       if (!(error instanceof Error && error.name === 'cancelled')) {
-        setRepositoryFlowError(error instanceof Error ? error.message : String(error));
+        setRepositoryFlowError(errorMessage(error));
       }
     }
   };
@@ -1356,7 +1407,7 @@ function ExecConsoleApp(): React.JSX.Element {
       setWorkspaceTabs(emptyWorkspaceTabs());
       setRouteDirect('home');
     } catch (error) {
-      setRepositoryFlowError(error instanceof Error ? error.message : String(error));
+      setRepositoryFlowError(errorMessage(error));
     }
   };
 
@@ -1434,13 +1485,18 @@ function ExecConsoleApp(): React.JSX.Element {
     if (!usageRequested) return;
     let current = true;
     setUsageLoading(true);
+    setUsageError(null);
     void getCodingHarnessUsageReport(null, requestedUsageLookbackDays)
       .then((report) => {
-        if (current) setUsageReport(report);
+        if (current) {
+          setUsageReport(report);
+          setUsageError(null);
+        }
       })
       .catch(() => {
-        // This is a read-only local convenience surface. A source failure must
-        // never block the workspace or replace a previously good projection.
+        // This read-only report must not block the workspace, but a failed
+        // initial read must never fall through to a zero-usage projection.
+        if (current) setUsageError("Couldn't refresh usage. Try again.");
       })
       .finally(() => {
         if (current) setUsageLoading(false);
@@ -1454,6 +1510,10 @@ function ExecConsoleApp(): React.JSX.Element {
     ? usageReport
     : null;
   const usageAwaitingCurrentPeriod = usageRequested && usageReportForPeriod === null;
+  // A failed read blocks the surface only when nothing trustworthy is on screen
+  // yet. Once a report for this period exists, a later failure is a stale-data
+  // notice, never a silent fall-through to zero.
+  const usageHasReport = usageReportForPeriod !== null;
 
   const globalUsageOverview = useMemo(() => {
     const overview = usageReportForPeriod
@@ -1468,10 +1528,13 @@ function ExecConsoleApp(): React.JSX.Element {
       : emptyUsageOverview(usagePeriod),
     [usagePeriod, usageReportForPeriod, usageScope],
   );
-  const openUsage = useCallback((scope: UsageScope): void => {
-    setUsageScope(scope);
+  const refreshUsage = useCallback((): void => {
     setUsageRefresh((value) => value + 1);
   }, []);
+  const openUsage = useCallback((scope: UsageScope): void => {
+    setUsageScope(scope);
+    refreshUsage();
+  }, [refreshUsage]);
   const openUsageProject = useCallback((projectId: string): void => {
     const project = usageReportForPeriod?.repositories.find((repository) => repository.repositoryId === projectId);
     if (!project) return;
@@ -1597,7 +1660,12 @@ function ExecConsoleApp(): React.JSX.Element {
    */
   const promptTerminalAgents = useMemo<TerminalPromptAgent[]>(
     () => launchableTerminalAgents(terminalAgentCatalog)
-      .map((agent) => ({ id: agent.id, name: agent.displayName, icon: agent.icon })),
+      .map((agent) => ({
+        id: agent.id,
+        name: agent.displayName,
+        icon: agent.icon,
+        acceptsLaunchPrompt: agent.acceptsLaunchPrompt,
+      })),
     [terminalAgentCatalog],
   );
   const composerDockInsets = activeTaskConversationId || !activeThread
@@ -1883,6 +1951,9 @@ function ExecConsoleApp(): React.JSX.Element {
   const openTerminalAgentTab = (
     thread: { id: string; worktreePath: string },
     agent: TerminalPromptAgent,
+    // A first message the agent is started with, where its vendor documents an
+    // interactive prompt form. Only ever set for a terminal being opened now.
+    prompt?: string,
   ): TerminalAgentTabRef => {
     // Matched by worktree as well as agent, so a tab list belonging to another
     // worktree - which is what a just-created thread still sees - cannot match.
@@ -1898,20 +1969,35 @@ function ExecConsoleApp(): React.JSX.Element {
       title: nextTerminalAgentTitle(current, agent.name),
       threadId: thread.id,
       cwd: thread.worktreePath,
-      launch: { kind: 'agent', agentId: agent.id, agentName: agent.name, icon: agent.icon },
+      launch: { kind: 'agent', agentId: agent.id, agentName: agent.name, icon: agent.icon, prompt },
     }));
     setRouteDirect('live');
     return { threadId: thread.id, slotId };
   };
 
   /**
-   * Deliver a prompt from the workspace prompt box to a Terminal agent.
+   * Deliver a prompt from a prompt box to a Terminal agent.
+   *
+   * Two deliveries, and the better one is used whenever it is available. An
+   * agent whose vendor documents an interactive prompt form is *started with*
+   * the message: the kernel hands it over, so there is no paint to wait for, no
+   * keystroke to time, and no first-run screen that can swallow it. Everything
+   * else is typed into the interface the agent is showing, which is the only
+   * channel such a program has.
+   *
+   * A second message is always typed: the process is already running, and it is
+   * not restarted to say something to it.
    *
    * Rejecting is the report: the composer keeps the draft and shows the reason,
    * exactly as it does for a chat send that fails.
    */
   const submitTerminalAgentPrompt = async (agent: TerminalPromptAgent, text: string): Promise<void> => {
     if (!activeThread) throw new Error('Open a Project before sending this to a terminal.');
+    const running = findTerminalAgentTab(workspaceTabs.tabs, activeThread.id, agent.id);
+    if (!running && agent.acceptsLaunchPrompt && launchPromptDeliverable(text)) {
+      openTerminalAgentTab(activeThread, agent, text);
+      return;
+    }
     const target = openTerminalAgentTab(activeThread, agent);
     await sendTerminalPrompt(target.threadId, target.slotId, agent.name, text);
   };
@@ -2066,12 +2152,52 @@ function ExecConsoleApp(): React.JSX.Element {
     setRouteDirect('live');
   };
 
-  /** Create a separate planning worktree and open its blank Plan tab. */
+  /** Open a blank Plan tab in the active workspace. */
   const createPlanTab = (): void => {
-    if (!activeRepository || repositoryFlowBusy) return;
-    void confirmLeave().then((mayLeave) => {
-      if (mayLeave) void startPlanFlow(activeRepository.id, 'Untitled plan');
-    });
+    if (!activeRepository || repositoryFlowBusy || planTabOpeningRef.current) return;
+    // Latch synchronously: the confirmLeave await below opens a window in which
+    // repositoryFlowBusy has not yet flipped, so a second click could otherwise
+    // start a duplicate plan flow (and a duplicate worktree).
+    planTabOpeningRef.current = true;
+    const repository = activeRepository;
+    const repositoryId = repository.id;
+    // Reuse an existing empty, unnamed draft for this repository instead of
+    // minting another one. A plan with no confirmed revision and the default
+    // title has never received real intent, so a second "New plan" reopens that
+    // draft rather than spamming the board with another Draft card. This caps
+    // untitled drafts at one per repository per person - the accumulation is the
+    // whole bug. Naming the plan or confirming it makes the draft ineligible, so
+    // a genuinely new plan is never blocked. Opening it runs the same path as
+    // clicking its card on the board, reusing its worktree binding.
+    const reusableDraft = plans
+      .filter(
+        (plan) =>
+          !plan.confirmedPlanRevisionId &&
+          plan.title === UNTITLED_PLAN_TITLE &&
+          plan.ownerUserId === currentUser?.id &&
+          planMatchesRepository(plan, repository),
+      )
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+    if (reusableDraft) {
+      void openPlanInWorkspace(reusableDraft.id)
+        .catch((error: unknown) => setRepositoryFlowError(errorMessage(error)))
+        .finally(() => {
+          planTabOpeningRef.current = false;
+        });
+      return;
+    }
+    void confirmLeave()
+      .then((mayLeave) => {
+        if (!mayLeave) return undefined;
+        return startPlanFlow(
+          repositoryId,
+          UNTITLED_PLAN_TITLE,
+          latestRepositoryThread(workspace.threads, repositoryId, activeThreadIdRef.current),
+        );
+      })
+      .finally(() => {
+        planTabOpeningRef.current = false;
+      });
   };
 
   /**
@@ -3016,6 +3142,8 @@ function ExecConsoleApp(): React.JSX.Element {
         onNavigate={navigate}
         onBindPlanRepository={bindPlanRepositoryForPlan}
         onStartPlanImplementation={startPlanImplementation}
+        terminalAgents={promptTerminalAgents}
+        onSubmitToTerminalAgent={submitTerminalAgentPrompt}
       />
     );
   };
@@ -3148,7 +3276,7 @@ function ExecConsoleApp(): React.JSX.Element {
       <header
         className={
           'win-nav fixed inset-x-0 top-0 z-[80] flex h-9 items-center border-b border-border bg-sidebar/95 pr-2 backdrop-blur-xl ' +
-          (isFullscreen ? 'pl-2' : 'pl-[96px]')
+          (isFullscreen ? 'pl-2' : 'pl-[80px]')
         }
       >
         <div className="flex items-center gap-1">
@@ -3162,7 +3290,7 @@ function ExecConsoleApp(): React.JSX.Element {
               <Icon icon={SidebarToggleGlyph} size="sm" color="inherit" />
             </button>
           </Tooltip>
-          <span className="mx-1 h-4 w-px bg-border" />
+          <span aria-hidden="true" className="h-4 w-px bg-border" />
           <Tooltip content="Back" hasHoverIndication={false}>
             <button
               type="button"
@@ -3567,6 +3695,10 @@ function ExecConsoleApp(): React.JSX.Element {
                 onMetricChange: setUsageMetric,
                 overview: globalUsageOverview,
                 onProjectSelect: openUsageProject,
+                loading: usageAwaitingCurrentPeriod || usageLoading,
+                error: usageError,
+                hasData: usageHasReport,
+                onRetry: refreshUsage,
               }}
               onClose={closeSettings}
             />
@@ -3592,6 +3724,10 @@ function ExecConsoleApp(): React.JSX.Element {
               setUsageScope(null);
               navigate('settings:usage');
             }}
+            loading={usageAwaitingCurrentPeriod || usageLoading}
+            error={usageError}
+            hasData={usageHasReport}
+            onRetry={refreshUsage}
           />
         )}
 
@@ -3640,7 +3776,17 @@ function ExecConsoleApp(): React.JSX.Element {
             <div
               className={
                 'pointer-events-auto flex w-full min-w-0 flex-col items-center ' +
-                'max-w-[900px]'
+                // Keep the prompt at a comfortable typing width instead of
+                // letting it stretch across a bare center column. The cap steps
+                // down as the side rails close, so a full-width window does not
+                // produce an oversized input: both rails open keeps the roomy
+                // 900px, one open trims to 820px, and none open settles at the
+                // 720px reading width the banners above already use.
+                (sidebarOpen && showRight
+                  ? 'max-w-[900px]'
+                  : sidebarOpen || showRight
+                    ? 'max-w-[820px]'
+                    : 'max-w-[720px]')
               }
             >
               {activeTaskConversationId || !activeThread ? (

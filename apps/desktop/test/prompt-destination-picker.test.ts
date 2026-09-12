@@ -63,7 +63,7 @@ test('every open document can be chosen, and the chosen one is on screen', () =>
   // A tab moved into the split pane is never the active tab, so the rendered
   // set comes from the panes rather than from the tab strip.
   assert.match(mainSource, /const visibleWorkspaceDocuments = visiblePromptDocuments\(centreWorkspaceTabs\);/);
-  assert.match(mainSource, /const centreWorkspaceTabs = hasWorkspaceSplit[\s\S]{0,220}\[activeWorkspaceTab\];/);
+  assert.match(mainSource, /const centreWorkspaceTabs = hasWorkspaceSplit[\s\S]{0,220}\[activeWorkspaceTab\](?:\s*:\s*\[\])?;/);
   // A terminal is never a document, so the pane a document follows is the
   // nearest one that can hold a document.
   assert.match(mainSource, /focusedTab: composerFocusCandidate,/);
@@ -71,9 +71,8 @@ test('every open document can be chosen, and the chosen one is on screen', () =>
   assert.match(destinationSource, /documents\.find\(\(document\) => document\.id === pinnedTabId\)/);
   assert.match(destinationSource, /documents\.find\(\(document\) => document\.id === focusedTab\?\.id\) \?\? null/);
   // Choosing a conversation releases the document, which may still be visible
-  // in the other half of a split.
-  assert.match(mainSource, /if \(opened\) setPinnedPromptDocumentId\(null\);/);
-  assert.match(mainSource, /onSelectConversation: \(\) => setPinnedPromptDocumentId\(null\),/);
+  assert.match(mainSource, /if \(opened\) \{?\s*setPinnedPromptDocumentId\(null\);/);
+  assert.match(mainSource, /onSelectConversation: \(\) => \{?\s*setPinnedPromptDocumentId\(null\);/);
 });
 
 test('the destination selector is right-aligned immediately before attached context', () => {
@@ -91,7 +90,7 @@ test('the destination selector is right-aligned immediately before attached cont
 test('a single destination hides the redundant selector', () => {
   assert.match(
     destinationSource,
-    /return !!options && \(options\.hasMultipleConversations \|\| options\.documents\.length > 0\);/,
+    /return !!options && \([\s\S]*options\.hasMultipleConversations[\s\S]*options\.documents\.length > 0[\s\S]*\);/,
   );
 });
 
@@ -133,8 +132,8 @@ test('changing destination clears a prior tab model when the selected conversati
 });
 
 test('a chosen document owns the control, so no conversation row also claims the next message', () => {
-  assert.match(pickerSource, /const conversationSelected = selectedDocument === null;/);
-  assert.match(pickerSource, /const selectedTitle = selectedDocument\?\.title \?\? activeConversationTitle;/);
+  assert.match(pickerSource, /const conversationSelected = selectedDocument === null(?:\s*&&\s*selectedTerminal === null)?;/);
+  assert.match(pickerSource, /const selectedTitle = selectedDocument\?\.title (?:\?\? selectedTerminal\?\.title )?\?\? activeConversationTitle;/);
   assert.match(pickerSource, /const selected = conversationSelected && item\.conversationId === activeConversationId;/);
   // Bounded and synchronous, so it is listed before the paged conversations.
   assert.ok(pickerSource.indexOf('>Documents<') < pickerSource.indexOf('>Conversations<'));

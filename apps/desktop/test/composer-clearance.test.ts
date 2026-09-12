@@ -60,8 +60,10 @@ test('files clear the composer the same way the conversation does', () => {
 test('the shell clears only the pane that owns the one composer', () => {
   assert.match(mainSource, /const composerOwnsTab = composerOwnerTab\?\.id === tab\.id/);
   assert.match(mainSource, /bottomInset=\{composerOwnsTab \? composerClearance\.height \+ composerClearance\.gap : 0\}/);
-  // A terminal never carries a prompt box, so it has no composer to clear.
-  assert.match(workspaceTabContent, /<TerminalView[\s\S]{0,220}bottomInset=\{0\}/);
+  // A terminal never carries a prompt box, so it has no composer to clear: it
+  // renders without any bottomInset at all.
+  assert.match(workspaceTabContent, /<TerminalView[\s\S]{0,220}slotId=\{tab\.slotId\}/);
+  assert.doesNotMatch(workspaceTabContent, /<TerminalView[\s\S]{0,220}bottomInset/);
   assert.doesNotMatch(workspaceTabContent, /terminalBottomInset/);
   assert.match(mainSource, /useComposerClearance\(\s*isLive && composerDockInsets !== null/);
   assert.match(workspaceTabContent, /<CodeEditor[\s\S]{0,180}bottomInset=\{bottomInset\}/);

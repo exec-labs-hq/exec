@@ -35,6 +35,10 @@ const rules = [
     id: 'direct-process-wait',
     test: (line, file) =>
       !file.endsWith('/operation/process.rs') &&
+      // `bounded_command` is the reviewed synchronous supervisor for startup
+      // and blocking-worker probes. Its direct reap follows its own deadline,
+      // process-group termination, and bounded pipe-drain contract.
+      !file.endsWith('/bounded_command.rs') &&
       /(?:\.output\s*\(\s*\)|\bchild\.(?:wait|wait_with_output)\s*\(\s*\))/.test(line) &&
       (file.endsWith('.rs') || file.endsWith('.ts') || file.endsWith('.tsx')),
     description: 'direct child-process wait outside a reviewed supervisor',

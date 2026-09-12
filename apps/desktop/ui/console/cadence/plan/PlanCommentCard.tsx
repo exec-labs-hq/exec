@@ -6,6 +6,15 @@
  * and no more - jump to the text, resolve, reply, hand it to an agent - because
  * a review column that grows a menu per row stops being readable at ten rows.
  *
+ * Layout rule: the card has exactly one content edge, and it is the card's own
+ * padding. The arrow, the quote, the body, the replies, and the actions all
+ * start on that line; the avatar is the only thing inset, because the arrow
+ * precedes it on the header row.
+ *
+ * Nothing reserves a gutter down the left side. Indenting the whole card to
+ * clear the arrow spent 22px of a 300px rail on an empty column and shortened
+ * every line of every comment to pay for it.
+ *
  * Replies are one flat level under a single rule. There is no nesting affordance
  * anywhere in this file, so the depth the API enforces is the depth the UI can
  * express.
@@ -14,38 +23,24 @@ import { useEffect, useRef, useState } from "react";
 import { Avatar } from "@astryxdesign/core/Avatar";
 import { Icon } from "@astryxdesign/core/Icon";
 import { Tooltip } from "@astryxdesign/core/Tooltip";
-import { ChevronDownGlyph, ChevronRightGlyph, JumpToAnchorGlyph, ReopenThreadGlyph, ResolveThreadGlyph } from "../../../shared/icons.js";
+import {
+  ChevronRightGlyph,
+  JumpToAnchorGlyph,
+  ReopenThreadGlyph,
+  ResolveThreadGlyph,
+  TaskConversationGlyph,
+} from "../../../shared/icons.js";
 import type { PlanComment } from "../../../shared/plan-types.js";
 import { relativeAgeIso } from "../plan-ui.js";
 import type { CommentThread } from "./plan-comments.js";
 
-/** Author line shared by the root and every reply, so both read identically. */
-function AuthorLine({
-  name,
-  createdAt,
-  leading,
-  children,
-}: {
-  name: string;
-  createdAt: string;
-  leading?: React.ReactNode;
-  children?: React.ReactNode;
-}): React.JSX.Element {
-  return (
-    <div className="flex items-center gap-1.5">
-      {leading}
-      <Avatar name={name} size={20} />
-      <span className="min-w-0 truncate type-caption font-medium text-foreground">{name}</span>
-      <span className="shrink-0 type-micro text-muted-foreground">{relativeAgeIso(createdAt)}</span>
-      {children}
-    </div>
-  );
-}
-
 /**
- * A quiet icon action. Deliberately stateless in appearance: whether a thread is
- * resolved is said by the card - dimmed, with a "Resolved by" line - not by
- * colouring the button that would undo it.
+ * A quiet icon action, revealed by hover or keyboard focus.
+ *
+ * Ten threads meant twenty always-lit buttons, so the column read as chrome
+ * with some text in it. The buttons keep their space at all times, so nothing
+ * reflows when a row lights up, and focus reveals them for anyone who never
+ * touches a pointer.
  */
 function IconAction({
   label,
@@ -66,7 +61,8 @@ function IconAction({
         disabled={isDisabled}
         onClick={onClick}
         className={
-          "grid h-6 w-6 shrink-0 place-items-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) " +
+          "grid size-6 shrink-0 place-items-center rounded-sm text-muted-foreground " +
+          "transition-[color,background-color,opacity] duration-(--duration-fast) " +
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70 " +
           "disabled:opacity-40 enabled:hover:bg-muted enabled:hover:text-foreground"
         }
@@ -75,6 +71,37 @@ function IconAction({
       </button>
     </Tooltip>
   );
+}
+
+/** A text action in the expanded thread. Both actions share one shape. */
+function TextAction({
+  label,
+  onClick,
+  isDisabled,
+  tooltip,
+}: {
+  label: string;
+  onClick: () => void;
+  isDisabled?: boolean;
+  tooltip?: string;
+}): React.JSX.Element {
+  const button = (
+    <button
+      type="button"
+      disabled={isDisabled}
+      onClick={onClick}
+      className={
+        "flex h-6 shrink-0 items-center rounded-sm px-1.5 type-micro font-medium text-muted-foreground " +
+        "transition-colors duration-(--duration-fast) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70 " +
+        "enabled:hover:bg-muted enabled:hover:text-foreground disabled:opacity-40"
+      }
+    >
+      {label}
+    </button>
+  );
+  return tooltip
+    ? <Tooltip content={tooltip} hasHoverIndication={false}>{button}</Tooltip>
+    : button;
 }
 
 function ReplyComposer({
@@ -97,6 +124,8 @@ function ReplyComposer({
   };
   return (
     <div className="mt-2">
+      {/* Recessed against the card, so the field reads as somewhere to type
+          rather than as another panel sitting on top of one. */}
       <textarea
         ref={ref}
         rows={2}
@@ -115,21 +144,18 @@ function ReplyComposer({
             submit();
           }
         }}
-        className="block w-full resize-none rounded-sm border border-border bg-card px-2 py-1.5 type-caption text-foreground outline-none transition-colors duration-(--duration-fast) placeholder:text-muted-foreground/70 focus:border-border-strong"
+        className="block w-full resize-none rounded-sm border border-border bg-background px-2 py-1.5 type-caption leading-[1.5] text-foreground outline-none transition-colors duration-(--duration-fast) placeholder:text-muted-foreground/70 focus:border-border-strong"
       />
-      <div className="mt-1 flex items-center justify-end gap-2">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="type-micro text-muted-foreground transition-colors duration-(--duration-fast) hover:text-foreground"
-        >
-          Cancel
-        </button>
+      <div className="mt-1.5 flex items-center gap-2">
+        <span aria-hidden="true" className="min-w-0 flex-1 truncate type-micro text-muted-foreground">
+          Return to send
+        </span>
+        <TextAction label="Cancel" onClick={onCancel} />
         <button
           type="button"
           onClick={submit}
           disabled={!value.trim() || isPending}
-          className="rounded-sm bg-primary px-2 py-0.5 type-micro font-medium text-primary-foreground transition-[opacity,transform] duration-(--duration-fast) enabled:hover:opacity-90 enabled:active:scale-95 disabled:bg-muted disabled:text-muted-foreground"
+          className="flex h-6 shrink-0 items-center rounded-sm bg-primary px-2 type-micro font-medium text-primary-foreground outline-none transition-colors duration-(--duration-fast) focus-visible:ring-2 focus-visible:ring-ring/70 enabled:hover:bg-primary/90 disabled:bg-muted disabled:text-muted-foreground"
         >
           Reply
         </button>
@@ -172,31 +198,65 @@ export function PlanCommentCard({
   }, [isResolved]);
 
   const author = displayNameOf(root.authorUserId);
-  const showBody = expanded;
+  const quote = root.anchorSelection.trim();
+  const body = root.body.trim();
 
   return (
     <article
       className={
-        "rounded-card border bg-card p-2.5 transition-[border-color,box-shadow] duration-(--duration-fast) " +
-        (isResolved ? "border-border/70 opacity-80 hover:opacity-100" : "border-border hover:border-border-strong")
+        "group/comment rounded-card border p-3 transition-colors duration-(--duration-fast) " +
+        // A settled thread is recessed, never dimmed: fading the text of a
+        // record makes it look disabled and drops it below contrast.
+        (isResolved
+          ? "border-border/40 bg-muted/20 hover:border-border"
+          : "border-border/50 bg-card hover:border-border")
       }
     >
-      <AuthorLine
-        name={author}
-        createdAt={root.createdAt}
-        leading={
-          <button
-            type="button"
-            aria-label={expanded ? "Collapse comment thread" : "Expand comment thread"}
-            aria-expanded={expanded}
-            onClick={() => setExpanded((current) => !current)}
-            className="-ml-1 grid h-6 w-5 shrink-0 place-items-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-label={expanded ? `Collapse comment from ${author}` : `Expand comment from ${author}`}
+          onClick={() => setExpanded((current) => !current)}
+          className="-my-0.5 flex min-w-0 flex-1 items-center gap-2 rounded-sm py-0.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
+        >
+          {/* One arrow that turns, rather than two glyphs that swap. */}
+          <span
+            aria-hidden="true"
+            className={
+              "grid size-3.5 shrink-0 place-items-center text-muted-foreground transition-transform duration-(--duration-fast) ease-standard " +
+              (expanded ? "rotate-90" : "")
+            }
           >
-            <Icon icon={expanded ? ChevronDownGlyph : ChevronRightGlyph} size="xsm" color="inherit" />
-          </button>
-        }
-      >
-        <div className="ml-auto flex shrink-0 items-center gap-0.5">
+            <Icon icon={ChevronRightGlyph} size="xsm" color="inherit" />
+          </span>
+          <Avatar name={author} size={20} />
+          <span className="min-w-0 truncate type-caption font-medium text-foreground">{author}</span>
+          <span className="shrink-0 type-micro tabular-nums text-muted-foreground">
+            {relativeAgeIso(root.createdAt)}
+          </span>
+          {isResolved && (
+            <span
+              title={`Resolved by ${displayNameOf(root.resolvedByUserId)}`}
+              className="flex shrink-0 items-center text-success"
+            >
+              <span className="sr-only">Resolved by {displayNameOf(root.resolvedByUserId)}</span>
+              <Icon icon={ResolveThreadGlyph} size="xsm" color="inherit" />
+            </span>
+          )}
+          {/* Replies are content, not chrome, so the count stays visible while
+              the thread is folded and disappears once they are on screen. */}
+          {!expanded && replies.length > 0 && (
+            <span
+              className="flex shrink-0 items-center gap-1 type-micro tabular-nums text-muted-foreground"
+              aria-label={`${replies.length} ${replies.length === 1 ? "reply" : "replies"}`}
+            >
+              <Icon icon={TaskConversationGlyph} size="xsm" color="inherit" />
+              <span aria-hidden="true">{replies.length}</span>
+            </span>
+          )}
+        </button>
+        <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-(--duration-fast) group-hover/comment:opacity-100 group-focus-within/comment:opacity-100">
           <IconAction
             label={canJump ? "Show in plan" : "That text is no longer in the plan"}
             glyph={JumpToAnchorGlyph}
@@ -210,75 +270,61 @@ export function PlanCommentCard({
             onClick={onToggleResolved}
           />
         </div>
-      </AuthorLine>
+      </div>
 
-      {root.anchorSelection.trim() && (
-        <p className="mt-1.5 truncate pl-2 type-micro text-muted-foreground">
-          {root.anchorSelection.trim()}
-        </p>
-      )}
+      <div>
+        {quote && (
+          // Quoted plan text, drawn as a quote. Without the rule it read as a
+          // second, dimmer title for the comment.
+          <p className="mt-1.5 truncate border-l-2 border-border-strong py-px pl-2 type-micro text-muted-foreground" title={quote}>
+            {quote}
+          </p>
+        )}
 
-      {showBody ? (
-        <CommentBody body={root.body} />
-      ) : (
-        <button
-          type="button"
-          onClick={() => setExpanded(true)}
-          className="mt-1.5 block w-full truncate text-left type-caption text-muted-foreground transition-colors duration-(--duration-fast) hover:text-foreground"
-        >
-          {root.body.trim() || "Open comment"}
-        </button>
-      )}
-
-      {isResolved && (
-        <p className="mt-1.5 type-micro text-muted-foreground">
-          Resolved by {displayNameOf(root.resolvedByUserId)}
-        </p>
-      )}
-
-      {showBody && replies.length > 0 && (
-        <div className="mt-2 space-y-2 pl-2.5">
-          {replies.map((reply) => (
-            <Reply key={reply.id} comment={reply} name={displayNameOf(reply.authorUserId)} />
-          ))}
-        </div>
-      )}
-
-      {showBody && !isResolved && (
-        replying ? (
-          <ReplyComposer
-            isPending={isPending}
-            onCancel={() => setReplying(false)}
-            onSubmit={(body) => {
-              setReplying(false);
-              onReply(body);
-            }}
-          />
+        {expanded ? (
+          <CommentBody body={body} />
         ) : (
-          <div className="mt-2 flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setReplying(true)}
-              className="type-micro font-medium text-muted-foreground transition-colors duration-(--duration-fast) hover:text-foreground"
-            >
-              Reply
-            </button>
-            <Tooltip
-              content={canSendToAgent ? "Ask an agent to address this thread" : "Connect an agent to continue"}
-              hasHoverIndication={false}
-            >
-              <button
-                type="button"
-                disabled={!canSendToAgent}
-                onClick={onSendToAgent}
-                className="type-micro font-medium text-muted-foreground transition-colors duration-(--duration-fast) enabled:hover:text-agent disabled:opacity-40"
-              >
-                Send to agent
-              </button>
-            </Tooltip>
+          <button
+            type="button"
+            aria-label={`Expand comment from ${author}`}
+            onClick={() => setExpanded(true)}
+            className="mt-1 block w-full truncate rounded-sm text-left type-caption text-foreground outline-none transition-colors duration-(--duration-fast) hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/70"
+          >
+            {body || "Open comment"}
+          </button>
+        )}
+
+        {expanded && replies.length > 0 && (
+          <div className="mt-2 space-y-2 border-l border-border pl-2.5">
+            {replies.map((reply) => (
+              <Reply key={reply.id} comment={reply} name={displayNameOf(reply.authorUserId)} />
+            ))}
           </div>
-        )
-      )}
+        )}
+
+        {expanded && !isResolved && (
+          replying ? (
+            <ReplyComposer
+              isPending={isPending}
+              onCancel={() => setReplying(false)}
+              onSubmit={(body) => {
+                setReplying(false);
+                onReply(body);
+              }}
+            />
+          ) : (
+            <div className="-ml-1.5 mt-1.5 flex items-center gap-1">
+              <TextAction label="Reply" onClick={() => setReplying(true)} />
+              <TextAction
+                label="Send to agent"
+                isDisabled={!canSendToAgent}
+                tooltip={canSendToAgent ? "Ask an agent to address this thread" : "Connect an agent to continue"}
+                onClick={onSendToAgent}
+              />
+            </div>
+          )
+        )}
+      </div>
     </article>
   );
 }
@@ -298,7 +344,7 @@ function CommentBody({ body }: { body: string }): React.JSX.Element {
     <>
       <p
         className={
-          "mt-1.5 whitespace-pre-wrap type-caption leading-[1.5] text-foreground " +
+          "mt-1 whitespace-pre-wrap type-caption leading-[1.5] text-foreground " +
           (isLong && !expanded ? "line-clamp-6" : "")
         }
       >
@@ -309,7 +355,7 @@ function CommentBody({ body }: { body: string }): React.JSX.Element {
           type="button"
           aria-expanded={expanded}
           onClick={() => setExpanded((current) => !current)}
-          className="mt-0.5 type-micro text-muted-foreground transition-colors duration-(--duration-fast) hover:text-foreground"
+          className="mt-0.5 rounded-sm type-micro font-medium text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70"
         >
           {expanded ? "Show less" : "Show more"}
         </button>
@@ -318,10 +364,17 @@ function CommentBody({ body }: { body: string }): React.JSX.Element {
   );
 }
 
+/** A reply: the same voice as the root, one step quieter and one rule in. */
 function Reply({ comment, name }: { comment: PlanComment; name: string }): React.JSX.Element {
   return (
     <div>
-      <AuthorLine name={name} createdAt={comment.createdAt} />
+      <div className="flex items-center gap-1.5">
+        <Avatar name={name} size={16} />
+        <span className="min-w-0 truncate type-micro font-medium text-foreground">{name}</span>
+        <span className="shrink-0 type-micro tabular-nums text-muted-foreground">
+          {relativeAgeIso(comment.createdAt)}
+        </span>
+      </div>
       <CommentBody body={comment.body} />
     </div>
   );

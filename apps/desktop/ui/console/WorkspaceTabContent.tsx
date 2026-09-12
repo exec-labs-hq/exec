@@ -17,6 +17,7 @@ import { DocumentView } from './editor/document/DocumentView.js';
 import { ReviewFindingView } from './review/ReviewFindingView.js';
 import { PlanEditorPage } from './cadence/plan/PlanEditorPage.js';
 import type { PlanImplementationRequest } from './cadence/plan/plan-run.js';
+import type { TerminalPromptAgent } from './terminal-prompt.js';
 import type {
   DiffWorkspaceTab,
   EditWorkspaceTab,
@@ -62,6 +63,8 @@ export function WorkspaceTabContent({
   onNavigate,
   onBindPlanRepository,
   onStartPlanImplementation,
+  terminalAgents,
+  onSubmitToTerminalAgent,
 }: {
   tab: WorkspaceTab;
   worktreePath: string | null;
@@ -92,6 +95,9 @@ export function WorkspaceTabContent({
   onNavigate: (target: string) => void;
   onBindPlanRepository: (plan: RemotePlan) => Promise<void>;
   onStartPlanImplementation: (request: PlanImplementationRequest) => Promise<void>;
+  /** Terminal agents a plan surface can hand a message to, in catalog order. */
+  terminalAgents: readonly TerminalPromptAgent[];
+  onSubmitToTerminalAgent: (agent: TerminalPromptAgent, text: string) => Promise<void>;
 }): React.JSX.Element {
   if (tab.kind === 'plan') {
     return (
@@ -102,6 +108,8 @@ export function WorkspaceTabContent({
         onNavigate={onNavigate}
         onBindPlanRepository={onBindPlanRepository}
         onStartPlanImplementation={onStartPlanImplementation}
+        terminalAgents={terminalAgents}
+        onSubmitToTerminalAgent={onSubmitToTerminalAgent}
       />
     );
   }
@@ -135,7 +143,12 @@ export function WorkspaceTabContent({
   }
   if (tab.kind === 'markdown') {
     return (
+      // Keyed by tab id so each document gets its own state. Without this, a new
+      // Markdown opened over an existing one reused the previous tab's instance
+      // and inherited its mode and save state - a fresh, empty document that
+      // arrived stuck in the last one's Preview.
       <MarkdownDocumentView
+        key={tab.id}
         tab={tab}
         agentOwned={tab.id === agentOwnedDocumentId}
         bottomInset={bottomInset}

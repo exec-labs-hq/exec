@@ -101,15 +101,16 @@ fn modified_ms(metadata: &std::fs::Metadata) -> i64 {
 /// repository, or the repository's pointers cannot be read. `None` means
 /// "unknown", and an unknown session is omitted rather than guessed at.
 pub fn resolve_identity(working_directory: &Path) -> Option<RepositoryIdentity> {
-    resolve_identity_detail(working_directory).map(|(identity, _)| identity)
+    resolve_identity_detail(working_directory).map(|(identity, _, _)| identity)
 }
 
-/// The same resolution, plus the fingerprint of the `.git` entry it depended on.
+/// The same resolution, plus the fingerprint of the `.git` entry it depended on
+/// and whether that entry is safe to memoize.
 ///
 /// The second value is what makes the memo safe to reuse.
 fn resolve_identity_detail(
     working_directory: &Path,
-) -> Option<(RepositoryIdentity, FileFingerprint)> {
+) -> Option<(RepositoryIdentity, FileFingerprint, bool)> {
     let mut current = working_directory.to_path_buf();
     for _ in 0..MAX_UPWARD_LEVELS {
         let dot_git = current.join(".git");
@@ -121,11 +122,17 @@ fn resolve_identity_detail(
         };
         let entry_fingerprint = fingerprint_of(&metadata)?;
         if metadata.is_dir() {
-            return identity_of(&common_dir_of(&dot_git)).map(|id| (id, entry_fingerprint));
+            return identity_of(&common_dir_of(&dot_git)).map(|id| (id, entry_fingerprint, true));
         }
         if metadata.is_file() {
             let git_dir = read_gitdir_pointer(&dot_git, &current)?;
-            return identity_of(&common_dir_of(&git_dir)).map(|id| (id, entry_fingerprint));
+            // A linked worktree's `.git` file points at a git directory whose
+            // `commondir` file may change without changing this outer file.
+            // Do not memoize that derived identity unless every dependency is
+            // fingerprinted. Re-resolving two tiny pointer files is cheap and
+            // avoids assigning a session to a repository it no longer belongs
+            // to.
+            return identity_of(&common_dir_of(&git_dir)).map(|id| (id, entry_fingerprint, false));
         }
         if !current.pop() {
             break;
@@ -154,7 +161,7 @@ fn git_entry_fingerprint(working_directory: &Path) -> Option<FileFingerprint> {
 
 /// A linked worktree's git dir contains `commondir`, whose contents point at
 /// the shared directory. Its absence means this *is* the shared directory.
-fn common_dir_of(git_dir: &Path) -> PathBuf {
+pub(crate) fn common_dir_of(git_dir: &Path) -> PathBuf {
     let pointer = git_dir.join("commondir");
     let Some(target) = read_pointer_file(&pointer, None) else {
         return git_dir.to_path_buf();
@@ -224,47 +231,57 @@ impl IdentityCache {
     ///
     /// **Blocking.** Callers are already on a worker.
     pub fn identity(&self, working_directory: &Path) -> Option<RepositoryIdentity> {
-        let current = fingerprint(working_directory)?;
-        let cached = self
-            .entries
-            .lock()
-            .ok()
-            .and_then(|entries| entries.get(working_directory).copied());
-        if let Some(entry) = cached {
-            let same_directory =
-                entry.directory.device == current.device && entry.directory.inode == current.inode;
-            // The `.git` entry is revalidated too, so moving a worktree,
-            // repointing its `gitdir:`, or re-initialising a repository
-            // invalidates the answer instead of being inherited by it.
-            if same_directory && git_entry_fingerprint(working_directory) == Some(entry.git_entry) {
-                return entry.repository;
+        if let Some(current) = fingerprint(working_directory) {
+            let cached = self
+                .entries
+                .lock()
+                .ok()
+                .and_then(|entries| entries.get(working_directory).copied());
+            if let Some(entry) = cached {
+                let same_directory = entry.directory.device == current.device
+                    && entry.directory.inode == current.inode;
+                // The `.git` entry is revalidated too, so moving a worktree,
+                // repointing its `gitdir:`, or re-initialising a repository
+                // invalidates the answer instead of being inherited by it.
+                if same_directory
+                    && git_entry_fingerprint(working_directory) == Some(entry.git_entry)
+                {
+                    return entry.repository;
+                }
+            }
+            let detail = resolve_identity_detail(working_directory);
+            let resolved = detail.map(|(identity, _, _)| identity);
+            let git_entry = detail.map(|(_, fingerprint, _)| fingerprint);
+            let cacheable = detail.is_some_and(|(_, _, cacheable)| cacheable);
+            if let Ok(mut entries) = self.entries.lock() {
+                // A plain cap with a clear-on-overflow policy. The alternative - a
+                // real LRU - would need per-hit bookkeeping to protect a cache
+                // whose entire cost of being wrong is one extra pair of stats.
+                if entries.len() >= MAX_IDENTITY_ENTRIES {
+                    entries.clear();
+                }
+                // A directory with no repository above it has nothing stable to
+                // key a memo on, so it is simply re-resolved. That costs a handful
+                // of stats and cannot go stale.
+                if cacheable {
+                    if let Some(git_entry) = git_entry {
+                        entries.insert(
+                            working_directory.to_path_buf(),
+                            CachedIdentity {
+                                directory: current,
+                                git_entry,
+                                repository: resolved,
+                            },
+                        );
+                    }
+                }
+            }
+            if resolved.is_some() {
+                return resolved;
             }
         }
-        let detail = resolve_identity_detail(working_directory);
-        let resolved = detail.map(|(identity, _)| identity);
-        let git_entry = detail.map(|(_, fingerprint)| fingerprint);
-        if let Ok(mut entries) = self.entries.lock() {
-            // A plain cap with a clear-on-overflow policy. The alternative - a
-            // real LRU - would need per-hit bookkeeping to protect a cache
-            // whose entire cost of being wrong is one extra pair of stats.
-            if entries.len() >= MAX_IDENTITY_ENTRIES {
-                entries.clear();
-            }
-            // A directory with no repository above it has nothing stable to
-            // key a memo on, so it is simply re-resolved. That costs a handful
-            // of stats and cannot go stale.
-            if let Some(git_entry) = git_entry {
-                entries.insert(
-                    working_directory.to_path_buf(),
-                    CachedIdentity {
-                        directory: current,
-                        git_entry,
-                        repository: resolved,
-                    },
-                );
-            }
-        }
-        resolved
+
+        None
     }
 }
 
@@ -315,6 +332,51 @@ mod tests {
         assert_eq!(main_identity, linked_identity);
 
         let _ = fs::remove_dir_all(&main);
+        let _ = fs::remove_dir_all(&linked);
+    }
+
+    #[test]
+    fn cache_reresolves_a_linked_worktree_when_its_common_dir_changes() {
+        let first_main = temp_dir("first-main");
+        let linked_git_dir = first_main.join(".git/worktrees/feature");
+        fs::create_dir_all(&linked_git_dir).expect("first worktree metadata");
+
+        let second_main = temp_dir("second-main");
+        fs::create_dir_all(second_main.join(".git")).expect("second git dir");
+
+        let linked = temp_dir("linked-repointed");
+        fs::write(
+            linked.join(".git"),
+            format!("gitdir: {}\n", linked_git_dir.display()),
+        )
+        .expect("gitdir file");
+        fs::write(linked_git_dir.join("commondir"), "../..\n").expect("first commondir");
+
+        let cache = IdentityCache::new();
+        let before = cache.identity(&linked).expect("first linked identity");
+        assert_eq!(
+            before,
+            resolve_identity(&first_main).expect("first main identity")
+        );
+
+        // `linked/.git` remains untouched. Only the nested dependency changes,
+        // which is why linked worktrees must be re-resolved instead of cached
+        // from the outer pointer's fingerprint.
+        fs::write(
+            linked_git_dir.join("commondir"),
+            format!("{}\n", second_main.join(".git").display()),
+        )
+        .expect("second commondir");
+
+        let after = cache.identity(&linked).expect("second linked identity");
+        assert_eq!(
+            after,
+            resolve_identity(&second_main).expect("second main identity")
+        );
+        assert_ne!(before, after);
+
+        let _ = fs::remove_dir_all(&first_main);
+        let _ = fs::remove_dir_all(&second_main);
         let _ = fs::remove_dir_all(&linked);
     }
 

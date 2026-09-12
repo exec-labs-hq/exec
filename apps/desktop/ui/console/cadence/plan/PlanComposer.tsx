@@ -19,6 +19,7 @@ import {
   XGlyph,
 } from '../../../shared/icons.js';
 import { HarnessModelPicker, type HarnessModelPickerKind } from '../../HarnessModelPicker.js';
+import type { TerminalPromptAgent } from '../../terminal-prompt.js';
 import { PromptAttachmentChips } from '../../PromptAttachmentChips.js';
 import { useExpandableComposer } from '../../useExpandableComposer.js';
 import { ModeToggle } from '../../../shared/ModeToggle.js';
@@ -98,6 +99,9 @@ export function PlanComposer({
   onRetryModels,
   selectedModel,
   onModelChange,
+  terminalAgents = [],
+  terminalAgent = null,
+  onTerminalAgentChange,
   isAgentWorking,
   recovery,
   notice,
@@ -131,6 +135,11 @@ export function PlanComposer({
   onRetryModels: () => void;
   selectedModel: string;
   onModelChange: (modelId: string) => void;
+  /** Terminal agents this plan can be discussed with, in catalog order. */
+  terminalAgents?: readonly TerminalPromptAgent[];
+  /** The Terminal agent the next message is aimed at, or null for a chat agent. */
+  terminalAgent?: TerminalPromptAgent | null;
+  onTerminalAgentChange?: (agent: TerminalPromptAgent) => void;
   isAgentWorking: boolean;
   recovery: BrainstormRecovery | null;
   notice: string | null;
@@ -239,6 +248,11 @@ export function PlanComposer({
     };
   }, [picker]);
 
+  // A Terminal agent needs no plan binding: it is a program started in the
+  // worktree, not a mediated turn against the plan's repository. So the
+  // selector is offered as soon as either kind of agent can be chosen, rather
+  // than waiting on a binding one of them does not use.
+  const agentSelectionOffered = agentSelectionAvailable || terminalAgents.length > 0;
   const canChangeMode = !recovery;
   const onKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>): void => {
     if ((event.metaKey || event.ctrlKey) && event.key === '/') {
@@ -284,14 +298,17 @@ export function PlanComposer({
             className="w-[60px]"
           />
 
-          {mode === 'brainstorm' && !isAgentWorking && agentSelectionAvailable && (
+          {mode === 'brainstorm' && !isAgentWorking && agentSelectionOffered && (
             <HarnessModelPicker
-              inventory={agents}
+              inventory={agentSelectionAvailable ? agents : []}
               harnessId={selectedAgent || null}
               modelId={selectedModel || null}
               models={models}
               modelsLoading={modelsLoading}
               modelsLoadFailed={modelsLoadFailed}
+              terminalAgents={terminalAgents}
+              terminalAgent={terminalAgent}
+              onTerminalAgentChange={onTerminalAgentChange}
               picker={picker}
               onPickerChange={setPicker}
               onHarnessChange={onAgentChange}
@@ -300,13 +317,15 @@ export function PlanComposer({
               onOpenAgentSettings={onOpenAgentSettings}
             />
           )}
-          {mode === 'brainstorm' && !isAgentWorking && !agentSelectionAvailable && !agentSelectionError && (
+          {mode === 'brainstorm' && !isAgentWorking && !agentSelectionOffered && !agentSelectionError && (
             <LoadingIndicator
               label="Preparing plan AI"
               className="min-w-0 px-1 type-caption text-muted-foreground"
               labelClassName="truncate"
             />
           )}
+          {/* Stated even when Terminal agents are offered: chat agents are
+              missing for a reason, and that reason has a recovery. */}
           {mode === 'brainstorm' && !isAgentWorking && !agentSelectionAvailable && agentSelectionError && (
             <div className="flex min-w-0 items-center gap-1.5 px-1">
               <span role="alert" className="truncate type-caption text-muted-foreground" title={agentSelectionError}>
@@ -374,7 +393,9 @@ export function PlanComposer({
           // with its own message rather than a silently truncated field.
           value={value}
           aria-label={mode === 'comment' ? 'Plan comment' : 'Agent prompt'}
-          placeholder={PLACEHOLDER[mode]}
+          placeholder={mode === 'brainstorm' && terminalAgent
+            ? `Message ${terminalAgent.name}`
+            : PLACEHOLDER[mode]}
           onChange={(event) => handleValueChange(event.currentTarget.value)}
           onPaste={handlePaste}
           onKeyDown={onKeyDown}

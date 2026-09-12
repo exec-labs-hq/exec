@@ -128,6 +128,10 @@ function sectionContent(
     onMetricChange: (metric: UsageMetric) => void;
     overview: UsageOverview;
     onProjectSelect: (projectId: string) => void;
+    loading?: boolean;
+    error?: string | null;
+    hasData?: boolean;
+    onRetry?: () => void;
   },
 ): React.JSX.Element {
   switch (activeTab) {
@@ -187,6 +191,10 @@ export function SettingsPage({
     onMetricChange: (metric: UsageMetric) => void;
     overview: UsageOverview;
     onProjectSelect: (projectId: string) => void;
+    loading?: boolean;
+    error?: string | null;
+    hasData?: boolean;
+    onRetry?: () => void;
   };
   /** Leave settings and return to the surface underneath. */
   onClose?: () => void;

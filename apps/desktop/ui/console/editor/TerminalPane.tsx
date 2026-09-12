@@ -29,52 +29,20 @@ import {
   type TerminalSessionSnapshot,
 } from './terminal-sessions.js';
 import { TERMINAL_SUBMIT_KEY, terminalPromptKeystrokes } from '../terminal-prompt.js';
+import {
+  inputReadiness,
+  PROMPT_ECHO_TIMEOUT_MS,
+  PROMPT_POLL_MS,
+  PROMPT_START_TIMEOUT_MS,
+  PROMPT_SUBMIT_DELAY_MS,
+} from './terminal-delivery.js';
 
 const IS_TAURI = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 const MIN_RESIZE_COLS = 2;
 const MIN_RESIZE_ROWS = 1;
 
-/**
- * How long a prompt waits for its terminal to come up.
- *
- * Sending and opening are one interaction: a person can choose a Terminal agent
- * and press Enter before its process has finished starting. Bounded, because a
- * prompt must reach an outcome - delivered, or explained - and never sit.
- */
-const PROMPT_START_TIMEOUT_MS = 15_000;
-
-/**
- * How long the program's output must be quiet before it is typed into.
- *
- * A full-screen agent spawns, then paints a banner and an input box, and only
- * then reads a keystroke. Typing during that paint is dropped, which loses the
- * prompt without failing anything. Output arriving and then stopping is the
- * evidence that the paint is done.
- */
-const PROMPT_PAINT_QUIET_MS = 250;
-
-/**
- * The longest a prompt waits for that quiet before being typed anyway.
- *
- * Quiet is evidence, not a requirement. An agent that animates a spinner never
- * goes quiet, and waiting for silence that will not come would hold a prompt
- * for as long as the process lives. By this point any of these programs has
- * painted its input box, so typing is safe and waiting longer is not better.
- */
-const PROMPT_PAINT_BUDGET_MS = 2_500;
-
-/** Polling interval while waiting for that quiet. Short; the wait is bounded. */
-const PROMPT_PAINT_POLL_MS = 50;
-
-/**
- * Gap between the typed prompt and the Enter that submits it.
- *
- * The programs we launch redraw on input. Submitting in the same read as the
- * last characters can be taken as part of them, which again loses the prompt
- * silently.
- */
-const PROMPT_SUBMIT_DELAY_MS = 80;
-
+// Every timing rule for prompt delivery, and the readiness decision itself,
+// lives in `terminal-delivery.ts`.
 
 
 interface TerminalViewRecord {
@@ -185,7 +153,7 @@ const runtime: TerminalRuntime = {
       // sends a directory, the agent path sends only an id and lets native
       // decide everything else.
       if (launch.kind === 'agent') {
-        await ptyCreateAgent(wireId, threadId, launch.agentId, cols, rows);
+        await ptyCreateAgent(wireId, threadId, launch.agentId, cols, rows, launch.prompt ?? null);
       } else if (launch.kind === 'agent-session') {
         await ptyCreateAgentSession(wireId, launch.ticketId, cols, rows);
       } else {
@@ -308,25 +276,56 @@ function whenTerminalLive(threadId: string, slotId: string): Promise<string | nu
 const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * Wait until the program has painted and gone quiet, so it can be typed into.
+ * Wait until the program is reading the keyboard, so it can be typed into.
  *
- * Bounded by the paint budget and by the session staying alive. A program that
- * is silent, or one that never stops drawing, is typed into once the budget is
- * spent: refusing to deliver a prompt because a terminal did not behave as
- * expected would be worse than typing into it.
+ * Bounded three ways - by the program going quiet, by it drawing for long
+ * enough, and by the ceiling on a program that prints nothing at all - and by
+ * the session staying alive throughout.
  */
-async function whenTerminalPainted(
+async function whenReadyForInput(
   threadId: string,
   slotId: string,
   wireId: string,
-): Promise<void> {
-  const deadline = Date.now() + PROMPT_PAINT_BUDGET_MS;
-  while (Date.now() < deadline) {
-    if (liveWireId(threadId, slotId) !== wireId) return;
+): Promise<'ready' | 'silent' | 'gone'> {
+  const startedAt = Date.now();
+  let firstOutputAt: number | null = null;
+  while (true) {
+    if (liveWireId(threadId, slotId) !== wireId) return 'gone';
     const progress = terminalOwner.outputProgress(threadId, slotId);
-    if (progress && progress.bytes > 0 && Date.now() - progress.at >= PROMPT_PAINT_QUIET_MS) return;
-    await delay(PROMPT_PAINT_POLL_MS);
+    if (progress && progress.bytes > 0 && firstOutputAt === null) firstOutputAt = Date.now();
+    const readiness = inputReadiness({
+      bytes: progress?.bytes ?? 0,
+      firstOutputAt,
+      lastOutputAt: progress?.at ?? 0,
+      startedAt,
+      now: Date.now(),
+    });
+    if (readiness !== 'wait') return readiness;
+    await delay(PROMPT_POLL_MS);
   }
+}
+
+/**
+ * Wait for the program to answer the keystrokes it was just sent.
+ *
+ * New output is that answer: these programs echo what is typed into their input
+ * box. Nothing coming back means the write reached a program that was not
+ * reading, and pressing Enter on top of that is how a prompt gets turned into
+ * the answer to some first-run question.
+ */
+async function whenEchoed(
+  threadId: string,
+  slotId: string,
+  wireId: string,
+  bytesBefore: number,
+): Promise<'echoed' | 'silent' | 'gone'> {
+  const deadline = Date.now() + PROMPT_ECHO_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    if (liveWireId(threadId, slotId) !== wireId) return 'gone';
+    if ((terminalOwner.outputProgress(threadId, slotId)?.bytes ?? 0) > bytesBefore) return 'echoed';
+    await delay(PROMPT_POLL_MS);
+  }
+  return 'silent';
 }
 
 /**
@@ -382,19 +381,25 @@ async function deliverTerminalPrompt(
   agentName: string,
   write: (wireId: string) => Promise<void>,
 ): Promise<void> {
+  const stopped = new Error(`${agentName} stopped before it received that message.`);
   const wireId = await whenTerminalLive(threadId, slotId);
   if (!wireId) {
     throw new Error(`${agentName} isn't running yet. Start it, then send this again.`);
   }
-  await whenTerminalPainted(threadId, slotId, wireId);
-  if (liveWireId(threadId, slotId) !== wireId) {
-    throw new Error(`${agentName} stopped before it received that message.`);
+  const readiness = await whenReadyForInput(threadId, slotId, wireId);
+  if (readiness === 'gone') throw stopped;
+  if (readiness === 'silent') {
+    throw new Error(`${agentName} hasn't finished starting. Send this again in a moment.`);
   }
+  const bytesBefore = terminalOwner.outputProgress(threadId, slotId)?.bytes ?? 0;
   await write(wireId);
-  await delay(PROMPT_SUBMIT_DELAY_MS);
-  if (liveWireId(threadId, slotId) !== wireId) {
-    throw new Error(`${agentName} stopped before it received that message.`);
+  const echo = await whenEchoed(threadId, slotId, wireId, bytesBefore);
+  if (echo === 'gone') throw stopped;
+  if (echo === 'silent') {
+    throw new Error(`${agentName} didn't take that message. Try sending it again.`);
   }
+  await delay(PROMPT_SUBMIT_DELAY_MS);
+  if (liveWireId(threadId, slotId) !== wireId) throw stopped;
   await ptyWrite(wireId, TERMINAL_SUBMIT_KEY);
 }
 

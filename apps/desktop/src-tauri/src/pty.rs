@@ -508,6 +508,11 @@ pub async fn pty_create_agent(
     agent_id: String,
     cols: u16,
     rows: u16,
+    // A first message to start the agent with, for an agent whose vendor
+    // documents an interactive prompt form. Native code decides whether it can
+    // be placed on the command line and refuses otherwise, so a renderer bug
+    // cannot turn a message into an option.
+    prompt: Option<String>,
     state: State<'_, Arc<PtyManager>>,
     store: State<'_, Arc<Store>>,
     auth: State<'_, Arc<AuthService>>,
@@ -522,7 +527,7 @@ pub async fn pty_create_agent(
 
     tauri::async_runtime::spawn_blocking(move || {
         let (user_id, cwd) = validate_pty_request(&id, &thread_id, None, &store, &auth)?;
-        let launch = agents.resolve_launch(&store, &user_id, &agent_id)?;
+        let launch = agents.resolve_launch(&store, &user_id, &agent_id, prompt.as_deref())?;
         spawn_pty(
             app,
             owner_label,

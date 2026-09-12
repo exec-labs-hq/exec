@@ -35,9 +35,14 @@ test('a terminal agent launch carries an opaque id and nothing else', () => {
 
   // The whole security posture of this feature is that the renderer cannot
   // supply a program, arguments, a directory, or an environment for an agent.
-  assert.match(pty, /pty_create_agent', \{\s*id,\s*thread_id: threadId,\s*agent_id: agentId,\s*cols,\s*rows,\s*\}/);
+  // A first message may travel with the launch, but it is text: native code
+  // owns which reviewed tokens carry it, and refuses one it cannot place.
+  assert.match(pty, /pty_create_agent', \{\s*id,\s*thread_id: threadId,\s*agent_id: agentId,\s*cols,\s*rows,\s*prompt,\s*\}/);
   assert.doesNotMatch(pty, /pty_create_agent'[\s\S]{0,200}(program|args|cwd:|env)/);
-  assert.match(pane, /ptyCreateAgent\(wireId, threadId, launch\.agentId, cols, rows\)/);
+  assert.match(
+    pane,
+    /ptyCreateAgent\(wireId, threadId, launch\.agentId, cols, rows, launch\.prompt \?\? null\)/,
+  );
 });
 
 test('switching terminal tabs attaches the selected xterm before paint', () => {

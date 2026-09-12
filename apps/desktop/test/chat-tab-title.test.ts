@@ -76,7 +76,7 @@ test('both send paths name the chat, and only after the send is accepted', () =>
     mainSource.indexOf('const submitHarnessText'),
     mainSource.indexOf('const ensureTaskHarnessSession'),
   );
-  const sendAt = submit.indexOf('await sendHarnessText(ready.binding.sessionId, text, pastedText, displayText)');
+  const sendAt = submit.indexOf('await sendHarnessText(ready.binding.sessionId, text, pastedText, displayText');
   const nameAt = submit.indexOf('nameChatFromFirstMessage(current, ready.binding.sessionId, displayText)');
   assert.ok(sendAt >= 0 && nameAt > sendAt, 'a rejected send must not rename the tab');
 
@@ -84,8 +84,8 @@ test('both send paths name the chat, and only after the send is accepted', () =>
     mainSource.indexOf('const startFreeFlow'),
     mainSource.indexOf('const startPlanFlow'),
   );
-  assert.match(freeFlow, /nameChatFromFirstMessage\(current, ready\.binding\.sessionId, outcome\)/);
+  assert.match(freeFlow, /nameChatFromFirstMessage\(current, ready\.binding\.sessionId, (?:outcome|displayOutcome)\)/);
 
   // The window title reads from the active tab, so naming the tab fixes both.
-  assert.match(mainSource, /const workspaceTitle = activeTaskConversationId[\s\S]{0,120}activeWorkspaceTab\.title;/);
+  assert.match(mainSource, /const workspaceTitle = activeTaskConversationId[\s\S]{0,120}activeWorkspaceTab\??\.title/);
 });

@@ -12,8 +12,9 @@
  * identifier, so it falls back to name, which is the best available and is why
  * two local repositories with the same name cannot be told apart.
  */
-import type { RemotePlan, PlanStatus } from "../../shared/plan-types.js";
+import type { RemotePlan } from "../../shared/plan-types.js";
 import { normalizeRemote } from "./plan-identity.js";
+import { planDisplayStatus } from "./plan-ui.js";
 
 /** The repository facts the match needs, so callers can pass a row or a record. */
 export interface RepositoryIdentity {
@@ -50,32 +51,41 @@ export function plansForRepository(
  * are exceptions, and an exception belongs under the normal case rather than
  * above it.
  *
- * `backlog`, `planning`, and `done` are deliberately absent. This rail is for
- * work that is live in the repository you are standing in, and a plan nobody
- * has started or everybody has finished is not that.
+ * Backlog and planning are folded into In progress, matching the rest of the
+ * product. Completed plans are omitted by the caller, except for an already
+ * open plan that must remain reachable until its tab is closed.
  */
-export const WORKSPACE_PLAN_GROUPS: ReadonlyArray<{ status: PlanStatus; title: string }> = [
+export type WorkspacePlanGroupStatus = "in_progress" | "blocked" | "review";
+
+export const WORKSPACE_PLAN_GROUPS: ReadonlyArray<{ status: WorkspacePlanGroupStatus; title: string }> = [
   { status: "in_progress", title: "In progress" },
   { status: "blocked", title: "Blocked" },
   { status: "review", title: "Review" },
 ];
 
 /**
- * Group a repository's plans by lifecycle, newest first inside each group.
- *
- * `exclude` drops the plan already pinned at the top of the rail, so the same
- * plan is never offered twice in one column.
+ * The workspace surface is intentionally limited to the three live work
+ * groups. Compatible backlog and planning values share In progress, just as
+ * they do everywhere else in the product. An active plan is rendered once in
+ * its group rather than in a separate pinned region above the selectors.
  */
+export function workspacePlanGroupStatus(
+  plan: Pick<RemotePlan, "status">,
+): WorkspacePlanGroupStatus {
+  const status = planDisplayStatus(plan.status);
+  if (status === "blocked" || status === "review") return status;
+  return "in_progress";
+}
+
+/** Group workspace-visible plans by lifecycle, newest first inside each group. */
 export function groupPlansByLifecycle(
   plans: readonly RemotePlan[],
-  exclude: string | null,
-): Map<PlanStatus, RemotePlan[]> {
-  const grouped = new Map<PlanStatus, RemotePlan[]>(
+): Map<WorkspacePlanGroupStatus, RemotePlan[]> {
+  const grouped = new Map<WorkspacePlanGroupStatus, RemotePlan[]>(
     WORKSPACE_PLAN_GROUPS.map(({ status }) => [status, []]),
   );
   for (const plan of plans) {
-    if (plan.id === exclude) continue;
-    grouped.get(plan.status)?.push(plan);
+    grouped.get(workspacePlanGroupStatus(plan))?.push(plan);
   }
   for (const rows of grouped.values()) {
     rows.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));

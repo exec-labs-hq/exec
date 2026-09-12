@@ -14,47 +14,22 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use chrono::{DateTime, Utc};
-use rusqlite::{params, Connection, OpenFlags};
+use chrono::{DateTime, Local, Utc};
+use rusqlite::{params, Connection, Error, ErrorCode, OpenFlags};
 use serde::Serialize;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
-use super::pricing;
+use super::integrations::{EnabledIntegration, UsageSourceKind};
 use super::providers::opencode;
 use super::repository_match;
-use super::types::RepositoryIdentity;
+use super::types::{sanitize_display_text, CoverageState, IntegrationCoverage, RepositoryIdentity};
 use crate::store::Repository;
-
-/// The only local providers with reviewed numeric readers in this release.
-const REVIEWED_HARNESSES: &[HarnessSpec] = &[
-    HarnessSpec::new("codex", "Codex"),
-    HarnessSpec::new("claude_code", "Claude Code"),
-    HarnessSpec::new("pi", "Pi"),
-    HarnessSpec::new("opencode", "OpenCode"),
-];
-
-/// Curated harnesses without a reviewed local numeric reader yet.
-///
-/// Returning these explicitly prevents a missing adapter from looking like a
-/// zero-cost provider.  Adding one requires a source-specific parser and
-/// fixture, not a generic scrape of terminal output.
-const UNAVAILABLE_HARNESSES: &[HarnessSpec] = &[
-    HarnessSpec::new("copilot", "Copilot"),
-    HarnessSpec::new("kimi_code", "Kimi Code"),
-    HarnessSpec::new("hermes", "Hermes"),
-    HarnessSpec::new("qwen_code", "Qwen Code"),
-    HarnessSpec::new("grok_build", "Grok Build"),
-    HarnessSpec::new("command_code", "Command Code"),
-    HarnessSpec::new("antigravity", "Antigravity"),
-    HarnessSpec::new("droid", "Droid"),
-    HarnessSpec::new("prime_agent", "Prime Agent"),
-    HarnessSpec::new("mistral_vibe", "Mistral Vibe"),
-];
 
 /// A directory walk can encounter a long-lived history.  These caps keep a
 /// refresh finite while reporting the result as limited instead of silently
@@ -62,20 +37,68 @@ const UNAVAILABLE_HARNESSES: &[HarnessSpec] = &[
 const MAX_SCAN_DEPTH: usize = 5;
 const MAX_DIRECTORY_ENTRIES: usize = 20_000;
 const MAX_FILES_PER_PROVIDER: usize = 10_000;
-const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
+/// A database part is stored as one JSON value, so it needs a strict total
+/// size cap before deserialization. JSONL transcripts are different: they are
+/// streamed one record at a time below and may legitimately grow throughout a
+/// long-lived session.
+const MAX_DATABASE_PART_BYTES: u64 = 16 * 1024 * 1024;
+/// Bound memory for one transcript record. A giant tool-result record is not
+/// needed for numeric usage and must not hide later, well-formed usage rows.
+const MAX_JSONL_RECORD_BYTES: usize = 1024 * 1024;
 const MAX_RECORDS_PER_FILE: usize = 100_000;
 const PROVIDER_DEADLINE: Duration = Duration::from_secs(15);
 const MAX_LOOKBACK_DAYS: u16 = 365;
+const MIN_USABLE_UNIX_SECONDS: i64 = 946_684_800; // 2000-01-01 UTC.
+const MAX_DATABASE_DIRECTORY_BYTES: usize = 4_096;
+const MAX_DATABASE_SESSION_ID_BYTES: usize = 128;
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct HarnessSpec {
-    id: &'static str,
-    display_name: &'static str,
+    id: String,
+    display_name: String,
 }
 
-impl HarnessSpec {
-    const fn new(id: &'static str, display_name: &'static str) -> Self {
-        Self { id, display_name }
+/// Resolve one reviewed numeric reader from the integration registry.
+///
+/// The parser selection is closed on purpose. A setting can make an unknown
+/// agent visible, but it can never cause Exec to scrape an arbitrary program's
+/// files or terminal output.
+fn scan_integration(
+    integration: &EnabledIntegration,
+    home: &Path,
+    cutoff_timestamp: i64,
+) -> Option<(HarnessSpec, ProviderScan)> {
+    let spec = HarnessSpec {
+        id: integration.id.clone(),
+        display_name: integration.display_name.clone(),
+    };
+    match integration.usage_source {
+        UsageSourceKind::CodexJsonl => Some((
+            spec,
+            scan_jsonl_provider(
+                home.join(".codex/sessions"),
+                JsonlProvider::Codex,
+                cutoff_timestamp,
+            ),
+        )),
+        UsageSourceKind::ClaudeCodeJsonl => Some((
+            spec,
+            scan_jsonl_provider(
+                home.join(".claude/projects"),
+                JsonlProvider::ClaudeCode,
+                cutoff_timestamp,
+            ),
+        )),
+        UsageSourceKind::PiJsonl => Some((
+            spec,
+            scan_jsonl_provider(
+                home.join(".pi/agent/sessions"),
+                JsonlProvider::Pi,
+                cutoff_timestamp,
+            ),
+        )),
+        UsageSourceKind::OpenCodeDatabase => Some((spec, scan_opencode(home, cutoff_timestamp))),
+        UsageSourceKind::Unsupported => None,
     }
 }
 
@@ -86,6 +109,18 @@ impl HarnessSpec {
 /// bounded before it reaches the renderer watchdog.
 pub struct CodingHarnessUsageService;
 
+/// The trusted request scope for a usage projection.
+///
+/// Only All Projects may create a read-only local-workspace projection for a
+/// source record that has exact Git identity but no current Exec registration.
+/// Current Project remains limited to the one opaque repository id the caller
+/// already authorized.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum UsageProjectionScope {
+    CurrentProject,
+    AllProjects,
+}
+
 impl CodingHarnessUsageService {
     pub fn new() -> Arc<Self> {
         Arc::new(Self)
@@ -95,51 +130,79 @@ impl CodingHarnessUsageService {
     /// been authorized by the calling command.
     ///
     /// **Blocking.** The Tauri command runs this on a blocking worker.
-    pub fn report(
+    pub(crate) fn report(
         &self,
         home: &Path,
+        user_id: &str,
         repositories: Vec<Repository>,
+        enabled_integrations: Vec<EnabledIntegration>,
         lookback_days: u16,
+        scope: UsageProjectionScope,
     ) -> CodingHarnessUsageReport {
         let now = Utc::now();
-        let cutoff = now
-            .checked_sub_signed(chrono::Duration::days(i64::from(lookback_days)))
-            .unwrap_or(now);
-        let cutoff_timestamp = cutoff.timestamp();
+        let local_now = chrono::Local::now();
+        let start_of_today = local_now
+            .date_naive()
+            .and_hms_opt(0, 0, 0)
+            .unwrap_or_else(|| local_now.naive_local());
+        let cutoff_date = start_of_today
+            .checked_sub_signed(chrono::Duration::days(i64::from(
+                lookback_days.saturating_sub(1),
+            )))
+            .unwrap_or(start_of_today);
+        let cutoff_timestamp = chrono::TimeZone::from_local_datetime(&chrono::Local, &cutoff_date)
+            .single()
+            .map(|dt| dt.timestamp())
+            .unwrap_or_else(|| now.timestamp() - (i64::from(lookback_days) * 86400));
         let targets = targets(repositories);
-        let mut report = ReportAccumulator::new(targets, lookback_days, now.timestamp());
+        let mut report = ReportAccumulator::new(
+            targets,
+            lookback_days,
+            now.timestamp(),
+            scope == UsageProjectionScope::AllProjects,
+        );
 
-        for spec in REVIEWED_HARNESSES {
-            let scan = match spec.id {
-                "codex" => scan_jsonl_provider(
-                    home.join(".codex/sessions"),
-                    JsonlProvider::Codex,
-                    cutoff_timestamp,
-                ),
-                "claude_code" => scan_jsonl_provider(
-                    home.join(".claude/projects"),
-                    JsonlProvider::ClaudeCode,
-                    cutoff_timestamp,
-                ),
-                "pi" => scan_jsonl_provider(
-                    home.join(".pi/agent/sessions"),
-                    JsonlProvider::Pi,
-                    cutoff_timestamp,
-                ),
-                "opencode" => scan_opencode(home, cutoff_timestamp),
-                _ => unreachable!("reviewed harness list is closed"),
+        // Every source starts before any result is merged. A slow historical
+        // directory can therefore not starve a later database reader, and no
+        // source shares mutable state while it is being read.
+        let scans = std::thread::scope(|scope| {
+            let mut workers = Vec::new();
+            for integration in enabled_integrations
+                .iter()
+                .filter(|integration| integration.usage_source != UsageSourceKind::Unsupported)
+            {
+                let worker_integration = integration.clone();
+                workers.push((
+                    worker_integration.clone(),
+                    scope.spawn(move || {
+                        scan_integration(&worker_integration, home, cutoff_timestamp)
+                    }),
+                ));
+            }
+            workers
+                .into_iter()
+                .map(|(integration, worker)| (integration, worker.join().ok().flatten()))
+                .collect::<Vec<_>>()
+        });
+
+        for (integration, scan) in scans {
+            let coverage = match scan {
+                Some((spec, scan)) => {
+                    let acceptance = report.add_scan(spec, scan, user_id);
+                    coverage_from_scan(&integration, acceptance)
+                }
+                None if integration.usage_source == UsageSourceKind::Unsupported => {
+                    unsupported_coverage(&integration)
+                }
+                None => unavailable_coverage(&integration),
             };
-            report.add_scan(*spec, scan);
+            report.coverage.push(coverage);
         }
-
-        for spec in UNAVAILABLE_HARNESSES {
-            report.sources.push(HarnessUsageSource {
-                harness_id: spec.id,
-                display_name: spec.display_name,
-                status: UsageSourceStatus::Unavailable,
-                records_read: 0,
-                sessions_with_usage: 0,
-            });
+        for integration in enabled_integrations
+            .iter()
+            .filter(|integration| integration.usage_source == UsageSourceKind::Unsupported)
+        {
+            report.coverage.push(unsupported_coverage(integration));
         }
 
         report.finish()
@@ -155,7 +218,20 @@ pub struct CodingHarnessUsageReport {
     pub lookback_days: u16,
     pub summary: UsageSummary,
     pub repositories: Vec<RepositoryUsage>,
+    pub models: Vec<ModelUsage>,
     pub sources: Vec<HarnessUsageSource>,
+    /// Exactly one coverage result for every Settings-enabled integration.
+    pub coverage: Vec<IntegrationCoverage>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelUsage {
+    pub model_id: String,
+    pub display_name: String,
+    pub harnesses: Vec<String>,
+    pub sessions_with_usage: u64,
+    pub summary: UsageSummary,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -171,8 +247,8 @@ pub struct RepositoryUsage {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HarnessUsage {
-    pub harness_id: &'static str,
-    pub display_name: &'static str,
+    pub harness_id: String,
+    pub display_name: String,
     pub sessions_with_usage: u64,
     pub summary: UsageSummary,
     pub daily: Vec<DailyUsage>,
@@ -181,8 +257,8 @@ pub struct HarnessUsage {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DailyUsage {
-    /// UTC calendar day in `YYYY-MM-DD` form.  The renderer can format this in
-    /// the person's locale without receiving a source timestamp or path.
+    /// Local calendar day in `YYYY-MM-DD` form. The renderer can format this
+    /// date-only value without receiving a source timestamp or path.
     pub day: String,
     pub summary: UsageSummary,
 }
@@ -237,14 +313,14 @@ pub enum UsageCostAccuracy {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HarnessUsageSource {
-    pub harness_id: &'static str,
-    pub display_name: &'static str,
+    pub harness_id: String,
+    pub display_name: String,
     pub status: UsageSourceStatus,
     pub records_read: u64,
     pub sessions_with_usage: u64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum UsageSourceStatus {
     /// A reviewed source was scanned within its bounds.
@@ -256,7 +332,8 @@ pub enum UsageSourceStatus {
     Partial,
     /// A finite byte, file, record, or time budget stopped the scan.
     Limited,
-    /// No reviewed local numeric reader exists for this harness yet.
+    /// The reviewed local source could not be opened or decoded safely.
+    #[default]
     Unavailable,
 }
 
@@ -265,6 +342,26 @@ struct Target {
     repository_id: String,
     repository_name: String,
     identity: Option<RepositoryIdentity>,
+}
+
+/// A deterministic opaque key for one physical Git identity in this account.
+///
+/// This is a display-projection key, never an authorization credential. It is
+/// minted only after native code resolves a trusted source directory to exact
+/// Git identity. The renderer receives neither that identity nor a path, and
+/// a later native command cannot turn this key back into a filesystem target.
+fn local_observation_project_id(user_id: &str, identity: RepositoryIdentity) -> String {
+    let mut hash = Sha256::new();
+    hash.update(b"exec-local-observation-project-v1\0");
+    hash.update(user_id.as_bytes());
+    hash.update(identity.device.to_le_bytes());
+    hash.update(identity.inode.to_le_bytes());
+    let digest = hash.finalize();
+    let suffix = digest[..16]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    format!("observation_{suffix}")
 }
 
 fn targets(repositories: Vec<Repository>) -> Vec<Target> {
@@ -362,7 +459,7 @@ impl UsageAccumulator {
 struct RepositoryAccumulator {
     total: UsageAccumulator,
     daily: BTreeMap<String, UsageAccumulator>,
-    harnesses: BTreeMap<&'static str, HarnessAccumulator>,
+    harnesses: BTreeMap<String, HarnessAccumulator>,
 }
 
 struct HarnessAccumulator {
@@ -385,17 +482,35 @@ impl HarnessAccumulator {
     }
 }
 
+#[derive(Default)]
+struct ModelAccumulator {
+    display_name: String,
+    harnesses: HashSet<String>,
+    // A source key is scoped to its harness scan. Preserve that scope here so
+    // two agents' first sessions cannot collapse into one model session.
+    sessions: HashSet<(String, u64)>,
+    total: UsageAccumulator,
+}
+
 struct ReportAccumulator {
     targets: Vec<Target>,
     targets_by_identity: HashMap<RepositoryIdentity, usize>,
     repositories: Vec<RepositoryAccumulator>,
+    models: HashMap<String, ModelAccumulator>,
     sources: Vec<HarnessUsageSource>,
+    coverage: Vec<IntegrationCoverage>,
     lookback_days: u16,
     generated_at: i64,
+    include_unregistered_projects: bool,
 }
 
 impl ReportAccumulator {
-    fn new(targets: Vec<Target>, lookback_days: u16, generated_at: i64) -> Self {
+    fn new(
+        targets: Vec<Target>,
+        lookback_days: u16,
+        generated_at: i64,
+        include_unregistered_projects: bool,
+    ) -> Self {
         let mut targets_by_identity = HashMap::new();
         for (index, target) in targets.iter().enumerate() {
             // A repository identity can be registered only once in a healthy
@@ -412,13 +527,44 @@ impl ReportAccumulator {
             targets,
             targets_by_identity,
             repositories,
+            models: HashMap::new(),
             sources: Vec::new(),
+            coverage: Vec::new(),
             lookback_days,
             generated_at,
+            include_unregistered_projects,
         }
     }
 
-    fn add_scan(&mut self, spec: HarnessSpec, scan: ProviderScan) {
+    /// Resolve an exact physical workspace to a report target.
+    ///
+    /// A current-project request must never widen itself based on a provider
+    /// path. All Projects is different: after exact Git identity succeeds, it
+    /// may show a path-free local-workspace group without creating or restoring
+    /// a repository record.
+    fn target_index_for_identity(
+        &mut self,
+        identity: RepositoryIdentity,
+        user_id: &str,
+    ) -> Option<usize> {
+        if let Some(index) = self.targets_by_identity.get(&identity).copied() {
+            return Some(index);
+        }
+        if !self.include_unregistered_projects {
+            return None;
+        }
+        let index = self.targets.len();
+        self.targets_by_identity.insert(identity, index);
+        self.targets.push(Target {
+            repository_id: local_observation_project_id(user_id, identity),
+            repository_name: "Local workspace".to_string(),
+            identity: Some(identity),
+        });
+        self.repositories.push(RepositoryAccumulator::default());
+        Some(index)
+    }
+
+    fn add_scan(&mut self, spec: HarnessSpec, scan: ProviderScan, user_id: &str) -> ScanAcceptance {
         let ProviderScan {
             status,
             records_read,
@@ -431,39 +577,60 @@ impl ReportAccumulator {
             status,
             UsageSourceStatus::Partial | UsageSourceStatus::Limited
         );
+        let mut acceptance = ScanAcceptance {
+            status,
+            records_examined: records_read,
+            ..ScanAcceptance::default()
+        };
         let mut sessions = HashSet::new();
         for mut file in files {
             if cost_incomplete {
                 file.mark_cost_incomplete();
             }
-            let Some(directory) = file.recorded_cwd.as_deref() else {
-                continue;
-            };
-            let Some(identity) = repository_match::resolve_identity(directory) else {
-                continue;
-            };
-            let repository_index = match self.targets_by_identity.get(&identity) {
-                Some(&index) => index,
-                None => {
-                    let index = self.targets.len();
-                    let repo_name = directory
-                        .file_name()
-                        .and_then(|name| name.to_str())
-                        .unwrap_or("unnamed")
-                        .to_string();
-                    self.targets.push(Target {
-                        repository_id: format!("local:{}", directory.display()),
-                        repository_name: repo_name,
-                        identity: Some(identity),
-                    });
-                    self.targets_by_identity.insert(identity, index);
-                    self.repositories.push(RepositoryAccumulator::default());
-                    index
-                }
-            };
-            if file.total.events == 0 {
+            // A transcript names one source session. If it supplies a
+            // malformed or conflicting working directory, none of its numeric
+            // events can be assigned to a project safely. Dropping the whole
+            // session is deliberately stricter than keeping the early events:
+            // a later conflict proves the file does not have one stable
+            // project binding.
+            if file.project_binding_invalid {
+                acceptance.unattributed_sessions =
+                    acceptance.unattributed_sessions.saturating_add(1);
+                acceptance.unattributed_records = acceptance
+                    .unattributed_records
+                    .saturating_add(file.observed_events());
                 continue;
             }
+            if file.total.events == 0 {
+                acceptance.unattributed_records = acceptance
+                    .unattributed_records
+                    .saturating_add(file.unattributed_events);
+                continue;
+            }
+
+            // A source record is admitted only when its recorded working
+            // directory resolves to one of the opaque repository targets this
+            // command already authorized. Never synthesize an id from a local
+            // path and never pool unknown work under an invented project.
+            let repository_index = file
+                .recorded_cwd
+                .as_deref()
+                .and_then(repository_match::resolve_identity)
+                .and_then(|identity| self.target_index_for_identity(identity, user_id));
+            let Some(repository_index) = repository_index else {
+                acceptance.unmatched_sessions = acceptance.unmatched_sessions.saturating_add(1);
+                acceptance.unmatched_records = acceptance
+                    .unmatched_records
+                    .saturating_add(file.observed_events());
+                continue;
+            };
+            acceptance.admitted_sessions = acceptance.admitted_sessions.saturating_add(1);
+            acceptance.admitted_records = acceptance
+                .admitted_records
+                .saturating_add(file.total.events);
+            acceptance.unattributed_records = acceptance
+                .unattributed_records
+                .saturating_add(file.unattributed_events);
 
             let repository = &mut self.repositories[repository_index];
             repository.total.merge(&file.total);
@@ -476,13 +643,31 @@ impl ReportAccumulator {
             }
             let harness = repository
                 .harnesses
-                .entry(spec.id)
-                .or_insert_with(|| HarnessAccumulator::new(spec));
+                .entry(spec.id.clone())
+                .or_insert_with(|| HarnessAccumulator::new(spec.clone()));
             harness.sessions.insert(file.source_key);
             harness.total.merge(&file.total);
             for (day, total) in file.daily {
                 harness.daily.entry(day).or_default().merge(&total);
             }
+
+            for (model_name, acc) in file.models {
+                let model_entry =
+                    self.models
+                        .entry(model_name.clone())
+                        .or_insert_with(|| ModelAccumulator {
+                            display_name: format_model_display_name(&model_name),
+                            harnesses: HashSet::new(),
+                            sessions: HashSet::new(),
+                            total: UsageAccumulator::default(),
+                        });
+                model_entry.harnesses.insert(spec.display_name.clone());
+                model_entry
+                    .sessions
+                    .insert((spec.id.clone(), file.source_key));
+                model_entry.total.merge(&acc);
+            }
+
             sessions.insert(file.source_key);
         }
         self.sources.push(HarnessUsageSource {
@@ -492,13 +677,19 @@ impl ReportAccumulator {
             records_read,
             sessions_with_usage: sessions.len() as u64,
         });
+        acceptance
     }
 
     fn finish(mut self) -> CodingHarnessUsageReport {
         self.sources.sort_by(|left, right| {
             left.display_name
-                .cmp(right.display_name)
-                .then(left.harness_id.cmp(right.harness_id))
+                .cmp(&right.display_name)
+                .then(left.harness_id.cmp(&right.harness_id))
+        });
+        self.coverage.sort_by(|left, right| {
+            left.display_name
+                .cmp(&right.display_name)
+                .then(left.integration_id.cmp(&right.integration_id))
         });
         let mut overall = UsageAccumulator::default();
         let mut repositories = Vec::with_capacity(self.targets.len());
@@ -515,7 +706,7 @@ impl ReportAccumulator {
                     daily: daily(harness.daily),
                 })
                 .collect();
-            by_harness.sort_by(|left, right| left.display_name.cmp(right.display_name));
+            by_harness.sort_by(|left, right| left.display_name.cmp(&right.display_name));
             repositories.push(RepositoryUsage {
                 repository_id: target.repository_id,
                 repository_name: target.repository_name,
@@ -531,13 +722,111 @@ impl ReportAccumulator {
                 .cmp(&left.summary.total_tokens)
                 .then(left.repository_name.cmp(&right.repository_name))
         });
+
+        let mut models: Vec<ModelUsage> = self
+            .models
+            .into_iter()
+            .map(|(model_id, acc)| {
+                let mut harnesses: Vec<String> = acc.harnesses.into_iter().collect();
+                harnesses.sort();
+                ModelUsage {
+                    model_id,
+                    display_name: acc.display_name,
+                    harnesses,
+                    sessions_with_usage: acc.sessions.len() as u64,
+                    summary: acc.total.summary(),
+                }
+            })
+            .collect();
+        models.sort_by(|left, right| {
+            right
+                .summary
+                .total_tokens
+                .cmp(&left.summary.total_tokens)
+                .then(left.display_name.cmp(&right.display_name))
+        });
+
         CodingHarnessUsageReport {
             generated_at: self.generated_at,
             lookback_days: self.lookback_days,
             summary: overall.summary(),
             repositories,
+            models,
             sources: self.sources,
+            coverage: self.coverage,
         }
+    }
+}
+
+#[derive(Default)]
+struct ScanAcceptance {
+    status: UsageSourceStatus,
+    records_examined: u64,
+    admitted_records: u64,
+    admitted_sessions: u64,
+    unmatched_records: u64,
+    unmatched_sessions: u64,
+    /// Usage records the reader saw but could not safely bind to a single
+    /// source working directory.
+    unattributed_records: u64,
+    unattributed_sessions: u64,
+}
+
+fn coverage_from_scan(
+    integration: &EnabledIntegration,
+    acceptance: ScanAcceptance,
+) -> IntegrationCoverage {
+    let state = match acceptance.status {
+        UsageSourceStatus::Available => {
+            if acceptance.unattributed_records > 0 || acceptance.unattributed_sessions > 0 {
+                CoverageState::Partial
+            } else if acceptance.admitted_records > 0 {
+                CoverageState::Ready
+            } else if acceptance.records_examined > 0 || acceptance.unmatched_sessions > 0 {
+                CoverageState::NoMatchingProject
+            } else {
+                CoverageState::NoLocalHistory
+            }
+        }
+        UsageSourceStatus::Absent => CoverageState::NoLocalHistory,
+        UsageSourceStatus::Partial => CoverageState::Partial,
+        UsageSourceStatus::Limited => CoverageState::Limited,
+        UsageSourceStatus::Unavailable => CoverageState::Unavailable,
+    };
+    IntegrationCoverage {
+        integration_id: integration.id.clone(),
+        display_name: integration.display_name.clone(),
+        state,
+        records_examined: acceptance.records_examined,
+        records_admitted: acceptance.admitted_records,
+        records_omitted: acceptance
+            .unmatched_records
+            .saturating_add(acceptance.unattributed_records),
+        stale: false,
+    }
+}
+
+fn unsupported_coverage(integration: &EnabledIntegration) -> IntegrationCoverage {
+    IntegrationCoverage {
+        integration_id: integration.id.clone(),
+        display_name: integration.display_name.clone(),
+        state: CoverageState::UnsupportedHistory,
+        records_examined: 0,
+        records_admitted: 0,
+        records_omitted: 0,
+        stale: false,
+    }
+}
+
+fn unavailable_coverage(integration: &EnabledIntegration) -> IntegrationCoverage {
+    IntegrationCoverage {
+        integration_id: integration.id.clone(),
+        display_name: integration.display_name.clone(),
+        state: CoverageState::Unavailable,
+        records_examined: 0,
+        records_admitted: 0,
+        records_omitted: 0,
+        stale: false,
     }
 }
 
@@ -548,6 +837,15 @@ fn daily(days: BTreeMap<String, UsageAccumulator>) -> Vec<DailyUsage> {
             summary: total.summary(),
         })
         .collect()
+}
+
+fn format_model_display_name(model: &str) -> String {
+    let clean = model.trim();
+    if clean.is_empty() {
+        return "Unknown Model".to_string();
+    }
+    let after_slash = clean.split('/').next_back().unwrap_or(clean);
+    after_slash.to_string()
 }
 
 struct ProviderScan {
@@ -570,21 +868,40 @@ impl Default for ProviderScan {
 struct FileUsage {
     source_key: u64,
     recorded_cwd: Option<PathBuf>,
+    /// A source session supplied an invalid or conflicting working directory.
+    /// Its observations cannot be attributed to any project.
+    project_binding_invalid: bool,
+    /// Valid in-window numeric events seen before source working-directory
+    /// evidence, or after that evidence became invalid.
+    unattributed_events: u64,
     current_model: Option<String>,
     total: UsageAccumulator,
     daily: BTreeMap<String, UsageAccumulator>,
+    models: HashMap<String, UsageAccumulator>,
 }
 
 impl FileUsage {
     fn record(&mut self, timestamp: i64, cutoff_timestamp: i64, usage: ParsedUsage) {
-        if timestamp < cutoff_timestamp {
+        // A usage event cannot be attributed after the fact. The source must
+        // have established a valid working directory before this event and the
+        // event must be inside the requested local calendar window.
+        if timestamp < cutoff_timestamp || !has_usable_usage_timestamp(timestamp) {
+            return;
+        }
+        if self.project_binding_invalid || self.recorded_cwd.is_none() {
+            self.unattributed_events = self.unattributed_events.saturating_add(1);
             return;
         }
         let Some(day) = day(timestamp) else {
             return;
         };
         self.total.add(usage.clone());
-        self.daily.entry(day).or_default().add(usage);
+        self.daily.entry(day).or_default().add(usage.clone());
+        let model_name = self.current_model.as_deref().unwrap_or("unknown");
+        self.models
+            .entry(model_name.to_string())
+            .or_default()
+            .add(usage);
     }
 
     fn mark_cost_incomplete(&mut self) {
@@ -592,6 +909,13 @@ impl FileUsage {
         for daily in self.daily.values_mut() {
             daily.mark_cost_incomplete();
         }
+        for model in self.models.values_mut() {
+            model.mark_cost_incomplete();
+        }
+    }
+
+    fn observed_events(&self) -> u64 {
+        self.total.events.saturating_add(self.unattributed_events)
     }
 }
 
@@ -638,6 +962,23 @@ enum JsonlProvider {
     Pi,
 }
 
+impl JsonlProvider {
+    /// Whether a record large enough to be skipped could also carry usage.
+    ///
+    /// Codex writes usage in a dedicated `token_usage_record` that holds only a
+    /// few integers, so a record big enough to exceed the per-record cap is
+    /// always non-numeric content and skipping it loses no usage. Claude Code
+    /// and Pi embed usage inside the assistant message alongside its full text,
+    /// so an oversized record there may carry usage and must mark the file
+    /// partial rather than claim a complete numeric total.
+    fn usage_can_be_oversized(self) -> bool {
+        match self {
+            JsonlProvider::Codex => false,
+            JsonlProvider::ClaudeCode | JsonlProvider::Pi => true,
+        }
+    }
+}
+
 fn scan_jsonl_provider(
     root: PathBuf,
     provider: JsonlProvider,
@@ -665,6 +1006,7 @@ fn scan_jsonl_provider(
     let mut stack = vec![(root, 0usize)];
     let mut candidates = 0usize;
     let mut incomplete = false;
+    let mut limited = false;
 
     while let Some((directory, depth)) = stack.pop() {
         if Instant::now() >= deadline {
@@ -727,14 +1069,22 @@ fn scan_jsonl_provider(
                 cutoff_timestamp,
                 deadline,
             ) {
-                Ok(file_usage) => {
-                    scan.records_read = scan.records_read.saturating_add(file_usage.total.events);
+                Some(parsed) => {
+                    let file_usage = parsed.usage;
+                    scan.records_read = scan
+                        .records_read
+                        .saturating_add(file_usage.observed_events());
                     scan.files.push(file_usage);
+                    match parsed.status {
+                        JsonlFileStatus::Complete => {}
+                        JsonlFileStatus::Partial => incomplete = true,
+                        JsonlFileStatus::Limited => limited = true,
+                    }
                 }
-                Err(ParseFailure::Limited) => scan.status = UsageSourceStatus::Limited,
-                Err(ParseFailure::Partial) => incomplete = true,
+                None => incomplete = true,
             }
-            if scan.status == UsageSourceStatus::Limited {
+            if Instant::now() >= deadline || candidates >= MAX_FILES_PER_PROVIDER {
+                scan.status = UsageSourceStatus::Limited;
                 break;
             }
         }
@@ -742,8 +1092,14 @@ fn scan_jsonl_provider(
             break;
         }
     }
-    if scan.status == UsageSourceStatus::Available && incomplete {
-        scan.status = UsageSourceStatus::Partial;
+    if scan.status == UsageSourceStatus::Available {
+        scan.status = if limited {
+            UsageSourceStatus::Limited
+        } else if incomplete {
+            UsageSourceStatus::Partial
+        } else {
+            UsageSourceStatus::Available
+        };
     }
     scan
 }
@@ -762,9 +1118,72 @@ fn is_candidate(provider: JsonlProvider, file_name: &str) -> bool {
 }
 
 #[derive(Clone, Copy)]
-enum ParseFailure {
-    Limited,
+enum JsonlFileStatus {
+    Complete,
     Partial,
+    Limited,
+}
+
+struct JsonlFileParse {
+    usage: FileUsage,
+    status: JsonlFileStatus,
+}
+
+enum JsonlRecord {
+    End,
+    Record,
+    Oversized,
+    Limited,
+}
+
+/// Read exactly one JSONL record without ever allocating for an arbitrary
+/// line. The source can contain large prompts or tool results, neither of
+/// which is required to account for later numeric usage records.
+fn read_bounded_jsonl_record(
+    reader: &mut impl BufRead,
+    record: &mut Vec<u8>,
+    deadline: Instant,
+) -> std::io::Result<JsonlRecord> {
+    record.clear();
+    let mut oversized = false;
+
+    loop {
+        if Instant::now() >= deadline {
+            return Ok(JsonlRecord::Limited);
+        }
+        let (consumed, terminated, overflowed) = {
+            let available = reader.fill_buf()?;
+            if available.is_empty() {
+                return Ok(if oversized {
+                    JsonlRecord::Oversized
+                } else if record.is_empty() {
+                    JsonlRecord::End
+                } else {
+                    JsonlRecord::Record
+                });
+            }
+            let newline = available.iter().position(|byte| *byte == b'\n');
+            let consumed = newline.map_or(available.len(), |index| index + 1);
+            let overflowed =
+                oversized || record.len().saturating_add(consumed) > MAX_JSONL_RECORD_BYTES;
+            if !overflowed {
+                record.extend_from_slice(&available[..consumed]);
+            }
+            (consumed, newline.is_some(), overflowed)
+        };
+        reader.consume(consumed);
+        if overflowed {
+            oversized = true;
+            record.clear();
+        }
+        if terminated {
+            return Ok(if oversized {
+                JsonlRecord::Oversized
+            } else {
+                JsonlRecord::Record
+            });
+        }
+    }
 }
 
 fn parse_jsonl_usage(
@@ -773,37 +1192,51 @@ fn parse_jsonl_usage(
     provider: JsonlProvider,
     cutoff_timestamp: i64,
     deadline: Instant,
-) -> Result<FileUsage, ParseFailure> {
-    let metadata = fs::metadata(path).map_err(|_| ParseFailure::Partial)?;
-    if metadata.len() > MAX_FILE_BYTES {
-        return Err(ParseFailure::Limited);
-    }
-    let file = File::open(path).map_err(|_| ParseFailure::Partial)?;
-    let mut reader = BufReader::new(file).take(MAX_FILE_BYTES + 1);
-    let mut line = String::new();
+) -> Option<JsonlFileParse> {
+    let file = File::open(path).ok()?;
+    let mut reader = BufReader::new(file);
+    let mut record = Vec::with_capacity(8 * 1024);
     let mut file_usage = FileUsage {
         source_key,
         ..FileUsage::default()
     };
+    let mut status = JsonlFileStatus::Complete;
 
     for _ in 0..MAX_RECORDS_PER_FILE {
-        if Instant::now() >= deadline {
-            return Err(ParseFailure::Limited);
+        match read_bounded_jsonl_record(&mut reader, &mut record, deadline) {
+            Ok(JsonlRecord::End) => {
+                return Some(JsonlFileParse {
+                    usage: file_usage,
+                    status,
+                });
+            }
+            Ok(JsonlRecord::Record) => {}
+            Ok(JsonlRecord::Oversized) => {
+                // A record too large to read cannot be inspected, so only
+                // downgrade completeness when this provider can carry usage
+                // inside such a record. Otherwise the skipped record is known
+                // non-numeric content and every usage total stays complete.
+                if provider.usage_can_be_oversized() {
+                    status = JsonlFileStatus::Partial;
+                }
+                continue;
+            }
+            Ok(JsonlRecord::Limited) => {
+                return Some(JsonlFileParse {
+                    usage: file_usage,
+                    status: JsonlFileStatus::Limited,
+                });
+            }
+            Err(_) => {
+                return Some(JsonlFileParse {
+                    usage: file_usage,
+                    status: JsonlFileStatus::Partial,
+                });
+            }
         }
-        line.clear();
-        let bytes = reader
-            .read_line(&mut line)
-            .map_err(|_| ParseFailure::Partial)?;
-        if bytes == 0 {
-            return Ok(file_usage);
-        }
-        // The enclosing file-byte cap bounds allocation.  An oversized record
-        // is still not a reviewed provider record, so do not parse it.
-        if line.len() > MAX_FILE_BYTES as usize {
-            return Err(ParseFailure::Limited);
-        }
-        let Ok(record) = serde_json::from_str::<Value>(&line) else {
-            return Err(ParseFailure::Partial);
+        let Ok(record) = serde_json::from_slice::<Value>(&record) else {
+            status = JsonlFileStatus::Partial;
+            continue;
         };
         match provider {
             JsonlProvider::Codex => parse_codex_record(&record, &mut file_usage, cutoff_timestamp),
@@ -813,25 +1246,28 @@ fn parse_jsonl_usage(
             JsonlProvider::Pi => parse_pi_record(&record, &mut file_usage, cutoff_timestamp),
         }
     }
-    Err(ParseFailure::Limited)
+    Some(JsonlFileParse {
+        usage: file_usage,
+        status: JsonlFileStatus::Limited,
+    })
 }
 
 fn parse_codex_record(record: &Value, file: &mut FileUsage, cutoff_timestamp: i64) {
     let record_type = record.get("type").and_then(Value::as_str);
     if record_type == Some("session_meta") {
-        record_working_directory(file, absolute_path(record.pointer("/payload/cwd")));
+        record_working_directory(file, record.pointer("/payload/cwd"));
         return;
     }
     // Track current active model from turn_context, payload.model, or world_state
-    if let Some(model) = record
-        .pointer("/payload/turn_context/model")
-        .or_else(|| record.pointer("/payload/model"))
-        .or_else(|| record.pointer("/payload/state/model"))
-        .or_else(|| record.pointer("/payload/collaboration_mode/settings/model"))
-        .and_then(Value::as_str)
-    {
-        file.current_model = Some(model.to_string());
-    }
+    record_model(
+        file,
+        record
+            .pointer("/payload/turn_context/model")
+            .or_else(|| record.pointer("/payload/model"))
+            .or_else(|| record.pointer("/payload/state/model"))
+            .or_else(|| record.pointer("/payload/collaboration_mode/settings/model"))
+            .and_then(Value::as_str),
+    );
     if record_type != Some("token_usage_record") {
         return;
     }
@@ -845,8 +1281,6 @@ fn parse_codex_record(record: &Value, file: &mut FileUsage, cutoff_timestamp: i6
     let output = number(usage, "output_tokens");
     let cached_read = number(usage, "cached_input_tokens");
     let cache_write = number(usage, "cache_write_input_tokens");
-    let rates = pricing::lookup_model_rates(file.current_model.as_deref());
-    let cost = rates.calculate_cost_microusd(input, output, cached_read, cache_write);
     let parsed = ParsedUsage::from_fields(
         input,
         output,
@@ -854,16 +1288,23 @@ fn parse_codex_record(record: &Value, file: &mut FileUsage, cutoff_timestamp: i6
         cache_write,
         number(usage, "reasoning_output_tokens"),
         number_optional(usage, "total_tokens"),
-        Some(cost),
+        None,
     );
     file.record(timestamp, cutoff_timestamp, parsed);
 }
 
 fn parse_claude_record(record: &Value, file: &mut FileUsage, cutoff_timestamp: i64) {
-    record_working_directory(file, absolute_path(record.get("cwd")));
+    record_working_directory(file, record.get("cwd"));
     if record.get("type").and_then(Value::as_str) != Some("assistant") {
         return;
     }
+    record_model(
+        file,
+        record
+            .pointer("/message/model")
+            .or_else(|| record.get("model"))
+            .and_then(Value::as_str),
+    );
     let Some(timestamp) = timestamp(record) else {
         return;
     };
@@ -891,17 +1332,6 @@ fn parse_claude_record(record: &Value, file: &mut FileUsage, cutoff_timestamp: i
         .saturating_add(output_tokens)
         .saturating_add(cached_read_tokens)
         .saturating_add(cache_write);
-    let model = record
-        .pointer("/message/model")
-        .or_else(|| record.get("model"))
-        .and_then(Value::as_str);
-    let rates = pricing::lookup_model_rates(model);
-    let cost = rates.calculate_cost_microusd(
-        input_tokens,
-        output_tokens,
-        cached_read_tokens,
-        cache_write,
-    );
     let parsed = ParsedUsage::from_fields(
         input_tokens,
         output_tokens,
@@ -909,7 +1339,7 @@ fn parse_claude_record(record: &Value, file: &mut FileUsage, cutoff_timestamp: i
         cache_write,
         0,
         Some(total_tokens),
-        Some(cost),
+        None,
     );
     file.record(timestamp, cutoff_timestamp, parsed);
 }
@@ -921,7 +1351,7 @@ fn parse_pi_record(record: &Value, file: &mut FileUsage, cutoff_timestamp: i64) 
             .and_then(Value::as_u64)
             .is_none_or(|version| version <= 3);
         if supported_version {
-            record_working_directory(file, absolute_path(record.get("cwd")));
+            record_working_directory(file, record.get("cwd"));
         }
         return;
     }
@@ -930,6 +1360,13 @@ fn parse_pi_record(record: &Value, file: &mut FileUsage, cutoff_timestamp: i64) 
     {
         return;
     }
+    record_model(
+        file,
+        record
+            .pointer("/message/model")
+            .or_else(|| record.get("model"))
+            .and_then(Value::as_str),
+    );
     let Some(timestamp) = timestamp(record) else {
         return;
     };
@@ -943,14 +1380,7 @@ fn parse_pi_record(record: &Value, file: &mut FileUsage, cutoff_timestamp: i64) 
     let output = number(usage, "output");
     let cache_read = number(usage, "cacheRead");
     let cache_write = number(usage, "cacheWrite");
-    let cost = cost_microusd(usage.pointer("/cost/total")).or_else(|| {
-        let model = record
-            .pointer("/message/model")
-            .or_else(|| record.get("model"))
-            .and_then(Value::as_str);
-        let rates = pricing::lookup_model_rates(model);
-        Some(rates.calculate_cost_microusd(input, output, cache_read, cache_write))
-    });
+    let cost = cost_microusd(usage.pointer("/cost/total"));
     let parsed = ParsedUsage::from_fields(
         input,
         output,
@@ -965,9 +1395,37 @@ fn parse_pi_record(record: &Value, file: &mut FileUsage, cutoff_timestamp: i64) 
 
 fn scan_opencode(home: &Path, cutoff_timestamp: i64) -> ProviderScan {
     let path = opencode::db_path(home);
-    if !path.exists() {
+    let deadline = Instant::now() + PROVIDER_DEADLINE;
+    match fs::metadata(&path) {
+        Ok(metadata) if metadata.is_file() => {}
+        Ok(_) => {
+            return ProviderScan {
+                status: UsageSourceStatus::Partial,
+                ..ProviderScan::default()
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return ProviderScan {
+                status: UsageSourceStatus::Absent,
+                ..ProviderScan::default()
+            }
+        }
+        Err(_) => {
+            return ProviderScan {
+                status: UsageSourceStatus::Unavailable,
+                ..ProviderScan::default()
+            }
+        }
+    }
+    if File::open(&path).is_err() {
         return ProviderScan {
-            status: UsageSourceStatus::Absent,
+            status: UsageSourceStatus::Unavailable,
+            ..ProviderScan::default()
+        };
+    }
+    if Instant::now() >= deadline {
+        return ProviderScan {
+            status: UsageSourceStatus::Limited,
             ..ProviderScan::default()
         };
     }
@@ -986,38 +1444,62 @@ fn scan_opencode(home: &Path, cutoff_timestamp: i64) -> ProviderScan {
             ..ProviderScan::default()
         };
     }
-    let deadline = Instant::now() + PROVIDER_DEADLINE;
+    // Lock waits and query execution are separate failure modes. The database
+    // deadline must govern both, otherwise a pathological sort can hold the
+    // refresh worker past the product's finite-scan contract.
+    connection.progress_handler(10_000, Some(move || Instant::now() >= deadline));
     let mut statement = match connection.prepare(
-        "SELECT s.directory, p.session_id, p.time_created, p.data \
-         FROM part AS p JOIN session AS s ON s.id=p.session_id \
-         ORDER BY p.time_created DESC LIMIT ?1",
+        "SELECT directory, session_id, time_created, data FROM ( \
+           SELECT CASE WHEN length(s.directory) BETWEEN 1 AND ?1 THEN s.directory END AS directory, \
+                  CASE WHEN length(p.session_id) BETWEEN 1 AND ?2 THEN p.session_id END AS session_id, \
+                  p.time_created AS time_created, \
+                  CASE WHEN length(p.data) <= ?3 THEN p.data END AS data \
+           FROM part AS p JOIN session AS s ON s.id=p.session_id \
+           ORDER BY p.time_created DESC LIMIT ?4 \
+         ) ORDER BY time_created ASC",
     ) {
         Ok(statement) => statement,
-        Err(_) => {
+        Err(error) => {
             return ProviderScan {
-                status: UsageSourceStatus::Unavailable,
+                status: if sqlite_query_was_interrupted(&error) {
+                    UsageSourceStatus::Limited
+                } else {
+                    UsageSourceStatus::Unavailable
+                },
                 ..ProviderScan::default()
             }
         }
     };
-    let rows = match statement.query_map(params![MAX_FILES_PER_PROVIDER as i64 + 1], |row| {
-        Ok((
-            row.get::<_, String>(0)?,
-            row.get::<_, String>(1)?,
-            row.get::<_, i64>(2)?,
-            row.get::<_, String>(3)?,
-        ))
-    }) {
+    let rows = match statement.query_map(
+        params![
+            MAX_DATABASE_DIRECTORY_BYTES as i64,
+            MAX_DATABASE_SESSION_ID_BYTES as i64,
+            MAX_DATABASE_PART_BYTES as i64,
+            MAX_FILES_PER_PROVIDER as i64 + 1
+        ],
+        |row| {
+            Ok((
+                row.get::<_, Option<String>>(0)?,
+                row.get::<_, Option<String>>(1)?,
+                row.get::<_, Option<i64>>(2)?,
+                row.get::<_, Option<String>>(3)?,
+            ))
+        },
+    ) {
         Ok(rows) => rows,
-        Err(_) => {
+        Err(error) => {
             return ProviderScan {
-                status: UsageSourceStatus::Unavailable,
+                status: if sqlite_query_was_interrupted(&error) {
+                    UsageSourceStatus::Limited
+                } else {
+                    UsageSourceStatus::Unavailable
+                },
                 ..ProviderScan::default()
             }
         }
     };
 
-    let mut sessions: HashMap<(String, String), FileUsage> = HashMap::new();
+    let mut sessions: HashMap<String, FileUsage> = HashMap::new();
     let mut next_source_key = 0u64;
     let mut scan = ProviderScan {
         status: UsageSourceStatus::Available,
@@ -1032,12 +1514,29 @@ fn scan_opencode(home: &Path, cutoff_timestamp: i64) -> ProviderScan {
             scan.status = UsageSourceStatus::Limited;
             break;
         }
-        let Ok((directory, session_id, created_ms, data)) = row else {
+        let (directory, session_id, created_ms, data) = match row {
+            Ok((Some(directory), Some(session_id), Some(created_ms), Some(data))) => {
+                (directory, session_id, created_ms, data)
+            }
+            Ok(_) => {
+                scan.status = UsageSourceStatus::Partial;
+                continue;
+            }
+            Err(error) if sqlite_query_was_interrupted(&error) => {
+                scan.status = UsageSourceStatus::Limited;
+                break;
+            }
+            Err(_) => {
+                scan.status = UsageSourceStatus::Partial;
+                continue;
+            }
+        };
+        let Some(session_id) = opencode::validated_session_id(&session_id) else {
             scan.status = UsageSourceStatus::Partial;
             continue;
         };
         let directory = PathBuf::from(directory);
-        if !directory.is_absolute() || data.len() > MAX_FILE_BYTES as usize {
+        if !directory.is_absolute() {
             scan.status = UsageSourceStatus::Partial;
             continue;
         }
@@ -1049,6 +1548,10 @@ fn scan_opencode(home: &Path, cutoff_timestamp: i64) -> ProviderScan {
             continue;
         };
         let timestamp = created_ms.div_euclid(1_000);
+        if !has_usable_usage_timestamp(timestamp) {
+            scan.status = UsageSourceStatus::Partial;
+            continue;
+        }
         if timestamp < cutoff_timestamp {
             continue;
         }
@@ -1062,14 +1565,7 @@ fn scan_opencode(home: &Path, cutoff_timestamp: i64) -> ProviderScan {
             .get("cache")
             .map(|cache| number(cache, "write"))
             .unwrap_or(0);
-        let cost = cost_microusd(part.get("cost")).or_else(|| {
-            let model = part
-                .get("model")
-                .or_else(|| part.get("modelID"))
-                .and_then(Value::as_str);
-            let rates = pricing::lookup_model_rates(model);
-            Some(rates.calculate_cost_microusd(input, output, cache_read, cache_write))
-        });
+        let cost = cost_microusd(part.get("cost"));
         let parsed = ParsedUsage::from_fields(
             input,
             output,
@@ -1079,7 +1575,7 @@ fn scan_opencode(home: &Path, cutoff_timestamp: i64) -> ProviderScan {
             number_optional(tokens, "total"),
             cost,
         );
-        let key = (directory.to_string_lossy().into_owned(), session_id);
+        let key = session_id.to_string();
         if !sessions.contains_key(&key) {
             next_source_key = next_source_key.saturating_add(1);
             sessions.insert(
@@ -1094,24 +1590,61 @@ fn scan_opencode(home: &Path, cutoff_timestamp: i64) -> ProviderScan {
         let Some(file) = sessions.get_mut(&key) else {
             continue;
         };
+        record_model(
+            file,
+            part.get("model")
+                .or_else(|| part.get("modelID"))
+                .and_then(Value::as_str),
+        );
         file.record(timestamp, cutoff_timestamp, parsed);
     }
-    scan.records_read = sessions.values().map(|file| file.total.events).sum();
+    scan.records_read = sessions.values().map(FileUsage::observed_events).sum();
     scan.files = sessions.into_values().collect();
     scan
 }
 
+fn sqlite_query_was_interrupted(error: &Error) -> bool {
+    matches!(
+        error,
+        Error::SqliteFailure(sqlite, _) if sqlite.code == ErrorCode::OperationInterrupted
+    )
+}
+
 fn absolute_path(value: Option<&Value>) -> Option<PathBuf> {
-    let path = PathBuf::from(value?.as_str()?);
+    let value = value?.as_str()?;
+    if value.is_empty() || value.len() > MAX_DATABASE_DIRECTORY_BYTES {
+        return None;
+    }
+    let path = PathBuf::from(value);
     path.is_absolute().then_some(path)
 }
 
 /// A source file names one session.  Accepting a later directory would let a
 /// malformed record re-attribute earlier numeric usage to another project.
-fn record_working_directory(file: &mut FileUsage, directory: Option<PathBuf>) {
-    if file.recorded_cwd.is_none() {
-        file.recorded_cwd = directory;
+fn record_working_directory(file: &mut FileUsage, raw: Option<&Value>) {
+    let Some(raw) = raw else {
+        return;
+    };
+    let Some(directory) = absolute_path(Some(raw)) else {
+        file.project_binding_invalid = true;
+        return;
+    };
+    match &file.recorded_cwd {
+        None => file.recorded_cwd = Some(directory),
+        Some(existing) if existing != &directory => file.project_binding_invalid = true,
+        Some(_) => {}
     }
+}
+
+/// Preserve a source-reported model identifier for presentation only.
+///
+/// This never selects a pricing table or makes a billing claim. Empty values
+/// do not erase the last valid model observed in the same session.
+fn record_model(file: &mut FileUsage, model: Option<&str>) {
+    let Some(model) = model.and_then(sanitize_display_text) else {
+        return;
+    };
+    file.current_model = Some(model);
 }
 
 fn timestamp(record: &Value) -> Option<i64> {
@@ -1121,8 +1654,16 @@ fn timestamp(record: &Value) -> Option<i64> {
         .map(|timestamp| timestamp.timestamp())
 }
 
+/// Reject timestamp sentinels and implausible future values before they can
+/// become a date bucket or a usage total.
+fn has_usable_usage_timestamp(timestamp: i64) -> bool {
+    let latest = Utc::now().timestamp();
+    (MIN_USABLE_UNIX_SECONDS..=latest).contains(&timestamp)
+}
+
 fn day(timestamp: i64) -> Option<String> {
-    DateTime::<Utc>::from_timestamp(timestamp, 0).map(|time| time.date_naive().to_string())
+    DateTime::<Utc>::from_timestamp(timestamp, 0)
+        .map(|time| time.with_timezone(&Local).date_naive().to_string())
 }
 
 fn number(record: &Value, key: &str) -> u64 {
@@ -1179,9 +1720,26 @@ mod tests {
         }
     }
 
+    fn enabled(ids: &[&str]) -> Vec<EnabledIntegration> {
+        ids.iter()
+            .map(|id| {
+                let (session_source, usage_source) = super::super::integrations::capabilities(id);
+                EnabledIntegration {
+                    id: (*id).to_string(),
+                    display_name: (*id).to_string(),
+                    session_source,
+                    usage_source,
+                }
+            })
+            .collect()
+    }
+
     #[test]
     fn codex_uses_incremental_usage_not_cumulative_snapshots() {
-        let mut file = FileUsage::default();
+        let mut file = FileUsage {
+            recorded_cwd: Some(PathBuf::from("/tmp/project")),
+            ..FileUsage::default()
+        };
         parse_codex_record(
             &value(
                 r#"{"type":"token_usage_record","timestamp":"2026-09-08T12:10:00Z","payload":{"usage":{"input_tokens":10,"cached_input_tokens":2,"cache_write_input_tokens":3,"output_tokens":4,"reasoning_output_tokens":1,"total_tokens":14},"thread_token_usage":{"input_tokens":10,"output_tokens":4,"total_tokens":14}}}"#,
@@ -1203,6 +1761,54 @@ mod tests {
     }
 
     #[test]
+    fn usage_before_workspace_evidence_is_not_retroactively_attributed() {
+        let mut file = FileUsage::default();
+        file.record(
+            Utc::now().timestamp(),
+            0,
+            ParsedUsage::from_fields(10, 5, 0, 0, 0, Some(15), None),
+        );
+        record_working_directory(&mut file, Some(&value(r#""/tmp/project""#)));
+
+        assert_eq!(file.total.total_tokens, 0);
+        assert!(!has_usable_usage_timestamp(
+            Utc::now().timestamp().saturating_add(1)
+        ));
+    }
+
+    #[test]
+    fn conflicting_workspace_evidence_drops_the_entire_usage_session() {
+        let timestamp = Utc::now().timestamp();
+        let mut file = FileUsage::default();
+        record_working_directory(&mut file, Some(&value(r#""/tmp/first""#)));
+        file.record(
+            timestamp,
+            0,
+            ParsedUsage::from_fields(10, 5, 0, 0, 0, Some(15), None),
+        );
+        record_working_directory(&mut file, Some(&value(r#""/tmp/second""#)));
+
+        let mut accumulator = ReportAccumulator::new(Vec::new(), 7, timestamp, false);
+        let acceptance = accumulator.add_scan(
+            HarnessSpec {
+                id: "codex".to_string(),
+                display_name: "Codex".to_string(),
+            },
+            ProviderScan {
+                status: UsageSourceStatus::Available,
+                records_read: file.observed_events(),
+                files: vec![file],
+            },
+            "user-1",
+        );
+        let coverage = coverage_from_scan(&enabled(&["codex"]).remove(0), acceptance);
+
+        assert_eq!(coverage.state, CoverageState::Partial);
+        assert_eq!(coverage.records_admitted, 0);
+        assert_eq!(accumulator.finish().summary.total_tokens, 0);
+    }
+
+    #[test]
     fn pi_preserves_reported_cost_and_cache_fields() {
         let mut file = FileUsage::default();
         parse_pi_record(
@@ -1212,7 +1818,7 @@ mod tests {
         );
         parse_pi_record(
             &value(
-                r#"{"type":"message","timestamp":"2026-09-08T12:10:00Z","message":{"role":"assistant"},"usage":{"input":10,"output":4,"cacheRead":2,"cacheWrite":3,"reasoning":1,"totalTokens":17,"cost":{"total":0.0123456}}}"#,
+                r#"{"type":"message","timestamp":"2026-09-08T12:10:00Z","message":{"role":"assistant","model":"pi-model"},"usage":{"input":10,"output":4,"cacheRead":2,"cacheWrite":3,"reasoning":1,"totalTokens":17,"cost":{"total":0.0123456}}}"#,
             ),
             &mut file,
             0,
@@ -1220,6 +1826,7 @@ mod tests {
         assert_eq!(file.total.total_tokens, 17);
         assert_eq!(file.total.cached_write_tokens, 3);
         assert_eq!(file.total.cost_microusd, 12_346);
+        assert_eq!(file.current_model.as_deref(), Some("pi-model"));
         assert_eq!(
             file.total.summary().cost.accuracy,
             UsageCostAccuracy::HarnessReported
@@ -1227,7 +1834,7 @@ mod tests {
     }
 
     #[test]
-    fn claude_records_tokens_and_calculates_estimated_cost() {
+    fn claude_records_tokens_without_inferred_cost() {
         let mut file = FileUsage::default();
         parse_claude_record(
             &value(
@@ -1237,15 +1844,12 @@ mod tests {
             0,
         );
         assert_eq!(file.total.total_tokens, 180_000);
-        // Sonnet: in: $3/M, out: $15/M, cr: $0.30/M, cw: $3.75/M
-        // 100k * 3 = $0.30; 20k * 15 = $0.30; 50k * 0.30 = $0.015; 10k * 3.75 = $0.0375
-        // Total = 0.30 + 0.30 + 0.015 + 0.0375 = $0.6525 = 652_500 micro-USD
-        assert_eq!(file.total.cost_microusd, 652_500);
+        assert_eq!(file.current_model.as_deref(), Some("claude-3-5-sonnet"));
         assert_eq!(
             file.total.summary().cost.accuracy,
-            UsageCostAccuracy::HarnessReported
+            UsageCostAccuracy::Unavailable
         );
-        assert_eq!(file.total.summary().cost.cost_usd, Some(0.6525));
+        assert_eq!(file.total.summary().cost.cost_usd, None);
     }
 
     #[test]
@@ -1309,14 +1913,70 @@ mod tests {
         )
         .expect("session file");
 
-        let report = CodingHarnessUsageService::new().report(&home, vec![repository(&project)], 7);
+        let report = CodingHarnessUsageService::new().report(
+            &home,
+            "user-1",
+            vec![repository(&project)],
+            enabled(&["codex"]),
+            7,
+            UsageProjectionScope::CurrentProject,
+        );
         let project_report = report.repositories.first().expect("repository report");
         assert_eq!(project_report.summary.input_tokens, 10);
         assert_eq!(project_report.summary.cached_read_tokens, 2);
-        assert!(project_report.summary.cost.cost_usd.is_some());
+        assert_eq!(project_report.summary.cost.cost_usd, None);
         assert_eq!(project_report.by_harness[0].harness_id, "codex");
         let serialized = serde_json::to_string(&report).expect("serialized report");
         assert!(!serialized.contains(&project.to_string_lossy().to_string()));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn oversized_jsonl_file_does_not_hide_later_valid_usage() {
+        let root = temporary_directory("oversized-jsonl");
+        let project = root.join("project");
+        let home = root.join("home");
+        fs::create_dir_all(project.join(".git")).expect("git directory");
+        let sessions = home.join(".codex/sessions/2026/09/11");
+        fs::create_dir_all(&sessions).expect("session directory");
+
+        // Scanner order is newest lexical name first. This sparse source file
+        // recreates a long-lived transcript without putting a large fixture in
+        // the repository. Before the fix it stopped the provider before the
+        // valid session below was considered.
+        let oversized =
+            fs::File::create(sessions.join("z-oversized.jsonl")).expect("oversized transcript");
+        oversized
+            .set_len(MAX_DATABASE_PART_BYTES + 1)
+            .expect("sparse transcript length");
+        drop(oversized);
+
+        let timestamp = Utc::now().to_rfc3339();
+        fs::write(
+            sessions.join("a-valid.jsonl"),
+            format!(
+                "{{\"type\":\"session_meta\",\"payload\":{{\"cwd\":\"{}\"}}}}\n{{\"type\":\"token_usage_record\",\"timestamp\":\"{timestamp}\",\"payload\":{{\"usage\":{{\"input_tokens\":10,\"cached_input_tokens\":2,\"cache_write_input_tokens\":3,\"output_tokens\":4,\"reasoning_output_tokens\":1,\"total_tokens\":14}}}}}}\n",
+                project.display()
+            ),
+        )
+        .expect("valid transcript");
+
+        let report = CodingHarnessUsageService::new().report(
+            &home,
+            "user-1",
+            vec![repository(&project)],
+            enabled(&["codex"]),
+            7,
+            UsageProjectionScope::CurrentProject,
+        );
+
+        // The later valid session is still counted, and Codex stays Ready: an
+        // oversized Codex record is never a token_usage_record, so skipping it
+        // hides no usage and must not claim activity may be missing.
+        assert_eq!(report.summary.total_tokens, 14);
+        let coverage = report.coverage.first().expect("Codex coverage");
+        assert_eq!(coverage.state, CoverageState::Ready);
+        assert_eq!(coverage.records_admitted, 1);
         let _ = fs::remove_dir_all(root);
     }
 
@@ -1348,13 +2008,20 @@ mod tests {
                 params![
                     "ses_1",
                     Utc::now().timestamp_millis(),
-                    r#"{"type":"step-finish","tokens":{"total":17,"input":10,"output":4,"reasoning":1,"cache":{"read":2,"write":3}},"cost":0.0125}"#
+                    r#"{"type":"step-finish","model":"openai/gpt-5","tokens":{"total":17,"input":10,"output":4,"reasoning":1,"cache":{"read":2,"write":3}},"cost":0.0125}"#
                 ],
             )
             .expect("part");
         drop(connection);
 
-        let report = CodingHarnessUsageService::new().report(&home, vec![repository(&project)], 7);
+        let report = CodingHarnessUsageService::new().report(
+            &home,
+            "user-1",
+            vec![repository(&project)],
+            enabled(&["opencode"]),
+            7,
+            UsageProjectionScope::CurrentProject,
+        );
         let project_report = report.repositories.first().expect("repository report");
         assert_eq!(project_report.summary.total_tokens, 17);
         assert_eq!(project_report.summary.cost.cost_usd, Some(0.0125));
@@ -1363,11 +2030,61 @@ mod tests {
             UsageCostAccuracy::HarnessReported
         );
         assert_eq!(project_report.by_harness[0].harness_id, "opencode");
+        assert_eq!(report.models[0].model_id, "openai/gpt-5");
+        assert_eq!(report.models[0].display_name, "gpt-5");
         let _ = fs::remove_dir_all(root);
     }
 
     #[test]
-    fn report_dynamically_allocates_repository_when_workspace_has_no_targets() {
+    fn model_session_counts_keep_the_harness_source_identity() {
+        let root = temporary_directory("model-session-identities");
+        let project = root.join("project");
+        fs::create_dir_all(project.join(".git")).expect("git directory");
+        let timestamp = Utc::now().timestamp();
+        let mut report =
+            ReportAccumulator::new(targets(vec![repository(&project)]), 7, timestamp, false);
+
+        for spec in [
+            HarnessSpec {
+                id: "codex".to_string(),
+                display_name: "Codex".to_string(),
+            },
+            HarnessSpec {
+                id: "claude_code".to_string(),
+                display_name: "Claude Code".to_string(),
+            },
+        ] {
+            let mut file = FileUsage {
+                // Source keys are locally numbered per harness scan. Reusing
+                // one here proves model totals retain the harness dimension.
+                source_key: 1,
+                recorded_cwd: Some(project.clone()),
+                current_model: Some("shared-model".to_string()),
+                ..FileUsage::default()
+            };
+            file.record(
+                timestamp,
+                0,
+                ParsedUsage::from_fields(1, 1, 0, 0, 0, Some(2), None),
+            );
+            report.add_scan(
+                spec,
+                ProviderScan {
+                    status: UsageSourceStatus::Available,
+                    records_read: 1,
+                    files: vec![file],
+                },
+                "user-1",
+            );
+        }
+
+        let finished = report.finish();
+        assert_eq!(finished.models[0].sessions_with_usage, 2);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn all_projects_keeps_an_unregistered_workspace_opaque_but_current_project_does_not() {
         let root = temporary_directory("dynamic-targets");
         let project = root.join("my-cool-project");
         let home = root.join("home");
@@ -1384,15 +2101,56 @@ mod tests {
         )
         .expect("session file");
 
-        // Pass an EMPTY repository list (e.g. unlinked or soft-deleted repository)
-        let report = CodingHarnessUsageService::new().report(&home, Vec::new(), 7);
-        assert_eq!(report.repositories.len(), 1);
-        let repo = &report.repositories[0];
-        assert_eq!(repo.repository_name, "my-cool-project");
-        assert_eq!(repo.summary.total_tokens, 1400);
-        assert!(repo.summary.cost.cost_usd.is_some());
-        assert_eq!(report.summary.total_tokens, 1400);
-        assert!(report.summary.cost.cost_usd.is_some());
+        // Current Project cannot widen itself based on source metadata.
+        let service = CodingHarnessUsageService::new();
+        let current = service.report(
+            &home,
+            "user-1",
+            Vec::new(),
+            enabled(&["codex"]),
+            7,
+            UsageProjectionScope::CurrentProject,
+        );
+        assert!(current.repositories.is_empty());
+        assert_eq!(current.summary.total_tokens, 0);
+        let coverage = current.coverage.first().expect("codex coverage");
+        assert_eq!(coverage.state, CoverageState::NoMatchingProject);
+        assert_eq!(coverage.records_examined, 1);
+        assert_eq!(coverage.records_admitted, 0);
+        assert_eq!(coverage.records_omitted, 1);
+
+        // All Projects may expose the same exact Git identity under a stable,
+        // path-free local label. It does not create a repository record.
+        let all = service.report(
+            &home,
+            "user-1",
+            Vec::new(),
+            enabled(&["codex"]),
+            7,
+            UsageProjectionScope::AllProjects,
+        );
+        let observed = all.repositories.first().expect("local workspace report");
+        assert_eq!(observed.repository_name, "Local workspace");
+        assert!(observed.repository_id.starts_with("observation_"));
+        assert_eq!(observed.summary.total_tokens, 1_400);
+        let serialized = serde_json::to_string(&all).expect("serialized report");
+        assert!(!serialized.contains(&project.to_string_lossy().to_string()));
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn unsupported_enabled_usage_is_explicit_coverage() {
+        let report = CodingHarnessUsageService::new().report(
+            Path::new("/not-used"),
+            "user-1",
+            Vec::new(),
+            enabled(&["antigravity"]),
+            7,
+            UsageProjectionScope::AllProjects,
+        );
+        let coverage = report.coverage.first().expect("Antigravity coverage");
+        assert_eq!(coverage.integration_id, "antigravity");
+        assert_eq!(coverage.state, CoverageState::UnsupportedHistory);
+        assert!(report.sources.is_empty());
     }
 }

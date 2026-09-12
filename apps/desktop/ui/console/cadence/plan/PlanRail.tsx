@@ -71,10 +71,15 @@ export function PlanRail({
 
   return (
     <aside
-      className={`flex min-h-0 flex-col overflow-y-auto border-l border-border bg-sidebar/45 ${className}`}
+      className={`flex min-h-0 flex-col overflow-hidden border-l border-border bg-sidebar/45 ${className}`}
     >
-      {/* One open slot shared by all three. Properties holds it on load. */}
-      <PlanRailAccordion defaultOpenKey={propertiesKey}>
+      {/* One open slot shared by all three. The open body scrolls while the
+          other two selectors remain visible at the bottom of the rail. */}
+      <PlanRailAccordion
+        className="flex min-h-0 flex-1 flex-col"
+        defaultOpenKey={propertiesKey}
+        fillAvailable
+      >
         <PlanRailGroup storageKey={propertiesKey} title="Properties">
           <PlanProperties
             detail={detail}

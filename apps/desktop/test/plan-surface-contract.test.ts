@@ -76,11 +76,19 @@ test('the composition root stays small enough to read in one sitting', () => {
   // toolbar, the mode rule, and the navigation that follows whichever half is
   // on screen live in `MarkdownPreview`, `DocumentToolbar`,
   // `usePlanDocumentMode`, and `usePlanOutline`.
-  // It moved from 370 to 375 when plan drafts moved into SQLite. The page now
-  // passes the registered repository identity into the read-only plan turn;
-  // session ownership and policy enforcement remain outside the root.
+  // It moved from 370 to 375 when plan drafts moved into SQLite, then to 378 as
+  // the editor was decoupled from the worktree binding (an unbound plan is
+  // still writable) and the header became one command line that also hosts the
+  // formatting controls (it now takes the canvas and read-only state). Session
+  // ownership and policy enforcement remain outside the root.
+  // It moved from 378 to 420 when a plan could be discussed with a Terminal
+  // agent, for about forty lines: two props, one hook call, one send branch,
+  // one released selection, and one enriched handoff. Aiming, delivery, the
+  // failure message, and every byte of prompt text live in
+  // `usePlanTerminalAgent` and `plan-agent-context`, so the root only chooses a
+  // destination and clears the draft once a message has gone.
   const lines = read('PlanEditorPage.tsx').split('\n').length;
-  assert.ok(lines < 375, `composition root is ${lines} lines; it replaced an 811-line component`);
+  assert.ok(lines < 420, `composition root is ${lines} lines; it replaced an 811-line component`);
 });
 
 test('no native select survives on the plan surface', () => {
@@ -175,8 +183,16 @@ test('the rail keeps only useful plan metadata under Properties', () => {
   assert.ok(accordionStart >= 0 && accordionStart < propertiesStart, 'Properties shares the accordion slot');
   assert.ok(rail.indexOf('{comments}') > accordionStart, 'Comments shares the accordion slot');
   assert.ok(rail.indexOf('title="AI Reviews"') > accordionStart, 'AI Reviews shares the accordion slot');
-  assert.match(rail, /<PlanRailAccordion defaultOpenKey=\{propertiesKey\}>/,
-    'Properties holds the open slot on load: it is the only group useful before you know what you are looking for');
+  assert.match(rail, /<PlanRailAccordion[\s\S]*defaultOpenKey=\{propertiesKey\}[\s\S]*fillAvailable/,
+    'Properties holds the open slot on load and its body gets the rail scroll region');
+  assert.ok(rail.includes('overflow-hidden border-l border-border bg-sidebar/45'),
+    'the rail itself never pushes its selector headers off-screen');
+  assert.ok(rail.includes('className="flex min-h-0 flex-1 flex-col"'),
+    'the accordion is the flex parent that holds the open body above its sibling selectors');
+  assert.ok(railGroup.includes('fillAvailable: boolean'),
+    'the shared accordion explicitly exposes its fill-and-scroll state to each group');
+  assert.ok(railGroup.includes('const fillsAvailableSpace = fillAvailable || accordion?.fillAvailable === true'),
+    'every selected Canvas rail group uses the one available scroll region');
 
   // Repository and plan key are in the header breadcrumb, one glance away. A
   // narrow column must not spend rows restating what is already on screen.
@@ -560,21 +576,35 @@ test('the plan header locates the plan rather than retitling it', () => {
   const header = readCode('PlanHeader.tsx');
   assert.ok(!header.includes('planStatusMeta'), 'status lives in the rail, not twice on screen');
   assert.ok(!header.includes('PlanStatusGlyph'), 'the header must not carry a redundant leading glyph');
-  assert.doesNotMatch(header, /<header[^>]*border-[bt]/, 'the header must not redraw pane dividers');
-  assert.match(header, /grid-cols-\[minmax\(0,1fr\)_auto\].*content-center/,
-    'the breadcrumb must reserve the action cluster its own grid column');
+  // Everything is one vertically-centred row: identity, formatting while
+  // writing, then status and actions. The bar carries its own bottom divider,
+  // the way every document toolbar in the app does, now that it is the only
+  // chrome above the page.
+  assert.match(header, /<header className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-4">/,
+    'the plan is one centred command line, not a stack of bands');
 
   // The document's own `# ` line is the title. Printing it again directly
   // above itself gave every plan two titles, and the chrome copy became a lie
   // the moment someone edited the real one.
   assert.ok(!header.includes('plan.title'), 'the document owns the title; the header must not repeat it');
-  assert.match(header, /\{plan\.repositoryName\}[\s\S]{0,200}\{planKey\}/,
-    'the header shows the location the title cannot express: repository, then plan key');
-  assert.match(header, /<span className="truncate">\{plan\.repositoryName\}<\/span>/,
-    'a long repository name must truncate rather than push the key off screen');
+  // Identity is the short key alone, the way Linear or Jira shows an issue. The
+  // repository is already named in the tab strip and the sidebar, so it is not
+  // repeated here.
+  assert.ok(!header.includes('plan.repositoryName'), 'the header shows the key, not the repository path');
+  assert.match(header, /<span className="type-mono text-foreground">\{planKey\}<\/span>/,
+    'the plan key is the header identity, in monospace like an issue key');
 
-  assert.match(header, /col-start-2 row-start-1 flex shrink-0 self-center items-center/,
-    'the action cluster must align with the breadcrumb primary row');
+  // Formatting acts on the editor, so it rides the same line only while
+  // writing, composed from the shared control rather than a second copy.
+  assert.match(header, /isWriting && \(/, 'formatting joins the row only while writing');
+  assert.match(header, /<MarkdownFormatControls canvas=\{canvas\} readOnly=\{formattingDisabled\} \/>/,
+    'the header reuses the shared formatting controls, not its own copy');
+
+  // The status can never push a button off the row.
+  assert.match(header, /flex min-w-0 items-center gap-1\.5 type-micro/,
+    'the status truncates within its own min-w-0 box');
+  assert.match(header, /<div className="flex shrink-0 items-center gap-1">/,
+    'the action cluster never shrinks');
 
   // Confirm is an occasional, considered decision, so it reads as a named
   // action. It stays quiet because Run is the one primary action here.
@@ -633,6 +663,66 @@ test('the comment column offers exactly the four thread actions', () => {
   const column = readCode('PlanComments.tsx');
   assert.match(column, /label: "Open".*label: "Resolved".*label: "All"/s);
   assert.ok(!column.includes('Outdated'), 'the filter is Open / Resolved / All');
+});
+
+test('a comment card has exactly one content edge, and it is the card padding', () => {
+  const card = readCode('PlanCommentCard.tsx');
+  // Indenting the body to clear the disclosure arrow spent 22px of a 300px rail
+  // on an empty column and shortened every line of every comment to pay for it.
+  assert.ok(!card.includes('CONTENT_INDENT'), 'no reserved gutter down the left of the card');
+  assert.ok(!/pl-5.5|pl-\[22px\]/.test(card), 'the body starts on the card padding, not under the avatar');
+  assert.ok(card.includes('grid size-3.5 shrink-0 place-items-center'), 'the arrow keeps its own fixed size');
+  assert.ok(!card.includes('-ml-1 grid h-6 w-5'), 'and does not hang outside the card padding');
+});
+
+test('quoted plan text is drawn as a quote, not as a second dim title', () => {
+  const card = readCode('PlanCommentCard.tsx');
+  assert.ok(card.includes('border-l-2 border-border-strong py-px pl-2 type-micro text-muted-foreground'));
+  assert.ok(card.includes('title={quote}'), 'the full quote stays reachable when it truncates');
+  assert.ok(card.indexOf('{quote}') < card.indexOf('<CommentBody body={body} />'), 'context precedes what was said');
+});
+
+test('a resolved thread is recessed, never dimmed', () => {
+  const card = readCode('PlanCommentCard.tsx');
+  // Fading a whole card makes a settled record look like a disabled control and
+  // drops its text below contrast. The surface changes; the text does not.
+  assert.ok(!card.includes('opacity-80'), 'a resolved card must not fade its own text');
+  assert.ok(card.includes('border-border/40 bg-muted/20 hover:border-border'));
+  assert.ok(card.includes('text-success'), 'resolution is stated by a mark in the header');
+  assert.ok(
+    card.includes('<span className="sr-only">Resolved by {displayNameOf(root.resolvedByUserId)}</span>'),
+    'and who resolved it is still announced, without spending a row on it',
+  );
+  assert.ok(!/<p[^>]*>\s*Resolved by /.test(card), 'the standalone resolved line is gone');
+});
+
+test('thread actions are revealed by hover or focus and stay reachable by keyboard', () => {
+  const card = readCode('PlanCommentCard.tsx');
+  assert.ok(card.includes('group/comment'), 'the card is the hover group');
+  assert.ok(card.includes('opacity-0 transition-opacity duration-(--duration-fast) group-hover/comment:opacity-100 group-focus-within/comment:opacity-100'));
+  // `hidden` would remove the buttons from the tab order entirely, so a person
+  // who never touches a pointer could not resolve a thread at all.
+  assert.ok(!/group-hover\/comment:flex/.test(card), 'the actions must not be display:none until hover');
+  assert.ok(card.includes('IconAction'), 'jump and resolve stay icon actions');
+});
+
+test('one disclosure arrow turns, and the reply count only shows while folded', () => {
+  const card = readCode('PlanCommentCard.tsx');
+  assert.ok(card.includes('rotate-90'), 'the arrow rotates');
+  assert.ok(!card.includes('ChevronDownGlyph'), 'two glyphs no longer swap on toggle');
+  assert.ok(card.includes('{!expanded && replies.length > 0 &&'), 'the count gives way to the replies themselves');
+  assert.ok(card.includes('TaskConversationGlyph'));
+});
+
+test('the reply composer is recessed, says how to send, and has one primary action', () => {
+  const card = readCode('PlanCommentCard.tsx');
+  const composer = card.slice(card.indexOf('function ReplyComposer'), card.indexOf('export function PlanCommentCard'));
+  assert.ok(composer.includes('bg-background'), 'the field is recessed against the card it sits in');
+  assert.ok(!composer.includes('bg-card'), 'a field the same colour as its card is invisible');
+  assert.ok(composer.includes('Return to send'));
+  assert.equal((composer.match(/(?:^|\s)bg-primary(?=\s)/g) ?? []).length, 1, 'exactly one primary action');
+  assert.ok(composer.includes('disabled:bg-muted disabled:text-muted-foreground'));
+  assert.ok(!composer.includes('active:scale-95'), 'a 24px rail button does not need a press animation');
 });
 
 test('sending a thread to an agent goes through the composer the person can edit', () => {
@@ -705,10 +795,13 @@ test('the loading skeleton is the arriving layout, not a spinner', () => {
   assert.match(page, /<main className="flex h-full min-h-0 flex-col">/);
   assert.match(skeleton, /<main className="flex h-full min-h-0 flex-col motion-safe:animate-pulse">/);
   assert.doesNotMatch(skeleton, /<aside/, 'the workspace owns the stable inspector column');
-  assert.match(header, /h-\[52px\]/);
-  assert.match(skeleton, /h-\[52px\]/, 'the header band must not change height when it fills');
-  // A plan opens rendered, and the formatting strip belongs to the writing
-  // view, so the arriving layout is the header and then the document.
+  assert.match(header, /h-11 shrink-0/);
+  assert.match(skeleton, /h-11 shrink-0/, 'the command bar must not change height when it fills');
+  // A plan opens rendered on one command line, so the arriving layout is that
+  // line and then the document. There is no separate formatting strip to draw,
+  // so the document composes no DocumentToolbar and the skeleton reserves no
+  // band beneath the bar.
+  assert.ok(!document_.includes('<DocumentToolbar'), 'the plan document draws no strip of its own');
   assert.ok(!/h-9 shrink-0 items-center border-b/.test(skeleton),
     'a strip the plan does not open with must not be reserved in the skeleton');
   assert.match(skeleton, /BLOCK_LANE_WIDTH/, 'the document lane is the same width in both');

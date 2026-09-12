@@ -18,6 +18,8 @@ export const AGENT_SESSIONS_COPY = {
   updating: 'Updating',
   empty: 'No agent sessions for this Project.',
   emptyDetail: 'Sessions from your coding agents will appear here.',
+  emptyAll: 'No agent sessions found on this device.',
+  emptyAllDetail: 'Sessions from your coding agents across all projects will appear here.',
   noRepository: 'Open a Project to see agent sessions.',
   partialFailure: "Some agent sessions couldn't be loaded.",
   fullFailure: "Couldn't load agent sessions.",

@@ -34,15 +34,14 @@ test('Tasks reuse the canonical harness composer and transcript', () => {
   // The destination arrives with the send and is resolved once, so a Task send
   // cannot be retargeted by whichever model the composer happened to hold.
   assert.match(main, /createHarnessSession\(scopeId, target\.harnessId, target\.modelId\)/);
-  assert.match(main, /sendHarnessText\(ready\.binding\.sessionId, text, pastedText, _displayText\)/);
+  assert.match(main, /sendHarnessText\(ready\.binding\.sessionId, text, pastedText, _displayText(, undefined, effort)?\)/);
   assert.match(main, /activeTaskConversationId \? \(\s*<HarnessThreadView/s);
   assert.match(main, /renderTaskComposer\(activeTask\?\.scopeId \?\? taskState\.scopeId, 'docked', !!activeTaskConversationId\)/);
   assert.match(main, /return renderTaskComposer\(taskState\.scopeId, 'home', false, \{/);
-  // Home starts the selected work mode directly, with Plan as the default.
-  assert.match(main, /onCapture: \(text, workMode\) => \{[\s\S]*startPlanFlow\(selectedRepositoryId, text\);[\s\S]*startFreeFlow\(/);
+  assert.match(main, /onCapture: \(text, workMode(?:, pastedText, displayText)?\) => \{[\s\S]*startPlanFlow\(selectedRepositoryId, (?:text|displayText)\);[\s\S]*startFreeFlow\(/);
   assert.match(main, /const \[homeWorkMode, setHomeWorkMode\] = useState<HomeWorkMode>\('plan'\);/);
   assert.match(main, /onEnsureSession=\{ensureHarnessSession\}/);
-  assert.match(main, /onChange: \(repositoryId\) => \{\s*if \(repositoryId !== selectedRepositoryId\) setHomeWorkMode\('plan'\);\s*setHomeRepositoryId\(repositoryId\);/);
+  assert.match(main, /onChange: \(repositoryId\) => \{[\s\S]*if \(repositoryId !== selectedRepositoryId[\s\S]*setHomeWorkMode\('plan'\);\s*setHomeRepositoryId\(repositoryId\);/);
   assert.match(home, /composer: ReactNode/);
   assert.doesNotMatch(home, /ExecPromptBox/);
 });

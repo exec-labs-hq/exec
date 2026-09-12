@@ -130,7 +130,7 @@ export function MarkdownDocumentView({
               <MarkdownPreview content={tab.content} />
             ) : (
               <p className="type-caption text-muted-foreground">
-                This document is empty. Switch to Developer to write it, or ask an agent below.
+                This document is empty. Choose Edit to write it, or ask an agent below.
               </p>
             )}
           </div>

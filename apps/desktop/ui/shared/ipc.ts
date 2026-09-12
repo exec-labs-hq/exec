@@ -758,6 +758,30 @@ export type AgentSessionStatus =
   | 'failed'
   | 'changed';
 
+/** Evidence state for one integration enabled in Settings. */
+export type IntegrationCoverageState =
+  | 'ready'
+  | 'no_local_history'
+  | 'no_matching_project'
+  | 'unsupported_history'
+  | 'unsupported_version'
+  | 'permission_needed'
+  | 'partial'
+  | 'limited'
+  | 'timed_out'
+  | 'unavailable';
+
+/** A path-free summary of what an enabled agent contributed to a surface. */
+export interface IntegrationCoverage {
+  integrationId: string;
+  displayName: string;
+  state: IntegrationCoverageState;
+  recordsExamined: number;
+  recordsAdmitted: number;
+  recordsOmitted: number;
+  stale: boolean;
+}
+
 export interface AgentSessionSummary {
   /** Process-local, snapshot-scoped. Never a path and never bookmarkable. */
   id: string;
@@ -781,6 +805,8 @@ export interface AgentSessionCatalogPage {
   generation: number;
   status: AgentSessionStatus;
   rows: AgentSessionSummary[];
+  /** Exactly one entry for every currently enabled integration. */
+  coverage: IntegrationCoverage[];
   nextCursor: string | null;
   updatedAt: number | null;
   reason: AgentSessionReason | null;
@@ -845,13 +871,24 @@ export interface CodingHarnessUsageSource {
   sessionsWithUsage: number;
 }
 
+export interface CodingHarnessModelUsage {
+  modelId: string;
+  displayName: string;
+  harnesses: string[];
+  sessionsWithUsage: number;
+  summary: CodingHarnessUsageSummary;
+}
+
 /** Numeric-only local history projection. It never includes transcript text or paths. */
 export interface CodingHarnessUsageReport {
   generatedAt: number;
   lookbackDays: number;
   summary: CodingHarnessUsageSummary;
   repositories: CodingHarnessRepositoryUsage[];
+  models: CodingHarnessModelUsage[];
   sources: CodingHarnessUsageSource[];
+  /** Exactly one entry for every currently enabled integration. */
+  coverage: IntegrationCoverage[];
 }
 
 /**
@@ -880,6 +917,7 @@ export const agentSessionCatalogPage = (
       generation: 0,
       status: 'empty',
       rows: [],
+      coverage: [],
       nextCursor: null,
       updatedAt: null,
       reason: null,
@@ -903,6 +941,7 @@ export const agentSessionCatalogRefresh = (
       generation: 0,
       status: 'empty',
       rows: [],
+      coverage: [],
       nextCursor: null,
       updatedAt: null,
       reason: null,
@@ -963,10 +1002,13 @@ function mockCodingHarnessUsageReport(lookbackDays: number): CodingHarnessUsageR
   ];
   const tune = summary(442_800, 71_300, 97_100, 21_200, 15_600, 3.42, 'harness_reported');
   const exec = summary(762_100, 124_500, 151_300, 38_800, 29_400, 5.1, 'partial');
+  const isTodayOnly = lookbackDays === 1;
   return {
     generatedAt: Math.floor(Date.now() / 1_000),
     lookbackDays,
-    summary: summary(1_204_900, 195_800, 248_400, 60_000, 45_000, 8.52, 'partial'),
+    summary: isTodayOnly
+      ? summary(483_900, 77_700, 105_400, 24_200, 18_100, 4.22, 'partial')
+      : summary(1_204_900, 195_800, 248_400, 60_000, 45_000, 8.52, 'partial'),
     repositories: [
       {
         repositoryId: 'p-exec',
@@ -1006,21 +1048,19 @@ function mockCodingHarnessUsageReport(lookbackDays: number): CodingHarnessUsageR
         daily: tuneDaily,
       },
     ],
+    models: [],
     sources: [
       { harnessId: 'codex', displayName: 'Codex', status: 'available', recordsRead: 12, sessionsWithUsage: 2 },
       { harnessId: 'opencode', displayName: 'OpenCode', status: 'available', recordsRead: 8, sessionsWithUsage: 2 },
       { harnessId: 'pi', displayName: 'Pi', status: 'available', recordsRead: 9, sessionsWithUsage: 3 },
       { harnessId: 'claude_code', displayName: 'Claude Code', status: 'partial', recordsRead: 4, sessionsWithUsage: 1 },
-      { harnessId: 'copilot', displayName: 'Copilot', status: 'unavailable', recordsRead: 0, sessionsWithUsage: 0 },
-      { harnessId: 'kimi_code', displayName: 'Kimi Code', status: 'unavailable', recordsRead: 0, sessionsWithUsage: 0 },
-      { harnessId: 'hermes', displayName: 'Hermes', status: 'unavailable', recordsRead: 0, sessionsWithUsage: 0 },
-      { harnessId: 'qwen_code', displayName: 'Qwen Code', status: 'unavailable', recordsRead: 0, sessionsWithUsage: 0 },
-      { harnessId: 'grok_build', displayName: 'Grok Build', status: 'unavailable', recordsRead: 0, sessionsWithUsage: 0 },
-      { harnessId: 'command_code', displayName: 'Command Code', status: 'unavailable', recordsRead: 0, sessionsWithUsage: 0 },
-      { harnessId: 'antigravity', displayName: 'Antigravity', status: 'unavailable', recordsRead: 0, sessionsWithUsage: 0 },
-      { harnessId: 'droid', displayName: 'Droid', status: 'unavailable', recordsRead: 0, sessionsWithUsage: 0 },
-      { harnessId: 'prime_agent', displayName: 'Prime Agent', status: 'unavailable', recordsRead: 0, sessionsWithUsage: 0 },
-      { harnessId: 'mistral_vibe', displayName: 'Mistral Vibe', status: 'unavailable', recordsRead: 0, sessionsWithUsage: 0 },
+    ],
+    coverage: [
+      { integrationId: 'antigravity', displayName: 'Antigravity', state: 'unsupported_history', recordsExamined: 0, recordsAdmitted: 0, recordsOmitted: 0, stale: false },
+      { integrationId: 'claude_code', displayName: 'Claude Code', state: 'partial', recordsExamined: 4, recordsAdmitted: 4, recordsOmitted: 0, stale: false },
+      { integrationId: 'codex', displayName: 'Codex', state: 'ready', recordsExamined: 12, recordsAdmitted: 12, recordsOmitted: 0, stale: false },
+      { integrationId: 'opencode', displayName: 'OpenCode', state: 'ready', recordsExamined: 8, recordsAdmitted: 8, recordsOmitted: 0, stale: false },
+      { integrationId: 'pi', displayName: 'Pi', state: 'ready', recordsExamined: 9, recordsAdmitted: 9, recordsOmitted: 0, stale: false },
     ],
   };
 }
@@ -1936,6 +1976,13 @@ export const ptyCreateAgent = (
   agentId: string,
   cols: number,
   rows: number,
+  /**
+   * A first message to start this agent with, for an agent that accepts one.
+   *
+   * Still not a command: native code owns which tokens carry it and refuses a
+   * message it cannot place, so this remains an id plus text, never argv.
+   */
+  prompt: string | null = null,
 ): Promise<void> =>
   MOCK
     ? Promise.resolve()
@@ -1945,6 +1992,7 @@ export const ptyCreateAgent = (
         agent_id: agentId,
         cols,
         rows,
+        prompt,
       });
 
 /**
@@ -2088,6 +2136,8 @@ export interface TerminalAgentCatalogItem {
   reason: AgentReason | null;
   version: string | null;
   installationUrl: string | null;
+  /** True when a first message can be delivered by starting this agent with it. */
+  acceptsLaunchPrompt: boolean;
   terminal: TerminalAgentDetail;
 }
 

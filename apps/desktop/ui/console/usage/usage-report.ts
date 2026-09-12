@@ -8,12 +8,15 @@ import type {
   CodingHarnessRepositoryUsage,
   CodingHarnessUsageAccuracy,
   CodingHarnessUsageReport,
-  CodingHarnessUsageSource,
   CodingHarnessUsageSummary,
+  IntegrationCoverage,
 } from '../../shared/ipc.js';
+import { coverageCopy } from '../agent-observability/coverage-copy.js';
 import type {
   UsageCost,
   UsageDailyPoint,
+  UsageHarnessDailyContribution,
+  UsageHarnessSummary,
   UsageOverview,
   UsagePeriod,
   UsageScope,
@@ -22,6 +25,7 @@ import type {
 } from './usage-model.js';
 
 const PERIOD_DAYS: Record<UsagePeriod, number> = {
+  today: 1,
   '7d': 7,
   '30d': 30,
   '90d': 90,
@@ -38,6 +42,8 @@ export function emptyUsageOverview(period: UsagePeriod): UsageOverview {
     tokens: emptyTokens(),
     daily: [],
     projects: [],
+    harnesses: [],
+    models: [],
     sources: [],
   };
 }
@@ -54,12 +60,33 @@ export function usageOverviewFromReport(
     return {
       ...emptyUsageOverview(period),
       dateRangeLabel: usageDateRangeLabel(period, report.generatedAt),
+      sources: report.coverage.map(usageCoverage),
       updatedLabel: updatedLabel(report.generatedAt),
     };
   }
 
+  const targetRepositories = selected ? [selected] : report.repositories;
   const entries = selected?.daily ?? aggregateDaily(report.repositories);
-  const daily = calendarDailyPoints(entries, period, report.generatedAt);
+  const harnessDailyMap = collectHarnessDaily(targetRepositories);
+  const daily = calendarDailyPoints(entries, harnessDailyMap, period, report.generatedAt);
+  const totalTokens = (selected?.summary ?? report.summary).totalTokens;
+  const harnesses = aggregateHarnessSummaries(
+    targetRepositories,
+    totalTokens,
+  );
+
+  const models = (report.models ?? []).map((model) => ({
+    id: model.modelId,
+    name: model.displayName,
+    harnesses: model.harnesses,
+    sessionsWithUsage: model.sessionsWithUsage,
+    cost: usageCost(model.summary),
+    tokens: usageTokens(model.summary),
+    sharePercentage: totalTokens > 0
+      ? Math.min(100, Math.round((model.summary.totalTokens / totalTokens) * 100))
+      : 0,
+  }));
+
   const projects = selected
     ? selected.byHarness.map((harness) => ({
       id: harness.harnessId,
@@ -83,7 +110,9 @@ export function usageOverviewFromReport(
     tokens: usageTokens(selected?.summary ?? report.summary),
     daily,
     projects,
-    sources: report.sources.map(usageSource),
+    harnesses,
+    models,
+    sources: report.coverage.map(usageCoverage),
     updatedLabel: updatedLabel(report.generatedAt),
   };
 }
@@ -97,6 +126,14 @@ function updatedLabel(generatedAt: number): string {
 
 function usageDateRangeLabel(period: UsagePeriod, generatedAt: number): string {
   const end = new Date(generatedAt * 1_000);
+  if (period === 'today') {
+    const formatter = new Intl.DateTimeFormat(undefined, {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    });
+    return `Today · ${formatter.format(end)}`;
+  }
   const start = new Date(end);
   start.setDate(start.getDate() - (usageLookbackDays(period) - 1));
   const formatter = new Intl.DateTimeFormat(undefined, {
@@ -145,16 +182,21 @@ function usageCost(summary: CodingHarnessUsageSummary): UsageCost {
   return {
     amount: summary.cost.costUsd,
     currency: summary.cost.currency,
-    state: 'estimated',
-    detail: 'Calculated by local coding-harness records. It is not reconciled provider billing.',
+    state: 'reported',
+    detail: 'Reported by this coding agent. It is not reconciled provider billing.',
   };
 }
 
-function usageDailyPoint(value: CodingHarnessDailyUsage): UsageDailyPoint {
+function usageDailyPoint(
+  value: CodingHarnessDailyUsage,
+  harnesses: readonly UsageHarnessDailyContribution[],
+): UsageDailyPoint {
   return {
+    day: value.day,
     label: formatDay(value.day),
     cost: usageCost(value.summary),
     tokens: value.summary.totalTokens,
+    harnesses,
   };
 }
 
@@ -171,6 +213,77 @@ function aggregateDaily(repositories: readonly CodingHarnessRepositoryUsage[]): 
     .map(([day, summary]) => ({ day, summary }));
 }
 
+function collectHarnessDaily(
+  repositories: readonly CodingHarnessRepositoryUsage[],
+): Map<string, Map<string, { displayName: string; summary: CodingHarnessUsageSummary }>> {
+  const dayMap = new Map<string, Map<string, { displayName: string; summary: CodingHarnessUsageSummary }>>();
+  for (const repository of repositories) {
+    for (const harness of repository.byHarness) {
+      for (const entry of harness.daily) {
+        let harnessesForDay = dayMap.get(entry.day);
+        if (!harnessesForDay) {
+          harnessesForDay = new Map();
+          dayMap.set(entry.day, harnessesForDay);
+        }
+        const current = harnessesForDay.get(harness.harnessId);
+        if (current) {
+          current.summary = mergeSummary(current.summary, entry.summary);
+        } else {
+          harnessesForDay.set(harness.harnessId, {
+            displayName: harness.displayName,
+            summary: entry.summary,
+          });
+        }
+      }
+    }
+  }
+  return dayMap;
+}
+
+function aggregateHarnessSummaries(
+  repositories: readonly CodingHarnessRepositoryUsage[],
+  totalTokens: number,
+): UsageHarnessSummary[] {
+  const map = new Map<string, {
+    displayName: string;
+    sessionsWithUsage: number;
+    summary: CodingHarnessUsageSummary;
+  }>();
+
+  for (const repository of repositories) {
+    for (const harness of repository.byHarness) {
+      const existing = map.get(harness.harnessId);
+      if (existing) {
+        existing.sessionsWithUsage += harness.sessionsWithUsage;
+        existing.summary = mergeSummary(existing.summary, harness.summary);
+      } else {
+        map.set(harness.harnessId, {
+          displayName: harness.displayName,
+          sessionsWithUsage: harness.sessionsWithUsage,
+          summary: harness.summary,
+        });
+      }
+    }
+  }
+
+  return [...map.entries()]
+    .map(([harnessId, item]) => {
+      const tokens = usageTokens(item.summary);
+      const sharePercentage = totalTokens > 0
+        ? Math.min(100, Math.round((tokens.totalTokens / totalTokens) * 100))
+        : 0;
+      return {
+        id: harnessId,
+        name: item.displayName,
+        sessionsWithUsage: item.sessionsWithUsage,
+        cost: usageCost(item.summary),
+        tokens,
+        sharePercentage,
+      };
+    })
+    .sort((a, b) => b.tokens.totalTokens - a.tokens.totalTokens);
+}
+
 /**
  * Render a calendar window rather than stretching only active days across the
  * chart. Zero-usage days deliberately have no cost value: zero would claim
@@ -178,6 +291,7 @@ function aggregateDaily(repositories: readonly CodingHarnessRepositoryUsage[]): 
  */
 function calendarDailyPoints(
   entries: readonly CodingHarnessDailyUsage[],
+  harnessDailyMap: Map<string, Map<string, { displayName: string; summary: CodingHarnessUsageSummary }>>,
   period: UsagePeriod,
   generatedAt: number,
 ): UsageDailyPoint[] {
@@ -186,14 +300,92 @@ function calendarDailyPoints(
   const points: UsageDailyPoint[] = [];
   const days = usageLookbackDays(period);
   for (let offset = days - 1; offset >= 0; offset -= 1) {
-    const date = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate() - offset));
-    const day = date.toISOString().slice(0, 10);
+    const date = new Date(end.getFullYear(), end.getMonth(), end.getDate() - offset);
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const dayNum = String(date.getDate()).padStart(2, '0');
+    const day = `${year}-${month}-${dayNum}`;
     const entry = byDay.get(day);
+    const dayHarnessMap = harnessDailyMap.get(day);
+    const harnesses: UsageHarnessDailyContribution[] = [];
+    if (dayHarnessMap) {
+      for (const [harnessId, item] of dayHarnessMap.entries()) {
+        harnesses.push({
+          harnessId,
+          displayName: item.displayName,
+          tokens: item.summary.totalTokens,
+          cost: usageCost(item.summary),
+        });
+      }
+      harnesses.sort((a, b) => b.tokens - a.tokens);
+    }
     points.push(entry
-      ? usageDailyPoint(entry)
-      : { label: formatDay(day), cost: unavailableCost(), tokens: 0 });
+      ? usageDailyPoint(entry, harnesses)
+      : { day, label: formatDay(day), cost: unavailableCost(), tokens: 0, harnesses });
   }
   return points;
+}
+
+export interface HarnessColorTokens {
+  bg: string;
+  text: string;
+  border: string;
+  dot: string;
+  badge: string;
+}
+
+export function harnessColorTokens(harnessId: string): HarnessColorTokens {
+  switch (harnessId.toLowerCase()) {
+    case 'claude_code':
+    case 'claude':
+      return {
+        bg: 'bg-chart-claude',
+        text: 'text-chart-claude',
+        border: 'border-chart-claude',
+        dot: 'bg-chart-claude',
+        badge: 'bg-chart-claude/10 text-chart-claude border-chart-claude/20',
+      };
+    case 'codex':
+      return {
+        bg: 'bg-chart-codex',
+        text: 'text-chart-codex',
+        border: 'border-chart-codex',
+        dot: 'bg-chart-codex',
+        badge: 'bg-chart-codex/10 text-chart-codex border-chart-codex/20',
+      };
+    case 'pi':
+      return {
+        bg: 'bg-chart-pi',
+        text: 'text-chart-pi',
+        border: 'border-chart-pi',
+        dot: 'bg-chart-pi',
+        badge: 'bg-chart-pi/10 text-chart-pi border-chart-pi/20',
+      };
+    case 'opencode':
+      return {
+        bg: 'bg-chart-opencode',
+        text: 'text-chart-opencode',
+        border: 'border-chart-opencode',
+        dot: 'bg-chart-opencode',
+        badge: 'bg-chart-opencode/10 text-chart-opencode border-chart-opencode/20',
+      };
+    case 'acp':
+      return {
+        bg: 'bg-chart-acp',
+        text: 'text-chart-acp',
+        border: 'border-chart-acp',
+        dot: 'bg-chart-acp',
+        badge: 'bg-chart-acp/10 text-chart-acp border-chart-acp/20',
+      };
+    default:
+      return {
+        bg: 'bg-chart-fallback',
+        text: 'text-chart-fallback',
+        border: 'border-chart-fallback',
+        dot: 'bg-chart-fallback',
+        badge: 'bg-chart-fallback/10 text-chart-fallback border-chart-fallback/20',
+      };
+  }
 }
 
 function mergeSummary(left: CodingHarnessUsageSummary, right: CodingHarnessUsageSummary): CodingHarnessUsageSummary {
@@ -237,19 +429,16 @@ function formatDay(day: string): string {
     : new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(value);
 }
 
-function usageSource(source: CodingHarnessUsageSource): UsageSourceStatus {
-  const scanned = source.recordsRead > 0
-    ? `${source.recordsRead.toLocaleString()} numeric records from ${source.sessionsWithUsage.toLocaleString()} ${source.sessionsWithUsage === 1 ? 'session' : 'sessions'}.`
-    : null;
-  switch (source.status) {
-    case 'available':
-      return { id: source.harnessId, harness: source.displayName, state: 'complete', description: scanned ?? 'No local usage was recorded in this period.' };
-    case 'partial':
-    case 'limited':
-      return { id: source.harnessId, harness: source.displayName, state: 'partial', description: scanned ?? 'Only part of the local history could be read.' };
-    case 'absent':
-      return { id: source.harnessId, harness: source.displayName, state: 'unavailable', description: 'No local history was found.' };
-    case 'unavailable':
-      return { id: source.harnessId, harness: source.displayName, state: 'unavailable', description: 'A reviewed local usage reader is not available yet.' };
-  }
+function usageCoverage(coverage: IntegrationCoverage): UsageSourceStatus {
+  const state = coverage.state === 'ready'
+    ? 'complete'
+    : coverage.state === 'partial' || coverage.state === 'limited' || coverage.state === 'timed_out'
+      ? 'partial'
+      : 'unavailable';
+  return {
+    id: coverage.integrationId,
+    harness: coverage.displayName,
+    state,
+    description: coverageCopy(coverage.state, 'usage'),
+  };
 }

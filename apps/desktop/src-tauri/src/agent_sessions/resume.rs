@@ -266,6 +266,71 @@ pub fn revalidate_source(
     Ok(Some(file))
 }
 
+/// Revalidate a database-backed session just before it is resumed.
+///
+/// File-backed rows retain an inode fingerprint. OpenCode and Antigravity keep
+/// many sessions in one mutable database, so their catalog rows deliberately
+/// have no per-session file fingerprint. For those sources, query the exact
+/// row again and require it to name the same working directory that was
+/// admitted into this snapshot. An absent, malformed, changed, or unreadable
+/// row cannot be resumed.
+pub fn revalidate_database_session(row: &CatalogRow, home: &Path) -> Result<(), ServiceError> {
+    let (Some(session_id), Some(expected_directory)) = (
+        row.native_session_id.as_deref(),
+        row.recorded_cwd.as_deref(),
+    ) else {
+        // An Exec-owned conversation that could not be joined to a local
+        // database record has no database claim to revalidate here.
+        return Ok(());
+    };
+    if !expected_directory.is_dir() {
+        return Err(session_error(AgentSessionReason::WorkingCopyUnavailable));
+    }
+
+    let actual_directory =
+        match row.provider_id {
+            "opencode" => super::providers::opencode::session_directory(home, session_id).map_err(
+                |error| match error {
+                    super::providers::opencode::OpenCodeReadError::Missing
+                    | super::providers::opencode::OpenCodeReadError::Unavailable => {
+                        session_error(AgentSessionReason::SourceUnavailable)
+                    }
+                    super::providers::opencode::OpenCodeReadError::PermissionDenied => {
+                        session_error(AgentSessionReason::SourcePermissionDenied)
+                    }
+                    super::providers::opencode::OpenCodeReadError::IncompatibleSchema => {
+                        session_error(AgentSessionReason::SourceFormatChanged)
+                    }
+                    super::providers::opencode::OpenCodeReadError::TimedOut => {
+                        session_error(AgentSessionReason::TimedOut)
+                    }
+                },
+            )?,
+            "antigravity" => super::providers::antigravity::session_directory(home, session_id)
+                .map_err(|error| match error {
+                    super::providers::antigravity::AntigravityReadError::Missing
+                    | super::providers::antigravity::AntigravityReadError::Unavailable => {
+                        session_error(AgentSessionReason::SourceUnavailable)
+                    }
+                    super::providers::antigravity::AntigravityReadError::PermissionDenied => {
+                        session_error(AgentSessionReason::SourcePermissionDenied)
+                    }
+                    super::providers::antigravity::AntigravityReadError::IncompatibleSchema => {
+                        session_error(AgentSessionReason::SourceFormatChanged)
+                    }
+                    super::providers::antigravity::AntigravityReadError::TimedOut => {
+                        session_error(AgentSessionReason::TimedOut)
+                    }
+                })?,
+            _ => return Ok(()),
+        };
+
+    if actual_directory.as_deref() != Some(expected_directory) {
+        return Err(session_error(AgentSessionReason::SourceChanged));
+    }
+    Ok(())
+}
+
 /// Containment against the compiled-in provider roots, after canonicalization.
 ///
 /// Canonicalizing both sides is what makes this resistant to a symbolic link
@@ -384,6 +449,7 @@ mod tests {
         CatalogRow {
             token: "as_0123456789abcdef".into(),
             origin: RowOrigin::Provider,
+            integration_id: "codex".into(),
             provider_id: "codex",
             experience: AgentExperience::Managed,
             native_session_id: Some("native".into()),
@@ -467,6 +533,53 @@ mod tests {
         let error = revalidate_source(&row(Some(path), Some(print)), std::slice::from_ref(&root))
             .expect_err("a missing file must not resume");
         assert!(error.code.ends_with("source_changed"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_database_session_moved_after_cataloging_cannot_resume() {
+        let root = temp_root("database-changed");
+        let home = root.join("home");
+        let original = root.join("original");
+        let moved = root.join("moved");
+        std::fs::create_dir_all(&original).expect("original working copy");
+        std::fs::create_dir_all(&moved).expect("moved working copy");
+        let database_path = home.join(".local/share/opencode/opencode.db");
+        std::fs::create_dir_all(database_path.parent().expect("database parent"))
+            .expect("database directory");
+        let connection = rusqlite::Connection::open(&database_path).expect("database");
+        connection
+            .execute_batch(
+                "CREATE TABLE session(id TEXT PRIMARY KEY, directory TEXT NOT NULL); \
+                 CREATE TABLE message(session_id TEXT NOT NULL)",
+            )
+            .expect("schema");
+        connection
+            .execute(
+                "INSERT INTO session(id, directory) VALUES(?1, ?2)",
+                rusqlite::params!["ses_1", original.to_string_lossy()],
+            )
+            .expect("session");
+        connection
+            .execute("INSERT INTO message(session_id) VALUES('ses_1')", [])
+            .expect("activity evidence");
+
+        let mut database_row = row(None, None);
+        database_row.provider_id = "opencode";
+        database_row.native_session_id = Some("ses_1".into());
+        database_row.recorded_cwd = Some(original.clone());
+        assert!(revalidate_database_session(&database_row, &home).is_ok());
+
+        connection
+            .execute(
+                "UPDATE session SET directory=?1 WHERE id='ses_1'",
+                rusqlite::params![moved.to_string_lossy()],
+            )
+            .expect("move session");
+        let error = revalidate_database_session(&database_row, &home)
+            .expect_err("a moved database session must not resume");
+        assert!(error.code.ends_with("source_changed"));
+
         let _ = std::fs::remove_dir_all(&root);
     }
 

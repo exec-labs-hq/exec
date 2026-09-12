@@ -267,7 +267,11 @@ export class PdfSession {
    */
   async discardTask(loadingTask: PDFDocumentLoadingTask): Promise<void> {
     if (this.loadingTask === loadingTask) this.loadingTask = null;
-    await loadingTask.destroy().catch(() => {});
+    await loadingTask.destroy().catch(() => {
+      // A failed load can already have released its worker. This is disposal
+      // only, so there is no active document or user-visible state to recover.
+      return undefined;
+    });
   }
 
   get pageCount(): number {

@@ -15,7 +15,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { useUser } from "@clerk/react";
 import type { CanvasApi } from "../../editor/canvas/index.js";
 import type { PreviewApi } from "../../editor/MarkdownPreview.js";
-import { DocumentModeToggle, type DocumentMode } from "../../editor/DocumentToolbar.js";
+import { type DocumentMode } from "../../editor/DocumentToolbar.js";
 import { planKey as planKeyFor } from "../plan-identity.js";
 import { usePlanOutline } from "./usePlanOutline.js";
 import type { RemotePlan } from "../../../shared/plan-types.js";
@@ -41,6 +41,9 @@ import type { PlanImplementationRequest } from "./plan-run.js";
 import { usePlanAgent } from "./usePlanAgent.js";
 import { usePlanBrainstorm } from "./usePlanBrainstorm.js";
 import { threadAsPrompt, type CommentThread } from "./plan-comments.js";
+import { planThreadHandoff } from "./plan-agent-context.js";
+import { usePlanTerminalAgent } from "./usePlanTerminalAgent.js";
+import type { TerminalPromptAgent } from "../../terminal-prompt.js";
 import { usePlanDetail } from "./usePlanDetail.js";
 import { usePlanDocument } from "./usePlanDocument.js";
 import { usePlanComments } from "./usePlanComments.js";
@@ -54,12 +57,17 @@ export function PlanEditorPage({
   onNavigate,
   onBindPlanRepository,
   onStartPlanImplementation,
+  terminalAgents = [],
+  onSubmitToTerminalAgent,
   inspectorHost = null,
 }: {
   planId: string;
   onNavigate: (target: string) => void;
   onBindPlanRepository: (plan: RemotePlan) => Promise<void>;
   onStartPlanImplementation: (request: PlanImplementationRequest) => Promise<void>;
+  /** Terminal agents startable in this workspace, and how to reach one. */
+  terminalAgents?: readonly TerminalPromptAgent[];
+  onSubmitToTerminalAgent?: (agent: TerminalPromptAgent, text: string) => Promise<void>;
   inspectorHost?: HTMLElement | null;
 }): React.JSX.Element {
   const { organizationId, getPlanBinding, refreshPlans } = useCadence();
@@ -99,6 +107,7 @@ export function PlanEditorPage({
   }, [bindRepository]);
   const [composerText, setComposerText] = useState("");
   const [composerAttachments, setComposerAttachments] = useState<PromptAttachment[]>([]);
+  const terminal = usePlanTerminalAgent({ plan: detail?.plan ?? null, planKey, onSubmitToTerminalAgent });
   const [anchor, setAnchor] = useState<{ section: string; text: string } | null>(null);
   const openCommentCount = comments.threads.filter((thread) => !thread.isResolved).length;
   const outline = usePlanOutline(editorRef, previewRef);
@@ -165,6 +174,17 @@ export function PlanEditorPage({
       });
       return;
     }
+    // A Terminal agent takes text, not a mediated turn. The draft is cleared
+    // only once the message has actually been delivered.
+    if (terminal.agent) {
+      void terminal.send(text).then((sent) => {
+        if (!sent) return;
+        setComposerText("");
+        setComposerAttachments([]);
+        setAnchor(null);
+      });
+      return;
+    }
     const section = anchor?.section ?? null;
     // The composer keeps the person's words until the turn has actually been
     // admitted. Clearing first means a failed save or a refused session throws
@@ -181,7 +201,14 @@ export function PlanEditorPage({
         return;
       }
     });
-  }, [agent, anchor, brainstorm, comments, composerAttachments, composerText, mode, run.isSubmitting]);
+  }, [agent, anchor, brainstorm, comments, composerAttachments, composerText, mode, run.isSubmitting, terminal]);
+
+  // Choosing a chat agent releases the Terminal agent, so two selections can
+  // never both claim the next message.
+  const chooseChatAgent = useCallback((harnessId: string): void => {
+    terminal.release();
+    agent.setSelectedAgent(harnessId);
+  }, [agent, terminal]);
 
   // Send to agent hands the whole thread to the composer rather than starting a
   // hidden turn. The person sees the words, edits them if they want, and presses
@@ -195,8 +222,14 @@ export function PlanEditorPage({
       // Whatever they had already typed is theirs. The thread is added below it
       // rather than over it, because losing half-written words to a button
       // press is not a trade this surface makes anywhere else either.
-      const thread_ = threadAsPrompt(thread, comments.displayNameOf);
-      setComposerText((current) => (current.trim() ? `${current.trimEnd()}\n\n${thread_}` : thread_));
+      // Which part of the plan is being discussed travels with the thread, in
+      // one block both destinations read.
+      const handoff = planThreadHandoff({
+        section: thread.root.anchorSection,
+        excerpt: thread.root.anchorSelection,
+        thread: threadAsPrompt(thread, comments.displayNameOf),
+      });
+      setComposerText((current) => (current.trim() ? `${current.trimEnd()}\n\n${handoff}` : handoff));
       changeMode("brainstorm");
     },
     [changeMode, comments.displayNameOf],
@@ -226,7 +259,10 @@ export function PlanEditorPage({
   // nothing moves when the content lands.
   if (!detail) return <PlanSkeleton />;
 
-  const canBrainstorm = !!binding && !!agent.selectedAgent && !!agent.selectedModel;
+  // Whether Plan with AI can run, answered by the destination it is aimed at.
+  const canBrainstorm = terminal.agent
+    ? terminal.canSend
+    : !!binding && !!agent.selectedAgent && !!agent.selectedModel;
   // A comment anchors to the confirmed plan; an unconfirmed plan has no anchor.
   const canComment = !!organizationId && !!detail.plan.confirmedPlanRevisionId;
   const commentBlocked = detail.plan.confirmedPlanRevisionId ? "Comments need a workspace connection" : "Confirm this plan before commenting";
@@ -253,7 +289,7 @@ export function PlanEditorPage({
           draft={document.draft}
           editorRef={editorRef}
           onRequestWriting={() => setDocumentMode('developer')}
-          canSendToAgent={canBrainstorm && !isAgentBusy && !run.isSubmitting}
+          canSendToAgent={(canBrainstorm || terminalAgents.length > 0) && !isAgentBusy && !run.isSubmitting}
           onSendToAgent={sendThreadToAgent}
         />
       )}
@@ -273,7 +309,10 @@ export function PlanEditorPage({
           planKey={planKey}
           onConfirm={() => void publish.confirm()}
           onRetryIndex={() => void publish.retryIndex()}
-          modeToggle={<DocumentModeToggle mode={documentMode} onChange={setDocumentMode} />}
+          documentMode={documentMode}
+          onDocumentModeChange={setDocumentMode}
+          canvas={editorRef}
+          formattingDisabled={isReadOnly}
           contents={(
             <PlanContentsMenu
               headings={outline.structure.headings}
@@ -300,7 +339,8 @@ export function PlanEditorPage({
           <PlanDocument
             planId={planId}
             value={document.draft}
-            onChange={binding ? document.setDraft : undefined}
+            // Drafts save to SQLite by (user, plan); no binding needed to edit.
+            onChange={document.setDraft}
             onSelectionChange={setAnchor}
             isReadOnly={isReadOnly}
             mode={documentMode}
@@ -328,19 +368,22 @@ export function PlanEditorPage({
                 agentSelectionError={repositoryBindingError}
                 onRetryAgentSelection={bindRepository}
                 selectedAgent={agent.selectedAgent}
-                onAgentChange={agent.setSelectedAgent}
+                onAgentChange={chooseChatAgent}
                 models={agent.models}
                 modelsLoading={agent.modelsLoading}
                 modelsLoadFailed={agent.modelsLoadFailed}
                 onRetryModels={agent.retryModels}
                 selectedModel={agent.selectedModel}
                 onModelChange={agent.setSelectedModel}
+                terminalAgents={terminalAgents}
+                terminalAgent={terminal.agent}
+                onTerminalAgentChange={terminal.choose}
                 isAgentWorking={brainstorm.isWorking}
                 // Recovery is document state, not composer state. It remains
                 // visible and keeps its measured clearance in either mode.
                 recovery={brainstorm.recovery}
                 // A disabled control raises no hover tooltip, so state it here.
-                notice={mode === "brainstorm" ? brainstorm.notice
+                notice={mode === "brainstorm" ? (terminal.error ?? brainstorm.notice)
                   : composerText.trim() && !canComment ? commentBlocked : null}
                 canSubmit={
                   (composerText.trim().length > 0 || composerAttachments.length > 0)

@@ -91,6 +91,15 @@
   --overlay-background: #0a0a0a;
   --overlay-border: #262626;
 
+  /* Coding harness & chart series tokens. Apple-inspired harmonic semantic pigments
+     calibrated for dark surface contrast, avoiding harsh primary neon glare. */
+  --chart-harness-claude: #d97938;
+  --chart-harness-codex: #6b7bf6;
+  --chart-harness-pi: #9969d9;
+  --chart-harness-opencode: #34a87a;
+  --chart-harness-acp: #3898b3;
+  --chart-harness-fallback: #78716c;
+
   --font-sans-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable', sans-serif;
   --font-display-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI Variable', sans-serif;
   --font-mono-family: 'SFMono-Regular', Menlo, Monaco, Consolas, ui-monospace, monospace;
@@ -229,6 +238,14 @@
   --overlay-background: #ffffff;
   --overlay-border: rgb(0 0 0 / 14%);
 
+  /* Apple-inspired refined editorial pigments on light card surface. */
+  --chart-harness-claude: #b85d24;
+  --chart-harness-codex: #4a58cb;
+  --chart-harness-pi: #784eb8;
+  --chart-harness-opencode: #238255;
+  --chart-harness-acp: #27788e;
+  --chart-harness-fallback: #64748b;
+
   /* 4.60:1 against the light card surface. The distinct mix is intentional:
      the light foreground needs a stronger contribution to remain accessible. */
   --kanban-micro-foreground: color-mix(in srgb, var(--foreground) 60%, var(--card));
@@ -287,6 +304,12 @@
   --color-overlay-background: var(--overlay-background);
   --color-overlay-border: var(--overlay-border);
   --color-kanban-micro-foreground: var(--kanban-micro-foreground);
+  --color-chart-claude: var(--chart-harness-claude);
+  --color-chart-codex: var(--chart-harness-codex);
+  --color-chart-pi: var(--chart-harness-pi);
+  --color-chart-opencode: var(--chart-harness-opencode);
+  --color-chart-acp: var(--chart-harness-acp);
+  --color-chart-fallback: var(--chart-harness-fallback);
 
   --font-sans: var(--font-sans-family);
   --font-ui: var(--font-sans-family);

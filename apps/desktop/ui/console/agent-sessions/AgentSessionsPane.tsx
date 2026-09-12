@@ -62,9 +62,14 @@ import {
   NewGlyph,
   RefreshGlyph,
 } from '../../shared/icons.js';
-import type { AgentSessionReason, AgentSessionSummary } from '../../shared/ipc.js';
+import type {
+  AgentSessionReason,
+  AgentSessionSummary,
+  IntegrationCoverage,
+} from '../../shared/ipc.js';
 import { HarnessIcon } from '../HarnessIcon.js';
 import { WorkspacePopoverMenu, type WorkspaceMenuPosition } from '../WorkspacePopoverMenu.js';
+import { coverageCopy } from '../agent-observability/coverage-copy.js';
 import {
   AGENT_SESSIONS_COPY as COPY,
   actionFailureCopy,
@@ -110,11 +115,15 @@ export function AgentSessionsPane({
   onNewSession,
   onManageAgents,
 }: AgentSessionsPaneProps): React.JSX.Element {
-  const view = useAgentSessions(repositoryId, threadId);
+  const [scope, setScope] = useState<'current' | 'all'>('current');
+  const effectiveRepositoryId = scope === 'all' ? 'all' : repositoryId;
+  const view = useAgentSessions(effectiveRepositoryId, threadId);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [rowFailure, setRowFailure] = useState<{ id: string; reason: AgentSessionReason | null } | null>(null);
   const [menu, setMenu] = useState<{ session: AgentSessionSummary; at: WorkspaceMenuPosition } | null>(null);
   const [continuing, setContinuing] = useState<AgentSessionSummary | null>(null);
+  const [showAllCoverage, setShowAllCoverage] = useState(false);
+  const [coverageExpanded, setCoverageExpanded] = useState(true);
   // Only the groups a person has actually toggled. Everything absent falls back
   // to the default for its age, so a group that appears later - "Today", at
   // midnight - opens without anybody having decided anything about it.
@@ -128,6 +137,10 @@ export function AgentSessionsPane({
   useEffect(() => {
     if (rowFailure && !view.rows.some((row) => row.id === rowFailure.id)) setRowFailure(null);
   }, [view.rows, rowFailure]);
+
+  useEffect(() => {
+    setShowAllCoverage(false);
+  }, [effectiveRepositoryId]);
 
   const resume = useCallback(
     async (session: AgentSessionSummary): Promise<void> => {
@@ -191,7 +204,7 @@ export function AgentSessionsPane({
         <button
           type="button"
           onClick={view.refresh}
-          disabled={!repositoryId || view.refreshing || view.initialLoading}
+          disabled={!effectiveRepositoryId || view.refreshing || view.initialLoading}
           aria-label={COPY.refresh}
           aria-busy={view.refreshing}
           title={COPY.refresh}
@@ -211,6 +224,42 @@ export function AgentSessionsPane({
         </button>
       </header>
 
+      {/* Scope tab bar: switch between Current Project and All Projects on device */}
+      <div className="px-3 pb-2 pt-0.5">
+        <div
+          className="flex items-center rounded-sm bg-muted/50 p-0.5 border border-border/40"
+          role="tablist"
+          aria-label="Agent session scope"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={scope === 'current'}
+            onClick={() => setScope('current')}
+            className={`flex-1 rounded-sm py-1 px-2 text-[11px] font-medium outline-none transition-all duration-(--duration-fast) ${
+              scope === 'current'
+                ? 'bg-background text-foreground shadow-sm'
+                : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            Current Project
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={scope === 'all'}
+            onClick={() => setScope('all')}
+            className={`flex-1 rounded-sm py-1 px-2 text-[11px] font-medium outline-none transition-all duration-(--duration-fast) ${
+              scope === 'all'
+                ? 'bg-background text-foreground shadow-sm'
+                : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            All Projects
+          </button>
+        </div>
+      </div>
+
       {notice && (
         <div className="flex items-start gap-2 px-3 pb-2" role="status">
           <span className="mt-px shrink-0 text-muted-foreground">
@@ -228,7 +277,7 @@ export function AgentSessionsPane({
         onScroll={onScroll}
         className="thread-scroller min-h-0 flex-1 overflow-y-auto px-2 pb-3"
       >
-        {!repositoryId ? (
+        {!effectiveRepositoryId ? (
           <EmptyState title={COPY.noRepository} />
         ) : view.initialLoading ? (
           <LoadingIndicator
@@ -244,7 +293,10 @@ export function AgentSessionsPane({
             </button>
           </div>
         ) : view.rows.length === 0 ? (
-          <EmptyState title={COPY.empty} detail={COPY.emptyDetail}>
+          <EmptyState
+            title={scope === 'all' ? COPY.emptyAll : COPY.empty}
+            detail={scope === 'all' ? COPY.emptyAllDetail : COPY.emptyDetail}
+          >
             <button type="button" onClick={onManageAgents} className={TEXT_BUTTON}>
               {COPY.manageAgents}
             </button>
@@ -324,6 +376,16 @@ export function AgentSessionsPane({
           />
         )}
       </div>
+
+      {view.coverage.length > 0 && (
+        <CoverageList
+          coverage={view.coverage}
+          expanded={coverageExpanded}
+          onToggleExpanded={() => setCoverageExpanded((current) => !current)}
+          showAll={showAllCoverage}
+          onToggleShowAll={() => setShowAllCoverage((current) => !current)}
+        />
+      )}
 
       {menu && (
         <WorkspacePopoverMenu
@@ -425,6 +487,98 @@ function EmptyState({
   );
 }
 
+function CoverageList({
+  coverage,
+  expanded,
+  onToggleExpanded,
+  showAll,
+  onToggleShowAll,
+}: {
+  coverage: readonly IntegrationCoverage[];
+  expanded: boolean;
+  onToggleExpanded: () => void;
+  showAll: boolean;
+  onToggleShowAll: () => void;
+}): React.JSX.Element {
+  const visible = showAll ? coverage : coverage.slice(0, 4);
+  return (
+    <section className="shrink-0 border-t border-border bg-background" aria-labelledby="agent-session-coverage-heading">
+      <button
+        type="button"
+        id="agent-session-coverage-heading"
+        aria-expanded={expanded}
+        aria-controls="agent-session-coverage-content"
+        onClick={onToggleExpanded}
+        className="group flex h-8 w-full items-center justify-between px-3 text-left outline-none transition-colors duration-(--duration-fast) hover:bg-muted/40 focus-visible:bg-muted/50"
+      >
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span className="truncate text-[11px] font-medium text-muted-foreground transition-colors duration-(--duration-fast) group-hover:text-foreground">
+            Checked agents
+          </span>
+          {!expanded && (
+            <span aria-hidden="true" className="flex items-center gap-1 opacity-70">
+              {coverage.slice(0, 3).map((item) => (
+                <HarnessIcon key={item.integrationId} harnessId={item.integrationId} label="" />
+              ))}
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          {!expanded && (
+            <span className="tabular-nums text-[11px] text-muted-foreground/70">
+              {coverage.length}
+            </span>
+          )}
+          <span
+            aria-hidden="true"
+            className={`flex h-4 w-4 items-center justify-center text-muted-foreground transition-transform duration-(--duration-medium) ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
+              expanded ? 'rotate-0' : 'rotate-180'
+            }`}
+          >
+            <Icon icon={ChevronDownGlyph} size="xsm" color="inherit" />
+          </span>
+        </div>
+      </button>
+
+      <div
+        id="agent-session-coverage-content"
+        className="grid transition-[grid-template-rows,opacity] duration-(--duration-medium) ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none"
+        style={{
+          gridTemplateRows: expanded ? '1fr' : '0fr',
+          opacity: expanded ? 1 : 0,
+        }}
+        aria-hidden={!expanded}
+      >
+        <div className="overflow-hidden min-h-0">
+          <ul className="px-3 pb-2 pt-0.5" aria-label="Checked agent activity">
+            {visible.map((item) => (
+              <li key={item.integrationId} className="flex min-w-0 items-center gap-2 py-1">
+                <span aria-hidden="true" className="shrink-0 opacity-70">
+                  <HarnessIcon harnessId={item.integrationId} label="" />
+                </span>
+                <span className="min-w-0 flex-1 truncate type-caption text-foreground/90">
+                  {item.displayName}
+                </span>
+                <span className="max-w-[132px] shrink-0 truncate text-right text-[10.5px] text-muted-foreground">
+                  {coverageCopy(item.state, 'sessions')}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {coverage.length > 4 && (
+            <div className="px-3 pb-2">
+              <button type="button" onClick={onToggleShowAll} className={`${TEXT_BUTTON} ml-0.5`}>
+                {showAll ? 'Show fewer' : 'Show all'}
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function SessionRow({
   session,
   selected,
@@ -446,11 +600,13 @@ function SessionRow({
   const continuable = !resumable && session.canContinue;
   const actionable = resumable || continuable;
   const experience = session.experience === 'managed' ? COPY.managed : COPY.terminal;
+  const origin = session.origin === 'provider' ? 'External session' : 'Exec session';
   // Spoken, not shown. A screen reader has no hover state to reveal the second
   // action and no column to read a chip out of, so the label carries every
   // fact the visual row distributes across position and reveal.
   const spoken = [
     session.title,
+    origin,
     experience,
     session.workingCopyLabel && `In ${session.workingCopyLabel}`,
     `Updated ${updatedLabel(session.updatedAt)}`,
@@ -495,6 +651,7 @@ function SessionRow({
         <span className="min-w-0 flex-1 truncate type-caption text-foreground/90">
           {session.title}
         </span>
+        {session.origin === 'provider' && <Chip>External</Chip>}
         {!resumable && <Chip>{resumeStatusCopy(session.resumeReason)}</Chip>}
         {session.workingCopyLabel && (
           // Shown only when resuming this row would touch a checkout other than
@@ -599,7 +756,7 @@ function groupByDate(rows: readonly AgentSessionSummary[]): DateGroup[] {
  * `dateGroupLabel` already owns where a day ends and this must not disagree
  * with it by an hour.
  */
-const RECENT_GROUPS: ReadonlySet<string> = new Set([COPY.today, COPY.yesterday]);
+const RECENT_GROUPS: ReadonlySet<string> = new Set([COPY.today]);
 
 /** A stable DOM id fragment for a group label. */
 const slug = (label: string): string => label.toLowerCase().replace(/[^a-z0-9]+/g, '-');

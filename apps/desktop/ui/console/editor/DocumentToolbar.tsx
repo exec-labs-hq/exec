@@ -17,8 +17,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BoldGlyph,
   BulletListGlyph,
-  CodeGlyph,
-  DocumentGlyph,
+  EyeClosedGlyph,
+  EyeOpenGlyph,
   Heading1Glyph,
   Heading2Glyph,
   InlineCodeGlyph,
@@ -34,45 +34,44 @@ import {
   UndoGlyph,
 } from '../../shared/icons.js';
 import { WorkspaceMenuRow, WorkspacePopoverMenu } from '../WorkspacePopoverMenu.js';
-import { ModeToggle } from '../../shared/ModeToggle.js';
 import { insertLink, toggleInlineMark, toggleLinePrefix } from './canvas/markdown-ops.js';
 import type { CanvasApi, TextRange } from './canvas/index.js';
 
 /** Reading the document, or working on its Markdown. */
 export type DocumentMode = 'preview' | 'developer';
 
-const MODES: Array<{ mode: DocumentMode; label: string; glyph: typeof DocumentGlyph }> = [
-  { mode: 'preview', label: 'Preview', glyph: DocumentGlyph },
-  { mode: 'developer', label: 'Edit', glyph: CodeGlyph },
-];
-
 /**
- * The same two-state pill the plan composer uses for Comment and Plan with AI.
+ * One quiet button that switches reading and writing, labelled with where it
+ * goes: Edit while reading, Preview while writing.
  *
- * One control, two icons, a thumb that slides between them. It is already the
- * app's answer to "this surface has two modes", and a second answer to the same
- * question would be one more thing to learn for no gain.
- *
- * Exported because it does not always belong in the strip below. A surface
- * whose strip is empty in Preview - a plan, which has no file name and no Save -
- * puts it in the chrome it already has instead of keeping a band of nothing.
+ * This replaced a two-state pill. A segmented switch asks a person to read both
+ * states and locate the thumb; a single word that names its destination is one
+ * thing to read and one target to hit. It carries a soft filled surface rather
+ * than a glyph, so it reads as a real control at a glance without competing
+ * with the primary action beside it. Exported so every Markdown surface - a
+ * workspace file's toolbar and a plan's command line - uses the same control.
  */
-export function DocumentModeToggle({
+export function DocumentModeButton({
   mode,
   onChange,
 }: {
   mode: DocumentMode;
   onChange: (mode: DocumentMode) => void;
 }): React.JSX.Element {
+  const writing = mode === 'developer';
+  const label = writing ? 'Preview' : 'Edit';
   return (
-    <ModeToggle
-      ariaLabel="Document mode"
-      value={mode}
-      items={MODES.map((entry) => ({ value: entry.mode, ...entry }))}
-      onChange={onChange}
-      preserveFocus
-      className="w-[60px]"
-    />
+    <Tooltip content={label} hasHoverIndication={false}>
+      <button
+        type="button"
+        aria-label={label}
+        aria-pressed={writing}
+        onClick={() => onChange(writing ? 'preview' : 'developer')}
+        className="grid h-7 w-7 shrink-0 place-items-center rounded-compact-control bg-muted text-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted-foreground/15 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-agent"
+      >
+        <Icon icon={writing ? EyeOpenGlyph : EyeClosedGlyph} size="xsm" color="inherit" />
+      </button>
+    </Tooltip>
   );
 }
 
@@ -175,7 +174,7 @@ function ToolbarButton({
         onClick={onClick}
         className={`grid h-7 w-7 shrink-0 place-items-center rounded-compact-control text-muted-foreground outline-none transition-colors duration-(--duration-fast) enabled:hover:bg-muted enabled:hover:text-foreground focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-agent disabled:opacity-40 ${className}`}
       >
-        <Icon icon={control.glyph} size="xsm" color="inherit" />
+        <Icon icon={control.glyph} size="xsm" color="inherit" strokeWidth={2.25} />
       </button>
     </Tooltip>
   );
@@ -282,7 +281,7 @@ function useFileControls(file: DocumentFile | null, readOnly: boolean): {
         type="button"
         disabled={readOnly || !unsaved || !titleIsValid || file.saving}
         onClick={requestSave}
-        className="h-7 shrink-0 rounded-sm border border-border px-2 type-hint normal-case tracking-normal text-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-agent disabled:cursor-default disabled:border-transparent disabled:text-muted-foreground disabled:hover:bg-transparent"
+        className="flex h-7 shrink-0 items-center rounded-compact-control bg-primary px-2.5 type-button text-primary-foreground outline-none transition-[opacity,transform] duration-(--duration-fast) enabled:hover:opacity-90 enabled:active:scale-95 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-agent disabled:cursor-default disabled:bg-muted disabled:text-muted-foreground"
       >
         Save
       </button>
@@ -290,90 +289,66 @@ function useFileControls(file: DocumentFile | null, readOnly: boolean): {
   };
 }
 
-export function DocumentToolbar({
+/**
+ * The formatting cluster: undo/redo, inline marks, block prefixes, and a table,
+ * with the less-used half collapsing into an overflow menu on narrow widths.
+ *
+ * It is its own `role="toolbar"` with roving focus, so it drops into any strip
+ * that has an editor to act on - the workspace document toolbar and the plan's
+ * single header line both compose it rather than each carrying their own copy.
+ */
+export function MarkdownFormatControls({
   canvas,
-  file,
   readOnly,
-  mode,
-  onModeChange,
+  className = '',
 }: {
   canvas: { current: CanvasApi | null };
-  /** A named file with its own Save. Absent for a plan, which saves itself. */
-  file: DocumentFile | null;
-  /** Reading the rendered document, or editing its Markdown. */
-  mode: DocumentMode;
-  /** Null when the toggle lives elsewhere, such as a plan's own header. */
-  onModeChange: ((mode: DocumentMode) => void) | null;
-  /** The document is not the person's to change right now. */
   readOnly: boolean;
-}): React.JSX.Element | null {
+  className?: string;
+}): React.JSX.Element {
   const [overflowTarget, setOverflowTarget] = useState<{ x: number; y: number } | null>(null);
   const overflowButtonRef = useRef<HTMLButtonElement>(null);
-  const fileControls = useFileControls(file, readOnly);
-  // Nothing to put in it: no file to name, no formatting to offer while
-  // reading, and a toggle that is somewhere else. An empty band is worse than
-  // no band, so there is no band.
-  const empty = !file && mode === 'preview' && !onModeChange;
   const applyTransform = (transform: (range: TextRange) => TextRange): void => {
     const api = canvas.current;
     const range = api?.range();
     if (api && range) api.applyRange(transform(range));
   };
-  if (empty) return null;
-
   return (
-    <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border bg-background px-3">
-      {fileControls.name}
-      <div
-        role="toolbar"
-        aria-label="Markdown formatting"
-        onKeyDown={moveToolbarFocus}
-        onFocusCapture={(event) => {
-          if (!(event.target instanceof HTMLButtonElement)) return;
-          setRovingToolbarButton(visibleToolbarButtons(event.currentTarget), event.target);
-        }}
-        className="flex min-w-0 flex-1 items-center overflow-hidden"
-      >
-        {/* Formatting acts on the editor. In Preview there is no editor to
-            act on, and a row of controls that do nothing is worse than a row
-            that is not there. */}
-        {mode === 'developer' && (
-          <>
-          <ToolbarButton control={{ label: 'Undo', glyph: UndoGlyph, shortcut: shortcut('Z') }} disabled={readOnly} tabIndex={0} onClick={() => canvas.current?.undo()} />
-          <ToolbarButton control={{ label: 'Redo', glyph: RedoGlyph, shortcut: shortcut('Shift+Z') }} disabled={readOnly} onClick={() => canvas.current?.redo()} />
-          <Divider />
-          <ToolbarButton control={INLINE_CONTROLS[0]!} disabled={readOnly} onClick={() => applyTransform(INLINE_CONTROLS[0]!.transform)} />
-          <ToolbarButton control={INLINE_CONTROLS[1]!} disabled={readOnly} onClick={() => applyTransform(INLINE_CONTROLS[1]!.transform)} />
-          <ToolbarButton control={INLINE_CONTROLS[4]!} disabled={readOnly} onClick={() => applyTransform(INLINE_CONTROLS[4]!.transform)} />
-          <div className="hidden min-[800px]:contents">
-            <ToolbarButton control={INLINE_CONTROLS[2]!} disabled={readOnly} onClick={() => applyTransform(INLINE_CONTROLS[2]!.transform)} />
-            <ToolbarButton control={INLINE_CONTROLS[3]!} disabled={readOnly} onClick={() => applyTransform(INLINE_CONTROLS[3]!.transform)} />
-            <Divider />
-            {BLOCK_CONTROLS.map((control) => (
-              <ToolbarButton key={control.id} control={control} disabled={readOnly} onClick={() => applyTransform(control.transform)} />
-            ))}
-            <ToolbarButton control={TABLE_CONTROL} disabled={readOnly} onClick={() => applyTransform(TABLE_CONTROL.transform)} />
-          </div>
-          <ToolbarButton
-            control={{ label: 'More Markdown options', glyph: MoreGlyph }}
-            disabled={readOnly}
-            className="min-[800px]:hidden"
-            buttonRef={overflowButtonRef}
-            onClick={() => {
-              const rect = overflowButtonRef.current?.getBoundingClientRect();
-              if (rect) setOverflowTarget((current) => current ? null : { x: rect.right, y: rect.bottom + 4 });
-            }}
-          />
-          </>
-        )}
-        {onModeChange && (
-          <div className="ml-auto flex items-center">
-            <DocumentModeToggle mode={mode} onChange={onModeChange} />
-          </div>
-        )}
+    <div
+      role="toolbar"
+      aria-label="Markdown formatting"
+      onKeyDown={moveToolbarFocus}
+      onFocusCapture={(event) => {
+        if (!(event.target instanceof HTMLButtonElement)) return;
+        setRovingToolbarButton(visibleToolbarButtons(event.currentTarget), event.target);
+      }}
+      className={`flex min-w-0 items-center overflow-hidden ${className}`}
+    >
+      <ToolbarButton control={{ label: 'Undo', glyph: UndoGlyph, shortcut: shortcut('Z') }} disabled={readOnly} tabIndex={0} onClick={() => canvas.current?.undo()} />
+      <ToolbarButton control={{ label: 'Redo', glyph: RedoGlyph, shortcut: shortcut('Shift+Z') }} disabled={readOnly} onClick={() => canvas.current?.redo()} />
+      <Divider />
+      <ToolbarButton control={INLINE_CONTROLS[0]!} disabled={readOnly} onClick={() => applyTransform(INLINE_CONTROLS[0]!.transform)} />
+      <ToolbarButton control={INLINE_CONTROLS[1]!} disabled={readOnly} onClick={() => applyTransform(INLINE_CONTROLS[1]!.transform)} />
+      <ToolbarButton control={INLINE_CONTROLS[4]!} disabled={readOnly} onClick={() => applyTransform(INLINE_CONTROLS[4]!.transform)} />
+      <div className="hidden min-[800px]:contents">
+        <ToolbarButton control={INLINE_CONTROLS[2]!} disabled={readOnly} onClick={() => applyTransform(INLINE_CONTROLS[2]!.transform)} />
+        <ToolbarButton control={INLINE_CONTROLS[3]!} disabled={readOnly} onClick={() => applyTransform(INLINE_CONTROLS[3]!.transform)} />
+        <Divider />
+        {BLOCK_CONTROLS.map((control) => (
+          <ToolbarButton key={control.id} control={control} disabled={readOnly} onClick={() => applyTransform(control.transform)} />
+        ))}
+        <ToolbarButton control={TABLE_CONTROL} disabled={readOnly} onClick={() => applyTransform(TABLE_CONTROL.transform)} />
       </div>
-      {fileControls.status}
-      {fileControls.save}
+      <ToolbarButton
+        control={{ label: 'More Markdown options', glyph: MoreGlyph }}
+        disabled={readOnly}
+        className="min-[800px]:hidden"
+        buttonRef={overflowButtonRef}
+        onClick={() => {
+          const rect = overflowButtonRef.current?.getBoundingClientRect();
+          if (rect) setOverflowTarget((current) => current ? null : { x: rect.right, y: rect.bottom + 4 });
+        }}
+      />
       <WorkspacePopoverMenu
         target={overflowTarget}
         width={208}
@@ -393,6 +368,48 @@ export function DocumentToolbar({
           />
         ))}
       </WorkspacePopoverMenu>
+    </div>
+  );
+}
+
+export function DocumentToolbar({
+  canvas,
+  file,
+  readOnly,
+  mode,
+  onModeChange,
+}: {
+  canvas: { current: CanvasApi | null };
+  /** A named file with its own Save. Absent for a plan, which saves itself. */
+  file: DocumentFile | null;
+  /** Reading the rendered document, or editing its Markdown. */
+  mode: DocumentMode;
+  /** Null when the toggle lives elsewhere, such as a plan's own header. */
+  onModeChange: ((mode: DocumentMode) => void) | null;
+  /** The document is not the person's to change right now. */
+  readOnly: boolean;
+}): React.JSX.Element | null {
+  const fileControls = useFileControls(file, readOnly);
+  // Nothing to put in it: no file to name, no formatting to offer while
+  // reading, and a toggle that is somewhere else. An empty band is worse than
+  // no band, so there is no band.
+  const empty = !file && mode === 'preview' && !onModeChange;
+  if (empty) return null;
+
+  return (
+    <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border bg-background px-3">
+      {fileControls.name}
+      {/* Formatting acts on the editor. In Preview there is no editor to act on,
+          and a row of controls that do nothing is worse than no row at all. */}
+      {mode === 'developer' && <MarkdownFormatControls canvas={canvas} readOnly={readOnly} />}
+      {/* Status, the mode switch, and Save ride together at the far right with
+          the primary Save in the corner, kept clear of the formatting cluster
+          by the auto margin so nothing crowds the table control beside it. */}
+      <div className="ml-auto flex shrink-0 items-center gap-2">
+        {fileControls.status}
+        {onModeChange && <DocumentModeButton mode={mode} onChange={onModeChange} />}
+        {fileControls.save}
+      </div>
     </div>
   );
 }

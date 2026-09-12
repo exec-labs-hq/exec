@@ -24,7 +24,7 @@ use crate::reliability::ServiceError;
 pub const MAX_ROOTS_PER_PROVIDER: usize = 4;
 
 /// Directory levels descended below a provider root.
-pub const MAX_SCAN_DEPTH: usize = 3;
+pub const MAX_SCAN_DEPTH: usize = 5;
 
 /// Entries collected from one directory before its stable traversal order is
 /// determined. This bounds the memory needed to prefer current date-shaped
@@ -77,9 +77,6 @@ pub const MAX_IDENTITY_ENTRIES: usize = 4_000;
 
 /// Wall-clock budget for one provider inside a refresh.
 pub const PROVIDER_DEADLINE_MS: u128 = 2_000;
-
-/// Wall-clock budget for a whole refresh.
-pub const REFRESH_DEADLINE_MS: u128 = 8_000;
 
 /// Default and maximum renderer page sizes.
 pub const DEFAULT_PAGE_SIZE: usize = 50;
@@ -231,7 +228,18 @@ pub struct CatalogRow {
     /// Process-local opaque token. Unforgeable, snapshot-scoped, not a path.
     pub token: String,
     pub origin: RowOrigin,
-    /// Stable provider key. For Managed rows this is the harness id.
+    /// The Settings integration that owns this row.
+    ///
+    /// Unlike `provider_id`, this may be a validated custom terminal-agent id.
+    /// It is the renderer-facing identity, so an enabled custom integration is
+    /// never relabeled as an internal fallback merely because it has no
+    /// reviewed historical source yet.
+    pub integration_id: String,
+    /// Stable reviewed source-adapter key.
+    ///
+    /// This stays a compiled-in value because it selects parser and resume
+    /// behavior. It is intentionally separate from `integration_id`: a custom
+    /// integration can be visible without gaining either capability.
     pub provider_id: &'static str,
     pub experience: AgentExperience,
     /// The opaque key needed by the underlying provider to reopen this session.
@@ -307,6 +315,39 @@ pub enum CatalogStatus {
     Changed,
 }
 
+/// What a checked integration contributed to one product surface.
+///
+/// Absence is never represented as zero. A source that cannot safely yield
+/// history remains visible with one of these states instead of becoming a fake
+/// empty session or a silently missing usage row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CoverageState {
+    Ready,
+    NoLocalHistory,
+    NoMatchingProject,
+    UnsupportedHistory,
+    UnsupportedVersion,
+    PermissionNeeded,
+    Partial,
+    Limited,
+    TimedOut,
+    Unavailable,
+}
+
+/// Renderer-safe evidence summary for one enabled integration.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IntegrationCoverage {
+    pub integration_id: String,
+    pub display_name: String,
+    pub state: CoverageState,
+    pub records_examined: u64,
+    pub records_admitted: u64,
+    pub records_omitted: u64,
+    pub stale: bool,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentSessionCatalogPage {
@@ -314,6 +355,8 @@ pub struct AgentSessionCatalogPage {
     pub generation: u64,
     pub status: CatalogStatus,
     pub rows: Vec<AgentSessionSummary>,
+    /// Exactly one result for each currently enabled integration.
+    pub coverage: Vec<IntegrationCoverage>,
     pub next_cursor: Option<String>,
     /// When this snapshot was built, in seconds since the Unix epoch.
     pub updated_at: Option<i64>,
@@ -503,6 +546,15 @@ mod tests {
                 resume_reason: None,
                 working_copy_label: None,
                 can_continue: true,
+                stale: false,
+            }],
+            coverage: vec![IntegrationCoverage {
+                integration_id: "codex".into(),
+                display_name: "Codex".into(),
+                state: CoverageState::Ready,
+                records_examined: 1,
+                records_admitted: 1,
+                records_omitted: 0,
                 stale: false,
             }],
             next_cursor: None,

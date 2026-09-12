@@ -34,6 +34,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Instant;
 
+use super::integrations::{EnabledIntegration, SessionSourceKind};
 use super::providers::{SessionHeader, SessionSourceAdapter};
 use super::repository_match::{fingerprint_of, IdentityCache};
 use super::types::{
@@ -110,7 +111,15 @@ pub struct ProviderReport {
     pub provider_id: &'static str,
     pub outcome: ProviderOutcome,
     pub examined: usize,
+    /// Candidates decoded during this refresh. Cached facts deliberately do
+    /// not increase this count, which makes it a cheap warm-refresh invariant.
     pub parsed: usize,
+    /// Records that satisfied the source contract and became index evidence.
+    /// This includes an unchanged cached fact that was observed again during
+    /// the current enumeration.
+    pub admitted: usize,
+    /// Recognized records that failed validation and were deliberately omitted.
+    pub omitted: usize,
 }
 
 #[derive(Debug, Default)]
@@ -120,6 +129,8 @@ struct IndexState {
     /// OpenCode sessions, keyed by their `ses_...` id. They share one live
     /// database file, so they cannot be keyed by path like file transcripts.
     opencode: HashMap<String, IndexEntry>,
+    /// Antigravity sessions, keyed by their conversation UUID.
+    antigravity: HashMap<String, IndexEntry>,
 }
 
 pub struct SessionIndex {
@@ -150,6 +161,8 @@ impl SessionIndex {
             outcome: ProviderOutcome::Complete,
             examined: 0,
             parsed: 0,
+            admitted: 0,
+            omitted: 0,
         };
 
         let roots: Vec<PathBuf> = adapter
@@ -162,7 +175,7 @@ impl SessionIndex {
         let mut any_root_present = false;
         let mut seen: Vec<PathBuf> = Vec::new();
         let mut unreadable_directories = false;
-        let mut stopped = false;
+        let mut stop = None;
 
         for root in &roots {
             match std::fs::metadata(root) {
@@ -179,9 +192,12 @@ impl SessionIndex {
             }
             let walked = self.walk(adapter, root, deadline, &mut report, &mut seen);
             unreadable_directories |= walked.saw_unreadable_directory;
-            if matches!(walked.stop, WalkStop::Limit | WalkStop::Deadline) {
-                stopped = true;
-                break;
+            match walked.stop {
+                WalkStop::Complete => {}
+                WalkStop::Limit | WalkStop::Deadline => {
+                    stop = Some(walked.stop);
+                    break;
+                }
             }
         }
 
@@ -191,7 +207,13 @@ impl SessionIndex {
             // no sessions, so its rows must go. Returning early without pruning
             // left them listed forever, offering a Resume that could only fail.
             ProviderOutcome::Absent
-        } else if stopped {
+        } else if stop == Some(WalkStop::Deadline) {
+            // A deadline differs from a fixed enumeration cap. The existing
+            // indexed facts remain available, but the coverage row must say
+            // that this refresh did not finish in time rather than implying a
+            // known finite subset was intentionally selected.
+            ProviderOutcome::Failed(AgentSessionReason::TimedOut)
+        } else if stop == Some(WalkStop::Limit) {
             ProviderOutcome::Limited
         } else if unreadable_directories {
             ProviderOutcome::Partial
@@ -209,17 +231,85 @@ impl SessionIndex {
         report
     }
 
+    /// Refresh one reviewed source selected by the resolved Settings scope.
+    ///
+    /// Unsupported integrations intentionally return no report here. The
+    /// coordinator still creates their coverage entry from `EnabledIntegration`
+    /// without opening a guessed path or invoking a generic parser.
+    pub fn refresh_integration(
+        &self,
+        integration: &EnabledIntegration,
+        home: &Path,
+        deadline: Instant,
+    ) -> Option<ProviderReport> {
+        match integration.session_source {
+            SessionSourceKind::Transcript(provider_id) => super::providers::adapter(provider_id)
+                .map(|adapter| self.refresh_provider(adapter, home, deadline)),
+            SessionSourceKind::OpenCodeDatabase => Some(self.refresh_opencode(home, deadline)),
+            SessionSourceKind::AntigravitySummaryDatabase => {
+                Some(self.refresh_antigravity(home, deadline))
+            }
+            SessionSourceKind::Unsupported => None,
+        }
+    }
+
     /// Every usable entry whose repository identity matches, from file
-    /// transcripts and from the OpenCode database alike.
+    /// transcripts, OpenCode, and Antigravity databases alike.
     pub fn rows_for(&self, repository: RepositoryIdentity) -> Vec<IndexEntry> {
-        let Ok(state) = self.state.lock() else {
+        let Ok(mut state) = self.state.lock() else {
             return Vec::new();
         };
+        for entry in state.usable.values_mut() {
+            if entry.repository.is_none() {
+                entry.repository = self.identities.identity(&entry.recorded_cwd);
+            }
+        }
+        for entry in state.opencode.values_mut() {
+            if entry.repository.is_none() {
+                entry.repository = self.identities.identity(&entry.recorded_cwd);
+            }
+        }
+        for entry in state.antigravity.values_mut() {
+            if entry.repository.is_none() {
+                entry.repository = self.identities.identity(&entry.recorded_cwd);
+            }
+        }
         state
             .usable
             .values()
             .chain(state.opencode.values())
+            .chain(state.antigravity.values())
             .filter(|entry| entry.repository == Some(repository))
+            .cloned()
+            .collect()
+    }
+
+    /// Every session currently indexed across all providers and all repositories.
+    pub fn rows_all(&self) -> Vec<IndexEntry> {
+        let Ok(mut state) = self.state.lock() else {
+            return Vec::new();
+        };
+        for entry in state.usable.values_mut() {
+            if entry.repository.is_none() {
+                entry.repository = self.identities.identity(&entry.recorded_cwd);
+            }
+        }
+        for entry in state.opencode.values_mut() {
+            if entry.repository.is_none() {
+                entry.repository = self.identities.identity(&entry.recorded_cwd);
+            }
+        }
+        for entry in state.antigravity.values_mut() {
+            if entry.repository.is_none() {
+                entry.repository = self.identities.identity(&entry.recorded_cwd);
+            }
+        }
+        state
+            .usable
+            .values()
+            .chain(state.opencode.values())
+            .chain(state.antigravity.values())
+            .filter(|entry| entry.repository.is_some())
             .cloned()
             .collect()
     }
@@ -236,47 +326,60 @@ impl SessionIndex {
             outcome: ProviderOutcome::Complete,
             examined: 0,
             parsed: 0,
+            admitted: 0,
+            omitted: 0,
         };
         if Instant::now() >= deadline {
             report.outcome = ProviderOutcome::Failed(AgentSessionReason::TimedOut);
             return report;
         }
-        let facts = match super::providers::opencode::list_sessions(home) {
-            Ok(facts) => facts,
-            Err(error) => {
-                // A missing database means OpenCode was never installed: absent.
-                // Anything else (locked WAL, permission, corrupt schema) fails
-                // only this provider.
-                let db_missing = !super::providers::opencode::db_path(home).exists();
-                if db_missing {
-                    report.outcome = ProviderOutcome::Absent;
-                    self.prune_opencode(&[]);
-                    return report;
-                }
-                eprintln!("[agent-sessions] opencode scan failed: {error}");
+        let read = match super::providers::opencode::list_sessions(home, deadline) {
+            Ok(read) => read,
+            Err(super::providers::opencode::OpenCodeReadError::Missing) => {
+                report.outcome = ProviderOutcome::Absent;
+                self.prune_opencode(&[]);
+                return report;
+            }
+            Err(super::providers::opencode::OpenCodeReadError::PermissionDenied) => {
                 report.outcome =
                     ProviderOutcome::Failed(AgentSessionReason::SourcePermissionDenied);
                 return report;
             }
+            Err(super::providers::opencode::OpenCodeReadError::IncompatibleSchema) => {
+                report.outcome = ProviderOutcome::Failed(AgentSessionReason::SourceFormatChanged);
+                return report;
+            }
+            Err(super::providers::opencode::OpenCodeReadError::TimedOut) => {
+                report.outcome = ProviderOutcome::Failed(AgentSessionReason::TimedOut);
+                return report;
+            }
+            Err(super::providers::opencode::OpenCodeReadError::Unavailable) => {
+                report.outcome = ProviderOutcome::Failed(AgentSessionReason::SourceUnavailable);
+                return report;
+            }
         };
+        report.examined = read.examined;
+        report.parsed = read.examined;
+        report.omitted = read.omitted;
+        if read.limited {
+            report.outcome = ProviderOutcome::Limited;
+        }
         let mut seen: Vec<String> = Vec::new();
         let Ok(mut state) = self.state.lock() else {
             report.outcome = ProviderOutcome::Failed(AgentSessionReason::Internal);
             return report;
         };
-        for fact in facts {
+        for fact in read.facts {
             if Instant::now() >= deadline {
                 report.outcome = ProviderOutcome::Failed(AgentSessionReason::TimedOut);
                 break;
             }
-            report.examined += 1;
             let repository = self.identities.identity(&fact.directory);
-            let Some(repository) = repository else {
-                // A directory Exec cannot resolve to a repository is never
-                // guessed at, same as for file transcripts.
+            if !has_usable_timestamp(fact.updated_at) {
+                report.omitted += 1;
                 continue;
-            };
-            report.parsed += 1;
+            }
+            report.admitted += 1;
             seen.push(fact.session_id.clone());
             state.opencode.insert(
                 fact.session_id.clone(),
@@ -292,12 +395,13 @@ impl SessionIndex {
                     provider_session_id: fact.session_id.clone(),
                     resume_locator: fact.session_id.clone(),
                     recorded_cwd: fact.directory,
-                    repository: Some(repository),
+                    repository,
                     title: fact.title,
                     updated_at: fact.updated_at,
                 },
             );
             if state.opencode.len() >= MAX_INDEX_ENTRIES {
+                report.outcome = ProviderOutcome::Limited;
                 break;
             }
         }
@@ -315,6 +419,105 @@ impl SessionIndex {
         let seen: std::collections::HashSet<&String> = seen.iter().collect();
         state
             .opencode
+            .retain(|session_id, _| seen.contains(session_id));
+    }
+
+    /// Bring the Antigravity portion of the index up to date.
+    pub fn refresh_antigravity(&self, home: &Path, deadline: Instant) -> ProviderReport {
+        let mut report = ProviderReport {
+            provider_id: super::providers::antigravity::ANTIGRAVITY_PROVIDER_ID,
+            outcome: ProviderOutcome::Complete,
+            examined: 0,
+            parsed: 0,
+            admitted: 0,
+            omitted: 0,
+        };
+        if Instant::now() >= deadline {
+            report.outcome = ProviderOutcome::Failed(AgentSessionReason::TimedOut);
+            return report;
+        }
+        let read = match super::providers::antigravity::list_sessions(home, deadline) {
+            Ok(read) => read,
+            Err(super::providers::antigravity::AntigravityReadError::Missing) => {
+                report.outcome = ProviderOutcome::Absent;
+                self.prune_antigravity(&[]);
+                return report;
+            }
+            Err(super::providers::antigravity::AntigravityReadError::PermissionDenied) => {
+                report.outcome =
+                    ProviderOutcome::Failed(AgentSessionReason::SourcePermissionDenied);
+                return report;
+            }
+            Err(super::providers::antigravity::AntigravityReadError::IncompatibleSchema) => {
+                report.outcome = ProviderOutcome::Failed(AgentSessionReason::SourceFormatChanged);
+                return report;
+            }
+            Err(super::providers::antigravity::AntigravityReadError::TimedOut) => {
+                report.outcome = ProviderOutcome::Failed(AgentSessionReason::TimedOut);
+                return report;
+            }
+            Err(super::providers::antigravity::AntigravityReadError::Unavailable) => {
+                report.outcome = ProviderOutcome::Failed(AgentSessionReason::SourceUnavailable);
+                return report;
+            }
+        };
+        report.examined = read.examined;
+        report.parsed = read.examined;
+        report.omitted = read.omitted;
+        if read.limited {
+            report.outcome = ProviderOutcome::Limited;
+        }
+        let mut seen: Vec<String> = Vec::new();
+        let Ok(mut state) = self.state.lock() else {
+            report.outcome = ProviderOutcome::Failed(AgentSessionReason::Internal);
+            return report;
+        };
+        for fact in read.facts {
+            if Instant::now() >= deadline {
+                report.outcome = ProviderOutcome::Failed(AgentSessionReason::TimedOut);
+                break;
+            }
+            let repository = self.identities.identity(&fact.directory);
+            report.admitted += 1;
+            seen.push(fact.session_id.clone());
+            state.antigravity.insert(
+                fact.session_id.clone(),
+                IndexEntry {
+                    provider_id: super::providers::antigravity::ANTIGRAVITY_PROVIDER_ID,
+                    path: super::providers::antigravity::db_path(home),
+                    fingerprint: FileFingerprint {
+                        device: 0,
+                        inode: 0,
+                        size: 0,
+                        modified_ms: 0,
+                    },
+                    provider_session_id: fact.session_id.clone(),
+                    resume_locator: fact.session_id.clone(),
+                    recorded_cwd: fact.directory,
+                    repository,
+                    title: fact.title,
+                    updated_at: fact.updated_at,
+                },
+            );
+            if state.antigravity.len() >= MAX_INDEX_ENTRIES {
+                report.outcome = ProviderOutcome::Limited;
+                break;
+            }
+        }
+        drop(state);
+        if report.outcome == ProviderOutcome::Complete {
+            self.prune_antigravity(&seen);
+        }
+        report
+    }
+
+    fn prune_antigravity(&self, seen: &[String]) {
+        let Ok(mut state) = self.state.lock() else {
+            return;
+        };
+        let seen: std::collections::HashSet<&String> = seen.iter().collect();
+        state
+            .antigravity
             .retain(|session_id, _| seen.contains(session_id));
     }
 
@@ -403,8 +606,16 @@ impl SessionIndex {
                     continue;
                 }
                 report.examined += 1;
-                if self.absorb_candidate(adapter, &path, report) {
-                    seen.push(path);
+                match self.absorb_candidate(adapter, &path, report) {
+                    CandidateAdmission::Admitted => {
+                        report.admitted += 1;
+                        seen.push(path);
+                    }
+                    CandidateAdmission::Omitted => {
+                        report.omitted += 1;
+                        seen.push(path);
+                    }
+                    CandidateAdmission::Unaccounted => {}
                 }
             }
         }
@@ -413,30 +624,30 @@ impl SessionIndex {
 
     /// Index one candidate, reading it only when its fingerprint changed.
     ///
-    /// Returns true when the path is accounted for - usable or knowably not -
-    /// so pruning does not delete an entry that is still on disk.
+    /// Returns the source admission result so coverage can distinguish a valid
+    /// session from a file that was intentionally omitted.
     fn absorb_candidate(
         &self,
         adapter: &'static dyn SessionSourceAdapter,
         path: &Path,
         report: &mut ProviderReport,
-    ) -> bool {
+    ) -> CandidateAdmission {
         let Ok(metadata) = std::fs::metadata(path) else {
-            return false;
+            return CandidateAdmission::Unaccounted;
         };
         let Some(fingerprint) = fingerprint_of(&metadata) else {
-            return false;
+            return CandidateAdmission::Unaccounted;
         };
 
         if let Ok(state) = self.state.lock() {
             if let Some(existing) = state.usable.get(path) {
                 if existing.fingerprint == fingerprint {
-                    return true;
+                    return CandidateAdmission::Admitted;
                 }
             }
             if let Some(rejected) = state.rejected.get(path) {
                 if rejected.fingerprint == fingerprint {
-                    return true;
+                    return CandidateAdmission::Omitted;
                 }
             }
         }
@@ -447,12 +658,13 @@ impl SessionIndex {
             // Resolved before the header is taken apart, since it reads two of
             // the fields that are about to move out.
             let title = header.best_title().map(str::to_string);
-            // A small file with no title and no first prompt has no conversation
-            // in it - typically a session created but never sent to, which the
-            // vendor leaves as a single session_meta record. Listing those fills
-            // the rail with empty rows titled by colliding short ids that open
-            // to an empty pane. A large file with no prompt in the bounded
-            // window may still have its first prompt beyond it (Codex replays
+            // A file with no title and no first prompt, whose whole content fit
+            // inside the header read window, has no conversation in it - typically
+            // a session created but never sent to, which the vendor leaves as a
+            // single session_meta record (18 KB once base instructions are
+            // embedded). Listing those fills the rail with empty rows titled by
+            // colliding short ids that open to an empty pane. A file larger than
+            // the window may still have its first prompt beyond it (Codex replays
             // AGENTS.md ahead of the person), so those stay admitted with a
             // fallback title.
             if title.is_none() && fingerprint.size <= MAX_HEADER_BYTES {
@@ -461,6 +673,10 @@ impl SessionIndex {
             let provider_session_id = header.provider_session_id?;
             let resume_locator = adapter.resume_locator(path, &provider_session_id)?;
             let recorded_cwd = header.recorded_cwd?;
+            let updated_at = fingerprint.modified_ms.div_euclid(1_000);
+            if !has_usable_timestamp(updated_at) {
+                return None;
+            }
             // Identity is resolved here, once per unique working directory
             // across the whole process, rather than once per session.
             let repository = self.identities.identity(&recorded_cwd);
@@ -473,12 +689,12 @@ impl SessionIndex {
                 recorded_cwd,
                 repository,
                 title,
-                updated_at: fingerprint.modified_ms / 1_000,
+                updated_at,
             })
         });
 
         let Ok(mut state) = self.state.lock() else {
-            return false;
+            return CandidateAdmission::Unaccounted;
         };
         match entry {
             Some(entry) => {
@@ -487,6 +703,7 @@ impl SessionIndex {
                     evict_oldest(&mut state.usable);
                 }
                 state.usable.insert(path.to_path_buf(), entry);
+                CandidateAdmission::Admitted
             }
             None => {
                 state.usable.remove(path);
@@ -500,9 +717,9 @@ impl SessionIndex {
                         fingerprint,
                     },
                 );
+                CandidateAdmission::Omitted
             }
         }
-        true
     }
 
     fn prune(&self, provider_id: &'static str, seen: &[PathBuf]) {
@@ -528,6 +745,24 @@ impl SessionIndex {
 fn order_children(directories: &mut [PathBuf], files: &mut [PathBuf]) {
     directories.sort();
     files.sort_by(|left, right| right.cmp(left));
+}
+
+/// Result of accounting for a source candidate during an indexed refresh.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CandidateAdmission {
+    Admitted,
+    Omitted,
+    Unaccounted,
+}
+
+/// Reject timestamp sentinels and implausible future values before they can
+/// affect ordering or a renderer date group.
+fn has_usable_timestamp(timestamp: i64) -> bool {
+    // These are historical activity records, not scheduled work. A timestamp
+    // in the future has no defensible date group and must never be allowed to
+    // make a provider look active today.
+    let latest = chrono::Utc::now().timestamp();
+    (946_684_800..=latest).contains(&timestamp)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -786,7 +1021,7 @@ mod tests {
 
         // Rejections are remembered, so a second pass opens none of them again.
         let second = index.refresh_provider(codex, &home, deadline());
-        assert_eq!(second.parsed, 0);
+        assert_eq!(second.admitted, 0);
 
         let _ = fs::remove_dir_all(&home);
     }
@@ -811,7 +1046,7 @@ mod tests {
         )
         .expect("rewrite");
         let report = index.refresh_provider(codex, &home, deadline());
-        assert_eq!(report.parsed, 1);
+        assert_eq!(report.admitted, 1);
         assert_eq!(
             index.entry(&path).expect("entry").provider_session_id,
             "second"

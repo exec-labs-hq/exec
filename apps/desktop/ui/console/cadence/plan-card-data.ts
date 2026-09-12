@@ -12,10 +12,10 @@ import type { PlanPriority, RemoteSubPlan, SubPlanStatus } from "../../shared/pl
 
 export const PLAN_PRIORITY_ORDER: readonly PlanPriority[] = [
   "none",
-  "urgent",
-  "high",
-  "medium",
   "low",
+  "medium",
+  "high",
+  "urgent",
 ];
 
 export function planPriorityLabel(priority: PlanPriority): string {
@@ -26,6 +26,36 @@ export function planPriorityLabel(priority: PlanPriority): string {
     case "low": return "Low";
     default: return "No priority";
   }
+}
+
+export const HARNESS_DISPLAY_NAMES: Record<string, string> = {
+  codex: "Codex",
+  claude_code: "Claude Code",
+  pi: "Pi",
+  opencode: "OpenCode",
+  copilot: "GitHub Copilot",
+  kimi_code: "Kimi Code",
+  grok_build: "Grok Build",
+  antigravity: "Antigravity",
+  antigravity_cli: "Antigravity",
+  command_code: "Command Code",
+  hermes: "Hermes",
+  qwen_code: "Qwen Code",
+  droid: "Droid",
+  prime_agent: "Prime Agent",
+  mistral_vibe: "Mistral Vibe",
+  cursor: "Cursor",
+  cloud_code: "Cloud Code",
+};
+
+export function formatHarnessName(harnessId: string): string {
+  const normalized = (harnessId || "").trim().toLowerCase();
+  if (HARNESS_DISPLAY_NAMES[normalized]) {
+    return HARNESS_DISPLAY_NAMES[normalized];
+  }
+  return harnessId
+    .replace(/[_-]+/g, " ")
+    .replace(/\b\w/g, (char) => char.toUpperCase());
 }
 
 /** Hard cap before CSS truncation. The ellipsis is drawn by `text-overflow`,
@@ -187,7 +217,7 @@ export function resolvePlanOwner(input: {
   currentUser?: CurrentUserLike | null;
 }): PlanOwner {
   if (input.harness?.id) {
-    const name = input.harness.name.trim() || input.harness.id;
+    const name = formatHarnessName(input.harness.name.trim() || input.harness.id);
     return { kind: "harness", name, harnessId: input.harness.id, monogram: monogramOf(name) };
   }
   const mirroredMember = input.member;

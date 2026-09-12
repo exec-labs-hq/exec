@@ -244,6 +244,55 @@ pub struct TerminalResumeProfile {
     pub args: &'static [ResumeArg],
 }
 
+/// One token of a reviewed initial-prompt command line.
+///
+/// Two kinds, and only one of them carries anything from outside: `Prompt` is
+/// the person's own message, checked by `launch_prompt_is_deliverable` before
+/// it is placed. Everything else is compiled in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PromptArg {
+    Literal(&'static str),
+    Prompt,
+}
+
+/// How one curated agent is started with an initial prompt, keeping its
+/// interactive session.
+///
+/// **Interactive is the whole requirement.** Most of these CLIs also have a
+/// print or one-shot mode that answers and exits; using one of those here would
+/// replace a Terminal agent with a command that prints and dies, which is not
+/// the experience a person asked for. A profile belongs here only when the
+/// vendor documents that the prompt *continues* into the session.
+///
+/// Verified against the vendor's own `--help` and must be re-verified before
+/// any release that changes this table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TerminalPromptProfile {
+    pub args: &'static [PromptArg],
+}
+
+/// The longest initial prompt that may be placed on a command line.
+///
+/// Well inside every platform's argument limit, and large enough for a plan
+/// section plus a comment thread. A longer message is delivered by typing
+/// instead, which has no such limit.
+pub const MAX_LAUNCH_PROMPT_BYTES: usize = 16 * 1024;
+
+/// Whether a message can be delivered as a command-line argument.
+///
+/// Two rules, and the second is the one that matters. A message beginning with
+/// `-` is an option to every argument parser ever written, so placing one as a
+/// positional prompt would either fail the launch or, worse, set a flag the
+/// person never asked for. Such a message is typed instead.
+///
+/// This rule is mirrored in `ui/console/terminal-prompt.ts`, so the renderer
+/// chooses the same delivery this boundary would accept. Native enforces it
+/// regardless: a renderer bug must not reach an argument vector.
+pub fn launch_prompt_is_deliverable(prompt: &str) -> bool {
+    let trimmed = prompt.trim();
+    !trimmed.is_empty() && trimmed.len() <= MAX_LAUNCH_PROMPT_BYTES && !trimmed.starts_with('-')
+}
+
 /// A provider whose sessions normally open as Managed conversations, but whose
 /// prior sessions reopen in their own terminal UI. These profiles are separate
 /// from the Terminal-agent catalog so the workspace creation menu does not
@@ -325,6 +374,10 @@ pub struct CuratedTerminalAgent {
     /// documents one. `None` means sessions of this agent are listed but not
     /// resumed, which is an honest state rather than a broken button.
     pub resume: Option<TerminalResumeProfile>,
+    /// How this vendor takes an initial prompt while staying interactive, when
+    /// it takes one at all. `None` means a first message to this agent is typed
+    /// into its interface instead.
+    pub prompt: Option<TerminalPromptProfile>,
 }
 
 /// The product allowlist.
@@ -347,6 +400,9 @@ pub static CURATED_TERMINAL_AGENTS: &[CuratedTerminalAgent] = &[
         platforms: &[Platform::MacOs, Platform::Linux],
         order: 30,
         resume: None,
+        // Not installed on any machine this table has been checked from, so no
+        // interactive prompt form is claimed for it.
+        prompt: None,
     },
     CuratedTerminalAgent {
         id: "kimi_code",
@@ -360,6 +416,12 @@ pub static CURATED_TERMINAL_AGENTS: &[CuratedTerminalAgent] = &[
         platforms: &[Platform::MacOs, Platform::Linux],
         order: 50,
         resume: None,
+        // `kimi --help`: `-p, --prompt <prompt>  Run one prompt
+        // non-interactively and print the response`. That answers and exits,
+        // so using it here would replace this agent's session with a command
+        // that prints once. Kimi documents no interactive prompt form, so a
+        // first message is typed into its interface.
+        prompt: None,
     },
     CuratedTerminalAgent {
         id: "hermes",
@@ -373,6 +435,10 @@ pub static CURATED_TERMINAL_AGENTS: &[CuratedTerminalAgent] = &[
         platforms: &[Platform::MacOs, Platform::Linux],
         order: 55,
         resume: None,
+        // `hermes --help` and `hermes chat --help`: `-z/--oneshot PROMPT` and
+        // `-q/--query QUERY`, both documented as non-interactive single
+        // queries. Same reason as Kimi: neither continues the session.
+        prompt: None,
     },
     CuratedTerminalAgent {
         id: "qwen_code",
@@ -386,6 +452,7 @@ pub static CURATED_TERMINAL_AGENTS: &[CuratedTerminalAgent] = &[
         platforms: &[Platform::MacOs, Platform::Linux],
         order: 60,
         resume: None,
+        prompt: None,
     },
     CuratedTerminalAgent {
         id: "grok_build",
@@ -402,6 +469,7 @@ pub static CURATED_TERMINAL_AGENTS: &[CuratedTerminalAgent] = &[
         platforms: &[Platform::MacOs, Platform::Linux],
         order: 70,
         resume: None,
+        prompt: None,
     },
     CuratedTerminalAgent {
         id: "command_code",
@@ -418,19 +486,57 @@ pub static CURATED_TERMINAL_AGENTS: &[CuratedTerminalAgent] = &[
         platforms: &[Platform::MacOs, Platform::Linux],
         order: 80,
         resume: None,
+        // `command-code --help`: `command-code "message"  Start with initial
+        // message`. Positional, and it starts the interactive session.
+        prompt: Some(TerminalPromptProfile {
+            args: &[PromptArg::Prompt],
+        }),
     },
     CuratedTerminalAgent {
         id: "antigravity",
         display_name: "Antigravity",
         description: "Google Antigravity CLI in its own terminal.",
-        executable_key: "antigravity_cli",
-        program_candidates: &["agy"],
+        executable_key: "antigravity",
+        program_candidates: &["agy", "antigravity"],
         launch_args: &[],
         probe_args: &["--version"],
         installation_url: "https://antigravity.google/docs/cli-getting-started",
         platforms: &[Platform::MacOs, Platform::Linux],
-        order: 90,
+        order: 25,
+        resume: Some(TerminalResumeProfile {
+            args: &[ResumeArg::Literal("--conversation"), ResumeArg::SessionId],
+        }),
+        // `agy --help`: `--prompt-interactive  Run an initial prompt
+        // interactively and continue the session`. The long spelling is used
+        // rather than `-i` so a future short-flag change cannot silently
+        // retarget it - and deliberately not `--print`/`--prompt`, which are
+        // the same vendor's non-interactive mode.
+        prompt: Some(TerminalPromptProfile {
+            args: &[
+                PromptArg::Literal("--prompt-interactive"),
+                PromptArg::Prompt,
+            ],
+        }),
+    },
+    CuratedTerminalAgent {
+        id: "cursor",
+        display_name: "Cursor",
+        description: "Cursor CLI in its own terminal.",
+        executable_key: "cursor",
+        // `cursor` is the editor launcher - `cursor --help` answers with
+        // `Usage: cursor [options][paths...]` and `--diff`, `--merge`,
+        // `--goto`. Spawning it in a PTY opens an IDE window rather than an
+        // agent, so the agent CLI is the only candidate. With it absent the
+        // row reads "not installed" and offers the vendor's install page,
+        // which is honest; launching the wrong program was not.
+        program_candidates: &["cursor-agent"],
+        launch_args: &[],
+        probe_args: &["--version"],
+        installation_url: "https://docs.cursor.com/en/cli/overview",
+        platforms: &[Platform::MacOs, Platform::Linux],
+        order: 35,
         resume: None,
+        prompt: None,
     },
     CuratedTerminalAgent {
         id: "droid",
@@ -449,6 +555,12 @@ pub static CURATED_TERMINAL_AGENTS: &[CuratedTerminalAgent] = &[
         resume: Some(TerminalResumeProfile {
             args: &[ResumeArg::Literal("--resume"), ResumeArg::SessionId],
         }),
+        // `droid --help`: `Usage: droid [options] [command] [prompt...]`, and
+        // the interactive session is the default with no subcommand. `droid
+        // exec` is the non-interactive form and is deliberately not used.
+        prompt: Some(TerminalPromptProfile {
+            args: &[PromptArg::Prompt],
+        }),
     },
     CuratedTerminalAgent {
         id: "prime_agent",
@@ -462,6 +574,7 @@ pub static CURATED_TERMINAL_AGENTS: &[CuratedTerminalAgent] = &[
         platforms: &[Platform::MacOs, Platform::Linux],
         order: 105,
         resume: None,
+        prompt: None,
     },
     CuratedTerminalAgent {
         id: "mistral_vibe",
@@ -475,8 +588,34 @@ pub static CURATED_TERMINAL_AGENTS: &[CuratedTerminalAgent] = &[
         platforms: &[Platform::MacOs, Platform::Linux],
         order: 110,
         resume: None,
+        prompt: None,
     },
 ];
+
+/// The argv tokens that carry one initial prompt for this agent.
+///
+/// Refuses when the agent has no reviewed prompt form, and when the message
+/// itself cannot be an argument. Both are refusals rather than silent drops:
+/// the person pressed Send, and a prompt must either be delivered or reported.
+fn prompt_args(
+    descriptor: &'static CuratedTerminalAgent,
+    prompt: &str,
+) -> Result<Vec<String>, ServiceError> {
+    let profile = descriptor
+        .prompt
+        .ok_or_else(|| agent_error(REASON_INVALID))?;
+    if !launch_prompt_is_deliverable(prompt) {
+        return Err(agent_error(REASON_INVALID));
+    }
+    Ok(profile
+        .args
+        .iter()
+        .map(|arg| match arg {
+            PromptArg::Literal(value) => (*value).to_string(),
+            PromptArg::Prompt => prompt.trim().to_string(),
+        })
+        .collect())
+}
 
 pub fn curated_agent(id: &str) -> Option<&'static CuratedTerminalAgent> {
     CURATED_TERMINAL_AGENTS
@@ -886,7 +1025,11 @@ impl TerminalAgentService {
         program_candidates: &[&str],
         overrides: &HashMap<String, String>,
     ) -> Option<PathBuf> {
-        if let Some(chosen) = overrides.get(executable_key) {
+        if let Some(chosen) = overrides.get(executable_key).or_else(|| {
+            (executable_key == "antigravity")
+                .then(|| overrides.get("antigravity_cli"))
+                .flatten()
+        }) {
             return canonical_executable(Path::new(chosen));
         }
         let found = match login_environment_if_captured() {
@@ -931,11 +1074,18 @@ impl TerminalAgentService {
     ///
     /// This is the security-critical function in the module. Every launch passes
     /// through it, and it trusts nothing from the caller except the id string.
+    /// Resolve an opaque agent id into the program and argv that start it.
+    ///
+    /// `prompt` is a first message to be delivered by the launch itself, for an
+    /// agent whose vendor documents an interactive prompt form. It is refused
+    /// rather than dropped: a message that cannot be placed on this command
+    /// line must be delivered the other way, and only the caller can do that.
     pub fn resolve_launch(
         &self,
         store: &Store,
         user_id: &str,
         agent_id: &str,
+        prompt: Option<&str>,
     ) -> Result<ResolvedLaunch, ServiceError> {
         let parsed = AgentId::parse(agent_id)?;
         let enabled_ids = store
@@ -954,7 +1104,7 @@ impl TerminalAgentService {
                 if !descriptor.platforms.contains(&current_platform()) {
                     return Err(agent_error(REASON_UNSUPPORTED_PLATFORM));
                 }
-                if !curated_is_enabled(&enabled_ids, &parsed_qualified(&id)) {
+                if !curated_is_enabled(&enabled_ids, &curated_qualified_id(&id)) {
                     return Err(agent_error(REASON_DISABLED));
                 }
                 let overrides = store
@@ -968,13 +1118,17 @@ impl TerminalAgentService {
                 let program = self
                     .discover_curated(descriptor, &overrides)
                     .ok_or_else(|| agent_error(REASON_NOT_FOUND))?;
+                let mut args: Vec<String> = descriptor
+                    .launch_args
+                    .iter()
+                    .map(|a| a.to_string())
+                    .collect();
+                if let Some(prompt) = prompt {
+                    args.extend(prompt_args(descriptor, prompt)?);
+                }
                 Ok(ResolvedLaunch {
                     program,
-                    args: descriptor
-                        .launch_args
-                        .iter()
-                        .map(|a| a.to_string())
-                        .collect(),
+                    args,
                     display_name: descriptor.display_name.to_string(),
                 })
             }
@@ -999,6 +1153,12 @@ impl TerminalAgentService {
                 // stripped of its executable bit since it was saved.
                 let program = canonical_executable(&definition.program)
                     .ok_or_else(|| agent_error(REASON_NOT_FOUND))?;
+                // A custom agent is a program the person nominated. Exec knows
+                // nothing about how it parses arguments, so it is never handed
+                // a prompt on its command line.
+                if prompt.is_some() {
+                    return Err(agent_error(REASON_INVALID));
+                }
                 Ok(ResolvedLaunch {
                     program,
                     args: definition.launch_args.clone(),
@@ -1035,8 +1195,8 @@ impl TerminalAgentService {
             .resume
             .ok_or_else(|| agent_error(REASON_DEFINITION_UNAVAILABLE))?;
 
-        let qualified = parsed_qualified(curated_agent_id);
-        let mut launch = self.resolve_launch(store, user_id, &qualified)?;
+        let qualified = curated_qualified_id(curated_agent_id);
+        let mut launch = self.resolve_launch(store, user_id, &qualified, None)?;
 
         // A resume replaces the interactive launch argv rather than adding to
         // it: the profile is the complete argument list for this invocation.
@@ -1124,6 +1284,25 @@ impl TerminalAgentService {
         .is_some()
     }
 
+    /// Curated agent ids whose program is discoverable on this device.
+    ///
+    /// Tier 1 only, so this never spawns a process. Enablement is intentionally
+    /// not considered: the observability registry owns that policy and only
+    /// needs to know which curated programs actually exist, so it does not fill
+    /// coverage with agents the person never installed.
+    pub fn installed_curated_ids(&self, store: &Store, user_id: &str) -> HashSet<String> {
+        let Ok(overrides) = store.harness_executable_paths(user_id) else {
+            return HashSet::new();
+        };
+        let platform = current_platform();
+        CURATED_TERMINAL_AGENTS
+            .iter()
+            .filter(|descriptor| descriptor.platforms.contains(&platform))
+            .filter(|descriptor| self.discover_curated(descriptor, &overrides).is_some())
+            .map(|descriptor| descriptor.id.to_string())
+            .collect()
+    }
+
     /// Curated agent ids that could be launched right now, for surfaces that
     /// need to know whether an action is worth offering.
     ///
@@ -1139,14 +1318,16 @@ impl TerminalAgentService {
         CURATED_TERMINAL_AGENTS
             .iter()
             .filter(|descriptor| descriptor.platforms.contains(&platform))
-            .filter(|descriptor| curated_is_enabled(&enabled_ids, &parsed_qualified(descriptor.id)))
+            .filter(|descriptor| {
+                curated_is_enabled(&enabled_ids, &curated_qualified_id(descriptor.id))
+            })
             .filter(|descriptor| self.discover_curated(descriptor, &overrides).is_some())
             .map(|descriptor| descriptor.id.to_string())
             .collect()
     }
 }
 
-fn parsed_qualified(curated_id: &str) -> String {
+pub(crate) fn curated_qualified_id(curated_id: &str) -> String {
     format!("{CURATED_TERMINAL_PREFIX}{curated_id}")
 }
 
@@ -1165,7 +1346,7 @@ fn curated_disabled_key(qualified_id: &str) -> String {
     format!("!{qualified_id}")
 }
 
-fn curated_is_enabled(enabled_ids: &HashSet<String>, qualified_id: &str) -> bool {
+pub(crate) fn curated_is_enabled(enabled_ids: &HashSet<String>, qualified_id: &str) -> bool {
     !enabled_ids.contains(&curated_disabled_key(qualified_id))
 }
 
@@ -1197,6 +1378,7 @@ fn unreadable_custom_row(stored: &StoredTerminalAgent, order: u16) -> AgentCatal
         reason: Some(REASON_INVALID),
         version: None,
         installation_url: None,
+        accepts_launch_prompt: false,
         terminal: TerminalAgentDetail {
             starts_as: String::new(),
             found: false,
@@ -1252,6 +1434,13 @@ pub struct AgentCatalogItem {
     pub reason: Option<&'static str>,
     pub version: Option<String>,
     pub installation_url: Option<String>,
+    /// Whether a first message can be delivered by starting this agent with it.
+    ///
+    /// The renderer reads this to choose delivery: with a reviewed prompt form
+    /// the message is an argument, which is a contract; without one it is typed
+    /// into the agent's interface, which is a heuristic. Answered by native
+    /// code because the reviewed form lives here.
+    pub accepts_launch_prompt: bool,
     pub terminal: TerminalAgentDetail,
 }
 
@@ -1274,7 +1463,7 @@ impl TerminalAgentService {
         let mut items = Vec::new();
 
         for descriptor in CURATED_TERMINAL_AGENTS {
-            let qualified = parsed_qualified(descriptor.id);
+            let qualified = curated_qualified_id(descriptor.id);
             let supported = descriptor.platforms.contains(&platform);
             let program = supported
                 .then(|| self.discover_curated(descriptor, &overrides))
@@ -1315,6 +1504,7 @@ impl TerminalAgentService {
                 reason,
                 version: cached.and_then(|entry| entry.version),
                 installation_url: Some(descriptor.installation_url.to_string()),
+                accepts_launch_prompt: descriptor.prompt.is_some(),
                 terminal: TerminalAgentDetail {
                     starts_as: std::iter::once(descriptor.program_candidates[0])
                         .chain(descriptor.launch_args.iter().copied())
@@ -1386,6 +1576,9 @@ impl TerminalAgentService {
                 reason,
                 version: definition.verified_version.clone(),
                 installation_url: None,
+                // A custom program's argument parsing is unknown to Exec, so a
+                // first message to one is typed, never placed on its argv.
+                accepts_launch_prompt: false,
                 terminal: TerminalAgentDetail {
                     starts_as: file_name_of(&definition.program).unwrap_or_default(),
                     found: program.is_some(),
@@ -1561,7 +1754,7 @@ impl TerminalAgentService {
         let now = now_seconds();
         match AgentId::parse(agent_id)? {
             AgentId::CuratedTerminal(id) => {
-                let qualified = parsed_qualified(&id);
+                let qualified = curated_qualified_id(&id);
                 if curated_agent(&id).is_none() {
                     return Err(agent_error(REASON_DEFINITION_UNAVAILABLE));
                 }
@@ -1933,7 +2126,7 @@ mod tests {
                 "duplicate order on {}",
                 descriptor.id
             );
-            assert!(AgentId::parse(&parsed_qualified(descriptor.id)).is_ok());
+            assert!(AgentId::parse(&curated_qualified_id(descriptor.id)).is_ok());
             assert!(!descriptor.program_candidates.is_empty());
             assert!(!descriptor.probe_args.is_empty());
             assert!(descriptor.installation_url.starts_with("https://"));
@@ -1948,7 +2141,7 @@ mod tests {
 
     #[test]
     fn curated_enablement_defaults_on_and_records_only_the_exception() {
-        let id = parsed_qualified("copilot");
+        let id = curated_qualified_id("copilot");
         let untouched = HashSet::new();
         assert!(
             curated_is_enabled(&untouched, &id),
@@ -2010,6 +2203,59 @@ mod tests {
         let mut empty_label = draft("/bin/sh", &[], &["--version"]);
         empty_label.label = "  ".into();
         assert!(ValidatedDraft::new(&empty_label).is_err());
+    }
+
+    #[test]
+    fn an_initial_prompt_only_uses_a_reviewed_interactive_form() {
+        // Verified from each vendor's own `--help`. A print or one-shot mode is
+        // never used here: it would answer and exit, which is not the agent
+        // experience the person opened.
+        let prompt_form = |id: &str| {
+            curated_agent(id)
+                .expect(id)
+                .prompt
+                .map(|profile| profile.args.to_vec())
+        };
+        assert_eq!(
+            prompt_form("antigravity"),
+            Some(vec![
+                PromptArg::Literal("--prompt-interactive"),
+                PromptArg::Prompt
+            ])
+        );
+        assert_eq!(prompt_form("droid"), Some(vec![PromptArg::Prompt]));
+        assert_eq!(prompt_form("command_code"), Some(vec![PromptArg::Prompt]));
+        // Both document only non-interactive prompt modes, so both are typed.
+        assert_eq!(prompt_form("kimi_code"), None);
+        assert_eq!(prompt_form("hermes"), None);
+    }
+
+    #[test]
+    fn a_prompt_is_placed_only_when_it_can_be_an_argument() {
+        let antigravity = curated_agent("antigravity").expect("antigravity");
+        assert_eq!(
+            prompt_args(antigravity, "fix the retry ceiling").unwrap(),
+            vec!["--prompt-interactive", "fix the retry ceiling"]
+        );
+
+        // A message that begins with a dash is an option to every parser, so it
+        // is refused here and typed instead of silently setting a flag.
+        assert!(prompt_args(antigravity, "--dangerously-skip-permissions").is_err());
+        assert!(prompt_args(antigravity, "   ").is_err());
+        assert!(prompt_args(antigravity, &"x".repeat(MAX_LAUNCH_PROMPT_BYTES + 1)).is_err());
+        // An agent with no reviewed form never receives one by accident.
+        assert!(prompt_args(curated_agent("kimi_code").expect("kimi"), "hello").is_err());
+
+        assert!(launch_prompt_is_deliverable("hello"));
+        assert!(!launch_prompt_is_deliverable("-p hello"));
+        assert!(!launch_prompt_is_deliverable(""));
+    }
+
+    #[test]
+    fn a_terminal_agent_is_never_the_editor_launcher() {
+        // `cursor` is the IDE launcher; the agent CLI is `cursor-agent`.
+        let cursor = curated_agent("cursor").expect("cursor");
+        assert_eq!(cursor.program_candidates, &["cursor-agent"]);
     }
 
     #[test]

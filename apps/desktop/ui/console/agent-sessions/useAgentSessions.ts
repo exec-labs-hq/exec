@@ -20,6 +20,7 @@ import {
   agentSessionCatalogPage,
   agentSessionCatalogRefresh,
   type AgentSessionCatalogPage,
+  type IntegrationCoverage,
   type AgentSessionReason,
   type AgentSessionSummary,
 } from '../../shared/ipc.js';
@@ -33,6 +34,8 @@ const PAGE_SIZE = 50;
 
 export interface AgentSessionsView {
   rows: AgentSessionSummary[];
+  /** Exactly one entry for every enabled integration once a refresh completes. */
+  coverage: IntegrationCoverage[];
   /** True only before anything has ever been painted for this repository. */
   initialLoading: boolean;
   /** True while a refresh runs with rows already on screen. */
@@ -56,6 +59,7 @@ export function useAgentSessions(
   threadId: string | null,
 ): AgentSessionsView {
   const [rows, setRows] = useState<AgentSessionSummary[]>([]);
+  const [coverage, setCoverage] = useState<IntegrationCoverage[]>([]);
   const [initialLoading, setInitialLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -87,6 +91,7 @@ export function useAgentSessions(
       return [...current, ...page.rows.filter((row) => !known.has(row.id))];
     });
     setCursor(page.nextCursor);
+    setCoverage(page.coverage);
     setUpdatedAt(page.updatedAt);
     setTotal(page.total);
     setStale(false);
@@ -110,6 +115,12 @@ export function useAgentSessions(
         if (mode === 'more') {
           const page = await agentSessionCatalogPage(repository, cursor, PAGE_SIZE);
           if (generation !== generationRef.current) return;
+          if (page.status === 'changed') {
+            const refreshed = await agentSessionCatalogRefresh(repository, threadIdRef.current, PAGE_SIZE);
+            if (generation !== generationRef.current) return;
+            applyPage(refreshed, 'replace');
+            return;
+          }
           applyPage(page, 'append');
           return;
         }
@@ -161,6 +172,7 @@ export function useAgentSessions(
     generationRef.current += 1;
     inFlightRef.current = false;
     setRows([]);
+    setCoverage([]);
     setCursor(null);
     setFailure(null);
     setPartial(null);
@@ -176,6 +188,7 @@ export function useAgentSessions(
 
   return {
     rows,
+    coverage,
     initialLoading,
     refreshing,
     loadingMore,

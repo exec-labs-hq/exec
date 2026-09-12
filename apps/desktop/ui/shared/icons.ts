@@ -52,6 +52,7 @@ import {
   Database,
   ExternalLink,
   Eye,
+  EyeOff,
   FastForward,
   FileCode,
   FileText,
@@ -72,7 +73,6 @@ import {
   Lightbulb,
   ListTodo,
   Lock,
-  Minus,
   Map,
   MessageSquare,
   Mic,
@@ -93,9 +93,6 @@ import {
   RotateCw,
   Search,
   Settings,
-  SignalHigh,
-  SignalLow,
-  SignalMedium,
   Sun,
   ShieldCheck,
   SlidersHorizontal,
@@ -154,11 +151,10 @@ export const ForgetGlyph: IconType = Trash2;
 export const CopyGlyph: IconType = Copy;
 /** Open source/provenance refs. */
 export const OpenRefGlyph: IconType = ExternalLink;
-/** Plan priority glyphs use distinct silhouettes as well as semantic tone. */
-export const PriorityNoneGlyph: IconType = Minus;
-export const PriorityLowGlyph: IconType = SignalLow;
-export const PriorityMediumGlyph: IconType = SignalMedium;
-export const PriorityHighGlyph: IconType = SignalHigh;
+/* Plan priority levels are drawn as a bar ladder in
+   `console/cadence/plan-glyphs.tsx`: the lucide `signal-*` family draws only
+   the lit bar, which read as a half-loaded icon at card size. */
+/** The familiar alert silhouette, for review blockers. */
 export const PriorityUrgentGlyph: IconType = CircleAlert;
 
 // --- IDE workspace redesign glyphs (2026-07-15) ---------------------------------
@@ -337,6 +333,9 @@ export const AgentMarkGlyph: IconType = Bot;
 export const AiReviewGlyph: IconType = WandSparkles;
 /** Opening the AI review of a worktree's saved changes. */
 export const ReviewGlyph: IconType = Eye;
+/** Document mode switch: eye open goes to Preview, eye closed leaves it. */
+export const EyeOpenGlyph: IconType = Eye;
+export const EyeClosedGlyph: IconType = EyeOff;
 /** Artifacts library, reached from the plan header. */
 export const ArtifactsGlyph: IconType = Archive;
 /** Dismiss the composer's anchor chip. */

@@ -1,53 +1,56 @@
 /**
- * The workspace Plan rail: the plan this worktree is implementing, then the
- * rest of the repository's live plans.
+ * The workspace Plan rail groups every live repository plan by lifecycle.
  *
  * Scope is the repository, not the worktree. A plan belongs to a codebase, so a
  * rail scoped to one worktree described this device's history rather than the
  * work, and went blank in every workspace that had not started a plan.
  *
- * The two halves of the rail answer different questions and are deliberately
- * not styled as peers. The pinned plan is the rail's *subject* - where you are
- * standing - and is named by its own title. The groups below are *categories*.
- * An earlier version made the pinned plan a collapsible group called
- * "Current plan", which put it in the same grammar as "In progress" and left
- * two headers meaning the same thing.
+ * The current plan belongs to its lifecycle group instead of floating above the
+ * selectors. Its full card and checklist are therefore part of the same visual
+ * hierarchy as every other plan in the repository.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "@astryxdesign/core/Icon";
-import { ChevronDownGlyph, ChevronRightGlyph, OpenRefGlyph } from "../../shared/icons.js";
+import {
+  ChevronDownGlyph,
+  ChevronRightGlyph,
+  OpenRefGlyph,
+  RepoGlyph,
+  TaskConversationGlyph,
+} from "../../shared/icons.js";
 import type {
   PlanDetail,
-  PlanStatus,
   PlanWorkContext,
   RemotePlan,
 } from "../../shared/plan-types.js";
 import type { Repository } from "../workspace-model.js";
 import { execIngest } from "../../shared/ipc.js";
 import { LoadingIndicator } from "../../shared/LoadingIndicator.js";
+import { HarnessIcon } from "../HarnessIcon.js";
+import { useReadyHarnesses } from "../harness-inventory.js";
 import { useCadence } from "./CadenceProvider.js";
 import { PlanRailAccordion, PlanRailEmpty, PlanRailGroup } from "./plan/PlanRailGroup.js";
 import { PlanChecklist } from "./plan/PlanChecklist.js";
+import { formatHarnessName } from "./plan-card-data.js";
 import {
   WORKSPACE_PLAN_GROUPS,
   groupPlansByLifecycle,
   plansForRepository,
+  workspacePlanGroupStatus,
 } from "./plan-repository-match.js";
-import { PlanStatusPill } from "./plan-ui.js";
 
 const AUTO_REFRESH_MS = 5_000;
 
 /**
  * What an empty lifecycle group says.
  *
- * `other` is load-bearing, not padding. The pinned plan is excluded from these
- * groups, so without it the rail would state that no plans are in progress
- * directly beneath the in-progress plan it is showing.
+ * The active card is now a row inside its matching group, so the empty state
+ * names the group's real contents without an exception for a detached card.
  */
-function emptyCopy(status: PlanStatus, hasPinned: boolean): string {
-  if (status === "blocked") return hasPinned ? "No other blocked plans." : "No blocked plans.";
-  if (status === "review") return hasPinned ? "No other plans in review." : "No plans in review.";
-  return hasPinned ? "No other plans in progress." : "No plans in progress.";
+function emptyCopy(status: "in_progress" | "blocked" | "review"): string {
+  if (status === "blocked") return "No blocked plans.";
+  if (status === "review") return "No plans in review.";
+  return "No plans in progress.";
 }
 
 export function PlanPanel({
@@ -57,10 +60,7 @@ export function PlanPanel({
   onOpenPlan,
 }: {
   repository: Repository | null;
-  /**
-   * The plan this worktree is implementing, when there is one. Used only to
-   * pin it and read its checklist; it never scopes the rail.
-   */
+  /** The plan this worktree is implementing, when there is one. */
   activePlan?: { planId: string; slug: string; worktreePath: string } | null;
   /** Resolved current plan work, when this worktree has any. */
   work?: PlanWorkContext | null;
@@ -77,7 +77,7 @@ export function PlanPanel({
   const slug = activePlan?.slug ?? null;
   const worktreePath = activePlan?.worktreePath ?? null;
 
-  // Only the pinned plan is ingested, and only because a person opened the one
+  // Only the active plan is ingested, and only because a person opened the one
   // surface that asks to see progress. Reading what an agent is doing must
   // never change what the plan says is done.
   const sync = useCallback(async (): Promise<void> => {
@@ -134,8 +134,12 @@ export function PlanPanel({
   }, [expandedPlanIds, loadDetail]);
 
   const repositoryPlans = plansForRepository(plans, repository);
-  const grouped = groupPlansByLifecycle(repositoryPlans, planId);
-  const pinned = planId ? repositoryPlans.find((plan) => plan.id === planId) ?? null : null;
+  const active = planId ? repositoryPlans.find((plan) => plan.id === planId) ?? null : null;
+  // Completed plans remain outside this live-work rail, except for an already
+  // open plan which must remain discoverable until the person closes its tab.
+  const workspacePlans = repositoryPlans.filter((plan) => plan.status !== "done" || plan.id === planId);
+  const grouped = groupPlansByLifecycle(workspacePlans);
+  const activeGroup = active ? workspacePlanGroupStatus(active) : "in_progress";
 
   if (!repository) {
     return (
@@ -146,13 +150,15 @@ export function PlanPanel({
   }
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
-      {pinned && <PinnedPlan plan={pinned} detail={details[pinned.id] ?? null} work={work} onOpen={onOpenPlan} />}
-
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       {/* No section label above these groups. The rail is already inside a
           repository and a `Plan` destination, so naming either again spends a
           row restating the two things the surrounding chrome has said. */}
-      <PlanRailAccordion defaultOpenKey="workspace.in_progress" keepOneOpen>
+      <PlanRailAccordion
+        className="flex min-h-0 flex-1 flex-col"
+        defaultOpenKey={`workspace.${activeGroup}`}
+        keepOneOpen
+      >
         {WORKSPACE_PLAN_GROUPS.map(({ status, title }) => {
           const rows = grouped.get(status) ?? [];
           return (
@@ -160,6 +166,7 @@ export function PlanPanel({
               key={status}
               storageKey={`workspace.${status}`}
               title={title}
+              fillAvailable
               meta={
                 <span className="tabular-nums type-caption text-muted-foreground">
                   {rows.length}
@@ -167,20 +174,30 @@ export function PlanPanel({
               }
             >
               {rows.length === 0 ? (
-                <PlanRailEmpty>{emptyCopy(status, pinned !== null)}</PlanRailEmpty>
+                <PlanRailEmpty>{emptyCopy(status)}</PlanRailEmpty>
               ) : (
                 rows.map((plan) => (
-                  <PlanRow
-                    key={plan.id}
-                    plan={plan}
-                    detail={details[plan.id] ?? null}
-                    open={expandedPlanIds.has(plan.id)}
-                    loading={loadingPlanIds.has(plan.id)}
-                    work={work?.planId === plan.id ? work : null}
-                    onToggle={() => togglePlan(plan.id)}
-                    onOpen={() => onOpenPlan(plan.id)}
-                    onRetry={() => void loadDetail(plan.id, true)}
-                  />
+                  plan.id === planId ? (
+                    <ActivePlanCard
+                      key={plan.id}
+                      plan={plan}
+                      detail={details[plan.id] ?? null}
+                      work={work?.planId === plan.id ? work : null}
+                      onOpen={() => onOpenPlan(plan.id)}
+                    />
+                  ) : (
+                    <PlanRow
+                      key={plan.id}
+                      plan={plan}
+                      detail={details[plan.id] ?? null}
+                      open={expandedPlanIds.has(plan.id)}
+                      loading={loadingPlanIds.has(plan.id)}
+                      work={work?.planId === plan.id ? work : null}
+                      onToggle={() => togglePlan(plan.id)}
+                      onOpen={() => onOpenPlan(plan.id)}
+                      onRetry={() => void loadDetail(plan.id, true)}
+                    />
+                  )
                 ))
               )}
             </PlanRailGroup>
@@ -192,14 +209,13 @@ export function PlanPanel({
 }
 
 /**
- * The plan this worktree is implementing, as the rail's subject.
+ * The active plan is the only full card in a lifecycle group.
  *
- * Its own title is the heading. Status and progress share one line beneath it,
- * because they are two readings of the same question and splitting them costs a
- * row for nothing. The shared checklist follows as its own disclosure, so a
- * person can keep the workspace compact without losing its progress summary.
+ * The group header already says its lifecycle, so the card does not repeat a
+ * status dot or badge. The shared checklist lives inside the card, where its
+ * toggle and count naturally belong to the active plan.
  */
-function PinnedPlan({
+function ActivePlanCard({
   plan,
   detail,
   work,
@@ -210,23 +226,51 @@ function PinnedPlan({
   work?: PlanWorkContext | null;
   onOpen: (planId: string) => void;
 }): React.JSX.Element {
+  const readyHarnesses = useReadyHarnesses();
   const subPlans = detail?.subPlans ?? [];
+  const harnessId =
+    detail?.reviewRuns?.find((r) => r.harnessId)?.harnessId ||
+    detail?.reviewers?.find((r) => r.harnessId)?.harnessId ||
+    readyHarnesses.items[0]?.harnessId ||
+    "codex";
+  const agentName = formatHarnessName(harnessId);
+  const commentsCount = detail?.comments?.length ?? 0;
 
   return (
-    <section className="border-b border-border px-3 pb-3 pt-2.5">
-      <div className="flex items-start gap-1.5">
-        <div className="min-w-0 flex-1">
-          <h2 className="truncate type-caption font-medium text-foreground" title={plan.title}>
-            {plan.title}
-          </h2>
-          <div className="mt-1 flex items-center gap-2">
-            <PlanStatusPill plan={plan} />
+    <article className="rounded-card border border-border bg-card shadow-panel">
+      <div className="p-3">
+        <div className="flex items-start gap-2.5">
+          <HarnessIcon harnessId={harnessId} label={agentName} size="lg" />
+          <div className="min-w-0 flex-1">
+            <h3 className="line-clamp-2 text-[12.5px] font-medium leading-[1.35] tracking-[-0.01em] text-foreground" title={plan.title}>
+              {plan.title}
+            </h3>
+            {(plan.branch || commentsCount > 0) && (
+              <div className="mt-1 flex min-w-0 items-center gap-1.5 type-micro text-muted-foreground">
+                {commentsCount > 0 && (
+                  <span className="inline-flex shrink-0 items-center gap-1 tabular-nums" aria-label={`${commentsCount} ${commentsCount === 1 ? "comment" : "comments"}`}>
+                    <Icon icon={TaskConversationGlyph} size="xsm" color="inherit" />
+                    <span aria-hidden="true">{commentsCount}</span>
+                  </span>
+                )}
+                {plan.branch && (
+                  <>
+                    <Icon icon={RepoGlyph} size="xsm" color="inherit" />
+                    <span className="min-w-0 flex-1 truncate font-mono" title={plan.branch}>{plan.branch}</span>
+                  </>
+                )}
+              </div>
+            )}
           </div>
+          <OpenPlanButton label={plan.title} onOpen={() => onOpen(plan.id)} />
         </div>
-        <OpenPlanButton label={plan.title} onOpen={() => onOpen(plan.id)} />
       </div>
-      <PlanChecklist className="mt-2" subPlans={subPlans} work={work} />
-    </section>
+      {detail ? (
+        <PlanChecklist className="border-t border-border px-2 py-1.5" subPlans={subPlans} work={work} />
+      ) : (
+        <LoadingIndicator label="Loading checklist" className="border-t border-border px-3 py-2 type-caption text-muted-foreground" />
+      )}
+    </article>
   );
 }
 
@@ -285,9 +329,16 @@ function PlanRow({
   onOpen: () => void;
   onRetry: () => void;
 }): React.JSX.Element {
+  const readyHarnesses = useReadyHarnesses();
+  const harnessId =
+    detail?.reviewRuns?.find((r) => r.harnessId)?.harnessId ||
+    detail?.reviewers?.find((r) => r.harnessId)?.harnessId ||
+    readyHarnesses.items[0]?.harnessId ||
+    "codex";
+
   return (
     <section className="border-t border-border first:border-t-0">
-      <div className="flex items-center gap-1 py-1">
+      <div className="flex items-center gap-1 px-1 py-1">
         <button
           type="button"
           aria-expanded={open}
@@ -298,7 +349,10 @@ function PlanRow({
           <span aria-hidden="true" className="shrink-0 text-muted-foreground transition-colors duration-(--duration-fast) group-hover/plan:text-foreground">
             <Icon icon={open ? ChevronDownGlyph : ChevronRightGlyph} size="xsm" color="inherit" />
           </span>
-          <span className="min-w-0 flex-1 truncate type-caption text-foreground">{plan.title}</span>
+          <span className="flex size-4 shrink-0 items-center justify-center rounded-sm border border-border/40 bg-muted/60 p-0.5">
+            <HarnessIcon harnessId={harnessId} label="" size="sm" />
+          </span>
+          <span className="min-w-0 flex-1 truncate type-caption font-medium text-foreground">{plan.title}</span>
         </button>
         <OpenPlanButton label={plan.title} onOpen={onOpen} />
       </div>

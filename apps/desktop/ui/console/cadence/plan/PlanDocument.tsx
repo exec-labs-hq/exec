@@ -2,10 +2,9 @@
  * The plan document and its docked composer.
  *
  * A plan is read far more often than it is written, so it opens rendered. The
- * Markdown itself is one toggle away, in the same control the workspace
- * Markdown tab uses. That strip carries no file name here: a plan is named by
- * its own first line and saves itself, so there is nothing to put at that end
- * and nothing is invented to fill it.
+ * Markdown itself is one click away: the mode button and the formatting
+ * controls both live on the plan's single header line, so this component draws
+ * no strip of its own and the document sits directly under that line.
  *
  * The editor stays mounted in both modes, hidden behind the rendered page.
  * Several things on this surface act through it - a comment revealing its
@@ -35,7 +34,7 @@
 import { useCallback } from 'react';
 import { PlanCanvas, BLOCK_LANE_WIDTH, PROSE_WIDTH } from '../../editor/canvas/index.js';
 import type { CanvasApi, CanvasStructure } from '../../editor/canvas/index.js';
-import { DocumentToolbar, type DocumentMode } from '../../editor/DocumentToolbar.js';
+import { type DocumentMode } from '../../editor/DocumentToolbar.js';
 import { MarkdownPreview, type PreviewApi } from '../../editor/MarkdownPreview.js';
 import { surfaceBottomInset } from '../../editor/composer-clearance.js';
 import { useComposerClearance } from '../../useComposerClearance.js';
@@ -102,15 +101,8 @@ export function PlanDocument({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      {/* Formatting only, and only while writing. The toggle itself lives in
-          the plan header, so nothing here is held open for it. */}
-      <DocumentToolbar
-        canvas={editorRef}
-        file={null}
-        readOnly={isReadOnly}
-        mode={mode}
-        onModeChange={null}
-      />
+      {/* No strip here: identity, formatting, and actions all live on the one
+          header line above, so the document sits directly under it. */}
       <div className="relative flex min-h-0 flex-1">
         <div
           ref={scrollRef}
@@ -130,7 +122,7 @@ export function PlanDocument({
                 />
               ) : (
                 <p className="type-caption text-muted-foreground">
-                  This plan is empty. Switch to Developer to write it, or ask an agent below.
+                  This plan is empty. Choose Edit to write it, or ask an agent below.
                 </p>
               )}
             </div>

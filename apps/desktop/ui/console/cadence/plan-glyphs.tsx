@@ -9,16 +9,10 @@
 import type { PlanPriority, PlanStatus, SubPlanStatus } from "../../shared/plan-types.js";
 import { type PlanDisplayStatus } from "./plan-ui.js";
 import { Icon } from "@astryxdesign/core/Icon";
-import type { IconType } from "@astryxdesign/core/Icon";
 import { Tooltip } from "@astryxdesign/core/Tooltip";
 import {
   AgentMarkGlyph,
   HumanMarkGlyph,
-  PriorityHighGlyph,
-  PriorityLowGlyph,
-  PriorityMediumGlyph,
-  PriorityNoneGlyph,
-  PriorityUrgentGlyph,
 } from "../../shared/icons.js";
 import type { PlanProgress } from "./plan-card-data.js";
 import { subPlanTone } from "./plan-ui.js";
@@ -117,24 +111,57 @@ const RING_TONE: Record<PlanProgress["tone"], string> = {
   muted: "text-muted-foreground",
 };
 
-const PRIORITY_GLYPH: Record<PlanPriority, IconType> = {
-  none: PriorityNoneGlyph,
-  low: PriorityLowGlyph,
-  medium: PriorityMediumGlyph,
-  high: PriorityHighGlyph,
-  urgent: PriorityUrgentGlyph,
-};
-
+/**
+ * Two tones only: an attention family for the three graded levels, and danger
+ * reserved for the single level that interrupts someone. Level itself is carried
+ * by how many bars are lit, so the ladder is readable without color and one
+ * board of cards never turns into a swatch chart.
+ */
 const PRIORITY_TONE: Record<PlanPriority, string> = {
   none: "text-muted-foreground",
-  low: "text-agent",
+  low: "text-act",
   medium: "text-act",
   high: "text-act",
   urgent: "text-danger",
 };
 
-/** Priority keeps a distinct shape and a semantic tone, so urgency is never
- *  carried by color alone. */
+/** How many of the three bars are lit. */
+const PRIORITY_BARS: Record<PlanPriority, number> = {
+  none: 0,
+  low: 1,
+  medium: 2,
+  high: 3,
+  urgent: 3,
+};
+
+/**
+ * Three bars on a shared baseline, rising left to right. The unlit bars stay
+ * drawn at a low alpha so the glyph always has the same silhouette and the lit
+ * count is what changes - a single lucide `signal-low` bar floating in an empty
+ * 16px box is what made Low and Medium read as a faded, half-loaded icon.
+ *
+ * `none` flattens all three to equal dashes: the ladder exists but no rung is
+ * chosen, which is a different statement from Low.
+ *
+ * `urgent` leaves the ladder entirely for the filled alert tile, because the
+ * one level that interrupts a person should not be a bar count someone has to
+ * measure against its neighbour.
+ *
+ * The ladder's ink is centred on the 14px box rather than sitting on its floor.
+ * A baseline-hung glyph measures as aligned and still reads a pixel low beside
+ * a 10px metadata line, which is exactly how the footer row looked wrong.
+ */
+const PRIORITY_BAR_BASELINE = 11.875;
+
+const PRIORITY_BAR_GEOMETRY = [
+  { x: 1.25, height: 4.25 },
+  { x: 5.6, height: 7 },
+  { x: 9.95, height: 9.75 },
+] as const;
+
+/** Flat dashes for `none`, centred on the same axis as the lit bars. */
+const PRIORITY_BAR_DASH = { y: 5.75, height: 2.5 } as const;
+
 export function PlanPriorityGlyph({
   priority,
   size = "xsm",
@@ -142,10 +169,44 @@ export function PlanPriorityGlyph({
   priority: PlanPriority;
   size?: "xsm" | "sm";
 }): React.JSX.Element {
+  const dimension = size === "sm" ? 14 : 12;
+  const common = {
+    viewBox: "0 0 14 14",
+    width: dimension,
+    height: dimension,
+    fill: "none" as const,
+    "aria-hidden": true,
+    focusable: "false" as const,
+    className: `shrink-0 ${PRIORITY_TONE[priority]}`,
+  };
+
+  if (priority === "urgent") {
+    return (
+      <svg {...common}>
+        <rect x="1" y="1" width="12" height="12" rx="3.25" fill="currentColor" />
+        {/* Knocked out against the card surface, the same way the Done mark is. */}
+        <rect x="6.25" y="3.4" width="1.5" height="4.6" rx="0.75" fill="var(--card)" />
+        <rect x="6.25" y="9.1" width="1.5" height="1.5" rx="0.75" fill="var(--card)" />
+      </svg>
+    );
+  }
+
+  const lit = PRIORITY_BARS[priority];
   return (
-    <span aria-hidden="true" className={PRIORITY_TONE[priority]}>
-      <Icon icon={PRIORITY_GLYPH[priority]} size={size} color="inherit" />
-    </span>
+    <svg {...common}>
+      {PRIORITY_BAR_GEOMETRY.map((bar, index) => (
+        <rect
+          key={bar.x}
+          x={bar.x}
+          y={priority === "none" ? PRIORITY_BAR_DASH.y : PRIORITY_BAR_BASELINE - bar.height}
+          width="2.8"
+          height={priority === "none" ? PRIORITY_BAR_DASH.height : bar.height}
+          rx="1.1"
+          fill="currentColor"
+          opacity={priority === "none" ? 0.85 : index < lit ? 1 : 0.26}
+        />
+      ))}
+    </svg>
   );
 }
 

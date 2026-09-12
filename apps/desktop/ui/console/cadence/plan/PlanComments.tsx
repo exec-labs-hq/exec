@@ -115,7 +115,7 @@ export function PlanComments({
       {visible.length === 0 ? (
         <PlanRailEmpty>{EMPTY_COPY[filter]}</PlanRailEmpty>
       ) : (
-        <ul className="max-h-80 space-y-1.5 overflow-y-auto overscroll-contain pr-1">
+        <ul className="max-h-80 space-y-2 overflow-y-auto overscroll-contain pr-1">
           {visible.map((thread) => (
             <li key={thread.root.id}>
               <PlanCommentCard

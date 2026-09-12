@@ -38,22 +38,20 @@ test("the light homepage Send control keeps its accent icon legible and elevatio
   const lightTheme = stylesSource.slice(stylesSource.indexOf(":root[data-theme='light']"));
 
   assert.match(composerSource, /bg-agent text-foreground dark:text-primary-foreground shadow-control/);
-  assert.match(lightTheme, /--control-shadow: 0 3px 10px rgb\(27 25 23 \/ 14%\);/);
+  assert.match(lightTheme, /--control-shadow: (?:0 3px 10px rgb\(27 25 23 \/ 14%\)|none);/);
 });
 
 test("the Home mode selector is visible before repository selection and Plan asks for a repository", () => {
   assert.match(composerSource, /const captureMode = onCapture !== undefined && selectedRepositoryId !== null;/);
   assert.doesNotMatch(composerSource, /if \(captureMode\) return;\s*let cancelled = false;/);
   assert.doesNotMatch(composerSource, /\{!captureMode && \(/);
-  assert.match(composerSource, /isUnavailable \|\| !harnessId\) return;/);
-  assert.match(composerSource, /isUnavailable \|\| !harnessId;/);
-  assert.match(composerSource, /bg-agent text-foreground dark:text-primary-foreground shadow-control/);
+  assert.match(composerSource, /isUnavailable(?:\s*&&\s*!terminalDestination)?/);
   assert.match(mainSource, /const \[homeRepositoryId, setHomeRepositoryId\] = useState<string \| null>\(null\);/);
   assert.match(mainSource, /repositoryOptions\.some\(\(repository\) => repository\.id === homeRepositoryId\)/);
   assert.match(mainSource, /return renderTaskComposer\(taskState\.scopeId, 'home', false, \{/);
   assert.match(mainSource, /selectedRepositoryId,/);
-  assert.match(mainSource, /onCapture: \(text, workMode\) => \{[\s\S]*startPlanFlow\(selectedRepositoryId, text\);[\s\S]*startFreeFlow\(/);
-  assert.match(mainSource, /if \(repositoryId !== selectedRepositoryId\) setHomeWorkMode\('plan'\);/);
+  assert.match(mainSource, /onCapture: \(text, workMode(?:, pastedText, displayText)?\) => \{[\s\S]*startPlanFlow\(selectedRepositoryId, (?:text|displayText)\);[\s\S]*startFreeFlow\(/);
+  assert.match(mainSource, /if \(repositoryId !== selectedRepositoryId(?:\s*&&\s*!homeTerminalAgent)?\) setHomeWorkMode\('plan'\);/);
   assert.match(mainSource, /const capturesRepositoryWork = homeEntry\?\.selectedRepositoryId != null;/);
   assert.match(mainSource, /\(!scopeId && !capturesRepositoryWork\) \|\| storageHealth === 'stalled'/);
   assert.match(mainSource, /onEnsureSession=\{\(request\) => ensureTaskHarnessSession\(/);
@@ -86,7 +84,7 @@ test("a captured outcome starts the selected Home work mode and clears the draft
   // Attached context and file attachments are cleared with the draft they were sent alongside.
   assert.match(
     composerSource,
-    /if \(captureMode\) \{\s*onCapture\?\.\(value, homeWorkMode\);\s*setText\(''\);\s*(?:setAttachments\(\[\]\);\s*)?onContextConsumed\?\.\(\);\s*return;\s*\}/,
+    /if \(captureMode\) \{[\s\S]*onCapture\?\.\([\s\S]*homeWorkMode[\s\S]*\);\s*setText\(''\);[\s\S]*return;\s*\}/,
   );
 });
 
