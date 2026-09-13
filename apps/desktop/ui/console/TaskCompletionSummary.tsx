@@ -1,4 +1,8 @@
+import { useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
+import { Icon } from '@astryxdesign/core/Icon';
+
+import { ChevronDownGlyph } from '../shared/icons.js';
 import type { ChangeEntry } from './workspace-model.js';
 import type { WorkspaceChangeSummary } from './task-completion-summary.js';
 
@@ -27,62 +31,108 @@ export function TaskCompletionSummary({
   summary,
   onViewChanges,
   onReviewChanges,
+  defaultExpanded = false,
 }: {
   summary: WorkspaceChangeSummary;
   onViewChanges?: () => void;
   /** Opens the AI review of these saved changes directly. */
   onReviewChanges?: () => void;
+  /** Whether the detailed file preview starts expanded. Defaults to false. */
+  defaultExpanded?: boolean;
 }): React.JSX.Element {
+  const [isExpanded, setIsExpanded] = useState(defaultExpanded);
   const remainingFiles = Math.max(0, summary.filesChanged - summary.preview.length);
 
   return (
     <section className="w-full min-w-0 max-w-full rounded-card border border-border bg-card px-3 py-2.5" aria-label="Changes in this worktree">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <p className="type-caption font-medium text-foreground">Changes in this worktree</p>
-        <p className="type-hint normal-case tracking-normal text-muted-foreground">
-          {countLabel(summary.filesChanged, 'file')} changed · {countLabel(summary.changedLines, 'line')} changed
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <button
+          type="button"
+          aria-expanded={isExpanded}
+          aria-controls="workspace-changed-files"
+          onClick={() => setIsExpanded((open) => !open)}
+          className="group/disclosure flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <span
+            aria-hidden="true"
+            className={`flex size-3.5 shrink-0 items-center justify-center text-muted-foreground transition-transform duration-(--duration-fast) group-hover/disclosure:text-foreground ${
+              isExpanded ? 'rotate-0' : '-rotate-90'
+            }`}
+          >
+            <Icon icon={ChevronDownGlyph} size="xsm" color="inherit" />
+          </span>
+          <span className="type-caption font-medium text-foreground">
+            Changes in this worktree
+          </span>
+          <span className="type-hint normal-case tracking-normal text-muted-foreground">
+            {countLabel(summary.filesChanged, 'file')} changed
+          </span>
+          {(summary.additions > 0 || summary.removals > 0) && (
+            <span className="flex items-center gap-1.5 type-hint tabular-nums normal-case tracking-normal">
+              {summary.additions > 0 && <span className="text-success">+{summary.additions}</span>}
+              {summary.removals > 0 && <span className="text-danger">−{summary.removals}</span>}
+            </span>
+          )}
+        </button>
+
+        {/* Two destinations for the same change set: the files themselves, and
+            what the reviewers would say about them. Kept immediately actionable. */}
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Button label="View Changes" size="sm" onClick={onViewChanges} />
+          {onReviewChanges && (
+            <Button label="Review" size="sm" variant="secondary" onClick={onReviewChanges} />
+          )}
+        </div>
       </div>
-      <p className="mt-0.5 type-hint normal-case tracking-normal text-muted-foreground">
-        {fileBreakdown(summary)}
-      </p>
 
-      <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 type-hint normal-case tracking-normal">
-        <span className="text-success">+{summary.additions} {summary.additions === 1 ? 'addition' : 'additions'}</span>
-        <span className="text-danger">−{summary.removals} {summary.removals === 1 ? 'removal' : 'removals'}</span>
-      </div>
+      <div
+        id="workspace-changed-files"
+        className="grid grid-cols-[minmax(0,1fr)] transition-[grid-template-rows,opacity] duration-(--duration-medium) ease-(--ease-emphasized)"
+        style={{ gridTemplateRows: isExpanded ? '1fr' : '0fr', opacity: isExpanded ? 1 : 0 }}
+        aria-hidden={!isExpanded}
+        inert={!isExpanded ? true : undefined}
+      >
+        <div className="min-w-0 min-h-0 overflow-hidden">
+          <div className="mt-2.5 border-t border-border pt-2">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+              <p className="type-hint normal-case tracking-normal text-muted-foreground">
+                {fileBreakdown(summary)}
+              </p>
+              <p className="type-hint normal-case tracking-normal text-muted-foreground">
+                {countLabel(summary.changedLines, 'line')} changed
+              </p>
+            </div>
 
-      <ul className="mt-2 border-t border-border pt-1.5" aria-label="Changed file preview">
-        {summary.preview.map((change) => {
-          const directory = directoryName(change);
-          return (
-            <li key={change.path} className="flex min-w-0 items-baseline justify-between gap-3 py-0.5 type-hint normal-case tracking-normal">
-              <span className="min-w-0 truncate text-foreground">
-                {fileName(change)}
-                {directory && <span className="text-muted-foreground"> · {directory}</span>}
-              </span>
-              <span className="shrink-0 text-muted-foreground">
-                {change.additions > 0 && <span className="text-success">+{change.additions}</span>}
-                {change.additions > 0 && change.deletions > 0 && ' '}
-                {change.deletions > 0 && <span className="text-danger">−{change.deletions}</span>}
-              </span>
-            </li>
-          );
-        })}
-        {remainingFiles > 0 && (
-          <li className="py-0.5 type-hint normal-case tracking-normal text-muted-foreground">
-            + {remainingFiles} more {remainingFiles === 1 ? 'file' : 'files'}
-          </li>
-        )}
-      </ul>
+            <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 type-hint normal-case tracking-normal">
+              <span className="text-success">+{summary.additions} {summary.additions === 1 ? 'addition' : 'additions'}</span>
+              <span className="text-danger">−{summary.removals} {summary.removals === 1 ? 'removal' : 'removals'}</span>
+            </div>
 
-      {/* Two destinations for the same change set: the files themselves, and
-          what the reviewers would say about them. */}
-      <div className="mt-2 flex items-center gap-1.5 border-t border-border pt-2">
-        <Button label="View Changes" size="sm" onClick={onViewChanges} />
-        {onReviewChanges && (
-          <Button label="Review" size="sm" variant="secondary" onClick={onReviewChanges} />
-        )}
+            <ul className="mt-2 border-t border-border pt-1.5" aria-label="Changed file preview">
+              {summary.preview.map((change) => {
+                const directory = directoryName(change);
+                return (
+                  <li key={change.path} className="flex min-w-0 items-baseline justify-between gap-3 py-0.5 type-hint normal-case tracking-normal">
+                    <span className="min-w-0 truncate text-foreground">
+                      {fileName(change)}
+                      {directory && <span className="text-muted-foreground"> · {directory}</span>}
+                    </span>
+                    <span className="shrink-0 text-muted-foreground">
+                      {change.additions > 0 && <span className="text-success">+{change.additions}</span>}
+                      {change.additions > 0 && change.deletions > 0 && ' '}
+                      {change.deletions > 0 && <span className="text-danger">−{change.deletions}</span>}
+                    </span>
+                  </li>
+                );
+              })}
+              {remainingFiles > 0 && (
+                <li className="py-0.5 type-hint normal-case tracking-normal text-muted-foreground">
+                  + {remainingFiles} more {remainingFiles === 1 ? 'file' : 'files'}
+                </li>
+              )}
+            </ul>
+          </div>
+        </div>
       </div>
     </section>
   );

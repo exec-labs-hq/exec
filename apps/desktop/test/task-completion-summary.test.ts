@@ -175,3 +175,32 @@ test('a restored worktree summary scrolls into view only when the reader is alre
     /summary\.filesChanged > 0 && atLatestRef\.current\) scrollToBottom\('instant'\)/,
   );
 });
+
+test('completion card is collapsible and collapsed by default', () => {
+  const defaultMarkup = renderToStaticMarkup(createElement(TaskCompletionSummary, {
+    summary: summarizeWorkspaceChanges(changes),
+  }));
+
+  // By default, the disclosure button is collapsed
+  assert.match(defaultMarkup, /aria-expanded="false"/);
+  assert.match(defaultMarkup, /aria-controls="workspace-changed-files"/);
+  assert.match(defaultMarkup, /grid-template-rows:0fr/);
+  assert.match(defaultMarkup, /opacity:0/);
+  assert.match(defaultMarkup, /aria-hidden="true"/);
+  assert.match(defaultMarkup, /inert=""/);
+  assert.match(defaultMarkup, /-rotate-90/);
+
+  // When defaultExpanded is true, it renders expanded
+  const expandedMarkup = renderToStaticMarkup(createElement(TaskCompletionSummary, {
+    summary: summarizeWorkspaceChanges(changes),
+    defaultExpanded: true,
+  }));
+
+  assert.match(expandedMarkup, /aria-expanded="true"/);
+  assert.match(expandedMarkup, /grid-template-rows:1fr/);
+  assert.match(expandedMarkup, /opacity:1/);
+  assert.match(expandedMarkup, /aria-hidden="false"/);
+  assert.doesNotMatch(expandedMarkup, /inert=""/);
+  assert.match(expandedMarkup, /rotate-0/);
+});
+
