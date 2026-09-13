@@ -86,8 +86,8 @@ mod voice_input;
 mod integration_tests;
 
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use exec_fatal_record::{
     BuildIdentity, FatalRecorder, ProcessIdentity, RunSentinel, SequenceSource,
@@ -430,6 +430,7 @@ fn main() {
             restart_core_service,
             restart_exec,
             quit_exec,
+            cancel_console_close,
             startup::get_startup_state,
             startup::retry_startup,
             startup::quit_startup,
@@ -687,6 +688,14 @@ fn main() {
                         // Blocks ≤2 s (bridge shutdown grace) — exit path only.
                         bridge.shutdown();
                     }
+                }
+                // Every SQLite writer above is now quiesced (operations
+                // cancelled, harness runtime and bridge shut down), so this is
+                // the safe moment to collapse the write-ahead log. It is bounded
+                // and best-effort: a clean quit truncates `-wal`/`-shm` instead
+                // of leaving them for the next launch to recover.
+                if let Some(store) = app_handle.try_state::<Arc<store::Store>>() {
+                    store.checkpoint_wal_for_shutdown();
                 }
                 sentinel_context.publish("desktop.shutdown");
                 if sentinel_context.shutdown() {
@@ -1763,6 +1772,60 @@ fn state_name(state: SessionState) -> String {
 
 static OVERLAY_HIDE_GENERATION: AtomicU64 = AtomicU64::new(0);
 
+/// Minimum interval between close clicks to prevent an accidental double-click
+/// bounce from immediately triggering the unresponsive-renderer fallback.
+const CONSOLE_CLOSE_DEBOUNCE_MS: u64 = 350;
+
+/// A deliberate second close request within this window (after the debounce
+/// period) is read as "the quit confirmation never appeared" - the renderer is
+/// wedged, crashed, or still booting - so the close falls back to the safe
+/// background hide. This keeps the ✕ from ever becoming a dead control without
+/// needing a renderer acknowledgement round-trip.
+const CONSOLE_CLOSE_FALLBACK_WINDOW_MS: u64 = 3000;
+
+/// Monotonic-clock timestamp (ms) of the last Exec Console close request, used
+/// only to detect the rapid second ✕ above. `0` means "no prior request".
+static LAST_CONSOLE_CLOSE_REQUEST_MS: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Debug, PartialEq, Eq)]
+enum ConsoleCloseAction {
+    /// Drop as an accidental rapid double-click bounce.
+    Debounce,
+    /// First click or expired click: ask renderer to show confirmation dialog.
+    PromptRenderer,
+    /// Deliberate second click within fallback window: force-hide because renderer is unresponsive.
+    FallbackHide,
+}
+
+fn decide_console_close_action(
+    now_ms: u64,
+    last_request_ms: &AtomicU64,
+) -> ConsoleCloseAction {
+    let previous = last_request_ms.load(Ordering::Acquire);
+    let elapsed = if previous != 0 {
+        now_ms.saturating_sub(previous)
+    } else {
+        u64::MAX
+    };
+
+    if elapsed < CONSOLE_CLOSE_DEBOUNCE_MS {
+        ConsoleCloseAction::Debounce
+    } else if elapsed <= CONSOLE_CLOSE_FALLBACK_WINDOW_MS {
+        last_request_ms.store(0, Ordering::Release);
+        ConsoleCloseAction::FallbackHide
+    } else {
+        last_request_ms.store(now_ms, Ordering::Release);
+        ConsoleCloseAction::PromptRenderer
+    }
+}
+
+/// Milliseconds since the first call, on a monotonic clock. Never returns `0`,
+/// so callers may use `0` as a "no value yet" sentinel in an `AtomicU64`.
+fn monotonic_millis() -> u64 {
+    static EPOCH: OnceLock<Instant> = OnceLock::new();
+    (EPOCH.get_or_init(Instant::now).elapsed().as_millis() as u64).saturating_add(1)
+}
+
 /// Is any Exec window frontmost right now?
 ///
 /// Read from the voice-key worker and the overlay poser, both of which need the
@@ -1873,11 +1936,47 @@ fn handle_window_event(window: &tauri::Window, event: &WindowEvent) {
                 }
                 return;
             }
+            // Exec Console ✕ asks the user before it does anything. The window
+            // stays open while the renderer shows the quit confirmation (Astryx
+            // AlertDialog): "Quit" invokes quit_exec -> app.exit(0) -> the single
+            // RunEvent::Exit teardown; "Cancel" just dismisses it and every task
+            // keeps running.
+            //
+            // The one hazard is a wedged, crashed, or still-booting renderer that
+            // never surfaces the dialog, which would make ✕ look dead. A second ✕
+            // within CONSOLE_CLOSE_FALLBACK_WINDOW_MS (after a 350ms debounce) is
+            // read as "the dialog never appeared" and falls through to the original
+            // background hide, which is always safe - so ✕ can never become a dead
+            // control.
+            if window.label() == "console" {
+                let now = monotonic_millis();
+                match decide_console_close_action(now, &LAST_CONSOLE_CLOSE_REQUEST_MS) {
+                    ConsoleCloseAction::Debounce => {
+                        // Accidental rapid double-click bounce: drop without disturbing the dialog.
+                        return;
+                    }
+                    ConsoleCloseAction::PromptRenderer => {
+                        // Healthy path: ask renderer to show quit confirmation.
+                        let _ = window
+                            .app_handle()
+                            .emit_to("console", "window:close-requested", ());
+                        return;
+                    }
+                    ConsoleCloseAction::FallbackHide => {
+                        // Second deliberate ✕ within fallback window: renderer is unresponsive.
+                        // Emit cancellation in case the renderer later recovers, and fall
+                        // through to the safe background hide.
+                        let _ = window
+                            .app_handle()
+                            .emit_to("console", "window:close-cancelled", ());
+                    }
+                }
+            }
             let _ = window.hide();
-            // Exec Console ✕ is normally just "close the control center": keep the
-            // tray/hotkey daemon running and leave the pill hidden until the
-            // next summon. If the console was currently hiding a live/error face,
-            // re-announce the board so the pill comes back immediately.
+            // Fallback hide: keep the tray/hotkey daemon running and leave the
+            // pill hidden until the next summon. If the console was currently
+            // hiding a live/error face, re-announce the board so the pill comes
+            // back immediately.
             if window.label() == "console" {
                 let app = window.app_handle();
                 if let Some(session) = app
@@ -2380,6 +2479,13 @@ fn quit_exec(app: AppHandle) {
     app.exit(0);
 }
 
+/// Reset the console close request tracker when the renderer explicitly acknowledges
+/// or dismisses the quit confirmation dialog.
+#[tauri::command]
+fn cancel_console_close() {
+    LAST_CONSOLE_CLOSE_REQUEST_MS.store(0, Ordering::Release);
+}
+
 // --- memory console commands (feature spec T14) ------------------------------------
 // These are Voice Input Host memory messages, not coding prompts. Results arrive
 // back as `memory:result` / `memory:stats` events via the normal
@@ -2526,5 +2632,67 @@ mod reliability_tests {
         assert!(VOICE_INPUT_RETRY_BACKOFF
             .windows(2)
             .all(|window| window[0] <= window[1]));
+    }
+
+    #[test]
+    fn console_close_debounce_and_fallback_lifecycle() {
+        use super::{
+            decide_console_close_action, ConsoleCloseAction, CONSOLE_CLOSE_DEBOUNCE_MS,
+            CONSOLE_CLOSE_FALLBACK_WINDOW_MS,
+        };
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        let last_request = AtomicU64::new(0);
+
+        // 1. First click: prompts renderer and records timestamp.
+        assert_eq!(
+            decide_console_close_action(10_000, &last_request),
+            ConsoleCloseAction::PromptRenderer
+        );
+        assert_eq!(last_request.load(Ordering::Acquire), 10_000);
+
+        // 2. Accidental double-click (< debounce ms): debounced and does not overwrite timestamp.
+        assert_eq!(
+            decide_console_close_action(10_000 + CONSOLE_CLOSE_DEBOUNCE_MS - 50, &last_request),
+            ConsoleCloseAction::Debounce
+        );
+        assert_eq!(last_request.load(Ordering::Acquire), 10_000);
+
+        // 3. User cancels dialog from frontend: resets marker.
+        last_request.store(0, Ordering::Release);
+
+        // 4. Click after cancellation: treated as a fresh prompt.
+        assert_eq!(
+            decide_console_close_action(10_500, &last_request),
+            ConsoleCloseAction::PromptRenderer
+        );
+        assert_eq!(last_request.load(Ordering::Acquire), 10_500);
+
+        // 5. Deliberate second click within fallback window (e.g. 1500ms later): triggers fallback hide and resets marker.
+        assert_eq!(
+            decide_console_close_action(12_000, &last_request),
+            ConsoleCloseAction::FallbackHide
+        );
+        assert_eq!(last_request.load(Ordering::Acquire), 0);
+
+        // 6. Next click after fallback: acts as fresh prompt again.
+        assert_eq!(
+            decide_console_close_action(20_000, &last_request),
+            ConsoleCloseAction::PromptRenderer
+        );
+        assert_eq!(last_request.load(Ordering::Acquire), 20_000);
+
+        // 7. Click after fallback window has expired (> 3000ms): treated as fresh prompt, updating timestamp.
+        assert_eq!(
+            decide_console_close_action(
+                20_000 + CONSOLE_CLOSE_FALLBACK_WINDOW_MS + 500,
+                &last_request
+            ),
+            ConsoleCloseAction::PromptRenderer
+        );
+        assert_eq!(
+            last_request.load(Ordering::Acquire),
+            20_000 + CONSOLE_CLOSE_FALLBACK_WINDOW_MS + 500
+        );
     }
 }

@@ -59,6 +59,7 @@ import {
   agentSessionContinue,
   agentSessionResume,
   quitExec,
+  cancelConsoleClose,
   startRegisterRepository,
   deleteRepository,
   startScaffold,
@@ -345,6 +346,7 @@ function ExecConsoleApp(): React.JSX.Element {
   const [workspace, setWorkspace] = useState(getInitialWorkspace);
   const [repositoryAction, setRepositoryAction] = useState<RepositoryAction | null>(null);
   const [repositoryDeleteTargetId, setRepositoryDeleteTargetId] = useState<string | null>(null);
+  const [showQuitConfirm, setShowQuitConfirm] = useState(false);
   const [repositoryFlowError, setRepositoryFlowError] = useState<string | null>(null);
   const [repositoryFlowBusy, setRepositoryFlowBusy] = useState(false);
   const planImplementationStartingRef = useRef(false);
@@ -846,6 +848,12 @@ function ExecConsoleApp(): React.JSX.Element {
   // 'perms' and other native navigation requests. The shell relays it here -
   // the invoke itself can't reach this webview.
   useCoreEvent('console:navigate', (p) => navigate(p.page));
+
+  // The shell intercepts the Exec Console ✕ and asks us to confirm the quit
+  // instead of silently backgrounding. Cancel keeps every task running; Quit
+  // funnels through quit_exec -> app.exit(0) -> the RunEvent::Exit teardown.
+  useCoreEvent('window:close-requested', () => setShowQuitConfirm(true));
+  useCoreEvent('window:close-cancelled', () => setShowQuitConfirm(false));
 
   useCoreEvent('state:changed', (p) => {
     const live = p.session_id !== null && LIVE_STATES.has(p.state);
@@ -3785,6 +3793,24 @@ function ExecConsoleApp(): React.JSX.Element {
           const repositoryId = repositoryDeleteTargetId;
           setRepositoryDeleteTargetId(null);
           if (repositoryId) void handleDeleteRepository(repositoryId);
+        }}
+      />
+      <AlertDialog
+        isOpen={showQuitConfirm}
+        onOpenChange={(open) => {
+          if (!open) {
+            setShowQuitConfirm(false);
+            void cancelConsoleClose();
+          }
+        }}
+        title="Quit Exec?"
+        description="Are you sure you want to quit Exec? Any active tasks will be stopped."
+        actionLabel="Quit"
+        cancelLabel="Cancel"
+        actionVariant="destructive"
+        onAction={() => {
+          setShowQuitConfirm(false);
+          void quitExec();
         }}
       />
 

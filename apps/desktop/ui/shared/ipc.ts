@@ -495,6 +495,10 @@ export const restartExec = (): Promise<void> =>
 export const quitExec = (): Promise<void> =>
   MOCK ? mockCmd('quit_exec') : invokeFinite('quit_exec');
 
+/** Acknowledge or cancel the Exec Console close request, clearing the force-hide fallback timer. */
+export const cancelConsoleClose = (): Promise<void> =>
+  MOCK ? Promise.resolve() : invokeFinite('cancel_console_close');
+
 export const getStartupState = (): Promise<StartupSnapshot> =>
   MOCK
     ? Promise.resolve({

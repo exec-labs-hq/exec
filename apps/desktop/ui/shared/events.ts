@@ -77,6 +77,11 @@ export const EVENTS = {
   authSessionChanged: 'auth:session-changed',
   /** Existing local conversations are being checked or updated before normal startup. */
   startupChanged: 'startup:changed',
+  /** The shell intercepted the Exec Console ✕ and wants the renderer to confirm
+   * the quit instead of silently backgrounding. Emitted by main.rs, console only. */
+  windowCloseRequested: 'window:close-requested',
+  /** The shell dismissed the close confirmation or forced a background hide. */
+  windowCloseCancelled: 'window:close-cancelled',
 } as const;
 
 // --- payload shapes ----------------------------------------------------------
@@ -255,6 +260,8 @@ export interface EventPayloadMap {
   'auth:oauth-callback': string;
   'auth:session-changed': EmptyPayload;
   'startup:changed': StartupSnapshot;
+  'window:close-requested': EmptyPayload;
+  'window:close-cancelled': EmptyPayload;
   // Loop events are hints to refetch, never carriers of content: they hold no
   // objective text, no path, and no command output.
   'exec://loops-changed': EmptyPayload;

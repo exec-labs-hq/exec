@@ -339,6 +339,51 @@ impl Store {
             .map_err(|_| "workspace store lock poisoned".to_string())
     }
 
+    /// Collapse the write-ahead log back into the main database on shutdown.
+    ///
+    /// `wal_autocheckpoint` is deliberately `0` (see `from_connection_controlled`),
+    /// so the `-wal` file only ever grows for the process lifetime and is only
+    /// ever collapsed here. This is housekeeping, not durability: `synchronous =
+    /// FULL` already makes every commit crash-safe, so a skipped or incomplete
+    /// checkpoint loses nothing - the next launch recovers the `-wal` on open.
+    /// What it buys is a clean quit that truncates `-wal` to zero bytes and lets
+    /// SQLite release the `-shm` shared-memory file instead of leaving both on
+    /// disk until the next startup.
+    ///
+    /// This runs on the event loop during `RunEvent::Exit`, so it is strictly
+    /// bounded and never stalls teardown. It waits briefly for any in-flight
+    /// write to release the connection lock, then gives up. A poisoned lock -
+    /// a prior holder that panicked mid-transaction - is left untouched.
+    pub fn checkpoint_wal_for_shutdown(&self) {
+        const LOCK_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
+        let deadline = std::time::Instant::now() + LOCK_WAIT;
+        let connection = loop {
+            match self.connection.try_lock() {
+                Ok(guard) => break guard,
+                Err(std::sync::TryLockError::Poisoned(_)) => {
+                    eprintln!("[store] shutdown WAL checkpoint skipped: store lock poisoned");
+                    return;
+                }
+                Err(std::sync::TryLockError::WouldBlock) => {
+                    if std::time::Instant::now() >= deadline {
+                        eprintln!("[store] shutdown WAL checkpoint skipped: writer still active");
+                        return;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+            }
+        };
+        // `PRAGMA wal_checkpoint(TRUNCATE)` returns `(busy, log, checkpointed)`;
+        // a `busy` of `0` means the log was fully reclaimed and truncated.
+        match connection.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| {
+            row.get::<_, i64>(0)
+        }) {
+            Ok(0) => {}
+            Ok(_) => eprintln!("[store] shutdown WAL checkpoint incomplete: log still in use"),
+            Err(error) => eprintln!("[store] shutdown WAL checkpoint failed: {error}"),
+        }
+    }
+
     pub(crate) fn requires_upgrade(
         path: &Path,
     ) -> Result<bool, migrations::MigrationPreflightError> {
@@ -2728,6 +2773,43 @@ pub(crate) mod tests {
         assert_eq!(synchronous, 2);
         assert_eq!(auto_checkpoint, 0);
         drop(connection);
+        drop(store);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn shutdown_checkpoint_truncates_the_write_ahead_log() {
+        // With autocheckpoint disabled the -wal file only ever collapses on the
+        // explicit shutdown checkpoint. Prove a populated log is truncated back
+        // to zero bytes so a clean quit does not strand the log and its shared
+        // memory for the next launch to recover.
+        let root =
+            std::env::temp_dir().join(format!("exec-store-checkpoint-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let database = root.join("exec.db");
+        let wal = root.join("exec.db-wal");
+
+        let store = Store::open(&database).unwrap();
+        store.upsert_user(&user()).unwrap();
+
+        let wal_before = std::fs::metadata(&wal)
+            .expect("a committed write must create the -wal file")
+            .len();
+        assert!(
+            wal_before > 0,
+            "a committed write with autocheckpoint disabled must leave frames in -wal",
+        );
+
+        store.checkpoint_wal_for_shutdown();
+
+        let wal_after = std::fs::metadata(&wal)
+            .expect("the -wal file remains after a TRUNCATE checkpoint")
+            .len();
+        assert_eq!(
+            wal_after, 0,
+            "the shutdown checkpoint must truncate -wal back to zero bytes",
+        );
+
         drop(store);
         std::fs::remove_dir_all(root).unwrap();
     }
