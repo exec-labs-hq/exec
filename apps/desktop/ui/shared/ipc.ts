@@ -3,7 +3,7 @@
  * Why: keeps `any` out of the protocol seam; every listener and command call is
  * checked against events.ts, so contract drift fails at compile time.
  * How it fits: React components/roots (ui/{overlay,console,auth}/*.tsx)
- * → the ui/shared/react hooks (useCoreEvent/useAppState/usePerms) → these
+ * → the ui/shared/react hooks (useCoreEvent/useAppState) → these
  * wrappers → tauri invoke/listen → Rust core. Only the hooks layer calls
  * `on()`; components call the command wrappers directly.
  */
@@ -79,6 +79,7 @@ import {
 } from './finite-call.js';
 import {
   EVENTS,
+  type PermissionSnapshot,
   type PublicUser,
   type ErrorPayload,
   type ServiceHealthPayload,
@@ -1391,6 +1392,20 @@ export const getHarnessItemContentBlocks = (
       limit,
     });
 
+export interface ItemArtifactSummary {
+  artifactId: string;
+  byteCount: number;
+  mediaType: string;
+  storagePath: string;
+}
+
+export const getHarnessItemArtifacts = (
+  itemId: string,
+): Promise<ItemArtifactSummary[]> =>
+  MOCK
+    ? Promise.resolve([])
+    : invokeFinite('harness_item_artifacts', { item_id: itemId });
+
 export const saveHarnessArtifactCopy = (
   artifactId: string,
   suggestedName: string,
@@ -1894,15 +1909,29 @@ export const retryVoice = (): Promise<void> => invokeVoiceInput('retry_voice');
 export const resizeFor = (state: string): Promise<void> =>
   MOCK ? mockCmd('resize_for', { state }) : invokeFinite('resize_for', { state });
 
+export type PermissionKind = 'accessibility' | 'screen_recording' | 'microphone';
+
+const MOCK_PERMISSION_SNAPSHOT: PermissionSnapshot = {
+  platform: 'unknown',
+  accessibility: 'unknown',
+  screenRecording: 'unknown',
+  microphone: 'unknown',
+};
+
+/** A finite direct read for the Settings page's initial permission status. */
+export const permissionStatus = (): Promise<PermissionSnapshot> =>
+  MOCK ? Promise.resolve(MOCK_PERMISSION_SNAPSHOT) : invokeFinite('permission_status');
+
 /**
- * Open System Settings on the Privacy pane for one macOS grant so the user
- * lands on the exact switch. `perm` is 'mic' | 'accessibility' | 'screen'.
- * The OS never lets an app flip the switch itself — the perms:changed rows
- * confirm the grant live once the user does it.
+ * Perform one person-requested setup action for a named macOS grant.
+ * The native layer chooses the documented prompt or System Settings path.
  */
-export const openPermission = (perm: 'mic' | 'accessibility' | 'screen'): Promise<void> =>
-  // Interactive native permission prompt: user-paced, so intentionally unbounded.
-  MOCK ? mockCmd('open_permission', { perm }) : invoke('open_permission', { perm });
+export const requestPermissionSetup = (permission: PermissionKind): Promise<PermissionSnapshot> =>
+  // A macOS consent sheet is paced by the person, so this intentional exception
+  // to finite IPC returns after the operating-system handoff, not a watchdog.
+  MOCK
+    ? Promise.resolve(MOCK_PERMISSION_SNAPSHOT)
+    : invoke('request_permission_setup', { permission });
 
 /** Open a trusted http(s) URL in the system browser. */
 export const openExternalUrl = (url: string): Promise<void> =>
@@ -1947,6 +1976,38 @@ export const isWindowFullscreen = (): Promise<boolean> =>
  */
 export const onWindowResized = (handler: () => void): Promise<UnlistenFn> =>
   MOCK ? Promise.resolve(() => {}) : getCurrentWindow().onResized(() => handler());
+
+let lastToggleMaximizeTime = 0;
+
+/**
+ * Toggle the window maximized / restored state (e.g. on title bar double click/tap).
+ * Debounced to prevent rapid double-toggle when multiple events fire in short order.
+ */
+export const toggleWindowMaximize = async (): Promise<void> => {
+  const now = Date.now();
+  if (now - lastToggleMaximizeTime < 350) return;
+  lastToggleMaximizeTime = now;
+  if (!MOCK) {
+    try {
+      await getCurrentWindow().toggleMaximize();
+    } catch {
+      // Ignore if window operation is not supported or refused
+    }
+  }
+};
+
+/**
+ * Start dragging the window (e.g. on title bar single click drag).
+ */
+export const startWindowDragging = async (): Promise<void> => {
+  if (!MOCK) {
+    try {
+      await getCurrentWindow().startDragging();
+    } catch {
+      // Ignore if drag cannot start
+    }
+  }
+};
 
 // --- PTY terminal commands -------------------------------------------------------
 

@@ -49,12 +49,12 @@ body {
   pointer-events: none;
 }
 
-/* Shell grid (IDE redesign 2026-07-15): three columns like a modern IDE —
-   264px command rail | fluid editor | 328px right panel (files + terminal).
+/* Shell grid (IDE redesign 2026-07-15): three columns like a modern IDE -
+   238px command rail | fluid editor | 328px right panel (files + terminal).
    Hairline column separators come from each column's own border, not fills. */
 #root {
   display: grid;
-  grid-template-columns: var(--col-side, 264px) minmax(0, 1fr) var(--col-right, 328px);
+  grid-template-columns: var(--col-side, 238px) minmax(0, 1fr) var(--col-right, 328px);
   height: 100%;
   box-sizing: border-box;
   background: var(--background);
@@ -84,7 +84,7 @@ body {
    so it follows the newly available width without viewport math. */
 @media (max-width: 900px) {
   #root {
-    grid-template-columns: var(--col-side, 264px) minmax(0, 1fr) 0;
+    grid-template-columns: var(--col-side, 238px) minmax(0, 1fr) 0;
   }
 
   #root > main + aside,

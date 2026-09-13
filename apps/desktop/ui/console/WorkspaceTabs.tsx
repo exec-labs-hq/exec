@@ -212,7 +212,7 @@ export function WorkspaceTabs({
                 else tabContainerRefs.current.delete(tab.id);
               }}
               className={
-                'group/tab relative flex min-w-[112px] max-w-[204px] shrink-0 items-stretch ' +
+                'group/tab relative flex min-w-[112px] max-w-[204px] shrink-0 select-none items-stretch ' +
                 (hasErrors ? 'text-destructive' : active ? 'text-foreground' : 'text-muted-foreground')
               }
             >
@@ -234,8 +234,8 @@ export function WorkspaceTabs({
                   setContextMenu({ id: tab.id, x: event.clientX, y: event.clientY });
                 }}
                 className={
-                  'flex min-w-0 flex-1 items-center py-0 pl-2 pr-8 text-left outline-none ' +
-                  'hover:text-foreground focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-agent ' +
+                  'flex min-w-0 flex-1 select-none items-center py-0 pl-2 pr-8 text-left outline-none ' +
+                  'hover:text-foreground focus:outline-none focus-visible:outline-none ' +
                   (editing ? 'pointer-events-none opacity-0' : '')
                 }
               >
@@ -273,7 +273,7 @@ export function WorkspaceTabs({
                       'absolute right-1 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground ' +
                       'opacity-0 outline-none transition-[opacity,color,background] duration-(--duration-fast) ' +
                       'group-hover/tab:opacity-100 group-focus-within/tab:opacity-100 hover:bg-accent ' +
-                      'hover:text-foreground focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-agent'
+                      'hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none'
                     }
                   >
                     <Icon icon={EndGlyph} size="xsm" color="inherit" />
@@ -310,7 +310,7 @@ export function WorkspaceTabs({
             }}
             className={
               'flex shrink-0 self-center items-center justify-center rounded-sm outline-none '
-              + 'transition-colors duration-(--duration-fast) focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-agent '
+              + 'transition-colors duration-(--duration-fast) focus-visible:outline-none '
               + (empty
                 ? 'h-7 w-7 border border-border bg-muted text-muted-foreground hover:bg-accent hover:text-foreground'
                 : 'h-6 w-6 text-muted-foreground hover:bg-accent hover:text-foreground')
@@ -408,7 +408,7 @@ function InlineTabTitleEditor({
           event.preventDefault();
           onCancel();
         }}
-        className="h-6 min-w-0 flex-1 rounded-sm border border-border-strong bg-background px-1.5 type-hint normal-case tracking-normal text-foreground outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-agent"
+        className="h-6 min-w-0 flex-1 rounded-sm border border-border-strong bg-background px-1.5 type-hint normal-case tracking-normal text-foreground outline-none focus-visible:border-border-strong focus-visible:outline-none"
       />
     </form>,
     document.body,

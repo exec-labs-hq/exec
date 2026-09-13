@@ -45,7 +45,6 @@ import {
   UsageGlyph,
   VoiceModeGlyph,
 } from '../shared/icons.js';
-import type { PermsChangedPayload } from '../shared/events.js';
 import type { UsageMetric, UsageOverview, UsagePeriod } from './usage/usage-model.js';
 
 /**
@@ -137,7 +136,6 @@ function PlaceholderSettingsTab({
 
 function sectionContent(
   activeTab: SettingsTab,
-  perms: PermsChangedPayload | null,
   usage: {
     period: UsagePeriod;
     onPeriodChange: (period: UsagePeriod) => void;
@@ -158,7 +156,7 @@ function sectionContent(
     case 'usage':
       return <UsageSettingsPage {...usage} />;
     case 'permissions':
-      return <PermissionsSettingsPage perms={perms} />;
+      return <PermissionsSettingsPage />;
     case 'privacy':
       return <PrivacyDataSettingsPage />;
     case 'notifications':
@@ -197,7 +195,6 @@ function sectionContent(
 export function SettingsPage({
   activeTab,
   onTabChange,
-  perms,
   usage,
   onClose,
   onNavigate,
@@ -205,7 +202,6 @@ export function SettingsPage({
 }: {
   activeTab: SettingsTab;
   onTabChange: (tab: SettingsTab) => void;
-  perms: PermsChangedPayload | null;
   usage: {
     period: UsagePeriod;
     onPeriodChange: (period: UsagePeriod) => void;
@@ -353,7 +349,7 @@ export function SettingsPage({
             aria-labelledby={`settings-tab-${activeTab}`}
             className="mx-auto w-full max-w-[880px] px-8 pb-10 pt-5"
           >
-            {sectionContent(activeTab, perms, usage, handleOpenNotification)}
+        {sectionContent(activeTab, usage, handleOpenNotification)}
           </div>
         </div>
       </div>

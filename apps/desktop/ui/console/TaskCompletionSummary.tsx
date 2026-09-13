@@ -36,7 +36,7 @@ export function TaskCompletionSummary({
   const remainingFiles = Math.max(0, summary.filesChanged - summary.preview.length);
 
   return (
-    <section className="max-w-[680px] rounded-card border border-border bg-card px-3 py-2.5" aria-label="Changes in this worktree">
+    <section className="w-full min-w-0 max-w-full rounded-card border border-border bg-card px-3 py-2.5" aria-label="Changes in this worktree">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <p className="type-caption font-medium text-foreground">Changes in this worktree</p>
         <p className="type-hint normal-case tracking-normal text-muted-foreground">

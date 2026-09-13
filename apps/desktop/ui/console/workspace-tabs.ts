@@ -539,9 +539,17 @@ export function openOutputTab(
   },
 ): WorkspaceTabsState {
   const existing = state.tabs.find(
-    (tab) => tab.kind === 'output' && tab.blockId === input.blockId,
+    (tab): tab is OutputWorkspaceTab => tab.kind === 'output' && tab.blockId === input.blockId,
   );
-  if (existing) return activateTab(state, existing.id);
+  if (existing) {
+    if (input.body !== null && existing.body === null) {
+      return {
+        tabs: state.tabs.map((t) => (t.id === existing.id ? { ...t, body: input.body, byteCount: input.byteCount ?? existing.byteCount } : t)),
+        activeId: existing.id,
+      };
+    }
+    return activateTab(state, existing.id);
+  }
   const tab: OutputWorkspaceTab = {
     id: createId('output'),
     kind: 'output',
@@ -971,11 +979,29 @@ export interface SerializedWorkspaceTabsState {
   tabs: SerializedWorkspaceTab[];
 }
 
+/**
+ * Whether a tab is worth carrying across a restart.
+ *
+ * A chat that was never sent is dropped because it holds nothing. Opening the
+ * tab strip is enough to create one, so they accumulate quietly, and a
+ * workspace that comes back with six identical "New chat" tabs hides the
+ * conversations that do have something in them. Pinning one is an explicit
+ * instruction to keep it, and that is honoured.
+ */
+function isPersistableWorkspaceTab(tab: WorkspaceTab): boolean {
+  if (tab.kind === 'chat') return tab.sessionId !== null || tab.pinned === true;
+  return true;
+}
+
 export function serializeWorkspaceTabs(state: WorkspaceTabsState): string {
+  const persistable = state.tabs.filter(isPersistableWorkspaceTab);
+  const activeId = persistable.some((tab) => tab.id === state.activeId)
+    ? state.activeId
+    : (persistable[0]?.id ?? '');
   const serialized: SerializedWorkspaceTabsState = {
     version: 1,
-    activeId: state.activeId,
-    tabs: state.tabs.map((tab) => {
+    activeId,
+    tabs: persistable.map((tab) => {
       const base: SerializedWorkspaceTab = {
         id: tab.id,
         kind: tab.kind,
@@ -1191,7 +1217,10 @@ export function saveStoredWorkspaceTabs(threadId: string, state: WorkspaceTabsSt
   try {
     const pruned = pruneWorkspaceTabs(state, MAX_WORKSPACE_TABS);
     storage.setItem(`${STORAGE_PREFIX}${threadId}`, serializeWorkspaceTabs(pruned));
-  } catch {}
+  } catch {
+    // Browser storage can be unavailable or full. The live tab state remains
+    // usable; only restoration is skipped for this browser session.
+  }
 }
 
 export function removeStoredWorkspaceTabs(threadId: string): void {
@@ -1199,5 +1228,7 @@ export function removeStoredWorkspaceTabs(threadId: string): void {
   if (!storage) return;
   try {
     storage.removeItem(`${STORAGE_PREFIX}${threadId}`);
-  } catch {}
+  } catch {
+    // Saving workspace convenience state must not make the active UI unusable.
+  }
 }

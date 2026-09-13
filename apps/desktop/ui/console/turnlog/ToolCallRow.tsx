@@ -36,25 +36,25 @@ export interface ToolCallRowProps {
 const TONE_CLASS: Readonly<Record<PresentedTone, string>> = {
   plain: 'text-muted-foreground',
   add: 'text-success',
-  remove: 'text-danger',
-  danger: 'text-danger',
+  remove: 'text-destructive',
+  danger: 'text-destructive',
 };
 
 /** Kept in step with `ACTIVITY_STATUS` so one call never changes colour by route. */
 const STATUS_DOT: Readonly<Record<ThreadActivityStatus, string>> = {
   working: 'bg-act',
-  completed: 'bg-success',
+  completed: 'bg-primary',
   waiting: 'bg-muted-foreground',
-  failed: 'bg-danger',
-  needs_attention: 'bg-danger',
+  failed: 'bg-destructive',
+  needs_attention: 'bg-destructive',
 };
 
 const STATUS_TEXT: Readonly<Record<ThreadActivityStatus, string | null>> = {
-  // Success needs no word: the dot already says it.
+  // Terminal states need no word: the dot already says it.
   completed: null,
   working: 'Working',
   waiting: 'Waiting',
-  failed: 'Failed',
+  failed: null,
   needs_attention: 'Needs you',
 };
 
@@ -94,13 +94,13 @@ function PayloadCodeBlock({ presented }: { presented: PresentedBlock }): React.J
           {copied ? 'Copied' : 'Copy'}
         </button>
       </header>
-      <div className="max-h-64 overflow-x-hidden overflow-y-auto bg-sidebar px-2 py-1.5 type-mono">
+      <div className="max-h-80 overflow-x-hidden overflow-y-auto bg-sidebar px-2 py-1.5 type-mono">
         {presented.lines.map((line, index) => (
-          <div key={`${index}:${line.text}`} className="grid min-w-0 grid-cols-[1.75rem_minmax(0,1fr)] items-start">
+          <div key={`${index}:${line.text}`} className="grid min-w-0 grid-cols-[2.25rem_minmax(0,1fr)] items-start">
             <span aria-hidden="true" className="select-none pr-2 text-right text-icon-secondary">
               {index + 1}
             </span>
-            <span className={`min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere] ${TONE_CLASS[line.tone]}`}>
+            <span className={`min-w-0 whitespace-pre-wrap break-words [overflow-wrap:anywhere] [word-break:break-word] ${TONE_CLASS[line.tone]}`}>
               {line.text === '' ? '\u00a0' : line.text}
             </span>
           </div>
@@ -157,12 +157,12 @@ function PayloadSection({
       </button>
 
       <div
-        className="grid transition-[grid-template-rows,opacity] duration-(--duration-medium) ease-(--ease-emphasized)"
+        className="grid grid-cols-[minmax(0,1fr)] transition-[grid-template-rows,opacity] duration-(--duration-medium) ease-(--ease-emphasized)"
         style={{ gridTemplateRows: open ? '1fr' : '0fr', opacity: open ? 1 : 0 }}
         aria-hidden={!open}
         inert={!open}
       >
-        <div className="min-h-0 overflow-hidden">
+        <div className="min-w-0 min-h-0 overflow-hidden">
           <div className="flex min-w-0 flex-col pb-0.5">
             {presented.lines.length > 0 && <PayloadCodeBlock presented={presented} />}
             {remote && presented.lines.length === 0 && (
@@ -217,9 +217,9 @@ export function ToolCallRow({
         aria-expanded={hasPayload ? open : undefined}
         disabled={!hasPayload}
         onClick={() => setOpen((current) => !current)}
-        className="group/row flex h-7 w-full min-w-0 items-center gap-2 rounded-sm px-[3px] text-left transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:hover:bg-transparent"
+        className="group/row flex h-7 w-full min-w-0 items-center gap-2 rounded-sm px-[3px] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
       >
-        <span className="relative flex size-4 shrink-0 items-center justify-center text-icon-secondary">
+        <span className="relative flex size-4 shrink-0 items-center justify-center text-icon-secondary transition-colors duration-(--duration-fast) group-hover/row:text-foreground">
           <span
             aria-hidden="true"
             className={`transition-transform duration-(--duration-fast) ${open ? 'rotate-0' : '-rotate-90'}`}
@@ -229,7 +229,18 @@ export function ToolCallRow({
         </span>
 
         <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-pill ${STATUS_DOT[status]}`} />
-        <span className="shrink-0 type-caption font-medium text-foreground">{label}</span>
+        {/*
+          The label is whatever the harness called this, and some harnesses put
+          the entire command in it. It shrinks and truncates rather than holding
+          the row open: a row wider than the pane is a row that pushes the whole
+          transcript sideways.
+        */}
+        <span
+          className="min-w-0 shrink truncate type-caption font-medium text-muted-foreground transition-colors duration-(--duration-fast) group-hover/row:text-foreground"
+          title={label}
+        >
+          {label}
+        </span>
 
         {/*
           The chip hugs its text. Stretching it to fill the column turned a short
@@ -237,8 +248,12 @@ export function ToolCallRow({
           call.
         */}
         {chip && (
+          // `inline-block`, not `inline-flex`. `text-overflow: ellipsis` has no
+          // effect on a flex container, so an `inline-flex` chip rendered a long
+          // command at full length, widened the row past the pane, and let the
+          // whole transcript be scrolled sideways.
           <span
-            className="inline-flex h-5 min-w-0 max-w-full items-center truncate rounded-sm bg-muted px-1.5 type-mono text-muted-foreground shadow-inset-hairline"
+            className="inline-block h-5 min-w-0 max-w-full shrink-[3] truncate rounded-sm bg-muted px-1.5 leading-5 type-mono text-muted-foreground shadow-inset-hairline"
             title={chip}
           >
             {chip}
@@ -246,21 +261,24 @@ export function ToolCallRow({
         )}
 
         {STATUS_TEXT[status] && (
-          <span className={`ml-auto shrink-0 type-hint normal-case tracking-normal ${failed ? 'text-danger' : 'text-muted-foreground'}`}>
+          <span className={`ml-auto shrink-0 type-hint normal-case tracking-normal ${failed ? 'text-destructive' : 'text-muted-foreground'}`}>
             {STATUS_TEXT[status]}
           </span>
         )}
       </button>
 
       {hasPayload && (
+        // The explicit `minmax(0, 1fr)` column matters. An implicit `auto` track
+        // is sized to its content's max-content width, so one long line inside a
+        // payload would widen this grid past its own container.
         <div
-          className="grid transition-[grid-template-rows,opacity] duration-(--duration-medium) ease-(--ease-emphasized)"
+          className="grid grid-cols-[minmax(0,1fr)] transition-[grid-template-rows,opacity] duration-(--duration-medium) ease-(--ease-emphasized)"
           style={{ gridTemplateRows: open ? '1fr' : '0fr', opacity: open ? 1 : 0 }}
           aria-hidden={!open}
           inert={!open}
         >
-          <div className="min-h-0 overflow-hidden">
-            <div className="mb-0.5 ml-2 flex flex-col border-l border-border pl-3">
+          <div className="min-w-0 min-h-0 overflow-hidden">
+            <div className="mb-0.5 ml-2 flex min-w-0 flex-col border-l border-border pl-3">
               {payloads.map((block) => {
                 const isInput = block.semanticType === 'tool.input';
                 return (

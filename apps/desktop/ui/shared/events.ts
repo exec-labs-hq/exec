@@ -3,7 +3,7 @@
  * Why: this is the protocol seam — if a name or payload drifts from the Rust
  * side, windows silently render nothing. Change both sides in one commit.
  * How it fits: native hosts emit these events → ipc.ts wraps them in typed listeners
- * → the ui/shared/react hooks (useCoreEvent/useAppState/usePerms — the only
+ * → the ui/shared/react hooks (useCoreEvent/useAppState - the only
  * sanctioned subscribers) → each window's React components render. No logic
  * lives here, only shapes.
  */
@@ -110,13 +110,18 @@ export interface ErrorPayload {
   transient: boolean;
 }
 
-/** Current macOS permission grants. true/false = observed granted/denied;
- * null = the core cannot observe that grant yet (only Accessibility is
- * watchable today) — renderers show null as pending ("…"), never as denied. */
-export interface PermsChangedPayload {
-  mic: boolean | null;
-  accessibility: boolean;
-  screen: boolean | null;
+/** A macOS grant fact. `unknown` is a probe failure, never a denial. */
+export type PermissionState = 'granted' | 'not_granted' | 'unknown';
+
+/** The host platform the independent permission service identified. */
+export type PermissionPlatform = 'macos' | 'unsupported' | 'unknown';
+
+/** Mirrors the standalone native Permission Service snapshot. */
+export interface PermissionSnapshot {
+  platform: PermissionPlatform;
+  accessibility: PermissionState;
+  screenRecording: PermissionState;
+  microphone: PermissionState;
 }
 
 /** Route the console should show: 'live', a static page key, or 'session:<id>'. */
@@ -233,7 +238,7 @@ export interface EventPayloadMap {
   'voice:transcript': VoiceTranscriptPayload;
   'audio:level': AudioLevelPayload;
   error: ErrorPayload;
-  'perms:changed': PermsChangedPayload;
+  'perms:changed': PermissionSnapshot;
   'console:ready': EmptyPayload;
   'console:navigate': ConsoleNavigatePayload;
   'dock:changed': DockChangedPayload;

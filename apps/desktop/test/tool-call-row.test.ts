@@ -68,7 +68,6 @@ test('every tool row renders the same stable disclosure chevron', () => {
   assert.match(expandedMarkup, /rotate-0/);
   assert.doesNotMatch(expandedMarkup, /-rotate-90/);
 });
-
 test('expanded tool payloads use a compact copyable line-numbered surface', () => {
   const markup = renderTool('Bash', 'failed');
 
@@ -85,8 +84,54 @@ test('tool and payload rows stay within the transcript width', () => {
 
   assert.doesNotMatch(markup, /w-\[calc\(100%\+6px\)\]|-mx-\[3px\]/);
   assert.match(markup, /overflow-x-hidden/);
+  // `clip`, not `hidden`. A hidden-overflow box is still a scroll container, so
+  // anything wider than the column could scroll the whole transcript sideways
+  // and leave the left edge of every message cut off with no way back.
   assert.match(
     threadViewSource,
-    /className="thread-scroller min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto"/,
+    /className="thread-scroller min-h-0 min-w-0 flex-1 overflow-x-clip overflow-y-auto"/,
   );
+});
+
+test('nothing in a tool row can hold the transcript open', () => {
+  const source = readFileSync(
+    new URL('../ui/console/turnlog/ToolCallRow.tsx', import.meta.url),
+    'utf8',
+  );
+
+  // The label is harness-supplied and some harnesses put the whole command in
+  // it. `shrink-0` there is what pushed rows past the pane.
+  assert.doesNotMatch(source, /shrink-0[^"]*>\{label\}/);
+  assert.match(source, /min-w-0 shrink truncate[^"]*"\s+title=\{label\}/);
+
+  // `text-overflow: ellipsis` has no effect on a flex container, so a chip that
+  // is both `inline-flex` and `truncate` never truncates.
+  assert.doesNotMatch(source, /inline-flex[^"]*truncate/);
+
+  // An implicit grid column is sized to its content's max-content width, so
+  // every grid here declares its columns, and the column that carries text has
+  // a floor of zero. Without it one long line widens the grid past its own
+  // container.
+  const grids = source.match(/className="grid [^"]*"/g) ?? [];
+  assert.ok(grids.length >= 3, 'expected the two collapsibles and the line grid');
+  for (const grid of grids) {
+    assert.match(grid, /grid-cols-\[/, `${grid} must declare its columns`);
+    assert.match(grid, /minmax\(0,/, `${grid} needs a zero floor on its text column`);
+  }
+});
+
+test('tool status uses primary for completed and destructive for failure, and user message is responsive', () => {
+  const completedMarkup = renderTool('Read', 'completed');
+  assert.match(completedMarkup, /bg-primary/);
+  assert.doesNotMatch(completedMarkup, /bg-success/);
+
+  const failedMarkup = renderTool('Read', 'failed');
+  assert.match(failedMarkup, /bg-destructive/);
+  assert.match(failedMarkup, /text-destructive/);
+  assert.doesNotMatch(failedMarkup, /bg-danger/);
+  assert.doesNotMatch(failedMarkup, /text-danger/);
+
+  assert.match(threadViewSource, /bg-user-message/);
+  assert.match(threadViewSource, /w-fit max-w-\[min\(100%,520px\)\]/);
+  assert.doesNotMatch(threadViewSource, /max-w-\[680px\][^"]*bg-card/);
 });

@@ -8,6 +8,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
+import { Check as CheckGlyph, Copy as CopyGlyph } from 'lucide-react';
 import { LoadingIndicator } from '../../shared/LoadingIndicator.js';
 
 import { readHarnessArtifactRange } from '../../shared/ipc.js';
@@ -29,6 +30,7 @@ export function OutputView({
   const [loading, setLoading] = useState(false);
   const [complete, setComplete] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   // Offset is not state: advancing it must never schedule a render on its own.
   const offset = useRef(0);
 
@@ -83,26 +85,90 @@ export function OutputView({
 
   const body = tab.body ?? streamed;
   const size = formatByteCount(tab.byteCount);
+  const lines = body ? body.split('\n') : [];
+  const lineCount = lines.length;
+
+  const handleCopy = async (): Promise<void> => {
+    if (!body) return;
+    try {
+      await navigator.clipboard.writeText(body);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Ignore clipboard permission errors
+    }
+  };
 
   return (
-    <div className="flex h-full min-h-0 flex-col" style={{ paddingBottom: bottomInset }}>
-      <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border px-3">
-        <span className="type-caption font-medium text-foreground">{tab.title}</span>
-        {size && <span className="type-hint tabular-nums normal-case tracking-normal text-muted-foreground">{size}</span>}
+    <div className="flex h-full min-h-0 flex-col bg-background" style={{ paddingBottom: bottomInset }}>
+      <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border px-3 bg-card/40">
+        <span className="type-caption font-medium text-foreground truncate max-w-[280px] sm:max-w-[420px]">
+          {tab.title}
+        </span>
+        {size && (
+          <span className="rounded-compact-control bg-muted px-2 py-0.5 type-micro text-muted-foreground tabular-nums">
+            {size}
+          </span>
+        )}
+        {lineCount > 0 && (
+          <span className="rounded-compact-control bg-muted px-2 py-0.5 type-micro text-muted-foreground tabular-nums">
+            {lineCount} {lineCount === 1 ? 'line' : 'lines'}
+          </span>
+        )}
         <span className="ml-auto type-hint normal-case tracking-normal text-muted-foreground">Read only</span>
+        {body && (
+          <button
+            type="button"
+            onClick={() => { void handleCopy(); }}
+            className="flex items-center gap-1 rounded-sm px-2 py-1 text-[11.5px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            title="Copy content to clipboard"
+            aria-label="Copy content"
+          >
+            {copied ? (
+              <>
+                <CheckGlyph size={13} className="text-primary" />
+                <span className="text-primary font-medium">Copied</span>
+              </>
+            ) : (
+              <>
+                <CopyGlyph size={13} />
+                <span>Copy</span>
+              </>
+            )}
+          </button>
+        )}
       </div>
 
-      <div className="min-h-0 flex-1 overflow-auto px-3 py-2">
+      <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 py-3">
         {error !== null ? (
-          <p className="type-caption text-danger" role="alert">{error}</p>
+          <div className="flex h-full min-h-[200px] items-center justify-center text-center p-6">
+            <p className="type-caption text-danger" role="alert">{error}</p>
+          </div>
         ) : body === null ? (
           loading ? (
-            <LoadingIndicator label="Loading saved output" className="type-caption text-muted-foreground" />
+            <div className="flex h-full min-h-[200px] items-center justify-center p-6">
+              <LoadingIndicator label="Loading saved output" className="type-caption text-muted-foreground" />
+            </div>
           ) : (
-            <p className="type-caption text-muted-foreground">This output is no longer available.</p>
+            <div className="flex h-full min-h-[200px] items-center justify-center text-center p-6">
+              <p className="type-caption text-muted-foreground">This output is no longer available.</p>
+            </div>
           )
+        ) : lineCount <= 3000 ? (
+          <div className="flex w-full min-w-0 flex-col font-mono text-[12.5px] leading-relaxed">
+            {lines.map((line, idx) => (
+              <div key={idx} className="flex w-full min-w-0 group hover:bg-muted/20">
+                <span className="min-w-10 shrink-0 select-none pr-3 text-right text-muted-foreground/40 tabular-nums">
+                  {idx + 1}
+                </span>
+                <span className="min-w-0 flex-1 whitespace-pre-wrap break-words [overflow-wrap:anywhere] [word-break:break-word] text-foreground select-text">
+                  {line || '\n'}
+                </span>
+              </div>
+            ))}
+          </div>
         ) : (
-          <pre className="type-mono text-foreground [word-break:break-word] whitespace-pre-wrap">
+          <pre className="w-full max-w-full min-w-0 font-mono text-[12.5px] leading-relaxed text-foreground whitespace-pre-wrap break-words [overflow-wrap:anywhere] [word-break:break-word] select-text">
             {body}
           </pre>
         )}

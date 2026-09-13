@@ -423,7 +423,8 @@ fn main() {
             unbind_voice_conversation,
             release_voice_input,
             resize_for,
-            open_permission,
+            permission_status,
+            request_permission_setup,
             get_state,
             get_service_health,
             restart_core_service,
@@ -560,6 +561,7 @@ fn main() {
             harness_host::runtime::harness_session_respond,
             harness_host::runtime::harness_conversation_snapshot,
             harness_host::runtime::harness_item_content_blocks,
+            harness_host::runtime::harness_item_artifacts,
             harness_host::runtime::harness_artifact_read_range,
             harness_host::runtime::harness_artifact_save_copy,
             harness_host::runtime::harness_artifact_open_local,
@@ -1032,6 +1034,11 @@ fn finish_application_setup(
     //    app's only permanent presence and must appear instantly.
     build_tray(app, slot.clone())?;
 
+    // macOS grants are app-wide facts, not Voice Input state. Start the
+    // non-prompting monitor before the optional Voice branch so Settings works
+    // while every permission-consuming feature is disabled or unavailable.
+    permissions::spawn_monitor(app.clone());
+
     // 5. Voice Input Host. It is booted on a background task so a slow or
     //    wedged handshake never blocks the tray or hotkey above. No audio
     //    engine is built host-side: execd owns the microphone, and the bridge's
@@ -1044,7 +1051,7 @@ fn finish_application_setup(
     // root owns the bounded recovery cycle so transient runtime failures never
     // become user-visible technical errors.
     if VOICE_INPUT_ENABLED {
-        let focus_rx = context::spawn_focused_app_watcher(app.clone());
+        let focus_rx = context::spawn_focused_app_watcher();
         let tracker: Arc<Mutex<VoiceKeyTracker>> = Arc::default();
         spawn_voice_key_source(app.clone(), slot.clone(), tracker, focus_rx);
 
@@ -1360,7 +1367,7 @@ fn build_tray(app: &AppHandle, slot: Arc<BridgeSlot>) -> tauri::Result<()> {
             .accelerator("CmdOrCtrl+,")
             .build(app)?;
     // Permission health deliberately has NO tray entry: the only honest
-    // snapshot lives on the perms:changed stream (context/focused_app.rs),
+    // snapshot lives on the independent perms:changed stream (permissions.rs),
     // rendered in the console PermsPage.
     // A tray submenu would need that same live feed wired in; hardcoded
     // rows here previously claimed ✓ regardless of the real TCC state.
@@ -1455,6 +1462,9 @@ fn build_tray(app: &AppHandle, slot: Arc<BridgeSlot>) -> tauri::Result<()> {
 struct VoiceKeyTracker {
     /// True only when the current right Option press opened push-to-talk.
     ptt_active: bool,
+    /// True while a direct microphone permission read is in flight. The key-up
+    /// path clears this so a late read can never start capture after release.
+    ptt_pending: bool,
 }
 
 /// Wire physical voice keys into deterministic commands:
@@ -1506,6 +1516,7 @@ fn spawn_voice_key_source(
             {
                 let mut t = tracker.lock().unwrap();
                 t.ptt_active = false;
+                t.ptt_pending = false;
             }
             let s = session.clone();
             tauri::async_runtime::spawn(async move { s.end_session().await });
@@ -1531,22 +1542,47 @@ fn on_ptt_down(
     }
     {
         let mut t = tracker.lock().unwrap();
-        if t.ptt_active {
+        if t.ptt_active || t.ptt_pending {
             return;
         }
-        t.ptt_active = true;
+        t.ptt_pending = true;
     }
-    show_pill_for_voice(app, "ptt_capture", "ptt_down");
+    let app = app.clone();
     let s = session.clone();
-    tauri::async_runtime::spawn(async move { s.ptt_start().await });
+    let tracker = tracker.clone();
+    tauri::async_runtime::spawn(async move {
+        if !voice_microphone_granted(&app).await {
+            tracker.lock().unwrap().ptt_pending = false;
+            return;
+        }
+        let should_start = {
+            let mut t = tracker.lock().unwrap();
+            if !t.ptt_pending {
+                false
+            } else {
+                t.ptt_pending = false;
+                t.ptt_active = true;
+                true
+            }
+        };
+        if should_start {
+            show_pill_for_voice(&app, "ptt_capture", "ptt_down");
+            s.ptt_start().await;
+        }
+    });
 }
 
 fn on_ptt_up(session: &Arc<VoiceInputBridge>, tracker: &Arc<Mutex<VoiceKeyTracker>>) {
     let should_stop = {
         let mut t = tracker.lock().unwrap();
-        let active = t.ptt_active;
-        t.ptt_active = false;
-        active
+        if t.ptt_pending {
+            t.ptt_pending = false;
+            false
+        } else {
+            let active = t.ptt_active;
+            t.ptt_active = false;
+            active
+        }
     };
     if should_stop {
         let s = session.clone();
@@ -1572,9 +1608,57 @@ fn on_handsfree_start(
         let mut t = tracker.lock().unwrap();
         t.ptt_active = false;
     }
-    show_pill_for_voice(app, "handsfree_locked", "handsfree_start");
+    let app = app.clone();
     let s = session.clone();
-    tauri::async_runtime::spawn(async move { s.lock_handsfree().await });
+    tauri::async_runtime::spawn(async move {
+        if voice_microphone_granted(&app).await {
+            show_pill_for_voice(&app, "handsfree_locked", "handsfree_start");
+            s.lock_handsfree().await;
+        }
+    });
+}
+
+/// Check the microphone grant at the Voice admission boundary.
+///
+/// This is deliberately separate from whether the Voice Input Host or an audio
+/// device is healthy. A granted macOS permission cannot make a broken engine
+/// healthy, and an engine failure cannot change the macOS permission row.
+async fn voice_microphone_granted(app: &AppHandle) -> bool {
+    let state = tauri::async_runtime::spawn_blocking(|| permissions::snapshot().microphone)
+        .await
+        .unwrap_or(permissions::PermissionState::Unknown);
+    match state {
+        permissions::PermissionState::Granted => true,
+        permissions::PermissionState::NotGranted => {
+            ipc::emit_all(
+                app,
+                ipc::EV_ERROR,
+                ErrorEvent {
+                    kind: "microphone_permission".into(),
+                    message: "Microphone access is not granted. Open Permissions to allow it."
+                        .into(),
+                    fix_deeplink: None,
+                    transient: false,
+                },
+            );
+            false
+        }
+        permissions::PermissionState::Unknown => {
+            ipc::emit_all(
+                app,
+                ipc::EV_ERROR,
+                ErrorEvent {
+                    kind: "microphone_permission".into(),
+                    message:
+                        "Exec couldn't verify microphone access. Open Permissions and try again."
+                            .into(),
+                    fix_deeplink: None,
+                    transient: false,
+                },
+            );
+            false
+        }
+    }
 }
 
 // --- background pumps -------------------------------------------------------------
@@ -1894,6 +1978,7 @@ fn handle_window_event(window: &tauri::Window, event: &WindowEvent) {
 /// held.
 #[tauri::command(rename_all = "snake_case")]
 async fn wake(
+    app: AppHandle,
     slot: tauri::State<'_, Arc<BridgeSlot>>,
     mode: Option<Mode>,
 ) -> Result<WriteAcceptance, String> {
@@ -1902,8 +1987,11 @@ async fn wake(
     };
     Ok(match mode {
         None => WriteAcceptance::Accepted, // undecided key-down; the resolved gesture follows
-        Some(Mode::PushToTalk) => session.wake_tap().await,
-        Some(Mode::HandsFree) => session.lock_handsfree().await,
+        Some(Mode::PushToTalk) if voice_microphone_granted(&app).await => session.wake_tap().await,
+        Some(Mode::HandsFree) if voice_microphone_granted(&app).await => {
+            session.lock_handsfree().await
+        }
+        Some(_) => WriteAcceptance::Rejected,
     })
 }
 
@@ -1941,11 +2029,15 @@ async fn cancel(
 /// Routing: Voice Input Host `handsfree_start`, 1:1.
 #[tauri::command(rename_all = "snake_case")]
 async fn lock_handsfree(
+    app: AppHandle,
     slot: tauri::State<'_, Arc<BridgeSlot>>,
 ) -> Result<WriteAcceptance, String> {
     let Some(session) = slot.get("lock_handsfree") else {
         return Ok(WriteAcceptance::Rejected);
     };
+    if !voice_microphone_granted(&app).await {
+        return Ok(WriteAcceptance::Rejected);
+    }
     Ok(session.lock_handsfree().await)
 }
 
@@ -2114,29 +2206,22 @@ fn resize_for(app: AppHandle, state: String) {
     }
 }
 
-/// Open System Settings on the Privacy pane for one grant so the permissions
-/// button lands the user on the exact switch (`"mic"` | `"accessibility"`
-/// | `"screen"`). macOS never lets an app flip the switch itself.
-/// Routing: OS-only side effect (spawns `open` / native request) — no bridge,
-/// no window state.
+/// Return one finite direct macOS permission snapshot for first paint.
 #[tauri::command(rename_all = "snake_case")]
-async fn open_permission(perm: String) -> Result<(), reliability::ServiceError> {
-    // Native permission APIs may synchronously coordinate with macOS UI. Keep
-    // them off Tauri's event-loop threads; human interaction intentionally has
-    // no arbitrary wall-clock timeout.
-    tauri::async_runtime::spawn_blocking(move || match perm.as_str() {
-        "screen" => {
-            let _granted = permissions::request_screen();
-            Ok(())
-        }
-        "accessibility" => {
-            permissions::request_accessibility();
-            permissions::open_settings(&perm)
-        }
-        _ => permissions::open_settings(&perm),
-    })
-    .await
-    .map_err(|_| reliability::ServiceError::internal())?
+async fn permission_status() -> permissions::PermissionSnapshot {
+    tauri::async_runtime::spawn_blocking(permissions::snapshot)
+        .await
+        .unwrap_or_else(|_| permissions::PermissionSnapshot::unknown())
+}
+
+/// Request setup for exactly one permission after a person clicks its control.
+#[tauri::command(rename_all = "snake_case")]
+async fn request_permission_setup(
+    permission: permissions::PermissionKind,
+) -> Result<permissions::PermissionSnapshot, reliability::ServiceError> {
+    tauri::async_runtime::spawn_blocking(move || permissions::request_setup(permission))
+        .await
+        .map_err(|_| reliability::ServiceError::internal())?
 }
 
 /// Pull the current board + any sticky error. Every webview calls this once on

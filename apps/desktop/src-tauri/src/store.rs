@@ -5,6 +5,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 pub(crate) mod artifacts;
+pub use artifacts::ItemArtifactSummary;
 pub(crate) mod backup;
 pub(crate) mod conversations;
 pub(crate) mod data_collection;

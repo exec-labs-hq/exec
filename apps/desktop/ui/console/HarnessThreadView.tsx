@@ -16,6 +16,8 @@ import {
   openHarnessArtifactLocal,
   respondToHarnessRequest,
   readHarnessArtifactRange,
+  readWorkspaceFile,
+  getHarnessItemArtifacts,
   saveHarnessArtifactCopy,
   type HarnessConversationSnapshot,
   type HarnessContentBlock,
@@ -61,6 +63,8 @@ import {
   presentBlock,
   toolChipText,
 } from './turnlog/tool-presentation.js';
+import { parseMessageAttachments, utf8ByteLength, type ParsedAttachment } from './prompt-attachments.js';
+import { AttachmentCard } from './turnlog/AttachmentCard.js';
 import { LoadingIndicator } from '../shared/LoadingIndicator.js';
 import { ThreadTranscriptSkeleton } from '../shared/skeletons/index.js';
 
@@ -142,7 +146,7 @@ function GenericContentBlocks({ item }: { item: HarnessLedgerItem }): React.JSX.
   const visible = blocks.filter((block) => !isHiddenBlock(block));
   if (visible.length === 0 && !hasMore) return null;
   return (
-    <div className="flex max-w-[680px] flex-col gap-1">
+    <div className="flex w-full min-w-0 max-w-full flex-col gap-1">
       {visible.map((block) => {
         const fallback = genericContentFallback(block);
         if (block.storage.kind === 'artifact') {
@@ -325,7 +329,7 @@ function LargeOutputBlock({
   const loading = loadingAction !== null;
 
   return (
-    <section className="max-w-[680px] border-l border-border py-1 pl-3" aria-label={label}>
+    <section className="w-full min-w-0 max-w-full border-l border-border py-1 pl-3" aria-label={label}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <p className="type-caption font-medium text-foreground">{label}</p>
         <span className="type-hint normal-case tracking-normal text-muted-foreground">
@@ -930,6 +934,97 @@ export function HarnessThreadView({
   const isWorking = state === 'creating' || state === 'working';
   const hasIncompleteOutput = persistenceFault;
 
+  const handleOpenAttachmentTab = async (
+    item: HarnessLedgerItem,
+    attachment: ParsedAttachment,
+    attachmentIndex: number,
+    pastedOrdinal: number | null,
+  ): Promise<void> => {
+    if (!onOpenOutput) return;
+
+    // Index, not name: two attachments can share a basename, and the tab
+    // identity must stay stable and unique per position in the message.
+    const blockId = `attachment-${item.id}-${attachmentIndex}`;
+    const title = attachment.name;
+
+    // A path attachment is a workspace reference: read that exact file. On
+    // failure fall through to the generic fallbacks, but never to an unrelated
+    // artifact - that would silently show a different attachment's content.
+    if (attachment.path) {
+      try {
+        const file = await readWorkspaceFile(attachment.path);
+        onOpenOutput({
+          blockId,
+          title,
+          body: file.content,
+          artifactId: null,
+          mediaType: 'text/plain',
+          byteCount: utf8ByteLength(file.content),
+        });
+        return;
+      } catch {
+        // Path read failed or outside roots; fall through to content blocks.
+      }
+    } else {
+      // A pasted-text attachment is a conversation-owned artifact. Map this
+      // attachment to its own artifact by position among the pasted-text
+      // attachments, never a blind first pick.
+      try {
+        const artifacts = await getHarnessItemArtifacts(item.id);
+        const target = artifacts[pastedOrdinal ?? 0];
+        if (target) {
+          onOpenOutput({
+            blockId,
+            title,
+            body: null,
+            artifactId: target.artifactId,
+            mediaType: target.mediaType ?? 'text/plain',
+            byteCount: target.byteCount,
+          });
+          return;
+        }
+      } catch {
+        // Artifact query failed or not found; fall through.
+      }
+    }
+
+    // Last resort: surface the item's own inline or artifact content block.
+    for (const block of item.contentBlocks ?? []) {
+      if (block.storage.kind === 'inline_text') {
+        onOpenOutput({
+          blockId,
+          title,
+          body: block.storage.text,
+          artifactId: null,
+          mediaType: 'text/plain',
+          byteCount: utf8ByteLength(block.storage.text),
+        });
+        return;
+      }
+      if (block.storage.kind === 'artifact') {
+        onOpenOutput({
+          blockId,
+          title,
+          body: null,
+          artifactId: block.storage.artifactId,
+          mediaType: block.mediaType ?? 'text/plain',
+          byteCount: block.byteCount,
+        });
+        return;
+      }
+    }
+
+    // Nothing to read: open an empty, clearly-titled tab rather than nothing.
+    onOpenOutput({
+      blockId,
+      title,
+      body: '',
+      artifactId: null,
+      mediaType: 'text/plain',
+      byteCount: 0,
+    });
+  };
+
   const reconnect = async (): Promise<void> => {
     if (!onReconnect || reconnecting) return;
     setReconnecting(true);
@@ -988,18 +1083,47 @@ export function HarnessThreadView({
 
   const renderItem = (item: HarnessLedgerItem): React.JSX.Element | null => {
     if (item.kind === 'user_message' || item.kind === 'command') {
+      const parsed = parseMessageAttachments(item.textContent);
       return (
-        <div key={item.id} className="flex flex-col gap-1.5">
-          <div className="ml-auto max-w-[680px] rounded-card border border-border bg-card px-2.5 py-1.5 text-transcript text-foreground">
-            {item.textContent}
-          </div>
+        <div key={item.id} className="flex w-full min-w-0 flex-col gap-2 items-end">
+          {parsed.hasAttachments && (
+            <div className="flex flex-col gap-1.5 items-end max-w-full">
+              {parsed.attachments.map((att, idx) => {
+                // The k-th pasted-text attachment maps to the k-th stored
+                // artifact; path attachments never consult the artifact list.
+                const pastedOrdinal = att.isPastedText
+                  ? parsed.attachments.slice(0, idx).filter((a) => a.isPastedText).length
+                  : null;
+                return (
+                  <AttachmentCard
+                    key={`${item.id}-att-${idx}`}
+                    name={att.name}
+                    path={att.path}
+                    isPastedText={att.isPastedText}
+                    onClick={() => {
+                      void handleOpenAttachmentTab(item, att, idx, pastedOrdinal);
+                    }}
+                  />
+                );
+              })}
+            </div>
+          )}
+          {parsed.cleanPrompt ? (
+            <div className="ml-auto min-w-0 w-fit max-w-[min(100%,520px)] break-words [overflow-wrap:anywhere] [word-break:break-word] whitespace-pre-wrap rounded-card border border-border bg-user-message px-3.5 py-2 text-transcript text-foreground select-text">
+              {parsed.cleanPrompt}
+            </div>
+          ) : !parsed.hasAttachments ? (
+            <div className="ml-auto min-w-0 w-fit max-w-[min(100%,520px)] break-words [overflow-wrap:anywhere] [word-break:break-word] whitespace-pre-wrap rounded-card border border-border bg-user-message px-3.5 py-2 text-transcript text-foreground select-text">
+              {item.textContent}
+            </div>
+          ) : null}
           <GenericContentBlocks item={item} />
         </div>
       );
     }
     if (item.kind === 'assistant_message') {
       return (
-        <div key={item.id} className="flex flex-col gap-1.5">
+        <div key={item.id} className="mx-auto flex w-full min-w-0 flex-col gap-1.5">
           {item.recovered && (
             <span className="type-hint normal-case tracking-normal text-muted-foreground">Recovered</span>
           )}
@@ -1010,7 +1134,7 @@ export function HarnessThreadView({
     }
     if (item.kind === 'error') {
       return (
-        <p key={item.id} className="max-w-[680px] border-l-2 border-danger pl-3 type-caption text-danger" role="alert">
+        <p key={item.id} className="w-full min-w-0 max-w-full break-words [overflow-wrap:anywhere] [word-break:break-word] border-l-2 border-danger pl-3 type-caption text-danger" role="alert">
           {harnessErrorMessage(item)}
         </p>
       );
@@ -1060,7 +1184,12 @@ export function HarnessThreadView({
       <h1 className="sr-only">Coding conversation</h1>
       <div
         ref={scrollRef}
-        className="thread-scroller min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto"
+        // `overflow-x: clip`, not `hidden`. A hidden-overflow box is still a
+        // scroll container, so anything that focused or scrolled an element
+        // wider than the column shifted the entire transcript sideways and left
+        // the left edge of every message cut off, with no way to scroll back.
+        // `clip` makes that impossible rather than unlikely.
+        className="thread-scroller min-h-0 min-w-0 flex-1 overflow-x-clip overflow-y-auto"
         style={{ paddingBottom: surfaceBottomInset(bottomInset) }}
         aria-live="polite"
         onScroll={(event) => {
@@ -1075,7 +1204,7 @@ export function HarnessThreadView({
         }}
       >
         {/* Centered content container */}
-        <div className="mx-auto w-full max-w-[900px] px-8 pt-3">
+        <div className="mx-auto flex min-h-full w-full min-w-0 max-w-[820px] flex-col px-6 pt-3">
         {resumeState === 'resuming' && (
           <span className="sr-only" role="status">
             Preparing this coding conversation
@@ -1098,21 +1227,25 @@ export function HarnessThreadView({
           </div>
         )}
         {error ? (
-          <p className="py-12 text-center type-caption text-danger" role="alert">{error}</p>
+          <div className="my-auto flex flex-1 items-center justify-center py-12">
+            <p className="text-center type-caption text-danger" role="alert">{error}</p>
+          </div>
         ) : initialLoading ? (
           <ThreadTranscriptSkeleton />
         ) : timeline.length === 0 && visibleTails.length === 0 ? (
           isWorking ? (
-            <div className="flex h-32 items-center justify-center">
+            <div className="my-auto flex flex-1 items-center justify-center py-12">
               <LoadingIndicator label="Working" className="type-caption text-muted-foreground" />
             </div>
           ) : (
-            <p className="py-20 text-center type-caption text-muted-foreground">
-              Send a task to start this coding conversation.
-            </p>
+            <div className="my-auto flex flex-1 items-center justify-center py-12">
+              <p className="text-center type-caption text-muted-foreground">
+                Send a task to start this coding conversation.
+              </p>
+            </div>
           )
         ) : (
-          <div className="flex min-w-0 flex-col gap-3 py-3">
+          <div className="flex w-full min-w-0 flex-col gap-3 py-3">
             {hasOlder && (
               <div className="flex justify-center">
                 <Button
@@ -1145,7 +1278,7 @@ export function HarnessThreadView({
               const withTrailing = (rendered: React.JSX.Element | null): React.JSX.Element | null => {
                 if (!trailing) return rendered;
                 return (
-                  <div key={`entry:${entryKey}`} className="flex min-w-0 flex-col gap-3">
+                  <div key={`entry:${entryKey}`} className="flex w-full min-w-0 flex-col gap-3">
                     {rendered}
                     {trailing.map((marker) => (
                       <TaskDelimiter key={`task:${marker.execTaskId}`} marker={marker} />
@@ -1177,10 +1310,10 @@ export function HarnessThreadView({
                 materializedOutcome?.primary === 'Task completed' &&
                 summaryForTurn !== null && summaryForTurn.filesChanged > 0;
               return withTrailing(
-                <section key={entry.id} className="flex min-w-0 flex-col gap-2" aria-label="Coding task">
+                <section key={entry.id} className="flex w-full min-w-0 flex-col gap-2" aria-label="Coding task">
                   {entry.userItem && renderItem(entry.userItem)}
                   {entry.rows.map((row) => row.kind === 'item' ? renderItem(row.item) : (
-                    <div key={`activity:${row.items[0]?.id ?? entry.id}`} className="flex min-w-0 flex-col gap-1">
+                    <div key={`activity:${row.items[0]?.id ?? entry.id}`} className="flex w-full min-w-0 flex-col gap-1">
                       {row.activities.map((activity, index) => {
                         // Activities and their items are built in step, so the
                         // payload for one call is the item at the same index.
@@ -1230,11 +1363,12 @@ export function HarnessThreadView({
               );
             })}
             {isAtLatest && visibleTails.map((tail) => (
-              <ThreadAssistantMessage
-                key={tail.itemId}
-                content={tail.text}
-                streaming
-              />
+              <div key={tail.itemId} className="mx-auto flex w-full min-w-0 flex-col gap-1.5">
+                <ThreadAssistantMessage
+                  content={tail.text}
+                  streaming
+                />
+              </div>
             ))}
             {hasIncompleteOutput && (
               <Banner

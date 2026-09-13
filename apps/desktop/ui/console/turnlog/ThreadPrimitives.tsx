@@ -72,10 +72,10 @@ function useElapsed(running: boolean): string {
 
 const ACTIVITY_STATUS: Record<ThreadActivityStatus, { label: string; tone: string }> = {
   working: { label: 'Working', tone: 'bg-act' },
-  completed: { label: 'Completed', tone: 'bg-success' },
+  completed: { label: 'Completed', tone: 'bg-primary' },
   waiting: { label: 'Waiting', tone: 'bg-muted-foreground' },
-  failed: { label: 'Could not finish', tone: 'bg-danger' },
-  needs_attention: { label: 'Needs you', tone: 'bg-danger' },
+  failed: { label: 'Could not finish', tone: 'bg-destructive' },
+  needs_attention: { label: 'Needs you', tone: 'bg-destructive' },
 };
 
 /** Compact, decorative work indicator for a running thread. */
@@ -112,7 +112,7 @@ export function ThreadActivityTrace({
   if (entries.length === 0) return null;
 
   return (
-    <section className="max-w-[680px]" aria-label={label}>
+    <section className="w-full min-w-0 max-w-full" aria-label={label}>
       <button
         type="button"
         aria-expanded={expanded}
@@ -140,7 +140,7 @@ export function ThreadActivityTrace({
                     {entry.detail && <span className="type-caption min-w-0 text-muted-foreground">{entry.detail}</span>}
                   </div>
                   {entry.result && (
-                    <pre className="mt-1 max-h-80 overflow-auto rounded-sm border border-border bg-sidebar px-2.5 py-1.5 type-mono text-muted-foreground [word-break:break-word] whitespace-pre-wrap">
+                    <pre className="mt-1 max-h-80 overflow-auto rounded-sm border border-border bg-sidebar px-2.5 py-1.5 type-mono text-muted-foreground break-words [overflow-wrap:anywhere] [word-break:break-word] whitespace-pre-wrap">
                       {entry.result}
                     </pre>
                   )}
@@ -158,13 +158,21 @@ export function ThreadActivityTrace({
 /** Visible assistant text only. This component deliberately has no hidden-reasoning API. */
 export function ThreadAssistantMessage({ content, streaming = false, onOpenLink }: ThreadAssistantMessageProps): React.JSX.Element {
   return (
-    <div className="max-w-[680px] text-transcript text-foreground" aria-live={streaming ? 'polite' : undefined}>
+    // `min-w-0` and `break-words` together are what make this readable in a
+    // narrow pane. The reading column caps the width when there is room; without
+    // these, a long path, URL, or identifier sets its own intrinsic minimum and
+    // the text runs past the edge of a split pane instead of wrapping.
+    <div
+      className="mx-auto w-full min-w-0 max-w-full break-words [overflow-wrap:anywhere] [word-break:break-word] text-transcript text-foreground"
+      aria-live={streaming ? 'polite' : undefined}
+    >
       <Markdown
         density="default"
         headingLevelStart={3}
         isStreaming={streaming}
         autolink="gfm"
         contentWidth="100%"
+        contentAlign="center"
         onLinkClick={(href, event) => {
           event.preventDefault();
           onOpenLink?.(href);
@@ -207,7 +215,7 @@ export function ThreadApprovalRequest({
   };
 
   return (
-    <section className="max-w-[560px] rounded-card border border-border bg-card p-3 shadow-inset-hairline" aria-label="Decision required">
+    <section className="w-full min-w-0 max-w-full rounded-card border border-border bg-card p-3 shadow-inset-hairline" aria-label="Decision required">
       <div className="flex items-start gap-2">
         <span aria-hidden="true" className="mt-1 size-1.5 rounded-pill bg-act" />
         <div>
@@ -272,7 +280,7 @@ export function ThreadQuestionRequest({
   };
 
   return (
-    <section className="max-w-[560px] rounded-card border border-border bg-card p-3 shadow-inset-hairline" aria-label="Question from coding agent">
+    <section className="w-full min-w-0 max-w-full rounded-card border border-border bg-card p-3 shadow-inset-hairline" aria-label="Question from coding agent">
       <div className="flex items-start gap-2">
         <span aria-hidden="true" className="mt-1 size-1.5 rounded-pill bg-act" />
         <div>
@@ -341,7 +349,7 @@ export function ThreadCodeArtifact({ filename, language, code }: ThreadCodeArtif
   };
 
   return (
-    <section className="max-w-[680px] overflow-hidden rounded-card border border-border bg-card shadow-inset-hairline" aria-label={`${filename} code artifact`}>
+    <section className="w-full min-w-0 max-w-full overflow-hidden rounded-card border border-border bg-card shadow-inset-hairline" aria-label={`${filename} code artifact`}>
       <header className="flex items-center justify-between border-b border-border px-3 py-2">
         <div className="min-w-0">
           <span className="type-button text-foreground">{filename}</span>
@@ -355,7 +363,7 @@ export function ThreadCodeArtifact({ filename, language, code }: ThreadCodeArtif
           {copied ? 'Copied' : 'Copy'}
         </button>
       </header>
-      <pre className="max-h-80 overflow-auto bg-sidebar px-2.5 py-2 type-mono text-foreground [word-break:break-word] whitespace-pre-wrap">
+      <pre className="max-h-80 overflow-auto bg-sidebar px-2.5 py-2 type-mono text-foreground break-words [overflow-wrap:anywhere] [word-break:break-word] whitespace-pre-wrap">
         {code}
       </pre>
     </section>

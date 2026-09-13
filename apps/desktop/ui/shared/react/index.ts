@@ -11,14 +11,13 @@
  *   import { StrictMode } from 'react';
  *   import { emitHubReady } from '../ipc.js';
  *   import { useAppStateWithPrev, useCoreEvent, useEmitOnceAfterPaint,
- *     usePerms, WaveformView } from '../react/index.js';
+ *     WaveformView } from '../react/index.js';
  *
  *   function Pill(): React.JSX.Element {
  *     const { current, prev } = useAppStateWithPrev();
- *     const perms = usePerms(); // null until first perms:changed = pending
  *     useEmitOnceAfterPaint(() => void emitHubReady());     // hub root only
  *     useCoreEvent('voice:muted', ({ muted }) => console.log(muted));
- *     const locked = perms && current?.state === 'handsfree_locked';
+ *     const locked = current?.state === 'handsfree_locked';
  *     if (locked && prev?.state !== 'handsfree_locked') {
  *       // entry edge: play the lock ceremony exactly once
  *     }
@@ -32,7 +31,6 @@
 export { useCoreEvent } from './use-core-event.js';
 export { useServiceHealth } from './use-service-health.js';
 export { useAppState, useAppStateWithPrev } from './use-app-state.js';
-export { usePerms } from './use-perms.js';
 export { WaveformView, type WaveformViewProps } from './waveform';
 export { useEmitOnceAfterPaint } from './once.js';
 export { afterNextPaint } from './paint.js';

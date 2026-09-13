@@ -35,7 +35,11 @@ test('Tasks reuse the canonical harness composer and transcript', () => {
   // cannot be retargeted by whichever model the composer happened to hold.
   assert.match(main, /createHarnessSession\(scopeId, target\.harnessId, target\.modelId\)/);
   assert.match(main, /sendHarnessText\(ready\.binding\.sessionId, text, pastedText, _displayText(, undefined, effort)?\)/);
-  assert.match(main, /activeTaskConversationId \? \(\s*<HarnessThreadView/s);
+  // The live task chat is a pane like any other, so it can sit beside a split.
+  // What matters is that it is still the canonical transcript view and still
+  // the one thing an active task conversation renders.
+  assert.match(main, /const renderLiveTaskChat = \(conversationId: string\): React\.JSX\.Element => \(\s*<HarnessThreadView/s);
+  assert.match(main, /activeTaskConversationId \? \(\s*renderLiveTaskChat\(activeTaskConversationId\)/s);
   assert.match(main, /renderTaskComposer\(activeTask\?\.scopeId \?\? taskState\.scopeId, 'docked', !!activeTaskConversationId\)/);
   assert.match(main, /return renderTaskComposer\(taskState\.scopeId, 'home', false, \{/);
   assert.match(main, /onCapture: \(text, workMode(?:, pastedText, displayText)?\) => \{[\s\S]*startPlanFlow\(selectedRepositoryId, (?:text|displayText)\);[\s\S]*startFreeFlow\(/);

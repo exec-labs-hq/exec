@@ -8,10 +8,10 @@ export function UserMessage({ text, streaming = false, anchorId }: { text: strin
   const long = text.length > 420 || text.split('\n').length > 6;
   return (
     <div className="flex justify-end" id={anchorId}>
-      <div className="max-w-[72%] rounded-card rounded-br-[5px] border border-border bg-user-message px-4 py-2.5 text-[13.5px] leading-5 text-foreground">
+      <div className="w-fit max-w-[min(100%,520px)] rounded-card border border-border bg-user-message px-4 py-2.5 text-[13.5px] leading-5 text-foreground">
         <div
           className={
-            `[word-break:break-word] ${long && !expanded ? 'max-h-11 overflow-hidden' : ''} ` +
+            `break-words [overflow-wrap:anywhere] [word-break:break-word] ${long && !expanded ? 'max-h-11 overflow-hidden' : ''} ` +
             (streaming ? 'italic opacity-80' : '')
           }
         >

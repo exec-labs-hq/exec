@@ -162,10 +162,25 @@ test('the primitives stay presentational', () => {
   assert.doesNotMatch(primitives, /invoke/);
 });
 
-test('permissions report unknown state as unknown, never as denied', () => {
-  assert.match(permissionsPage, /granted == null/);
-  assert.match(permissionsPage, /'Checking'/);
-  assert.match(permissionsPage, /openPermission/);
+test('permissions make an initial native read and never derive status from Voice events', () => {
+  assert.match(permissionsPage, /permissionStatus\(\)/);
+  assert.match(permissionsPage, /PermissionSnapshot/);
+  assert.doesNotMatch(permissionsPage, /PermsChangedPayload/);
+  assert.doesNotMatch(permissionsPage, /PermissionsSettingsPage\(\{ perms \}/);
+  assert.match(permissionsPage, /'Granted'/);
+  assert.match(permissionsPage, /'Not granted'/);
+  assert.match(permissionsPage, /"Couldn't verify"/);
+  assert.match(permissionsPage, /requestPermissionSetup/);
+});
+
+test('the standalone permission snapshot, not Computer use readiness, decides whether system access exists here', () => {
+  assert.match(permissionsPage, /permissions\?\.platform === 'unsupported'/);
+  assert.doesNotMatch(permissionsPage, /readiness\?\.platform === 'unsupported'/);
+});
+
+test('Retry re-reads permission state and never turns an unknown state into a permission prompt', () => {
+  assert.match(permissionsPage, /if \(state === null \|\| state === 'unknown'\) \{\s*void refreshPermissions\(\);/);
+  assert.match(permissionsPage, /void setup\(grant\.id\);/);
 });
 
 test('General reads the account from Clerk and never stores it', () => {
@@ -207,4 +222,3 @@ test('notifications is integrated as a first-class settings tab', () => {
   assert.match(settingsPage, /case 'notifications': return 'notifications';/);
   assert.match(consoleMain, /settings:notifications/);
 });
-

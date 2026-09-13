@@ -48,6 +48,8 @@ import {
   restoreHarnessConversation,
   onHarnessStorageHealth,
   onWindowResized,
+  startWindowDragging,
+  toggleWindowMaximize,
   pickFolder,
   readWorkspaceFile,
   reviewWorkspaceFindingView,
@@ -80,7 +82,7 @@ import type { RemotePlan } from '../shared/plan-types.js';
 import type { ErrorPayload, SessionState } from '../shared/events.js';
 import { errorMessage, type OperationSnapshot } from '../shared/operations.js';
 import { conversationFailureDisposition, maySynchronizeConversation } from '../shared/conversation-recovery.js';
-import { afterNextPaint, useCoreEvent, useEmitOnceAfterPaint, usePerms, useServiceHealth } from '../shared/react/index.js';
+import { afterNextPaint, useCoreEvent, useEmitOnceAfterPaint, useServiceHealth } from '../shared/react/index.js';
 import { ThemeProvider, useThemeMode } from '../shared/AppTheme.js';
 import { execClerkAppearance } from '../shared/clerk-appearance.js';
 import { Icon } from '@astryxdesign/core/Icon';
@@ -111,6 +113,7 @@ import {
   type TerminalPromptAgent,
 } from './terminal-prompt.js';
 import { useTerminalTabRetention, type RetainedTerminalTab } from './editor/useTerminalTabRetention.js';
+import { ConsoleFallback } from './ConsoleFallback.js';
 import { ExecErrorBoundary } from './ExecErrorBoundary.js';
 import { HomePage } from './HomePage';
 import { CadenceProvider, useCadence } from './cadence/CadenceProvider.js';
@@ -423,7 +426,7 @@ function ExecConsoleApp(): React.JSX.Element {
   /** Right-panel width in px, driven by the drag-to-resize handle. */
   const [rightWidth, setRightWidth] = useState(328);
   /** Left command-rail width in px, driven by its right-edge resize handle. */
-  const [sidebarWidth, setSidebarWidth] = useState(264);
+  const [sidebarWidth, setSidebarWidth] = useState(238);
   // Native fullscreen hides the macOS traffic lights, so the top chrome drops
   // its 76px light-clearance and left-aligns its controls (flex-start).
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -508,9 +511,6 @@ function ExecConsoleApp(): React.JSX.Element {
   // Tracks the live session id across events so the handler can detect a NEW
   // session without depending on render timing.
   const liveIdRef = useRef<string | null>(null);
-  /** Permission snapshot held at window scope (not inside the perms page):
-   * events that arrive while another page shows must not be lost. */
-  const perms = usePerms();
   const { health, refresh, restartCore } = useServiceHealth();
   const voiceInputEnabled = health.audio !== undefined;
   const coreUnavailable = health.core?.state === 'unavailable';
@@ -2620,7 +2620,9 @@ function ExecConsoleApp(): React.JSX.Element {
             metadata,
           }));
         })
-        .catch(() => {});
+        .catch((error: unknown) => {
+          if (!cancelled) setRepositoryFlowError(errorMessage(error));
+        });
       return () => { cancelled = true; };
     }
     if (active.kind === 'diff' && active.content === null && !active.error && activeThread) {
@@ -3139,10 +3141,47 @@ function ExecConsoleApp(): React.JSX.Element {
     });
   });
 
-  // Shared reading-column shell: session pane, static pages, and alerts all
   const workspaceTitle = activeTaskConversationId
     ? activeTask?.title ?? 'Task'
     : activeWorkspaceTab?.title ?? activeRepository?.name ?? 'Exec';
+
+  const isFileTab = (tab: WorkspaceTab | null | undefined): tab is EditWorkspaceTab | DiffWorkspaceTab | MarkdownWorkspaceTab =>
+    tab?.kind === 'edit' || tab?.kind === 'diff' || tab?.kind === 'markdown';
+  const activeFileTab = isLive
+    ? isFileTab(activeWorkspaceTab)
+      ? activeWorkspaceTab
+      : isFileTab(splitWorkspaceTab)
+        ? splitWorkspaceTab
+        : null
+    : null;
+  const topBarFileName = activeFileTab?.title ?? null;
+
+  useEffect(() => {
+    document.title = topBarFileName ? `${topBarFileName} - Exec` : 'Exec';
+  }, [topBarFileName]);
+
+  const handleTitleBarMouseDown = useCallback((e: React.MouseEvent<HTMLElement>): void => {
+    if (e.button !== 0) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, a, input, select, textarea, [role="button"], [data-no-drag]')) {
+      return;
+    }
+    if (e.detail === 2) {
+      void toggleWindowMaximize();
+    } else {
+      void startWindowDragging();
+    }
+  }, []);
+
+  const handleTitleBarDoubleClick = useCallback((e: React.MouseEvent<HTMLElement>): void => {
+    if (e.button !== 0) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, a, input, select, textarea, [role="button"], [data-no-drag]')) {
+      return;
+    }
+    void toggleWindowMaximize();
+  }, []);
+
   const showSidePanel = useCallback((side: 'left' | 'right', open: boolean): void => {
     setWorkspaceRailVisibility((current) => side === 'left'
       ? {
@@ -3162,10 +3201,6 @@ function ExecConsoleApp(): React.JSX.Element {
     showSidePanel('right', true);
     setReviewRequest((request) => request + 1);
   }, [showSidePanel]);
-  const cadenceTitle = cadenceRoute?.kind === 'archived-plan' ? 'Archived plan' : cadenceRoute ? 'Plans' : null;
-  const windowTitle = isSettingsRoute
-    ? 'Settings - Exec'
-    : isLive ? `${workspaceTitle} - Exec` : isHome ? 'Exec' : `${cadenceTitle ?? pageSpec?.title ?? 'Exec'} - Exec`;
   const showRight = rightPanel && isLive && activeThread !== null;
   const unsavedWorkspaceChanges = getUnsavedWorkspaceChanges(workspaceTabs, activeThread?.worktreePath ?? null);
   /**
@@ -3501,9 +3536,11 @@ function ExecConsoleApp(): React.JSX.Element {
           clear of them instead of fighting for the same pixels. */}
       <header
         className={
-          'win-nav fixed inset-x-0 top-0 z-[80] flex h-9 items-center border-b border-border bg-sidebar/95 pr-2 backdrop-blur-xl ' +
+          'win-nav fixed inset-x-0 top-0 z-[80] flex h-9 items-center border-b border-border bg-sidebar/95 pr-2 backdrop-blur-xl select-none ' +
           (isFullscreen ? 'pl-2' : 'pl-[80px]')
         }
+        onMouseDown={handleTitleBarMouseDown}
+        onDoubleClick={handleTitleBarDoubleClick}
       >
         <div className="flex items-center gap-1">
           <Tooltip content={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'} hasHoverIndication={false}>
@@ -3541,9 +3578,11 @@ function ExecConsoleApp(): React.JSX.Element {
           </Tooltip>
         </div>
 
-        <div className="pointer-events-none absolute left-1/2 z-10 max-w-[44vw] -translate-x-1/2 truncate text-center text-[12px] font-medium text-muted-foreground">
-          {windowTitle}
-        </div>
+        {topBarFileName && (
+          <div className="pointer-events-none absolute left-1/2 z-10 max-w-[44vw] -translate-x-1/2 truncate text-center text-[12px] font-medium text-muted-foreground">
+            {topBarFileName}
+          </div>
+        )}
 
         <div className="ml-auto flex items-center gap-1">
           {isLive && activeThread && (
@@ -3918,7 +3957,6 @@ function ExecConsoleApp(): React.JSX.Element {
             <SettingsPage
               activeTab={settingsTabForRoute(route)}
               onTabChange={(tab) => setRouteDirect(routeForSettingsTab(tab))}
-              perms={perms}
               usage={{
                 period: usagePeriod,
                 onPeriodChange: setUsagePeriod,
@@ -4013,15 +4051,13 @@ function ExecConsoleApp(): React.JSX.Element {
                 'pointer-events-auto flex w-full min-w-0 flex-col items-center ' +
                 // Keep the prompt at a comfortable typing width instead of
                 // letting it stretch across a bare center column. The cap steps
-                // down as the side rails close, so a full-width window does not
-                // produce an oversized input: both rails open keeps the roomy
-                // 900px, one open trims to 820px, and none open settles at the
-                // 720px reading width the banners above already use.
+                // down as the side rails close: both rails open keeps the roomy
+                // 860px, one open trims to 840px, and none open settles at 820px.
                 (sidebarOpen && showRight
-                  ? 'max-w-[900px]'
+                  ? 'max-w-[860px]'
                   : sidebarOpen || showRight
-                    ? 'max-w-[820px]'
-                    : 'max-w-[720px]')
+                    ? 'max-w-[840px]'
+                    : 'max-w-[820px]')
               }
             >
               {activeTaskConversationId || !activeThread ? (
@@ -4292,9 +4328,11 @@ function ReloadOnAuthSessionChange(): null {
 createRoot(el).render(
   <StrictMode>
     <ThemeProvider>
-      <NavigationGuardProvider>
-        <HubRoot />
-      </NavigationGuardProvider>
+      <ConsoleFallback>
+        <NavigationGuardProvider>
+          <HubRoot />
+        </NavigationGuardProvider>
+      </ConsoleFallback>
     </ThemeProvider>
   </StrictMode>,
 );

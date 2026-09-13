@@ -3968,6 +3968,25 @@ pub async fn harness_item_content_blocks(
     .map_err(|_| ServiceError::internal())?
 }
 
+#[tauri::command(rename_all = "snake_case")]
+pub async fn harness_item_artifacts(
+    runtime: State<'_, Arc<HarnessHostRuntime>>,
+    auth: State<'_, Arc<crate::auth::AuthService>>,
+    item_id: String,
+) -> Result<Vec<crate::store::ItemArtifactSummary>, ServiceError> {
+    let user_id = authenticated_user(&auth)?;
+    let runtime = runtime.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let artifacts = runtime
+            .store
+            .item_artifacts(&user_id, &item_id)
+            .map_err(|_| local_output_read_error())?;
+        Ok(artifacts)
+    })
+    .await
+    .map_err(|_| ServiceError::internal())?
+}
+
 fn safe_export_name(value: &str) -> String {
     let name: String = value
         .chars()

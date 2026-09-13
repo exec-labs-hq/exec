@@ -84,21 +84,6 @@ pub struct ErrorEvent {
     pub transient: bool,
 }
 
-/// `perms:changed` — snapshot of the three macOS grants the app needs. All
-/// three are observed (context/focused_app.rs). `None` (JSON `null`) = the OS
-/// hasn't decided yet — mic before its first prompt — which renderers paint as
-/// pending ("…"), never as denied.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PermsChanged {
-    /// Microphone (TCC via AVFoundation authorization status); `None` =
-    /// notDetermined (the mic prompt fires when execd first captures).
-    pub mic: Option<bool>,
-    /// Accessibility granted (needed for focused-app watching / typing).
-    pub accessibility: bool,
-    /// Screen recording granted; `None` only before the first poll answers.
-    pub screen: Option<bool>,
-}
-
 /// `console:navigate` — route the console's content pane should show. Values are the
 /// console's own route keys (ui/console/main.tsx `navigate`): "live", "skills",
 /// "voice", "perms", "settings", "profile", or "session:<id>" (coerced to

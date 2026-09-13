@@ -313,6 +313,35 @@ function commandMatch(commands: HarnessCommand[], text: string): HarnessCommand[
   );
 }
 
+/**
+ * One key for a harness-and-model pair, so an unchanged pair compares equal.
+ *
+ * A tab separator rather than a template join, because a model ID may contain
+ * most punctuation but never a control character.
+ */
+function selectionKey(harnessId: string | null, modelId: string | null): string {
+  return `${harnessId ?? ''}\t${modelId ?? ''}`;
+}
+
+/**
+ * Run `report` once for each distinct `key`, including the first.
+ *
+ * The deliberate difference from a plain effect is that the callback is not a
+ * dependency. A parent that re-renders, for any reason, must not cause the
+ * child to re-announce something that has not changed: that is how a report
+ * becomes a loop.
+ */
+function useReportOnChange(key: string | null, report: () => void): void {
+  const reportRef = useRef(report);
+  reportRef.current = report;
+  const lastKeyRef = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (lastKeyRef.current === key) return;
+    lastKeyRef.current = key;
+    reportRef.current();
+  }, [key]);
+}
+
 export function HarnessComposer({
   layout = 'docked',
   placeholder,
@@ -462,9 +491,16 @@ export function HarnessComposer({
     inventory: selectableInventory,
   });
   const selectorRef = useRef<HTMLDivElement>(null);
+  const onSelectionChangeRef = useRef(onSelectionChange);
+  onSelectionChangeRef.current = onSelectionChange;
+  const onModelChangeRef = useRef(onModelChange);
+  onModelChangeRef.current = onModelChange;
+  const onTerminalAgentChangeRef = useRef(onTerminalAgentChange);
+  onTerminalAgentChangeRef.current = onTerminalAgentChange;
   const selectedHarnessIdRef = useRef<string | null>(harnessId);
   selectedHarnessIdRef.current = harnessId;
   const previousActiveConversationIdRef = useRef(activeConversationId);
+  const lastSyncedActiveHarnessIdRef = useRef<string | null>(activeHarnessId);
   const lastSyncedActiveModelIdRef = useRef<string | null>(activeModelId);
 
   useEffect(() => {
@@ -482,6 +518,7 @@ export function HarnessComposer({
     if (conversationChanged) {
       setPickedHarnessId(activeHarnessId);
       setModelId(activeModelId);
+      lastSyncedActiveHarnessIdRef.current = activeHarnessId;
       lastSyncedActiveModelIdRef.current = activeModelId;
       setPendingSwitch(null);
       setArmedSwitch(null);
@@ -490,7 +527,10 @@ export function HarnessComposer({
     // A confirmed switch is the person's most recent instruction, so the
     // binding must not quietly overwrite it on the next unrelated render.
     if (armedSwitch) return;
-    if (activeHarnessId) setPickedHarnessId(activeHarnessId);
+    if (activeHarnessId !== lastSyncedActiveHarnessIdRef.current) {
+      lastSyncedActiveHarnessIdRef.current = activeHarnessId;
+      setPickedHarnessId(activeHarnessId);
+    }
     if (activeModelId !== lastSyncedActiveModelIdRef.current) {
       lastSyncedActiveModelIdRef.current = activeModelId;
       setModelId(activeModelId);
@@ -612,13 +652,21 @@ export function HarnessComposer({
     if (harnessId) loadModels(harnessId);
   }, [harnessId, selectableInventory]);
 
-  useEffect(() => {
-    onSelectionChange?.(harnessId, selectedModel);
-  }, [harnessId, onSelectionChange, selectedModel]);
-
-  useEffect(() => {
-    onTerminalAgentChange?.(terminalAgent);
-  }, [onTerminalAgentChange, terminalAgent]);
+  // Report the selection when the selection changes, and only then.
+  //
+  // These callbacks are written inline at every call site, so their identity
+  // changes on every render of the parent. Depending on that identity made the
+  // composer re-announce an unchanged selection on every render, which is a
+  // render-to-parent-state loop waiting for one non-idempotent parent handler
+  // to close it. Comparing the reported value instead means an unchanged
+  // selection is silent no matter how the parent re-renders.
+  useReportOnChange(selectionKey(harnessId, selectedModel), () => {
+    onModelChangeRef.current?.(selectedModel);
+    onSelectionChangeRef.current?.(harnessId, selectedModel);
+  });
+  useReportOnChange(terminalAgent?.id ?? null, () => {
+    onTerminalAgentChangeRef.current?.(terminalAgent);
+  });
 
   // A plan is authored into a document by an agent whose repository-read
   // boundary is enforced, which a terminal program driving its own interface is
@@ -824,7 +872,15 @@ export function HarnessComposer({
     }
     setPickedTerminalAgentId(null);
     setPickedHarnessId(nextHarnessId);
-    setModelId(defaultModel(next));
+    lastSyncedActiveHarnessIdRef.current = nextHarnessId;
+    const availableModels = (nextHarnessId ? modelsByHarness[nextHarnessId] : undefined) ?? next.models ?? [];
+    const nextModel = availableModels.find((model) => model.isDefault)?.id
+      ?? availableModels[0]?.id
+      ?? defaultModel(next);
+    setModelId(nextModel);
+    lastSyncedActiveModelIdRef.current = nextModel;
+    onModelChange?.(nextModel);
+    onSelectionChange?.(nextHarnessId, nextModel);
     setCommands([]);
     destination?.onSelectConversation();
   };
@@ -863,15 +919,19 @@ export function HarnessComposer({
 
   const chooseModel = (nextModelId: string): void => {
     setPicker(null);
-    // The row the menu already marks as selected is not a change of mind. A
-    // conversation that stored no model shows the agent's default here, so
-    // acting on that row must continue the conversation, never replace it.
-    if (nextModelId === selectedModel) return;
+    // The row the menu already marks as selected is not a change of mind if it
+    // was already explicitly chosen. A conversation that stored no model shows
+    // the agent's default here, so clicking it sets it explicitly for an unbound draft.
+    if (nextModelId === modelId && nextModelId === selectedModel) return;
     if (boundConversation) {
+      if (nextModelId === selectedModel) return;
       setPendingSwitch({ harnessId: null, modelId: nextModelId, label: modelLabel(nextModelId) });
       return;
     }
     setModelId(nextModelId);
+    lastSyncedActiveModelIdRef.current = nextModelId;
+    onModelChange?.(nextModelId);
+    onSelectionChange?.(harnessId, nextModelId);
     setCommands([]);
   };
 
@@ -880,9 +940,13 @@ export function HarnessComposer({
     if (next.harnessId) {
       setPickedTerminalAgentId(null);
       setPickedHarnessId(next.harnessId);
+      lastSyncedActiveHarnessIdRef.current = next.harnessId;
       destination?.onSelectConversation();
     }
     setModelId(next.modelId);
+    lastSyncedActiveModelIdRef.current = next.modelId;
+    onModelChange?.(next.modelId);
+    onSelectionChange?.(next.harnessId ?? harnessId, next.modelId);
     setCommands([]);
     setPendingSwitch(null);
     setArmedSwitch(next);

@@ -1233,6 +1233,50 @@ impl Store {
             .optional()
             .map_err(|error| error.to_string())
     }
+
+    pub(crate) fn item_artifacts(
+        &self,
+        user_id: &str,
+        item_id: &str,
+    ) -> Result<Vec<ItemArtifactSummary>, String> {
+        let connection = self.connection.lock().map_err(|_| "store unavailable")?;
+        let mut statement = connection
+            .prepare(
+                "SELECT object.id, object.byte_count, object.media_type, object.storage_path \
+                 FROM artifact_objects AS object \
+                 JOIN conversation_item_artifacts AS link ON link.artifact_id = object.id \
+                 JOIN conversation_items AS item ON item.id = link.conversation_item_id \
+                 WHERE item.id = ?1 AND item.user_id = ?2 AND item.deleted_at IS NULL \
+                   AND object.deleted_at IS NULL \
+                 ORDER BY link.created_at",
+            )
+            .map_err(|error| error.to_string())?;
+        let rows = statement
+            .query_map(params![item_id, user_id], |row| {
+                let byte_count: i64 = row.get(1)?;
+                Ok(ItemArtifactSummary {
+                    artifact_id: row.get(0)?,
+                    byte_count: byte_count.max(0) as u64,
+                    media_type: row.get(2)?,
+                    storage_path: row.get(3)?,
+                })
+            })
+            .map_err(|error| error.to_string())?;
+        let mut result = Vec::new();
+        for row in rows {
+            result.push(row.map_err(|error| error.to_string())?);
+        }
+        Ok(result)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemArtifactSummary {
+    pub artifact_id: String,
+    pub byte_count: u64,
+    pub media_type: String,
+    pub storage_path: String,
 }
 
 fn artifact_ingest_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ArtifactIngestRecord> {

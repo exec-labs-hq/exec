@@ -13,6 +13,13 @@ export const MAX_ATTACHMENTS = 10;
 export const MAX_PATH_LENGTH = 4096;
 export const LARGE_PASTE_CHARACTER_THRESHOLD = 200;
 
+/**
+ * The fixed, content-free label a pasted-text attachment carries in the
+ * transcript. Producers and `parseMessageAttachments` share this constant so a
+ * pasted body is classified the same way on the way out and the way back in.
+ */
+export const PASTED_TEXT_ATTACHMENT_NAME = "Pasted text.txt";
+
 export interface PromptPathAttachment {
   kind: "path";
   /** Stable id so a duplicated path is one chip and removal is precise. */
@@ -28,7 +35,7 @@ export interface PromptPastedTextAttachment {
   /** Stable id so removal is precise. */
   id: string;
   /** Fixed file-style label shown without exposing clipboard contents. */
-  name: "Pasted text.txt";
+  name: typeof PASTED_TEXT_ATTACHMENT_NAME;
   /** Original clipboard text, held only until the attachment is sent or removed. */
   text: string;
 }
@@ -82,7 +89,7 @@ export function createPromptAttachment(path: string): PromptPathAttachment | nul
  */
 export function createPastedTextAttachment(text: string): PromptPastedTextAttachment | null {
   if (!text.trim() || text.length <= LARGE_PASTE_CHARACTER_THRESHOLD) return null;
-  return { kind: "pasted-text", id: createId(), name: "Pasted text.txt", text };
+  return { kind: "pasted-text", id: createId(), name: PASTED_TEXT_ATTACHMENT_NAME, text };
 }
 
 /** Merge new raw paths into an existing list, deduping by normalized path and capping count. */
@@ -148,6 +155,24 @@ export function removeAttachment(
 }
 
 /**
+ * The single source of truth for the attachment header line.
+ *
+ * `attachmentsBlock`, `formatAttachmentDisplayForSubmit`, and
+ * `parseMessageAttachments` all route the header through this pair so the emit
+ * and parse formats can never silently drift. The round-trip test in
+ * attachment-card.test.ts guards the contract.
+ */
+function attachmentHeading(count: number): string {
+  return count === 1 ? "Attached 1 file:" : `Attached ${count} files:`;
+}
+const ATTACHMENT_HEADING_PATTERN = /^Attached \d+ files?:\r?\n/;
+
+/** UTF-8 byte length: the same unit the native artifact store reports. */
+export function utf8ByteLength(text: string): number {
+  return new TextEncoder().encode(text).length;
+}
+
+/**
  * The line that tells the agent an attachment happened.
  *
  * A bare list of paths reads like part of the sentence a person typed. One
@@ -157,10 +182,7 @@ export function removeAttachment(
  */
 function attachmentsBlock(attachments: readonly PromptAttachment[]): string {
   if (attachments.length === 0) return "";
-  const heading =
-    attachments.length === 1
-      ? "Attached 1 file:"
-      : `Attached ${attachments.length} files:`;
+  const heading = attachmentHeading(attachments.length);
   return [
     heading,
     ...attachments.map((item) => (
@@ -203,15 +225,80 @@ export function formatAttachmentDisplayForSubmit(
   typedValue: string,
 ): string {
   if (attachments.length === 0) return typedValue.trim();
-  const heading = attachments.length === 1
-    ? "Attached 1 file:"
-    : `Attached ${attachments.length} files:`;
+  const heading = attachmentHeading(attachments.length);
   const names = attachments.map((attachment) => (
     attachment.kind === "pasted-text" ? attachment.name : attachment.path
   ));
   const block = [heading, ...names].join("\n");
   const trimmed = typedValue.trim();
   return trimmed ? `${block}\n\n${trimmed}` : block;
+}
+
+export interface ParsedAttachment {
+  raw: string;
+  name: string;
+  path?: string;
+  isPastedText: boolean;
+}
+
+export interface ParsedMessageAttachments {
+  hasAttachments: boolean;
+  attachments: ParsedAttachment[];
+  cleanPrompt: string;
+}
+
+/**
+ * The exact inverse of `formatAttachmentDisplayForSubmit`: split a stored user
+ * message back into its attachment chips and the human prompt.
+ *
+ * The producer only ever emits two shapes per line - the fixed pasted-text
+ * label, or an absolute file path - so classification is a direct match rather
+ * than a heuristic guess. Backward compatible: a message that does not begin
+ * with the attachment header is returned whole as `cleanPrompt`.
+ */
+export function parseMessageAttachments(
+  textContent: string | null | undefined,
+): ParsedMessageAttachments {
+  if (!textContent) {
+    return { hasAttachments: false, attachments: [], cleanPrompt: '' };
+  }
+
+  const match = textContent.match(ATTACHMENT_HEADING_PATTERN);
+  if (!match) {
+    return { hasAttachments: false, attachments: [], cleanPrompt: textContent };
+  }
+
+  const afterHeading = textContent.slice(match[0].length);
+  const separatorIndex = afterHeading.search(/\r?\n\r?\n/);
+
+  const rawAttachmentsBlock =
+    separatorIndex === -1 ? afterHeading : afterHeading.slice(0, separatorIndex);
+  const cleanPrompt =
+    separatorIndex === -1 ? '' : afterHeading.slice(separatorIndex).trim();
+
+  const lines = rawAttachmentsBlock
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+
+  if (lines.length === 0) {
+    return { hasAttachments: false, attachments: [], cleanPrompt: textContent };
+  }
+
+  return {
+    hasAttachments: true,
+    attachments: lines.map(parseAttachmentLine),
+    cleanPrompt,
+  };
+}
+
+/** Classify one attachment line emitted by the display formatter. */
+function parseAttachmentLine(line: string): ParsedAttachment {
+  if (line === PASTED_TEXT_ATTACHMENT_NAME) {
+    return { raw: line, name: PASTED_TEXT_ATTACHMENT_NAME, isPastedText: true };
+  }
+  // Every other line is an absolute path the producer wrote verbatim.
+  return { raw: line, name: fileNameFromPath(line) || line, path: line, isPastedText: false };
 }
 
 /**

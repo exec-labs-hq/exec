@@ -12,9 +12,9 @@
 //!
 //! Plain English: a background helper asks macOS every second "what app is in
 //! front, and what's its window called?" using the built-in `osascript` tool.
-//! It only announces when the answer changes, so listeners aren't spammed. If
-//! macOS refuses to answer (permission not granted yet), it announces "don't
-//! know" and fires one permission alert — not one per second.
+//! It only announces focused-app changes, so listeners are not spammed. A
+//! failure to observe focus remains a focus failure; it is not a permission
+//! verdict and never changes a Settings row.
 
 use tokio::sync::watch;
 
@@ -88,27 +88,18 @@ pub(crate) fn classify(bundle_id: &str) -> (bool, bool) {
 // --- watcher -------------------------------------------------------------------
 
 /// Start the 1 s frontmost-app poll and hand back its watch channel.
-/// `None` means "unknown" — either the OS refused (permission missing) or the
-/// platform isn't supported yet. Call once at boot; the task lives for the
-/// app's lifetime and stops itself if every receiver is dropped.
-pub fn spawn_focused_app_watcher(app: tauri::AppHandle) -> watch::Receiver<Option<FocusedApp>> {
+/// `None` means the frontmost app is unavailable. The independent Permission
+/// Service alone owns macOS grant facts.
+pub fn spawn_focused_app_watcher() -> watch::Receiver<Option<FocusedApp>> {
     let (tx, rx) = watch::channel(None);
-    tauri::async_runtime::spawn(watch_loop(app, tx));
+    tauri::async_runtime::spawn(watch_loop(tx));
     rx
 }
 
-/// The poll loop. Runs the blocking `osascript` call off the async threads,
-/// dedups against the last published value, and latches permission errors so
-/// `perms:changed` fires on state *transitions* only — never once per second.
-async fn watch_loop(app: tauri::AppHandle, tx: watch::Sender<Option<FocusedApp>>) {
-    // Plain words: `Option<bool>` is a three-way flag — None = "haven't asked
-    // the OS yet", Some(true/false) = last known answer. We alert the UI only
-    // when the answer flips, which is what "latch" means here. All three grants
-    // are latched so each permissions row updates the moment the user grants
-    // it (accessibility via osascript, screen + mic via native preflights).
-    let mut accessibility_ok: Option<bool> = None;
-    let mut screen_ok: Option<bool> = None;
-    let mut mic_ok: Option<bool> = None;
+/// The poll loop runs the blocking focus query off the async threads and
+/// deduplicates focused-app changes.
+async fn watch_loop(tx: watch::Sender<Option<FocusedApp>>) {
+    let mut reported_failure = false;
 
     let mut ticker = tokio::time::interval(std::time::Duration::from_secs(1));
     // After laptop sleep, don't fire a burst of catch-up polls — one is enough.
@@ -128,40 +119,19 @@ async fn watch_loop(app: tauri::AppHandle, tx: watch::Sender<Option<FocusedApp>>
             .await
             .unwrap_or_else(|e| Err(format!("focused-app poll task died: {e}")));
 
-        let (snapshot, ok_now) = match result {
-            Ok(found) => (found, true),
+        let snapshot = match result {
+            Ok(found) => {
+                reported_failure = false;
+                found
+            }
             Err(err) => {
-                // Typical failure: Automation/Accessibility not granted —
-                // osascript prints e.g. "osascript is not allowed assistive
-                // access. (-25211)". Log once per transition, not per poll.
-                if accessibility_ok != Some(false) {
+                if !reported_failure {
                     eprintln!("[context] frontmost query failed: {err}");
+                    reported_failure = true;
                 }
-                (None, false)
+                None
             }
         };
-
-        // Latched permission signal: emit only when a grant flips. This module
-        // observes all three — accessibility (osascript success above), screen
-        // (cheap preflight), and mic (AVFoundation authorization status). A grant
-        // still `None` means "not asked yet" (mic before its first prompt) —
-        // renderers paint that as pending ("…"), never as denied.
-        let screen_now = crate::permissions::preflight_screen();
-        let mic_now = crate::permissions::preflight_mic();
-        if accessibility_ok != Some(ok_now) || screen_ok != screen_now || mic_ok != mic_now {
-            accessibility_ok = Some(ok_now);
-            screen_ok = screen_now;
-            mic_ok = mic_now;
-            crate::ipc::emit_all(
-                &app,
-                crate::ipc::EV_PERMS_CHANGED,
-                crate::ipc::PermsChanged {
-                    mic: mic_now,
-                    accessibility: ok_now,
-                    screen: screen_now,
-                },
-            );
-        }
 
         // Dedup: watch subscribers only wake on real focus changes.
         if *tx.borrow() != snapshot {
@@ -172,10 +142,10 @@ async fn watch_loop(app: tauri::AppHandle, tx: watch::Sender<Option<FocusedApp>>
 
 // --- platform queries ------------------------------------------------------------
 
-/// Ask macOS which app is frontmost (blocking, ~50–100 ms — call off-runtime).
-/// `Ok(Some(_))` = answer; `Err` = the OS refused (treated as a permission
-/// problem upstream). The AppleScript `try` block keeps a missing front
-/// window (menubar-only apps) from failing the whole query.
+/// Ask macOS which app is frontmost (blocking, ~50-100 ms, off-runtime only).
+/// `Ok(Some(_))` is an answer; `Err` is a focused-app observation failure.
+/// The AppleScript `try` block keeps a missing front window from failing the
+/// whole query.
 #[cfg(target_os = "macos")]
 fn query_frontmost() -> Result<Option<FocusedApp>, String> {
     const SCRIPT: &str = r#"tell application "System Events"
