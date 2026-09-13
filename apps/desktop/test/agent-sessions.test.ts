@@ -286,7 +286,8 @@ test('paging cannot stall behind collapsed groups', () => {
 });
 
 test('a row explains an unavailable resume and keeps a safe continuation actionable', () => {
-  assert.equal(resumeStatusCopy('working_copy_unavailable'), 'Worktree closed');
+  assert.equal(resumeStatusCopy('working_copy_unavailable'), 'Deleted');
+  assert.equal(resumeStatusCopy('repository_unavailable'), 'Not in Exec');
   assert.equal(resumeStatusCopy('destination_unavailable'), 'Agent not ready');
   assert.match(paneSource, /onClick=\{resumable \? onActivate : continuable \? onContinue : undefined\}/);
   assert.match(paneSource, /disabled=\{!actionable \|\| busy\}/);

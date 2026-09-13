@@ -168,6 +168,27 @@ impl AgentSessionCatalog {
             .cloned()
     }
 
+    /// Find a row by token across any cached snapshot belonging to this user.
+    ///
+    /// This prevents a scope mismatch (e.g. an "All Projects" token looked up
+    /// under a specific repository, or vice versa) from falsely failing when
+    /// the session was already admitted and cached for the same authenticated user.
+    pub fn find_row_for_user(
+        &self,
+        user_id: &str,
+        token: &str,
+    ) -> Option<(Arc<Snapshot>, CatalogRow)> {
+        let snapshots = self.snapshots.lock().ok()?;
+        for snapshot in snapshots.iter().rev() {
+            if snapshot.key.user_id == user_id {
+                if let Some(row) = snapshot.row(token) {
+                    return Some((snapshot.clone(), row.clone()));
+                }
+            }
+        }
+        None
+    }
+
     /// Drop everything belonging to one account.
     ///
     /// Called when the signed-in user changes. Tokens, rows, and the private
@@ -427,9 +448,12 @@ impl AgentSessionCatalog {
             } else {
                 !context.threads.is_empty()
             };
-            if !entry.recorded_cwd.is_dir() || !has_safe_destination {
+            if !entry.recorded_cwd.is_dir() {
                 resume = ResumeAvailability::Unavailable;
                 resume_reason = Some(AgentSessionReason::WorkingCopyUnavailable);
+            } else if !has_safe_destination {
+                resume = ResumeAvailability::Unavailable;
+                resume_reason = Some(AgentSessionReason::RepositoryUnavailable);
             }
             let title = entry
                 .title
@@ -1163,6 +1187,25 @@ mod tests {
             "a stale token must not resolve"
         );
         assert_ne!(first.generation, second.generation);
+    }
+
+    #[test]
+    fn find_row_for_user_resolves_across_user_snapshots_but_refuses_other_users() {
+        let catalog = AgentSessionCatalog::new();
+        let mut first_ctx = context(vec![conversation("a", None, 1)]);
+        first_ctx.key.user_id = "user-1".into();
+        first_ctx.key.repository_id = "repo-a".into();
+        let first = catalog.refresh(first_ctx);
+        let token = first.rows[0].token.clone();
+
+        // Resolves for user-1 across scopes
+        let found = catalog.find_row_for_user("user-1", &token);
+        assert!(found.is_some());
+        assert_eq!(found.unwrap().1.token, token);
+
+        // Refuses for another user
+        let forbidden = catalog.find_row_for_user("user-2", &token);
+        assert!(forbidden.is_none());
     }
 
     #[test]

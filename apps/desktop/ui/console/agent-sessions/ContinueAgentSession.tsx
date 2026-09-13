@@ -27,7 +27,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import type { AgentSessionSummary } from '../../shared/ipc.js';
+import type { AgentSessionReason, AgentSessionSummary } from '../../shared/ipc.js';
 import { HarnessIcon } from '../HarnessIcon.js';
 import { useReadyHarnesses } from '../harness-inventory.js';
 import { launchableTerminalAgents, useTerminalAgentCatalog } from '../terminal-agent-catalog.js';
@@ -122,7 +122,12 @@ export function ContinueAgentSession({
       >
         {chosen === null ? (
           <>
-            <h2 className="px-1 pb-2 text-[12.5px] font-medium text-foreground">{COPY.continue}</h2>
+            <div className="px-1 pb-2">
+              <h2 className="text-[12.5px] font-medium text-foreground">{COPY.continue}</h2>
+              <p className="pt-1 text-[11.5px] text-muted-foreground leading-relaxed">
+                {continuationExplanation(session.resumeReason)} Choose an agent below to continue where you left off.
+              </p>
+            </div>
             {destinationCount === 0 ? (
               <p className="px-1 py-2 text-[12px] text-muted-foreground">
                 No agents are available on this computer yet.
@@ -213,3 +218,22 @@ const GHOST_BUTTON =
 
 const PRIMARY_BUTTON =
   'rounded-sm bg-primary px-2.5 py-1 text-[12px] text-primary-foreground outline-none transition-opacity duration-(--duration-fast) hover:opacity-90 focus-visible:opacity-90';
+
+function continuationExplanation(reason: AgentSessionReason | null): string {
+  switch (reason) {
+    case 'working_copy_unavailable':
+      return 'The project folder this session used was deleted or moved from your computer.';
+    case 'repository_unavailable':
+      return 'The project folder this session used is not open in Exec right now.';
+    case 'destination_unavailable':
+      return 'The original agent is not available on this computer.';
+    case 'resume_unsupported':
+      return 'The original agent cannot reopen past sessions in a terminal.';
+    case 'source_changed':
+    case 'source_unavailable':
+      return 'The original session file is no longer available on disk.';
+    default:
+      return 'This session cannot be reopened directly in its original terminal.';
+  }
+}
+

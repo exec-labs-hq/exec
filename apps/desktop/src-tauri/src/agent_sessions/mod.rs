@@ -669,7 +669,15 @@ pub async fn agent_session_resume(
     on_worker(move || {
         let requested_thread = thread_id.clone();
         let snapshot = snapshot_or_build(&context, &repository_id, thread_id)?;
-        let row = resume::row_for_token(&snapshot, &session_id)?;
+        let (active_snapshot, row) = match resume::row_for_token(&snapshot, &session_id) {
+            Ok(r) => (snapshot.clone(), r.clone()),
+            Err(_) => context
+                .service
+                .catalog
+                .find_row_for_user(&context.user_id, &session_id)
+                .ok_or_else(|| session_error(AgentSessionReason::CatalogChanged))?,
+        };
+        let row = &row;
         resume::ensure_resumable(row)?;
         // The source is still revalidated before launch. The file never enters
         // the renderer or the terminal argv except for Pi's reviewed path-based
@@ -678,7 +686,7 @@ pub async fn agent_session_resume(
         resume::revalidate_database_session(row, &context.home)?;
         let owning_thread = resolve_resume_thread(
             &context,
-            &repository_id,
+            &active_snapshot.key.repository_id,
             row.thread_id.as_deref(),
             requested_thread.as_deref(),
         )?;
@@ -773,7 +781,15 @@ pub async fn agent_session_continue(
     let context = call_context(&app, &window, &auth, &store, &agents, &service)?;
     on_worker(move || {
         let snapshot = snapshot_or_build(&context, &repository_id, thread_id)?;
-        let row = resume::row_for_token(&snapshot, &session_id)?;
+        let (_active_snapshot, row) = match resume::row_for_token(&snapshot, &session_id) {
+            Ok(r) => (snapshot.clone(), r.clone()),
+            Err(_) => context
+                .service
+                .catalog
+                .find_row_for_user(&context.user_id, &session_id)
+                .ok_or_else(|| session_error(AgentSessionReason::CatalogChanged))?,
+        };
+        let row = &row;
         let adapter = providers::adapter(row.provider_id)
             .ok_or_else(|| session_error(AgentSessionReason::SourceFormatChanged))?;
 

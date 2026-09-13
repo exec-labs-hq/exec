@@ -294,11 +294,15 @@ export interface RightPanelProps {
    *
    * Feature: `planning/features/2026-09-07-filesystem-backed-agent-sessions.md`.
    */
-  onResumeAgentSession: (session: AgentSessionSummary) => Promise<AgentSessionReason | null>;
+  onResumeAgentSession: (
+    session: AgentSessionSummary,
+    repositoryId?: string | null,
+  ) => Promise<AgentSessionReason | null>;
   /** Start a new session from a previous one, in the chosen destination. */
   onContinueAgentSession: (
     session: AgentSessionSummary,
     destinationAgentId: string,
+    repositoryId?: string | null,
   ) => Promise<AgentSessionReason | null>;
   /** The one destination for every "manage agents" affordance. */
   onManageAgents: () => void;

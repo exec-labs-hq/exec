@@ -52,7 +52,7 @@ export const AGENT_SESSIONS_COPY = {
 export function resumeUnavailableCopy(reason: AgentSessionReason | null): string {
   switch (reason) {
     case 'working_copy_unavailable':
-      return 'The working copy this session used is no longer open.';
+      return 'The project folder this session used was deleted or moved.';
     case 'resume_unsupported':
       return 'This agent cannot reopen a previous session.';
     case 'destination_unavailable':
@@ -64,8 +64,9 @@ export function resumeUnavailableCopy(reason: AgentSessionReason | null): string
       return 'Exec does not have permission to read this session.';
     case 'source_format_changed':
       return 'This session was saved in a format Exec does not recognise.';
-    case 'source_limited':
     case 'repository_unavailable':
+      return 'This project is not open in Exec.';
+    case 'source_limited':
     case 'catalog_changed':
     case 'timed_out':
     case 'internal':
@@ -88,7 +89,7 @@ export function resumeUnavailableCopy(reason: AgentSessionReason | null): string
 export function resumeStatusCopy(reason: AgentSessionReason | null): string {
   switch (reason) {
     case 'working_copy_unavailable':
-      return 'Worktree closed';
+      return 'Deleted';
     case 'destination_unavailable':
       return 'Agent not ready';
     case 'source_changed':
@@ -100,8 +101,9 @@ export function resumeStatusCopy(reason: AgentSessionReason | null): string {
       return 'Unsupported format';
     case 'resume_unsupported':
       return AGENT_SESSIONS_COPY.resumeUnavailable;
-    case 'source_limited':
     case 'repository_unavailable':
+      return 'Not in Exec';
+    case 'source_limited':
     case 'catalog_changed':
     case 'timed_out':
     case 'internal':

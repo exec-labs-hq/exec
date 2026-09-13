@@ -2122,8 +2122,11 @@ function ExecConsoleApp(): React.JSX.Element {
    */
   const resumeAgentSession = async (
     session: AgentSessionSummary,
+    scopeRepositoryId?: string | null,
   ): Promise<AgentSessionReason | null> => {
-    const repositoryId = activeRepository?.id;
+    const repositoryId = (scopeRepositoryId && scopeRepositoryId.length > 0)
+      ? scopeRepositoryId
+      : activeRepository?.id;
     if (!repositoryId) return 'repository_unavailable';
     try {
       const outcome = await agentSessionResume(
@@ -2134,31 +2137,61 @@ function ExecConsoleApp(): React.JSX.Element {
       // Native already resolved the original worktree to a repository thread.
       // Fall back to the active worktree only when the workspace list is stale
       // so a missing row never blocks a valid session resume.
-      const existing = workspaceTabs.tabs.find(
+      const thread = workspace.threads.find((item) => item.id === outcome.threadId)
+        ?? (activeThread && activeThread.repositoryId === activeRepository?.id ? activeThread : null);
+      if (!thread) return 'working_copy_unavailable';
+
+      if (outcome.threadId === activeThreadIdRef.current) {
+        const existing = workspaceTabs.tabs.find(
+          (tab) => tab.kind === 'terminal'
+            && tab.launch.kind === 'agent-session'
+            && tab.launch.ticketId === outcome.ticketId,
+        );
+        if (existing) {
+          setWorkspaceTabs((current) => activateTab(current, existing.id));
+          setRouteDirect('live');
+          return null;
+        }
+        setWorkspaceTabs((current) => openTerminalTab(current, {
+          slotId: createTerminalSessionId(),
+          title: nextTerminalAgentTitle(current, outcome.agentName),
+          threadId: outcome.threadId,
+          cwd: thread.worktreePath,
+          launch: {
+            kind: 'agent-session',
+            ticketId: outcome.ticketId,
+            agentName: outcome.agentName,
+            icon: outcome.icon,
+          },
+        }));
+        setRouteDirect('live');
+        return null;
+      }
+
+      // Resumed session belongs to another thread or project: switch to that workspace thread.
+      const base = workspaceTabsByThreadRef.current[thread.id]
+        ?? loadStoredWorkspaceTabs(thread.id)
+        ?? emptyWorkspaceTabs();
+      const existing = base.tabs.find(
         (tab) => tab.kind === 'terminal'
           && tab.launch.kind === 'agent-session'
           && tab.launch.ticketId === outcome.ticketId,
       );
-      if (existing) {
-        setWorkspaceTabs((current) => activateTab(current, existing.id));
-        setRouteDirect('live');
-        return null;
-      }
-      const thread = workspace.threads.find((item) => item.id === outcome.threadId)
-        ?? (activeThread && activeThread.repositoryId === activeRepository?.id ? activeThread : null);
-      if (!thread) return 'working_copy_unavailable';
-      setWorkspaceTabs((current) => openTerminalTab(current, {
-        slotId: createTerminalSessionId(),
-        title: nextTerminalAgentTitle(current, outcome.agentName),
-        threadId: outcome.threadId,
-        cwd: thread.worktreePath,
-        launch: {
-          kind: 'agent-session',
-          ticketId: outcome.ticketId,
-          agentName: outcome.agentName,
-          icon: outcome.icon,
-        },
-      }));
+      workspaceTabsByThreadRef.current[thread.id] = existing
+        ? activateTab(base, existing.id)
+        : openTerminalTab(base, {
+            slotId: createTerminalSessionId(),
+            title: nextTerminalAgentTitle(base, outcome.agentName),
+            threadId: thread.id,
+            cwd: thread.worktreePath,
+            launch: {
+              kind: 'agent-session',
+              ticketId: outcome.ticketId,
+              agentName: outcome.agentName,
+              icon: outcome.icon,
+            },
+          });
+      openThreadWorkspace(thread.id);
       setRouteDirect('live');
       return null;
     } catch (error) {
@@ -2177,8 +2210,11 @@ function ExecConsoleApp(): React.JSX.Element {
   const continueAgentSession = async (
     session: AgentSessionSummary,
     destinationAgentId: string,
+    scopeRepositoryId?: string | null,
   ): Promise<AgentSessionReason | null> => {
-    const repositoryId = activeRepository?.id;
+    const repositoryId = (scopeRepositoryId && scopeRepositoryId.length > 0)
+      ? scopeRepositoryId
+      : activeRepository?.id;
     const thread = activeThread;
     if (!repositoryId || !thread) return 'repository_unavailable';
     try {
@@ -3529,6 +3565,31 @@ function ExecConsoleApp(): React.JSX.Element {
       },
     }
     : undefined;
+
+  const renderLiveTaskChat = (conversationId: string): React.JSX.Element => (
+    <HarnessThreadView
+      key={conversationId}
+      conversationId={conversationId}
+      initialSnapshot={activeTaskSnapshot}
+      resumeState={conversationResumeStates[conversationId]}
+      worktreePath={activeThread?.worktreePath ?? null}
+      bottomInset={composerClearance.height + composerClearance.gap}
+      onViewChanges={showGitChanges}
+      onReviewChanges={showGitReview}
+      onReconnect={() => reconnectWorkspaceConversation(conversationId)}
+      onStartNewChat={() => {
+        activeTaskConversationRef.current = null;
+        setActiveTaskConversationId(null);
+      }}
+      onStateChange={(state) => {
+        setHarnessConversationStates((current) => current[conversationId] === state
+          ? current
+          : { ...current, [conversationId]: state });
+        if (['ready', 'idle', 'failed', 'closed'].includes(state)) void refreshTasks();
+      }}
+    />
+  );
+
   return (
     <ActivePlanWorkProvider value={planWorkContext}>
       {/* First chrome row. On macOS the native traffic lights are overlaid on
@@ -3858,27 +3919,7 @@ function ExecConsoleApp(): React.JSX.Element {
           ) : (
             <ExecErrorBoundary scope="center" resetKeys={[activeThread?.id, activeWorkspaceTab?.id ?? 'empty-workspace']}>
               {activeTaskConversationId ? (
-                <HarnessThreadView
-                  key={activeTaskConversationId}
-                  conversationId={activeTaskConversationId}
-                  initialSnapshot={activeTaskSnapshot}
-                  resumeState={conversationResumeStates[activeTaskConversationId]}
-                  worktreePath={activeThread?.worktreePath ?? null}
-                  bottomInset={composerClearance.height + composerClearance.gap}
-                  onViewChanges={showGitChanges}
-                  onReviewChanges={showGitReview}
-                  onReconnect={() => reconnectWorkspaceConversation(activeTaskConversationId)}
-                  onStartNewChat={() => {
-                    activeTaskConversationRef.current = null;
-                    setActiveTaskConversationId(null);
-                  }}
-                  onStateChange={(state) => {
-                    setHarnessConversationStates((current) => current[activeTaskConversationId] === state
-                      ? current
-                      : { ...current, [activeTaskConversationId]: state });
-                    if (['ready', 'idle', 'failed', 'closed'].includes(state)) void refreshTasks();
-                  }}
-                />
+                renderLiveTaskChat(activeTaskConversationId)
               ) : !activeThread ? (
               <div className="flex h-full items-center justify-center px-6 text-center">
                 <p className="text-[13px] text-muted-foreground">

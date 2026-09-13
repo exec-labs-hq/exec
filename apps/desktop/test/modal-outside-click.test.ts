@@ -48,9 +48,9 @@ test('AgentSessionsPane opens only Today by default', () => {
   assert.doesNotMatch(paneSource, /RECENT_GROUPS.*COPY\.yesterday/);
 });
 
-test('AgentSessionsPane supports bottom toggle for Checked agents defaulting to open', () => {
-  // Verifies default open state
-  assert.match(paneSource, /const \[coverageExpanded, setCoverageExpanded\] = useState\(true\);/);
+test('AgentSessionsPane supports bottom toggle for Checked agents defaulting to collapsed', () => {
+  // Verifies default collapsed state
+  assert.match(paneSource, /const \[coverageExpanded, setCoverageExpanded\] = useState\(false\);/);
   // Verifies toggle passed to CoverageList
   assert.match(paneSource, /expanded=\{coverageExpanded\}/);
   assert.match(paneSource, /onToggleExpanded=\{/);

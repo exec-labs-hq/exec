@@ -97,11 +97,15 @@ export interface AgentSessionsPaneProps {
    * Failure is returned rather than thrown so the row that failed can say so
    * itself without a rail-wide error or a dialog.
    */
-  onResume: (session: AgentSessionSummary) => Promise<AgentSessionReason | null>;
+  onResume: (
+    session: AgentSessionSummary,
+    repositoryId?: string | null,
+  ) => Promise<AgentSessionReason | null>;
   /** Start a new session from a previous one, in the chosen destination. */
   onContinue: (
     session: AgentSessionSummary,
     destinationAgentId: string,
+    repositoryId?: string | null,
   ) => Promise<AgentSessionReason | null>;
   onNewSession: () => void;
   onManageAgents: () => void;
@@ -124,7 +128,7 @@ export function AgentSessionsPane({
   const [menu, setMenu] = useState<{ session: AgentSessionSummary; at: WorkspaceMenuPosition } | null>(null);
   const [continuing, setContinuing] = useState<AgentSessionSummary | null>(null);
   const [showAllCoverage, setShowAllCoverage] = useState(false);
-  const [coverageExpanded, setCoverageExpanded] = useState(true);
+  const [coverageExpanded, setCoverageExpanded] = useState(false);
   // Only the groups a person has actually toggled. Everything absent falls back
   // to the default for its age, so a group that appears later - "Today", at
   // midnight - opens without anybody having decided anything about it.
@@ -149,13 +153,13 @@ export function AgentSessionsPane({
       setBusyId(session.id);
       setRowFailure(null);
       try {
-        const reason = await onResume(session);
+        const reason = await onResume(session, effectiveRepositoryId);
         if (reason) setRowFailure({ id: session.id, reason });
       } finally {
         setBusyId(null);
       }
     },
-    [busyId, onResume],
+    [busyId, onResume, effectiveRepositoryId],
   );
 
   // Collapsed groups can leave the list shorter than the rail, and a list that
@@ -436,7 +440,7 @@ export function AgentSessionsPane({
             setContinuing(null);
             setBusyId(session.id);
             try {
-              const reason = await onContinue(session, destinationAgentId);
+              const reason = await onContinue(session, destinationAgentId, effectiveRepositoryId);
               if (reason) setRowFailure({ id: session.id, reason });
             } finally {
               continuationInFlight.current = false;
@@ -649,8 +653,11 @@ function SessionRow({
         <span className="min-w-0 flex-1 truncate type-caption text-foreground/90">
           {session.title}
         </span>
-        {session.origin === 'provider' && <Chip>External</Chip>}
-        {!resumable && <Chip>{resumeStatusCopy(session.resumeReason)}</Chip>}
+        {!resumable && (
+          <span title={resumeUnavailableCopy(session.resumeReason)} className="inline-flex shrink-0">
+            <Chip>{resumeStatusCopy(session.resumeReason)}</Chip>
+          </span>
+        )}
         {session.workingCopyLabel && (
           // Shown only when resuming this row would touch a checkout other than
           // the one on screen. That is a consequence, not a label.
