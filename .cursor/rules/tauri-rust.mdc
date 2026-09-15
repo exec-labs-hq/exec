@@ -1,0 +1,23 @@
+---
+description: Rules for Desktop Tauri Rust shell and process management
+globs: apps/desktop/src-tauri/**/*.rs
+alwaysApply: false
+---
+
+# Tauri Shell & Rust Rules
+
+1. **Process Management & Teardown (F1):**
+   - Every child process must be registered in `ChildProcessRegistry`.
+   - Use `TrackedChildGroup` RAII guard. Teardown on exit is TERM -> grace period -> KILL.
+   - See `.agent/rules/reliability.md`.
+2. **Security & Permissions:**
+   - Filesystem access must stay within registered roots (`src/fs.rs`).
+   - Never pass un-escaped user strings to a shell command (`sh -c` is prohibited).
+   - See `.agent/rules/security.md`.
+3. **IPC & Watchdogs:**
+   - All UI invocations should be bounded by `invokeFinite` (45s watchdog).
+   - Main thread must never perform blocking IO or unbounded mutex locks.
+4. **Modularity:**
+   - Target < 300 lines per file.
+   - Decompose large modules into directory modules with `mod.rs`.
+   - See `.agent/rules/modularity.md`.

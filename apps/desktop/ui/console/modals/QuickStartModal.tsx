@@ -4,7 +4,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { checkScaffoldRequirements, openExternalUrl, startInstallScaffoldRequirement, type ScaffoldTemplate } from '../../shared/ipc.js';
-import type { OperationSnapshot } from '../../shared/operations.js';
+import { errorMessage, type OperationSnapshot } from '../../shared/operations.js';
 import { useManagedOperation } from '../../shared/react/use-managed-operation.js';
 import type { Repository } from '../workspace-model.js';
 import { Modal } from './Modal.js';
@@ -48,13 +48,13 @@ export function QuickStartModal({ open, defaultParent, onClose, onBrowse, onStar
         .catch((reason: unknown) => {
           const message = reason instanceof Error ? reason.message : String(reason);
           if (/cancel/i.test(message)) onClose();
-          else setCompletionError(message);
+          else setCompletionError(errorMessage(reason, 'Could not create the repository. Please try again.'));
         })
         .finally(() => setFinalizing(false));
     } else if (terminal.state === 'cancelled') {
       onClose();
     } else {
-      setCompletionError(terminal.terminalError?.message ?? 'Could not create the repository. Please try again.');
+      setCompletionError(errorMessage(terminal.terminalError, 'Could not create the repository. Please try again.'));
     }
   });
 
@@ -63,7 +63,7 @@ export function QuickStartModal({ open, defaultParent, onClose, onBrowse, onStar
       setRequiredRuntime(null);
       void beginCreate();
     } else if (terminal.state !== 'cancelled') {
-      setCompletionError(terminal.terminalError?.message ?? 'Could not install the required runtime.');
+      setCompletionError(errorMessage(terminal.terminalError, 'Could not install the required runtime.'));
     }
   });
 
@@ -83,7 +83,7 @@ export function QuickStartModal({ open, defaultParent, onClose, onBrowse, onStar
       }
       await operation.start(() => onStartCreate(name.trim(), parent.trim(), template));
     } catch (reason) {
-      setCompletionError(reason instanceof Error ? reason.message : 'Could not check repository requirements.');
+      setCompletionError(errorMessage(reason, 'Could not check repository requirements.'));
     }
   };
 

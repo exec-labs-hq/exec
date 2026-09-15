@@ -1,0 +1,237 @@
+use serde::{Deserialize, Serialize};
+
+pub const MAX_ACTIVE_WORKERS_CEILING: i64 = 8;
+pub const MAX_ACTIVE_MUTATION_WORKERS_CEILING: i64 = 2;
+
+/// How long a worker may be silent before Exec says it is checking on it.
+///
+/// This is deliberately not a failure threshold. It changes the words on screen
+/// from "working" to "no recent update", and nothing else: a quiet agent is an
+/// observation, and calling it dead without a terminal event is the lie this
+/// bound exists to prevent.
+pub const QUIET_AFTER_MS: i64 = 120_000;
+
+pub const MAX_TASK_BYTES: usize = 16 * 1024;
+pub const MAX_TITLE_BYTES: usize = 120;
+
+// ---------------------------------------------------------------------------
+// Public shapes
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MutationCapability {
+    ReadOnly,
+    Mutating,
+}
+
+impl MutationCapability {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::ReadOnly => "read_only",
+            Self::Mutating => "mutating",
+        }
+    }
+
+    pub fn parse(value: &str) -> Self {
+        match value {
+            "mutating" => Self::Mutating,
+            _ => Self::ReadOnly,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InterfaceMode {
+    Managed,
+    Terminal,
+}
+
+impl InterfaceMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Managed => "managed",
+            Self::Terminal => "terminal",
+        }
+    }
+
+    pub fn parse(value: &str) -> Self {
+        match value {
+            "terminal" => Self::Terminal,
+            _ => Self::Managed,
+        }
+    }
+}
+
+/// The policy values admission needs, resolved from the organization's cloud
+/// configuration by the caller and passed in. The store clamps them defensively
+/// so a bad value can never widen a limit past what this build can run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AdmissionLimits {
+    pub max_active_workers: i64,
+    pub max_active_mutation_workers: i64,
+    pub delegation_enabled: bool,
+}
+
+impl AdmissionLimits {
+    pub fn clamped(self) -> Self {
+        Self {
+            max_active_workers: self.max_active_workers.clamp(1, MAX_ACTIVE_WORKERS_CEILING),
+            max_active_mutation_workers: self
+                .max_active_mutation_workers
+                .clamp(1, MAX_ACTIVE_MUTATION_WORKERS_CEILING),
+            delegation_enabled: self.delegation_enabled,
+        }
+    }
+}
+
+/// How a worker is doing, derived rather than mirrored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkerLiveness {
+    Starting,
+    Working,
+    NeedsParent,
+    Quiet,
+    Ready,
+    Stopped,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkerView {
+    pub id: String,
+    pub role_id: String,
+    pub role_name: String,
+    pub planner: bool,
+    pub title: String,
+    pub mutation_capability: MutationCapability,
+    pub liveness: WorkerLiveness,
+    pub generation: i64,
+    pub interface_mode: InterfaceMode,
+    pub harness_id: String,
+    pub model_id: Option<String>,
+    pub conversation_id: Option<String>,
+    pub last_activity: Option<String>,
+    pub last_event_at_ms: i64,
+    pub started_at_ms: Option<i64>,
+    pub ended_at_ms: Option<i64>,
+    pub may_have_mutated: bool,
+    pub failure_code: Option<String>,
+    pub holds_write_lease: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunView {
+    pub run_id: String,
+    pub thread_id: String,
+    pub parent_conversation_id: String,
+    pub parent_title: String,
+    pub created_at_ms: i64,
+    pub plan_decision: Option<PlanDecisionView>,
+    pub workers: Vec<WorkerView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanDecisionView {
+    pub plan_id: Option<String>,
+    pub decision: String,
+    pub decided_by: String,
+    pub decided_at_ms: i64,
+    pub skip_reason: Option<String>,
+}
+
+/// Everything the caller must supply to admit one worker. The role facts are a
+/// snapshot resolved from the organization's cloud configuration; nothing here
+/// is read back out of a local roles table because there is none.
+#[derive(Debug, Clone)]
+pub struct AdmitWorker<'a> {
+    pub user_id: &'a str,
+    pub thread_id: &'a str,
+    pub parent_conversation_id: &'a str,
+    pub role_id: &'a str,
+    pub role_name: &'a str,
+    pub mutation_capability: MutationCapability,
+    pub planner_capability: bool,
+    pub candidate_position: i64,
+    pub interface_mode: InterfaceMode,
+    pub harness_id: &'a str,
+    pub model_id: Option<&'a str>,
+    pub title: &'a str,
+    pub task: &'a str,
+    pub limits: AdmissionLimits,
+    pub now_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Admission {
+    pub run_id: String,
+    pub worker_id: String,
+    pub generation: i64,
+    pub lease_fence: Option<i64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AdmissionRefusal {
+    DelegationDisabled,
+    WorkerLimit,
+    MutationLimit,
+    WriteLeaseHeld,
+    PlanDecisionRequired,
+}
+
+impl AdmissionRefusal {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::DelegationDisabled => "delegation_disabled",
+            Self::WorkerLimit => "worker_limit_reached",
+            Self::MutationLimit => "mutation_worker_limit_reached",
+            Self::WriteLeaseHeld => "write_lease_held",
+            Self::PlanDecisionRequired => "plan_decision_required",
+        }
+    }
+}
+
+pub enum AdmissionOutcome {
+    Admitted(Admission),
+    Refused(AdmissionRefusal),
+}
+
+/// Where one skill file was published on this computer and what Exec found.
+/// Machine-local: the files are on this disk, and switching account or workspace
+/// does not move them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillInstallation {
+    pub destination: String,
+    pub skill_name: String,
+    pub state: String,
+    pub conflict_detail: Option<String>,
+    pub observed_at_ms: i64,
+}
+/// Where a worker lives. Used by guards, never sent to the renderer as-is.
+#[derive(Debug, Clone)]
+pub struct WorkerScope {
+    pub run_id: String,
+    pub thread_id: String,
+    pub parent_conversation_id: String,
+    pub role_id: String,
+    pub generation: i64,
+    pub task: String,
+    pub conversation_id: Option<String>,
+    /// How the current attempt runs. A terminal worker is stopped by killing its
+    /// PTY, a managed worker by closing its conversation, so the caller needs to
+    /// know which it is holding.
+    pub interface_mode: String,
+    /// The PTY that hosts a terminal worker's current attempt, if any. This is
+    /// what a stop must terminate so a killed worker does not leave a live agent
+    /// holding the shared worktree.
+    pub terminal_slot_id: Option<String>,
+    /// The authoritative attempt state. Capability validation consults this on
+    /// every request, so a settled worker cannot retain command access.
+    pub attempt_state: String,
+}

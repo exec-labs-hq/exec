@@ -36,6 +36,7 @@ import { publishActivatedSession, publishNativeSession } from './clerk-native-se
 import { normalizeCommandError } from './finite-call.js';
 import type { ServiceError } from './operations.js';
 import type { OrganizationBootstrap, OrganizationSummary } from './organization-types.js';
+import { useCoreEvent } from './react/index.js';
 
 /** How long to keep polling an uncertain provider outcome before giving up. */
 const RECONCILE_POLL_INTERVAL_MS = 1_500;
@@ -132,10 +133,14 @@ export function OrganizationProvider({ children }: { children: React.ReactNode }
       // Publish first. The session bridge also does this in the background, but
       // relying on that ordering makes the very first bootstrap a race against
       // it, which surfaces as a spurious signed-out error on a cold start. This
-      // is idempotent and uses the cached token, so it costs nothing.
+      // is ordered with the bridge and forces a current claim before this gate
+      // can render a Workspace.
       if (user) {
-        await publishNativeSession({ getToken, user, publish: syncClerkSession })
-          .catch(() => undefined);
+        const published = await publishNativeSession(
+          { getToken, user, publish: syncClerkSession },
+          { skipCache: true },
+        );
+        if (!published) throw new Error("Couldn't reconnect your workspace. Try again.");
       }
       if (current !== generation.current) return;
       const snapshot = await organizationBootstrap();
@@ -147,6 +152,13 @@ export function OrganizationProvider({ children }: { children: React.ReactNode }
       setState({ kind: 'error', error: normalizeCommandError(reason) });
     }
   }, [applyBootstrap, getToken, user]);
+
+  useCoreEvent('auth:workspace-changed', () => {
+    // A refreshed token may name another Workspace or none at all. The Console
+    // must disappear while bootstrap establishes the matching cloud state.
+    setState({ kind: 'loading' });
+    void refresh();
+  });
 
   /**
    * Activate a Workspace and wait until native services hold a token that

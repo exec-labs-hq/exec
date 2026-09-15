@@ -19,6 +19,7 @@ const MAX_SSE_EVENT_BYTES = 512 * 1024;
 export interface OpenCodeServerOptions {
   readonly command: string;
   readonly cwd: string;
+  readonly env?: Readonly<Record<string, string>>;
   readonly logTag: string;
   readonly spawnFn?: SpawnFn;
   readonly log?: (message: string) => void;
@@ -128,6 +129,7 @@ export class OpenCodeServer implements OpenCodeConnection {
       cwd: options.cwd,
       env: {
         ...allowlistedEnvironment(),
+        ...(options.env ?? {}),
         OPENCODE_SERVER_USERNAME: 'exec',
         OPENCODE_SERVER_PASSWORD: password,
       },

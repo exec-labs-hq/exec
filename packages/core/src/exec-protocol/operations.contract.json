@@ -1,0 +1,1464 @@
+{
+  "schema_version": 1,
+  "description": "Authored source of truth for execd operations. Implementations are validated against this: the daemon must serve every non-parked core op (conformance ledger) and the shell must register every shell + parked op (shell-check).",
+  "operations": [
+    {
+      "name": "agent_session_catalog_page",
+      "scope": "core",
+      "lane": "unary",
+      "area": "agent_sessions"
+    },
+    {
+      "name": "agent_session_catalog_refresh",
+      "scope": "core",
+      "lane": "unary",
+      "area": "agent_sessions"
+    },
+    {
+      "name": "agent_session_continue",
+      "scope": "core",
+      "lane": "unary",
+      "area": "agent_sessions"
+    },
+    {
+      "name": "agent_session_resume",
+      "scope": "core",
+      "lane": "unary",
+      "area": "agent_sessions"
+    },
+    {
+      "name": "archive_task_conversation",
+      "scope": "core",
+      "lane": "unary",
+      "area": "tasks"
+    },
+    {
+      "name": "bind_voice_conversation",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "cancel",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "cancel_console_close",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "cancel_operation",
+      "scope": "core",
+      "lane": "unary",
+      "area": "operation"
+    },
+    {
+      "name": "check_scaffold_requirements",
+      "scope": "core",
+      "lane": "unary",
+      "area": "repository_operations"
+    },
+    {
+      "name": "clear_clerk_client_token",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "clear_clerk_session",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "clerk_fapi_request",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "clerk_oauth_callback_url",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "close_document",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "cloud_loop_get",
+      "scope": "core",
+      "lane": "unary",
+      "area": "cloud"
+    },
+    {
+      "name": "cloud_loop_list",
+      "scope": "core",
+      "lane": "unary",
+      "area": "cloud"
+    },
+    {
+      "name": "cloud_loop_runs",
+      "scope": "core",
+      "lane": "unary",
+      "area": "cloud"
+    },
+    {
+      "name": "coding_harness_usage_report",
+      "scope": "core",
+      "lane": "unary",
+      "area": "agent_sessions"
+    },
+    {
+      "name": "collapse_to_pill",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "collection_disable_repository_sharing",
+      "scope": "core",
+      "lane": "unary",
+      "area": "store"
+    },
+    {
+      "name": "collection_enable_repository_sharing",
+      "scope": "core",
+      "lane": "unary",
+      "area": "store"
+    },
+    {
+      "name": "collection_repository_sharing_statuses",
+      "scope": "core",
+      "lane": "unary",
+      "area": "store"
+    },
+    {
+      "name": "copy_workspace_entry",
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
+    },
+    {
+      "name": "create_markdown_file",
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
+    },
+    {
+      "name": "create_workspace_entry",
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
+    },
+    {
+      "name": "delete_repository",
+      "scope": "core",
+      "lane": "unary",
+      "area": "store"
+    },
+    {
+      "name": "document_harness_session_close",
+      "scope": "core",
+      "lane": "stream",
+      "area": "harness"
+    },
+    {
+      "name": "document_harness_session_create",
+      "scope": "core",
+      "lane": "stream",
+      "area": "harness"
+    },
+    {
+      "name": "document_harness_session_send",
+      "scope": "core",
+      "lane": "stream",
+      "area": "harness"
+    },
+    {
+      "name": "end_session",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "exec_acknowledge_loop_attention",
+      "scope": "core",
+      "lane": "unary",
+      "area": "loops"
+    },
+    {
+      "name": "exec_bind_plan_worktree",
+      "scope": "core",
+      "lane": "unary",
+      "area": "exec"
+    },
+    {
+      "name": "exec_claim_plan_implementation_worktree",
+      "scope": "core",
+      "lane": "unary",
+      "area": "exec"
+    },
+    {
+      "name": "exec_create_loop",
+      "scope": "core",
+      "lane": "unary",
+      "area": "loops"
+    },
+    {
+      "name": "exec_delete_loop",
+      "scope": "core",
+      "lane": "unary",
+      "area": "loops"
+    },
+    {
+      "name": "exec_dismiss_notification",
+      "scope": "core",
+      "lane": "unary",
+      "area": "notifications"
+    },
+    {
+      "name": "exec_get_loop",
+      "scope": "core",
+      "lane": "unary",
+      "area": "loops"
+    },
+    {
+      "name": "exec_get_plan_implementation_worktree",
+      "scope": "core",
+      "lane": "unary",
+      "area": "exec"
+    },
+    {
+      "name": "exec_ingest",
+      "scope": "core",
+      "lane": "unary",
+      "area": "exec"
+    },
+    {
+      "name": "exec_ingest_ai_review",
+      "scope": "core",
+      "lane": "unary",
+      "area": "exec"
+    },
+    {
+      "name": "exec_list_loop_runs",
+      "scope": "core",
+      "lane": "unary",
+      "area": "loops"
+    },
+    {
+      "name": "exec_list_loop_workspaces",
+      "scope": "core",
+      "lane": "unary",
+      "area": "loops"
+    },
+    {
+      "name": "exec_list_loops",
+      "scope": "core",
+      "lane": "unary",
+      "area": "loops"
+    },
+    {
+      "name": "exec_list_notifications",
+      "scope": "core",
+      "lane": "unary",
+      "area": "notifications"
+    },
+    {
+      "name": "exec_list_plan_worktree_bindings",
+      "scope": "core",
+      "lane": "unary",
+      "area": "exec"
+    },
+    {
+      "name": "exec_loop_diagnostics",
+      "scope": "core",
+      "lane": "unary",
+      "area": "loops"
+    },
+    {
+      "name": "exec_mark_notifications_read",
+      "scope": "core",
+      "lane": "unary",
+      "area": "notifications"
+    },
+    {
+      "name": "exec_materialize_plan_implementation_snapshot",
+      "scope": "core",
+      "lane": "unary",
+      "area": "exec"
+    },
+    {
+      "name": "exec_notification_summary",
+      "scope": "core",
+      "lane": "unary",
+      "area": "notifications"
+    },
+    {
+      "name": "exec_open_loop_run",
+      "scope": "core",
+      "lane": "unary",
+      "area": "loops"
+    },
+    {
+      "name": "exec_plan_base_drift",
+      "scope": "core",
+      "lane": "unary",
+      "area": "exec"
+    },
+    {
+      "name": "exec_plan_content_drift",
+      "scope": "core",
+      "lane": "unary",
+      "area": "exec"
+    },
+    {
+      "name": "exec_plan_git_propagation",
+      "scope": "core",
+      "lane": "unary",
+      "area": "exec"
+    },
+    {
+      "name": "exec_prepare_ai_review",
+      "scope": "core",
+      "lane": "unary",
+      "area": "exec"
+    },
+    {
+      "name": "exec_prepare_current_task",
+      "scope": "core",
+      "lane": "unary",
+      "area": "exec"
+    },
+    {
+      "name": "exec_publish",
+      "scope": "core",
+      "lane": "unary",
+      "area": "exec"
+    },
+    {
+      "name": "exec_read_ai_proposal",
+      "scope": "core",
+      "lane": "unary",
+      "area": "exec"
+    },
+    {
+      "name": "exec_read_current_task",
+      "scope": "core",
+      "lane": "unary",
+      "area": "exec"
+    },
+    {
+      "name": "exec_read_loop_run_report",
+      "scope": "core",
+      "lane": "unary",
+      "area": "loops"
+    },
+    {
+      "name": "exec_read_plan",
+      "scope": "core",
+      "lane": "unary",
+      "area": "exec"
+    },
+    {
+      "name": "exec_reconcile_notifications",
+      "scope": "core",
+      "lane": "unary",
+      "area": "notifications"
+    },
+    {
+      "name": "exec_recover_plan_worktree_bindings",
+      "scope": "core",
+      "lane": "unary",
+      "area": "exec"
+    },
+    {
+      "name": "exec_reindex",
+      "scope": "core",
+      "lane": "unary",
+      "area": "exec"
+    },
+    {
+      "name": "exec_release_unusable_plan_implementation_worktree",
+      "scope": "core",
+      "lane": "unary",
+      "area": "exec"
+    },
+    {
+      "name": "exec_retry_loop_run",
+      "scope": "core",
+      "lane": "unary",
+      "area": "loops"
+    },
+    {
+      "name": "exec_retry_loop_sync",
+      "scope": "core",
+      "lane": "unary",
+      "area": "loops"
+    },
+    {
+      "name": "exec_scaffold_repo",
+      "scope": "core",
+      "lane": "unary",
+      "area": "exec"
+    },
+    {
+      "name": "exec_scan_worktree_plans",
+      "scope": "core",
+      "lane": "unary",
+      "area": "exec"
+    },
+    {
+      "name": "exec_start_loop_run",
+      "scope": "core",
+      "lane": "unary",
+      "area": "loops"
+    },
+    {
+      "name": "exec_stop_loop_run",
+      "scope": "core",
+      "lane": "unary",
+      "area": "loops"
+    },
+    {
+      "name": "exec_update_loop",
+      "scope": "core",
+      "lane": "unary",
+      "area": "loops"
+    },
+    {
+      "name": "exec_write_plan",
+      "scope": "core",
+      "lane": "unary",
+      "area": "exec"
+    },
+    {
+      "name": "exec_write_plan_notes",
+      "scope": "core",
+      "lane": "unary",
+      "area": "exec"
+    },
+    {
+      "name": "expand_session",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "get_clerk_client_token",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "get_file_metadata",
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
+    },
+    {
+      "name": "get_operation",
+      "scope": "core",
+      "lane": "unary",
+      "area": "operation"
+    },
+    {
+      "name": "get_repository_defaults",
+      "scope": "core",
+      "lane": "unary",
+      "area": "workspace_paths"
+    },
+    {
+      "name": "get_service_health",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "get_state",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "git_file_base",
+      "scope": "core",
+      "lane": "unary",
+      "area": "git"
+    },
+    {
+      "name": "git_file_head",
+      "scope": "core",
+      "lane": "unary",
+      "area": "git"
+    },
+    {
+      "name": "git_review_status",
+      "scope": "core",
+      "lane": "unary",
+      "area": "git"
+    },
+    {
+      "name": "git_status",
+      "scope": "core",
+      "lane": "unary",
+      "area": "git"
+    },
+    {
+      "name": "harness_artifact_open_local",
+      "scope": "core",
+      "lane": "unary",
+      "area": "harness"
+    },
+    {
+      "name": "harness_artifact_read_range",
+      "scope": "core",
+      "lane": "unary",
+      "area": "harness"
+    },
+    {
+      "name": "harness_artifact_save_copy",
+      "scope": "core",
+      "lane": "unary",
+      "area": "harness"
+    },
+    {
+      "name": "harness_conversation_open",
+      "scope": "core",
+      "lane": "unary",
+      "area": "harness"
+    },
+    {
+      "name": "harness_conversation_rename",
+      "scope": "core",
+      "lane": "unary",
+      "area": "harness"
+    },
+    {
+      "name": "harness_conversation_snapshot",
+      "scope": "core",
+      "lane": "unary",
+      "area": "harness"
+    },
+    {
+      "name": "harness_inventory",
+      "scope": "core",
+      "lane": "unary",
+      "area": "harness"
+    },
+    {
+      "name": "harness_item_artifacts",
+      "scope": "core",
+      "lane": "unary",
+      "area": "harness"
+    },
+    {
+      "name": "harness_item_content_blocks",
+      "scope": "core",
+      "lane": "unary",
+      "area": "harness"
+    },
+    {
+      "name": "harness_models",
+      "scope": "core",
+      "lane": "unary",
+      "area": "harness"
+    },
+    {
+      "name": "harness_open_configuration",
+      "scope": "core",
+      "lane": "unary",
+      "area": "harness"
+    },
+    {
+      "name": "harness_session_close",
+      "scope": "core",
+      "lane": "stream",
+      "area": "harness"
+    },
+    {
+      "name": "harness_session_create",
+      "scope": "core",
+      "lane": "stream",
+      "area": "harness"
+    },
+    {
+      "name": "harness_session_interrupt",
+      "scope": "core",
+      "lane": "stream",
+      "area": "harness"
+    },
+    {
+      "name": "harness_session_invoke_command",
+      "scope": "core",
+      "lane": "stream",
+      "area": "harness"
+    },
+    {
+      "name": "harness_session_respond",
+      "scope": "core",
+      "lane": "stream",
+      "area": "harness"
+    },
+    {
+      "name": "harness_session_resume",
+      "scope": "core",
+      "lane": "stream",
+      "area": "harness"
+    },
+    {
+      "name": "harness_session_send",
+      "scope": "core",
+      "lane": "stream",
+      "area": "harness"
+    },
+    {
+      "name": "harness_set_api_key",
+      "scope": "core",
+      "lane": "unary",
+      "area": "harness"
+    },
+    {
+      "name": "harness_set_enabled",
+      "scope": "core",
+      "lane": "unary",
+      "area": "harness"
+    },
+    {
+      "name": "harness_set_executable_path",
+      "scope": "core",
+      "lane": "unary",
+      "area": "harness"
+    },
+    {
+      "name": "harness_start_sign_in",
+      "scope": "core",
+      "lane": "unary",
+      "area": "harness"
+    },
+    {
+      "name": "harness_thread_conversation_page",
+      "scope": "core",
+      "lane": "unary",
+      "area": "harness"
+    },
+    {
+      "name": "harness_thread_current_conversations",
+      "scope": "core",
+      "lane": "unary",
+      "area": "harness"
+    },
+    {
+      "name": "harness_thread_restore",
+      "scope": "core",
+      "lane": "unary",
+      "area": "harness"
+    },
+    {
+      "name": "harness_transcript_integrity",
+      "scope": "core",
+      "lane": "unary",
+      "area": "harness"
+    },
+    {
+      "name": "load_tasks",
+      "scope": "core",
+      "lane": "unary",
+      "area": "tasks"
+    },
+    {
+      "name": "load_workspace",
+      "scope": "core",
+      "lane": "unary",
+      "area": "store"
+    },
+    {
+      "name": "lock_handsfree",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "memory_create",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_delete",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_forget",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_get",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_get_stats",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_list",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_pin",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_search",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_update",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "open_document",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "open_exec_console",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "open_path_external",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "orchestration_acknowledge_run",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
+      "name": "orchestration_builtin_roles",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
+      "name": "orchestration_delete_role",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
+      "name": "orchestration_delete_skill",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
+      "name": "orchestration_get_settings",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
+      "name": "orchestration_get_thread",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
+      "name": "orchestration_install_skills",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
+      "name": "orchestration_known_models",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
+      "name": "orchestration_list_active",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
+      "name": "orchestration_list_roles",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
+      "name": "orchestration_list_skills",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
+      "name": "orchestration_publish_skill",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
+      "name": "orchestration_read_skill",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
+      "name": "orchestration_record_plan_decision",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
+      "name": "orchestration_retry_worker",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
+      "name": "orchestration_save_role",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
+      "name": "orchestration_save_skill",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
+      "name": "orchestration_send_worker_message",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
+      "name": "orchestration_skill_status",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
+      "name": "orchestration_start_ephemeral_worker",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
+      "name": "orchestration_start_terminal_worker",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
+      "name": "orchestration_start_worker",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
+      "name": "orchestration_stop_worker",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
+      "name": "orchestration_thread_agents",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
+      "name": "orchestration_update_settings",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
+      "name": "organization_archive",
+      "scope": "core",
+      "lane": "unary",
+      "area": "cloud"
+    },
+    {
+      "name": "organization_bootstrap",
+      "scope": "core",
+      "lane": "unary",
+      "area": "cloud"
+    },
+    {
+      "name": "organization_create",
+      "scope": "core",
+      "lane": "unary",
+      "area": "cloud"
+    },
+    {
+      "name": "organization_domains_list",
+      "scope": "core",
+      "lane": "unary",
+      "area": "cloud"
+    },
+    {
+      "name": "organization_get",
+      "scope": "core",
+      "lane": "unary",
+      "area": "cloud"
+    },
+    {
+      "name": "organization_invitation_revoke",
+      "scope": "core",
+      "lane": "unary",
+      "area": "cloud"
+    },
+    {
+      "name": "organization_invitations_list",
+      "scope": "core",
+      "lane": "unary",
+      "area": "cloud"
+    },
+    {
+      "name": "organization_invite",
+      "scope": "core",
+      "lane": "unary",
+      "area": "cloud"
+    },
+    {
+      "name": "organization_list",
+      "scope": "core",
+      "lane": "unary",
+      "area": "cloud"
+    },
+    {
+      "name": "organization_member_remove",
+      "scope": "core",
+      "lane": "unary",
+      "area": "cloud"
+    },
+    {
+      "name": "organization_member_update",
+      "scope": "core",
+      "lane": "unary",
+      "area": "cloud"
+    },
+    {
+      "name": "organization_members_list",
+      "scope": "core",
+      "lane": "unary",
+      "area": "cloud"
+    },
+    {
+      "name": "organization_mutation_get",
+      "scope": "core",
+      "lane": "unary",
+      "area": "cloud"
+    },
+    {
+      "name": "organization_update",
+      "scope": "core",
+      "lane": "unary",
+      "area": "cloud"
+    },
+    {
+      "name": "organization_usage_get",
+      "scope": "core",
+      "lane": "unary",
+      "area": "cloud"
+    },
+    {
+      "name": "permission_status",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "pick_folder",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "plan_add_comment",
+      "scope": "core",
+      "lane": "unary",
+      "area": "cloud"
+    },
+    {
+      "name": "plan_create",
+      "scope": "core",
+      "lane": "unary",
+      "area": "cloud"
+    },
+    {
+      "name": "plan_get",
+      "scope": "core",
+      "lane": "unary",
+      "area": "cloud"
+    },
+    {
+      "name": "plan_harness_models",
+      "scope": "core",
+      "lane": "unary",
+      "area": "harness"
+    },
+    {
+      "name": "plan_harness_session_close",
+      "scope": "core",
+      "lane": "stream",
+      "area": "harness"
+    },
+    {
+      "name": "plan_harness_session_create",
+      "scope": "core",
+      "lane": "stream",
+      "area": "harness"
+    },
+    {
+      "name": "plan_harness_session_interrupt",
+      "scope": "core",
+      "lane": "stream",
+      "area": "harness"
+    },
+    {
+      "name": "plan_harness_session_send",
+      "scope": "core",
+      "lane": "stream",
+      "area": "harness"
+    },
+    {
+      "name": "plan_list",
+      "scope": "core",
+      "lane": "unary",
+      "area": "cloud"
+    },
+    {
+      "name": "plan_set_comment_state",
+      "scope": "core",
+      "lane": "unary",
+      "area": "cloud"
+    },
+    {
+      "name": "plan_set_priority",
+      "scope": "core",
+      "lane": "unary",
+      "area": "cloud"
+    },
+    {
+      "name": "plan_start_ai_review",
+      "scope": "core",
+      "lane": "unary",
+      "area": "cloud"
+    },
+    {
+      "name": "pty_close",
+      "scope": "core",
+      "lane": "stream",
+      "area": "pty"
+    },
+    {
+      "name": "pty_close_thread",
+      "scope": "core",
+      "lane": "stream",
+      "area": "pty"
+    },
+    {
+      "name": "pty_create",
+      "scope": "core",
+      "lane": "stream",
+      "area": "pty"
+    },
+    {
+      "name": "pty_create_agent",
+      "scope": "core",
+      "lane": "stream",
+      "area": "pty"
+    },
+    {
+      "name": "pty_create_agent_session",
+      "scope": "core",
+      "lane": "stream",
+      "area": "pty"
+    },
+    {
+      "name": "pty_resize",
+      "scope": "core",
+      "lane": "stream",
+      "area": "pty"
+    },
+    {
+      "name": "pty_write",
+      "scope": "core",
+      "lane": "stream",
+      "area": "pty"
+    },
+    {
+      "name": "pty_write_agent_prompt",
+      "scope": "core",
+      "lane": "stream",
+      "area": "pty"
+    },
+    {
+      "name": "quit_exec",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "read_dir",
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
+    },
+    {
+      "name": "read_file",
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
+    },
+    {
+      "name": "read_file_range",
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
+    },
+    {
+      "name": "release_voice_input",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "rename_markdown_file",
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
+    },
+    {
+      "name": "rename_workspace_entry",
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
+    },
+    {
+      "name": "request_permission_setup",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "resize_for",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "restart_core_service",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "restart_exec",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "restore_markdown_file",
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
+    },
+    {
+      "name": "retry_voice",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "reveal_path",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "reveal_workspace_entry",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "review_consented_providers",
+      "scope": "core",
+      "lane": "unary",
+      "area": "review"
+    },
+    {
+      "name": "review_current_tree",
+      "scope": "core",
+      "lane": "unary",
+      "area": "review"
+    },
+    {
+      "name": "review_grant_provider_consent",
+      "scope": "core",
+      "lane": "unary",
+      "area": "review"
+    },
+    {
+      "name": "review_list_workspace_batches",
+      "scope": "core",
+      "lane": "unary",
+      "area": "review"
+    },
+    {
+      "name": "review_operation_status",
+      "scope": "core",
+      "lane": "unary",
+      "area": "review"
+    },
+    {
+      "name": "review_reconcile",
+      "scope": "core",
+      "lane": "unary",
+      "area": "review"
+    },
+    {
+      "name": "review_revoke_provider_consent",
+      "scope": "core",
+      "lane": "unary",
+      "area": "review"
+    },
+    {
+      "name": "review_secret_shaped_paths",
+      "scope": "core",
+      "lane": "unary",
+      "area": "review"
+    },
+    {
+      "name": "review_start_plan_batch",
+      "scope": "core",
+      "lane": "unary",
+      "area": "review"
+    },
+    {
+      "name": "review_start_workspace_batch",
+      "scope": "core",
+      "lane": "unary",
+      "area": "review"
+    },
+    {
+      "name": "review_stop_batch",
+      "scope": "core",
+      "lane": "unary",
+      "area": "review"
+    },
+    {
+      "name": "review_stop_run",
+      "scope": "core",
+      "lane": "unary",
+      "area": "review"
+    },
+    {
+      "name": "review_workspace_comments",
+      "scope": "core",
+      "lane": "unary",
+      "area": "review"
+    },
+    {
+      "name": "review_workspace_finding_view",
+      "scope": "core",
+      "lane": "unary",
+      "area": "review"
+    },
+    {
+      "name": "save_clerk_client_token",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "search_large_file",
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
+    },
+    {
+      "name": "send",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "set_voice_muted",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "snooze",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "start_archive_worktree",
+      "scope": "core",
+      "lane": "unary",
+      "area": "repository_operations"
+    },
+    {
+      "name": "start_clone",
+      "scope": "core",
+      "lane": "unary",
+      "area": "repository_operations"
+    },
+    {
+      "name": "start_create_worktree",
+      "scope": "core",
+      "lane": "unary",
+      "area": "repository_operations"
+    },
+    {
+      "name": "start_install_scaffold_requirement",
+      "scope": "core",
+      "lane": "unary",
+      "area": "repository_operations"
+    },
+    {
+      "name": "start_register_repository",
+      "scope": "core",
+      "lane": "unary",
+      "area": "repository_operations"
+    },
+    {
+      "name": "start_scaffold",
+      "scope": "core",
+      "lane": "unary",
+      "area": "repository_operations"
+    },
+    {
+      "name": "storage_reclaim",
+      "scope": "core",
+      "lane": "unary",
+      "area": "storage"
+    },
+    {
+      "name": "storage_usage",
+      "scope": "core",
+      "lane": "unary",
+      "area": "storage"
+    },
+    {
+      "name": "sync_clerk_session",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "take_clerk_oauth_callback",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "terminal_agent_catalog",
+      "scope": "core",
+      "lane": "unary",
+      "area": "terminal_agents"
+    },
+    {
+      "name": "terminal_agent_refresh",
+      "scope": "core",
+      "lane": "unary",
+      "area": "terminal_agents"
+    },
+    {
+      "name": "terminal_agent_remove",
+      "scope": "core",
+      "lane": "unary",
+      "area": "terminal_agents"
+    },
+    {
+      "name": "terminal_agent_save",
+      "scope": "core",
+      "lane": "unary",
+      "area": "terminal_agents"
+    },
+    {
+      "name": "terminal_agent_set_enabled",
+      "scope": "core",
+      "lane": "unary",
+      "area": "terminal_agents"
+    },
+    {
+      "name": "terminal_agent_set_executable",
+      "scope": "core",
+      "lane": "unary",
+      "area": "terminal_agents"
+    },
+    {
+      "name": "terminal_agent_test_draft",
+      "scope": "core",
+      "lane": "unary",
+      "area": "terminal_agents"
+    },
+    {
+      "name": "trash_workspace_entry",
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
+    },
+    {
+      "name": "unbind_voice_conversation",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "wake",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "write_file",
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
+    }
+  ]
+}

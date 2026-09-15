@@ -16,6 +16,7 @@ import { useToast } from "@astryxdesign/core/Toast";
 import type { RemotePlan } from "../../../shared/plan-types.js";
 import type { TerminalPromptAgent } from "../../terminal-prompt.js";
 import { planTerminalPrompt } from "./plan-agent-context.js";
+import { errorMessage } from "../../../shared/operations.js";
 
 export interface PlanTerminalAgent {
   /** The Terminal agent the next message is aimed at, or null for a chat agent. */
@@ -73,9 +74,7 @@ export function usePlanTerminalAgent({
     } catch (reason) {
       // The composer keeps the draft. A send that failed must never be the
       // reason the only copy of what someone asked for is gone.
-      const message = reason instanceof Error && reason.message
-        ? reason.message
-        : `${agent.name} couldn't be reached. Try again.`;
+      const message = errorMessage(reason, `${agent.name} couldn't be reached. Try again.`);
       setError(message);
       toast({ body: message, type: "error", uniqueID: `plan:terminal-send:${agent.id}` });
       return false;

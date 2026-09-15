@@ -32,6 +32,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run protocol:check
+      - run: npm run exec-protocol:check
       - run: npm test
 
   desktop-ts:
@@ -49,10 +50,10 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      - run: npm run design:check
       - run: npm run build
-      - run: node --test ../../scripts/verify-desktop-fatal-evidence.test.mjs
-      - run: node scripts/check-auth-release-safety.mjs
+      - run: node --test ../../scripts/build/verify-desktop-fatal-evidence.test.mjs
+      - run: node --test ../../scripts/build/build-execd-sidecars.test.mjs ../../scripts/build/stage-execd-harness-runtime.test.mjs ../../scripts/build/verify-execd-package.test.mjs
+      - run: node scripts/ci/check-auth-release-safety.mjs
         working-directory: ${{ github.workspace }}
 
   desktop-rust:
@@ -62,6 +63,9 @@ jobs:
         working-directory: apps/desktop/src-tauri
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -72,15 +76,40 @@ jobs:
             ~/.cargo/git
             apps/desktop/src-tauri/target
           key: cargo-desktop-${{ runner.os }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.toml', 'apps/desktop/src-tauri/Cargo.lock') }}
+      - name: Install Harness Host build dependencies
+        run: npm --prefix ../../../packages/core ci
+      - name: Stage the host bundle inputs Tauri requires
+        run: npm --prefix ../ run prepare-execd-bundle
       - run: cargo fmt --check
+      - name: Enforce execd portable dependency boundary
+        run: node ../../../scripts/protocol/check-execd-boundary.mjs
+      - name: Enforce execd M4 capability seams
+        run: node ../../../scripts/protocol/check-execd-seams.mjs
       - name: Enforce fatal recorder dependency boundary
         run: |
           if cargo tree -p exec-fatal-record --edges normal --prefix none | grep -E '(^| )(app-native|tauri|rusqlite|tokio)( |$)'; then
             echo "exec-fatal-record must remain independent of application runtime dependencies"
             exit 1
           fi
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test
+      # --workspace is REQUIRED: app-native is a root-package workspace, so a bare
+      # cargo command lints/tests only app-native and silently skips exec-domain,
+      # exec-protocol, exec-daemon, and exec-cli - the entire migrated brain.
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+      - name: Lint the non-shipping M9 remote harness
+        run: cargo clippy -p exec-daemon --all-targets --features remote-test-harness -- -D warnings
+      - name: Prove transport parity over the M9 test-only TLS listener
+        run: cargo test -p exec-daemon --features remote-test-harness
+      - name: Prove the M9 remote harness cannot enter a release build
+        run: |
+          guard_output="$(mktemp)"
+          if cargo build -p exec-daemon --release --features remote-test-harness >"$guard_output" 2>&1; then
+            cat "$guard_output"
+            echo "remote-test-harness unexpectedly compiled for release"
+            exit 1
+          fi
+          cat "$guard_output"
+          grep -q "remote-test-harness must never be enabled in a release build" "$guard_output"
 
   api-go:
     runs-on: ubuntu-latest

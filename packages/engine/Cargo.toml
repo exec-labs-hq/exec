@@ -1,10 +1,10 @@
 # Cargo workspace for the Exec audio engine.
 #
-# What: builds `execd`, the one Rust binary that owns real-time audio
+# What: builds `exec-audiod`, the one Rust binary that owns real-time audio
 # (mic + speaker + echo cancellation) for Exec.
 # Why: the TypeScript core must never touch audio hardware directly -
 # everything real-time lives here, behind the engine protocol.
-# How it fits: `npm` side spawns `engine/target/{release,debug}/execd` via
+# How it fits: `npm` side spawns `engine/target/{release,debug}/exec-audiod` via
 # src/audio/engineClient.ts and talks the protocol in src/protocol/engine.ts.
 
 [workspace]

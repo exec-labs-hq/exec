@@ -9,6 +9,7 @@
  * typing, and it should be provable on its own.
  */
 import type { DraftState } from "./plan-status.js";
+import { errorMessage } from "../../../shared/operations.js";
 
 /** How long typing must pause before the draft is written. */
 export const AUTOSAVE_IDLE_MS = 600;
@@ -122,7 +123,7 @@ export function createDraftWriter(
       savedText = body;
       return digest;
     } catch (error) {
-      const message = error instanceof Error && error.message ? error.message : onFailure;
+      const message = errorMessage(error, onFailure);
       lastFailure = message;
       emit({ kind: "conflict", message });
       return null;

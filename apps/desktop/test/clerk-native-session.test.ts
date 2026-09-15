@@ -11,10 +11,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  createNativeSessionPublisher,
   publishActivatedSession,
   publishNativeSession,
   type NativeSessionPayload,
 } from '../ui/shared/clerk-native-session.js';
+import { clerkTokenOrganizationId } from '../ui/shared/clerk-session.js';
 
 /** Build an unsigned JWT whose payload carries the given claims. */
 const tokenFor = (organizationId: string | null): string => {
@@ -54,7 +56,7 @@ const recorder = () => {
   };
 };
 
-test('the published organization comes from the token claim, not the client view', async () => {
+test('the published organization is available from the token claim, not a separate client value', async () => {
   // The token still carries org_acme even though a switch to org_side is under
   // way. Publishing anything other than the token's own claim would tell native
   // services something the API would not verify.
@@ -67,17 +69,13 @@ test('the published organization comes from the token claim, not the client view
 
   assert.equal(result?.organizationId, 'org_acme');
   assert.equal(sink.published.length, 1);
-  assert.equal(sink.published[0]?.organization.id, 'org_acme');
-  assert.equal(
-    sink.published[0]?.organization.role,
-    'org:admin',
-    'the role must match the claimed organization',
-  );
+  assert.equal(clerkTokenOrganizationId(sink.published[0]?.token ?? ''), 'org_acme');
+  assert.equal('organization' in (sink.published[0] ?? {}), false);
   assert.equal(sink.published[0]?.user.email, 'ada@example.test');
   assert.equal(sink.published[0]?.user.email_verified, true);
 });
 
-test('a session with no organization publishes no organization context', async () => {
+test('a session with no organization carries no organization claim', async () => {
   const sink = recorder();
   const result = await publishNativeSession({
     getToken: async () => tokenFor(null),
@@ -86,12 +84,7 @@ test('a session with no organization publishes no organization context', async (
   });
 
   assert.equal(result?.organizationId, null);
-  assert.equal(sink.published[0]?.organization.id, null);
-  assert.equal(
-    sink.published[0]?.organization.role,
-    null,
-    'a role without an organization is meaningless context',
-  );
+  assert.equal(clerkTokenOrganizationId(sink.published[0]?.token ?? ''), null);
 });
 
 test('activation resolves only once a token carrying the new workspace is published', async () => {
@@ -114,8 +107,7 @@ test('activation resolves only once a token carrying the new workspace is publis
 
   assert.equal(settled, true);
   assert.equal(attempts, 3);
-  assert.equal(sink.published.at(-1)?.organization.id, 'org_side');
-  assert.equal(sink.published.at(-1)?.organization.role, 'org:member');
+  assert.equal(clerkTokenOrganizationId(sink.published.at(-1)?.token ?? ''), 'org_side');
 });
 
 test('activation reports failure rather than proceeding under the old workspace', async () => {
@@ -131,7 +123,7 @@ test('activation reports failure rather than proceeding under the old workspace'
   assert.equal(settled, false);
   assert.ok(sink.published.length > 1, 'activation must retry before giving up');
   for (const entry of sink.published) {
-    assert.notEqual(entry.organization.id, 'org_side', 'no token ever carried the new workspace');
+    assert.notEqual(clerkTokenOrganizationId(entry.token), 'org_side', 'no token ever carried the new workspace');
   }
 });
 
@@ -145,4 +137,28 @@ test('a session without a token publishes nothing', async () => {
 
   assert.equal(result, null);
   assert.equal(sink.published.length, 0, 'native state must not be cleared by a missing token');
+});
+
+test('a forced workspace activation cannot be overwritten by an earlier background refresh', async () => {
+  const publisher = createNativeSessionPublisher();
+  const sink = recorder();
+  let releaseBackground: ((token: string) => void) | undefined;
+  const backgroundToken = new Promise<string>((resolve) => { releaseBackground = resolve; });
+
+  const background = publisher.publish({
+    getToken: async () => backgroundToken,
+    user,
+    publish: sink.publish,
+  });
+  const activation = publisher.publish({
+    getToken: async () => tokenFor('org_side'),
+    user,
+    publish: sink.publish,
+  }, { skipCache: true });
+
+  releaseBackground?.(tokenFor('org_acme'));
+  await Promise.all([background, activation]);
+
+  assert.equal(sink.published.length, 2);
+  assert.equal(clerkTokenOrganizationId(sink.published.at(-1)?.token ?? ''), 'org_side');
 });

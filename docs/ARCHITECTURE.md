@@ -1,90 +1,73 @@
-# Exec repository architecture
+# Exec Architecture & System Boundaries
 
-Exec is a desktop workspace that hosts external coding harnesses.
-It deliberately does not contain a second coding-agent loop.
+Exec is an AI-first native desktop execution environment designed for developers. It bridges external coding harnesses, a low-latency native audio engine, an embedding memory system, and an authenticated API gateway.
 
-## Runtime ownership
+---
 
-```text
-React windows
-  │  typed commands and events
-  ▼
-Rust desktop host
-  ├─ SQLite ledger, keychain, worktree validation, process supervision
-  ├─ Harness Host bridge ── TypeScript Harness Host ── coding-harness packs
-  └─ Voice Input bridge ── TypeScript Voice Input Host ── execd and realtime voice
-```
-
-The Rust desktop host is the trust boundary.
-It owns local persistence, executable paths, secrets, and child process trees.
-The TypeScript hosts never receive Tauri authority and never open SQLite directly.
-
-Harness Host owns vendor protocol integration.
-Each pack may expose its own models, slash commands, settings targets, native approval flow, and event stream.
-The host normalizes reliable transport and durable event data without flattening vendor semantics.
-
-Voice Input Host owns microphone capture, audio playback coordination, realtime transport, final transcription, and local-memory calls.
-It has no coding-session, tool, model-selection, slash-command, or approval API.
-The desktop console delivers a final transcript to the selected Harness Host conversation.
-
-## Repository map
+## High-Level System Architecture
 
 ```text
-packages/
-  core/        TypeScript Harness Host and Voice Input Host
-  engine/      execd Rust audio engine
-  memory/      execm Rust local-memory engine
-apps/
-  desktop/     React windows, Tauri shell, host bridges, SQLite ledger
-services/
-  api/         authentication and hosted services
-planning/      local feature specs, technical PRDs, design PRDs, and Kanban
+┌───────────────────────────────────────────────────────────┐
+│                       Exec Console                        │
+│             (React 18 + TypeScript + Astryx UI)           │
+└─────────────────────────────┬─────────────────────────────┘
+                              │ Tauri IPC (Commands & Typed Events)
+┌─────────────────────────────▼─────────────────────────────┐
+│                    Desktop Tauri Host                     │
+│                  (Rust Desktop Shell)                     │
+│  - Window management & native menus                       │
+│  - Keychain secrets & OS accessibility                    │
+│  - Process supervision & lifecycle                        │
+└───────┬─────────────────────┬─────────────────────┬───────┘
+        │ Unix Domain Socket  │ Child Pipe (IPC)    │ HTTP/gRPC
+┌───────▼───────┐     ┌───────▼───────┐     ┌───────▼───────┐
+│  exec-audiod  │     │   Harness     │     │   exec-api    │
+│ (Rust Engine) │     │    Host       │     │ (Go Gateway)  │
+│ Audio & AEC   │     │ (Node / Core) │     │ Postgres & DB │
+└───────────────┘     └───────┬───────┘     └───────────────┘
+                              │
+                      ┌───────▼───────┐
+                      │     execm     │
+                      │(Memory Engine)│
+                      │  FastEmbed    │
+                      └───────────────┘
 ```
 
-Each JavaScript package owns its own `node_modules` directory because the repository root is intentionally not an npm workspace package.
-Run `make install` from the root to install both JavaScript dependency trees.
+---
 
-## Durable conversation data
+## Subsystem Boundaries
 
-The desktop SQLite ledger is the single local source of truth for conversations.
-A repository contains worktrees.
-Each worktree may contain many harness-bound conversations.
-Each conversation stores an append-only stream of human messages, harness messages, tool activity, approvals, artifacts, and resume metadata.
+### 1. Frontend: Exec Console (`apps/desktop/ui`)
+- **Technology:** React 18, Vite, Astryx Design System tokens, Lucide icons.
+- **Role:** Pure presentation and interaction layer. Does not make direct OS or database calls. Communicates exclusively via typed IPC commands and events with the Tauri shell.
+- **Security Invariant:** Never accesses local file paths directly; never opens direct raw sockets to untrusted external hosts without user consent.
 
-Large immutable artifacts remain in the application-managed `exec` artifact directory and are referenced by content-addressed metadata in SQLite.
-The database stays local unless a person explicitly enables a future repository-sharing policy.
+### 2. Desktop Shell: Tauri Host (`apps/desktop/src-tauri`)
+- **Technology:** Rust 2021, Tauri v2.
+- **Role:** The primary security trust boundary on macOS.
+- **Crates:**
+  - `exec-domain`: Core business domain models, SQLite ledger, transaction history, and event bus.
+  - `exec-daemon`: Local process supervisor and daemon coordinator.
+  - `exec-protocol`: Generated serde schemas for IPC contracts between TypeScript and Rust.
+  - `exec-cli`: Local developer CLI (`execctl`).
+  - `exec-fatal-record`: High-reliability crash recording and fatal diagnostic reporting.
 
-## UI boundaries
+### 3. Audio Engine: `exec-audiod` (`packages/engine`)
+- **Technology:** Rust, CoreAudio / CPAL, speexdsp-resampler, WebRTC AEC.
+- **Role:** Real-time audio capture, acoustic echo cancellation, voice activity detection, and streaming input to realtime voice models.
 
-The renderer uses typed Tauri commands for operations and typed events for updates.
-It does not start child processes, read the keychain, write SQLite, or call coding vendors directly.
-The console has the workspace, thread, composer, harness selector, model selector, and harness-specific slash-command palette.
-The overlay is the compact voice surface.
-Authentication uses a full desktop sign-in window, sends provider verification to the system browser through Tauri's scoped Opener plugin, and returns through a validated native callback.
-The auth WebView remains on Exec throughout the provider flow.
-Signed-in work remains in Exec Console.
+### 4. Memory Subsystem: `execm` (`packages/memory`)
+- **Technology:** Rust, SQLite vector extensions, local embeddings (`fastembed`).
+- **Role:** Contextual code memory, session embeddings, and local semantic search over workspace projects.
 
-The design system is defined in `apps/desktop/ui/styles/index.css` and imported once by each window.
-Run `npm --prefix apps/desktop run design:check` after UI changes.
+### 5. API Gateway: `services/api`
+- **Technology:** Go 1.22+, PostgreSQL with `pgvector`, Clerk authentication.
+- **Role:** Cloud sync, multi-tenant organization workspaces, shared plan execution, and subscription metering.
 
-## Process lifecycle
+---
 
-The Rust host starts each TypeScript host as a supervised process group.
-Shutdown sends a bounded polite request first and terminates the complete process group if the request does not finish.
-Outbound NDJSON uses bounded queues with a dedicated priority lane for cancellation and shutdown.
-Inbound frames are versioned, size-limited, validated, ordered per scope, and rejected before they reach the renderer or ledger.
+## Inter-Process Communication (IPC) Contracts
 
-## Development commands
-
-```bash
-make install
-make engine
-make dev
-make design
-make ui
-make voice-input-smoke
-make harness-check
-```
-
-Run `npm --prefix packages/core run protocol:check` after changing either host protocol.
-Run the desktop TypeScript and Rust checks before merging changes to the host boundary.
+1. **Renderer <-> Tauri Shell:** Typed commands defined in `packages/core/src/exec-protocol/operations.contract.json` and mirrored in `apps/desktop/src-tauri/crates/exec-protocol/`.
+2. **Tauri Shell <-> Sidecars:** Standard I/O or Unix domain sockets using line-delimited JSON envelopes.
+3. **Number Kind Invariant:** All opaque wire payloads preserve JSON numeric precision (integers roundtrip as integers, not coerced to `f64`).

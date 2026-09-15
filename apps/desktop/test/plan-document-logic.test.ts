@@ -63,10 +63,10 @@ test('an unchanged document is not an append of nothing', () => {
 });
 
 test('the body limit matches what the native writer will actually accept', () => {
-  // If this drifts from MAX_BODY_BYTES in src-tauri/src/exec/mod.rs, the editor
+  // If this drifts from MAX_BODY_BYTES in exec-domain/src/exec/types.rs, the editor
   // accepts content that can never be saved.
   const rustSource = readFileSync(
-    new URL('../src-tauri/src/exec/mod.rs', import.meta.url),
+    new URL('../src-tauri/crates/exec-domain/src/exec/types.rs', import.meta.url),
     'utf8',
   );
   const declared = rustSource.match(/const MAX_BODY_BYTES:\s*usize\s*=\s*([\d_]+)/)?.[1];

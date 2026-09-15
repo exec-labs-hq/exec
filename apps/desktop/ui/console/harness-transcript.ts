@@ -4,6 +4,7 @@ import type {
   HarnessLedgerTurn,
 } from '../shared/ipc.js';
 import type { ThreadActivityEntry, ThreadActivityStatus } from './turnlog/ThreadPrimitives.js';
+import { errorMessage } from '../shared/operations.js';
 
 export type HarnessTurnStatus = 'working' | 'completed' | 'interrupted' | 'failed' | 'cancelled';
 
@@ -371,7 +372,7 @@ export function parseHarnessActivity(item: HarnessLedgerItem): ThreadActivityEnt
 
 export function harnessErrorMessage(item: HarnessLedgerItem): string {
   const metadata = payload<{ failure?: { message?: string } }>(item);
-  return metadata?.failure?.message ?? 'This coding task could not finish.';
+  return errorMessage(metadata?.failure, 'This coding task could not finish.');
 }
 
 function turnStatus(item: HarnessLedgerItem): HarnessTurnStatus | undefined {

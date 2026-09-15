@@ -11,7 +11,7 @@
  *     capture is open  <=>  not muted AND (push-to-talk held OR hands-free locked)
  *
  * These tests assert the truth table and the message wiring. The gate is enforced
- * with execd's `muted` flag, which is a hard stop at the audio-engine boundary --
+ * with exec-audiod's `muted` flag, which is a hard stop at the audio-engine boundary --
  * a closed gate means no frame leaves the engine, not merely that something
  * downstream ignores it.
  *
@@ -155,7 +155,7 @@ test('the explicit mute control routes through the gate, not straight to the eng
   );
 });
 
-/** execd ships every frame by default, so the gate must be closed explicitly. */
+/** exec-audiod ships every frame by default, so the gate must be closed explicitly. */
 test('the gate is applied during boot so the microphone starts shut', () => {
   const bootStart = CODE.indexOf('async function boot()');
   assert.ok(bootStart > 0, 'Voice Input Host must keep an explicit boot boundary');

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { VStack } from '@astryxdesign/core/Layout';
-import type { OperationSnapshot } from '../../shared/operations.js';
+import { errorMessage, type OperationSnapshot } from '../../shared/operations.js';
 
 export function OperationStatus({ operation }: { operation: OperationSnapshot }): React.JSX.Element {
   const [, tick] = useState(0);
@@ -13,17 +13,21 @@ export function OperationStatus({ operation }: { operation: OperationSnapshot })
     ? `${elapsedSeconds}s`
     : `${Math.floor(elapsedSeconds / 60)}m ${elapsedSeconds % 60}s`;
   const determinate = typeof operation.percent === 'number';
+  const failed = operation.state === 'failed' || operation.state === 'timed_out';
+  const message = failed
+    ? errorMessage(operation.terminalError, "Couldn't complete this operation. Try again.")
+    : operation.message;
 
   return (
     <VStack gap={2}>
       <div className="flex items-center justify-between gap-3 text-[12px]">
-        <strong className="font-medium text-foreground">{operation.message}</strong>
+        <strong className="font-medium text-foreground">{message}</strong>
         <span className="shrink-0 text-muted-foreground">Elapsed {elapsed}</span>
       </div>
       <div
         className="h-1 overflow-hidden rounded-full bg-muted"
         role="progressbar"
-        aria-label={operation.message}
+        aria-label={message}
         aria-valuenow={determinate ? operation.percent : undefined}
       >
         <div
@@ -36,7 +40,7 @@ export function OperationStatus({ operation }: { operation: OperationSnapshot })
       </span>
       {operation.terminalError && (
         <div role="alert" className="rounded-sm border border-destructive/30 bg-destructive/5 px-3 py-2 text-[12px] text-foreground">
-          {operation.terminalError.message}
+          {errorMessage(operation.terminalError)}
           {(operation.terminalError.requestId || operation.terminalError.operationId) && (
             <span className="ml-2 text-muted-foreground">
               Request {(operation.terminalError.requestId ?? operation.terminalError.operationId)?.slice(0, 8)}

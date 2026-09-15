@@ -182,8 +182,8 @@ async function mount(options: {
   };
 }
 
-test('composer send failure shows a scoped error instead of silence', async () => {
-  // The native layer rejects with its own user-safe ServiceError shape.
+test('composer send failure shows a scoped error without backend diagnostics', async () => {
+  // Native errors are diagnostic data. The composer supplies its own recovery copy.
   const view = await mount({ failWith: { code: 'harness_request_failed', message: NATIVE_MESSAGE, retryable: true } });
 
   await view.render({ submitRequest: { id: 1, text: DRAFT } });
@@ -192,7 +192,7 @@ test('composer send failure shows a scoped error instead of silence', async () =
   const banner = view.alert();
   assert.ok(banner, 'a failed send must produce a visible alert, not silence');
   assert.match(view.alertText(), /Couldn’t send that message/, 'the person is told what failed');
-  assert.match(view.alertText(), new RegExp(NATIVE_MESSAGE), 'the reason travels to the person');
+  assert.doesNotMatch(view.alertText(), new RegExp(NATIVE_MESSAGE), 'backend diagnostics stay out of the UI');
 
   act(() => { view.root.unmount(); });
 });

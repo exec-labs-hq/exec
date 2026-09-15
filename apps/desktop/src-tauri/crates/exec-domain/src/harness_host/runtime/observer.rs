@@ -1,0 +1,237 @@
+//! Native event observation and durable transcript projection.
+
+use super::*;
+
+pub(crate) struct RuntimeEventObserver {
+    pub(super) events: Arc<dyn EventSink>,
+    pub(super) store: Arc<Store>,
+    pub(super) commit_health: Arc<CommitHealthMonitor>,
+    pub(super) artifacts: Arc<ArtifactStore>,
+    pub(super) artifact_recovery_complete: Arc<Mutex<bool>>,
+    pub(super) artifact_recovery_gate: Arc<Mutex<()>>,
+    pub(super) user_id: String,
+    pub(super) diagnostics: Arc<TranscriptDiagnosticCounters>,
+    pub(super) plan_sessions: Arc<Mutex<HashMap<String, PlanSessionOwnership>>>,
+    pub(super) review_watchers: Arc<Mutex<HashMap<String, UnboundedSender<ReviewSessionSignal>>>>,
+    pub(super) retired_review_sessions: Arc<Mutex<VecDeque<String>>>,
+    pub(super) worker_capability_revoker: Arc<dyn WorkerCapabilityRevoker>,
+}
+
+impl RuntimeEventObserver {
+    /// Hand one review session's turn outcome to its native watcher.
+    ///
+    /// The send is unbounded and non-blocking, and a closed receiver is not an
+    /// error: the coordinator stops listening as soon as its run settles, and a
+    /// late event from a session being closed must not stall the event loop or
+    /// log noise. Returns whether this event belonged to a review session, so
+    /// the caller knows to stop before the ledger and the renderer.
+    fn route_review_signal(&self, envelope: &HarnessEventEnvelope) -> bool {
+        let Some(session_id) = envelope.session_id.as_deref() else {
+            return false;
+        };
+        let watchers = self
+            .review_watchers
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let Some(watcher) = watchers.get(session_id) else {
+            // A closed review session still belongs to review. Its late events
+            // are dropped here rather than falling through to a ledger that has
+            // no conversation for them, which would quarantine a session that
+            // finished normally and report a failure to the person.
+            return self
+                .retired_review_sessions
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .iter()
+                .any(|retired| retired == session_id);
+        };
+        let signal = match &envelope.event {
+            protocol::HarnessEvent::ApprovalRequestEvent(_)
+            | protocol::HarnessEvent::QuestionEvent(_) => Some(ReviewSessionSignal::NeedsAttention),
+            protocol::HarnessEvent::SessionErrorEvent(_) => Some(ReviewSessionSignal::TurnFailed),
+            protocol::HarnessEvent::TurnEvent(turn) => match turn.status {
+                protocol::TurnEventStatus::Started => None,
+                protocol::TurnEventStatus::Completed => Some(ReviewSessionSignal::TurnCompleted),
+                _ => Some(ReviewSessionSignal::TurnFailed),
+            },
+            _ => None,
+        };
+        if let Some(signal) = signal {
+            let _ = watcher.send(signal);
+        }
+        true
+    }
+}
+
+impl EventObserver for RuntimeEventObserver {
+    fn observe(&self, envelope: HarnessEventEnvelope) -> Result<(), ObserveError> {
+        self.diagnostics.observed();
+        if should_revoke_worker_capability(&envelope) {
+            if let Some(conversation_id) = envelope.session_id.as_deref() {
+                self.worker_capability_revoker
+                    .revoke_conversation(conversation_id);
+            }
+        }
+        // A review session has no transcript, no renderer listener, and no
+        // ledger row. Routing it first is what keeps review activity out of a
+        // person's conversation history entirely.
+        if self.route_review_signal(&envelope) {
+            return Ok(());
+        }
+        if let Some(conversation_id) = envelope.session_id.as_deref() {
+            let sessions = self
+                .plan_sessions
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let is_plan_session = sessions
+                .get(conversation_id)
+                .is_some_and(|owner| owner.user_id == self.user_id);
+            drop(sessions);
+            if is_plan_session {
+                crate::event_sink::emit(
+                    self.events.as_ref(),
+                    EventScope::Everyone,
+                    HARNESS_EVENT,
+                    envelope,
+                );
+                return Ok(());
+            }
+            let commit = self.commit_health.begin();
+            if let Err(error) = self.store.append_harness_event(
+                conversation_id,
+                &envelope,
+                chrono::Utc::now().timestamp(),
+            ) {
+                self.diagnostics.persistence_failed();
+                eprintln!(
+                    "[harness-host] event persistence refused for session {conversation_id}: {error}"
+                );
+                let session_fault = is_session_persistence_fault(&error);
+                if !session_fault {
+                    return Err(ObserveError::StoreFault {
+                        category: "store_unavailable",
+                    });
+                }
+                return Err(ObserveError::SessionFault {
+                    session_id: conversation_id.to_owned(),
+                    exec_turn_id: envelope.exec_turn_id,
+                    category: "event_persistence",
+                });
+            }
+            commit.complete();
+            self.diagnostics.committed();
+        }
+        crate::event_sink::emit(
+            self.events.as_ref(),
+            EventScope::Everyone,
+            HARNESS_EVENT,
+            envelope,
+        );
+        Ok(())
+    }
+
+    fn reject(&self, reason: String) {
+        self.diagnostics.rejected();
+        eprintln!("[harness-host] ignored an invalid native event: {reason}");
+    }
+
+    fn quarantine(
+        &self,
+        session_id: &str,
+        exec_turn_id: Option<&str>,
+        category: &'static str,
+    ) -> Result<(), ObserveError> {
+        self.diagnostics.quarantined();
+        self.store
+            .quarantine_host_conversation(session_id, exec_turn_id, chrono::Utc::now().timestamp())
+            .map_err(|_| ObserveError::StoreFault {
+                category: "store_unavailable",
+            })?;
+        emit_persistence_failure(
+            self.events.as_ref(),
+            session_id,
+            exec_turn_id.map(str::to_owned),
+            category,
+            "session",
+        );
+        Ok(())
+    }
+
+    fn disconnected(&self) {
+        eprintln!("[harness-host] process disconnected");
+        let store = self.store.clone();
+        let artifacts = self.artifacts.clone();
+        let recovery_complete = self.artifact_recovery_complete.clone();
+        let recovery_gate = self.artifact_recovery_gate.clone();
+        if let Ok(mut complete) = recovery_complete.lock() {
+            *complete = false;
+        }
+        let _ = std::thread::Builder::new()
+            .name("artifact-crash-recovery".into())
+            .spawn(move || {
+                let Ok(_guard) = recovery_gate.lock() else {
+                    return;
+                };
+                if artifacts
+                    .recover_interrupted(&store, false, chrono::Utc::now().timestamp())
+                    .is_err()
+                {
+                    eprintln!("[harness-host] local output recovery is waiting for storage");
+                } else if let Ok(mut complete) = recovery_complete.lock() {
+                    *complete = true;
+                }
+            });
+    }
+
+    fn epoch_failed(&self, active_turns: Vec<(String, String)>, category: &'static str) {
+        self.diagnostics.epoch_failed();
+        for (conversation_id, exec_turn_id) in active_turns {
+            emit_persistence_failure(
+                self.events.as_ref(),
+                &conversation_id,
+                Some(exec_turn_id),
+                category,
+                "global",
+            );
+        }
+    }
+
+    fn content_request(
+        &self,
+        request: super::protocol::HarnessContentRequest,
+    ) -> Result<super::protocol::HarnessContentResponse, super::protocol::HarnessFailure> {
+        let result = match request {
+            super::protocol::HarnessContentRequest::OpenRequest(request) => {
+                self.open_content(request)
+            }
+            super::protocol::HarnessContentRequest::CloseRequest(request) => {
+                self.close_content(request)
+            }
+            super::protocol::HarnessContentRequest::AbortRequest(request) => {
+                self.abort_content(request)
+            }
+        };
+        match &result {
+            Ok(super::protocol::HarnessContentResponse::GrantResult(_)) => {
+                self.diagnostics.artifact_opened();
+            }
+            Ok(super::protocol::HarnessContentResponse::FinalizedResult(finalized)) => {
+                self.diagnostics
+                    .artifact_finalized(finalized.byte_count.try_into().unwrap_or(0));
+            }
+            Err(_) => self.diagnostics.artifact_failed(),
+        }
+        result
+    }
+}
+
+fn should_revoke_worker_capability(envelope: &HarnessEventEnvelope) -> bool {
+    matches!(
+        &envelope.event,
+        protocol::HarnessEvent::SessionErrorEvent(_)
+            | protocol::HarnessEvent::PhaseChangedEvent(protocol::PhaseChangedEvent {
+                phase: protocol::SessionPhase::Failed | protocol::SessionPhase::Closed,
+                ..
+            })
+    )
+}

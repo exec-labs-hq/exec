@@ -13,8 +13,9 @@
 //! window tunes in and redraws. This file just pins down
 //! the message names and what each one carries — no logic lives here.
 
+use crate::event_sink::EventScope;
+use crate::tauri_capabilities::TauriEventSink;
 use serde::{Deserialize, Serialize};
-use tauri::Emitter;
 
 // --- event names -------------------------------------------------------------
 // Literal strings, matched exactly by ui/shared/events.ts. Constants exist so
@@ -48,6 +49,8 @@ pub const EV_VOICE_TRANSCRIPT: &str = "voice:transcript";
 pub const EV_AUTH_REFRESH_REQUIRED: &str = "auth:refresh-required";
 pub const EV_AUTH_OAUTH_CALLBACK: &str = "auth:oauth-callback";
 pub const EV_AUTH_SESSION_CHANGED: &str = "auth:session-changed";
+/// The signed Workspace claim changed while the account stayed signed in.
+pub const EV_AUTH_WORKSPACE_CHANGED: &str = "auth:workspace-changed";
 
 #[derive(Debug, Clone, Serialize)]
 pub struct VoiceMuted {
@@ -140,8 +143,10 @@ pub struct MemoryHitPayload {
 /// so UI subscription stays uniform and nothing depends on window lifetimes.
 /// Failures are logged, never fatal — a dead webview must not kill a task.
 pub fn emit_all(app: &tauri::AppHandle, event: &str, payload: impl Serialize + Clone) {
-    if let Err(e) = app.emit(event, payload) {
-        // eprintln, not panic: broadcast failure is a UI problem, core keeps running.
-        eprintln!("[ipc] emit '{event}' failed: {e}");
-    }
+    crate::event_sink::emit(
+        &TauriEventSink::new(app.clone()),
+        EventScope::Everyone,
+        event,
+        payload,
+    );
 }

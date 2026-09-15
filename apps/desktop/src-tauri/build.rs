@@ -15,10 +15,6 @@ const CONTRACTS: &[(&str, &str)] = &[
         "voice_input_protocol.generated.rs",
     ),
     (
-        "../../../packages/core/src/harness-host/protocol.schema.json",
-        "harness_protocol.generated.rs",
-    ),
-    (
         "../../../packages/core/src/diagnostics/contract.schema.json",
         "diagnostics_contract.generated.rs",
     ),

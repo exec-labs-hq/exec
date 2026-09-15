@@ -1,4 +1,4 @@
-# Golden-asset generator for execd Phase 5 perception tests (see README.md
+# Golden-asset generator for exec-audiod Phase 5 perception tests (see README.md
 # here for how to run it). Writes:
 #   test/fixtures/speech_burst.wav  (synthetic voice burst -> fallback turn_end)
 #   test/fixtures/turn_question.wav (say sentence -> fallback turn_end)

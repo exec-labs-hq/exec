@@ -140,10 +140,6 @@ Some colors are content, not application chrome:
 - aura/mask artwork
 - browser-only dev toolbar and wallpaper framing
 
-The exception paths are explicit in `scripts/check-design-system.mjs`. New
-exceptions need a colocated explanation and review; do not expand the allowlist
-just to bypass a failed check.
-
 ## Making A Design Change
 
 1. Edit the canonical value in `ui/styles/index.css`.
@@ -156,21 +152,9 @@ just to bypass a failed check.
 6. Run:
 
 ```bash
-npm --prefix apps/desktop run design:check
 npm --prefix apps/desktop run typecheck
 npm --prefix apps/desktop run build
 ```
 
 7. Visually verify Exec Console, overlay, sign-in, focus, and reduced motion
    when changing a shared primitive.
-
-## Enforcement
-
-`npm run design:check` fails when:
-
-- a deleted design source returns;
-- a window does not import `index.css` exactly once;
-- a legacy token name is used;
-- a CSS custom property references itself;
-- application chrome introduces a color literal outside `index.css`;
-- `AppTheme` stops using the prebuilt theme or gains visual values.

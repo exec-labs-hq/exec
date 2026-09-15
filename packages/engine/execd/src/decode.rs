@@ -3,7 +3,7 @@
 //! What: a worker that takes utterances (id + format + a stream of byte
 //! chunks), passes raw PCM through or resamples realtime 24 kHz PCM, and
 //! pushes 16 kHz mono s16le into the output ring.
-//! Why: realtime hosts now emit PCM directly; execd owns the small sample-rate
+//! Why: realtime hosts now emit PCM directly; exec-audiod owns the small sample-rate
 //! conversion needed for playback.
 //! Data flow: `control loop → PlayJob{chunks} → decode/resample →
 //! OutputRing.push()/finish()`.
@@ -104,7 +104,7 @@ fn decode_pcm(job: PlayJob, ring: &OutputRing, flush_epoch: &AtomicU64) -> bool 
 /// Raw PCM at a source rate that differs from the wire rate (e.g. the 24 kHz
 /// realtime downlink). Same byte-pairing and flush handling as `decode_pcm`,
 /// but each block is resampled `src_hz -> SAMPLE_RATE` before it reaches the
-/// ring, so execd owns the resample rather than the core. Returns false if
+/// ring, so exec-audiod owns the resample rather than the core. Returns false if
 /// flushed.
 fn decode_pcm_resampled(
     job: PlayJob,
@@ -217,7 +217,7 @@ mod tests {
 
     #[test]
     fn pcm24k_downlink_is_resampled_to_the_wire_rate_and_finishes() {
-        // The realtime model emits 24 kHz PCM; execd resamples to 16 kHz. A
+        // The realtime model emits 24 kHz PCM; exec-audiod resamples to 16 kHz. A
         // 24000-sample block (1 s) must land as ~16000 samples (2:3 ratio).
         let ring = Arc::new(OutputRing::new());
         let counters = Arc::new(Counters::new());

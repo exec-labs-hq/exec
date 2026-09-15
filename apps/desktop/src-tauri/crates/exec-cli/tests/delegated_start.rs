@@ -1,0 +1,214 @@
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use exec_daemon::capabilities::DaemonCloudGateway;
+use exec_daemon::client::{connect_with, ConnectionOptions, CredentialResponder, CredentialResult};
+use exec_daemon::supervise::Shutdown;
+use exec_daemon::wire::{WireCredential, WirePrincipal};
+use exec_domain::cloud_api::CloudApiClient;
+use exec_domain::orchestration::delegation::WorkerDelegationRequest;
+use exec_domain::store::orchestration::InterfaceMode;
+use exec_domain::VerifiedPrincipal;
+
+mod support;
+
+use support::{scratch_root, seed_worker, wait_for_socket};
+
+struct TestCredentialResponder;
+
+impl CredentialResponder for TestCredentialResponder {
+    fn credential(&self, _min_validity_ms: i64) -> CredentialResult {
+        CredentialResult::Available(WireCredential {
+            bearer: "test-credential".to_owned(),
+            expires_at_ms: i64::MAX,
+        })
+    }
+}
+
+fn start_settings_server() -> (String, thread::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind settings server");
+    listener
+        .set_nonblocking(true)
+        .expect("make settings server nonblocking");
+    let address = listener.local_addr().expect("read settings server address");
+    let server = thread::spawn(move || {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut stream = loop {
+            match listener.accept() {
+                Ok((stream, _)) => break stream,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    assert!(Instant::now() < deadline, "settings request was never made");
+                    thread::sleep(Duration::from_millis(10));
+                }
+                Err(error) => panic!("accept settings request: {error}"),
+            }
+        };
+        let mut request = [0_u8; 1024];
+        let bytes = stream.read(&mut request).expect("read settings request");
+        let request = std::str::from_utf8(&request[..bytes]).expect("settings request is utf-8");
+        assert!(
+            request.starts_with("GET /v1/organizations/org_1/orchestration/settings "),
+            "unexpected settings request: {request}"
+        );
+        let body = r#"{"maxActiveWorkers":4,"maxActiveMutationWorkers":1,"openTabsInBackground":true,"delegationEnabled":true}"#;
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+            body.len(),
+        )
+        .expect("write settings response");
+    });
+    (format!("http://{address}"), server)
+}
+
+fn fake_pi_executable() -> String {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../src/integration_tests/fixtures/fake_pi_rpc.mjs")
+        .canonicalize()
+        .expect("find deterministic Pi fixture")
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn set_thread_worktree(store: &exec_domain::store::Store, worktree: &Path) {
+    std::fs::create_dir_all(worktree).expect("create managed worker worktree");
+    store
+        .lock_connection()
+        .expect("open fixture store")
+        .execute(
+            "UPDATE threads SET worktree_path=?1 WHERE id='thread-1'",
+            [worktree.to_string_lossy().as_ref()],
+        )
+        .expect("set fixture worktree");
+}
+
+#[test]
+fn execctl_starts_a_managed_worker_from_its_planner_capability() {
+    let (api_endpoint, api_server) = start_settings_server();
+    let root = scratch_root();
+    let mut daemon = exec_daemon::boot::boot(&root).expect("boot");
+    daemon.services.cloud = DaemonCloudGateway::with_client(
+        daemon.services.session.clone(),
+        CloudApiClient::new(&api_endpoint).expect("validated loopback API endpoint"),
+    );
+    let socket_path = daemon.socket_path.clone();
+    let token = daemon.token.value().to_owned();
+    let services = daemon.services.clone();
+    let (worker_id, run_id) = seed_worker(
+        services.store.as_ref(),
+        InterfaceMode::Managed,
+        "planner",
+        "Planner",
+        true,
+        Some("parent-1"),
+    );
+    set_thread_worktree(services.store.as_ref(), &root.join("worktree"));
+    // The production Harness Host runs unchanged. Its external vendor is the
+    // deterministic Pi RPC fixture, so this transport test remains hermetic.
+    // A missing Codex first candidate also proves managed-route fallback.
+    services
+        .store
+        .set_harness_executable_path("user-1", "codex", Some("/missing/codex"), 2)
+        .expect("configure unavailable first candidate");
+    let pi = fake_pi_executable();
+    services
+        .store
+        .set_harness_executable_path("user-1", "pi", Some(&pi), 2)
+        .expect("configure deterministic Pi candidate");
+    let issuer = services.delegations.issuer(
+        VerifiedPrincipal {
+            user_id: "user-1".to_owned(),
+            organization_id: Some("org_1".to_owned()),
+            organization_role: None,
+        },
+        None,
+    );
+    let environment = issuer
+        .issue(WorkerDelegationRequest {
+            user_id: "user-1".to_owned(),
+            worker_id,
+            generation: 1,
+            run_id,
+            thread_id: "thread-1".to_owned(),
+            parent_conversation_id: "parent-1".to_owned(),
+            conversation_id: Some("parent-1".to_owned()),
+            may_delegate: true,
+        })
+        .expect("issue planner capability");
+    let shutdown = Shutdown::new();
+    let server_shutdown = shutdown.clone();
+    let server = thread::spawn(move || {
+        exec_daemon::transport::local::serve(daemon, server_shutdown).expect("serve");
+    });
+
+    wait_for_socket(&socket_path);
+    let shell = connect_with(
+        &socket_path,
+        &token,
+        ConnectionOptions {
+            principal: Some(WirePrincipal {
+                user_id: "user-1".to_owned(),
+                user: None,
+                organization_id: Some("org_1".to_owned()),
+                organization_role: None,
+            }),
+            session_epoch: 0,
+            credential_responder: Some(Arc::new(TestCredentialResponder)),
+            shell_effect_responder: None,
+        },
+    )
+    .expect("shell connects");
+    let output = Command::new(env!("CARGO_BIN_EXE_execctl"))
+        .args([
+            "delegate",
+            "start",
+            "--role",
+            "builtin_reviewer",
+            "--task",
+            "Inspect the current change.",
+        ])
+        .env_clear()
+        .env("EXEC_DAEMON_ENDPOINT", environment.daemon_endpoint)
+        .env("EXEC_DELEGATION_CAP", environment.capability)
+        .output()
+        .expect("execctl runs");
+    assert!(
+        output.status.success(),
+        "execctl failed: {:?}, stderr: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr),
+    );
+    let started: serde_json::Value = serde_json::from_slice(&output.stdout).expect("start output");
+    let child_id = started["workerId"]
+        .as_str()
+        .expect("started worker id")
+        .to_owned();
+    assert_ne!(child_id, "");
+    assert_eq!(
+        services
+            .store
+            .worker_scope("user-1", &child_id)
+            .expect("worker scope")
+            .expect("started worker")
+            .attempt_state,
+        "running"
+    );
+    shell
+        .call(
+            "orchestration_stop_worker",
+            serde_json::json!({ "worker_id": child_id }),
+            "cleanup-started-child",
+            15_000,
+        )
+        .expect("shell stops spawned worker");
+    api_server.join().expect("settings server completes");
+
+    drop(shell);
+    shutdown.request();
+    server.join().expect("server drains and returns");
+}

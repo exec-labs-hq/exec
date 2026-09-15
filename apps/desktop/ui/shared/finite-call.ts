@@ -13,7 +13,7 @@ import {
   HARNESS_CLIENT_DEADLINE_MS,
   HARNESS_NATIVE_DEADLINE_MS,
 } from '../../../../packages/core/src/harness-host/deadlines.js';
-import type { ServiceError } from './operations.js';
+import { GENERIC_FAILURE_MESSAGE, type ServiceError } from './operations.js';
 
 /**
  * Client-side deadline for a finite local Tauri command.
@@ -82,15 +82,16 @@ export const isServiceError = (value: unknown): value is ServiceError =>
 /**
  * Normalize any rejection into the ServiceError contract.
  *
- * Hosts that already return a reviewed `ServiceError` pass through untouched, so
- * this never replaces safe backend copy with generic text.
+ * Backend failures are diagnostic data, not user-facing copy. Preserve their
+ * code and recovery metadata while replacing their text at the UI boundary.
  */
 export const normalizeCommandError = (reason: unknown): ServiceError => {
-  if (isServiceError(reason)) return reason;
-  const message = reason instanceof Error ? reason.message : String(reason ?? '');
+  if (isServiceError(reason)) {
+    return { ...reason, message: GENERIC_FAILURE_MESSAGE };
+  }
   return {
     code: 'internal',
-    message: message || 'The request could not be completed.',
+    message: GENERIC_FAILURE_MESSAGE,
     retryable: false,
   };
 };

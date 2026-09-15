@@ -28,6 +28,7 @@ import type {
   HarnessInventoryItem,
 } from '../../protocol.js';
 import { AcpChildProcess, AcpClient, AcpTransportError } from '../../transport/acp.js';
+import { delegationEnvironmentForChild } from '../../transport/delegationEnvironment.js';
 import { TranscriptEmitter, type ArtifactContentClient } from '../../transcriptV2.js';
 import {
   AcpTranscriptMapper,
@@ -282,6 +283,7 @@ export class GrokBuildAdapter implements HarnessAdapter {
       command: this.options.executablePath ?? 'grok',
       args: GROK_BUILD_ACP_COMMAND,
       cwd: request.worktreePath,
+      env: delegationEnvironmentForChild(request.delegationEnvironment, globalThis.process.env.PATH),
       logTag: GROK_BUILD_HARNESS_ID,
     });
     try {

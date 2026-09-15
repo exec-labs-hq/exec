@@ -40,6 +40,10 @@ import { useLoops } from './loops/useLoops.js';
 import { useNotifications } from './notifications/useNotifications.js';
 import { runStatusMeta } from './loops/loop-ui.js';
 import { loopWorkspaceTitle, type LoopWorkspaceEntry } from '../shared/loop-types.js';
+import { useOrchestration } from './orchestration/useOrchestration.js';
+import { ActivityCard } from './orchestration/ActivityCard.js';
+import { HarnessIcon } from './HarnessIcon.js';
+import type { RunView } from '../shared/orchestration-types.js';
 import { ExecCommandPalette } from './ExecCommandPalette.js';
 import { RepositoryMenu, type RepositoryAction } from './modals/RepositoryMenu.js';
 import type { Repository, Thread, Workspace } from './workspace-model.js';
@@ -62,6 +66,8 @@ export interface SidebarProps {
   onOpenTask: (conversationId: string) => void;
   onArchiveTask?: (conversationId: string) => void;
   onLoadMoreTasks?: () => void;
+  /** Open one parent or worker conversation, switching worktree if needed. */
+  onOpenOrchestrationConversation?: (threadId: string, conversationId: string) => void;
 }
 
 // --- shared row styles ----------------------------------------------------------
@@ -95,6 +101,7 @@ function ThreadLeaf({
   onOpen,
   onRemove,
   run,
+  harnessIds = [],
 }: {
   thread: Thread;
   active: boolean;
@@ -102,7 +109,10 @@ function ThreadLeaf({
   onRemove: () => void;
   /** Present when this workspace belongs to a Loop Run. */
   run?: LoopWorkspaceEntry;
+  /** The coding agents this worktree has used, shown as quiet trailing icons. */
+  harnessIds?: string[];
 }): React.JSX.Element {
+  const agents = run ? [] : harnessIds.slice(0, 3);
   return (
     <div className={'group/thread flex items-center rounded-sm ' + (active ? 'bg-accent' : 'hover:bg-muted')}>
       <button
@@ -116,6 +126,9 @@ function ThreadLeaf({
             belongs to. */}
         <Icon icon={ThreadsGlyph} size="xsm" color="inherit" />
         <span className="truncate">{run ? loopWorkspaceTitle(run) : thread.title}</span>
+        {/* Trailing edge: state for a Run, otherwise the worktree's agents and a
+            quiet queued/activity marker. Kept to one small cluster so the row
+            stays a row, never a card. */}
         {run ? (
           // State by icon and accessible words, never by colour alone.
           <span className="ml-auto shrink-0" title={runStatusMeta(run.status).label}>
@@ -124,11 +137,18 @@ function ThreadLeaf({
               label={`${loopWorkspaceTitle(run)}: ${runStatusMeta(run.status).label}`}
             />
           </span>
-        ) : thread.queued ? (
-          <span className="ml-auto rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-foreground">Queued</span>
-        ) : thread.activity ? (
-          <span className="ml-auto h-2 w-2 rounded-full bg-primary" aria-label="Background reply ready" />
-        ) : null}
+        ) : (
+          <span className="ml-auto flex shrink-0 items-center gap-1">
+            {agents.map((harnessId) => (
+              <HarnessIcon key={harnessId} harnessId={harnessId} label="" size="sm" />
+            ))}
+            {thread.queued ? (
+              <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-foreground">Queued</span>
+            ) : thread.activity ? (
+              <span className="h-2 w-2 rounded-full bg-primary" aria-label="Background reply ready" />
+            ) : null}
+          </span>
+        )}
       </button>
       <Tooltip content="Archive" hasHoverIndication={false}>
         <button
@@ -155,6 +175,9 @@ function RepositoryGroup({
   onDeleteRepository,
   activePage,
   runWorkspaces,
+  orchestrationRuns,
+  orchestrationAgents,
+  onOpenOrchestrationConversation,
 }: {
   repository: Repository;
   threads: Thread[];
@@ -165,6 +188,9 @@ function RepositoryGroup({
   onDeleteRepository: () => void;
   activePage: string;
   runWorkspaces: Map<string, LoopWorkspaceEntry>;
+  orchestrationRuns: Map<string, RunView>;
+  orchestrationAgents: Map<string, string[]>;
+  onOpenOrchestrationConversation?: (threadId: string, conversationId: string) => void;
 }): React.JSX.Element {
   const [collapsed, setCollapsed] = useState(true);
   return (
@@ -209,16 +235,62 @@ function RepositoryGroup({
       </div>
       {!collapsed && (
         <>
-          {threads.map((t) => (
-            <ThreadLeaf
-              key={t.id}
-              thread={t}
-              active={t.id === activeThreadId}
-              run={runWorkspaces.get(t.id)}
-              onOpen={() => onNavigate(`thread:${t.id}`)}
-              onRemove={() => onRemoveThread(t.id)}
-            />
-          ))}
+          {threads.map((t) => {
+            // A Loop-owned workspace keeps its Loop leaf and state dot.
+            const loopRun = runWorkspaces.get(t.id);
+            if (loopRun) {
+              return (
+                <ThreadLeaf
+                  key={t.id}
+                  thread={t}
+                  active={t.id === activeThreadId}
+                  run={loopRun}
+                  onOpen={() => onNavigate(`thread:${t.id}`)}
+                  onRemove={() => onRemoveThread(t.id)}
+                />
+              );
+            }
+            const run = orchestrationRuns.get(t.id);
+            if (run) {
+              // While a worktree has active or attention-needing delegation, its
+              // leaf becomes one compact Activity Card. It is a replacement, not
+              // a new level of nesting, and it returns to a normal leaf once the
+              // run is acknowledged.
+              return (
+                <ActivityCard
+                  key={t.id}
+                  run={run}
+                  threadTitle={t.title}
+                  branch={t.branch ?? null}
+                  active={t.id === activeThreadId}
+                  onOpenParent={() =>
+                    onOpenOrchestrationConversation
+                      ? onOpenOrchestrationConversation(t.id, run.parentConversationId)
+                      : onNavigate(`thread:${t.id}`)
+                  }
+                  onOpenWorker={(worker) => {
+                    if (worker.conversationId && onOpenOrchestrationConversation) {
+                      onOpenOrchestrationConversation(t.id, worker.conversationId);
+                    } else {
+                      onNavigate(`thread:${t.id}`);
+                    }
+                  }}
+                />
+              );
+            }
+            // Every other worktree is a compact row that shows the coding
+            // agents it used as quiet trailing icons.
+            return (
+              <ThreadLeaf
+                key={t.id}
+                thread={t}
+                active={t.id === activeThreadId}
+                harnessIds={orchestrationAgents.get(t.id) ?? []}
+                onOpen={() => onNavigate(`thread:${t.id}`)}
+                onRemove={() => onRemoveThread(t.id)}
+              />
+            );
+          })}
         </>
       )}
     </div>
@@ -244,8 +316,12 @@ export function Sidebar({
   onOpenTask,
   onArchiveTask,
   onLoadMoreTasks,
+  onOpenOrchestrationConversation,
 }: SidebarProps): React.JSX.Element {
   const { repositories, threads } = workspace;
+  // The same authoritative delegation snapshot the strips and cards read, so no
+  // two surfaces can disagree about which worktree has active workers.
+  const { runsByThread: orchestrationRuns, agentsByThread: orchestrationAgents } = useOrchestration();
 
   /** Whether the command palette launcher is open. UI-only rail state. */
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -461,6 +537,9 @@ export function Sidebar({
                   onDeleteRepository={() => onDeleteRepository(p.id)}
                   activePage={activePage}
                   runWorkspaces={runWorkspaces}
+                  orchestrationRuns={orchestrationRuns}
+                  orchestrationAgents={orchestrationAgents}
+                  onOpenOrchestrationConversation={onOpenOrchestrationConversation}
                 />
               ))}
             </div>
@@ -555,7 +634,7 @@ export function Sidebar({
       {/* Footer account row with help + settings. */}
       <div className="-mx-3 flex flex-col gap-1.5 border-t border-border px-3 pt-2">
         <div className="flex items-center gap-1">
-          <AccountButton onOpenTeamSettings={() => onNavigate('settings:workspace')} onOpenSettings={() => onNavigate('settings')} />
+          <AccountButton onOpenSettings={() => onNavigate('settings')} />
         </div>
       </div>
       </div>
@@ -608,10 +687,8 @@ function RailCount({ count, noun }: { count: number; noun: string }): React.JSX.
 }
 
 function AccountButton({
-  onOpenTeamSettings,
   onOpenSettings,
 }: {
-  onOpenTeamSettings?: () => void;
   onOpenSettings?: () => void;
 }): React.JSX.Element {
   const { user } = useUser();
@@ -662,7 +739,6 @@ function AccountButton({
     close(false);
     if (index === memberships.length) {
       if (onOpenSettings) onOpenSettings();
-      else if (onOpenTeamSettings) onOpenTeamSettings();
       return;
     }
     openUserProfile(execClerkAppearance());

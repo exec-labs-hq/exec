@@ -32,6 +32,7 @@ import {
   type OpenCodeConnection,
   type OpenCodeModelCatalog,
 } from '../../transport/opencode.js';
+import { delegationEnvironmentForChild } from '../../transport/delegationEnvironment.js';
 import { TranscriptEmitter, type ArtifactContentClient } from '../../transcriptV2.js';
 import { OPENCODE_CAPABILITIES } from './capabilities.js';
 import { OPENCODE_ADAPTER_VERSION, OPENCODE_HARNESS_ID } from './protocol.js';
@@ -281,6 +282,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
     return OpenCodeServer.start({
       command: this.options.executablePath ?? 'opencode',
       cwd: request.worktreePath,
+      env: delegationEnvironmentForChild(request.delegationEnvironment, globalThis.process.env.PATH),
       logTag: OPENCODE_HARNESS_ID,
       onClosed,
     });

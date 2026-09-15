@@ -1,0 +1,22 @@
+//! Portable orchestration policy, routing, skills, and terminal classification.
+
+pub mod builtins;
+pub mod delegation;
+pub mod events;
+mod managed;
+mod retry;
+pub mod routes;
+pub mod skills;
+mod stop;
+pub mod support;
+pub mod terminal;
+mod terminal_start;
+pub mod types;
+
+pub use managed::start_worker;
+pub use retry::retry_worker;
+pub use stop::stop_worker;
+pub use terminal_start::start_terminal_worker;
+
+#[cfg(test)]
+mod tests;

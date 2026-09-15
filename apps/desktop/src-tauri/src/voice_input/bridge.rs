@@ -5,7 +5,7 @@
 //! owns only audio capture, final user transcripts, and local-memory requests.
 
 use std::io::{BufRead, BufReader, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -146,9 +146,9 @@ impl VoiceInputBridge {
             }
         }
         if std::env::var_os("EXEC_ENGINE_PATH").is_none() {
-            let execd = root.join("../engine/target/release/execd");
-            if execd.is_file() {
-                command.env("EXEC_ENGINE_PATH", execd);
+            let audio_engine = bundled_audio_engine_path(&root);
+            if audio_engine.is_file() {
+                command.env("EXEC_ENGINE_PATH", audio_engine);
             }
         }
         #[cfg(unix)]
@@ -220,10 +220,6 @@ impl VoiceInputBridge {
             .get()
             .cloned()
             .expect("ready info exists after spawn")
-    }
-
-    pub fn transport_healthy(&self) -> bool {
-        !self.shared.writer.is_unhealthy()
     }
 
     pub fn voice_muted(&self) -> bool {
@@ -479,6 +475,24 @@ fn resolve_core_root() -> Result<PathBuf, String> {
         }
     }
     Err("could not locate packages/core; set EXEC_TS_ROOT".to_string())
+}
+
+fn bundled_audio_engine_path(core_root: &Path) -> PathBuf {
+    core_root.join("../engine/target/release/exec-audiod")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::bundled_audio_engine_path;
+    use std::path::Path;
+
+    #[test]
+    fn bundled_audio_engine_path_uses_exec_audiod() {
+        assert_eq!(
+            bundled_audio_engine_path(Path::new("/repo/packages/core")),
+            Path::new("/repo/packages/core/../engine/target/release/exec-audiod")
+        );
+    }
 }
 
 fn package_is_exec_core(path: &std::path::Path) -> bool {

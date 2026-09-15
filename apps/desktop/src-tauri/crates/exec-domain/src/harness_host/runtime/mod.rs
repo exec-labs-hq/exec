@@ -1,0 +1,153 @@
+//! Portable Harness Host runtime and its explicit host capabilities.
+
+use std::sync::Arc;
+
+use crate::event_sink::{EventSink, NullEventSink};
+
+mod admission;
+mod archive;
+pub mod artifact_support;
+mod common;
+mod configuration;
+mod content_abort;
+mod content_close;
+mod content_open;
+mod conversation_create;
+mod diagnostics;
+mod events;
+mod inventory;
+mod lifecycle;
+mod observer;
+pub mod operations;
+mod plan_control;
+mod plan_open;
+mod reconciliation;
+mod requests;
+mod resume;
+mod scopes;
+mod session_support;
+mod settlement;
+mod support;
+mod types;
+
+use common::*;
+use events::{
+    content_failure, content_finalized, emit_persistence_failure, emit_storage_health,
+    is_session_persistence_fault, validate_content_identity,
+};
+use inventory::*;
+use scopes::*;
+use session_support::*;
+use settlement::*;
+
+pub use archive::{close_conversation_for_archive, close_thread_sessions_for_archive};
+pub use conversation_create::{
+    create_thread_conversation, create_thread_conversation_with_id, send_conversation_text,
+};
+pub use diagnostics::HarnessTranscriptDiagnostics;
+pub use plan_control::{close_plan_session, interrupt_plan_session, send_plan_session_text};
+pub use plan_open::{open_plan_session, open_scoped_session};
+pub use reconciliation::{schedule_native_reconciliation, text_with_pasted_attachment_paths};
+pub use resume::{
+    ensure_harness_session_connected, resume_harness_session, resume_harness_session_serialized,
+};
+pub use support::HARNESS_TIMEOUT_CODE;
+pub use types::{
+    plan_tool_policy, ConversationAttachmentKey, HarnessArtifactRange, HarnessContentBlockPage,
+    HarnessConversationSnapshot, HarnessHostRuntime, HarnessPersistenceFailure,
+    HarnessStorageHealth, HarnessThreadRestore, PastedTextArtifact, PastedTextAttachmentInput,
+    PlanSessionOwnership, RepositoryAudit, ReviewSessionSignal, RuntimeState, ScopedSessionKind,
+    ThreadAdmissionKey, ARTIFACT_GRANT_TTL_SECONDS, HARNESS_EVENT, HARNESS_PERSISTENCE_FAILURE,
+    HARNESS_RESYNCHRONISE, HARNESS_STORAGE_HEALTH, MAX_ACTIVE_PLAN_SESSIONS,
+    MAX_PASTED_TEXT_ATTACHMENTS, RETIRED_REVIEW_SESSIONS,
+};
+
+use observer::RuntimeEventObserver;
+use support::*;
+
+use configuration::{probe_configuration, validate_configuration_ids, validate_executable_path};
+
+/// Reads a native credential without exposing the credential store to domain
+/// workflows. Values are used only to construct the supervised child process
+/// environment and are never written to the Store or emitted as events.
+pub trait HarnessSecrets: Send + Sync {
+    fn harness_api_key(&self, user_id: &str, harness_id: &str) -> Result<Option<String>, String>;
+
+    /// Persists a provider credential at the native boundary.
+    ///
+    /// The portable runtime controls validation, restart ordering, and the
+    /// follow-up inventory refresh. The desktop capability owns the keychain
+    /// itself, keeping credentials out of durable domain state and events.
+    fn set_harness_api_key(
+        &self,
+        user_id: &str,
+        harness_id: &str,
+        api_key: Option<&str>,
+    ) -> Result<(), ServiceError>;
+}
+
+/// Records a fixed, non-sensitive admission classification at the host edge.
+pub trait HarnessRequestDiagnostics: Send + Sync {
+    fn request_admitted(&self);
+}
+
+/// Revokes a worker's delegated command capability when its managed process
+/// reaches a terminal state. The runtime never interprets the capability.
+pub trait WorkerCapabilityRevoker: Send + Sync {
+    fn revoke_conversation(&self, conversation_id: &str);
+}
+
+/// Capability set required by the portable runtime.
+///
+/// This is intentionally not an application context: the runtime receives only
+/// event delivery, secret lookup, and a fixed diagnostic signal. Principal
+/// verification stays in command or wire adapters.
+#[derive(Clone)]
+pub struct HarnessRuntimeCapabilities {
+    pub events: Arc<dyn EventSink>,
+    pub secrets: Arc<dyn HarnessSecrets>,
+    pub request_diagnostics: Arc<dyn HarnessRequestDiagnostics>,
+    pub worker_capability_revoker: Arc<dyn WorkerCapabilityRevoker>,
+}
+
+impl HarnessRuntimeCapabilities {
+    pub fn detached() -> Self {
+        Self {
+            events: Arc::new(NullEventSink),
+            secrets: Arc::new(NoHarnessSecrets),
+            request_diagnostics: Arc::new(NoHarnessRequestDiagnostics),
+            worker_capability_revoker: Arc::new(NoWorkerCapabilityRevoker),
+        }
+    }
+}
+
+struct NoHarnessSecrets;
+
+impl HarnessSecrets for NoHarnessSecrets {
+    fn harness_api_key(&self, _: &str, _: &str) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+
+    fn set_harness_api_key(&self, _: &str, _: &str, _: Option<&str>) -> Result<(), ServiceError> {
+        Err(ServiceError::new(
+            "keychain_unavailable",
+            "The system keychain is unavailable. Try again after unlocking it.",
+            true,
+        ))
+    }
+}
+
+struct NoHarnessRequestDiagnostics;
+
+impl HarnessRequestDiagnostics for NoHarnessRequestDiagnostics {
+    fn request_admitted(&self) {}
+}
+
+struct NoWorkerCapabilityRevoker;
+
+impl WorkerCapabilityRevoker for NoWorkerCapabilityRevoker {
+    fn revoke_conversation(&self, _: &str) {}
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { LoadingIndicator } from '../../shared/LoadingIndicator.js';
+import { errorMessage } from '../../shared/operations.js';
 import Editor, { type Monaco, type OnMount } from '@monaco-editor/react';
 import type { EditWorkspaceTab } from '../workspace-tabs.js';
 import { defineExecMonacoTheme, EXEC_MONACO_THEME } from './monacoTheme.js';
@@ -46,7 +47,7 @@ export function CodeEditor({ tab, worktreePath, bottomInset, onChange, onSave, o
     try {
       await onSave();
     } catch (error) {
-      setSaveError(error instanceof Error ? error.message : `Could not save ${tab.title}.`);
+      setSaveError(errorMessage(error, `Couldn't save ${tab.title}. Try again.`));
     } finally {
       setSaving(false);
     }

@@ -1,10 +1,10 @@
-//! Command-line parsing for the `execd` audio engine.
+//! Command-line parsing for the `exec-audiod` audio engine.
 //!
 //! Why: the binary entrypoint should only start the process. Keeping argument
 //! parsing here lets tests and future hosts choose live audio, loopback, replay,
 //! help, or version modes without depending on a large `main.rs`.
 //!
-//! Plain English: this file reads the command-line words after `execd` and turns
+//! Plain English: this file reads the command-line words after `exec-audiod` and turns
 //! them into one small enum that says what the engine should do.
 
 /// What the CLI asked for.

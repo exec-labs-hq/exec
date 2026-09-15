@@ -20,7 +20,7 @@ import type {
   ModelsListResult,
   SessionReadyResult,
 } from '../../../../packages/core/src/harness-host/protocol.js';
-import type { OperationSnapshot, ServiceError } from './operations.js';
+import { errorMessage, type OperationSnapshot, type ServiceError } from './operations.js';
 import type {
   LoopDefinitionInput,
   LoopDiagnostics,
@@ -37,6 +37,16 @@ import type {
   Notification,
   NotificationSummary,
 } from './notification-types.js';
+import type {
+  OrchestrationSettings,
+  Role,
+  RoleInput,
+  RunView,
+  Skill,
+  SkillInput,
+  SkillInstallation,
+  StartedWorker,
+} from './orchestration-types.js';
 import type {
   CreateOrganizationResult,
   InviteResponse,
@@ -86,7 +96,6 @@ import {
   type EventPayloadMap,
   type Mode,
   type StateChangedPayload,
-  type StartupSnapshot,
 } from './events.js';
 
 export interface HarnessLedgerItem {
@@ -432,19 +441,17 @@ export const emitConsoleReady = (): Promise<void> =>
 /**
  * Publish the webview's current Clerk session to native services.
  *
- * The organization travels with the token deliberately: a token and the
- * organization it was minted for must never be delivered separately, or native
- * usage stamping could attribute work to the wrong Workspace for one refresh.
+ * Native derives the organization from this exact signed token. The renderer
+ * never supplies a separate Workspace value that could drift from its bearer.
  */
-export const syncClerkSession = ({ token, expiresAt, user, organization }: {
+export const syncClerkSession = ({ token, expiresAt, user }: {
   token: string;
   expiresAt: number;
   user: PublicUser;
-  organization?: { id: string | null; role: string | null };
 }): Promise<void> => MOCK
   ? Promise.resolve()
   : invokeFinite('sync_clerk_session', {
-    session: { token, expires_at: expiresAt, user, organization: organization ?? null },
+    session: { token, expires_at: expiresAt, user },
   });
 
 export const clearClerkSession = (): Promise<void> => MOCK
@@ -498,24 +505,6 @@ export const quitExec = (): Promise<void> =>
 /** Acknowledge or cancel the Exec Console close request, clearing the force-hide fallback timer. */
 export const cancelConsoleClose = (): Promise<void> =>
   MOCK ? Promise.resolve() : invokeFinite('cancel_console_close');
-
-export const getStartupState = (): Promise<StartupSnapshot> =>
-  MOCK
-    ? Promise.resolve({
-        status: 'progress',
-        phase: 'updating_conversations',
-        title: 'Preparing your conversations',
-        message: 'Updating your saved conversations',
-        retryable: false,
-        requiredAdditionalBytes: null,
-      })
-    : invokeFinite('get_startup_state');
-
-export const retryStartup = (): Promise<void> =>
-  MOCK ? mockCmd('retry_startup') : invokeFinite('retry_startup');
-
-export const quitStartup = (): Promise<void> =>
-  MOCK ? mockCmd('quit_startup') : invokeFinite('quit_startup');
 
 /** Internal-only recovery used by capability-specific screens. */
 export const restartCoreService = (): Promise<void> =>
@@ -1583,7 +1572,9 @@ export async function waitForOperation<T>(
       onProgress?.(typed);
       if (typed.state === 'succeeded' && typed.result !== undefined) finish(typed.result);
       else if (['failed', 'cancelled', 'timed_out'].includes(typed.state)) {
-        const error = new Error(typed.terminalError?.message ?? typed.message);
+        const error = new Error(
+          errorMessage(typed.terminalError, "Couldn't complete this operation. Try again."),
+        );
         error.name = typed.state;
         finish(undefined, error);
       }
@@ -1593,8 +1584,11 @@ export async function waitForOperation<T>(
       on(EVENTS.operationTerminal, apply),
     ]).then((unlisten) => {
       stops = unlisten;
-      void getOperation<T>(accepted.id).then((current) => current && apply(current), (reason) => finish(undefined, new Error(String(reason))));
-    }, (reason) => finish(undefined, new Error(String(reason))));
+      void getOperation<T>(accepted.id).then(
+        (current) => current && apply(current),
+        (reason) => finish(undefined, new Error(errorMessage(reason))),
+      );
+    }, (reason) => finish(undefined, new Error(errorMessage(reason))));
   });
 }
 
@@ -1898,7 +1892,7 @@ export const unbindVoiceConversation = (conversationId: string): Promise<void> =
 /** Release microphone capture without affecting the Harness Host session. */
 export const releaseVoiceInput = (): Promise<void> => invokeVoiceInput('release_voice_input');
 
-/** Toggle the execd-owned microphone privacy gate. */
+/** Toggle the exec-audiod-owned microphone privacy gate. */
 export const setVoiceMuted = (muted: boolean): Promise<void> =>
   invokeVoiceInput('set_voice_muted', { muted });
 
@@ -3254,6 +3248,182 @@ export const loopDiagnostics = (): Promise<LoopDiagnostics> =>
         outboxDepth: 0,
       })
     : invokeFinite('exec_loop_diagnostics');
+
+// --- Orchestration ---------------------------------------------------------
+//
+// Delegation is a quiet capability of a Managed chat. Every command resolves
+// the acting account and the affected worktree natively; the renderer supplies
+// ids and intent only. After any change the native side emits
+// `exec://orchestration-changed` and the renderer re-fetches its narrow
+// snapshot rather than trusting an event payload.
+
+/** The run for one worktree, or null when it has no active delegation. */
+export const orchestrationGetThread = (threadId: string): Promise<RunView | null> =>
+  MOCK ? Promise.resolve(null) : invokeFinite('orchestration_get_thread', { thread_id: threadId });
+
+/** Every worktree with active or unacknowledged delegation, for the sidebar. */
+export const orchestrationListActive = (): Promise<RunView[]> =>
+  MOCK ? Promise.resolve([]) : invokeFinite('orchestration_list_active');
+
+/** The coding agents each worktree has used, so its sidebar card can show them
+ *  before any delegation happens. */
+export const orchestrationThreadAgents = (): Promise<Array<{ threadId: string; harnessIds: string[] }>> =>
+  MOCK ? Promise.resolve([]) : invokeFinite('orchestration_thread_agents');
+
+/** Start a worker. Creating its conversation can enter the Host, so it runs
+ *  under the composed harness deadline rather than the local-command one. */
+export const orchestrationStartWorker = (input: {
+  parentConversationId: string;
+  threadId: string;
+  roleId: string;
+  task: string;
+  title?: string;
+  candidatePosition?: number;
+}): Promise<StartedWorker> =>
+  invokeHarness('orchestration_start_worker', {
+    parent_conversation_id: input.parentConversationId,
+    thread_id: input.threadId,
+    role_id: input.roleId,
+    task: input.task,
+    title: input.title ?? null,
+    candidate_position: input.candidatePosition ?? null,
+  });
+
+/** Start a terminal worker: a supervised, app-owned agent process in the shared
+ *  worktree, watched in a terminal tab. Resolving its launch can enter the Host,
+ *  so it runs under the composed harness deadline. */
+export const orchestrationStartTerminalWorker = (input: {
+  parentConversationId: string;
+  threadId: string;
+  roleId: string;
+  task: string;
+  title?: string;
+  candidatePosition?: number;
+}): Promise<StartedWorker> =>
+  invokeHarness('orchestration_start_terminal_worker', {
+    parent_conversation_id: input.parentConversationId,
+    thread_id: input.threadId,
+    role_id: input.roleId,
+    task: input.task,
+    title: input.title ?? null,
+    candidate_position: input.candidatePosition ?? null,
+  });
+
+export const orchestrationRetryWorker = (
+  workerId: string,
+  candidatePosition: number,
+): Promise<StartedWorker> =>
+  invokeHarness('orchestration_retry_worker', {
+    worker_id: workerId,
+    candidate_position: candidatePosition,
+  });
+
+/** Start a one-off worker from an inline role. Nothing about the role is stored;
+ *  the worker does the work and ends. Read-only by construction. */
+export const orchestrationStartEphemeralWorker = (input: {
+  parentConversationId: string;
+  threadId: string;
+  name: string;
+  instructions: string;
+  harnessId: string;
+  modelId?: string | null;
+  task: string;
+}): Promise<StartedWorker> =>
+  invokeHarness('orchestration_start_ephemeral_worker', {
+    parent_conversation_id: input.parentConversationId,
+    thread_id: input.threadId,
+    name: input.name,
+    instructions: input.instructions,
+    harness_id: input.harnessId,
+    model_id: input.modelId ?? null,
+    task: input.task,
+  });
+
+export const orchestrationStopWorker = (workerId: string): Promise<void> =>
+  invokeHarness('orchestration_stop_worker', { worker_id: workerId });
+
+export const orchestrationSendWorkerMessage = (
+  workerId: string,
+  text: string,
+): Promise<void> =>
+  invokeHarness('orchestration_send_worker_message', { worker_id: workerId, text });
+
+export const orchestrationAcknowledgeRun = (
+  runId: string,
+  threadId: string,
+): Promise<boolean> =>
+  invokeFinite('orchestration_acknowledge_run', { run_id: runId, thread_id: threadId });
+
+export const orchestrationRecordPlanDecision = (input: {
+  runId: string;
+  threadId: string;
+  planId?: string | null;
+  decision: 'confirmed' | 'skipped';
+  decidedBy: 'parent' | 'user';
+  skipReason?: string | null;
+}): Promise<void> =>
+  invokeFinite('orchestration_record_plan_decision', {
+    run_id: input.runId,
+    thread_id: input.threadId,
+    plan_id: input.planId ?? null,
+    decision: input.decision,
+    decided_by: input.decidedBy,
+    skip_reason: input.skipReason ?? null,
+  });
+
+export const orchestrationGetSettings = (): Promise<OrchestrationSettings> =>
+  invokeFinite('orchestration_get_settings');
+
+export const orchestrationUpdateSettings = (
+  settings: OrchestrationSettings,
+): Promise<OrchestrationSettings> =>
+  invokeFinite('orchestration_update_settings', { settings });
+
+/** The worker roles Exec ships with. Always available, even offline. */
+export const orchestrationBuiltinRoles = (): Promise<Role[]> =>
+  invokeFinite('orchestration_builtin_roles');
+
+/** The organization's own worker roles. Empty with no workspace or offline. */
+export const orchestrationListRoles = (): Promise<Role[]> =>
+  invokeFinite('orchestration_list_roles');
+
+/** Models a managed agent has been seen using, for the role editor's picker. */
+export const orchestrationKnownModels = (
+  harnessId: string,
+): Promise<Array<{ modelId: string; displayName: string }>> =>
+  invokeFinite('orchestration_known_models', { harness_id: harnessId });
+
+export const orchestrationSaveRole = (role: RoleInput): Promise<Role> =>
+  invokeFinite('orchestration_save_role', { role });
+
+export const orchestrationDeleteRole = (roleId: string): Promise<void> =>
+  invokeFinite('orchestration_delete_role', { role_id: roleId });
+
+// User-authored skills are organization state, so these round-trip to the API.
+export const orchestrationListSkills = (): Promise<Skill[]> =>
+  invokeFinite('orchestration_list_skills');
+
+export const orchestrationSaveSkill = (skill: SkillInput): Promise<Skill> =>
+  invokeFinite('orchestration_save_skill', { skill });
+
+export const orchestrationDeleteSkill = (skillId: string): Promise<void> =>
+  invokeFinite('orchestration_delete_skill', { skill_id: skillId });
+
+/** Publish one authored skill to this computer's compatible agent locations. */
+export const orchestrationPublishSkill = (skillId: string): Promise<SkillInstallation[]> =>
+  invokeFinite('orchestration_publish_skill', { skill_id: skillId });
+
+// Built-in product skills: install status is a machine fact, the body is a
+// bundled constant.
+export const orchestrationSkillStatus = (): Promise<SkillInstallation[]> =>
+  invokeFinite('orchestration_skill_status');
+
+/** The plain SKILL.md body of a built-in product skill, for the read-only viewer. */
+export const orchestrationReadSkill = (name: string): Promise<string> =>
+  invokeFinite('orchestration_read_skill', { name });
+
+export const orchestrationInstallSkills = (): Promise<SkillInstallation[]> =>
+  invokeFinite('orchestration_install_skills');
 
 // --- Notifications ---------------------------------------------------------
 //

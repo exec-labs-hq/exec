@@ -8,6 +8,7 @@
 
 import { AdapterError } from '../../adapter.js';
 import { newEventEpoch } from '../../eventEpoch.js';
+import { delegationEnvironmentForChild } from '../../transport/delegationEnvironment.js';
 import { randomUUID } from 'node:crypto';
 import type {
   AdapterEventSink,
@@ -238,6 +239,7 @@ export class PiAdapter implements HarnessAdapter {
       command: this.options.executablePath ?? 'pi',
       args: ['--mode', 'rpc'],
       cwd: request.worktreePath,
+      env: delegationEnvironmentForChild(request.delegationEnvironment, globalThis.process.env.PATH),
       logTag: PI_HARNESS_ID,
       spawnFn: this.options.spawnFn,
     });

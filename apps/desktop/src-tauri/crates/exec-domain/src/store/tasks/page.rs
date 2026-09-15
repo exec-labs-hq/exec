@@ -1,0 +1,98 @@
+use rusqlite::params;
+
+use super::super::conversations::conversation_activity;
+use super::super::{db_error, Store};
+use super::types::{TaskCursor, TASK_PAGE_DEFAULT, TASK_PAGE_LIMIT};
+use super::{TaskPage, TaskSummary};
+
+impl Store {
+    pub fn tasks_page(
+        &self,
+        user_id: &str,
+        scope_id: &str,
+        cursor: Option<&str>,
+        limit: i64,
+    ) -> Result<TaskPage, String> {
+        let cursor = cursor.map(TaskCursor::decode).transpose()?;
+        let limit = if limit <= 0 {
+            TASK_PAGE_DEFAULT
+        } else {
+            limit.min(TASK_PAGE_LIMIT)
+        };
+        let connection = self.lock_connection()?;
+        let mut statement = connection
+            .prepare(
+                "SELECT conversation.id,conversation.thread_id,conversation.title, \
+                        conversation.state,conversation.binding_state,conversation.updated_at, \
+                        agent_label.display_name,model_label.display_name, \
+                        EXISTS(SELECT 1 FROM conversation_turns AS turn \
+                               WHERE turn.conversation_id=conversation.id \
+                                 AND turn.terminal_state IS NULL) \
+                 FROM conversations AS conversation \
+                 JOIN threads AS thread ON thread.id=conversation.thread_id \
+                 LEFT JOIN harness_display_labels AS agent_label \
+                   ON agent_label.user_id=?1 AND agent_label.harness_id=conversation.harness_id \
+                  AND agent_label.model_id='' \
+                 LEFT JOIN harness_display_labels AS model_label \
+                   ON model_label.user_id=?1 AND model_label.harness_id=conversation.harness_id \
+                  AND conversation.selected_model_id IS NOT NULL \
+                  AND conversation.selected_model_id<>'' \
+                  AND model_label.model_id=conversation.selected_model_id \
+                 WHERE conversation.user_id=?1 AND conversation.thread_id=?2 \
+                   AND conversation.deleted_at IS NULL AND conversation.archived_at IS NULL \
+                   AND thread.user_id=?1 AND thread.kind='task' \
+                   AND thread.state='active' AND thread.deleted_at IS NULL \
+                   AND (?3 IS NULL OR conversation.updated_at < ?3 \
+                     OR (conversation.updated_at = ?3 AND conversation.id < ?4)) \
+                 ORDER BY conversation.updated_at DESC,conversation.id DESC \
+                 LIMIT ?5",
+            )
+            .map_err(db_error)?;
+        let mut tasks = statement
+            .query_map(
+                params![
+                    user_id,
+                    scope_id,
+                    cursor.as_ref().map(|value| value.updated_at),
+                    cursor.as_ref().map(|value| value.conversation_id.as_str()),
+                    limit + 1,
+                ],
+                task_summary_from_row,
+            )
+            .map_err(db_error)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(db_error)?;
+        let next_cursor = if tasks.len() as i64 > limit {
+            tasks.truncate(limit as usize);
+            tasks.last().map(|task| {
+                TaskCursor {
+                    updated_at: task.updated_at,
+                    conversation_id: task.conversation_id.clone(),
+                }
+                .encode()
+            })
+        } else {
+            None
+        };
+        Ok(TaskPage {
+            scope_id: scope_id.to_string(),
+            tasks,
+            next_cursor,
+        })
+    }
+}
+
+fn task_summary_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TaskSummary> {
+    let state: String = row.get(3)?;
+    let binding_state: String = row.get(4)?;
+    let has_open_turn = row.get::<_, i64>(8)? == 1;
+    Ok(TaskSummary {
+        conversation_id: row.get(0)?,
+        scope_id: row.get(1)?,
+        title: row.get(2)?,
+        harness_display_name: row.get(6)?,
+        model_display_name: row.get(7)?,
+        state: conversation_activity(&state, &binding_state, has_open_turn),
+        updated_at: row.get(5)?,
+    })
+}

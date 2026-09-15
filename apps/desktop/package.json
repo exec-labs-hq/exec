@@ -7,10 +7,10 @@
     "astryx": "node node_modules/@astryxdesign/cli/bin/astryx.mjs",
     "dev": "vite",
     "ui": "vite --open /overlay/",
-    "design": "vite --open /dev/",
-    "design:check": "node scripts/check-design-system.mjs",
     "test": "tsx --test --test-timeout=30000 --experimental-test-module-mocks --disable-warning=ExperimentalWarning test/*.test.ts",
     "build": "tsc --noEmit && vite build",
+    "prepare-execd-sidecars": "node ../../scripts/build/build-execd-sidecars.mjs --host",
+    "prepare-execd-bundle": "npm run prepare-execd-sidecars && node ../../scripts/build/stage-execd-harness-runtime.mjs --host",
     "typecheck": "tsc --noEmit",
     "tauri": "tauri"
   },

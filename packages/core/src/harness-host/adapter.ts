@@ -57,6 +57,14 @@ export interface CreateSessionRequest {
   readonly planPolicy?: PlanToolPolicy;
   readonly modelId?: string;
   readonly transcriptProtocol?: 'v1' | 'v2';
+  /** Fixed daemon-issued process controls. Never an arbitrary environment map. */
+  readonly delegationEnvironment?: WorkerDelegationEnvironment;
+}
+
+export interface WorkerDelegationEnvironment {
+  readonly capability: string;
+  readonly daemonEndpoint: string;
+  readonly execctlDirectory?: string;
 }
 
 export interface ResumeSessionRequest extends CreateSessionRequest {

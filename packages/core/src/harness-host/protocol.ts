@@ -309,6 +309,16 @@ export interface SessionCreateRequest {
   modelId?: string;
   /** Persisted per conversation. V2 is selected only by an independent release gate. */
   transcriptProtocol?: 'v1' | 'v2';
+  /** Fixed, daemon-issued controls for this child process only. */
+  delegationEnvironment?: WorkerDelegationEnvironment;
+}
+
+/** A short-lived, worker-scoped control capability issued by execd. */
+export interface WorkerDelegationEnvironment {
+  capability: string;
+  daemonEndpoint: string;
+  /** Directory containing the packaged `execctl` binary, when available. */
+  execctlDirectory?: string;
 }
 
 /** Reattach to a vendor session recorded in the ledger. */

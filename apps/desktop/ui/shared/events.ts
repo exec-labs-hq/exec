@@ -75,8 +75,8 @@ export const EVENTS = {
   authOAuthCallback: 'auth:oauth-callback',
   /** The native Clerk session signed in or out; other windows must re-sync. */
   authSessionChanged: 'auth:session-changed',
-  /** Existing local conversations are being checked or updated before normal startup. */
-  startupChanged: 'startup:changed',
+  /** The signed Workspace claim changed; the Console must re-resolve its gate. */
+  authWorkspaceChanged: 'auth:workspace-changed',
   /** The shell intercepted the Exec Console ✕ and wants the renderer to confirm
    * the quit instead of silently backgrounding. Emitted by main.rs, console only. */
   windowCloseRequested: 'window:close-requested',
@@ -204,21 +204,12 @@ export interface MemoryChangedPayload {
 }
 
 export type ServiceName = 'core' | 'audio' | 'memory' | 'auth' | 'editor';
-export type ServiceHealthState = 'healthy' | 'degraded' | 'recovering' | 'unavailable';
+export type ServiceHealthState = 'healthy' | 'degraded' | 'recovering' | 'unavailable' | 'incompatible';
 export interface ServiceHealthPayload {
   service: ServiceName;
   state: ServiceHealthState;
   message: string;
   retryable: boolean;
-}
-
-export interface StartupSnapshot {
-  status: 'progress' | 'blocked' | 'quitting';
-  phase: string;
-  title: string;
-  message: string;
-  retryable: boolean;
-  requiredAdditionalBytes: number | null;
 }
 
 /** Events that carry no data — the name itself is the message. */
@@ -259,13 +250,20 @@ export interface EventPayloadMap {
   'auth:refresh-required': EmptyPayload;
   'auth:oauth-callback': string;
   'auth:session-changed': EmptyPayload;
-  'startup:changed': StartupSnapshot;
+  'auth:workspace-changed': EmptyPayload;
   'window:close-requested': EmptyPayload;
   'window:close-cancelled': EmptyPayload;
   // Loop events are hints to refetch, never carriers of content: they hold no
   // objective text, no path, and no command output.
   'exec://loops-changed': EmptyPayload;
   'exec://loop-run-changed': LoopRunChangedPayload;
+  // Delegation events are hints to refetch, never carriers of content. They
+  // hold only the affected thread; the renderer re-reads its narrow snapshot.
+  'exec://orchestration-changed': OrchestrationChangedPayload;
+}
+
+export interface OrchestrationChangedPayload {
+  threadId: string;
 }
 
 export interface LoopRunChangedPayload {

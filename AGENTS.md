@@ -1,199 +1,92 @@
-# Exec - Agent Guide
+# Exec - Universal Agent Engineering Contract
 
-Project guidance for Codex, Pi, and all AI coding agents working in this repo.
-This file is the required first read for every agent session.
-The `.agent/` folder contains the full institutional knowledge base.
+Project guidance for Claude Code, Codex, Pi, Antigravity, OpenCode, and all AI coding agents working in this repository.
+This file is the canonical front-door contract for every agent session.
 
-## Start Here
+## Senior Engineering Standard
 
-| Question | Read this first |
+Work the way a senior staff engineer at a place like Anthropic, OpenAI, or Google would: pragmatic, unhurried, allergic to unnecessary complexity.
+
+- **Understand Before Editing:** Trace existing boundaries, types, and logic before proposing changes.
+- **Simplest Plan First:** Prefer boring, well-understood patterns. Novelty is a cost, not a feature.
+- **State Invariants in Plain Sentences:** If a design needs a diagram, simplify the design first.
+- **Touch Minimum Surface Area:** No speculative abstractions or flexibility for needs that do not exist.
+- **Fail-Before-Fix:** Every reliability fix or bug fix must have a regression test proven to fail before the fix and pass after.
+
+## Non-Negotiable Core Rules
+
+- **Strict Modularity (<300 Lines):**
+  - `< 300 lines`: Healthy baseline. Maintain this whenever possible.
+  - `300–500 lines`: Review for decomposition (hooks, subcomponents, helper modules).
+  - `500–1,000 lines`: Strong refactoring signal. Do not append broad features to files this size.
+  - `1,000+ lines`: Monolith blocker. Must be decomposed before major modifications.
+  - See [.agent/rules/modularity.md](.agent/rules/modularity.md).
+- **Security by Construction:**
+  - Apply the 7-stage data pipeline: Input -> Validation -> AuthZ -> Logic -> Data Access -> Ext Systems -> Output.
+  - Never execute unsanitized shell commands (`sh -c` is prohibited; use discrete argument arrays).
+  - Never commit secrets or expose backend keys in `VITE_*` bundles.
+  - See [.agent/rules/security.md](.agent/rules/security.md).
+- **Design System & UI Tokens:**
+  - Never use raw hex colors, raw `rgba()`, raw shadows, or arbitrary border radii in UI code.
+  - Use Astryx tokens: `rounded-card`, `rounded-sm`, `shadow-floating`, `shadow-panel`.
+  - See [.agent/rules/design-system.md](.agent/rules/design-system.md).
+- **Error Copy & Jargon:**
+  - Forbidden terms in user-facing copy: `sidecar`, `local service`, `handshake`, `transport`, `rejected`, `bridge`.
+  - Never use the em dash character; use a plain dash (`-`).
+  - See [.agent/rules/error-ux.md](.agent/rules/error-ux.md).
+- **OS Callbacks & Concurrency:**
+  - Never block an OS callback, and never allow a Rust panic to cross an FFI callback boundary.
+  - Bound all queues, retries, and cancellation grace periods.
+  - See [.agent/rules/reliability.md](.agent/rules/reliability.md).
+- **Naming Authority:**
+  - Product name is **Exec**, surface is **Exec Console**, audio engine is **exec-audiod**, memory engine is **execm**.
+  - See [.agent/rules/naming.md](.agent/rules/naming.md).
+
+## Progressive Context Discovery
+
+Do not dump entire folders into your prompt. Read only the document relevant to your active task:
+
+| If your task touches... | Read this first |
 |---|---|
-| Starting any feature or bug | `planning/AI_WORKFLOW.md`, `planning/KANBAN.md` |
-| Reliability, process lifecycle, cancellation | `.agent/reliability.md` |
-| Security, secrets, auth, keychain | `.agent/security.md` |
-| Desktop UI, design tokens, Astryx | `.agent/design-system.md` |
-| Error copy, recovery UX, user-facing language | `.agent/error-ux.md` |
-| Tests, verification gates, what must pass | `.agent/testing.md` |
-| Commands, env vars, toolchain, generated files | `.agent/toolchain.md` |
-| Brand naming, identifiers, copy rules | `.agent/naming.md` |
-| Recurring implementation patterns | `.agent/patterns.md` |
-| The plan document, its editor, diagrams, or agent edits to a plan | `.agent/patterns.md` "Pattern: The Plan Canvas" |
-| JavaScript or TypeScript runtime probing | `skills/node-repl-testing/SKILL.md` |
-| A desktop UI interaction that fails only in the app | `skills/webview-ui-debugging/SKILL.md` |
+| **Subsystem local context** | Local `AGENTS.md` (`apps/desktop/`, `packages/core/`, `packages/engine/`, `packages/memory/`, `services/api/`) |
+| **System boundaries & IPC** | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/INDEX.md](docs/INDEX.md) |
+| **Code sizing & decomposition** | [.agent/rules/modularity.md](.agent/rules/modularity.md) |
+| **Process lifecycle & cancellation** | [.agent/rules/reliability.md](.agent/rules/reliability.md) |
+| **Auth, Keychain, & Secrets** | [.agent/rules/security.md](.agent/rules/security.md) |
+| **Desktop React UI & Astryx** | [.agent/rules/design-system.md](.agent/rules/design-system.md) |
+| **Copy, UX recovery, error states** | [.agent/rules/error-ux.md](.agent/rules/error-ux.md) |
+| **Verification gates & test suites** | [.agent/rules/testing.md](.agent/rules/testing.md) |
+| **Standard bug-fix workflow** | [.agent/workflows/bug-fix.md](.agent/workflows/bug-fix.md) |
+| **Planned feature workflow** | [.agent/workflows/feature-development.md](.agent/workflows/feature-development.md) |
+| **External research & benchmarks** | [docs/research/README.md](docs/research/README.md) |
 
-## Engineering Standard
+## Developer Tooling Skills
 
-Work the way a senior/staff engineer at a place like Google, OpenAI, or Anthropic would: pragmatic, unhurried, allergic to unnecessary complexity.
+Actionable debugging recipes reside in [.agent/skills/](.agent/skills/) (catalog: [.agent/skills/catalog.json](.agent/skills/catalog.json)):
+- **JavaScript / TypeScript runtime probing:** [.agent/skills/node-repl-testing/SKILL.md](.agent/skills/node-repl-testing/SKILL.md)
+- **Desktop UI WKWebView click/focus debugging:** [.agent/skills/webview-ui-debugging/SKILL.md](.agent/skills/webview-ui-debugging/SKILL.md)
+- **Local visual QA preview rendering:** [.agent/skills/workspace-ui-preview/SKILL.md](.agent/skills/workspace-ui-preview/SKILL.md)
 
-- Start from the simplest plan that solves the actual problem.
-  Complexity must be justified by a concrete requirement, not a hypothetical.
-- Prefer boring, well-understood approaches.
-  Novelty is a cost, not a feature.
-- State the plan in plain sentences before writing code.
-  If it needs a diagram, simplify the plan first.
-- Touch the minimum surface area needed.
-  No abstraction or flexibility for needs that do not exist yet.
-- If a request implies unnecessary complexity, say so and propose the simpler alternative first.
+## Master Verification Gates
 
-## Planning Workflow (Required)
+Before marking any task `Done`, run the verification commands for the affected subsystems:
 
-Feature work requires the `planning/` workspace.
-That folder is gitignored - it is local working state.
+```bash
+# Core TypeScript
+npm --prefix packages/core run typecheck && npm --prefix packages/core test
 
-Before implementing any planned feature:
+# Desktop TypeScript
+npm --prefix apps/desktop run typecheck && npm --prefix apps/desktop test
 
-1. Read `planning/README.md`.
-2. Read `planning/AI_WORKFLOW.md`.
-3. Read `planning/KANBAN.md`.
-4. Read the active feature spec in `planning/features/`.
-5. Read the linked Technical PRD when code changes are required.
-6. Read the linked Design PRD when React/UI, screen, user flow, interaction, visual state, or copy changes are required.
+# Desktop Rust Shell
+cd apps/desktop/src-tauri && cargo test && cargo clippy --all-targets -- -D warnings
 
-If `planning/` or a feature spec does not exist, create the local planning workspace first, then create the spec and add a card to `planning/KANBAN.md`.
-Do not write feature code until the spec is explicitly marked `Approved`.
+# Rust Engines (Audio & Memory)
+cd packages/engine && cargo test
+cd packages/memory && cargo test
 
-Move one task at a time through `Todo`, `In Progress`, `Review`, `Done`, or `Blocked`.
-Keep the feature spec and `planning/KANBAN.md` in sync at all times.
-
-## PRD Requirements
-
-The Feature Spec is the product PRD and is always required for planned feature work.
-
-A Technical PRD is required before any code change.
-It must cover implementation flow, affected files/modules, data and control flow, APIs or protocols, code strategy, migration concerns, and verification.
-
-A Design PRD is required only for React/UI work: screens, visual states, user flows, interactions, responsive behavior, or user-visible copy.
-Store it under `planning/design-prd/`.
-Do not touch design docs for backend-only, engine-only, protocol-only, CLI-only, test-only, or internal refactor work.
-For UI work, write the Design PRD first, then the Technical PRD.
-
-## Repo Layout
-
-```
-exec/
-├── packages/core/      exec-core - TypeScript brain + Ink CLI (headless)
-├── packages/engine/    execd - Rust audio engine (full-duplex, AEC, VAD)
-├── packages/memory/    execm - Rust local memory engine (WAL, indexes, graph)
-├── apps/desktop/       Tauri v2 desktop app (React UI + thin Rust shell)
-├── services/api/       Go API (auth, inference gateway, usage)
-├── docs/               ARCHITECTURE.md, PLAN.md
-├── planning/           gitignored local planning workspace
-├── scripts/            reliability audit, fault harness, dev stack
-├── .agent/             institutional knowledge base (read sub-docs per layer)
-└── .claude/            Claude-specific settings
+# Go API Gateway
+cd services/api && go vet ./... && go test ./...
 ```
 
-Packages wire to each other by **fixed relative file paths, not npm deps**.
-See `.agent/toolchain.md` for path contracts and `docs/ARCHITECTURE.md` for the full map.
-
-## Desktop UI and Astryx
-
-The desktop app lives under `apps/desktop`.
-UI guidance is centralized in `.agent/design-system.md` - read that before any UI work.
-
-Astryx v0.0.1 is the component system.
-Setup in each entry that renders Astryx components:
-
-```ts
-import '@astryxdesign/core/reset.css';
-import '@astryxdesign/core/astryx.css';
-```
-
-Run before writing any desktop UI:
-
-```sh
-npx astryx build "<idea>" --cwd apps/desktop
-npx astryx component <Name> --cwd apps/desktop
-```
-
-## Reliability Learning Workflow
-
-Use this structure for every crash, reconnect, stalled task, missing response, or false recovery screen.
-
-1. Reproduce the user-visible behavior through the real application path.
-2. Record evidence from the process tree, application logs, SQLite, and the UI before changing code.
-3. Identify the exact failing boundary.
-   Distinguish the desktop process, optional services, Harness Host, coding harness, API, and database instead of calling all of them "Exec".
-4. State the violated invariant in one sentence.
-5. Apply the smallest fix at the boundary that owns the invariant.
-6. Prove the old behavior fails and the corrected behavior passes.
-7. Record the reusable rule in `.agent/reliability.md` when the lesson applies beyond one incident.
-
-Never infer that the application crashed merely because a recovery screen appeared.
-Confirm which process exited, which service changed health, and whether durable work committed successfully.
-If current logs cannot prove the trigger, say that explicitly and add safe diagnostics before claiming a root cause.
-
-### Main Thread and Callback Safety
-
-- Never perform subprocess waits, network calls, SQLite work, filesystem scans, blocking channel receives, or unbounded mutex waits on the UI main thread.
-- A UI command should validate quickly, hand work to a bounded worker, and return without waiting for the complete operation.
-- Publish progress and completion back through events or state updates.
-- OS-owned callbacks are stricter than the UI main thread.
-  They may read atomics, perform bounded non-blocking handoff, and return.
-- Never call window getters, allocate heavily, perform IO, or acquire contended locks from an OS-owned callback.
-- Never allow a Rust panic to cross an FFI callback.
-  See `.agent/reliability.md` for the full callback contract.
-
-### Ordering, Identity, and Concurrency
-
-- Claim request identity at wire admission, before dispatching work onto asynchronous lanes.
-- Arrival order and execution order are different concepts.
-  Never use execution order to decide whether an earlier request is a duplicate.
-- Every admitted request must receive exactly one terminal response.
-- True duplicate IDs must not execute twice or settle a different caller.
-- Keep queues, retries, waits, and retained identifiers bounded.
-
-### Optional Subsystem Isolation
-
-- An optional subsystem such as voice must never define global application health.
-- Model health per subsystem and block only the features that depend on the failed subsystem.
-- A failed health query means health is unknown, not automatically unavailable.
-- A later authoritative healthy result must clear stale failure state.
-- Disabled subsystems must not start processes, register hotkeys, bind sessions, show controls, or emit failure recovery UI.
-- Keep one source of truth for feature activation so native and renderer behavior cannot drift.
-
-### Durable Evidence
-
-- SQLite transcript state proves what committed, but it does not replace operational diagnostics.
-- Record health transitions and process lifecycle failures with timestamp, subsystem, process epoch, request ID when safe, and a non-sensitive reason code.
-- Never log user prompts, credentials, environment secrets, or full command output merely to improve diagnostics.
-- Correlate UI state, process state, protocol requests, and SQLite rows with stable identifiers.
-
-## Non-Negotiable Rules
-
-These apply to every change, regardless of scope:
-
-- Never commit secrets of any kind.
-  Never put backend or provider secrets in `VITE_*` env vars.
-- Never show developer or internal terms to users.
-  Forbidden in user-facing copy: sidecar, local service, handshake, transport, rejected, bridge.
-  See `.agent/error-ux.md`.
-- Never use raw hex colors, raw rgba(), raw shadow values, or raw border-radius values in UI code.
-  Use design system tokens. See `.agent/design-system.md`.
-- Never use `rounded-xl`, `rounded-lg`, `rounded-md`, `shadow-xl`, `shadow-2xl` as semantic choices.
-  Use `rounded-card`, `rounded-sm`, `shadow-floating`, `shadow-panel`.
-- Every reliability fix must have a regression test proven to fail before the fix and pass after.
-  See `.agent/testing.md`.
-- Never label a task `Done` until every gate in `.agent/testing.md` passes.
-- Product name is **Exec**, surface is **Exec Console**, audio engine is **execd**, memory engine is **execm**.
-  See `.agent/naming.md`.
-- Never use the em dash character.
-  Use a plain dash instead.
-- Never auto-add agent name as co-author in commit messages.
-- Never manually edit CHANGELOG.md or any auto-generated file.
-- Never block a callback the OS owns, and never let a Rust panic reach one.
-  See `.agent/reliability.md` "Never block a callback the OS owns".
-
-## MCP Servers
-
-DeepWiki MCP is available as `deepwiki`:
-
-```json
-{
-  "mcpServers": {
-    "deepwiki": { "url": "https://mcp.deepwiki.com/mcp" }
-  }
-}
-```
-
-Use `read_wiki_structure`, `read_wiki_contents`, and `ask_question` for public GitHub repo questions before generic web search.
+Never label a task `Done` until every applicable gate passes cleanly.

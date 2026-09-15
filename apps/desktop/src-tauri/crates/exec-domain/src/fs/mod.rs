@@ -1,0 +1,37 @@
+use crate::reliability::ServiceError;
+
+const MARKDOWN_EXTENSION: &str = "md";
+
+mod directory;
+mod entries;
+mod inspection;
+mod markdown;
+mod markdown_name;
+mod markdown_restore;
+mod read;
+mod types;
+mod workspace;
+mod write;
+
+pub use directory::{ensure_registered_path, read_registered_directory};
+pub use entries::{
+    create_workspace_entry_in_directory, has_windows_reserved_stem,
+    rename_workspace_entry_in_place, workspace_file_entry,
+};
+pub use inspection::{inspect_file, language_for_path, EDITABLE_LIMIT};
+pub use markdown::{
+    create_markdown_file_in_worktree, markdown_worktree, rename_markdown_file_in_thread,
+};
+pub use markdown_name::{create_rename_destination, markdown_file_name};
+pub use markdown_restore::restore_markdown_file_in_worktree;
+pub use read::{read_file_contents, read_file_range_contents, search_large_file_contents};
+pub use types::{
+    ContentKind, FileChunk, FileContents, FileEntry, FileEntryKind, FileMetadata, FileMode,
+    FileSearchMatch, FileSearchPage,
+};
+pub use workspace::{workspace_directory_path, workspace_entry_path, workspace_worktree};
+pub use write::{replace_file_atomically, save_file_atomically, sync_parent_directory};
+
+fn fs_error(message: impl Into<String>) -> ServiceError {
+    ServiceError::new("io_failed", message, true)
+}

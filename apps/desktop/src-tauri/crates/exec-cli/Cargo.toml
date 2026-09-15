@@ -1,0 +1,17 @@
+[package]
+name = "exec-cli"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "execctl"
+path = "src/main.rs"
+
+[dependencies]
+exec-daemon = { path = "../exec-daemon" }
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+exec-domain = { path = "../exec-domain", features = ["test-support"] }

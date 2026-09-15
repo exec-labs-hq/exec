@@ -1,0 +1,154 @@
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+
+use uuid::Uuid;
+
+use crate::store::{Store, Thread, ThreadKind};
+
+pub struct TaskService {
+    pub(super) root: PathBuf,
+}
+
+impl TaskService {
+    pub fn new(root: PathBuf) -> Result<Self, String> {
+        create_private_directory(&root)?;
+        let root = root
+            .canonicalize()
+            .map_err(|_| "managed Task root is unavailable".to_string())?;
+        Ok(Self { root })
+    }
+
+    pub(super) fn new_scope(&self, scope_id: &str) -> Result<OwnedScopeDirectory, String> {
+        validate_scope_id(scope_id)?;
+        let path = self.root.join(scope_id);
+        if path.exists() {
+            return Err("managed Task scope already exists".to_string());
+        }
+        create_private_directory(&path)?;
+        let canonical = path
+            .canonicalize()
+            .map_err(|_| "managed Task scope is unavailable".to_string())?;
+        if canonical.parent() != Some(self.root.as_path()) {
+            let _ = std::fs::remove_dir(&canonical);
+            return Err("managed Task scope escaped its root".to_string());
+        }
+        Ok(OwnedScopeDirectory {
+            root: self.root.clone(),
+            path: canonical,
+            committed: false,
+        })
+    }
+
+    pub fn resolve_execution_directory(&self, thread: &Thread) -> Result<PathBuf, String> {
+        if thread.kind != ThreadKind::Task
+            || thread.repository_id.is_some()
+            || !thread.branch.is_empty()
+        {
+            return Err("invalid Task scope".to_string());
+        }
+        validate_scope_id(&thread.id)?;
+        let expected = self.root.join(&thread.id);
+        if Path::new(&thread.worktree_path) != expected {
+            return Err("managed Task scope path does not match its identity".to_string());
+        }
+        let canonical = expected
+            .canonicalize()
+            .map_err(|_| "managed Task scope is unavailable".to_string())?;
+        if canonical.parent() != Some(self.root.as_path()) {
+            return Err("managed Task scope escaped its root".to_string());
+        }
+        Ok(canonical)
+    }
+
+    pub fn reconcile_orphans(&self, store: &Store) -> Result<(), String> {
+        let live_paths = store
+            .live_task_scope_paths()?
+            .into_iter()
+            .map(PathBuf::from)
+            .collect::<HashSet<_>>();
+        for entry in std::fs::read_dir(&self.root).map_err(|error| error.to_string())? {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(error) => {
+                    eprintln!("[tasks] skipped one managed scope during cleanup: {error}");
+                    continue;
+                }
+            };
+            let metadata = match entry.metadata() {
+                Ok(metadata) => metadata,
+                Err(error) => {
+                    eprintln!("[tasks] skipped one managed scope during cleanup: {error}");
+                    continue;
+                }
+            };
+            if !metadata.is_dir() {
+                continue;
+            }
+            let path = entry.path();
+            if path.parent() != Some(self.root.as_path()) || live_paths.contains(&path) {
+                continue;
+            }
+            if let Err(error) = std::fs::remove_dir_all(&path) {
+                eprintln!("[tasks] skipped one orphaned managed scope during cleanup: {error}");
+            }
+        }
+        Ok(())
+    }
+}
+
+pub(super) struct OwnedScopeDirectory {
+    root: PathBuf,
+    pub(super) path: PathBuf,
+    committed: bool,
+}
+
+impl OwnedScopeDirectory {
+    pub(super) fn commit(mut self) -> PathBuf {
+        self.committed = true;
+        self.path.clone()
+    }
+}
+
+impl Drop for OwnedScopeDirectory {
+    fn drop(&mut self) {
+        if self.committed || self.path.parent() != Some(self.root.as_path()) {
+            return;
+        }
+        if let Err(error) = std::fs::remove_dir_all(&self.path) {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                eprintln!("[tasks] failed to clean an uncommitted managed scope: {error}");
+            }
+        }
+    }
+}
+
+fn validate_scope_id(value: &str) -> Result<(), String> {
+    let parsed = Uuid::parse_str(value).map_err(|_| "invalid Task scope identity".to_string())?;
+    if parsed.to_string() != value {
+        return Err("invalid Task scope identity".to_string());
+    }
+    Ok(())
+}
+
+fn create_private_directory(path: &Path) -> Result<(), String> {
+    if path.exists() {
+        if !path.is_dir() {
+            return Err("managed Task path is not a directory".to_string());
+        }
+    } else {
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        builder.create(path).map_err(|error| error.to_string())?;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}

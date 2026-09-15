@@ -2,7 +2,7 @@
 <!--
   Info.plist - extra keys Tauri merges into Exec's macOS app bundle.
   Why: macOS terminates any app that triggers the microphone prompt without a
-  usage-description string. The prompt fires when execd first captures during the
+  usage-description string. The prompt fires when exec-audiod first captures during the
   push-to-talk tutorial, so this string is required for that step to work at all
   (Screen Recording and Accessibility are TCC-only and need no plist key).
   How it fits: Tauri v2 merges src-tauri/Info.plist into the generated bundle

@@ -1,0 +1,106 @@
+//! Unary operation dispatch.
+//!
+//! One authorized principal, one named operation, one typed result. The router
+//! delegates to a per-area module; each area owns its operations, their typed
+//! parameters, and the exact error mapping its desktop command adapter used, so
+//! moving an operation behind the wire never changes what a caller sees. An
+//! unknown name is a typed `unsupported_operation`, never a panic or a silent
+//! success. Memory and voice are parked and are never routed here.
+
+mod agent_sessions;
+mod cloud;
+mod exec;
+mod filesystem;
+mod filesystem_effects;
+mod git;
+mod harness;
+mod harness_effects;
+pub(crate) mod harness_stream;
+mod loops;
+mod notifications;
+mod operation;
+mod orchestration;
+pub(crate) mod pty;
+mod repository_operations;
+mod review;
+mod storage;
+mod store;
+mod support;
+mod tasks;
+mod terminal_agents;
+mod workspace_paths;
+
+use exec_domain::reliability::ServiceError;
+use exec_domain::VerifiedPrincipal;
+
+use crate::delegation::DelegatedActor;
+use crate::services::Services;
+
+/// Trusted request metadata supplied only by the authenticated transport.
+///
+/// A command payload can never choose a subscriber id. Stream-producing work
+/// uses this id so its owner events return only to the window that initiated it.
+#[derive(Clone)]
+pub struct RequestContext {
+    pub principal: VerifiedPrincipal,
+    pub subscriber_id: String,
+    /// Present only for an authenticated `execctl` worker request. Domain
+    /// adapters use it only to bind a newly started child to its parent.
+    pub delegated_actor: Option<DelegatedActor>,
+}
+
+/// Every area router, tried in order. Each returns `true` from `supports` only
+/// for its own operations, so exactly one area handles a given name.
+type AreaSupports = fn(&str) -> bool;
+type AreaDispatch = fn(
+    &Services,
+    &RequestContext,
+    &str,
+    serde_json::Value,
+) -> Result<serde_json::Value, ServiceError>;
+
+const AREAS: &[(AreaSupports, AreaDispatch)] = &[
+    (agent_sessions::supports, agent_sessions::dispatch),
+    (cloud::supports, cloud::dispatch),
+    (exec::supports, exec::dispatch),
+    (orchestration::supports, orchestration::dispatch),
+    (store::supports, store::dispatch),
+    (notifications::supports, notifications::dispatch),
+    (filesystem::supports, filesystem::dispatch),
+    (filesystem_effects::supports, filesystem_effects::dispatch),
+    (git::supports, git::dispatch),
+    (harness::supports, harness::dispatch),
+    (harness_effects::supports, harness_effects::dispatch),
+    (loops::supports, loops::dispatch),
+    (operation::supports, operation::dispatch),
+    (
+        repository_operations::supports,
+        repository_operations::dispatch,
+    ),
+    (review::supports, review::dispatch),
+    (terminal_agents::supports, terminal_agents::dispatch),
+    (storage::supports, storage::dispatch),
+    (tasks::supports, tasks::dispatch),
+    (workspace_paths::supports, workspace_paths::dispatch),
+];
+
+/// Dispatches one unary operation to the brain and returns its JSON result.
+pub fn dispatch_unary(
+    services: &Services,
+    context: &RequestContext,
+    name: &str,
+    payload: serde_json::Value,
+) -> Result<serde_json::Value, ServiceError> {
+    for (supports, dispatch) in AREAS {
+        if supports(name) {
+            return dispatch(services, context, name, payload);
+        }
+    }
+    Err(support::unsupported(name))
+}
+
+/// True for every operation this daemon build can serve. The transport uses it
+/// to answer capability probes without executing anything.
+pub fn is_supported(name: &str) -> bool {
+    AREAS.iter().any(|(supports, _)| supports(name))
+}

@@ -21,6 +21,7 @@ import {
 } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import * as ipc from '../../shared/ipc.js';
+import { errorMessage } from '../../shared/operations.js';
 import {
   notificationView,
   type InboxFilter,
@@ -98,7 +99,7 @@ export function NotificationProvider({ children }: { children: ReactNode }): Rea
         setError(null);
       } catch (cause) {
         if (epoch !== generation.current) return;
-        setError(cause instanceof Error ? cause.message : 'Notifications are unavailable.');
+        setError(errorMessage(cause, "Couldn't load notifications. Try again."));
       } finally {
         if (epoch === generation.current) setLoading(false);
       }

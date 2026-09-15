@@ -1,0 +1,134 @@
+//! Orchestration commands served by the daemon-owned brain.
+//!
+//! The desktop shell formerly composed authentication, cloud configuration,
+//! durable orchestration state, and host events in one process. These focused
+//! adapters retain those command contracts while keeping the daemon as the
+//! sole owner of the portable services and data.
+
+#[path = "orchestration/configuration.rs"]
+mod configuration;
+#[path = "orchestration/lifecycle.rs"]
+mod lifecycle;
+#[path = "orchestration/reads.rs"]
+mod reads;
+#[path = "orchestration/skills.rs"]
+mod skills;
+#[path = "orchestration/support.rs"]
+mod support;
+#[path = "orchestration/workers.rs"]
+mod workers;
+
+use exec_domain::reliability::ServiceError;
+
+use crate::dispatch::RequestContext;
+use crate::services::Services;
+
+pub(super) fn supports(name: &str) -> bool {
+    matches!(
+        name,
+        "orchestration_acknowledge_run"
+            | "orchestration_builtin_roles"
+            | "orchestration_delete_role"
+            | "orchestration_delete_skill"
+            | "orchestration_get_settings"
+            | "orchestration_get_thread"
+            | "orchestration_install_skills"
+            | "orchestration_known_models"
+            | "orchestration_list_active"
+            | "orchestration_list_roles"
+            | "orchestration_list_skills"
+            | "orchestration_publish_skill"
+            | "orchestration_read_skill"
+            | "orchestration_record_plan_decision"
+            | "orchestration_retry_worker"
+            | "orchestration_save_role"
+            | "orchestration_save_skill"
+            | "orchestration_send_worker_message"
+            | "orchestration_skill_status"
+            | "orchestration_start_ephemeral_worker"
+            | "orchestration_start_terminal_worker"
+            | "orchestration_start_worker"
+            | "orchestration_stop_worker"
+            | "orchestration_thread_agents"
+            | "orchestration_update_settings"
+    )
+}
+
+pub(super) fn dispatch(
+    services: &Services,
+    context: &RequestContext,
+    name: &str,
+    payload: serde_json::Value,
+) -> Result<serde_json::Value, ServiceError> {
+    match name {
+        "orchestration_get_settings"
+        | "orchestration_update_settings"
+        | "orchestration_builtin_roles"
+        | "orchestration_list_roles"
+        | "orchestration_known_models"
+        | "orchestration_save_role"
+        | "orchestration_delete_role" => configuration::dispatch(services, context, name, payload),
+        "orchestration_list_skills"
+        | "orchestration_save_skill"
+        | "orchestration_delete_skill"
+        | "orchestration_publish_skill"
+        | "orchestration_skill_status"
+        | "orchestration_read_skill"
+        | "orchestration_install_skills" => skills::dispatch(services, context, name, payload),
+        "orchestration_get_thread"
+        | "orchestration_list_active"
+        | "orchestration_thread_agents" => reads::dispatch(services, context, name, payload),
+        "orchestration_start_worker"
+        | "orchestration_start_terminal_worker"
+        | "orchestration_start_ephemeral_worker" => {
+            workers::dispatch(services, context, name, payload)
+        }
+        "orchestration_retry_worker"
+        | "orchestration_stop_worker"
+        | "orchestration_send_worker_message"
+        | "orchestration_acknowledge_run"
+        | "orchestration_record_plan_decision" => {
+            lifecycle::dispatch(services, context, name, payload)
+        }
+        other => Err(super::support::unsupported(other)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::supports;
+
+    #[test]
+    fn exposes_the_complete_orchestration_unary_inventory() {
+        let expected = [
+            "orchestration_acknowledge_run",
+            "orchestration_builtin_roles",
+            "orchestration_delete_role",
+            "orchestration_delete_skill",
+            "orchestration_get_settings",
+            "orchestration_get_thread",
+            "orchestration_install_skills",
+            "orchestration_known_models",
+            "orchestration_list_active",
+            "orchestration_list_roles",
+            "orchestration_list_skills",
+            "orchestration_publish_skill",
+            "orchestration_read_skill",
+            "orchestration_record_plan_decision",
+            "orchestration_retry_worker",
+            "orchestration_save_role",
+            "orchestration_save_skill",
+            "orchestration_send_worker_message",
+            "orchestration_skill_status",
+            "orchestration_start_ephemeral_worker",
+            "orchestration_start_terminal_worker",
+            "orchestration_start_worker",
+            "orchestration_stop_worker",
+            "orchestration_thread_agents",
+            "orchestration_update_settings",
+        ];
+        assert!(expected.iter().all(|name| supports(name)));
+        assert!(!supports("orchestration_live_updates"));
+        assert!(!supports("review_start_plan_batch"));
+    }
+}

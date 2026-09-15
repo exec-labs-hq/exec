@@ -25,6 +25,9 @@ const read = (path: string): string =>
 const readNative = (path: string): string =>
   readFileSync(new URL(`../src-tauri/src/${path}`, import.meta.url), 'utf8');
 
+const readDomain = (path: string): string =>
+  readFileSync(new URL(`../src-tauri/crates/exec-domain/src/${path}`, import.meta.url), 'utf8');
+
 function task(execTaskId: string, status: RemoteSubPlan['status'], position: number): RemoteSubPlan {
   return {
     id: `sub_${execTaskId}`,
@@ -321,10 +324,10 @@ test('nothing keeps a process-global cache of every plan ever opened', () => {
 });
 
 test('the declaration is never committed', () => {
-  const source = readFileSync(
-    new URL('../src-tauri/src/exec/current_task.rs', import.meta.url),
-    'utf8',
-  );
+  const source = [
+    readDomain('exec/current_task/types.rs'),
+    readDomain('exec/current_task/storage.rs'),
+  ].join('\n');
   assert.match(source, /CURRENT_TASK_IGNORE_RULE: &str = "plans\/\*\/progress\/current-task"/);
   // The rule is installed from the worktree root, never from a lexically joined
   // `.exec`: a symlink there would put the ignore file outside the repository.
@@ -439,10 +442,15 @@ test('the Plan tab is resolved from the checkout, not only from a recorded bindi
 });
 
 test('a listed binding carries the slug the Plan panel needs to read files', () => {
-  const source = readNative('exec/mod.rs');
+  // Worktree discovery is served by execd; the binding listing lives in its
+  // dispatch. The `list` arm must resolve the slug rather than leave it None.
+  const source = readFileSync(
+    new URL('../src-tauri/crates/exec-daemon/src/dispatch/exec/worktrees.rs', import.meta.url),
+    'utf8',
+  );
   const listed = source.slice(
-    source.indexOf('pub async fn exec_list_plan_worktree_bindings'),
-    source.indexOf('pub async fn exec_scan_worktree_plans'),
+    source.indexOf('pub(super) fn list('),
+    source.indexOf('pub(super) fn scan('),
   );
   // `slug: None` left the panel pointing at nothing.
   assert.doesNotMatch(listed, /slug: None/);

@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { Icon } from '@astryxdesign/core/Icon';
 import { LoadingIndicator } from '../../shared/LoadingIndicator.js';
+import { errorMessage } from '../../shared/operations.js';
 import Editor, { DiffEditor, type Monaco, type OnMount } from '@monaco-editor/react';
 import type { editor as MonacoEditor } from 'monaco-editor';
 import { ChevronRightGlyph } from '../../shared/icons.js';
@@ -123,7 +124,7 @@ export function DiffView({
     editor.addCommand(instance.KeyMod.CtrlCmd | instance.KeyCode.KeyS, () => {
       setSaveError(null);
       void saveRef.current().catch((error: unknown) =>
-        setSaveError(error instanceof Error ? error.message : `Could not save ${tab.title}.`),
+        setSaveError(errorMessage(error, `Couldn't save ${tab.title}. Try again.`)),
       );
     });
   };

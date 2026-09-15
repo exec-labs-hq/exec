@@ -192,16 +192,17 @@ test('React reaches the cloud only through finite Tauri commands', () => {
   }
 });
 
-test('one shared mapping publishes the organization together with its token', () => {
-  // A token and the organization it was minted for must arrive atomically. Two
-  // copies of this mapping is how they drift apart, so the bridge and
-  // activation must both go through the shared module.
+test('one shared publisher serializes token delivery and native derives its workspace claim', () => {
+  // Two copies of the publishing policy are how background refresh and
+  // Workspace activation drift apart. The renderer sends only the token; Rust
+  // reads org_id from that exact bearer rather than trusting another value.
   assert.match(sessionBridge, /publishNativeSession\(/);
   assert.doesNotMatch(sessionBridge, /syncClerkSession\(/, 'the bridge must not map the payload itself');
   assert.match(provider, /publishActivatedSession\(/);
   assert.doesNotMatch(provider, /syncClerkSession\(/, 'activation must not map the payload itself');
-  assert.match(nativeSession, /organization: \{ id: organizationId, role: membership\?\.role \?\? null \}/);
-  assert.match(ipc, /session: \{ token, expires_at: expiresAt, user, organization/);
+  assert.match(nativeSession, /createNativeSessionPublisher/);
+  assert.match(nativeSession, /await source\.publish\(\{\s*token,\s*expiresAt,\s*user:/);
+  assert.match(ipc, /session: \{ token, expires_at: expiresAt, user \}/);
 });
 
 test('the combined account and workspace menu is fully keyboard operable and restores focus', () => {
@@ -226,9 +227,9 @@ test('workspace identity and roles are readable text, never colour-only', () => 
 
 test('the sidebar consolidates workspace identity into the footer account menu', () => {
   assert.doesNotMatch(sidebar, /OrganizationSwitcher/);
-  assert.match(sidebar, /<AccountButton onOpenTeamSettings=\{\(\) => onNavigate\('settings:workspace'\)\}/g);
+  assert.match(sidebar, /<AccountButton onOpenSettings=\{\(\) => onNavigate\('settings'\)\}/g);
   assert.match(sidebar, /active\?\.name/);
-  assert.match(settingsPage, /case 'workspace':\s*\n\s*return <WorkspaceSettingsPage \/>;/);
+  assert.doesNotMatch(settingsPage, /WorkspaceSettingsPage/);
 });
 
 test('General settings puts invitations before the member directory', () => {

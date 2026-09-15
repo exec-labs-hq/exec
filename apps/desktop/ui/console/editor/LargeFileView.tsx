@@ -3,6 +3,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { LoadingIndicator } from '../../shared/LoadingIndicator.js';
+import { errorMessage } from '../../shared/operations.js';
 import {
   openWorkspacePathExternal,
   readWorkspaceFileRange,
@@ -30,7 +31,7 @@ export function LargeFileView({ metadata }: { metadata: FileMetadata }): React.J
         if (remember && chunk) setHistory((values) => [...values.slice(-99), chunk.offset]);
         setChunk(next);
       })
-      .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason)))
+      .catch((reason: unknown) => setError(errorMessage(reason, "Couldn't load this file. Try again.")))
       .finally(() => setLoading(false));
   };
 
@@ -41,7 +42,7 @@ export function LargeFileView({ metadata }: { metadata: FileMetadata }): React.J
     setSearching(true);
     void searchLargeWorkspaceFile(metadata.path, query.trim())
       .then((page) => setMatches(page.matches))
-      .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason)))
+      .catch((reason: unknown) => setError(errorMessage(reason, "Couldn't search this file. Try again.")))
       .finally(() => setSearching(false));
   };
 

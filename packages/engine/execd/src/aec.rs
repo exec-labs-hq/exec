@@ -59,7 +59,9 @@ pub fn create_backend() -> Box<dyn AecBackend> {
             Err(e) => {
                 // Startup failure (not build failure) — extremely unlikely;
                 // degrade loudly rather than refuse to run.
-                eprintln!("execd: WebRTC AEC init failed ({e}), running without echo cancellation");
+                eprintln!(
+                    "exec-audiod: WebRTC AEC init failed ({e}), running without echo cancellation"
+                );
             }
         }
     }

@@ -128,8 +128,8 @@ test('the summary is the first real paragraph, not the title or a heading', () =
 });
 
 test('the summary collapses to a single line and strips markdown', () => {
-  const body = '# T\n\nUse `execd` for **audio** and see [the doc](https://x.test).\nSecond line.';
-  assert.equal(planSummaryLine(body), 'Use execd for audio and see the doc. Second line.');
+  const body = '# T\n\nUse `exec-audiod` for **audio** and see [the doc](https://x.test).\nSecond line.';
+  assert.equal(planSummaryLine(body), 'Use exec-audiod for audio and see the doc. Second line.');
 });
 
 test('the summary skips code fences and checklist items', () => {

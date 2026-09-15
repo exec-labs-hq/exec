@@ -1,0 +1,73 @@
+//! The brain the daemon owns and dispatches into.
+//!
+//! These are the same portable `exec-domain` services the desktop shell used
+//! to hold as Tauri state. Holding them here, behind the transport, is the
+//! whole point of the daemon: one process owns the writable brain and every
+//! caller reaches it over the wire.
+
+use std::sync::Arc;
+
+use exec_domain::agent_sessions::{AgentSessionService, CodingHarnessUsageService};
+use exec_domain::harness_host::runtime::HarnessHostRuntime;
+use exec_domain::loops::runtime::LoopRuntime;
+use exec_domain::paths::{PrivateRoots, VisibleRoots};
+use exec_domain::pty::PtyManager;
+use exec_domain::review::ReviewCoordinator;
+use exec_domain::store::Store;
+use exec_domain::tasks::TaskService;
+use exec_domain::terminal_agents::TerminalAgentService;
+use exec_domain::SystemClock;
+
+use crate::capabilities::{DaemonCloudGateway, SessionAuthority};
+use crate::delegation::DelegationAuthority;
+use crate::operations::DaemonOperationRegistry;
+use crate::subscribers::SubscriberRegistry;
+use crate::wire_sink::DaemonEventSink;
+
+/// Shared, connection-independent services. Cloned cheaply per connection.
+#[derive(Clone)]
+pub struct Services {
+    pub store: Arc<Store>,
+    pub ptys: Arc<PtyManager>,
+    pub harness: Arc<HarnessHostRuntime>,
+    pub tasks: Arc<TaskService>,
+    pub review: Arc<ReviewCoordinator>,
+    /// Local integration discovery and the ephemeral continuation tickets it
+    /// owns belong to the daemon, alongside the Store they are validated
+    /// against. Keeping them here prevents a desktop restart from producing a
+    /// second catalog or losing a ticket while the daemon remains alive.
+    pub terminal_agents: Arc<TerminalAgentService>,
+    pub agent_sessions: Arc<AgentSessionService>,
+    pub coding_harness_usage: Arc<CodingHarnessUsageService>,
+    /// User-visible long operations are process-owned state. The dispatch
+    /// facade scopes reads and cancellation to their authenticated owner.
+    pub operations: Arc<DaemonOperationRegistry>,
+    /// One wake handle is shared by commands and the loop host. A command must
+    /// wake the runtime the daemon actually runs, never an orphaned runtime.
+    pub loop_runtime: Arc<LoopRuntime>,
+    /// The one live native-session authority used by foreground dispatch,
+    /// review, and background loops. It holds no persisted bearer credential.
+    pub session: Arc<SessionAuthority>,
+    pub cloud: Arc<DaemonCloudGateway>,
+    /// In-memory grants for supervised coding agents. These are distinct from
+    /// the desktop channel token and disappear when execd exits.
+    pub delegations: Arc<DelegationAuthority>,
+    pub private_roots: PrivateRoots,
+    pub visible_roots: VisibleRoots,
+    /// The user's home root, used to scope openable configuration paths.
+    pub home_root: std::path::PathBuf,
+    pub events: Arc<DaemonEventSink>,
+    pub subscribers: Arc<SubscriberRegistry>,
+    pub clock: Arc<SystemClock>,
+    /// Dedicated daemon runtime for portable async domain work. Dispatch runs
+    /// on blocking connection workers and enters this runtime only for domain
+    /// futures, never on an OS or socket callback.
+    pub runtime: tokio::runtime::Handle,
+}
+
+impl Services {
+    pub fn now_ms(&self) -> i64 {
+        use exec_domain::Clock;
+        self.clock.now_millis()
+    }
+}

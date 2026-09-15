@@ -20,6 +20,7 @@ type Dependencies struct {
 	OrganizationUsage *handlers.OrganizationUsage
 	Plans             *handlers.Plans
 	Loops             *handlers.Loops
+	Orchestration     *handlers.Orchestration
 	// OrganizationMemberships authorizes routes that act on a user's own data
 	// inside an organization they belong to but may not have active.
 	OrganizationMemberships authmw.OrganizationMembership
@@ -67,8 +68,30 @@ func NewRouter(o ...Dependencies) nethttp.Handler {
 		if d.Loops != nil {
 			mountLoops(p, d.Loops)
 		}
+		if d.Orchestration != nil {
+			mountOrchestration(p, d.Orchestration)
+		}
 	})
 	return r
+}
+
+// mountOrchestration registers the org-scoped delegation configuration routes.
+// Settings, roles, and skills are shared team state, so reads require an active
+// member (orchestration.read) and writes require orchestration.write. There is
+// no per-item ownership: a role or skill belongs to the organization, not to the
+// member who created it.
+func mountOrchestration(r chi.Router, h *handlers.Orchestration) {
+	r.Route("/v1/organizations/{organization_id}/orchestration", func(scoped chi.Router) {
+		scoped.Use(authmw.RequireActiveOrganization)
+		scoped.With(capability(organizations.CapabilityOrchestrationRead)).Get("/settings", h.GetSettings)
+		scoped.With(capability(organizations.CapabilityOrchestrationWrite)).Put("/settings", h.UpdateSettings)
+		scoped.With(capability(organizations.CapabilityOrchestrationRead)).Get("/roles", h.ListRoles)
+		scoped.With(capability(organizations.CapabilityOrchestrationWrite)).Post("/roles", h.SaveRole)
+		scoped.With(capability(organizations.CapabilityOrchestrationWrite)).Delete("/roles/{role_id}", h.DeleteRole)
+		scoped.With(capability(organizations.CapabilityOrchestrationRead)).Get("/skills", h.ListSkills)
+		scoped.With(capability(organizations.CapabilityOrchestrationWrite)).Post("/skills", h.SaveSkill)
+		scoped.With(capability(organizations.CapabilityOrchestrationWrite)).Delete("/skills/{skill_id}", h.DeleteSkill)
+	})
 }
 
 // mountOrganizations registers the two organization route classes.

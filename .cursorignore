@@ -1,0 +1,50 @@
+# Cursor Ignore File (.cursorignore)
+# Excludes files from Cursor codebase indexing, embeddings, and @codebase context retrieval.
+
+# --- OS Metadata & Binary Junk ---
+.DS_Store
+**/.DS_Store
+._*
+Thumbs.db
+*.swp
+*.swo
+
+# --- Build Outputs & Dependency Caches ---
+**/node_modules/
+**/dist/
+**/target/
+**/*.tsbuildinfo
+apps/desktop/release/
+apps/desktop/src-tauri/gen/schemas/
+**/*.rs.bk
+
+# --- Logs & Local Runtime Traces ---
+traces/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# --- Binary & Media Assets ---
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.ico
+*.icns
+*.wav
+*.mp3
+*.ogg
+*.zip
+*.tar.gz
+
+# --- Secrets & Private Keys ---
+.env
+.env.*
+!*.env.example
+*.pem
+*.key
+
+# --- IDE Internal Configurations ---
+.idea/
+.vscode/

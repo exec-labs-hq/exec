@@ -1,12 +1,12 @@
 /**
- * EngineClient - owns the execd child process (PLAN.md Phase 4).
+ * EngineClient - owns the exec-audiod child process (PLAN.md Phase 4).
  *
  * Spawns the Rust audio engine, performs the hello/ready handshake, and
  * exposes typed audio I/O to the rest of the core: echo-cancelled mic
  * frames come out, model audio goes in, `flush()` is barge-in. This is
  * the only process boundary between the TS core and real audio hardware.
- * Data flow: `execd stdout → WireFrameDecoder → onFrame/onEvent/play
- * resolution` and `play()/config()/flush() → encode → execd stdin`.
+ * Data flow: `exec-audiod stdout → WireFrameDecoder → onFrame/onEvent/play
+ * resolution` and `play()/config()/flush() → encode → exec-audiod stdin`.
  *
  * Crash policy: after the first successful handshake, an unexpected exit
  * is surfaced via onError and the engine is respawned with capped backoff
@@ -135,11 +135,12 @@ export class EnginePlaybackTimeoutError extends Error {
 }
 
 const DEFAULT_RESPAWN_DELAYS_MS: readonly number[] = [250, 500, 1000, 2000, 5000];
+const AUDIO_ENGINE_BINARY = 'exec-audiod';
 
 // --- binary resolution ---------------------------------------------------------
 
 /**
- * Locate the execd binary. Order: EXEC_ENGINE_PATH env var, the repo's
+ * Locate the exec-audiod binary. Order: EXEC_ENGINE_PATH env var, the repo's
  * release build, the repo's debug build, then a PATH lookup — so a dev
  * checkout "just works" after `cargo build` and a packaged install can
  * ship the binary anywhere and point at it.
@@ -154,11 +155,11 @@ function resolveBinary(explicit?: string): { command: string; available: boolean
     return { command: env, available: existsSync(env) };
   }
   // This file lives at packages/core/src/audio/ (or .../dist/audio/); `../..`
-  // is the core package root. execd is a SIBLING package at ../engine in the
+  // is the core package root. exec-audiod is a SIBLING package at ../engine in the
   // monorepo layout, so its binaries sit under ../engine/target (see
   // docs/ARCHITECTURE.md).
   const root = fileURLToPath(new URL('../..', import.meta.url));
-  const exe = process.platform === 'win32' ? 'execd.exe' : 'execd';
+  const exe = process.platform === 'win32' ? `${AUDIO_ENGINE_BINARY}.exe` : AUDIO_ENGINE_BINARY;
   for (const rel of [
     join('..', 'engine', 'target', 'release', exe),
     join('..', 'engine', 'target', 'debug', exe),
@@ -185,11 +186,11 @@ interface PendingPlay {
 }
 
 /**
- * Typed client for one execd process. One instance per session; create,
+ * Typed client for one exec-audiod process. One instance per session; create,
  * `start()`, then use `play`/`flush`/`onFrame` until `stop()`.
  */
 export class EngineClient {
-  /** True if a execd binary was found (or injected); start() fails otherwise. */
+  /** True if an exec-audiod binary was found (or injected); start() fails otherwise. */
   readonly available: boolean;
 
   private readonly command: string;
@@ -243,7 +244,7 @@ export class EngineClient {
     this.spawnFn =
       opts.spawnFn ??
       ((command, args) =>
-        // stderr ignored: the CLI owns the terminal (Ink) and execd only
+        // stderr ignored: the CLI owns the terminal (Ink) and exec-audiod only
         // writes rare diagnostics there.
         nodeSpawn(command, args, { stdio: ['pipe', 'pipe', 'ignore'] }));
     this.handshakeTimeoutMs = opts.handshakeTimeoutMs ?? 5000;
@@ -294,7 +295,7 @@ export class EngineClient {
     if (!this.available) {
       this.state = 'stopped';
       throw new Error(
-        'execd binary not found (set EXEC_ENGINE_PATH, or build it: make engine from the repo root)',
+        'exec-audiod binary not found (set EXEC_ENGINE_PATH, or build it: make engine from the repo root)',
       );
     }
     this.state = 'starting';
@@ -304,6 +305,9 @@ export class EngineClient {
   /** Merge a config patch and forward it to the engine (if running). */
   config(patch: EngineConfigPatch): void {
     this.effectiveConfig = { ...this.effectiveConfig, ...patch };
+    // A caller may configure a newly constructed client before start().
+    // Keep that patch for spawnAndHandshake(), which writes hello first.
+    if (this.state === 'idle' || this.state === 'down' || this.state === 'stopped') return;
     void this.write(encodeControl({ t: 'config', ...patch })).catch((err: unknown) =>
       this.handleWriteFailure(err),
     );
@@ -425,10 +429,10 @@ export class EngineClient {
       const generation = ++this.childGeneration;
       if (generation > 1) {
         this.restartCount += 1;
-        this.diagnostics?.childRestarted('execd', generation, this.restartCount, 'respawn');
+        this.diagnostics?.childRestarted(AUDIO_ENGINE_BINARY, generation, this.restartCount, 'respawn');
       }
       if (typeof child.pid === 'number' && child.pid > 0) {
-        this.diagnostics?.childStarted('execd', child.pid, generation);
+        this.diagnostics?.childStarted(AUDIO_ENGINE_BINARY, child.pid, generation);
       }
       this.decoder = new WireFrameDecoder(); // fresh stream, fresh framing
       child.on('error', (err) => {
@@ -436,7 +440,7 @@ export class EngineClient {
       });
       child.on('exit', (code, signal) => {
         this.diagnostics?.childExited({
-          childName: 'execd', exitCode: code, signal, stderrTail: [],
+          childName: AUDIO_ENGINE_BINARY, exitCode: code, signal, stderrTail: [],
         });
         this.handleChildDeath(child, `engine exited (code ${code}, signal ${signal})`);
       });

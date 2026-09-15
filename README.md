@@ -13,7 +13,7 @@ Exec Console
   ├─ Harness Host ── NDJSON ── vendor coding harnesses
   │                              Claude Code, Codex, Pi, OpenCode, and packs
   │
-  └─ Voice Input Host ── execd ── microphone and realtime transcription
+  └─ Voice Input Host ── exec-audiod ── microphone and realtime transcription
                                   final transcript → selected harness conversation
 ```
 
@@ -26,7 +26,7 @@ React renders the state supplied by those hosts and never receives provider secr
 
 ```text
 packages/core/     TypeScript Harness Host and Voice Input Host
-packages/engine/   execd Rust audio engine
+packages/engine/   exec-audiod Rust audio engine
 packages/memory/   execm Rust local-memory engine
 apps/desktop/      Tauri desktop app, React UI, Rust host, local SQLite ledger
 services/api/      authentication and hosted services
@@ -47,7 +47,6 @@ make dev
 Useful focused commands:
 
 ```bash
-make design             # browser design studio with the actual UI windows
 make ui                 # overlay UI only
 make voice-input-smoke  # narrow Voice Input Host handshake
 make harness-check      # ensure no clean entry point reaches retired agent code
@@ -69,7 +68,7 @@ Only `VITE_*` values are placed in the browser bundle.
 Clerk owns browser session refresh, while provider credentials and harness API keys stay in the operating-system keychain or server-side configuration.
 Harness executable paths and per-harness configuration are controlled in Exec Settings.
 
-Use `EXEC_ENGINE_PATH` to override the `execd` binary during development.
+Use `EXEC_ENGINE_PATH` to override the `exec-audiod` binary during development.
 Use `EXEC_API_BASE_URL` for a non-secret API endpoint override.
 Use `VITE_DESKTOP_PERMISSION_BYPASS=1` only for local desktop permission development.
 
@@ -81,8 +80,7 @@ npm --prefix packages/core run lint
 npm --prefix packages/core test
 npm --prefix packages/core run protocol:check
 npm --prefix apps/desktop run typecheck
-npm --prefix apps/desktop run design:check
-node scripts/audit-harness-cutover.mjs --gate
+node scripts/ci/audit-harness-cutover.mjs --gate
 ```
 
 Run Rust checks from `apps/desktop/src-tauri` with the active Rust toolchain.

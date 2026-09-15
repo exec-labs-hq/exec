@@ -1,8 +1,7 @@
 {
   "model": "claude-opus-4-5",
   "context_files": [
-    "CLAUDE.md",
-    ".agent/README.md"
+    "CLAUDE.md"
   ],
   "ignore_patterns": [
     "**/node_modules/**",
@@ -10,6 +9,9 @@
     "**/dist/**",
     "**/.git/**",
     "**/*.lock",
-    "planning/**"
+    "**/*.tsbuildinfo",
+    "**/.DS_Store",
+    "**/._*",
+    "apps/desktop/release/**"
   ]
 }

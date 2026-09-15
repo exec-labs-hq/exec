@@ -20,6 +20,19 @@ export interface ChatWorkspaceTab extends WorkspaceTabBase<'chat'> {
   /** Every coding chat is a native Harness Host conversation. */
   harnessId: string | null;
   selectedModelId: string | null;
+  /**
+   * Present only for a delegated worker's tab.
+   *
+   * A worker chat is an ordinary chat tab; this optional field is display-only
+   * context (the worker's durable id and role) so the tab can show a parent and
+   * role strip. It is never used to launch or resolve anything - native owns
+   * the worker's identity - and an independently created chat leaves it absent,
+   * so an old serialized tab deserializes unchanged.
+   */
+  delegation?: {
+    workerId: string;
+    roleName: string;
+  };
 }
 
 /**
@@ -365,6 +378,7 @@ export function openStoredChatTab(
     title: string;
     harnessId: string;
     selectedModelId: string | null;
+    delegation?: { workerId: string; roleName: string };
   },
   options: { activate?: boolean } = {},
 ): WorkspaceTabsState {
@@ -380,6 +394,7 @@ export function openStoredChatTab(
     threadId: conversation.threadId,
     harnessId: conversation.harnessId,
     selectedModelId: conversation.selectedModelId,
+    ...(conversation.delegation ? { delegation: conversation.delegation } : {}),
   };
   return { tabs: [...state.tabs, tab], activeId: options.activate === false ? state.activeId : tab.id };
 }

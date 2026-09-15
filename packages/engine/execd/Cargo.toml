@@ -1,4 +1,4 @@
-# execd - the Exec audio engine binary.
+# exec-audiod - the Exec audio engine binary.
 #
 # What: full-duplex audio daemon: mic capture + speaker playback + WebRTC
 # echo cancellation, speaking a length-prefixed binary protocol on stdio.
@@ -7,7 +7,7 @@
 # How it fits: spawned as a child process by src/audio/engineClient.ts.
 
 [package]
-name = "execd"
+name = "exec-audiod"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -126,10 +126,13 @@ import { NotificationsPage } from './notifications/NotificationsPage.js';
 import { NotificationProvider } from './notifications/useNotifications.js';
 import { LoopsRoot } from './loops/LoopsRoot.js';
 import { LoopsProvider } from './loops/useLoops.js';
+import { OrchestrationProvider } from './orchestration/useOrchestration.js';
 import { parseLoopsRoute } from './loops/loops-route.js';
 import { ArchivedPlanPage } from './cadence/plan/ArchivedPlanPage.js';
 import { ActivePlanWorkProvider, usePlanWorkContext } from './cadence/usePlanWorkContext.js';
 import { PlanWorkStrip } from './PlanWorkStrip.js';
+import { OrchestrationStripHost } from './orchestration/OrchestrationStripHost.js';
+import { useOrchestration } from './orchestration/useOrchestration.js';
 import { NavigationGuardProvider, useConfirmLeave } from './navigation-guard.js';
 import { parseCadenceRoute } from './cadence/cadence-model.js';
 import type { HomeWorkMode } from './HarnessComposer.js';
@@ -363,6 +366,11 @@ function ExecConsoleApp(): React.JSX.Element {
   const [planInspectorHost, setPlanInspectorHost] = useState<HTMLDivElement | null>(null);
   const workspaceTabsRef = useRef(workspaceTabs);
   workspaceTabsRef.current = workspaceTabs;
+  // The authoritative delegation snapshot, shared with the sidebar card and the
+  // strips. The effect below opens a background tab for every delegated worker
+  // in the active worktree, so a worker the parent started appears as an
+  // ordinary chat tab without stealing focus.
+  const { runsByThread: orchestrationRunsByThread } = useOrchestration();
   /** One moved tab may occupy the left or right half of the coding workspace. */
   const [workspaceSplit, setWorkspaceSplit] = useState<WorkspaceSplit | null>(null);
   /** A file the Files rail asked to open directly into a split half, addressed
@@ -436,6 +444,10 @@ function ExecConsoleApp(): React.JSX.Element {
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   /** The worktree a late async result must still belong to before it reports. */
   const activeThreadIdRef = useRef<string | null>(null);
+  // A cross-worktree conversation open parked until its worktree is active.
+  const pendingWorkerConversationRef = useRef<{ threadId: string; conversationId: string } | null>(
+    null,
+  );
   activeThreadIdRef.current = activeThreadId;
   /** The Home prompt targets a repository even when that repository has no
    * existing thread. The selected work mode owns the decision to create a
@@ -516,6 +528,8 @@ function ExecConsoleApp(): React.JSX.Element {
   const { health, refresh, restartCore } = useServiceHealth();
   const voiceInputEnabled = health.audio !== undefined;
   const coreUnavailable = health.core?.state === 'unavailable';
+  const coreRecovering = health.core?.state === 'recovering';
+  const coreIncompatible = health.core?.state === 'incompatible';
   const [conversationSyncFailed, setConversationSyncFailed] = useState(false);
   const [conversationRetry, setConversationRetry] = useState(0);
   /** Error payload store; the banner shows while the FSM sits in 'error'. */
@@ -2380,6 +2394,83 @@ function ExecConsoleApp(): React.JSX.Element {
     }
   };
 
+  /**
+   * Open one conversation, switching worktree first when it is somewhere else.
+   *
+   * The sidebar Activity Card and its worker popover open a specific parent or
+   * worker conversation, which may live in a worktree the person is not in. A
+   * cross-worktree open cannot happen in one render - the thread has to become
+   * active first - so the request is parked and completed by the effect below
+   * once the worktree is live.
+   */
+  const openThreadConversation = useCallback(
+    (threadId: string, conversationId: string): void => {
+      if (activeThreadIdRef.current === threadId) {
+        void openSavedConversation({ conversationId });
+        return;
+      }
+      pendingWorkerConversationRef.current = { threadId, conversationId };
+      navigate(`thread:${threadId}`);
+    },
+    [navigate],
+  );
+
+  useEffect(() => {
+    const pending = pendingWorkerConversationRef.current;
+    if (pending && pending.threadId === activeThreadId) {
+      pendingWorkerConversationRef.current = null;
+      void openSavedConversation({ conversationId: pending.conversationId });
+    }
+  }, [activeThreadId]);
+
+  // Delegated worker tabs open in the background. A worker is an ordinary chat,
+  // so its tab is opened down the same saved-conversation path, never activated,
+  // and carries the durable worker id and role so its context strip can render.
+  useEffect(() => {
+    if (!activeThreadId) return;
+    const run = orchestrationRunsByThread.get(activeThreadId);
+    if (!run) return;
+    let cancelled = false;
+    const openMissing = async (): Promise<void> => {
+      for (const worker of run.workers) {
+        if (!worker.conversationId) continue;
+        const already = workspaceTabsRef.current.tabs.some(
+          (tab) => tab.kind === 'chat' && tab.sessionId === worker.conversationId,
+        );
+        if (already) continue;
+        try {
+          const snapshot = await openHarnessConversation(worker.conversationId);
+          if (cancelled) return;
+          setRestoredConversationSnapshots((current) => ({
+            ...current,
+            [snapshot.binding.id]: snapshot,
+          }));
+          setWorkspaceTabs((current) =>
+            openStoredChatTab(
+              current,
+              {
+                id: snapshot.binding.id,
+                threadId: snapshot.binding.threadId,
+                title: worker.title,
+                harnessId: snapshot.binding.harnessId,
+                selectedModelId: snapshot.binding.selectedModelId,
+                delegation: { workerId: worker.id, roleName: worker.roleName },
+              },
+              { activate: false },
+            ),
+          );
+          warmManagedConversationWhenIdle(snapshot.binding.id);
+        } catch {
+          // A worker tab that cannot open yet is retried on the next snapshot.
+        }
+      }
+    };
+    void openMissing();
+    return () => {
+      cancelled = true;
+    };
+  }, [orchestrationRunsByThread, activeThreadId]);
+
   /** Native-session recovery is explicit. The replacement keeps the selected
    * harness/model but never transfers old conversation text into it. */
   const startNewHarnessChat = (harnessId: string, selectedModelId: string | null): void => {
@@ -3723,6 +3814,7 @@ function ExecConsoleApp(): React.JSX.Element {
         onOpenTask={openTaskConversation}
         onArchiveTask={archiveTask}
         onLoadMoreTasks={() => void loadMoreTasks()}
+        onOpenOrchestrationConversation={openThreadConversation}
       />
 
       {repositoryFlowError && (
@@ -3848,6 +3940,14 @@ function ExecConsoleApp(): React.JSX.Element {
                 onDismiss={() => dismissPlanWorkStrip(planWorkContext.planId)}
               />
             )}
+            <OrchestrationStripHost
+              activeConversationId={
+                activeWorkspaceTab?.kind === 'chat' ? activeWorkspaceTab.sessionId : null
+              }
+              onOpenConversation={(conversationId) => {
+                void openSavedConversation({ conversationId });
+              }}
+            />
             {activeThread && planBaseDrift?.threadId === activeThread.id && (
               <p className="shrink-0 border-b border-border px-3 py-1.5 type-caption text-muted-foreground">
                 Base moved since this plan was written ({planBaseDrift.plannedCommit.slice(0, 7)} to {planBaseDrift.currentCommit.slice(0, 7)}).
@@ -3911,6 +4011,14 @@ function ExecConsoleApp(): React.JSX.Element {
                     onDismiss={() => dismissPlanWorkStrip(planWorkContext.planId)}
                   />
                 )}
+                <OrchestrationStripHost
+                  activeConversationId={
+                    primaryWorkspaceTab?.kind === 'chat' ? primaryWorkspaceTab.sessionId : null
+                  }
+                  onOpenConversation={(conversationId) => {
+                    void openSavedConversation({ conversationId });
+                  }}
+                />
                 {planBaseDrift && planBaseDrift.threadId === activeThread?.id && (
                   <p className="shrink-0 border-b border-border px-3 py-1.5 type-caption text-muted-foreground">
                     Base moved since this plan was written ({planBaseDrift.plannedCommit.slice(0, 7)} to {planBaseDrift.currentCommit.slice(0, 7)}).
@@ -4071,9 +4179,15 @@ function ExecConsoleApp(): React.JSX.Element {
           />
         )}
 
-        {coreUnavailable && (
+        {(coreUnavailable || coreRecovering || coreIncompatible) && (
           <div className="absolute inset-0 z-40 flex items-center justify-center bg-background/90 px-6" role="alert">
-            <ExecRecovery onRestart={restartExec} onQuit={quitExec} />
+            <ExecRecovery
+              state={coreRecovering ? 'recovering' : coreIncompatible ? 'incompatible' : 'unavailable'}
+              message={errorMessage(health.core, 'Exec is preparing.')}
+              onRetry={restartCore}
+              onRestart={restartExec}
+              onQuit={quitExec}
+            />
           </div>
         )}
 
@@ -4085,7 +4199,7 @@ function ExecConsoleApp(): React.JSX.Element {
                 className="error-banner my-2 flex items-center gap-2.5 rounded-card border border-danger/45 bg-card px-2.5 py-2"
                 role="alert"
               >
-                <span className="type-caption flex-1 text-danger">{err.message}</span>
+                <span className="type-caption flex-1 text-danger">{errorMessage(err)}</span>
                 {voiceUnavailable && (
                   <button type="button" className="type-button" onClick={() => void retryVoice()}>
                     Try again
@@ -4364,12 +4478,16 @@ function HubRoot(): React.JSX.Element {
                     gate but needs nothing from the cloud: the attention count in
                     Home and the sidebar comes from this Mac. */}
                 <LoopsProvider>
-                  {/* The inbox sits inside both, because it shows what either
-                      of them produced and reconciles the cloud sources the
-                      window owns. */}
-                  <NotificationProvider>
-                    <ExecConsoleApp />
-                  </NotificationProvider>
+                  {/* Delegation is local too, and shares the same authoritative
+                      snapshot the sidebar card and strips read. */}
+                  <OrchestrationProvider>
+                    {/* The inbox sits inside both, because it shows what either
+                        of them produced and reconciles the cloud sources the
+                        window owns. */}
+                    <NotificationProvider>
+                      <ExecConsoleApp />
+                    </NotificationProvider>
+                  </OrchestrationProvider>
                 </LoopsProvider>
               </CadenceProvider>
             </OrganizationGate>

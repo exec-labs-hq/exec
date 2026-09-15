@@ -13,6 +13,7 @@ import type { PlanWorktreeBinding } from "../CadenceProvider.js";
 import { planTurnScope, startAgentTurn, type AgentTurnHandle } from "../../agent-turn.js";
 import { classifyAgentEdit, exceedsPlanBodyLimit, firstHeading } from "./plan-append.js";
 import type { PlanDocument } from "./usePlanDocument.js";
+import { errorMessage } from "../../../shared/operations.js";
 
 type Phase = "idle" | "running" | "recovering";
 
@@ -215,9 +216,7 @@ export function usePlanBrainstorm({
       return { activity: summary, proposal: null };
     } catch (error) {
       if (!stoppedRef.current) {
-        setNotice(error instanceof Error && error.message
-          ? error.message
-          : `${agentName} couldn't finish. Try again.`);
+        setNotice(errorMessage(error, `${agentName} couldn't finish. Try again.`));
         enter("idle");
       }
       return null;

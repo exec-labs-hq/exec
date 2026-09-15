@@ -1,6 +1,6 @@
 /**
  * Vite config — multi-page React build, one HTML entry per window
- * (overlay/console/auth/startup), tuned for Tauri per the official Vite guide.
+ * (overlay/console/auth), tuned for Tauri per the official Vite guide.
  * Why: Tauri opens each window at a plain URL; there is no client router, so
  * every window must be its own page in both dev and production builds.
  * How it fits: `npm run tauri dev` starts this server; tauri.conf.json points
@@ -144,7 +144,12 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true, // tauri.conf.json hardcodes the devUrl — fail loudly, never drift
-    host: host || false,
+    // Bind IPv4 loopback explicitly. With `false`, Vite listens on "localhost",
+    // which Node can resolve to IPv6 ::1; tauri then polls http://localhost:5173
+    // over IPv4 127.0.0.1, never connects, and waits forever for the dev server.
+    // Pinning 127.0.0.1 keeps both sides on the same stack. TAURI_DEV_HOST still
+    // overrides for remote/mobile device development.
+    host: host || '127.0.0.1',
     // HMR over a fixed ws port when developing against a remote/mobile device.
     hmr: host ? { protocol: 'ws', host, port: 1421 } : undefined,
     // The Rust side rebuilds via cargo, not vite — watching it would loop dev restarts.
@@ -165,7 +170,6 @@ export default defineConfig({
         overlay: page('overlay'),
         console: page('console'),
         auth: page('auth'),
-        startup: page('startup'),
       },
       output: {
         // Four pages would otherwise each bundle their own React copy (~45 kB gzip ×4).

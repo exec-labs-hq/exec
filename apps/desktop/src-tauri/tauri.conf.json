@@ -6,8 +6,8 @@
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:5173",
-    "beforeDevCommand": "npm run dev",
-    "beforeBuildCommand": "npm run build"
+    "beforeDevCommand": "npm run prepare-execd-bundle && npm run dev",
+    "beforeBuildCommand": "npm run prepare-execd-bundle && npm run build"
   },
   "app": {
     "macOSPrivateApi": true,
@@ -52,20 +52,6 @@
         "center": true,
         "titleBarStyle": "Overlay",
         "resizable": true
-      },
-      {
-        "label": "startup",
-        "create": false,
-        "url": "/startup/",
-        "title": "",
-        "width": 520,
-        "height": 300,
-        "visible": true,
-        "center": true,
-        "titleBarStyle": "Overlay",
-        "resizable": false,
-        "minimizable": false,
-        "maximizable": false
       }
     ],
     "security": {
@@ -97,6 +83,13 @@
   },
   "bundle": {
     "active": false,
+    "externalBin": [
+      "binaries/execd",
+      "binaries/execctl"
+    ],
+    "resources": {
+      "resources/exec-harness": "exec-harness"
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

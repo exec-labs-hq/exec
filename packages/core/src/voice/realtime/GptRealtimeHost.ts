@@ -7,7 +7,7 @@
  * Owns one full-duplex conversation over a WebSocket. Nothing OpenAI-specific
  * leaks past the RealtimeHost seam: the runtime sees tickets, injections, and
  * PCM, never a wire frame. Transport is WebSocket with raw PCM base64-framed in
- * JSON (not WebRTC: execd already owns AEC and jitter).
+ * JSON (not WebRTC: exec-audiod already owns AEC and jitter).
  *
  * One dispatch contract: a function call is answered with a ticket via
  * `function_call_output`, and the real result arrives later through `inject`.

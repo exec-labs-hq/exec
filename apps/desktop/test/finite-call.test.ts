@@ -15,7 +15,7 @@ import {
   normalizeCommandError,
   type FiniteCallHost,
 } from '../ui/shared/finite-call.js';
-import type { ServiceError } from '../ui/shared/operations.js';
+import { errorMessage, type ServiceError } from '../ui/shared/operations.js';
 
 const neverResolves = (): Promise<never> => new Promise<never>(() => {});
 
@@ -77,7 +77,7 @@ test('a late host reply after the deadline does not settle the call twice', asyn
   await new Promise((resolve) => setTimeout(resolve, 20));
 });
 
-test('structured host errors pass through unchanged', async () => {
+test('structured host errors retain recovery metadata but not backend diagnostics', async () => {
   const backendError: ServiceError = {
     code: 'conflict',
     message: 'The file changed on disk. Reopen it before saving.',
@@ -92,15 +92,35 @@ test('structured host errors pass through unchanged', async () => {
     () => assert.fail('expected a rejection'),
     (error: unknown) => error as ServiceError,
   );
-  assert.deepEqual(reason, backendError, 'reviewed backend copy must not be replaced');
+  assert.deepEqual(reason, {
+    ...backendError,
+    message: "Couldn't complete that action. Try again.",
+  });
 });
 
-test('unstructured failures are normalized without losing the reason', () => {
+test('unstructured failures are normalized without exposing their reason', () => {
   assert.deepEqual(normalizeCommandError(new Error('host not ready')), {
     code: 'internal',
-    message: 'host not ready',
+    message: "Couldn't complete that action. Try again.",
     retryable: false,
   });
-  assert.equal(normalizeCommandError(undefined).message, 'The request could not be completed.');
-  assert.equal(normalizeCommandError('plain string').message, 'plain string');
+  assert.equal(normalizeCommandError(undefined).message, "Couldn't complete that action. Try again.");
+  assert.equal(normalizeCommandError('plain string').message, "Couldn't complete that action. Try again.");
+});
+
+test('backend diagnostics never reach a person', () => {
+  const backendError: ServiceError = {
+    code: 'invalid_request',
+    message: 'The request payload could not be read: missing field `organizationId`',
+    retryable: false,
+  };
+
+  assert.equal(
+    normalizeCommandError(backendError).message,
+    "Couldn't complete that action. Try again.",
+  );
+  assert.equal(
+    errorMessage(backendError),
+    "Couldn't complete that action. Try again.",
+  );
 });

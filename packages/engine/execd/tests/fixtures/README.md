@@ -1,11 +1,11 @@
-# test/fixtures - golden audio for execd perception tests
+# test/fixtures - golden audio for exec-audiod perception tests
 
 All files: WAV, 16 kHz, mono, signed 16-bit. Consumed by the Rust tests in
 `engine/execd/src/detect/` and `engine/execd/src/replay.rs` (run via
 `cargo test` in `engine/`), and replayable by hand:
 
 ```bash
-EXEC_SILERO_MODEL=... engine/target/release/execd --replay test/fixtures/speech_burst.wav
+EXEC_SILERO_MODEL=... engine/target/release/exec-audiod --replay test/fixtures/speech_burst.wav
 ```
 
 ## What each fixture proves

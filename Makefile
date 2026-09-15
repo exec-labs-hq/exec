@@ -14,6 +14,7 @@ TAURI := $(DESKTOP)/src-tauri
 DESKTOP_RELEASE_DIR := $(DESKTOP)/release
 ENGINE := $(ROOT)/packages/engine
 MEMORY := $(ROOT)/packages/memory
+RUNTIME_DIAGNOSTICS := $(ROOT)/packages/runtime-diagnostics
 API := $(ROOT)/services/api
 COMPOSE_ENV_FILE := $(ROOT)/.env
 DOCKER_COMPOSE_ENV := $(if $(wildcard $(COMPOSE_ENV_FILE)),--env-file $(COMPOSE_ENV_FILE),)
@@ -24,15 +25,15 @@ export PATH := $(HOME)/.cargo/bin:$(PATH)
 MACOS_CLANG_RUNTIME := $(shell if [ "$$(uname -s)" = "Darwin" ] && command -v xcrun >/dev/null 2>&1; then clang_bin="$$(xcrun --find clang 2>/dev/null)"; if [ -n "$$clang_bin" ]; then clang_usr="$$(dirname "$$(dirname "$$clang_bin")")"; find "$$clang_usr/lib/clang" -path '*/lib/darwin/libclang_rt.osx.a' -print 2>/dev/null | sort | tail -n 1 | xargs dirname 2>/dev/null; fi; fi)
 export LIBRARY_PATH := $(if $(MACOS_CLANG_RUNTIME),$(MACOS_CLANG_RUNTIME)$(if $(LIBRARY_PATH),:$(LIBRARY_PATH)),$(LIBRARY_PATH))
 
-.PHONY: help install dev dev-smoke run api migrate migrate-status env-check design ui voice-input-smoke \
+.PHONY: help install dev dev-smoke run api migrate migrate-status env-check ui voice-input-smoke \
         harness-check harness-map \
         sqlite-db sqlite-db-path sqlite-db-snapshot sqlite-db-check \
         transcript-scale transcript-soak \
         infra infra-check stop \
         engine engine-prereqs engine-test memory-engine memory-engine-test \
-        typecheck lint test build build-core build-desktop desktop-app desktop-dmg protocol protocol-check \
+        typecheck lint test build build-core build-desktop desktop-sidecars desktop-bundle-inputs desktop-app desktop-dmg protocol protocol-check \
         verify reliability-check reliability-faults auth-release-check fatal-deps fatal-package-proof \
-        fatal-package-proof-test \
+        fatal-package-proof-test test-scripts \
         gates gates-rust gates-ts gates-go clean perms
 
 help:
@@ -52,13 +53,13 @@ help:
 	@echo "  make sqlite-db-snapshot  Copy SQLite DB to /tmp/exec-snapshot.db for DBeaver."
 	@echo "  make transcript-scale    Measure payload-safe transcript page-read targets."
 	@echo "  make transcript-soak     Observe bounded transcript resources over time."
-	@echo "  make design        Browser design studio: pill + console, no Rust host."
 	@echo "  make ui            Browser overlay-only harness."
 	@echo "  make voice-input-smoke  Verify the narrow Voice Input Host handshake."
-	@echo "  make engine        Check native tools, then build execd release binary."
+	@echo "  make engine        Check native tools, then build exec-audiod release binary."
 	@echo "  make memory-engine       Build execm (local memory engine) release binary."
 	@echo "  make fatal-package-proof APP=/path/to/Exec.app  Verify packaged fatal evidence."
 	@echo "  make fatal-package-proof-test  Test the packaged fatal-evidence verifier."
+	@echo "  make test-scripts  Run all root script test suites."
 	@echo "  make memory-engine-test  Run execm's Rust unit + protocol-smoke tests."
 	@echo "  make typecheck     Type-check core and desktop."
 	@echo "  make protocol      Regenerate the TypeScript/Rust host protocol contracts."
@@ -66,6 +67,8 @@ help:
 	@echo "  make build         Build core and desktop frontend."
 	@echo "  make desktop-app   Build Exec.app for local desktop testing."
 	@echo "  make desktop-dmg   Build Exec.app and an installable DMG."
+	@echo "  make desktop-sidecars  Stage execd and execctl for the host architecture."
+	@echo "  make desktop-bundle-inputs  Stage all generated macOS bundle inputs."
 	@echo "  make verify        Full core verification."
 	@echo "  make reliability-check  Audit reviewed blocking/process/failure boundaries."
 	@echo "  make reliability-faults Run bounded cross-layer fault-injection suites."
@@ -111,7 +114,7 @@ infra-check:
 	fi
 
 stop:
-	@node "$(ROOT)/scripts/stop-dev-supervisors.mjs" --root "$(ROOT)"
+	@node "$(ROOT)/scripts/dev/stop-dev-supervisors.mjs" --root "$(ROOT)"
 	@if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then \
 		cd $(API) && docker compose $(DOCKER_COMPOSE_ENV) down --remove-orphans --rmi local; \
 		docker image rm exec-api:local >/dev/null 2>&1 || true; \
@@ -160,12 +163,12 @@ TRANSCRIPT_SOAK_INTERVAL_SECONDS ?= 30
 TRANSCRIPT_SOAK_OUTPUT ?= /tmp/exec-transcript-soak.ndjson
 
 transcript-scale: sqlite-db-check
-	@node scripts/transcript-scale.mjs \
+	@node scripts/benchmarks/transcript-scale.mjs \
 		--database "$(SQLITE_DB)" \
 		--iterations "$(TRANSCRIPT_SCALE_ITERATIONS)"
 
 transcript-soak: sqlite-db-check
-	@node scripts/transcript-soak.mjs \
+	@node scripts/benchmarks/transcript-soak.mjs \
 		--database "$(SQLITE_DB)" \
 		--duration-seconds "$(TRANSCRIPT_SOAK_DURATION_SECONDS)" \
 		--interval-seconds "$(TRANSCRIPT_SOAK_INTERVAL_SECONDS)" \
@@ -176,21 +179,20 @@ api: migrate
 	@set -a; . "$(COMPOSE_ENV_FILE)"; set +a; cd "$(API)" && exec go run ./cmd/api
 
 dev: env-check infra engine
-	@"$(ROOT)/scripts/dev-stack.sh"
+	@node "$(ROOT)/scripts/dev/stop-dev-supervisors.mjs" --root "$(ROOT)"
+	@"$(ROOT)/scripts/dev/dev-stack.sh"
 
 dev-smoke: env-check infra engine
-	@"$(ROOT)/scripts/dev-stack.sh" --smoke
+	@node "$(ROOT)/scripts/dev/stop-dev-supervisors.mjs" --root "$(ROOT)"
+	@"$(ROOT)/scripts/dev/dev-stack.sh" --smoke
 
 run: dev
-
-design:
-	npm --prefix $(DESKTOP) run design
 
 ui:
 	npm --prefix $(DESKTOP) run ui
 
 voice-input-smoke:
-	cd $(CORE) && printf '{"t":"hello","v":2442192319}\n{"t":"shutdown"}\n' | node_modules/.bin/tsx src/voice-input/main.ts
+	npm --prefix $(CORE) run voice-input:smoke
 
 engine: engine-prereqs
 	npm --prefix $(CORE) run engine:build
@@ -238,10 +240,13 @@ fatal-deps:
 
 fatal-package-proof:
 	@test -n "$(APP)" || (echo "APP=/path/to/Exec.app is required"; exit 2)
-	node scripts/verify-desktop-fatal-evidence.mjs --app "$(APP)"
+	node scripts/build/verify-desktop-fatal-evidence.mjs --app "$(APP)"
 
 fatal-package-proof-test:
-	node --test scripts/verify-desktop-fatal-evidence.test.mjs
+	node --test scripts/build/verify-desktop-fatal-evidence.test.mjs
+
+test-scripts:
+	node --test scripts/**/*.test.mjs
 
 lint:
 	npm --prefix $(CORE) run lint
@@ -254,6 +259,15 @@ build-core:
 
 build-desktop:
 	npm --prefix $(DESKTOP) run build
+
+# Tauri resolves external binaries before compiling the desktop shell. Keep the
+# generated target-suffixed inputs out of source control and derive them only
+# from the locked workspace binaries.
+desktop-sidecars:
+	node "$(ROOT)/scripts/build/build-execd-sidecars.mjs" --host
+
+desktop-bundle-inputs:
+	npm --prefix $(DESKTOP) run prepare-execd-bundle
 
 # Tauri's bundle flags intentionally override the default development setting
 # (`bundle.active: false`). This matches the release workflow while keeping the
@@ -291,23 +305,23 @@ verify:
 	npm --prefix $(CORE) run verify
 
 reliability-check:
-	node scripts/check-reliability.mjs
+	node scripts/ci/check-reliability.mjs
 
 reliability-faults:
-	node scripts/reliability-faults.mjs
+	node scripts/ci/reliability-faults.mjs
 
 auth-release-check:
-	node scripts/check-auth-release-safety.mjs
+	node scripts/ci/check-auth-release-safety.mjs
 
 # Harness Host cutover: fail if an entry point declared clean still reaches the
 # legacy coding loop. See planning/features/2026-07-30-harness-host.md (T1/T10).
 harness-check:
-	node scripts/audit-harness-cutover.mjs --gate
+	node scripts/ci/audit-harness-cutover.mjs --gate
 
 harness-map:
-	node scripts/audit-harness-cutover.mjs
+	node scripts/ci/audit-harness-cutover.mjs
 
-gates-rust:
+gates-rust: desktop-bundle-inputs
 	cd $(TAURI) && cargo check
 	cd $(TAURI) && cargo clippy --all-targets -- -D warnings
 	cd $(TAURI) && cargo fmt --check
@@ -318,7 +332,6 @@ gates-ts:
 	npm --prefix $(CORE) run lint
 	npm --prefix $(DESKTOP) run typecheck
 	npm --prefix $(DESKTOP) test
-	npm --prefix $(DESKTOP) run design:check
 
 # Both database URLs are set here on purpose. Every Go suite that asserts
 # database behaviour skips without them, and a skipped gate reads exactly like a
@@ -345,13 +358,16 @@ gates: reliability-check auth-release-check harness-check protocol-check gates-r
 # adding a new crate, otherwise its artifacts grow unnoticed. The old clean
 # target only covered src-tauri, which is how engine/ and memory/ silently
 # accumulated gigabytes of dead build output.
-RUST_CRATES := $(TAURI) $(ENGINE) $(MEMORY)
+RUST_CRATES := $(TAURI) $(ENGINE) $(MEMORY) $(RUNTIME_DIAGNOSTICS)
 
 # Remove regenerable build output only.
 #
 # Deliberately in scope (all gitignored, all rebuilt from source):
 #   - Rust target/ dirs, via cargo clean so only cargo-owned files are touched
 #   - compiled JS bundles in dist/
+#   - local packaged application bundle in apps/desktop/release
+#   - generated sidecars in src-tauri/binaries and resources
+#   - local test traces
 #
 # Deliberately NOT in scope, do not add them:
 #   - source code of any kind
@@ -367,11 +383,11 @@ clean:
 		echo "cargo clean: $$crate"; \
 		(cd "$$crate" && cargo clean); \
 	done; \
-	for bundle in "$(DESKTOP)/dist" "$(CORE)/dist"; do \
-		case "$$bundle" in \
-			*/dist) [ -d "$$bundle" ] && echo "remove: $$bundle" && rm -rf "$$bundle" ;; \
-			*) echo "refusing unexpected path: $$bundle"; exit 1 ;; \
-		esac; \
+	for bundle in "$(DESKTOP)/dist" "$(CORE)/dist" "$(DESKTOP_RELEASE_DIR)" "$(TAURI)/binaries" "$(TAURI)/resources/exec-harness" "$(CORE)/traces"; do \
+		if [ -e "$$bundle" ]; then \
+			echo "remove: $$bundle"; \
+			rm -rf "$$bundle"; \
+		fi; \
 	done; \
 	echo ""; \
 	df -h "$(ROOT)" | tail -1 | awk '{print $$4" free ("$$5" used)"}'

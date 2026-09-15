@@ -1759,6 +1759,10 @@
       "additionalProperties": false,
       "description": "Create a native session for an already-committed ledger conversation.\n\n`worktreePath` is validated by Rust before this is sent. The Harness Host treats it as the only directory the harness may run in.",
       "properties": {
+        "delegationEnvironment": {
+          "$ref": "#/definitions/WorkerDelegationEnvironment",
+          "description": "Fixed, daemon-issued controls for this child process only."
+        },
         "harnessId": {
           "$ref": "#/definitions/HarnessId"
         },
@@ -2177,6 +2181,27 @@
         "thread"
       ],
       "type": "string"
+    },
+    "WorkerDelegationEnvironment": {
+      "additionalProperties": false,
+      "description": "A short-lived, worker-scoped control capability issued by execd.",
+      "properties": {
+        "capability": {
+          "type": "string"
+        },
+        "daemonEndpoint": {
+          "type": "string"
+        },
+        "execctlDirectory": {
+          "description": "Directory containing the packaged `execctl` binary, when available.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "capability",
+        "daemonEndpoint"
+      ],
+      "type": "object"
     }
   },
   "description": "The generated contract root. Both directions in one type so a single schema, a single hash, and a single version cover the whole seam.",
@@ -2193,6 +2218,6 @@
     "harnessHostToHost"
   ],
   "type": "object",
-  "x-protocol-hash": "db9c3bd3ab9fddc8f0663a73e3c89b6bd59668962607dc93024f92faabd3d0b8",
-  "x-protocol-version": 3684449235
+  "x-protocol-hash": "52addd1778efc0fbbf540f7de5c913d04313b8acac84960bf71c29abfecfac69",
+  "x-protocol-version": 1387126039
 }

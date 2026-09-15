@@ -1,0 +1,68 @@
+package orchestration
+
+import "testing"
+
+func TestSettingsClampBringsValuesIntoRange(t *testing.T) {
+	got := Settings{
+		MaxActiveWorkers:         999,
+		MaxActiveMutationWorkers: 99,
+		OpenTabsInBackground:     true,
+		DelegationEnabled:        true,
+	}.clamp()
+	if got.MaxActiveWorkers != 8 {
+		t.Fatalf("max active workers not clamped to ceiling: %d", got.MaxActiveWorkers)
+	}
+	if got.MaxActiveMutationWorkers != 2 {
+		t.Fatalf("max mutation workers not clamped to ceiling: %d", got.MaxActiveMutationWorkers)
+	}
+	low := Settings{MaxActiveWorkers: 0, MaxActiveMutationWorkers: 0}.clamp()
+	if low.MaxActiveWorkers != 1 || low.MaxActiveMutationWorkers != 1 {
+		t.Fatalf("values below floor not clamped up: %+v", low)
+	}
+}
+
+func TestValidateRoleInputRejectsBadShapes(t *testing.T) {
+	valid := RoleInput{
+		Name:               "Implementer",
+		MutationCapability: "mutating",
+		Candidates: []RoleCandidateInput{
+			{InterfaceMode: "managed", HarnessID: "codex"},
+		},
+	}
+	if err := validateRoleInput(valid); err != nil {
+		t.Fatalf("a valid role must pass: %v", err)
+	}
+	cases := map[string]RoleInput{
+		"empty name":      {Name: "", MutationCapability: "mutating"},
+		"bad capability":  {Name: "X", MutationCapability: "sometimes"},
+		"bad interface":   {Name: "X", MutationCapability: "mutating", Candidates: []RoleCandidateInput{{InterfaceMode: "psychic", HarnessID: "codex"}}},
+		"empty harness":   {Name: "X", MutationCapability: "read_only", Candidates: []RoleCandidateInput{{InterfaceMode: "managed", HarnessID: "  "}}},
+		"too many agents": {Name: "X", MutationCapability: "read_only", Candidates: make([]RoleCandidateInput, maxCandidates+1)},
+	}
+	for name, input := range cases {
+		if err := validateRoleInput(input); err == nil {
+			t.Fatalf("%s must be rejected", name)
+		}
+	}
+}
+
+func TestValidateSkillInputRejectsEmpty(t *testing.T) {
+	if err := validateSkillInput(SkillInput{Name: "Review checklist", Body: "Check the tests."}); err != nil {
+		t.Fatalf("a valid skill must pass: %v", err)
+	}
+	if err := validateSkillInput(SkillInput{Name: "", Body: "x"}); err == nil {
+		t.Fatal("an empty name must be rejected")
+	}
+	if err := validateSkillInput(SkillInput{Name: "x", Body: "  "}); err == nil {
+		t.Fatal("an empty body must be rejected")
+	}
+}
+
+func TestSlugifyIsStableAsciiAndFallsBack(t *testing.T) {
+	if got := slugify("Release Notes Writer", "fallback"); got != "release-notes-writer" {
+		t.Fatalf("unexpected slug: %q", got)
+	}
+	if got := slugify("   ", "role_123"); got != "role_123" {
+		t.Fatalf("empty name must use the fallback, got %q", got)
+	}
+}

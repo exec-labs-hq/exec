@@ -28,6 +28,7 @@ import {
   type PlanDisplayStatus,
 } from "./plan-ui.js";
 import { LoadingIndicator } from "../../shared/LoadingIndicator.js";
+import { errorMessage } from "../../shared/operations.js";
 import { PlanListSkeleton } from "../../shared/skeletons/index.js";
 import { PriorityPicker } from "./PlanBoardBody.js";
 
@@ -285,7 +286,7 @@ export function PlanListBody({
       <div className="grid min-h-0 flex-1 place-items-center px-6">
         <Banner
           status="error"
-          title={plansError?.message ?? "Couldn't load plans."}
+          title={errorMessage(plansError, "Couldn't load plans.")}
           container="card"
           className="w-full max-w-[320px]"
           endContent={

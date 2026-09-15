@@ -49,6 +49,7 @@ import { usePlanDocument } from "./usePlanDocument.js";
 import { usePlanComments } from "./usePlanComments.js";
 import { usePlanPublish } from "./usePlanPublish.js";
 import { usePlanStatus } from "./plan-status.js";
+import { errorMessage } from "../../../shared/operations.js";
 import { usePlanRun } from "./usePlanRun.js";
 import { useOpenCommentsRunToast } from "./useOpenCommentsRunToast.js";
 
@@ -97,7 +98,7 @@ export function PlanEditorPage({
     if (!detail || binding) return;
     setRepositoryBindingError(null);
     void onBindPlanRepository(detail.plan).catch((error) => {
-      setRepositoryBindingError(error instanceof Error ? error.message : "Open this plan's repository in Exec, then try again.");
+      setRepositoryBindingError(errorMessage(error, "Open this plan's repository in Exec, then try again."));
     });
   }, [binding, detail, onBindPlanRepository]);
   useEffect(bindRepository, [bindRepository]);

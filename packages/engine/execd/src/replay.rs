@@ -287,7 +287,7 @@ mod tests {
     /// story — quiet frames, loud frames, correct bookkeeping.
     #[test]
     fn replay_over_generated_wav_emits_frame_lines() {
-        let dir = std::env::temp_dir().join("execd-replay-test");
+        let dir = std::env::temp_dir().join("exec-audiod-replay-test");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("tone.wav");
         let spec = hound::WavSpec {

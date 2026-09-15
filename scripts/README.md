@@ -1,0 +1,75 @@
+# Exec Monorepo Scripts
+
+This directory contains repo-level automation, development supervision, quality gates, sidecar packaging tools, and performance benchmarks for the Exec monorepo.
+
+---
+
+## Script Taxonomy
+
+```text
+scripts/
+├── dev/                             # Local development orchestration & supervisor runtime
+│   ├── dev-stack.sh                 # Foreground orchestration: Postgres check, migrations, Go API, Vite
+│   ├── dev-supervisor.mjs           # Supervised child process manager with stream multiplexing & secret redaction
+│   ├── stop-dev-supervisors.mjs     # Idempotent process discovery and graceful SIGTERM/SIGKILL reaper
+│   ├── run-bounded.mjs              # Generic process-group wrapper with timeout deadlines & signal trapping
+│   └── *.test.mjs                   # Unit tests for development orchestration
+│
+├── ci/                              # CI quality gates & static verification
+│   ├── check-reliability.mjs        # Static AST/regex guard for reviewed boundaries (allowlist-enforced)
+│   ├── reliability-allowlist.json   # Reviewed fingerprints and security rationales for sensitive APIs
+│   ├── reliability-faults.mjs       # Cross-layer fault-injection harness (timeouts, crashes, stalls)
+│   ├── check-auth-release-safety.mjs# Prevents accidental credential logging in production code
+│   ├── check-no-cascaded-voice.mjs  # Verifies strict separation between voice capture and LLM streaming
+│   └── audit-harness-cutover.mjs    # Validates deprecation boundaries and cutover dependencies
+│
+├── build/                           # Build, packaging, fatal evidence & sidecar tools
+│   ├── build-execd-sidecars.mjs     # Compiles and stages host/universal execd and execctl binaries
+│   ├── stage-execd-harness-runtime.mjs # Packages hermetic Node runtime into Tauri app bundle resources
+│   ├── verify-execd-package.mjs     # Smoke tests bundled sidecar binaries in release artifacts
+│   ├── verify-desktop-fatal-evidence.mjs # Validates crash logs and fatal evidence capture
+│   └── *.test.mjs                   # Unit tests for build & staging pipeline
+│
+├── protocol/                        # Host protocol & IPC contract verification
+│   ├── execd-contract/              # Modular protocol definitions (operations, events, schema loaders)
+│   ├── check-execd-boundary.mjs     # Verifies crate boundaries between exec-domain and Tauri shell
+│   ├── check-execd-protocol-contract.mjs # Compares TypeScript operations against Rust serde models
+│   ├── check-execd-seams.mjs        # Audits decoupled communication seams across crates
+│   └── generate-execd-inventory.mjs # Generates machine-readable inventory of IPC commands and events
+```
+
+---
+
+## Running Verification & Tests
+
+Run all script test suites in one command:
+```sh
+make test-scripts
+```
+
+Run static reliability boundary checks:
+```sh
+make reliability-check
+```
+
+Run release safety checks:
+```sh
+make auth-release-check
+```
+
+---
+
+## Architectural Invariants
+
+### 1. Process Supervision & Teardown Contract
+- `make dev` guarantees clean restarts: it invokes `scripts/dev/stop-dev-supervisors.mjs` before launching, stopping any dangling processes from previous runs.
+- Detached process groups (`setpgid`) ensure children receive `SIGTERM` and `SIGKILL` together without orphaned engine locks.
+- Secret redaction (`scripts/dev/dev-supervisor.mjs`) scrubs Bearer tokens, API keys, and passwords before logging to stdout.
+
+### 2. Reliability Allowlist
+- Any new script or tool that imports `node:child_process` or introduces asynchronous process waits MUST be reviewed and added to [`scripts/ci/reliability-allowlist.json`](ci/reliability-allowlist.json).
+- `make reliability-check` enforces this in CI. Unreviewed child processes cause CI failure by construction.
+
+### 3. Tauri External Binary Staging
+- Sidecars built by `scripts/build/build-execd-sidecars.mjs` are staged with Tauri architecture-suffixed filenames (`execd-aarch64-apple-darwin`, `execctl-aarch64-apple-darwin`).
+- They are placed exclusively in gitignored staging directories (`apps/desktop/src-tauri/binaries/` and `resources/exec-harness/`), which are cleanly purgable via `make clean`.

@@ -1,0 +1,39 @@
+[package]
+name = "exec-daemon"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "execd"
+path = "src/main.rs"
+
+[[test]]
+name = "transport_parity"
+path = "tests/transport_parity.rs"
+required-features = ["remote-test-harness"]
+
+[features]
+default = []
+# This feature is intentionally test-only. A release build rejects it in
+# `transport::remote`, so no packaged daemon can expose a network listener
+# until Remote Execution has an approved production-auth design.
+remote-test-harness = ["dep:rcgen", "dep:rustls"]
+
+[dependencies]
+exec-domain = { path = "../exec-domain" }
+exec-protocol = { path = "../exec-protocol" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+base64 = "0.22"
+sha2 = "0.10"
+uuid = { version = "1", features = ["v4"] }
+keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync-secret-service"] }
+libc = "0.2"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
+rcgen = { version = "0.14", optional = true, default-features = false, features = ["ring"] }
+rustls = { version = "0.23", optional = true, default-features = false, features = ["ring", "std", "tls12"] }
+
+[dev-dependencies]
+exec-domain = { path = "../exec-domain", features = ["test-support"] }

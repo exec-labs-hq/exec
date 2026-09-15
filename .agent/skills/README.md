@@ -1,0 +1,27 @@
+# Agent Developer Skills
+
+This directory contains specialized, executable procedural recipes for AI coding agents developing, debugging, and verifying the Exec codebase.
+
+> [!IMPORTANT]
+> **Developer Skills vs. Product Skills:**
+> - These skills (`.agent/skills/*`) are **developer tooling skills** for agents working *on* the Exec repository.
+> - They are distinct from Exec's runtime domain skills (`exec-orchestrator`, `exec-worker`), which Exec publishes for end-user coding chats.
+
+## Standard Structure
+
+Every skill complies with the open Agent Skills specification:
+
+```text
+<skill-name>/
+├── SKILL.md                 # Required: YAML frontmatter + procedural instructions
+├── agents/                  # Optional: Agent-specific tool bindings
+└── references/              # Optional: Deep reference scripts, recipes, and overlays
+```
+
+## Available Skills
+
+| Skill | Purpose | When to Activate |
+| :--- | :--- | :--- |
+| [`node-repl-testing`](node-repl-testing/SKILL.md) | Fast Node REPL probing | Investigating pure JS/TS behavior, parsing, or edge cases before writing a test. |
+| [`webview-ui-debugging`](webview-ui-debugging/SKILL.md) | Driving WKWebView via CGEvents | Reproducing UI click/focus issues that fail only inside the desktop Tauri app. |
+| [`workspace-ui-preview`](workspace-ui-preview/SKILL.md) | Real browser rendering for QA | Generating realistic screenshots of UI components across multiple states. |

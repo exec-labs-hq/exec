@@ -2,7 +2,7 @@
 //!
 //! Reads NDJSON requests on stdin, writes NDJSON responses on stdout (see
 //! `protocol.rs`); diagnostics go to stderr only, matching the existing
-//! `execd`/TS-sidecar convention so multiplexed logs never corrupt the wire
+//! audio-engine/TS-sidecar convention so multiplexed logs never corrupt the wire
 //! protocol. Boots with a `ready` line, then loops until `shutdown` or EOF.
 //!
 //! Plain English: this file keeps the long-running helper process alive. A

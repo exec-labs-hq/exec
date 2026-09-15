@@ -1,4 +1,4 @@
-# Vox monorepo — derived/local files. Everything here is reproducible or secret;
+# Exec monorepo — derived/local files. Everything here is reproducible or secret;
 # nothing here is source. See docs/ARCHITECTURE.md for what each dir is.
 
 # --- dependencies (restore: `make install`) --------------------------------
@@ -9,6 +9,10 @@ dist/
 target/
 # Local macOS application bundle from `make desktop-app`.
 apps/desktop/release/
+# Generated Tauri external-binary inputs from `make desktop-sidecars`.
+apps/desktop/src-tauri/binaries/
+# Generated Harness Host resource from `npm run prepare-execd-bundle`.
+apps/desktop/src-tauri/resources/exec-harness/
 # TS incremental compile cache (restore: `make typecheck`).
 *.tsbuildinfo
 # Tauri-generated JSON schemas (restore: regenerated on `tauri build`/`dev`).
@@ -41,6 +45,8 @@ services/api/.env.production
 
 # --- os / editor -------------------------------------------------------------
 .DS_Store
+**/.DS_Store
+._*
 Thumbs.db
 .idea/
 *.swp

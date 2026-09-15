@@ -1,12 +1,12 @@
 /**
- * Engine protocol v2 — the TypeScript side of the execd wire format.
+ * Engine protocol v2 - the TypeScript side of the exec-audiod wire format.
  *
  * Mirror of `engine/execd/src/protocol.rs`; the two files must stay in
  * lockstep and this one is the single source of truth on the TS side.
- * Everything that crosses the execd child process's stdin/stdout is encoded
+ * Everything that crosses the exec-audiod child process's stdin/stdout is encoded
  * or decoded here, and nowhere else. Data flow:
- * `core → encodeControl/encodePlayChunk → execd stdin` and
- * `execd stdout → WireFrameDecoder → decodeEngineMessage → core`.
+ * `core → encodeControl/encodePlayChunk → exec-audiod stdin` and
+ * `exec-audiod stdout → WireFrameDecoder → decodeEngineMessage → core`.
  *
  * Wire format (little-endian): every message is
  * `[u32 len][u8 type][payload]` where `len = 1 + payload length`.
@@ -20,7 +20,7 @@
 /** Protocol version this module speaks; sent in `hello`, checked in `ready`. */
 export const PROTOCOL_VERSION = 2;
 
-/** Internal execd AEC/VAD sample rate. Provider uplink frames use 24 kHz. */
+/** Internal exec-audiod AEC/VAD sample rate. Provider uplink frames use 24 kHz. */
 export const SAMPLE_RATE = 16_000;
 
 /** PCM sample rate of engine-to-core microphone frames. */
@@ -78,7 +78,7 @@ export interface EngineConfigPatch {
   /** Ship every mic frame (default true); false gates shipping to speech
    * (speech_start minus preroll … speech_end plus tail). */
   ship_all?: boolean;
-  /** Hard privacy stop at the execd boundary. */
+  /** Hard privacy stop at the exec-audiod boundary. */
   muted?: boolean;
   /** Path to the Silero VAD ONNX model (see src/audio/models.ts). */
   silero_model?: string;

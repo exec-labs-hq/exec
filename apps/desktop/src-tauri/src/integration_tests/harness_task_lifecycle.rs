@@ -169,6 +169,7 @@ async fn multi_iteration_native_task_commits_once_without_quarantining_the_bindi
             thread_id: "thread-1".into(),
             worktree_path: worktree.path().to_string_lossy().into_owned(),
             transcript_protocol: Some(SessionCreateRequestTranscriptProtocol::V2),
+            delegation_environment: None,
         }))
         .await
         .expect("the deterministic Pi session must open");

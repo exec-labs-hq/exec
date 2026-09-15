@@ -105,7 +105,7 @@ export interface RealtimeUsage {
 
 /** Callbacks the runtime registers on the host. */
 export interface RealtimeHostHandlers {
-  /** PCM16 @ 24kHz to play through execd. */
+  /** PCM16 @ 24kHz to play through exec-audiod. */
   onAudio?(pcm: Buffer): void;
   /** The model called one of the five tools. The runtime validates, guards,
    * dispatches, and returns a ticket. */
@@ -121,7 +121,7 @@ export interface RealtimeHostHandlers {
 export interface RealtimeHost {
   readonly state: RealtimeHostState;
   connect(handlers: RealtimeHostHandlers): Promise<void>;
-  /** Uplink PCM16 @ 24kHz from execd (already AEC'd and VAD-gated). */
+  /** Uplink PCM16 @ 24kHz from exec-audiod (already AEC'd and VAD-gated). */
   sendAudio(pcm: Buffer): void;
   /** Inject a server-originated item under a floor-control policy. */
   inject(item: InjectedItem): void;

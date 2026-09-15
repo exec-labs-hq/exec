@@ -1,5 +1,5 @@
 /**
- * Model provisioning — puts the perception ONNX files where execd can load them.
+ * Model provisioning - puts the perception ONNX files where exec-audiod can load them.
  *
  * The engine needs a Silero VAD model on disk; this module makes
  * the app-private models directory exists and is populated, then hands back the absolute path
@@ -23,7 +23,7 @@ import { join } from 'node:path';
 export const SILERO_VAD_URL =
   'https://raw.githubusercontent.com/snakers4/silero-vad/master/src/silero_vad/data/silero_vad.onnx';
 
-/** File name inside the models directory (execd looks it up by name too). */
+/** File name inside the models directory (exec-audiod looks it up by name too). */
 export const SILERO_FILENAME = 'silero_vad.onnx';
 
 /**

@@ -54,6 +54,12 @@ const (
 	// can make them. There is no device registry yet to widen this safely.
 	CapabilityLoopsRead  Capability = "loops.read"
 	CapabilityLoopsWrite Capability = "loops.write"
+	// Orchestration configuration - delegation settings, roles, and authored
+	// skills - is shared team state, so reading and writing it are both ordinary
+	// member capabilities, exactly like plans and loops. A role a teammate
+	// defines is the team's, not one admin's.
+	CapabilityOrchestrationRead  Capability = "orchestration.read"
+	CapabilityOrchestrationWrite Capability = "orchestration.write"
 )
 
 // memberCapabilities is the floor every member of an organization receives.
@@ -65,6 +71,8 @@ var memberCapabilities = []Capability{
 	CapabilityPlansWrite,
 	CapabilityLoopsRead,
 	CapabilityLoopsWrite,
+	CapabilityOrchestrationRead,
+	CapabilityOrchestrationWrite,
 }
 
 // adminOnlyCapabilities are added on top of the member floor.

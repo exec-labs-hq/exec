@@ -1,8 +1,7 @@
-//! Exclusive ownership of Exec's writable local data root.
+//! Exclusive ownership of the desktop GUI instance.
 //!
-//! One process owns SQLite, artifact staging, and startup reconciliation.
-//! The operating system releases the lock if the process exits unexpectedly,
-//! so a stale marker file never prevents a later clean start.
+//! `execd` owns the writable data root. This separate guard only prevents two
+//! desktop shells from creating competing windows for one user session.
 
 use std::fs::{File, OpenOptions};
 use std::io;
@@ -47,7 +46,7 @@ impl std::error::Error for InstanceLockError {
 impl InstanceLock {
     pub(crate) fn acquire(data_root: &Path) -> Result<Self, InstanceLockError> {
         std::fs::create_dir_all(data_root).map_err(InstanceLockError::Io)?;
-        let path = data_root.join("exec.instance.lock");
+        let path = data_root.join("exec.gui.lock");
         let file = open_lock_file(&path).map_err(InstanceLockError::Io)?;
         try_lock(&file).map_err(|error| {
             if is_contended(&error) {
@@ -159,7 +158,7 @@ mod tests {
 
         drop(first);
         let second = InstanceLock::acquire(&root).unwrap();
-        assert!(root.join("exec.instance.lock").exists());
+        assert!(root.join("exec.gui.lock").exists());
         drop(second);
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -233,7 +232,7 @@ mod tests {
 
         let root = temporary_root();
         let owner = InstanceLock::acquire(&root).unwrap();
-        let mode = std::fs::metadata(root.join("exec.instance.lock"))
+        let mode = std::fs::metadata(root.join("exec.gui.lock"))
             .unwrap()
             .permissions()
             .mode()

@@ -1,0 +1,102 @@
+//! execd: the standalone process that owns the exec-domain brain and serves it
+//! over a local transport.
+//!
+//! M6 runs against a temporary data root so it never contends with the desktop
+//! app's production lock. M7 points it at the production root and makes the GUI
+//! a client of it. The crate is a library plus a thin binary so a future client
+//! (exec-cli, app-native) can reuse the wire types and framing without a fork.
+
+pub mod assets;
+pub mod boot;
+pub mod boot_status;
+pub mod capabilities;
+pub mod client;
+pub mod delegation;
+pub mod dispatch;
+pub mod lock;
+pub mod operations;
+pub mod protocol_io;
+pub mod services;
+pub mod subscribers;
+pub mod supervise;
+pub mod transport;
+pub mod wire;
+pub mod wire_sink;
+
+#[cfg(test)]
+mod client_tests;
+#[cfg(test)]
+mod conformance_tests;
+#[cfg(test)]
+mod tests_e2e;
+
+use std::path::PathBuf;
+
+/// Boots the daemon on the resolved data root and serves until shutdown.
+pub fn run() -> Result<(), Box<dyn std::error::Error>> {
+    supervise::install_signal_handlers();
+    // The desktop passes --exit-with-parent so the engine never outlives the app
+    // that owns it and holds the data-root lock. A standalone or cloud daemon
+    // omits it and runs until signalled.
+    if exit_with_parent_requested() {
+        supervise::watch_parent_exit();
+    }
+    assets::configure_packaged_harness_assets();
+    let config = boot_config_from_args();
+    eprintln!("[execd] data root: {}", config.data_root.display());
+
+    let daemon = boot::boot_with_config(&config)?;
+    eprintln!("[execd] listening at {}", daemon.socket_path.display());
+    eprintln!("[execd] token file: {}", daemon.token.path().display());
+
+    let shutdown = supervise::Shutdown::new();
+    transport::local::serve(daemon, shutdown)?;
+    Ok(())
+}
+
+/// Resolves explicit process roots. The production supervisor always supplies
+/// both flags. The isolated fallback remains solely for direct M6 smoke runs.
+fn boot_config_from_args() -> boot::DaemonBootConfig {
+    let mut args = std::env::args().skip(1);
+    let mut data_root = None;
+    let mut home_root = None;
+    while let Some(arg) = args.next() {
+        if arg == "--data-root" {
+            if let Some(path) = args.next() {
+                data_root = Some(PathBuf::from(path));
+            }
+        } else if arg == "--home-root" {
+            if let Some(path) = args.next() {
+                home_root = Some(PathBuf::from(path));
+            }
+        }
+    }
+    let data_root = data_root
+        .or_else(|| std::env::var("EXECD_DATA_ROOT").ok().map(PathBuf::from))
+        .unwrap_or_else(|| std::env::temp_dir().join(format!("execd-{}", std::process::id())));
+    let home_root = home_root
+        .or_else(|| std::env::var("EXECD_HOME_ROOT").ok().map(PathBuf::from))
+        .unwrap_or_else(|| data_root.join("home"));
+    boot::DaemonBootConfig::new(data_root, home_root)
+}
+
+/// Whether the daemon should exit when its owning process does. Opt-in so a
+/// standalone or cloud launch is unaffected.
+fn exit_with_parent_requested() -> bool {
+    std::env::args()
+        .skip(1)
+        .any(|arg| arg == "--exit-with-parent")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn temporary_boot_config_keeps_test_roots_isolated() {
+        let data = PathBuf::from("/tmp/execd-test");
+        let config = boot::DaemonBootConfig::temporary(&data);
+        assert_eq!(config.data_root, data);
+        assert_eq!(config.home_root, PathBuf::from("/tmp/execd-test/home"));
+    }
+}

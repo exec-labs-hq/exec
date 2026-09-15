@@ -1,7 +1,7 @@
 /**
  * EngineSubstrate (feature 2026-07-27-realtime-voice-host, T8).
  *
- * Proves execd is a pure substrate behind the AudioSubstrate seam: mic frames
+ * Proves exec-audiod is a pure substrate behind the AudioSubstrate seam: mic frames
  * and speech-start events surface, downlink PCM opens one play segment fed by a
  * queue, and flush drops the device buffer AND closes the segment (barge-in).
  */

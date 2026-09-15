@@ -41,7 +41,7 @@ import {
   sendDocumentHarnessText,
   writeWorkspaceFile,
 } from '../../shared/ipc.js';
-import { isServiceError } from '../../shared/finite-call.js';
+import { errorMessage } from '../../shared/operations.js';
 import type { FileMetadata } from '../workspace-model.js';
 import { startAgentTurn, type AgentTurnHandle, type TurnScope } from '../agent-turn.js';
 import { watchDocumentWrites } from './document-writes.js';
@@ -218,10 +218,7 @@ export function documentTurnPrompt(path: string, instruction: string): string {
  * `instanceof` check alone silently discards copy that was reviewed for exactly
  * this moment - such as a file that changed on disk under the editor.
  */
-function failureCopy(error: unknown, fallback: string): string {
-  if (isServiceError(error)) return error.message;
-  return error instanceof Error && error.message ? error.message : fallback;
-}
+const failureCopy = (error: unknown, fallback: string): string => errorMessage(error, fallback);
 
 /** Read the document from disk, or null when it cannot be taken as text. */
 async function readDocument(

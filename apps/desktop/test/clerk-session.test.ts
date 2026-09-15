@@ -27,7 +27,7 @@ test('refresh is scheduled before the native cloud-admission minimum with a boun
   assert.equal(clerkTokenRefreshDelay(1_060, 1_000_000), 20_000);
   assert.equal(clerkTokenRefreshDelay(1_005, 1_000_000), 1_000);
   const nativeSource = readFileSync(
-    new URL('../src-tauri/src/cloud_api/mod.rs', import.meta.url),
+    new URL('../src-tauri/src/cloud_api/gateway.rs', import.meta.url),
     'utf8',
   );
   const nativeMinimum = /MIN_TOKEN_LIFETIME_SECONDS: i64 = (\d+);/.exec(nativeSource);

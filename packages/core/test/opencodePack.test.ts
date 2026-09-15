@@ -46,9 +46,12 @@ function setup(v2 = false) {
     getSession: async (id) => ({ id }),
     listMessages: async () => messages,
     listCommands: async () => [{ name: 'review', description: 'Review the patch' }],
-    listModels: async () => [{
-      id: 'anthropic', name: 'Anthropic', models: { 'claude-sonnet': { name: 'Claude Sonnet' } },
-    }],
+    listModels: async () => ({
+      providers: [{
+        id: 'anthropic', name: 'Anthropic', models: { 'claude-sonnet': { name: 'Claude Sonnet' } },
+      }],
+      defaultModels: {},
+    }),
     prompt: async (sessionId, body) => { prompts.push({ sessionId, body }); },
     command: async (sessionId, body) => { commands.push({ sessionId, body }); },
     abort: async (sessionId) => { aborts.push(sessionId); },
@@ -253,7 +256,9 @@ test('OpenCode does not bind a conversation after the local server exits during 
           close();
           return { id: 'opencode-native-1' };
         },
-        getSession: async (id) => ({ id }), listCommands: async () => [], listModels: async () => [],
+        getSession: async (id) => ({ id }),
+        listCommands: async () => [],
+        listModels: async () => ({ providers: [], defaultModels: {} }),
         listMessages: async () => [],
         prompt: async () => {}, command: async () => {}, abort: async () => {}, respondPermission: async () => {},
         events: async () => {}, close: async () => {},

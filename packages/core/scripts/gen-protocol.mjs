@@ -10,6 +10,7 @@
  * Contracts:
  *   voice-input   microphone and transcription seam
  *   harness-host  Harness Host seam (planning/features/2026-07-30-harness-host.md)
+ *   exec-protocol daemon transport envelope and operation vocabulary
  */
 
 import { createHash } from 'node:crypto';
@@ -47,7 +48,7 @@ const contracts = [
     schemaPath: 'src/harness-host/protocol.schema.json',
     generatedTsPath: 'src/harness-host/protocol.generated.ts',
     rustVersionPath:
-      '../../apps/desktop/src-tauri/src/harness_host/protocol_version.generated.rs',
+      '../../apps/desktop/src-tauri/crates/exec-domain/src/harness_host/protocol_version.generated.rs',
     versionConstant: 'HARNESS_PROTOCOL_VERSION',
     // Every number on this seam is a counter, a token count, or a timestamp.
     isFractional: () => false,
@@ -61,6 +62,17 @@ const contracts = [
     rustVersionPath: '../../apps/desktop/src-tauri/src/diagnostics/contract_version.generated.rs',
     versionConstant: 'DIAGNOSTIC_CONTRACT_VERSION',
     isFractional: () => false,
+  },
+  {
+    name: 'exec-protocol',
+    rootType: 'ExecProtocolSchema',
+    source: 'src/exec-protocol/protocol.ts',
+    schemaPath: 'src/exec-protocol/protocol.schema.json',
+    generatedTsPath: 'src/exec-protocol/protocol.generated.ts',
+    rustVersionPath:
+      '../../apps/desktop/src-tauri/crates/exec-protocol/src/protocol_version.generated.rs',
+    versionConstant: 'EXEC_PROTOCOL_VERSION',
+    isFractional: (definitionName) => definitionName === 'ProtocolValue',
   },
 ];
 
@@ -202,7 +214,10 @@ async function buildDeadlinePolicy() {
   ];
   return [
     [
-      resolve(core, '../../apps/desktop/src-tauri/src/harness_host/deadlines.generated.rs'),
+      resolve(
+        core,
+        '../../apps/desktop/src-tauri/crates/exec-domain/src/harness_host/deadlines.generated.rs',
+      ),
       `${lines.join('\n')}`,
     ],
   ];

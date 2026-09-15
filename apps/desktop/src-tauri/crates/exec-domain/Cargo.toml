@@ -1,0 +1,36 @@
+[package]
+name = "exec-domain"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[features]
+# Test-only constructors and fixtures consumed by shell integration tests.
+# This is opt-in so production hosts cannot accidentally depend on ephemeral
+# in-memory SQLite state.
+test-support = []
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["sync", "time", "rt-multi-thread", "macros", "process", "io-util", "fs"] }
+uuid = { version = "1", features = ["v4"] }
+base64 = "0.22"
+portable-pty = "0.8"
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
+chrono-tz = "0.10.4"
+rusqlite = { version = "0.32", features = ["bundled", "hooks"] }
+sha2 = "0.10"
+unicode-segmentation = "1.13"
+url = "2"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+
+[build-dependencies]
+prettyplease = "0.2"
+schemars = "0.8"
+serde_json = "1"
+syn = { version = "2", features = ["full"] }
+typify = "0.4"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

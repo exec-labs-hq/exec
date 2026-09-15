@@ -1,0 +1,19 @@
+---
+description: Rules for Desktop React UI and Astryx design tokens
+globs: apps/desktop/ui/**/*.{ts,tsx,css}
+alwaysApply: false
+---
+
+# Desktop UI Rules
+
+1. All UI components must use the Astryx design system tokens.
+2. Never use raw hex colors, raw `rgba()`, arbitrary pixel shadows, or ad-hoc border radii.
+   - Use `rounded-card`, `rounded-sm`, `shadow-floating`, `shadow-panel`.
+   - See `.agent/rules/design-system.md`.
+3. Never use internal jargon in user-facing copy (`sidecar`, `bridge`, `IPC rejected`).
+   - See `.agent/rules/error-ux.md`.
+4. Enforce file size health:
+   - Target < 300 lines. Extract custom hooks (`useFeatureState.ts`) and child components.
+   - See `.agent/rules/modularity.md`.
+5. Desktop runs inside WKWebView (WebKit), not Chromium.
+   - For UI click/focus issues, see `.agent/skills/webview-ui-debugging/SKILL.md`.

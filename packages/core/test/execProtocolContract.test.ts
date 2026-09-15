@@ -1,0 +1,112 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { test } from 'node:test';
+import { CORE_EVENT_MANIFEST } from '../src/exec-protocol/event-manifest.generated.js';
+import { CORE_OPERATION_MANIFEST } from '../src/exec-protocol/operation-manifest.generated.js';
+import { verifyExecProtocolContract } from '../../../scripts/protocol/check-execd-protocol-contract.mjs';
+
+const commandInventoryUrl = new URL('../src/exec-protocol/command-inventory.generated.json', import.meta.url);
+const eventInventoryUrl = new URL('../src/exec-protocol/event-inventory.generated.json', import.meta.url);
+const schemaUrl = new URL('../src/exec-protocol/protocol.schema.json', import.meta.url);
+const generatedTsUrl = new URL('../src/exec-protocol/protocol.generated.ts', import.meta.url);
+const generatedRustVersionUrl = new URL(
+  '../../../apps/desktop/src-tauri/crates/exec-protocol/src/protocol_version.generated.rs',
+  import.meta.url,
+);
+
+test('the derived command inventory matches the authored operations contract', async () => {
+  const inventory = JSON.parse(await readFile(commandInventoryUrl, 'utf8')) as {
+    command_count: number;
+    core_command_count: number;
+    shell_command_count: number;
+    commands: Array<{
+      name: string;
+      scope: 'core' | 'shell';
+      lane: 'unary' | 'stream' | 'shell';
+      area: string;
+    }>;
+  };
+
+  assert.equal(inventory.command_count, 243);
+  assert.equal(inventory.core_command_count, 206);
+  assert.equal(inventory.shell_command_count, 37);
+  assert.equal(new Set(inventory.commands.map((command) => command.name)).size, inventory.command_count);
+  assert.equal(inventory.commands.filter((command) => command.scope === 'core').length, 206);
+  assert.equal(inventory.commands.filter((command) => command.lane === 'stream').length, 22);
+  assert.equal(inventory.commands.filter((command) => command.area === 'harness').length, 34);
+  assert.deepEqual(
+    new Set(CORE_OPERATION_MANIFEST.map((operation) => operation.name)),
+    new Set(inventory.commands.filter((command) => command.scope === 'core').map((command) => command.name)),
+  );
+});
+
+test('the derived event inventory matches the authored events contract and preserves delivery segregation', async () => {
+  const inventory = JSON.parse(await readFile(eventInventoryUrl, 'utf8')) as {
+    protocol_event_count: number;
+    events: Array<{ event: string; delivery: string; scope: string }>;
+  };
+
+  assert.equal(inventory.protocol_event_count, 14);
+  assert.equal(inventory.events.length, 14);
+  assert.deepEqual(
+    new Set(inventory.events.map((event) => event.event)),
+    new Set(CORE_EVENT_MANIFEST.map((event) => event.event)),
+  );
+  assert.equal(new Set(CORE_EVENT_MANIFEST.map((event) => event.event)).size, CORE_EVENT_MANIFEST.length);
+  assert.deepEqual(
+    new Set(CORE_EVENT_MANIFEST.map((event) => event.event)),
+    new Set([
+      'exec://loop-run-changed',
+      'exec://loops-changed',
+      'exec://notifications-changed',
+      'exec://orchestration-changed',
+      'harness:event',
+      'harness:persistence-failure',
+      'harness:resynchronise',
+      'harness:storage-health',
+      'operation:progress',
+      'operation:terminal',
+      'pty-data',
+      'pty-exit',
+      'review:changed',
+      'terminal-agents-changed',
+    ]),
+  );
+  assert.ok(CORE_EVENT_MANIFEST.some((event) => event.delivery === 'owner-stream' && event.scope === 'owner'));
+  assert.ok(CORE_EVENT_MANIFEST.some((event) => event.delivery === 'durable-state'));
+  assert.ok(CORE_EVENT_MANIFEST.some((event) => event.delivery === 'lossy-telemetry'));
+});
+
+test('execd generated bindings have one schema identity and reject a mismatch', async () => {
+  const [schemaText, generatedTs, generatedRustVersion] = await Promise.all([
+    readFile(schemaUrl, 'utf8'),
+    readFile(generatedTsUrl, 'utf8'),
+    readFile(generatedRustVersionUrl, 'utf8'),
+  ]);
+  const schema = JSON.parse(schemaText);
+  verifyExecProtocolContract({ schema, generatedTs, generatedRustVersion });
+  assert.equal(schema.definitions.StreamEvent.properties.sequence.type, 'string');
+  assert.equal(schema.definitions.StreamEvent.properties.name.$ref, '#/definitions/CoreEventName');
+  assert.ok(schema.definitions.StreamSnapshot, 'durable state requires a snapshot frame');
+  assert.ok(schema.definitions.StreamSubscribed.properties.snapshot_required);
+  assert.equal(schema.definitions.UnaryOperationName.enum.length, 184);
+  assert.equal(schema.definitions.StreamOperationName.enum.length, 22);
+  const missingIdempotencyKey = structuredClone(schema);
+  delete missingIdempotencyKey.definitions.UnaryRequest.properties.idempotency_key;
+  assert.throws(
+    () => verifyExecProtocolContract({
+      schema: missingIdempotencyKey,
+      generatedTs,
+      generatedRustVersion,
+    }),
+    /Lane A request requires idempotency_key/u,
+  );
+  assert.throws(
+    () => verifyExecProtocolContract({
+      schema,
+      generatedTs,
+      generatedRustVersion: generatedRustVersion.replace('EXEC_PROTOCOL_VERSION', 'MISMATCHED_VERSION'),
+    }),
+    /generated Rust version must match the schema/u,
+  );
+});

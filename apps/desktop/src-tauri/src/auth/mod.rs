@@ -1,7 +1,7 @@
 pub mod browser;
 
 use base64::{
-    engine::general_purpose::{STANDARD, STANDARD_NO_PAD},
+    engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE, URL_SAFE_NO_PAD},
     Engine as _,
 };
 use chrono::Utc;
@@ -51,6 +51,36 @@ pub struct ActiveOrganization {
 }
 
 impl ActiveOrganization {
+    /// Extract the Workspace context from the exact bearer native will later
+    /// send to the API. Keeping a separately supplied organization id created
+    /// two competing session truths in the desktop.
+    fn from_session_token(token: &str) -> Result<Self, String> {
+        #[derive(Deserialize)]
+        struct Claims {
+            #[serde(default)]
+            org_id: Option<String>,
+            #[serde(default)]
+            org_role: Option<String>,
+        }
+
+        let payload = token
+            .split('.')
+            .nth(1)
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| "invalid_session".to_string())?;
+        let decoded = URL_SAFE_NO_PAD
+            .decode(payload)
+            .or_else(|_| URL_SAFE.decode(payload))
+            .map_err(|_| "invalid_session".to_string())?;
+        let claims: Claims =
+            serde_json::from_slice(&decoded).map_err(|_| "invalid_session".to_string())?;
+        Self {
+            id: claims.org_id,
+            role: claims.org_role,
+        }
+        .normalized()
+    }
+
     /// Reject shapes the rest of the desktop should never observe, so a
     /// malformed value becomes "no organization" rather than a bad identifier
     /// that later reaches a URL or a database row.
@@ -82,16 +112,7 @@ impl ActiveOrganization {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub struct PublicUser {
-    pub id: String,
-    pub email: String,
-    pub email_verified: bool,
-    pub display_name: String,
-    pub given_name: String,
-    pub family_name: String,
-    pub avatar_url: String,
-}
+pub use exec_domain::store::PublicUser;
 
 #[derive(Clone)]
 struct ClerkSession {
@@ -169,12 +190,31 @@ impl AuthService {
             .and_then(|session| session.active_organization_id.clone())
     }
 
-    fn should_upsert_user(&self, user: &PublicUser) -> Result<bool, String> {
-        let current = self
-            .session
+    /// Read the verified principal from one session snapshot.
+    ///
+    /// Consumers that need the user and organization together must use this
+    /// method rather than independent accessors: a token refresh may replace
+    /// the session between separate lock acquisitions.
+    pub(crate) fn verified_principal_parts(
+        &self,
+    ) -> Option<(String, Option<String>, Option<String>)> {
+        let session = self.session.read().ok()?;
+        let session = session.as_ref()?;
+        Some((
+            session.user.id.clone(),
+            session.active_organization_id.clone(),
+            session.active_organization_role.clone(),
+        ))
+    }
+
+    /// Public account data that execd stores alongside the verified id during
+    /// a session publication. It never contains a bearer credential.
+    pub(crate) fn public_user(&self) -> Option<PublicUser> {
+        self.session
             .read()
-            .map_err(|_| "auth_unavailable".to_string())?;
-        Ok(current.as_ref().is_none_or(|session| session.user != *user))
+            .ok()?
+            .as_ref()
+            .map(|session| session.user.clone())
     }
 
     fn synchronize(
@@ -648,16 +688,13 @@ pub fn clear_clerk_client_token(
 
 /// One synchronization of the webview's current Clerk session to native state.
 ///
-/// Grouped into a struct so the whole session snapshot arrives atomically: a
-/// token and the organization it was minted for must never be delivered as
-/// separate arguments that could drift apart.
+/// Grouped into a struct so the opaque bearer and public user snapshot arrive
+/// atomically. The active Workspace is extracted from the bearer itself.
 #[derive(Debug, Deserialize)]
 pub struct ClerkSessionSync {
     pub token: String,
     pub expires_at: i64,
     pub user: PublicUser,
-    #[serde(default)]
-    pub organization: Option<ActiveOrganization>,
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -665,52 +702,35 @@ pub fn sync_clerk_session(
     app: AppHandle,
     service: tauri::State<'_, Arc<AuthService>>,
     bridge_slot: tauri::State<'_, Arc<crate::BridgeSlot>>,
-    store: tauri::State<'_, Arc<crate::store::Store>>,
     session: ClerkSessionSync,
 ) -> Result<(), String> {
     let ClerkSessionSync {
         token,
         expires_at,
         user,
-        organization,
     } = session;
     // Trust boundary: this command is exposed only to bundled first-party Exec
     // webviews. The Go API remains the authority that cryptographically verifies
     // the Clerk JWT before accepting any protected request.
     AuthService::validate(&token, expires_at, &user)?;
-    if service.should_upsert_user(&user)? {
-        store.upsert_user(&user)?;
-    }
     let user_id = user.id.clone();
+    let organization = ActiveOrganization::from_session_token(&token)?;
     // Read before synchronizing: after the swap nothing can say who the
     // previous account was.
     let previous_user_id = service.current_user_id();
-    let (generation, became_signed_in) = service.synchronize(
-        token.clone(),
-        expires_at,
-        user,
-        organization.unwrap_or_default(),
-    )?;
-    // Agent sessions caches row metadata, private source paths, resolved
-    // command lines, and composed continuation excerpts in process memory. None
-    // of that may survive the account that authorized it, so an account switch
-    // drops it here rather than letting it age out of a bounded cache.
-    if let Some(sessions) = app.try_state::<Arc<crate::agent_sessions::AgentSessionService>>() {
-        if let Some(previous) = previous_user_id.filter(|previous| previous != &user_id) {
-            sessions.forget_user(&previous);
-        }
+    let previous_organization_id = service.active_organization_id();
+    let (generation, became_signed_in) =
+        service.synchronize(token.clone(), expires_at, user, organization)?;
+    // Publish to execd before emitting a session or workspace event. The daemon
+    // atomically persists the public user profile and swaps request authority,
+    // so a webview can never race ahead with the account it just replaced.
+    if let Some(supervisor) = app.try_state::<Arc<crate::daemon_supervisor::DaemonSupervisor>>() {
+        let _ = supervisor.publish_session();
     }
-    crate::usage_sync::schedule(app.clone());
     if let Some(bridge) = bridge_slot.get("sync_clerk_session") {
         bridge.update_auth(token, expires_at, generation);
     }
     if became_signed_in {
-        // Nothing from an earlier process epoch is live, so this is the moment
-        // to answer whatever it left open: an admission nobody replied to, a
-        // run with no owner, an exported copy of source with no reviewer. Doing
-        // it here rather than from a surface is what makes recovery independent
-        // of which page the person opens.
-        crate::review::reconcile_for_user(&app, &user_id);
         // Each window runs its own Clerk instance over one shared native client.
         // Broadcasting the transition lets every window reload and reflect this
         // session, so the Console renders Home instead of the signed-out
@@ -723,6 +743,12 @@ pub fn sync_clerk_session(
         if let Some(auth) = app.get_webview_window("auth") {
             let _ = auth.hide();
         }
+    } else if previous_user_id.as_deref() == Some(user_id.as_str())
+        && previous_organization_id != service.active_organization_id()
+    {
+        // The bearer changed its Workspace claim. Every Console must re-run its
+        // gate before it can issue a workspace-scoped command.
+        let _ = app.emit(crate::ipc::EV_AUTH_WORKSPACE_CHANGED, ());
     }
     Ok(())
 }
@@ -742,12 +768,11 @@ pub fn clear_clerk_session(
         // but it must not outlive the account that asked for it. Stopping is a
         // request to the coordinator, which still owns closing the sessions and
         // settling every run exactly once.
-        if let Some(user_id) = outgoing {
-            crate::review::stop_reviews_for_user(&app, &user_id);
-            if let Some(sessions) =
-                app.try_state::<Arc<crate::agent_sessions::AgentSessionService>>()
+        if outgoing.is_some() {
+            if let Some(supervisor) =
+                app.try_state::<Arc<crate::daemon_supervisor::DaemonSupervisor>>()
             {
-                sessions.forget_user(&user_id);
+                let _ = supervisor.publish_session();
             }
         }
         if let Some(bridge) = bridge_slot.get("clear_clerk_session") {
@@ -947,6 +972,19 @@ mod tests {
             family_name: "Person".into(),
             avatar_url: String::new(),
         }
+    }
+
+    #[test]
+    fn active_workspace_is_derived_from_the_bearer_claim() {
+        // {"org_id":"org_acme","org_role":"org:admin"}, base64url encoded.
+        let token = "header.eyJvcmdfaWQiOiJvcmdfYWNtZSIsIm9yZ19yb2xlIjoib3JnOmFkbWluIn0.signature";
+        assert_eq!(
+            ActiveOrganization::from_session_token(token),
+            Ok(ActiveOrganization {
+                id: Some("org_acme".into()),
+                role: Some("org:admin".into()),
+            })
+        );
     }
 
     #[tokio::test]

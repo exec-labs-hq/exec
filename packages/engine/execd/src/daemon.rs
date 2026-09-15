@@ -1,4 +1,4 @@
-//! Process modes and duplex control loop for the `execd` audio engine.
+//! Process modes and duplex control loop for the `exec-audiod` audio engine.
 //!
 //! What: runs help/version/replay modes, or wires the live audio daemon together
 //! and drives the stdin/stdout protocol until shutdown.
@@ -73,17 +73,17 @@ pub fn run(mode: Result<Mode, String>) -> i32 {
     match mode {
         Ok(Mode::Help) => {
             println!(
-                "execd — Exec audio engine (protocol v{PROTOCOL_VERSION})\n\n\
-                 usage:\n  execd              full-duplex on default devices, protocol on stdio\n  \
-                 execd --loopback   fake device pair (playback feeds capture) for tests\n  \
-                 execd --replay F   run capture pipeline over wav file F, JSON lines out\n  \
-                 execd --version    print version"
+                "exec-audiod - Exec audio engine (protocol v{PROTOCOL_VERSION})\n\n\
+                 usage:\n  exec-audiod              full-duplex on default devices, protocol on stdio\n  \
+                 exec-audiod --loopback   fake device pair (playback feeds capture) for tests\n  \
+                 exec-audiod --replay F   run capture pipeline over wav file F, JSON lines out\n  \
+                 exec-audiod --version    print version"
             );
             0
         }
         Ok(Mode::Version) => {
             println!(
-                "execd {} protocol {}",
+                "exec-audiod {} protocol {}",
                 env!("CARGO_PKG_VERSION"),
                 PROTOCOL_VERSION
             );
@@ -97,14 +97,14 @@ pub fn run(mode: Result<Mode, String>) -> i32 {
             match crate::replay::run_replay(&path, &mut stdout.lock(), &models) {
                 Ok(()) => 0,
                 Err(e) => {
-                    eprintln!("execd --replay: {e}");
+                    eprintln!("exec-audiod --replay: {e}");
                     1
                 }
             }
         }
         Ok(Mode::Duplex { loopback }) => run_engine(loopback),
         Err(e) => {
-            eprintln!("execd: {e} (try --help)");
+            eprintln!("exec-audiod: {e} (try --help)");
             2
         }
     }

@@ -16,17 +16,12 @@
 //! and SQLite. TypeScript owns vendor protocol clients. React owns rendering.
 //! No layer reaches past its neighbour.
 
-#[allow(dead_code)]
-pub mod bridge;
-mod commit_health;
+#[allow(unused_imports)]
+pub use exec_domain::harness_host::{bridge, deadlines, protocol};
 /// Deadline policy generated from `packages/core/src/harness-host/deadlines.ts`.
 ///
 /// Every phase bound is enforced where that phase runs; the native deadline is
 /// their sum plus scheduling margin. `npm run protocol:check` fails the build if
 /// this file drifts from the policy the renderer enforces.
-#[allow(dead_code)]
-pub mod deadlines;
-mod diagnostics;
-#[allow(dead_code)]
-pub mod protocol;
-pub mod runtime;
+#[allow(unused_imports)]
+pub(crate) use exec_domain::harness_host::{commit_health, diagnostics};

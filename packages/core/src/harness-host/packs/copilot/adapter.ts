@@ -28,6 +28,7 @@ import type {
   HarnessInventoryItem,
 } from '../../protocol.js';
 import { AcpChildProcess, AcpClient, AcpTransportError } from '../../transport/acp.js';
+import { delegationEnvironmentForChild } from '../../transport/delegationEnvironment.js';
 import { TranscriptEmitter, type ArtifactContentClient } from '../../transcriptV2.js';
 import {
   AcpTranscriptMapper,
@@ -262,6 +263,7 @@ export class CopilotAdapter implements HarnessAdapter {
       command: this.options.executablePath ?? 'copilot',
       args: COPILOT_ACP_COMMAND,
       cwd: request.worktreePath,
+      env: delegationEnvironmentForChild(request.delegationEnvironment, globalThis.process.env.PATH),
       logTag: COPILOT_HARNESS_ID,
     });
     try {

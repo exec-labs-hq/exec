@@ -1,4 +1,4 @@
-//! Binary entrypoint for `execd`, Exec's realtime audio engine.
+//! Binary entrypoint for `exec-audiod`, Exec's realtime audio engine.
 //!
 //! The library owns command parsing and the daemon control loop. Keeping this
 //! file tiny makes the package easier to test and leaves future audio controls
@@ -12,7 +12,7 @@ fn main() {
         exec_runtime_diagnostics::RuntimeKind::Engine,
     );
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let exit_code = execd::daemon::run(execd::cli::parse_args(&args));
+    let exit_code = exec_audiod::daemon::run(exec_audiod::cli::parse_args(&args));
     if exit_code == 0 {
         diagnostics.health_changed("audio", "healthy", "engine_stopped_cleanly");
     } else {

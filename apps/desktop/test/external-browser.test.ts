@@ -84,7 +84,7 @@ test("release auth paths contain no credential diagnostic command or file logger
 });
 
 test("auth release-safety gate audits desktop, API, and script sources", async () => {
-  const gateUrl = new URL("../../scripts/check-auth-release-safety.mjs", root);
+  const gateUrl = new URL("../../scripts/ci/check-auth-release-safety.mjs", root);
   const gateSource = await readFile(gateUrl, "utf8");
 
   assert.match(gateSource, /services\/api/);
@@ -129,12 +129,16 @@ test("native shell enables the scoped Tauri opener and has no custom URL process
 });
 
 test("Windows external paths bypass cmd.exe argument reparsing", async () => {
-  const [filesystem, harness, windowsShell] = await Promise.all([
-    source("src-tauri/src/fs.rs"),
-    source("src-tauri/src/harness_host/runtime.rs"),
+  // Path opening now happens in two shell sites: the scoped filesystem opener
+  // and the daemon shell-effect responder (which reveals harness configuration).
+  // Neither may reach the OS through cmd.exe, whose argument reparsing is an
+  // injection risk; the Windows opener uses ShellExecuteW instead.
+  const [filesystem, effects, windowsShell] = await Promise.all([
+    source("src-tauri/src/fs/commands/open.rs"),
+    source("src-tauri/src/daemon_supervisor/effects.rs"),
     source("src-tauri/src/windows_shell.rs"),
   ]);
 
-  assert.doesNotMatch(`${filesystem}\n${harness}`, /["']cmd["'][\s\S]{0,120}["']\/C["']/);
+  assert.doesNotMatch(`${filesystem}\n${effects}`, /["']cmd["'][\s\S]{0,120}["']\/C["']/);
   assert.match(windowsShell, /ShellExecuteW/);
 });

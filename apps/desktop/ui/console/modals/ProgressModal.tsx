@@ -7,7 +7,7 @@
  * governed entirely by its own content — no min-height, no flex chains.
  */
 import { useEffect, useState } from 'react';
-import type { OperationSnapshot } from '../../shared/operations.js';
+import { errorMessage, type OperationSnapshot } from '../../shared/operations.js';
 
 interface ProgressModalProps {
   open: boolean;
@@ -51,10 +51,14 @@ export function ProgressModal({
 
   const determinate = typeof operation.percent === 'number';
   const phase = operation.phase.replaceAll('_', ' ');
+  const failed = operation.state === 'failed' || operation.state === 'timed_out';
+  const message = failed
+    ? errorMessage(operation.terminalError, "Couldn't complete this operation. Try again.")
+    : operation.message;
 
   return (
     /* Backdrop */
-    <div className="fixed inset-0 z-50 flex items-center justify-center" role="dialog" aria-modal="true" aria-label={operation.message}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center" role="dialog" aria-modal="true" aria-label={message}>
       <div className="absolute inset-0 bg-black/40" />
 
       {/* Card */}
@@ -63,7 +67,7 @@ export function ProgressModal({
         {/* Header row */}
         <div className="flex items-start justify-between gap-4 px-5 pt-5">
           <p className="text-[13px] font-medium leading-snug text-foreground">
-            {operation.message}
+            {message}
           </p>
           <span className="shrink-0 pt-px text-[11.5px] tabular-nums text-muted-foreground">
             {elapsed(operation.startedAtMs)}
@@ -76,7 +80,7 @@ export function ProgressModal({
             className="h-[3px] overflow-hidden rounded-full bg-muted"
             role="progressbar"
             aria-valuenow={determinate ? operation.percent : undefined}
-            aria-label={operation.message}
+            aria-label={message}
           >
             <div
               className={`h-full rounded-full bg-primary transition-[width] duration-(--duration-medium) ${determinate ? '' : 'w-2/5 animate-pulse'}`}
@@ -135,7 +139,7 @@ export function ProgressModal({
         {operation.terminalError && (
           <div className="border-t border-border px-5 py-4">
             <p role="alert" className="text-[12px] text-foreground">
-              {operation.terminalError.message}
+              {errorMessage(operation.terminalError)}
             </p>
           </div>
         )}

@@ -1,4 +1,4 @@
-//! Library entrypoint for `execd`, Exec's realtime audio engine.
+//! Library entrypoint for `exec-audiod`, Exec's realtime audio engine.
 //!
 //! The binary target stays small and calls into this library. That separates
 //! process concerns (argument parsing and the daemon control loop) from audio,

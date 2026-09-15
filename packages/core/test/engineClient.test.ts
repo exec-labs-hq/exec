@@ -1,5 +1,5 @@
 /**
- * EngineClient tests — drive the client against a fake execd child process.
+ * EngineClient tests - drive the client against a fake exec-audiod child process.
  *
  * No real binary is spawned: a FakeEngine implements the byte-level wire
  * protocol on injected stdin/stdout, which also cross-checks that the TS
@@ -36,7 +36,7 @@ import {
 type Received =
   { kind: 'control'; msg: CoreToEngineControl } | { kind: 'chunk'; id: number; audio: Buffer };
 
-/** Minimal stand-in for a spawned execd process. */
+/** Minimal stand-in for a spawned exec-audiod process. */
 class FakeChild implements EngineChildLike {
   pid = 4242;
   private exitListeners: Array<(code: number | null, signal: string | null) => void> = [];
@@ -168,7 +168,7 @@ function clientWith(
 ): { client: EngineClient; engines: FakeEngine[] } {
   const engines: FakeEngine[] = [];
   const client = new EngineClient({
-    binaryPath: 'fake-execd',
+    binaryPath: 'fake-exec-audiod',
     spawnFn: () => {
       const engine = makeEngine();
       engines.push(engine);
@@ -262,6 +262,19 @@ test('engine client: handshake sends the current protocol version and resolves w
   await client.stop();
 });
 
+test('engine client: configuration prepared before start follows hello', async () => {
+  const { client, engines } = clientWith(() => new FakeEngine({ readyReply: READY }));
+  client.config({ ship_all: false, vad_confidence: 0.6 });
+
+  await client.start();
+  await until(() => engines[0].controls().length >= 2);
+  assert.deepEqual(engines[0].controls().slice(0, 2), [
+    { t: 'hello', v: PROTOCOL_VERSION },
+    { t: 'config', ship_all: false, vad_confidence: 0.6 },
+  ]);
+  await client.stop();
+});
+
 test('engine client: version mismatch is fatal — start rejects, no respawn', async () => {
   const { client, engines } = clientWith(
     () => new FakeEngine({ readyReply: { t: 'ready', v: PROTOCOL_VERSION - 1, aec: 'webrtc' } }),
@@ -277,11 +290,11 @@ test('engine client: version mismatch is fatal — start rejects, no respawn', a
 
 test('engine client: missing binary makes start reject and available false', async () => {
   const saved = process.env.EXEC_ENGINE_PATH;
-  process.env.EXEC_ENGINE_PATH = '/definitely/not/a/real/execd';
+  process.env.EXEC_ENGINE_PATH = '/definitely/not/a/real/exec-audiod';
   try {
     const client = new EngineClient();
     assert.equal(client.available, false);
-    await assert.rejects(() => client.start(), /execd binary not found/);
+    await assert.rejects(() => client.start(), /exec-audiod binary not found/);
   } finally {
     if (saved === undefined) delete process.env.EXEC_ENGINE_PATH;
     else process.env.EXEC_ENGINE_PATH = saved;
@@ -491,7 +504,7 @@ test('engine client records typed child lifecycle transitions without touching a
   const exits: Array<{ code: number | null; signal: string | null }> = [];
   const engine = new FakeEngine({ readyReply: READY });
   const client = new EngineClient({
-    binaryPath: 'fake-execd', spawnFn: () => engine.child, respawnDelaysMs: [1_000],
+    binaryPath: 'fake-exec-audiod', spawnFn: () => engine.child, respawnDelaysMs: [1_000],
     diagnostics: {
       childStarted: (name, pid, generation = 1) => starts.push({ name, pid, generation }),
       childRestarted: () => undefined,
@@ -501,7 +514,7 @@ test('engine client records typed child lifecycle transitions without touching a
   await client.start();
   engine.child.emitExit(1, null);
 
-  assert.deepEqual(starts, [{ name: 'execd', pid: 4242, generation: 1 }]);
+  assert.deepEqual(starts, [{ name: 'exec-audiod', pid: 4242, generation: 1 }]);
   assert.deepEqual(exits, [{ code: 1, signal: null }]);
   await client.stop();
 });

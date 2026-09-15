@@ -7,7 +7,7 @@
 //!   webview invokes ────────┘   ⇄ Voice Input Host          ├→ console    (on demand)
 //!                               │ AppState watch channel
 //!                               ▼
-//!     audio: execd (the Voice Input Host engine) - the bridge forwards `audio:level`
+//!     audio: exec-audiod (the Voice Input Host engine) - the bridge forwards `audio:level`
 //!     plus:  context/ focused-app watcher - "don't wake over password managers"
 //! ```
 //!
@@ -41,23 +41,19 @@
 // Hide the console window on Windows release builds; harmless elsewhere.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod agent_sessions;
 mod auth;
-mod bounded_command;
 mod cloud_api;
 mod context;
+mod daemon_supervisor;
 mod diagnostics;
 mod doc;
-mod exec;
+mod event_sink;
+mod execution_context;
 mod fs;
-mod git;
 // Modifier-only summon source: macOS right Option key.
 mod harness_host;
 mod hotkey;
 mod instance_lock;
-mod login_env;
-mod loops;
-mod notifications;
 // Shared bounded NDJSON writer for supervised child processes.
 mod ipc;
 mod ndjson;
@@ -65,20 +61,14 @@ mod operation;
 mod overlay;
 // macOS privacy-grant deep links + screen-grant detection.
 mod permissions;
-mod pty;
 pub mod reliability;
-mod repository_operations;
-mod review;
-mod storage;
 #[cfg(target_os = "windows")]
 mod windows_shell;
 mod workspace_paths;
 // Host↔Voice Input Host seam: NDJSON protocol + the bridge process manager.
-mod startup;
 mod state;
 mod store;
-mod tasks;
-mod terminal_agents;
+mod tauri_capabilities;
 mod usage_sync;
 mod voice_input;
 
@@ -389,7 +379,7 @@ fn main() {
     let document_registry = doc::DocumentRegistry::new();
     let registry_for_protocol = document_registry.clone();
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .manage(document_registry)
         // Serves document bytes from an open descriptor, addressed only by an
         // opaque capability. See src/doc/protocol.rs.
@@ -406,8 +396,10 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .menu(build_app_menu)
-        .on_menu_event(handle_app_menu_event)
-        .invoke_handler(tauri::generate_handler![
+        .on_menu_event(handle_app_menu_event);
+
+    let legacy_invoke_handler: Box<tauri::ipc::InvokeHandler<tauri::Wry>> =
+        Box::new(tauri::generate_handler![
             wake,
             send,
             cancel,
@@ -431,11 +423,6 @@ fn main() {
             restart_exec,
             quit_exec,
             cancel_console_close,
-            startup::get_startup_state,
-            startup::retry_startup,
-            startup::quit_startup,
-            operation::cancel_operation,
-            operation::get_operation,
             memory_search,
             memory_get,
             memory_list,
@@ -453,183 +440,26 @@ fn main() {
             auth::clerk_oauth_callback_url,
             auth::take_clerk_oauth_callback,
             auth::clerk_fapi_request,
-            cloud_api::organizations::organization_bootstrap,
-            cloud_api::organizations::organization_list,
-            cloud_api::organizations::organization_create,
-            cloud_api::organizations::organization_get,
-            cloud_api::organizations::organization_update,
-            cloud_api::organizations::organization_archive,
-            cloud_api::organizations::organization_members_list,
-            cloud_api::organizations::organization_member_update,
-            cloud_api::organizations::organization_member_remove,
-            cloud_api::organizations::organization_invitations_list,
-            cloud_api::organizations::organization_invite,
-            cloud_api::organizations::organization_invitation_revoke,
-            cloud_api::organizations::organization_domains_list,
-            cloud_api::organizations::organization_mutation_get,
-            cloud_api::organizations::organization_usage_get,
-            cloud_api::plans::plan_list,
-            cloud_api::plans::plan_get,
-            cloud_api::plans::plan_create,
-            cloud_api::plans::plan_add_comment,
-            cloud_api::plans::plan_set_comment_state,
-            cloud_api::plans::plan_set_priority,
-            cloud_api::plans::plan_start_ai_review,
-            cloud_api::loops::cloud_loop_list,
-            cloud_api::loops::cloud_loop_get,
-            cloud_api::loops::cloud_loop_runs,
-            loops::commands::exec_list_loops,
-            loops::commands::exec_get_loop,
-            loops::commands::exec_create_loop,
-            loops::commands::exec_update_loop,
-            loops::commands::exec_delete_loop,
-            loops::commands::exec_list_loop_runs,
-            loops::commands::exec_start_loop_run,
-            loops::commands::exec_stop_loop_run,
-            loops::commands::exec_retry_loop_run,
-            loops::commands::exec_retry_loop_sync,
-            loops::commands::exec_open_loop_run,
-            loops::commands::exec_read_loop_run_report,
-            loops::commands::exec_acknowledge_loop_attention,
-            loops::commands::exec_loop_diagnostics,
-            loops::commands::exec_list_loop_workspaces,
-            notifications::commands::exec_list_notifications,
-            notifications::commands::exec_notification_summary,
-            notifications::commands::exec_mark_notifications_read,
-            notifications::commands::exec_dismiss_notification,
-            notifications::commands::exec_reconcile_notifications,
-            review::review_start_plan_batch,
-            review::review_start_workspace_batch,
-            review::review_list_workspace_batches,
-            review::review_workspace_comments,
-            review::review_current_tree,
-            review::review_workspace_finding_view,
-            review::review_operation_status,
-            review::review_stop_run,
-            review::review_stop_batch,
-            review::review_reconcile,
-            review::review_consented_providers,
-            review::review_grant_provider_consent,
-            review::review_revoke_provider_consent,
-            review::review_secret_shaped_paths,
-            exec::exec_scaffold_repo,
-            exec::exec_bind_plan_worktree,
-            exec::exec_get_plan_implementation_worktree,
-            exec::exec_claim_plan_implementation_worktree,
-            exec::exec_release_unusable_plan_implementation_worktree,
-            exec::exec_list_plan_worktree_bindings,
-            exec::exec_recover_plan_worktree_bindings,
-            exec::exec_scan_worktree_plans,
-            exec::exec_plan_content_drift,
-            exec::exec_plan_git_propagation,
-            exec::exec_read_plan,
-            exec::exec_write_plan,
-            exec::exec_write_plan_notes,
-            exec::exec_materialize_plan_implementation_snapshot,
-            exec::current_task::exec_prepare_current_task,
-            exec::current_task::exec_read_current_task,
-            exec::exec_publish,
-            exec::exec_reindex,
-            exec::exec_plan_base_drift,
-            exec::exec_ingest,
-            exec::exec_ingest_ai_review,
-            exec::exec_prepare_ai_review,
-            exec::exec_read_ai_proposal,
-            storage::storage_usage,
-            storage::storage_reclaim,
-            harness_host::runtime::harness_inventory,
-            harness_host::runtime::harness_models,
-            harness_host::runtime::plan_harness_models,
-            harness_host::runtime::harness_transcript_integrity,
-            harness_host::runtime::harness_set_enabled,
-            harness_host::runtime::harness_set_executable_path,
-            harness_host::runtime::harness_open_configuration,
-            harness_host::runtime::harness_set_api_key,
-            harness_host::runtime::harness_start_sign_in,
-            harness_host::runtime::harness_session_create,
-            harness_host::runtime::plan_harness_session_create,
-            harness_host::runtime::plan_harness_session_send,
-            harness_host::runtime::plan_harness_session_interrupt,
-            harness_host::runtime::plan_harness_session_close,
-            harness_host::runtime::document_harness_session_create,
-            harness_host::runtime::document_harness_session_send,
-            harness_host::runtime::document_harness_session_close,
-            harness_host::runtime::harness_session_resume,
-            harness_host::runtime::harness_session_send,
-            harness_host::runtime::harness_session_interrupt,
-            harness_host::runtime::harness_session_close,
-            harness_host::runtime::harness_session_invoke_command,
-            harness_host::runtime::harness_session_respond,
-            harness_host::runtime::harness_conversation_snapshot,
-            harness_host::runtime::harness_item_content_blocks,
-            harness_host::runtime::harness_item_artifacts,
-            harness_host::runtime::harness_artifact_read_range,
-            harness_host::runtime::harness_artifact_save_copy,
-            harness_host::runtime::harness_artifact_open_local,
-            harness_host::runtime::harness_thread_conversation_page,
-            harness_host::runtime::harness_conversation_rename,
-            harness_host::runtime::harness_thread_current_conversations,
-            harness_host::runtime::harness_conversation_open,
-            harness_host::runtime::harness_thread_restore,
-            store::load_workspace,
-            store::delete_repository,
-            store::collection_repository_sharing_statuses,
-            store::collection_enable_repository_sharing,
-            store::collection_disable_repository_sharing,
-            tasks::load_tasks,
-            workspace_paths::get_repository_defaults,
             doc::open_document,
             doc::close_document,
-            fs::pick_folder,
-            fs::read_dir,
-            fs::get_file_metadata,
-            fs::read_file,
-            fs::create_markdown_file,
-            fs::rename_markdown_file,
-            fs::restore_markdown_file,
-            fs::read_file_range,
-            fs::search_large_file,
-            fs::write_file,
-            fs::reveal_path,
-            fs::create_workspace_entry,
-            fs::rename_workspace_entry,
-            fs::copy_workspace_entry,
-            fs::trash_workspace_entry,
-            fs::reveal_workspace_entry,
-            fs::open_path_external,
-            git::git_status,
-            git::git_review_status,
-            git::git_file_head,
-            git::git_file_base,
-            repository_operations::start_clone,
-            repository_operations::start_register_repository,
-            repository_operations::check_scaffold_requirements,
-            repository_operations::start_install_scaffold_requirement,
-            repository_operations::start_scaffold,
-            repository_operations::start_create_worktree,
-            repository_operations::start_archive_worktree,
-            tasks::archive_task_conversation,
-            pty::pty_create,
-            pty::pty_create_agent,
-            pty::pty_write,
-            pty::pty_write_agent_prompt,
-            pty::pty_resize,
-            pty::pty_close,
-            pty::pty_close_thread,
-            terminal_agents::terminal_agent_catalog,
-            terminal_agents::terminal_agent_refresh,
-            terminal_agents::terminal_agent_test_draft,
-            terminal_agents::terminal_agent_save,
-            terminal_agents::terminal_agent_remove,
-            terminal_agents::terminal_agent_set_enabled,
-            terminal_agents::terminal_agent_set_executable,
-            agent_sessions::agent_session_catalog_page,
-            agent_sessions::agent_session_catalog_refresh,
-            agent_sessions::coding_harness_usage_report,
-            agent_sessions::agent_session_resume,
-            agent_sessions::agent_session_continue,
-            pty::pty_create_agent_session
-        ])
+            fs::commands::dialog::pick_folder,
+            fs::commands::open::reveal_path,
+            fs::commands::open::reveal_workspace_entry,
+            fs::commands::open::open_path_external,
+        ]);
+
+    builder
+        .invoke_handler(move |invoke| {
+            if daemon_supervisor::harness::handles_harness_stream(invoke.message.command()) {
+                daemon_supervisor::harness::route_harness_stream_invoke(invoke)
+            } else if daemon_supervisor::pty::handles_pty_stream(invoke.message.command()) {
+                daemon_supervisor::pty::route_pty_stream_invoke(invoke)
+            } else if daemon_supervisor::handles_core_unary(invoke.message.command()) {
+                daemon_supervisor::route_core_invoke(invoke)
+            } else {
+                legacy_invoke_handler(invoke)
+            }
+        })
         .on_window_event(handle_window_event)
         .setup(move |app| {
             app.manage(fatal_recorder.clone());
@@ -649,36 +479,10 @@ fn main() {
         .expect("error while building tauri application")
         .run(move |app_handle, event| {
             if let tauri::RunEvent::Exit = event {
-                // Long operations never survive their owning desktop process.
-                // Flip every cancellation token first so any operation task that
-                // still gets scheduled records a terminal `cancelled` and skips
-                // further phases.
-                if let Some(operations) = app_handle.try_state::<operation::OperationManager>() {
-                    if let Err(error) = operations.request_cancel_all() {
-                        eprintln!("[operation] exit cancellation failed: {}", error.code);
-                    }
-                }
-                // Tokens alone are not sufficient: this closure runs on the event
-                // loop while the async runtime is winding down, so an operation
-                // task may never observe its token, and supervised children live
-                // in their OWN process groups precisely so they do not die with
-                // ours. Terminate the registered groups synchronously and
-                // bounded, or a `git clone`/scaffold subtree is reparented to
-                // launchd and keeps running after Exec quits.
-                let terminated = operation::process::ChildProcessRegistry::global()
-                    .terminate_all(operation::policy::EXIT_TEARDOWN_GRACE);
-                if terminated > 0 {
-                    eprintln!(
-                        "[operation] terminated {terminated} owned process group(s) during exit"
-                    );
-                }
-                if let Some(ptys) = app_handle.try_state::<Arc<pty::PtyManager>>() {
-                    ptys.close_all();
-                }
-                if let Some(runtime) =
-                    app_handle.try_state::<Arc<harness_host::runtime::HarnessHostRuntime>>()
+                if let Some(supervisor) =
+                    app_handle.try_state::<Arc<daemon_supervisor::DaemonSupervisor>>()
                 {
-                    runtime.shutdown();
+                    supervisor.shutdown();
                 }
                 // Quit while Voice Input Host is still booting leaves the slot empty;
                 // the child (if one was spawned) still dies promptly on
@@ -688,14 +492,6 @@ fn main() {
                         // Blocks ≤2 s (bridge shutdown grace) — exit path only.
                         bridge.shutdown();
                     }
-                }
-                // Every SQLite writer above is now quiesced (operations
-                // cancelled, harness runtime and bridge shut down), so this is
-                // the safe moment to collapse the write-ahead log. It is bounded
-                // and best-effort: a clean quit truncates `-wal`/`-shm` instead
-                // of leaving them for the next launch to recover.
-                if let Some(store) = app_handle.try_state::<Arc<store::Store>>() {
-                    store.checkpoint_wal_for_shutdown();
                 }
                 sentinel_context.publish("desktop.shutdown");
                 if sentinel_context.shutdown() {
@@ -866,90 +662,23 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let status = Arc::new(AppStatus::default());
     app.manage(status.clone());
 
-    // PTY manager: one map of live shell and Terminal agent processes.
-    app.manage(pty::PtyManager::new());
-
-    // Terminal agent catalog, detection cache, and launch resolution.
-    app.manage(terminal_agents::TerminalAgentService::new());
-
-    // Agent sessions: the provider index, its per-repository snapshots, and the
-    // Terminal resume tickets only native code can redeem. Process memory only;
-    // a restart rebuilds it from the provider files, which are authoritative.
-    app.manage(agent_sessions::AgentSessionService::new());
-    app.manage(agent_sessions::usage::CodingHarnessUsageService::new());
-
-    // The login-shell environment is deliberately NOT warmed here. Capturing it
-    // runs the person's profile and retains whatever that profile exports,
-    // secrets included, for the life of the process. Paying that on every Exec
-    // launch, for everyone, before anybody has elected to use a Terminal agent,
-    // is not a trade this application gets to make on their behalf.
-    //
-    // It is captured lazily by the three actions that genuinely need it:
-    // launching a Terminal agent, testing a draft, and the explicit background
-    // refresh behind a Terminal agent surface. See `login_env`.
-
-    // Long user-owned repository operations live only for this desktop process.
-    // The manager is intentionally in-memory: closing an operation cancels it,
-    // and app exit never leaves resumable/background work behind.
-    app.manage(operation::OperationManager::default());
-
-    // One process owns every writable local-data subsystem. Hold the operating
-    // system lock for the app lifetime before SQLite or artifact startup can
-    // inspect or mutate the shared root.
+    // The desktop takes a lightweight GUI-instance lock only. `execd` owns the
+    // data-root lock, migrations, Store, durable services, and background work.
     let data_root = app.path().app_data_dir()?;
-    let instance_lock = instance_lock::InstanceLock::acquire(&data_root)?;
-    app.manage(instance_lock);
-    let task_service = Arc::new(
-        tasks::TaskService::new(
-            workspace_paths::PrivateRoots::from_app_data(&data_root).work_scopes,
-        )
-        .map_err(std::io::Error::other)?,
-    );
-    app.manage(task_service.clone());
+    app.manage(instance_lock::InstanceLock::acquire(&data_root)?);
 
-    // Rust owns the local workspace database. Existing stores migrate on a
-    // dedicated blocking thread behind the startup window. New and current
-    // stores retain the fast synchronous path and never flash upgrade UI.
-    let database_path = data_root.join("exec.db");
-    if store::Store::requires_upgrade(&database_path)? {
-        let coordinator = Arc::new(startup::StartupCoordinator::new(database_path));
-        app.manage(coordinator.clone());
-        create_configured_window(app.handle(), "startup")?;
-        if let Some(window) = app.get_webview_window("startup") {
-            foreground_app_for_window(app.handle());
-            let _ = window.show();
-            let _ = window.set_focus();
-        }
-        begin_storage_upgrade(app.handle().clone(), coordinator);
-        return Ok(());
+    // Clerk remains in the desktop because it owns the webview session. The
+    // client presents its public principal to execd and answers short-lived
+    // credential requests on the authenticated reverse channel.
+    let auth_service = auth::AuthService::new();
+    if !app.manage(auth_service.clone()) {
+        return Err("authentication state was already initialized".into());
     }
-
-    let workspace_store = Arc::new(store::Store::open(&database_path)?);
-    if let Err(error) = workspace_store.recover_interrupted_archives() {
-        eprintln!("[archive] interrupted archive recovery skipped: {error}");
-    }
-    let artifact_root = workspace_paths::private_roots(app.handle())
-        .map_err(|_| "Exec could not prepare its local output folder.")?
-        .conversations;
-    if let Err(error) = task_service.reconcile_orphans(&workspace_store) {
-        eprintln!("[tasks] orphan reconciliation skipped: {error}");
-    }
-    app.manage(workspace_store.clone());
-    let diagnostics = app
-        .try_state::<Arc<FatalRecorder>>()
-        .map(|recorder| {
-            (
-                recorder.event_directory(),
-                recorder.build_channel().to_owned(),
-            )
-        })
-        .unwrap_or((None, "development".into()));
-    app.manage(Arc::new(harness_host::runtime::HarnessHostRuntime::new(
-        workspace_store,
-        artifact_root,
-        diagnostics.0,
-        diagnostics.1,
-    )));
+    let supervisor =
+        daemon_supervisor::DaemonSupervisor::new(app.handle().clone(), auth_service)
+            .map_err(|_| std::io::Error::other("Exec could not prepare its local engine."))?;
+    app.manage(supervisor.clone());
+    supervisor.start_in_background();
 
     finish_application_setup(app.handle(), slot)
 }
@@ -961,59 +690,9 @@ fn finish_application_setup(
     app: &AppHandle,
     slot: Arc<BridgeSlot>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    // Clerk owns sign-in and refresh in the webview. Native services receive
-    // only the current short-lived token through the explicit IPC bridge. Its
-    // state must exist before the deferred webviews are created because a
-    // returning-user page can request restoration immediately on mount.
-    let auth_service = auth::AuthService::new();
-    if !app.manage(auth_service.clone()) {
-        return Err("authentication state was already initialized".into());
-    }
-    // The one owner of AI review lifecycle. It exists before any webview does,
-    // so a review admitted in a previous process is reconcilable without a
-    // surface being mounted first.
-    if let (Some(store), Some(runtime)) = (
-        app.try_state::<Arc<store::Store>>(),
-        app.try_state::<Arc<harness_host::runtime::HarnessHostRuntime>>(),
-    ) {
-        review::register(app, store.inner().clone(), runtime.inner().clone());
-    }
-    // One managed, bounded cloud connection for every desktop-to-API request.
-    // The base URL is validated once here so no request path re-trusts it.
-    match cloud_api::CloudApiClient::from_environment() {
-        Ok(client) => {
-            if !app.manage(Arc::new(client)) {
-                return Err("cloud API state was already initialized".into());
-            }
-        }
-        Err(error) => {
-            // Organization features report a safe unavailable state instead of
-            // silently falling back to an unvalidated endpoint.
-            eprintln!("[cloud] Exec API is not configured: {error}");
-        }
-    }
     for label in ["overlay", "console", "auth"] {
         create_configured_window(app, label)?;
     }
-    if let (Some(store), Some(runtime), Ok(visible), Ok(private)) = (
-        app.try_state::<Arc<store::Store>>(),
-        app.try_state::<Arc<harness_host::runtime::HarnessHostRuntime>>(),
-        workspace_paths::visible_roots(app),
-        workspace_paths::private_roots(app),
-    ) {
-        let store = store.inner().clone();
-        store::backup::spawn_scheduled_backup(
-            store.clone(),
-            private.backups.clone(),
-            runtime.inner().clone(),
-        );
-        store::lifecycle::spawn_retention(store.clone(), private.conversations.clone());
-        storage::reconciler::spawn(store, visible, private);
-    }
-    // Loops run in the background from here on. Starting is non-blocking and
-    // does nothing at all while signed out, so a person who never opens Loops
-    // pays a timer and one indexed query for it.
-    loops::start(app.clone());
     let callback_app = app.clone();
     app.deep_link().on_open_url(move |event| {
         for url in event.urls() {
@@ -1050,7 +729,7 @@ fn finish_application_setup(
 
     // 5. Voice Input Host. It is booted on a background task so a slow or
     //    wedged handshake never blocks the tray or hotkey above. No audio
-    //    engine is built host-side: execd owns the microphone, and the bridge's
+    //    engine is built host-side: exec-audiod owns the microphone, and the bridge's
     //    reader thread emits `audio:level` from the host's `level` frames. The
     //    state pump attaches here too - before the host exists there is no
     //    state to mirror. If spawn/handshake fails the app STILL boots:
@@ -1096,102 +775,6 @@ fn create_configured_window(app: &AppHandle, label: &str) -> tauri::Result<()> {
         .ok_or_else(|| tauri::Error::WindowNotFound)?;
     tauri::WebviewWindowBuilder::from_config(app, &config)?.build()?;
     Ok(())
-}
-
-pub(crate) fn begin_storage_upgrade(app: AppHandle, coordinator: Arc<startup::StartupCoordinator>) {
-    if !coordinator.begin() {
-        return;
-    }
-    let database_path = coordinator.database_path();
-    let cancelled = coordinator.cancellation();
-    let progress_app = app.clone();
-    let progress_coordinator = coordinator.clone();
-    let progress = Arc::new(move |phase| {
-        progress_coordinator.phase(&progress_app, phase);
-    });
-    let control = store::migrations::MigrationControl::new(cancelled, progress);
-    let artifact_root = match workspace_paths::private_roots(&app) {
-        Ok(roots) => roots.conversations,
-        Err(error) => {
-            eprintln!("[startup] local output root is unavailable: {error:?}");
-            app.exit(1);
-            return;
-        }
-    };
-
-    tauri::async_runtime::spawn(async move {
-        let result = tauri::async_runtime::spawn_blocking(move || {
-            store::Store::open_controlled(&database_path, &control)
-        })
-        .await;
-
-        match result {
-            Ok(Ok(store)) => {
-                coordinator.finish_attempt();
-                if coordinator.should_quit() {
-                    drop(store);
-                    app.exit(0);
-                    return;
-                }
-                let store = Arc::new(store);
-                if !app.manage(store.clone()) {
-                    eprintln!("[startup] local storage state was already initialized");
-                    app.exit(1);
-                    return;
-                }
-                let diagnostics = app
-                    .try_state::<Arc<FatalRecorder>>()
-                    .map(|recorder| {
-                        (
-                            recorder.event_directory(),
-                            recorder.build_channel().to_owned(),
-                        )
-                    })
-                    .unwrap_or((None, "development".into()));
-                if !app.manage(Arc::new(harness_host::runtime::HarnessHostRuntime::new(
-                    store,
-                    artifact_root,
-                    diagnostics.0,
-                    diagnostics.1,
-                ))) {
-                    eprintln!("[startup] coding runtime state was already initialized");
-                    app.exit(1);
-                    return;
-                }
-                let finish_app = app.clone();
-                let finish_coordinator = coordinator.clone();
-                let _ = app.run_on_main_thread(move || {
-                    let slot = finish_app.state::<Arc<BridgeSlot>>().inner().clone();
-                    match finish_application_setup(&finish_app, slot) {
-                        Ok(()) => {
-                            if let Some(window) = finish_app.get_webview_window("startup") {
-                                let _ = window.hide();
-                            }
-                        }
-                        Err(error) => {
-                            eprintln!("[startup] application initialization failed: {error}");
-                            finish_coordinator.finish_attempt();
-                            finish_app.exit(1);
-                        }
-                    }
-                });
-            }
-            Ok(Err(error)) => {
-                eprintln!("[startup] storage upgrade failed: {}", error.diagnostic());
-                coordinator.finish_attempt();
-                if coordinator.should_quit() {
-                    app.exit(0);
-                } else {
-                    coordinator.fail(&app, &error);
-                }
-            }
-            Err(error) => {
-                eprintln!("[startup] storage upgrade worker failed: {error}");
-                coordinator.finish_attempt();
-                app.exit(1);
-            }
-        }
-    });
 }
 
 // --- native app menu -------------------------------------------------------------
@@ -1700,7 +1283,7 @@ fn spawn_state_pump(app: AppHandle, session: &Arc<VoiceInputBridge>) {
 }
 
 // No level pump here: mic loudness (`audio:level`) is emitted by the bridge's
-// reader thread straight from Voice Input Host `level` frames. execd owns the
+// reader thread straight from Voice Input Host `level` frames. exec-audiod owns the
 // microphone and the desktop host never opens a capture stream.
 
 // --- window management helpers ------------------------------------------------------
@@ -1797,10 +1380,7 @@ enum ConsoleCloseAction {
     FallbackHide,
 }
 
-fn decide_console_close_action(
-    now_ms: u64,
-    last_request_ms: &AtomicU64,
-) -> ConsoleCloseAction {
+fn decide_console_close_action(now_ms: u64, last_request_ms: &AtomicU64) -> ConsoleCloseAction {
     let previous = last_request_ms.load(Ordering::Acquire);
     let elapsed = if previous != 0 {
         now_ms.saturating_sub(previous)
@@ -1925,17 +1505,6 @@ fn handle_window_event(window: &tauri::Window, event: &WindowEvent) {
     match event {
         WindowEvent::CloseRequested { api, .. } => {
             api.prevent_close();
-            if window.label() == "startup" {
-                if let Some(coordinator) = window
-                    .app_handle()
-                    .try_state::<Arc<startup::StartupCoordinator>>()
-                {
-                    coordinator.request_quit(window.app_handle());
-                } else {
-                    window.app_handle().exit(0);
-                }
-                return;
-            }
             // Exec Console ✕ asks the user before it does anything. The window
             // stays open while the renderer shows the quit confirmation (Astryx
             // AlertDialog): "Quit" invokes quit_exec -> app.exit(0) -> the single
@@ -1957,18 +1526,20 @@ fn handle_window_event(window: &tauri::Window, event: &WindowEvent) {
                     }
                     ConsoleCloseAction::PromptRenderer => {
                         // Healthy path: ask renderer to show quit confirmation.
-                        let _ = window
-                            .app_handle()
-                            .emit_to("console", "window:close-requested", ());
+                        let _ =
+                            window
+                                .app_handle()
+                                .emit_to("console", "window:close-requested", ());
                         return;
                     }
                     ConsoleCloseAction::FallbackHide => {
                         // Second deliberate ✕ within fallback window: renderer is unresponsive.
                         // Emit cancellation in case the renderer later recovers, and fall
                         // through to the safe background hide.
-                        let _ = window
-                            .app_handle()
-                            .emit_to("console", "window:close-cancelled", ());
+                        let _ =
+                            window
+                                .app_handle()
+                                .emit_to("console", "window:close-cancelled", ());
                     }
                 }
             }
@@ -2274,7 +1845,7 @@ async fn release_voice_input(
     Ok(bridge.release_voice().await)
 }
 
-/// Toggle microphone privacy at the execd boundary.
+/// Toggle microphone privacy at the exec-audiod boundary.
 #[tauri::command(rename_all = "snake_case")]
 async fn set_voice_muted(
     slot: tauri::State<'_, Arc<BridgeSlot>>,
@@ -2359,35 +1930,25 @@ fn get_state(
 }
 
 #[tauri::command(rename_all = "snake_case")]
-fn get_service_health(slot: tauri::State<'_, Arc<BridgeSlot>>) -> Vec<ServiceHealth> {
+fn get_service_health(
+    supervisor: tauri::State<'_, Arc<daemon_supervisor::DaemonSupervisor>>,
+    slot: tauri::State<'_, Arc<BridgeSlot>>,
+) -> Vec<ServiceHealth> {
+    let (state, message, retryable) = supervisor.health();
+    let core = ServiceHealth {
+        service: "core",
+        state,
+        message,
+        retryable,
+    };
     if !VOICE_INPUT_ENABLED {
-        return vec![ServiceHealth {
-            service: "core",
-            state: "healthy",
-            message: "Exec is ready.".into(),
-            retryable: false,
-        }];
+        return vec![core];
     }
     match slot.bridge.lock().unwrap().as_ref() {
         Some(bridge) => {
             let info = bridge.ready_info();
-            let core_healthy = bridge.transport_healthy();
             vec![
-                ServiceHealth {
-                    service: "core",
-                    state: if core_healthy {
-                        "healthy"
-                    } else {
-                        "unavailable"
-                    },
-                    message: if core_healthy {
-                        "Exec is ready."
-                    } else {
-                        "Exec is unavailable."
-                    }
-                    .into(),
-                    retryable: !core_healthy,
-                },
+                core,
                 ServiceHealth {
                     service: "audio",
                     state: if info.engine_ok {
@@ -2405,64 +1966,18 @@ fn get_service_health(slot: tauri::State<'_, Arc<BridgeSlot>>) -> Vec<ServiceHea
                 },
             ]
         }
-        None => vec![ServiceHealth {
-            service: "core",
-            state: if slot.booting.load(Ordering::Acquire) {
-                "recovering"
-            } else {
-                "unavailable"
-            },
-            message: if slot.booting.load(Ordering::Acquire) {
-                "Exec is preparing."
-            } else {
-                "Exec couldn’t start."
-            }
-            .into(),
-            retryable: !slot.booting.load(Ordering::Acquire),
-        }],
+        None => vec![core],
     }
 }
 
 #[tauri::command(rename_all = "snake_case")]
 async fn restart_core_service(
-    app: AppHandle,
-    slot: tauri::State<'_, Arc<BridgeSlot>>,
+    supervisor: tauri::State<'_, Arc<daemon_supervisor::DaemonSupervisor>>,
 ) -> Result<(), ServiceError> {
-    if !VOICE_INPUT_ENABLED {
-        return Ok(());
-    }
-    if !slot.begin_restart() {
-        return Err(ServiceError::new(
-            "resource_busy",
-            "Exec is already restarting.",
-            true,
-        ));
-    }
-    let owned_slot = slot.inner().clone();
-    emit_service_health(
-        &app,
-        ServiceHealth {
-            service: "core",
-            state: "recovering",
-            message: "Exec is recovering.".into(),
-            retryable: false,
-        },
-    );
-    if let Some(bridge) = owned_slot.take() {
-        if tauri::async_runtime::spawn_blocking(move || bridge.shutdown())
-            .await
-            .is_err()
-        {
-            owned_slot.boot_finished();
-            return Err(ServiceError::new(
-                "internal",
-                "Exec could not be stopped safely.",
-                true,
-            ));
-        }
-    }
-    spawn_voice_input_service(app, owned_slot);
-    Ok(())
+    let supervisor = supervisor.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || supervisor.restart())
+        .await
+        .map_err(|_| ServiceError::new("internal", "Exec could not restart.", true))?
 }
 
 /// Relaunch the complete Exec application through Tauri's controlled exit

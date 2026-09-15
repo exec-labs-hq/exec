@@ -71,7 +71,7 @@ pub enum PlayFormat {
     Pcm16k,
     /// Raw 24 kHz mono s16le PCM — resampled to the wire rate before playback.
     /// This is the realtime speech-to-speech downlink format (feature
-    /// 2026-07-27): the model emits 24 kHz PCM, execd owns the resample.
+    /// 2026-07-27): the model emits 24 kHz PCM, exec-audiod owns the resample.
     #[serde(rename = "pcm24k")]
     Pcm24k,
 }
@@ -90,7 +90,7 @@ pub struct ConfigPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ship_all: Option<bool>,
     /// Hard privacy stop at the engine boundary. When true, no microphone
-    /// frame or perception event leaves execd.
+    /// frame or perception event leaves exec-audiod.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub muted: Option<bool>,
     /// Filesystem path to the Silero VAD ONNX model. Without it the engine

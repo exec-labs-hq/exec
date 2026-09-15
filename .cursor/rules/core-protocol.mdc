@@ -1,0 +1,17 @@
+---
+description: Rules for TypeScript Core Harness and Voice hosts
+globs: packages/core/src/**/*.{ts,js}
+alwaysApply: false
+---
+
+# Core TypeScript Rules
+
+1. **Protocol Integrity:**
+   - Any change to `protocol.schema.json` must be followed by `npm run protocol` and `npm run protocol:check`.
+2. **Cancellation & Daemons:**
+   - Use cooperative cancel frames (`Control::Cancel`) for the memory engine daemon before escalating to SIGKILL.
+   - See `.agent/rules/reliability.md` (Finding F2).
+3. **Modularity:**
+   - Target < 300 lines per file.
+   - Separate harness packs, session trackers, and transport handlers into dedicated files.
+   - See `.agent/rules/modularity.md`.

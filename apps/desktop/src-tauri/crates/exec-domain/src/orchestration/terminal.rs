@@ -1,0 +1,23 @@
+//! Terminal worker supervision turns supervised PTY output and process exits
+//! into the same fenced durable facts as managed worker conversations.
+
+mod classifier;
+mod supervisor;
+mod types;
+
+#[cfg(test)]
+mod tests;
+
+#[allow(unused_imports)]
+pub use classifier::{classify, settlement_from_exit};
+#[allow(unused_imports)]
+pub use supervisor::Supervisor;
+#[allow(unused_imports)]
+pub use types::{Activity, ScreenTail};
+
+/// The worker's opening message as a launch prompt, when the vendor can accept
+/// one on the command line. A message that begins with `-` or is too long is not
+/// deliverable this way; such an agent falls through rather than mis-launching.
+pub fn launch_prompt(opening: &str) -> Option<String> {
+    crate::terminal_agents::launch_prompt_is_deliverable(opening).then(|| opening.to_string())
+}

@@ -114,10 +114,14 @@ test('every refusal a person can see comes from the closed reason vocabulary', a
 
   // The coordinator's Rust enum and this map must agree. A code the renderer
   // does not know would otherwise render as a raw identifier.
-  const coordinator = readFileSync(
-    new URL('../src-tauri/src/review/mod.rs', import.meta.url),
-    'utf8',
-  );
+  // Review is served by execd now; the reason vocabulary lives entirely in the
+  // portable review types, which are the single source of truth.
+  const coordinator = [
+    '../src-tauri/crates/exec-domain/src/review/types.rs',
+    '../src-tauri/crates/exec-domain/src/review/capture/capture_types.rs',
+  ]
+    .map((path) => readFileSync(new URL(path, import.meta.url), 'utf8'))
+    .join('\n');
   const emitted = [...coordinator.matchAll(/"(review_[a-z_]+)"/g)].map((match) => match[1]!);
   assert.ok(emitted.length >= 9, 'the coordinator declares its reason codes as string literals');
   for (const code of new Set(emitted)) {

@@ -19,6 +19,7 @@ import {
 } from '../shared/ipc.js';
 import { VoiceCluster } from '../shared/cluster/VoiceCluster.js';
 import { setVoiceMuted } from '../shared/ipc.js';
+import { errorMessage } from '../shared/operations.js';
 
 export interface PillProps {
   current: StateChangedPayload | null;
@@ -106,7 +107,7 @@ export function Pill({ current, prev, initialError = null }: PillProps): JSX.Ele
   const statusContent =
     state === 'error' && err ? (
       <div className="mb-2 flex max-w-[620px] items-center gap-2 rounded-card border border-danger/35 bg-card/95 px-3 py-2 text-[12px] text-danger shadow-panel backdrop-blur-xl">
-        <span className="min-w-0 flex-1 truncate">{err.message}</span>
+        <span className="min-w-0 flex-1 truncate">{errorMessage(err)}</span>
         {voiceUnavailable && (
           <button type="button" className="type-button" onClick={() => void retryVoice()}>
             Try again

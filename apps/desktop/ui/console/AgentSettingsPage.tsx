@@ -38,6 +38,8 @@ import { SettingsRowSkeleton } from '../shared/skeletons/index.js';
 import { HarnessIcon } from './HarnessIcon.js';
 import { resetReadyHarnesses } from './harness-inventory.js';
 import { TerminalAgentSettings } from './TerminalAgentSettings.js';
+import { OrchestrationSettingsGroup } from './orchestration/OrchestrationSettingsGroup.js';
+import { WorkerRolesSettingsGroup } from './SkillsSettingsPage.js';
 import {
   SettingsButton,
   SettingsEmpty,
@@ -543,6 +545,10 @@ export function AgentSettingsPage(): React.JSX.Element {
           onSelect={setSelectedTerminalId}
         />
       </div>
+
+      <OrchestrationSettingsGroup />
+
+      <WorkerRolesSettingsGroup />
     </>
   );
 }

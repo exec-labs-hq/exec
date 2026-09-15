@@ -25,10 +25,10 @@ test('Git IPC argument builders preserve the native snake_case contract', () => 
   });
 });
 
-test('structured native failures render their reviewed message', () => {
+test('structured native failures render generic fallback copy', () => {
   assert.equal(
     errorMessage({ code: 'process_failed', message: 'The Git file could not be read.', retryable: true }),
-    'The Git file could not be read.',
+    "Couldn't complete that action. Try again.",
   );
-  assert.equal(errorMessage({ unexpected: true }), 'The request could not be completed.');
+  assert.equal(errorMessage({ unexpected: true }), "Couldn't complete that action. Try again.");
 });

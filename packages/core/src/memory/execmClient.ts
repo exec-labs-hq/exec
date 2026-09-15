@@ -4,7 +4,7 @@
  * (`packages/core/src/audio/engineClient.ts`): resolve a sibling-package
  * binary, spawn it, speak its stdio protocol, expose a typed async API.
  * `execm` speaks NDJSON (one JSON object per line) rather than the binary
- * frame protocol `execd` uses - see `packages/memory/execm/src/protocol.rs`.
+ * frame protocol the audio engine uses - see `packages/memory/execm/src/protocol.rs`.
  *
  * Every public method degrades to a rejected promise (never a crash) if the
  * process is unavailable/dead; `Kernel`/`ContextBuilder` always `.catch()`

@@ -43,22 +43,22 @@ export interface OperationSnapshot<T = unknown> {
   result?: T;
 }
 
+/**
+ * The only message shown for a failed request unless a caller supplies a
+ * reviewed, task-specific fallback.
+ *
+ * Failure details belong in diagnostic logs and support reports. Returning
+ * backend text here would expose implementation details at every UI surface
+ * that renders an operation or rejected command.
+ */
+export const GENERIC_FAILURE_MESSAGE = "Couldn't complete that action. Try again.";
+
 export const isOperationActive = (operation: OperationSnapshot | null): boolean =>
   operation !== null && ['starting', 'running', 'cancelling'].includes(operation.state);
 
 export const errorMessage = (
-  reason: unknown,
-  fallback = 'The request could not be completed.',
-): string => {
-  if (reason instanceof Error && reason.message) return reason.message;
-  if (typeof reason === 'object' && reason !== null) {
-    const value = reason as Partial<ServiceError>;
-    if (typeof value.message === 'string' && value.message) return value.message;
-  }
-  if (typeof reason === 'string' && reason) return reason;
-  return fallback;
-};
+  _reason: unknown,
+  fallback = GENERIC_FAILURE_MESSAGE,
+): string => fallback;
 
-export const operationErrorMessage = (reason: unknown): string => {
-  return errorMessage(reason, 'The operation could not be started.');
-};
+export const operationErrorMessage = (reason: unknown): string => errorMessage(reason);

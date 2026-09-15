@@ -9,11 +9,11 @@
  * change is one edit and one review, not a hunt across the codebase.
  */
 
-/** PCM sample rate for both directions. Matches execd resampling; no transcode. */
+/** PCM sample rate for both directions. Matches exec-audiod resampling; no transcode. */
 export const REALTIME_SAMPLE_RATE = 24000;
 
 /** Server-side noise reduction picked from the active output device. This is
- * not echo cancellation; execd AEC is still required. */
+ * not echo cancellation; exec-audiod AEC is still required. */
 export type NoiseReduction = 'near_field' | 'far_field';
 
 /** Pick the provider mode from the active output route. Built-in displays and

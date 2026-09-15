@@ -24,7 +24,10 @@ const destinationSource = read('../ui/console/prompt-destination.ts');
 const codexAdapterSource = read('../../../packages/core/src/harness-host/packs/codex/adapter.ts');
 const codexProtocolSource = read('../../../packages/core/src/harness-host/packs/codex/protocol.ts');
 const hostSource = read('../../../packages/core/src/harness-host/host.ts');
-const runtimeSource = read('../src-tauri/src/harness_host/runtime.rs');
+const runtimeSupportSource = read('../src-tauri/crates/exec-domain/src/harness_host/runtime/support.rs');
+const sessionPrepareSource = read(
+  '../src-tauri/crates/exec-domain/src/harness_host/runtime/operations/session_prepare.rs',
+);
 const ipcSource = read('../ui/shared/ipc.ts');
 
 const model = (id: string, efforts: string[], defaultEffort?: string): HarnessModel => ({
@@ -140,9 +143,9 @@ test('the chosen effort actually reaches the coding agent, unchanged', () => {
   assert.match(ipcSource, /effort: effort \?\? null,/);
   // Bounded but never enumerated: an allowlist here would reject a rung the
   // vendor genuinely offers.
-  assert.match(runtimeSource, /fn validate_effort\(effort: Option<&str>\) -> Result<\(\), ServiceError>/);
-  assert.match(runtimeSource, /value\.is_empty\(\) \|\| value\.len\(\) > 64/);
-  assert.match(runtimeSource, /validate_effort\(effort\.as_deref\(\)\)\?;/);
+  assert.match(runtimeSupportSource, /fn validate_effort\(effort: Option<&str>\) -> Result<\(\), ServiceError>/);
+  assert.match(runtimeSupportSource, /value\.is_empty\(\) \|\| value\.len\(\) > 64/);
+  assert.match(sessionPrepareSource, /validate_effort\(effort\.as_deref\(\)\)\?;/);
 });
 
 test('a prompt box opens on a real agent and a real model, never on a blank', () => {

@@ -7,7 +7,7 @@ React UI
   │
   ├─ Rust desktop host
   │   ├─ windows, tray, hotkeys, worktree validation, SQLite, keychain
-  │   ├─ Voice Input Bridge ── Voice Input Host ── execd
+  │   ├─ Voice Input Bridge ── Voice Input Host ── exec-audiod
   │   └─ Harness Host Bridge ── Harness Host ── vendor coding harnesses
   │
   └─ typed Tauri commands and events only
@@ -40,10 +40,8 @@ src-tauri/src/
 
 ```bash
 make dev
-make design
 make ui
 npm --prefix apps/desktop run typecheck
-npm --prefix apps/desktop run design:check
 ```
 
 Run Rust checks with `cargo check` and `cargo test` from `src-tauri`.

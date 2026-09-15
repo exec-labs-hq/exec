@@ -6,6 +6,7 @@
  * union is how the old header grew six states that could all be true at once.
  */
 import { useCallback, useState } from "react";
+import { errorMessage as globalErrorMessage } from "../../../shared/operations.js";
 
 /** Confirm and index. Deliberate, explicit, and rare. */
 export type PublishState =
@@ -26,18 +27,13 @@ export type DraftState =
 export interface PlanStatusSlot {
   publish: PublishState;
   setPublish: (next: PublishState) => void;
-  /** Report a failure, preferring an Error's message over the fallback copy. */
+  /** Report a failure using reviewed UI copy. */
   reportError: (error: unknown, fallback: string) => void;
 }
 
-/** Read a thrown value's message without trusting its shape. */
+/** Apply the shared error-copy boundary to the plan surface. */
 export function errorMessage(error: unknown, fallback: string): string {
-  if (error instanceof Error && error.message) return error.message;
-  if (error && typeof error === "object" && "message" in error) {
-    const message = String((error as { message: unknown }).message);
-    if (message) return message;
-  }
-  return fallback;
+  return globalErrorMessage(error, fallback);
 }
 
 export function usePlanStatus(): PlanStatusSlot {

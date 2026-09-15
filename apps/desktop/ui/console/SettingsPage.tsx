@@ -24,11 +24,11 @@ import { Icon } from '@astryxdesign/core/Icon';
 import type { IconType } from '@astryxdesign/core/Icon';
 
 import { AgentSettingsPage } from './AgentSettingsPage.js';
+import { SkillsSettingsPage } from './SkillsSettingsPage.js';
 import { PrivacyDataSettingsPage } from './PrivacyDataSettingsPage.js';
 import { GeneralSettingsPage } from './settings/GeneralSettingsPage.js';
 import { PermissionsSettingsPage } from './settings/PermissionsSettingsPage.js';
 import { SettingsEmpty, SettingsGroup, SettingsHeader } from './settings/SettingsPrimitives.js';
-import { WorkspaceSettingsPage } from './settings/WorkspaceSettingsPage.js';
 import { UsageSettingsPage } from './settings/UsageSettingsPage.js';
 import { NotificationsPage } from './notifications/NotificationsPage.js';
 import { useNotifications } from './notifications/useNotifications.js';
@@ -37,10 +37,8 @@ import {
   CodeGlyph,
   LockGlyph,
   NotificationGlyph,
-  RepoGlyph,
   SettingsGlyph,
   ShieldGlyph,
-  TeamGlyph,
   ToolGlyph,
   UsageGlyph,
   VoiceModeGlyph,
@@ -54,27 +52,23 @@ import type { UsageMetric, UsageOverview, UsagePeriod } from './usage/usage-mode
  */
 export type SettingsTab =
   | 'general'
-  | 'workspace'
   | 'notifications'
   | 'agents'
+  | 'skills'
   | 'usage'
   | 'voice'
   | 'permissions'
-  | 'privacy'
-  | 'environment'
-  | 'git';
+  | 'privacy';
 
 const TABS: ReadonlyArray<{ id: SettingsTab; label: string; icon: IconType }> = [
   { id: 'general', label: 'General', icon: SettingsGlyph },
-  { id: 'workspace', label: 'Team', icon: TeamGlyph },
   { id: 'notifications', label: 'Notifications', icon: NotificationGlyph },
   { id: 'agents', label: 'Agents', icon: CodeGlyph },
+  { id: 'skills', label: 'Skills', icon: ToolGlyph },
   { id: 'usage', label: 'Usage', icon: UsageGlyph },
   { id: 'voice', label: 'Voice & Audio', icon: VoiceModeGlyph },
   { id: 'permissions', label: 'Permissions', icon: ShieldGlyph },
   { id: 'privacy', label: 'Privacy & Data', icon: LockGlyph },
-  { id: 'environment', label: 'Environment', icon: ToolGlyph },
-  { id: 'git', label: 'Git', icon: RepoGlyph },
 ];
 
 export function settingsTabForRoute(route: string): SettingsTab {
@@ -84,11 +78,11 @@ export function settingsTabForRoute(route: string): SettingsTab {
   }
 
   switch (route) {
-    case 'workspace': return 'workspace';
+    case 'workspace': return 'general';
     case 'notifications': return 'notifications';
     case 'voice': return 'voice';
     case 'perms': return 'permissions';
-    case 'skills': return 'agents';
+    case 'skills': return 'skills';
     case 'settings': return 'general';
     default: return 'general';
   }
@@ -99,7 +93,6 @@ export function routeForSettingsTab(tab: SettingsTab): string {
     case 'voice': return 'voice';
     case 'permissions': return 'perms';
     case 'privacy': return 'settings:privacy';
-    case 'workspace': return 'settings:workspace';
     case 'notifications': return 'settings:notifications';
     case 'general': return 'settings';
     default: return `settings:${tab}`;
@@ -153,6 +146,8 @@ function sectionContent(
   switch (activeTab) {
     case 'agents':
       return <AgentSettingsPage />;
+    case 'skills':
+      return <SkillsSettingsPage />;
     case 'usage':
       return <UsageSettingsPage {...usage} />;
     case 'permissions':
@@ -169,24 +164,6 @@ function sectionContent(
           description="Voice controls are available here. Voice sends only your task to the selected coding conversation."
         />
       );
-    case 'environment':
-      return (
-        <PlaceholderSettingsTab
-          icon={ToolGlyph}
-          title="Environment"
-          description="Manage the local environment used by your workspaces."
-        />
-      );
-    case 'git':
-      return (
-        <PlaceholderSettingsTab
-          icon={RepoGlyph}
-          title="Git"
-          description="Review Project and workspace defaults."
-        />
-      );
-    case 'workspace':
-      return <WorkspaceSettingsPage />;
     case 'general':
       return <GeneralSettingsPage />;
   }

@@ -1,0 +1,18 @@
+//! The inbox, as storage.
+//!
+//! Producers write conditions and events; a person's read and dismissal state
+//! is written only by the commands they trigger. Those ownership columns never
+//! cross, so a background pass cannot mark something read on their behalf.
+
+mod delivery;
+mod query;
+mod reconciliation;
+mod records;
+mod types;
+
+pub use types::{
+    InboxCursor, InboxFilter, NotificationRecord, NotificationSummary, NotificationWrite,
+};
+
+#[cfg(test)]
+mod tests;

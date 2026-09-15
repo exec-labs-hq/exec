@@ -14,6 +14,7 @@ const read = (path: string): string => readFileSync(new URL(path, import.meta.ur
 
 const settingsPage = read('../ui/console/SettingsPage.tsx');
 const agentsPage = read('../ui/console/AgentSettingsPage.tsx');
+const skillsPage = read('../ui/console/SkillsSettingsPage.tsx');
 const privacyPage = read('../ui/console/PrivacyDataSettingsPage.tsx');
 const permissionsPage = read('../ui/console/settings/PermissionsSettingsPage.tsx');
 const generalPage = read('../ui/console/settings/GeneralSettingsPage.tsx');
@@ -34,7 +35,7 @@ test('every settings route still resolves to exactly one section', () => {
     ['settings', 'general'],
     ['voice', 'voice'],
     ['perms', 'permissions'],
-    ['skills', 'agents'],
+    ['skills', 'skills'],
     ['settings:privacy', 'privacy'],
   ]) {
     assert.match(settingsPage, new RegExp(`'${route}'`), `route ${route} must stay mapped`);
@@ -109,6 +110,14 @@ test('the two agent experiences use the approved product names', () => {
   const terminal = read('../ui/console/TerminalAgentSettings.tsx');
   assert.match(terminal, /title="Terminal agents"/);
   assert.doesNotMatch(agentsPage, /title="Chat agents"/);
+});
+
+test('worker roles live with agents and skills remain their own settings destination', () => {
+  assert.match(settingsPage, /id: 'skills', label: 'Skills'/);
+  assert.doesNotMatch(settingsPage, /label: 'Skills & Workers'/);
+  assert.match(settingsPage, /case 'skills':\s*return <SkillsSettingsPage \/>;/);
+  assert.match(agentsPage, /<WorkerRolesSettingsGroup \/>/);
+  assert.match(skillsPage, /title="Skills"/);
 });
 
 test('terminal agents are visually separated from the managed catalog', () => {

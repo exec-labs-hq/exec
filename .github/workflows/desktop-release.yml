@@ -12,8 +12,45 @@ permissions:
   contents: write
 
 jobs:
+  release-preflight:
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify the immutable release input
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF_TYPE" = tag
+          test "$GITHUB_REF_NAME" = "$RELEASE_TAG"
+          test "$(git rev-list -n 1 "$RELEASE_TAG")" = "$GITHUB_SHA"
+      - name: Create or verify the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --draft --title "$RELEASE_TAG"
+          fi
+          test "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" = true
+
   signed-macos-package:
-    runs-on: macos-latest
+    needs: release-preflight
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            architecture: arm64
+            runner: macos-14
+          - target: x86_64-apple-darwin
+            architecture: x86_64
+            runner: macos-13
+    runs-on: ${{ matrix.runner }}
     env:
       RELEASE_TAG: ${{ inputs.release_tag }}
       APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
@@ -26,98 +63,83 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
-      - name: Verify release tag and signing configuration
+      - name: Verify signing configuration and native build architecture
         shell: bash
         run: |
           set -euo pipefail
-          test "$GITHUB_REF_TYPE" = tag
-          test "$GITHUB_REF_NAME" = "$RELEASE_TAG"
           test -n "$APPLE_CERTIFICATE"
           test -n "$APPLE_CERTIFICATE_PASSWORD"
           test -n "$APPLE_SIGNING_IDENTITY"
           test -n "$APPLE_ID"
           test -n "$APPLE_PASSWORD"
           test -n "$APPLE_TEAM_ID"
-          test "$(git rev-list -n 1 "$RELEASE_TAG")" = "$GITHUB_SHA"
-
+          test "$(uname -m)" = "$ARCHITECTURE"
+        env:
+          ARCHITECTURE: ${{ matrix.architecture }}
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 22.16.0
           cache: npm
-          cache-dependency-path: apps/desktop/package-lock.json
-
+          cache-dependency-path: |
+            apps/desktop/package-lock.json
+            packages/core/package-lock.json
       - uses: dtolnay/rust-toolchain@stable
-
-      - name: Create or verify the draft release
+        with:
+          targets: ${{ matrix.target }}
+      - name: Install locked desktop and Harness Host dependencies
+        run: |
+          npm --prefix apps/desktop ci
+          npm --prefix packages/core ci
+      - name: Build, sign, notarize, and verify this macOS architecture
+        shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release create "$RELEASE_TAG" --draft --title "$RELEASE_TAG"
-          fi
-          test "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" = true
-
-      - name: Build, sign, and notarize the macOS bundles
-        working-directory: apps/desktop
-        run: |
-          npm ci
-          npm run tauri -- build --bundles app,dmg --ci
-
-      - name: Locate and validate signed bundle artifacts
-        id: artifacts
-        working-directory: apps/desktop
-        shell: bash
+          TARGET: ${{ matrix.target }}
+          ARCHITECTURE: ${{ matrix.architecture }}
         run: |
           set -euo pipefail
-          APP="$(find src-tauri/target/release/bundle/macos -maxdepth 1 -type d -name '*.app' -print -quit)"
-          DMG="$(find src-tauri/target/release/bundle/dmg -maxdepth 1 -type f -name '*.dmg' -print -quit)"
-          test -n "$APP"
-          test -n "$DMG"
-          EXECUTABLE="$(find "$APP/Contents/MacOS" -maxdepth 1 -type f -perm -111 -print -quit)"
-          DSYM="$(find src-tauri/target/release -type d -name '*.dSYM' -print -quit)"
-          test -n "$EXECUTABLE"
-          test -n "$DSYM"
-          codesign --verify --deep --strict --verbose=2 "$APP"
-          codesign --display --verbose=4 "$APP"
-          xcrun stapler validate "$APP"
-          dwarfdump --uuid "$EXECUTABLE" | sort > /tmp/exec-app-uuids
-          dwarfdump --uuid "$DSYM" | sort > /tmp/exec-dsym-uuids
-          test -n "$(comm -12 /tmp/exec-app-uuids /tmp/exec-dsym-uuids)"
-          echo "app=$APP" >> "$GITHUB_OUTPUT"
-          echo "dmg=$DMG" >> "$GITHUB_OUTPUT"
-          echo "dsym=$DSYM" >> "$GITHUB_OUTPUT"
+          npm --prefix apps/desktop run tauri -- build --target "$TARGET" --bundles app,dmg --ci
 
-      - name: Prove fatal evidence from the signed app
-        run: node scripts/verify-desktop-fatal-evidence.mjs --app "apps/desktop/${{ steps.artifacts.outputs.app }}" --all
+          bundle_root="apps/desktop/src-tauri/target/$TARGET/release/bundle"
+          app="$(find "$bundle_root/macos" -maxdepth 1 -type d -name '*.app' -print -quit)"
+          dmg="$(find "$bundle_root/dmg" -maxdepth 1 -type f -name '*.dmg' -print -quit)"
+          dsym="$(find "apps/desktop/src-tauri/target/$TARGET/release" -type d -name '*.dSYM' -print -quit)"
+          test -n "$app"
+          test -n "$dmg"
+          test -n "$dsym"
+          node scripts/build/verify-execd-package.mjs \
+            --app "$app" \
+            --architecture "$ARCHITECTURE" \
+            --require-signature
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign --display --verbose=4 "$app"
+          xcrun stapler validate "$app"
+          xcrun stapler validate "$dmg"
+          main_executable="$(plutil -extract CFBundleExecutable raw -o - "$app/Contents/Info.plist")"
+          dwarfdump --uuid "$app/Contents/MacOS/$main_executable" | sort > "/tmp/exec-app-$TARGET-uuids"
+          dwarfdump --uuid "$dsym" | sort > "/tmp/exec-dsym-$TARGET-uuids"
+          test -n "$(comm -12 "/tmp/exec-app-$TARGET-uuids" "/tmp/exec-dsym-$TARGET-uuids")"
+          node scripts/build/verify-desktop-fatal-evidence.mjs --app "$app" --all
 
-      - name: Archive matching dSYM
-        id: archive
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p release-artifacts
-          ARCHIVE="release-artifacts/Exec-${RELEASE_TAG}-${GITHUB_SHA}.dSYM.zip"
-          ditto -c -k --sequesterRsrc --keepParent "apps/desktop/${{ steps.artifacts.outputs.dsym }}" "$ARCHIVE"
-          echo "path=$ARCHIVE" >> "$GITHUB_OUTPUT"
-
-      # The GitHub artifact is a 90-day recovery copy. The draft-release asset
-      # is the retained source of truth and must remain for every supported
-      # version, so symbolication outlives the local crash-record window.
+          destination="release-artifacts/$TARGET"
+          mkdir -p "$destination"
+          ditto "$app" "$destination/Exec.app"
+          ditto "$dmg" "$destination/Exec-$RELEASE_TAG-$TARGET.dmg"
+          ditto -c -k --sequesterRsrc --keepParent "$dsym" "$destination/Exec-$RELEASE_TAG-$TARGET.dSYM.zip"
+      # The GitHub artifact is a 90-day recovery copy. The draft-release assets
+      # retain each architecture and its matching symbols for support.
       - uses: actions/upload-artifact@v4
         with:
-          name: exec-macos-${{ inputs.release_tag }}
+          name: exec-macos-${{ matrix.target }}-${{ inputs.release_tag }}
           retention-days: 90
-          path: |
-            apps/desktop/${{ steps.artifacts.outputs.app }}
-            apps/desktop/${{ steps.artifacts.outputs.dmg }}
-            ${{ steps.archive.outputs.path }}
-
-      - name: Attach package and dSYM to the draft release
+          path: release-artifacts/${{ matrix.target }}/
+      - name: Attach this package and symbols to the draft release
         env:
           GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ matrix.target }}
+        shell: bash
         run: |
+          set -euo pipefail
           gh release upload "$RELEASE_TAG" \
-            "apps/desktop/${{ steps.artifacts.outputs.dmg }}" \
-            "${{ steps.archive.outputs.path }}" \
+            "release-artifacts/$TARGET/Exec-$RELEASE_TAG-$TARGET.dmg" \
+            "release-artifacts/$TARGET/Exec-$RELEASE_TAG-$TARGET.dSYM.zip" \
             --clobber

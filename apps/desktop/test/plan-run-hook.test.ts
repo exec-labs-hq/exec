@@ -106,7 +106,10 @@ test('Run settles the mounted plan surface before it starts implementation', asy
   });
   assert.equal(starts, 0);
   assert.equal(run.current().open, true);
-  assert.match(run.current().error ?? '', /Save this plan/);
+  assert.equal(
+    run.current().error,
+    "Couldn't start implementation for this plan. Try again when the plan is ready.",
+  );
 });
 
 test('implementation failure reopens Run with actionable recovery instead of disappearing', async (t) => {
@@ -124,7 +127,10 @@ test('implementation failure reopens Run with actionable recovery instead of dis
     await Promise.resolve();
   });
   assert.equal(run.current().open, true);
-  assert.match(run.current().error ?? '', /the worktree could not be created/);
+  assert.equal(
+    run.current().error,
+    "Couldn't start implementation for this plan. Try again when the plan is ready.",
+  );
 });
 
 test('Run reports distinct owner and busy-action refusals', async (t) => {

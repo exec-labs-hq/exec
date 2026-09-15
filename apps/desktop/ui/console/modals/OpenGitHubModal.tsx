@@ -3,7 +3,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import type { Repository } from '../workspace-model.js';
-import type { OperationSnapshot } from '../../shared/operations.js';
+import { errorMessage, type OperationSnapshot } from '../../shared/operations.js';
 import { useManagedOperation } from '../../shared/react/use-managed-operation.js';
 import { Modal } from './Modal.js';
 import { ProgressModal } from './ProgressModal.js';
@@ -56,7 +56,7 @@ export function OpenGitHubModal({
         .catch((reason: unknown) => {
           const message = reason instanceof Error ? reason.message : String(reason);
           if (/cancel/i.test(message)) onClose();
-          else setCompletionError(message);
+          else setCompletionError(errorMessage(reason, 'Could not clone this repository. Please try again.'));
         })
         .finally(() => setFinalizing(false));
     } else if (terminal.state === 'cancelled') {

@@ -1,4 +1,4 @@
-//! Perception — execd's ears' judgement (PLAN.md Phase 5).
+//! Perception - exec-audiod's ears' judgement (PLAN.md Phase 5).
 //!
 //! What: the detector pipeline that watches the echo-cancelled 16 kHz mic
 //! stream and tells the core what it hears: `speech_start`, `speech_end`
@@ -588,7 +588,7 @@ mod tests {
             &mut outs,
         );
         det.process_frame(&CaptureFrame::from(vec![100i16; 320]), &mut outs);
-        assert!(outs.is_empty(), "muted capture must not leave execd");
+        assert!(outs.is_empty(), "muted capture must not leave exec-audiod");
     }
 
     #[test]
@@ -634,7 +634,7 @@ mod tests {
     }
 
     /// Gating without a VAD must fail closed: one warning and no microphone
-    /// frame leaves execd until a valid Silero model is available.
+    /// frame leaves exec-audiod until a valid Silero model is available.
     #[test]
     fn gating_without_vad_fails_closed_with_one_warning() {
         let mut outs = Vec::new();

@@ -38,7 +38,6 @@ export interface ClerkSessionUser {
 export interface NativeSessionPayload {
   token: string;
   expiresAt: number;
-  organization: { id: string | null; role: string | null };
   user: {
     id: string;
     email: string;
@@ -68,6 +67,134 @@ export interface PublishedSession {
 }
 
 /**
+ * One renderer's ordered path into native authentication state.
+ *
+ * Clerk may resolve a background token request after a Workspace activation.
+ * Sending both completions directly to native made completion order decide
+ * which Workspace Exec used. This coordinator permits one cached publication
+ * at a time and queues one forced publication behind it. A forced activation
+ * therefore always settles after the background snapshot it supersedes.
+ */
+export interface NativeSessionPublisher {
+  publish: (
+    source: ClerkSessionSource,
+    options?: { skipCache?: boolean },
+  ) => Promise<PublishedSession | null>;
+  publishActivated: (
+    source: ClerkSessionSource,
+    organizationId: string,
+    wait?: (ms: number) => Promise<void>,
+  ) => Promise<boolean>;
+}
+
+interface InFlightPublication {
+  forced: boolean;
+  promise: Promise<PublishedSession | null>;
+}
+
+interface QueuedForcedPublication {
+  source: ClerkSessionSource;
+  options: { skipCache: true };
+  resolve: (value: PublishedSession | null) => void;
+  reject: (reason: unknown) => void;
+}
+
+/** Build a coordinator. Exported so ordering stays covered without a webview. */
+export function createNativeSessionPublisher(): NativeSessionPublisher {
+  let inFlight: InFlightPublication | null = null;
+  let queuedForced: QueuedForcedPublication | null = null;
+
+  const publishOnce = async (
+    source: ClerkSessionSource,
+    options: { skipCache?: boolean },
+  ): Promise<PublishedSession | null> => {
+    const token = await source.getToken(options.skipCache ? { skipCache: true } : undefined);
+    if (!token) return null;
+
+    const expiresAt = clerkTokenExpiresAt(token);
+    const organizationId = clerkTokenOrganizationId(token);
+    const primaryEmail = source.user.primaryEmailAddress;
+
+    await source.publish({
+      token,
+      expiresAt,
+      user: {
+        id: source.user.id,
+        email: primaryEmail?.emailAddress ?? '',
+        email_verified: primaryEmail?.verification?.status === 'verified',
+        display_name: source.user.fullName ?? source.user.username ?? primaryEmail?.emailAddress ?? '',
+        given_name: source.user.firstName ?? '',
+        family_name: source.user.lastName ?? '',
+        avatar_url: source.user.imageUrl,
+      },
+    });
+    return { token, expiresAt, organizationId };
+  };
+
+  const start = (
+    source: ClerkSessionSource,
+    options: { skipCache?: boolean },
+  ): Promise<PublishedSession | null> => {
+    const promise = publishOnce(source, options);
+    const flight: InFlightPublication = { forced: options.skipCache === true, promise };
+    inFlight = flight;
+    const finish = (): void => {
+      if (inFlight !== flight) return;
+      inFlight = null;
+      const next = queuedForced;
+      queuedForced = null;
+      if (!next) return;
+      start(next.source, next.options).then(next.resolve, next.reject);
+    };
+    void promise.then(finish, finish);
+    return promise;
+  };
+
+  const publish = (
+    source: ClerkSessionSource,
+    options: { skipCache?: boolean } = {},
+  ): Promise<PublishedSession | null> => {
+    if (!inFlight) return start(source, options);
+    if (!options.skipCache || inFlight.forced) return inFlight.promise;
+    const queued = queuedForced;
+    if (queued) {
+      return new Promise<PublishedSession | null>((resolve, reject) => {
+        const previousResolve = queued.resolve;
+        const previousReject = queued.reject;
+        queued.resolve = (value) => {
+          previousResolve(value);
+          resolve(value);
+        };
+        queued.reject = (reason) => {
+          previousReject(reason);
+          reject(reason);
+        };
+      });
+    }
+    return new Promise<PublishedSession | null>((resolve, reject) => {
+      queuedForced = { source, options: { skipCache: true }, resolve, reject };
+    });
+  };
+
+  const publishActivated = async (
+    source: ClerkSessionSource,
+    organizationId: string,
+    wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  ): Promise<boolean> => {
+    for (let attempt = 0; attempt < ACTIVATION_CLAIM_ATTEMPTS; attempt += 1) {
+      const published = await publish(source, { skipCache: true });
+      if (published?.organizationId === organizationId) return true;
+      await wait(ACTIVATION_CLAIM_RETRY_MS);
+    }
+    return false;
+  };
+
+  return { publish, publishActivated };
+}
+
+const nativeSessionPublisher = createNativeSessionPublisher();
+
+/**
  * Publish the current Clerk session to native services and resolve once Rust
  * has accepted it.
  *
@@ -79,33 +206,7 @@ export async function publishNativeSession(
   source: ClerkSessionSource,
   options: { skipCache?: boolean } = {},
 ): Promise<PublishedSession | null> {
-  const token = await source.getToken(options.skipCache ? { skipCache: true } : undefined);
-  if (!token) return null;
-
-  const expiresAt = clerkTokenExpiresAt(token);
-  const organizationId = clerkTokenOrganizationId(token);
-  const membership = organizationId
-    ? source.user.organizationMemberships.find(
-      (candidate) => candidate.organization.id === organizationId,
-    )
-    : undefined;
-  const primaryEmail = source.user.primaryEmailAddress;
-
-  await source.publish({
-    token,
-    expiresAt,
-    organization: { id: organizationId, role: membership?.role ?? null },
-    user: {
-      id: source.user.id,
-      email: primaryEmail?.emailAddress ?? '',
-      email_verified: primaryEmail?.verification?.status === 'verified',
-      display_name: source.user.fullName ?? source.user.username ?? primaryEmail?.emailAddress ?? '',
-      given_name: source.user.firstName ?? '',
-      family_name: source.user.lastName ?? '',
-      avatar_url: source.user.imageUrl,
-    },
-  });
-  return { token, expiresAt, organizationId };
+  return nativeSessionPublisher.publish(source, options);
 }
 
 /** How long activation waits for Clerk to mint a token carrying the new claim. */
@@ -130,10 +231,5 @@ export async function publishActivatedSession(
   organizationId: string,
   wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 ): Promise<boolean> {
-  for (let attempt = 0; attempt < ACTIVATION_CLAIM_ATTEMPTS; attempt += 1) {
-    const published = await publishNativeSession(source, { skipCache: true });
-    if (published?.organizationId === organizationId) return true;
-    await wait(ACTIVATION_CLAIM_RETRY_MS);
-  }
-  return false;
+  return nativeSessionPublisher.publishActivated(source, organizationId, wait);
 }

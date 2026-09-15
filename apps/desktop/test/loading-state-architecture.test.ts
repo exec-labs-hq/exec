@@ -30,7 +30,7 @@ test('ordinary waits use the shared loading indicator while richer loading surfa
     'console/review/WorkspaceReviewPane.tsx',
     'console/PrivacyDataSettingsPage.tsx',
     'console/settings/SettingsPrimitives.tsx',
-    'console/settings/WorkspaceSettingsPage.tsx',
+    'console/settings/GeneralSettingsPage.tsx',
     'console/cadence/PlanListBody.tsx',
     'console/cadence/PlanBoardBody.tsx',
     'console/cadence/plan/PlanComposer.tsx',

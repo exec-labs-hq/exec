@@ -1,0 +1,105 @@
+//! In-memory PTY ownership and lookup.
+
+use super::*;
+
+pub(in crate::pty) struct PtyInstance {
+    pub(in crate::pty) writer: Arc<Mutex<Box<dyn Write + Send>>>,
+    pub(in crate::pty) child: Box<dyn portable_pty::Child + Send + Sync>,
+    pub(in crate::pty) master: Box<dyn portable_pty::MasterPty + Send>,
+    pub(in crate::pty) owner: SubscriberId,
+    pub(in crate::pty) user_id: String,
+    pub(in crate::pty) thread_id: String,
+}
+
+/// App-owned PTY instances.
+pub struct PtyManager {
+    pub(in crate::pty) ptys: Mutex<HashMap<String, PtyInstance>>,
+}
+
+impl PtyManager {
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self {
+            ptys: Mutex::new(HashMap::new()),
+        })
+    }
+
+    /// Whether one PTY id names a process this manager still owns.
+    ///
+    /// The authority for a session lease. Asking the manager, rather than
+    /// tracking releases, means a crash, an app exit, or any teardown path that
+    /// forgets to release still frees the provider session it held.
+    pub fn is_live(&self, id: &str) -> bool {
+        match self.ptys.lock() {
+            Ok(ptys) => ptys.contains_key(id),
+            Err(poisoned) => poisoned.into_inner().contains_key(id),
+        }
+    }
+
+    pub fn close_all(&self) {
+        let instances = match self.ptys.lock() {
+            Ok(mut ptys) => ptys
+                .drain()
+                .map(|(_, instance)| instance)
+                .collect::<Vec<_>>(),
+            Err(error) => error
+                .into_inner()
+                .drain()
+                .map(|(_, instance)| instance)
+                .collect::<Vec<_>>(),
+        };
+        for mut instance in instances {
+            // Exit uses the same escalation as every other close. A coding agent
+            // holds a worktree, so "probably dead" is not good enough at the one
+            // moment nobody is left to notice a survivor.
+            let _ = terminate_pty(&mut instance);
+        }
+    }
+
+    /// Terminates an internally supervised PTY whose lifecycle is owned by a
+    /// trusted domain service rather than an interactive subscriber.
+    ///
+    /// This intentionally emits no UI event. Worker teardown derives its
+    /// terminal state from the durable supervisor, not from a renderer event.
+    pub fn close_supervised(&self, id: &str) {
+        let removed = match self.ptys.lock() {
+            Ok(mut ptys) => ptys.remove(id),
+            Err(poisoned) => poisoned.into_inner().remove(id),
+        };
+        if let Some(mut instance) = removed {
+            let _ = terminate_pty(&mut instance);
+        }
+    }
+}
+
+pub(in crate::pty) fn ptys(
+    manager: &PtyManager,
+) -> Result<MutexGuard<'_, HashMap<String, PtyInstance>>, ServiceError> {
+    manager.ptys.lock().map_err(|_| ServiceError::internal())
+}
+
+pub(in crate::pty) fn ensure_owner(
+    instance: &PtyInstance,
+    subscriber: &SubscriberId,
+) -> Result<(), ServiceError> {
+    if instance.owner == *subscriber {
+        Ok(())
+    } else {
+        Err(pty_error(
+            "terminal_forbidden",
+            "This window does not own that terminal.",
+            false,
+        ))
+    }
+}
+
+#[cfg(test)]
+pub(in crate::pty) fn matches_thread_owner(
+    instance_thread_id: &str,
+    instance_owner: &SubscriberId,
+    instance_user_id: &str,
+    thread_id: &str,
+    owner: &SubscriberId,
+    user_id: &str,
+) -> bool {
+    instance_thread_id == thread_id && instance_owner == owner && instance_user_id == user_id
+}

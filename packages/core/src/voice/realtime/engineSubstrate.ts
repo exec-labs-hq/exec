@@ -1,10 +1,10 @@
 /**
- * EngineSubstrate - the execd side of the realtime transport.
+ * EngineSubstrate - the exec-audiod side of the realtime transport.
  *
  * Feature: 2026-07-27-realtime-voice-host (T8).
  * Decision: planning/decisions/2026-07-27-realtime-voice-host-seam.md, item 3.
  *
- * This is what "collapse dialogue.ts to transport" produces: execd stays a pure
+ * This is what "collapse dialogue.ts to transport" produces: exec-audiod stays a pure
  * audio substrate (device I/O, AEC, resampling, VAD gate) and this adapter maps
  * it onto the `AudioSubstrate` seam the runtime consumes. There is no
  * classifier, no sentence buffering here, and there is nothing provider-specific:
@@ -12,14 +12,14 @@
  *
  *   mic frames        -> onFrame        (uplink to the host)
  *   speech_start      -> onSpeechStart  (local barge-in trigger)
- *   downlink PCM       -> play           (24 kHz, execd resamples)
+ *   downlink PCM       -> play           (24 kHz, exec-audiod resamples)
  *   barge-in           -> flush          (drop queued/playing audio now)
  *
- * Downlink playback: the model streams PCM continuously, but execd plays one
+ * Downlink playback: the model streams PCM continuously, but exec-audiod plays one
  * utterance at a time and resolves when it drains. So a single utterance is
  * held open, fed by a queue, for each speaking segment, and torn down on
  * flush. A fresh segment opens lazily on the next audio frame. This matches
- * execd's flush semantics exactly: flush drops the segment and every queued
+ * exec-audiod's flush semantics exactly: flush drops the segment and every queued
  * chunk in one epoch, which is the sub-150ms barge-in.
  */
 

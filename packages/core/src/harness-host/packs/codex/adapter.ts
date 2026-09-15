@@ -29,6 +29,7 @@
 
 import { AdapterError } from '../../adapter.js';
 import { newEventEpoch } from '../../eventEpoch.js';
+import { delegationEnvironmentForChild } from '../../transport/delegationEnvironment.js';
 import type {
   AdapterEventSink,
   AdapterSession,
@@ -285,6 +286,7 @@ export class CodexAdapter implements HarnessAdapter {
       args: ['app-server'],
       // The validated worktree, and nowhere else.
       cwd: request.worktreePath,
+      env: delegationEnvironmentForChild(request.delegationEnvironment, globalThis.process.env.PATH),
       logTag: CODEX_HARNESS_ID,
       spawnFn: this.options.spawnFn,
     });

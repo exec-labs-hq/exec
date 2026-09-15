@@ -21,6 +21,7 @@ import type {
   HarnessEventEnvelope,
   SessionReadyResult,
 } from "../../../../packages/core/src/harness-host/protocol.js";
+import { errorMessage } from "../shared/operations.js";
 
 /**
  * The three session operations a turn needs, already bound to their owner.
@@ -272,11 +273,7 @@ export async function startAgentTurn(
         }),
       ]);
     } catch (error) {
-      end = failed(
-        error instanceof Error && error.message
-          ? error.message
-          : "The agent couldn't finish. Try again.",
-      );
+      end = failed(errorMessage(error, "The agent couldn't finish. Try again."));
     } finally {
       window.clearInterval(timeoutId);
     }

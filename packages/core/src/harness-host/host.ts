@@ -415,6 +415,7 @@ export class HarnessHost {
           planPolicy: request.planPolicy,
           modelId: request.modelId,
           transcriptProtocol: request.transcriptProtocol ?? 'v1',
+          delegationEnvironment: request.delegationEnvironment,
         });
         return await this.bind(
           adapter,

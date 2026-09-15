@@ -1,0 +1,48 @@
+# Claude Code Ignore File (.claudeignore)
+# Excludes files from Claude Code's context window to save tokens and prevent context pollution.
+
+# --- OS metadata & Binary Junk ---
+.DS_Store
+**/.DS_Store
+._*
+Thumbs.db
+*.swp
+*.swo
+
+# --- Build Outputs & Caches ---
+**/node_modules/
+**/dist/
+**/target/
+**/*.tsbuildinfo
+apps/desktop/release/
+apps/desktop/src-tauri/gen/schemas/
+**/*.rs.bk
+
+# --- Logs & Traces ---
+traces/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# --- Binary & Media Assets ---
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.ico
+*.icns
+*.wav
+*.mp3
+*.ogg
+*.zip
+*.tar.gz
+
+# --- Secrets ---
+.env
+.env.*
+!*.env.example
+
+# --- Internal IDE & Editor Files ---
+.idea/
+.vscode/
