@@ -26,7 +26,6 @@ The Rust host validates every inbound frame, owns child process trees, and appen
 ui/
   auth/             sign-in window
   console/          workspace, threads, composer, settings
-  overlay/          compact voice surface
   shared/           shared IPC, hooks, and design-system components
   styles/            canonical design tokens and Astryx bridge
 src-tauri/src/

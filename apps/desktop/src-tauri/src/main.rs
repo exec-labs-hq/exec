@@ -58,7 +58,6 @@ mod instance_lock;
 mod ipc;
 mod ndjson;
 mod operation;
-mod overlay;
 // macOS privacy-grant deep links + screen-grant detection.
 mod permissions;
 pub mod reliability;
@@ -414,7 +413,6 @@ fn main() {
             bind_voice_conversation,
             unbind_voice_conversation,
             release_voice_input,
-            resize_for,
             permission_status,
             request_permission_setup,
             get_state,
@@ -690,7 +688,7 @@ fn finish_application_setup(
     app: &AppHandle,
     slot: Arc<BridgeSlot>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    for label in ["overlay", "console", "auth"] {
+    for label in ["console", "auth"] {
         create_configured_window(app, label)?;
     }
     let callback_app = app.clone();
@@ -710,16 +708,8 @@ fn finish_application_setup(
     }
     auth::browser::start_development_listener(app.clone())?;
 
-    // 2. Overlay window: frosted material + NSPanel stub, then park the
-    //    hidden pill at its dormant spot so the first show never jumps.
-    let overlay_win = app
-        .get_webview_window("overlay")
-        .expect("overlay window missing from tauri.conf.json");
-    overlay::setup_overlay_window(&overlay_win);
-    overlay::position_overlay(&overlay_win, "dormant");
-
-    // 4. Tray status item. Before Voice Input Host: the tray is the
-    //    app's only permanent presence and must appear instantly.
+    // Tray status item. Before Voice Input Host: the tray is the
+    // app's only permanent presence and must appear instantly.
     build_tray(app, slot.clone())?;
 
     // macOS grants are app-wide facts, not Voice Input state. Start the
@@ -930,10 +920,8 @@ fn boot_failed(app: &AppHandle, cause: &str) {
     }
     ipc::emit_all(app, ipc::EV_ERROR, error);
     // With no bridge there is no watch channel, so the state pump never
-    // starts; broadcast the Error snapshot and pose the overlay by hand —
-    // the exact two things the pump would have done.
-    ipc::emit_all(app, ipc::EV_STATE_CHANGED, snap.clone());
-    apply_overlay_for_state(app, &snap);
+    // starts; broadcast the Error snapshot.
+    ipc::emit_all(app, ipc::EV_STATE_CHANGED, snap);
 }
 
 fn show_auth_window(app: &AppHandle) -> bool {
@@ -1158,7 +1146,6 @@ fn on_ptt_down(
             }
         };
         if should_start {
-            show_pill_for_voice(&app, "ptt_capture", "ptt_down");
             s.ptt_start().await;
         }
     });
@@ -1204,7 +1191,6 @@ fn on_handsfree_start(
     let s = session.clone();
     tauri::async_runtime::spawn(async move {
         if voice_microphone_granted(&app).await {
-            show_pill_for_voice(&app, "handsfree_locked", "handsfree_start");
             s.lock_handsfree().await;
         }
     });
@@ -1273,7 +1259,6 @@ fn spawn_state_pump(app: AppHandle, session: &Arc<VoiceInputBridge>) {
                     *status.error.lock().unwrap() = None;
                 }
             }
-            apply_overlay_for_state(&app, &snap);
             // Err = the bridge dropped, which only happens at shutdown.
             if rx.changed().await.is_err() {
                 break;
@@ -1287,73 +1272,6 @@ fn spawn_state_pump(app: AppHandle, session: &Arc<VoiceInputBridge>) {
 // microphone and the desktop host never opens a capture stream.
 
 // --- window management helpers ------------------------------------------------------
-
-/// One FSM snapshot → one overlay pose. Background hides immediately; Idle is
-/// debounced because Voice Input Host can briefly report idle between voice
-/// sub-states. Every live state shows the pill sized for that face.
-fn apply_overlay_for_state(app: &AppHandle, snap: &AppState) {
-    let Some(win) = app.get_webview_window("overlay") else {
-        return; // window torn down at shutdown; nothing to pose
-    };
-    // The focused Exec Console owns the voice surface. Showing the overlay even for one
-    // frame can steal macOS focus, emit docked=false, and make the in-Exec Console panel
-    // slide away before focus returns. Suppress the native overlay at source;
-    // a webview-level hidden attribute is too late to prevent focus theft.
-    //
-    // Read the cached flag rather than asking the window: `is_focused()` blocks
-    // on a main-thread round-trip, and this runs on paths that must not stall.
-    if exec_is_frontmost() {
-        let _ = win.hide();
-        return;
-    }
-    match snap.state {
-        SessionState::Background => {
-            OVERLAY_HIDE_GENERATION.fetch_add(1, Ordering::SeqCst);
-            let _ = win.hide();
-        }
-        SessionState::Idle => {
-            let my_gen = OVERLAY_HIDE_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
-            let app = app.clone();
-            tauri::async_runtime::spawn(async move {
-                tokio::time::sleep(Duration::from_millis(650)).await;
-                if OVERLAY_HIDE_GENERATION.load(Ordering::SeqCst) != my_gen {
-                    return;
-                }
-                if let Some(win) = app.get_webview_window("overlay") {
-                    let _ = win.hide();
-                }
-            });
-        }
-        other => {
-            OVERLAY_HIDE_GENERATION.fetch_add(1, Ordering::SeqCst);
-            overlay::resize_overlay(&win, &state_name(other));
-            if !win.is_visible().unwrap_or(false) {
-                eprintln!("[surface] pill show reason=state:{}", state_name(other));
-                let _ = win.show();
-            }
-        }
-    }
-}
-
-/// Does this board need the pill if the console is not visible? Idle and
-/// background tasks are intentionally silent; every other state needs a face
-/// for capture/progress/error/approval visibility.
-fn state_needs_pill(state: SessionState) -> bool {
-    !matches!(state, SessionState::Idle | SessionState::Background)
-}
-
-/// The serde `snake_case` name of a state ("ptt_capture", …) — derived via
-/// serde itself so this can never drift from what `overlay::size_for` and the
-/// TS side match on. Unknown/unserializable falls back to "unknown", which
-/// `size_for` deliberately renders big and obvious.
-fn state_name(state: SessionState) -> String {
-    serde_json::to_value(state)
-        .ok()
-        .and_then(|v| v.as_str().map(str::to_string))
-        .unwrap_or_else(|| "unknown".to_string())
-}
-
-static OVERLAY_HIDE_GENERATION: AtomicU64 = AtomicU64::new(0);
 
 /// Minimum interval between close clicks to prevent an accidental double-click
 /// bounce from immediately triggering the unresponsive-renderer fallback.
@@ -1445,39 +1363,8 @@ fn show_exec_console_window(app: &AppHandle, page: Option<String>, focus: bool) 
     true
 }
 
-/// Hide the pill (the "collapse" half of the Flow F handoff). Idempotent.
-fn hide_pill(app: &AppHandle) {
-    if let Some(pill) = app.get_webview_window("overlay") {
-        eprintln!("[surface] pill hide reason=explicit");
-        let _ = pill.hide();
-    }
-}
-
-fn show_pill_for_voice(app: &AppHandle, state: &str, reason: &str) {
-    let Some(pill) = app.get_webview_window("overlay") else {
-        return;
-    };
-    // Hotkeys call this eager path before Voice Input Host broadcasts its next state.
-    // If Exec owns focus, showing the native overlay here steals focus before
-    // apply_overlay_for_state's guard can run and makes the docked panel slide.
-    if exec_is_frontmost() {
-        let _ = pill.hide();
-        return;
-    }
-    OVERLAY_HIDE_GENERATION.fetch_add(1, Ordering::SeqCst);
-    overlay::resize_overlay(&pill, state);
-    if !pill.is_visible().unwrap_or(false) {
-        eprintln!("[surface] pill show reason={reason}");
-        let _ = pill.show();
-    }
-}
-
-/// Show the Exec Console without taking over the voice surface. Audio and session state
-/// keep running; the pill remains governed by the FSM and can be collapsed
-/// explicitly via `collapse_to_pill`/window close paths.
+/// Show the Exec Console. Audio and session state keep running.
 fn show_exec_console_then_collapse_pill(app: &AppHandle) {
-    // Bool return signals whether the window existed; nothing follows either
-    // way here, so it's intentionally discarded.
     let _ = show_exec_console_window(app, None, true);
 }
 
@@ -1488,19 +1375,8 @@ fn show_exec_console_then_collapse_pill(app: &AppHandle) {
 /// TODO(displays): tauri has no display-added/removed event; full multi-
 /// display reactivity needs a native observer later.
 fn handle_window_event(window: &tauri::Window, event: &WindowEvent) {
-    // Keep the frontmost flag current for every Exec window the user actually
-    // works in, not just the console: auth and startup are Exec too.
-    //
-    // The overlay is deliberately excluded. It is the voice surface itself, so
-    // treating it as "the user is in Exec" would suppress the very hotkeys it
-    // exists to serve. Excluding it also removes any dependence on the order of
-    // resign/become focus events between it and the console.
-    //
-    // This runs before the match so no later arm can shadow it.
     if let WindowEvent::Focused(focused) = event {
-        if window.label() != "overlay" {
-            EXEC_FRONTMOST.store(*focused, Ordering::Release);
-        }
+        EXEC_FRONTMOST.store(*focused, Ordering::Release);
     }
     match event {
         WindowEvent::CloseRequested { api, .. } => {
@@ -1544,88 +1420,12 @@ fn handle_window_event(window: &tauri::Window, event: &WindowEvent) {
                 }
             }
             let _ = window.hide();
-            // Fallback hide: keep the tray/hotkey daemon running and leave the
-            // pill hidden until the next summon. If the console was currently
-            // hiding a live/error face, re-announce the board so the pill comes
-            // back immediately.
-            if window.label() == "console" {
-                let app = window.app_handle();
-                if let Some(session) = app
-                    .try_state::<Arc<BridgeSlot>>()
-                    .and_then(|slot| slot.get("console close"))
-                {
-                    if state_needs_pill(session.state_rx().borrow().state) {
-                        let snapshot = session.state_rx().borrow().clone();
-                        apply_overlay_for_state(app, &snapshot);
-                    }
-                } else if let Some(snap) = app
-                    .try_state::<Arc<AppStatus>>()
-                    .and_then(|status| status.snapshot.lock().unwrap().clone())
-                {
-                    if state_needs_pill(snap.state) {
-                        apply_overlay_for_state(app, &snap);
-                    }
-                }
-            }
             sync_activation_policy(window.app_handle());
         }
-        // Exec Console focus decides which voice surface is in play. On focus the
-        // floating pill retires, because voice inside Exec belongs to the session
-        // UI; on blur the pill returns as the global voice entry point and is
-        // re-posed for its FSM state so a live/error face is never stranded.
-        //
-        // The console composer deliberately does NOT follow this signal. It is
-        // part of the workspace and stays visible whether or not Exec has focus,
-        // so a half-typed task survives a trip to the browser.
         WindowEvent::Focused(focused) if window.label() == "console" => {
             let app = window.app_handle();
-            // Broadcast focus; the overlay pill is the consumer that hides/returns.
             let payload = serde_json::json!({ "docked": *focused });
-            let _ = app.emit_to("console", "dock:changed", payload.clone());
-            let _ = app.emit_to("overlay", "dock:changed", payload);
-            if let Some(pill) = app.get_webview_window("overlay") {
-                if *focused {
-                    // Focused: the docked capsule takes over — retire the pill.
-                    let _ = pill.hide();
-                } else {
-                    // Blur: bring the pill back for whatever the FSM is showing,
-                    // re-posed bottom-center so it never returns at a stale spot.
-                    let state = app
-                        .try_state::<Arc<BridgeSlot>>()
-                        .and_then(|slot| slot.get("dock undock"))
-                        .map(|session| session.state_rx().borrow().state)
-                        .or_else(|| {
-                            app.try_state::<Arc<AppStatus>>().and_then(|s| {
-                                s.snapshot.lock().unwrap().as_ref().map(|snap| snap.state)
-                            })
-                        })
-                        .unwrap_or(SessionState::Idle);
-                    overlay::position_overlay(&pill, &state_name(state));
-                    let _ = pill.show();
-                }
-            }
-        }
-        WindowEvent::ScaleFactorChanged { .. } if window.label() == "overlay" => {
-            let app = window.app_handle();
-            let Some(win) = app.get_webview_window("overlay") else {
-                return;
-            };
-            // Which state is the pill showing? Prefer the live bridge board;
-            // fall back to the initial-state notebook, because a boot FAILURE
-            // makes the error pill visible with an empty bridge slot — skipping
-            // the reposition there would strand the visible error pill at a
-            // stale physical position on a scale change (the retina pitfall
-            // positioner.rs guards against).
-            let state = app
-                .try_state::<Arc<BridgeSlot>>()
-                .and_then(|slot| slot.get("overlay reposition"))
-                .map(|session| session.state_rx().borrow().state)
-                .or_else(|| {
-                    app.try_state::<Arc<AppStatus>>()
-                        .and_then(|s| s.snapshot.lock().unwrap().as_ref().map(|snap| snap.state))
-                })
-                .unwrap_or(SessionState::Idle);
-            overlay::position_overlay(&win, &state_name(state));
+            let _ = app.emit_to("console", "dock:changed", payload);
         }
         _ => {}
     }
@@ -1674,20 +1474,17 @@ async fn send(slot: tauri::State<'_, Arc<BridgeSlot>>) -> Result<WriteAcceptance
     Ok(session.wake_tap().await)
 }
 
-/// Abort whatever is in flight (escape hatch on every overlay face).
+/// Abort whatever is in flight.
 /// Routing: stop microphone capture and return Voice Input Host to idle.
-/// Boot-failed special case: with no bridge there is nothing to interrupt, but
-/// the error pill's ✕ still routes here — so dismiss it by hand (hide the
-/// overlay + clear the sticky error) instead of dead-ending on an empty slot.
+/// Boot-failed special case: with no bridge there is nothing to interrupt, so
+/// clear the sticky error instead of dead-ending on an empty slot.
 #[tauri::command(rename_all = "snake_case")]
 async fn cancel(
-    app: AppHandle,
+    _app: AppHandle,
     slot: tauri::State<'_, Arc<BridgeSlot>>,
     status: tauri::State<'_, Arc<AppStatus>>,
 ) -> Result<WriteAcceptance, String> {
     let Some(session) = slot.get("cancel") else {
-        // No brain (boot failed): the ✕ on the error pill must not no-op.
-        hide_pill(&app);
         *status.snapshot.lock().unwrap() = Some(AppState::idle());
         *status.error.lock().unwrap() = None;
         return Ok(WriteAcceptance::Accepted);
@@ -1864,16 +1661,6 @@ async fn retry_voice(slot: tauri::State<'_, Arc<BridgeSlot>>) -> Result<WriteAcc
         return Ok(WriteAcceptance::Rejected);
     };
     Ok(bridge.retry_voice().await)
-}
-
-/// §9 resize handshake: the overlay webview asks the core to resize its own
-/// window so the native frame and the CSS transition animate together.
-/// Routing: window-only — pure overlay geometry; no bridge involvement.
-#[tauri::command(rename_all = "snake_case")]
-fn resize_for(app: AppHandle, state: String) {
-    if let Some(win) = app.get_webview_window("overlay") {
-        overlay::resize_overlay(&win, &state);
-    }
 }
 
 /// Return one finite direct macOS permission snapshot for first paint.

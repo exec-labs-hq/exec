@@ -1,9 +1,8 @@
 /**
  * sounds.ts — WebAudio-synthesized UI cues; no asset files (report §10).
- * Why: four tiny earcons confirm mode changes when the user is NOT looking at
- * the pill (eyes on their editor); synthesizing keeps the bundle asset-free
+ * Why: four tiny earcons confirm mode changes; synthesizing keeps the bundle asset-free
  * and playback latency near zero.
- * How it fits: Pill.tsx state transitions → playCue('wake'|'lock'|'send'|'error')
+ * How it fits: state transitions → playCue('wake'|'lock'|'send'|'error')
  * → one-shot oscillator+gain envelope on a lazily created shared AudioContext.
  */
 

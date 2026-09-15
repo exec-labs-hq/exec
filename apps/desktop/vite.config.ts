@@ -1,6 +1,6 @@
 /**
  * Vite config — multi-page React build, one HTML entry per window
- * (overlay/console/auth), tuned for Tauri per the official Vite guide.
+ * (console/auth), tuned for Tauri per the official Vite guide.
  * Why: Tauri opens each window at a plain URL; there is no client router, so
  * every window must be its own page in both dev and production builds.
  * How it fits: `npm run tauri dev` starts this server; tauri.conf.json points
@@ -126,8 +126,8 @@ const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
 const host = process.env.TAURI_DEV_HOST;
 
 // Decision: root = 'ui'. With the project root at ui/, dev URLs are exactly
-// /overlay/, /console/, /auth/ (Vite serves ui/overlay/index.html at
-// /overlay/) — identical to the relative paths in the built dist/, so Tauri's
+// /console/, /auth/ (Vite serves ui/console/index.html at
+// /console/) — identical to the relative paths in the built dist/, so Tauri's
 // window URLs never change between dev and release. outDir is ../dist relative
 // to that root, i.e. apps/desktop/dist at the repo level.
 export default defineConfig({
@@ -167,7 +167,6 @@ export default defineConfig({
     emptyOutDir: true,
     rollupOptions: {
       input: {
-        overlay: page('overlay'),
         console: page('console'),
         auth: page('auth'),
       },

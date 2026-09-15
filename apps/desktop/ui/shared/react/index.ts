@@ -13,7 +13,7 @@
  *   import { useAppStateWithPrev, useCoreEvent, useEmitOnceAfterPaint,
  *     WaveformView } from '../react/index.js';
  *
- *   function Pill(): React.JSX.Element {
+ *   function VoiceIndicator(): React.JSX.Element {
  *     const { current, prev } = useAppStateWithPrev();
  *     useEmitOnceAfterPaint(() => void emitHubReady());     // hub root only
  *     useCoreEvent('voice:muted', ({ muted }) => console.log(muted));
@@ -26,7 +26,7 @@
  *         active={current?.state !== 'thinking'} />
  *     );
  *   }
- *   void StrictMode; void Pill;
+ *   void StrictMode; void VoiceIndicator;
  */
 export { useCoreEvent } from './use-core-event.js';
 export { useServiceHealth } from './use-service-health.js';

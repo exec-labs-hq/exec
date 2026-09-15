@@ -6,7 +6,7 @@
   "scripts": {
     "astryx": "node node_modules/@astryxdesign/cli/bin/astryx.mjs",
     "dev": "vite",
-    "ui": "vite --open /overlay/",
+    "ui": "vite --open /console/",
     "test": "tsx --test --test-timeout=30000 --experimental-test-module-mocks --disable-warning=ExperimentalWarning test/*.test.ts",
     "build": "tsc --noEmit && vite build",
     "prepare-execd-sidecars": "node ../../scripts/build/build-execd-sidecars.mjs --host",

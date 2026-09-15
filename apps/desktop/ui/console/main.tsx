@@ -252,8 +252,11 @@ import {
 } from './prompt-destination.js';
 import { VoiceCluster } from '../shared/cluster/VoiceCluster.js';
 import { ClerkSessionBridge } from '../shared/ClerkSessionBridge.js';
-import { OrganizationProvider, useOrganization } from '../shared/OrganizationProvider.js';
-import { OrganizationGate } from '../organization/OrganizationGate.js';
+import {
+  OrganizationGate,
+  OrganizationProvider,
+  useOrganization,
+} from '../organization/index.js';
 import { installClerkDesktopBridge } from '../shared/clerk-desktop-bridge.js';
 import { installClerkFapiTransport } from '../shared/clerk-fapi-transport.js';
 import { TauriClerkProvider } from '../shared/TauriClerkProvider.js';
@@ -434,9 +437,9 @@ function ExecConsoleApp(): React.JSX.Element {
   /** Monotonic request so a completion card can open the AI review directly. */
   const [reviewRequest, setReviewRequest] = useState(0);
   /** Right-panel width in px, driven by the drag-to-resize handle. */
-  const [rightWidth, setRightWidth] = useState(328);
+  const [rightWidth, setRightWidth] = useState(280);
   /** Left command-rail width in px, driven by its right-edge resize handle. */
-  const [sidebarWidth, setSidebarWidth] = useState(238);
+  const [sidebarWidth, setSidebarWidth] = useState(260);
   // Native fullscreen hides the macOS traffic lights, so the top chrome drops
   // its 76px light-clearance and left-aligns its controls (flex-start).
   const [isFullscreen, setIsFullscreen] = useState(false);

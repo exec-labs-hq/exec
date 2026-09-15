@@ -3,14 +3,11 @@
 # Voice Input Host and Harness Host processes.
 # See ../README.md.
 #
-# Deliberately NOT here yet (stubbed in src/, swap in later):
-#   tauri-nspanel            → true NSPanel overlay in src/overlay/panel.rs
-
 [package]
 name = "app-native"
 version = "0.1.0"
 edition = "2021"
-description = "Resident voice-agent overlay — Rust core + Tauri webview faces"
+description = "Resident voice-agent — Rust core + Tauri webview faces"
 
 [workspace]
 members = [

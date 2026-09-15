@@ -13,7 +13,7 @@ import test from 'node:test';
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8');
 
-const provider = read('../ui/shared/OrganizationProvider.tsx');
+const provider = read('../ui/organization/OrganizationProvider.tsx');
 const gate = read('../ui/organization/OrganizationGate.tsx');
 const workspaceSettings = read('../ui/console/settings/GeneralSettingsPage.tsx');
 const switcher = read('../ui/console/Sidebar.tsx');

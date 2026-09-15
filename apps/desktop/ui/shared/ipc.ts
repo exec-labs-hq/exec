@@ -2,7 +2,7 @@
  * Typed helpers over the Tauri bridge — the only place windows touch @tauri-apps/api.
  * Why: keeps `any` out of the protocol seam; every listener and command call is
  * checked against events.ts, so contract drift fails at compile time.
- * How it fits: React components/roots (ui/{overlay,console,auth}/*.tsx)
+ * How it fits: React components/roots (ui/{console,auth}/*.tsx)
  * → the ui/shared/react hooks (useCoreEvent/useAppState) → these
  * wrappers → tauri invoke/listen → Rust core. Only the hooks layer calls
  * `on()`; components call the command wrappers directly.
@@ -1855,7 +1855,7 @@ export const cancel = (): Promise<void> => invokeVoiceInput('cancel');
 /** Upgrade the current session to Mode 2 (locked, full-duplex). */
 export const lockHandsfree = (): Promise<void> => invokeVoiceInput('lock_handsfree');
 
-/** Finish the session and hide the overlay. */
+/** Finish the voice session. */
 export const endSession = (): Promise<void> => invokeVoiceInput('end_session');
 
 /** Silence wake/summon for `mins` minutes (meetings, screen shares). */
@@ -1898,14 +1898,6 @@ export const setVoiceMuted = (muted: boolean): Promise<void> =>
 
 /** Retry the current voice connection while preserving the active conversation. */
 export const retryVoice = (): Promise<void> => invokeVoiceInput('retry_voice');
-
-/**
- * Ask core to resize the overlay window for a visual state. The view requests
- * (rather than resizing itself) so the native panel and the CSS transition
- * animate together instead of the window clipping mid-tween.
- */
-export const resizeFor = (state: string): Promise<void> =>
-  MOCK ? mockCmd('resize_for', { state }) : invokeFinite('resize_for', { state });
 
 export type PermissionKind = 'accessibility' | 'screen_recording' | 'microphone';
 

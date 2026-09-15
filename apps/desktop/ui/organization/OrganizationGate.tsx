@@ -14,9 +14,9 @@ import { Button } from '@astryxdesign/core/Button';
 
 import { ExecWordmark } from '../shared/ExecWordmark.js';
 import { LoadingIndicator } from '../shared/LoadingIndicator.js';
-import { useOrganization } from '../shared/OrganizationProvider.js';
-import { MAX_WORKSPACE_NAME_LENGTH } from '../shared/organization-types.js';
-import type { OrganizationSummary } from '../shared/organization-types.js';
+import { useOrganization } from './OrganizationProvider.js';
+import { MAX_WORKSPACE_NAME_LENGTH } from './types.js';
+import type { OrganizationSummary } from './types.js';
 
 /** The shared frame: one readable measure, never a marketing layout. */
 function GateSurface({ children }: { children: React.ReactNode }): React.JSX.Element {

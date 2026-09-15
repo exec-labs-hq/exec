@@ -13,23 +13,6 @@
     "macOSPrivateApi": true,
     "windows": [
       {
-        "label": "overlay",
-        "create": false,
-        "url": "/overlay/",
-        "title": "Exec",
-        "width": 56,
-        "height": 36,
-        "visible": false,
-        "transparent": true,
-        "decorations": false,
-        "shadow": false,
-        "alwaysOnTop": true,
-        "resizable": false,
-        "skipTaskbar": true,
-        "focus": false,
-        "acceptFirstMouse": true
-      },
-      {
         "label": "console",
         "create": false,
         "url": "/console/",

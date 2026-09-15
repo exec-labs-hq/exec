@@ -1,7 +1,7 @@
 {
   "identifier": "default",
   "description": "Baseline capability for the desktop windows: core APIs, event bus, window geometry control, global shortcuts, notifications.",
-  "windows": ["overlay", "console", "auth"],
+  "windows": ["console", "auth"],
   "permissions": [
     "core:default",
     "core:event:allow-listen",
