@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import type { HarnessLedgerItem } from '../ui/shared/ipc.js';
+import type { HarnessLedgerItem, HarnessLedgerTurn } from '../ui/entities/harness/model/ledger.js';
+import {
+  lastHarnessLedgerSequence,
+  mergeHarnessLedgerItems,
+  mergeHarnessLedgerTurns,
+} from '../ui/features/conversations/transcript/model/ledger.js';
 import {
   applyDeltaFragments,
   appendTurnDeltaTail,
@@ -16,7 +22,9 @@ import {
   MAX_DELTA_TAIL_BYTES,
   nextTranscriptLiveTailState,
   turnOutcome,
-} from '../ui/console/harness-transcript.js';
+} from '../ui/features/conversations/transcript/model/harness-transcript/public.js';
+
+const source = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8');
 
 test('artifact controls never decode image or binary bytes as transcript text', () => {
   assert.equal(artifactPresentation('text/plain'), 'text');
@@ -43,6 +51,39 @@ function item(overrides: Partial<HarnessLedgerItem> & Pick<HarnessLedgerItem, 'i
     ...overrides,
   };
 }
+
+test('ledger refreshes replace matching records, preserve order, and keep the newest sequence', () => {
+  const current = [
+    item({ id: 'second', kind: 'assistant_message', sequence: 2, textContent: 'before' }),
+    item({ id: 'first', kind: 'user_message', sequence: 1 }),
+  ];
+  const mergedItems = mergeHarnessLedgerItems(current, [
+    item({ id: 'second', kind: 'assistant_message', sequence: 2, textContent: 'after' }),
+    item({ id: 'third', kind: 'assistant_message', sequence: 3 }),
+  ]);
+  assert.deepEqual(mergedItems.map((entry) => entry.id), ['first', 'second', 'third']);
+  assert.equal(mergedItems[1]?.textContent, 'after');
+  assert.equal(lastHarnessLedgerSequence(mergedItems, 0), 3);
+  assert.equal(lastHarnessLedgerSequence([], 7), 7);
+
+  const turn = (id: string, ordinal: number): HarnessLedgerTurn => ({
+    id,
+    userItemId: `user:${id}`,
+    ordinal,
+    lifecycleState: null,
+    terminalState: null,
+    terminalAssistantContract: null,
+    outputDisposition: null,
+    integrityState: null,
+    integrityCode: null,
+    settledAt: null,
+    completedAt: null,
+  });
+  assert.deepEqual(
+    mergeHarnessLedgerTurns([turn('later', 2)], [turn('first', 1)]).map((entry) => entry.id),
+    ['first', 'later'],
+  );
+});
 
 test('one normalized harness turn becomes one hierarchical transcript turn', () => {
   const transcript = buildHarnessTranscript([
@@ -279,6 +320,22 @@ test('text and tool activity retain strict chronology with adjacent-only groupin
   assert.deepEqual(transcript[0].rows.map((row) => row.kind), [
     'item', 'activity_run', 'item', 'activity_run', 'item',
   ]);
+});
+
+test('final transcript projection owns Console-independent contracts', () => {
+  for (const path of [
+    '../ui/features/conversations/transcript/model/harness-transcript/contracts.ts',
+    '../ui/features/conversations/transcript/model/harness-transcript/content.ts',
+    '../ui/features/conversations/transcript/model/harness-transcript/outcomes.ts',
+    '../ui/features/conversations/transcript/model/harness-transcript/projection.ts',
+    '../ui/features/conversations/transcript/model/harness-transcript/public.ts',
+    '../ui/features/conversations/transcript/components/GenericContentBlocks.tsx',
+    '../ui/features/conversations/transcript/components/useArtifactOutput.ts',
+    '../ui/features/conversations/transcript/components/TranscriptItem.tsx',
+    '../ui/features/conversations/transcript/components/TranscriptTurn.tsx',
+  ]) {
+    assert.doesNotMatch(source(path), /console\/harness-transcript/);
+  }
 });
 
 test('streaming assistant text keeps a bounded sliding UTF-8 tail', () => {

@@ -17,6 +17,7 @@
  * from a live agent.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { Window } from 'happy-dom';
 import { createElement } from 'react';
@@ -35,8 +36,8 @@ const {
   useConfirmLeave,
   useLeaveGuard,
   GUARD_TIMEOUT_MS,
-} = await import('../ui/console/navigation-guard.js');
-type LeaveDecision = import('../ui/console/navigation-guard.js').LeaveDecision;
+} = await import('../ui/app/console/navigation/public.js');
+type LeaveDecision = import('../ui/app/console/navigation/public.js').LeaveDecision;
 
 interface Mounted {
   confirmLeave: () => Promise<boolean>;
@@ -219,4 +220,17 @@ test('a departed surface cannot block the next navigation', async (t) => {
     allowed = await shell.confirmLeave!();
   });
   assert.equal(allowed, true, 'an unmounted surface must not keep refusing');
+});
+
+test('navigation is implemented by bounded final owners', () => {
+  const publicPort = readFileSync(new URL('../ui/app/console/navigation/public.ts', import.meta.url), 'utf8');
+  const provider = readFileSync(new URL('../ui/app/console/navigation/NavigationGuardProvider.tsx', import.meta.url), 'utf8');
+  const prompt = readFileSync(new URL('../ui/app/console/navigation/components/LeavePrompt.tsx', import.meta.url), 'utf8');
+  const hook = readFileSync(new URL('../ui/components/navigation-guard/useLeaveGuard.ts', import.meta.url), 'utf8');
+
+  assert.match(publicPort, /NavigationGuardProvider/);
+  for (const source of [provider, prompt, hook]) {
+    assert.ok(source.split('\n').length < 200);
+    assert.ok(!source.includes('console/'));
+  }
 });

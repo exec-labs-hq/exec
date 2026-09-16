@@ -6,12 +6,28 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const modalSource = readFileSync(
-  new URL('../ui/console/modals/Modal.tsx', import.meta.url),
+  new URL('../ui/components/Modal.tsx', import.meta.url),
   'utf8',
 );
 
 const paneSource = readFileSync(
-  new URL('../ui/console/agent-sessions/AgentSessionsPane.tsx', import.meta.url),
+  new URL('../ui/features/workspace/right-panel/agent-sessions/AgentSessionsPane.tsx', import.meta.url),
+  'utf8',
+);
+const listSource = readFileSync(
+  new URL('../ui/features/workspace/right-panel/agent-sessions/AgentSessionsList.tsx', import.meta.url),
+  'utf8',
+);
+const coverageListSource = readFileSync(
+  new URL('../ui/features/agent-sessions/components/AgentSessionCoverageList.tsx', import.meta.url),
+  'utf8',
+);
+const paneControllerSource = readFileSync(
+  new URL('../ui/features/agent-sessions/hooks/useAgentSessionPaneController.ts', import.meta.url),
+  'utf8',
+);
+const dateGroupsSource = readFileSync(
+  new URL('../ui/features/agent-sessions/model/date-groups.ts', import.meta.url),
   'utf8',
 );
 
@@ -31,32 +47,32 @@ test('Modal component implements defensive pointer-based outside click dismissal
 });
 
 test('AgentSessionsPane docks Checked agents at the bottom of the pane outside the scrollable sessions', () => {
-  const scrollerIndex = paneSource.indexOf('ref={scrollerRef}');
-  const groupsIndex = paneSource.indexOf('groups.map');
-  const loadingMoreIndex = paneSource.indexOf('Loading more sessions');
-  const scrollerCloseIndex = paneSource.indexOf('</div>', loadingMoreIndex);
-  const coverageListIndex = paneSource.lastIndexOf('<CoverageList');
+  const sessionsListIndex = paneSource.indexOf('<AgentSessionsList');
+  const coverageListIndex = paneSource.indexOf('<AgentSessionCoverageList');
+  const scrollerIndex = listSource.indexOf('ref={scrollerRef}');
+  const groupsIndex = listSource.indexOf('groups.map');
+  const loadingMoreIndex = listSource.indexOf('Loading more sessions');
 
-  assert.ok(scrollerIndex > 0, 'scroller exists');
+  assert.ok(sessionsListIndex > 0, 'scrollable session list exists');
+  assert.ok(coverageListIndex > sessionsListIndex, 'Checked agents CoverageList is docked after the session list');
+  assert.ok(scrollerIndex > 0, 'session list owns the scroller');
   assert.ok(groupsIndex > scrollerIndex, 'groups are inside scroller');
-  assert.ok(scrollerCloseIndex > groupsIndex, 'scroller closes after session groups and loading indicator');
-  assert.ok(coverageListIndex > scrollerCloseIndex, 'Checked agents CoverageList is docked at the bottom outside the scroller');
+  assert.ok(loadingMoreIndex > groupsIndex, 'loading indicator remains inside the scrollable list');
 });
 
 test('AgentSessionsPane opens only Today by default', () => {
-  assert.match(paneSource, /RECENT_GROUPS: ReadonlySet<string> = new Set\(\[COPY\.today\]\)/);
-  assert.doesNotMatch(paneSource, /RECENT_GROUPS.*COPY\.yesterday/);
+  assert.match(dateGroupsSource, /RECENT_GROUPS: ReadonlySet<string> = new Set\(\[COPY\.today\]\)/);
+  assert.doesNotMatch(dateGroupsSource, /RECENT_GROUPS.*COPY\.yesterday/);
 });
 
 test('AgentSessionsPane supports bottom toggle for Checked agents defaulting to collapsed', () => {
   // Verifies default collapsed state
-  assert.match(paneSource, /const \[coverageExpanded, setCoverageExpanded\] = useState\(false\);/);
-  // Verifies toggle passed to CoverageList
-  assert.match(paneSource, /expanded=\{coverageExpanded\}/);
-  assert.match(paneSource, /onToggleExpanded=\{/);
+  assert.match(paneControllerSource, /const \[coverageExpanded, setCoverageExpanded\] = useState\(false\);/);
+  // Verifies toggle passed to the final coverage view
+  assert.match(paneSource, /expanded=\{controller\.coverageExpanded\}/);
+  assert.match(paneSource, /onToggleExpanded=\{controller\.toggleCoverageExpanded\}/);
   // Verifies accessible collapsible container with fluid transition
-  assert.match(paneSource, /aria-expanded=\{expanded\}/);
-  assert.match(paneSource, /gridTemplateRows: expanded \? '1fr' : '0fr'/);
-  assert.match(paneSource, /motion-reduce:transition-none/);
+  assert.match(coverageListSource, /aria-expanded=\{expanded\}/);
+  assert.match(coverageListSource, /gridTemplateRows: expanded \? '1fr' : '0fr'/);
+  assert.match(coverageListSource, /motion-reduce:transition-none/);
 });
-

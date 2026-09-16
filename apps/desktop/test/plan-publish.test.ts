@@ -13,7 +13,7 @@ Object.assign(globalThis, {
 });
 
 const publishes: unknown[][] = [];
-mock.module('../ui/shared/ipc.js', {
+mock.module('../ui/features/plans/api/projector.js', {
   exports: {
     execPublish: async (...args: unknown[]) => {
       publishes.push(args);
@@ -23,7 +23,7 @@ mock.module('../ui/shared/ipc.js', {
   },
 } as Parameters<typeof mock.module>[1]);
 
-const { usePlanPublish } = await import('../ui/console/cadence/plan/usePlanPublish.js');
+const { usePlanPublish } = await import('../ui/features/plans/editor/hooks/usePlanPublish.js');
 type PlanPublish = ReturnType<typeof usePlanPublish>;
 type PlanPublishProps = Parameters<typeof usePlanPublish>[0];
 

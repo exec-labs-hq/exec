@@ -24,16 +24,22 @@ The Rust host validates every inbound frame, owns child process trees, and appen
 
 ```text
 ui/
-  auth/             sign-in window
-  console/          workspace, threads, composer, settings
-  shared/           shared IPC, hooks, and design-system components
-  styles/            canonical design tokens and Astryx bridge
-src-tauri/src/
-  harness_host/     supervised coding-harness host bridge and runtime
-  voice_input/      supervised voice-input host bridge
-  store/            SQLite migrations, ledger, backups, and projections
-  main.rs           composition root, windows, tray, and commands
+  app/              application bootstrap, console layout, shell chrome, and providers
+  auth/             standalone sign-in window (auth.html)
+  organization/     tenancy context, roles, and gating
+  platform/         host abstraction layer (tauri/ IPC modules and clerk/ auth bridges)
+  entities/         cross-feature shared domain entities (workspace-tab, workspace, harness)
+  features/         19 domain-scoped feature modules (plans, reviews, conversations, etc.)
+  components/       shared presentation primitives, skeletons, and icon catalog
+  styles/           canonical Astryx design tokens (index.css) and window styles
+src-tauri/
+  src/              composition root (main.rs), daemon_supervisor/, fs/, auth/, store/
+  crates/           internal crates (exec-protocol, exec-domain, exec-daemon, exec-cli)
+  capabilities/     Tauri v2 capabilities (default.json)
+test/               desktop integration test suite (Node.js test runner)
 ```
+
+See [`docs/architecture/desktop.md`](../../docs/architecture/desktop.md) and [`AGENTS.md`](AGENTS.md) for full architectural contracts.
 
 ## Commands
 
@@ -41,9 +47,11 @@ src-tauri/src/
 make dev
 make ui
 npm --prefix apps/desktop run typecheck
+npm --prefix apps/desktop run test:ui
+npm --prefix apps/desktop run test:legacy
 ```
 
-Run Rust checks with `cargo check` and `cargo test` from `src-tauri`.
+Run Rust checks with `cargo test` and `cargo clippy --all-targets -- -D warnings` from `src-tauri`.
 
 `make dev` starts the local stack in the current terminal.
 It waits for Postgres and API readiness before it starts Tauri and Vite.

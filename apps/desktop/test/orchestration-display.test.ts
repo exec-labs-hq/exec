@@ -8,7 +8,7 @@ import {
   workingCount,
   type RunView,
   type WorkerView,
-} from '../ui/shared/orchestration-types.js';
+} from '../ui/features/orchestration/model/contracts.js';
 
 /**
  * The display derivations decide what a person is told a run is doing, so their

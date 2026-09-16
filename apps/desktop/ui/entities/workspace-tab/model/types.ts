@@ -1,0 +1,186 @@
+import type { FileMetadata } from '../../workspace/model/file-metadata.js';
+import type {
+  WorkspaceReviewComment,
+  WorkspaceReviewFindingGroup,
+} from '../../workspace/model/review.js';
+
+interface WorkspaceTabBase<Kind extends string> {
+  id: string;
+  kind: Kind;
+  title: string;
+  /** A person-pinned tab stays first in its tab group for this workspace session. */
+  pinned?: boolean;
+  /** Original unpinned position, used only while a tab is pinned. */
+  unpinnedIndex?: number;
+}
+
+/** Pure tab-state helpers. The invariant is simple: one active tab always
+ * exists, and the tab-strip `+` creates chat tabs only. */
+export interface ChatWorkspaceTab extends WorkspaceTabBase<'chat'> {
+  sessionId: string | null;
+  threadId: string | null;
+  /** Every coding chat is a native Harness Host conversation. */
+  harnessId: string | null;
+  selectedModelId: string | null;
+  /**
+   * Present only for a delegated worker's tab.
+   *
+   * A worker chat is an ordinary chat tab; this optional field is display-only
+   * context (the worker's durable id and role) so the tab can show a parent and
+   * role strip. It is never used to launch or resolve anything - native owns
+   * the worker's identity - and an independently created chat leaves it absent,
+   * so an old serialized tab deserializes unchanged.
+   */
+  delegation?: {
+    workerId: string;
+    roleName: string;
+  };
+}
+
+/**
+ * A cloud-backed plan opened inside the repository workspace.
+ *
+ * The tab owns only stable identity and display chrome. Plan bytes, revisions,
+ * comments, reviews, and agent state remain with the mounted Plan surface so a
+ * tab snapshot can never become a second source of truth.
+ */
+export interface PlanWorkspaceTab extends WorkspaceTabBase<'plan'> {
+  planId: string;
+}
+
+export interface EditWorkspaceTab extends WorkspaceTabBase<'edit'> {
+  path: string;
+  content: string | null;
+  savedContent: string | null;
+  language: string;
+  dirty: boolean;
+  readOnly: boolean;
+  metadata: FileMetadata | null;
+  error: string | null;
+  hasErrors: boolean;
+}
+
+export interface DiffWorkspaceTab extends WorkspaceTabBase<'diff'> {
+  path: string;
+  relPath: string;
+  worktreePath: string;
+  mode: 'diff' | 'edit';
+  original: string | null;
+  content: string | null;
+  savedContent: string | null;
+  language: string;
+  dirty: boolean;
+  error: string | null;
+  hasErrors: boolean;
+  /** Transient review context rendered at a validated source line, never saved content. */
+  reviewFinding: ReviewFindingContext | null;
+}
+
+/** The durable comment and captured-tree identity behind an open review finding. */
+export interface ReviewFindingContext {
+  comment: WorkspaceReviewComment;
+  /** Present when several reports are shown as one consensus finding. */
+  group?: WorkspaceReviewFindingGroup;
+  reviewedTreeOid: string;
+  /** The best-effort tree read when this finding was opened. */
+  currentTreeOid: string | null;
+}
+
+/** A source-less review finding gets a detail tab rather than a fabricated file. */
+export interface ReviewFindingWorkspaceTab extends WorkspaceTabBase<'review-finding'> {
+  finding: ReviewFindingContext;
+}
+
+/**
+ * What a terminal tab starts.
+ *
+ * A discriminant, not a label or an executable name. Deciding "is this an
+ * agent?" by inspecting a title would make a rename change what gets spawned.
+ */
+export type TerminalLaunch =
+  | { kind: 'shell' }
+  | {
+      kind: 'agent';
+      /** Opaque catalog id. The only launch input the renderer supplies. */
+      agentId: string;
+      /** Snapshot for display while the tab is open. Never used to launch. */
+      agentName: string;
+      icon: string;
+      /**
+       * A first message this agent is started with, where its vendor documents
+       * an interactive prompt form. Consumed by the first spawn.
+       */
+      prompt?: string;
+    }
+  | {
+      kind: 'agent-session';
+      /** Opaque, process-local, minted by native code after revalidation. */
+      ticketId: string;
+      /** Snapshot for display while the tab is open. Never used to launch. */
+      agentName: string;
+      icon: string;
+    };
+
+export interface TerminalWorkspaceTab extends WorkspaceTabBase<'terminal'> {
+  /** Stable worktree-local terminal slot. */
+  slotId: string;
+  /** Immutable owner of the PTY and its worktree. */
+  threadId: string;
+  /** Display-only worktree path. Rust derives the actual cwd from threadId. */
+  cwd: string;
+  launch: TerminalLaunch;
+}
+
+/**
+ * A free-form Markdown draft in the workspace.
+ *
+ * The file is created before this tab opens, then all saves retain the same
+ * native path. Closing a dirty tab still asks before discarding its unsaved
+ * in-memory changes.
+ */
+export interface MarkdownWorkspaceTab extends WorkspaceTabBase<'markdown'> {
+  /**
+   * The file this canvas edits, or null while it is still a draft.
+   *
+   * New documents used to be written to disk the moment the menu item was
+   * clicked, which left a worktree full of empty `untitled-N.md` files that
+   * nobody asked for and everybody had to clean up. A document now exists on
+   * disk from its first save, and until then this is null - which is also the
+   * one thing every caller has to handle, rather than a path that looks real
+   * and points at nothing.
+   */
+  path: string | null;
+  /** Stable owner used by native file creation and rename validation. */
+  threadId: string;
+  content: string;
+  savedContent: string;
+  /** Null for the same reason as `path`: there is no file to describe yet. */
+  metadata: FileMetadata | null;
+}
+
+/** A Markdown tab that exists on disk, which is what most callers need. */
+export type SavedMarkdownWorkspaceTab = MarkdownWorkspaceTab & {
+  path: string;
+  metadata: FileMetadata;
+};
+
+/**
+ * A read-only view of transcript content, opened from a tool call.
+ *
+ * This is deliberately not an `EditWorkspaceTab`. An edit tab is keyed by a
+ * filesystem path and carries save and dirty-buffer machinery; tool output has
+ * no path and must never reach that code. Its identity is the content block it
+ * came from, which is also what keeps repeat clicks from stacking up tabs.
+ */
+export interface OutputWorkspaceTab extends WorkspaceTabBase<'output'> {
+  /** Stable identity of the source block: one tab per block, forever. */
+  blockId: string;
+  conversationId: string;
+  /** Inline body, already unwrapped. Null when the body must be streamed. */
+  body: string | null;
+  /** Set when the payload lives in the artifact store rather than inline. */
+  artifactId: string | null;
+  language: string;
+  mediaType: string | null;
+  byteCount: number | null;
+}

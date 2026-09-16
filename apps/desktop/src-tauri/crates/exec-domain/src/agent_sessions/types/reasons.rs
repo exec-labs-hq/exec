@@ -47,7 +47,7 @@ pub const AGENT_SESSION_ERROR_PREFIX: &str = "agent_session.";
 /// This mirrors `terminal_agents::agent_error`: `code` is already the stable,
 /// closed-set, machine-readable name for what kind of failure this is, and a
 /// second parallel token is how two fields drift apart. Real copy is composed
-/// in `ui/console/agent-sessions/agent-session-copy.ts`.
+/// in `ui/features/agent-sessions/model/copy.ts`.
 pub fn session_error(reason: AgentSessionReason) -> ServiceError {
     let code = match reason {
         AgentSessionReason::SourceUnavailable => "source_unavailable",

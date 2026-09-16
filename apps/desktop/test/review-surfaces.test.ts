@@ -20,26 +20,35 @@ import {
   sameReviewer,
   suggestNextChoice,
   type ReviewerChoice,
-} from '../ui/console/review/reviewer-selection.js';
-import { formatDuration, relativeTime, shortTreeId } from '../ui/console/review/review-time.js';
-import { severityLabel, severitySummary, SEVERITY_ORDER } from '../ui/console/review/ReviewProgress.js';
+} from '../ui/features/reviews/model/reviewer-selection.js';
+import { formatDuration, relativeTime, shortTreeId } from '../ui/features/reviews/runtime/useReviewDisplayClock.js';
+import { severityLabel, severitySummary, SEVERITY_ORDER } from '../ui/features/reviews/components/ReviewProgress.js';
 import type { HarnessInventoryItem, HarnessModel } from '../../../packages/core/src/harness-host/protocol.js';
 
 const read = (path: string): string =>
   readFileSync(new URL(`../ui/${path}`, import.meta.url), 'utf8');
 
-const pane = read('console/review/WorkspaceReviewPane.tsx');
-const picker = read('console/review/ReviewerPicker.tsx');
-const progress = read('console/review/ReviewProgress.tsx');
-const preferences = read('console/review/useReviewPreferences.ts');
-const hook = read('console/review/useWorkspaceReview.ts');
-const reviewIpc = read('shared/ipc.ts');
-const diffView = read('console/editor/DiffView.tsx');
-const findingDetail = read('console/review/ReviewFindingDetail.tsx');
-const findingContent = read('console/review/ReviewFindingContent.tsx');
-const findingView = read('console/review/ReviewFindingView.tsx');
-const reviewBody = read('console/review/ReviewBody.tsx');
-const reviewCodeBlock = read('console/review/ReviewCodeBlock.tsx');
+const rail = read('features/reviews/workspace/WorkspaceReviewRail.tsx');
+const railContent = read('features/reviews/workspace/WorkspaceReviewRailContent.tsx');
+const findingCard = read('features/reviews/workspace/WorkspaceReviewFindingCard.tsx');
+const picker = read('features/reviews/components/ReviewerPicker.tsx');
+const progress = read('features/reviews/components/ReviewProgress.tsx');
+const preferences = read('features/reviews/workspace/useWorkspaceReviewPreferences.ts');
+const hook = read('features/reviews/workspace/useWorkspaceReview.ts');
+const reviewApi = read('features/reviews/api.ts');
+const diffView = [
+  read('features/workspace/diffs/components/DiffView.tsx'),
+  read('features/workspace/diffs/components/DiffEditorSurface.tsx'),
+  read('features/workspace/diffs/hooks/useReviewFindingViewZone.tsx'),
+].join('\n');
+const findingDetail = read('features/reviews/components/ReviewFindingAnnotation.tsx');
+const workspaceTabContentAdapter = read('features/workspace/components/WorkspaceTabContentAdapter.tsx');
+const findingContent = read('features/reviews/components/ReviewFindingContent.tsx');
+const findingView = read('features/reviews/components/ReviewFindingView.tsx');
+const reviewBody = read('features/reviews/components/ReviewBody.tsx');
+const reviewCodeBlock = read('features/reviews/components/ReviewCodeBlock.tsx');
+const reviewPublicPort = read('features/reviews/public.ts');
+const workspaceChanges = read('features/workspace/right-panel/WorkspaceRightPanelChanges.tsx');
 
 function agent(harnessId: string, models: string[]): HarnessInventoryItem {
   return {
@@ -48,6 +57,22 @@ function agent(harnessId: string, models: string[]): HarnessInventoryItem {
     models: models.map((id) => ({ id, displayName: id })) as HarnessModel[],
   } as HarnessInventoryItem;
 }
+
+test('the saved-worktree rail is final, fenced, and reached through its public port', () => {
+  assert.match(reviewPublicPort, /WorkspaceReviewRail.*workspace\/WorkspaceReviewRail/);
+  assert.match(rail, /Open a task worktree to review saved changes\./);
+  assert.match(railContent, /displayed\.id !== review\.current\?\.id/);
+  assert.match(railContent, /onSendToComposer\(shown\)/);
+  assert.match(workspaceChanges, /savedChangedPaths = useMemo\(\(\) => changes\.map/);
+  assert.match(workspaceChanges, /findings\.map\(reviewFindingGroupContext\)/);
+  assert.doesNotMatch(workspaceChanges, /console\//);
+  assert.match(reviewPublicPort, /ReviewFindingAnnotation.*components\/ReviewFindingAnnotation/);
+  assert.match(reviewPublicPort, /ReviewFindingView.*components\/ReviewFindingView/);
+  for (const source of [rail, railContent, findingCard, findingContent, reviewBody, reviewCodeBlock, picker]) {
+    assert.doesNotMatch(source, /console\//);
+    assert.doesNotMatch(source, /shared\/ipc/);
+  }
+});
 
 // --- selection rules ---------------------------------------------------------
 
@@ -145,12 +170,12 @@ test('the path warning is native\u2019s answer, not the renderer\u2019s opinion'
   // submits again after the person confirms, and admission refuses until then.
   assert.match(hook, /reviewSecretShapedPaths/);
   assert.doesNotMatch(
-    pane,
+    rail,
     /\.env|\.pem|id_rsa/,
     'a second copy of the pattern list here would drift from the one that enforces it',
   );
-  assert.match(pane, /review\.secretShapedPaths/);
-  assert.match(pane, /secretsAcknowledged: true/);
+  assert.match(rail, /review\.secretShapedPaths/);
+  assert.match(rail, /secretsAcknowledged: true/);
   assert.match(hook, /secretsAcknowledged: options\?\.secretsAcknowledged \?\? false/);
 });
 
@@ -164,7 +189,7 @@ test('provider consent is a durable native fact before any capture', () => {
   );
   // Recorded before the review continues, so a stored refusal cannot follow a
   // person's approval.
-  assert.match(pane, /grantConsent\(consentFor\)/);
+  assert.match(rail, /grantConsent\(consentFor\)/);
 });
 
 // --- time and severity -------------------------------------------------------
@@ -205,7 +230,7 @@ test('review comments render as text, never as something that can act', () => {
   // A comment is written by a model that read repository content which may try
   // to instruct it. Interpreting that output is the one thing this surface
   // must never do.
-  const code = withoutComments(pane);
+  const code = withoutComments(railContent);
   for (const forbidden of [
     'dangerouslySetInnerHTML',
     'Markdown',
@@ -237,8 +262,8 @@ test('corroborating reports occupy one detailed card, with every source visible'
   assert.match(content, /report\.modelId/);
   assert.match(content, /border-t border-border pt-3/);
   assert.doesNotMatch(content, /Individual reports|Show individual|View individual/);
-  assert.match(pane, /finding\.reports\.length/);
-  assert.match(pane, /findingsSummary/);
+  assert.match(railContent, /finding\.reports\.length/);
+  assert.match(railContent, /findingsSummary/);
 });
 
 test('a workspace finding can show evidence and a suggestion without nesting an editor in its source button', () => {
@@ -246,7 +271,7 @@ test('a workspace finding can show evidence and a suggestion without nesting an 
   assert.match(reviewCodeBlock, /readOnly:\s*true/);
   assert.match(reviewCodeBlock, /domReadOnly:\s*true/);
   assert.match(reviewBody, /label=\{part\.label === 'Evidence' \? 'Evidence' : 'Suggestion'\}/);
-  const card = withoutComments(pane).match(/function FindingCard\([\s\S]*?(?=\nfunction ReviewInfo)/)?.[0] ?? '';
+  const card = withoutComments(findingCard);
   assert.match(card, /<article/);
   assert.match(card, /<ReviewFindingContent/);
   assert.match(card, /<button/);
@@ -302,15 +327,15 @@ test('remembered choices are convenience state and never carry attribution', () 
 });
 
 test('granting consent continues the same request instead of restarting it', () => {
-  const code = withoutComments(pane);
+  const code = withoutComments(rail);
   // The approval is recorded durably before the request continues, so the
   // check that follows sees it. That is what lets one press of Review disclose
   // three providers in turn without a refusal in between.
-  assert.match(code, /grantConsent\(consentFor\)\.then\(\s*\(\) => beginReview\(\)/);
+  assert.match(code, /grantConsent\(consentFor\)\.then\(\s*\(\) => startWorkspaceReview\(review\)/);
 
   // The secret-shaped warning is acknowledged for one submission and never
   // remembered: the risk belongs to a set of changed files, not to a provider.
-  assert.match(code, /beginReview\(\{ secretsAcknowledged: true \}\)/);
+  assert.match(code, /startWorkspaceReview\(review, \{ secretsAcknowledged: true \}\)/);
   assert.ok(
     !code.includes('grantSecretConsent') && !preferences.includes('secret'),
     'nothing may remember a secret-shaped acknowledgement',
@@ -318,22 +343,20 @@ test('granting consent continues the same request instead of restarting it', () 
 });
 
 test('workspace review keeps its results on this device', () => {
-  const hook = read('console/review/useWorkspaceReview.ts');
   for (const forbidden of ['fetch(', 'cloud', 'organizationId']) {
     assert.ok(!hook.includes(forbidden), `workspace review must not reach ${forbidden}`);
   }
 });
 
 test('a workspace finding opens a review-scoped diff instead of expanding in the sidebar', () => {
-  const code = withoutComments(pane);
+  const code = withoutComments(railContent);
   assert.match(code, /onOpenFinding/);
   assert.doesNotMatch(code, /const \[expanded, setExpanded\] = useState\(false\)/);
-  assert.match(reviewIpc, /reviewWorkspaceFindingView/);
-  assert.match(reviewIpc, /review_workspace_finding_view/);
+  assert.match(reviewApi, /review_workspace_finding_view/);
 });
 
 test('a workspace finding measures complete wrapped content without horizontal scrolling', () => {
-  const sidebar = withoutComments(pane);
+  const sidebar = withoutComments(findingCard);
   const annotation = withoutComments(findingDetail);
   const content = withoutComments(findingContent);
   const source = withoutComments(diffView);
@@ -341,7 +364,7 @@ test('a workspace finding measures complete wrapped content without horizontal s
   assert.match(sidebar, /<LoadingIndicator size="sm" label="Opening finding" visuallyHidden \/>/);
   assert.doesNotMatch(sidebar, /opening \? "Opening"/);
   assert.match(source, /changeViewZones/);
-  assert.match(source, /const hasFindingFile = finding !== null && tab\.content !== null/);
+  assert.match(source, /const hasFindingFile = finding !== null && content !== null/);
   assert.match(source, /afterLineNumber: model\.getLineCount\(\)/);
   assert.match(source, /revealLineInCenter\(model\.getLineCount\(\)\)/);
   assert.match(source, /const viewZone: MonacoEditor\.IViewZone/);
@@ -381,7 +404,8 @@ test('a workspace finding measures complete wrapped content without horizontal s
   assert.doesNotMatch(source, /onCloseReviewFinding/);
   assert.match(annotation, /Fix with AI/);
   assert.match(annotation, /onFix\(finding\)/);
-  assert.match(source, /onFix=\{onFixReviewFinding\}/);
+  assert.match(source, /onFixReviewFinding/);
+  assert.match(workspaceTabContentAdapter, /<ReviewFindingAnnotation[\s\S]*?onFix=\{onFix\}/);
   assert.match(findingView, /onFix=\{onFix\}/);
   assert.doesNotMatch(source, /Fix with AI/);
 });
@@ -390,7 +414,7 @@ test('the annotation inside the editor is a real control, not a picture of one',
   const source = withoutComments(diffView);
   const annotation = withoutComments(findingDetail);
   const consoleCss = readFileSync(
-    new URL('../ui/console/console.css', import.meta.url),
+    new URL('../ui/styles/console.css', import.meta.url),
     'utf8',
   );
 

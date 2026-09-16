@@ -2,14 +2,22 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { collapsesOnFocusOut } from '../ui/console/composer-focus.js';
+import { collapsesOnFocusOut } from '../ui/features/conversations/composer/model/focus.js';
 
 const composerSource = readFileSync(
-  new URL('../ui/console/HarnessComposer.tsx', import.meta.url),
+  new URL('../ui/features/conversations/composer/components/HarnessComposer.tsx', import.meta.url),
+  'utf8',
+);
+const controllerSource = readFileSync(
+  new URL('../ui/features/conversations/composer/hooks/useHarnessComposerController.ts', import.meta.url),
+  'utf8',
+);
+const presentationSource = readFileSync(
+  new URL('../ui/features/conversations/composer/hooks/useComposerPresentationState.ts', import.meta.url),
   'utf8',
 );
 const expandableSource = readFileSync(
-  new URL('../ui/console/useExpandableComposer.ts', import.meta.url),
+  new URL('../ui/features/conversations/composer/hooks/useExpandableComposer.ts', import.meta.url),
   'utf8',
 );
 
@@ -33,7 +41,9 @@ test('focus moving to a control outside the composer collapses it', () => {
 });
 
 test('the composer resolves collapse through the shared focus rule', () => {
-  assert.match(composerSource, /useExpandableComposer/);
+  assert.match(composerSource, /useHarnessComposerController/);
+  assert.match(controllerSource, /useComposerPresentationState/);
+  assert.match(presentationSource, /useExpandableComposer/);
   assert.match(expandableSource, /collapsesOnFocusOut\(/);
   assert.doesNotMatch(
     expandableSource,

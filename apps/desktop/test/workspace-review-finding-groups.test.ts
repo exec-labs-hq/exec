@@ -4,8 +4,8 @@ import test from 'node:test';
 import {
   groupWorkspaceReviewFindings,
   type WorkspaceReviewFindingGroup,
-} from '../ui/console/review/workspace-review-finding-groups.js';
-import type { WorkspaceReviewComment } from '../ui/shared/ipc.js';
+} from '../ui/features/reviews/model/workspace-review-findings.js';
+import type { WorkspaceReviewComment } from '../ui/entities/workspace/model/review.js';
 
 function finding(overrides: Partial<WorkspaceReviewComment> = {}): WorkspaceReviewComment {
   return {

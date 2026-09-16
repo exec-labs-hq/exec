@@ -1,0 +1,108 @@
+import { ConsoleSidebarRegion } from '../shell/ConsoleSidebarRegion.js';
+import { ConsoleTitleBar } from '../shell/ConsoleTitleBar.js';
+import type { ComponentProps } from 'react';
+import { QuitConfirmation } from '../shell/QuitConfirmation.js';
+import { ProjectFlowOverlays } from '../../../features/projects/public.js';
+import { settingsTabForRoute } from '../../../features/settings/public.js';
+import type { ConsoleCompositionPorts } from './model/ports.js';
+
+interface ConsoleShellRegionProps {
+  onTitleBarDoubleClick: ComponentProps<typeof ConsoleTitleBar>['onDoubleClick'];
+  onTitleBarMouseDown: ComponentProps<typeof ConsoleTitleBar>['onMouseDown'];
+  ports: ConsoleCompositionPorts;
+}
+
+/** Renders the Console shell controls and overlays from explicit runtime ports. */
+export function ConsoleShellRegion({ onTitleBarDoubleClick, onTitleBarMouseDown, ports }: ConsoleShellRegionProps): React.JSX.Element {
+  const { root, shell, workspace, lifecycle, document } = ports;
+  const { route, routeState, themeMode, toggleTheme, usage, taskRuntimeState } = root;
+  return (
+    <>
+      <ConsoleTitleBar
+        isFullscreen={workspace.isFullscreen}
+        sidebarOpen={workspace.sidebarOpen}
+        onToggleSidebar={() => workspace.showSidePanel('left', !workspace.sidebarOpen)}
+        canBack={shell.canBack}
+        canForward={shell.canForward}
+        onBack={shell.goBack}
+        onForward={shell.goForward}
+        title={ports.composer.topBarFileName}
+        showFilesPanelToggle={routeState.isLive && workspace.activeThread !== null}
+        filesPanelOpen={workspace.showRight}
+        onToggleFilesPanel={() => workspace.showSidePanel('right', !workspace.rightPanel)}
+        notificationsActive={route === 'notifications'
+          || (routeState.isSettingsRoute && settingsTabForRoute(route) === 'notifications')}
+        onOpenNotifications={() => (
+          routeState.isSettingsRoute && settingsTabForRoute(route) === 'notifications'
+            ? shell.closeSettings()
+            : shell.navigate('settings:notifications')
+        )}
+        themeMode={themeMode}
+        onToggleTheme={toggleTheme}
+        usageActive={usage.scope !== null}
+        allProjectsUsageActive={usage.scope?.kind === 'all-projects'}
+        onOpenUsage={usage.openAllProjects}
+        settingsActive={routeState.isSettingsRoute}
+        onToggleSettings={() => (routeState.isSettingsRoute ? shell.closeSettings() : shell.navigate('settings'))}
+        onMouseDown={onTitleBarMouseDown}
+        onDoubleClick={onTitleBarDoubleClick}
+      />
+      <ConsoleSidebarRegion sidebar={{
+        workspace: root.workspace,
+        activeThreadId: workspace.activeThreadId,
+        selectedRepositoryId: root.homeDraft.homeRepositoryId,
+        activeTaskConversationId: taskRuntimeState.activeTaskConversationId,
+        activePage: routeState.isLive ? '' : route,
+        width: workspace.sidebarWidth,
+        onResizeWidth: workspace.setSidebarWidth,
+        onNavigate: shell.navigate,
+        onRepositoryAction: shell.handleRepositoryAction,
+        onStartRepositoryWork: ports.repository.startRepositoryWork,
+        onRemoveThread: (threadId) => void document.archiveThread(threadId),
+        onDeleteRepository: root.setRepositoryDeleteTargetId,
+        taskState: taskRuntimeState.taskState,
+        onOpenTask: lifecycle.openTaskConversation,
+        onArchiveTask: lifecycle.archiveTask,
+        onLoadMoreTasks: () => void taskRuntimeState.loadMoreTasks(),
+        onOpenOrchestrationConversation: ports.workspaceCommands.openThreadConversation,
+      }} />
+      <ProjectFlowOverlays
+        repositoryFlowError={shell.repositoryFlowError}
+        onDismissRepositoryFlowError={() => shell.setRepositoryFlowError(null)}
+        taskWorkspaceError={taskRuntimeState.taskWorkspaceError}
+        onDismissTaskWorkspaceError={() => taskRuntimeState.setTaskWorkspaceError(null)}
+        repositoryFlowBusy={shell.repositoryFlowBusy}
+        repositoryOperation={shell.operation}
+        repositoryAction={shell.repositoryAction}
+        onCancelOperation={(operationId) => void shell.cancelOperation(operationId)}
+        openGitHub={{
+          defaultLocation: shell.repositoryDefaultsRoot,
+          onClose: () => shell.setRepositoryAction(null),
+          onBrowse: shell.browseCloneLocation,
+          onStartClone: shell.startClone,
+          onCompleted: shell.startNewWorkForImportedRepository,
+          completionOperation: shell.operation,
+          onCancelCompletion: shell.cancelCurrentOperation,
+          onConnectGitHub: () => shell.setRepositoryFlowError('GitHub connection is coming in a follow-up. Clone a public URL for now.'),
+        }}
+        quickStart={{
+          defaultParent: shell.repositoryDefaultsRoot,
+          onClose: () => shell.setRepositoryAction(null),
+          onBrowse: shell.browseScaffoldParent,
+          onStartCreate: shell.startScaffold,
+          onCompleted: shell.startNewWorkForImportedRepository,
+          completionOperation: shell.operation,
+          onCancelCompletion: shell.cancelCurrentOperation,
+        }}
+        repositoryDeleteTargetId={root.repositoryDeleteTargetId}
+        onDeleteTargetChange={root.setRepositoryDeleteTargetId}
+        onDeleteRepository={(repositoryId) => void document.deleteProject(repositoryId)}
+      />
+      <QuitConfirmation
+        isOpen={shell.isQuitConfirmOpen}
+        onOpenChange={shell.handleQuitConfirmationOpenChange}
+        onQuit={shell.confirmQuit}
+      />
+    </>
+  );
+}

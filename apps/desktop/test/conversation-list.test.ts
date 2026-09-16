@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mergeAppend, mergeRefresh, updatedLabel } from '../ui/console/conversation-list.js';
-import type { ConversationListItem, ConversationListPage } from '../ui/shared/ipc.js';
+import { mergeAppend, mergeRefresh, updatedLabel } from '../ui/features/conversations/model/list.js';
+import type { ConversationListItem, ConversationListPage } from '../ui/entities/harness/model/conversation.js';
 
 /** A page one that still has history beneath it, as a live list normally does. */
 function page(items: ConversationListItem[]): ConversationListPage {

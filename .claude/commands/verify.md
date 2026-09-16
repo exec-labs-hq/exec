@@ -2,7 +2,7 @@
 description: Run the master verification gates across all active subsystems
 ---
 
-Run the appropriate verification gates based on which packages have changes:
+Run targeted subsystem gates based on which packages have changes:
 
 ```bash
 # Core TypeScript

@@ -13,8 +13,8 @@ Object.assign(globalThis, {
   IS_REACT_ACT_ENVIRONMENT: true,
 });
 
-const { usePlanRun } = await import('../ui/console/cadence/plan/usePlanRun.js');
-const { canConfirmPlan } = await import('../ui/console/cadence/plan/PlanHeader.js');
+const { usePlanRun } = await import('../ui/features/plans/editor/hooks/usePlanRun.js');
+const { canConfirmPlan } = await import('../ui/features/plans/editor/components/PlanHeader.js');
 
 type PlanRun = ReturnType<typeof usePlanRun>;
 type PlanRunProps = Parameters<typeof usePlanRun>[0];
@@ -173,7 +173,7 @@ test('Confirm is unavailable while Run pins the exact implementation revision', 
 
 test('Run never carries an AI review branch through its state machine', () => {
   const source = readFileSync(
-    new URL('../ui/console/cadence/plan/usePlanRun.ts', import.meta.url),
+    new URL('../ui/features/plans/editor/hooks/usePlanRun.ts', import.meta.url),
     'utf8',
   );
   assert.doesNotMatch(source, /onReview\b|PlanRunAction|runAIReview/);

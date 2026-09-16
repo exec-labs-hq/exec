@@ -1,0 +1,17 @@
+/* Keep xterm integrated with the app shell instead of its native black viewport. */
+.exec-terminal-shell,
+.exec-terminal-shell .xterm,
+.exec-terminal-shell .xterm-viewport,
+.exec-terminal-shell .xterm-screen {
+  background: var(--background) !important;
+}
+
+.exec-terminal-shell .xterm {
+  height: 100%;
+  box-sizing: border-box;
+  padding: 0 0 var(--exec-terminal-bottom-gutter, 0px);
+}
+
+.exec-terminal-shell .xterm-viewport {
+  background-color: var(--background) !important;
+}

@@ -1,0 +1,56 @@
+import type { TaskSummary } from '../../../entities/harness/model/tasks.js';
+import type { Repository, Workspace } from '../../../entities/workspace/model/workspace.js';
+
+/** Temporary public contract while Console callers are migrated. */
+export interface SidebarProps {
+  workspace: Workspace;
+  activeThreadId: string | null;
+  selectedRepositoryId: string | null;
+  activeTaskConversationId: string | null;
+  activePage: string;
+  width: number;
+  onResizeWidth: (width: number) => void;
+  onNavigate: (target: string) => void;
+  onRepositoryAction: (action: RepositoryAction) => void;
+  onStartRepositoryWork: (repositoryId: string) => void;
+  onRemoveThread: (threadId: string) => void;
+  onDeleteRepository: (repositoryId: string) => void;
+  taskState: SidebarTaskState;
+  onOpenTask: (conversationId: string) => void;
+  onArchiveTask?: (conversationId: string) => void;
+  onLoadMoreTasks?: () => void;
+  onOpenOrchestrationConversation?: (threadId: string, conversationId: string) => void;
+}
+
+export type RepositoryAction = 'open' | 'github' | 'quick-start';
+
+export interface SidebarTaskState {
+  scopeId: string | null;
+  tasks: TaskSummary[];
+  nextCursor: string | null;
+}
+
+export interface SidebarPanels {
+  repositoriesCollapsed: boolean;
+  tasksCollapsed: boolean;
+}
+
+export const DEFAULT_PANELS: SidebarPanels = { repositoriesCollapsed: true, tasksCollapsed: false };
+
+export const ACTION_ROW =
+  'flex w-full cursor-pointer items-center gap-2.5 rounded-sm px-2 py-1.5 text-left ' +
+  'text-[13px] text-muted-foreground transition-colors duration-(--duration-fast) ' +
+  'hover:bg-muted hover:text-foreground';
+
+export const PANEL_SECTION =
+  'grid overflow-hidden transition-[grid-template-rows,flex-grow,flex-basis,max-height,min-height,opacity] duration-(--duration-wake) ease-(--motion-ease-standard)';
+
+export const PANEL_HEADER =
+  'flex h-6 min-w-0 items-center gap-1.5 rounded-sm pl-0 pr-1.5 text-left text-[11px] font-semibold uppercase ' +
+  'text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:text-foreground ' +
+  'focus-visible:ring-2 focus-visible:ring-ring/70';
+
+export const COLLAPSED_COUNT =
+  'ml-1 rounded-sm bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground';
+
+export type SidebarRepository = Repository;

@@ -1,0 +1,192 @@
+import { createWorkspaceTabId } from './id.js';
+import { activateTab } from './state.js';
+import type { ChatWorkspaceTab } from './types.js';
+import type { ChatTabDismissal, WorkspaceTabsState } from './state.js';
+
+/** Label a chat carries until its first question names it. */
+export const UNTITLED_CHAT_TITLE = 'New chat';
+
+/** Budget for a derived chat label. Tabs truncate visually; this keeps the
+ * window title and tooltip readable rather than a full paragraph. */
+const CHAT_TITLE_MAX = 48;
+
+/**
+ * A chat label built from the person's own first question: one line, collapsed
+ * whitespace, cut on a word boundary so a shortened label still reads as
+ * language. Falls back to the placeholder when there are no words to use.
+ */
+export function chatTabTitle(text: string): string {
+  const line = text.replace(/\s+/g, ' ').trim();
+  if (!line) return UNTITLED_CHAT_TITLE;
+  if (line.length <= CHAT_TITLE_MAX) return line;
+  const clipped = line.slice(0, CHAT_TITLE_MAX);
+  const lastSpace = clipped.lastIndexOf(' ');
+  // Only honour a word boundary that keeps most of the budget, so a single
+  // very long token still truncates instead of collapsing to one short word.
+  const head = lastSpace >= CHAT_TITLE_MAX / 2 ? clipped.slice(0, lastSpace) : clipped;
+  return `${head.trimEnd()}…`;
+}
+
+/**
+ * Name a chat after the first question sent to it.
+ *
+ * Only a still-unnamed chat is renamed, so later turns never relabel a tab the
+ * person has already learned to recognise, and a replayed or retried send
+ * cannot change it either.
+ */
+export function nameChatFromFirstMessage(
+  state: WorkspaceTabsState,
+  sessionId: string,
+  text: string,
+): WorkspaceTabsState {
+  const title = chatTabTitle(text);
+  if (title === UNTITLED_CHAT_TITLE) return state;
+  let changed = false;
+  const tabs = state.tabs.map((tab) => {
+    if (tab.kind !== 'chat'
+      || tab.sessionId !== sessionId
+      || tab.title !== UNTITLED_CHAT_TITLE) return tab;
+    changed = true;
+    return { ...tab, title };
+  });
+  return changed ? { ...state, tabs } : state;
+}
+
+export function createUntitledChat(threadId: string | null = null): ChatWorkspaceTab {
+  const id = createWorkspaceTabId('chat');
+  return {
+    id,
+    kind: 'chat',
+    title: UNTITLED_CHAT_TITLE,
+    sessionId: null,
+    threadId,
+    harnessId: null,
+    selectedModelId: null,
+  };
+}
+
+/** Start a deliberately fresh harness conversation without carrying over the
+ * old native session or transcript. The selected harness and model are kept so
+ * recovery needs no repeated picker interaction. */
+export function addHarnessDraftChat(
+  state: WorkspaceTabsState,
+  input: { threadId: string; harnessId: string; selectedModelId: string | null },
+): WorkspaceTabsState {
+  const tab: ChatWorkspaceTab = {
+    ...createUntitledChat(input.threadId),
+    harnessId: input.harnessId,
+    selectedModelId: input.selectedModelId,
+  };
+  return { tabs: [...state.tabs, tab], activeId: tab.id };
+}
+
+/**
+ * Surface an already-created coding session without mutating an older chat.
+ *
+ * Re-entering a worktree must preserve its complete tab layout. In particular,
+ * binding a new session to the current tab would otherwise replace an older
+ * conversation whenever it happened to be the active tab.
+ */
+export function addBoundHarnessChat(
+  state: WorkspaceTabsState,
+  input: {
+    threadId: string;
+    sessionId: string;
+    harnessId: string;
+    selectedModelId: string | null;
+  },
+): WorkspaceTabsState {
+  const tab: ChatWorkspaceTab = {
+    ...createUntitledChat(input.threadId),
+    sessionId: input.sessionId,
+    harnessId: input.harnessId,
+    selectedModelId: input.selectedModelId,
+  };
+  return { tabs: [...state.tabs, tab], activeId: tab.id };
+}
+
+export function openStoredChatTab(
+  state: WorkspaceTabsState,
+  conversation: {
+    id: string;
+    threadId: string;
+    title: string;
+    harnessId: string;
+    selectedModelId: string | null;
+    delegation?: { workerId: string; roleName: string };
+  },
+  options: { activate?: boolean } = {},
+): WorkspaceTabsState {
+  const existing = state.tabs.find(
+    (tab) => tab.kind === 'chat' && tab.sessionId === conversation.id,
+  );
+  if (existing) return options.activate === false ? state : activateTab(state, existing.id);
+  const tab: ChatWorkspaceTab = {
+    id: conversation.id,
+    kind: 'chat',
+    title: conversation.title,
+    sessionId: conversation.id,
+    threadId: conversation.threadId,
+    harnessId: conversation.harnessId,
+    selectedModelId: conversation.selectedModelId,
+    ...(conversation.delegation ? { delegation: conversation.delegation } : {}),
+  };
+  return { tabs: [...state.tabs, tab], activeId: options.activate === false ? state.activeId : tab.id };
+}
+
+/** Dismissing a chat tab is a view action, never a conversation lifecycle action. */
+export function chatTabDismissal(_tab: ChatWorkspaceTab): ChatTabDismissal {
+  return {
+    detachView: true,
+    unbindVoice: true,
+    closeHarnessSession: false,
+    requiresWorkingConfirmation: false,
+  };
+}
+
+export function bindChatSession(
+  state: WorkspaceTabsState,
+  tabId: string,
+  sessionId: string,
+): WorkspaceTabsState {
+  let changed = false;
+  const tabs = state.tabs.map((tab) => {
+    if (tab.id !== tabId || tab.kind !== 'chat' || tab.sessionId === sessionId) return tab;
+    changed = true;
+    return { ...tab, sessionId };
+  });
+  return changed ? { ...state, tabs } : state;
+}
+
+export function bindHarnessChat(
+  state: WorkspaceTabsState,
+  tabId: string,
+  session: { id: string; harnessId: string; modelId: string | null },
+): WorkspaceTabsState {
+  let changed = false;
+  const tabs = state.tabs.map((tab) => {
+    if (tab.id !== tabId || tab.kind !== 'chat') return tab;
+    changed = true;
+    return {
+      ...tab,
+      sessionId: session.id,
+      harnessId: session.harnessId,
+      selectedModelId: session.modelId,
+    };
+  });
+  return changed ? { ...state, tabs } : state;
+}
+
+export function bindChatThread(
+  state: WorkspaceTabsState,
+  tabId: string,
+  threadId: string,
+): WorkspaceTabsState {
+  let changed = false;
+  const tabs = state.tabs.map((tab) => {
+    if (tab.id !== tabId || tab.kind !== 'chat' || tab.threadId === threadId) return tab;
+    changed = true;
+    return { ...tab, threadId };
+  });
+  return changed ? { ...state, tabs } : state;
+}

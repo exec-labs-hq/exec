@@ -19,12 +19,22 @@ import test from 'node:test';
 const read = (path: string): string =>
   readFileSync(new URL(`../ui/${path}`, import.meta.url), 'utf8');
 
-const agent = read('console/cadence/plan/usePlanAgent.ts');
-const planReview = read('console/cadence/plan/usePlanReview.ts');
-const submission = read('console/review/useReviewSubmission.ts');
-const ipc = read('shared/ipc.ts');
-const copy = read('console/review/review-copy.ts');
-const provider = read('console/cadence/CadenceProvider.tsx');
+const agent = [
+  read('features/plans/editor/hooks/usePlanAgent.ts'),
+  read('features/plans/editor/hooks/usePlanAgentProposal.ts'),
+  read('features/plans/editor/hooks/usePlanAgentReviewRefresh.ts'),
+  read('features/plans/editor/hooks/usePlanAgentCatalog.ts'),
+].join('\n');
+const planReview = read('features/plans/editor/hooks/usePlanReview.ts');
+const submission = read('features/reviews/workspace/useWorkspaceReviewSubmission.ts');
+const reviewContracts = read('features/reviews/model/contracts.ts');
+const copy = read('features/reviews/model/review-copy.ts');
+const provider = read('features/plans/provider/CadenceProvider.tsx');
+const reviewGroup = read('features/plans/editor/review/PlanReviewGroup.tsx');
+const reviewGroupState = read('features/plans/editor/review/hooks/usePlanReviewGroupState.ts');
+const reviewGroupModel = read('features/plans/editor/review/model/review-group.ts');
+const reviewFindingRow = read('features/plans/editor/review/components/PlanReviewFindingRow.tsx');
+const reviewSetup = read('features/plans/editor/review/components/PlanReviewSetup.tsx');
 
 test('the plan surface owns no review session, timer, or terminal decision', () => {
   for (const [name, source] of [['usePlanAgent', agent], ['usePlanReview', planReview]] as const) {
@@ -57,6 +67,27 @@ test('the plan surface owns no review session, timer, or terminal decision', () 
   assert.match(submission, /reviewStopBatch/, 'Stop is a request to the owner, not a local unmount');
 });
 
+test('the final plan agent owns bounded runtime behavior', () => {
+  assert.match(agent, /usePlanAgentCatalog/);
+  assert.match(agent, /usePlanAgentProposal/);
+  assert.match(agent, /usePlanAgentReviewRefresh/);
+});
+
+test('the review rail keeps immutable findings and admission controls in bounded final owners', () => {
+  assert.ok(reviewGroup.split('\n').length < 200);
+  assert.ok(reviewGroupState.split('\n').length < 200);
+  assert.ok(reviewGroupModel.split('\n').length < 200);
+  assert.ok(reviewFindingRow.split('\n').length < 200);
+  assert.ok(reviewSetup.split('\n').length < 200);
+  assert.match(reviewGroupState, /groupReviewBatches/);
+  assert.match(reviewGroupState, /useDisplayClock/);
+  assert.match(reviewFindingRow, /aria-expanded=\{expanded\}/);
+  assert.match(reviewFindingRow, /<ReviewBody body=\{comment\.body\} \/>/);
+  assert.match(reviewSetup, /inert=\{review\.isReviewing\}/);
+  assert.match(reviewSetup, /!review\.isValid \|\| !hasBinding \|\| !revision/);
+  assert.match(reviewGroup, /Draft plan updates/);
+});
+
 test('the plan composer and the plan reviewers are separate decisions', () => {
   // One selection for both meant choosing a reviewer silently changed the agent
   // a person was drafting with, and vice versa.
@@ -70,7 +101,7 @@ test('the plan composer and the plan reviewers are separate decisions', () => {
     /useReviewPreferences|ReviewerChoice/,
     'the composer must not read the remembered reviewer set',
   );
-  assert.match(planReview, /useReviewPreferences/);
+  assert.match(planReview, /useWorkspaceReviewPreferences/);
 });
 
 test('the plan surface reconciles nothing it cannot prove is dead', () => {
@@ -87,7 +118,7 @@ test('the plan surface reconciles nothing it cannot prove is dead', () => {
 });
 
 test('the coordinator reports state through identifiers, never review content', () => {
-  const changed = ipc.slice(ipc.indexOf('export interface ReviewChanged'));
+  const changed = reviewContracts.slice(reviewContracts.indexOf('export interface ReviewChanged'));
   const declaration = changed.slice(0, changed.indexOf('}'));
   for (const field of ['scope', 'scopeId', 'batchId', 'runId', 'phase']) {
     assert.match(declaration, new RegExp(`\\b${field}\\b`));
@@ -109,7 +140,7 @@ test('an admission is observed with a bounded poll, not an open-ended wait', () 
 
 test('every refusal a person can see comes from the closed reason vocabulary', async () => {
   const { reviewReasonCopy, REVIEW_REASON_COPY } = await import(
-    '../ui/console/review/review-copy.js'
+    '../ui/features/reviews/model/review-copy.js'
   );
 
   // The coordinator's Rust enum and this map must agree. A code the renderer

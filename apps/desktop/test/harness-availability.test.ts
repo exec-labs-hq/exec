@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type { HarnessInventoryItem } from '../../../packages/core/src/harness-host/protocol.js';
-import { composerHarnesses } from '../ui/console/harness-availability.js';
+import { composerHarnesses } from '../ui/features/conversations/composer/model/harness-availability.js';
 
 function harness(
   harnessId: string,

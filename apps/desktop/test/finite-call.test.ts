@@ -14,8 +14,8 @@ import {
   HOST_UNRESPONSIVE_CODE,
   normalizeCommandError,
   type FiniteCallHost,
-} from '../ui/shared/finite-call.js';
-import { errorMessage, type ServiceError } from '../ui/shared/operations.js';
+} from '../ui/platform/tauri/client.js';
+import { errorMessage, type ServiceError } from '../ui/platform/tauri/operations.js';
 
 const neverResolves = (): Promise<never> => new Promise<never>(() => {});
 

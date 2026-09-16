@@ -1,10 +1,19 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { diffBreadcrumb, diffModelUris, originalPathForChange } from '../ui/console/diff-contracts.js';
+import { diffBreadcrumb, diffModelUris } from '../ui/features/workspace/diffs/model/diff-contracts.js';
+import { originalPathForChange } from '../ui/features/workspace/diffs/useOpenWorkspaceDiff.js';
 
-const diffViewSource = readFileSync(new URL('../ui/console/editor/DiffView.tsx', import.meta.url), 'utf8');
-const mainSource = readFileSync(new URL('../ui/console/main.tsx', import.meta.url), 'utf8');
+const diffViewSource = [
+  readFileSync(new URL('../ui/features/workspace/diffs/components/DiffView.tsx', import.meta.url), 'utf8'),
+  readFileSync(new URL('../ui/features/workspace/diffs/components/DiffEditorSurface.tsx', import.meta.url), 'utf8'),
+  readFileSync(new URL('../ui/features/workspace/diffs/components/DiffToolbar.tsx', import.meta.url), 'utf8'),
+].join('\n');
+const workspaceCommandsSource = readFileSync(new URL('../ui/app/console/composition/runtime/useConsoleWorkspaceCommands.ts', import.meta.url), 'utf8');
+const openWorkspaceDiffSource = readFileSync(
+  new URL('../ui/features/workspace/diffs/useOpenWorkspaceDiff.ts', import.meta.url),
+  'utf8',
+);
 
 test('a rename reads the original side from its previous HEAD path', () => {
   assert.equal(originalPathForChange({
@@ -32,14 +41,15 @@ test('the diff viewer and loader use the identity contracts', () => {
   assert.match(diffViewSource, /originalModelPath=\{modelUris\.original\}/);
   assert.match(diffViewSource, /modifiedModelPath=\{modelUris\.modified\}/);
   assert.doesNotMatch(diffViewSource, /keepCurrentOriginalModel|keepCurrentModifiedModel/);
-  assert.match(mainSource, /const originalPath = originalPathForChange\(change\)/);
-  assert.match(mainSource, /getGitFileAtHead\(activeThread\.worktreePath, originalPath\)/);
+  assert.match(workspaceCommandsSource, /const \{ openWorkspaceDiff \} = useOpenWorkspaceDiff\(/);
+  assert.match(openWorkspaceDiffSource, /const originalPath = originalPathForChange\(change\)/);
+  assert.match(openWorkspaceDiffSource, /getGitFileAtHead\(activeThread\.worktreePath, originalPath\)/);
 });
 
 test('the diff breadcrumb preserves the complete normalized path', () => {
-  assert.deepEqual(diffBreadcrumb('apps/desktop/ui/console/workspace-model.ts'), {
-    directories: ['apps', 'desktop', 'ui', 'console'],
-    fileName: 'workspace-model.ts',
+  assert.deepEqual(diffBreadcrumb('apps/desktop/ui/entities/workspace/model/workspace.ts'), {
+    directories: ['apps', 'desktop', 'ui', 'entities', 'workspace', 'model'],
+    fileName: 'workspace.ts',
     fileType: 'TS',
   });
   assert.deepEqual(diffBreadcrumb('apps\\desktop\\package.json'), {

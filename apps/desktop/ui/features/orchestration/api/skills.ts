@@ -1,0 +1,27 @@
+import type { Skill, SkillInput, SkillInstallation } from '../model/contracts.js';
+import { invokeFinite } from '../../../platform/tauri/client.js';
+
+/** The organization-authored skills available to delegated workers. */
+export const orchestrationListSkills = (): Promise<Skill[]> =>
+  invokeFinite('orchestration_list_skills');
+
+export const orchestrationSaveSkill = (skill: SkillInput): Promise<Skill> =>
+  invokeFinite('orchestration_save_skill', { skill });
+
+export const orchestrationDeleteSkill = (skillId: string): Promise<void> =>
+  invokeFinite('orchestration_delete_skill', { skill_id: skillId });
+
+/** Publish one authored skill to this computer's compatible agent locations. */
+export const orchestrationPublishSkill = (skillId: string): Promise<SkillInstallation[]> =>
+  invokeFinite('orchestration_publish_skill', { skill_id: skillId });
+
+/** Current installation state for the bundled product skills. */
+export const orchestrationSkillStatus = (): Promise<SkillInstallation[]> =>
+  invokeFinite('orchestration_skill_status');
+
+/** The plain SKILL.md body for the read-only bundled-skill viewer. */
+export const orchestrationReadSkill = (name: string): Promise<string> =>
+  invokeFinite('orchestration_read_skill', { name });
+
+export const orchestrationInstallSkills = (): Promise<SkillInstallation[]> =>
+  invokeFinite('orchestration_install_skills');

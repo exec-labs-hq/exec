@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { latestRepositoryThread, type Thread } from '../ui/console/workspace-model.js';
+import { latestRepositoryThread } from '../ui/entities/workspace/model/latest-repository-thread.js';
+import type { Thread } from '../ui/entities/workspace/model/workspace.js';
 
 function thread(overrides: Partial<Thread> & Pick<Thread, 'id' | 'repositoryId' | 'lastActive'>): Thread {
   return {

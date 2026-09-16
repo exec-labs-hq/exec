@@ -7,26 +7,36 @@ import {
   PROMPT_PAINT_BUDGET_MS,
   PROMPT_PAINT_QUIET_MS,
   PROMPT_SILENT_CEILING_MS,
-} from '../ui/console/editor/terminal-delivery.js';
+} from '../ui/features/terminal/model/terminal-delivery.js';
 import {
   launchPromptDeliverable,
   MAX_LAUNCH_PROMPT_LENGTH,
-} from '../ui/console/terminal-prompt.js';
+} from '../ui/features/terminal/model/prompt.js';
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8');
-const pane = read('../ui/console/editor/TerminalPane.tsx');
-const shell = read('../ui/console/main.tsx');
+const pane = read('../ui/features/terminal/runtime/terminalPromptDelivery.ts');
+const workspaceCommands = read('../ui/app/console/composition/runtime/useConsoleWorkspaceCommands.ts');
+const delivery = read('../ui/features/terminal/workspace/useTerminalPromptDelivery.ts');
+const terminalPort = read('../ui/features/terminal/public.ts');
 
 test('a first message travels with the launch wherever the agent accepts one', () => {
   // Typing is a guess about when another process started reading its keyboard.
   // An argument is a contract, so it is used whenever the vendor documents one
   // - and never for a terminal that is already running, which cannot be
   // relaunched to be spoken to.
-  const submit = shell.slice(shell.indexOf('const submitTerminalAgentPrompt ='));
+  assert.match(workspaceCommands, /useTerminalPromptDelivery/);
+  assert.match(workspaceCommands, /useTerminalPromptDelivery\(\{[\s\S]*?activeThread: workspace\.activeThread,[\s\S]*?openTerminalAgentTab: terminal\.openTerminalAgentTab,[\s\S]*?sendTerminalPrompt,[\s\S]*?workspaceTabs: workspace\.workspaceTabs,[\s\S]*?\}\)/);
+  assert.match(terminalPort, /useTerminalPromptDelivery.*workspace\/useTerminalPromptDelivery/);
+  assert.doesNotMatch(delivery, /shared\/ipc/);
+  const submit = delivery.slice(delivery.indexOf('const submitTerminalAgentPrompt ='));
   const decision = submit.slice(0, submit.indexOf('await sendTerminalPrompt'));
   assert.match(decision, /findTerminalAgentTab\(/, 'a running terminal must be found first');
   assert.match(decision, /!running && agent\.acceptsLaunchPrompt && launchPromptDeliverable\(text\)/);
   assert.match(decision, /openTerminalAgentTab\(activeThread, agent, text\)/);
+});
+
+test('terminal prompt delivery keeps Manage Agents on the guarded navigation path', () => {
+  assert.match(delivery, /const openAgentSettings = useCallback\(\(\): void => \{[\s\S]*?navigate\('settings:agents'\)/);
 });
 
 test('a message that would be read as an option is typed, never placed on argv', () => {
@@ -104,7 +114,7 @@ test('a program that never stops drawing is typed into once it has drawn long en
 test('Enter is only pressed once the program has answered the keystrokes', () => {
   // Pressing Enter into a program that never read the prompt is how a message
   // becomes the answer to a first-run question.
-  const deliver = pane.slice(pane.indexOf('async function deliverTerminalPrompt'));
+  const deliver = pane.slice(pane.indexOf('export async function deliverTerminalPrompt'));
   const write = deliver.indexOf('await write(wireId)');
   const echo = deliver.indexOf('whenEchoed(');
   const submit = deliver.indexOf('TERMINAL_SUBMIT_KEY');

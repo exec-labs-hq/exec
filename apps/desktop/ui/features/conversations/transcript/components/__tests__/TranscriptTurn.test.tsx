@@ -1,0 +1,112 @@
+import { createElement, type ComponentProps } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { expect, test, vi } from 'vitest';
+
+import type { HarnessLedgerItem, HarnessLedgerTurn } from '../../../../../entities/harness/model/ledger.js';
+import type { HarnessTranscriptTurn } from '../../model/harness-transcript/public.js';
+import { TranscriptTurn } from '../TranscriptTurn.js';
+
+vi.mock('../../../../../platform/tauri/harness/snapshots.js', () => ({
+  getHarnessItemContentBlocks: vi.fn(),
+}));
+
+const item = (overrides: Partial<HarnessLedgerItem> = {}): HarnessLedgerItem => ({
+  id: 'item_1',
+  sequence: 1,
+  source: 'harness',
+  kind: 'assistant_message',
+  turnId: 'turn_1',
+  parentItemId: null,
+  textContent: 'Saved response',
+  payloadJson: null,
+  contentSha256: null,
+  createdAt: 1,
+  contentBlocks: [],
+  contentBlocksTruncated: false,
+  ...overrides,
+});
+
+const projection = (overrides: Partial<HarnessLedgerTurn> = {}): HarnessLedgerTurn => ({
+  id: 'turn_1',
+  userItemId: 'user_1',
+  ordinal: 1,
+  lifecycleState: null,
+  terminalState: null,
+  terminalAssistantContract: null,
+  outputDisposition: null,
+  integrityState: null,
+  integrityCode: null,
+  settledAt: null,
+  completedAt: null,
+  ...overrides,
+});
+
+function render(
+  turn: HarnessTranscriptTurn,
+  overrides: Partial<ComponentProps<typeof TranscriptTurn>> = {},
+): string {
+  return renderToStaticMarkup(createElement(TranscriptTurn, {
+    turn,
+    incompleteTurns: new Set<string>(),
+    completionSummary: null,
+    latestCompletedTurn: null,
+    conversationId: 'conversation_1',
+    worktreePath: '/repo',
+    decisionsByItemId: new Map(),
+    onOpenAttachment: async () => undefined,
+    onRespond: async () => undefined,
+    ...overrides,
+  }));
+}
+
+test('preserves user, row, activity, and task-delimiter order', () => {
+  const markup = render({
+    kind: 'turn',
+    id: 'turn_1',
+    userItem: item({ id: 'user_1', source: 'user', kind: 'user_message', textContent: 'Inspect this' }),
+    rows: [
+      { kind: 'item', item: item({ id: 'assistant_1', textContent: 'I will inspect it.' }) },
+      {
+        kind: 'activity_run',
+        items: [item({
+          id: 'activity_1',
+          kind: 'activity',
+          payloadJson: JSON.stringify({ itemId: 'activity_1', label: 'Read', detail: 'src/app.ts', status: 'succeeded' }),
+        })],
+        activities: [{ id: 'activity_1', label: 'Read', detail: 'src/app.ts', status: 'completed' }],
+      },
+    ],
+  }, {
+    trailingMarkers: [{ execTaskId: 'task_1', title: 'Inspect code', afterEntryKey: 'turn_1' }],
+  });
+
+  expect(markup.indexOf('Inspect this')).toBeLessThan(markup.indexOf('I will inspect it.'));
+  expect(markup.indexOf('I will inspect it.')).toBeLessThan(markup.indexOf('Read'));
+  expect(markup.indexOf('Read')).toBeLessThan(markup.indexOf('Start of task_1 Inspect code'));
+  expect(markup).toContain('aria-label="Coding task"');
+});
+
+test('keeps lifecycle, materialized, and legacy outcome copy distinct', () => {
+  const finalizing = render({
+    kind: 'turn', id: 'turn_1', rows: [],
+    projection: projection({ lifecycleState: 'finalizing', terminalState: 'completed', outputDisposition: 'present' }),
+  });
+  expect(finalizing).toContain('Saving the latest response');
+  expect(finalizing).not.toContain('Task completed');
+
+  const catchingUp = render({
+    kind: 'turn', id: 'turn_1', rows: [],
+    projection: projection({ lifecycleState: 'catching_up' }),
+  });
+  expect(catchingUp).toContain('Catching up on recent activity');
+
+  const materialized = render({
+    kind: 'turn', id: 'turn_1', rows: [],
+    projection: projection({ terminalState: 'completed', outputDisposition: 'partial' }),
+  });
+  expect(materialized).toContain('Task finished, but some saved output is incomplete.');
+
+  const legacy = render({ kind: 'turn', id: 'turn_1', status: 'failed', rows: [] });
+  expect(legacy).toContain('Task could not finish');
+  expect(legacy).toContain('text-danger');
+});

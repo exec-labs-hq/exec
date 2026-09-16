@@ -1,0 +1,116 @@
+import type { ClipboardEventHandler, KeyboardEventHandler, RefObject } from 'react';
+
+import { Icon } from '@astryxdesign/core/Icon';
+import { Tooltip } from '@astryxdesign/core/Tooltip';
+
+import { LoadingIndicator } from '../../../../components/LoadingIndicator.js';
+import { RunGlyph, VoiceModeGlyph } from '../../../../components/icons/index.js';
+
+interface ComposerInputProps {
+  activeConversationId: string | null;
+  controlsExpanded: boolean;
+  disabled: boolean;
+  hasPrompt: boolean;
+  hasTerminalDestination: boolean;
+  harnessName: string | null;
+  inputRef: RefObject<HTMLTextAreaElement | null>;
+  isWorking: boolean;
+  layout: 'home' | 'docked';
+  onEnterVoice?: () => void;
+  onInterrupt: (conversationId: string) => Promise<void>;
+  onKeyDown: KeyboardEventHandler<HTMLTextAreaElement>;
+  onPaste: ClipboardEventHandler<HTMLTextAreaElement>;
+  onTextChange: (text: string) => void;
+  placeholder?: string;
+  preparing: boolean;
+  submitting: boolean;
+  terminalAgentName: string | null;
+  terminalDestinationTitle: string | null;
+  text: string;
+}
+
+const toolButton =
+  'flex h-7 items-center gap-1.5 rounded-sm px-1.5 text-muted-foreground outline-none ' +
+  'transition-[background,color] duration-(--duration-fast) hover:bg-muted hover:text-foreground ' +
+  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-agent';
+
+/** View-only composer input and action controls; all state transitions remain in its caller. */
+export function ComposerInput({
+  activeConversationId,
+  controlsExpanded,
+  disabled,
+  hasPrompt,
+  hasTerminalDestination,
+  harnessName,
+  inputRef,
+  isWorking,
+  layout,
+  onEnterVoice,
+  onInterrupt,
+  onKeyDown,
+  onPaste,
+  onTextChange,
+  placeholder,
+  preparing,
+  submitting,
+  terminalAgentName,
+  terminalDestinationTitle,
+  text,
+}: ComposerInputProps) {
+  return (
+    <>
+      <textarea
+        ref={inputRef}
+        rows={1}
+        value={text}
+        onChange={(event) => onTextChange(event.target.value)}
+        onPaste={onPaste}
+        onKeyDown={onKeyDown}
+        placeholder={placeholder ?? (terminalAgentName
+          ? `Message ${terminalAgentName}`
+          : terminalDestinationTitle
+            ? `Message ${terminalDestinationTitle}`
+            : harnessName
+              ? `Ask ${harnessName}, or type / for commands`
+              : 'Choose an agent to start')}
+        aria-label="Task for coding agent"
+        className={
+          'block w-full resize-none bg-transparent pt-3.5 text-[14.5px] leading-6 text-foreground outline-none placeholder:text-muted-foreground/70 transition-[height] duration-(--duration-medium) ease-emphasized ' +
+          (layout === 'home'
+            ? (controlsExpanded ? 'pl-0 pr-12' : 'px-0')
+            : (controlsExpanded ? 'pl-4 pr-12' : 'px-4'))
+        }
+      />
+      <div className={'absolute bottom-3 right-4 z-10 grid overflow-hidden transition-[grid-template-rows,opacity] duration-(--duration-medium) ease-emphasized ' + (controlsExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0')}>
+        <div className="min-h-0 overflow-hidden">
+          <div className="flex items-center gap-1">
+            <div className="ml-auto flex items-center gap-1">
+              {onEnterVoice && (
+                <Tooltip content="Switch to voice" hasHoverIndication={false}>
+                  <button type="button" onClick={onEnterVoice} className={`${toolButton} h-8 w-8 justify-center`} aria-label="Switch to voice">
+                    <Icon icon={VoiceModeGlyph} size="sm" color="inherit" />
+                  </button>
+                </Tooltip>
+              )}
+              {isWorking && activeConversationId && !hasTerminalDestination ? (
+                <button type="button" onClick={() => void onInterrupt(activeConversationId)} className="flex h-8 items-center justify-center rounded-sm bg-muted px-2 type-button text-foreground transition-[opacity,transform] duration-(--duration-fast) hover:bg-accent active:scale-95" aria-label="Cancel running task">
+                  Cancel
+                </button>
+              ) : (
+                <Tooltip content={submitting || preparing ? 'Sending task' : 'Send task'} hasHoverIndication={false}>
+                  <button type="submit" disabled={disabled || !hasPrompt} className="flex h-8 w-8 items-center justify-center rounded-sm bg-agent text-foreground dark:text-primary-foreground shadow-control transition-[opacity,transform] duration-(--duration-fast) enabled:hover:brightness-110 enabled:active:scale-95 disabled:bg-muted disabled:text-muted-foreground" aria-label={submitting || preparing ? 'Sending task' : 'Send task'}>
+                    {submitting || preparing ? (
+                      <LoadingIndicator label="Sending task" visuallyHidden />
+                    ) : (
+                      <Icon icon={RunGlyph} size="sm" color="inherit" />
+                    )}
+                  </button>
+                </Tooltip>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}

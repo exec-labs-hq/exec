@@ -3,26 +3,26 @@ import { ClerkFailed, ClerkLoading, Show } from "@clerk/react";
 import { useSignIn } from "@clerk/react/legacy";
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { AppTheme } from "../shared/AppTheme.js";
-import { ClerkSessionBridge } from "../shared/ClerkSessionBridge.js";
+import { AppTheme } from "../components/AppTheme.js";
+import { ClerkSessionBridge } from "../app/providers/ClerkSessionBridge.js";
 import {
   installClerkDesktopBridge,
   resetClerkDesktopClient,
-} from "../shared/clerk-desktop-bridge.js";
-import { installClerkFapiTransport } from "../shared/clerk-fapi-transport.js";
-import { TauriClerkProvider } from "../shared/TauriClerkProvider.js";
-import { ExecWordmark } from "../shared/ExecWordmark.js";
-import { LoadingIndicator } from "../shared/LoadingIndicator.js";
+} from "../platform/clerk/clerk-desktop-bridge.js";
+import { installClerkFapiTransport } from "../platform/clerk/clerk-fapi-transport.js";
+import { TauriClerkProvider } from "../app/providers/TauriClerkProvider.js";
+import { ExecWordmark } from "../components/ExecWordmark.js";
+import { LoadingIndicator } from "../components/LoadingIndicator.js";
 import {
   clerkOAuthFlowParams,
   createClerkOAuthTransport,
-} from "../shared/clerk-oauth.js";
+} from "../platform/clerk/clerk-oauth.js";
 import {
   clerkOAuthCallbackUrl,
-  openExternalUrl,
   takeClerkOAuthCallback,
-} from "../shared/ipc.js";
-import { useCoreEvent } from "../shared/react/index.js";
+} from '../platform/tauri/auth.js';
+import { openExternalUrl } from '../platform/tauri/window.js';
+import { useCoreEvent } from "../components/hooks/index.js";
 import { ProviderButton } from "./ProviderButton.js";
 
 const publishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;

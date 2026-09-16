@@ -10,22 +10,121 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
 
-const planDirectory = new URL('../ui/console/cadence/plan/', import.meta.url);
-const read = (name: string): string => readFileSync(new URL(name, planDirectory), 'utf8');
+const editorDirectory = new URL('../ui/features/plans/editor/', import.meta.url);
+const readEditor = (name: string): string => readFileSync(new URL(name, editorDirectory), 'utf8');
+const composerDirectory = new URL('../ui/features/plans/editor/composer/', import.meta.url);
+const readComposer = (name: string): string => readFileSync(new URL(name, composerDirectory), 'utf8');
+const brainstormDirectory = new URL('../ui/features/plans/editor/', import.meta.url);
+const readBrainstorm = (name: string): string => readFileSync(new URL(name, brainstormDirectory), 'utf8');
+/**
+ * Plan runtime lives in the final feature directory.
+ */
+const finalPlanSourcePaths: Record<string, string> = {
+  'PlanComments.tsx': 'components/PlanComments.tsx',
+  'PlanContents.tsx': 'components/PlanContents.tsx',
+  'PlanProperties.tsx': 'components/PlanProperties.tsx',
+  'plan-agent-context.ts': 'runtime/plan-agent-context.ts',
+  'plan-append.ts': 'model/plan-append.ts',
+  'plan-draft-writer.ts': 'hooks/plan-draft-writer.ts',
+  'plan-facts.ts': 'model/plan-facts.ts',
+  'plan-notes-writer.ts': 'model/plan-notes-writer.ts',
+  'plan-status.ts': 'model/plan-status.ts',
+  'plan-targeted-fix.ts': 'runtime/plan-targeted-fix.ts',
+  'useOpenCommentsRunToast.ts': 'hooks/useOpenCommentsRunToast.ts',
+  'usePlanComments.ts': 'hooks/usePlanComments.ts',
+  'usePlanDocument.ts': 'hooks/usePlanDocument.ts',
+  'usePlanOutline.ts': 'hooks/usePlanOutline.ts',
+  'usePlanPublish.ts': 'hooks/usePlanPublish.ts',
+  'usePlanReadingPosition.ts': 'hooks/usePlanReadingPosition.ts',
+  'usePlanReview.ts': 'hooks/usePlanReview.ts',
+  'usePlanRun.ts': 'hooks/usePlanRun.ts',
+  'usePlanTerminalAgent.ts': 'hooks/usePlanTerminalAgent.ts',
+};
+const readPlanSource = (name: string): string =>
+  readEditor(finalPlanSourcePaths[name]!);
+const inspectorDirectory = new URL('../ui/features/plans/inspector/', import.meta.url);
+const readInspector = (name: string): string => readFileSync(new URL(name, inspectorDirectory), 'utf8');
+const commentDirectory = new URL('../ui/features/plans/editor/comments/', import.meta.url);
+const readComment = (name: string): string => readFileSync(new URL(name, commentDirectory), 'utf8');
+const readCommentCard = (): string => [
+  readComment('PlanCommentCard.tsx'),
+  readComment('hooks/usePlanCommentCardController.ts'),
+  readComment('components/PlanCommentActions.tsx'),
+  readComment('components/PlanCommentBody.tsx'),
+  readComment('components/PlanCommentReply.tsx'),
+  readComment('components/PlanCommentReplyComposer.tsx'),
+].join('\n');
 /**
  * Source with comments removed. Absence checks must look at what the surface
  * renders, not at prose explaining why it no longer renders it.
  */
-const readConsole = (name: string): string =>
-  readFileSync(new URL(`../ui/console/${name}`, import.meta.url), 'utf8');
-/** Comment-stripped source, from either the plan folder or the console root. */
+const navigationSource = readFileSync(
+  new URL('../ui/app/console/navigation/useConsoleNavigation.ts', import.meta.url),
+  'utf8',
+);
+const taskRuntimeSource = readFileSync(
+  new URL('../ui/features/tasks/hooks/useTaskRuntime.ts', import.meta.url),
+  'utf8',
+);
+const agentTurnSource = (): string => [
+  readFileSync(
+    new URL('../ui/features/conversations/transcript/runtime/agent-turn.ts', import.meta.url),
+    'utf8',
+  ),
+  readFileSync(
+    new URL('../ui/features/conversations/transcript/runtime/plan-turn-scope.ts', import.meta.url),
+    'utf8',
+  ),
+  readFileSync(
+    new URL('../ui/features/conversations/transcript/model/agent-turn.ts', import.meta.url),
+    'utf8',
+  ),
+].join('\n');
+/** Comment-stripped source from the final feature directory. */
 const stripComments = (source: string): string =>
   source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-const readCode = (name: string): string => stripComments(read(name));
-const planFiles = readdirSync(planDirectory).filter((name) => /\.tsx?$/.test(name));
+const readCode = (name: string): string => stripComments(name === 'PlanEditorPage.tsx'
+  ? [
+    readEditor('PlanEditorPage.tsx'),
+    readEditor('hooks/usePlanEditorController.ts'),
+    readEditor('components/PlanEditorCanvas.tsx'),
+    readEditor('components/PlanEditorInspector.tsx'),
+    readEditor('components/PlanEditorFailure.tsx'),
+  ].join('\n')
+  : name === 'PlanComposer.tsx'
+    ? [
+      readComposer('PlanComposer.tsx'),
+      readComposer('components/PlanComposerSelectorRow.tsx'),
+      readComposer('components/PlanComposerInput.tsx'),
+      readComposer('components/PlanComposerRecovery.tsx'),
+      readComposer('hooks/usePlanComposerAttachments.ts'),
+      readComposer('hooks/usePlanComposerPicker.ts'),
+      readComposer('model/presentation.ts'),
+    ].join('\n')
+  : name === 'usePlanBrainstorm.ts'
+    ? [
+      readBrainstorm('hooks/usePlanBrainstormSession.ts'),
+      readBrainstorm('hooks/usePlanBrainstorm.ts'),
+      readBrainstorm('runtime/brainstorm-prompt.ts'),
+      readBrainstorm('model/brainstorm.ts'),
+    ].join('\n')
+  : [
+    'PlanRunModal.tsx',
+    'PlanContentsMenu.tsx',
+    'PlanDocument.tsx',
+    'PlanHeader.tsx',
+    'PlanProposal.tsx',
+    'PlanCommentsPanel.tsx',
+    'PlanRail.tsx',
+  ].includes(name)
+    ? readEditor(`components/${name}`)
+  : name === 'PlanSkeleton.tsx'
+    ? readFileSync(new URL('../ui/features/plans/screens/PlanSkeleton.tsx', import.meta.url), 'utf8')
+  : readPlanSource(name));
+const planFiles = Object.keys(finalPlanSourcePaths);
 
 test('exactly one module writes plan.md', () => {
-  const writers = planFiles.filter((name) => read(name).includes('execWritePlan('));
+  const writers = planFiles.filter((name) => readPlanSource(name).includes('execWritePlan('));
   assert.deepEqual(
     writers,
     ['usePlanDocument.ts'],
@@ -33,8 +132,22 @@ test('exactly one module writes plan.md', () => {
   );
 });
 
+test('final Plan runtime owns its implementation', () => {
+  for (const ownerPath of Object.values(finalPlanSourcePaths)) {
+    const owner = readEditor(ownerPath);
+    assert.doesNotMatch(owner, /console\/(?:cadence\/plan|editor|navigation)/,
+      `${ownerPath} must not depend on a Console implementation`);
+  }
+
+  const document = readEditor('components/PlanDocument.tsx');
+  assert.match(document, /workspace\/documents\/canvas\/public\.js/,
+    'Plan document rendering uses the final Canvas port');
+  assert.match(document, /workspace\/documents\/markdown\/public\.js/,
+    'Plan document rendering uses the final Markdown port');
+});
+
 test('the composition root holds no IO', () => {
-  const source = read('PlanEditorPage.tsx');
+  const source = readEditor('PlanEditorPage.tsx');
   for (const forbidden of ['execWritePlan', 'execPublish', 'execReadPlan', 'execReindex']) {
     assert.ok(!source.includes(`${forbidden}(`), `${forbidden} must live in a hook, not the root`);
   }
@@ -87,8 +200,56 @@ test('the composition root stays small enough to read in one sitting', () => {
   // failure message, and every byte of prompt text live in
   // `usePlanTerminalAgent` and `plan-agent-context`, so the root only chooses a
   // destination and clears the draft once a message has gone.
-  const lines = read('PlanEditorPage.tsx').split('\n').length;
-  assert.ok(lines < 420, `composition root is ${lines} lines; it replaced an 811-line component`);
+  const lines = readEditor('PlanEditorPage.tsx').split('\n').length;
+  assert.ok(lines < 200, `composition root is ${lines} lines; it must remain a bounded composition seam`);
+});
+
+test('the final editor owns composition and control flow', () => {
+  const root = readEditor('PlanEditorPage.tsx');
+  const controller = readEditor('hooks/usePlanEditorController.ts');
+  const canvas = readEditor('components/PlanEditorCanvas.tsx');
+  const inspector = readEditor('components/PlanEditorInspector.tsx');
+
+  assert.match(root, /usePlanEditorController/);
+  assert.match(root, /<PlanEditorCanvas controller=\{controller\}/);
+  assert.match(root, /createPortal\(inspector, props\.inspectorHost\)/);
+  assert.ok(controller.trimEnd().split('\n').length <= 250);
+  assert.match(controller, /useLeaveGuard\(requestLeavePlan\)/);
+  assert.match(canvas, /<PlanDocument/);
+  assert.match(inspector, /<PlanRail/);
+});
+
+test('the final editor owns its presentation leaves', () => {
+  const entries = [
+    'PlanRunModal.tsx',
+    'PlanContentsMenu.tsx',
+    'PlanDocument.tsx',
+    'PlanHeader.tsx',
+    'PlanProposal.tsx',
+    'PlanCommentsPanel.tsx',
+    'PlanRail.tsx',
+  ];
+  const leaves = entries.map((name) => readEditor(`components/${name}`));
+  const root = readEditor('PlanEditorPage.tsx');
+  const canvas = readEditor('components/PlanEditorCanvas.tsx');
+  const inspector = readEditor('components/PlanEditorInspector.tsx');
+
+  for (const leaf of leaves) assert.ok(leaf.split('\n').length < 200);
+  assert.match(root, /from '.\/components\/PlanRunModal\.js'/);
+  for (const source of [canvas, inspector]) {
+    assert.doesNotMatch(source, /console\/cadence\/plan\/(?:PlanContentsMenu|PlanDocument|PlanHeader|PlanProposal|PlanCommentsPanel|PlanRail)/);
+  }
+});
+
+test('the final brainstorm owns cancellation and result fencing', () => {
+  const root = readBrainstorm('hooks/usePlanBrainstorm.ts');
+  const session = readBrainstorm('hooks/usePlanBrainstormSession.ts');
+
+  assert.ok(root.split('\n').length < 200);
+  assert.ok(session.split('\n').length < 200);
+  assert.match(root, /pendingStartRef\.current = pendingStart/);
+  assert.match(root, /if \(pendingStart\.cancelled === ['"]abandoned['"]\)/);
+  assert.match(session, /await handle\.stop\(\)/);
 });
 
 test('no native select survives on the plan surface', () => {
@@ -124,7 +285,7 @@ test('the surface holds the shell-wide leave gate', () => {
   assert.ok(page.includes('document.requestLeave()'), 'unsaved typing must not be discarded');
   assert.ok(page.includes('onBeforeImplementation'), 'Run must settle the page before direct workspace navigation');
 
-  const shell = readCode('../../main.tsx');
+  const shell = stripComments(navigationSource);
   for (const entry of ['const navigate =', 'const goBack =', 'const goForward =']) {
     const start = shell.indexOf(entry);
     assert.ok(start > 0, `${entry} must exist`);
@@ -149,7 +310,7 @@ test('the right plan rail does not duplicate the checklist', () => {
 test('the rail keeps only useful plan metadata under Properties', () => {
   const rail = readCode('PlanRail.tsx');
   const comments = readCode('PlanComments.tsx');
-  const railGroup = readCode('PlanRailGroup.tsx');
+  const railGroup = stripComments(readInspector('PlanRailGroup.tsx'));
   assert.ok(comments.includes('title="Comments"'));
   assert.ok(rail.includes('title="Properties"'));
   assert.ok(rail.includes('title="AI Reviews"'));
@@ -282,13 +443,13 @@ test('stop proves the session is closed without touching the draft', () => {
   // A close that fails is not a stop, so it must hold the surface in recovery.
   assert.ok(terminate.includes('catch'), 'a failed close must be handled, not assumed');
   assert.ok(
-    terminate.includes('kind: "stop-failed"'),
+    /kind:\s*['"]stop-failed['"]/.test(terminate),
     'a close that failed must hold in recovery',
   );
 
   // `stop` must not swallow a close failure. Rollback during setup may, because
   // there is no turn yet to be wrong about.
-  const turn = stripComments(readConsole('agent-turn.ts'));
+  const turn = stripComments(agentTurnSource());
   const stopPath = turn.slice(turn.indexOf('stop: async ()'));
   assert.ok(
     !stopPath.includes('.catch(() => undefined)'),
@@ -300,8 +461,8 @@ test('a turn that would not close is never reported as a normal ending', () => {
   // Settlement carries the session's fate, not only the turn's. A thrown close
   // failure is indistinguishable from any other error at a `catch`, which is how
   // it was swallowed and reported as a completed turn.
-  const turn = stripComments(readConsole('agent-turn.ts'));
-  assert.ok(turn.includes('kind: "uncontrolled"'), 'a failed close must be its own termination');
+  const turn = stripComments(agentTurnSource());
+  assert.match(turn, /kind:\s*['"]uncontrolled['"]/, 'a failed close must be its own termination');
   const settleStart = turn.indexOf('const settled = (async ()');
   const settle = turn.slice(settleStart, turn.indexOf('return {\n', settleStart));
   assert.ok(
@@ -313,7 +474,7 @@ test('a turn that would not close is never reported as a normal ending', () => {
   // into a restore that would race an agent still holding the file.
   const brainstorm = readCode('usePlanBrainstorm.ts');
   const run = brainstorm.slice(brainstorm.indexOf('const run = useCallback'));
-  const uncontrolled = run.indexOf('termination.kind === "uncontrolled"');
+  const uncontrolled = run.search(/termination\.kind === ['"]uncontrolled['"]/);
   assert.ok(uncontrolled > 0, 'run must handle a session it could not close');
   assert.ok(
     run.slice(uncontrolled, uncontrolled + 400).includes('terminate('),
@@ -348,7 +509,7 @@ test('a session being created is owned before it exists', () => {
 });
 
 test('an agent append reaches the live draft through the digest guard', () => {
-  const brainstorm = read('usePlanBrainstorm.ts');
+  const brainstorm = readBrainstorm('hooks/usePlanBrainstorm.ts');
   assert.ok(
     brainstorm.includes('await replace(next, baseDigest'),
     'returned Markdown is applied only against the exact draft shown to the agent',
@@ -364,7 +525,7 @@ test('no brainstorm prompt, reply, or reasoning is persisted', () => {
 });
 
 test('the agent turn always closes its session, and a failed close is retryable', () => {
-  const turn = stripComments(readConsole('agent-turn.ts'));
+  const turn = stripComments(agentTurnSource());
   assert.ok(turn.includes('closePlanHarnessSession'), 'the plan session must be closed');
   assert.ok(turn.includes('finally'), 'closing must survive a throw');
   // Success is remembered so settle and stop never double-close.
@@ -381,7 +542,7 @@ test('the agent turn always closes its session, and a failed close is retryable'
 
 test('every timer the surface starts is cleared', () => {
   for (const name of planFiles) {
-    const source = read(name);
+    const source = readPlanSource(name);
     const started = (source.match(/window\.setTimeout\(/g) ?? []).length;
     if (started === 0) continue;
     assert.ok(
@@ -406,7 +567,7 @@ test('a rewriting brainstorm reaches the proposal card', () => {
 
 test('a rewrite is proposed without writing the draft', () => {
   const brainstorm = readCode('usePlanBrainstorm.ts');
-  const rewrite = brainstorm.slice(brainstorm.indexOf('change.kind === "rewrite"'));
+  const rewrite = brainstorm.slice(brainstorm.search(/change\.kind === ['"]rewrite['"]/));
   const offered = rewrite.indexOf('proposal: { body: next');
   const appendWrite = rewrite.indexOf('await replace(next, baseDigest');
   assert.ok(offered >= 0 && appendWrite > offered, 'rewrites return before the append-only write path');
@@ -415,7 +576,7 @@ test('a rewrite is proposed without writing the draft', () => {
 test('every abnormal end of a turn leaves the draft unchanged', () => {
   // The plan policy prevents agent writes, so abnormal exits report or recover
   // without invoking the one renderer-owned draft mutation.
-  const brainstorm = readCode('usePlanBrainstorm.ts');
+  const brainstorm = readBrainstorm('hooks/usePlanBrainstorm.ts');
   const run = brainstorm.slice(brainstorm.indexOf('const run = useCallback'));
   const mutation = run.indexOf('await replace(next, baseDigest');
   assert.ok(mutation > run.indexOf('termination.kind === "failed"'));
@@ -469,14 +630,21 @@ test('a plan with no file yet is created before it is editable', () => {
 test('the plan surface offers a retry when its file cannot be read', () => {
   const page = readCode('PlanEditorPage.tsx');
   assert.ok(
-    page.includes('document.phase === "error"'),
+    /document\.phase === ['"]error['"]/.test(page),
     'a plan whose file failed to load must not render as an empty editor',
   );
   assert.ok(page.includes('document.retryLoad()'), 'the retry must actually re-read the file');
 });
 
 test('an unknown save outcome is never treated as permission to leave', () => {
-  const guard = readCode('../../navigation-guard.tsx');
+  const guard = stripComments(readFileSync(
+    new URL('../ui/app/console/navigation/NavigationGuardProvider.tsx', import.meta.url),
+    'utf8',
+  ));
+  const guardModel = readFileSync(
+    new URL('../ui/app/console/navigation/model/leave-guard.ts', import.meta.url),
+    'utf8',
+  );
   // A guard that threw or timed out has not saved anything. Failing open here
   // discards work on the strength of a bug, so both paths must land on the same
   // explicitly unknown outcome rather than on `true`.
@@ -490,16 +658,22 @@ test('an unknown save outcome is never treated as permission to leave', () => {
   );
   assert.ok(body.includes("'unknown' : outcome"), 'anything else must ask the person');
   // Failing closed without an escape hatch would trap the person in the window.
-  assert.ok(guard.includes('Leave without saving'), 'the person must always have a way out');
-  assert.ok(guard.includes('GUARD_TIMEOUT_MS'), 'and the wait must stay bounded');
+  assert.ok(guardModel.includes('Leave without saving'), 'the person must always have a way out');
+  assert.ok(guardModel.includes('GUARD_TIMEOUT_MS'), 'and the wait must stay bounded');
 });
 
 test('a refusal says which kind of refusal it is', () => {
   // One boolean cannot tell unsaved typing apart from an agent nobody could
   // stop, and the generic discard is only an answer to the first of those.
-  const guard = readCode('../../navigation-guard.tsx');
+  const guard = stripComments(readFileSync(
+    new URL('../ui/components/navigation-guard/NavigationGuardContext.ts', import.meta.url),
+    'utf8',
+  ));
   assert.ok(guard.includes("'allow' | 'unsaved' | 'termination_unknown'"), 'the result is tagged');
-  const prompt = guard.slice(guard.indexOf('const PROMPT'), guard.indexOf('interface Navigation'));
+  const prompt = stripComments(readFileSync(
+    new URL('../ui/app/console/navigation/model/leave-guard.ts', import.meta.url),
+    'utf8',
+  ));
   const unknownTermination = prompt.indexOf('termination_unknown:');
   assert.ok(unknownTermination > 0, 'it must have copy of its own');
   assert.ok(
@@ -510,7 +684,7 @@ test('a refusal says which kind of refusal it is', () => {
   // The surface must classify, not collapse back to a boolean on the way out.
   const page = readCode('PlanEditorPage.tsx');
   assert.ok(
-    page.includes('if (turn !== "allow") return turn'),
+    /if \(turn !== ['"]allow['"]\) return turn/.test(page),
     'the turn own reason must reach the shell unchanged',
   );
 });
@@ -520,7 +694,7 @@ test('recovery is document state, not composer state', () => {
   // that did nothing, with the actions that would unlock it off screen.
   const page = readCode('PlanEditorPage.tsx');
   assert.ok(
-    /recovery=\{brainstorm\.recovery\}/.test(page),
+    /recovery=\{controller\.brainstorm\.recovery\}/.test(page),
     'recovery must render whatever mode the composer is in',
   );
   const composer = readCode('PlanComposer.tsx');
@@ -531,7 +705,7 @@ test('recovery is document state, not composer state', () => {
 });
 
 test('the shell has exactly one route mutator, and it is guarded', () => {
-  const shell = readCode('../../main.tsx');
+  const shell = stripComments(navigationSource);
   // The raw setter is deliberately named so no call site changes the route
   // casually; every person-triggered transition goes through the gate first.
   assert.ok(!/[^a-zA-Z]setRoute\(/.test(shell), 'setRoute must not be callable directly');
@@ -539,9 +713,8 @@ test('the shell has exactly one route mutator, and it is guarded', () => {
 
   // The sidebar is reachable from every surface, so a task click is the most
   // likely way to unmount a plan mid-edit.
-  const task = shell.slice(shell.indexOf('const openTaskConversation ='));
   assert.ok(
-    task.slice(0, 200).includes('withLeaveGuard('),
+    taskRuntimeSource.includes('navigation.withLeaveGuard(() => openTaskConversationNow(conversationId));'),
     'opening a task must ask the open surface first',
   );
 });
@@ -556,11 +729,11 @@ test('the comment action is offered only when a comment can actually be recorded
     'comment readiness must include the confirmed revision the server requires',
   );
   assert.ok(
-    /mode === "comment" \? canComment : canBrainstorm/.test(page),
+    /controller\.mode === ['"]comment['"] \? controller\.canComment : controller\.canBrainstorm/.test(page),
     'the submit gate must use that readiness rather than organizationId alone',
   );
   assert.ok(
-    page.includes('"Confirm this plan before commenting"'),
+    /['"]Confirm this plan before commenting['"]/.test(page),
     'the refusal must name the action that unlocks it',
   );
 
@@ -634,14 +807,17 @@ test('human approval is gone from the plan surface entirely', () => {
       assert.ok(!source.includes(forbidden), `${name} still carries ${forbidden}`);
     }
   }
-  const ipc = readFileSync(new URL('../ui/shared/ipc.ts', import.meta.url), 'utf8');
+  const rendererSource = readdirSync(new URL('../ui/', import.meta.url), { recursive: true })
+    .filter((path): path is string => typeof path === 'string' && /\.tsx?$/.test(path))
+    .map((path) => readFileSync(new URL(path, new URL('../ui/', import.meta.url)), 'utf8'))
+    .join('\n');
   for (const retired of ['plan_mutate_reviewer', 'plan_submit_review', 'plan_update_settings']) {
-    assert.ok(!ipc.includes(retired), `${retired} must not be callable from the renderer`);
+    assert.ok(!rendererSource.includes(retired), `${retired} must not be callable from the renderer`);
   }
 });
 
 test('a comment thread is one level deep everywhere it is expressed', () => {
-  const card = readCode('PlanCommentCard.tsx');
+  const card = readCommentCard();
   // The card renders replies from one array and offers Reply only on the root.
   assert.ok(card.includes('replies.map('), 'replies render as one flat list');
   assert.ok(!/reply\.replies|thread\.replies\[\d+\]\.replies/.test(card), 'no nested reply rendering');
@@ -653,11 +829,11 @@ test('a comment thread is one level deep everywhere it is expressed', () => {
 });
 
 test('the comment column offers exactly the four thread actions', () => {
-  const card = readCode('PlanCommentCard.tsx');
+  const card = readCommentCard();
   assert.ok(card.includes('Show in plan'), 'jump to the anchored text');
   assert.ok(card.includes('Resolve thread') && card.includes('Reopen thread'), 'resolve and reopen');
   assert.ok(card.includes('Send to agent'), 'hand the thread to an agent');
-  assert.ok(card.includes('>Reply<') || card.includes('Reply\n'), 'reply');
+  assert.ok(card.includes('label="Reply"'), 'reply');
   assert.ok(!card.includes('Copy link'), 'no link affordance was asked for and none exists');
 
   const column = readCode('PlanComments.tsx');
@@ -666,7 +842,7 @@ test('the comment column offers exactly the four thread actions', () => {
 });
 
 test('a comment card has exactly one content edge, and it is the card padding', () => {
-  const card = readCode('PlanCommentCard.tsx');
+  const card = readCommentCard();
   // Indenting the body to clear the disclosure arrow spent 22px of a 300px rail
   // on an empty column and shortened every line of every comment to pay for it.
   assert.ok(!card.includes('CONTENT_INDENT'), 'no reserved gutter down the left of the card');
@@ -676,14 +852,14 @@ test('a comment card has exactly one content edge, and it is the card padding', 
 });
 
 test('quoted plan text is drawn as a quote, not as a second dim title', () => {
-  const card = readCode('PlanCommentCard.tsx');
+  const card = readCommentCard();
   assert.ok(card.includes('border-l-2 border-border-strong py-px pl-2 type-micro text-muted-foreground'));
   assert.ok(card.includes('title={quote}'), 'the full quote stays reachable when it truncates');
-  assert.ok(card.indexOf('{quote}') < card.indexOf('<CommentBody body={body} />'), 'context precedes what was said');
+  assert.ok(card.indexOf('{quote}') < card.indexOf('<PlanCommentBody body={body} />'), 'context precedes what was said');
 });
 
 test('a resolved thread is recessed, never dimmed', () => {
-  const card = readCode('PlanCommentCard.tsx');
+  const card = readCommentCard();
   // Fading a whole card makes a settled record look like a disabled control and
   // drops its text below contrast. The surface changes; the text does not.
   assert.ok(!card.includes('opacity-80'), 'a resolved card must not fade its own text');
@@ -697,7 +873,7 @@ test('a resolved thread is recessed, never dimmed', () => {
 });
 
 test('thread actions are revealed by hover or focus and stay reachable by keyboard', () => {
-  const card = readCode('PlanCommentCard.tsx');
+  const card = readCommentCard();
   assert.ok(card.includes('group/comment'), 'the card is the hover group');
   assert.ok(card.includes('opacity-0 transition-opacity duration-(--duration-fast) group-hover/comment:opacity-100 group-focus-within/comment:opacity-100'));
   // `hidden` would remove the buttons from the tab order entirely, so a person
@@ -707,16 +883,15 @@ test('thread actions are revealed by hover or focus and stay reachable by keyboa
 });
 
 test('one disclosure arrow turns, and the reply count only shows while folded', () => {
-  const card = readCode('PlanCommentCard.tsx');
+  const card = readCommentCard();
   assert.ok(card.includes('rotate-90'), 'the arrow rotates');
   assert.ok(!card.includes('ChevronDownGlyph'), 'two glyphs no longer swap on toggle');
-  assert.ok(card.includes('{!expanded && replies.length > 0 &&'), 'the count gives way to the replies themselves');
+  assert.ok(card.includes('{!controller.expanded && replies.length > 0 &&'), 'the count gives way to the replies themselves');
   assert.ok(card.includes('TaskConversationGlyph'));
 });
 
 test('the reply composer is recessed, says how to send, and has one primary action', () => {
-  const card = readCode('PlanCommentCard.tsx');
-  const composer = card.slice(card.indexOf('function ReplyComposer'), card.indexOf('export function PlanCommentCard'));
+  const composer = readComment('components/PlanCommentReplyComposer.tsx');
   assert.ok(composer.includes('bg-background'), 'the field is recessed against the card it sits in');
   assert.ok(!composer.includes('bg-card'), 'a field the same colour as its card is invisible');
   assert.ok(composer.includes('Return to send'));
@@ -729,7 +904,7 @@ test('sending a thread to an agent goes through the composer the person can edit
   const page = readCode('PlanEditorPage.tsx');
   const handoff = page.slice(page.indexOf('const sendThreadToAgent'));
   assert.ok(handoff.includes('threadAsPrompt(thread, comments.displayNameOf)'), 'the prompt is the thread, verbatim');
-  assert.ok(handoff.includes('changeMode("brainstorm")'), 'and it lands in the agent composer');
+  assert.ok(/changeMode\(['"]brainstorm['"]\)/.test(handoff), 'and it lands in the agent composer');
   assert.ok(
     /current\.trim\(\) \?/.test(handoff),
     'text the person already typed is kept, never replaced by the thread',
@@ -738,11 +913,26 @@ test('sending a thread to an agent goes through the composer the person can edit
     !/sendThreadToAgent[\s\S]{0,400}brainstorm\.run\(/.test(page),
     'no hidden second turn path: the person presses Send',
   );
-  const card = readCode('PlanCommentCard.tsx');
+  const card = readCommentCard();
   assert.ok(
     !card.includes('resolved') || !/onSendToAgent[\s\S]{0,200}setState/.test(card),
     'an agent turn must never resolve a thread on a person behalf',
   );
+});
+
+test('the final comment card keeps interaction state and views', () => {
+  const root = readComment('PlanCommentCard.tsx');
+  const controller = readComment('hooks/usePlanCommentCardController.ts');
+  const actions = readComment('components/PlanCommentActions.tsx');
+  const composer = readComment('components/PlanCommentReplyComposer.tsx');
+
+  for (const source of [root, controller, actions, composer]) {
+    assert.ok(source.split('\n').length < 200);
+  }
+  assert.match(controller, /if \(isResolved\) setExpanded\(false\)/);
+  assert.match(controller, /setReplying\(false\);\s*onReply\(body\)/);
+  assert.match(root, /<PlanCommentReplyComposer/);
+  assert.match(root, /onClick=\{onSendToAgent\}/);
 });
 
 test('the notes projection follows server truth and never blocks the person', () => {
@@ -777,9 +967,32 @@ test('the committed projection is the same file for every reader', () => {
     /displayNameOf[\s\S]{0,200}"You"/.test(hook),
     'the on-screen resolver still says You, which is what a person should read',
   );
-  const notes = readCode('plan-notes.ts');
+  const notes = [
+    readEditor('model/plan-notes.ts'),
+    readEditor('model/current-review-findings.ts'),
+    readEditor('model/plan-notes-format.ts'),
+  ].join('\n');
   assert.ok(!notes.includes('localeCompare'), 'no locale-sensitive comparison in a committed file');
-  assert.ok(!readCode('plan-comments.ts').includes('localeCompare'), 'nor in the ordering it depends on');
+  assert.ok(
+    !readComment('model/plan-comments.ts').includes('localeCompare'),
+    'nor in the ordering it depends on',
+  );
+});
+
+test('Plan note projection has one final owner', () => {
+  const finalNotes = [
+    readEditor('model/plan-notes.ts'),
+    readEditor('model/current-review-findings.ts'),
+    readEditor('model/plan-notes-format.ts'),
+  ];
+  const finalComments = readComment('model/plan-comments.ts');
+  const updateFocus = readEditor('runtime/draft-plan-updates-focus.ts');
+
+  for (const source of [...finalNotes, finalComments]) {
+    assert.ok(source.split('\n').length < 200);
+    assert.ok(!source.includes('console/'));
+  }
+  assert.match(updateFocus, /from '..\/model\/plan-notes\.js'/);
 });
 
 test('the loading skeleton is the arriving layout, not a spinner', () => {
@@ -804,7 +1017,12 @@ test('the loading skeleton is the arriving layout, not a spinner', () => {
   assert.ok(!document_.includes('<DocumentToolbar'), 'the plan document draws no strip of its own');
   assert.ok(!/h-9 shrink-0 items-center border-b/.test(skeleton),
     'a strip the plan does not open with must not be reserved in the skeleton');
-  assert.match(skeleton, /BLOCK_LANE_WIDTH/, 'the document lane is the same width in both');
+  const canvasMetrics = readFileSync(
+    new URL('../ui/features/workspace/documents/canvas/theme/metrics.ts', import.meta.url),
+    'utf8',
+  );
+  assert.match(canvasMetrics, /export const BLOCK_LANE_WIDTH = 960/);
+  assert.match(skeleton, /maxWidth: 960/, 'the document lane is the same width in both');
   assert.match(skeleton, /max-w-\[680px\]/, 'placeholder text sits on the real prose measure');
   assert.match(document_, /const TOP_INSET = 16/);
   assert.match(skeleton, /pt-4/, 'the same 16px top inset, so the title does not shift');

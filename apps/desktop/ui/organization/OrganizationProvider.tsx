@@ -30,13 +30,13 @@ import {
   organizationBootstrap,
   organizationCreate,
   organizationMutationGet,
-  syncClerkSession,
-} from '../shared/ipc.js';
-import { publishActivatedSession, publishNativeSession } from '../shared/clerk-native-session.js';
-import { normalizeCommandError } from '../shared/finite-call.js';
-import type { ServiceError } from '../shared/operations.js';
-import type { OrganizationBootstrap, OrganizationSummary } from './types.js';
-import { useCoreEvent } from '../shared/react/index.js';
+} from '../features/organizations/api.js';
+import type { OrganizationBootstrap, OrganizationSummary } from '../features/organizations/model/contracts.js';
+import { syncClerkSession } from '../platform/tauri/auth.js';
+import { normalizeCommandError } from '../platform/tauri/client.js';
+import { publishActivatedSession, publishNativeSession } from '../platform/clerk/clerk-native-session.js';
+import type { ServiceError } from '../platform/tauri/operations.js';
+import { useCoreEvent } from '../components/hooks/index.js';
 
 /** How long to keep polling an uncertain provider outcome before giving up. */
 const RECONCILE_POLL_INTERVAL_MS = 1_500;

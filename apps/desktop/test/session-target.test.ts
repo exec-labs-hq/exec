@@ -47,20 +47,24 @@ const READY_AGENT = {
   models: [] as unknown[],
 };
 
-mock.module('../ui/shared/ipc.js', {
+mock.module('../ui/platform/tauri/harness/catalog.js', {
   exports: {
-    CONVERSATION_PAGE_SIZE: 20,
     getHarnessInventory: async () => ({ op: 'inventory.refresh', items: [READY_AGENT] }),
+  },
+} as Parameters<typeof mock.module>[1]);
+
+mock.module('../ui/platform/tauri/harness/conversations.js', {
+  exports: {
     listHarnessConversationPage: async () => ({ items: [], nextCursor: null }),
   },
 } as Parameters<typeof mock.module>[1]);
 
-const { HarnessComposer } = await import('../ui/console/HarnessComposer.js');
-const { resetReadyHarnesses } = await import('../ui/console/harness-inventory.js');
+const { HarnessComposer } = await import('../ui/features/conversations/composer/components/HarnessComposer.js');
+const { resetReadyHarnesses } = await import('../ui/features/agents/public.js');
 const {
   resolveSessionTarget,
   SessionTargetMismatchError,
-} = await import('../ui/console/session-target.js');
+} = await import('../ui/features/conversations/session-target-public.js');
 
 interface MountedComposer {
   root: Root;

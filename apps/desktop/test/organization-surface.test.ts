@@ -15,14 +15,30 @@ const read = (path: string): string => readFileSync(new URL(path, import.meta.ur
 
 const provider = read('../ui/organization/OrganizationProvider.tsx');
 const gate = read('../ui/organization/OrganizationGate.tsx');
-const workspaceSettings = read('../ui/console/settings/GeneralSettingsPage.tsx');
-const switcher = read('../ui/console/Sidebar.tsx');
-const ipc = read('../ui/shared/ipc.ts');
-const sessionBridge = read('../ui/shared/ClerkSessionBridge.tsx');
-const nativeSession = read('../ui/shared/clerk-native-session.ts');
-const sidebar = read('../ui/console/Sidebar.tsx');
-const settingsPage = read('../ui/console/SettingsPage.tsx');
-const icons = read('../ui/shared/icons.ts');
+const generalPage = read('../ui/features/settings/general/GeneralSettingsPage.tsx');
+const workspaceGeneral = read('../ui/features/settings/general/components/WorkspaceGeneralSection.tsx');
+const workspaceInvitations = read('../ui/features/settings/general/components/WorkspaceInvitationsSection.tsx');
+const workspaceMembers = read('../ui/features/settings/general/components/WorkspaceMembersSection.tsx');
+const teamLoops = read('../ui/features/settings/general/components/TeamLoopsSection.tsx');
+const workspaceSettingsModel = read('../ui/features/settings/general/model/organization.ts');
+const workspaceSettings = [
+  generalPage,
+  workspaceGeneral,
+  workspaceInvitations,
+  workspaceMembers,
+  teamLoops,
+  workspaceSettingsModel,
+].join('\n');
+const switcher = read('../ui/features/navigation/sidebar/SidebarAccountButton.tsx');
+const organizationApi = read('../ui/features/organizations/api.ts');
+const organizationMembersApi = read('../ui/features/organizations/api/members.ts');
+const organizationInvitationsApi = read('../ui/features/organizations/api/invitations.ts');
+const tauriAuth = read('../ui/platform/tauri/auth.ts');
+const sessionBridge = read('../ui/app/providers/ClerkSessionBridge.tsx');
+const nativeSession = read('../ui/platform/clerk/clerk-native-session.ts');
+const sidebar = read('../ui/features/navigation/sidebar/SidebarHost.tsx');
+const sidebarAccount = read('../ui/features/navigation/sidebar/SidebarAccountButton.tsx');
+const icons = read('../ui/components/icons/catalog/navigation.ts');
 
 test('the first workspace gate spans the Console grid and centers a compact form', () => {
   const surface = gate.slice(gate.indexOf('function GateSurface'), gate.indexOf('function GateStatus'));
@@ -145,11 +161,11 @@ test('a late response from an older selection cannot overwrite a newer one', () 
 
 test('every mutation carries a client-generated idempotency key', () => {
   assert.match(provider, /crypto\.randomUUID\(\)/);
-  assert.match(workspaceSettings, /const newKey = \(\): string => crypto\.randomUUID\(\)/);
+  assert.match(workspaceSettings, /newOrganizationMutationKey = \(\): string => crypto\.randomUUID\(\)/);
   for (const call of ['organizationUpdate', 'organizationMemberUpdate', 'organizationMemberRemove', 'organizationInvite', 'organizationInvitationRevoke']) {
     assert.match(
       workspaceSettings,
-      new RegExp(`${call}\\([^)]*newKey\\(\\)`, 's'),
+      new RegExp(`${call}\\([^)]*newOrganizationMutationKey\\(\\)`, 's'),
       `${call} must carry an idempotency key`,
     );
   }
@@ -174,22 +190,58 @@ test('administrative controls render from server capabilities, never from a role
 test('React reaches the cloud only through finite Tauri commands', () => {
   for (const command of [
     'organization_bootstrap', 'organization_create', 'organization_get', 'organization_update',
-    'organization_archive', 'organization_members_list', 'organization_member_update',
-    'organization_member_remove', 'organization_invitations_list', 'organization_invite',
-    'organization_invitation_revoke', 'organization_mutation_get',
+    'organization_archive', 'organization_mutation_get',
   ]) {
     assert.match(
-      ipc,
+      organizationApi,
+      new RegExp(`invokeFinite\\('${command}'`),
+      `${command} must be a finite command`,
+    );
+  }
+  for (const command of [
+    'organization_members_list', 'organization_member_update', 'organization_member_remove',
+  ]) {
+    assert.match(
+      organizationMembersApi,
+      new RegExp(`invokeFinite\\('${command}'`),
+      `${command} must be a finite command`,
+    );
+  }
+  for (const command of [
+    'organization_invitations_list', 'organization_invite', 'organization_invitation_revoke',
+  ]) {
+    assert.match(
+      organizationInvitationsApi,
       new RegExp(`invokeFinite\\('${command}'`),
       `${command} must be a finite command`,
     );
   }
   // A direct browser call to the API would bypass the bounded Rust client that
   // owns the bearer token, the deadlines, and the safe error mapping.
-  for (const source of [provider, gate, workspaceSettings, switcher]) {
+  for (const source of [
+    provider,
+    gate,
+    workspaceSettings,
+    switcher,
+    organizationApi,
+    organizationMembersApi,
+    organizationInvitationsApi,
+  ]) {
     assert.doesNotMatch(source, /\bfetch\(/, 'organization UI must not call the API directly');
     assert.doesNotMatch(source, /EXEC_API_BASE_URL/);
   }
+});
+
+test('the organization provider uses its feature API and typed auth client directly', () => {
+  assert.match(provider, /features\/organizations\/api\.js/);
+  assert.match(provider, /platform\/tauri\/auth\.js/);
+  assert.doesNotMatch(provider, /shared\/ipc\.js/);
+});
+
+test('General settings uses organization and Loops feature APIs directly', () => {
+  assert.match(workspaceSettings, /from ['"][^'"]*organizations\/public\.js['"]/);
+  assert.match(workspaceSettings, /from ['"][^'"]*loops\/public\.js['"]/);
+  assert.doesNotMatch(workspaceSettings, /shared\/ipc\.js/);
 });
 
 test('one shared publisher serializes token delivery and native derives its workspace claim', () => {
@@ -202,7 +254,7 @@ test('one shared publisher serializes token delivery and native derives its work
   assert.doesNotMatch(provider, /syncClerkSession\(/, 'activation must not map the payload itself');
   assert.match(nativeSession, /createNativeSessionPublisher/);
   assert.match(nativeSession, /await source\.publish\(\{\s*token,\s*expiresAt,\s*user:/);
-  assert.match(ipc, /session: \{ token, expires_at: expiresAt, user \}/);
+  assert.match(tauriAuth, /session: \{ token, expires_at: expiresAt, user \}/);
 });
 
 test('the combined account and workspace menu is fully keyboard operable and restores focus', () => {
@@ -227,16 +279,16 @@ test('workspace identity and roles are readable text, never colour-only', () => 
 
 test('the sidebar consolidates workspace identity into the footer account menu', () => {
   assert.doesNotMatch(sidebar, /OrganizationSwitcher/);
-  assert.match(sidebar, /<AccountButton onOpenSettings=\{\(\) => onNavigate\('settings'\)\}/g);
-  assert.match(sidebar, /active\?\.name/);
-  assert.doesNotMatch(settingsPage, /WorkspaceSettingsPage/);
+  assert.match(sidebar, /<SidebarAccountButton onOpenSettings=\{\(\) => props\.onNavigate\('settings'\)\}/g);
+  assert.match(sidebarAccount, /active\?\.name/);
+  assert.doesNotMatch(generalPage, /WorkspaceSettingsPage/);
 });
 
 test('General settings puts invitations before the member directory', () => {
   assert.match(icons, /export const TeamGlyph/);
   assert.ok(
-    workspaceSettings.lastIndexOf('<InvitationsSection organization={active} />')
-      < workspaceSettings.lastIndexOf('<MembersSection organization={active} />'),
+    generalPage.lastIndexOf('<WorkspaceInvitationsSection organization={active} />')
+      < generalPage.lastIndexOf('<WorkspaceMembersSection organization={active} />'),
     'invitation entry and pending invitations must appear before the potentially long member directory',
   );
   assert.match(workspaceSettings, /title="Invite team members"/);

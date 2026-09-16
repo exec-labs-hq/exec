@@ -13,18 +13,19 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import { coverageCopy } from '../ui/features/agent-sessions/model/coverage.js';
 import {
   AGENT_SESSIONS_COPY,
   actionFailureCopy,
-  dateGroupLabel,
   partialNoticeCopy,
   reasonOf,
   resumeStatusCopy,
   resumeUnavailableCopy,
-  updatedLabel,
-} from '../ui/console/agent-sessions/agent-session-copy.js';
-import { buildHarnessTranscript } from '../ui/console/harness-transcript.js';
-import type { AgentSessionReason, HarnessLedgerItem } from '../ui/shared/ipc.js';
+} from '../ui/features/agent-sessions/model/copy.js';
+import { dateGroupLabel, updatedLabel } from '../ui/features/agent-sessions/model/dates.js';
+import { buildHarnessTranscript } from '../ui/features/conversations/transcript/model/harness-transcript/public.js';
+import type { HarnessLedgerItem } from '../ui/entities/harness/model/ledger.js';
+import type { AgentSessionReason } from '../ui/entities/agent-session/model/contracts.js';
 
 /** The shape imported history takes: a message, with no turn behind it. */
 const LEDGER_ITEM: HarnessLedgerItem = {
@@ -45,9 +46,21 @@ const LEDGER_ITEM: HarnessLedgerItem = {
 const read = (path: string): string =>
   readFileSync(new URL(`../ui/${path}`, import.meta.url), 'utf8');
 
-const paneSource = read('console/agent-sessions/AgentSessionsPane.tsx');
-const hookSource = read('console/agent-sessions/useAgentSessions.ts');
-const continueSource = read('console/agent-sessions/ContinueAgentSession.tsx');
+const paneSource = [
+  read('features/workspace/right-panel/agent-sessions/AgentSessionsPane.tsx'),
+  read('features/workspace/right-panel/agent-sessions/AgentSessionsList.tsx'),
+  read('features/workspace/right-panel/agent-sessions/AgentSessionsMenu.tsx'),
+].join('\n');
+const sessionRowSource = read('features/agent-sessions/components/AgentSessionRow.tsx');
+const groupAgentsSource = read('features/agent-sessions/components/AgentSessionGroupAgents.tsx');
+const coverageListSource = read('features/agent-sessions/components/AgentSessionCoverageList.tsx');
+const emptyStateSource = read('features/agent-sessions/components/AgentSessionEmptyState.tsx');
+const toolbarSource = read('features/agent-sessions/components/AgentSessionsToolbar.tsx');
+const rightPanelPortSource = read('features/agent-sessions/right-panel/public.ts');
+const dateGroupsSource = read('features/agent-sessions/model/date-groups.ts');
+const hookSource = read('features/agent-sessions/hooks/useAgentSessions.ts');
+const paneControllerSource = read('features/agent-sessions/hooks/useAgentSessionPaneController.ts');
+const continueSource = read('features/workspace/right-panel/agent-sessions/ContinueAgentSession.tsx');
 
 /**
  * Source with comments removed.
@@ -57,8 +70,11 @@ const continueSource = read('console/agent-sessions/ContinueAgentSession.tsx');
  */
 const withoutComments = (source: string): string =>
   source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-const ipcSource = read('shared/ipc.ts');
-const mainSource = read('console/main.tsx');
+const agentSessionContractSource = read('entities/agent-session/model/contracts.ts');
+const ptySource = read('platform/tauri/terminal/pty.ts');
+const workspaceCommandsSource = read('app/console/composition/runtime/useConsoleWorkspaceCommands.ts');
+const commandsSource = read('features/terminal/sessions/useAgentSessionCommands.ts');
+const terminalPortSource = read('features/terminal/public.ts');
 
 /** Every reason native code can return. Kept in one place on purpose. */
 const EVERY_REASON: AgentSessionReason[] = [
@@ -115,6 +131,37 @@ test('a truncated catalog says so rather than hiding the rest of a history', () 
   assert.match(paneSource, /Showing \{view\.rows\.length\} of \{view\.total\}/);
 });
 
+test('coverage keeps the established sessions wording through its feature owner', () => {
+  assert.equal(coverageCopy('ready', 'sessions'), 'Activity found.');
+  assert.equal(coverageCopy('no_local_history', 'sessions'), 'No activity found.');
+  assert.equal(coverageCopy('unsupported_history', 'sessions'), 'History is not available for this agent yet.');
+  assert.equal(
+    coverageCopy('unsupported_history', 'usage'),
+    'Historical usage is not available for this agent yet.',
+  );
+  assert.equal(coverageCopy('timed_out', 'sessions'), 'Some activity may be missing.');
+  assert.equal(coverageCopy('unavailable', 'sessions'), "Couldn't update this agent's activity.");
+});
+
+test('the remaining session consumers use final entity and feature owners', () => {
+  assert.match(paneSource, /from '..\/..\/\.\.\/agent-sessions\/right-panel\/public\.js';/);
+  for (const exportedOwner of [
+    'AgentSessionRow',
+    'AgentSessionGroupAgents',
+    'AgentSessionCoverageList',
+    'AgentSessionEmptyState',
+    'AgentSessionsToolbar',
+    'useAgentSessionPaneController',
+  ]) {
+    assert.match(rightPanelPortSource, new RegExp(exportedOwner));
+  }
+  assert.match(coverageListSource, /from '..\/model\/coverage\.js';/);
+  assert.doesNotMatch(paneSource, /agent-observability\/coverage-copy/);
+  assert.match(continueSource, /from '..\/..\/\.\.\/\.\.\/entities\/agent-session\/model\/contracts\.js';/);
+  assert.match(continueSource, /from '..\/..\/\.\.\/agent-sessions\/right-panel\/public\.js';/);
+  assert.doesNotMatch(continueSource, /\.\/agent-session-copy/);
+});
+
 test('an unknown or thrown error becomes a reason code, never a rendered exception', () => {
   assert.equal(reasonOf({ code: 'agent_session.source_changed' }), 'source_changed');
   assert.equal(reasonOf({ code: 'agent_session.not_a_real_reason' }), 'internal');
@@ -164,9 +211,9 @@ test('imported history renders even though it has no turns', () => {
 test('an untitled session is named by its own identity, never by its kind', () => {
   // A rail of rows all reading "Codex session" identifies nothing. Native code
   // owns the name; this asserts the surface never invents a placeholder.
-  const surface = withoutComments(`${paneSource}\n${hookSource}`);
+  const surface = withoutComments(`${paneSource}\n${sessionRowSource}\n${hookSource}`);
   assert.doesNotMatch(surface, /session['"`]\s*\}|Untitled|Unnamed/);
-  assert.match(paneSource, /\{session\.title\}/);
+  assert.match(sessionRowSource, /\{session\.title\}/);
 });
 
 test('a group label is sentence case, never shouted', () => {
@@ -183,25 +230,25 @@ test('a group label is sentence case, never shouted', () => {
 test('a closed group summarises the agents inside it', () => {
   // A count says how much; the marks say what kind. Both, or a closed group is
   // a lid rather than a summary.
-  assert.match(paneSource, /\{collapsed && <GroupAgents rows=\{group\.rows\} \/>\}/);
-  assert.match(paneSource, /MAX_GROUP_AGENT_MARKS/);
+  assert.match(paneSource, /<AgentSessionGroupAgents[\s\S]*?rows=\{group\.rows\}[\s\S]*?renderAgentMark=\{renderAgentMark\}/);
+  assert.match(groupAgentsSource, /MAX_GROUP_AGENT_MARKS/);
   // Silent to assistive technology: the count is the fact.
-  const marks = paneSource.slice(paneSource.indexOf('function GroupAgents'));
+  const marks = groupAgentsSource.slice(groupAgentsSource.indexOf('export function AgentSessionGroupAgents'));
   assert.match(marks, /aria-hidden="true"/);
 });
 
 test('the renderer never holds a path, a program, or an argument for a session', () => {
-  const surface = withoutComments(`${paneSource}\n${hookSource}\n${continueSource}`);
+  const surface = withoutComments(`${paneSource}\n${sessionRowSource}\n${hookSource}\n${continueSource}`);
   for (const forbidden of [/sourcePath/, /nativeSessionId/, /recordedCwd/, /argv/, /program/, /\.codex/, /\.claude/]) {
     assert.doesNotMatch(surface, forbidden, `the surface must not reference ${forbidden}`);
   }
-  // The IPC types are the contract that makes that true rather than incidental.
+  // The entity types are the contract that makes that true rather than incidental.
   // Comments are stripped first: they are allowed to say "never a path", and
   // the assertion is about the fields, not the prose around them.
-  const contract = ipcSource
+  const contract = agentSessionContractSource
     .slice(
-      ipcSource.indexOf('export interface AgentSessionSummary'),
-      ipcSource.indexOf('export const agentSessionCatalogPage'),
+      agentSessionContractSource.indexOf('export interface AgentSessionSummary'),
+      agentSessionContractSource.indexOf('export interface AgentSessionCatalogPage'),
     )
     .replace(/\/\*\*[\s\S]*?\*\//g, '')
     .replace(/\/\/.*$/gm, '');
@@ -212,12 +259,16 @@ test('a Terminal resume carries a ticket and nothing else', () => {
   // Not even an agent id: native code already resolved the program, so there is
   // no decision left for the renderer to get wrong or for a bug to redirect.
   assert.match(
-    ipcSource,
+    ptySource,
     /pty_create_agent_session', \{ id, ticket_id: ticketId, cols, rows \}/,
   );
-  const call = ipcSource.slice(
-    ipcSource.indexOf('export const ptyCreateAgentSession'),
-    ipcSource.indexOf('export const ptyWrite'),
+  assert.match(
+    ptySource,
+    /pty_create_agent_session', \{ id, ticket_id: ticketId, cols, rows \}/,
+  );
+  const call = ptySource.slice(
+    ptySource.indexOf('export const ptyCreateAgentSession'),
+    ptySource.indexOf('export const ptyWrite'),
   );
   assert.doesNotMatch(call, /thread_id|agent_id|cwd/);
 });
@@ -249,13 +300,13 @@ test('reopening a session is one activation, and the second action is reachable 
   // The row itself is the button. A date group discloses; a session never
   // does, because expanding is not what anybody came here to do. A safe
   // continuation becomes the direct action only when Resume is unavailable.
-  assert.match(paneSource, /onClick=\{resumable \? onActivate : continuable \? onContinue : undefined\}/);
-  const row = paneSource.slice(paneSource.indexOf('function SessionRow'));
+  assert.match(sessionRowSource, /onClick=\{resumable \? onActivate : continuable \? onContinue : undefined\}/);
+  const row = sessionRowSource.slice(sessionRowSource.indexOf('export function AgentSessionRow'));
   assert.doesNotMatch(row, /aria-expanded/);
   // The overflow button is revealed by focus as well as hover, so it is not a
   // pointer-only affordance.
-  assert.match(paneSource, /group-focus-within\/row:opacity-100/);
-  assert.match(paneSource, /aria-label=\{`More actions for \$\{session\.title\}`\}/);
+  assert.match(sessionRowSource, /group-focus-within\/row:opacity-100/);
+  assert.match(sessionRowSource, /aria-label=\{`More actions for \$\{session\.title\}`\}/);
 });
 
 test('a continuation confirmation is single-flight before React can repaint', () => {
@@ -264,8 +315,8 @@ test('a continuation confirmation is single-flight before React can repaint', ()
   assert.match(continueSource, /const submittingRef = useRef\(false\);/);
   assert.match(continueSource, /if \(submittingRef\.current \|\| chosen === null\) return;/);
   assert.match(continueSource, /disabled=\{submitting\}/);
-  assert.match(paneSource, /const continuationInFlight = useRef\(false\);/);
-  assert.match(paneSource, /if \(continuationInFlight\.current\) return;/);
+  assert.match(paneControllerSource, /const continuationInFlight = useRef\(false\);/);
+  assert.match(paneControllerSource, /if \(!continuing \|\| continuationInFlight\.current\) return;/);
 });
 
 test('every date group collapses, and only the recent ones start open', () => {
@@ -273,8 +324,8 @@ test('every date group collapses, and only the recent ones start open', () => {
   // scroll with no shape.
   assert.match(paneSource, /aria-expanded=\{!collapsed\}/);
   assert.match(paneSource, /aria-controls=\{listId\}/);
-  assert.match(paneSource, /collapseOverrides\[group\.label\] \?\? !group\.recent/);
-  assert.match(paneSource, /RECENT_GROUPS: ReadonlySet<string> = new Set\(\[COPY\.today\]\)/);
+  assert.match(paneControllerSource, /isAgentSessionDateGroupCollapsedByDefault\(group\)/);
+  assert.match(dateGroupsSource, /RECENT_GROUPS: ReadonlySet<string> = new Set\(\[COPY\.today\]\)/);
   // A closed group still says how much is behind it.
   assert.match(paneSource, /\{group\.rows\.length\}/);
 });
@@ -282,31 +333,43 @@ test('every date group collapses, and only the recent ones start open', () => {
 test('paging cannot stall behind collapsed groups', () => {
   // A list shorter than its scroller never fires a scroll event, so the scroll
   // trigger alone would strand the rest of the history.
-  assert.match(paneSource, /scroller\.scrollHeight <= scroller\.clientHeight\) view\.loadMore\(\)/);
+  assert.match(paneControllerSource, /scroller\.scrollHeight <= scroller\.clientHeight\) view\.loadMore\(\)/);
+  assert.match(paneControllerSource, /const PAGE_TRIGGER_PX = 320;/);
 });
 
 test('a row explains an unavailable resume and keeps a safe continuation actionable', () => {
   assert.equal(resumeStatusCopy('working_copy_unavailable'), 'Deleted');
   assert.equal(resumeStatusCopy('repository_unavailable'), 'Not in Exec');
   assert.equal(resumeStatusCopy('destination_unavailable'), 'Agent not ready');
-  assert.match(paneSource, /onClick=\{resumable \? onActivate : continuable \? onContinue : undefined\}/);
-  assert.match(paneSource, /disabled=\{!actionable \|\| busy\}/);
-  assert.match(paneSource, /<Chip>\{resumeStatusCopy\(session\.resumeReason\)\}<\/Chip>/);
+  assert.match(sessionRowSource, /onClick=\{resumable \? onActivate : continuable \? onContinue : undefined\}/);
+  assert.match(sessionRowSource, /disabled=\{!actionable \|\| busy\}/);
+  assert.match(sessionRowSource, /<Chip>\{resumeStatusCopy\(session\.resumeReason\)\}<\/Chip>/);
   // The compact row says why; the spoken label carries the full explanation.
-  assert.match(paneSource, /resumeUnavailableCopy\(session\.resumeReason\)/);
+  assert.match(sessionRowSource, /resumeUnavailableCopy\(session\.resumeReason\)/);
 });
 
 test('a row is one line, and the time and the menu share one slot', () => {
   // A second line repeated the same label on nearly every row and doubled the
   // height of the rail to say it.
-  const row = paneSource.slice(paneSource.indexOf('function SessionRow'));
+  const row = sessionRowSource.slice(sessionRowSource.indexOf('export function AgentSessionRow'));
   assert.match(row, /flex h-7 w-full items-center/);
   assert.match(row, /group-hover\/row:opacity-0/);
 });
 
 test('the working copy is named only when reopening would touch another checkout', () => {
-  assert.match(paneSource, /\{session\.workingCopyLabel && \(/);
-  assert.match(paneSource, /<Chip>\{session\.workingCopyLabel\}<\/Chip>/);
+  assert.match(sessionRowSource, /\{session\.workingCopyLabel && \(/);
+  assert.match(sessionRowSource, /<Chip>\{session\.workingCopyLabel\}<\/Chip>/);
+});
+
+test('session views are final feature owners without a console dependency', () => {
+  assert.doesNotMatch(sessionRowSource, /console\//);
+  assert.doesNotMatch(groupAgentsSource, /console\//);
+  assert.doesNotMatch(coverageListSource, /console\//);
+  assert.doesNotMatch(emptyStateSource, /console\//);
+  assert.doesNotMatch(toolbarSource, /console\//);
+  assert.match(sessionRowSource, /renderAgentMark/);
+  assert.match(groupAgentsSource, /renderAgentMark/);
+  assert.match(coverageListSource, /renderAgentMark/);
 });
 
 test('continuing names its destination and states what is shared', () => {
@@ -324,19 +387,20 @@ test('continuing names its destination and states what is shared', () => {
 test('a continuation excerpt never enters the renderer at all', () => {
   // The renderer carries a single-use ticket. Native code holds the text and
   // redeems the ticket inside the ordinary send path.
-  const contract = ipcSource.slice(
-    ipcSource.indexOf('export type AgentSessionContinueOutcome'),
-    ipcSource.indexOf('/** One page of the current snapshot'),
+  const contract = agentSessionContractSource.slice(
+    agentSessionContractSource.indexOf('export type AgentSessionContinueOutcome'),
   );
   assert.doesNotMatch(contract, /prompt|excerpt|transcript/i);
   assert.match(contract, /ticketId: string/);
   // Both destinations redeem a ticket. Neither is handed the text.
+  assert.match(workspaceCommandsSource, /useAgentSessionCommands,[\s\S]*?from '\.\.\/\.\.\/\.\.\/\.\.\/features\/terminal\/public\.js'/);
+  assert.match(terminalPortSource, /useAgentSessionCommands.*sessions\/useAgentSessionCommands/);
   assert.match(
-    mainSource,
+    commandsSource,
     /sendHarnessText\(ready\.binding\.sessionId, '', \[\], outcome\.displayText, outcome\.ticketId\)/,
   );
-  assert.match(mainSource, /sendTerminalContinuation\(/);
-  assert.doesNotMatch(mainSource, /outcome\.prompt/);
+  assert.match(commandsSource, /sendTerminalContinuation\(target\.threadId, target\.slotId, outcome\.agentName, outcome\.ticketId\)/);
+  assert.doesNotMatch(commandsSource, /outcome\.prompt/);
 });
 
 test('continuation offers both experiences, and routes each to its own delivery', () => {
@@ -349,17 +413,17 @@ test('continuation offers both experiences, and routes each to its own delivery'
 test('a terminal handover is typed by native code, not by this layer', () => {
   // The handover names where the earlier session lives. The renderer owns the
   // timing and nothing else.
-  const pane = read('console/editor/TerminalPane.tsx');
-  assert.match(pane, /ptyWriteAgentPrompt\(wireId, ticketId\)/);
-  assert.match(pane, /await ptyWrite\(wireId, TERMINAL_SUBMIT_KEY\)/);
+  const delivery = read('features/terminal/runtime/terminalPromptDelivery.ts');
+  assert.match(delivery, /ptyWriteAgentPrompt\(wireId, ticketId\)/);
+  assert.match(delivery, /await ptyWrite\(wireId, TERMINAL_SUBMIT_KEY\)/);
   // Both delivery paths share one ordering, so the wire checks cannot drift.
-  assert.equal(pane.match(/async function deliverTerminalPrompt/g)?.length, 1);
+  assert.equal(delivery.match(/async function deliverTerminalPrompt/g)?.length, 1);
 });
 
 test('a Terminal session reopens in the worktree it ran in', () => {
-  const region = mainSource.slice(
-    mainSource.indexOf('const resumeAgentSession'),
-    mainSource.indexOf('const continueAgentSession'),
+  const region = commandsSource.slice(
+    commandsSource.indexOf('const resumeAgentSession'),
+    commandsSource.indexOf('const continueAgentSession'),
   );
   assert.match(region, /threadId: outcome\.threadId/);
   assert.doesNotMatch(region, /threadId: activeThread/);
@@ -369,10 +433,20 @@ test('a Terminal session reopens in the worktree it ran in', () => {
 });
 
 test('resuming a session reuses the durable session resume path', () => {
-  const region = mainSource.slice(
-    mainSource.indexOf('const resumeAgentSession'),
-    mainSource.indexOf('const continueAgentSession'),
+  const region = commandsSource.slice(
+    commandsSource.indexOf('const resumeAgentSession'),
+    commandsSource.indexOf('const continueAgentSession'),
   );
   assert.match(region, /await agentSessionResume\(/);
   assert.doesNotMatch(region, /resumeHarnessSession\(/, 'native resume stays owned by that path');
+});
+
+test('Agent Sessions commands preserve active and stored-worktree placement', () => {
+  assert.match(workspaceCommandsSource, /useAgentSessionCommands\(\{[\s\S]*?activeRepositoryId: workspace\.activeRepository\?\.id \?\? null,[\s\S]*?workspaceTabsByThreadRef: workspace\.workspaceTabsByThreadRef,[\s\S]*?workspaceThreads: root\.workspace\.threads,[\s\S]*?\}\)/);
+  assert.doesNotMatch(commandsSource, /shared\/ipc/);
+  assert.match(commandsSource, /platform\/tauri\/harness\/agent-sessions\.js'/);
+  assert.match(commandsSource, /if \(outcome\.threadId === activeThreadIdRef\.current\)/);
+  assert.match(commandsSource, /workspaceTabsByThreadRef\.current\[thread\.id\] = existing/);
+  assert.match(commandsSource, /if \(outcome\.kind === 'terminal'\)/);
+  assert.match(commandsSource, /const chat = createUntitledChat\(thread\.id\)/);
 });

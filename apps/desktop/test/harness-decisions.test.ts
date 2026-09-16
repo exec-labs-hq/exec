@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import type { HarnessLedgerItem } from '../ui/shared/ipc.js';
-import { pendingHarnessDecisions } from '../ui/console/harness-decisions.js';
+import type { HarnessLedgerItem } from '../ui/entities/harness/model/ledger.js';
+import { pendingHarnessDecisions } from '../ui/features/conversations/transcript/model/harness-decisions.js';
 
 function item(overrides: Partial<HarnessLedgerItem> & Pick<HarnessLedgerItem, 'id' | 'kind'>): HarnessLedgerItem {
   return {

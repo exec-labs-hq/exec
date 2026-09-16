@@ -7,28 +7,60 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import {
   latestCompletedTurnId,
   summarizeWorkspaceChanges,
-} from '../ui/console/task-completion-summary.js';
-import { TaskCompletionSummary } from '../ui/console/TaskCompletionSummary.js';
-import type { ChangeEntry } from '../ui/console/workspace-model.js';
+} from '../ui/features/conversations/transcript/model/completion-summary.js';
+import { TaskCompletionSummary } from '../ui/features/conversations/transcript/components/TaskCompletionSummary.js';
+import type { ChangeEntry } from '../ui/entities/workspace/model/files.js';
 
 const componentSource = readFileSync(
-  new URL('../ui/console/TaskCompletionSummary.tsx', import.meta.url),
+  new URL('../ui/features/conversations/transcript/components/TaskCompletionSummary.tsx', import.meta.url),
   'utf8',
 );
 const threadViewSource = readFileSync(
-  new URL('../ui/console/HarnessThreadView.tsx', import.meta.url),
+  new URL('../ui/features/conversations/transcript/components/HarnessThreadTimeline.tsx', import.meta.url),
   'utf8',
 );
-const rightPanelSource = readFileSync(
-  new URL('../ui/console/RightPanel.tsx', import.meta.url),
+const transcriptTurnSource = readFileSync(
+  new URL('../ui/features/conversations/transcript/components/TranscriptTurn.tsx', import.meta.url),
   'utf8',
 );
-const paneSource = readFileSync(
-  new URL('../ui/console/review/WorkspaceReviewPane.tsx', import.meta.url),
+const completionHookSource = readFileSync(
+  new URL('../ui/features/conversations/transcript/hooks/useCompletionSummary.ts', import.meta.url),
   'utf8',
 );
-const mainSource = readFileSync(
-  new URL('../ui/console/main.tsx', import.meta.url),
+const workspaceRightPanelHostSource = readFileSync(
+  new URL('../ui/features/workspace/right-panel/WorkspaceRightPanelHost.tsx', import.meta.url),
+  'utf8',
+);
+const workspaceRightPanelChangesSource = readFileSync(
+  new URL('../ui/features/workspace/right-panel/WorkspaceRightPanelChanges.tsx', import.meta.url),
+  'utf8',
+);
+const workspaceRightPanelControllerSource = readFileSync(
+  new URL('../ui/features/workspace/right-panel/useWorkspaceRightPanelController.ts', import.meta.url),
+  'utf8',
+);
+const workspaceRailControlsSource = readFileSync(
+  new URL('../ui/features/workspace/layout/useWorkspaceRailControls.ts', import.meta.url),
+  'utf8',
+);
+const workspaceRailModelSource = readFileSync(
+  new URL('../ui/features/workspace/rail/model.ts', import.meta.url),
+  'utf8',
+);
+const workspaceRailBranchesSource = readFileSync(
+  new URL('../ui/features/workspace/rail/WorkspaceRailBranches.tsx', import.meta.url),
+  'utf8',
+);
+const workspaceRailChangesBranchSource = readFileSync(
+  new URL('../ui/features/workspace/rail/WorkspaceRailChangesBranch.tsx', import.meta.url),
+  'utf8',
+);
+const workspaceChangesActionBarSource = readFileSync(
+  new URL('../ui/features/workspace/changes/components/WorkspaceChangesActionBar.tsx', import.meta.url),
+  'utf8',
+);
+const reviewRailSource = readFileSync(
+  new URL('../ui/features/reviews/workspace/WorkspaceReviewRail.tsx', import.meta.url),
   'utf8',
 );
 
@@ -72,47 +104,48 @@ test('completion card is compact and keeps its one working navigation action', (
 });
 
 test('Git Changes keeps one sharp, icon-labelled primary action fixed below the scrollable file list', () => {
-  assert.doesNotMatch(rightPanelSource, /@stylexjs\/stylex|stylex\.create/);
-  assert.match(rightPanelSource, /<div className="flex shrink-0 flex-col gap-1\.5 border-t border-border bg-sidebar px-3 py-2">/);
-  assert.match(rightPanelSource, /<Button\s+label="Create a PR"\s+icon=\{<Icon icon=\{CreatePullRequestGlyph\} size="xsm" color="inherit" \/>\}\s+size="sm"\s+variant="primary"\s+className="w-full rounded-compact-control"\s+\/>/);
+  assert.doesNotMatch(workspaceRightPanelChangesSource, /@stylexjs\/stylex|stylex\.create/);
+  assert.match(workspaceChangesActionBarSource, /<div className="flex shrink-0 flex-col gap-1\.5 border-t border-border bg-sidebar px-3 py-2">/);
+  assert.match(workspaceChangesActionBarSource, /<Button\s+label="Create a PR"\s+icon=\{<Icon icon=\{CreatePullRequestGlyph\} size="xsm" color="inherit" \/>\}\s+size="sm"\s+variant="primary"\s+className="w-full rounded-compact-control"\s+\/>/);
   // Review shares that bar, above the pull request it precedes, as the same
   // shape of control rather than a second kind of button.
-  assert.match(rightPanelSource, /<Button\s+label=\{reviewLabel\}[\s\S]{0,240}variant="secondary"[\s\S]{0,160}className="w-full rounded-compact-control"/);
+  assert.match(workspaceChangesActionBarSource, /<Button\s+label=\{reviewLabel\}[\s\S]{0,240}variant="secondary"[\s\S]{0,160}className="w-full rounded-compact-control"/);
   // The action stays outside the scroller, so it is reachable without reaching
   // the bottom of a long change list - in either Changes view.
-  assert.match(rightPanelSource, /tab === 'changes' \? \(\s*<div className="flex min-h-0 flex-1 flex-col">/);
-  assert.match(rightPanelSource, /<GitChangeActions\s[\s\S]{0,420}\/>\s*<\/div>\s*\) : \(/);
-  assert.doesNotMatch(rightPanelSource, /Create a PR"[^\n]*onClick/);
+  assert.match(workspaceRightPanelChangesSource, /<WorkspaceRailChangesBranch[\s\S]*?actions=\{<WorkspaceChangesActionBar/);
+  assert.match(workspaceRailChangesBranchSource, /<div className="flex min-h-0 flex-1 flex-col">/);
+  assert.match(workspaceRailChangesBranchSource, /\{actions\}/);
+  assert.doesNotMatch(workspaceChangesActionBarSource, /Create a PR"[^\n]*onClick/);
 });
 
 test('Changes owns both of its views without adding a sixth top-level destination', () => {
-  assert.match(rightPanelSource, /type ChangesView = 'files' \| 'ai_review'/);
+  assert.match(workspaceRailModelSource, /export type WorkspaceRailChangesView = 'files' \| 'ai_review'/);
   assert.match(
-    rightPanelSource,
-    /type RightPanelTab = 'all' \| 'changes' \| 'sessions' \| 'plan'/,
+    workspaceRailModelSource,
+    /export type WorkspaceRailTab = 'all' \| 'changes' \| 'sessions' \| 'plan'/,
     'the review view is a submode of Changes, never a tab of its own',
   );
   // Reached from one Review action in the Changes action bar, which is itself
   // rendered only while Changes is open, and pressed while the review is on
   // screen.
-  assert.match(rightPanelSource, /tab === 'changes' \? \(/);
-  assert.match(rightPanelSource, /reviewPressed=\{changesView === 'ai_review'\}/);
-  assert.doesNotMatch(rightPanelSource, /SegmentedControl/, 'the switch is replaced by the Review action');
+  assert.match(workspaceRailBranchesSource, /if \(tab === 'changes'\) return changes;/);
+  assert.match(workspaceRightPanelChangesSource, /reviewPressed=\{changesView === 'ai_review'\}/);
+  assert.doesNotMatch(workspaceRightPanelChangesSource, /SegmentedControl/, 'the switch is replaced by the Review action');
   // The completion card can also land straight on the review.
-  assert.match(rightPanelSource, /setTab\('changes'\);[\s\S]{0,220}setChangesView\('ai_review'\)/);
+  assert.match(workspaceRightPanelControllerSource, /setTab\('changes'\);[\s\S]{0,220}setChangesView\('ai_review'\)/);
   // A completion card asking for the file list must not land on review
   // comments for an earlier version of the work.
-  assert.match(rightPanelSource, /setTab\('changes'\);[\s\S]{0,220}setChangesView\('files'\)/);
+  assert.match(workspaceRightPanelControllerSource, /setTab\('changes'\);[\s\S]{0,220}setChangesView\('files'\)/);
 });
 
 test('workspace review has one home and never a competing button beside the file list', () => {
-  assert.doesNotMatch(rightPanelSource, /Review with AI/, 'the inert duplicate review entry point is removed');
+  assert.doesNotMatch(workspaceRightPanelChangesSource, /Review with AI/, 'the inert duplicate review entry point is removed');
   // Exactly one Review control exists, and the panel never grows a second one
   // that looks the same and does something else.
-  assert.equal(rightPanelSource.match(/<GitChangeActions\b/g)?.length, 1);
-  assert.equal(rightPanelSource.match(/function reviewActionLabel/g)?.length, 1);
-  assert.equal(rightPanelSource.match(/startWorkspaceReview\(workspaceReview\)/g)?.length, 1);
-  assert.doesNotMatch(paneSource, /Review again/, 'running a review belongs to the toolbar control');
+  assert.equal(workspaceRightPanelChangesSource.match(/<WorkspaceChangesActionBar\b/g)?.length, 1);
+  assert.equal(workspaceChangesActionBarSource.match(/function workspaceReviewActionLabel/g)?.length, 1);
+  assert.equal(workspaceRightPanelChangesSource.match(/startWorkspaceReview\(workspaceReview\)/g)?.length, 1);
+  assert.doesNotMatch(reviewRailSource, /Review again/, 'running a review belongs to the toolbar control');
 });
 
 test('completion card presents totals and only previews the most relevant files', () => {
@@ -145,16 +178,18 @@ test('completion card uses singular plain language when a task changes one line 
 });
 
 test('latest persisted completion anchors one current worktree summary and View Changes requests the existing Git Changes tab', () => {
-  assert.match(threadViewSource, /latestCompletedTurnId\(turns\)/);
-  assert.match(threadViewSource, /getGitStatus\(worktreePath\)/);
-  assert.doesNotMatch(threadViewSource, /initialCompletedTurnIds|completionRequestKeys/);
-  assert.match(threadViewSource, /onViewChanges/);
+  assert.match(completionHookSource, /latestCompletedTurnId\(turns\)/);
+  assert.match(completionHookSource, /getGitStatus\(worktreePath\)/);
+  assert.doesNotMatch(completionHookSource, /initialCompletedTurnIds|completionRequestKeys/);
+  assert.match(threadViewSource, /import \{ TranscriptTurn \} from '\.\/TranscriptTurn\.js';/);
+  assert.match(transcriptTurnSource, /const showsChangeSummary = turn\.id === latestCompletedTurn/);
+  assert.match(transcriptTurnSource, /<TaskCompletionSummary summary=\{summaryForTurn\} onViewChanges=\{onViewChanges\} onReviewChanges=\{onReviewChanges\} \/>/);
   // View Changes brings the files panel forward through the one function that
   // owns whether a side panel may open, rather than setting the state directly.
-  assert.match(mainSource, /showSidePanel\('right', true\)/);
-  assert.match(mainSource, /setGitChangesRequest/);
-  assert.match(rightPanelSource, /gitChangesRequest/);
-  assert.match(rightPanelSource, /setTab\('changes'\)/);
+  assert.match(workspaceRailControlsSource, /showSidePanel\('right', true\);[\s\S]*?setGitChangesRequest\(\(request\) => request \+ 1\);/);
+  assert.match(workspaceRightPanelHostSource, /export function WorkspaceRightPanelHost/);
+  assert.match(workspaceRightPanelControllerSource, /gitChangesRequest/);
+  assert.match(workspaceRightPanelControllerSource, /setTab\('changes'\)/);
 });
 
 test('latest completed turn remains the durable worktree-summary anchor after a conversation is restored', () => {
@@ -171,7 +206,7 @@ test('latest completed turn remains the durable worktree-summary anchor after a 
 
 test('a restored worktree summary scrolls into view only when the reader is already at the latest message', () => {
   assert.match(
-    threadViewSource,
+    completionHookSource,
     /summary\.filesChanged > 0 && atLatestRef\.current\) scrollToBottom\('instant'\)/,
   );
 });
@@ -203,4 +238,3 @@ test('completion card is collapsible and collapsed by default', () => {
   assert.doesNotMatch(expandedMarkup, /inert=""/);
   assert.match(expandedMarkup, /rotate-0/);
 });
-

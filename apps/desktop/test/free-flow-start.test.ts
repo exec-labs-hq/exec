@@ -2,49 +2,84 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-const mainSource = readFileSync(
-  new URL('../ui/console/main.tsx', import.meta.url),
+const homeFlowsSource = readFileSync(
+  new URL('../ui/app/console/composition/runtime/useConsoleHomeFlows.ts', import.meta.url),
+  'utf8',
+);
+const navigationSource = readFileSync(
+  new URL('../ui/app/console/navigation/useConsoleNavigation.ts', import.meta.url),
   'utf8',
 );
 const composerSource = readFileSync(
-  new URL('../ui/console/HarnessComposer.tsx', import.meta.url),
+  new URL('../ui/features/conversations/composer/components/HarnessComposer.tsx', import.meta.url),
+  'utf8',
+);
+const composerTargetSource = readFileSync(
+  new URL('../ui/features/conversations/composer/hooks/useComposerTarget.ts', import.meta.url),
+  'utf8',
+);
+const composerSelectorRowSource = readFileSync(
+  new URL('../ui/features/conversations/composer/components/ComposerSelectorRow.tsx', import.meta.url),
+  'utf8',
+);
+const composerContractsSource = readFileSync(
+  new URL('../ui/features/conversations/composer/model/contracts.ts', import.meta.url),
+  'utf8',
+);
+const composerControllerSource = readFileSync(
+  new URL('../ui/features/conversations/composer/hooks/useHarnessComposerController.ts', import.meta.url),
+  'utf8',
+);
+const taskComposerSource = readFileSync(
+  new URL('../ui/features/tasks/components/TaskComposer.tsx', import.meta.url),
+  'utf8',
+);
+const homeEntryFlowSource = readFileSync(
+  new URL('../ui/features/home/hooks/useHomeEntryFlow.ts', import.meta.url),
+  'utf8',
+);
+const homeDraftSource = readFileSync(
+  new URL('../ui/features/home/hooks/useHomeDraft.ts', import.meta.url),
+  'utf8',
+);
+const workspaceTabsRuntimeSource = readFileSync(
+  new URL('../ui/features/workspace/hooks/useWorkspaceTabsRuntime.ts', import.meta.url),
   'utf8',
 );
 
 test('Home reports its agent selection so Free flow can start work directly', () => {
-  assert.match(mainSource, /onSelectionChange=\{homeEntry\?\.onAgentChange\}/);
-  assert.match(mainSource, /onAgentChange: handleHomeAgentChange,/);
-  assert.match(mainSource, /const handleHomeAgentChange = useCallback\(/);
+  assert.match(taskComposerSource, /onSelectionChange=\{homeEntry\?\.onAgentChange\}/);
+  assert.match(homeEntryFlowSource, /const onAgentChange = useCallback<TaskComposerHomeEntry\['onAgentChange'\]>/);
   // Value-stable, so an unchanged selection cannot loop the composer effect.
   assert.match(
-    mainSource,
+    homeEntryFlowSource,
     /setHomeAgent\(\(current\) => current\.harnessId === harnessId && current\.modelId === modelId/,
   );
-  assert.match(mainSource, /homeAgent\.harnessId \? \{ harnessId: homeAgent\.harnessId, modelId: homeAgent\.modelId \} : null/);
+  assert.match(homeEntryFlowSource, /agent: homeAgent,/);
+  assert.match(homeEntryFlowSource, /homeAgent\.harnessId \? \{ harnessId: homeAgent\.harnessId, modelId: homeAgent\.modelId \} : null/);
 });
 
 test('Home defaults to Plan and starts either work mode without a choice page', () => {
-  assert.match(mainSource, /useState<HomeWorkMode>\('plan'\)/);
-  assert.match(mainSource, /onCapture: \(text, workMode(?:, pastedText, displayText)?\) => \{[\s\S]*if \(workMode === 'plan'\) \{[\s\S]*startPlanFlow\(selectedRepositoryId, (?:text|displayText)\);[\s\S]*startFreeFlow\(/);
-  assert.match(mainSource, /if \(target === 'new'\) \{\s*goHomeForNewWork\(\);/);
-  assert.doesNotMatch(mainSource, /goNewWork|cadenceIntent/);
-  assert.match(composerSource, /export type HomeWorkMode = 'plan' \| 'free-flow'(?: \| 'loop')?;/);
-  assert.match(composerSource, /homeWorkMode = 'plan'/);
-  assert.match(composerSource, /ariaLabel="Work mode"/);
-  assert.match(composerSource, /const showWorkModeSelector = layout === 'home' && !!onCapture && !!onHomeWorkModeChange;/);
+  assert.match(homeDraftSource, /export function useHomeDraft/);
+  assert.match(homeDraftSource, /useState<HomeWorkMode>\('plan'\)/);
+  assert.match(homeEntryFlowSource, /const onCapture = useCallback<TaskComposerHomeEntry\['onCapture'\]>\([\s\S]*if \(workMode === 'plan'\) \{[\s\S]*onStartPlanFlow\(selectedRepositoryId, displayText\);[\s\S]*onStartFreeFlow\(/);
+  assert.match(navigationSource, /if \(parsed\.kind === 'new-work'\) \{\s*goHomeForNewWork\(\);/);
+  assert.doesNotMatch(homeFlowsSource, /goNewWork|cadenceIntent/);
+  assert.match(composerContractsSource, /export type HomeWorkMode = 'plan' \| 'free-flow'(?: \| 'loop')?;/);
+  assert.match(composerContractsSource, /export type HomeWorkMode = 'plan' \| 'free-flow'(?: \| 'loop')?;/);
+  assert.match(composerControllerSource, /const homeWorkMode = props\.homeWorkMode \?\? 'plan';/);
+  assert.match(composerSelectorRowSource, /ariaLabel="Work mode"/);
+  assert.match(composerControllerSource, /const showWorkModeSelector = layout === 'home' && !!props\.onCapture && !!props\.onHomeWorkModeChange;/);
   // No repository means the send is an ordinary task, so nothing blocks it and
   // only managed agents are offered.
   assert.doesNotMatch(composerSource, /planRequiresRepository/);
-  assert.match(composerSource, /const offeredTerminalAgents = layout === 'home' && selectedRepositoryId === null \? \[\] : terminalAgents;/);
-  assert.match(composerSource, /<ModeToggle/);
-  assert.match(composerSource, /chooseHomeWorkMode/);
+  assert.match(composerTargetSource, /const offeredTerminalAgents = layout === 'home' && selectedRepositoryId === null \? \[\] : terminalAgents;/);
+  assert.match(composerSelectorRowSource, /<ModeToggle/);
+  assert.match(composerControllerSource, /const chooseHomeWorkMode = \(nextMode: HomeWorkMode\): void =>/);
 });
 
 test('Free flow with a carried agent sends the outcome before opening the workspace', () => {
-  const freeFlow = mainSource.slice(
-    mainSource.indexOf('const startFreeFlow'),
-    mainSource.indexOf('const startPlanFlow'),
-  );
+  const freeFlow = homeFlowsSource.slice(homeFlowsSource.indexOf('const startFreeFlow'));
   // The session is created against the new thread id. ensureHarnessSession
   // reads the active worktree from render state that has not applied yet.
   assert.match(freeFlow, /createHarnessSession\(thread\.id, agent\.harnessId, agent\.modelId\)/);
@@ -55,30 +90,25 @@ test('Free flow with a carried agent sends the outcome before opening the worksp
   assert.ok(sendAt < openAt, 'a failed send must leave the person on Home');
   // The opening chat tab carries the conversation identity from first render.
   assert.match(
-    mainSource,
+    workspaceTabsRuntimeSource,
     /const openedTabs = !boundSession[\s\S]*?(?:addBoundHarnessChat|bindHarnessChat)\(tabs[\s\S]*?setWorkspaceTabs\(openedTabs\);/,
   );
 });
 
 test('Free flow without an agent still seeds an editable draft and sends nothing', () => {
-  const freeFlow = mainSource.slice(
-    mainSource.indexOf('const startFreeFlow'),
-    mainSource.indexOf('const startPlanFlow'),
-  );
+  const freeFlow = homeFlowsSource.slice(homeFlowsSource.indexOf('const startFreeFlow'));
   assert.match(
     freeFlow,
-    /if \(!agent\) \{\s*setPendingComposerText\(outcome\);[\s\S]*openThreadWorkspace\(thread\.id, true\);\s*return;\s*\}/,
+    /if \(!agent\) \{\s*home\.seedPendingComposerDraft\(outcome, pastedText\);[\s\S]*navigation\.openThreadWorkspace\(thread\.id, true\);\s*return;\s*\}/,
   );
-  const seedAt = freeFlow.indexOf('setPendingComposerText(outcome)');
+  assert.match(homeDraftSource, /setPendingComposerText\(text\);[\s\S]*setPendingComposerPastedText\(\[\.\.\.pastedText\]\);/);
+  const seedAt = freeFlow.indexOf('home.seedPendingComposerDraft(outcome, pastedText)');
   const sendAt = freeFlow.indexOf('sendHarnessText(ready.binding.sessionId, outcome');
   assert.ok(seedAt < sendAt, 'the draft path must return before any session is created');
 });
 
 test('one approach decision cannot start two worktrees', () => {
-  const freeFlow = mainSource.slice(
-    mainSource.indexOf('const startFreeFlow'),
-    mainSource.indexOf('const startPlanFlow'),
-  );
-  assert.match(freeFlow, /repositoryFlowBusy\) return;/);
-  assert.match(composerSource, /const showWorkModeSelector = layout === 'home' && !!onCapture && !!onHomeWorkModeChange;/);
+  const freeFlow = homeFlowsSource.slice(homeFlowsSource.indexOf('const startFreeFlow'));
+  assert.match(freeFlow, /feedback\.busy\) return;/);
+  assert.match(composerControllerSource, /const showWorkModeSelector = layout === 'home' && !!props\.onCapture && !!props\.onHomeWorkModeChange;/);
 });

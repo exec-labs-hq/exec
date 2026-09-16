@@ -1,0 +1,113 @@
+import { terminalFailureReason } from './failure.js';
+import type { ManagedTerminalSession, TerminalSessionStore } from './session-store.js';
+import type { TerminalRuntime } from './contracts.js';
+
+/** Serializes desired terminal state with native start and close operations. */
+export class TerminalSessionReconciler {
+  constructor(
+    private readonly store: TerminalSessionStore,
+    private readonly runtime: TerminalRuntime,
+    private readonly mintWireId: () => string,
+    private readonly reportFault: (error: unknown) => void,
+  ) {}
+
+  reconcile(session: ManagedTerminalSession): Promise<void> {
+    const next = session.op.then(() => this.reconcileNow(session));
+    session.op = next.catch((error: unknown) => { this.reportFault(error); });
+    return session.op;
+  }
+
+  private async reconcileNow(session: ManagedTerminalSession): Promise<void> {
+    while (true) {
+      if (session.state === 'idle') {
+        if (session.refs === 0) {
+          this.store.dropIfUnused(session);
+          return;
+        }
+        if (!session.startRequested) return;
+        await this.start(session);
+        continue;
+      }
+      if (session.state === 'live') {
+        if (session.refs !== 0) return;
+        await this.close(session);
+        continue;
+      }
+      if (session.state === 'closed') {
+        if (session.refs === 0) {
+          this.store.dropIfUnused(session);
+          return;
+        }
+        if (!session.startRequested) return;
+        this.store.transition(session, 'idle');
+        continue;
+      }
+      return;
+    }
+  }
+
+  private async start(session: ManagedTerminalSession): Promise<void> {
+    const generation = ++session.generation;
+    const wireId = this.mintWireId();
+    session.wireId = wireId;
+    session.lastFailure = null;
+    session.outputBytes = 0;
+    session.lastOutputAt = 0;
+    this.store.transition(session, 'starting');
+    try {
+      await this.runtime.start({
+        threadId: session.threadId,
+        slotId: session.slotId,
+        cwd: session.cwd,
+        launch: session.launch,
+        generation,
+        wireId,
+        onData: (data) => {
+          if (!this.isCurrent(session, generation, wireId)) return this.store.noteStaleCallback();
+          session.outputBytes += data.length;
+          session.lastOutputAt = Date.now();
+          session.onData(data);
+        },
+        onExit: () => {
+          if (!this.isCurrent(session, generation, wireId)) return this.store.noteStaleCallback();
+          if (session.state === 'closing') return;
+          session.wireId = null;
+          this.store.transition(session, 'closed');
+          void this.reconcile(session);
+        },
+      });
+      if (this.isCurrent(session, generation, wireId)) {
+        if (session.launch.kind === 'agent' && session.launch.prompt !== undefined) {
+          session.launch = { ...session.launch, prompt: undefined };
+        }
+        this.store.transition(session, 'live');
+      }
+    } catch (error) {
+      if (this.isCurrent(session, generation, wireId)) {
+        session.wireId = null;
+        session.startRequested = false;
+        session.lastFailure = terminalFailureReason(error);
+        this.store.transition(session, 'closed');
+      }
+      this.reportFault(error);
+    }
+  }
+
+  private async close(session: ManagedTerminalSession): Promise<void> {
+    const wireId = session.wireId;
+    this.store.transition(session, 'closing');
+    if (wireId) {
+      try {
+        await this.runtime.close(wireId);
+      } catch (error) {
+        this.reportFault(error);
+      }
+    }
+    session.wireId = null;
+    this.store.transition(session, 'closed');
+  }
+
+  private isCurrent(session: ManagedTerminalSession, generation: number, wireId: string): boolean {
+    return session.generation === generation && session.wireId === wireId && session.state !== 'closed';
+  }
+}

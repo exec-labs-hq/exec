@@ -5,8 +5,8 @@ import {
   gitFileAtHeadArgs,
   gitReviewStatusArgs,
   gitStatusArgs,
-} from '../ui/shared/ipc-contracts.js';
-import { errorMessage } from '../ui/shared/operations.js';
+} from '../ui/platform/tauri/git/contracts.js';
+import { errorMessage } from '../ui/platform/tauri/operations.js';
 
 test('Git IPC argument builders preserve the native snake_case contract', () => {
   assert.deepEqual(gitStatusArgs('/repo'), { worktree_path: '/repo' });

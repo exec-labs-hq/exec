@@ -8,10 +8,15 @@ import {
   createUntitledChat,
   nameChatFromFirstMessage,
   bindHarnessChat,
-  type WorkspaceTabsState,
-} from '../ui/console/workspace-tabs.js';
+} from '../ui/entities/workspace-tab/model/chat-tabs.js';
+import type { WorkspaceTabsState } from '../ui/entities/workspace-tab/model/state.js';
 
-const mainSource = readFileSync(new URL('../ui/console/main.tsx', import.meta.url), 'utf8');
+const homeFlowsSource = readFileSync(new URL('../ui/app/console/composition/runtime/useConsoleHomeFlows.ts', import.meta.url), 'utf8');
+const composerRuntimeSource = readFileSync(new URL('../ui/app/console/composition/runtime/useConsoleComposerRuntime.ts', import.meta.url), 'utf8');
+const workspaceSubmitSource = readFileSync(
+  new URL('../ui/features/conversations/workspace/useSubmitHarnessText.ts', import.meta.url),
+  'utf8',
+);
 
 /** A thread workspace whose single chat is bound to one live session. */
 function boundChat(sessionId: string): WorkspaceTabsState {
@@ -72,20 +77,14 @@ test('a question only names the chat that sent it', () => {
 });
 
 test('both send paths name the chat, and only after the send is accepted', () => {
-  const submit = mainSource.slice(
-    mainSource.indexOf('const submitHarnessText'),
-    mainSource.indexOf('const ensureTaskHarnessSession'),
-  );
+  const submit = workspaceSubmitSource;
   const sendAt = submit.indexOf('await sendHarnessText(ready.binding.sessionId, text, pastedText, displayText');
   const nameAt = submit.indexOf('nameChatFromFirstMessage(current, ready.binding.sessionId, displayText)');
   assert.ok(sendAt >= 0 && nameAt > sendAt, 'a rejected send must not rename the tab');
 
-  const freeFlow = mainSource.slice(
-    mainSource.indexOf('const startFreeFlow'),
-    mainSource.indexOf('const startPlanFlow'),
-  );
+  const freeFlow = homeFlowsSource.slice(homeFlowsSource.indexOf('const startFreeFlow'));
   assert.match(freeFlow, /nameChatFromFirstMessage\(current, ready\.binding\.sessionId, (?:outcome|displayOutcome)\)/);
 
   // The window title reads from the active tab, so naming the tab fixes both.
-  assert.match(mainSource, /const workspaceTitle = activeTaskConversationId[\s\S]{0,120}activeWorkspaceTab\??\.title/);
+  assert.match(composerRuntimeSource, /const workspaceTitle = root\.taskRuntimeState\.activeTaskConversationId[\s\S]{0,120}workspace\.activeWorkspaceTab\?\.title/);
 });

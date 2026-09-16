@@ -78,7 +78,7 @@ async function settleTurn(running: Promise<unknown>): Promise<void> {
 
 // `exports` is the current option name; the installed @types/node still
 // describes the deprecated `namedExports`, hence the cast.
-mock.module('../ui/shared/ipc.js', {
+mock.module('../ui/features/plans/api/disk.js', {
   exports: {
     execReadPlan: async () => {
       events.push(`read:${diskBody === BASELINE ? 'baseline' : 'agent'}`);
@@ -98,7 +98,11 @@ mock.module('../ui/shared/ipc.js', {
       diskBody = body;
       return { digest: body === BASELINE ? 'digest_base' : 'digest_written' };
     },
-    execPlanContentDrift: async () => ({ contentDrift: false }),
+  },
+} as Parameters<typeof mock.module>[1]);
+
+mock.module('../ui/platform/tauri/harness/plans.js', {
+  exports: {
     createPlanHarnessSession: async () => {
       events.push('session:create');
       if (sessionFails) throw new Error('no agent is available');
@@ -114,6 +118,14 @@ mock.module('../ui/shared/ipc.js', {
       }
       events.push('session:close');
     },
+    sendPlanHarnessText: async () => {
+      events.push('prompt:sent');
+    },
+  },
+} as Parameters<typeof mock.module>[1]);
+
+mock.module('../ui/platform/tauri/harness/events.js', {
+  exports: {
     // A turn that never settles on its own, so each test controls when it ends
     // by emitting into the captured listener.
     onHarnessEvent: async (listener: (envelope: unknown) => void) => {
@@ -123,15 +135,12 @@ mock.module('../ui/shared/ipc.js', {
         events.push('listener:off');
       };
     },
-    sendPlanHarnessText: async () => {
-      events.push('prompt:sent');
-    },
   },
 } as Parameters<typeof mock.module>[1]);
 
-const { usePlanBrainstorm } = await import('../ui/console/cadence/plan/usePlanBrainstorm.js');
-const { createDraftWriter } = await import('../ui/console/cadence/plan/plan-draft-writer.js');
-const ipc = await import('../ui/shared/ipc.js');
+const { usePlanBrainstorm } = await import('../ui/features/plans/editor/hooks/usePlanBrainstorm.js');
+const { createDraftWriter } = await import('../ui/features/plans/editor/hooks/plan-draft-writer.js');
+const planDisk = await import('../ui/features/plans/api/disk.js');
 
 type Brainstorm = ReturnType<typeof usePlanBrainstorm>;
 
@@ -147,7 +156,7 @@ function makeDocument(): Parameters<typeof usePlanBrainstorm>[0]['document'] {
   const digestRef = { current: 'digest_base' as string | null };
   const writer = createDraftWriter({
     write: async (body, expected) => {
-      const result = await ipc.execWritePlan('plan-ledger', body, expected);
+      const result = await planDisk.execWritePlan('plan-ledger', body, expected);
       digestRef.current = result.digest;
       return result.digest;
     },

@@ -1,4 +1,4 @@
-import { LoadingIndicator } from "../shared/LoadingIndicator.js";
+import { LoadingIndicator } from "../components/LoadingIndicator.js";
 
 export function ProviderButton({
   provider,

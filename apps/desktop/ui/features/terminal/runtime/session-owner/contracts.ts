@@ -1,0 +1,57 @@
+/** Runtime-only terminal launch identity. Native code remains the launch authority. */
+export type TerminalLaunch =
+  | { kind: 'shell' }
+  | { kind: 'agent'; agentId: string; agentName: string; icon: string; prompt?: string }
+  | { kind: 'agent-session'; ticketId: string; agentName: string; icon: string };
+
+export type SessionState = 'idle' | 'starting' | 'live' | 'closing' | 'closed';
+
+export const SHELL_LAUNCH: TerminalLaunch = { kind: 'shell' };
+
+export function sameTerminalLaunch(left: TerminalLaunch, right: TerminalLaunch): boolean {
+  if (left.kind !== right.kind) return false;
+  if (left.kind === 'agent' && right.kind === 'agent') return left.agentId === right.agentId;
+  if (left.kind === 'agent-session' && right.kind === 'agent-session') return left.ticketId === right.ticketId;
+  return true;
+}
+
+export interface TerminalSlot {
+  id: string;
+  title: number;
+  cwd: string;
+}
+
+export function appendTerminalSlot(slots: readonly TerminalSlot[], id: string, cwd: string): TerminalSlot[] {
+  return [...slots, { id, title: (slots.at(-1)?.title ?? 0) + 1, cwd }];
+}
+
+export interface TerminalStartCall {
+  threadId: string;
+  slotId: string;
+  cwd: string;
+  launch: TerminalLaunch;
+  wireId: string;
+  generation: number;
+  onData: (data: Uint8Array) => void;
+  onExit: () => void;
+}
+
+export interface TerminalRuntime {
+  start(call: TerminalStartCall): Promise<void>;
+  close(wireId: string): Promise<void>;
+}
+
+export interface TerminalSessionSnapshot {
+  threadId: string;
+  slotId: string;
+  cwd: string;
+  launch: TerminalLaunch;
+  wireId: string | null;
+  generation: number;
+  refs: number;
+  startRequested: boolean;
+  state: SessionState;
+  lastFailure: string | null;
+  outputBytes: number;
+  lastOutputAt: number;
+}

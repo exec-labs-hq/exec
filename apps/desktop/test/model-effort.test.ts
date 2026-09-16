@@ -10,17 +10,24 @@ import {
   nextModelEffort,
   resolveModelEffort,
   stepModelEffort,
-} from '../ui/console/model-effort.js';
+} from '../ui/features/conversations/composer/model/model-effort.js';
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8');
 
-const pickerSource = read('../ui/console/HarnessModelPicker.tsx');
-const selectorSource = read('../ui/console/ModelEffortSelector.tsx');
-const storeSource = read('../ui/console/model-effort-store.ts');
-const composerSource = read('../ui/console/HarnessComposer.tsx');
-const planComposerSource = read('../ui/console/cadence/plan/PlanComposer.tsx');
-const mainSource = read('../ui/console/main.tsx');
-const destinationSource = read('../ui/console/prompt-destination.ts');
+const pickerSource = read('../ui/features/conversations/composer/components/HarnessModelPicker.tsx');
+const pickerModelSource = read('../ui/features/conversations/composer/model/harness-model-picker.ts');
+const selectorSource = read('../ui/features/conversations/composer/components/ModelEffortSelector.tsx');
+const storeSource = read('../ui/features/conversations/composer/runtime/useModelEffort.ts');
+const composerSource = read('../ui/features/conversations/composer/components/HarnessComposer.tsx');
+const composerSelectorRowSource = read('../ui/features/conversations/composer/components/ComposerSelectorRow.tsx');
+const composerSubmissionSource = read('../ui/features/conversations/composer/hooks/useComposerSubmission.ts');
+const composerSelectionSource = read('../ui/features/conversations/composer/model/selection.ts');
+const composerTargetSource = read('../ui/features/conversations/composer/hooks/useComposerTarget.ts');
+const composerTargetActionsSource = read('../ui/features/conversations/composer/hooks/composer-target-actions.ts');
+const planComposerSource = read('../ui/features/plans/editor/composer/components/PlanComposerSelectorRow.tsx');
+const workspaceSubmitSource = read('../ui/features/conversations/workspace/useSubmitHarnessText.ts');
+const destinationSource = read('../ui/features/conversations/composer/model/prompt-destination.ts');
+const destinationHookSource = read('../ui/features/conversations/composer/hooks/usePromptDestination.ts');
 const codexAdapterSource = read('../../../packages/core/src/harness-host/packs/codex/adapter.ts');
 const codexProtocolSource = read('../../../packages/core/src/harness-host/packs/codex/protocol.ts');
 const hostSource = read('../../../packages/core/src/harness-host/host.ts');
@@ -28,7 +35,7 @@ const runtimeSupportSource = read('../src-tauri/crates/exec-domain/src/harness_h
 const sessionPrepareSource = read(
   '../src-tauri/crates/exec-domain/src/harness_host/runtime/operations/session_prepare.rs',
 );
-const ipcSource = read('../ui/shared/ipc.ts');
+const harnessSessionSource = read('../ui/platform/tauri/harness/sessions.ts');
 
 const model = (id: string, efforts: string[], defaultEffort?: string): HarnessModel => ({
   id,
@@ -114,7 +121,7 @@ test('the meter draws any ladder length and keeps bars and label on one line', (
 });
 
 test('every prompt box shows one effort for one model, with no per-composer copy', () => {
-  assert.match(composerSource, /<HarnessModelPicker/);
+  assert.match(composerSelectorRowSource, /<HarnessModelPicker/);
   assert.match(planComposerSource, /<HarnessModelPicker/);
   assert.doesNotMatch(planComposerSource, /ModelEffortSelector/);
   assert.match(pickerSource, /useModelEffort\(\s*modelSelectionAvailable \? selectedModel : null,\s*\);/);
@@ -138,9 +145,9 @@ test('the chosen effort actually reaches the coding agent, unchanged', () => {
   // subsequent turns." Per turn, so raising the meter affects the next message.
   assert.match(codexAdapterSource, /\.\.\.\(context\?\.effort \? \{ effort: context\.effort \} : \{\}\),/);
   assert.match(hostSource, /\.\.\.\(request\.effort \? \{ effort: request\.effort \} : \{\}\),/);
-  assert.match(composerSource, /onSubmitText\(pathAttachmentText, pastedText, displayText, ready, selectedEffort\)/);
-  assert.match(mainSource, /sendHarnessText\(ready\.binding\.sessionId, text, pastedText, displayText, undefined, effort\)/);
-  assert.match(ipcSource, /effort: effort \?\? null,/);
+  assert.match(composerSubmissionSource, /onSubmitText\(pathAttachmentText, pastedText, displayText, ready, selectedEffort\)/);
+  assert.match(workspaceSubmitSource, /sendHarnessText\(ready\.binding\.sessionId, text, pastedText, displayText, undefined, effort\)/);
+  assert.match(harnessSessionSource, /effort: effort \?\? null,/);
   // Bounded but never enumerated: an allowlist here would reject a rung the
   // vendor genuinely offers.
   assert.match(runtimeSupportSource, /fn validate_effort\(effort: Option<&str>\) -> Result<\(\), ServiceError>/);
@@ -150,33 +157,33 @@ test('the chosen effort actually reaches the coding agent, unchanged', () => {
 
 test('a prompt box opens on a real agent and a real model, never on a blank', () => {
   assert.match(pickerSource, /const effectiveModelId = modelId\s*\?\? models\.find\(\(model\) => model\.isDefault\)\?\.id\s*\?\? models\[0\]\?\.id/);
-  assert.match(composerSource, /const selectedModel = modelId\s*\?\? models\.find\(\(model\) => model\.isDefault\)\?\.id\s*\?\? models\[0\]\?\.id/);
+  assert.match(composerTargetSource, /const selectedModel = modelId\s*\?\? models\.find\(\(model\) => model\.isDefault\)\?\.id\s*\?\? models\[0\]\?\.id/);
   // Home has no worktree to read a catalog in, so it falls back to what was
   // last actually used rather than to nothing.
-  assert.match(composerSource, /rememberLastChatAgent\(harnessId, selectedModel\);/);
-  assert.match(composerSource, /lastUsedHarnessId: lastUsed\?\.harnessId \?\? null,/);
-  assert.match(composerSource, /lastUsed\?\.harnessId === harnessId \? lastUsed\.modelId : null/);
-  assert.match(composerSource, /if \(available\(lastUsedHarnessId\)\) return lastUsedHarnessId;/);
+  assert.match(composerTargetSource, /rememberLastChatAgent\(forHarnessId, selectedModel\);/);
+  assert.match(composerTargetSource, /lastUsedHarnessId: lastUsed\?\.harnessId \?\? null,/);
+  assert.match(composerTargetSource, /lastUsed\?\.harnessId === harnessId \? lastUsed\.modelId : null/);
+  assert.match(composerSelectionSource, /if \(available\(lastUsedHarnessId\)\) return lastUsedHarnessId;/);
 });
 
 test('choosing a Terminal agent as the destination renames the agent selector beside it', () => {
-  assert.match(composerSource, /const aimedTerminalAgent: TerminalPromptAgent \| null = terminalAgent\s*\?\? \(terminalDestination/);
-  assert.match(composerSource, /terminalAgent=\{aimedTerminalAgent\}/);
-  assert.match(pickerSource, /terminalAgent\?: TerminalPromptAgent \| null;/);
-  assert.doesNotMatch(pickerSource, /terminalAgentId/);
+  assert.match(composerTargetSource, /const aimedTerminalAgent: TerminalPromptAgent \| null = terminalAgent\s*\?\? \(terminalDestination/);
+  assert.match(composerSelectorRowSource, /terminalAgent=\{aimedTerminalAgent\}/);
+  assert.match(pickerModelSource, /terminalAgent\?: TerminalPromptAgent \| null;/);
+  assert.doesNotMatch(pickerModelSource, /terminalAgentId/);
   assert.match(destinationSource, /agentId: string \| null;/);
-  assert.match(mainSource, /agentId: tab\.launch\.kind === 'agent' \? tab\.launch\.agentId : null,/);
+  assert.match(destinationHookSource, /agentId: tab\.launch\.kind === 'agent' \? tab\.launch\.agentId : null,/);
 });
 
 test('aiming at a running Terminal agent brings its terminal to the front', () => {
   assert.match(
-    mainSource,
-    /onSelectTerminalTab: \(tabId\) => \{[\s\S]*if \(!centreWorkspaceTabs\.some\(\(tab\) => tab\?\.id === tabId\)\) activateWorkspaceTab\(tabId\);/,
+    destinationHookSource,
+    /onSelectTerminalTab: \(tabId\) => \{[\s\S]*if \(!centreWorkspaceTabs\.some\(\(tab\) => tab\?\.id === tabId\)\) \{\s*tabNavigation\.activateWorkspaceTab\(tabId\);/,
   );
   assert.match(
-    composerSource,
+    composerTargetActionsSource,
     /const running = destination\?\.terminalTabs\.find\(\(terminal\) => terminal\.agentId === agent\.id\);/,
   );
-  assert.match(composerSource, /destination\?\.onSelectTerminalTab\(running\.tabId\);/);
-  assert.match(mainSource, /&& tab\.launch\.kind !== 'shell'/);
+  assert.match(composerTargetActionsSource, /destination\?\.onSelectTerminalTab\(running\.tabId\);/);
+  assert.match(destinationHookSource, /&& tab\.launch\.kind !== 'shell'/);
 });

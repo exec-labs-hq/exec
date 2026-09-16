@@ -1,0 +1,54 @@
+import { surfaceBottomInset } from '../model/composer-clearance.js';
+import type { HarnessThreadViewProps } from '../model/harness-thread-view.js';
+import { useHarnessThreadView } from '../hooks/useHarnessThreadView.js';
+import { HarnessThreadLiveTail, HarnessThreadTimeline } from './HarnessThreadTimeline.js';
+import { TranscriptViewport } from './TranscriptViewport.js';
+
+export type { HarnessThreadViewProps } from '../model/harness-thread-view.js';
+
+/** Canonical durable transcript surface for every live Harness conversation. */
+export function HarnessThreadView(props: HarnessThreadViewProps): React.JSX.Element {
+  const view = useHarnessThreadView(props);
+  const { actions, liveTail } = view;
+  return (
+    <TranscriptViewport
+      scrollRef={liveTail.scrollRef}
+      onScroll={liveTail.onScroll}
+      scrollPaddingBottom={surfaceBottomInset(props.bottomInset ?? 0)}
+      resumeState={props.resumeState}
+      onStartNewChat={props.onStartNewChat}
+      error={view.error}
+      initialLoading={view.initialLoading}
+      hasTranscriptContent={view.timeline.length > 0 || view.visibleTails.length > 0}
+      isWorking={view.state === 'creating' || view.state === 'working'}
+      hasOlder={view.hasOlder}
+      loadingOlder={view.loadingOlder}
+      onLoadOlder={() => { void view.loadOlder(); }}
+      pendingItemCount={view.pendingItems.length}
+      onJumpToLatest={view.jumpToLatest}
+      transcriptContent={(
+        <HarnessThreadTimeline
+          timeline={view.timeline}
+          leadingMarkers={view.leadingMarkers}
+          markersAfterEntry={view.markersAfterEntry}
+          incompleteTurns={view.incompleteTurns}
+          completionSummary={view.completionSummary}
+          latestCompletedTurn={view.latestCompletedTurn}
+          conversationId={props.conversationId}
+          worktreePath={props.worktreePath}
+          decisionsByItemId={view.decisionsByItemId}
+          onOpenAttachment={actions.openAttachment}
+          onRespond={actions.respond}
+          onOpenOutput={view.openOutputBlock}
+          onViewChanges={props.onViewChanges}
+          onReviewChanges={props.onReviewChanges}
+        />
+      )}
+      liveTailContent={<HarnessThreadLiveTail isAtLatest={view.isAtLatest} tails={view.visibleTails} />}
+      hasIncompleteOutput={view.persistenceFault}
+      onRetryPersistence={props.onReconnect ? () => { void actions.reconnect(); } : undefined}
+      reconnecting={actions.reconnecting}
+      decisionError={actions.decisionError}
+    />
+  );
+}

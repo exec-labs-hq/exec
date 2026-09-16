@@ -4,7 +4,7 @@ import {
   appendTerminalSlot,
   TerminalSessionOwner,
   type TerminalRuntime,
-} from '../ui/console/editor/terminal-sessions.js';
+} from '../ui/features/terminal/runtime/session-owner/public.js';
 
 interface StartCall {
   generation: number;

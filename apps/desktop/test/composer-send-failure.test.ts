@@ -43,16 +43,20 @@ const READY_AGENT = {
   models: [{ id: 'gpt-5', displayName: 'GPT-5' }],
 };
 
-mock.module('../ui/shared/ipc.js', {
+mock.module('../ui/platform/tauri/harness/catalog.js', {
   exports: {
-    CONVERSATION_PAGE_SIZE: 20,
     getHarnessInventory: async () => ({ op: 'inventory.refresh', items: [READY_AGENT] }),
+  },
+} as Parameters<typeof mock.module>[1]);
+
+mock.module('../ui/platform/tauri/harness/conversations.js', {
+  exports: {
     listHarnessConversationPage: async () => ({ items: [], nextCursor: null }),
   },
 } as Parameters<typeof mock.module>[1]);
 
-const { HarnessComposer } = await import('../ui/console/HarnessComposer.js');
-const { resetReadyHarnesses } = await import('../ui/console/harness-inventory.js');
+const { HarnessComposer } = await import('../ui/features/conversations/composer/components/HarnessComposer.js');
+const { resetReadyHarnesses } = await import('../ui/features/agents/public.js');
 
 /** The exact user-safe message the native layer produced for the Pi failure. */
 const NATIVE_MESSAGE = 'Exec could not start a Pi session in this worktree.';
@@ -283,14 +287,14 @@ test('composer clears a stale error as soon as the draft is edited', async () =>
   // rule is asserted where it lives instead, so a future edit that drops it
   // still fails a test rather than silently leaving stale errors on screen.
   const source = await readFile(
-    new URL('../ui/console/HarnessComposer.tsx', import.meta.url),
+    new URL('../ui/features/conversations/composer/hooks/useComposerAttachmentInput.ts', import.meta.url),
     'utf8',
   );
   const handler = source.slice(source.indexOf('const handleTextChange'));
   const body = handler.slice(0, handler.indexOf('\n  };'));
-  assert.match(body, /setSendError\(null\)/, 'editing the draft clears the stale error');
+  assert.match(body, /onClearSendError\(\)/, 'editing the draft clears the stale error');
   assert.equal(
-    body.match(/setSendError\(null\)/g)?.length,
+    body.match(/onClearSendError\(\)/g)?.length,
     2,
     'both draft-edit paths clear it, including the one that promotes a pasted path',
   );

@@ -1,0 +1,78 @@
+import { expect, test, vi } from 'vitest';
+
+import { useComposerSubmission } from '../useComposerSubmission.js';
+
+const command = { id: 'status', slash: '/status', title: 'Status', executable: true };
+const ready = { binding: { sessionId: 'session-1' }, commands: [command], models: [] };
+
+function options(overrides: Record<string, unknown> = {}) {
+  return {
+    attachments: [],
+    captureMode: false,
+    clearDraft: vi.fn(),
+    clearPendingSwitch: vi.fn(),
+    commands: [],
+    contextItems: [],
+    ensureSession: vi.fn(async () => ready),
+    harnessId: 'codex',
+    hasPendingSwitch: false,
+    homeWorkMode: 'plan',
+    isPassThroughMode: false,
+    isSubmitDisabled: false,
+    isUnavailable: false,
+    onCapture: vi.fn(),
+    onContextConsumed: vi.fn(),
+    onInvokeCommand: vi.fn(async () => undefined),
+    onSubmitText: vi.fn(async () => undefined),
+    onSubmitToTerminalAgent: vi.fn(async () => undefined),
+    onSubmitToTerminalTab: vi.fn(async () => undefined),
+    selectedEffort: null,
+    setHomeNotice: vi.fn(),
+    setSendError: vi.fn(),
+    setSubmitting: vi.fn(),
+    submitting: false,
+    terminalAgent: null,
+    terminalDestination: null,
+    terminalRequiresRepository: false,
+    text: '',
+    ...overrides,
+  } as never;
+}
+
+test('a recognized slash command executes before managed text and only resets the draft after success', async () => {
+  const ensureSession = vi.fn(async () => ready);
+  const onInvokeCommand = vi.fn(async () => undefined);
+  const onSubmitText = vi.fn(async () => undefined);
+  const clearDraft = vi.fn();
+  const onContextConsumed = vi.fn();
+  const input = options({ commands: [command], clearDraft, ensureSession, onContextConsumed, onInvokeCommand, onSubmitText });
+  const controller = useComposerSubmission(input);
+
+  await controller.sendComposer('/status current');
+
+  expect(ensureSession).toHaveBeenCalledOnce();
+  expect(onInvokeCommand).toHaveBeenCalledWith('session-1', 'status', '/status', 'current');
+  expect(onSubmitText).not.toHaveBeenCalled();
+  expect(clearDraft).toHaveBeenCalledOnce();
+  expect(onContextConsumed).not.toHaveBeenCalled();
+});
+
+test('a managed send retains its exact retry payload after failure', async () => {
+  const clearDraft = vi.fn();
+  const onContextConsumed = vi.fn();
+  const onSubmitText = vi.fn(async () => { throw new Error('not now'); });
+  const setSendError = vi.fn();
+  const setSubmitting = vi.fn();
+  const input = options({ clearDraft, onContextConsumed, onSubmitText, setSendError, setSubmitting });
+  const controller = useComposerSubmission(input);
+
+  await controller.sendComposer('Retry this exact task.');
+
+  expect(clearDraft).not.toHaveBeenCalled();
+  expect(onContextConsumed).not.toHaveBeenCalled();
+  expect(setSendError).toHaveBeenCalledWith({
+    message: 'Try sending it again.',
+    text: 'Retry this exact task.',
+  });
+  expect(setSubmitting).toHaveBeenLastCalledWith(false);
+});

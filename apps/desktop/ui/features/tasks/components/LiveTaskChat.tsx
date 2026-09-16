@@ -1,0 +1,45 @@
+import type { HarnessConversationSnapshot } from '../../../entities/harness/model/conversation.js';
+import { HarnessThreadView } from '../../conversations/transcript/public.js';
+
+export interface LiveTaskChatProps {
+  conversationId: string;
+  initialSnapshot?: HarnessConversationSnapshot;
+  resumeState?: 'resuming' | 'failed';
+  worktreePath: string | null;
+  bottomInset: number;
+  onViewChanges: () => void;
+  onReviewChanges: () => void;
+  onReconnect: () => Promise<void>;
+  onStartNewChat: () => void;
+  onStateChange: (state: string) => void;
+}
+
+/** Adapts task-owned state to the canonical live conversation transcript. */
+export function LiveTaskChat({
+  conversationId,
+  initialSnapshot,
+  resumeState,
+  worktreePath,
+  bottomInset,
+  onViewChanges,
+  onReviewChanges,
+  onReconnect,
+  onStartNewChat,
+  onStateChange,
+}: LiveTaskChatProps): React.JSX.Element {
+  return (
+    <HarnessThreadView
+      key={conversationId}
+      conversationId={conversationId}
+      initialSnapshot={initialSnapshot}
+      resumeState={resumeState}
+      worktreePath={worktreePath}
+      bottomInset={bottomInset}
+      onViewChanges={onViewChanges}
+      onReviewChanges={onReviewChanges}
+      onReconnect={onReconnect}
+      onStartNewChat={onStartNewChat}
+      onStateChange={onStateChange}
+    />
+  );
+}

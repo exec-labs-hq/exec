@@ -4,11 +4,15 @@ import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
-import { ToolCallRow } from '../ui/console/turnlog/ToolCallRow.js';
-import type { HarnessContentBlock } from '../ui/shared/ipc.js';
+import type { HarnessContentBlock } from '../ui/entities/harness/model/content.js';
+import { ToolCallRow } from '../ui/features/conversations/transcript/components/ToolCallRow.js';
 
-const threadViewSource = readFileSync(
-  new URL('../ui/console/HarnessThreadView.tsx', import.meta.url),
+const transcriptItemSource = readFileSync(
+  new URL('../ui/features/conversations/transcript/components/TranscriptItem.tsx', import.meta.url),
+  'utf8',
+);
+const transcriptViewportSource = readFileSync(
+  new URL('../ui/features/conversations/transcript/components/TranscriptViewport.tsx', import.meta.url),
   'utf8',
 );
 
@@ -88,16 +92,17 @@ test('tool and payload rows stay within the transcript width', () => {
   // anything wider than the column could scroll the whole transcript sideways
   // and leave the left edge of every message cut off with no way back.
   assert.match(
-    threadViewSource,
+    transcriptViewportSource,
     /className="thread-scroller min-h-0 min-w-0 flex-1 overflow-x-clip overflow-y-auto"/,
   );
 });
 
 test('nothing in a tool row can hold the transcript open', () => {
-  const source = readFileSync(
-    new URL('../ui/console/turnlog/ToolCallRow.tsx', import.meta.url),
-    'utf8',
-  );
+  const source = [
+    readFileSync(new URL('../ui/features/conversations/transcript/components/ToolCallRow.tsx', import.meta.url), 'utf8'),
+    readFileSync(new URL('../ui/features/conversations/transcript/components/ToolPayloadSection.tsx', import.meta.url), 'utf8'),
+    readFileSync(new URL('../ui/features/conversations/transcript/components/ToolPayloadCodeBlock.tsx', import.meta.url), 'utf8'),
+  ].join('\n');
 
   // The label is harness-supplied and some harnesses put the whole command in
   // it. `shrink-0` there is what pushed rows past the pane.
@@ -120,6 +125,17 @@ test('nothing in a tool row can hold the transcript open', () => {
   }
 });
 
+test('final transcript tool presentation does not import Console turnlog code', () => {
+  const finalSources = [
+    '../ui/features/conversations/transcript/components/GenericContentBlocks.tsx',
+    '../ui/features/conversations/transcript/components/useArtifactOutput.ts',
+    '../ui/features/conversations/transcript/components/TranscriptItem.tsx',
+    '../ui/features/conversations/transcript/components/TranscriptTurn.tsx',
+  ].map((path) => readFileSync(new URL(path, import.meta.url), 'utf8')).join('\n');
+
+  assert.doesNotMatch(finalSources, /console\/turnlog\//);
+});
+
 test('tool status uses primary for completed and destructive for failure, and user message is responsive', () => {
   const completedMarkup = renderTool('Read', 'completed');
   assert.match(completedMarkup, /bg-primary/);
@@ -131,7 +147,7 @@ test('tool status uses primary for completed and destructive for failure, and us
   assert.doesNotMatch(failedMarkup, /bg-danger/);
   assert.doesNotMatch(failedMarkup, /text-danger/);
 
-  assert.match(threadViewSource, /bg-user-message/);
-  assert.match(threadViewSource, /w-fit max-w-\[min\(100%,520px\)\]/);
-  assert.doesNotMatch(threadViewSource, /max-w-\[680px\][^"]*bg-card/);
+  assert.match(transcriptItemSource, /bg-user-message/);
+  assert.match(transcriptItemSource, /w-fit max-w-\[min\(100%,520px\)\]/);
+  assert.doesNotMatch(transcriptItemSource, /max-w-\[680px\][^"]*bg-card/);
 });

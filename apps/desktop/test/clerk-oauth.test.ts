@@ -4,7 +4,7 @@ import test from "node:test";
 import {
   clerkOAuthFlowParams,
   createClerkOAuthTransport,
-} from "../ui/shared/clerk-oauth.js";
+} from "../ui/platform/clerk/clerk-oauth.js";
 
 test("Clerk completes desktop OAuth in the client that started the attempt", async () => {
   const opened: string[] = [];

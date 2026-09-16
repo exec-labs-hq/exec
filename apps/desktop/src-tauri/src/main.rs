@@ -1437,7 +1437,7 @@ fn handle_window_event(window: &tauri::Window, event: &WindowEvent) {
 // boot window (or after a failed boot) is dropped with a log (slot.get)
 // instead of crashing on unmanaged state. Window commands keep their window
 // logic HERE and push only FSM side effects through the bridge.
-// `rename_all = "snake_case"` is MANDATORY — the TS side (ui/shared/ipc.ts)
+// `rename_all = "snake_case"` is MANDATORY - the typed TS clients
 // passes snake_case keys; the seam was pinned in Phase 0 and silently breaks
 // if an arg name converts to camelCase. Voice-host fire-and-forget calls
 // return immediate accepted/coalesced/rejected transport status; completion

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { visibleGitStatus } from '../ui/console/git-change-status.js';
+import { visibleGitStatus } from '../ui/features/workspace/changes/model/visible-git-status.js';
 
 test('change rows collapse native Git states to token-colored M U and D', () => {
   assert.deepEqual(visibleGitStatus('U'), { label: 'U', className: 'text-success' });

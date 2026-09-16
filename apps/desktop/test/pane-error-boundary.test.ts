@@ -11,7 +11,7 @@ Object.assign(globalThis, {
 });
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const { ExecErrorBoundary } = await import('../ui/console/ExecErrorBoundary.js');
+const { ExecErrorBoundary } = await import('../ui/app/console/shell/ExecErrorBoundary.js');
 
 function Thrower(): never { throw new Error('expected pane test fault'); }
 function Healthy(): React.ReactNode { return createElement('p', null, 'healthy pane'); }

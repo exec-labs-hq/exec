@@ -1,0 +1,250 @@
+import { useEffect, useRef, useState, type MutableRefObject } from 'react';
+
+import type { HarnessConversationSnapshot } from '../../../../entities/harness/model/conversation.js';
+import type { HarnessLedgerItem, HarnessLedgerTurn } from '../../../../entities/harness/model/ledger.js';
+import {
+  onHarnessEvent,
+  onHarnessPersistenceFailure,
+  onHarnessResynchronise,
+} from '../../../../platform/tauri/harness/events.js';
+import {
+  getHarnessConversationPageBefore,
+  getHarnessConversationSnapshot,
+} from '../../../../platform/tauri/harness/snapshots.js';
+import {
+  lastHarnessLedgerSequence,
+  mergeHarnessLedgerItems,
+  mergeHarnessLedgerTurns,
+} from '../model/ledger.js';
+import {
+  applyDeltaFragments,
+  eventMessageDelta,
+  newestAssistantSequence,
+  type DeltaFragment,
+  type TurnDeltaTail,
+} from '../model/stream.js';
+import { snapshotForConversationCache } from '../model/snapshot.js';
+
+const DELTA_COMMIT_MS = 16;
+
+interface ConversationSyncOptions {
+  conversationId: string;
+  atLatestRef: MutableRefObject<boolean>;
+  initialSnapshot?: HarnessConversationSnapshot;
+  onStateChange?: (state: string) => void;
+  onSnapshotLoaded?: (snapshot: HarnessConversationSnapshot) => void;
+  onInitialSnapshotLoaded?: () => void;
+}
+
+export function useConversationSync({
+  conversationId,
+  atLatestRef,
+  initialSnapshot,
+  onStateChange,
+  onSnapshotLoaded,
+  onInitialSnapshotLoaded,
+}: ConversationSyncOptions) {
+  const seed = initialSnapshot?.binding.id === conversationId ? initialSnapshot : undefined;
+  const [items, setItems] = useState<HarnessLedgerItem[]>(() => seed?.items ?? []);
+  const [turns, setTurns] = useState<HarnessLedgerTurn[]>(() => seed?.turns ?? []);
+  const [state, setState] = useState(() => seed?.binding.state ?? (conversationId ? 'idle' : 'creating'));
+  const [initialLoading, setInitialLoading] = useState(() => !seed && Boolean(conversationId));
+  const [error, setError] = useState<string | null>(null);
+  const [deltaTails, setDeltaTails] = useState<TurnDeltaTail[]>([]);
+  const pendingDeltasRef = useRef<DeltaFragment[]>([]);
+  const [incompleteTurns, setIncompleteTurns] = useState<Set<string>>(() => new Set());
+  const [persistenceFault, setPersistenceFault] = useState(false);
+  const [pendingItems, setPendingItems] = useState<HarnessLedgerItem[]>([]);
+  const lastSequence = useRef(0);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  const turnsRef = useRef(turns);
+  turnsRef.current = turns;
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const initialSnapshotRef = useRef(initialSnapshot);
+  initialSnapshotRef.current = initialSnapshot;
+  const onStateChangeRef = useRef(onStateChange);
+  onStateChangeRef.current = onStateChange;
+  const onSnapshotLoadedRef = useRef(onSnapshotLoaded);
+  onSnapshotLoadedRef.current = onSnapshotLoaded;
+  const notifyStateChange = (nextState: string): void => onStateChangeRef.current?.(nextState);
+
+  useEffect(() => {
+    let cancelled = false;
+    const initial = initialSnapshot?.binding.id === conversationId ? initialSnapshot : undefined;
+    setItems(initial?.items ?? []);
+    setTurns(initial?.turns ?? []);
+    const nextState = initial?.binding.state ?? (conversationId ? 'idle' : 'creating');
+    setState(nextState);
+    notifyStateChange(nextState);
+    setInitialLoading(!initial && Boolean(conversationId));
+    setError(null);
+    setDeltaTails([]);
+    setIncompleteTurns(new Set());
+    setPersistenceFault(false);
+    setPendingItems([]);
+    lastSequence.current = lastHarnessLedgerSequence(initial?.items ?? [], 0);
+
+    let refreshing = false;
+    let refreshQueued = false;
+    let deltaCommitHandle: number | null = null;
+    const refresh = async (): Promise<void> => {
+      try {
+        if (lastSequence.current === 0 && itemsRef.current.length === 0) {
+          const snapshot = await getHarnessConversationPageBefore(conversationId, null);
+          if (cancelled) return;
+          setItems(snapshot.items);
+          setTurns(snapshot.turns);
+          lastSequence.current = lastHarnessLedgerSequence(snapshot.items, 0);
+          setState(snapshot.binding.state);
+          notifyStateChange(snapshot.binding.state);
+          setInitialLoading(false);
+          onSnapshotLoaded?.(snapshot);
+          onInitialSnapshotLoaded?.();
+          return;
+        }
+        setInitialLoading(false);
+        let hasMore = true;
+        while (hasMore && !cancelled) {
+          const snapshot = await getHarnessConversationSnapshot(conversationId, lastSequence.current);
+          if (cancelled) return;
+          if (atLatestRef.current) {
+            setItems((current) => mergeHarnessLedgerItems(current, snapshot.items));
+            setTurns((current) => mergeHarnessLedgerTurns(current, snapshot.turns));
+          } else {
+            setPendingItems((current) => mergeHarnessLedgerItems(current, snapshot.items));
+            setTurns((current) => mergeHarnessLedgerTurns(current, snapshot.turns));
+          }
+          const nextSequence = lastHarnessLedgerSequence(snapshot.items, lastSequence.current);
+          hasMore = nextSequence > lastSequence.current && nextSequence < snapshot.binding.lastSequence;
+          lastSequence.current = nextSequence;
+          setState(snapshot.binding.state);
+          notifyStateChange(snapshot.binding.state);
+        }
+        if (!cancelled) {
+          const tail = await getHarnessConversationPageBefore(conversationId, null);
+          if (cancelled) return;
+          if (atLatestRef.current) {
+            setItems((current) => mergeHarnessLedgerItems(current, tail.items));
+            setTurns((current) => mergeHarnessLedgerTurns(current, tail.turns));
+          } else {
+            const visibleIds = new Set(itemsRef.current.map((item) => item.id));
+            const replacements = tail.items.filter((item) => visibleIds.has(item.id));
+            const additions = tail.items.filter((item) => !visibleIds.has(item.id));
+            setItems((current) => mergeHarnessLedgerItems(current, replacements));
+            setPendingItems((current) => mergeHarnessLedgerItems(current, additions));
+            setTurns((current) => mergeHarnessLedgerTurns(current, tail.turns));
+          }
+        }
+      } catch {
+        if (!cancelled) setError('Could not load this coding conversation. Try opening it again.');
+      }
+    };
+    const scheduleRefresh = (): void => {
+      if (refreshing) {
+        refreshQueued = true;
+        return;
+      }
+      refreshing = true;
+      void refresh().finally(() => {
+        refreshing = false;
+        if (refreshQueued && !cancelled) {
+          refreshQueued = false;
+          scheduleRefresh();
+        }
+      });
+    };
+    scheduleRefresh();
+    const commitDeltas = (): void => {
+      deltaCommitHandle = null;
+      const batch = pendingDeltasRef.current;
+      if (batch.length === 0) return;
+      pendingDeltasRef.current = [];
+      if (cancelled) return;
+      setDeltaTails((current) => applyDeltaFragments(
+        current,
+        conversationId,
+        batch,
+        (fragment) => newestAssistantSequence(itemsRef.current, fragment.execTurnId),
+      ));
+    };
+    const scheduleDeltaCommit = (): void => {
+      if (deltaCommitHandle !== null) return;
+      deltaCommitHandle = window.setTimeout(commitDeltas, DELTA_COMMIT_MS);
+    };
+    let unlisten: (() => void) | undefined;
+    let unlistenResynchronise: (() => void) | undefined;
+    let unlistenPersistenceFailure: (() => void) | undefined;
+    void onHarnessEvent((event) => {
+      if (event.sessionId !== conversationId) return;
+      const delta = eventMessageDelta(event);
+      if (delta) {
+        pendingDeltasRef.current.push(delta);
+        scheduleDeltaCommit();
+        return;
+      }
+      scheduleRefresh();
+    }).then((stop) => {
+      if (cancelled) stop();
+      else unlisten = stop;
+    });
+    void onHarnessResynchronise((sessionId) => {
+      if (sessionId === conversationId) scheduleRefresh();
+    }).then((stop) => {
+      if (cancelled) stop();
+      else unlistenResynchronise = stop;
+    });
+    void onHarnessPersistenceFailure((failure) => {
+      if (failure.conversationId !== conversationId) return;
+      const failedTurnId = failure.execTurnId;
+      if (failedTurnId) setIncompleteTurns((current) => new Set(current).add(failedTurnId));
+      setPersistenceFault(true);
+      setState('failed');
+      notifyStateChange('quarantined');
+      scheduleRefresh();
+    }).then((stop) => {
+      if (cancelled) stop();
+      else unlistenPersistenceFailure = stop;
+    });
+    return () => {
+      cancelled = true;
+      if (deltaCommitHandle !== null) window.clearTimeout(deltaCommitHandle);
+      pendingDeltasRef.current = [];
+      unlisten?.();
+      unlistenResynchronise?.();
+      unlistenPersistenceFailure?.();
+      if (conversationId && itemsRef.current.length > 0) {
+        onSnapshotLoadedRef.current?.(snapshotForConversationCache(
+          initialSnapshotRef.current,
+          conversationId,
+          stateRef.current,
+          lastSequence.current,
+          itemsRef.current,
+          turnsRef.current,
+        ));
+      }
+    };
+  }, [conversationId]);
+
+  return {
+    items,
+    setItems,
+    turns,
+    setTurns,
+    state,
+    setState,
+    initialLoading,
+    error,
+    setError,
+    deltaTails,
+    setDeltaTails,
+    incompleteTurns,
+    setIncompleteTurns,
+    persistenceFault,
+    setPersistenceFault,
+    pendingItems,
+    setPendingItems,
+    notifyStateChange,
+  };
+}

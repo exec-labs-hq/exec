@@ -5,7 +5,7 @@
 //! this file field-for-field; if the two drift, windows render garbage
 //! silently. Change both sides in the same commit, never one.
 //! How it fits: native hosts (Voice Input Host + Harness Host) → `emit_all()` →
-//! every window's `listen()` in `ui/shared/ipc.ts`. Commands flow the other
+//! every window's typed Tauri event client. Commands flow the other
 //! way as `invoke`s handled in main.rs.
 //!
 //! Plain English: think of this as the app's radio station schedule. The core
@@ -88,7 +88,7 @@ pub struct ErrorEvent {
 }
 
 /// `console:navigate` — route the console's content pane should show. Values are the
-/// console's own route keys (ui/console/main.tsx `navigate`): "live", "skills",
+/// console's own route keys (ui/app/console `navigate`): "live", "skills",
 /// "voice", "perms", "settings", "profile", or "session:<id>" (coerced to
 /// "live" until the stored-session console commands land).
 #[derive(Debug, Clone, Serialize, Deserialize)]

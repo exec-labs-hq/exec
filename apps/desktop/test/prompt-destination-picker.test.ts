@@ -2,86 +2,179 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-const pickerSource = readFileSync(
-  new URL('../ui/console/PromptDestinationPicker.tsx', import.meta.url),
+const pickerRootSource = readFileSync(
+  new URL('../ui/features/conversations/composer/components/PromptDestinationPicker.tsx', import.meta.url),
   'utf8',
 );
+const pickerMenuSource = readFileSync(
+  new URL('../ui/features/conversations/composer/components/PromptDestinationMenu.tsx', import.meta.url),
+  'utf8',
+);
+const pickerStaticOptionsSource = readFileSync(
+  new URL('../ui/features/conversations/composer/components/PromptDestinationStaticOptions.tsx', import.meta.url),
+  'utf8',
+);
+const pickerConversationsSource = readFileSync(
+  new URL('../ui/features/conversations/composer/components/PromptDestinationConversationChoices.tsx', import.meta.url),
+  'utf8',
+);
+const pickerControllerSource = readFileSync(
+  new URL('../ui/features/conversations/composer/components/usePromptDestinationPicker.ts', import.meta.url),
+  'utf8',
+);
+const pickerSource = [
+  pickerRootSource,
+  pickerMenuSource,
+  pickerStaticOptionsSource,
+  pickerConversationsSource,
+  pickerControllerSource,
+].join('\n');
 const composerSource = readFileSync(
-  new URL('../ui/console/HarnessComposer.tsx', import.meta.url),
+  new URL('../ui/features/conversations/composer/components/HarnessComposer.tsx', import.meta.url),
+  'utf8',
+);
+const composerSelectorRowSource = readFileSync(
+  new URL('../ui/features/conversations/composer/components/ComposerSelectorRow.tsx', import.meta.url),
+  'utf8',
+);
+const composerTargetSource = readFileSync(
+  new URL('../ui/features/conversations/composer/hooks/useComposerTarget.ts', import.meta.url),
+  'utf8',
+);
+const composerControllerSource = readFileSync(
+  new URL('../ui/features/conversations/composer/hooks/useHarnessComposerController.ts', import.meta.url),
   'utf8',
 );
 const documentComposerSource = readFileSync(
-  new URL('../ui/console/editor/MarkdownDocumentComposer.tsx', import.meta.url),
+  new URL('../ui/features/workspace/documents/markdown/composer/MarkdownDocumentComposer.tsx', import.meta.url),
+  'utf8',
+);
+const documentComposerHeaderSource = readFileSync(
+  new URL('../ui/features/workspace/documents/markdown/composer/components/DocumentComposerHeader.tsx', import.meta.url),
   'utf8',
 );
 const destinationSource = readFileSync(
-  new URL('../ui/console/prompt-destination.ts', import.meta.url),
+  new URL('../ui/features/conversations/composer/model/prompt-destination.ts', import.meta.url),
   'utf8',
 );
-const mainSource = readFileSync(
-  new URL('../ui/console/main.tsx', import.meta.url),
+const destinationHookSource = readFileSync(
+  new URL('../ui/features/conversations/composer/hooks/usePromptDestination.ts', import.meta.url),
   'utf8',
 );
+const workspaceDestinationSource = readFileSync(
+  new URL('../ui/features/conversations/composer/workspace/useWorkspaceComposerDestination.ts', import.meta.url),
+  'utf8',
+);
+const composerRuntimeSource = readFileSync(
+  new URL('../ui/features/conversations/composer/hooks/useComposerRuntime.ts', import.meta.url),
+  'utf8',
+);
+const multipleTargetsSource = readFileSync(
+  new URL('../ui/features/conversations/composer/workspace/useMultipleConversationTargets.ts', import.meta.url),
+  'utf8',
+);
+const conversationCompositionSource = readFileSync(
+  new URL('../ui/app/console/composition/runtime/useConsoleConversationCore.ts', import.meta.url),
+  'utf8',
+);
+const composerRegionSource = readFileSync(
+  new URL('../ui/app/console/composition/ConsoleComposerRegion.tsx', import.meta.url),
+  'utf8',
+);
+const consoleComposerSurfaceSource = readFileSync(
+  new URL('../ui/app/console/composition/ConsoleComposerSurface.tsx', import.meta.url),
+  'utf8',
+);
+const openSavedConversationSource = readFileSync(
+  new URL('../ui/features/conversations/workspace/useOpenSavedConversation.ts', import.meta.url),
+  'utf8',
+);
+
+test('the prompt destination model and view have final Composer ownership', () => {
+  for (const source of [
+    pickerRootSource,
+    pickerMenuSource,
+    pickerStaticOptionsSource,
+    pickerConversationsSource,
+    pickerControllerSource,
+    destinationSource,
+    destinationHookSource,
+  ]) {
+    assert.doesNotMatch(source, /console\//);
+    assert.doesNotMatch(source, /shared\/ipc/);
+  }
+});
 
 test('the workspace composer names its destination and keeps the selector scoped to a worktree', () => {
   assert.match(pickerSource, /Send to/);
   assert.match(pickerSource, /aria-label=\{`Send to \$\{selectedTitle\}`\}/);
   // Aimed at a Terminal agent the control is absent: a conversation or document
   // destination beside a named terminal agent would contradict it.
-  assert.match(composerSource, /const pickerDestination = layout === 'docked' && !terminalAgent && showsPromptDestinationPicker\(destination\)/);
-  assert.match(mainSource, /threadId: activeThread\.id,/);
+  assert.match(composerControllerSource, /const pickerDestination = layout === 'docked' && !target\.terminalAgent && showsPromptDestinationPicker\(props\.destination\)/);
+  assert.match(conversationCompositionSource, /useComposerRuntime\(\{[\s\S]*?activeThreadId: workspace\.activeThread\?\.id \?\? null,/);
+  assert.match(composerRuntimeSource, /useWorkspaceComposerDestination\(\{/);
+  assert.match(destinationHookSource, /threadId: activeThreadId,/);
   // Destinations are durable conversations, not open tabs: a worktree's history
   // does not disappear because its tabs were closed or a restart restored one.
-  assert.match(mainSource, /hasMultipleConversations: hasMultipleConversationTargets,/);
-  assert.match(mainSource, /useMultipleConversationTargets\(\{\s*threadId: activeThread\?\.id \?\? null,\s*refreshToken: conversationsVersion,/);
-  assert.doesNotMatch(mainSource, /hasMultipleOpenConversations/);
-  assert.doesNotMatch(mainSource, /conversationThreadId=\{homeEntry/);
+  assert.match(workspaceDestinationSource, /hasMultipleConversations,/);
+  assert.match(multipleTargetsSource, /listHarnessConversationPage\(threadId, null, CONVERSATION_TARGET_PROBE_LIMIT\)/);
+  assert.doesNotMatch(conversationCompositionSource, /hasMultipleOpenConversations/);
+  assert.doesNotMatch(composerRegionSource, /conversationThreadId=\{homeEntry/);
 });
 
 test('the one prompt box offers the same destinations however it is currently aimed', () => {
   // Built once and handed to both composers: two construction sites could
   // offer two different sets of destinations from the same control.
-  assert.match(mainSource, /const promptDestination: PromptDestinationOptions \| undefined = activeThread/);
-  assert.match(mainSource, /destination=\{promptDestination\}/);
-  assert.equal(mainSource.match(/destination=\{promptDestination\}/g)?.length, 2);
-  assert.match(documentComposerSource, /<PromptDestinationPicker/);
-  assert.match(composerSource, /<PromptDestinationPicker/);
+  assert.match(conversationCompositionSource, /const composer = useComposerRuntime/);
+  assert.match(workspaceDestinationSource, /const promptDestination = usePromptDestination\(\{[\s\S]*?tabNavigation,/);
+  assert.equal(composerRegionSource.match(/destination: conversation\.promptDestination/g)?.length, 2);
+  assert.match(consoleComposerSurfaceSource, /<MarkdownDocumentComposer key=\{document\.id\} \{\.\.\.document\.props\} \/>/);
+  assert.match(consoleComposerSurfaceSource, /<HarnessComposer \{\.\.\.conversation\} \/>/);
+  assert.match(documentComposerHeaderSource, /<PromptDestinationPicker/);
+  assert.match(composerSelectorRowSource, /<PromptDestinationPicker/);
+});
+
+test('the document composer is feature-owned', () => {
+  assert.match(documentComposerSource, /showsPromptDestinationPicker/);
+  assert.match(documentComposerSource, /terminalSending \|\| \(!terminalDestination && \(working \|\| busyElsewhere\)\)/);
+  assert.match(documentComposerSource, /onSubmitToTerminalTab\(terminalDestination, text\.trim\(\)\)/);
+  assert.match(documentComposerSource, /forceExpanded: working/);
 });
 
 test('every open document can be chosen, and the chosen one is on screen', () => {
   // Every open document is offered, because a destination control that omits
   // the documents a person has open is not a destination control.
-  assert.match(mainSource, /const openWorkspaceDocuments = openPromptDocuments\(workspaceTabs\.tabs, activeThread\?\.id \?\? null\);/);
-  assert.match(mainSource, /documents: openWorkspaceDocuments\.map/);
+  assert.match(workspaceDestinationSource, /openDocuments: openPromptDocuments\(state\.workspaceTabs\.tabs, state\.activeThreadId\),/);
+  assert.match(destinationHookSource, /documents: openDocuments\.map/);
   // Choosing one reveals it, so no agent rewrites a file out of sight. A
   // document already showing in the split pane is left where it is: activating
   // it would shuffle what the main pane shows.
   assert.match(
-    mainSource,
-    /if \(!visibleWorkspaceDocuments\.some\(\(document\) => document\.id === tabId\)\) \{\s*activateWorkspaceTab\(tabId\);/,
+    destinationHookSource,
+    /if \(!visibleDocuments\.some\(\(document\) => document\.id === tabId\)\) \{\s*tabNavigation\.activateWorkspaceTab\(tabId\);/,
   );
   // A tab moved into the split pane is never the active tab, so the rendered
   // set comes from the panes rather than from the tab strip.
-  assert.match(mainSource, /const visibleWorkspaceDocuments = visiblePromptDocuments\(centreWorkspaceTabs\);/);
-  assert.match(mainSource, /const centreWorkspaceTabs = hasWorkspaceSplit[\s\S]{0,220}\[activeWorkspaceTab\](?:\s*:\s*\[\])?;/);
+  assert.match(workspaceDestinationSource, /const visibleWorkspaceDocuments = visiblePromptDocuments\(centreWorkspaceTabs\);/);
+  assert.match(workspaceDestinationSource, /const centreWorkspaceTabs = state\.hasWorkspaceSplit[\s\S]{0,240}\[state\.activeWorkspaceTab\] : \[\];/);
   // A terminal is never a document, so the pane a document follows is the
   // nearest one that can hold a document.
-  assert.match(mainSource, /focusedTab: composerFocusCandidate,/);
+  assert.match(workspaceDestinationSource, /focusedTab: composerFocusCandidate,/);
   // A pick survives exactly as long as the document is still on screen.
   assert.match(destinationSource, /documents\.find\(\(document\) => document\.id === pinnedTabId\)/);
   assert.match(destinationSource, /documents\.find\(\(document\) => document\.id === focusedTab\?\.id\) \?\? null/);
   // Choosing a conversation releases the document, which may still be visible
-  assert.match(mainSource, /if \(opened\) \{?\s*setPinnedPromptDocumentId\(null\);/);
-  assert.match(mainSource, /onSelectConversation: \(\) => \{?\s*setPinnedPromptDocumentId\(null\);/);
+  assert.match(destinationHookSource, /if \(opened\) \{?\s*setPinnedDocumentTabId\(null\);/);
+  assert.match(destinationHookSource, /onSelectConversation: \(\) => \{?\s*setPinnedDocumentTabId\(null\);/);
 });
 
 test('the destination selector is right-aligned immediately before attached context', () => {
-  const harnessPickerPosition = composerSource.indexOf('<HarnessModelPicker');
-  const destinationPickerPosition = composerSource.indexOf('<PromptDestinationPicker');
-  const contextItemsPosition = composerSource.indexOf('{contextItems.length > 0 && (');
+  const harnessPickerPosition = composerSelectorRowSource.indexOf('<HarnessModelPicker');
+  const destinationPickerPosition = composerSelectorRowSource.indexOf('<PromptDestinationPicker');
+  const contextItemsPosition = composerSelectorRowSource.indexOf('<ComposerContextChips');
 
-  assert.match(composerSource, /const pickerDestination = layout === 'docked'/);
-  assert.match(composerSource, /className="ml-auto flex min-w-0 items-center gap-1"/);
+  assert.match(composerControllerSource, /const pickerDestination = layout === 'docked'/);
+  assert.match(composerSelectorRowSource, /className="ml-auto flex min-w-0 items-center gap-1"/);
   assert.ok(harnessPickerPosition < destinationPickerPosition);
   assert.ok(destinationPickerPosition < contextItemsPosition);
   assert.match(pickerSource, /bottom-\[calc\(100%\+6px\)\] right-0/);
@@ -115,20 +208,20 @@ test('conversation choices preserve the bounded durable page contract instead of
 test('selecting a saved destination awaits the existing durable conversation-opening path before closing the selector', () => {
   assert.match(pickerSource, /if \(await onOpenConversation\(item\)\) onOpenChange\(false\)/);
   assert.match(pickerSource, /onOpeningChange\?\.\(true\)/);
-  assert.match(composerSource, /conversationOpening/);
+  assert.match(composerControllerSource, /presentation\.conversationOpening/);
   // The parameter is the minimal shape this path actually uses, so Agent
   // sessions can reopen a conversation through the same durable code path
   // without fabricating a list row to satisfy a type.
   assert.match(
-    mainSource,
-    /const openSavedConversation = async \(\s*item: \{ conversationId: string \},\s*\): Promise<boolean>/,
+    openSavedConversationSource,
+    /const openSavedConversation = useCallback\(async \(\s*item: \{ conversationId: string \},\s*\): Promise<boolean>/,
   );
-  assert.match(mainSource, /const snapshot = await openHarnessConversation\(item\.conversationId\)/);
+  assert.match(openSavedConversationSource, /const snapshot = await openHarnessConversation\(item\.conversationId\)/);
 });
 
 test('changing destination clears a prior tab model when the selected conversation uses its native default', () => {
-  assert.match(composerSource, /const conversationChanged = activeConversationId !== previousActiveConversationIdRef\.current;/);
-  assert.match(composerSource, /if \(conversationChanged\) \{\s*setPickedHarnessId\(activeHarnessId\);\s*setModelId\(activeModelId\);/);
+  assert.match(composerTargetSource, /const conversationChanged = activeConversationId !== previousConversationRef\.current;/);
+  assert.match(composerTargetSource, /if \(conversationChanged\) \{\s*setPickedHarnessId\(activeHarnessId\);\s*setModelId\(activeModelId\);/);
 });
 
 test('a chosen document owns the control, so no conversation row also claims the next message', () => {
@@ -143,5 +236,6 @@ test('the selected destination has semantic and non-color selection state', () =
   assert.match(pickerSource, /role="listbox"/);
   assert.match(pickerSource, /aria-selected=\{selected\}/);
   assert.match(pickerSource, /CheckGlyph/);
-  assert.match(composerSource, /onOpeningChange=\{setConversationOpening\}/);
+  assert.match(composerControllerSource, /onDestinationOpeningChange: presentation\.setConversationOpening/);
+  assert.match(composerSelectorRowSource, /onOpeningChange=\{onDestinationOpeningChange\}/);
 });

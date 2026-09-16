@@ -11,13 +11,15 @@ async function source(path: string): Promise<string> {
 }
 
 test("trusted links use Tauri's external opener instead of WebView navigation", async () => {
-  const [ipc, authPage] = await Promise.all([
-    source("ui/shared/ipc.ts"),
+  const [windowClient, authPage] = await Promise.all([
+    source("ui/platform/tauri/window.ts"),
     source("ui/auth/main.tsx"),
   ]);
 
-  assert.match(ipc, /from ['"]@tauri-apps\/plugin-opener['"]/);
-  assert.match(ipc, /openUrl\(url\)/);
+  assert.match(windowClient, /from ['"]@tauri-apps\/plugin-opener['"]/);
+  assert.match(windowClient, /openUrl\(url\)/);
+  assert.match(authPage, /from ['"]\.\.\/platform\/tauri\/auth\.js['"]/);
+  assert.match(authPage, /from ['"]\.\.\/platform\/tauri\/window\.js['"]/);
   assert.doesNotMatch(authPage, /window\.location\.(?:assign|replace)|window\.location\s*=/);
 });
 
@@ -33,19 +35,20 @@ test("provider sign-in uses Clerk's transport-aware redirect API", async () => {
 });
 
 test("both webviews use Clerk's native desktop contract and shared Tauri bridge", async () => {
-  const [authPage, consolePage, provider, bridge, packageJson] = await Promise.all([
+  const [authPage, consoleBootstrap, consoleAuthRoot, provider, bridge, packageJson] = await Promise.all([
     source("ui/auth/main.tsx"),
-    source("ui/console/main.tsx"),
-    source("ui/shared/TauriClerkProvider.tsx"),
-    source("ui/shared/clerk-desktop-bridge.ts"),
+    source("ui/app/console/bootstrap.ts"),
+    source("ui/app/console/providers/ConsoleAuthRoot.tsx"),
+    source("ui/app/providers/TauriClerkProvider.tsx"),
+    source("ui/platform/clerk/clerk-desktop-bridge.ts"),
     source("package.json"),
   ]);
 
   assert.match(authPage, /<TauriClerkProvider/);
-  assert.match(consolePage, /<TauriClerkProvider/);
+  assert.match(consoleAuthRoot, /<TauriClerkProvider/);
   assert.doesNotMatch(authPage, /__internal_oauthTransport=/);
   assert.match(authPage, /installClerkDesktopBridge\(desktopOAuth\.transport\)/);
-  assert.match(consolePage, /installClerkDesktopBridge\(\)/);
+  assert.match(consoleBootstrap, /installClerkDesktopBridge\(\)/);
   assert.match(provider, /searchParams\.set\(["']_is_native["'],\s*["']1["']\)/);
   assert.match(provider, /request\.credentials\s*=\s*["']omit["']/);
   assert.match(provider, /standardBrowser=\{false\}/);
@@ -58,7 +61,7 @@ test("both webviews use Clerk's native desktop contract and shared Tauri bridge"
 test("Clerk initialization can never leave the auth window blank", async () => {
   const [authPage, bridge] = await Promise.all([
     source("ui/auth/main.tsx"),
-    source("ui/shared/clerk-desktop-bridge.ts"),
+    source("ui/platform/clerk/clerk-desktop-bridge.ts"),
   ]);
 
   assert.match(authPage, /ClerkLoading/);
@@ -72,7 +75,7 @@ test("Clerk initialization can never leave the auth window blank", async () => {
 test("release auth paths contain no credential diagnostic command or file logger", async () => {
   const [authPage, transport, nativeAuth, nativeBrowser, nativeMain] = await Promise.all([
     source("ui/auth/main.tsx"),
-    source("ui/shared/clerk-fapi-transport.ts"),
+    source("ui/platform/clerk/clerk-fapi-transport.ts"),
     source("src-tauri/src/auth/mod.rs"),
     source("src-tauri/src/auth/browser.rs"),
     source("src-tauri/src/main.rs"),
@@ -108,10 +111,10 @@ test("auth release-safety gate audits desktop, API, and script sources", async (
 });
 
 test("missing Clerk configuration uses user-safe copy", async () => {
-  const consolePage = await source("ui/console/main.tsx");
+  const consoleAuthRoot = await source("ui/app/console/providers/ConsoleAuthRoot.tsx");
 
-  assert.doesNotMatch(consolePage, /Add VITE_CLERK_PUBLISHABLE_KEY to continue/);
-  assert.match(consolePage, /Sign-in isn't available right now\. Please try again\./);
+  assert.doesNotMatch(consoleAuthRoot, /Add VITE_CLERK_PUBLISHABLE_KEY to continue/);
+  assert.match(consoleAuthRoot, /Sign-in isn't available right now\. Please try again\./);
 });
 
 test("native shell enables the scoped Tauri opener and has no custom URL process command", async () => {

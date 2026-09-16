@@ -12,8 +12,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 
-import { ExecWordmark } from '../shared/ExecWordmark.js';
-import { LoadingIndicator } from '../shared/LoadingIndicator.js';
+import { ExecWordmark } from '../components/ExecWordmark.js';
+import { LoadingIndicator } from '../components/LoadingIndicator.js';
 import { useOrganization } from './OrganizationProvider.js';
 import { MAX_WORKSPACE_NAME_LENGTH } from './types.js';
 import type { OrganizationSummary } from './types.js';

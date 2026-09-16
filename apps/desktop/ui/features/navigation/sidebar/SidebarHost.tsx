@@ -1,0 +1,75 @@
+import { ExecCommandPalette } from '../command-palette/ExecCommandPalette.js';
+import { SidebarAccountButton } from './SidebarAccountButton.js';
+import { SidebarPrimaryActions } from './SidebarPrimaryActions.js';
+import { SidebarRepositoryPanel } from './SidebarRepositoryPanel.js';
+import { SidebarTasksPanel } from './SidebarTasksPanel.js';
+import type { SidebarProps } from './model.js';
+import { useSidebarController } from './useSidebarController.js';
+
+/** Final Console rail composition, retaining the legacy Sidebar prop contract. */
+export function SidebarHost(props: SidebarProps): React.JSX.Element {
+  const controller = useSidebarController(props);
+  return (
+    <aside className="sidebar relative min-w-0 overflow-hidden bg-sidebar">
+      <div className="flex h-full min-h-0 flex-col gap-2 border-r border-border px-3 pb-2.5 pt-2" style={{ width: props.width }}>
+        <ExecCommandPalette isOpen={controller.paletteOpen} onOpenChange={controller.setPaletteOpen} onNavigate={props.onNavigate} />
+        <SidebarPrimaryActions
+          activePage={props.activePage}
+          attentionCount={controller.attentionCount}
+          onNavigate={props.onNavigate}
+          onOpenSearch={() => controller.setPaletteOpen(true)}
+          planAttentionCount={controller.planAttentionCount}
+          searchOpen={controller.paletteOpen}
+        />
+        <div className="-mx-3 mt-2 flex min-h-0 flex-1 flex-col gap-2 overflow-hidden border-t border-border px-3 pt-2">
+          <SidebarRepositoryPanel
+            activeThreadId={props.activeThreadId}
+            onDeleteRepository={props.onDeleteRepository}
+            onOpenOrchestrationConversation={props.onOpenOrchestrationConversation}
+            onRemoveThread={props.onRemoveThread}
+            onRepositoryAction={props.onRepositoryAction}
+            openRepositoryTarget={controller.openRepositoryTarget}
+            orchestrationAgents={controller.orchestrationAgents}
+            orchestrationRuns={controller.orchestrationRuns}
+            panels={controller.panels}
+            repositoryMenuAnchor={controller.repositoryMenuAnchor}
+            repositoryMenuOpen={controller.repositoryMenuOpen}
+            runWorkspaces={controller.runWorkspaces}
+            setPanels={controller.setPanels}
+            setRepositoryMenuOpen={controller.setRepositoryMenuOpen}
+            startRepositoryWork={controller.startRepositoryWork}
+            workspace={props.workspace}
+          />
+          <SidebarTasksPanel
+            activeTaskConversationId={props.activeTaskConversationId}
+            onArchiveTask={props.onArchiveTask}
+            onLoadMoreTasks={props.onLoadMoreTasks}
+            onNavigate={props.onNavigate}
+            onOpenTask={props.onOpenTask}
+            panels={controller.panels}
+            setPanels={controller.setPanels}
+            taskState={props.taskState}
+          />
+        </div>
+        <div className="-mx-3 flex flex-col gap-1.5 border-t border-border px-3 pt-2"><div className="flex items-center gap-1"><SidebarAccountButton onOpenSettings={() => props.onNavigate('settings')} /></div></div>
+      </div>
+      <div
+        role="separator"
+        aria-label="Resize sidebar"
+        aria-orientation="vertical"
+        aria-valuemin={220}
+        aria-valuemax={420}
+        aria-valuenow={Math.round(props.width)}
+        tabIndex={0}
+        onPointerDown={controller.startWidthDrag}
+        onKeyDown={(event) => {
+          if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+          event.preventDefault();
+          const delta = event.key === 'ArrowRight' ? 8 : -8;
+          props.onResizeWidth(Math.min(420, Math.max(220, props.width + delta)));
+        }}
+        className="absolute right-0 top-0 z-20 h-full w-1.5 cursor-col-resize outline-none after:absolute after:content-[''] after:inset-y-0 after:left-1/2 after:w-[3px] after:-translate-x-1/2 after:bg-transparent after:transition-colors hover:after:bg-text-primary/30 focus-visible:after:bg-text-primary/40"
+      />
+    </aside>
+  );
+}

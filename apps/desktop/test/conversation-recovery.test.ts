@@ -3,7 +3,7 @@ import test from 'node:test';
 import {
   conversationFailureDisposition,
   maySynchronizeConversation,
-} from '../ui/shared/conversation-recovery.js';
+} from '../ui/features/voice/runtime/conversation-recovery.js';
 
 test('conversation synchronization waits for healthy runtime and current session context', () => {
   assert.equal(maySynchronizeConversation('recovering', true, true), false);

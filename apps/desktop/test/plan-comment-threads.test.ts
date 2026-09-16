@@ -12,10 +12,10 @@ import {
   filterThreads,
   openThreadCount,
   threadAsPrompt,
-} from '../ui/console/cadence/plan/plan-comments.js';
-import { buildPlanNotes } from '../ui/console/cadence/plan/plan-notes.js';
-import { createProjectionWriter } from '../ui/console/cadence/plan/plan-notes-writer.js';
-import type { PlanComment } from '../ui/shared/plan-types.js';
+} from '../ui/features/plans/editor/comments/model/plan-comments.js';
+import { buildPlanNotes } from '../ui/features/plans/editor/model/plan-notes.js';
+import { createProjectionWriter } from '../ui/features/plans/editor/model/plan-notes-writer.js';
+import type { PlanComment } from '../ui/features/plans/model/plan-types.js';
 
 const base: PlanComment = {
   id: 'comment_1',

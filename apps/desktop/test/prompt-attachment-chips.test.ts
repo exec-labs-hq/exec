@@ -7,10 +7,12 @@ import test from 'node:test';
 const uiRoot = fileURLToPath(new URL('../ui/', import.meta.url));
 const read = (relative: string): string => readFileSync(new URL(relative, import.meta.url), 'utf8');
 
-const attachmentModule = await import('../ui/console/prompt-attachments.js');
-const chips = read('../ui/console/PromptAttachmentChips.tsx');
-const harnessComposer = read('../ui/console/HarnessComposer.tsx');
-const planComposer = read('../ui/console/cadence/plan/PlanComposer.tsx');
+const attachmentModule = await import('../ui/features/conversations/composer/attachments/public.js');
+const chips = read('../ui/features/conversations/composer/attachments/components/PromptAttachmentChips.tsx');
+const harnessComposer = read('../ui/features/conversations/composer/components/HarnessComposer.tsx');
+const composerAttachments = read('../ui/features/conversations/composer/components/ComposerAttachments.tsx');
+const planComposer = read('../ui/features/plans/editor/composer/components/PlanComposerInput.tsx');
+const attachmentPublic = read('../ui/features/conversations/composer/attachments/public.ts');
 
 function tsxFiles(dir: string): string[] {
   const out: string[] = [];
@@ -43,11 +45,17 @@ test('no Icon carries a className, which would erase its size class', () => {
 });
 
 test('both composers render the one shared attachment chip row', () => {
-  for (const source of [harnessComposer, planComposer]) {
+  assert.match(harnessComposer, /<ComposerAttachments\b/);
+  for (const source of [composerAttachments, planComposer]) {
     assert.match(source, /<PromptAttachmentChips\b/);
     // No hand-rolled chip markup may return alongside the shared row.
     assert.doesNotMatch(source, /aria-label="Attached files"/);
   }
+});
+
+test('final attachment consumers use the Composer port', () => {
+  assert.match(attachmentPublic, /from '\.\/components\/PromptAttachmentChips\.js';/);
+  assert.ok(planComposer.includes("from '../../../../conversations/composer/attachments/public.js';"));
 });
 
 test('a chip stays small enough to read as a note on the message, not a file row', () => {

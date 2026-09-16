@@ -1,0 +1,23 @@
+import type { HarnessConversationSnapshot } from '../../../../entities/harness/model/conversation.js';
+import type { TranscriptOutput } from '../hooks/useTranscriptActions.js';
+import type { TranscriptTask } from './task-markers.js';
+
+/** Public input contract for the canonical durable Harness transcript. */
+export interface HarnessThreadViewProps {
+  conversationId: string;
+  initialSnapshot?: HarnessConversationSnapshot;
+  resumeState?: 'resuming' | 'failed';
+  /** Worktree whose Git status accompanies this conversation's latest completed task. */
+  worktreePath?: string | null;
+  /** Bottom inset in px to clear the docked composer. */
+  bottomInset?: number;
+  onStartNewChat?: () => void;
+  onReconnect?: () => Promise<void>;
+  onStateChange?: (state: string) => void;
+  /** The plan task the agent declared. Used only to mark where its work begins. */
+  currentTask?: TranscriptTask | null;
+  onViewChanges?: () => void;
+  onReviewChanges?: () => void;
+  onSnapshotLoaded?: (snapshot: HarnessConversationSnapshot) => void;
+  onOpenOutput?: (input: TranscriptOutput) => void;
+}

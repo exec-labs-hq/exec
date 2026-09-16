@@ -7,8 +7,8 @@ import {
   formatAttachmentDisplayForSubmit,
   createPromptAttachment,
   createPastedTextAttachment,
-} from '../ui/console/prompt-attachments.js';
-import { attachmentKindDetails, formatByteCount } from '../ui/console/turnlog/AttachmentCard.js';
+} from '../ui/features/conversations/composer/attachments/public.js';
+import { attachmentKindDetails, formatByteCount } from '../ui/features/conversations/transcript/components/AttachmentCard.js';
 
 const read = (relative: string): string =>
   readFileSync(fileURLToPath(new URL(relative, import.meta.url)), 'utf8');
@@ -99,7 +99,7 @@ test('formatByteCount formats bytes into human readable units', () => {
 });
 
 test('AttachmentCard carries zero shadow classes and uses semantic surfaces', () => {
-  const cardSource = read('../ui/console/turnlog/AttachmentCard.tsx');
+  const cardSource = read('../ui/features/conversations/transcript/components/AttachmentCard.tsx');
 
   assert.doesNotMatch(cardSource, /shadow-floating/);
   assert.doesNotMatch(cardSource, /shadow-panel/);
@@ -145,7 +145,7 @@ test('the display formatter and parser round-trip attachments with no typed prom
 });
 
 test('OutputView enforces zero horizontal scroll and auto text-wrapping across resolutions', () => {
-  const outputViewSource = read('../ui/console/editor/OutputView.tsx');
+  const outputViewSource = read('../ui/features/workspace/documents/output/OutputView.tsx');
 
   // Must strictly disallow horizontal scroll
   assert.match(outputViewSource, /overflow-x-hidden/);
@@ -162,14 +162,15 @@ test('OutputView enforces zero horizontal scroll and auto text-wrapping across r
 });
 
 test('HarnessThreadView routes attachment clicks to open workspace tab instead of modal', () => {
-  const threadViewSource = read('../ui/console/HarnessThreadView.tsx');
+  const threadViewSource = read('../ui/features/conversations/transcript/components/HarnessThreadTimeline.tsx');
+  const transcriptItemSource = read('../ui/features/conversations/transcript/components/TranscriptItem.tsx');
+  const actionsSource = read('../ui/features/conversations/transcript/hooks/useTranscriptActions.ts');
 
-  // Must define handleOpenAttachmentTab
-  assert.match(threadViewSource, /handleOpenAttachmentTab/);
-  // Must invoke onOpenOutput
-  assert.match(threadViewSource, /onOpenOutput\(\{/);
-  assert.ok(threadViewSource.includes('blockId = `attachment-${item.id}-${attachmentIndex}`'));
+  assert.match(threadViewSource, /import \{ TranscriptItem \} from '\.\/TranscriptItem\.js';/);
+  assert.match(transcriptItemSource, /void onOpenAttachment\(item, parsed\.attachments, attachmentIndex\)/);
+  assert.match(actionsSource, /const blockId = `attachment-\$\{item\.id\}-\$\{attachmentIndex\}`/);
+  assert.match(actionsSource, /onOpenOutput\(\{/);
+  assert.match(actionsSource, /artifacts\[pastedOrdinal\]/);
   // Must NOT render AttachmentInspectorModal
   assert.doesNotMatch(threadViewSource, /<AttachmentInspectorModal/);
 });
-

@@ -39,17 +39,21 @@ const READY_AGENT = {
 
 let inventory: unknown[] = [READY_AGENT];
 
-mock.module('../ui/shared/ipc.js', {
+mock.module('../ui/platform/tauri/harness/catalog.js', {
   exports: {
-    CONVERSATION_PAGE_SIZE: 20,
     getHarnessInventory: async () => ({ op: 'inventory.refresh', items: inventory }),
+  },
+} as Parameters<typeof mock.module>[1]);
+
+mock.module('../ui/platform/tauri/harness/conversations.js', {
+  exports: {
     listHarnessConversationPage: async () => ({ items: [], nextCursor: null }),
   },
 } as Parameters<typeof mock.module>[1]);
 
-const { HarnessComposer } = await import('../ui/console/HarnessComposer.js');
-const { resetReadyHarnesses } = await import('../ui/console/harness-inventory.js');
-const { FIX_REVIEW_FINDING_PROMPT } = await import('../ui/console/composer-context.js');
+const { HarnessComposer } = await import('../ui/features/conversations/composer/components/HarnessComposer.js');
+const { resetReadyHarnesses } = await import('../ui/features/agents/public.js');
+const { FIX_REVIEW_FINDING_PROMPT } = await import('../ui/features/conversations/composer/context/public.js');
 
 const FINDING = {
   id: 'review:c1',

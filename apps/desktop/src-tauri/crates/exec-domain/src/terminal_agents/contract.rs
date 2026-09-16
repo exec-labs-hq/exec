@@ -81,7 +81,7 @@ impl AgentId {
 
 /// Whether an agent can be launched right now, and if not, what kind of problem
 /// it is. The renderer maps these to copy exhaustively; see
-/// `ui/console/agent-readiness.ts`.
+/// `ui/features/agents/model/readiness.ts`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AgentReadiness {
@@ -122,7 +122,7 @@ pub const REASON_INTERNAL: &str = "internal";
 /// other subsystems return on the same channel.
 ///
 /// `message` stays a safe fallback sentence. Real copy is composed in
-/// `ui/console/agent-readiness.ts`, because only the renderer knows the agent's
+/// `ui/features/agents/model/readiness.ts`, because only the renderer knows the agent's
 /// display name.
 pub fn agent_error(reason: &'static str) -> ServiceError {
     ServiceError::new(

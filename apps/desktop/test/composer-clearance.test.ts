@@ -6,15 +6,25 @@ import {
   SURFACE_BREATHING_ROOM,
   SURFACE_MIN_BOTTOM_INSET,
   surfaceBottomInset,
-} from '../ui/console/editor/composer-clearance.js';
+} from '../ui/features/conversations/transcript/model/composer-clearance.js';
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8');
-const codeEditor = read('../ui/console/editor/CodeEditor.tsx');
-const diffView = read('../ui/console/editor/DiffView.tsx');
-const threadView = read('../ui/console/HarnessThreadView.tsx');
-const mainSource = read('../ui/console/main.tsx');
-const workspaceTabContent = read('../ui/console/WorkspaceTabContent.tsx');
-const clearanceHook = read('../ui/console/useComposerClearance.ts');
+const codeEditor = read('../ui/features/workspace/documents/code/CodeEditor.tsx');
+const diffView = [
+  read('../ui/features/workspace/diffs/components/DiffView.tsx'),
+  read('../ui/features/workspace/diffs/components/DiffEditorSurface.tsx'),
+].join('\n');
+const threadView = read('../ui/features/conversations/transcript/components/HarnessThreadView.tsx');
+const transcriptViewport = read('../ui/features/conversations/transcript/components/TranscriptViewport.tsx');
+const tabContentRenderer = read('../ui/app/console/composition/render/useWorkspaceTabContentRenderer.tsx');
+const conversationComposition = read('../ui/app/console/composition/runtime/useConsoleConversationCore.ts');
+const composerRegion = read('../ui/app/console/composition/ConsoleComposerRegion.tsx');
+const workspaceTabContent = read('../ui/features/workspace/components/WorkspaceTabContentAdapter.tsx');
+const clearanceHook = read('../ui/features/conversations/composer/hooks/useComposerClearance.ts');
+const composerRuntime = read('../ui/features/conversations/composer/hooks/useComposerRuntime.ts');
+const workspaceComposerDestination = read('../ui/features/conversations/composer/workspace/useWorkspaceComposerDestination.ts');
+const workspaceComposerDock = read('../ui/features/workspace/layout/WorkspaceComposerDock.tsx');
+const consoleComposerSurface = read('../ui/app/console/composition/ConsoleComposerSurface.tsx');
 
 test('a docked composer is cleared with breathing room above it', () => {
   assert.equal(surfaceBottomInset(120), 120 + SURFACE_BREATHING_ROOM);
@@ -38,7 +48,8 @@ test('the inset grows with the composer so every surface tracks it as it expands
 
 test('files clear the composer the same way the conversation does', () => {
   // One formula, three surfaces: a file must not need its own rule.
-  assert.match(threadView, /paddingBottom: surfaceBottomInset\(bottomInset\)/);
+  assert.match(threadView, /scrollPaddingBottom=\{surfaceBottomInset\(props\.bottomInset \?\? 0\)\}/);
+  assert.match(transcriptViewport, /paddingBottom: scrollPaddingBottom/);
   assert.match(codeEditor, /padding: \{ top: 14, bottom: surfaceBottomInset\(bottomInset\) \}/);
   const diffPaddings = diffView.match(/bottom: surfaceBottomInset\(bottomInset\)/g) ?? [];
   assert.equal(diffPaddings.length, 2, 'both editable and review diffs clear the composer themselves');
@@ -54,27 +65,34 @@ test('files clear the composer the same way the conversation does', () => {
   );
   // The hardcoded inset that ignored the composer must not come back.
   assert.doesNotMatch(diffView, /padding: \{ top: 14, bottom: 14 \}/);
-  assert.doesNotMatch(threadView, /Math\.max\(24, bottomInset \+ 16\)/);
+  assert.doesNotMatch(transcriptViewport, /Math\.max\(24, bottomInset \+ 16\)/);
 });
 
 test('the shell clears only the pane that owns the one composer', () => {
-  assert.match(mainSource, /const composerOwnsTab = composerOwnerTab\?\.id === tab\.id/);
-  assert.match(mainSource, /bottomInset=\{composerOwnsTab \? composerClearance\.height \+ composerClearance\.gap : 0\}/);
+  assert.match(tabContentRenderer, /const composerOwnsTab = conversation\.composerOwnerTab\?\.id === tab\.id/);
+  assert.match(tabContentRenderer, /bottomInset=\{composerOwnsTab \? conversation\.composerClearance\.height \+ conversation\.composerClearance\.gap : 0\}/);
   // A terminal never carries a prompt box, so it has no composer to clear: it
   // renders without any bottomInset at all.
-  assert.match(workspaceTabContent, /<TerminalView[\s\S]{0,220}slotId=\{tab\.slotId\}/);
-  assert.doesNotMatch(workspaceTabContent, /<TerminalView[\s\S]{0,220}bottomInset/);
+  const terminalBranch = workspaceTabContent.slice(
+    workspaceTabContent.indexOf("if (tab.kind === 'terminal')"),
+  );
+  const terminalView = terminalBranch.match(/<TerminalView[\s\S]*?\/>/)?.[0] ?? '';
+  assert.match(terminalView, /slotId=\{tab\.slotId\}/);
+  assert.doesNotMatch(terminalView, /bottomInset/);
   assert.doesNotMatch(workspaceTabContent, /terminalBottomInset/);
-  assert.match(mainSource, /useComposerClearance\(\s*isLive && composerDockInsets !== null/);
+  assert.match(workspaceComposerDestination, /useComposerClearance\(\s*state\.isLive && composerDockInsets !== null/);
   assert.match(workspaceTabContent, /<CodeEditor[\s\S]{0,180}bottomInset=\{bottomInset\}/);
   assert.match(workspaceTabContent, /<DiffView[\s\S]{0,120}bottomInset=\{bottomInset\}/);
-  assert.match(mainSource, /useComposerClearance/);
+  assert.match(conversationComposition, /useComposerRuntime/);
+  assert.match(composerRuntime, /useWorkspaceComposerDestination/);
   assert.match(clearanceHook, /const observer = new ResizeObserver\(measure\);/);
 });
 
 test('the dock stays mounted but is scoped to its owning split pane', () => {
-  assert.match(mainSource, /const composerOwnerTab = resolveWorkspaceComposerOwner/);
-  assert.match(mainSource, /const composerDockInsets = activeTaskConversationId \|\| !activeThread[\s\S]{0,220}workspaceComposerDockInsets/);
-  assert.match(mainSource, /hidden=\{composerDockInsets === null\}/);
-  assert.match(mainSource, /style=\{composerDockInsets \? \{ left: composerDockInsets\.left, right: composerDockInsets\.right \} : undefined\}/);
+  assert.match(conversationComposition, /const composer = useComposerRuntime/);
+  assert.match(workspaceComposerDestination, /const composerDockInsets = state\.activeTaskConversationId \|\| !state\.hasActiveThread[\s\S]{0,260}workspaceComposerDockInsets/);
+  assert.match(composerRegion, /<ConsoleComposerSurface[\s\S]{0,180}dockRef=\{conversation\.composerDockRef\}[\s\S]{0,180}dockInsets=\{conversation\.composerDockInsets\}/);
+  assert.match(consoleComposerSurface, /<WorkspaceComposerDock[\s\S]{0,180}dockRef=\{dockRef\}[\s\S]{0,180}dockInsets=\{dockInsets\}/);
+  assert.match(workspaceComposerDock, /hidden=\{dockInsets === null\}/);
+  assert.match(workspaceComposerDock, /style=\{dockInsets \? \{ left: dockInsets\.left, right: dockInsets\.right \} : undefined\}/);
 });

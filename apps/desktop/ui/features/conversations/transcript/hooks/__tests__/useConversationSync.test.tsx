@@ -1,0 +1,178 @@
+import { act, useRef } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+
+import type { HarnessConversationSnapshot } from '../../../../../entities/harness/model/conversation.js';
+import type { HarnessLedgerItem } from '../../../../../entities/harness/model/ledger.js';
+import { useConversationSync } from '../useConversationSync.js';
+
+const mocks = vi.hoisted(() => ({
+  getHarnessConversationPageBefore: vi.fn(),
+  getHarnessConversationSnapshot: vi.fn(),
+  onHarnessEvent: vi.fn(),
+  onHarnessPersistenceFailure: vi.fn(),
+  onHarnessResynchronise: vi.fn(),
+}));
+
+vi.mock('../../../../../platform/tauri/harness/events.js', () => ({
+  onHarnessEvent: mocks.onHarnessEvent,
+  onHarnessPersistenceFailure: mocks.onHarnessPersistenceFailure,
+  onHarnessResynchronise: mocks.onHarnessResynchronise,
+}));
+
+vi.mock('../../../../../platform/tauri/harness/snapshots.js', () => ({
+  getHarnessConversationPageBefore: mocks.getHarnessConversationPageBefore,
+  getHarnessConversationSnapshot: mocks.getHarnessConversationSnapshot,
+}));
+
+let host: HTMLDivElement;
+let root: Root;
+let current: ReturnType<typeof useConversationSync> | null = null;
+let stopEvent: ReturnType<typeof vi.fn>;
+let stopResynchronise: ReturnType<typeof vi.fn>;
+let stopPersistenceFailure: ReturnType<typeof vi.fn>;
+
+const item = (id: string, sequence: number): HarnessLedgerItem => ({
+  id,
+  sequence,
+  source: 'harness',
+  kind: 'assistant_message',
+  turnId: 'turn_1',
+  parentItemId: null,
+  textContent: 'Saved response',
+  payloadJson: null,
+  contentSha256: null,
+  createdAt: 1,
+  contentBlocks: [],
+  contentBlocksTruncated: false,
+});
+
+function snapshot(conversationId: string, items: HarnessLedgerItem[] = []): HarnessConversationSnapshot {
+  return {
+    binding: {
+      id: conversationId,
+      threadId: 'thread_1',
+      title: 'Conversation',
+      harnessId: 'codex',
+      nativeSessionId: 'native_1',
+      selectedModelId: 'model_1',
+      adapterVersion: '1',
+      state: 'working',
+      lastSequence: items.at(-1)?.sequence ?? 0,
+      createdAt: 1,
+      updatedAt: 1,
+    },
+    items,
+    turns: [],
+  };
+}
+
+function Probe({
+  conversationId,
+  initialSnapshot,
+}: {
+  conversationId: string;
+  initialSnapshot?: HarnessConversationSnapshot;
+}): React.JSX.Element {
+  const atLatestRef = useRef(true);
+  current = useConversationSync({ conversationId, atLatestRef, initialSnapshot });
+  return <span>{current.state}</span>;
+}
+
+async function render(
+  conversationId: string,
+  initialSnapshot?: HarnessConversationSnapshot,
+): Promise<void> {
+  await act(async () => {
+    root.render(<Probe conversationId={conversationId} initialSnapshot={initialSnapshot} />);
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+}
+
+beforeEach(() => {
+  (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  vi.useFakeTimers();
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+  stopEvent = vi.fn();
+  stopResynchronise = vi.fn();
+  stopPersistenceFailure = vi.fn();
+  mocks.getHarnessConversationPageBefore.mockImplementation(() => new Promise(() => {}));
+  mocks.getHarnessConversationSnapshot.mockImplementation(() => new Promise(() => {}));
+  mocks.onHarnessEvent.mockResolvedValue(stopEvent);
+  mocks.onHarnessResynchronise.mockResolvedValue(stopResynchronise);
+  mocks.onHarnessPersistenceFailure.mockResolvedValue(stopPersistenceFailure);
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+  vi.useRealTimers();
+  vi.clearAllMocks();
+});
+
+test('seeds only a matching conversation snapshot', async () => {
+  await render('conversation_2', snapshot('conversation_1', [item('item_1', 7)]));
+
+  expect(current?.items).toEqual([]);
+  expect(current?.turns).toEqual([]);
+  expect(current?.state).toBe('idle');
+  expect(current?.initialLoading).toBe(true);
+
+  await render('conversation_1', snapshot('conversation_1', [item('item_1', 7)]));
+  expect(current?.items.map((entry) => entry.id)).toEqual(['item_1']);
+  expect(current?.state).toBe('working');
+  expect(current?.initialLoading).toBe(false);
+});
+
+test('batches ordered deltas and fences old subscriptions when the conversation changes', async () => {
+  await render('conversation_1');
+  const firstEventHandler = mocks.onHarnessEvent.mock.calls[0]?.[0] as ((event: never) => void) | undefined;
+  expect(firstEventHandler).toBeDefined();
+
+  await act(async () => {
+    firstEventHandler?.({
+      eventId: 'event_1',
+      sessionId: 'conversation_1',
+      execTurnId: 'turn_1',
+      sequence: 1,
+      at: 1,
+      event: { kind: 'message_delta', itemId: 'message_1', text: 'first ' },
+    } as never);
+    firstEventHandler?.({
+      eventId: 'event_2',
+      sessionId: 'conversation_1',
+      execTurnId: 'turn_1',
+      sequence: 2,
+      at: 2,
+      event: { kind: 'message_delta', itemId: 'message_1', text: 'second' },
+    } as never);
+    await vi.advanceTimersByTimeAsync(16);
+  });
+  expect(current?.deltaTails).toEqual([expect.objectContaining({
+    conversationId: 'conversation_1',
+    execTurnId: 'turn_1',
+    itemId: 'message_1',
+    text: 'first second',
+  })]);
+
+  await render('conversation_2');
+  expect(stopEvent).toHaveBeenCalledTimes(1);
+  expect(stopResynchronise).toHaveBeenCalledTimes(1);
+  expect(stopPersistenceFailure).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    firstEventHandler?.({
+      eventId: 'event_3',
+      sessionId: 'conversation_1',
+      execTurnId: 'turn_1',
+      sequence: 3,
+      at: 3,
+      event: { kind: 'message_delta', itemId: 'message_1', text: 'stale' },
+    } as never);
+    await vi.advanceTimersByTimeAsync(16);
+  });
+  expect(current?.deltaTails).toEqual([]);
+});

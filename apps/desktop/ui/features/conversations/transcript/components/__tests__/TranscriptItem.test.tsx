@@ -1,0 +1,140 @@
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+
+import type { HarnessLedgerItem } from '../../../../../entities/harness/model/ledger.js';
+import type { PendingHarnessDecision } from '../../model/harness-decisions.js';
+import { TranscriptItem } from '../TranscriptItem.js';
+
+const mocks = vi.hoisted(() => ({
+  onOpenAttachment: vi.fn(),
+  onRespond: vi.fn(),
+}));
+
+vi.mock('../../../../../platform/tauri/harness/snapshots.js', () => ({
+  getHarnessItemContentBlocks: vi.fn(),
+}));
+
+let host: HTMLDivElement;
+let root: Root;
+
+const item = (overrides: Partial<HarnessLedgerItem> = {}): HarnessLedgerItem => ({
+  id: 'item_1',
+  sequence: 1,
+  source: 'user',
+  kind: 'user_message',
+  turnId: null,
+  parentItemId: null,
+  textContent: null,
+  payloadJson: null,
+  contentSha256: null,
+  createdAt: 1,
+  contentBlocks: [],
+  contentBlocksTruncated: false,
+  ...overrides,
+});
+
+async function render(value: HarnessLedgerItem, decision?: PendingHarnessDecision): Promise<void> {
+  await act(async () => {
+    root.render(
+      <TranscriptItem
+        item={value}
+        decision={decision}
+        onOpenAttachment={mocks.onOpenAttachment}
+        onRespond={mocks.onRespond}
+      />,
+    );
+    await Promise.resolve();
+  });
+}
+
+beforeEach(() => {
+  (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+  mocks.onOpenAttachment.mockResolvedValue(undefined);
+  mocks.onRespond.mockResolvedValue(undefined);
+  vi.clearAllMocks();
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+});
+
+test('keeps attachment position and clean user copy at the view boundary', async () => {
+  const value = item({
+    textContent: 'Attached 2 files:\n/repo/src/app.ts\nPasted text.txt\n\nReview both attachments',
+  });
+  await render(value);
+
+  expect(host.textContent).toContain('Review both attachments');
+  const pastedAttachment = host.querySelector<HTMLButtonElement>('[aria-label="Open attachment Pasted text.txt"]');
+  expect(pastedAttachment).not.toBeNull();
+  await act(async () => {
+    pastedAttachment?.click();
+    await Promise.resolve();
+  });
+  expect(mocks.onOpenAttachment).toHaveBeenCalledWith(value, [
+    { raw: '/repo/src/app.ts', name: 'app.ts', path: '/repo/src/app.ts', isPastedText: false },
+    { raw: 'Pasted text.txt', name: 'Pasted text.txt', isPastedText: true },
+  ], 1);
+});
+
+test('retains recovered, safe error, activity, approval, and question rendering', async () => {
+  await render(item({
+    kind: 'assistant_message',
+    source: 'harness',
+    textContent: 'Recovered response',
+    recovered: true,
+  }));
+  expect(host.textContent).toContain('Recovered');
+  expect(host.textContent).toContain('Recovered response');
+
+  await render(item({ kind: 'error', source: 'host', payloadJson: 'not-json' }));
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain('This coding task could not finish.');
+
+  await render(item({
+    kind: 'activity',
+    source: 'harness',
+    payloadJson: JSON.stringify({ itemId: 'activity_1', label: 'Read', status: 'succeeded' }),
+  }));
+  expect(host.querySelector('button')?.textContent).toContain('Read');
+
+  const approval = {
+    kind: 'approval',
+    itemId: 'decision_1',
+    request: {
+      kind: 'approval_request',
+      nativeRequestId: 'request_1',
+      title: 'Allow write',
+      summary: 'Update the selected file.',
+      options: [{ id: 'allow', label: 'Allow', allows: true }],
+    },
+  } as const satisfies PendingHarnessDecision;
+  await render(item({ kind: 'approval_request', source: 'host' }), approval);
+  expect(host.querySelector('[aria-label="Decision required"]')?.textContent).toContain('Allow write');
+  const option = host.querySelector<HTMLButtonElement>('[role="radio"]');
+  await act(async () => option?.click());
+  const submit = [...host.querySelectorAll('button')].find((button) => button.textContent === 'Continue');
+  await act(async () => {
+    submit?.click();
+    await Promise.resolve();
+  });
+  expect(mocks.onRespond).toHaveBeenCalledWith('request_1', { decision: 'allow', allow: true });
+
+  const question = {
+    kind: 'question',
+    itemId: 'decision_2',
+    request: {
+      kind: 'question',
+      nativeRequestId: 'request_2',
+      prompt: 'Which branch should I use?',
+      choices: ['main'],
+    },
+  } as const satisfies PendingHarnessDecision;
+  await render(item({ kind: 'question', source: 'host' }), question);
+  expect(host.textContent).toContain('Which branch should I use?');
+  expect(host.textContent).toContain('main');
+});

@@ -1,6 +1,6 @@
 # Exec - Universal Agent Engineering Contract
 
-Project guidance for Claude Code, Codex, Pi, Antigravity, OpenCode, and all AI coding agents working in this repository.
+Universal guidance for Claude Code, Codex, Pi, Antigravity, OpenCode, and all AI coding agents working in this monorepo.
 This file is the canonical front-door contract for every agent session.
 
 ## Senior Engineering Standard
@@ -13,34 +13,69 @@ Work the way a senior staff engineer at a place like Anthropic, OpenAI, or Googl
 - **Touch Minimum Surface Area:** No speculative abstractions or flexibility for needs that do not exist.
 - **Fail-Before-Fix:** Every reliability fix or bug fix must have a regression test proven to fail before the fix and pass after.
 
-## Non-Negotiable Core Rules
+## Non-Negotiable Core Invariants
 
 - **Strict Modularity (<300 Lines):**
-  - `< 300 lines`: Healthy baseline. Maintain this whenever possible.
+  - `< 300 lines`: Healthy baseline. Mandatory for newly created files.
   - `300–500 lines`: Review for decomposition (hooks, subcomponents, helper modules).
   - `500–1,000 lines`: Strong refactoring signal. Do not append broad features to files this size.
-  - `1,000+ lines`: Monolith blocker. Must be decomposed before major modifications.
-  - See [.agent/rules/modularity.md](.agent/rules/modularity.md).
+  - See [`docs/architecture/modularity.md`](docs/architecture/modularity.md).
 - **Security by Construction:**
   - Apply the 7-stage data pipeline: Input -> Validation -> AuthZ -> Logic -> Data Access -> Ext Systems -> Output.
   - Never execute unsanitized shell commands (`sh -c` is prohibited; use discrete argument arrays).
   - Never commit secrets or expose backend keys in `VITE_*` bundles.
-  - See [.agent/rules/security.md](.agent/rules/security.md).
+  - See [`docs/architecture/security.md`](docs/architecture/security.md).
 - **Design System & UI Tokens:**
   - Never use raw hex colors, raw `rgba()`, raw shadows, or arbitrary border radii in UI code.
   - Use Astryx tokens: `rounded-card`, `rounded-sm`, `shadow-floating`, `shadow-panel`.
-  - See [.agent/rules/design-system.md](.agent/rules/design-system.md).
+  - See [`docs/architecture/design-system.md`](docs/architecture/design-system.md).
 - **Error Copy & Jargon:**
   - Forbidden terms in user-facing copy: `sidecar`, `local service`, `handshake`, `transport`, `rejected`, `bridge`.
   - Never use the em dash character; use a plain dash (`-`).
-  - See [.agent/rules/error-ux.md](.agent/rules/error-ux.md).
+  - See [`docs/architecture/error-ux.md`](docs/architecture/error-ux.md).
 - **OS Callbacks & Concurrency:**
   - Never block an OS callback, and never allow a Rust panic to cross an FFI callback boundary.
   - Bound all queues, retries, and cancellation grace periods.
-  - See [.agent/rules/reliability.md](.agent/rules/reliability.md).
+  - See [`docs/architecture/reliability.md`](docs/architecture/reliability.md).
 - **Naming Authority:**
   - Product name is **Exec**, surface is **Exec Console**, audio engine is **exec-audiod**, memory engine is **execm**.
-  - See [.agent/rules/naming.md](.agent/rules/naming.md).
+  - See [`docs/architecture/naming.md`](docs/architecture/naming.md).
+
+## Service Directory Structure & Where to Create Files
+
+Every service has an unambiguous file placement contract. Never guess file locations:
+
+### 1. Desktop Application (`apps/desktop/`)
+- `ui/app/`: Window composition, layout regions (`ConsoleAppLayout`), routing (`model/route.ts`), lifecycle, root providers.
+- `ui/auth/`: Standalone secondary authentication window (`auth.html`, OAuth providers).
+- `ui/components/`: Reusable presentation primitives ONLY (buttons, modals, skeletons, generic hooks, icons). Zero feature business logic.
+- `ui/entities/`: Cross-feature domain entities (`workspace`, `workspace-tab`, `agent-session`, `harness`). Pure models, contracts, reducers.
+- `ui/features/<feature>/`: 19 domain-scoped user features (`conversations`, `terminal`, `loops`, `plans`, `reviews`, `usage`, etc.).
+  - Mandatory internal layout: `public.ts` (barrel export), `model/` (logic/types <100L), `api/` (IPC calls), `runtime/` (hooks <200L), `components/` (views <200L), `screens/` (pages), `__tests__/`.
+- `ui/platform/`: Host platform drivers isolating React from raw OS/Tauri. `platform/tauri/` (typed IPC via `invokeFinite` with 45s watchdog), `platform/clerk/` (native auth bridge).
+- `ui/styles/`: Astryx design tokens, Tailwind v4 theme, window geometry (`console.css`).
+- `src-tauri/src/`: Privileged Rust Tauri v2 shell, commands, daemon supervision, SQLite storage (`store.rs`).
+- `src-tauri/crates/`: Internal Rust crates (`exec-protocol`, `exec-domain`, `exec-daemon`, `exec-fatal-record`).
+
+### 2. Core Library (`packages/core/`)
+- `src/harness-host/`: Coding harness orchestrator, adapter registry (`packs/claude_code`, `packs/codex`, `packs/pi`, `packs/opencode`), JSON-RPC transports.
+- `src/voice-input/`: Supervised voice capture runtime, prompt engineering, audio bridges.
+- `src/exec-protocol/`: JSON schemas (`protocol.schema.json`) and generated TypeScript models.
+- `test/`: Node test runner unit and integration tests.
+
+### 3. Native Audio Engine (`packages/engine/`)
+- `execd/src/`: Low-latency Rust audio engine (`exec-audiod`), AEC (`aec.rs`), VAD (`detect/`), full-duplex pipeline (`duplex.rs`), circular buffers (`ring.rs`), stdio IPC (`protocol.rs`).
+
+### 4. Native Memory Engine (`packages/memory/`)
+- `execm/src/`: Embedded Rust memory engine (`execm`), WAL storage (`store.rs`), vector embeddings (`vector.rs`), code/text index (`index.rs`), cancellation state machine (`cancel.rs`).
+
+### 5. API Gateway (`services/api/`)
+- `cmd/api/`: Cloud API entry point.
+- `cmd/migrate/`: CLI database migration runner.
+- `internal/http/`: Router setup, Clerk auth middleware, CORS.
+- `internal/db/`: Postgres database pool, pgvector semantic search.
+- `internal/<domain>/`: Scoped domain services (`plans`, `loops`, `usage`, `realtime`, `orchestration`).
+- `migrations/`: Forward/backward SQL migrations (`*.sql`).
 
 ## Progressive Context Discovery
 
@@ -49,34 +84,41 @@ Do not dump entire folders into your prompt. Read only the document relevant to 
 | If your task touches... | Read this first |
 |---|---|
 | **Subsystem local context** | Local `AGENTS.md` (`apps/desktop/`, `packages/core/`, `packages/engine/`, `packages/memory/`, `services/api/`) |
-| **System boundaries & IPC** | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/INDEX.md](docs/INDEX.md) |
-| **Code sizing & decomposition** | [.agent/rules/modularity.md](.agent/rules/modularity.md) |
-| **Process lifecycle & cancellation** | [.agent/rules/reliability.md](.agent/rules/reliability.md) |
-| **Auth, Keychain, & Secrets** | [.agent/rules/security.md](.agent/rules/security.md) |
-| **Desktop React UI & Astryx** | [.agent/rules/design-system.md](.agent/rules/design-system.md) |
-| **Copy, UX recovery, error states** | [.agent/rules/error-ux.md](.agent/rules/error-ux.md) |
-| **Verification gates & test suites** | [.agent/rules/testing.md](.agent/rules/testing.md) |
-| **Standard bug-fix workflow** | [.agent/workflows/bug-fix.md](.agent/workflows/bug-fix.md) |
-| **Planned feature workflow** | [.agent/workflows/feature-development.md](.agent/workflows/feature-development.md) |
-| **External research & benchmarks** | [docs/research/README.md](docs/research/README.md) |
+| **System topology & blast radius** | [`docs/agent-context/service-map.md`](docs/agent-context/service-map.md) & [`dependency-map.md`](docs/agent-context/dependency-map.md) |
+| **Desktop architecture & folders** | [`docs/architecture/desktop.md`](docs/architecture/desktop.md) and [`apps/desktop/AGENTS.md`](apps/desktop/AGENTS.md) |
+| **System boundaries & IPC** | [`docs/architecture/system.md`](docs/architecture/system.md) and [`docs/contracts/ipc.md`](docs/contracts/ipc.md) |
+| **Code sizing & decomposition** | [`docs/architecture/modularity.md`](docs/architecture/modularity.md) |
+| **Process lifecycle & cancellation** | [`docs/architecture/reliability.md`](docs/architecture/reliability.md) |
+| **Auth, Keychain, & Secrets** | [`docs/architecture/security.md`](docs/architecture/security.md) |
+| **Desktop React UI & Astryx** | [`docs/architecture/design-system.md`](docs/architecture/design-system.md) |
+| **Copy, UX recovery, error states** | [`docs/architecture/error-ux.md`](docs/architecture/error-ux.md) |
+| **Verification gates & test suites** | [`docs/architecture/testing.md`](docs/architecture/testing.md) |
+| **External research & benchmarks** | [`docs/research/README.md`](docs/research/README.md) |
 
-## Developer Tooling Skills
+## Standard Agent Skills (`.agents/skills/`)
 
-Actionable debugging recipes reside in [.agent/skills/](.agent/skills/) (catalog: [.agent/skills/catalog.json](.agent/skills/catalog.json)):
-- **JavaScript / TypeScript runtime probing:** [.agent/skills/node-repl-testing/SKILL.md](.agent/skills/node-repl-testing/SKILL.md)
-- **Desktop UI WKWebView click/focus debugging:** [.agent/skills/webview-ui-debugging/SKILL.md](.agent/skills/webview-ui-debugging/SKILL.md)
-- **Local visual QA preview rendering:** [.agent/skills/workspace-ui-preview/SKILL.md](.agent/skills/workspace-ui-preview/SKILL.md)
+Operational skills follow the open Agent Skills specification (catalog: [`.agents/skills/catalog.json`](.agents/skills/catalog.json)):
+- **Cross-Service Blast Radius:** [`.agents/skills/cross-service-change/SKILL.md`](.agents/skills/cross-service-change/SKILL.md)
+- **Interface Contract Change:** [`.agents/skills/contract-change/SKILL.md`](.agents/skills/contract-change/SKILL.md)
+- **Runtime Debugging:** [`.agents/skills/debug-runtime/SKILL.md`](.agents/skills/debug-runtime/SKILL.md)
+- **Desktop Architecture & Navigation:** [`.agents/skills/desktop-architecture/SKILL.md`](.agents/skills/desktop-architecture/SKILL.md)
+- **Bug Fix Protocol:** [`.agents/skills/bug-fix/SKILL.md`](.agents/skills/bug-fix/SKILL.md)
+- **Planned Feature Protocol:** [`.agents/skills/feature-development/SKILL.md`](.agents/skills/feature-development/SKILL.md)
+- **Monolith Refactoring:** [`.agents/skills/refactoring-giant-files/SKILL.md`](.agents/skills/refactoring-giant-files/SKILL.md)
+- **Interactive Probing:** [`.agents/skills/node-repl-testing/SKILL.md`](.agents/skills/node-repl-testing/SKILL.md)
+- **Desktop WebKit Debugging:** [`.agents/skills/webview-ui-debugging/SKILL.md`](.agents/skills/webview-ui-debugging/SKILL.md)
+- **Visual UI Preview QA:** [`.agents/skills/workspace-ui-preview/SKILL.md`](.agents/skills/workspace-ui-preview/SKILL.md)
 
 ## Master Verification Gates
 
-Before marking any task `Done`, run the verification commands for the affected subsystems:
+Run the verification commands for the affected subsystems before marking any task `Done`:
 
 ```bash
 # Core TypeScript
 npm --prefix packages/core run typecheck && npm --prefix packages/core test
 
 # Desktop TypeScript
-npm --prefix apps/desktop run typecheck && npm --prefix apps/desktop test
+npm --prefix apps/desktop run typecheck && npm --prefix apps/desktop run test:ui
 
 # Desktop Rust Shell
 cd apps/desktop/src-tauri && cargo test && cargo clippy --all-targets -- -D warnings

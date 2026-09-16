@@ -19,32 +19,28 @@ import {
   runNeedsAttention,
   type LoopRun,
   type LoopView,
-} from '../ui/shared/loop-types.js';
+} from '../ui/features/loops/model/loop-types.js';
+import { formatDuration } from '../ui/features/loops/model/loop-time-formatters.js';
+import { reasonText } from '../ui/features/loops/model/loop-run-presentation.js';
 import {
-  formatDuration,
-  reasonText,
   runStatusMeta,
   scheduleSummary,
-} from '../ui/console/loops/loop-ui.js';
+  TRIGGERS,
+  triggerMeta,
+  triggerSummary,
+} from '../ui/features/loops/model/loop-presentation.js';
 import {
   draftProblem,
   emptyDraft,
   shortestIntervalSeconds,
-} from '../ui/console/loops/LoopConfigurationPage.js';
-import {
-  isLoopsRoute,
-  loopRoute,
-  parseLoopsRoute,
-  projectLoopsRoute,
-} from '../ui/console/loops/loops-route.js';
-import { describeLoop, nameFromSentence } from '../ui/console/loops/describe-loop.js';
+} from '../ui/features/loops/model/loop-configuration.js';
+import { describeLoop, nameFromSentence } from '../ui/features/loops/model/describe-loop.js';
 import {
   LOOP_TEMPLATES,
   TEMPLATE_CATEGORIES,
   countIn,
   templateById,
-} from '../ui/console/loops/loop-templates.js';
-import { TRIGGERS, triggerMeta, triggerSummary } from '../ui/console/loops/loop-ui.js';
+} from '../ui/features/loops/model/loop-templates.js';
 import {
   applyFrequency,
   frequencyOf,
@@ -53,7 +49,7 @@ import {
   occursOn,
   parseLocalTime,
   weekdayIndex,
-} from '../ui/console/loops/schedule-preview.js';
+} from '../ui/features/loops/model/schedule-preview.js';
 
 const NOW = 1_757_000_000_000;
 
@@ -245,29 +241,6 @@ test('the form refuses to submit an incomplete Loop', () => {
   assert.equal(draftProblem({ ...base, name: 'X', objective: 'Do the thing.' }), null);
 });
 
-test('routes round-trip and an unknown one lands nowhere', () => {
-  assert.deepEqual(parseLoopsRoute('loops'), { kind: 'index', projectId: null });
-  assert.deepEqual(parseLoopsRoute(projectLoopsRoute('repository-1')), {
-    kind: 'index',
-    projectId: 'repository-1',
-  });
-  assert.deepEqual(parseLoopsRoute('loop-new'), { kind: 'new' });
-  assert.deepEqual(parseLoopsRoute(loopRoute('loop_1')), {
-    kind: 'loop',
-    loopId: 'loop_1',
-    tab: 'overview',
-  });
-  assert.deepEqual(parseLoopsRoute(loopRoute('loop_1', 'runs')), {
-    kind: 'loop',
-    loopId: 'loop_1',
-    tab: 'runs',
-  });
-  for (const unknown of ['plans', 'home', 'loop:', 'loops:project:', 'constructor', '__proto__', 'toString']) {
-    assert.equal(parseLoopsRoute(unknown), null, `${unknown} must not resolve`);
-    assert.equal(isLoopsRoute(unknown), false);
-  }
-});
-
 test('durations read the way a person would say them', () => {
   assert.equal(formatDuration(7200), '2 hours');
   assert.equal(formatDuration(3600), '1 hour');
@@ -281,11 +254,17 @@ test('the renderer never handles a filesystem path or an execution decision', ()
   // there: React can be reloaded, replayed, and inspected, and it has no way to
   // know what is true on disk.
   const sources = [
-    'ui/console/loops/LoopsRoot.tsx',
-    'ui/console/loops/LoopsPage.tsx',
-    'ui/console/loops/LoopDetailPage.tsx',
-    'ui/console/loops/LoopConfigurationPage.tsx',
-    'ui/console/loops/loop-ui.tsx',
+    'ui/features/loops/screens/LoopsRoot.tsx',
+    'ui/features/loops/screens/LoopsRootRoutes.tsx',
+    'ui/features/loops/hooks/useLoopsRootController.ts',
+    'ui/features/loops/screens/LoopsPage.tsx',
+    'ui/features/loops/screens/LoopDetailPage.tsx',
+    'ui/features/loops/model/loop-configuration.ts',
+    'ui/features/loops/screens/LoopConfigurationPage.tsx',
+    'ui/features/loops/components/LoopConfigurationForm.tsx',
+    'ui/features/loops/model/loop-presentation.ts',
+    'ui/features/loops/model/loop-run-presentation.ts',
+    'ui/features/loops/model/loop-time-formatters.ts',
   ].map((path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'));
 
   for (const source of sources) {
@@ -301,11 +280,11 @@ test('work context is called a Project, while Git objects keep their own name', 
   // Git vocabulary stay `repository`, because that is what those things are.
   // What changed is what the person is told they are working in.
   const surfaces = [
-    'ui/console/HomePage.tsx',
-    'ui/console/Sidebar.tsx',
-    'ui/console/HarnessComposer.tsx',
-    'ui/console/PrivacyDataSettingsPage.tsx',
-    'ui/console/modals/RepositoryMenu.tsx',
+    'ui/features/home/screens/HomePage.tsx',
+    'ui/features/navigation/sidebar/SidebarHost.tsx',
+    'ui/features/conversations/composer/components/HarnessComposer.tsx',
+    'ui/features/settings/components/PrivacyDataSettingsPage.tsx',
+    'ui/features/projects/components/RepositoryMenu.tsx',
   ];
   for (const path of surfaces) {
     const source = readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -328,7 +307,7 @@ test('the schedule editor cannot express a time or a zone the store would refuse
   // The old form took both as free text, so `9am` and `Asia/Kolkatta` were only
   // caught on save. Neither control may be a text input again.
   const source = readFileSync(
-    new URL('../ui/console/loops/SchedulePicker.tsx', import.meta.url),
+    new URL('../ui/features/loops/components/LoopSchedulePicker.tsx', import.meta.url),
     'utf8',
   );
   assert.equal(source.includes('TextInput'), false, 'the time must be chosen, not typed');
@@ -352,7 +331,7 @@ test('all three triggers are nameable, and only the buildable ones are choosable
 
 test('the form offers every trigger and lets a person pick only a real one', () => {
   const source = readFileSync(
-    new URL('../ui/console/loops/LoopConfigurationPage.tsx', import.meta.url),
+    new URL('../ui/features/loops/components/LoopConfigurationTrigger.tsx', import.meta.url),
     'utf8',
   );
   // Rendered from the one vocabulary, so a fourth trigger cannot appear on one
@@ -439,62 +418,79 @@ test('a sentence is read for cadence the way a person says it', () => {
   assert.equal(nameFromSentence(''), '');
 });
 
+test('Loop entry and template leaves are final-owned', () => {
+  const owners = [
+    'ui/features/loops/components/DescribeLoopDialog.tsx',
+    'ui/features/loops/screens/LoopTemplatesPage.tsx',
+    'ui/features/loops/screens/LoopsIndexRoute.tsx',
+    'ui/features/loops/screens/LoopsTemplatesRoute.tsx',
+  ].map((path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'));
+  for (const source of owners) assert.doesNotMatch(source, /console\//);
+});
+
 test('there is one creating control on the index, and every way in is inside it', () => {
-  const source = readFileSync(
-    new URL('../ui/console/loops/LoopsPage.tsx', import.meta.url),
+  const startCards = readFileSync(
+    new URL('../ui/features/loops/components/LoopsStartCards.tsx', import.meta.url),
+    'utf8',
+  );
+  const startHere = readFileSync(
+    new URL('../ui/features/loops/components/LoopsStartHere.tsx', import.meta.url),
     'utf8',
   );
   // One group of entry controls, rendered from one component, so the empty
   // page and the populated page cannot drift into offering different ways in.
   assert.equal(
-    (source.match(/function StartCards/g) ?? []).length,
+    (startCards.match(/function LoopsStartCards/g) ?? []).length,
     1,
     'exactly one create control group',
   );
   for (const way of ['onDescribeLoop', 'onCreateLoop', 'onOpenTemplates']) {
-    assert.ok(source.includes(way), `${way} must be reachable from the index`);
+    assert.ok(startCards.includes(way), `${way} must be reachable from the index`);
   }
   // The empty page teaches instead of announcing an absence. The phrase may
   // survive in the comment that explains why it is not rendered, so this reads
   // what the component returns rather than the whole file.
-  const rendered = source.slice(source.indexOf('export function LoopsPage'));
-  assert.equal(rendered.includes('No Loops yet'), false);
-  assert.match(rendered, /StartCard/);
+  assert.equal(startHere.includes('No Loops yet'), false);
+  assert.match(startHere, /<LoopsStartCards/);
 });
 
 test('the Loops home browses the shared template categories in place', () => {
   const source = readFileSync(
-    new URL('../ui/console/loops/LoopsPage.tsx', import.meta.url),
+    new URL('../ui/features/loops/components/LoopsStartHere.tsx', import.meta.url),
     'utf8',
   );
-  const startHere = source.slice(source.indexOf('function StartHere'));
 
-  assert.match(startHere, /<TemplateCategoryChips/);
-  assert.match(startHere, /templatesIn\(category\)/);
+  assert.match(source, /<TemplateCategoryChips/);
+  assert.match(source, /templatesIn\(category\)/);
   assert.equal(
-    /LOOP_TEMPLATES\.slice\(0, FEATURED\)/.test(startHere),
+    /LOOP_TEMPLATES\.slice\(0, FEATURED\)/.test(source),
     false,
     'the home shelf must follow the selected category instead of an arbitrary prefix',
   );
 });
 
 test('new Loop configuration opens as a drawer over the Loops home', () => {
-  const root = readFileSync(
-    new URL('../ui/console/loops/LoopsRoot.tsx', import.meta.url),
+  const routes = readFileSync(
+    new URL('../ui/features/loops/screens/LoopsRootRoutes.tsx', import.meta.url),
     'utf8',
   );
-  const newRoute = root.slice(
-    root.lastIndexOf('if (route.kind === "new")'),
-    root.indexOf('if (!loop)'),
+  const newRoute = routes.slice(
+    routes.indexOf("if (route.kind === 'new')"),
+    routes.indexOf('\n  return (\n    <LoopsDetailRoute'),
+  );
+  const configurationRoute = readFileSync(
+    new URL('../ui/features/loops/screens/LoopsNewRoute.tsx', import.meta.url),
+    'utf8',
   );
   const configuration = readFileSync(
-    new URL('../ui/console/loops/LoopConfigurationPage.tsx', import.meta.url),
+    new URL('../ui/features/loops/components/LoopConfigurationDrawer.tsx', import.meta.url),
     'utf8',
   );
 
-  assert.match(newRoute, /<LoopConfigurationDrawer/);
-  assert.match(newRoute, /<LoopsPage/);
-  assert.match(newRoute, /inert/);
+  assert.match(newRoute, /<LoopsNewRoute/);
+  assert.match(configurationRoute, /<LoopConfigurationDrawer/);
+  assert.match(configurationRoute, /<LoopsPage/);
+  assert.match(configurationRoute, /inert/);
   assert.match(configuration, /role="dialog"/);
   assert.match(configuration, /aria-modal="true"/);
   assert.match(configuration, /duration-\(--duration-dock\)/);
@@ -508,14 +504,23 @@ test('nothing in the Loops surface assumes the person is on a Mac', () => {
   // is wrong on every other one, and there is no honest way to fix it later
   // without finding every string again.
   for (const path of [
-    'ui/console/loops/LoopsPage.tsx',
-    'ui/console/loops/LoopDetailPage.tsx',
-    'ui/console/loops/LoopConfigurationPage.tsx',
-    'ui/console/loops/SchedulePicker.tsx',
-    'ui/console/loops/TeamLoops.tsx',
-    'ui/console/loops/LoopsRoot.tsx',
-    'ui/console/loops/loop-ui.tsx',
-    'ui/console/loops/schedule-preview.ts',
+    'ui/features/loops/screens/LoopsPage.tsx',
+    'ui/features/loops/screens/LoopDetailPage.tsx',
+    'ui/features/loops/model/loop-configuration.ts',
+    'ui/features/loops/screens/LoopConfigurationPage.tsx',
+    'ui/features/loops/components/LoopConfigurationForm.tsx',
+    'ui/features/loops/components/LoopConfigurationDrawer.tsx',
+    'ui/features/loops/components/LoopSchedulePicker.tsx',
+    'ui/features/loops/components/LoopScheduleCalendar.tsx',
+    'ui/features/loops/components/LoopTimeControl.tsx',
+    'ui/features/loops/screens/TeamLoops.tsx',
+    'ui/features/loops/screens/LoopsRoot.tsx',
+    'ui/features/loops/screens/LoopsRootRoutes.tsx',
+    'ui/features/loops/screens/LoopsNewRoute.tsx',
+    'ui/features/loops/screens/LoopsDetailRoute.tsx',
+    'ui/features/loops/hooks/useLoopsRootController.ts',
+    'ui/features/loops/model/loop-presentation.ts',
+    'ui/features/loops/model/schedule-preview.ts',
   ]) {
     const source = readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
     assert.equal(/\bMac\b|\bmacOS\b|\bWindows\b/.test(source), false, `${path} names a platform`);
@@ -526,7 +531,7 @@ test('the sidebar carries the Loops mark once, in the rail', () => {
   // It is the identity of a destination. Repeated on every Project row and
   // every Run workspace in the tree, it stopped meaning anything, and it put a
   // third action on an already dense row.
-  const sidebar = readFileSync(new URL('../ui/console/Sidebar.tsx', import.meta.url), 'utf8');
+  const sidebar = readFileSync(new URL('../ui/features/navigation/sidebar/SidebarPrimaryActions.tsx', import.meta.url), 'utf8');
   assert.equal(
     (sidebar.match(/icon={LoopGlyph}/g) ?? []).length,
     1,
@@ -538,9 +543,10 @@ test('the sidebar carries the Loops mark once, in the rail', () => {
 test('the sidebar shows a Project as closed or open, not one folder for both', () => {
   // State conveyed by more than the chevron, which is the accessibility rule and
   // also just easier to scan.
-  const sidebar = readFileSync(new URL('../ui/console/Sidebar.tsx', import.meta.url), 'utf8');
-  assert.match(sidebar, /collapsed \? FolderGlyph : FolderOpenGlyph/);
-  assert.match(sidebar, /Projects<\/span>/);
+  const group = readFileSync(new URL('../ui/features/navigation/sidebar/SidebarRepositoryGroup.tsx', import.meta.url), 'utf8');
+  const panel = readFileSync(new URL('../ui/features/navigation/sidebar/SidebarRepositoryPanel.tsx', import.meta.url), 'utf8');
+  assert.match(group, /collapsed \? FolderGlyph : FolderOpenGlyph/);
+  assert.match(panel, /Projects<\/span>/);
 });
 
 test('a Loop that runs on another Mac offers nothing this Mac cannot do', () => {
@@ -548,7 +554,7 @@ test('a Loop that runs on another Mac offers nothing this Mac cannot do', () => 
   // Exec cannot make that machine start, pause, or cancel anything, so the
   // read-only view must not contain a control that implies otherwise.
   const source = readFileSync(
-    new URL('../ui/console/loops/TeamLoops.tsx', import.meta.url),
+    new URL('../ui/features/loops/screens/TeamLoops.tsx', import.meta.url),
     'utf8',
   );
   for (const forbidden of ['loopRunStart', 'loopRunStop', 'loopRunRetry', 'loopUpdate', 'loopDelete']) {

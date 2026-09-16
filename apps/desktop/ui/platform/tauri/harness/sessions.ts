@@ -1,0 +1,81 @@
+import type {
+  AcknowledgedResult,
+  SessionReadyResult,
+} from '../../../../../../packages/core/src/harness-host/protocol.js';
+import type { PastedTextAttachmentInput } from '../../../entities/harness/model/lifecycle.js';
+import { invokeHarness } from '../client.js';
+import { isBrowserPreview } from '../runtime.js';
+
+const unavailable = <T>(): Promise<T> =>
+  Promise.reject(new Error('Coding agents are unavailable in the browser preview.'));
+
+export const createHarnessSession = (
+  threadId: string,
+  harnessId: string,
+  modelId?: string | null,
+): Promise<SessionReadyResult> =>
+  isBrowserPreview
+    ? unavailable()
+    : invokeHarness('harness_session_create', { thread_id: threadId, harness_id: harnessId, model_id: modelId ?? null });
+
+export const resumeHarnessSession = (conversationId: string): Promise<SessionReadyResult> =>
+  isBrowserPreview
+    ? unavailable()
+    : invokeHarness('harness_session_resume', { conversation_id: conversationId });
+
+export const sendHarnessText = (
+  conversationId: string,
+  text: string,
+  pastedTextAttachments: readonly PastedTextAttachmentInput[] = [],
+  displayText?: string,
+  continuationTicket?: string,
+  effort?: string | null,
+): Promise<AcknowledgedResult> =>
+  isBrowserPreview
+    ? unavailable()
+    : invokeHarness('harness_session_send', {
+      conversation_id: conversationId,
+      text,
+      pasted_text_attachments: pastedTextAttachments,
+      display_text: displayText,
+      continuation_ticket: continuationTicket,
+      effort: effort ?? null,
+    });
+
+export const interruptHarnessSession = (conversationId: string): Promise<AcknowledgedResult> =>
+  isBrowserPreview
+    ? unavailable()
+    : invokeHarness('harness_session_interrupt', { conversation_id: conversationId });
+
+export const closeHarnessSession = (conversationId: string): Promise<AcknowledgedResult> =>
+  isBrowserPreview
+    ? Promise.resolve({ op: 'acknowledged' })
+    : invokeHarness('harness_session_close', { conversation_id: conversationId });
+
+export const invokeHarnessCommand = (
+  conversationId: string,
+  commandId: string,
+  commandSlash: string,
+  argumentText?: string | null,
+): Promise<AcknowledgedResult> =>
+  isBrowserPreview
+    ? unavailable()
+    : invokeHarness('harness_session_invoke_command', {
+      conversation_id: conversationId,
+      command_id: commandId,
+      command_slash: commandSlash,
+      argument_text: argumentText ?? null,
+    });
+
+export const respondToHarnessRequest = (
+  conversationId: string,
+  nativeRequestId: string,
+  response: Record<string, unknown>,
+): Promise<AcknowledgedResult> =>
+  isBrowserPreview
+    ? unavailable()
+    : invokeHarness('harness_session_respond', {
+      conversation_id: conversationId,
+      native_request_id: nativeRequestId,
+      response,
+    });

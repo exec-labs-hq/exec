@@ -1,0 +1,47 @@
+import { useEffect, useState } from 'react';
+import { Icon } from '@astryxdesign/core/Icon';
+import { Markdown } from '@astryxdesign/core/Markdown';
+
+import { orchestrationReadSkill } from '../../../orchestration/public.js';
+import { BackGlyph } from '../../../../components/icons/index.js';
+import { SettingsError } from '../../primitives/public.js';
+import type { SkillViewerTarget } from '../model/skills.js';
+
+interface SkillViewerProps {
+  target: SkillViewerTarget;
+  onBack: () => void;
+}
+
+/** Read-only built-in or authored Skill document viewer. */
+export function SkillViewer({ target, onBack }: SkillViewerProps): React.JSX.Element {
+  const [body, setBody] = useState<string | null>(target.kind === 'user' ? target.body : null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (target.kind === 'user') {
+      setBody(target.body);
+      return;
+    }
+    let live = true;
+    orchestrationReadSkill(target.name).then((value) => {
+      if (live) setBody(value);
+    }).catch(() => {
+      if (live) setFailed(true);
+    });
+    return () => { live = false; };
+  }, [target]);
+  return (
+    <div>
+      <button type="button" onClick={onBack} className="-ml-1 flex items-center gap-1 rounded-sm px-1 py-0.5 type-hint normal-case tracking-normal text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+        <Icon icon={BackGlyph} size="xsm" color="inherit" />
+        Skills
+      </button>
+      <h1 className="mt-2 type-display text-foreground">{target.label}</h1>
+      <p className="mt-0.5 type-hint normal-case tracking-normal text-muted-foreground">{target.kind === 'builtin' ? 'Built-in Exec skill' : 'Your skill'}</p>
+      <div className="mt-5">
+        {failed ? <SettingsError message="This skill could not be read." /> : body === null ? (
+          <p className="type-caption text-muted-foreground">Loading…</p>
+        ) : <div className="max-w-[640px] text-[13px] leading-relaxed text-foreground"><Markdown>{body}</Markdown></div>}
+      </div>
+    </div>
+  );
+}

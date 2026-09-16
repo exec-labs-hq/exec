@@ -4,7 +4,7 @@ import test from 'node:test';
 import {
   resolveWorkspaceComposerOwner,
   workspaceComposerDockInsets,
-} from '../ui/console/workspace-composer-layout.js';
+} from '../ui/features/conversations/composer/workspace/model/workspace-composer-layout.js';
 
 type Tab = { id: string; kind: 'chat' | 'terminal' | 'edit' | 'markdown' };
 

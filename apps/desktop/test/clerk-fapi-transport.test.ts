@@ -6,7 +6,7 @@ import {
   installClerkFapiTransport,
   isClerkFrontendApiRequest,
   requestUrl,
-} from "../ui/shared/clerk-fapi-transport.js";
+} from "../ui/platform/clerk/clerk-fapi-transport.js";
 
 const DEV_PUBLISHABLE_KEY =
   "pk_" + "test_cHJvdWQtcmF5LTYwLmNsZXJrLmFjY291bnRzLmRldiQ";

@@ -42,7 +42,7 @@ afterEach(() => {
 
 test('work waits for the frame after the one that painted the commit', async () => {
   const frames = installFrames();
-  const { afterNextPaint } = await import('../ui/shared/react/paint.js');
+  const { afterNextPaint } = await import('../ui/components/hooks/paint.js');
   let ran = 0;
 
   afterNextPaint(() => { ran += 1; });
@@ -60,7 +60,7 @@ test('work waits for the frame after the one that painted the commit', async () 
 
 test('cancelling before the fence clears both pending frames', async () => {
   const frames = installFrames();
-  const { afterNextPaint } = await import('../ui/shared/react/paint.js');
+  const { afterNextPaint } = await import('../ui/components/hooks/paint.js');
   let ran = 0;
 
   const cancelEarly = afterNextPaint(() => { ran += 1; });

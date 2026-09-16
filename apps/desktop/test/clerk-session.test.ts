@@ -7,7 +7,7 @@ import {
   clerkTokenExpiresAt,
   clerkTokenRefreshDelay,
   createSingleFlightRefresh,
-} from '../ui/shared/clerk-session.js';
+} from '../ui/platform/clerk/clerk-session.js';
 
 function token(payload: object): string {
   const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');

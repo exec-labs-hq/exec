@@ -38,7 +38,7 @@ const NOT_READY_AGENT = { ...READY_AGENT, harnessId: 'droid', readiness: 'missin
 let answers: Array<unknown[] | null> = [];
 let reads = 0;
 
-mock.module('../ui/shared/ipc.js', {
+mock.module('../ui/platform/tauri/harness/catalog.js', {
   exports: {
     getHarnessInventory: async () => {
       // The last answer repeats once the script runs out, so a test can say
@@ -52,7 +52,7 @@ mock.module('../ui/shared/ipc.js', {
 } as Parameters<typeof mock.module>[1]);
 
 const { useReadyHarnesses, resetReadyHarnesses, HARNESS_INVENTORY_RETRY_DELAYS_MS } =
-  await import('../ui/console/harness-inventory.js');
+  await import('../ui/features/agents/harness-inventory.js');
 
 /** What a mounted surface sees, rendered the way the composer renders it. */
 function watch(): { seen: () => string; unmount: () => void } {

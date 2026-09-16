@@ -13,15 +13,15 @@ import {
   ImplementationWorkspaceUnavailableError,
   type ImplementationThread,
   type PlanImplementationAdmissionPorts,
-} from '../ui/console/cadence/plan/plan-implementation-admission.js';
+} from '../ui/features/plans/workspace/implementation-admission.js';
 import {
   buildPlanImplementationPrompt,
   planImplementationDirectory,
   planImplementationPath,
   planTaskIds,
   type PlanImplementationRequest,
-} from '../ui/console/cadence/plan/plan-run.js';
-import type { RemotePlan } from '../ui/shared/plan-types.js';
+} from '../ui/features/plans/model/implementation.js';
+import type { RemotePlan } from '../ui/features/plans/model/plan-types.js';
 
 interface TestThread extends ImplementationThread {
   title: string;

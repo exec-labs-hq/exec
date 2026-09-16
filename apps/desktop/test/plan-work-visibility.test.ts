@@ -7,20 +7,22 @@
  * truth from this path at all.
  */
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
-  planWorkSentence,
   resolvePlanWorkContext,
   speakingConversation,
   type PlanConversation,
-} from '../ui/console/cadence/plan-work-context.js';
-import { parseCadenceRoute, isPlansRoute } from '../ui/console/cadence/cadence-model.js';
-import type { CurrentTaskDeclaration, RemoteSubPlan } from '../ui/shared/plan-types.js';
+} from '../ui/features/plans/workspace/model/plan-work-context.js';
+import { planWorkSentence } from '../ui/features/plans/workspace/model/plan-work-sentence.js';
+import { parseCadenceRoute, isPlansRoute } from '../ui/features/plans/model/route.js';
+import type { RemoteSubPlan } from '../ui/features/plans/model/contracts.js';
+import type { CurrentTaskDeclaration } from '../ui/features/plans/model/projector.js';
 
 const read = (path: string): string =>
   readFileSync(new URL(`../ui/${path}`, import.meta.url), 'utf8');
+const finalPlansRoute = read('features/plans/model/route.ts');
 
 const readNative = (path: string): string =>
   readFileSync(new URL(`../src-tauri/src/${path}`, import.meta.url), 'utf8');
@@ -231,9 +233,9 @@ test('the named agent is the one doing the work, not whichever came first', () =
 
 test('naming a current task never writes plan truth', () => {
   for (const path of [
-    'console/cadence/plan-work-context.ts',
-    'console/cadence/usePlanWorkContext.tsx',
-    'console/PlanWorkStrip.tsx',
+    'features/plans/workspace/model/plan-work-context.ts',
+    'features/plans/workspace/runtime/usePlanWorkContext.tsx',
+    'features/plans/workspace/PlanWorkStrip.tsx',
   ]) {
     const source = read(path);
     assert.doesNotMatch(source, /observeTask|planObserve|setSubPlanStatus/, path);
@@ -241,11 +243,15 @@ test('naming a current task never writes plan truth', () => {
   }
   // Exactly one surface may settle a task, and it is the plan surface a person
   // opened on purpose - never the passive act of looking at a workspace.
-  assert.match(read('console/cadence/PlanPanel.tsx'), /execIngest/);
+  assert.match(read('features/plans/inspector/PlanPanel.tsx'), /ingestPlanProgress=\{execIngest\}/);
+  assert.match(
+    read('features/plans/inspector/PlanInspectorRail.tsx'),
+    /await ingestPlanProgress\(organizationId, planId, slug, worktreePath\)/,
+  );
 });
 
 test('the visibility hook never reaches task-completion ingest or Observe', () => {
-  const hook = read('console/cadence/usePlanWorkContext.tsx');
+  const hook = read('features/plans/workspace/runtime/usePlanWorkContext.tsx');
   assert.doesNotMatch(
     hook,
     /ingestPlanProgress|execIngest|observeTask/,
@@ -257,28 +263,29 @@ test('liveness and agent identity never come from open tabs', () => {
   // Dismissing a chat tab detaches a view and explicitly does not end the
   // session (`chatTabDismissal` in workspace-tabs.ts), so anything derived from
   // `workspaceTabs` reports a running agent as stopped when someone tidies up.
-  const composition = read('console/main.tsx');
+  const composition = read('app/console/composition/runtime/useConsoleConversationCore.ts');
   const start = composition.indexOf('const planWorkContext');
   const resolver = composition.slice(start, composition.indexOf('});', start));
   assert.doesNotMatch(resolver, /workspaceTabs|harnessConversationStates/);
-  assert.match(resolver, /threadId: activeThreadId/);
+  assert.match(resolver, /threadId: workspace\.activeThreadId/);
 
   // One reader of current Host-epoch sessions, shared by the workspace and Run, so
   // "an agent is running here" cannot mean two different things.
   assert.match(
-    read('console/cadence/plan-conversations.ts'),
+    read('features/plans/workspace/runtime/read-plan-conversations.ts'),
     /listCurrentHarnessConversations/,
   );
-  for (const path of [
-    'console/cadence/usePlanWorkContext.tsx',
-    'console/main.tsx',
-  ]) {
-    assert.match(read(path), /readPlanConversations/, path);
-  }
+  assert.match(read('features/plans/workspace/runtime/usePlanWorkContext.tsx'), /readPlanConversations/);
+  // Run receives the same current-epoch source through its explicit Plan port.
+  assert.match(read('app/console/composition/runtime/useConsolePlanAssembly.ts'), /listCurrent:\s*listCurrentHarnessConversations/);
+  assert.match(
+    read('features/plans/workspace/usePlanImplementation.ts'),
+    /hasActiveSession:[\s\S]*?\.length > 0/,
+  );
 });
 
 test('liveness comes from current Host sessions, never conversation history or the restore pointer', () => {
-  const source = read('console/cadence/plan-conversations.ts');
+  const source = read('features/plans/workspace/runtime/read-plan-conversations.ts');
   assert.match(source, /listCurrentHarnessConversations/);
   assert.match(source, /isLive: true/);
   assert.doesNotMatch(source, /listHarnessConversationPage|nextCursor|MAX_PAGES/);
@@ -286,7 +293,7 @@ test('liveness comes from current Host sessions, never conversation history or t
 });
 
 test('a second Run is refused while the first agent is still working', () => {
-  const admission = read('console/cadence/plan/plan-implementation-admission.ts');
+  const admission = read('features/plans/workspace/implementation-admission.ts');
   // One declaration file per plan means two agents would overwrite each other's
   // answer, so the worktree claim alone is not enough.
   assert.match(admission, /PlanImplementationAlreadyRunningError/);
@@ -301,7 +308,7 @@ test('the transcript keeps its task marker across a conversation switch', () => 
   // Two effects meant the reset could run after the capture on the render that
   // switched conversation, and with a stable currentTask the capture never ran
   // again. One piece of state, carrying its own conversation id, cannot.
-  const source = read('console/HarnessThreadView.tsx');
+  const source = read('features/conversations/transcript/hooks/useTaskMarkers.ts');
   assert.doesNotMatch(
     source,
     /useEffect\(\(\) => setTaskMarkers\(\[\]\), \[conversationId\]\)/,
@@ -312,14 +319,6 @@ test('the transcript keeps its task marker across a conversation switch', () => 
     source,
     /\}, \[conversationId, currentTaskId, currentTaskTitle\]\)/,
     'capture must re-run for a new conversation and depend on task identity, not object identity',
-  );
-});
-
-test('nothing keeps a process-global cache of every plan ever opened', () => {
-  assert.equal(
-    existsSync(new URL('../ui/console/cadence/plan-progress-ingest.ts', import.meta.url)),
-    false,
-    'the coalescer existed to dedupe two ingest callers; with one caller it was only an unbounded map',
   );
 });
 
@@ -336,16 +335,17 @@ test('the declaration is never committed', () => {
 });
 
 test('the transcript gains one delimiter and no live state in scrollback', () => {
-  const source = read('console/HarnessThreadView.tsx');
-  assert.match(source, /role="separator"/);
+  const markerHook = read('features/conversations/transcript/hooks/useTaskMarkers.ts');
+  const threadView = read('features/conversations/transcript/components/HarnessThreadTimeline.tsx');
+  const delimiter = read('features/conversations/transcript/components/TaskDelimiter.tsx');
+  assert.match(threadView, /import \{ TaskDelimiter \} from '\.\/TaskDelimiter\.js';/);
+  assert.match(delimiter, /role="separator"/);
+  assert.match(delimiter, /aria-label=\{`Start of \$\{marker\.execTaskId\} \$\{marker\.title\}`\}/);
+  assert.match(delimiter, /className="flex items-center gap-2 pt-2"/);
   // One marker per task id, recorded once.
-  assert.match(source, /base\.some\(\(marker\) => marker\.execTaskId === currentTaskId\)/);
+  assert.match(markerHook, /base\.some\(\(marker\) => marker\.execTaskId === currentTaskId\)/);
   // The delimiter renders the task only. A state or count here would be frozen
   // at the moment it was written and wrong forever after.
-  const delimiter = source.slice(
-    source.indexOf('function TaskDelimiter'),
-    source.indexOf('interface HarnessThreadViewProps'),
-  );
   assert.doesNotMatch(delimiter, /working|blocked|stopped|completedCount|agentLabel/);
 });
 
@@ -371,8 +371,15 @@ test('Plans route aliases accept only own keys, never Object prototype propertie
   }
 });
 
+test('Plans route parsing has one final owner', () => {
+  assert.doesNotMatch(finalPlansRoute, /console\//);
+  assert.match(finalPlansRoute, /\["plans", "board"\]/);
+  assert.match(finalPlansRoute, /\["kanban", "board"\]/);
+  assert.match(finalPlansRoute, /\["artifacts", "list"\]/);
+});
+
 test('the sidebar has exactly one plan destination and highlights it for every alias', () => {
-  const sidebar = read('console/Sidebar.tsx');
+  const sidebar = read('features/navigation/sidebar/SidebarPrimaryActions.tsx');
   assert.match(sidebar, /isPlansRoute\(activePage\)/);
   // The label may be followed by a count of what is waiting on this
   // destination, exactly as Loops is, so the row is allowed to carry an
@@ -383,54 +390,74 @@ test('the sidebar has exactly one plan destination and highlights it for every a
 });
 
 test('one page header serves both views, and the control slot never shows both controls', () => {
-  const page = read('console/cadence/PlansPage.tsx');
-  assert.equal(page.match(/<PageHeader/g)?.length, 1);
-  assert.match(page, /view === "list" \? \(\s*<TextInput/);
-  assert.match(page, /<SegmentedControl\s+label="Plan view"/);
-  for (const body of ['console/cadence/PlanListBody.tsx', 'console/cadence/PlanBoardBody.tsx']) {
+  const page = read('features/plans/screens/PlansPage.tsx');
+  assert.equal(page.match(/<header/g)?.length, 1);
+  assert.match(page, /view === 'list' \? <TextInput/);
+  assert.match(page, /<SegmentedControl label="Plan view"/);
+  for (const body of ['features/plans/list/PlanList.tsx', 'features/plans/board/PlanBoard.tsx']) {
     assert.doesNotMatch(read(body), /PageHeader/, `${body} must not own a page header`);
   }
 });
 
 test('a cached list is never blanked by a refresh failure', () => {
-  const list = read('console/cadence/PlanListBody.tsx');
-  assert.match(list, /plansStatus === "error" && plans\.length === 0/);
+  const list = read('features/plans/list/PlanList.tsx');
+  assert.match(list, /plansStatus === ['"]error['"] && plans\.length === 0/);
   assert.match(list, /Showing the last known plans\./);
 });
 
 test('no plan surface draws a status mark with a font-dependent character', () => {
   for (const path of [
-    'console/cadence/PlanPanel.tsx',
-    'console/cadence/PlanListBody.tsx',
-    'console/cadence/PlanBoardBody.tsx',
-    'console/PlanWorkStrip.tsx',
+    'features/plans/inspector/PlanPanel.tsx',
+    'features/plans/inspector/PlanInspectorRail.tsx',
+    'features/plans/inspector/ActivePlanCard.tsx',
+    'features/plans/inspector/PlanInspectorRow.tsx',
+    'features/plans/list/PlanListRow.tsx',
+    'features/plans/list/PlanListStatus.tsx',
+    'features/plans/board/PlanBoardCard.tsx',
+    'features/plans/workspace/PlanWorkStrip.tsx',
   ]) {
     assert.doesNotMatch(read(path), /[\u25CB\u25D0\u25CF\u25C9\u2298]/, `${path} must use plan-glyphs`);
   }
 });
 
 test('plan list rows render coding harness icon, priority, and rich plan metadata', () => {
-  const list = read('console/cadence/PlanListBody.tsx');
-  assert.match(list, /<HarnessIcon/);
-  assert.match(list, /<PriorityPicker/);
-  assert.match(list, /<SubPlanProgressRing/);
-  assert.match(list, /TaskConversationGlyph/);
+  const list = read('features/plans/list/PlanList.tsx');
+  const row = read('features/plans/list/PlanListRow.tsx');
+  assert.match(row, /<PlanPriorityPicker/);
+  assert.match(row, /<SubPlanProgressRing/);
+  assert.match(row, /TaskConversationGlyph/);
+  assert.match(row, /<button\s+type="button"\s+aria-label=\{ariaLabel\}\s+onClick=\{onOpen\}/);
+  assert.match(row, /aria-label=\{`Open checklist for \$\{plan\.title\}: \$\{progress\.label\}`\}/);
   assert.match(list, /planKeys/);
+});
+
+test('the final List owns grouping, row hydration, and presentation', () => {
+  const root = read('features/plans/list/PlanList.tsx');
+  const row = read('features/plans/list/PlanListRow.tsx');
+  const groups = read('features/plans/list/model/groups.ts');
+  const hydration = read('features/plans/list/hooks/usePlanListRowHydration.ts');
+
+  assert.ok(root.split('\n').length < 200);
+  assert.match(root, /groupPlansForList/);
+  assert.match(row, /usePlanListRowHydration/);
+  assert.match(groups, /planLaneStatus/);
+  assert.match(groups, /Date\.parse\(right\.updatedAt\) - Date\.parse\(left\.updatedAt\)/);
+  assert.match(hydration, /rootMargin: '200px'/);
+  for (const source of [root, row, groups, hydration]) {
+    assert.doesNotMatch(source, /console\/cadence/);
+  }
 });
 
 // --- workspace Plan tab visibility -------------------------------------------
 
 test('the Plan tab is resolved from the checkout, not only from a recorded binding', () => {
-  const provider = read('console/cadence/CadenceProvider.tsx');
+  const provider = read('features/plans/runtime/usePlanWorktrees.ts');
 
   // A binding row exists only when this device started the work, and recovery
   // deliberately drops a plan found in two worktrees, so a person can be
   // working inside a plan that has no row at all.
   assert.match(provider, /execScanWorktreePlans/);
-  const resolver = provider.slice(
-    provider.indexOf('const getPlanByThread'),
-    provider.indexOf('// --- card detail hydration'),
-  );
+  const resolver = provider.slice(provider.indexOf('const getPlanByThread'));
   assert.match(resolver, /worktreePlans\.filter/, 'the checkout must be consulted');
   assert.match(
     resolver,
@@ -458,14 +485,24 @@ test('a listed binding carries the slug the Plan panel needs to read files', () 
 });
 
 test('PlanWorkStrip provides a close button allowing dismissal of the banner', () => {
-  const strip = read('console/PlanWorkStrip.tsx');
-  const main = read('console/main.tsx');
+  const strip = read('features/plans/workspace/PlanWorkStrip.tsx');
+  const conversation = read('app/console/composition/runtime/useConsoleConversationCore.ts');
+  const canvas = read('app/console/composition/ConsoleWorkspaceCanvasRegion.tsx');
+  const chrome = read('features/workspace/screens/WorkspaceChrome.tsx');
+  const runtime = read('features/plans/workspace/usePlanWorkStrip.ts');
 
   assert.match(strip, /onDismiss\?: \(\) => void/);
   assert.match(strip, /aria-label="Dismiss plan work banner"/);
   assert.match(strip, /<Icon icon=\{XGlyph\}/);
   assert.match(strip, /onDismiss\(\)/);
 
-  assert.match(main, /dismissPlanWorkStrip/);
-  assert.match(main, /!dismissedPlanWorkStripIds\.has\(planWorkContext\.planId\)/);
+  assert.match(conversation, /usePlanWorkStrip/);
+  assert.match(canvas, /conversation\.planWorkContext && !conversation\.isPlanWorkStripDismissed\(conversation\.planWorkContext\.planId\)[\s\S]*?<PlanWorkStrip[\s\S]*?onOpenPlan=\{\(planId\) => \{ void plans\.openPlanInWorkspace\(planId\); \}\}[\s\S]*?onDismiss=\{\(\) => conversation\.dismissPlanWorkStrip\(conversation\.planWorkContext!\.planId\)\}/);
+  assert.match(chrome, /if \(!isLive \|\| !hasActiveThread \|\| hasWorkspaceSplit\) return null;/);
+  assert.match(chrome, /\{renderTabStrip\(\)\}[\s\S]*?\{renderPlanWorkStrip\(\)\}[\s\S]*?\{renderOrchestrationStrip\(\)\}/);
+  assert.match(chrome, /planBaseDrift\.plannedCommit\.slice\(0, 7\)[\s\S]*?planBaseDrift\.currentCommit\.slice\(0, 7\)/);
+  assert.match(runtime, /DISMISSED_PLAN_WORK_STRIPS_KEY = "exec:dismissed_plan_strips"/);
+  assert.match(runtime, /return raw \? new Set\(JSON\.parse\(raw\)\) : new Set\(\)/);
+  assert.match(runtime, /next\.add\(planId\)/);
+  assert.match(runtime, /JSON\.stringify\(\[\.\.\.next\]\)/);
 });

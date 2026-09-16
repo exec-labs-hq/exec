@@ -5,13 +5,13 @@ import { Window } from 'happy-dom';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 
-const attachmentModule = await import('../ui/console/prompt-attachments.js');
-const composerSource = readFileSync(
-  new URL('../ui/console/HarnessComposer.tsx', import.meta.url),
+const attachmentModule = await import('../ui/features/conversations/composer/attachments/public.js');
+const attachmentInputSource = readFileSync(
+  new URL('../ui/features/conversations/composer/hooks/useComposerAttachmentInput.ts', import.meta.url),
   'utf8',
 );
 const chipsSource = readFileSync(
-  new URL('../ui/console/PromptAttachmentChips.tsx', import.meta.url),
+  new URL('../ui/features/conversations/composer/attachments/components/PromptAttachmentChips.tsx', import.meta.url),
   'utf8',
 );
 
@@ -39,16 +39,20 @@ const READY_AGENT = {
   models: [{ id: 'gpt-5', displayName: 'GPT-5' }],
 };
 
-mock.module('../ui/shared/ipc.js', {
+mock.module('../ui/platform/tauri/harness/catalog.js', {
   exports: {
-    CONVERSATION_PAGE_SIZE: 20,
     getHarnessInventory: async () => ({ op: 'inventory.refresh', items: [READY_AGENT] }),
+  },
+} as Parameters<typeof mock.module>[1]);
+
+mock.module('../ui/platform/tauri/harness/conversations.js', {
+  exports: {
     listHarnessConversationPage: async () => ({ items: [], nextCursor: null }),
   },
 } as Parameters<typeof mock.module>[1]);
 
-const { HarnessComposer } = await import('../ui/console/HarnessComposer.js');
-const { resetReadyHarnesses } = await import('../ui/console/harness-inventory.js');
+const { HarnessComposer } = await import('../ui/features/conversations/composer/components/HarnessComposer.js');
+const { resetReadyHarnesses } = await import('../ui/features/agents/public.js');
 
 interface ComposerView {
   root: Root;
@@ -199,9 +203,9 @@ test('pasted text shares the attachment cap and can be removed before send', () 
 });
 
 test('the composer preserves path paste priority and never exposes pasted text in chip metadata', () => {
-  assert.match(composerSource, /createPastedTextAttachment/);
-  assert.match(composerSource, /if \(valid\.length > 0\) \{[\s\S]*?return;[\s\S]*?\}\s*const pastedTextAttachment = createPastedTextAttachment\(plain\)/);
-  assert.match(composerSource, /event\.preventDefault\(\);[\s\S]*?mergePastedTextAttachment/);
+  assert.match(attachmentInputSource, /createPastedTextAttachment/);
+  assert.match(attachmentInputSource, /if \(valid\.length > 0\) \{[\s\S]*?return;[\s\S]*?\}\s*const pastedTextAttachment = createPastedTextAttachment\(plain\)/);
+  assert.match(attachmentInputSource, /event\.preventDefault\(\);[\s\S]*?mergePastedTextAttachment/);
   assert.match(chipsSource, /attachment\.kind === 'pasted-text' \? attachment\.name : attachment\.path/);
   assert.doesNotMatch(chipsSource, /title=\{attachment\.text\}/);
 });

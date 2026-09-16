@@ -1,0 +1,39 @@
+import type { HarnessContentBlock } from './content.js';
+
+export interface HarnessLedgerItem {
+  id: string;
+  sequence: number;
+  source: 'user' | 'harness' | 'host';
+  kind: string;
+  turnId: string | null;
+  parentItemId: string | null;
+  textContent: string | null;
+  payloadJson: string | null;
+  contentSha256: string | null;
+  createdAt: number;
+  recovered?: boolean;
+  postSettlement?: boolean;
+  contentBlocks: HarnessContentBlock[];
+  contentBlocksTruncated: boolean;
+}
+
+export interface HarnessLedgerTurn {
+  id: string;
+  userItemId: string;
+  ordinal: number;
+  lifecycleState: string | null;
+  terminalState: 'completed' | 'interrupted' | 'failed' | 'cancelled' | null;
+  terminalAssistantContract: 'required' | 'optional' | 'not_applicable' | null;
+  outputDisposition:
+    | 'present'
+    | 'recovered'
+    | 'partial'
+    | 'missing'
+    | 'unverified_empty'
+    | 'intentionally_empty'
+    | null;
+  integrityState: string | null;
+  integrityCode: string | null;
+  settledAt: number | null;
+  completedAt: number | null;
+}

@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "name": "exec-agent-skills",
+  "version": "2.0.0",
+  "description": "Standardized skills catalog for AI coding agents operating across the Exec monorepo",
+  "skills": [
+    {
+      "name": "cross-service-change",
+      "path": ".agents/skills/cross-service-change/SKILL.md",
+      "description": "Coordinate multi-package changes and interface contracts"
+    },
+    {
+      "name": "contract-change",
+      "path": ".agents/skills/contract-change/SKILL.md",
+      "description": "Modify and verify IPC, REST, JSON-RPC, or NDJSON contracts"
+    },
+    {
+      "name": "debug-runtime",
+      "path": ".agents/skills/debug-runtime/SKILL.md",
+      "description": "Diagnose runtime panics, IPC timeouts, and daemon crashes"
+    },
+    {
+      "name": "add-harness",
+      "path": ".agents/skills/add-harness/SKILL.md",
+      "description": "Integrate a new vendor coding harness or model adapter"
+    },
+    {
+      "name": "desktop-architecture",
+      "path": ".agents/skills/desktop-architecture/SKILL.md",
+      "description": "Desktop folder hierarchy, file placement tree, and <300 line budgets"
+    },
+    {
+      "name": "repo-map",
+      "path": ".agents/skills/repo-map/SKILL.md",
+      "description": "Inspect and regenerate service topology and dependency maps"
+    },
+    {
+      "name": "verify",
+      "path": ".agents/skills/verify/SKILL.md",
+      "description": "Run master verification gates across all subsystems"
+    },
+    {
+      "name": "bug-fix",
+      "path": ".agents/skills/bug-fix/SKILL.md",
+      "description": "8-step fail-before-fix bug reproduction and verification"
+    },
+    {
+      "name": "feature-development",
+      "path": ".agents/skills/feature-development/SKILL.md",
+      "description": "Planned feature implementation with modularity and visual QA"
+    },
+    {
+      "name": "refactoring-giant-files",
+      "path": ".agents/skills/refactoring-giant-files/SKILL.md",
+      "description": "Safely decompose monolithic files exceeding 300 lines"
+    },
+    {
+      "name": "node-repl-testing",
+      "path": ".agents/skills/node-repl-testing/SKILL.md",
+      "description": "Probe JavaScript/TypeScript APIs and test edge cases interactively"
+    },
+    {
+      "name": "webview-ui-debugging",
+      "path": ".agents/skills/webview-ui-debugging/SKILL.md",
+      "description": "Debug macOS WKWebView click, hover, and focus issues in desktop app"
+    },
+    {
+      "name": "workspace-ui-preview",
+      "path": ".agents/skills/workspace-ui-preview/SKILL.md",
+      "description": "Render local UI components with dummy data for visual QA"
+    }
+  ]
+}

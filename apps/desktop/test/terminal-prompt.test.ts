@@ -7,7 +7,7 @@ import {
   findTerminalAgentTab,
   terminalPromptKeystrokes,
   terminalPromptSlotId,
-} from '../ui/console/terminal-prompt.js';
+} from '../ui/features/terminal/model/prompt.js';
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8');
 
@@ -42,22 +42,22 @@ test('control bytes are text a person cannot send, so they are dropped', () => {
 });
 
 test('the delivery order is wait, type, then submit', () => {
-  const pane = read('../ui/console/editor/TerminalPane.tsx');
-  assert.doesNotMatch(pane, /200~|201~/, 'the paste wrapper must not return here either');
+  const delivery = read('../ui/features/terminal/runtime/terminalPromptDelivery.ts');
+  assert.doesNotMatch(delivery, /200~|201~/, 'the paste wrapper must not return here either');
   // A full-screen agent paints before it reads, so a prompt waits for the
   // process and then for that paint - both bounded.
   // The ordering lives in one shared function, so the plain prompt path and
   // the Agent sessions handover path cannot drift apart.
-  const ready = pane.indexOf('whenReadyForInput(threadId, slotId, wireId)');
-  const typed = pane.indexOf('await write(wireId)');
-  const submitted = pane.indexOf('await ptyWrite(wireId, TERMINAL_SUBMIT_KEY)');
+  const ready = delivery.indexOf('whenReadyForInput(threadId, slotId, wireId)');
+  const typed = delivery.indexOf('await write(wireId)');
+  const submitted = delivery.indexOf('await ptyWrite(wireId, TERMINAL_SUBMIT_KEY)');
   assert.ok(ready > 0 && typed > ready && submitted > typed);
-  assert.equal(pane.match(/async function deliverTerminalPrompt/g)?.length, 1);
+  assert.equal(delivery.match(/async function deliverTerminalPrompt/g)?.length, 1);
   // The timing rules and the readiness decision live in one pure module, so
   // they can be tested without a PTY. See `terminal-prompt-delivery.test.ts`.
-  const delivery = read('../ui/console/editor/terminal-delivery.ts');
-  assert.match(delivery, /export const PROMPT_PAINT_BUDGET_MS = 2_500;/);
-  assert.match(delivery, /export const PROMPT_START_TIMEOUT_MS = 15_000;/);
+  const readiness = read('../ui/features/terminal/model/terminal-delivery.ts');
+  assert.match(readiness, /export const PROMPT_PAINT_BUDGET_MS = 2_500;/);
+  assert.match(readiness, /export const PROMPT_START_TIMEOUT_MS = 15_000;/);
 });
 
 test('one terminal per agent per worktree, found before another is opened', () => {

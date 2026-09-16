@@ -2,7 +2,7 @@
 
 `index.css` is the single source of truth for every Exec-owned desktop visual
 value. Exec Console, overlay, and sign-in all import it directly and render
-inside the shared value-free `ui/shared/AppTheme.tsx` Astryx adapter.
+inside the shared value-free `ui/components/AppTheme.tsx` Astryx adapter.
 
 ## Architecture
 
@@ -15,7 +15,7 @@ ui/styles/index.css
   └─ fonts + reduced-motion contract
              |
              v
-ui/shared/AppTheme.tsx (mode/context/icons only; no visual values)
+ui/components/AppTheme.tsx (mode/context/icons only; no visual values)
              |
    Exec Console · Overlay · Toast · Onboarding
 ```

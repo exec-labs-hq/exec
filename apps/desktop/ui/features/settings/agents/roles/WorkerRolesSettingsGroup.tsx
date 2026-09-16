@@ -1,0 +1,95 @@
+import { useEffect, useState } from 'react';
+
+import { orchestrationBuiltinRoles, orchestrationDeleteRole, orchestrationListRoles, orchestrationListSkills, orchestrationSaveRole, type Role, type RoleInput, type Skill } from '../../../orchestration/public.js';
+import { getHarnessInventory } from '../../../../platform/tauri/harness/catalog.js';
+import { SettingsButton, SettingsError, SettingsGroup } from '../../primitives/public.js';
+import { RoleRow } from './RoleRow.js';
+import { DRAFT_ROLE_ID, roleErrorMessage, sortRoles, type AvailableAgent } from './model.js';
+
+/** Agent Settings group for product-default and organization-authored worker roles. */
+export function WorkerRolesSettingsGroup(): React.JSX.Element {
+  const [roles, setRoles] = useState<Role[]>([]);
+  const [skills, setSkills] = useState<Skill[]>([]);
+  const [agents, setAgents] = useState<AvailableAgent[]>([]);
+  const [expandedRoleId, setExpandedRoleId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = async (): Promise<void> => {
+    try {
+      setRoles(await orchestrationBuiltinRoles());
+      setError(null);
+    } catch {
+      setError('Worker roles are unavailable right now.');
+      return;
+    }
+    try {
+      const [userRoles, nextSkills] = await Promise.all([orchestrationListRoles(), orchestrationListSkills()]);
+      setRoles((builtins) => [...builtins.filter((role) => role.builtIn), ...userRoles].sort(sortRoles));
+      setSkills(nextSkills);
+    } catch {
+      // The built-ins above are still useful when the organization is offline.
+      setSkills([]);
+    }
+  };
+  useEffect(() => {
+    void load();
+    getHarnessInventory()
+      .then((inventory) => setAgents(inventory.items.map((item) => ({ harnessId: item.harnessId, displayName: item.displayName }))))
+      .catch(() => setAgents([]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const saveRole = async (input: RoleInput): Promise<void> => {
+    try {
+      const saved = await orchestrationSaveRole(input);
+      setRoles((current) => {
+        const without = current.filter((role) => role.id !== saved.id && role.id !== DRAFT_ROLE_ID);
+        return [...without, saved].sort(sortRoles);
+      });
+      setExpandedRoleId(saved.id);
+      setError(null);
+    } catch (caught) {
+      setError(roleErrorMessage(caught, 'That role could not be saved.'));
+    }
+  };
+  const deleteRole = async (roleId: string): Promise<void> => {
+    if (roleId === DRAFT_ROLE_ID) {
+      setRoles((current) => current.filter((role) => role.id !== DRAFT_ROLE_ID));
+      setExpandedRoleId(null);
+      return;
+    }
+    try {
+      await orchestrationDeleteRole(roleId);
+      setRoles((current) => current.filter((role) => role.id !== roleId));
+      setExpandedRoleId(null);
+    } catch (caught) {
+      setError(roleErrorMessage(caught, 'That role could not be removed.'));
+    }
+  };
+  const openDraft = (from?: Role): void => {
+    const draft: Role = {
+      id: DRAFT_ROLE_ID,
+      builtIn: false,
+      slug: '',
+      name: from ? `${from.name} copy` : 'New worker role',
+      summary: from?.summary ?? '',
+      instructions: from?.instructions ?? '',
+      mutationCapability: from?.mutationCapability ?? 'read_only',
+      plannerCapability: from?.plannerCapability ?? false,
+      skillId: from?.skillId ?? null,
+      candidates: from ? from.candidates.map((candidate) => ({ ...candidate })) : [],
+    };
+    setRoles((current) => [...current.filter((role) => role.id !== DRAFT_ROLE_ID), draft].sort(sortRoles));
+    setExpandedRoleId(DRAFT_ROLE_ID);
+  };
+  return (
+    <>
+      {error && <SettingsError message={error} />}
+      <SettingsGroup title="Worker roles" labelledBy="roles-heading" action={<SettingsButton label="New worker role" variant="quiet" onClick={() => openDraft()} />}>
+        {roles.length === 0 ? (
+          <div className="px-3.5 py-4"><p className="type-caption font-medium text-foreground">No worker roles yet.</p><p className="mt-1 type-hint normal-case tracking-normal text-muted-foreground">Create a worker role to give a delegated worker a job and an ordered list of coding agents.</p></div>
+        ) : roles.map((role) => (
+          <RoleRow key={role.id} role={role} agents={agents} skills={skills} expanded={expandedRoleId === role.id} onToggle={() => setExpandedRoleId((current) => (current === role.id ? null : role.id))} onSave={saveRole} onDelete={deleteRole} onDuplicate={() => openDraft(role)} />
+        ))}
+      </SettingsGroup>
+    </>
+  );
+}

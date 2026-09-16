@@ -12,7 +12,7 @@ import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
-import { MarkdownPreview } from '../ui/console/editor/MarkdownPreview.js';
+import { MarkdownPreview } from '../ui/features/workspace/documents/markdown/MarkdownPreview.js';
 
 const render = (content: string): string =>
   renderToStaticMarkup(createElement(MarkdownPreview, { content }));
@@ -119,7 +119,7 @@ test('a heading is addressed the same way in the rendered document as in the edi
   const { EditorState } = await import('@codemirror/state');
   const { markdown, markdownLanguage } = await import('@codemirror/lang-markdown');
   const { GFM } = await import('@lezer/markdown');
-  const { deriveStructure } = await import('../ui/console/editor/canvas/structure/model.js');
+  const { deriveStructure } = await import('../ui/features/workspace/documents/canvas/structure/model.js');
 
   const plan = [
     '# Durable transcript recovery',

@@ -91,7 +91,7 @@ pub const MAX_LAUNCH_PROMPT_BYTES: usize = 16 * 1024;
 /// positional prompt would either fail the launch or, worse, set a flag the
 /// person never asked for. Such a message is typed instead.
 ///
-/// This rule is mirrored in `ui/console/terminal-prompt.ts`, so the renderer
+/// This rule is mirrored in `ui/features/terminal`, so the renderer
 /// chooses the same delivery this boundary would accept. Native enforces it
 /// regardless: a renderer bug must not reach an argument vector.
 pub fn launch_prompt_is_deliverable(prompt: &str) -> bool {

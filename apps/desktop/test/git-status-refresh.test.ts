@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createGitStatusRefreshController } from '../ui/console/git-status-refresh.js';
+import { createGitStatusRefreshController } from '../ui/features/workspace/changes/model/git-status-refresh.js';
 
 function deferred<T>(): {
   promise: Promise<T>;

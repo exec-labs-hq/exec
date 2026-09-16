@@ -1,0 +1,52 @@
+export { useHarnessRecoveryCommands } from './workspace/useHarnessRecoveryCommands.js';
+export { useManagedConversationResume } from './runtime/useManagedConversationResume.js';
+export { useManagedConversationWarmup } from './runtime/useManagedConversationWarmup.js';
+export { useConversationListRefresh } from './runtime/useConversationListRefresh.js';
+export { useHarnessStorageHealth } from './hooks/useHarnessStorageHealth.js';
+export { useThreadConversationRestore } from './runtime/useThreadConversationRestore.js';
+export { useActiveChatThreadBinding } from './runtime/useActiveChatThreadBinding.js';
+export { useOpenSavedConversation } from './workspace/useOpenSavedConversation.js';
+export { useThreadConversationNavigation } from './workspace/useThreadConversationNavigation.js';
+export { useEnsureHarnessSession } from './workspace/useEnsureHarnessSession.js';
+export { useSubmitHarnessText } from './workspace/useSubmitHarnessText.js';
+export { resolveSessionTarget, type SessionTargetRequest } from './model/session-target.js';
+export { usePromptDestination } from './composer/hooks/usePromptDestination.js';
+export { useComposerClearance } from './composer/hooks/useComposerClearance.js';
+export { useComposerRuntime } from './composer/hooks/useComposerRuntime.js';
+export { HarnessComposer } from './composer/components/HarnessComposer.js';
+export type { HarnessComposerProps } from './composer/model/contracts.js';
+export { PromptDestinationPicker } from './composer/components/PromptDestinationPicker.js';
+export { showsPromptDestinationPicker } from './composer/model/prompt-destination.js';
+export type {
+  PromptDestinationOptions,
+  PromptTerminalTabOption,
+} from './composer/model/prompt-destination.js';
+export { useWorkspaceComposerDestination } from './composer/workspace/useWorkspaceComposerDestination.js';
+export type {
+  WorkspaceComposerDestination,
+  WorkspaceComposerDestinationActionsPort,
+  WorkspaceComposerDestinationStatePort,
+} from './composer/workspace/useWorkspaceComposerDestination.js';
+export type { ConversationListRefresh } from './runtime/useConversationListRefresh.js';
+export type { PromptPastedTextAttachment } from './composer/attachments/public.js';
+export type {
+  ComposerRuntime,
+  ComposerRuntimeHomePort,
+  UseComposerRuntimeActions,
+  UseComposerRuntimeOptions,
+} from './composer/hooks/useComposerRuntime.js';
+export {
+  AGENT_TURN_CEILING_MS,
+  AGENT_TURN_IDLE_TIMEOUT_MS,
+  planTurnScope,
+  runAgentTurn,
+  startAgentTurn,
+  UNCONTROLLED_COPY,
+} from './transcript/public.js';
+export type {
+  AgentTurnHandle,
+  TurnProgress,
+  TurnScope,
+  TurnTermination,
+} from './transcript/public.js';
+export { surfaceBottomInset } from './transcript/model/composer-clearance.js';

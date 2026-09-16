@@ -13,10 +13,10 @@ import test from 'node:test';
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8');
 
-const sidebar = read('../ui/console/Sidebar.tsx');
-const appearance = read('../ui/shared/clerk-appearance.ts');
-const consoleMain = read('../ui/console/main.tsx');
-const generalPage = read('../ui/console/settings/GeneralSettingsPage.tsx');
+const sidebar = read('../ui/features/navigation/sidebar/SidebarAccountButton.tsx');
+const appearance = read('../ui/platform/clerk/clerk-appearance.ts');
+const consoleShellRuntime = read('../ui/app/console/composition/runtime/useConsoleShellRuntime.ts');
+const generalAccount = read('../ui/features/settings/general/components/AccountSettingsGroup.tsx');
 
 test('the sidebar renders its own account row instead of a Clerk widget', () => {
   // The import list, not the prose: this file explains why the widget is gone.
@@ -28,7 +28,7 @@ test('the sidebar renders its own account row instead of a Clerk widget', () => 
 });
 
 test('every Clerk account surface opens with the shared Exec appearance', () => {
-  for (const [name, source] of [['console', consoleMain], ['general', generalPage], ['sidebar', sidebar]] as const) {
+  for (const [name, source] of [['console', consoleShellRuntime], ['general', generalAccount], ['sidebar', sidebar]] as const) {
     const calls = source.match(/openUserProfile\([^)]*\)/g) ?? [];
     assert.ok(calls.length > 0, `${name} should open the account modal`);
     for (const call of calls) {

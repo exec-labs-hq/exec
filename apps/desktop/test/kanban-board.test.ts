@@ -9,34 +9,82 @@ import {
   planProgress,
   planSummaryLine,
   resolvePlanOwner,
-} from '../ui/console/cadence/plan-card-data.js';
-import { planKey, planKeys } from '../ui/console/cadence/plan-identity.js';
-import { workspacePlanGroupStatus } from '../ui/console/cadence/plan-repository-match.js';
-import { planDisplayStatus, planLaneStatus, planStatusMeta } from '../ui/console/cadence/plan-ui.js';
-import type { RemoteSubPlan } from '../ui/shared/plan-types.js';
+} from '../ui/features/plans/board/model/card-data.js';
+import { planKey, planKeys } from '../ui/features/plans/editor/model/plan-identity.js';
+import { workspacePlanGroupStatus } from '../ui/features/plans/model/workspace-plan-groups.js';
+import { planDisplayStatus, planLaneStatus, planStatusMeta } from '../ui/features/plans/model/status.js';
+import type { RemoteSubPlan } from '../ui/features/plans/model/plan-types.js';
 
-const boardSource = readFileSync(
-  new URL('../ui/console/cadence/PlanBoardBody.tsx', import.meta.url),
+const plansPageSource = readFileSync(
+  new URL('../ui/features/plans/screens/PlansPage.tsx', import.meta.url),
   'utf8',
 );
+const boardRootSource = readFileSync(
+  new URL('../ui/features/plans/board/PlanBoard.tsx', import.meta.url),
+  'utf8',
+);
+const boardCardSource = readFileSync(
+  new URL('../ui/features/plans/board/PlanBoardCard.tsx', import.meta.url),
+  'utf8',
+);
+const boardLaneSource = readFileSync(
+  new URL('../ui/features/plans/board/PlanBoardLane.tsx', import.meta.url),
+  'utf8',
+);
+const priorityPickerSource = readFileSync(
+  new URL('../ui/features/plans/board/PlanPriorityPicker.tsx', import.meta.url),
+  'utf8',
+);
+const boardColumnsSource = readFileSync(
+  new URL('../ui/features/plans/board/model/columns.ts', import.meta.url),
+  'utf8',
+);
+const boardKeyboardSource = readFileSync(
+  new URL('../ui/features/plans/board/hooks/usePlanBoardKeyboard.ts', import.meta.url),
+  'utf8',
+);
+const boardHydrationSource = readFileSync(
+  new URL('../ui/features/plans/board/hooks/usePlanBoardCardHydration.ts', import.meta.url),
+  'utf8',
+);
+const boardSource = [
+  boardRootSource,
+  boardCardSource,
+  boardLaneSource,
+  priorityPickerSource,
+  boardColumnsSource,
+  boardKeyboardSource,
+  boardHydrationSource,
+].join('\n');
 const panelSource = readFileSync(
-  new URL('../ui/console/cadence/PlanPanel.tsx', import.meta.url),
+  new URL('../ui/features/plans/inspector/PlanPanel.tsx', import.meta.url),
+  'utf8',
+);
+const inspectorSource = readFileSync(
+  new URL('../ui/features/plans/inspector/PlanInspectorRail.tsx', import.meta.url),
+  'utf8',
+);
+const activePlanCardSource = readFileSync(
+  new URL('../ui/features/plans/inspector/ActivePlanCard.tsx', import.meta.url),
   'utf8',
 );
 const railGroupSource = readFileSync(
-  new URL('../ui/console/cadence/plan/PlanRailGroup.tsx', import.meta.url),
+  new URL('../ui/features/plans/inspector/PlanRailGroup.tsx', import.meta.url),
   'utf8',
 );
 const glyphSource = readFileSync(
-  new URL('../ui/console/cadence/plan-glyphs.tsx', import.meta.url),
+  new URL('../ui/features/plans/board/PlanBoardGlyphs.tsx', import.meta.url),
   'utf8',
 );
 const providerSource = readFileSync(
-  new URL('../ui/console/cadence/CadenceProvider.tsx', import.meta.url),
+  new URL('../ui/features/plans/provider/CadenceProvider.tsx', import.meta.url),
   'utf8',
-);
+)
+  + readFileSync(new URL('../ui/features/plans/runtime/usePlanCardDetails.ts', import.meta.url), 'utf8')
+  + readFileSync(new URL('../ui/features/plans/runtime/usePlansIndex.ts', import.meta.url), 'utf8')
+  + readFileSync(new URL('../ui/features/plans/runtime/useOrganizationMembers.ts', import.meta.url), 'utf8');
 const menuSource = readFileSync(
-  new URL('../ui/console/WorkspacePopoverMenu.tsx', import.meta.url),
+  new URL('../ui/features/workspace/components/WorkspacePopoverMenu.tsx', import.meta.url),
   'utf8',
 );
 const tokenSource = readFileSync(
@@ -201,12 +249,12 @@ test('the signed-in user fills an incomplete member mirror for their own card', 
 });
 
 test('the title shares the identity line with the harness that owns the work', () => {
-  const card = boardSource.slice(boardSource.indexOf('function PlanCard'), boardSource.indexOf('function Lane'));
+  const card = boardCardSource;
   assert.ok(card.includes('flex items-center gap-2.5'));
-  assert.ok(card.includes('<HarnessIcon'));
-  assert.ok(card.includes('size="lg"'));
+  assert.ok(card.includes('renderHarnessIcon'));
+  assert.ok(card.includes("size: 'lg'"));
   assert.ok(/text-\[13px\] font-medium/.test(card), 'the title remains clear without overpowering the card');
-  assert.ok(card.indexOf('<HarnessIcon') < card.indexOf('<h3'), 'the harness icon leads the title');
+  assert.ok(card.indexOf('renderHarnessIcon') < card.indexOf('<h3'), 'the harness icon leads the title');
   assert.ok(!/<h3[^>]*mt-1/.test(card), 'the title no longer hangs under a metadata row');
   assert.ok(!card.includes('className="flex h-5 items-center gap-1.5 type-micro"'), 'the old identity row is gone');
   assert.ok(tokenSource.includes('--type-micro-size: 10px'), 'the micro size must be a token');
@@ -214,13 +262,13 @@ test('the title shares the identity line with the harness that owns the work', (
 });
 
 test('priority and the plan key are footer metadata, never a header above the title', () => {
-  const card = boardSource.slice(boardSource.indexOf('function PlanCard'), boardSource.indexOf('function Lane'));
+  const card = boardCardSource;
   const footer = card.slice(card.indexOf('border-t border-border/50 pt-2'));
-  assert.ok(footer.includes('<PriorityPicker plan={plan} readOnly={unavailable} />'));
+  assert.ok(footer.includes('<PlanPriorityPicker plan={plan} readOnly={unavailable} />'));
   assert.ok(footer.includes('{planKey}'));
-  assert.ok(footer.indexOf('<PriorityPicker') < footer.indexOf('{planKey}'), 'priority directly precedes the key');
-  assert.ok(card.indexOf('<h3') < card.indexOf('<PriorityPicker'), 'the subject reads before its metadata');
-  assert.equal(card.split('<PriorityPicker').length - 1, 1, 'priority has exactly one home on the card');
+  assert.ok(footer.indexOf('<PlanPriorityPicker') < footer.indexOf('{planKey}'), 'priority directly precedes the key');
+  assert.ok(card.indexOf('<h3') < card.indexOf('<PlanPriorityPicker'), 'the subject reads before its metadata');
+  assert.equal(card.split('<PlanPriorityPicker').length - 1, 1, 'priority has exactly one home on the card');
 });
 
 test('the micro identifier uses the opaque contrast-safe token, not compounded muted alpha', () => {
@@ -235,10 +283,10 @@ test('the micro identifier uses the opaque contrast-safe token, not compounded m
 });
 
 test('the board and progress ring expose their promised keyboard interactions', () => {
-  const card = boardSource.slice(boardSource.indexOf('function PlanCard'), boardSource.indexOf('function Lane'));
-  assert.ok(boardSource.includes('tabIndex={0}'));
-  assert.ok(boardSource.includes('onKeyDown={onBoardKeyDown}'));
-  assert.ok(boardSource.includes('board.scrollBy({ left: step })'));
+  const card = boardCardSource;
+  assert.ok(boardRootSource.includes('tabIndex={0}'));
+  assert.ok(boardRootSource.includes('onKeyDown={onBoardKeyDown}'));
+  assert.ok(boardKeyboardSource.includes('board.scrollBy({ left: step })'));
   assert.ok(card.includes('<button'), 'the card action must be native, not a button role');
   assert.ok(!card.includes('role="button"'), 'the focusable progress ring cannot be nested in a button role');
   assert.ok(card.includes('pointer-events-auto'), 'the ring must remain independently reachable');
@@ -249,27 +297,27 @@ test('the board and progress ring expose their promised keyboard interactions', 
 });
 
 test('priority is a persisted named-level menu, not a row of bare marks', () => {
-  assert.ok(boardSource.includes('function PriorityPicker'));
-  assert.ok(boardSource.includes('user?.id === plan.ownerUserId'));
-  assert.ok(boardSource.includes('await setPlanPriority(plan.id, priority, plan.version)'));
-  assert.ok(boardSource.includes('aria-label={`Set priority to ${planPriorityLabel(priority)}`}'));
-  assert.ok(boardSource.includes('role="menuitemradio"'));
-  assert.ok(boardSource.includes('aria-checked={selected}'));
-  assert.ok(boardSource.includes('className="flex size-5 items-center justify-center rounded-sm'));
+  assert.ok(priorityPickerSource.includes('function PlanPriorityPicker'));
+  assert.ok(priorityPickerSource.includes('user?.id === plan.ownerUserId'));
+  assert.ok(priorityPickerSource.includes('await setPlanPriority(plan.id, priority, plan.version)'));
+  assert.ok(priorityPickerSource.includes('aria-label={`Set priority to ${planPriorityLabel(priority)}`}'));
+  assert.ok(priorityPickerSource.includes('role="menuitemradio"'));
+  assert.ok(priorityPickerSource.includes('aria-checked={selected}'));
+  assert.ok(priorityPickerSource.includes('className="flex size-5 items-center justify-center rounded-sm'));
   // Every option says its level out loud beside its mark, and the current one
   // is confirmed the way a platform menu confirms a choice.
-  assert.ok(boardSource.includes('{planPriorityLabel(priority)}</span>'));
-  assert.ok(boardSource.includes('<PlanPriorityGlyph priority={priority} size="sm" />'));
-  assert.ok(boardSource.includes('Icon icon={CheckGlyph}'));
-  assert.ok(boardSource.includes('<PlanPriorityGlyph priority={currentPriority} size="sm" />'));
-  assert.ok(!boardSource.includes('className="grid grid-cols-5 gap-0.5"'), 'the icon grid is retired');
-  assert.ok(!boardSource.includes('>Priority</p>'));
-  assert.ok(!boardSource.includes('PRIORITY_OPTION_TONE[priority]'));
-  assert.ok(!boardSource.includes('Icon icon={ChevronDownGlyph}'));
-  assert.ok(!boardSource.includes('bg-danger/10 text-danger'));
-  assert.ok(!boardSource.includes('bg-act/10 text-act'));
-  assert.ok(!boardSource.includes('bg-agent/10 text-agent'));
-  assert.ok(!boardSource.includes('opacity-0 group-hover:opacity-100 focus-visible:opacity-100'));
+  assert.ok(priorityPickerSource.includes('{planPriorityLabel(priority)}</span>'));
+  assert.ok(priorityPickerSource.includes('<PlanPriorityGlyph priority={priority} size="sm" />'));
+  assert.ok(priorityPickerSource.includes('Icon icon={CheckGlyph}'));
+  assert.ok(priorityPickerSource.includes('<PlanPriorityGlyph priority={currentPriority} size="sm" />'));
+  assert.ok(!priorityPickerSource.includes('className="grid grid-cols-5 gap-0.5"'), 'the icon grid is retired');
+  assert.ok(!priorityPickerSource.includes('>Priority</p>'));
+  assert.ok(!priorityPickerSource.includes('PRIORITY_OPTION_TONE[priority]'));
+  assert.ok(!priorityPickerSource.includes('Icon icon={ChevronDownGlyph}'));
+  assert.ok(!priorityPickerSource.includes('bg-danger/10 text-danger'));
+  assert.ok(!priorityPickerSource.includes('bg-act/10 text-act'));
+  assert.ok(!priorityPickerSource.includes('bg-agent/10 text-agent'));
+  assert.ok(!priorityPickerSource.includes('opacity-0 group-hover:opacity-100 focus-visible:opacity-100'));
 });
 
 test('the priority menu is the house menu, so it cannot grow a padded square panel', () => {
@@ -277,18 +325,18 @@ test('the priority menu is the house menu, so it cannot grow a padded square pan
   // utility class cannot reach, and paints its own popover surface under ours.
   // That is what turned five rows into a large square panel with no radius of
   // its own, sitting inside a second one.
-  assert.ok(!boardSource.includes('@astryxdesign/core/Popover'), 'the board must not re-adopt the padded popover');
-  assert.ok(!boardSource.includes('<Popover'));
-  assert.ok(!boardSource.includes('bg-floating-panel'), 'the shared menu owns the floating surface');
-  assert.ok(boardSource.includes('<WorkspacePopoverMenu'));
-  assert.ok(boardSource.includes('width={PRIORITY_MENU_WIDTH}'));
-  assert.ok(boardSource.includes('ariaLabel="Set plan priority"'));
-  assert.ok(boardSource.includes('trigger={() => trigger.current}'));
+  assert.ok(!priorityPickerSource.includes('@astryxdesign/core/Popover'), 'the board must not re-adopt the padded popover');
+  assert.ok(!priorityPickerSource.includes('<Popover'));
+  assert.ok(!priorityPickerSource.includes('bg-floating-panel'), 'the shared menu owns the floating surface');
+  assert.ok(priorityPickerSource.includes('<WorkspacePopoverMenu'));
+  assert.ok(priorityPickerSource.includes('width={PRIORITY_MENU_WIDTH}'));
+  assert.ok(priorityPickerSource.includes('ariaLabel="Set plan priority"'));
+  assert.ok(priorityPickerSource.includes('trigger={() => trigger.current}'));
   // One surface, one radius, one tight inset - the same panel as every other
   // Exec menu.
   assert.ok(menuSource.includes('rounded-card border border-border-strong bg-floating-panel p-1 shadow-floating'));
   // House row metrics, so a priority row measures like a workspace row.
-  assert.ok(boardSource.includes('flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left type-caption text-foreground'));
+  assert.ok(priorityPickerSource.includes('flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left type-caption text-foreground'));
 });
 
 test('the shared menu drives single-choice rows by keyboard and opens on the current value', () => {
@@ -303,7 +351,7 @@ test('the shared menu drives single-choice rows by keyboard and opens on the cur
 });
 
 test('the priority menu opens in line with the mark that summoned it', () => {
-  const picker = boardSource.slice(boardSource.indexOf('function PriorityPicker'), boardSource.indexOf('function PlanCard'));
+  const picker = priorityPickerSource;
   // 4px of menu padding plus a row's 8px inset, less the 3px the 14px glyph is
   // inset inside its 20px hit target: the menu's marks land under the trigger's.
   assert.ok(picker.includes('{ x: rect.left - 9, y: rect.bottom + 6 }'));
@@ -330,10 +378,10 @@ test('a priority level keeps a full silhouette, so no level renders as a faded i
   // Two tones only: one attention family, plus danger for the one level that
   // interrupts a person.
   const tones = glyphSource.slice(glyphSource.indexOf('const PRIORITY_TONE'));
-  assert.ok(tones.includes('low: "text-act"'));
-  assert.ok(tones.includes('medium: "text-act"'));
-  assert.ok(tones.includes('high: "text-act"'));
-  assert.ok(tones.includes('urgent: "text-danger"'));
+  assert.match(tones, /low:\s*['"]text-act['"]/);
+  assert.match(tones, /medium:\s*['"]text-act['"]/);
+  assert.match(tones, /high:\s*['"]text-act['"]/);
+  assert.match(tones, /urgent:\s*['"]text-danger['"]/);
   assert.ok(!tones.includes('text-agent'), 'indigo stays reserved for agent identity');
 });
 
@@ -356,31 +404,31 @@ test('every priority mark is optically centred, so the footer row reads level', 
 });
 
 test('creator attribution is real and the visual update age stays quiet', () => {
-  const card = boardSource.slice(boardSource.indexOf('function PlanCard'), boardSource.indexOf('function Lane'));
+  const card = boardCardSource;
   assert.ok(card.includes('defaultHarness'), 'card defaults to agent attribution');
-  assert.ok(card.includes('<HarnessIcon'));
-  assert.ok(boardSource.includes('currentUser: user ? {'));
-  assert.ok(boardSource.includes('displayName: user.fullName?.trim() || user.username?.trim() || ""'));
-  assert.ok(boardSource.includes('className="sr-only">Updated </span>'));
-  assert.ok(boardSource.includes('title={`Updated ${relativeAge}`}'));
-  assert.ok(boardSource.includes('{relativeAge}'));
+  assert.ok(card.includes('renderHarnessIcon'));
+  assert.ok(card.includes('currentUser: user ? {'));
+  assert.ok(card.includes("displayName: user.fullName?.trim() || user.username?.trim() || ''"));
+  assert.ok(card.includes('className="sr-only">Updated </span>'));
+  assert.ok(card.includes('title={`Updated ${relativeAge}`}'));
+  assert.ok(card.includes('{relativeAge}'));
   assert.ok(!card.includes('text-[var(--type-hint-size)]'));
   assert.ok(!boardSource.includes('Updated {relativeAge}'));
   assert.ok(!boardSource.includes('font-medium leading-(--type-caption-line-height) tabular-nums text-foreground'));
 });
 
 test('the card provides balanced padding and subtle elevation', () => {
-  const card = boardSource.slice(boardSource.indexOf('function PlanCard'), boardSource.indexOf('function Lane'));
+  const card = boardCardSource;
   assert.ok(card.includes('p-4'));
   assert.ok(card.includes('bg-card'));
   assert.ok(card.includes('hover:bg-accent/40'));
 });
 
 test('plan errors use approved safe copy and the shared Banner component', () => {
-  assert.ok(boardSource.includes('from "@astryxdesign/core/Banner"'));
-  assert.ok(boardSource.includes('title="Couldn\'t load plans."'));
-  assert.ok(boardSource.includes('title="Couldn\'t refresh plans."'));
-  assert.ok(!boardSource.includes('plansError?.message'));
+  assert.ok(boardRootSource.includes("from '@astryxdesign/core/Banner'"));
+  assert.ok(boardRootSource.includes('title="Couldn\'t load plans."'));
+  assert.ok(boardRootSource.includes('title="Couldn\'t refresh plans."'));
+  assert.ok(!boardRootSource.includes('plansError?.message'));
 });
 
 test('a very long description is capped before it reaches the DOM', () => {
@@ -477,7 +525,7 @@ test('a monogram uses the first and last word, never the middle', () => {
 // --- board structure ---------------------------------------------------------
 
 test('Draft is the first lane and every execution state follows it', () => {
-  const order = [...boardSource.matchAll(/\{\s*id:\s*"([a-z_]+)"/g)].map((match) => match[1]);
+  const order = [...boardColumnsSource.matchAll(/\{\s*id:\s*['"]([a-z_]+)['"]/g)].map((match) => match[1]);
   assert.deepEqual(order, ['draft', 'blocked', 'in_progress', 'review', 'done']);
 });
 
@@ -508,7 +556,7 @@ test('every lane uses the same transparent surface', () => {
 });
 
 test('no lane is a bordered or filled container: only cards carry a surface', () => {
-  const lane = boardSource.slice(boardSource.indexOf('function Lane'), boardSource.indexOf('export function PlanBoardBody'));
+  const lane = boardLaneSource;
   assert.ok(!/className="[^"]*\bbg-card\b/.test(lane), 'a lane must not use the card surface');
   assert.ok(!/className="[^"]*\bborder\b/.test(lane), 'a lane must not draw a border');
 });
@@ -525,17 +573,17 @@ test('an empty lane is one sentence and carries no icon art', () => {
     'Nothing in review.',
     'Nothing finished yet.',
   ]) {
-    assert.ok(boardSource.includes(copy), `missing empty copy: ${copy}`);
+    assert.ok(boardColumnsSource.includes(copy), `missing empty copy: ${copy}`);
   }
-  assert.ok(!boardSource.includes('EmptyState'), 'lanes must not render EmptyState art');
+  assert.ok(!boardLaneSource.includes('EmptyState'), 'lanes must not render EmptyState art');
 });
 
 test('the repository is suppressed when a single repository is selected', () => {
-  assert.ok(boardSource.includes('showRepository={repositoryId === "all"}'));
+  assert.match(boardRootSource, /showRepository=\{repositoryId === ['"]all['"]\}/);
 });
 
 test('the board shows only real repository provenance and no generated pull-request state', () => {
-  const card = boardSource.slice(boardSource.indexOf('function PlanCard'), boardSource.indexOf('function Lane'));
+  const card = boardCardSource;
   assert.ok(card.includes('plan.branch'));
   assert.ok(card.includes('plan.repositoryName'));
   assert.ok(card.includes('RepoGlyph'));
@@ -545,26 +593,26 @@ test('the board shows only real repository provenance and no generated pull-requ
 });
 
 test('a card does not repeat the status glyph of the lane it already sits in', () => {
-  const card = boardSource.slice(boardSource.indexOf('function PlanCard'), boardSource.indexOf('function Lane'));
+  const card = boardCardSource;
   assert.ok(!card.includes('<PlanStatusGlyph'), 'the status glyph belongs to the lane header only');
 });
 
 test('a lane has one left edge: header, cards, and empty line share the inset', () => {
-  const lane = boardSource.slice(boardSource.indexOf('function Lane'), boardSource.indexOf('export function PlanBoardBody'));
+  const lane = boardLaneSource;
   assert.ok(/<header className="flex h-9 shrink-0 items-center gap-1.5 px-2"/.test(lane));
   assert.ok(/overflow-y-auto px-2 pb-3/.test(lane));
   assert.ok(!/<p className="px-1 /.test(lane), 'the empty line must not add its own inset');
 });
 
 test('the card footer aligns comment, honest progress, and quiet age', () => {
-  const card = boardSource.slice(boardSource.indexOf('function PlanCard'), boardSource.indexOf('function Lane'));
+  const card = boardCardSource;
   assert.ok(card.includes('flex min-w-0 items-center gap-2'));
   assert.ok(card.includes('ml-auto shrink-0 tabular-nums'));
   assert.ok(card.includes('SubPlanProgressRing'));
   assert.ok(card.includes('TaskConversationGlyph'));
-  assert.ok(boardSource.includes('shrink-0 tabular-nums'), 'the compact update age must not shrink');
-  assert.ok(boardSource.includes('className="sr-only">Updated </span>'));
-  assert.ok(!boardSource.includes('owner.name || "Member"'));
+  assert.ok(card.includes('shrink-0 tabular-nums'), 'the compact update age must not shrink');
+  assert.ok(card.includes('className="sr-only">Updated </span>'));
+  assert.ok(!card.includes('owner.name || "Member"'));
 });
 
 test('the summary exists only when real content resolves', () => {
@@ -580,16 +628,28 @@ test('the progress ring shows no digit and exposes the exact count through Toolt
 });
 
 test('the card aria-label carries the count, so it is not hover-only', () => {
-  assert.ok(boardSource.includes('progress?.label'));
-  assert.ok(boardSource.includes('aria-label={`Open checklist for ${plan.title}: ${progress.label}`}'));
-  assert.ok(boardSource.includes('title="Open checklist"'));
+  assert.ok(boardCardSource.includes('progress?.label'));
+  assert.ok(boardCardSource.includes('aria-label={`Open checklist for ${plan.title}: ${progress.label}`}'));
+  assert.ok(boardCardSource.includes('title="Open checklist"'));
 });
 
 // --- hydration contract ------------------------------------------------------
 
 test('detail hydration is bounded and viewport-driven, not N+1 across the org', () => {
   assert.ok(providerSource.includes('const DETAIL_CONCURRENCY = 4'));
-  assert.ok(boardSource.includes('IntersectionObserver'));
+  assert.ok(boardHydrationSource.includes('IntersectionObserver'));
+});
+
+test('the final Board owns the model, controllers, and presentation', () => {
+  assert.ok(boardRootSource.split('\n').length < 200, 'the final Board stays a small composition root');
+  assert.match(boardRootSource, /usePlanBoardKeyboard/);
+  assert.match(boardRootSource, /groupPlansForBoard/);
+  assert.match(boardCardSource, /usePlanBoardCardHydration/);
+  assert.doesNotMatch(
+    [boardRootSource, boardCardSource, boardLaneSource, priorityPickerSource].join('\n'),
+    /console\/cadence/,
+    'final Board leaves cannot depend on legacy cadence modules',
+  );
 });
 
 test('cached detail is keyed by plan version, so a stale summary self-invalidates', () => {
@@ -629,10 +689,10 @@ test('formatHarnessName maps known and novel coding harness identifiers to human
 });
 
 test('kanban card embeds real agent attribution, provenance, progress, and comments', () => {
-  const card = boardSource.slice(boardSource.indexOf('function PlanCard'), boardSource.indexOf('function Lane'));
-  assert.ok(card.includes('useReadyHarnesses()'), 'card connects to local ready harnesses');
+  const card = boardCardSource;
+  assert.ok(plansPageSource.includes('useReadyHarnesses()'), 'the Plans screen connects the board to local ready harnesses');
   assert.ok(card.includes('defaultHarness'), 'card defaults to an agent rather than human profile');
-  assert.ok(card.includes('size="lg"'), 'card gives the agent mark visual weight');
+  assert.ok(card.includes("size: 'lg'"), 'card gives the agent mark visual weight');
   assert.ok(card.includes('plan.branch'), 'card renders branch provenance');
   assert.ok(card.includes('RepoGlyph'), 'branch uses repo glyph');
   assert.ok(!card.includes('planPrMeta'), 'a plan is not misrepresented as a pull request');
@@ -642,17 +702,20 @@ test('kanban card embeds real agent attribution, provenance, progress, and comme
 });
 
 test('sidebar places the active plan in its status group with an in-card checklist', () => {
-  assert.ok(panelSource.includes('ActivePlanCard'), 'active plan owns one card inside its group');
-  assert.ok(!panelSource.includes('PinnedPlan'), 'no detached current-plan region survives');
-  assert.ok(panelSource.includes('PlanRow'), 'plan row component exists');
-  assert.ok(panelSource.includes('HarnessIcon'), 'sidebar panel displays harness icons');
-  assert.ok(panelSource.includes('formatHarnessName'), 'sidebar panel formats harness names');
-  assert.ok(panelSource.includes('size="lg"'), 'active card uses the larger harness mark');
-  assert.ok(panelSource.includes('PlanChecklist className="border-t border-border px-2 py-1.5"'), 'checklist is inside the active card');
-  assert.ok(!panelSource.includes('PlanStatusPill'), 'the status group, not a dot inside the card, communicates lifecycle');
-  const activeCard = panelSource.slice(panelSource.indexOf('function ActivePlanCard'), panelSource.indexOf('function OpenPlanButton'));
-  assert.ok(activeCard.indexOf('{commentsCount > 0 && (') < activeCard.indexOf('{plan.branch && ('), 'comments begin the active card metadata line');
-  assert.ok(!activeCard.includes('ml-auto inline-flex shrink-0 items-center gap-1 tabular-nums'), 'comments do not float against the right edge');
+  assert.ok(panelSource.includes('PlanInspectorRail'), 'the final panel mounts the inspector rail');
+  assert.ok(inspectorSource.includes('ActivePlanCard'), 'active plan owns one card inside its group');
+  assert.ok(!inspectorSource.includes('PinnedPlan'), 'no detached current-plan region survives');
+  assert.ok(inspectorSource.includes('PlanInspectorRow'), 'plan row component exists');
+  assert.ok(panelSource.includes('HarnessIcon'), 'the final panel supplies the harness icon renderer');
+  assert.ok(activePlanCardSource.includes('formatHarnessName'), 'active card formats harness names');
+  assert.ok(activePlanCardSource.includes("size: 'lg'"), 'active card uses the larger harness mark');
+  assert.ok(activePlanCardSource.includes('PlanChecklist className="border-t border-border px-2 py-1.5"'), 'checklist is inside the active card');
+  assert.ok(!activePlanCardSource.includes('PlanStatusPill'), 'the status group, not a dot inside the card, communicates lifecycle');
+  assert.ok(
+    activePlanCardSource.indexOf('commentsCount > 0 && <span') < activePlanCardSource.indexOf('plan.branch && <>'),
+    'comments begin the active card metadata line',
+  );
+  assert.ok(!activePlanCardSource.includes('ml-auto inline-flex shrink-0 items-center gap-1 tabular-nums'), 'comments do not float against the right edge');
 });
 
 test('workspace lifecycle grouping keeps all active plans in the three selectors', () => {
@@ -664,10 +727,10 @@ test('workspace lifecycle grouping keeps all active plans in the three selectors
 });
 
 test('the selected workspace lifecycle group fills and scrolls while the other selectors remain visible', () => {
-  assert.ok(panelSource.includes('flex min-h-0 flex-1 flex-col overflow-hidden'));
-  assert.ok(panelSource.includes('className="flex min-h-0 flex-1 flex-col"'));
-  assert.ok(panelSource.includes('fillAvailable'));
+  assert.ok(inspectorSource.includes('flex min-h-0 flex-1 flex-col overflow-hidden'));
+  assert.ok(inspectorSource.includes('className="flex min-h-0 flex-1 flex-col"'));
+  assert.ok(inspectorSource.includes('fillAvailable'));
   assert.ok(railGroupSource.includes('const fillsAvailableSpace = fillAvailable || accordion?.fillAvailable === true'));
   assert.ok(railGroupSource.includes('const fillsRail = fillsAvailableSpace && open'));
-  assert.ok(railGroupSource.includes('open ? "min-h-0 flex-1 overflow-y-auto" : "hidden"'));
+  assert.ok(railGroupSource.includes("open ? 'min-h-0 flex-1 overflow-y-auto' : 'hidden'"));
 });

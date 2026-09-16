@@ -1,0 +1,36 @@
+import { useCallback } from 'react';
+
+import { chatTabDismissal } from '../../../entities/workspace-tab/model/chat-tabs.js';
+import type { WorkspaceTabsState } from '../../../entities/workspace-tab/model/state.js';
+import { releaseVoiceInput, unbindVoiceConversation } from '../../../platform/tauri/voice.js';
+
+interface UseWorkspaceTabDismissalOptions {
+  workspaceTabs: WorkspaceTabsState;
+}
+
+/** Dismisses tab views while preserving their underlying Harness conversations. */
+export function useWorkspaceTabDismissal({ workspaceTabs }: UseWorkspaceTabDismissalOptions): {
+  dismissWorkspaceTabs: (ids: readonly string[]) => boolean;
+} {
+  const dismissWorkspaceTabs = useCallback((ids: readonly string[]): boolean => {
+    const idSet = new Set(ids);
+    const tabs = workspaceTabs.tabs.filter((tab) => idSet.has(tab.id));
+    const dirty = tabs.filter(
+      (tab) => (tab.kind === 'edit' || tab.kind === 'diff') && tab.dirty
+        || tab.kind === 'markdown' && tab.content !== tab.savedContent,
+    );
+    if (dirty.length > 0) {
+      const subject = dirty.length === 1 ? dirty[0]!.title : `${dirty.length} files`;
+      if (!window.confirm(`Discard unsaved changes to ${subject}?`)) return false;
+    }
+    if (idSet.has(workspaceTabs.activeId)) void releaseVoiceInput();
+    for (const tab of tabs) {
+      if (tab.kind !== 'chat' || !tab.sessionId) continue;
+      const dismissal = chatTabDismissal(tab);
+      if (dismissal.unbindVoice) void unbindVoiceConversation(tab.sessionId);
+    }
+    return true;
+  }, [workspaceTabs]);
+
+  return { dismissWorkspaceTabs };
+}

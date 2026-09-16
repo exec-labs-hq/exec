@@ -1,0 +1,12 @@
+export { HarnessIcon } from './HarnessIcon.js';
+export type { HarnessIconProps } from './HarnessIcon.js';
+export { readLastChatAgent, rememberLastChatAgent } from './last-chat-agent.js';
+export type { LastChatAgent } from './last-chat-agent.js';
+export {
+  HARNESS_INVENTORY_RETRY_DELAYS_MS,
+  resetReadyHarnesses,
+  revalidateReadyHarnesses,
+  useReadyHarnesses,
+} from './harness-inventory.js';
+export type { HarnessInventoryStatus, ReadyHarnesses } from './harness-inventory.js';
+export { agentStatusCopy } from './model/readiness.js';

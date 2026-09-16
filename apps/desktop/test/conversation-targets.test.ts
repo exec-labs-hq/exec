@@ -26,9 +26,8 @@ const pageCalls: Array<{ threadId: string; limit: number }> = [];
 let savedConversations: unknown[] = [];
 let failNextPage = false;
 
-mock.module('../ui/shared/ipc.js', {
+mock.module('../ui/platform/tauri/harness/conversations.js', {
   exports: {
-    CONVERSATION_PAGE_SIZE: 50,
     listHarnessConversationPage: async (threadId: string, _cursor: string | null, limit: number) => {
       pageCalls.push({ threadId, limit });
       if (failNextPage) throw new Error('store unavailable');
@@ -38,7 +37,7 @@ mock.module('../ui/shared/ipc.js', {
 } as Parameters<typeof mock.module>[1]);
 
 const { useMultipleConversationTargets, CONVERSATION_TARGET_PROBE_LIMIT } =
-  await import('../ui/console/conversation-targets.js');
+  await import('../ui/features/conversations/composer/workspace/useMultipleConversationTargets.js');
 
 type Options = Parameters<typeof useMultipleConversationTargets>[0];
 

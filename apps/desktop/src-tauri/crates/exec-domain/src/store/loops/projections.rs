@@ -175,7 +175,7 @@ fn project_identity(connection: &Connection, project_id: &str) -> Result<Project
 /// lowercasing one could merge two genuinely different repositories. An empty
 /// result means local-only, which is never shared.
 ///
-/// The same rule exists in `ui/console/cadence/plan-identity.ts` for Plans.
+/// The same rule exists in `ui/features/plans/editor/model/plan-identity.ts` for Plans.
 /// Consolidating them onto this one is worth doing, and is deliberately not done
 /// inside this feature: it would change how existing Plans resolve their
 /// repository, which is its own change with its own risk.

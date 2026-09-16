@@ -1,0 +1,115 @@
+import type { HarnessContentBlock } from '../../../../entities/harness/model/content.js';
+import type { HarnessLedgerItem } from '../../../../entities/harness/model/ledger.js';
+import type { TranscriptAttachment } from '../hooks/useTranscriptActions.js';
+import type { WorktreeCompletionSummary } from '../model/completion-summary.js';
+import type { PendingHarnessDecision } from '../model/harness-decisions.js';
+import {
+  transcriptEntryKey,
+  type HarnessTranscriptEntry,
+} from '../model/harness-transcript/public.js';
+import type { TurnDeltaTail } from '../model/stream.js';
+import type { TaskMarker } from '../model/task-markers.js';
+import { TaskDelimiter } from './TaskDelimiter.js';
+import { ThreadAssistantMessage } from './ThreadAssistantMessage.js';
+import { TranscriptItem } from './TranscriptItem.js';
+import { TranscriptTurn } from './TranscriptTurn.js';
+
+interface HarnessThreadTimelineProps {
+  timeline: readonly HarnessTranscriptEntry[];
+  leadingMarkers: readonly TaskMarker[];
+  markersAfterEntry: ReadonlyMap<string, readonly TaskMarker[]>;
+  incompleteTurns: ReadonlySet<string>;
+  completionSummary: WorktreeCompletionSummary | null;
+  latestCompletedTurn: string | null;
+  conversationId: string;
+  worktreePath: string | null | undefined;
+  decisionsByItemId: ReadonlyMap<string, PendingHarnessDecision>;
+  onOpenAttachment: (item: HarnessLedgerItem, attachments: readonly TranscriptAttachment[], attachmentIndex: number) => Promise<void>;
+  onRespond: (nativeRequestId: string, response: Record<string, unknown>) => Promise<void>;
+  onOpenOutput?: (block: HarnessContentBlock, title: string) => void;
+  onViewChanges?: () => void;
+  onReviewChanges?: () => void;
+}
+
+export function HarnessThreadTimeline({
+  timeline,
+  leadingMarkers,
+  markersAfterEntry,
+  incompleteTurns,
+  completionSummary,
+  latestCompletedTurn,
+  conversationId,
+  worktreePath,
+  decisionsByItemId,
+  onOpenAttachment,
+  onRespond,
+  onOpenOutput,
+  onViewChanges,
+  onReviewChanges,
+}: HarnessThreadTimelineProps): React.JSX.Element {
+  return (
+    <>
+      {leadingMarkers.map((marker) => <TaskDelimiter key={`task:${marker.execTaskId}`} marker={marker} />)}
+      {timeline.map((entry) => {
+        const entryKey = transcriptEntryKey(entry);
+        if (entry.kind === 'standalone') {
+          const rendered = (
+            <TranscriptItem
+              key={entry.item.id}
+              item={entry.item}
+              decision={decisionsByItemId.get(entry.item.id)}
+              onOpenAttachment={onOpenAttachment}
+              onRespond={onRespond}
+              {...(onOpenOutput ? { onOpenOutput } : {})}
+            />
+          );
+          const trailing = markersAfterEntry.get(entryKey);
+          if (!trailing?.length) return rendered;
+          return (
+            <div key={`entry:${entryKey}`} className="flex w-full min-w-0 flex-col gap-3">
+              {rendered}
+              {trailing.map((marker) => <TaskDelimiter key={`task:${marker.execTaskId}`} marker={marker} />)}
+            </div>
+          );
+        }
+        return (
+          <TranscriptTurn
+            key={entry.id}
+            turn={entry}
+            trailingMarkers={markersAfterEntry.get(entryKey)}
+            incompleteTurns={incompleteTurns}
+            completionSummary={completionSummary}
+            latestCompletedTurn={latestCompletedTurn}
+            conversationId={conversationId}
+            worktreePath={worktreePath}
+            decisionsByItemId={decisionsByItemId}
+            onOpenAttachment={onOpenAttachment}
+            onRespond={onRespond}
+            {...(onOpenOutput ? { onOpenOutput } : {})}
+            onViewChanges={onViewChanges}
+            onReviewChanges={onReviewChanges}
+          />
+        );
+      })}
+    </>
+  );
+}
+
+export function HarnessThreadLiveTail({
+  isAtLatest,
+  tails,
+}: {
+  isAtLatest: boolean;
+  tails: readonly TurnDeltaTail[];
+}): React.JSX.Element | null {
+  if (!isAtLatest || tails.length === 0) return null;
+  return (
+    <>
+      {tails.map((tail) => (
+        <div key={tail.itemId} className="mx-auto flex w-full min-w-0 flex-col gap-1.5">
+          <ThreadAssistantMessage content={tail.text} streaming />
+        </div>
+      ))}
+    </>
+  );
+}

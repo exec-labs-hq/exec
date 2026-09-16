@@ -13,12 +13,12 @@ import {
   exceedsPlanBodyLimit,
   firstHeading,
   MAX_PLAN_BODY_BYTES,
-} from '../ui/console/cadence/plan/plan-append.js';
+} from '../ui/features/plans/editor/model/plan-append.js';
 import {
   insertLink,
   toggleInlineMark,
   toggleLinePrefix,
-} from '../ui/console/editor/canvas/markdown-ops.js';
+} from '../ui/features/workspace/documents/canvas/markdown-ops.js';
 
 const PLAN = '# Plan\n\nThe ledger must survive a restart.\n\n## Implementation\n\n- [ ] Schema\n';
 

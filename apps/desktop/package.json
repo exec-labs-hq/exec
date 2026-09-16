@@ -6,8 +6,11 @@
   "scripts": {
     "astryx": "node node_modules/@astryxdesign/cli/bin/astryx.mjs",
     "dev": "vite",
-    "ui": "vite --open /console/",
-    "test": "tsx --test --test-timeout=30000 --experimental-test-module-mocks --disable-warning=ExperimentalWarning test/*.test.ts",
+    "ui": "vite --open /console.html",
+    "test": "npm run test:legacy && npm run test:ui",
+    "test:legacy": "tsx --test --test-timeout=30000 --experimental-test-module-mocks --disable-warning=ExperimentalWarning test/*.test.ts",
+    "test:ui": "vitest run --passWithNoTests",
+    "test:watch": "vitest",
     "build": "tsc --noEmit && vite build",
     "prepare-execd-sidecars": "node ../../scripts/build/build-execd-sidecars.mjs --host",
     "prepare-execd-bundle": "npm run prepare-execd-sidecars && node ../../scripts/build/stage-execd-harness-runtime.mjs --host",
@@ -56,7 +59,8 @@
     "happy-dom": "20.11.2",
     "tsx": "4.22.4",
     "typescript": "^5",
-    "vite": "^6"
+    "vite": "^6",
+    "vitest": "^5.0.1"
   },
   "overrides": {
     "dompurify": "^3.4.12"

@@ -1,0 +1,63 @@
+import type { IconType } from '@astryxdesign/core/Icon';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Bell,
+  BookOpen,
+  ChartNoAxesCombined,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  CircleAlert,
+  CircleHelp,
+  Clock,
+  Copy,
+  Database,
+  ExternalLink,
+  Info,
+  Minimize2,
+  Moon,
+  PanelLeft,
+  PanelRight,
+  Pencil,
+  Pin,
+  Search,
+  Settings,
+  ShieldCheck,
+  Sparkles,
+  Sun,
+  Trash2,
+  User,
+  Users,
+} from 'lucide-react';
+
+export const SkillsGlyph: IconType = Sparkles;
+export const SettingsGlyph: IconType = Settings;
+export const NotificationGlyph: IconType = Bell;
+export const UsageGlyph: IconType = ChartNoAxesCombined;
+export const LightModeGlyph: IconType = Sun;
+export const DarkModeGlyph: IconType = Moon;
+export const ProfileGlyph: IconType = User;
+export const TeamGlyph: IconType = Users;
+export const CollapseGlyph: IconType = Minimize2;
+export const MemoryGlyph: IconType = BookOpen;
+export const SearchGlyph: IconType = Search;
+export const DatabaseGlyph: IconType = Database;
+export const ShieldGlyph: IconType = ShieldCheck;
+export const PinGlyph: IconType = Pin;
+export const EditGlyph: IconType = Pencil;
+export const ForgetGlyph: IconType = Trash2;
+export const CopyGlyph: IconType = Copy;
+export const OpenRefGlyph: IconType = ExternalLink;
+export const PriorityUrgentGlyph: IconType = CircleAlert;
+export const SearchRowGlyph: IconType = Search;
+export const WorkspacesRowGlyph: IconType = Clock;
+export const HelpGlyph: IconType = CircleHelp;
+export const InfoGlyph: IconType = Info;
+export const PanelToggleGlyph: IconType = PanelRight;
+export const ChevronDownGlyph: IconType = ChevronDown;
+export const ChevronRightGlyph: IconType = ChevronRight;
+export const ChevronLeftGlyph: IconType = ChevronLeft;
+export const BackGlyph: IconType = ArrowLeft;
+export const ForwardGlyph: IconType = ArrowRight;
+export const SidebarToggleGlyph: IconType = PanelLeft;

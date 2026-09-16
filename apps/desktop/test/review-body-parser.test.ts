@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { parseReviewBody } from '../ui/console/review/review-body-parser.js';
+import { parseReviewBody } from '../ui/features/reviews/model/review-body-parser.js';
 
 test('workspace evidence and suggestion fences become compact distinct code parts', () => {
   const parts = parseReviewBody([

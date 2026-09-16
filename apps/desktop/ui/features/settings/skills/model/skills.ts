@@ -1,0 +1,41 @@
+import type { SkillInstallation } from '../../../orchestration/public.js';
+
+export const BUILTIN_SKILLS = [
+  { name: 'exec-orchestrator', label: 'Orchestrator', description: 'How a chat delegates and coordinates worker chats.' },
+  { name: 'exec-worker', label: 'Worker', description: 'How a delegated worker chat behaves.' },
+] as const;
+
+export type SkillViewerTarget =
+  | { kind: 'builtin'; label: string; name: string }
+  | { kind: 'user'; label: string; body: string };
+
+export function groupSkillStatus(status: SkillInstallation[]): Map<string, SkillInstallation[]> {
+  const grouped = new Map<string, SkillInstallation[]>();
+  for (const entry of status) {
+    const list = grouped.get(entry.skillName) ?? [];
+    list.push(entry);
+    grouped.set(entry.skillName, list);
+  }
+  return grouped;
+}
+
+export function skillDestinationLabel(destination: string): string {
+  switch (destination) {
+    case 'claude': return 'Claude';
+    case 'agents': return 'compatible agents';
+    default: return destination;
+  }
+}
+
+export function skillFirstLine(body: string): string {
+  const line = body.split('\n').find((candidate) => candidate.trim().length > 0)?.trim() ?? '';
+  return line.length > 96 ? `${line.slice(0, 95)}…` : line || 'Empty skill';
+}
+
+export function skillErrorMessage(error: unknown, fallback: string): string {
+  if (error && typeof error === 'object' && 'message' in error) {
+    const message = String((error as { message: unknown }).message);
+    if (message) return message;
+  }
+  return fallback;
+}

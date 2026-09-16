@@ -15,8 +15,8 @@ import {
   publishActivatedSession,
   publishNativeSession,
   type NativeSessionPayload,
-} from '../ui/shared/clerk-native-session.js';
-import { clerkTokenOrganizationId } from '../ui/shared/clerk-session.js';
+} from '../ui/platform/clerk/clerk-native-session.js';
+import { clerkTokenOrganizationId } from '../ui/platform/clerk/clerk-session.js';
 
 /** Build an unsigned JWT whose payload carries the given claims. */
 const tokenFor = (organizationId: string | null): string => {

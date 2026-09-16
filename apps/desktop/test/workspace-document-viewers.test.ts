@@ -10,12 +10,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { formatName, noticeCopy, sizeLabel } from '../ui/console/editor/document/document-messages.js';
-import { extractPageText, pageWindow, renderScale } from '../ui/console/editor/document/pdf-lifecycle.js';
-import { findInPage, normalize, stepHit } from '../ui/console/editor/document/pdf-search.js';
-import { splitRange } from '../ui/console/editor/document/pdf-ranges.js';
-import { resolveScale, stepZoom, zoomLabel } from '../ui/console/editor/document/zoom.js';
-import { passwordOutcome } from '../ui/console/editor/document/pdf-errors.js';
+import { formatName, noticeCopy, sizeLabel } from '../ui/features/workspace/documents/model/messages.js';
+import { extractPageText, pageWindow, renderScale } from '../ui/features/workspace/documents/pdf/model/lifecycle.js';
+import { findInPage, normalize, stepHit } from '../ui/features/workspace/documents/pdf/model/search.js';
+import { splitRange } from '../ui/features/workspace/documents/pdf/model/ranges.js';
+import { resolveScale, stepZoom, zoomLabel } from '../ui/features/workspace/documents/pdf/model/zoom.js';
+import { passwordOutcome } from '../ui/features/workspace/documents/pdf/model/errors.js';
 import { PasswordResponses } from 'pdfjs-dist';
 
 const LIMIT = '512 MB';
@@ -48,7 +48,7 @@ test('the title carries the reason, so it is never a generic phrase', () => {
 });
 
 test('no message leaks internal vocabulary or blames the person', () => {
-  // From .agent/error-ux.md. These words describe how the application is built,
+  // From docs/architecture/error-ux.md. These words describe how the application is built,
   // which is never the person's problem to solve.
   const forbidden = [
     'sidecar', 'local service', 'handshake', 'transport', 'rejected', 'bridge',

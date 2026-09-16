@@ -2,14 +2,24 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-const sidebarSource = readFileSync(
-  new URL("../ui/console/Sidebar.tsx", import.meta.url),
-  "utf8",
-);
+const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8');
+const sidebarHost = read('../ui/features/navigation/sidebar/SidebarHost.tsx');
+const sidebarController = read('../ui/features/navigation/sidebar/useSidebarController.ts');
+const repositoryPanel = read('../ui/features/navigation/sidebar/SidebarRepositoryPanel.tsx');
+const repositoryGroup = read('../ui/features/navigation/sidebar/SidebarRepositoryGroup.tsx');
+const threadLeaf = read('../ui/features/navigation/sidebar/SidebarThreadLeaf.tsx');
+const tasksPanel = read('../ui/features/navigation/sidebar/SidebarTasksPanel.tsx');
+const sidebarModel = read('../ui/features/navigation/sidebar/model.ts');
+const accountButton = read('../ui/features/navigation/sidebar/SidebarAccountButton.tsx');
+const repositoryMenu = read('../ui/features/projects/components/RepositoryMenu.tsx');
+const activityCard = read('../ui/features/orchestration/components/ActivityCard.tsx');
+const commandPalette = read('../ui/features/navigation/command-palette/ExecCommandPalette.tsx');
+const homeEntryFlow = read('../ui/features/home/hooks/useHomeEntryFlow.ts');
+const sidebarSource = [sidebarHost, sidebarController, repositoryPanel, repositoryGroup, threadLeaf, tasksPanel, sidebarModel, accountButton].join('\n');
 
 test("the unified rail has no workspace mode switcher", () => {
   assert.doesNotMatch(sidebarSource, /WorkspaceSwitcher|WorkspaceMode|onModeChange|mode === 'work'/);
-  assert.match(sidebarSource, /Repositories/);
+  assert.match(sidebarSource, /Projects/);
   assert.match(sidebarSource, /Tasks/);
   assert.match(sidebarSource, /exec\.rail\.panels\./);
   assert.match(sidebarSource, /aria-controls="sidebar-repositories"/);
@@ -21,13 +31,13 @@ test("the unified rail has no workspace mode switcher", () => {
   assert.doesNotMatch(sidebarSource, /border-y border-border px-2 py-1/);
   assert.match(sidebarSource, /if \(!activeThreadId\) return;/);
   assert.match(sidebarSource, /tasksCollapsed: true/);
-  assert.match(sidebarSource, /const openRepositoryTarget = \(target: string\): void =>/);
+  assert.match(sidebarController, /const openRepositoryTarget = useCallback\(\(target: string\): void =>/);
 });
 
 test("the unified rail defaults to tasks expanded and repositories collapsed", () => {
   assert.match(
     sidebarSource,
-    /const DEFAULT_PANELS = \{ repositoriesCollapsed: true, tasksCollapsed: false \};/,
+    /export const DEFAULT_PANELS: SidebarPanels = \{ repositoriesCollapsed: true, tasksCollapsed: false \};/,
     "a new rail should prioritize the Tasks list",
   );
   assert.match(sidebarSource, /useState\(DEFAULT_PANELS\)/);
@@ -45,13 +55,41 @@ test("repository worktrees start collapsed when the Repositories drawer opens", 
   );
 });
 
+test('Sidebar external actions use final feature ports', () => {
+  assert.match(sidebarHost, /from '..\/command-palette\/ExecCommandPalette\.js';/);
+  assert.match(repositoryPanel, /from '..\/..\/projects\/public\.js';/);
+  assert.match(repositoryGroup, /from '..\/..\/orchestration\/public\.js';/);
+  assert.match(read('../ui/features/navigation/sidebar/SidebarPrimaryActions.tsx'), /from '..\/..\/plans\/public\.js';/);
+  assert.match(threadLeaf, /from '..\/..\/loops\/public\.js';/);
+  assert.doesNotMatch(
+    [sidebarHost, repositoryPanel, repositoryGroup, threadLeaf, read('../ui/features/navigation/sidebar/SidebarPrimaryActions.tsx')].join('\n'),
+    /console\/(?:modals\/RepositoryMenu|orchestration\/ActivityCard|ExecCommandPalette|loops\/loop-ui|cadence\/cadence-model)/,
+  );
+
+  assert.match(repositoryMenu, /Start from scratch[\s\S]*Clone from GitHub[\s\S]*Open Project/);
+  assert.match(repositoryMenu, /'Escape'[\s\S]*'ArrowDown'[\s\S]*'ArrowUp'/);
+  assert.match(activityCard, /A worker needs your decision/);
+  assert.match(activityCard, /onOpenWorker\(worker\)/);
+  assert.match(commandPalette, /label="Search commands"/);
+  assert.match(commandPalette, /target: 'plans'/);
+  assert.doesNotMatch([repositoryMenu, activityCard, commandPalette].join('\n'), /console\//);
+});
+
 test("the unified home composer restores its Project picker with the shared prompt border", () => {
   const composerSource = readFileSync(
-    new URL("../ui/console/HarnessComposer.tsx", import.meta.url),
+    new URL("../ui/features/conversations/composer/components/HarnessComposer.tsx", import.meta.url),
     "utf8",
   );
-  const consoleSource = readFileSync(
-    new URL("../ui/console/main.tsx", import.meta.url),
+  const composerControllerSource = readFileSync(
+    new URL("../ui/features/conversations/composer/hooks/useHarnessComposerController.ts", import.meta.url),
+    "utf8",
+  );
+  const repositoryPickerSource = readFileSync(
+    new URL("../ui/features/conversations/composer/components/ComposerRepositoryPicker.tsx", import.meta.url),
+    "utf8",
+  );
+  const rootStateSource = readFileSync(
+    new URL("../ui/app/console/composition/runtime/useConsoleRootState.ts", import.meta.url),
     "utf8",
   );
   const tokenSource = readFileSync(
@@ -61,45 +99,58 @@ test("the unified home composer restores its Project picker with the shared prom
 
   // The picker chooses a Project. `repository` remains the internal type name
   // and the Git object; it is not what this control is called.
-  assert.match(composerSource, /aria-label="Choose Project"/);
-  assert.match(composerSource, /'Projects'/);
-  assert.match(composerSource, /Do not use a Project/);
-  assert.doesNotMatch(composerSource, /\?\? 'Task'/);
+  assert.match(repositoryPickerSource, /aria-label="Choose Project"/);
+  assert.match(repositoryPickerSource, /'Projects'/);
+  assert.match(repositoryPickerSource, /Do not use a Project/);
+  assert.doesNotMatch(repositoryPickerSource, /\?\? 'Task'/);
   // The Home composer alone carries the primary ambient glow.
   // Drag-over also highlights the same border, so the check allows the drag variant.
   assert.match(
-    composerSource,
-    /layout === 'home'\s*\? 'rounded-card border bg-card (?:px-4|pl-4 pr-1) shadow-home-composer focus-within:shadow-home-composer-focus ' \+ \((?:focusCallout(?:\s*\|\|\s*dragOver)?) \? 'border-primary' : 'border-border-strong focus-within:border-border-strong'\)/,
+    composerControllerSource,
+    /layout === 'home'\s*\? 'rounded-card border bg-card (?:px-4|pl-4 pr-1) shadow-home-composer focus-within:shadow-home-composer-focus ' \+ \((?:presentation\.focusCallout(?:\s*\|\|\s*attachmentInput\.dragOver)?) \? 'border-primary' : 'border-border-strong focus-within:border-border-strong'\)/,
   );
-  assert.match(composerSource, /(?:focusCallout(?:\s*\|\|\s*dragOver)?) \? 'border-primary' : 'border-border-strong focus-within:border-border-strong'/);
+  assert.match(composerControllerSource, /(?:presentation\.focusCallout(?:\s*\|\|\s*attachmentInput\.dragOver)?) \? 'border-primary' : 'border-border-strong focus-within:border-border-strong'/);
   assert.match(tokenSource, /--shadow-home-composer: var\(--home-composer-shadow\)/);
   assert.match(tokenSource, /--shadow-home-composer-focus: var\(--home-composer-focus-shadow\)/);
-  assert.doesNotMatch(composerSource, /rounded-t-dock[^']*shadow-home-composer/);
-  assert.match(consoleSource, /const \[homeRepositoryId, setHomeRepositoryId\] = useState<string \| null>\(null\)/);
-  assert.match(consoleSource, /const selectedRepositoryId = repositoryOptions\.some\(\(repository\) => repository\.id === homeRepositoryId\)/);
+  assert.doesNotMatch(composerControllerSource, /rounded-t-dock[^']*shadow-home-composer/);
+  const homeDraftSource = readFileSync(
+    new URL("../ui/features/home/hooks/useHomeDraft.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(rootStateSource, /useHomeDraft/);
+  assert.match(homeDraftSource, /useState<string \| null>\(null\)/);
+  assert.match(homeEntryFlow, /const selectedRepositoryId = options\.some\(\(repository\) => repository\.id === selectedRepositoryIdInput\)/);
   // Changing repository returns to Plan, unless a Terminal agent has already
   // answered how the work happens: that answer must survive choosing where.
-  assert.match(consoleSource, /if \(repositoryId !== selectedRepositoryId && !homeTerminalAgent\) setHomeWorkMode\('plan'\);\s*setHomeRepositoryId\(repositoryId\);/);
+  assert.match(homeEntryFlow, /if \(repositoryId !== selectedRepositoryId && !homeTerminalAgent\) setHomeWorkMode\('plan'\);\s*setHomeRepositoryId\(repositoryId\);/);
 });
 
 test("a repository plus returns to Home without creating a worktree and focuses its prompt", () => {
   const composerSource = readFileSync(
-    new URL("../ui/console/HarnessComposer.tsx", import.meta.url),
+    new URL("../ui/features/conversations/composer/components/HarnessComposer.tsx", import.meta.url),
     "utf8",
   );
-  const consoleSource = readFileSync(
-    new URL("../ui/console/main.tsx", import.meta.url),
+  const composerPresentationSource = readFileSync(
+    new URL("../ui/features/conversations/composer/hooks/useComposerPresentationState.ts", import.meta.url),
+    "utf8",
+  );
+  const planAssemblySource = readFileSync(new URL("../ui/app/console/composition/runtime/useConsolePlanAssembly.ts", import.meta.url), "utf8");
+  const shellRegionSource = readFileSync(new URL('../ui/app/console/composition/ConsoleShellRegion.tsx', import.meta.url), 'utf8');
+  const homeRegionSource = readFileSync(new URL('../ui/app/console/composition/ConsoleHomeRegion.tsx', import.meta.url), 'utf8');
+  const homeDraftSource = readFileSync(
+    new URL("../ui/features/home/hooks/useHomeDraft.ts", import.meta.url),
     "utf8",
   );
 
   assert.match(sidebarSource, /onStartRepositoryWork: \(repositoryId: string\) => void;/);
-  assert.match(sidebarSource, /onStartRepositoryWork\(p\.id\);/);
-  assert.match(consoleSource, /const startRepositoryWork = useCallback\(\(repositoryId: string\): void => \{[\s\S]*setHomeRepositoryId\(repositoryId\);[\s\S]*setHomeComposerFocusRequest\(\(request\) => request \+ 1\);[\s\S]*navigate\('home'\);/);
-  assert.match(consoleSource, /onStartRepositoryWork=\{startRepositoryWork\}/);
-  assert.match(consoleSource, /focusRequest: homeComposerFocusRequest,/);
-  assert.match(composerSource, /setFocusCallout\(true\);[\s\S]*inputRef\.current\?\.focus\(\);/);
-  assert.match(composerSource, /onCollapse: \(\) => setFocusCallout\(false\)/);
-  assert.match(composerSource, /inputRef\.current\?\.focus\(\);/);
+  assert.match(sidebarSource, /startRepositoryWork\(repository\.id\)/);
+  assert.match(homeDraftSource, /const prepareRepositoryWork = useCallback\(\(repositoryId: string\): void => \{[\s\S]*setHomeRepositoryId\(repositoryId\);[\s\S]*setHomeWorkMode\('plan'\);[\s\S]*setHomeComposerFocusRequest\(\(request\) => request \+ 1\);/);
+  assert.match(planAssemblySource, /const startRepositoryWork = useCallback\(\(repositoryId: string\): void => \{[\s\S]*root\.homeDraft\.prepareRepositoryWork\(repositoryId\);[\s\S]*shell\.navigate\('home'\);/);
+  assert.match(shellRegionSource, /onStartRepositoryWork: ports\.repository\.startRepositoryWork,/);
+  assert.match(homeRegionSource, /focusRequest=\{root\.homeDraft\.homeComposerFocusRequest\}/);
+  assert.match(composerPresentationSource, /setFocusCallout\(true\);[\s\S]*inputRef\.current\?\.focus\(\);/);
+  assert.match(composerPresentationSource, /onCollapse: \(\) => setFocusCallout\(false\)/);
+  assert.match(composerPresentationSource, /inputRef\.current\?\.focus\(\);/);
 });
 
 test("the rail starts with primary navigation and section headers stay transparent on hover", () => {
@@ -161,7 +212,7 @@ test("the rail starts with primary navigation and section headers stay transpare
 // and Clerk is styled only through variables, which is what these assertions
 // protect instead.
 test("the footer identity row combines account and workspace context", () => {
-  assert.match(sidebarSource, /function AccountButton/);
+  assert.match(accountButton, /function SidebarAccountButton/);
   assert.match(
     sidebarSource,
     /className="group\/account flex h-10 w-full/,
@@ -174,13 +225,13 @@ test("the footer identity row combines account and workspace context", () => {
 });
 
 test("the footer identity control uses a quiet focus state without an accent ring", () => {
-  const accountControl = sidebarSource.slice(sidebarSource.indexOf("function AccountButton"));
+  const accountControl = accountButton.slice(accountButton.indexOf("function SidebarAccountButton"));
   assert.doesNotMatch(accountControl, /focus-visible:ring/);
   assert.match(accountControl, /focus-visible:bg-muted/);
 });
 
 test("workspace menu hover never moves keyboard focus or exposes a native outline", () => {
-  const accountControl = sidebarSource.slice(sidebarSource.indexOf("function AccountButton"));
+  const accountControl = accountButton.slice(accountButton.indexOf("function SidebarAccountButton"));
   assert.doesNotMatch(accountControl, /onMouseEnter=\{\(\) => setFocused/);
   assert.ok(
     (accountControl.match(/\boutline-none\b/g) ?? []).length >= 5,

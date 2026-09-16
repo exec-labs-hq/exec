@@ -1,0 +1,106 @@
+import type { IconType } from '@astryxdesign/core/Icon';
+import {
+  Archive,
+  ArrowUp,
+  AudioLines,
+  Bot,
+  Boxes,
+  CalendarClock,
+  Check,
+  Code2,
+  Cpu,
+  FastForward,
+  FileCode,
+  FilePlus2,
+  FileText,
+  Folder,
+  FolderGit2,
+  FolderOpen,
+  FolderPlus,
+  GitBranch,
+  Github,
+  GitPullRequestCreate,
+  Globe2,
+  History,
+  Image,
+  Keyboard,
+  LayoutGrid,
+  Lightbulb,
+  ListTodo,
+  Lock,
+  Map,
+  Maximize2,
+  MessageSquare,
+  Mic,
+  MicOff,
+  Minimize2,
+  MoreHorizontal,
+  Orbit,
+  Paperclip,
+  Plus,
+  RotateCw,
+  SlidersHorizontal,
+  Sparkles,
+  SquareChartGantt,
+  SquareTerminal,
+  Target,
+  WandSparkles,
+  Waypoints,
+  Webhook,
+  X,
+  Zap,
+} from 'lucide-react';
+
+export const WorkGlyph: IconType = SquareChartGantt;
+export const CodeGlyph: IconType = Code2;
+export const CheckGlyph: IconType = Check;
+export const NewGlyph: IconType = Plus;
+export const RefreshGlyph: IconType = RotateCw;
+export const AddRepositoryGlyph: IconType = FolderPlus;
+export const RepositoriesGlyph: IconType = FolderGit2;
+export const RepoGlyph: IconType = GitBranch;
+export const CreatePullRequestGlyph: IconType = GitPullRequestCreate;
+export const GitHubGlyph: IconType = Github;
+export const ThreadsGlyph: IconType = Waypoints;
+export const RecentsGlyph: IconType = History;
+export const TasksGlyph: IconType = ListTodo;
+export const PlanGlyph: IconType = ListTodo;
+export const LoopGlyph: IconType = Orbit;
+export const GoalTriggerGlyph: IconType = Target;
+export const ScheduleTriggerGlyph: IconType = CalendarClock;
+export const EventTriggerGlyph: IconType = Webhook;
+export const DescribeGlyph: IconType = WandSparkles;
+export const TemplateGlyph: IconType = LayoutGrid;
+export const HarnessGlyph: IconType = Bot;
+export const AgentGlyph: IconType = Sparkles;
+export const ToolGlyph: IconType = SquareTerminal;
+export const AttachGlyph: IconType = Paperclip;
+export const MicGlyph: IconType = Mic;
+export const VoiceModeGlyph: IconType = AudioLines;
+export const TextModeGlyph: IconType = MessageSquare;
+export const ConversationsGlyph: IconType = History;
+export const TaskConversationGlyph: IconType = MessageSquare;
+export const WorkspaceGlyph: IconType = Boxes;
+export const ModelGlyph: IconType = Cpu;
+export const ContextGlyph: IconType = Map;
+export const RunGlyph: IconType = ArrowUp;
+export const ReasoningGlyph: IconType = SlidersHorizontal;
+export const FastGlyph: IconType = Zap;
+export const TargetGlyph: IconType = Target;
+export const KeyboardGlyph: IconType = Keyboard;
+export const LockGlyph: IconType = Lock;
+export const MuteGlyph: IconType = MicOff;
+export const EndGlyph: IconType = X;
+export const MoreGlyph: IconType = MoreHorizontal;
+export const ArchiveGlyph: IconType = Archive;
+export const ScaffoldGlyph: IconType = FilePlus2;
+export const ExpandComposerGlyph: IconType = Maximize2;
+export const CollapseComposerGlyph: IconType = Minimize2;
+export const RecoveryGlyph: IconType = Lightbulb;
+export const FolderGlyph: IconType = Folder;
+export const FolderOpenGlyph: IconType = FolderOpen;
+export const FileGlyph: IconType = FileCode;
+export const DocumentGlyph: IconType = FileText;
+export const BrowserGlyph: IconType = Globe2;
+export const ImageFileGlyph: IconType = Image;
+export const FastForwardGlyph: IconType = FastForward;

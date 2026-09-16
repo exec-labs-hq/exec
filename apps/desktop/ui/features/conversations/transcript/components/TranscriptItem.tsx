@@ -1,0 +1,122 @@
+import type { JSX } from 'react';
+
+import type { HarnessContentBlock } from '../../../../entities/harness/model/content.js';
+import type { HarnessLedgerItem } from '../../../../entities/harness/model/ledger.js';
+import type { PendingHarnessDecision } from '../model/harness-decisions.js';
+import { harnessErrorMessage, parseHarnessActivity } from '../model/harness-transcript/public.js';
+import { parseMessageAttachments } from '../../composer/attachments/model/attachment-format.js';
+import { ArtifactOutputBlock } from './ArtifactOutputBlock.js';
+import { AttachmentCard } from './AttachmentCard.js';
+import { GenericContentBlocks } from './GenericContentBlocks.js';
+import { ThreadApprovalRequest } from './ThreadApprovalRequest.js';
+import { ThreadAssistantMessage } from './ThreadAssistantMessage.js';
+import { ThreadQuestionRequest } from './ThreadQuestionRequest.js';
+import { ToolCallRow } from './ToolCallRow.js';
+import type { TranscriptAttachment } from '../hooks/useTranscriptActions.js';
+import { toolChipText } from '../model/tool-presentation.js';
+
+interface TranscriptItemProps {
+  item: HarnessLedgerItem;
+  decision?: PendingHarnessDecision;
+  onOpenAttachment: (
+    item: HarnessLedgerItem,
+    attachments: readonly TranscriptAttachment[],
+    attachmentIndex: number,
+  ) => Promise<void>;
+  onRespond: (nativeRequestId: string, response: Record<string, unknown>) => Promise<void>;
+  onOpenOutput?: (block: HarnessContentBlock, title: string) => void;
+}
+
+/** Renders one durable ledger item without owning transcript state or native actions. */
+export function TranscriptItem({
+  item,
+  decision,
+  onOpenAttachment,
+  onRespond,
+  onOpenOutput,
+}: TranscriptItemProps): JSX.Element | null {
+  if (item.kind === 'user_message' || item.kind === 'command') {
+    const parsed = parseMessageAttachments(item.textContent);
+    return (
+      <div className="flex w-full min-w-0 flex-col gap-2 items-end">
+        {parsed.hasAttachments && (
+          <div className="flex flex-col gap-1.5 items-end max-w-full">
+            {parsed.attachments.map((attachment, attachmentIndex) => (
+              <AttachmentCard
+                key={`${item.id}-att-${attachmentIndex}`}
+                name={attachment.name}
+                path={attachment.path}
+                isPastedText={attachment.isPastedText}
+                onClick={() => {
+                  void onOpenAttachment(item, parsed.attachments, attachmentIndex);
+                }}
+              />
+            ))}
+          </div>
+        )}
+        {parsed.cleanPrompt ? (
+          <div className="ml-auto min-w-0 w-fit max-w-[min(100%,520px)] break-words [overflow-wrap:anywhere] [word-break:break-word] whitespace-pre-wrap rounded-card border border-border bg-user-message px-3.5 py-2 text-transcript text-foreground select-text">
+            {parsed.cleanPrompt}
+          </div>
+        ) : !parsed.hasAttachments ? (
+          <div className="ml-auto min-w-0 w-fit max-w-[min(100%,520px)] break-words [overflow-wrap:anywhere] [word-break:break-word] whitespace-pre-wrap rounded-card border border-border bg-user-message px-3.5 py-2 text-transcript text-foreground select-text">
+            {item.textContent}
+          </div>
+        ) : null}
+        <GenericContentBlocks item={item} ArtifactBlock={ArtifactOutputBlock} />
+      </div>
+    );
+  }
+  if (item.kind === 'assistant_message') {
+    return (
+      <div className="mx-auto flex w-full min-w-0 flex-col gap-1.5">
+        {item.recovered && (
+          <span className="type-hint normal-case tracking-normal text-muted-foreground">Recovered</span>
+        )}
+        <ThreadAssistantMessage content={item.textContent ?? ''} />
+        <GenericContentBlocks item={item} ArtifactBlock={ArtifactOutputBlock} />
+      </div>
+    );
+  }
+  if (item.kind === 'error') {
+    return (
+      <p className="w-full min-w-0 max-w-full break-words [overflow-wrap:anywhere] [word-break:break-word] border-l-2 border-danger pl-3 type-caption text-danger" role="alert">
+        {harnessErrorMessage(item)}
+      </p>
+    );
+  }
+  const activity = parseHarnessActivity(item);
+  if (activity) {
+    // A lone tool call renders exactly like one inside a run, so a call does
+    // not change shape depending on whether a sibling happened to follow it.
+    return (
+      <ToolCallRow
+        label={activity.label}
+        chip={toolChipText(activity.detail, item.contentBlocks)}
+        status={activity.status}
+        blocks={item.contentBlocks}
+        {...(onOpenOutput ? { onOpenOutput } : {})}
+      />
+    );
+  }
+  if (!decision) return null;
+  return decision.kind === 'approval' ? (
+    <ThreadApprovalRequest
+      title={decision.request.title}
+      description={decision.request.summary}
+      choices={decision.request.options.map((option) => ({ id: option.id, label: option.label }))}
+      submitLabel="Continue"
+      onSubmit={async ([choiceId]) => {
+        const choice = decision.request.options.find((option) => option.id === choiceId);
+        if (!choice) return;
+        await onRespond(decision.request.nativeRequestId, { decision: choice.id, allow: choice.allows });
+      }}
+    />
+  ) : (
+    <ThreadQuestionRequest
+      prompt={decision.request.prompt}
+      choices={decision.request.choices}
+      onSubmit={(answer) => onRespond(decision.request.nativeRequestId, { answer })}
+    />
+  );
+}

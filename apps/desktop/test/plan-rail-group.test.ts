@@ -13,7 +13,7 @@ Object.assign(globalThis, {
 });
 
 const { PlanRailAccordion, PlanRailGroup } = await import(
-  '../ui/console/cadence/plan/PlanRailGroup.js'
+  '../ui/features/plans/inspector/PlanRailGroup.js'
 );
 
 const SECTIONS = [

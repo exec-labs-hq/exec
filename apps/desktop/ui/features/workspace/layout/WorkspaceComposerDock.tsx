@@ -1,0 +1,80 @@
+import type { ReactNode, RefObject } from 'react';
+
+export interface WorkspaceComposerDockProps {
+  active: boolean;
+  dockRef: RefObject<HTMLDivElement | null>;
+  dockInsets: { left: number; right: number } | null;
+  sidebarOpen: boolean;
+  showRight: boolean;
+  voiceMode: boolean;
+  taskOrNoThread: boolean;
+  hasDocument: boolean;
+  suppressConversation: boolean;
+  renderTaskSurface: () => ReactNode;
+  renderDocumentSurface: () => ReactNode;
+  renderVoiceSurface: () => ReactNode;
+  renderConversationSurface: () => ReactNode;
+}
+
+/**
+ * Owns the one docked composer anchor. Callers retain each mode's controller
+ * and pass lazy slots so inactive composer modes never render.
+ */
+export function WorkspaceComposerDock({
+  active,
+  dockRef,
+  dockInsets,
+  sidebarOpen,
+  showRight,
+  voiceMode,
+  taskOrNoThread,
+  hasDocument,
+  suppressConversation,
+  renderTaskSurface,
+  renderDocumentSurface,
+  renderVoiceSurface,
+  renderConversationSurface,
+}: WorkspaceComposerDockProps): React.JSX.Element | null {
+  if (!active) return null;
+
+  const surface = taskOrNoThread
+    ? renderTaskSurface()
+    : hasDocument
+      ? renderDocumentSurface()
+      : voiceMode
+        ? renderVoiceSurface()
+        : suppressConversation
+          ? null
+          : renderConversationSurface();
+
+  return (
+    /* Workspace-owned voice anchor: follows the center column as either side
+       panel opens, closes, or resizes. Visibility is not tied to window focus. */
+    <div
+      ref={dockRef}
+      hidden={dockInsets === null}
+      style={dockInsets ? { left: dockInsets.left, right: dockInsets.right } : undefined}
+      className={
+        'pointer-events-none absolute bottom-0 z-20 flex min-w-0 flex-col items-center px-4 sm:px-6 ' +
+        (voiceMode ? 'pb-5' : '')
+      }
+    >
+      <div
+        className={
+          'pointer-events-auto flex w-full min-w-0 flex-col items-center ' +
+          // Keep the prompt at a comfortable typing width instead of
+          // letting it stretch across a bare center column. The cap steps
+          // down as the side rails close: both rails open keeps the roomy
+          // 860px, one open trims to 840px, and none open settles at 820px.
+          (sidebarOpen && showRight
+            ? 'max-w-[860px]'
+            : sidebarOpen || showRight
+              ? 'max-w-[840px]'
+              : 'max-w-[820px]')
+        }
+      >
+        {surface}
+      </div>
+    </div>
+  );
+}

@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 // Material Icon Theme ships ~1250 tiny SVGs. Rather than feeding them all
 // through Rollup (an asset per file), we serve them verbatim under
 // /material-icons/ — from node_modules in dev, and copied into dist at build.
-// The UI fetches only the icons it actually renders (see ui/console/material-icons).
+// The UI fetches only the icons it actually renders (see ui/features/workspace/files/model/material-icons).
 function materialIcons(): Plugin {
   const iconsDir = fileURLToPath(new URL('node_modules/material-icon-theme/icons', import.meta.url));
   const prefix = '/material-icons/';
@@ -120,14 +120,15 @@ function harnessAssets(): Plugin {
 
 // package.json is "type": "module", so this config loads as ESM — no __dirname.
 const page = (name: string) => fileURLToPath(new URL(`ui/${name}/index.html`, import.meta.url));
+const consolePage = fileURLToPath(new URL('ui/console.html', import.meta.url));
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
 
 // Set when running on iOS physical devices / remote dev; Tauri injects it.
 const host = process.env.TAURI_DEV_HOST;
 
 // Decision: root = 'ui'. With the project root at ui/, dev URLs are exactly
-// /console/, /auth/ (Vite serves ui/console/index.html at
-// /console/) — identical to the relative paths in the built dist/, so Tauri's
+// /console.html, /auth/ - identical
+// to the relative paths in the built dist/, so Tauri's
 // window URLs never change between dev and release. outDir is ../dist relative
 // to that root, i.e. apps/desktop/dist at the repo level.
 export default defineConfig({
@@ -167,7 +168,7 @@ export default defineConfig({
     emptyOutDir: true,
     rollupOptions: {
       input: {
-        console: page('console'),
+        console: consolePage,
         auth: page('auth'),
       },
       output: {

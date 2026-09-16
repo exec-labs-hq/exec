@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import type { CodingHarnessUsageReport } from '../ui/shared/ipc.js';
+import type { CodingHarnessUsageReport } from '../ui/features/usage/model/contracts.js';
 import {
   harnessColorTokens,
   usageLookbackDays,
   usageOverviewFromReport,
-} from '../ui/console/usage/usage-report.js';
-import { formatUsageCost, tokenMetricTiles } from '../ui/console/usage/UsagePrimitives.js';
+} from '../ui/features/usage/model/report.js';
+import { formatUsageCost } from '../ui/features/usage/lib/formatters.js';
+import { tokenMetricTiles } from '../ui/features/usage/model/metric-tiles.js';
 
 test('partial cost that rounds to zero is not presented as zero activity', () => {
   assert.equal(
@@ -354,4 +355,3 @@ test('usageOverviewFromReport supports today period with single-day point and to
   assert.equal(overview.daily.length, 1);
   assert.match(overview.dateRangeLabel, /^Today · /);
 });
-

@@ -61,17 +61,21 @@ const READY_AGENT = {
 
 let inventoryItems: unknown[] = [READY_AGENT];
 
-mock.module('../ui/shared/ipc.js', {
+mock.module('../ui/platform/tauri/harness/catalog.js', {
   exports: {
-    CONVERSATION_PAGE_SIZE: 20,
     getHarnessInventory: async () => ({ op: 'inventory.refresh', items: inventoryItems }),
+  },
+} as Parameters<typeof mock.module>[1]);
+
+mock.module('../ui/platform/tauri/harness/conversations.js', {
+  exports: {
     listHarnessConversationPage: async () => ({ items: [], nextCursor: null }),
   },
 } as Parameters<typeof mock.module>[1]);
 
-const { HarnessComposer } = await import('../ui/console/HarnessComposer.js');
-const { resetReadyHarnesses } = await import('../ui/console/harness-inventory.js');
-const { resolveSessionTarget } = await import('../ui/console/session-target.js');
+const { HarnessComposer } = await import('../ui/features/conversations/composer/components/HarnessComposer.js');
+const { resetReadyHarnesses } = await import('../ui/features/agents/public.js');
+const { resolveSessionTarget } = await import('../ui/features/conversations/session-target-public.js');
 
 interface SessionRequest {
   conversationId: string | null;

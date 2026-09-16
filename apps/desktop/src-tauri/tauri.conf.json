@@ -15,7 +15,7 @@
       {
         "label": "console",
         "create": false,
-        "url": "/console/",
+        "url": "/console.html",
         "title": "",
         "width": 1320,
         "height": 860,
