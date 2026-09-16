@@ -41,8 +41,8 @@ if (!publishableKey) {
 
 function MissingConfiguration(): React.JSX.Element {
   return (
-    <main className="flex min-h-screen items-center justify-center bg-background px-6">
-      <section className="w-full max-w-[360px] text-center">
+    <main className="flex min-h-screen w-full items-center justify-center bg-background px-6">
+      <section className="flex w-full max-w-[360px] flex-col items-center justify-center text-center">
         <ExecWordmark className="mx-auto" />
         <p className="mt-3 type-caption text-muted-foreground">
           Sign-in isn't available right now. Please try again.
@@ -98,12 +98,12 @@ function AuthProviderState({
     }
   };
   return (
-    <main className="flex min-h-screen items-center justify-center bg-background px-6">
-      <section className="w-full max-w-[360px] text-center">
+    <main className="flex min-h-screen w-full items-center justify-center bg-background px-6">
+      <section className="flex w-full max-w-[360px] flex-col items-center justify-center text-center">
         <ExecWordmark className="mx-auto" />
-        <div className="mt-3">
+        <div className="mt-3 flex items-center justify-center">
           {failed ? (
-            <div className="flex flex-col items-center gap-3">
+            <div className="flex flex-col items-center justify-center gap-3">
               <p className="type-caption text-destructive" role="alert">
                 Sign-in isn't available right now. Please try again.
               </p>
