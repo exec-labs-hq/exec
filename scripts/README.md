@@ -36,6 +36,12 @@ scripts/
 │   ├── check-execd-protocol-contract.mjs # Compares TypeScript operations against Rust serde models
 │   ├── check-execd-seams.mjs        # Audits decoupled communication seams across crates
 │   └── generate-execd-inventory.mjs # Generates machine-readable inventory of IPC commands and events
+│
+└── agents/                          # AI coding agent workflow, context generation, and verification
+    ├── agent-verify                 # Universal multi-subsystem verification gate runner
+    ├── generate-agent-context.mjs   # Generates machine-readable service graphs and topology
+    ├── validate-agent-context.mjs   # Validates consistency of agent skills, contracts, and architecture docs
+    └── check-line-counts.mjs        # Audits newly created files against the 300-line budget
 ```
 
 ---

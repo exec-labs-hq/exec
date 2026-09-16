@@ -12,7 +12,7 @@ const query = process.argv[2] || '';
 console.log(`[discover-blast-radius] Analyzing blast radius for: "${query}"`);
 
 const maps = [
-  { pattern: /packages\/core/, name: 'packages/core', contracts: ['sidecar/protocol.schema.json'] },
+  { pattern: /packages\/core/, name: 'packages/core', contracts: ['packages/core/src/harness-host/protocol.schema.json', 'packages/core/src/exec-protocol/protocol.schema.json'] },
   { pattern: /apps\/desktop\/src-tauri/, name: 'apps/desktop (Rust Host)', contracts: ['docs/contracts/ipc.md'] },
   { pattern: /apps\/desktop\/ui/, name: 'apps/desktop (React UI)', contracts: ['docs/contracts/ipc.md', 'docs/contracts/events.md'] },
   { pattern: /services\/api/, name: 'services/api (Go Gateway)', contracts: ['docs/contracts/api.md'] },

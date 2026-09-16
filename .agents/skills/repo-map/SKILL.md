@@ -16,10 +16,10 @@ Use to inspect service dependencies, blast radius, and layer boundaries.
 
 Regenerate machine-readable repository context:
 ```bash
-node scripts/generate-agent-context.mjs
+node scripts/agents/generate-agent-context.mjs
 ```
 
 Validate consistency:
 ```bash
-node scripts/validate-agent-context.mjs
+node scripts/agents/validate-agent-context.mjs
 ```

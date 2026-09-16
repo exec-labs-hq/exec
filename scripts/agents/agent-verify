@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+set -eo pipefail
+
+# scripts/agents/agent-verify
+# Universal Verification Gate for AI coding agents across all subsystems.
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$ROOT_DIR"
+
+echo "========================================================"
+echo "          EXEC AGENT-VERIFY: MONOREPO GATES             "
+echo "========================================================"
+
+FAILED=0
+
+run_gate() {
+  local name="$1"
+  shift
+  echo -e "\n--> Running gate: $name"
+  if "$@"; then
+    echo "  [PASS] $name"
+  else
+    echo "  [FAIL] $name"
+    FAILED=$((FAILED + 1))
+  fi
+}
+
+# 1. Line budget check
+run_gate "Line Budget (<300L)" node scripts/agents/check-line-counts.mjs
+
+# 2. Agent context validation
+run_gate "Agent Context Map Validation" node scripts/agents/validate-agent-context.mjs
+
+# 3. Core TypeScript
+run_gate "Core TypeScript Typecheck" npm --prefix packages/core run typecheck
+run_gate "Core Unit Tests" npm --prefix packages/core test
+
+# 4. Desktop TypeScript
+run_gate "Desktop TypeScript Typecheck" npm --prefix apps/desktop run typecheck
+run_gate "Desktop UI Tests" npm --prefix apps/desktop run test:ui
+
+echo -e "\n========================================================"
+if [ $FAILED -eq 0 ]; then
+  echo "  ALL APPLICABLE AGENT GATES PASSED CLEANLY (0 errors)  "
+  echo "========================================================"
+  exit 0
+else
+  echo "  $FAILED VERIFICATION GATE(S) FAILED                  "
+  echo "========================================================"
+  exit 1
+fi

@@ -25,7 +25,7 @@ Or consult `docs/agent-context/dependency-map.md`.
 ### 2. Inspect Contracts
 - If IPC between UI and Tauri changes, check `docs/contracts/ipc.md`.
 - If API gateway changes, check `docs/contracts/api.md`.
-- If sidecar protocol changes, check `packages/core/src/sidecar/protocol.schema.json`.
+- If wire protocol schemas change, check `packages/core/src/harness-host/protocol.schema.json` and `packages/core/src/exec-protocol/protocol.schema.json`.
 
 ### 3. Read Local Subsystem Instructions
 Inspect the local `AGENTS.md` for each affected package before modifying code.
@@ -38,5 +38,5 @@ Inspect the local `AGENTS.md` for each affected package before modifying code.
 ### 5. Verify All Boundaries
 Run full repository verification:
 ```bash
-bash scripts/agent-verify
+bash scripts/agents/agent-verify
 ```

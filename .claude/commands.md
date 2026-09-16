@@ -39,10 +39,10 @@ npm --prefix apps/desktop run build
 cd services/api && go vet ./... && go test ./...
 
 # 7. Reliability audit
-node scripts/check-reliability.mjs
+node scripts/ci/check-reliability.mjs
 
 # 8. Cross-layer fault harness
-node scripts/reliability-faults.mjs
+node scripts/ci/reliability-faults.mjs
 
 # 9. Diff check
 git diff --check
@@ -72,7 +72,7 @@ make sqlite-db
 
 ## Protocol Regeneration
 
-Run whenever `packages/core/src/sidecar/protocol.schema.json` changes:
+Run whenever wire protocol source files change (`packages/core/src/**/protocol.ts`):
 
 ```sh
 npm --prefix packages/core run protocol
@@ -81,10 +81,11 @@ npm --prefix packages/core run protocol:check
 ```
 
 The generated files that must stay in sync:
-- `packages/core/src/sidecar/protocol.generated.ts`
-- `packages/core/src/sidecar/protocol.schema.json`
-- `apps/desktop/src-tauri/src/sidecar/protocol_version.generated.rs`
-- `packages/core/test/golden/sidecar-protocol.ndjson` (update protocol version hash if schema changes)
+- `packages/core/src/harness-host/protocol.schema.json` & `.generated.ts`
+- `packages/core/src/voice-input/protocol.schema.json` & `.generated.ts`
+- `packages/core/src/exec-protocol/protocol.schema.json` & `.generated.ts`
+- `apps/desktop/src-tauri/crates/exec-domain/src/harness_host/protocol_version.generated.rs`
+- `apps/desktop/src-tauri/crates/exec-protocol/src/protocol_version.generated.rs`
 
 ## Environment
 

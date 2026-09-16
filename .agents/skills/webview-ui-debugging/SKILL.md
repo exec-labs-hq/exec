@@ -31,7 +31,7 @@ Stop reading and start driving when any of these is true.
 6. Apply the smallest fix at the boundary that owns the invariant.
 7. Remove all diagnostics, then re-run the same path end to end on the clean build.
 8. Promote the invariant to a regression test that fails before the fix and passes after.
-9. Run the gates in `.agent/testing.md`.
+9. Run the gates in `docs/architecture/testing.md`.
 
 ## Setup
 

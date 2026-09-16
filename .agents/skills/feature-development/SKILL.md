@@ -36,7 +36,7 @@ Use when implementing planned features across any subsystem.
 - For desktop features, follow `docs/architecture/desktop.md` folder hierarchy.
 
 ### 5. Verification Gates
-- Run verification for the affected subsystems via `scripts/agent-verify` or `.agents/skills/verify/`.
+- Run verification for the affected subsystems via `scripts/agents/agent-verify` or `.agents/skills/verify/`.
 
 ### 6. Visual QA (for UI Features)
 - Use `.agents/skills/workspace-ui-preview/` to visually verify new UI components.

@@ -44,7 +44,7 @@ Use when investigating, reproducing, fixing, and verifying bug reports.
 - Remove all temporary `console.log`, test overlays, probe files, and scratch code.
 
 ### 7. Run Required Verification Gates
-- Execute verification via `.agents/skills/verify/` or `scripts/agent-verify`.
+- Execute verification via `.agents/skills/verify/` or `scripts/agents/agent-verify`.
 
 ### 8. Audit Against Definition of Done
 - Audit against repository invariants before reporting completion.

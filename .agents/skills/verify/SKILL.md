@@ -7,9 +7,16 @@ description: Execute the universal verification sequence across Rust engines, Co
 
 Use before marking any task complete or delivering code changes.
 
+## Automated Monorepo Verification
+
+To run all primary TypeScript and UI gates with line-budget and context checks:
+```bash
+bash scripts/agents/agent-verify
+```
+
 ## Subsystem Gates
 
-Execute the relevant subsystem verification gates:
+Execute the relevant subsystem verification gates individually:
 
 1. **Desktop TypeScript:** `npm --prefix apps/desktop run typecheck && npm --prefix apps/desktop run test:ui`
 2. **Core TypeScript:** `npm --prefix packages/core run typecheck && npm --prefix packages/core test`

@@ -111,7 +111,13 @@ Operational skills follow the open Agent Skills specification (catalog: [`.agent
 
 ## Master Verification Gates
 
-Run the verification commands for the affected subsystems before marking any task `Done`:
+Run the automated monorepo gate runner:
+
+```bash
+bash scripts/agents/agent-verify
+```
+
+Or run the verification commands for the affected subsystems individually before marking any task `Done`:
 
 ```bash
 # Core TypeScript

@@ -57,7 +57,7 @@ For a bug fix, follow the repository rule: prove the regression test fails befor
 - Respect each package's `package.json` and Node engine requirement.
 - Use `node --import tsx` for direct TypeScript imports when `tsx` is already installed.
 - Do not use a REPL probe in place of desktop native QA, Rust tests, process-level harness tests, SQLite evidence, or reliability fault injection.
-- Run the gates in `.agent/testing.md` after converting a finding into a code change.
+- Run the gates in `docs/architecture/testing.md` after converting a finding into a code change.
 
 ## Safely closing a local Exec instance
 

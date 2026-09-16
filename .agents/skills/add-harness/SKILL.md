@@ -5,17 +5,38 @@ description: Procedure for integrating a new vendor coding harness or model adap
 
 # Skill: Add Coding Harness Adapter
 
-Use when adding support for a new coding harness or vendor model provider.
+Use when adding support for a new vendor coding harness or model provider.
 
 ## Harness Host Architecture
 
-The Harness Host in `apps/desktop/src-tauri/src/harness_host/` and `packages/core/src/harness/` manages the interface to external agents.
+The Harness Host in `packages/core/src/harness-host/` and `apps/desktop/src-tauri/src/harness_host/` manages the interface to external agents.
 
-1. **Protocol Adapter:**
-   Implement vendor-specific message serialization in `packages/core/src/harness/adapters/`.
-2. **Normalized Turn Events:**
-   Emit standard `text_delta`, `tool_call`, and `turn_finished` events into the harness ledger.
-3. **Registration:**
-   Register the new harness in `ui/features/agents/model/catalog.ts` and `src-tauri/src/harness_host/catalog.rs`.
-4. **Integration Test:**
-   Add a fixture test in `apps/desktop/src-tauri/src/integration_tests/` verifying start, turn streaming, and stop lifecycles.
+### 1. Implement the Harness Pack
+Create a new pack directory in `packages/core/src/harness-host/packs/<vendor_name>/`:
+- `adapter.ts`: Implements the adapter interface handling process lifecycle, prompt submission, and stream normalization.
+- `capabilities.ts`: Declares vendor features (e.g. streaming, tool calling, file edits).
+- `protocol.ts`: Defines harness ID constants and adapter version.
+- `settings.ts`: Handles CLI executable discovery on PATH and version parsing.
+- `index.ts`: Barrel export for the pack.
+
+### 2. Stream Normalized Events
+Ensure your adapter normalizes incoming vendor events into canonical Exec events:
+- `text_delta`: Incremental model response text.
+- `tool_call`: Tool invocation with parameters and call ID.
+- `turn_finished`: Turn completion with token usage metadata.
+
+### 3. Register the Harness
+- Register in Core pack registry: `packages/core/src/harness-host/packs/`
+- Register in Desktop UI catalog: `apps/desktop/ui/features/settings/agents/model/catalog.ts` and `apps/desktop/ui/platform/tauri/harness/catalog.ts`
+- Register in Host domain catalog: `apps/desktop/src-tauri/crates/exec-domain/src/agent_sessions/catalog.rs`
+
+### 4. Verification
+1. Add pack unit test in `packages/core/test/`:
+   ```bash
+   npm --prefix packages/core test
+   ```
+2. Verify TypeScript types:
+   ```bash
+   npm --prefix packages/core run typecheck
+   npm --prefix apps/desktop run typecheck
+   ```
