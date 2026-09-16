@@ -42,9 +42,9 @@ if (!publishableKey) {
 function MissingConfiguration(): React.JSX.Element {
   return (
     <main className="flex min-h-screen items-center justify-center bg-background px-6">
-      <section className="flex w-full max-w-2xl flex-col items-start gap-5 text-left">
-        <ExecWordmark />
-        <p className="type-caption text-muted-foreground">
+      <section className="w-full max-w-[360px] text-center">
+        <ExecWordmark className="mx-auto" />
+        <p className="mt-3 type-caption text-muted-foreground">
           Sign-in isn't available right now. Please try again.
         </p>
       </section>
@@ -99,25 +99,30 @@ function AuthProviderState({
   };
   return (
     <main className="flex min-h-screen items-center justify-center bg-background px-6">
-      <section className="flex w-full max-w-2xl flex-col items-start gap-3 text-left">
-        <ExecWordmark />
-        {failed ? (
-          <p className="type-caption text-destructive" role="alert">
-            Sign-in isn't available right now. Please try again.
-          </p>
-        ) : (
-          <LoadingIndicator label="Preparing secure sign-in" className="type-caption text-muted-foreground" />
-        )}
-        {failed && (
-          <button
-            type="button"
-            disabled={retrying}
-            onClick={() => void retry()}
-            className="type-button flex h-9 items-center justify-center rounded-sm border border-border bg-card px-3.5 text-foreground transition-colors duration-(--duration-fast) hover:border-border-strong hover:bg-muted focus-visible:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong disabled:cursor-wait disabled:opacity-60"
-          >
-            Try again
-          </button>
-        )}
+      <section className="w-full max-w-[360px] text-center">
+        <ExecWordmark className="mx-auto" />
+        <div className="mt-3">
+          {failed ? (
+            <div className="flex flex-col items-center gap-3">
+              <p className="type-caption text-destructive" role="alert">
+                Sign-in isn't available right now. Please try again.
+              </p>
+              <button
+                type="button"
+                disabled={retrying}
+                onClick={() => void retry()}
+                className="type-button flex h-9 items-center justify-center rounded-sm border border-border bg-card px-3.5 text-foreground transition-colors duration-(--duration-fast) hover:border-border-strong hover:bg-muted focus-visible:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong disabled:cursor-wait disabled:opacity-60"
+              >
+                Try again
+              </button>
+            </div>
+          ) : (
+            <LoadingIndicator
+              label="Preparing secure sign-in"
+              className="justify-center text-center type-caption text-muted-foreground"
+            />
+          )}
+        </div>
       </section>
     </main>
   );
