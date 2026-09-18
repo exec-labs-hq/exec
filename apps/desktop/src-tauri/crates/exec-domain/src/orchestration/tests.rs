@@ -24,6 +24,7 @@ fn candidate(position: i64, mode: &str, harness: &str) -> RoleCandidate {
         interface_mode: mode.into(),
         harness_id: harness.into(),
         model_id: None,
+        model_effort: None,
     }
 }
 

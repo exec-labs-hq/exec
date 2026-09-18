@@ -5,8 +5,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use exec_daemon::client::{
-    connect, connect_remote_delegated_test, connect_remote_test, DaemonClient, DaemonClientError,
-    ReconnectingRemoteTestClient,
+    DaemonClient, DaemonClientError, ReconnectingRemoteTestClient, connect,
+    connect_remote_delegated_test, connect_remote_test,
 };
 use exec_daemon::supervise::Shutdown;
 use exec_daemon::transport::remote::RemoteTestHarness;
@@ -106,8 +106,10 @@ fn seed_delegated_worker(store: &exec_domain::store::Store) -> (String, String) 
             interface_mode: InterfaceMode::Managed,
             harness_id: "codex",
             model_id: None,
+            model_effort: None,
             title: "Inspect",
             task: "Inspect the change.",
+            delegation_receipt_id: None,
             limits: AdmissionLimits {
                 max_active_workers: 4,
                 max_active_mutation_workers: 1,
@@ -250,9 +252,11 @@ fn remote_reconnect_reattaches_the_same_owner_and_never_leaks_pty_bytes() {
     assert_eq!(first.delivery, "owner_stream");
     assert_eq!(first.subscription_id, "owner-pty");
     assert_eq!(first.sequence, "1");
-    assert!(other_events
-        .recv_timeout(Duration::from_millis(150))
-        .is_err());
+    assert!(
+        other_events
+            .recv_timeout(Duration::from_millis(150))
+            .is_err()
+    );
 
     owner.disconnect();
     owner.reconnect().expect("reconnect owner");

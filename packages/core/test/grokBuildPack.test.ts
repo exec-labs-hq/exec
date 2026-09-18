@@ -7,6 +7,7 @@ import { GrokBuildAdapter } from '../src/harness-host/packs/grok_build/index.js'
 import { GROK_BUILD_ACP_COMMAND } from '../src/harness-host/packs/grok_build/protocol.js';
 import type { HarnessEvent } from '../src/harness-host/protocol.js';
 import { assertExactV2Payload, waitForCompletedTurn } from './acpPackV2Assertions.js';
+import { assertUnexpectedBindingExitSettlesTurn } from './support/turnTerminalConformance.js';
 
 interface Recorded {
   readonly eventId: string;
@@ -169,6 +170,19 @@ test('Grok Build rejects a second active turn and forwards cancellation to ACP',
   await assert.rejects(harness.adapter.send(ready.session, 'second task'), /still working/);
   await harness.adapter.interrupt(ready.session);
   assert.deepEqual(harness.cancels, ['grok-native-1']);
+});
+
+test('Grok Build marks an unexpected ACP close as a terminal binding exit', async () => {
+  const harness = setup();
+  const ready = await harness.adapter.create({
+    sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree', bindingGeneration: 1,
+  });
+  harness.adapter.bound?.(ready.session);
+
+  harness.callbacks().onClosed();
+  await new Promise((resolve) => setImmediate(resolve));
+
+  await assertUnexpectedBindingExitSettlesTurn(harness.events, 'grok_build', 'process_exit');
 });
 
 test('Grok Build buffers startup notifications and exposes only safe configuration targets', async () => {

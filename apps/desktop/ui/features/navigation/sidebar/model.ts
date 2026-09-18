@@ -46,7 +46,7 @@ export const PANEL_SECTION =
   'grid overflow-hidden transition-[grid-template-rows,flex-grow,flex-basis,max-height,min-height,opacity] duration-(--duration-wake) ease-(--motion-ease-standard)';
 
 export const PANEL_HEADER =
-  'flex h-6 min-w-0 items-center gap-1.5 rounded-sm pl-0 pr-1.5 text-left text-[11px] font-semibold uppercase ' +
+  'flex h-6 min-w-0 items-center gap-1.5 rounded-sm pl-0 pr-1.5 text-left text-[12px] font-semibold ' +
   'text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:text-foreground ' +
   'focus-visible:ring-2 focus-visible:ring-ring/70';
 

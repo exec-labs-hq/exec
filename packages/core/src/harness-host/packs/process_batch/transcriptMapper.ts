@@ -222,9 +222,6 @@ export class ProcessBatchTranscriptMapper {
       : result.terminalState === 'cancelled'
         ? 'cancelled'
         : 'failed';
-    await this.durable(session, turn.execTurnId, `${turn.nativeTurnId}:${terminalStatus}`, {
-      kind: 'turn', nativeTurnId: turn.nativeTurnId, status: terminalStatus,
-    });
     if (terminalStatus === 'failed') {
       await this.durable(session, turn.execTurnId, `error:${turn.execTurnId}`, {
         kind: 'error',
@@ -237,6 +234,9 @@ export class ProcessBatchTranscriptMapper {
         },
       });
     }
+    await this.durable(session, turn.execTurnId, `${turn.nativeTurnId}:${terminalStatus}`, {
+      kind: 'turn', nativeTurnId: turn.nativeTurnId, status: terminalStatus,
+    });
     this.coalesced(session, turn.execTurnId, `phase:${turn.execTurnId}:terminal`, {
       kind: 'phase_changed', phase: terminalStatus === 'failed' ? 'failed' : 'idle',
     });
@@ -245,6 +245,7 @@ export class ProcessBatchTranscriptMapper {
   async fail(
     session: ProcessBatchTranscriptSession,
     turn: ProcessBatchTurn,
+    bindingExit?: AdapterEvent['bindingExit'],
   ): Promise<void> {
     const internal = turn as InternalTurn;
     await Promise.all([
@@ -288,9 +289,6 @@ export class ProcessBatchTranscriptMapper {
         0,
       )] : [],
     }));
-    await this.durable(session, turn.execTurnId, `${turn.nativeTurnId}:failed`, {
-      kind: 'turn', nativeTurnId: turn.nativeTurnId, status: 'failed',
-    });
     await this.durable(session, turn.execTurnId, `error:${turn.execTurnId}`, {
       kind: 'error',
       failure: {
@@ -299,9 +297,12 @@ export class ProcessBatchTranscriptMapper {
         retryable: true,
       },
     });
+    await this.durable(session, turn.execTurnId, `${turn.nativeTurnId}:failed`, {
+      kind: 'turn', nativeTurnId: turn.nativeTurnId, status: 'failed',
+    });
     this.coalesced(session, turn.execTurnId, `phase:${turn.execTurnId}:failed`, {
       kind: 'phase_changed', phase: 'failed',
-    });
+    }, bindingExit);
   }
 
   private openStream(
@@ -346,8 +347,9 @@ export class ProcessBatchTranscriptMapper {
     execTurnId: string,
     eventId: string,
     event: HarnessEvent,
+    bindingExit?: AdapterEvent['bindingExit'],
   ): void {
-    this.transcript.coalesced(session, adapterEvent(session, execTurnId, eventId, event));
+    this.transcript.coalesced(session, adapterEvent(session, execTurnId, eventId, event, bindingExit));
   }
 }
 
@@ -390,11 +392,13 @@ function adapterEvent(
   execTurnId: string,
   eventId: string,
   event: HarnessEvent,
+  bindingExit?: AdapterEvent['bindingExit'],
 ): AdapterEvent {
   return {
     eventId: `${session.sessionId}:${eventId}`,
     bindingGeneration: session.bindingGeneration,
     execTurnId,
+    ...(bindingExit ? { bindingExit } : {}),
     event,
   };
 }

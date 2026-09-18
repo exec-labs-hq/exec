@@ -5,6 +5,7 @@ import type { ProcessResult } from '../src/reliability/processSupervisor.js';
 import { AntigravityCliAdapter } from '../src/harness-host/packs/antigravity_cli/index.js';
 import type { BatchProcessRequest } from '../src/harness-host/transport/batch.js';
 import type { HarnessEvent } from '../src/harness-host/protocol.js';
+import { assertUnexpectedBindingExitSettlesTurn } from './support/turnTerminalConformance.js';
 
 interface Recorded {
   readonly eventId: string;
@@ -13,8 +14,12 @@ interface Recorded {
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((resolvePromise) => { resolve = resolvePromise; });
-  return { promise, resolve };
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, resolve, reject };
 }
 
 function result(overrides: Partial<ProcessResult> = {}): ProcessResult {
@@ -89,6 +94,18 @@ test('Antigravity owns one bounded task and safely cancels it', async () => {
   harness.run.resolve(result({ terminalState: 'cancelled', exitCode: null, signal: 'SIGTERM' }));
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal((harness.events[2]?.event as { status: string }).status, 'cancelled');
+});
+
+test('Antigravity marks an unexpected process runner loss as a terminal binding exit', async () => {
+  const harness = setup();
+  const ready = await harness.adapter.create({
+    sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree', bindingGeneration: 1,
+  });
+  await harness.adapter.send(ready.session, 'Inspect the patch.');
+  harness.run.reject(new Error('the owned process exited unexpectedly'));
+  await new Promise((resolve) => setImmediate(resolve));
+
+  await assertUnexpectedBindingExitSettlesTurn(harness.events, 'antigravity_cli', 'stream_error');
 });
 
 test('Antigravity does not invent resumes, models, commands, or structured approval controls', async () => {

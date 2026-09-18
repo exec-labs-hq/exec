@@ -7,6 +7,7 @@ fn envelope(session: Option<&str>, sequence: i64) -> HarnessEventEnvelope {
         event_id: format!("event-{sequence}"),
         session_id: session.map(str::to_string),
         exec_turn_id: None,
+        runtime: None,
         sequence,
         at: 1_700_000_000_000,
         event: HarnessEvent::PhaseChangedEvent(PhaseChangedEvent {
@@ -14,6 +15,24 @@ fn envelope(session: Option<&str>, sequence: i64) -> HarnessEventEnvelope {
             phase: SessionPhase::Working,
         }),
     }
+}
+
+#[test]
+fn canonical_runtime_metadata_decodes_only_as_scalar_durable_data() {
+    let valid = r#"{"t":"event","envelope":{"eventId":"event-1","sessionId":"session-1","sequence":1,"at":1,"runtime":{"v":1,"eventId":"event-1","harnessId":"codex","threadId":"thread-1","createdAt":1,"type":"turn.started","payload":{"status":"started"},"raw":{"source":"vendor_notification","method":"turn/started","metadata":{"status":"started","attempt":1}}},"event":{"kind":"phase_changed","phase":"working"}}}"#;
+    assert!(decode(valid).is_ok());
+
+    let unsafe_nested_metadata = r#"{"t":"event","envelope":{"eventId":"event-1","sessionId":"session-1","sequence":1,"at":1,"runtime":{"v":1,"eventId":"event-1","harnessId":"codex","threadId":"thread-1","createdAt":1,"type":"turn.started","payload":{"status":"started"},"raw":{"source":"vendor_notification","metadata":{"content":{"must_not_persist":"vendor payload"}}}},"event":{"kind":"phase_changed","phase":"working"}}}"#;
+    assert!(decode(unsafe_nested_metadata).is_err());
+}
+
+#[test]
+fn malformed_subagent_task_runtime_is_refused_before_sequence_admission() {
+    let malformed = r#"{"t":"event","envelope":{"eventId":"task-1","sessionId":"session-1","sequence":1,"at":1,"execTurnId":"turn-1","runtime":{"v":1,"eventId":"task-1","harnessId":"codex","threadId":"thread-1","turnId":"turn-1","createdAt":1,"type":"task.started","payload":{}},"event":{"kind":"usage","inputTokens":0,"outputTokens":0}}}"#;
+    assert!(decode(malformed).is_err());
+
+    let valid = r#"{"t":"event","envelope":{"eventId":"task-2","sessionId":"session-1","sequence":1,"at":1,"execTurnId":"turn-1","runtime":{"v":1,"eventId":"task-2","harnessId":"codex","threadId":"thread-1","turnId":"turn-1","createdAt":1,"type":"task.started","payload":{"taskId":"child-1","spawnTurnId":"turn-1","taskLabel":"Implementer","taskStatus":"working"}},"event":{"kind":"usage","inputTokens":0,"outputTokens":0}}}"#;
+    assert!(decode(valid).is_ok());
 }
 
 #[test]

@@ -1,3 +1,5 @@
+import type { ModelsListResult } from '../../../../../../packages/core/src/harness-host/protocol.js';
+
 import type { Role, RoleInput } from '../model/contracts.js';
 import { invokeFinite } from '../../../platform/tauri/client.js';
 
@@ -14,6 +16,10 @@ export const orchestrationKnownModels = (
   harnessId: string,
 ): Promise<Array<{ modelId: string; displayName: string }>> =>
   invokeFinite('orchestration_known_models', { harness_id: harnessId });
+
+/** Live model and effort catalog for a role candidate, scoped by native code. */
+export const orchestrationWorkerModels = (harnessId: string): Promise<ModelsListResult> =>
+  invokeFinite('orchestration_worker_models', { harness_id: harnessId });
 
 export const orchestrationSaveRole = (role: RoleInput): Promise<Role> =>
   invokeFinite('orchestration_save_role', { role });

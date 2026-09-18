@@ -1,3 +1,4 @@
+use super::subagent_tasks::conversation_subagent_tasks_from_connection;
 use super::*;
 
 impl Store {
@@ -37,10 +38,12 @@ impl Store {
             )?,
             _ => Vec::new(),
         };
+        let tasks = conversation_subagent_tasks_from_connection(&guard, user_id, &binding.id)?;
         Ok(Some(ThreadConversationRestore {
             binding,
             items,
             turns,
+            tasks,
         }))
     }
 
@@ -103,6 +106,8 @@ impl Store {
             )?,
             _ => Vec::new(),
         };
+        let tasks =
+            conversation_subagent_tasks_from_connection(&transaction, user_id, &binding.id)?;
 
         transaction.execute(
             "UPDATE threads SET last_active_conversation_id = ?1 \
@@ -115,6 +120,7 @@ impl Store {
             binding,
             items,
             turns,
+            tasks,
         })
     }
 

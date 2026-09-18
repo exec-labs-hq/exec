@@ -2,10 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   elapsedLabel,
+  delegationReceiptSentence,
   failureSentence,
   livenessLabel,
+  openableWorker,
+  parentStatusSentence,
   runAggregate,
   workingCount,
+  type DelegationReceiptView,
   type RunView,
   type WorkerView,
 } from '../ui/features/orchestration/model/contracts.js';
@@ -31,6 +35,7 @@ function worker(overrides: Partial<WorkerView>): WorkerView {
     modelId: null,
     conversationId: 'conv-1',
     lastActivity: null,
+    latestReport: null,
     lastEventAtMs: 0,
     startedAtMs: 0,
     endedAtMs: null,
@@ -41,7 +46,7 @@ function worker(overrides: Partial<WorkerView>): WorkerView {
   };
 }
 
-function run(workers: WorkerView[]): RunView {
+function run(workers: WorkerView[], receipts?: DelegationReceiptView[]): RunView {
   return {
     runId: 'run-1',
     threadId: 'thread-1',
@@ -50,6 +55,7 @@ function run(workers: WorkerView[]): RunView {
     createdAtMs: 0,
     planDecision: null,
     workers,
+    receipts,
   };
 }
 
@@ -75,6 +81,28 @@ test('a preparing run has no working worker yet', () => {
   assert.equal(runAggregate(run([worker({ liveness: 'starting' })])), 'preparing');
   assert.equal(workingCount(run([worker({ liveness: 'starting' })])), 0);
   assert.equal(workingCount(run([worker({ liveness: 'working' }), worker({ id: 'b', liveness: 'quiet' })])), 2);
+});
+
+test('active work outranks a queued delegation receipt', () => {
+  const receipt: DelegationReceiptView = {
+    id: 'receipt-1', roleId: 'builtin_reviewer', state: 'queued', workerId: null, queueId: 'queue-1',
+    failureCode: null, failureMessage: null, createdAtMs: 0, updatedAtMs: 0,
+  };
+  assert.equal(runAggregate(run([worker({ liveness: 'working' })], [receipt])), 'working');
+});
+
+test('receipt copy is shown when a delegation never creates a worker', () => {
+  const receipt: DelegationReceiptView = {
+    id: 'receipt-1', roleId: 'builtin_implementer', state: 'refused', workerId: null, queueId: null,
+    failureCode: 'agent_disabled', failureMessage: 'Enable a coding agent in Settings.', createdAtMs: 0, updatedAtMs: 0,
+  };
+  assert.equal(delegationReceiptSentence(receipt), 'Enable a coding agent in Settings.');
+  assert.equal(parentStatusSentence(run([], [receipt]), 0), 'Enable a coding agent in Settings.');
+});
+
+test('a terminal worker is an openable delegated tab', () => {
+  const terminal = worker({ interfaceMode: 'terminal', conversationId: null, terminalSlotId: 'worker-1-g1' });
+  assert.equal(openableWorker(run([terminal]))?.id, terminal.id);
 });
 
 test('a quiet worker is never labelled stopped', () => {

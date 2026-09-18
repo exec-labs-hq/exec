@@ -1,4 +1,4 @@
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 
 use super::super::db_error;
 use super::types::{AdmitWorker, InterfaceMode};
@@ -10,7 +10,11 @@ pub fn count_active_workers(connection: &Connection, user_id: &str) -> Result<i6
              FROM orchestration_worker_attempts AS attempt
              JOIN orchestration_workers AS worker ON worker.id = attempt.worker_id
              JOIN orchestration_runs AS run ON run.id = worker.run_id
-             WHERE run.user_id = ?1 AND attempt.state IN ('admitting', 'running')",
+             LEFT JOIN conversations AS conversation
+               ON conversation.id = attempt.child_conversation_id AND conversation.deleted_at IS NULL
+             WHERE run.user_id = ?1
+               AND attempt.state IN ('admitting', 'running')
+               AND (attempt.child_conversation_id IS NULL OR conversation.state = 'working')",
             params![user_id],
             |row| row.get(0),
         )
@@ -27,9 +31,12 @@ pub fn count_active_mutation_workers(
              FROM orchestration_worker_attempts AS attempt
              JOIN orchestration_workers AS worker ON worker.id = attempt.worker_id
              JOIN orchestration_runs AS run ON run.id = worker.run_id
+             LEFT JOIN conversations AS conversation
+               ON conversation.id = attempt.child_conversation_id AND conversation.deleted_at IS NULL
              WHERE run.user_id = ?1
                AND worker.mutation_capability = 'mutating'
-               AND attempt.state IN ('admitting', 'running')",
+               AND attempt.state IN ('admitting', 'running')
+               AND (attempt.child_conversation_id IS NULL OR conversation.state = 'working')",
             params![user_id],
             |row| row.get(0),
         )
@@ -121,8 +128,8 @@ pub fn insert_attempt(
         .execute(
             "INSERT INTO orchestration_worker_attempts(
                worker_id, generation, candidate_position, interface_mode,
-               harness_id, model_id, state, may_have_mutated
-             ) VALUES(?1, ?2, ?3, ?4, ?5, ?6, 'admitting', 0)",
+               harness_id, model_id, model_effort, state, may_have_mutated
+             ) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, 'admitting', 0)",
             params![
                 worker_id,
                 generation,
@@ -130,6 +137,7 @@ pub fn insert_attempt(
                 request.interface_mode.as_str(),
                 request.harness_id,
                 request.model_id,
+                request.model_effort,
             ],
         )
         .map_err(db_error)?;

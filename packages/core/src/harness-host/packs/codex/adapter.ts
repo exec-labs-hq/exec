@@ -29,8 +29,11 @@
 
 import { AdapterError } from '../../adapter.js';
 import { newEventEpoch } from '../../eventEpoch.js';
+import { noteUnknownVendorEvent } from '../../unknownVendorEvent.js';
+import type { HarnessRuntimeEventDraft } from '../../runtimeEvent.js';
 import { delegationEnvironmentForChild } from '../../transport/delegationEnvironment.js';
 import type {
+  AdapterEvent,
   AdapterEventSink,
   AdapterSession,
   AdapterSessionReady,
@@ -74,7 +77,19 @@ import {
   type CodexTurnNotification,
   type CodexTurnResult,
 } from './protocol.js';
-import { CODEX_CAPABILITIES, mapItemStatus, mapItemToActivity, mapTurnStatus } from './capabilities.js';
+import { CODEX_CAPABILITIES, mapItemStatus, mapItemToActivity } from './capabilities.js';
+import {
+  CODEX_APP_SERVER_ARGS,
+  CODEX_PROMPT_DELIVERY,
+  CODEX_READY_TIMEOUT_MS,
+  managedDelegationInstructions,
+} from './launchProfile.js';
+
+export {
+  CODEX_APP_SERVER_ARGS,
+  CODEX_PROMPT_DELIVERY,
+  CODEX_READY_TIMEOUT_MS,
+};
 import { evaluateShellCommand } from '../../planPolicy.js';
 import { codexConfigurationTargets, detectCodex, type CodexDetection } from './settings.js';
 import {
@@ -87,6 +102,15 @@ import {
   type PreparedContentBlock,
   TranscriptEmitter,
 } from '../../transcriptV2.js';
+import { reconcileCodexSession } from './reconcile.js';
+import { codexTurnTerminal } from './turnLifecycle.js';
+import {
+  createCodexSubagentTasks,
+  registerSubagentActivity,
+  registerThreadSpawn,
+  routeSubagentNotification,
+  type CodexSubagentTasks,
+} from './subagentTasks.js';
 
 export const CODEX_HARNESS_ID = 'codex';
 export const CODEX_ADAPTER_VERSION = 'codex-app-server/1.0.0';
@@ -106,15 +130,19 @@ export interface CodexAdapterOptions {
 }
 
 /** One live Codex conversation. */
-interface CodexSession extends AdapterSession {
+export interface CodexSession extends AdapterSession {
   nativeSessionId: string | null;
   readonly client: JsonRpcClient;
   readonly channel: JsonRpcChannel;
   /** The turn Codex most recently told us it started. Needed by `turn/interrupt`. */
   activeTurnId: string | null;
   activeExecTurnId: string | null;
+  /** Map of execTurnId -> nativeTurnId for historical turn reconciliation. */
+  readonly turnIdMap: Map<string, string>;
   /** Approval requests awaiting the user, keyed by the id Exec showed them. */
   readonly pendingApprovals: Map<string, { requestId: unknown; method: string }>;
+  /** Explicitly registered Codex child threads. Never infer a child from an id. */
+  readonly subagentTasks: CodexSubagentTasks;
   closed: boolean;
   readonly transcriptProtocol: 'v1' | 'v2';
   /** Unique per opened session, so counter-numbered ids never repeat across runs. */
@@ -228,7 +256,9 @@ export class CodexAdapter implements HarnessAdapter {
       channel,
       activeTurnId: null,
       activeExecTurnId: null,
+      turnIdMap: new Map(),
       pendingApprovals: new Map(),
+      subagentTasks: createCodexSubagentTasks(),
       closed: false,
       transcriptProtocol: request.transcriptProtocol ?? 'v1',
       eventEpoch: newEventEpoch(),
@@ -283,7 +313,7 @@ export class CodexAdapter implements HarnessAdapter {
     if (this.options.channelFactory) return this.options.channelFactory(request);
     return new ChildProcessChannel({
       command: this.options.executablePath ?? 'codex',
-      args: ['app-server'],
+      args: [...CODEX_APP_SERVER_ARGS],
       // The validated worktree, and nowhere else.
       cwd: request.worktreePath,
       env: delegationEnvironmentForChild(request.delegationEnvironment, globalThis.process.env.PATH),
@@ -297,8 +327,12 @@ export class CodexAdapter implements HarnessAdapter {
     request: CreateSessionRequest,
     resumeThreadId: string | null,
   ): Promise<CodexThreadResult> {
+    const developerInstructions = managedDelegationInstructions(
+      request.delegationEnvironment !== undefined,
+    );
     const params: JsonObject = {
       cwd: request.worktreePath,
+      ...(developerInstructions ? { developerInstructions } : {}),
       ...(request.planPolicy ? { sandbox: 'read-only', approvalPolicy: 'untrusted' } : {}),
     };
     if (request.modelId) params.model = request.modelId;
@@ -388,7 +422,10 @@ export class CodexAdapter implements HarnessAdapter {
         ...(context?.effort ? { effort: context.effort } : {}),
       })) as unknown as CodexTurnResult;
       const turnId = result.turn?.id;
-      if (typeof turnId === 'string') bound.activeTurnId = turnId;
+      if (typeof turnId === 'string') {
+        bound.activeTurnId = turnId;
+        if (bound.activeExecTurnId) bound.turnIdMap.set(bound.activeExecTurnId, turnId);
+      }
     } catch (error) {
       bound.activeExecTurnId = null;
       throw this.toAdapterError(error, 'Codex could not start that task.');
@@ -466,13 +503,11 @@ export class CodexAdapter implements HarnessAdapter {
     } catch (error) {
       if (error instanceof JsonRpcError) {
         this.log(`interrupt was refused (${error.message}); treating the turn as stopped`);
-        bound.activeTurnId = null;
-        bound.activeExecTurnId = null;
-        return;
+      } else {
+        throw this.toAdapterError(error, 'Codex could not stop the current task.');
       }
-      throw this.toAdapterError(error, 'Codex could not stop the current task.');
     }
-    bound.activeTurnId = null;
+    await this.settleActiveTurn(bound, 'interrupted', CODEX_METHOD.turnInterrupt);
   }
 
   /** Release the child process. Safe to call twice. */
@@ -494,6 +529,22 @@ export class CodexAdapter implements HarnessAdapter {
     await this.closeChannel(bound.channel);
   }
 
+  async reconcile(
+    session: AdapterSession,
+    execTurnId: string,
+    reason: 'host_restart' | 'missing_output' | 'pressure' = 'missing_output',
+  ): Promise<void> {
+    const bound = this.require(session);
+    await reconcileCodexSession(
+      session,
+      bound,
+      execTurnId,
+      reason,
+      this.options.content,
+      (_turnId, eventId, event) => this.emitDurable(bound, eventId, event, execTurnId),
+    );
+  }
+
   async probeConfiguration(targetId: string): Promise<HarnessConfigurationTarget> {
     const detect = this.options.detectFn ?? detectCodex;
     const detection = await detect({ executablePath: this.options.executablePath });
@@ -507,12 +558,19 @@ export class CodexAdapter implements HarnessAdapter {
   // --- inbound ---------------------------------------------------------------
 
   private async onNotification(session: CodexSession, method: string, params: JsonObject): Promise<void> {
+    if (this.interceptSubagentNotification(session, method, params)) return;
     switch (method) {
+      case CODEX_EVENT.threadStarted:
+        // `thread/start` already supplied the bound identity. This confirms the
+        // same control-plane transition and has no transcript semantic of its own.
+        return;
+
       case CODEX_EVENT.turnStarted: {
         const notification = params as unknown as CodexTurnNotification;
         const turnId = notification.turn?.id;
         if (typeof turnId === 'string') {
           session.activeTurnId = turnId;
+          if (session.activeExecTurnId) session.turnIdMap.set(session.activeExecTurnId, turnId);
           const committed = this.emitDurable(session, `turn:${turnId}:started`, {
             kind: 'turn',
             nativeTurnId: turnId,
@@ -527,14 +585,14 @@ export class CodexAdapter implements HarnessAdapter {
       case CODEX_EVENT.turnCompleted: {
         const notification = params as unknown as CodexTurnNotification;
         const turnId = notification.turn?.id ?? session.activeTurnId;
-        const status = mapTurnStatus(notification.turn?.status);
+        const terminal = codexTurnTerminal(notification.turn?.status, CODEX_EVENT.turnCompleted);
         let committed: Promise<void> | undefined;
         if (typeof turnId === 'string') {
-          committed = this.emitDurable(session, `turn:${turnId}:${status}`, {
+          committed = this.emitDurable(session, `turn:${turnId}:${terminal.status}`, {
             kind: 'turn',
             nativeTurnId: turnId,
-            status,
-          });
+            status: terminal.status,
+          }, session.activeExecTurnId ?? undefined, terminal.runtime);
         }
         session.activeTurnId = null;
         session.activeExecTurnId = null;
@@ -669,8 +727,7 @@ export class CodexAdapter implements HarnessAdapter {
       }
 
       default:
-        // 62 other notifications exist. Ignoring them is deliberate: an event Exec
-        // has no honest rendering for must not get an invented one.
+        this.noteUnknownVendorNotification(method);
         return;
     }
   }
@@ -684,8 +741,9 @@ export class CodexAdapter implements HarnessAdapter {
    */
   private onServerRequest(session: CodexSession, request: ServerRequest): void {
     if (request.method !== CODEX_APPROVAL.commandExecution && request.method !== CODEX_APPROVAL.fileChange) {
-      // Includes the experimental user-input and MCP elicitation requests. Exec
-      // does not claim those capabilities, so it declines rather than stalls.
+      this.noteUnknownVendorRequest(request.method);
+      // Includes experimental user-input and MCP elicitation requests. Exec does
+      // not claim those capabilities, so it declines rather than stalls.
       session.client.respondError(request.id, -32_601, 'Exec does not support that request');
       return;
     }
@@ -736,6 +794,11 @@ export class CodexAdapter implements HarnessAdapter {
    * looking busy forever after its agent died.
    */
   private onClose(session: CodexSession, reason: string): void {
+    // Capture the turn Codex was running before we clear it: a turn cut off by
+    // process death must be settled, or the host keeps its turn open and the
+    // conversation is stranded at `working` forever.
+    const abandonedTurnId = session.activeTurnId;
+    const abandonedExecTurnId = session.activeExecTurnId;
     session.pendingApprovals.clear();
     session.activeTurnId = null;
     session.activeExecTurnId = null;
@@ -743,6 +806,17 @@ export class CodexAdapter implements HarnessAdapter {
     session.closed = true;
     this.sessions.delete(session.sessionId);
     this.log(`session ${session.sessionId} ended: ${reason}`);
+    if (abandonedTurnId !== null) {
+      // Terminal turn before the phase, mirroring the order the other packs use,
+      // so the host settles the turn before the UI is told the session failed.
+      this.eventCounter += 1;
+      const terminal = codexTurnTerminal('failed', 'process/exit');
+      this.emit(session, `turn:${abandonedTurnId}:failed:${session.eventEpoch}:${this.eventCounter}`, {
+        kind: 'turn',
+        nativeTurnId: abandonedTurnId,
+        status: terminal.status,
+      }, terminal.runtime, undefined, abandonedExecTurnId ?? undefined);
+    }
     this.eventCounter += 1;
     this.emit(session, `closed:${session.eventEpoch}:${this.eventCounter}`, {
       kind: 'error',
@@ -751,7 +825,7 @@ export class CodexAdapter implements HarnessAdapter {
         message: 'Codex stopped unexpectedly. Send your task again to restart it.',
         retryable: true,
       },
-    });
+    }, undefined, 'process_exit');
     this.emit(session, `phase:closed:${session.eventEpoch}:${this.eventCounter}`, {
       kind: 'phase_changed',
       phase: 'failed',
@@ -760,8 +834,58 @@ export class CodexAdapter implements HarnessAdapter {
 
   // --- helpers ---------------------------------------------------------------
 
-  private emit(session: CodexSession, eventId: string, event: Parameters<AdapterEventSink>[1]['event']): void {
-    const adapterEvent = this.adapterEvent(session, eventId, event);
+  /**
+   * Child threads share Codex's app-server stream with the parent. Intercept
+   * only the two vendor signals that prove a thread is a child, then prevent
+   * every registered child frame from entering parent transcript mapping.
+   */
+  private interceptSubagentNotification(session: CodexSession, method: string, params: JsonObject): boolean {
+    const rootThreadId = session.nativeSessionId;
+    const spawnTurnId = session.activeExecTurnId;
+    const registration = method === CODEX_EVENT.threadStarted
+      ? registerThreadSpawn(session.subagentTasks, rootThreadId, params, spawnTurnId)
+      : registerSubagentActivity(session.subagentTasks, rootThreadId, params, spawnTurnId);
+    if (registration) {
+      this.emitSubagentTask(session, registration);
+      return true;
+    }
+
+    const route = routeSubagentNotification(session.subagentTasks, rootThreadId, method, params);
+    if (route.kind === 'parent') return false;
+    if (route.kind === 'task') this.emitSubagentTask(session, route.task);
+    return true;
+  }
+
+  /**
+   * Task facts use an otherwise non-rendered legacy carrier during the V1/V2
+   * transition. They are durable so a child lifecycle cannot be coalesced away;
+   * Rust stores only the canonical task projection, never this carrier row.
+   */
+  private emitSubagentTask(session: CodexSession, runtime: HarnessRuntimeEventDraft): void {
+    this.eventCounter += 1;
+    const adapterEvent = this.adapterEvent(
+      session,
+      `subagent:${session.eventEpoch}:${this.eventCounter}`,
+      { kind: 'usage', scope: 'thread', aggregation: 'cumulative' },
+      undefined,
+      runtime,
+    );
+    if (session.transcriptProtocol !== 'v2') {
+      this.options.emit(session.sessionId, adapterEvent);
+      return;
+    }
+    void this.transcript.durable(session, adapterEvent).catch(() => undefined);
+  }
+
+  private emit(
+    session: CodexSession,
+    eventId: string,
+    event: Parameters<AdapterEventSink>[1]['event'],
+    runtime?: AdapterEvent['runtime'],
+    bindingExit?: AdapterEvent['bindingExit'],
+    execTurnId?: string,
+  ): void {
+    const adapterEvent = this.adapterEvent(session, eventId, event, execTurnId, runtime, bindingExit);
     if (session.transcriptProtocol !== 'v2') {
       this.options.emit(session.sessionId, adapterEvent);
       return;
@@ -774,12 +898,30 @@ export class CodexAdapter implements HarnessAdapter {
     }
   }
 
-  private adapterEvent(session: CodexSession, eventId: string, event: HarnessEvent) {
+  private adapterEvent(
+    session: CodexSession,
+    eventId: string,
+    event: HarnessEvent,
+    execTurnId?: string,
+    runtime?: AdapterEvent['runtime'],
+    bindingExit?: AdapterEvent['bindingExit'],
+  ) {
     return {
       eventId: `${session.sessionId}:${eventId}`,
       bindingGeneration: session.bindingGeneration,
+      ...(execTurnId ? { execTurnId } : {}),
+      ...(runtime ? { runtime } : {}),
+      ...(bindingExit ? { bindingExit } : {}),
       event,
     };
+  }
+
+  private noteUnknownVendorNotification(method: unknown): void {
+    noteUnknownVendorEvent(this.harnessId, 'vendor_notification', method);
+  }
+
+  private noteUnknownVendorRequest(method: unknown): void {
+    noteUnknownVendorEvent(this.harnessId, 'vendor_request', method);
   }
 
   private emitTransient(session: CodexSession, eventId: string, event: HarnessEvent): void {
@@ -790,8 +932,36 @@ export class CodexAdapter implements HarnessAdapter {
     this.transcript.coalesced(session, this.adapterEvent(session, eventId, event));
   }
 
-  private emitDurable(session: CodexSession, eventId: string, event: HarnessEvent): Promise<void> {
-    return this.transcript.durable(session, this.adapterEvent(session, eventId, event));
+  private emitDurable(
+    session: CodexSession,
+    eventId: string,
+    event: HarnessEvent,
+    execTurnId?: string,
+    runtime?: AdapterEvent['runtime'],
+  ): Promise<void> {
+    return this.transcript.durable(session, this.adapterEvent(session, eventId, event, execTurnId, runtime));
+  }
+
+  /**
+   * Publish the interruption while the native and Exec identities are still
+   * available. Clearing first creates the exact stranded-turn window this
+   * adapter used to have when Codex had already returned to idle.
+   */
+  private async settleActiveTurn(
+    session: CodexSession,
+    nativeStatus: 'interrupted' | 'failed',
+    sourceMethod: string,
+  ): Promise<void> {
+    const turnId = session.activeTurnId;
+    if (turnId === null) return;
+    const terminal = codexTurnTerminal(nativeStatus, sourceMethod);
+    await this.emitDurable(session, `turn:${turnId}:${terminal.status}`, {
+      kind: 'turn',
+      nativeTurnId: turnId,
+      status: terminal.status,
+    }, session.activeExecTurnId ?? undefined, terminal.runtime);
+    session.activeTurnId = null;
+    session.activeExecTurnId = null;
   }
 
   private require(session: AdapterSession): CodexSession {
@@ -913,17 +1083,17 @@ function nonNegativeInteger(value: unknown): number | undefined {
     : undefined;
 }
 
-function codexCanonicalKey(turnId: string, itemId: string): string {
+export function codexCanonicalKey(turnId: string, itemId: string): string {
   return `turn/${turnId}/item/${itemId}`;
 }
 
-function normalizeActivityStatus(
+export function normalizeActivityStatus(
   status: 'started' | 'succeeded' | 'failed' | 'cancelled',
 ): 'working' | 'succeeded' | 'failed' | 'cancelled' {
   return status === 'started' ? 'working' : status;
 }
 
-function codexSemanticType(type: string): string {
+export function codexSemanticType(type: string): string {
   switch (type) {
     case 'commandExecution': return 'tool.command';
     case 'fileChange': return 'file.change';
@@ -936,7 +1106,7 @@ function codexSemanticType(type: string): string {
   }
 }
 
-function codexItemBlocks(
+export function codexItemBlocks(
   item: import('./protocol.js').CodexThreadItem,
   revision: number,
   completed: boolean,

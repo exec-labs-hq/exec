@@ -9,6 +9,8 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use serde_json::json;
+
 use super::*;
 use crate::harness_host::protocol::{
     HarnessContentBlockStorageV1, HarnessContentBlockV1, HarnessEvent, HarnessEventEnvelope,
@@ -126,6 +128,26 @@ fn store_with_open_turn() -> Store {
     store
 }
 
+#[test]
+fn idle_reaper_candidates_require_a_quiet_bound_session_without_an_open_turn() {
+    let store = store_with_binding();
+
+    assert_eq!(
+        store.idle_harness_session_ids("user-1", 200, 16).unwrap(),
+        ["codex-1"],
+        "a ready native session is eligible only after the full idle window"
+    );
+
+    let active = store_with_open_turn();
+    assert!(
+        active
+            .idle_harness_session_ids("user-1", 200, 16)
+            .unwrap()
+            .is_empty(),
+        "the durable open-turn check protects a session even if a live map was lost"
+    );
+}
+
 /// A conversation with a real harness binding, ready for appends.
 fn store_with_binding() -> Store {
     let store = store_with_conversation();
@@ -148,12 +170,170 @@ fn store_with_binding() -> Store {
     store
 }
 
+fn subagent_task_event(
+    event_id: &str,
+    sequence: i64,
+    kind: &str,
+    task_status: &str,
+    task_id: &str,
+) -> HarnessEventEnvelope {
+    serde_json::from_value(json!({
+        "eventId": event_id,
+        "sessionId": "codex-1",
+        "bindingGeneration": 1,
+        "sequence": sequence,
+        "at": 500 + sequence,
+        "event": { "kind": "usage", "scope": "thread", "aggregation": "cumulative" },
+        "runtime": {
+            "v": 1,
+            "eventId": event_id,
+            "harnessId": "codex",
+            "threadId": "thread-1",
+            "createdAt": 500 + sequence,
+            "type": kind,
+            "payload": {
+                "taskId": task_id,
+                "spawnTurnId": "turn-1",
+                "taskLabel": "Planner",
+                "taskRole": "Planner",
+                "taskStatus": task_status
+            }
+        }
+    }))
+    .expect("task runtime event fixture must match the generated Harness Host schema")
+}
+
+#[test]
+fn subagent_task_projection_is_durable_without_creating_parent_timeline_rows() {
+    let store = store_with_open_turn();
+    let start = subagent_task_event("task-start", 2, "task.started", "working", "child-planner");
+    let completion = subagent_task_event(
+        "task-complete",
+        3,
+        "task.completed",
+        "completed",
+        "child-planner",
+    );
+
+    store
+        .append_harness_subagent_task("codex-1", start.runtime.as_ref().unwrap(), 502)
+        .unwrap();
+    store
+        .append_harness_subagent_task("codex-1", completion.runtime.as_ref().unwrap(), 503)
+        .unwrap();
+
+    assert_eq!(
+        store
+            .conversation_timeline("user-1", "codex-1", 0, 100)
+            .unwrap()
+            .len(),
+        1,
+        "child task transitions belong to their projection, not the parent transcript",
+    );
+    let connection = store.connection.lock().unwrap();
+    let row: (String, String, String, Option<i64>) = connection
+        .query_row(
+            "SELECT spawn_turn_id,task_label,status,completed_at \
+             FROM harness_subagent_tasks WHERE conversation_id='codex-1' AND task_id='child-planner'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        row.0, "turn-1",
+        "a task remains attached to its original parent turn"
+    );
+    assert_eq!(row.1, "Planner");
+    assert_eq!(row.2, "completed");
+    assert_eq!(row.3, Some(503));
+    drop(connection);
+    assert_eq!(
+        store
+            .conversation_subagent_tasks("user-1", "codex-1")
+            .unwrap(),
+        vec![HarnessSubagentTask {
+            id: "child-planner".into(),
+            spawn_turn_id: "turn-1".into(),
+            label: "Planner".into(),
+            role: Some("Planner".into()),
+            status: "completed".into(),
+            started_at: 502,
+            updated_at: 503,
+            completed_at: Some(503),
+        }],
+    );
+}
+
+#[test]
+fn subagent_task_admission_never_evicts_a_live_task() {
+    let store = store_with_open_turn();
+
+    for index in 0..64 {
+        let task_id = format!("child-{index}");
+        let event_id = format!("task-{index}-started");
+        let event = subagent_task_event(&event_id, index + 2, "task.started", "working", &task_id);
+        assert!(store
+            .append_harness_subagent_task("codex-1", event.runtime.as_ref().unwrap(), index + 502)
+            .unwrap());
+    }
+
+    let sixty_fifth =
+        subagent_task_event("task-64-started", 66, "task.started", "working", "child-64");
+    assert!(
+        !store
+            .append_harness_subagent_task("codex-1", sixty_fifth.runtime.as_ref().unwrap(), 566)
+            .unwrap(),
+        "a 65th task is not admitted while every retained task is live"
+    );
+
+    let terminal = subagent_task_event(
+        "task-0-completed",
+        67,
+        "task.completed",
+        "completed",
+        "child-0",
+    );
+    assert!(store
+        .append_harness_subagent_task("codex-1", terminal.runtime.as_ref().unwrap(), 567)
+        .unwrap());
+
+    let admitted_after_terminal =
+        subagent_task_event("task-64-retried", 68, "task.started", "working", "child-64");
+    assert!(
+        store
+            .append_harness_subagent_task(
+                "codex-1",
+                admitted_after_terminal.runtime.as_ref().unwrap(),
+                568,
+            )
+            .unwrap(),
+        "a terminal task is evicted to preserve every still-live task"
+    );
+
+    let tasks = store
+        .conversation_subagent_tasks("user-1", "codex-1")
+        .unwrap();
+    assert_eq!(tasks.len(), 64);
+    assert!(!tasks.iter().any(|task| task.id == "child-0"));
+    assert!(tasks.iter().any(|task| task.id == "child-1"));
+    assert!(tasks.iter().any(|task| task.id == "child-64"));
+}
+
 #[test]
 fn quarantining_a_binding_atomically_marks_its_open_turn_incomplete() {
     let store = store_with_open_turn();
 
     store
-        .quarantine_host_conversation("codex-1", Some("turn-1"), 400)
+        .quarantine_host_conversation(
+            "codex-1",
+            Some("turn-1"),
+            crate::store::ledger::QuarantineDiagnostic {
+                category: "event_persistence",
+                event_id: Some("event-42"),
+                detail: Some("too_large:payload_json:16400"),
+            },
+            400,
+        )
         .unwrap();
 
     let connection = store.connection.lock().unwrap();
@@ -164,11 +344,26 @@ fn quarantining_a_binding_atomically_marks_its_open_turn_incomplete() {
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .unwrap();
-    let (integrity_state, integrity_code): (String, Option<String>) = connection
+    let (integrity_state, integrity_code, integrity_category, integrity_event_id, integrity_detail): (
+        String,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    ) = connection
         .query_row(
-            "SELECT integrity_state, integrity_code FROM conversation_turns WHERE id='turn-1'",
+            "SELECT integrity_state, integrity_code, integrity_category, integrity_event_id, \
+                    integrity_detail FROM conversation_turns WHERE id='turn-1'",
             [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            },
         )
         .unwrap();
 
@@ -176,6 +371,84 @@ fn quarantining_a_binding_atomically_marks_its_open_turn_incomplete() {
     assert_eq!(conversation_state, "failed");
     assert_eq!(integrity_state, "incomplete");
     assert_eq!(integrity_code.as_deref(), Some("host_session_quarantined"));
+    // The specific fault, the offending event, and a content-free detail are
+    // durable, so the next quarantine is diagnosable from the record alone.
+    assert_eq!(integrity_category.as_deref(), Some("event_persistence"));
+    assert_eq!(integrity_event_id.as_deref(), Some("event-42"));
+    assert_eq!(
+        integrity_detail.as_deref(),
+        Some("too_large:payload_json:16400"),
+    );
+}
+
+#[test]
+fn turn_local_persistence_fault_settles_turn_without_quarantining_conversation() {
+    let store = store_with_open_turn();
+
+    store
+        .fail_host_turn(
+            "codex-1",
+            Some("turn-1"),
+            crate::store::ledger::QuarantineDiagnostic {
+                category: "event_persistence",
+                event_id: Some("event-42"),
+                detail: Some("invalid_event:item upsert requires an exact turn"),
+            },
+            400,
+        )
+        .unwrap();
+
+    let connection = store.connection.lock().unwrap();
+    let (binding_state, conversation_state): (Option<String>, String) = connection
+        .query_row(
+            "SELECT binding_state, state FROM conversations WHERE id='codex-1'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    struct TurnIntegrityRow {
+        terminal_state: Option<String>,
+        integrity_state: String,
+        integrity_code: Option<String>,
+        integrity_category: Option<String>,
+        integrity_event_id: Option<String>,
+        integrity_detail: Option<String>,
+    }
+    let turn: TurnIntegrityRow = connection
+        .query_row(
+            "SELECT terminal_state, integrity_state, integrity_code, integrity_category, integrity_event_id, \
+                    integrity_detail FROM conversation_turns WHERE id='turn-1'",
+            [],
+            |row| {
+                Ok(TurnIntegrityRow {
+                    terminal_state: row.get(0)?,
+                    integrity_state: row.get(1)?,
+                    integrity_code: row.get(2)?,
+                    integrity_category: row.get(3)?,
+                    integrity_event_id: row.get(4)?,
+                    integrity_detail: row.get(5)?,
+                })
+            },
+        )
+        .unwrap();
+
+    assert_ne!(binding_state.as_deref(), Some("quarantined"));
+    assert_ne!(conversation_state, "failed");
+    assert_eq!(turn.terminal_state.as_deref(), Some("failed"));
+    assert_eq!(turn.integrity_state, "incomplete");
+    assert_eq!(
+        turn.integrity_code.as_deref(),
+        Some("host_session_quarantined")
+    );
+    assert_eq!(
+        turn.integrity_category.as_deref(),
+        Some("event_persistence")
+    );
+    assert_eq!(turn.integrity_event_id.as_deref(), Some("event-42"));
+    assert_eq!(
+        turn.integrity_detail.as_deref(),
+        Some("invalid_event:item upsert requires an exact turn"),
+    );
 }
 
 #[test]
@@ -286,6 +559,7 @@ fn a_completed_native_message_is_durable_once_while_streaming_deltas_are_transie
         }),
         event_id: "event-delta-1".into(),
         exec_turn_id: Some("turn-1".into()),
+        runtime: None,
         sequence: 2,
         session_id: Some("codex-1".into()),
     };
@@ -299,6 +573,7 @@ fn a_completed_native_message_is_durable_once_while_streaming_deltas_are_transie
         }),
         event_id: "event-message-1".into(),
         exec_turn_id: Some("turn-1".into()),
+        runtime: None,
         sequence: 3,
         session_id: Some("codex-1".into()),
     };
@@ -379,6 +654,7 @@ fn item_upsert_commits_item_and_blocks_atomically_and_duplicate_replay_cannot_sh
         }),
         event_id: "upsert:assistant-1:1".into(),
         exec_turn_id: Some("turn-1".into()),
+        runtime: None,
         sequence: 2,
         session_id: Some("codex-1".into()),
     };
@@ -506,6 +782,7 @@ fn a_native_event_cannot_advance_state_without_its_durable_item() {
         }),
         event_id: "phase-working".into(),
         exec_turn_id: None,
+        runtime: None,
         sequence: 1,
         session_id: Some("codex-1".into()),
     };
@@ -641,6 +918,7 @@ fn turn_owned_event_uses_exact_exec_turn_id_instead_of_latest_open_turn() {
         }),
         event_id: "event-first-answer".into(),
         exec_turn_id: Some("turn-first".into()),
+        runtime: None,
         sequence: 1,
         session_id: Some("codex-1".into()),
     };
@@ -1986,6 +2264,7 @@ fn legacy_terminal_then_trailing_message_is_marked_and_replaces_missing_truth() 
         session_id: Some("codex-1".into()),
         binding_generation: Some(1),
         exec_turn_id: Some("turn-1".into()),
+        runtime: None,
         sequence: 1,
         at: 500,
         event: HarnessEvent::TurnEvent(crate::harness_host::protocol::TurnEvent {
@@ -2007,6 +2286,7 @@ fn legacy_terminal_then_trailing_message_is_marked_and_replaces_missing_truth() 
         session_id: Some("codex-1".into()),
         binding_generation: Some(1),
         exec_turn_id: Some("turn-1".into()),
+        runtime: None,
         sequence: 2,
         at: 501,
         event: HarnessEvent::MessageCompletedEvent(MessageCompletedEvent {
@@ -2079,20 +2359,29 @@ fn native_reconciliation_is_v2_only_and_has_an_explicit_lifecycle() {
         )
         .unwrap();
     assert_eq!(catching_up, "catching_up");
+    let duplicate = store.begin_native_reconciliation("user-1", "codex-1", "turn-1");
+    assert!(matches!(duplicate, Err(LedgerError::InvalidEvent(_))));
 
     store.finish_native_reconciliation("turn-1", false).unwrap();
-    let (lifecycle, integrity): (String, String) = store
+    let (lifecycle, integrity, integrity_code): (String, String, Option<String>) = store
         .connection
         .lock()
         .unwrap()
         .query_row(
-            "SELECT lifecycle_state,integrity_state FROM conversation_turns WHERE id='turn-1'",
+            "SELECT lifecycle_state,integrity_state,integrity_code FROM conversation_turns WHERE id='turn-1'",
             [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .unwrap();
     assert_eq!(lifecycle, "failed");
     assert_eq!(integrity, "incomplete");
+    assert_eq!(
+        integrity_code.as_deref(),
+        Some("native_reconciliation_failed")
+    );
+
+    let repeated = store.begin_native_reconciliation("user-1", "codex-1", "turn-1");
+    assert!(matches!(repeated, Err(LedgerError::InvalidEvent(_))));
 
     store
         .connection

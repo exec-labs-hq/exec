@@ -88,6 +88,8 @@ func mountOrchestration(r chi.Router, h *handlers.Orchestration) {
 		scoped.With(capability(organizations.CapabilityOrchestrationRead)).Get("/roles", h.ListRoles)
 		scoped.With(capability(organizations.CapabilityOrchestrationWrite)).Post("/roles", h.SaveRole)
 		scoped.With(capability(organizations.CapabilityOrchestrationWrite)).Delete("/roles/{role_id}", h.DeleteRole)
+		scoped.With(capability(organizations.CapabilityOrchestrationRead)).Get("/builtin-role-routes", h.ListBuiltinRoleRoutes)
+		scoped.With(capability(organizations.CapabilityOrchestrationWrite)).Put("/builtin-role-routes/{role_id}", h.SaveBuiltinRoleRoute)
 		scoped.With(capability(organizations.CapabilityOrchestrationRead)).Get("/skills", h.ListSkills)
 		scoped.With(capability(organizations.CapabilityOrchestrationWrite)).Post("/skills", h.SaveSkill)
 		scoped.With(capability(organizations.CapabilityOrchestrationWrite)).Delete("/skills/{skill_id}", h.DeleteSkill)

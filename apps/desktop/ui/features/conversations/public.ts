@@ -14,6 +14,9 @@ export { usePromptDestination } from './composer/hooks/usePromptDestination.js';
 export { useComposerClearance } from './composer/hooks/useComposerClearance.js';
 export { useComposerRuntime } from './composer/hooks/useComposerRuntime.js';
 export { HarnessComposer } from './composer/components/HarnessComposer.js';
+export { ModelEffortSelector } from './composer/components/ModelEffortSelector.js';
+export { defaultModelEffort } from './composer/model/model-effort.js';
+export { useRememberedHarnessModels } from './composer/runtime/harness-model-cache.js';
 export type { HarnessComposerProps } from './composer/model/contracts.js';
 export { PromptDestinationPicker } from './composer/components/PromptDestinationPicker.js';
 export { showsPromptDestinationPicker } from './composer/model/prompt-destination.js';
@@ -36,8 +39,6 @@ export type {
   UseComposerRuntimeOptions,
 } from './composer/hooks/useComposerRuntime.js';
 export {
-  AGENT_TURN_CEILING_MS,
-  AGENT_TURN_IDLE_TIMEOUT_MS,
   planTurnScope,
   runAgentTurn,
   startAgentTurn,

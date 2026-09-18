@@ -1,0 +1,106 @@
+import { Tooltip } from '@astryxdesign/core/Tooltip';
+
+export type WorktreeStatusState = 'working' | 'attention' | 'parked' | 'queued' | 'ready';
+
+export interface WorktreeStatus {
+  state: WorktreeStatusState;
+  label: string;
+}
+
+interface SidebarStatusIconProps {
+  status: WorktreeStatus;
+}
+
+/**
+ * Renders an ultra-smooth, subpixel-precise vector icon for the status indicator.
+ * Avoids scaled 24x24 rasters/strokes that look pixelated or jitter when rotated.
+ */
+export function SidebarStatusIcon({ status }: SidebarStatusIconProps): React.JSX.Element {
+  const icon = (() => {
+    switch (status.state) {
+      case 'working':
+        return (
+          <svg
+            className="size-3 animate-spin text-muted-foreground"
+            viewBox="0 0 16 16"
+            fill="none"
+            shapeRendering="geometricPrecision"
+            aria-hidden="true"
+          >
+            <circle cx="8" cy="8" r="5.75" stroke="currentColor" strokeWidth="1.75" strokeOpacity="0.2" />
+            <path
+              d="M13.75 8a5.75 5.75 0 0 0-5.75-5.75"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+            />
+          </svg>
+        );
+      case 'attention':
+        return (
+          <svg
+            className="size-3 shrink-0 text-destructive"
+            viewBox="0 0 16 16"
+            fill="none"
+            shapeRendering="geometricPrecision"
+            aria-hidden="true"
+          >
+            <circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="1.5" />
+            <path d="M8 4.75v3.75" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+            <circle cx="8" cy="11.25" r="0.75" fill="currentColor" />
+          </svg>
+        );
+      case 'parked':
+        return (
+          <svg
+            className="size-3 shrink-0 text-muted-foreground"
+            viewBox="0 0 16 16"
+            fill="none"
+            shapeRendering="geometricPrecision"
+            aria-hidden="true"
+          >
+            <path d="M6 4.75v6.5M10 4.75v6.5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
+          </svg>
+        );
+      case 'queued':
+        return (
+          <svg
+            className="size-3 shrink-0 text-muted-foreground"
+            viewBox="0 0 16 16"
+            fill="none"
+            shapeRendering="geometricPrecision"
+            aria-hidden="true"
+          >
+            <circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="1.5" />
+            <path d="M8 4.75V8l2.25 1.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        );
+      case 'ready':
+      default:
+        return (
+          <svg
+            className="size-3 shrink-0 text-muted-foreground"
+            viewBox="0 0 16 16"
+            fill="none"
+            shapeRendering="geometricPrecision"
+            aria-hidden="true"
+          >
+            <path d="M4 8.25l2.75 2.75 5.25-6" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        );
+    }
+  })();
+
+  return (
+    <Tooltip content={status.label} hasHoverIndication={false}>
+      <span
+        tabIndex={0}
+        role="status"
+        aria-label={status.label}
+        className="inline-flex cursor-default items-center justify-center rounded-sm outline-none focus-visible:ring-1 focus-visible:ring-ring"
+      >
+        {icon}
+      </span>
+    </Tooltip>
+  );
+}

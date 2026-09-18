@@ -12,6 +12,7 @@ import { AdapterError } from '../../adapter.js';
 import { newEventEpoch } from '../../eventEpoch.js';
 import type {
   AdapterEventSink,
+  AdapterEvent,
   AdapterSession,
   AdapterSessionReady,
   CreateSessionRequest,
@@ -234,8 +235,9 @@ export class AntigravityCliAdapter implements HarnessAdapter {
     abort: AbortController,
     transcriptTurn: ProcessBatchTurn | null,
   ): Promise<void> {
+    let result: ProcessResult | undefined;
     try {
-      const result = await (this.options.runBatch ?? runBatchProcess)({
+      result = await (this.options.runBatch ?? runBatchProcess)({
         command: this.options.executablePath ?? 'agy',
         args: [ANTIGRAVITY_CLI_PROMPT_FLAG, exactText],
         cwd: session.worktreePath,
@@ -249,8 +251,9 @@ export class AntigravityCliAdapter implements HarnessAdapter {
       if (transcriptTurn) await this.transcript.finish(session, transcriptTurn, result);
       else this.finishRun(session, turnId, result);
     } catch {
-      if (transcriptTurn) await this.transcript.fail(session, transcriptTurn).catch(() => undefined);
-      else this.failRun(session, turnId, 'Antigravity could not complete that task.');
+      const bindingExit = result === undefined ? 'stream_error' : undefined;
+      if (transcriptTurn) await this.transcript.fail(session, transcriptTurn, bindingExit).catch(() => undefined);
+      else this.failRun(session, turnId, 'Antigravity could not complete that task.', 'native_protocol_error', bindingExit);
     }
   }
 
@@ -287,13 +290,14 @@ export class AntigravityCliAdapter implements HarnessAdapter {
     turnId: string,
     message: string,
     code: 'timeout' | 'native_protocol_error' = 'native_protocol_error',
+    bindingExit?: AdapterEvent['bindingExit'],
   ): void {
     if (session.closed) return;
-    this.emit(session, `${turnId}:failed`, { kind: 'turn', nativeTurnId: turnId, status: 'failed' });
     this.emit(session, this.nextEventId(session, 'error'), {
       kind: 'error', failure: { code, message, retryable: true },
     });
-    this.emit(session, this.nextEventId(session, 'phase-failed'), { kind: 'phase_changed', phase: 'failed' });
+    this.emit(session, `${turnId}:failed`, { kind: 'turn', nativeTurnId: turnId, status: 'failed' });
+    this.emit(session, this.nextEventId(session, 'phase-failed'), { kind: 'phase_changed', phase: 'failed' }, bindingExit);
   }
 
   private require(session: AdapterSession): AntigravityCliSession {
@@ -304,10 +308,16 @@ export class AntigravityCliAdapter implements HarnessAdapter {
     return bound;
   }
 
-  private emit(session: AntigravityCliSession, eventId: string, event: HarnessEvent): void {
+  private emit(
+    session: AntigravityCliSession,
+    eventId: string,
+    event: HarnessEvent,
+    bindingExit?: AdapterEvent['bindingExit'],
+  ): void {
     this.options.emit(session.sessionId, {
       eventId: `${session.sessionId}:${eventId}`,
       bindingGeneration: session.bindingGeneration,
+      ...(bindingExit ? { bindingExit } : {}),
       event,
     });
   }

@@ -121,7 +121,9 @@ impl HarnessHostBridge {
             active_turns: Mutex::new(HashMap::new()),
             binding_generations: Mutex::new(HashMap::new()),
             content_worker,
+            self_ref: OnceLock::new(),
         });
+        let _ = shared.self_ref.set(Arc::downgrade(&shared));
         let _ = shared.ready.set(ready);
 
         spawn_reader(shared.clone(), reader);

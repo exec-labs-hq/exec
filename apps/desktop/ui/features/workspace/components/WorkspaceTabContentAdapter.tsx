@@ -149,7 +149,7 @@ export function WorkspaceTabContentAdapter({
   if (tab.kind === 'review-finding') return <ReviewFindingView tab={tab} onFix={() => onFixReviewFinding(tab.finding)} bottomInset={bottomInset} />;
   if (tab.kind === 'output') return <OutputView tab={tab} bottomInset={bottomInset} />;
   if (tab.kind === 'terminal') {
-    return <TerminalView key={tab.id} slotId={tab.slotId} title={tab.title} threadId={tab.threadId} cwd={tab.cwd} launch={tab.launch} onClose={() => onCloseTerminal(tab.id)} />;
+    return <TerminalView key={tab.id} slotId={tab.slotId} title={tab.title} threadId={tab.threadId} cwd={tab.cwd} launch={tab.launch} workerOutcome={tab.workerOutcome} onClose={() => onCloseTerminal(tab.id)} />;
   }
   return <DiffView tab={tab} bottomInset={bottomInset} onModeChange={(mode) => onDiffModeChange(tab, mode)} onChange={(content) => onDiffChange(tab, content)} onSave={() => onDiffSave(tab)} onFixReviewFinding={onFixReviewFinding} renderReviewFinding={(finding, onFix) => <ReviewFindingAnnotation finding={finding} onFix={onFix} />} />;
 }

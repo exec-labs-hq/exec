@@ -2,6 +2,7 @@ import { surfaceBottomInset } from '../model/composer-clearance.js';
 import type { HarnessThreadViewProps } from '../model/harness-thread-view.js';
 import { useHarnessThreadView } from '../hooks/useHarnessThreadView.js';
 import { HarnessThreadLiveTail, HarnessThreadTimeline } from './HarnessThreadTimeline.js';
+import { SubagentTaskCards } from './SubagentTaskCards.js';
 import { TranscriptViewport } from './TranscriptViewport.js';
 
 export type { HarnessThreadViewProps } from '../model/harness-thread-view.js';
@@ -19,7 +20,7 @@ export function HarnessThreadView(props: HarnessThreadViewProps): React.JSX.Elem
       onStartNewChat={props.onStartNewChat}
       error={view.error}
       initialLoading={view.initialLoading}
-      hasTranscriptContent={view.timeline.length > 0 || view.visibleTails.length > 0}
+      hasTranscriptContent={view.timeline.length > 0 || view.visibleTails.length > 0 || view.subagentTasks.length > 0}
       isWorking={view.state === 'creating' || view.state === 'working'}
       hasOlder={view.hasOlder}
       loadingOlder={view.loadingOlder}
@@ -27,25 +28,30 @@ export function HarnessThreadView(props: HarnessThreadViewProps): React.JSX.Elem
       pendingItemCount={view.pendingItems.length}
       onJumpToLatest={view.jumpToLatest}
       transcriptContent={(
-        <HarnessThreadTimeline
-          timeline={view.timeline}
-          leadingMarkers={view.leadingMarkers}
-          markersAfterEntry={view.markersAfterEntry}
-          incompleteTurns={view.incompleteTurns}
-          completionSummary={view.completionSummary}
-          latestCompletedTurn={view.latestCompletedTurn}
-          conversationId={props.conversationId}
-          worktreePath={props.worktreePath}
-          decisionsByItemId={view.decisionsByItemId}
-          onOpenAttachment={actions.openAttachment}
-          onRespond={actions.respond}
-          onOpenOutput={view.openOutputBlock}
-          onViewChanges={props.onViewChanges}
-          onReviewChanges={props.onReviewChanges}
-        />
+        <>
+          <SubagentTaskCards tasks={view.subagentTasks} />
+          <HarnessThreadTimeline
+            timeline={view.timeline}
+            leadingMarkers={view.leadingMarkers}
+            markersAfterEntry={view.markersAfterEntry}
+            incompleteTurns={view.incompleteTurns}
+            completionSummary={view.completionSummary}
+            latestCompletedTurn={view.latestCompletedTurn}
+            conversationId={props.conversationId}
+            worktreePath={props.worktreePath}
+            decisionsByItemId={view.decisionsByItemId}
+            settledByItemId={view.settledByItemId}
+            onOpenAttachment={actions.openAttachment}
+            onRespond={actions.respond}
+            onOpenOutput={view.openOutputBlock}
+            onViewChanges={props.onViewChanges}
+            onReviewChanges={props.onReviewChanges}
+          />
+        </>
       )}
       liveTailContent={<HarnessThreadLiveTail isAtLatest={view.isAtLatest} tails={view.visibleTails} />}
       hasIncompleteOutput={view.persistenceFault}
+      isTurnLocalFault={view.persistenceFaultScope === 'turn' || (view.persistenceFault && view.state !== 'failed')}
       onRetryPersistence={props.onReconnect ? () => { void actions.reconnect(); } : undefined}
       reconnecting={actions.reconnecting}
       decisionError={actions.decisionError}

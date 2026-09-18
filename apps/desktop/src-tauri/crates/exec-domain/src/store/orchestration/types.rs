@@ -91,12 +91,58 @@ impl AdmissionLimits {
 #[serde(rename_all = "snake_case")]
 pub enum WorkerLiveness {
     Starting,
+    Queued,
     Working,
     NeedsParent,
     Quiet,
     Ready,
     Stopped,
     Failed,
+}
+
+/// The parent-facing outcome of one delegation request.
+///
+/// This exists before a worker does. A refused request therefore remains
+/// visible without inventing a worker, terminal, or worktree mutation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DelegationReceiptState {
+    Pending,
+    Queued,
+    Started,
+    Refused,
+    Settled,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DelegationReceiptView {
+    pub id: String,
+    pub role_id: String,
+    pub state: DelegationReceiptState,
+    pub worker_id: Option<String>,
+    pub queue_id: Option<String>,
+    pub failure_code: Option<String>,
+    pub failure_message: Option<String>,
+    pub created_at_ms: i64,
+    pub updated_at_ms: i64,
+}
+
+/// Inputs required to create one parent-owned delegation receipt.
+pub struct DelegationReceiptRequest<'a> {
+    pub user_id: &'a str,
+    pub thread_id: &'a str,
+    pub parent_conversation_id: &'a str,
+    pub role_id: &'a str,
+    pub idempotency_key: Option<&'a str>,
+    pub now_ms: i64,
+}
+
+/// Creation returns an existing receipt when an idempotency key was replayed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DelegationReceiptCreate {
+    pub receipt: DelegationReceiptView,
+    pub created: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,8 +159,12 @@ pub struct WorkerView {
     pub interface_mode: InterfaceMode,
     pub harness_id: String,
     pub model_id: Option<String>,
+    pub model_effort: Option<String>,
     pub conversation_id: Option<String>,
+    pub terminal_slot_id: Option<String>,
     pub last_activity: Option<String>,
+    /// Bounded worker-authored report retained after a terminal PTY exits.
+    pub latest_report: Option<String>,
     pub last_event_at_ms: i64,
     pub started_at_ms: Option<i64>,
     pub ended_at_ms: Option<i64>,
@@ -133,6 +183,7 @@ pub struct RunView {
     pub created_at_ms: i64,
     pub plan_decision: Option<PlanDecisionView>,
     pub workers: Vec<WorkerView>,
+    pub receipts: Vec<DelegationReceiptView>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -161,8 +212,11 @@ pub struct AdmitWorker<'a> {
     pub interface_mode: InterfaceMode,
     pub harness_id: &'a str,
     pub model_id: Option<&'a str>,
+    pub model_effort: Option<&'a str>,
     pub title: &'a str,
     pub task: &'a str,
+    /// A parent receipt already recorded by the unified delegated-start path.
+    pub delegation_receipt_id: Option<&'a str>,
     pub limits: AdmissionLimits,
     pub now_ms: i64,
 }

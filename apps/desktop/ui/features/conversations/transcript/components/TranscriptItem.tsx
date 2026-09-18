@@ -2,7 +2,7 @@ import type { JSX } from 'react';
 
 import type { HarnessContentBlock } from '../../../../entities/harness/model/content.js';
 import type { HarnessLedgerItem } from '../../../../entities/harness/model/ledger.js';
-import type { PendingHarnessDecision } from '../model/harness-decisions.js';
+import type { PendingHarnessDecision, SettledHarnessDecision } from '../model/harness-decisions.js';
 import { harnessErrorMessage, parseHarnessActivity } from '../model/harness-transcript/public.js';
 import { parseMessageAttachments } from '../../composer/attachments/model/attachment-format.js';
 import { ArtifactOutputBlock } from './ArtifactOutputBlock.js';
@@ -10,6 +10,7 @@ import { AttachmentCard } from './AttachmentCard.js';
 import { GenericContentBlocks } from './GenericContentBlocks.js';
 import { ThreadApprovalRequest } from './ThreadApprovalRequest.js';
 import { ThreadAssistantMessage } from './ThreadAssistantMessage.js';
+import { ThreadDecisionReceipt } from './ThreadDecisionReceipt.js';
 import { ThreadQuestionRequest } from './ThreadQuestionRequest.js';
 import { ToolCallRow } from './ToolCallRow.js';
 import type { TranscriptAttachment } from '../hooks/useTranscriptActions.js';
@@ -18,6 +19,7 @@ import { toolChipText } from '../model/tool-presentation.js';
 interface TranscriptItemProps {
   item: HarnessLedgerItem;
   decision?: PendingHarnessDecision;
+  settled?: SettledHarnessDecision;
   onOpenAttachment: (
     item: HarnessLedgerItem,
     attachments: readonly TranscriptAttachment[],
@@ -31,6 +33,7 @@ interface TranscriptItemProps {
 export function TranscriptItem({
   item,
   decision,
+  settled,
   onOpenAttachment,
   onRespond,
   onOpenOutput,
@@ -99,7 +102,18 @@ export function TranscriptItem({
       />
     );
   }
-  if (!decision) return null;
+  if (!decision) {
+    // An answered decision is durable history, not a dead control: render the
+    // receipt reconstructed from the ledger rather than removing the item.
+    return settled ? (
+      <ThreadDecisionReceipt
+        kind={settled.kind}
+        prompt={settled.prompt}
+        {...(settled.summary ? { summary: settled.summary } : {})}
+        answer={settled.answer}
+      />
+    ) : null;
+  }
   return decision.kind === 'approval' ? (
     <ThreadApprovalRequest
       title={decision.request.title}

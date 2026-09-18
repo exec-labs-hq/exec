@@ -13,6 +13,7 @@ export {
   orchestrationBuiltinRoles,
   orchestrationDeleteRole,
   orchestrationKnownModels,
+  orchestrationWorkerModels,
   orchestrationListRoles,
   orchestrationSaveRole,
 } from './api/roles.js';

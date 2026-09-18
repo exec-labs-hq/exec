@@ -1,6 +1,7 @@
 import { WorkspaceChrome } from '../../../features/workspace/public.js';
 import { PlanWorkStrip } from '../../../features/plans/public.js';
 import { OrchestrationStripHost } from '../../../features/orchestration/public.js';
+import { activateTab } from '../../../entities/workspace-tab/model/state.js';
 import type { ConsoleCompositionPorts } from './model/ports.js';
 
 export function ConsoleWorkspaceChromeRegion({ ports }: { ports: ConsoleCompositionPorts }): React.JSX.Element {
@@ -28,6 +29,13 @@ export function ConsoleWorkspaceChromeRegion({ ports }: { ports: ConsoleComposit
             ? workspace.activeWorkspaceTab.sessionId
             : null}
           onOpenConversation={(conversationId) => { void conversation.openSavedConversation({ conversationId }); }}
+          onOpenWorker={(worker) => {
+            if (worker.conversationId) {
+              void conversation.openSavedConversation({ conversationId: worker.conversationId });
+              return;
+            }
+            workspace.setWorkspaceTabs((current) => activateTab(current, `worker-tab-${worker.id}`));
+          }}
         />
       )}
       planBaseDrift={workspace.activeThread && root.planBaseDrift?.threadId === workspace.activeThread.id

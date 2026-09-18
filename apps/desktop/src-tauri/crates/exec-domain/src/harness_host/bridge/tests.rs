@@ -15,17 +15,31 @@ use std::sync::Condvar;
 
 type EpochFailure = (Vec<(String, String)>, &'static str);
 
+/// What the observer was told to durably record about one quarantine.
+#[derive(Debug, Clone)]
+struct QuarantineRecord {
+    session_id: String,
+    exec_turn_id: Option<String>,
+    category: &'static str,
+    event_id: Option<String>,
+    detail: Option<String>,
+}
+
 #[derive(Default)]
 struct RecordingObserver {
     events: Mutex<Vec<HarnessEventEnvelope>>,
     rejections: Mutex<Vec<String>>,
-    quarantines: Mutex<Vec<(String, Option<String>, &'static str)>>,
+    quarantines: Mutex<Vec<QuarantineRecord>>,
+    failed_turns: Mutex<Vec<QuarantineRecord>>,
     disconnects: AtomicUsize,
     next_failure: Mutex<Option<ObserveError>>,
     epoch_failures: Mutex<Vec<EpochFailure>>,
     content_requests: AtomicUsize,
     block_content: AtomicBool,
     content_release: (Mutex<bool>, Condvar),
+    reconcile_attempts: Mutex<Vec<(String, String)>>,
+    reconcile_results: Mutex<Vec<(String, String, bool)>>,
+    allow_reconcile: AtomicBool,
 }
 
 impl EventObserver for RecordingObserver {
@@ -43,13 +57,64 @@ impl EventObserver for RecordingObserver {
         &self,
         session_id: &str,
         exec_turn_id: Option<&str>,
-        category: &'static str,
+        diagnostic: crate::store::ledger::QuarantineDiagnostic<'_>,
     ) -> Result<(), ObserveError> {
-        self.quarantines.lock().unwrap().push((
+        self.quarantines.lock().unwrap().push(QuarantineRecord {
+            session_id: session_id.to_owned(),
+            exec_turn_id: exec_turn_id.map(str::to_owned),
+            category: diagnostic.category,
+            event_id: diagnostic.event_id.map(str::to_owned),
+            detail: diagnostic.detail.map(str::to_owned),
+        });
+        Ok(())
+    }
+    fn fail_turn(
+        &self,
+        session_id: &str,
+        exec_turn_id: Option<&str>,
+        diagnostic: crate::store::ledger::QuarantineDiagnostic<'_>,
+    ) -> Result<(), ObserveError> {
+        self.failed_turns.lock().unwrap().push(QuarantineRecord {
+            session_id: session_id.to_owned(),
+            exec_turn_id: exec_turn_id.map(str::to_owned),
+            category: diagnostic.category,
+            event_id: diagnostic.event_id.map(str::to_owned),
+            detail: diagnostic.detail.map(str::to_owned),
+        });
+        Ok(())
+    }
+    fn begin_reconcile_turn(
+        &self,
+        session_id: &str,
+        exec_turn_id: &str,
+    ) -> Result<bool, ObserveError> {
+        self.reconcile_attempts
+            .lock()
+            .unwrap()
+            .push((session_id.to_owned(), exec_turn_id.to_owned()));
+        Ok(self.allow_reconcile.load(Ordering::SeqCst))
+    }
+    fn finish_reconcile_turn(
+        &self,
+        session_id: &str,
+        exec_turn_id: &str,
+        succeeded: bool,
+        diagnostic: crate::store::ledger::QuarantineDiagnostic<'_>,
+    ) -> Result<(), ObserveError> {
+        self.reconcile_results.lock().unwrap().push((
             session_id.to_owned(),
-            exec_turn_id.map(str::to_owned),
-            category,
+            exec_turn_id.to_owned(),
+            succeeded,
         ));
+        if !succeeded {
+            self.failed_turns.lock().unwrap().push(QuarantineRecord {
+                session_id: session_id.to_owned(),
+                exec_turn_id: Some(exec_turn_id.to_owned()),
+                category: diagnostic.category,
+                event_id: diagnostic.event_id.map(str::to_owned),
+                detail: diagnostic.detail.map(str::to_owned),
+            });
+        }
         Ok(())
     }
     fn disconnected(&self) {
@@ -99,7 +164,7 @@ fn shared_with(observer: Arc<RecordingObserver>) -> Arc<Shared> {
 
 fn shared_with_writer(observer: Arc<RecordingObserver>, writer: Arc<HostWriter>) -> Arc<Shared> {
     let content_worker = ContentWorker::spawn(observer.clone(), writer.clone());
-    Arc::new(Shared {
+    let shared = Arc::new(Shared {
         writer,
         pending: Mutex::new(HashMap::new()),
         sequences: Mutex::new(SequenceGuard::new()),
@@ -114,7 +179,10 @@ fn shared_with_writer(observer: Arc<RecordingObserver>, writer: Arc<HostWriter>)
         active_turns: Mutex::new(HashMap::new()),
         binding_generations: Mutex::new(HashMap::new()),
         content_worker,
-    })
+        self_ref: OnceLock::new(),
+    });
+    let _ = shared.self_ref.set(Arc::downgrade(&shared));
+    shared
 }
 
 #[tokio::test]
@@ -439,6 +507,9 @@ fn session_persistence_failure_quarantines_only_owner() {
         session_id: "session-bad".into(),
         exec_turn_id: Some("turn-bad".into()),
         category: "event_persistence",
+        event_id: Some("e1-1".into()),
+        detail: Some("not_owned".into()),
+        scope: crate::harness_host::runtime::SessionFaultScope::Fatal,
     });
 
     feed(
@@ -472,6 +543,135 @@ fn session_persistence_failure_quarantines_only_owner() {
         .filter_map(|event| event.session_id.clone())
         .collect();
     assert_eq!(sessions, ["session-good"]);
+
+    // The fault's own diagnostic is carried through to the durable recorder, so
+    // a quarantine can name the exact event and reason that tripped it.
+    let quarantines = observer.quarantines.lock().unwrap().clone();
+    assert_eq!(quarantines.len(), 1);
+    assert_eq!(quarantines[0].session_id, "session-bad");
+    assert_eq!(quarantines[0].exec_turn_id.as_deref(), Some("turn-bad"));
+    assert_eq!(quarantines[0].category, "event_persistence");
+    assert_eq!(quarantines[0].event_id.as_deref(), Some("e1-1"));
+    assert_eq!(quarantines[0].detail.as_deref(), Some("not_owned"));
+}
+
+#[test]
+fn turn_local_persistence_fault_settles_turn_without_quarantining_session() {
+    let observer = Arc::new(RecordingObserver::default());
+    let shared = shared_with(observer.clone());
+    shared.observe_binding_generation("session-bad", 1);
+    shared.observe_binding_generation("session-good", 1);
+    *observer.next_failure.lock().unwrap() = Some(ObserveError::SessionFault {
+        session_id: "session-bad".into(),
+        exec_turn_id: Some("turn-bad".into()),
+        category: "event_persistence",
+        event_id: Some("e1-1".into()),
+        detail: Some("invalid_event:item upsert requires an exact turn".into()),
+        scope: crate::harness_host::runtime::SessionFaultScope::RecoverableTurnLocal,
+    });
+
+    feed(
+        &shared,
+        &turn_owned_event_line("session-bad", "turn-bad", 1),
+    );
+    feed(
+        &shared,
+        &turn_owned_event_line("session-good", "turn-good", 1),
+    );
+    feed(
+        &shared,
+        &turn_owned_event_line("session-bad", "turn-bad-2", 2),
+    );
+
+    assert!(!shared
+        .quarantined_sessions
+        .lock()
+        .unwrap()
+        .contains("session-bad"));
+    assert!(!shared
+        .quarantined_sessions
+        .lock()
+        .unwrap()
+        .contains("session-good"));
+
+    let failed_turns = observer.failed_turns.lock().unwrap().clone();
+    assert_eq!(failed_turns.len(), 1);
+    assert_eq!(failed_turns[0].session_id, "session-bad");
+    assert_eq!(failed_turns[0].exec_turn_id.as_deref(), Some("turn-bad"));
+    assert_eq!(failed_turns[0].category, "event_persistence");
+    assert_eq!(failed_turns[0].event_id.as_deref(), Some("e1-1"));
+    assert_eq!(
+        failed_turns[0].detail.as_deref(),
+        Some("invalid_event:item upsert requires an exact turn"),
+    );
+
+    let quarantines = observer.quarantines.lock().unwrap().clone();
+    assert!(quarantines.is_empty());
+}
+
+#[tokio::test]
+async fn turn_local_fault_triggers_native_reconciliation_when_supported() {
+    let observer = Arc::new(RecordingObserver::default());
+    observer.allow_reconcile.store(true, Ordering::SeqCst);
+    let shared = shared_with(observer.clone());
+    shared.observe_binding_generation("session-reconcile", 1);
+    *observer.next_failure.lock().unwrap() = Some(ObserveError::SessionFault {
+        session_id: "session-reconcile".into(),
+        exec_turn_id: Some("turn-reconcile".into()),
+        category: "event_persistence",
+        event_id: Some("e1-1".into()),
+        detail: Some("invalid_event:item upsert requires an exact turn".into()),
+        scope: crate::harness_host::runtime::SessionFaultScope::RecoverableTurnLocal,
+    });
+
+    feed(
+        &shared,
+        &turn_owned_event_line("session-reconcile", "turn-reconcile", 1),
+    );
+
+    let attempts = observer.reconcile_attempts.lock().unwrap().clone();
+    assert_eq!(
+        attempts,
+        [("session-reconcile".into(), "turn-reconcile".into())]
+    );
+    assert!(observer.quarantines.lock().unwrap().is_empty());
+    assert!(observer.failed_turns.lock().unwrap().is_empty());
+}
+
+#[test]
+fn turn_local_too_large_fault_never_triggers_native_reconciliation() {
+    let observer = Arc::new(RecordingObserver::default());
+    observer.allow_reconcile.store(true, Ordering::SeqCst);
+    let shared = shared_with(observer.clone());
+    shared.observe_binding_generation("session-toolarge", 1);
+    *observer.next_failure.lock().unwrap() = Some(ObserveError::SessionFault {
+        session_id: "session-toolarge".into(),
+        exec_turn_id: Some("turn-toolarge".into()),
+        category: "event_persistence",
+        event_id: Some("e1-1".into()),
+        detail: Some("too_large:payload_json:16400".into()),
+        scope: crate::harness_host::runtime::SessionFaultScope::PermanentTurnLocal,
+    });
+
+    feed(
+        &shared,
+        &turn_owned_event_line("session-toolarge", "turn-toolarge", 1),
+    );
+
+    let attempts = observer.reconcile_attempts.lock().unwrap().clone();
+    assert!(
+        attempts.is_empty(),
+        "too_large must NEVER trigger native reconciliation"
+    );
+    let failed = observer.failed_turns.lock().unwrap().clone();
+    assert_eq!(failed.len(), 1);
+    assert_eq!(failed[0].session_id, "session-toolarge");
+    assert_eq!(failed[0].exec_turn_id.as_deref(), Some("turn-toolarge"));
+    assert_eq!(
+        failed[0].detail.as_deref(),
+        Some("too_large:payload_json:16400")
+    );
+    assert!(observer.quarantines.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -606,6 +806,17 @@ fn a_sequence_gap_quarantines_only_its_session() {
         .lock()
         .unwrap()
         .contains("session-1"));
+
+    // A sequence gap names the offending event and the counters that exposed
+    // the hole, so a lost frame is diagnosable rather than a bare "gap".
+    let quarantines = observer.quarantines.lock().unwrap().clone();
+    assert_eq!(quarantines.len(), 1);
+    assert_eq!(quarantines[0].category, "event_sequence_gap");
+    assert_eq!(quarantines[0].event_id.as_deref(), Some("e3"));
+    assert_eq!(
+        quarantines[0].detail.as_deref(),
+        Some("expected:2,received:3")
+    );
 }
 
 /// One bad line must not cost the user every open conversation.

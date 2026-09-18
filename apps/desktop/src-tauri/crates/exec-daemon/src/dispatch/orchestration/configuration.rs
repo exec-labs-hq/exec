@@ -1,6 +1,10 @@
 //! Organization-backed orchestration settings and worker roles.
 
-use exec_domain::cloud_api::orchestration::{self as cloud, OrchestrationSettings, RoleInput};
+use exec_domain::cloud_api::orchestration::{
+    self as cloud, BuiltinRoleRouteInput, OrchestrationSettings, Role, RoleInput,
+};
+use exec_domain::harness_host::protocol::{HarnessId, ModelsListResult};
+use exec_domain::harness_host::runtime::operations;
 use exec_domain::reliability::ServiceError;
 use serde::{Deserialize, Serialize};
 
@@ -24,15 +28,53 @@ pub(super) fn dispatch(
     match name {
         "orchestration_get_settings" => get_settings(services, context),
         "orchestration_update_settings" => update_settings(services, context, decode(payload)?),
-        "orchestration_builtin_roles" => {
-            to_json(&exec_domain::orchestration::builtins::built_in_roles())
-        }
+        "orchestration_builtin_roles" => to_json(&super::support::effective_builtin_roles(
+            services,
+            viewer_org(&context.principal),
+        )),
         "orchestration_list_roles" => list_roles(services, context),
         "orchestration_known_models" => known_models(services, context, decode(payload)?),
+        "orchestration_worker_models" => worker_models(services, context, decode(payload)?),
         "orchestration_save_role" => save_role(services, context, decode(payload)?),
         "orchestration_delete_role" => delete_role(services, context, decode(payload)?),
         other => Err(super::super::support::unsupported(other)),
     }
+}
+
+/// Read the live vendor model catalog using an owned recent workspace.
+///
+/// Settings cannot receive a working directory from the renderer. Selecting a
+/// local, active scope here keeps the probe constrained to the signed-in user
+/// while allowing adapters that require a cwd to report their real effort
+/// ladder. A user without a workspace may still choose the harness default.
+fn worker_models(
+    services: &Services,
+    context: &RequestContext,
+    args: HarnessArgs,
+) -> Result<serde_json::Value, ServiceError> {
+    let user_id = context.principal.user_id.clone();
+    let Some(thread_id) = services
+        .store
+        .most_recent_execution_thread_id(&user_id)
+        .map_err(store_error)?
+    else {
+        return to_json(&ModelsListResult {
+            op: "models.list".to_string(),
+            harness_id: HarnessId(args.harness_id),
+            models: Vec::new(),
+        });
+    };
+    to_json(
+        &services
+            .runtime
+            .block_on(operations::discovery::harness_models(
+                services.harness.clone(),
+                services.tasks.clone(),
+                user_id,
+                thread_id,
+                args.harness_id,
+            ))?,
+    )
 }
 
 fn get_settings(
@@ -100,6 +142,28 @@ fn save_role(
     args: SaveRoleArgs,
 ) -> Result<serde_json::Value, ServiceError> {
     let organization_id = active_org(&context.principal)?;
+    if let Some(role_id) = args.role.id.as_deref() {
+        if let Some(built_in) = exec_domain::orchestration::builtins::built_in_role(role_id) {
+            if !matches_built_in_definition(&args.role, &built_in) {
+                return Err(ServiceError::new(
+                    "invalid_request",
+                    "Only this worker's coding-agent order can be changed.",
+                    false,
+                ));
+            }
+            let route = services.runtime.block_on(cloud::save_builtin_role_route(
+                services.cloud.as_ref(),
+                organization_id,
+                role_id,
+                BuiltinRoleRouteInput {
+                    candidates: args.role.candidates,
+                },
+            ))?;
+            let mut saved = built_in;
+            saved.candidates = route.candidates;
+            return to_json(&saved);
+        }
+    }
     if args.role.name.trim().is_empty() {
         return Err(ServiceError::new(
             "invalid_request",
@@ -112,6 +176,15 @@ fn save_role(
         organization_id,
         args.role,
     ))?)
+}
+
+fn matches_built_in_definition(input: &RoleInput, built_in: &Role) -> bool {
+    input.name == built_in.name
+        && input.summary == built_in.summary
+        && input.instructions == built_in.instructions
+        && input.mutation_capability == built_in.mutation_capability
+        && input.planner_capability == built_in.planner_capability
+        && input.skill_id == built_in.skill_id
 }
 
 fn delete_role(

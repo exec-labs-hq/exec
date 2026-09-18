@@ -208,6 +208,11 @@ async function buildDeadlinePolicy() {
     ...phases.flatMap(([name, value]) => [
       `pub const ${rustConstantName(name)}: Duration = Duration::from_millis(${value});`,
     ]),
+    `pub const HARNESS_TURN_IDLE_TIMEOUT: Duration = Duration::from_millis(${module.HARNESS_TURN_IDLE_TIMEOUT_MS});`,
+    `pub const HARNESS_TURN_CEILING: Duration = Duration::from_millis(${module.HARNESS_TURN_CEILING_MS});`,
+    `pub const HARNESS_TURN_WATCHDOG_TICK: Duration = Duration::from_millis(${module.HARNESS_TURN_WATCHDOG_TICK_MS});`,
+    `pub const HARNESS_SESSION_IDLE_REAPER_WINDOW: Duration = Duration::from_millis(${module.HARNESS_SESSION_IDLE_REAPER_WINDOW_MS});`,
+    `pub const HARNESS_SESSION_IDLE_REAPER_TICK: Duration = Duration::from_millis(${module.HARNESS_SESSION_IDLE_REAPER_TICK_MS});`,
     `pub const HARNESS_SCHEDULING_MARGIN: Duration = Duration::from_millis(${module.HARNESS_SCHEDULING_MARGIN_MS});`,
     `pub const HARNESS_NATIVE_DEADLINE: Duration = Duration::from_millis(${module.HARNESS_NATIVE_DEADLINE_MS});`,
     '',

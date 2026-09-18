@@ -11,7 +11,8 @@
  */
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
@@ -23,6 +24,7 @@ import {
   type FlowControlledAdapterEventSink,
 } from '../src/harness-host/adapter.js';
 import type { HarnessEvent } from '../src/harness-host/protocol.js';
+import type { HarnessRuntimeEventDraft } from '../src/harness-host/runtimeEvent.js';
 import type { JsonRpcChannel } from '../src/harness-host/transport/jsonRpc.js';
 import type { CodexDetection } from '../src/harness-host/packs/codex/settings.js';
 import { assertTaskLifecycleContract } from './integration/taskLifecycleContract.js';
@@ -119,6 +121,7 @@ class ReplayChannel implements JsonRpcChannel {
 interface Recorded {
   sessionId: string | null;
   eventId: string;
+  runtime?: HarnessRuntimeEventDraft;
   event: HarnessEvent;
 }
 
@@ -129,7 +132,7 @@ function setup(
   const events: Recorded[] = [];
   let channel!: ReplayChannel;
   const adapter = new CodexAdapter({
-    emit: (sessionId, { eventId, event }) => events.push({ sessionId, eventId, event }),
+    emit: (sessionId, { eventId, event, runtime }) => events.push({ sessionId, eventId, event, runtime }),
     emitV2,
     channelFactory: () => {
       channel = new ReplayChannel([HANDSHAKE, TURN]);
@@ -162,7 +165,12 @@ async function open(harness: ReturnType<typeof setup>, sessionId = 'conversation
 
 function recordingV2Sink(events: Recorded[]): FlowControlledAdapterEventSink {
   const record = (sessionId: string | null, payload: AdapterEvent) => {
-    events.push({ sessionId, eventId: payload.eventId, event: payload.event });
+    events.push({
+      sessionId,
+      eventId: payload.eventId,
+      event: payload.event,
+      runtime: payload.runtime,
+    });
   };
   return {
     emitDurable: async (sessionId, payload) => record(sessionId, payload),
@@ -215,6 +223,51 @@ test('initialized is sent as a notification, never as a request', async () => {
   const initialized = harness.channel.sent.find((frame) => frame.method === 'initialized');
   assert.ok(initialized, 'initialized must be sent');
   assert.ok(!('id' in initialized), 'initialized must carry no id');
+});
+
+test('a delegation-capable Codex session receives Exec delegation instructions at thread start', async () => {
+  const harness = setup();
+  await harness.adapter.create({
+    sessionId: 'delegation-policy-1',
+    bindingGeneration: 1,
+    threadId: 'thread-1',
+    worktreePath: WORKTREE,
+    delegationEnvironment: {
+      capability: 'capability-for-test-only',
+      daemonEndpoint: '/tmp/execd.sock',
+      execctlDirectory: '/tmp/exec-bin',
+    },
+  });
+
+  const start = harness.channel.requestsFor('thread/start')[0];
+  const params = start?.params as Record<string, unknown> | undefined;
+  assert.match(
+    String(params?.developerInstructions),
+    /separate Exec coding agent/i,
+    'a managed chat must distinguish durable Exec workers from provider children',
+  );
+  assert.match(String(params?.developerInstructions), /native sub-agents.*allowed/i);
+  assert.doesNotMatch(String(params?.developerInstructions), /never call.*spawnAgent/i);
+});
+
+test('Codex keeps a routine unmapped notification out of the transcript', async () => {
+  const harness = setup();
+  await open(harness);
+
+  harness.channel.emitRaw({
+    method: 'thread/name/updated',
+    params: {
+      threadId: THREAD_ID,
+      name: 'private vendor thread title',
+      authorization: 'Bearer must-not-reach-the-transcript',
+    },
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+
+  // A routine control-plane notification must not surface a transcript fault or
+  // leak its payload. It is noted to diagnostics, never rendered to the user.
+  assert.equal(harness.events.length, 0, 'a routine unmapped notification must not surface a transcript fault');
+  assert.doesNotMatch(JSON.stringify(harness.events), /private vendor|must-not-reach/);
 });
 
 test('the model Codex actually chose is recorded, not the one Exec asked for', async () => {
@@ -793,7 +846,7 @@ test('an unknown item type is named plainly rather than dropped', async () => {
   assert.equal((harness.events[0].event as { label: string }).label, 'Performed quantum entanglement');
 });
 
-test('an unmapped notification is ignored without noise', async () => {
+test('routine unmapped notifications stay out of the transcript', async () => {
   const harness = setup();
   await open(harness);
   harness.events.length = 0;
@@ -801,7 +854,9 @@ test('an unmapped notification is ignored without noise', async () => {
   harness.channel.replay(JSON.stringify({ method: 'account/rateLimits/updated', params: {} }));
   harness.channel.replay(JSON.stringify({ method: 'thread/status/changed', params: {} }));
 
-  assert.deepEqual(harness.events, []);
+  // These are ordinary control-plane notifications. They must not each become a
+  // red "unsupported update" fault in the user's transcript.
+  assert.deepEqual(harness.events.map(({ event, runtime }) => ({ event, runtime })), []);
 });
 
 test("a Codex error notification keeps Codex own words", async () => {
@@ -936,6 +991,7 @@ test('answering the same approval twice is ignored rather than replied to twice'
 test('an unsupported server request is declined rather than left hanging', async () => {
   const harness = setup();
   await open(harness);
+  harness.events.length = 0;
 
   harness.channel.replay(
     JSON.stringify({ id: 9, method: 'item/tool/requestUserInput', params: {} }),
@@ -944,6 +1000,9 @@ test('an unsupported server request is declined rather than left hanging', async
   const reply = harness.channel.sent.at(-1) as { id: number; error: { code: number } };
   assert.equal(reply.id, 9);
   assert.equal(reply.error.code, -32_601);
+  // Declining is the load-bearing behavior; the unmapped request must not also
+  // surface a transcript fault.
+  assert.deepEqual(harness.events, []);
 });
 
 /** Closing while Codex waits must unblock it, not orphan a waiting process. */
@@ -1021,6 +1080,51 @@ test('an interrupt Codex refuses because the turn already ended is not an error'
   assert.equal(harness.channel.sent.length, before);
 });
 
+/**
+ * Regression for the live stranded-turn shape: after handing work to a child,
+ * Codex can report the parent turn already idle when Exec sends its stop. The
+ * app-server has no `turn/aborted` notification, so the adapter must publish
+ * the durable interruption before it releases its local turn identity.
+ */
+test('a child-handoff idle interrupt publishes the durable aborted turn before clearing local state', async () => {
+  const events: Recorded[] = [];
+  const harness = setup(undefined, recordingV2Sink(events));
+  const ready = await harness.adapter.create({
+    sessionId: 'child-handoff-abort',
+    bindingGeneration: 1,
+    threadId: 'thread-1',
+    worktreePath: WORKTREE,
+    transcriptProtocol: 'v2',
+  });
+  harness.channel.replay(JSON.stringify({
+    method: 'turn/started',
+    params: { threadId: THREAD_ID, turn: { id: 'turn-parent' } },
+  }));
+  // This is deliberately not interpreted as a parent terminal. WP5 owns child
+  // task projection, but it must not leave the parent without an abort outcome.
+  harness.channel.replay(JSON.stringify({
+    method: 'subAgentActivity',
+    params: { threadId: THREAD_ID, turnId: 'turn-parent', status: 'idle' },
+  }));
+  await new Promise((resolve) => setImmediate(resolve));
+  events.length = 0;
+  harness.channel.failMethods.set('turn/interrupt', {
+    code: -32_603,
+    message: 'no active turn to interrupt',
+  });
+
+  await harness.adapter.interrupt(ready.session);
+
+  assert.deepEqual(events.map((entry) => entry.event), [{
+    kind: 'turn', nativeTurnId: 'turn-parent', status: 'interrupted',
+  }]);
+  assert.deepEqual(events[0]?.runtime, {
+    type: 'turn.aborted',
+    payload: { status: 'interrupted' },
+    raw: { source: 'adapter_event', method: 'turn/interrupt' },
+  });
+});
+
 /** Losing the connection is different: the session is gone and the UI must know. */
 test('an interrupt that fails because the process died does propagate', async () => {
   const harness = setup();
@@ -1054,11 +1158,11 @@ test('a completed turn clears the interrupt target', async () => {
 });
 
 test('turn status maps onto the ledger terminal states', async () => {
-  for (const [codexStatus, expected] of [
-    ['completed', 'completed'],
-    ['interrupted', 'interrupted'],
-    ['failed', 'failed'],
-    ['cancelled', 'cancelled'],
+  for (const [codexStatus, expected, runtimeType] of [
+    ['completed', 'completed', 'turn.completed'],
+    ['interrupted', 'interrupted', 'turn.aborted'],
+    ['failed', 'failed', 'turn.aborted'],
+    ['cancelled', 'cancelled', 'turn.aborted'],
   ] as const) {
     const harness = setup();
     await open(harness);
@@ -1073,7 +1177,165 @@ test('turn status maps onto the ledger terminal states', async () => {
 
     const turnEvent = harness.events.find((entry) => entry.event.kind === 'turn');
     assert.equal((turnEvent?.event as { status: string }).status, expected);
+    assert.equal(turnEvent?.runtime?.type, runtimeType);
   }
+});
+
+test('sub-agent lifecycle is task-scoped and never consumes root traffic', async () => {
+  const events: Recorded[] = [];
+  const harness = setup(undefined, recordingV2Sink(events));
+  const ready = await harness.adapter.create({
+    sessionId: 'sub-agent-lifecycle',
+    bindingGeneration: 1,
+    threadId: 'thread-1',
+    worktreePath: WORKTREE,
+    transcriptProtocol: 'v2',
+  });
+  await harness.adapter.send(ready.session, 'delegate', { execTurnId: 'exec-parent-turn' });
+  events.length = 0;
+
+  // The root reports this activity too. It must not become its own child and
+  // swallow the parent terminal that follows.
+  harness.channel.replay(JSON.stringify({
+    method: 'item/started',
+    params: {
+      threadId: THREAD_ID,
+      turnId: 'turn-1',
+      item: {
+        id: 'root-activity',
+        type: 'subAgentActivity',
+        agentThreadId: THREAD_ID,
+        agentPath: '/root',
+      },
+    },
+  }));
+
+  for (const [role, childThreadId] of [
+    ['Planner', 'child-planner'],
+    ['Implementer', 'child-implementer'],
+    ['Reviewer', 'child-reviewer'],
+  ] as const) {
+    harness.channel.replay(JSON.stringify({
+      method: 'thread/started',
+      params: {
+        thread: {
+          id: childThreadId,
+          source: {
+            subAgent: {
+              thread_spawn: {
+                agent_nickname: role,
+                agent_role: role,
+                parent_thread_id: THREAD_ID,
+              },
+            },
+          },
+        },
+      },
+    }));
+    harness.channel.replay(JSON.stringify({
+      method: 'turn/started',
+      params: { threadId: childThreadId, turn: { id: `${childThreadId}-turn` } },
+    }));
+    harness.channel.replay(JSON.stringify({
+      method: 'item/started',
+      params: {
+        threadId: childThreadId,
+        turnId: `${childThreadId}-turn`,
+        item: { id: `${childThreadId}-item`, type: 'commandExecution' },
+      },
+    }));
+    harness.channel.replay(JSON.stringify({
+      method: 'turn/completed',
+      params: {
+        threadId: childThreadId,
+        turn: { id: `${childThreadId}-turn`, status: 'completed' },
+      },
+    }));
+    harness.channel.replay(JSON.stringify({
+      method: 'thread/closed',
+      params: { threadId: childThreadId },
+    }));
+    harness.channel.replay(JSON.stringify({
+      method: 'turn/started',
+      params: { threadId: childThreadId, turn: { id: `${childThreadId}-late-turn` } },
+    }));
+  }
+
+  harness.channel.replay(JSON.stringify({
+    method: 'turn/completed',
+    params: { threadId: THREAD_ID, turn: { id: 'turn-1', status: 'completed' } },
+  }));
+  await new Promise((resolve) => setImmediate(resolve));
+
+  const tasks = events.filter((entry) => entry.runtime?.type.startsWith('task.'));
+  assert.deepEqual(
+    tasks.map((entry) => entry.runtime?.type),
+    [
+      'task.started', 'task.updated', 'task.progress', 'task.updated', 'task.completed',
+      'task.started', 'task.updated', 'task.progress', 'task.updated', 'task.completed',
+      'task.started', 'task.updated', 'task.progress', 'task.updated', 'task.completed',
+    ],
+    'every child lifecycle transition must be emitted as a task event',
+  );
+  assert.deepEqual(
+    tasks.filter((entry) => entry.runtime?.type === 'task.started').map((entry) => entry.runtime?.payload),
+    [
+      { taskId: 'child-planner', spawnTurnId: 'exec-parent-turn', taskLabel: 'Planner', taskRole: 'Planner', taskStatus: 'working' },
+      { taskId: 'child-implementer', spawnTurnId: 'exec-parent-turn', taskLabel: 'Implementer', taskRole: 'Implementer', taskStatus: 'working' },
+      { taskId: 'child-reviewer', spawnTurnId: 'exec-parent-turn', taskLabel: 'Reviewer', taskRole: 'Reviewer', taskStatus: 'working' },
+    ],
+  );
+  assert.equal(
+    events.filter((entry) => entry.event.kind === 'message_delta' || entry.event.kind === 'message_completed').length,
+    0,
+    'child output must never become parent transcript content',
+  );
+  assert.equal(
+    events.filter((entry) => entry.event.kind === 'turn').length,
+    1,
+    'root activity and late child frames must not create parent turns',
+  );
+});
+
+test('an unanchored child never receives a later parent turn id', async () => {
+  const events: Recorded[] = [];
+  const harness = setup(undefined, recordingV2Sink(events));
+  const ready = await harness.adapter.create({
+    sessionId: 'unanchored-sub-agent',
+    bindingGeneration: 1,
+    threadId: 'thread-1',
+    worktreePath: WORKTREE,
+    transcriptProtocol: 'v2',
+  });
+  events.length = 0;
+
+  harness.channel.replay(JSON.stringify({
+    method: 'thread/started',
+    params: {
+      thread: {
+        id: 'child-before-parent',
+        source: { subAgent: { thread_spawn: { agent_nickname: 'Planner' } } },
+      },
+    },
+  }));
+  await new Promise((resolve) => setImmediate(resolve));
+
+  await harness.adapter.send(ready.session, 'start the parent', { execTurnId: 'exec-parent-turn' });
+  harness.channel.replay(JSON.stringify({
+    method: 'turn/started',
+    params: { threadId: 'child-before-parent', turn: { id: 'child-turn' } },
+  }));
+  harness.channel.replay(JSON.stringify({
+    method: 'thread/closed',
+    params: { threadId: 'child-before-parent' },
+  }));
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.deepEqual(
+    events.filter((entry) => entry.runtime?.type.startsWith('task.')),
+    [],
+    'a task without the original spawn turn must stay off the durable task projection',
+  );
 });
 
 /**
@@ -1092,6 +1354,28 @@ test('an unexpected process exit reports a failure and a terminal phase', async 
   assert.match(failure.failure.message, /Codex stopped unexpectedly/);
   assert.equal(failure.failure.retryable, true);
   assert.equal((harness.events[1].event as { phase: string }).phase, 'failed');
+});
+
+/**
+ * Regression for the stuck-at-`working` conversation: a process that dies mid-turn
+ * must settle its turn, not just its phase. A phase change alone never closes the
+ * host's turn lifecycle, so the ledger would keep the turn open forever.
+ */
+test('an unexpected process exit while a turn is active settles the turn as failed before the phase', async () => {
+  const harness = setup();
+  const ready = await open(harness);
+  await harness.adapter.send(ready.session, 'do the thing');
+  harness.events.length = 0;
+
+  harness.channel.exit('the agent process stopped (SIGKILL)');
+
+  assert.deepEqual(
+    kinds(harness.events),
+    ['turn', 'error', 'phase_changed'],
+    'the turn terminal must precede the phase so the host settles before the UI goes idle',
+  );
+  assert.equal((harness.events[0].event as { status: string }).status, 'failed');
+  assert.equal((harness.events[2].event as { phase: string }).phase, 'failed');
 });
 
 test('close is idempotent and a closed session refuses further work', async () => {
@@ -1208,4 +1492,76 @@ test('probing an unknown configuration target is refused', async () => {
   await assert.rejects(() => harness.adapter.probeConfiguration('nope'), /not available/);
   const target = await harness.adapter.probeConfiguration('sign_in');
   assert.equal(target.satisfied, true);
+});
+
+test('native reconciliation projects completed items as durable recovered upserts', async () => {
+  const events: Recorded[] = [];
+  const harness = setup(undefined, recordingV2Sink(events));
+  const ready = await harness.adapter.create({
+    sessionId: 'conversation-1',
+    threadId: 'thread-1',
+    worktreePath: WORKTREE,
+    transcriptProtocol: 'v2',
+  });
+  const tempCodexHome = join(tmpdir(), `exec-test-codex-${Date.now()}`);
+  const sessionsDir = join(tempCodexHome, 'sessions', '2026', '07', '20');
+  mkdirSync(sessionsDir, { recursive: true });
+
+  const rolloutFile = join(sessionsDir, `rollout-2026-07-20T14-09-21-${THREAD_ID}.jsonl`);
+  const lines = [
+    JSON.stringify({ type: 'session_meta', payload: { id: THREAD_ID } }),
+    JSON.stringify({
+      type: 'event_msg',
+      payload: {
+        type: 'item_completed',
+        thread_id: THREAD_ID,
+        turn_id: 'turn-recovery-1',
+        item: {
+          type: 'AgentMessage',
+          id: 'item-msg-1',
+          content: [{ type: 'Text', text: 'Hello recovered world' }],
+        },
+      },
+    }),
+    JSON.stringify({
+      type: 'event_msg',
+      payload: {
+        type: 'item_completed',
+        thread_id: THREAD_ID,
+        turn_id: 'turn-recovery-1',
+        item: {
+          type: 'CommandExecution',
+          id: 'item-cmd-1',
+          command: 'ls -la',
+          status: 'completed',
+          aggregatedOutput: 'total 0',
+          exitCode: 0,
+        },
+      },
+    }),
+  ];
+  writeFileSync(rolloutFile, lines.join('\n') + '\n', 'utf8');
+
+  const prevCodexHome = process.env.CODEX_HOME;
+  process.env.CODEX_HOME = tempCodexHome;
+  (ready.session as any).turnIdMap.set('exec-turn-recovery-42', 'turn-recovery-1');
+  try {
+    await harness.adapter.reconcile(ready.session, 'exec-turn-recovery-42');
+    const upserts = events
+      .filter((e) => e.event.kind === 'item_upsert')
+      .map((e) => e.event as Extract<HarnessEvent, { kind: 'item_upsert' }>);
+
+    assert.equal(upserts.length, 2);
+    assert.equal(upserts[0].canonicalKey, 'turn/turn-recovery-1/item/item-msg-1');
+    assert.equal(upserts[0].recovered, true);
+    assert.equal(upserts[0].semanticType, 'assistant.message');
+
+    assert.equal(upserts[1].canonicalKey, 'turn/turn-recovery-1/item/item-cmd-1');
+    assert.equal(upserts[1].recovered, true);
+    assert.equal(upserts[1].semanticType, 'tool.command');
+  } finally {
+    if (prevCodexHome !== undefined) process.env.CODEX_HOME = prevCodexHome;
+    else delete process.env.CODEX_HOME;
+    rmSync(tempCodexHome, { recursive: true, force: true });
+  }
 });

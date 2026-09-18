@@ -38,3 +38,15 @@ test('the final strip preserves keyboard navigation, menus, and split actions', 
   assert.doesNotMatch(menus, /console\/WorkspaceTabCreateMenu/);
   assert.match(menus, /onSplit=\{onSplit\}/);
 });
+
+test('a tab bottom edge carries worker identity and a working spinner without a label', () => {
+  // The renderer feeds only genuinely working chat conversations into the set.
+  assert.match(stripRenderer, /state === 'working' \|\| state === 'creating'/);
+  assert.match(stripRenderer, /workingTabIds=\{workingChatTabIds\(tabs, root\.harnessConversationStates\)\}/);
+  // Motion outranks active colour outranks the delegated resting line.
+  assert.match(list, /if \(working\) \{[\s\S]*?tab-work-sweep/);
+  assert.match(list, /if \(active\) \{[\s\S]*?bg-foreground/);
+  assert.match(list, /if \(delegated\) \{[\s\S]*?bg-agent\/40/);
+  // No role label was introduced onto the tab.
+  assert.doesNotMatch(list, /roleName/);
+});

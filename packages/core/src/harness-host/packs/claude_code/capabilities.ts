@@ -19,5 +19,8 @@ export const CLAUDE_CODE_CAPABILITIES: HarnessCapabilities = {
   questions: false,
   pluginsOrExtensions: true,
   terminalAssistantContract: 'required',
+  // Claude Agent SDK query streaming uses internal session UUIDs and does not
+  // expose a transcript replay API or deterministic per-turn session file on disk.
+  // Turn faults are contained safely by the universal Brief #1 fallback.
   nativeReconciliation: 'none',
 };

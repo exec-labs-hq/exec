@@ -1,5 +1,6 @@
 //! Shared runtime state and wire-safe response types.
 
+use super::background_liveness::BackgroundLiveness;
 use super::common::*;
 use super::{HarnessRequestDiagnostics, HarnessSecrets, WorkerCapabilityRevoker};
 
@@ -91,6 +92,7 @@ pub struct HarnessConversationSnapshot {
     pub binding: ConversationBinding,
     pub items: Vec<LedgerItem>,
     pub turns: Vec<LedgerTurn>,
+    pub tasks: Vec<crate::store::ledger::HarnessSubagentTask>,
 }
 
 #[derive(Debug, Serialize)]
@@ -209,6 +211,7 @@ pub struct HarnessHostRuntime {
     /// because at most three reviewers run at once and this only has to outlive
     /// a close.
     pub retired_review_sessions: Arc<Mutex<VecDeque<String>>>,
+    pub(crate) background_liveness: Arc<BackgroundLiveness>,
 }
 
 /// How many closed review sessions stay recognizable.

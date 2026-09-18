@@ -4,13 +4,14 @@ use uuid::Uuid;
 
 use crate::cloud_api::orchestration::Role;
 use crate::event_sink::EventSink;
-use crate::harness_host::runtime::{send_conversation_text, HarnessHostRuntime};
+use crate::harness_host::runtime::{HarnessHostRuntime, send_conversation_text};
 use crate::reliability::ServiceError;
-use crate::store::orchestration::{AdmissionLimits, AdmissionOutcome, InterfaceMode};
 use crate::store::Store;
+use crate::store::orchestration::{AdmissionLimits, AdmissionOutcome, InterfaceMode};
 use crate::tasks::TaskService;
 
 use super::delegation::{WorkerDelegationIssuer, WorkerDelegationRequest};
+use super::delegation_policy::{WORKER_DELEGATION_DEPTH, worker_may_delegate};
 use super::events::notify_changed_with_sink;
 use super::routes::worker_opening_message;
 use super::support::{blocking, now_ms, pre_start_failure_code, refusal_error, worker_unavailable};
@@ -61,6 +62,7 @@ pub async fn retry_worker(
     let admit_worker = worker_id.clone();
     let admit_harness = candidate.harness_id.clone();
     let admit_model = candidate.model_id.clone();
+    let admit_effort = candidate.model_effort.clone();
     let retried = blocking(move || {
         admit_store.admit_retry(
             &admit_user,
@@ -69,6 +71,7 @@ pub async fn retry_worker(
             InterfaceMode::Managed,
             &admit_harness,
             admit_model.as_deref(),
+            admit_effort.as_deref(),
             limits,
             now_ms(),
         )
@@ -91,7 +94,7 @@ pub async fn retry_worker(
                 thread_id: scope.thread_id.clone(),
                 parent_conversation_id: scope.parent_conversation_id.clone(),
                 conversation_id: Some(conversation_id.clone()),
-                may_delegate: role.planner_capability,
+                may_delegate: worker_may_delegate(role.planner_capability, WORKER_DELEGATION_DEPTH),
             })
         })
         .transpose()
@@ -173,6 +176,7 @@ pub async fn retry_worker(
         user_id.clone(),
         conversation_id.clone(),
         worker_opening_message(&role.instructions, skill_body.as_deref(), &scope.task),
+        candidate.model_effort.clone(),
     )
     .await
     {
@@ -204,6 +208,7 @@ pub async fn retry_worker(
         pty_id: None,
         harness_id: candidate.harness_id,
         model_id: candidate.model_id,
+        model_effort: candidate.model_effort,
         title: role.name.clone(),
         role_name: role.name,
     })

@@ -3,6 +3,7 @@ import { WorkspaceSplitResizeHandle } from '../shell/WorkspaceSplitResizeHandle.
 import { EmptyWorkspaceWelcome } from '../shell/EmptyWorkspaceWelcome.js';
 import { ExecErrorBoundary } from '../shell/ExecErrorBoundary.js';
 import { OrchestrationStripHost } from '../../../features/orchestration/public.js';
+import { activateTab } from '../../../entities/workspace-tab/model/state.js';
 import { PlanWorkStrip } from '../../../features/plans/public.js';
 import type { ConsoleCompositionPorts } from './model/ports.js';
 
@@ -42,6 +43,13 @@ export function ConsoleWorkspaceCanvasRegion({ ports }: { ports: ConsoleComposit
               ? workspace.primaryWorkspaceTab!.sessionId
               : null}
             onOpenConversation={(conversationId) => { void conversation.openSavedConversation({ conversationId }); }}
+            onOpenWorker={(worker) => {
+              if (worker.conversationId) {
+                void conversation.openSavedConversation({ conversationId: worker.conversationId });
+                return;
+              }
+              workspace.setWorkspaceTabs((current) => activateTab(current, `worker-tab-${worker.id}`));
+            }}
           />
           {root.planBaseDrift && root.planBaseDrift.threadId === workspace.activeThread?.id && (
             <p className="shrink-0 border-b border-border px-3 py-1.5 type-caption text-muted-foreground">

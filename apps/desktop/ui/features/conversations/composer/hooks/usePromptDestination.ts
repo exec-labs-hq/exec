@@ -58,8 +58,8 @@ export function usePromptDestination({
           slotId: tab.slotId,
           title: tab.title,
           agentId: tab.launch.kind === 'agent' ? tab.launch.agentId : null,
-          agentName: tab.launch.agentName,
-          icon: tab.launch.icon,
+          agentName: tab.launch.kind === 'worker' ? tab.launch.roleName : tab.launch.agentName,
+          icon: tab.launch.kind === 'worker' ? 'terminal' : tab.launch.icon,
         }]
         : [],
     )

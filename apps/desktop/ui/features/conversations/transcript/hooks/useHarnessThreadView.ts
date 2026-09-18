@@ -3,7 +3,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { HarnessContentBlock } from '../../../../entities/harness/model/content.js';
 import { getHarnessConversationPageBefore } from '../../../../platform/tauri/harness/snapshots.js';
 import { mergeHarnessLedgerItems, mergeHarnessLedgerTurns } from '../model/ledger.js';
-import { pendingHarnessDecisions } from '../model/harness-decisions.js';
+import {
+  optimisticSettledDecision,
+  pendingHarnessDecisions,
+  settledHarnessDecisions,
+  type SettledHarnessDecision,
+} from '../model/harness-decisions.js';
 import { buildHarnessTranscript, transcriptEntryKey } from '../model/harness-transcript/public.js';
 import type { HarnessThreadViewProps } from '../model/harness-thread-view.js';
 import { visibleDeltaTails } from '../model/stream.js';
@@ -70,15 +75,28 @@ export function useHarnessThreadView({
     if (visibleTails.length !== sync.deltaTails.length) sync.setDeltaTails(visibleTails);
   }, [sync.deltaTails, sync.setDeltaTails, visibleTails]);
 
+  const pendingRaw = useMemo(() => pendingHarnessDecisions(sync.items), [sync.items]);
   const decisions = useMemo(
-    () => pendingHarnessDecisions(sync.items)
-      .filter((decision) => !actions.answeredRequests.has(decision.request.nativeRequestId)),
-    [actions.answeredRequests, sync.items],
+    () => pendingRaw.filter((decision) => !actions.answeredRequests.has(decision.request.nativeRequestId)),
+    [actions.answeredRequests, pendingRaw],
   );
   const decisionsByItemId = useMemo(
     () => new Map(decisions.map((decision) => [decision.itemId, decision])),
     [decisions],
   );
+  // Answered decisions render as durable receipts drawn from the ledger. A
+  // decision answered this session whose response has not synced yet is bridged
+  // by an optimistic receipt so the card never blinks out before it settles.
+  const settledByItemId = useMemo(() => {
+    const map = new Map<string, SettledHarnessDecision>();
+    for (const settled of settledHarnessDecisions(sync.items)) map.set(settled.itemId, settled);
+    for (const decision of pendingRaw) {
+      if (actions.answeredRequests.has(decision.request.nativeRequestId) && !map.has(decision.itemId)) {
+        map.set(decision.itemId, optimisticSettledDecision(decision));
+      }
+    }
+    return map;
+  }, [actions.answeredRequests, pendingRaw, sync.items]);
   const timeline = useMemo(
     () => buildHarnessTranscript(sync.items, sync.turns),
     [sync.items, sync.turns],
@@ -113,6 +131,7 @@ export function useHarnessThreadView({
       const page = await getHarnessConversationPageBefore(conversationId, oldestSequence);
       sync.setItems((current) => mergeHarnessLedgerItems(current, page.items));
       sync.setTurns((current) => mergeHarnessLedgerTurns(current, page.turns));
+      sync.setSubagentTasks(page.tasks ?? []);
       window.requestAnimationFrame(() => {
         if (scroller) scroller.scrollTop += scroller.scrollHeight - previousHeight;
       });
@@ -133,6 +152,7 @@ export function useHarnessThreadView({
     actions,
     completionSummary,
     decisionsByItemId,
+    settledByItemId,
     hasOlder,
     isAtLatest: liveTail.isAtLatest,
     latestCompletedTurn,

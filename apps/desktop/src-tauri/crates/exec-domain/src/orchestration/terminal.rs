@@ -2,18 +2,25 @@
 //! into the same fenced durable facts as managed worker conversations.
 
 mod classifier;
+mod runtime;
 mod supervisor;
 mod types;
+mod watchdog;
 
+#[cfg(test)]
+mod fixture;
+#[cfg(test)]
+mod persistence_tests;
 #[cfg(test)]
 mod tests;
 
 #[allow(unused_imports)]
 pub use classifier::{classify, settlement_from_exit};
 #[allow(unused_imports)]
-pub use supervisor::Supervisor;
+pub use supervisor::{Supervisor, TerminalWatchdogOutcome};
 #[allow(unused_imports)]
 pub use types::{Activity, ScreenTail};
+pub(crate) use watchdog::spawn as spawn_terminal_watchdog;
 
 /// The worker's opening message as a launch prompt, when the vendor can accept
 /// one on the command line. A message that begins with `-` or is too long is not

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "command_count": 243,
-  "core_command_count": 206,
+  "command_count": 248,
+  "core_command_count": 211,
   "shell_command_count": 37,
   "commands": [
     {
@@ -767,10 +767,22 @@
       "area": "orchestration"
     },
     {
+      "name": "orchestration_ask_parent",
+      "area": "orchestration",
+      "lane": "unary",
+      "scope": "core"
+    },
+    {
       "name": "orchestration_builtin_roles",
       "scope": "core",
       "lane": "unary",
       "area": "orchestration"
+    },
+    {
+      "name": "orchestration_delegation_catalog",
+      "area": "orchestration",
+      "lane": "unary",
+      "scope": "core"
     },
     {
       "name": "orchestration_delete_role",
@@ -783,6 +795,12 @@
       "scope": "core",
       "lane": "unary",
       "area": "orchestration"
+    },
+    {
+      "name": "orchestration_get_delegation_status",
+      "area": "orchestration",
+      "lane": "unary",
+      "scope": "core"
     },
     {
       "name": "orchestration_get_settings",
@@ -845,6 +863,12 @@
       "area": "orchestration"
     },
     {
+      "name": "orchestration_report_worker",
+      "area": "orchestration",
+      "lane": "unary",
+      "scope": "core"
+    },
+    {
       "name": "orchestration_retry_worker",
       "scope": "core",
       "lane": "unary",
@@ -873,6 +897,12 @@
       "scope": "core",
       "lane": "unary",
       "area": "orchestration"
+    },
+    {
+      "name": "orchestration_start_delegated_worker",
+      "area": "orchestration",
+      "lane": "unary",
+      "scope": "core"
     },
     {
       "name": "orchestration_start_ephemeral_worker",

@@ -2,6 +2,15 @@
 
 use super::super::*;
 
+/// Open the Managed chat a person creates directly.
+///
+/// The caller owns the conversation id and may hand in a root delegation
+/// environment, so this chat - the top of any delegation tree - can start and
+/// coordinate workers through the same `execctl` door a worker uses. Both are
+/// optional inputs a person-opened chat would otherwise not have, and the create
+/// path is exactly the one a worker chat takes, so there is only ever one kind
+/// of Managed conversation.
+#[allow(clippy::too_many_arguments)]
 pub async fn harness_session_create(
     runtime: Arc<HarnessHostRuntime>,
     tasks: Arc<TaskService>,
@@ -9,8 +18,10 @@ pub async fn harness_session_create(
     thread_id: String,
     harness_id: String,
     model_id: Option<String>,
+    conversation_id: String,
+    delegation_environment: Option<crate::orchestration::delegation::WorkerDelegationEnvironment>,
 ) -> Result<SessionReadyResult, ServiceError> {
-    create_thread_conversation(
+    create_thread_conversation_with_id(
         runtime.clone(),
         tasks.clone(),
         user_id,
@@ -18,6 +29,8 @@ pub async fn harness_session_create(
         harness_id,
         model_id,
         "New chat".to_string(),
+        conversation_id,
+        delegation_environment,
     )
     .await
 }

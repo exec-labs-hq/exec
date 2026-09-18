@@ -2,7 +2,7 @@ import type { HarnessContentBlock } from '../../../../entities/harness/model/con
 import type { HarnessLedgerItem } from '../../../../entities/harness/model/ledger.js';
 import type { TranscriptAttachment } from '../hooks/useTranscriptActions.js';
 import type { WorktreeCompletionSummary } from '../model/completion-summary.js';
-import type { PendingHarnessDecision } from '../model/harness-decisions.js';
+import type { PendingHarnessDecision, SettledHarnessDecision } from '../model/harness-decisions.js';
 import {
   transcriptEntryKey,
   type HarnessTranscriptEntry,
@@ -24,6 +24,7 @@ interface HarnessThreadTimelineProps {
   conversationId: string;
   worktreePath: string | null | undefined;
   decisionsByItemId: ReadonlyMap<string, PendingHarnessDecision>;
+  settledByItemId: ReadonlyMap<string, SettledHarnessDecision>;
   onOpenAttachment: (item: HarnessLedgerItem, attachments: readonly TranscriptAttachment[], attachmentIndex: number) => Promise<void>;
   onRespond: (nativeRequestId: string, response: Record<string, unknown>) => Promise<void>;
   onOpenOutput?: (block: HarnessContentBlock, title: string) => void;
@@ -41,6 +42,7 @@ export function HarnessThreadTimeline({
   conversationId,
   worktreePath,
   decisionsByItemId,
+  settledByItemId,
   onOpenAttachment,
   onRespond,
   onOpenOutput,
@@ -58,6 +60,7 @@ export function HarnessThreadTimeline({
               key={entry.item.id}
               item={entry.item}
               decision={decisionsByItemId.get(entry.item.id)}
+              settled={settledByItemId.get(entry.item.id)}
               onOpenAttachment={onOpenAttachment}
               onRespond={onRespond}
               {...(onOpenOutput ? { onOpenOutput } : {})}
@@ -83,6 +86,7 @@ export function HarnessThreadTimeline({
             conversationId={conversationId}
             worktreePath={worktreePath}
             decisionsByItemId={decisionsByItemId}
+            settledByItemId={settledByItemId}
             onOpenAttachment={onOpenAttachment}
             onRespond={onRespond}
             {...(onOpenOutput ? { onOpenOutput } : {})}

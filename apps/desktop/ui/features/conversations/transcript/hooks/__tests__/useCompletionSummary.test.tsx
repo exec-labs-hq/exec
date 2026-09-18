@@ -27,6 +27,9 @@ const turn = (id: string, ordinal: number): HarnessLedgerTurn => ({
   outputDisposition: null,
   integrityState: null,
   integrityCode: null,
+  integrityCategory: null,
+  integrityEventId: null,
+  integrityDetail: null,
   settledAt: null,
   completedAt: null,
 });

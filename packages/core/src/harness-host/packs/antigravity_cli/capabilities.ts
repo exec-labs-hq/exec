@@ -17,5 +17,6 @@ export const ANTIGRAVITY_CLI_CAPABILITIES: HarnessCapabilities = {
   questions: false,
   pluginsOrExtensions: true,
   terminalAssistantContract: 'required',
+  // One-shot mode does not persist native sessions. Protected by Brief #1 fallback.
   nativeReconciliation: 'none',
 };

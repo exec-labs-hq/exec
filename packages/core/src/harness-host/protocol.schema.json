@@ -878,6 +878,10 @@
           "description": "Exact Exec turn owner for turn-scoped events.",
           "type": "string"
         },
+        "runtime": {
+          "$ref": "#/definitions/HarnessRuntimeEvent",
+          "description": "Host-enriched canonical runtime projection. Optional while legacy clients and replays remain on the established `event` payload. This is durable operational data and must never be rendered as transcript UI."
+        },
         "sequence": {
           "type": "integer"
         },
@@ -1298,6 +1302,177 @@
         "ok"
       ],
       "type": "object"
+    },
+    "HarnessRuntimeEvent": {
+      "additionalProperties": false,
+      "description": "Schema-checked canonical runtime record persisted beneath the live envelope.",
+      "properties": {
+        "createdAt": {
+          "type": "integer"
+        },
+        "eventId": {
+          "type": "string"
+        },
+        "harnessId": {
+          "type": "string"
+        },
+        "itemId": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/definitions/HarnessRuntimeEventPayload"
+        },
+        "raw": {
+          "$ref": "#/definitions/HarnessRuntimeRaw",
+          "description": "Operational provenance only. Renderers must use the legacy event payload, never this field."
+        },
+        "requestId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": "string"
+        },
+        "turnId": {
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/definitions/HarnessRuntimeEventType"
+        },
+        "v": {
+          "const": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "v",
+        "eventId",
+        "harnessId",
+        "threadId",
+        "createdAt",
+        "type",
+        "payload"
+      ],
+      "type": "object"
+    },
+    "HarnessRuntimeEventPayload": {
+      "additionalProperties": false,
+      "description": "Typed, content-free facts used by all canonical event variants.",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "complete": {
+          "type": "boolean"
+        },
+        "deltaLength": {
+          "type": "integer"
+        },
+        "requestKind": {
+          "type": "string"
+        },
+        "semanticType": {
+          "type": "string"
+        },
+        "spawnTurnId": {
+          "description": "Durable parent turn that created this child task. Never the child turn id.",
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "taskId": {
+          "description": "Stable child-thread identity for a `task.*` projection.",
+          "type": "string"
+        },
+        "taskLabel": {
+          "description": "Bounded display name for a child task, safe for the task card.",
+          "type": "string"
+        },
+        "taskRole": {
+          "description": "Bounded role selected by the child runtime, when it provided one.",
+          "type": "string"
+        },
+        "taskStatus": {
+          "description": "The task state, deliberately distinct from legacy event status.",
+          "enum": [
+            "working",
+            "waiting",
+            "idle",
+            "completed",
+            "failed",
+            "interrupted"
+          ],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "HarnessRuntimeEventType": {
+      "enum": [
+        "turn.started",
+        "turn.completed",
+        "turn.aborted",
+        "item.started",
+        "item.updated",
+        "item.completed",
+        "content.delta",
+        "task.started",
+        "task.progress",
+        "task.updated",
+        "task.completed",
+        "request.opened",
+        "request.resolved",
+        "user-input.requested",
+        "user-input.resolved",
+        "runtime.warning",
+        "runtime.error"
+      ],
+      "type": "string"
+    },
+    "HarnessRuntimeRaw": {
+      "additionalProperties": false,
+      "description": "Safe-to-persist vendor provenance. This is operational metadata, never transcript UI data.",
+      "properties": {
+        "metadata": {
+          "$ref": "#/definitions/HarnessRuntimeRawMetadata"
+        },
+        "method": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/definitions/HarnessRuntimeRawSource"
+        },
+        "truncated": {
+          "description": "Set when an unsafe, oversized, or unsupported source field was omitted.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "source"
+      ],
+      "type": "object"
+    },
+    "HarnessRuntimeRawMetadata": {
+      "additionalProperties": {
+        "type": [
+          "boolean",
+          "number",
+          "string",
+          "null"
+        ]
+      },
+      "description": "Scalar-only diagnostic metadata. Raw content, tool arguments, and paths never cross this seam.",
+      "type": "object"
+    },
+    "HarnessRuntimeRawSource": {
+      "enum": [
+        "adapter_event",
+        "vendor_notification",
+        "vendor_request",
+        "vendor_response",
+        "runtime"
+      ],
+      "type": "string"
     },
     "HarnessSafeTarget": {
       "anyOf": [
@@ -2218,6 +2393,6 @@
     "harnessHostToHost"
   ],
   "type": "object",
-  "x-protocol-hash": "52addd1778efc0fbbf540f7de5c913d04313b8acac84960bf71c29abfecfac69",
-  "x-protocol-version": 1387126039
+  "x-protocol-hash": "c7be86983719e94cd44b1ba8689632bb946fd12d7a532b72584ebee6c495dbf0",
+  "x-protocol-version": 3351152280
 }

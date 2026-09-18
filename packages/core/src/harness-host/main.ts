@@ -37,6 +37,7 @@ import { HARNESS_PACKS_ENV, loadPacks, type HarnessHostLaunchOptions } from './r
 import type { AdapterEventSink, FlowControlledAdapterEventSink } from './adapter.js';
 import type { HarnessHostToHost } from './protocol.js';
 import { HARNESS_RATE_TRACE_PATH_ENV, HarnessRateTraceWriter } from './rateTrace.js';
+import { HARNESS_TURN_WATCHDOG_TICK_MS } from './deadlines.js';
 import { configureProcessDiagnostics, DiagnosticRecorder } from '../diagnostics/recorder.js';
 
 /** Build identity reported in `ready`, for support and compatibility pinning. */
@@ -132,6 +133,13 @@ const host = new HarnessHost({
 sink.emit = host.eventSink();
 v2Sink.emit = host.flowControlledEventSink();
 
+// One host-level timer supervises all turns. It is unref'd so it cannot keep a
+// stopped Harness Host process alive after stdin closes.
+const turnWatchdog = setInterval(() => {
+  host.sweepTurnWatchdog();
+}, HARNESS_TURN_WATCHDOG_TICK_MS);
+turnWatchdog.unref();
+
 for (const id of unknown) {
   // A typo in the gate would otherwise present as "that agent is not installed",
   // sending someone to debug a vendor install instead of an env var.
@@ -188,6 +196,7 @@ void consumeInput().catch((error: unknown) => {
   transport.log(`input processing stopped: ${String(error)}`);
   process.exitCode = 1;
 }).finally(async () => {
+  clearInterval(turnWatchdog);
   await host.shutdown();
   outbound.close('host_closing');
   await content.close();

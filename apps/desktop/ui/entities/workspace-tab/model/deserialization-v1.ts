@@ -1,6 +1,33 @@
 import type { WorkspaceTabsState } from './state.js';
-import type { TerminalLaunch } from './types.js';
+import type { TerminalLaunch, TerminalWorkerOutcome } from './types.js';
 import type { SerializedWorkspaceTabsState } from './serialization-types.js';
+
+function deserializeDelegation(value: unknown): { workerId: string; roleName: string } | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const candidate = value as Partial<{ workerId: unknown; roleName: unknown }>;
+  if (
+    typeof candidate.workerId !== 'string' || candidate.workerId.length === 0
+    || typeof candidate.roleName !== 'string' || candidate.roleName.length === 0
+  ) return undefined;
+  return { workerId: candidate.workerId, roleName: candidate.roleName };
+}
+
+function deserializeWorkerOutcome(value: unknown): TerminalWorkerOutcome | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const candidate = value as Partial<TerminalWorkerOutcome>;
+  const liveness = candidate.liveness;
+  if (!isTerminalWorkerLiveness(liveness)) {
+    return undefined;
+  }
+  if (candidate.failureCode !== null && typeof candidate.failureCode !== 'string') return undefined;
+  if (candidate.report !== null && typeof candidate.report !== 'string') return undefined;
+  return { liveness, failureCode: candidate.failureCode ?? null, report: candidate.report ?? null };
+}
+
+function isTerminalWorkerLiveness(value: unknown): value is TerminalWorkerOutcome['liveness'] {
+  return typeof value === 'string'
+    && ['queued', 'starting', 'working', 'needs_parent', 'quiet', 'ready', 'stopped', 'failed'].includes(value);
+}
 
 export function deserializeWorkspaceTabs(raw: string): WorkspaceTabsState | null {
   try {
@@ -10,7 +37,8 @@ export function deserializeWorkspaceTabs(raw: string): WorkspaceTabsState | null
     for (const item of parsed.tabs) {
       if (!item.id || !item.kind || !item.title) continue;
       switch (item.kind) {
-        case 'chat':
+        case 'chat': {
+          const delegation = deserializeDelegation(item.delegation);
           tabs.push({
             id: item.id,
             kind: 'chat',
@@ -21,13 +49,17 @@ export function deserializeWorkspaceTabs(raw: string): WorkspaceTabsState | null
             threadId: item.threadId ?? null,
             harnessId: item.harnessId ?? null,
             selectedModelId: item.selectedModelId ?? null,
+            ...(delegation ? { delegation } : {}),
           });
           break;
+        }
         case 'terminal': {
-          if (!item.slotId || !item.threadId || !item.cwd || !item.launch) continue;
+          if (!item.slotId || !item.threadId || item.cwd === undefined || !item.launch) continue;
           const launch: TerminalLaunch = item.launch.kind === 'agent-session'
             ? { kind: 'shell' }
             : item.launch;
+          const delegation = deserializeDelegation(item.delegation);
+          const workerOutcome = deserializeWorkerOutcome(item.workerOutcome);
           tabs.push({
             id: item.id,
             kind: 'terminal',
@@ -38,6 +70,8 @@ export function deserializeWorkspaceTabs(raw: string): WorkspaceTabsState | null
             threadId: item.threadId,
             cwd: item.cwd,
             launch,
+            ...(workerOutcome ? { workerOutcome } : {}),
+            ...(delegation ? { delegation } : {}),
           });
           break;
         }

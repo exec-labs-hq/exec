@@ -1,0 +1,34 @@
+{
+  "description": "T0 live repro: vendor spawnAgent-style tool call followed by 3m44s of no progress",
+  "harness": "codex",
+  "rootThreadId": "thread-root-t0",
+  "execTurnId": "exec-turn-t0",
+  "expectedLaunchArgsContain": [],
+  "frames": [
+    {
+      "direction": "vendor_notification",
+      "method": "item/started",
+      "atMs": 0,
+      "params": {
+        "threadId": "thread-root-t0",
+        "turnId": "turn-t0",
+        "item": { "id": "item-spawn-1", "type": "dynamicToolCall", "tool": "spawnAgent", "server": null, "status": "inProgress" }
+      }
+    },
+    {
+      "direction": "vendor_notification",
+      "method": "item/completed",
+      "atMs": 0,
+      "params": {
+        "threadId": "thread-root-t0",
+        "turnId": "turn-t0",
+        "item": { "id": "item-spawn-1", "type": "dynamicToolCall", "tool": "spawnAgent", "server": null, "status": "inProgress" }
+      }
+    }
+  ],
+  "silence": {
+    "afterFrameIndex": 1,
+    "noProgressMs": 224000,
+    "note": "3m44s of no progress after the spawnAgent call; parent turn must stay open, never fail"
+  }
+}

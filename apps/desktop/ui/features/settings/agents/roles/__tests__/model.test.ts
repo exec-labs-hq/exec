@@ -1,0 +1,80 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+import { availableWorkerAgents, isTerminalWorkerCandidate, reorderCandidates, workerAgentName } from '../model.js';
+
+describe('availableWorkerAgents', () => {
+  it('offers only enabled, ready harnesses with a certified managed route', () => {
+    const agents = availableWorkerAgents([
+      { harnessId: 'codex', displayName: 'Codex', enabled: true, readiness: 'ready' },
+      { harnessId: 'antigravity', displayName: 'Antigravity', enabled: true, readiness: 'ready' },
+      { harnessId: 'pi', displayName: 'Pi', enabled: false, readiness: 'ready' },
+      { harnessId: 'opencode', displayName: 'OpenCode', enabled: true, readiness: 'needs_sign_in' },
+    ] as never);
+
+    expect(agents).toEqual([{ harnessId: 'codex', displayName: 'Codex', interfaceMode: 'managed' }]);
+  });
+});
+
+it('never shows a curated terminal identifier as the worker-facing name', () => {
+  expect(workerAgentName('terminal:curated:antigravity', [])).toBe('Antigravity');
+});
+
+it('recognizes a terminal route from its durable identity even if a legacy record has the wrong mode', () => {
+  expect(isTerminalWorkerCandidate({ interfaceMode: 'managed', harnessId: 'terminal:curated:antigravity' })).toBe(true);
+});
+
+describe('reorderCandidates', () => {
+  it('moves the fallback to primary and renumbers the persisted route', () => {
+    const candidates = [
+      { harnessId: 'codex', position: 0 },
+      { harnessId: 'claude_code', position: 1 },
+    ];
+
+    expect(reorderCandidates(candidates, 1, 0)).toEqual([
+      { harnessId: 'claude_code', position: 0 },
+      { harnessId: 'codex', position: 1 },
+    ]);
+  });
+
+  it('leaves an out-of-range move unchanged', () => {
+    const candidates = [{ harnessId: 'codex', position: 0 }];
+
+    expect(reorderCandidates(candidates, 0, 1)).toEqual(candidates);
+  });
+});
+
+it('edits the coding-agent route for built-in worker roles instead of rendering it read-only', () => {
+  const roleRow = readFileSync(resolve(import.meta.dirname, '../RoleRow.tsx'), 'utf8');
+
+  expect(roleRow).not.toContain('role.builtIn ? (\n        <RoleView');
+});
+
+it('keeps a compact left agent picker and a right model plus effort control', () => {
+  const candidateList = readFileSync(resolve(import.meta.dirname, '../CandidateList.tsx'), 'utf8');
+  const roleEditors = [
+    readFileSync(resolve(import.meta.dirname, '../RoleEditor.tsx'), 'utf8'),
+    readFileSync(resolve(import.meta.dirname, '../BuiltinRoleRouteEditor.tsx'), 'utf8'),
+  ].join('\n');
+
+  expect(candidateList).not.toContain('Coding agents, in order');
+  expect(candidateList).not.toContain('Primary + one fallback');
+  expect(candidateList).not.toContain('Drag the grip to reorder');
+  expect(candidateList).toContain('ModelSelect');
+  expect(candidateList).toContain('w-40 shrink-0');
+  expect(candidateList).toContain('border border-border bg-card');
+  expect(candidateList).toContain("terminalCandidate ? 'w-36' : 'w-52'");
+  expect(candidateList).toContain('appearance-none');
+  expect(candidateList).toContain('ChevronDownGlyph');
+  expect(candidateList).toContain('truncate bg-transparent pr-4');
+  expect(candidateList).toContain('Add fallback');
+  expect(candidateList).toContain('terminalOnly={terminalCandidate}');
+  const modelSelect = readFileSync(resolve(import.meta.dirname, '../ModelSelect.tsx'), 'utf8');
+  expect(modelSelect).toContain('ModelEffortSelector');
+  expect(modelSelect).toContain('useRememberedHarnessModels');
+  expect(modelSelect).toContain('appearance-none');
+  expect(roleEditors).toContain('modelId: candidate.modelId');
+  expect(roleEditors).toContain('modelEffort: candidate.modelEffort');
+});

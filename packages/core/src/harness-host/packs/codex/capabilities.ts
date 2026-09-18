@@ -31,6 +31,7 @@ import { CODEX_ITEM_TYPE, type CodexThreadItem } from './protocol.js';
  * | `interrupt` | `true` | `turn/interrupt` takes a thread and turn id. |
  * | `questions` | `false` | `item/tool/requestUserInput` exists but is marked experimental; T4 does not claim it. |
  * | `pluginsOrExtensions` | `true` | MCP servers and plugins are configured in `~/.codex`. |
+ * | `nativeReconciliation` | `session_file` | Rollout logs in `~/.codex/sessions` are read by thread id to replay lost turn output idempotently. |
  */
 export const CODEX_CAPABILITIES: HarnessCapabilities = {
   planEnforcement: 'approval_gate_and_native',
@@ -44,7 +45,7 @@ export const CODEX_CAPABILITIES: HarnessCapabilities = {
   questions: false,
   pluginsOrExtensions: true,
   terminalAssistantContract: 'required',
-  nativeReconciliation: 'none',
+  nativeReconciliation: 'session_file',
 };
 
 /** One activity row derived from a Codex thread item. */

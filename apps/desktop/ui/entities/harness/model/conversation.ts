@@ -1,4 +1,4 @@
-import type { HarnessLedgerItem, HarnessLedgerTurn } from './ledger.js';
+import type { HarnessLedgerItem, HarnessLedgerTurn, HarnessSubagentTask } from './ledger.js';
 
 export interface HarnessConversationBinding {
   id: string;
@@ -44,4 +44,6 @@ export interface HarnessConversationSnapshot {
   binding: HarnessConversationBinding;
   items: HarnessLedgerItem[];
   turns: HarnessLedgerTurn[];
+  /** Optional while restoring a snapshot written before task projection support. */
+  tasks?: HarnessSubagentTask[];
 }

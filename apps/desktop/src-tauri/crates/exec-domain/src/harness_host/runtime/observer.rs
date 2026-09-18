@@ -1,6 +1,7 @@
 //! Native event observation and durable transcript projection.
 
 use super::*;
+use crate::store::ledger::QuarantineDiagnostic;
 
 pub(crate) struct RuntimeEventObserver {
     pub(super) events: Arc<dyn EventSink>,
@@ -14,6 +15,7 @@ pub(crate) struct RuntimeEventObserver {
     pub(super) plan_sessions: Arc<Mutex<HashMap<String, PlanSessionOwnership>>>,
     pub(super) review_watchers: Arc<Mutex<HashMap<String, UnboundedSender<ReviewSessionSignal>>>>,
     pub(super) retired_review_sessions: Arc<Mutex<VecDeque<String>>>,
+    pub(super) background_liveness: Arc<BackgroundLiveness>,
     pub(super) worker_capability_revoker: Arc<dyn WorkerCapabilityRevoker>,
 }
 
@@ -96,30 +98,61 @@ impl EventObserver for RuntimeEventObserver {
                 );
                 return Ok(());
             }
+            let subagent_runtime = envelope
+                .runtime
+                .as_ref()
+                .filter(|runtime| is_subagent_task_runtime(runtime));
             let commit = self.commit_health.begin();
-            if let Err(error) = self.store.append_harness_event(
-                conversation_id,
-                &envelope,
-                chrono::Utc::now().timestamp(),
-            ) {
-                self.diagnostics.persistence_failed();
-                eprintln!(
-                    "[harness-host] event persistence refused for session {conversation_id}: {error}"
-                );
-                let session_fault = is_session_persistence_fault(&error);
-                if !session_fault {
-                    return Err(ObserveError::StoreFault {
-                        category: "store_unavailable",
+            let persisted = match subagent_runtime {
+                Some(runtime) => self.store.append_harness_subagent_task(
+                    conversation_id,
+                    runtime,
+                    chrono::Utc::now().timestamp(),
+                ),
+                None => self
+                    .store
+                    .append_harness_event(
+                        conversation_id,
+                        &envelope,
+                        chrono::Utc::now().timestamp(),
+                    )
+                    .map(|()| true),
+            };
+            let persisted = match persisted {
+                Ok(applied) => applied,
+                Err(error) => {
+                    self.diagnostics.persistence_failed();
+                    eprintln!(
+                        "[harness-host] event persistence refused for session {conversation_id}: {error}"
+                    );
+                    let Some(scope) = classify_session_persistence_fault(&error) else {
+                        return Err(ObserveError::StoreFault {
+                            category: "store_unavailable",
+                        });
+                    };
+                    return Err(ObserveError::SessionFault {
+                        session_id: conversation_id.to_owned(),
+                        exec_turn_id: envelope.exec_turn_id,
+                        category: "event_persistence",
+                        event_id: Some(envelope.event_id),
+                        scope,
+                        // The ledger's own reason is what distinguishes a too-large
+                        // event from a mis-ordered one - the exact answer that was
+                        // previously lost. It is content-free by construction.
+                        detail: Some(error.diagnostic_reason()),
                     });
                 }
-                return Err(ObserveError::SessionFault {
-                    session_id: conversation_id.to_owned(),
-                    exec_turn_id: envelope.exec_turn_id,
-                    category: "event_persistence",
-                });
-            }
+            };
             commit.complete();
+            if subagent_runtime.is_some() && !persisted {
+                // Capacity-refused and replayed terminal task frames have no
+                // durable projection, so never expose them to the renderer.
+                return Ok(());
+            }
             self.diagnostics.committed();
+            if let (Some(runtime), true) = (subagent_runtime, persisted) {
+                self.record_background_liveness(conversation_id, runtime);
+            }
         }
         crate::event_sink::emit(
             self.events.as_ref(),
@@ -139,11 +172,16 @@ impl EventObserver for RuntimeEventObserver {
         &self,
         session_id: &str,
         exec_turn_id: Option<&str>,
-        category: &'static str,
+        diagnostic: QuarantineDiagnostic<'_>,
     ) -> Result<(), ObserveError> {
         self.diagnostics.quarantined();
         self.store
-            .quarantine_host_conversation(session_id, exec_turn_id, chrono::Utc::now().timestamp())
+            .quarantine_host_conversation(
+                session_id,
+                exec_turn_id,
+                diagnostic,
+                chrono::Utc::now().timestamp(),
+            )
             .map_err(|_| ObserveError::StoreFault {
                 category: "store_unavailable",
             })?;
@@ -151,10 +189,90 @@ impl EventObserver for RuntimeEventObserver {
             self.events.as_ref(),
             session_id,
             exec_turn_id.map(str::to_owned),
-            category,
+            diagnostic.category,
             "session",
         );
         Ok(())
+    }
+
+    fn fail_turn(
+        &self,
+        session_id: &str,
+        exec_turn_id: Option<&str>,
+        diagnostic: QuarantineDiagnostic<'_>,
+    ) -> Result<(), ObserveError> {
+        self.diagnostics.persistence_failed();
+        self.store
+            .fail_host_turn(
+                session_id,
+                exec_turn_id,
+                diagnostic,
+                chrono::Utc::now().timestamp(),
+            )
+            .map_err(|_| ObserveError::StoreFault {
+                category: "store_unavailable",
+            })?;
+        emit_persistence_failure(
+            self.events.as_ref(),
+            session_id,
+            exec_turn_id.map(str::to_owned),
+            diagnostic.category,
+            "turn",
+        );
+        Ok(())
+    }
+
+    fn begin_reconcile_turn(
+        &self,
+        session_id: &str,
+        exec_turn_id: &str,
+    ) -> Result<bool, ObserveError> {
+        match self
+            .store
+            .begin_native_reconciliation(&self.user_id, session_id, exec_turn_id)
+        {
+            Ok(_) => Ok(true),
+            Err(crate::store::ledger::LedgerError::InvalidEvent(_)) => Ok(false),
+            Err(crate::store::ledger::LedgerError::UnknownConversation) => Ok(false),
+            Err(_) => Err(ObserveError::StoreFault {
+                category: "store_unavailable",
+            }),
+        }
+    }
+
+    fn finish_reconcile_turn(
+        &self,
+        session_id: &str,
+        exec_turn_id: &str,
+        succeeded: bool,
+        diagnostic: QuarantineDiagnostic<'_>,
+    ) -> Result<(), ObserveError> {
+        let finish_result = self
+            .store
+            .finish_native_reconciliation(exec_turn_id, succeeded);
+        if !succeeded {
+            self.diagnostics.persistence_failed();
+            self.store
+                .fail_host_turn(
+                    session_id,
+                    Some(exec_turn_id),
+                    diagnostic,
+                    chrono::Utc::now().timestamp(),
+                )
+                .map_err(|_| ObserveError::StoreFault {
+                    category: "store_unavailable",
+                })?;
+            emit_persistence_failure(
+                self.events.as_ref(),
+                session_id,
+                Some(exec_turn_id.to_owned()),
+                diagnostic.category,
+                "turn",
+            );
+        }
+        finish_result.map_err(|_| ObserveError::StoreFault {
+            category: "store_unavailable",
+        })
     }
 
     fn disconnected(&self) {
@@ -222,6 +340,37 @@ impl EventObserver for RuntimeEventObserver {
             Err(_) => self.diagnostics.artifact_failed(),
         }
         result
+    }
+}
+
+fn is_subagent_task_runtime(runtime: &protocol::HarnessRuntimeEvent) -> bool {
+    matches!(
+        runtime.type_,
+        protocol::HarnessRuntimeEventType::TaskStarted
+            | protocol::HarnessRuntimeEventType::TaskProgress
+            | protocol::HarnessRuntimeEventType::TaskUpdated
+            | protocol::HarnessRuntimeEventType::TaskCompleted
+    )
+}
+
+impl RuntimeEventObserver {
+    fn record_background_liveness(
+        &self,
+        conversation_id: &str,
+        runtime: &protocol::HarnessRuntimeEvent,
+    ) {
+        let Some(task_id) = runtime.payload.task_id.as_deref() else {
+            return;
+        };
+        let Some(status) = runtime.payload.task_status else {
+            return;
+        };
+        self.background_liveness.record_committed_task(
+            &self.user_id,
+            conversation_id,
+            task_id,
+            status,
+        );
     }
 }
 

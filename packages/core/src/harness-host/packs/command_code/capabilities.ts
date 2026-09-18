@@ -18,5 +18,6 @@ export const COMMAND_CODE_CAPABILITIES: HarnessCapabilities = {
   questions: false,
   pluginsOrExtensions: false,
   terminalAssistantContract: 'required',
+  // One-shot headless mode does not persist native sessions. Protected by Brief #1 fallback.
   nativeReconciliation: 'none',
 };

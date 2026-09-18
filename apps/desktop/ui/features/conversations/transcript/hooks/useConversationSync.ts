@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 
 import type { HarnessConversationSnapshot } from '../../../../entities/harness/model/conversation.js';
-import type { HarnessLedgerItem, HarnessLedgerTurn } from '../../../../entities/harness/model/ledger.js';
+import type {
+  HarnessLedgerItem,
+  HarnessLedgerTurn,
+  HarnessSubagentTask,
+} from '../../../../entities/harness/model/ledger.js';
 import {
   onHarnessEvent,
   onHarnessPersistenceFailure,
@@ -47,6 +51,7 @@ export function useConversationSync({
   const seed = initialSnapshot?.binding.id === conversationId ? initialSnapshot : undefined;
   const [items, setItems] = useState<HarnessLedgerItem[]>(() => seed?.items ?? []);
   const [turns, setTurns] = useState<HarnessLedgerTurn[]>(() => seed?.turns ?? []);
+  const [subagentTasks, setSubagentTasks] = useState<HarnessSubagentTask[]>(() => seed?.tasks ?? []);
   const [state, setState] = useState(() => seed?.binding.state ?? (conversationId ? 'idle' : 'creating'));
   const [initialLoading, setInitialLoading] = useState(() => !seed && Boolean(conversationId));
   const [error, setError] = useState<string | null>(null);
@@ -54,12 +59,15 @@ export function useConversationSync({
   const pendingDeltasRef = useRef<DeltaFragment[]>([]);
   const [incompleteTurns, setIncompleteTurns] = useState<Set<string>>(() => new Set());
   const [persistenceFault, setPersistenceFault] = useState(false);
+  const [persistenceFaultScope, setPersistenceFaultScope] = useState<'turn' | 'session' | 'global' | null>(null);
   const [pendingItems, setPendingItems] = useState<HarnessLedgerItem[]>([]);
   const lastSequence = useRef(0);
   const itemsRef = useRef(items);
   itemsRef.current = items;
   const turnsRef = useRef(turns);
   turnsRef.current = turns;
+  const subagentTasksRef = useRef(subagentTasks);
+  subagentTasksRef.current = subagentTasks;
   const stateRef = useRef(state);
   stateRef.current = state;
   const initialSnapshotRef = useRef(initialSnapshot);
@@ -75,6 +83,7 @@ export function useConversationSync({
     const initial = initialSnapshot?.binding.id === conversationId ? initialSnapshot : undefined;
     setItems(initial?.items ?? []);
     setTurns(initial?.turns ?? []);
+    setSubagentTasks(initial?.tasks ?? []);
     const nextState = initial?.binding.state ?? (conversationId ? 'idle' : 'creating');
     setState(nextState);
     notifyStateChange(nextState);
@@ -83,6 +92,7 @@ export function useConversationSync({
     setDeltaTails([]);
     setIncompleteTurns(new Set());
     setPersistenceFault(false);
+    setPersistenceFaultScope(null);
     setPendingItems([]);
     lastSequence.current = lastHarnessLedgerSequence(initial?.items ?? [], 0);
 
@@ -96,6 +106,7 @@ export function useConversationSync({
           if (cancelled) return;
           setItems(snapshot.items);
           setTurns(snapshot.turns);
+          setSubagentTasks(snapshot.tasks ?? []);
           lastSequence.current = lastHarnessLedgerSequence(snapshot.items, 0);
           setState(snapshot.binding.state);
           notifyStateChange(snapshot.binding.state);
@@ -116,6 +127,7 @@ export function useConversationSync({
             setPendingItems((current) => mergeHarnessLedgerItems(current, snapshot.items));
             setTurns((current) => mergeHarnessLedgerTurns(current, snapshot.turns));
           }
+          setSubagentTasks(snapshot.tasks ?? []);
           const nextSequence = lastHarnessLedgerSequence(snapshot.items, lastSequence.current);
           hasMore = nextSequence > lastSequence.current && nextSequence < snapshot.binding.lastSequence;
           lastSequence.current = nextSequence;
@@ -136,6 +148,7 @@ export function useConversationSync({
             setPendingItems((current) => mergeHarnessLedgerItems(current, additions));
             setTurns((current) => mergeHarnessLedgerTurns(current, tail.turns));
           }
+          setSubagentTasks(tail.tasks ?? []);
         }
       } catch {
         if (!cancelled) setError('Could not load this coding conversation. Try opening it again.');
@@ -200,8 +213,11 @@ export function useConversationSync({
       const failedTurnId = failure.execTurnId;
       if (failedTurnId) setIncompleteTurns((current) => new Set(current).add(failedTurnId));
       setPersistenceFault(true);
-      setState('failed');
-      notifyStateChange('quarantined');
+      setPersistenceFaultScope(failure.scope);
+      if (failure.scope !== 'turn') {
+        setState('failed');
+        notifyStateChange('quarantined');
+      }
       scheduleRefresh();
     }).then((stop) => {
       if (cancelled) stop();
@@ -214,7 +230,7 @@ export function useConversationSync({
       unlisten?.();
       unlistenResynchronise?.();
       unlistenPersistenceFailure?.();
-      if (conversationId && itemsRef.current.length > 0) {
+      if (conversationId && (itemsRef.current.length > 0 || subagentTasksRef.current.length > 0)) {
         onSnapshotLoadedRef.current?.(snapshotForConversationCache(
           initialSnapshotRef.current,
           conversationId,
@@ -222,6 +238,7 @@ export function useConversationSync({
           lastSequence.current,
           itemsRef.current,
           turnsRef.current,
+          subagentTasksRef.current,
         ));
       }
     };
@@ -232,6 +249,8 @@ export function useConversationSync({
     setItems,
     turns,
     setTurns,
+    subagentTasks,
+    setSubagentTasks,
     state,
     setState,
     initialLoading,
@@ -243,6 +262,8 @@ export function useConversationSync({
     setIncompleteTurns,
     persistenceFault,
     setPersistenceFault,
+    persistenceFaultScope,
+    setPersistenceFaultScope,
     pendingItems,
     setPendingItems,
     notifyStateChange,

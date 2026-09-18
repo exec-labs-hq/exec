@@ -18,5 +18,7 @@ export const KIMI_CODE_CAPABILITIES: HarnessCapabilities = {
   questions: false,
   pluginsOrExtensions: true,
   terminalAssistantContract: 'required',
+  // Kimi Code runs over ACP which provides no transcript replay or turn-scoped
+  // session file reader. Protected by Brief #1 fallback.
   nativeReconciliation: 'none',
 };

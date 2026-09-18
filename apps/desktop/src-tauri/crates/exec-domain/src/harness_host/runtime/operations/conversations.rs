@@ -61,6 +61,7 @@ pub async fn harness_thread_restore(
                     binding: restore.binding,
                     items: restore.items,
                     turns: restore.turns,
+                    tasks: restore.tasks,
                 })
             })
             .map_err(|error| error.to_string())
@@ -98,6 +99,7 @@ pub async fn harness_conversation_open(
                 binding: restore.binding,
                 items: restore.items,
                 turns: restore.turns,
+                tasks: restore.tasks,
             })
             .map_err(ledger_error)
     })

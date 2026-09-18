@@ -43,6 +43,7 @@ mod records;
 mod requests;
 mod restoration;
 mod row_decode;
+mod subagent_tasks;
 mod timeline;
 mod timeline_rows;
 mod turn_admission;
@@ -63,6 +64,7 @@ pub use domain::*;
 pub(crate) use hash::content_hash;
 pub use records::*;
 pub use requests::*;
+pub use subagent_tasks::HarnessSubagentTask;
 
 /// Largest user-visible text one item may hold. Beyond this the caller stores an
 /// artifact and appends an `artifact_ref` item instead.

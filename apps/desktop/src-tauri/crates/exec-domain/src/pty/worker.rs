@@ -1,11 +1,11 @@
 //! Supervised terminal-worker integration.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use crate::execution_context::AppContext;
 use crate::orchestration::delegation::{WorkerDelegationEnvironment, WorkerDelegationIssuer};
 use crate::orchestration::events::notify_changed_with_sink;
-use crate::orchestration::terminal::Supervisor;
+use crate::orchestration::terminal::{spawn_terminal_watchdog, Supervisor};
 use crate::reliability::ServiceError;
 use crate::store::Store;
 use crate::terminal_agents::TerminalAgentService;
@@ -17,7 +17,9 @@ use super::{
 };
 
 struct WorkerPtyObserver {
-    supervisor: Supervisor,
+    supervisor: Arc<Mutex<Supervisor>>,
+    manager: Arc<PtyManager>,
+    pty_id: String,
     events: Arc<dyn crate::event_sink::EventSink>,
     thread_id: String,
     delegation_issuer: Option<Arc<dyn WorkerDelegationIssuer>>,
@@ -27,8 +29,23 @@ struct WorkerPtyObserver {
 
 impl PtyObserver for WorkerPtyObserver {
     fn on_output(&mut self, output: &str, observed_at_ms: i64) {
-        if self.supervisor.on_output(output, observed_at_ms) {
-            notify_changed_with_sink(self.events.as_ref(), &self.thread_id);
+        let result = match self.supervisor.lock() {
+            Ok(mut supervisor) => supervisor.on_output(output, observed_at_ms),
+            Err(poisoned) => poisoned.into_inner().on_output(output, observed_at_ms),
+        };
+        match result {
+            Ok(true) => notify_changed_with_sink(self.events.as_ref(), &self.thread_id),
+            Ok(false) => {}
+            Err(_) => {
+                if let Some(issuer) = &self.delegation_issuer {
+                    issuer.revoke(&self.worker_id, self.generation);
+                }
+                // Runtime persistence is a safety boundary. A terminal whose
+                // output can no longer be durably projected must not continue
+                // mutating the shared worktree.
+                self.manager.close_supervised(&self.pty_id);
+                notify_changed_with_sink(self.events.as_ref(), &self.thread_id);
+            }
         }
     }
 
@@ -36,7 +53,11 @@ impl PtyObserver for WorkerPtyObserver {
         if let Some(issuer) = &self.delegation_issuer {
             issuer.revoke(&self.worker_id, self.generation);
         }
-        if self.supervisor.on_exit(exit_code, observed_at_ms) {
+        let changed = match self.supervisor.lock() {
+            Ok(mut supervisor) => supervisor.on_exit(exit_code, observed_at_ms),
+            Err(poisoned) => poisoned.into_inner().on_exit(exit_code, observed_at_ms),
+        };
+        if changed {
             notify_changed_with_sink(self.events.as_ref(), &self.thread_id);
         }
     }
@@ -62,20 +83,30 @@ pub fn spawn_supervised_worker(
 ) -> Result<(), ServiceError> {
     let cwd = validate_thread_worktree(&user_id, &thread_id, None, &store)?;
     let launch = agents.resolve_launch(&store, &user_id, &harness_id, prompt.as_deref())?;
+    let supervisor = Arc::new(Mutex::new(Supervisor::with_started_at(
+        store,
+        worker_id.clone(),
+        generation,
+        harness_id,
+        thread_id.clone(),
+        context.clock().now_millis(),
+    )));
     let observer_worker_id = worker_id.clone();
     let observer = WorkerPtyObserver {
-        supervisor: Supervisor::new(store, worker_id, generation, harness_id),
+        supervisor: supervisor.clone(),
+        manager: manager.clone(),
+        pty_id: pty_id.clone(),
         events: context.events(),
         thread_id: thread_id.clone(),
-        delegation_issuer,
+        delegation_issuer: delegation_issuer.clone(),
         worker_id: observer_worker_id,
         generation,
     };
     spawn_pty(
         context,
         owner,
-        pty_id,
-        thread_id,
+        pty_id.clone(),
+        thread_id.clone(),
         user_id,
         cwd,
         DEFAULT_COLS,
@@ -88,5 +119,40 @@ pub fn spawn_supervised_worker(
         },
         manager,
         Some(Box::new(observer)),
-    )
+    )?;
+    if supervisor
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .on_started(context.clock().now_millis())
+        .is_err()
+    {
+        // A PTY exists at this point, so retire it before reporting launch
+        // failure. An output observer that won the race already persisted its
+        // own idempotent start event.
+        manager.close_supervised(&pty_id);
+        return Err(ServiceError::new(
+            "terminal_runtime_unavailable",
+            "The terminal worker could not be started.",
+            true,
+        ));
+    }
+    if let Err(error) = spawn_terminal_watchdog(
+        manager.clone(),
+        pty_id.clone(),
+        supervisor,
+        context.events(),
+        thread_id,
+        context.clock(),
+        delegation_issuer,
+        worker_id,
+        generation,
+    ) {
+        manager.close_supervised(&pty_id);
+        return Err(error);
+    }
+    Ok(())
 }
+
+#[cfg(all(test, not(target_os = "windows")))]
+#[path = "worker/tests.rs"]
+mod tests;

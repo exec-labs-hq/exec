@@ -5,11 +5,14 @@ import * as acp from '@agentclientprotocol/sdk';
 
 import { CopilotAdapter } from '../src/harness-host/packs/copilot/index.js';
 import type { HarnessEvent } from '../src/harness-host/protocol.js';
+import type { HarnessRuntimeEventDraft } from '../src/harness-host/runtimeEvent.js';
 import { assertExactV2Payload, waitForCompletedTurn } from './acpPackV2Assertions.js';
+import { assertUnexpectedBindingExitSettlesTurn } from './support/turnTerminalConformance.js';
 
 interface Recorded {
   readonly sessionId: string | null;
   readonly eventId: string;
+  readonly runtime?: HarnessRuntimeEventDraft;
   readonly event: HarnessEvent;
 }
 
@@ -191,6 +194,40 @@ test('GitHub Copilot holds startup notifications until Harness Host binds the se
   assert.deepEqual(harness.events, []);
   harness.adapter.bound(ready.session);
   assert.equal(harness.events[0]?.event.kind, 'commands_changed');
+});
+
+test('GitHub Copilot marks an unexpected ACP close as a terminal binding exit', async () => {
+  const harness = setup();
+  const ready = await harness.adapter.create({
+    sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree', bindingGeneration: 1,
+  });
+  harness.adapter.bound?.(ready.session);
+
+  harness.callbacks().onClosed();
+  await new Promise((resolve) => setImmediate(resolve));
+
+  await assertUnexpectedBindingExitSettlesTurn(harness.events, 'copilot', 'process_exit');
+});
+
+test('GitHub Copilot keeps a routine unmapped ACP notification out of the transcript', async () => {
+  const harness = setup();
+  const ready = await harness.adapter.create({
+    sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
+  });
+  harness.adapter.bound(ready.session);
+
+  await harness.callbacks().onSessionUpdate({
+    sessionId: 'copilot-native-1',
+    update: {
+      sessionUpdate: 'session_compacted',
+      content: 'private vendor payload',
+      authorization: 'Bearer must-not-reach-the-transcript',
+    },
+  } as unknown as acp.SessionNotification);
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(harness.events.length, 0, 'a routine unmapped notification must not surface a transcript fault');
+  assert.doesNotMatch(JSON.stringify(harness.events), /private vendor|must-not-reach/);
 });
 
 test('GitHub Copilot never binds a conversation when ACP stops during startup', async () => {

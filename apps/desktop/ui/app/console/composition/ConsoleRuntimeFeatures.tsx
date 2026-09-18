@@ -79,6 +79,7 @@ export function ConsoleRuntimeFeatures({ root, shell, workspace }: ConsoleRuntim
     terminal,
     workspace,
     workspaceCommands,
+    root,
   });
   const renderLiveTaskChat = useLiveTaskChatRenderer({ conversation, root, workspace });
   const { handleTitleBarDoubleClick, handleTitleBarMouseDown } = useTitleBarInteractions();

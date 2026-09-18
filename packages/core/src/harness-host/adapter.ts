@@ -28,6 +28,7 @@ import type {
   PlanEnforcement,
   PlanToolPolicy,
 } from './protocol.js';
+import type { HarnessRuntimeEventDraft } from './runtimeEvent.js';
 
 /** One live native session, from the adapter's point of view. */
 export interface AdapterSession {
@@ -92,6 +93,12 @@ export interface AdapterEvent {
   /** The binding that owned the native callback which produced this event. */
   readonly bindingGeneration: number;
   /**
+   * A confirmed terminal loss of the native binding, never a recoverable
+   * vendor error. The Host synthesizes the turn terminal after publishing this
+   * event, so adapters do not own the lifecycle guarantee.
+   */
+  readonly bindingExit?: 'process_exit' | 'stream_error' | 'idle_return';
+  /**
    * Exact durable turn for recovery or accepted late output.
    *
    * Live adapters normally omit this and let the Host attach the active turn.
@@ -99,6 +106,8 @@ export interface AdapterEvent {
    * explicitly instead of relying on mutable session state.
    */
   readonly execTurnId?: string;
+  /** Optional native canonical projection. Host-owned identity and time are attached at emission. */
+  readonly runtime?: HarnessRuntimeEventDraft;
   readonly event: HarnessEvent;
 }
 

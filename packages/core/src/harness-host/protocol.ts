@@ -1,3 +1,5 @@
+import type { HarnessRuntimeEvent } from './runtimeEvent.js';
+
 /**
  * Harness Host protocol v1 — the NDJSON seam between the Tauri host and the
  * Harness Host process.
@@ -635,6 +637,12 @@ export interface HarnessEventEnvelope {
   sequence: number;
   /** Unix milliseconds when the adapter observed the event. */
   at: number;
+  /**
+   * Host-enriched canonical runtime projection. Optional while legacy clients
+   * and replays remain on the established `event` payload.
+   * This is durable operational data and must never be rendered as transcript UI.
+   */
+  runtime?: HarnessRuntimeEvent;
   event: HarnessEvent;
 }
 

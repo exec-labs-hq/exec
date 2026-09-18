@@ -11,7 +11,11 @@ export function SettingsSegmented<Value extends string>({
   ariaLabel: string;
 }): React.JSX.Element {
   return (
-    <div role="radiogroup" aria-label={ariaLabel} className="flex h-7 shrink-0 items-center gap-0.5 rounded-sm bg-muted p-0.5">
+    <div
+      role="radiogroup"
+      aria-label={ariaLabel}
+      className="flex h-7 shrink-0 items-center gap-0.5 rounded-sm border border-border bg-muted/60 p-0.5"
+    >
       {options.map((option) => {
         const active = option.value === value;
         return (
@@ -22,9 +26,11 @@ export function SettingsSegmented<Value extends string>({
             aria-checked={active}
             onClick={() => onChange(option.value)}
             className={
-              'h-6 rounded-sm px-2 type-button transition-colors duration-(--duration-fast) '
+              'h-6 rounded-compact-control px-2 type-button transition-colors duration-(--duration-fast) '
               + 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring '
-              + (active ? 'bg-card text-foreground' : 'text-muted-foreground hover:text-foreground')
+              + (active
+                ? 'border border-border-strong bg-card font-medium text-foreground shadow-xs'
+                : 'border border-transparent text-muted-foreground hover:bg-muted/50 hover:text-foreground')
             }
           >
             {option.label}

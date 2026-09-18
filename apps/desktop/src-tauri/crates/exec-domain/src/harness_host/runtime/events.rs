@@ -88,12 +88,43 @@ pub(crate) fn emit_persistence_failure(
     );
 }
 
-pub(crate) fn is_session_persistence_fault(error: &LedgerError) -> bool {
+/// How much of a conversation a persistence fault poisons, and whether a
+/// bounded native re-sync can recover it. This is the single source of truth
+/// for fault routing: the recover / fail-turn / quarantine decision reads this
+/// enum, never a diagnostic string. Derived once from the typed `LedgerError`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionFaultScope {
+    /// Ownership or identity is wrong: the whole conversation is untrustworthy.
+    /// Quarantine it.
+    Fatal,
+    /// One event is malformed for a recoverable reason (ordering, correlation).
+    /// Worth a bounded reconcile from the native session before failing the turn.
+    RecoverableTurnLocal,
+    /// One event can never be stored as-is (too large). No reconcile can help;
+    /// fail just the turn.
+    PermanentTurnLocal,
+}
+
+pub fn classify_session_persistence_fault(error: &LedgerError) -> Option<SessionFaultScope> {
+    match error {
+        LedgerError::UnknownConversation | LedgerError::NotOwned => Some(SessionFaultScope::Fatal),
+        LedgerError::TooLarge { .. } => Some(SessionFaultScope::PermanentTurnLocal),
+        LedgerError::InvalidEvent(_) => Some(SessionFaultScope::RecoverableTurnLocal),
+        LedgerError::Database(_) => None,
+    }
+}
+
+pub fn is_session_persistence_fault(error: &LedgerError) -> bool {
+    classify_session_persistence_fault(error).is_some()
+}
+
+pub fn is_fatal_session_persistence_fault(error: &LedgerError) -> bool {
+    classify_session_persistence_fault(error) == Some(SessionFaultScope::Fatal)
+}
+
+pub fn is_turn_local_persistence_fault(error: &LedgerError) -> bool {
     matches!(
-        error,
-        LedgerError::UnknownConversation
-            | LedgerError::NotOwned
-            | LedgerError::TooLarge { .. }
-            | LedgerError::InvalidEvent(_)
+        classify_session_persistence_fault(error),
+        Some(SessionFaultScope::RecoverableTurnLocal | SessionFaultScope::PermanentTurnLocal)
     )
 }

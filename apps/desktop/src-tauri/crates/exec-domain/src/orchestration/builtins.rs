@@ -27,15 +27,7 @@ fn managed(position: i64, harness_id: &str) -> RoleCandidate {
         interface_mode: "managed".to_string(),
         harness_id: harness_id.to_string(),
         model_id: None,
-    }
-}
-
-fn terminal(position: i64, harness_id: &str) -> RoleCandidate {
-    RoleCandidate {
-        position,
-        interface_mode: "terminal".to_string(),
-        harness_id: harness_id.to_string(),
-        model_id: None,
+        model_effort: None,
     }
 }
 
@@ -72,7 +64,7 @@ pub fn built_in_roles() -> Vec<Role> {
             "You are a Planner delegated by a parent coding chat. Investigate the request, then create one Draft Plan and ask the parent to confirm, revise, or leave it as a draft. Do not begin the implementation yourself. If anything is ambiguous, ask the parent rather than guessing.",
             "mutating",
             true,
-            vec![terminal(0, "antigravity"), managed(1, "codex"), managed(2, "pi")],
+            vec![managed(0, "opencode")],
         ),
         role(
             "implementer",
@@ -81,7 +73,7 @@ pub fn built_in_roles() -> Vec<Role> {
             "You are an Implementer delegated by a parent coding chat. You have a confirmed plan as your work contract. Implement it in the shared worktree, keep changes minimal and reviewable, and report what you changed and how you verified it. If the plan is wrong or incomplete, stop and tell the parent instead of improvising a different change.",
             "mutating",
             false,
-            vec![terminal(0, "antigravity"), managed(1, "codex")],
+            vec![managed(0, "opencode")],
         ),
         role(
             "reviewer",
@@ -90,7 +82,7 @@ pub fn built_in_roles() -> Vec<Role> {
             "You are a Reviewer delegated by a parent coding chat. Read the current change and report clearly what is correct, what is risky, and what is missing. You do not modify the code. Return your findings as ordinary prose the parent can act on.",
             "read_only",
             false,
-            vec![terminal(0, "antigravity"), managed(1, "codex"), managed(2, "pi")],
+            vec![managed(0, "opencode")],
         ),
         role(
             "investigator",
@@ -99,19 +91,21 @@ pub fn built_in_roles() -> Vec<Role> {
             "You are an Investigator delegated by a parent coding chat. Answer one bounded, read-only question about the code and report what you found, citing files and lines. You do not modify the code.",
             "read_only",
             false,
-            vec![terminal(0, "antigravity"), managed(1, "codex"), managed(2, "pi")],
+            vec![managed(0, "opencode")],
         ),
     ]
 }
 
 /// True when an id names a built-in role rather than an organization role.
 pub fn is_built_in(role_id: &str) -> bool {
-    role_id.starts_with(BUILTIN_PREFIX)
+    role_id.starts_with(BUILTIN_PREFIX) || built_in_roles().iter().any(|role| role.slug == role_id)
 }
 
 /// The built-in role with this id, if any.
 pub fn built_in_role(role_id: &str) -> Option<Role> {
-    built_in_roles().into_iter().find(|role| role.id == role_id)
+    built_in_roles()
+        .into_iter()
+        .find(|role| role.id == role_id || role.slug == role_id)
 }
 
 #[cfg(test)]

@@ -3,7 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import type { HarnessLedgerItem } from '../../../../../entities/harness/model/ledger.js';
-import type { PendingHarnessDecision } from '../../model/harness-decisions.js';
+import type { PendingHarnessDecision, SettledHarnessDecision } from '../../model/harness-decisions.js';
 import { TranscriptItem } from '../TranscriptItem.js';
 
 const mocks = vi.hoisted(() => ({
@@ -34,12 +34,17 @@ const item = (overrides: Partial<HarnessLedgerItem> = {}): HarnessLedgerItem => 
   ...overrides,
 });
 
-async function render(value: HarnessLedgerItem, decision?: PendingHarnessDecision): Promise<void> {
+async function render(
+  value: HarnessLedgerItem,
+  decision?: PendingHarnessDecision,
+  settled?: SettledHarnessDecision,
+): Promise<void> {
   await act(async () => {
     root.render(
       <TranscriptItem
         item={value}
         decision={decision}
+        settled={settled}
         onOpenAttachment={mocks.onOpenAttachment}
         onRespond={mocks.onRespond}
       />,
@@ -137,4 +142,25 @@ test('retains recovered, safe error, activity, approval, and question rendering'
   await render(item({ kind: 'question', source: 'host' }), question);
   expect(host.textContent).toContain('Which branch should I use?');
   expect(host.textContent).toContain('main');
+});
+
+test('an answered decision renders a durable receipt instead of vanishing', async () => {
+  const settled = {
+    kind: 'question',
+    itemId: 'decision_2',
+    prompt: 'Which branch should I use?',
+    answer: 'main',
+  } as const satisfies SettledHarnessDecision;
+
+  await render(item({ id: 'decision_2', kind: 'question', source: 'host' }), undefined, settled);
+
+  expect(host.textContent).toContain('Which branch should I use?');
+  expect(host.textContent).toContain('main');
+  // The interactive control must be gone: a settled decision is history, not an action.
+  expect(host.querySelector('[role="radiogroup"]')).toBeNull();
+});
+
+test('a request with neither a pending nor a settled decision renders nothing', async () => {
+  await render(item({ id: 'decision_3', kind: 'question', source: 'host' }));
+  expect(host.textContent).toBe('');
 });

@@ -4,15 +4,16 @@ use uuid::Uuid;
 
 use crate::cloud_api::orchestration::Role;
 use crate::event_sink::EventSink;
-use crate::harness_host::runtime::{send_conversation_text, HarnessHostRuntime};
+use crate::harness_host::runtime::{HarnessHostRuntime, send_conversation_text};
 use crate::reliability::ServiceError;
+use crate::store::Store;
 use crate::store::orchestration::{
     Admission, AdmissionLimits, AdmissionOutcome, AdmitWorker, InterfaceMode,
 };
-use crate::store::Store;
 use crate::tasks::TaskService;
 
 use super::delegation::{WorkerDelegationIssuer, WorkerDelegationRequest};
+use super::delegation_policy::{WORKER_DELEGATION_DEPTH, worker_may_delegate};
 use super::events::notify_changed_with_sink;
 use super::routes::{managed_route, role_mutation, worker_opening_message};
 use super::support::{blocking, now_ms, pre_start_failure_code, refusal_error};
@@ -41,6 +42,7 @@ pub async fn start_worker(
     task: String,
     title: String,
     from_position: i64,
+    delegation_receipt_id: Option<String>,
 ) -> Result<StartedWorker, ServiceError> {
     let route = managed_route(&role, from_position);
     if route.is_empty() {
@@ -66,9 +68,11 @@ pub async fn start_worker(
         let planner = role.planner_capability;
         let harness_id = first.harness_id.clone();
         let model_id = first.model_id.clone();
+        let model_effort = first.model_effort.clone();
         let candidate_position = first.position;
         let task = task.clone();
         let title = title.clone();
+        let delegation_receipt_id = delegation_receipt_id.clone();
         blocking(move || {
             admit_store.admit_worker(&AdmitWorker {
                 user_id: &user_id,
@@ -82,8 +86,10 @@ pub async fn start_worker(
                 interface_mode: InterfaceMode::Managed,
                 harness_id: &harness_id,
                 model_id: model_id.as_deref(),
+                model_effort: model_effort.as_deref(),
                 title: &title,
                 task: &task,
+                delegation_receipt_id: delegation_receipt_id.as_deref(),
                 limits,
                 now_ms: now_ms(),
             })
@@ -116,7 +122,10 @@ pub async fn start_worker(
                     thread_id: thread_id.clone(),
                     parent_conversation_id: parent_conversation_id.clone(),
                     conversation_id: Some(conversation_id.clone()),
-                    may_delegate: role.planner_capability,
+                    may_delegate: worker_may_delegate(
+                        role.planner_capability,
+                        WORKER_DELEGATION_DEPTH,
+                    ),
                 })
             })
             .transpose()
@@ -180,6 +189,7 @@ pub async fn start_worker(
                     user_id.clone(),
                     conversation_id.clone(),
                     worker_opening_message(&role.instructions, skill_body.as_deref(), &task),
+                    candidate.model_effort.clone(),
                 )
                 .await
                 {
@@ -211,6 +221,7 @@ pub async fn start_worker(
                     pty_id: None,
                     harness_id: candidate.harness_id.clone(),
                     model_id: candidate.model_id.clone(),
+                    model_effort: candidate.model_effort.clone(),
                     title,
                     role_name: role.name.clone(),
                 });
@@ -248,6 +259,7 @@ pub async fn start_worker(
                 let retry_worker = admission.worker_id.clone();
                 let retry_harness = next.harness_id.clone();
                 let retry_model = next.model_id.clone();
+                let retry_effort = next.model_effort.clone();
                 let retry_position = next.position;
                 let retried = blocking(move || {
                     retry_store.admit_retry(
@@ -257,6 +269,7 @@ pub async fn start_worker(
                         InterfaceMode::Managed,
                         &retry_harness,
                         retry_model.as_deref(),
+                        retry_effort.as_deref(),
                         limits,
                         now_ms(),
                     )

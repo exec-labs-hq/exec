@@ -2,7 +2,10 @@
 
 pub mod builtins;
 pub mod delegation;
+pub mod delegation_policy;
+pub mod eligibility;
 pub mod events;
+pub mod launch_profile;
 mod managed;
 mod retry;
 pub mod routes;

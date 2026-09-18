@@ -129,29 +129,54 @@ impl Store {
     ) -> Result<NativeReconciliationPlan, LedgerError> {
         let mut guard = self.lock_connection().map_err(LedgerError::Database)?;
         let transaction = guard.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let candidate: Option<(String, i64, Option<String>)> = transaction
+        struct NativeReconcileCandidate {
+            mode: String,
+            binding_generation: i64,
+            contract: Option<String>,
+            lifecycle_state: String,
+            integrity_code: Option<String>,
+        }
+        let candidate: Option<NativeReconcileCandidate> = transaction
             .query_row(
                 "SELECT conversation.native_reconciliation,conversation.binding_generation, \
-                        turn.terminal_assistant_contract \
+                        turn.terminal_assistant_contract, turn.lifecycle_state, turn.integrity_code \
                  FROM conversation_turns AS turn \
                  JOIN conversations AS conversation ON conversation.id=turn.conversation_id \
                  WHERE turn.id=?1 AND conversation.id=?2 AND conversation.user_id=?3 \
                    AND conversation.deleted_at IS NULL",
                 params![turn_id, conversation_id, user_id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                |row| {
+                    Ok(NativeReconcileCandidate {
+                        mode: row.get(0)?,
+                        binding_generation: row.get(1)?,
+                        contract: row.get(2)?,
+                        lifecycle_state: row.get(3)?,
+                        integrity_code: row.get(4)?,
+                    })
+                },
             )
             .optional()?;
-        let Some((mode, binding_generation, contract)) = candidate else {
+        let Some(candidate) = candidate else {
             return Err(LedgerError::UnknownConversation);
         };
-        if contract.is_none() || binding_generation <= 0 {
+        if candidate.contract.is_none() || candidate.binding_generation <= 0 {
             return Err(LedgerError::InvalidEvent(
                 "native reconciliation cannot target a legacy turn".into(),
             ));
         }
-        if mode == "none" {
+        if candidate.mode == "none" {
             return Err(LedgerError::InvalidEvent(
                 "this binding has no authoritative native history".into(),
+            ));
+        }
+        if candidate.lifecycle_state == "catching_up" {
+            return Err(LedgerError::InvalidEvent(
+                "turn is already awaiting native reconciliation".into(),
+            ));
+        }
+        if candidate.integrity_code.as_deref() == Some("native_reconciliation_failed") {
+            return Err(LedgerError::InvalidEvent(
+                "native reconciliation was already attempted for this turn".into(),
             ));
         }
         transaction.execute(
@@ -160,7 +185,9 @@ impl Store {
             [turn_id],
         )?;
         transaction.commit()?;
-        Ok(NativeReconciliationPlan { mode })
+        Ok(NativeReconciliationPlan {
+            mode: candidate.mode,
+        })
     }
 
     pub fn turns_needing_native_reconciliation(

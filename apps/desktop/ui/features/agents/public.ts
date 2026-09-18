@@ -1,4 +1,4 @@
-export { HarnessIcon } from './HarnessIcon.js';
+export { HarnessIcon, harnessIconKey } from './HarnessIcon.js';
 export type { HarnessIconProps } from './HarnessIcon.js';
 export { readLastChatAgent, rememberLastChatAgent } from './last-chat-agent.js';
 export type { LastChatAgent } from './last-chat-agent.js';

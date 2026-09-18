@@ -1,9 +1,10 @@
 //! Admission of managed, terminal, and one-off workers.
 
+use exec_domain::SubscriberId;
 use exec_domain::cloud_api::orchestration::{self as cloud, Role};
+use exec_domain::orchestration::types::StartedWorker;
 use exec_domain::reliability::ServiceError;
 use exec_domain::store::orchestration::AdmissionLimits;
-use exec_domain::SubscriberId;
 use serde::{Deserialize, Serialize};
 
 use super::support::{
@@ -19,88 +20,93 @@ pub(super) fn dispatch(
     payload: serde_json::Value,
 ) -> Result<serde_json::Value, ServiceError> {
     match name {
-        "orchestration_start_worker" => start_worker(services, context, decode(payload)?),
+        "orchestration_start_worker" => {
+            to_json(&start_worker(services, context, decode(payload)?)?)
+        }
+        "orchestration_start_delegated_worker" => {
+            super::delegation::start_delegated_worker(services, context, decode(payload)?)
+        }
         "orchestration_start_terminal_worker" => {
-            start_terminal_worker(services, context, decode(payload)?)
+            to_json(&start_terminal_worker(services, context, decode(payload)?)?)
         }
-        "orchestration_start_ephemeral_worker" => {
-            start_ephemeral_worker(services, context, decode(payload)?)
-        }
+        "orchestration_start_ephemeral_worker" => to_json(&start_ephemeral_worker(
+            services,
+            context,
+            decode(payload)?,
+        )?),
         other => Err(super::super::support::unsupported(other)),
     }
 }
 
-fn start_worker(
+pub(super) fn start_worker(
     services: &Services,
     context: &RequestContext,
     args: StartWorkerArgs,
-) -> Result<serde_json::Value, ServiceError> {
+) -> Result<StartedWorker, ServiceError> {
     let configured = configured_worker(services, context, &args.role_id, &args.task, args.title)?;
-    to_json(
-        &services
-            .runtime
-            .block_on(exec_domain::orchestration::start_worker(
-                services.events.as_ref(),
-                services.harness.clone(),
-                services.store.clone(),
-                services.tasks.clone(),
-                Some(
-                    services
-                        .delegations
-                        .issuer(context.principal.clone(), context.delegated_actor.clone()),
-                ),
-                context.principal.user_id.clone(),
-                args.thread_id,
-                args.parent_conversation_id,
-                configured.role,
-                configured.limits,
-                configured.skill_body,
-                args.task,
-                configured.title,
-                args.candidate_position.unwrap_or(0),
-            ))?,
-    )
+    services
+        .runtime
+        .block_on(exec_domain::orchestration::start_worker(
+            services.events.as_ref(),
+            services.harness.clone(),
+            services.store.clone(),
+            services.tasks.clone(),
+            Some(
+                services
+                    .delegations
+                    .issuer(context.principal.clone(), context.delegated_actor.clone()),
+            ),
+            context.principal.user_id.clone(),
+            args.thread_id,
+            args.parent_conversation_id,
+            configured.role,
+            configured.limits,
+            configured.skill_body,
+            args.task,
+            configured.title,
+            args.candidate_position.unwrap_or(0),
+            args.delegation_receipt_id,
+        ))
 }
 
-fn start_terminal_worker(
+pub(super) fn start_terminal_worker(
     services: &Services,
     context: &RequestContext,
     args: StartWorkerArgs,
-) -> Result<serde_json::Value, ServiceError> {
+) -> Result<StartedWorker, ServiceError> {
     let configured = configured_worker(services, context, &args.role_id, &args.task, args.title)?;
-    let owner = SubscriberId::from_authorized_host_id(context.subscriber_id.clone());
-    to_json(
-        &services
-            .runtime
-            .block_on(exec_domain::orchestration::start_terminal_worker(
-                terminal_context(services, context.principal.clone()),
-                services.store.clone(),
-                services.ptys.clone(),
-                services.terminal_agents.clone(),
-                context.principal.user_id.clone(),
-                args.thread_id,
-                args.parent_conversation_id,
-                configured.role,
-                configured.limits,
-                configured.skill_body,
-                args.task,
-                configured.title,
-                args.candidate_position.unwrap_or(0),
-                owner,
-                Some(
-                    services
-                        .delegations
-                        .issuer(context.principal.clone(), context.delegated_actor.clone()),
-                ),
-            ))?,
-    )
+    let owner = SubscriberId::from_authorized_host_id("*".to_string());
+    services
+        .runtime
+        .block_on(exec_domain::orchestration::start_terminal_worker(
+            terminal_context(services, context.principal.clone()),
+            services.store.clone(),
+            services.ptys.clone(),
+            services.terminal_agents.clone(),
+            context.principal.user_id.clone(),
+            args.thread_id,
+            args.parent_conversation_id,
+            configured.role,
+            configured.limits,
+            configured.skill_body,
+            args.task,
+            configured.title,
+            args.candidate_position.unwrap_or(0),
+            owner,
+            Some(
+                services
+                    .delegations
+                    .issuer(context.principal.clone(), context.delegated_actor.clone()),
+            ),
+            args.delegation_receipt_id,
+        ))
 }
 
 fn start_ephemeral_worker(
     services: &Services,
     context: &RequestContext,
     args: StartEphemeralArgs,
-) -> Result<serde_json::Value, ServiceError> {
+) -> Result<StartedWorker, ServiceError> {
     let organization_id = active_org(&context.principal)?;
     let settings = services.runtime.block_on(cloud::get_settings(
         services.cloud.as_ref(),
@@ -123,28 +129,28 @@ fn start_ephemeral_worker(
             interface_mode: "managed".to_owned(),
             harness_id: args.harness_id,
             model_id: args.model_id,
+            model_effort: None,
         }],
     };
-    to_json(
-        &services
-            .runtime
-            .block_on(exec_domain::orchestration::start_worker(
-                services.events.as_ref(),
-                services.harness.clone(),
-                services.store.clone(),
-                services.tasks.clone(),
-                Some(services.delegations.issuer(context.principal.clone(), None)),
-                context.principal.user_id.clone(),
-                args.thread_id,
-                args.parent_conversation_id,
-                role,
-                limits_from(settings),
-                None,
-                args.task,
-                title,
-                0,
-            ))?,
-    )
+    services
+        .runtime
+        .block_on(exec_domain::orchestration::start_worker(
+            services.events.as_ref(),
+            services.harness.clone(),
+            services.store.clone(),
+            services.tasks.clone(),
+            Some(services.delegations.issuer(context.principal.clone(), None)),
+            context.principal.user_id.clone(),
+            args.thread_id,
+            args.parent_conversation_id,
+            role,
+            limits_from(settings),
+            None,
+            args.task,
+            title,
+            0,
+            None,
+        ))
 }
 
 fn configured_worker(
@@ -155,7 +161,8 @@ fn configured_worker(
     supplied_title: Option<String>,
 ) -> Result<ConfiguredWorker, ServiceError> {
     let organization_id = active_org(&context.principal)?;
-    let role = resolve_role(services, organization_id, role_id)?.ok_or_else(role_unavailable)?;
+    let role = resolve_role(services, organization_id, role_id)?
+        .ok_or_else(|| invalid_role_error(services, organization_id, role_id))?;
     let settings = services.runtime.block_on(cloud::get_settings(
         services.cloud.as_ref(),
         organization_id,
@@ -175,6 +182,40 @@ fn configured_worker(
     })
 }
 
+pub(super) fn invalid_role_error(
+    services: &Services,
+    organization_id: &str,
+    role_id: &str,
+) -> ServiceError {
+    let mut valid: Vec<String> = exec_domain::orchestration::builtins::built_in_roles()
+        .into_iter()
+        .flat_map(|role| [role.id, role.slug])
+        .collect();
+    if let Ok(settings_roles) = services
+        .runtime
+        .block_on(cloud::list_roles(services.cloud.as_ref(), organization_id))
+    {
+        for role in settings_roles {
+            if !valid.contains(&role.id) {
+                valid.push(role.id.clone());
+            }
+            if !valid.contains(&role.slug) {
+                valid.push(role.slug);
+            }
+        }
+    }
+    valid.sort();
+    ServiceError::new(
+        "invalid_role",
+        format!(
+            "Unknown role '{}'. Choose one of the available worker roles: {}.",
+            role_id,
+            valid.join(", ")
+        ),
+        false,
+    )
+}
+
 fn ephemeral_name(name: &str) -> String {
     let trimmed = name.trim();
     if trimmed.is_empty() {
@@ -182,10 +223,6 @@ fn ephemeral_name(name: &str) -> String {
     } else {
         trimmed.chars().take(60).collect()
     }
-}
-
-fn role_unavailable() -> ServiceError {
-    ServiceError::new("role_unavailable", "That role is unavailable.", false)
 }
 
 fn decode<T: for<'de> Deserialize<'de>>(payload: serde_json::Value) -> Result<T, ServiceError> {
@@ -205,13 +242,15 @@ struct ConfiguredWorker {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
-struct StartWorkerArgs {
-    parent_conversation_id: String,
-    thread_id: String,
-    role_id: String,
-    task: String,
-    title: Option<String>,
-    candidate_position: Option<i64>,
+pub(super) struct StartWorkerArgs {
+    pub(super) parent_conversation_id: String,
+    pub(super) thread_id: String,
+    pub(super) role_id: String,
+    pub(super) task: String,
+    pub(super) title: Option<String>,
+    pub(super) candidate_position: Option<i64>,
+    #[serde(skip)]
+    pub(super) delegation_receipt_id: Option<String>,
 }
 
 #[derive(Deserialize)]

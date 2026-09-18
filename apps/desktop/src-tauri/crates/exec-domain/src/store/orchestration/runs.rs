@@ -1,7 +1,8 @@
-use rusqlite::{params, OptionalExtension, TransactionBehavior};
+use rusqlite::{OptionalExtension, TransactionBehavior, params};
 
-use super::super::{db_error, Store};
+use super::super::{Store, db_error};
 use super::admission_support::record_observation;
+use super::receipts::settle_receipt_for_worker;
 use super::run_read::read_run;
 use super::types::{RunView, WorkerScope};
 
@@ -165,6 +166,32 @@ impl Store {
         let transaction = guard
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(db_error)?;
+        // Re-anchor elapsed queue deadlines before anything drains: after a
+        // long downtime the whole backlog is past its deadline, and settling
+        // it all at once would mass-expire work the restart should recover.
+        transaction
+            .execute(
+                "UPDATE orchestration_queued_requests SET deadline_ms = ?1 WHERE deadline_ms < ?2",
+                params![
+                    now_ms
+                        .saturating_add(crate::orchestration::delegation_policy::QUEUE_DEADLINE_MS),
+                    now_ms
+                ],
+            )
+            .map_err(db_error)?;
+        // A pending receipt has no admitted worker and cannot resume after a
+        // process restart. Settle it explicitly instead of leaving the parent
+        // with an outcome that will never arrive.
+        transaction
+            .execute(
+                "UPDATE orchestration_delegation_receipts
+                 SET state='refused', failure_code='interrupted_before_start',
+                     failure_message='Exec restarted before this worker could start.',
+                     updated_at_ms=?1
+                 WHERE state='pending'",
+                params![now_ms],
+            )
+            .map_err(db_error)?;
         let stranded: Vec<(String, i64, String)> = transaction
             .prepare(
                 "SELECT worker_id, generation, state FROM orchestration_worker_attempts
@@ -206,6 +233,16 @@ impl Store {
                 "settled",
                 None,
                 Some(reason),
+            )?;
+            settle_receipt_for_worker(&transaction, worker_id, Some(reason), now_ms)?;
+            super::mailbox::mailbox_insert_in_transaction(
+                &transaction,
+                worker_id,
+                *generation,
+                "terminal",
+                &super::mailbox::terminal_receipt_text("stopped", Some(reason)),
+                &super::mailbox::mailbox_key("terminal", worker_id, *generation, "stopped"),
+                now_ms,
             )?;
         }
         // No process holds a lease across a restart. The fence counter is left

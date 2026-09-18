@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -142,6 +143,50 @@ func TestRequireClerkRepairsUserMirrorWithoutBlockingAuthenticatedRequests(t *te
 		})
 	}
 }
+
+func TestWithVerifiedClerkClaimsExtractsV2Organization(t *testing.T) {
+	t.Parallel()
+
+	var captured AuthContext
+	handler := withVerifiedClerkClaims(nil, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth, ok := Auth(r)
+		if !ok {
+			t.Fatal("auth context missing")
+		}
+		captured = auth
+		w.WriteHeader(http.StatusNoContent)
+	}))
+
+	v2Payload := base64.RawURLEncoding.EncodeToString([]byte(`{"sub":"user_test123","sid":"sess_123","v":2,"o":{"id":"org_acme","rol":"admin","slg":"acme"}}`))
+	token := "header." + v2Payload + ".sig"
+
+	claims := &clerk.SessionClaims{
+		RegisteredClaims: clerk.RegisteredClaims{Subject: "user_test123"},
+		Claims: clerk.Claims{
+			SessionID: "sess_123",
+		},
+	}
+	request := httptest.NewRequest(http.MethodGet, "/protected", nil)
+	request.Header.Set("Authorization", "Bearer "+token)
+	request = request.WithContext(clerk.ContextWithSessionClaims(request.Context(), claims))
+	recorder := httptest.NewRecorder()
+
+	handler.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusNoContent)
+	}
+	if captured.ActiveOrganizationID != "org_acme" {
+		t.Errorf("ActiveOrganizationID = %q, want %q", captured.ActiveOrganizationID, "org_acme")
+	}
+	if captured.ActiveOrganizationRole != "org:admin" {
+		t.Errorf("ActiveOrganizationRole = %q, want %q", captured.ActiveOrganizationRole, "org:admin")
+	}
+	if captured.ActiveOrganizationSlug != "acme" {
+		t.Errorf("ActiveOrganizationSlug = %q, want %q", captured.ActiveOrganizationSlug, "acme")
+	}
+}
+
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
 

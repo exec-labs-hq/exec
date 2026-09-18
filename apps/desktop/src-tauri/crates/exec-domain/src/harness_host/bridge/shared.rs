@@ -17,6 +17,7 @@ pub(super) struct Shared {
     pub(super) active_turns: Mutex<HashMap<String, String>>,
     pub(super) binding_generations: Mutex<HashMap<String, i64>>,
     pub(super) content_worker: ContentWorker,
+    pub(super) self_ref: OnceLock<std::sync::Weak<Shared>>,
 }
 
 impl Shared {

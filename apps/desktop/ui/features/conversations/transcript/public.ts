@@ -19,11 +19,7 @@ export type {
 export type { HarnessThreadViewProps } from './model/harness-thread-view.js';
 export { pendingHarnessDecisions } from './model/harness-decisions.js';
 export type { PendingHarnessDecision } from './model/harness-decisions.js';
-export {
-  AGENT_TURN_CEILING_MS,
-  AGENT_TURN_IDLE_TIMEOUT_MS,
-  UNCONTROLLED_COPY,
-} from './model/agent-turn.js';
+export { UNCONTROLLED_COPY } from './model/agent-turn.js';
 export type {
   AgentTurnHandle,
   TurnProgress,

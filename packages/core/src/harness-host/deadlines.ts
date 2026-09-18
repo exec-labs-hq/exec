@@ -77,6 +77,21 @@ export const HARNESS_NATIVE_DEADLINE_MS =
 export const HARNESS_CLIENT_DEADLINE_MS =
   HARNESS_NATIVE_DEADLINE_MS + HARNESS_IPC_DELIVERY_GRACE_MS;
 
+/** No accepted non-user-paced harness progress may be absent for this long. */
+export const HARNESS_TURN_IDLE_TIMEOUT_MS = 10 * 60 * 1000;
+
+/** A turn never runs indefinitely, even when a vendor continues sending noise. */
+export const HARNESS_TURN_CEILING_MS = 60 * 60 * 1000;
+
+/** Frequent enough for timely recovery without per-turn timers. */
+export const HARNESS_TURN_WATCHDOG_TICK_MS = 5_000;
+
+/** An attached but wholly idle session is retired after this full quiet window. */
+export const HARNESS_SESSION_IDLE_REAPER_WINDOW_MS = 15 * 60 * 1000;
+
+/** The native reaper polls infrequently and never creates a timer per session. */
+export const HARNESS_SESSION_IDLE_REAPER_TICK_MS = 60 * 1000;
+
 /**
  * Deadline classes.
  *

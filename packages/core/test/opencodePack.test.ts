@@ -5,7 +5,9 @@ import type { AdapterEvent } from '../src/harness-host/adapter.js';
 import { OpenCodeAdapter } from '../src/harness-host/packs/opencode/index.js';
 import { openCodeMessageId } from '../src/harness-host/packs/opencode/transcript.js';
 import type { HarnessEvent } from '../src/harness-host/protocol.js';
+import type { HarnessRuntimeEventDraft } from '../src/harness-host/runtimeEvent.js';
 import { assertTaskLifecycleContract } from './integration/taskLifecycleContract.js';
+import { assertUnexpectedBindingExitSettlesTurn } from './support/turnTerminalConformance.js';
 import type {
   OpenCodeCommandRequest,
   OpenCodeConnection,
@@ -17,6 +19,7 @@ interface Recorded {
   readonly sessionId: string | null;
   readonly eventId: string;
   readonly execTurnId?: string;
+  readonly runtime?: HarnessRuntimeEventDraft;
   readonly event: HarnessEvent;
 }
 
@@ -224,6 +227,26 @@ test('OpenCode buffers startup events until Harness Host has bound the session',
   assert.equal(harness.events[0]?.event.kind, 'phase_changed');
 });
 
+test('OpenCode keeps a routine unmapped stream event out of the transcript', async () => {
+  const harness = setup();
+  const ready = await harness.adapter.create({
+    sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
+  });
+  harness.adapter.bound(ready.session);
+
+  await harness.emitEvent()({
+    type: 'session.compacted',
+    properties: {
+      sessionID: 'opencode-native-1',
+      content: 'private vendor payload',
+      authorization: 'Bearer must-not-reach-the-transcript',
+    },
+  });
+
+  assert.equal(harness.events.length, 0, 'a routine unmapped notification must not surface a transcript fault');
+  assert.doesNotMatch(JSON.stringify(harness.events), /private vendor|must-not-reach/);
+});
+
 test('OpenCode flushes a terminal startup failure that arrives before host binding', async () => {
   const harness = setup();
   const ready = await harness.adapter.create({ sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree' });
@@ -242,6 +265,19 @@ test('OpenCode fails the conversation closed when its event stream stops', async
 
   assert.deepEqual(harness.events.map((entry) => entry.event.kind), ['error', 'phase_changed']);
   await assert.rejects(harness.adapter.send(ready.session, 'another task'), /no longer connected/);
+});
+
+test('OpenCode marks an unexpected server close as a terminal binding exit', async () => {
+  const harness = setup();
+  const ready = await harness.adapter.create({
+    sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree', bindingGeneration: 1,
+  });
+  harness.adapter.bound?.(ready.session);
+
+  harness.onClosed()();
+  await new Promise((resolve) => setImmediate(resolve));
+
+  await assertUnexpectedBindingExitSettlesTurn(harness.events, 'opencode', 'process_exit');
 });
 
 test('OpenCode does not bind a conversation after the local server exits during startup', async () => {

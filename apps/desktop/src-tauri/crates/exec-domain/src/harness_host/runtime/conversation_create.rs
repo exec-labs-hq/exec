@@ -4,38 +4,6 @@ use super::*;
 use crate::harness_host::protocol::WorkerDelegationEnvironment;
 use crate::orchestration::delegation::WorkerDelegationEnvironment as DomainDelegationEnvironment;
 
-/// Create one managed conversation in a thread and connect its native session.
-///
-/// This is the shared body of `harness_session_create`. Delegation reuses it so
-/// a worker chat is created down the exact same path as a chat a person opens -
-/// same ownership resolution, same binding, same reconnect isolation - and can
-/// never become a second, subtly different kind of conversation. The only
-/// difference a caller may set is the initial title, so a worker tab reads as
-/// its task rather than "New chat".
-#[allow(clippy::too_many_arguments)]
-pub async fn create_thread_conversation(
-    runtime: Arc<HarnessHostRuntime>,
-    tasks: Arc<TaskService>,
-    user_id: String,
-    thread_id: String,
-    harness_id: String,
-    model_id: Option<String>,
-    title: String,
-) -> Result<SessionReadyResult, ServiceError> {
-    create_thread_conversation_with_id(
-        runtime,
-        tasks,
-        user_id,
-        thread_id,
-        harness_id,
-        model_id,
-        title,
-        Uuid::new_v4().to_string(),
-        None,
-    )
-    .await
-}
-
 /// Create a managed worker conversation with a caller-owned durable identity.
 ///
 /// Worker admission creates the attempt before the native process starts. It
@@ -169,6 +137,7 @@ pub async fn send_conversation_text(
     user_id: String,
     conversation_id: String,
     text: String,
+    effort: Option<String>,
 ) -> Result<(), ServiceError> {
     if text.trim().is_empty() || text.len() > crate::store::ledger::MAX_TEXT_BYTES {
         return Err(ServiceError::new(
@@ -177,6 +146,7 @@ pub async fn send_conversation_text(
             false,
         ));
     }
+    validate_effort(effort.as_deref())?;
     let _ = &tasks;
     ensure_harness_session_connected(
         runtime.clone(),
@@ -245,7 +215,7 @@ pub async fn send_conversation_text(
                 op: "session.send".into(),
                 session_id: conversation_id,
                 text,
-                effort: None,
+                effort,
             }),
         )
         .await;

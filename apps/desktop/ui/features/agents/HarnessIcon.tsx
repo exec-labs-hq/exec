@@ -34,8 +34,21 @@ export interface HarnessIconProps {
   size?: 'sm' | 'md' | 'lg';
 }
 
+/**
+ * Resolve the durable worker identifier to the vendor key used by the icon
+ * catalog. Worker IDs remain untouched everywhere else - this is strictly a
+ * presentation concern, which keeps terminal routing and asset selection
+ * independent.
+ */
+export function harnessIconKey(harnessId: string): string {
+  const curatedPrefix = 'terminal:curated:';
+  return harnessId.startsWith(curatedPrefix)
+    ? harnessId.slice(curatedPrefix.length)
+    : harnessId;
+}
+
 export function HarnessIcon({ harnessId, label, size = 'sm' }: HarnessIconProps): React.JSX.Element {
-  const asset = ICONS[harnessId];
+  const asset = ICONS[harnessIconKey(harnessId)];
   const dimension = size === 'lg' ? 'size-6' : size === 'md' ? 'size-4' : 'size-3.5';
 
   if (!asset) {

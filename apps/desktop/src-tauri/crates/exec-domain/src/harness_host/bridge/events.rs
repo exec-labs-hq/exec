@@ -1,4 +1,5 @@
 use super::*;
+use crate::harness_host::runtime::SessionFaultScope;
 
 impl Shared {
     pub(super) fn publish(&self, envelope: HarnessEventEnvelope) -> bool {
@@ -45,16 +46,26 @@ impl Shared {
             let Some(session_id) = envelope.session_id.as_deref() else {
                 return self.fail_epoch("host_sequence_fault");
             };
+            let (category, detail) = match rejection {
+                super::protocol::SequenceRejection::Gap { expected, received } => (
+                    "event_sequence_gap",
+                    format!("expected:{expected},received:{received}"),
+                ),
+                super::protocol::SequenceRejection::Replay { expected, received } => (
+                    "event_sequence_replay",
+                    format!("expected:{expected},received:{received}"),
+                ),
+                super::protocol::SequenceRejection::NotPositive { received } => (
+                    "event_sequence_non_positive",
+                    format!("received:{received}"),
+                ),
+            };
             return self.quarantine_session(
                 session_id,
                 envelope.exec_turn_id.as_deref(),
-                match rejection {
-                    super::protocol::SequenceRejection::Gap { .. } => "event_sequence_gap",
-                    super::protocol::SequenceRejection::Replay { .. } => "event_sequence_replay",
-                    super::protocol::SequenceRejection::NotPositive { .. } => {
-                        "event_sequence_non_positive"
-                    }
-                },
+                category,
+                Some(&envelope.event_id),
+                Some(&detail),
             );
         }
         match self.observer.observe(envelope.clone()) {
@@ -67,9 +78,127 @@ impl Shared {
                 session_id,
                 exec_turn_id,
                 category,
-            }) => self.quarantine_session(&session_id, exec_turn_id.as_deref(), category),
+                event_id,
+                detail,
+                scope,
+            }) => match scope {
+                // Ownership is wrong: the whole conversation is untrustworthy.
+                SessionFaultScope::Fatal => self.quarantine_session(
+                    &session_id,
+                    exec_turn_id.as_deref(),
+                    category,
+                    event_id.as_deref(),
+                    detail.as_deref(),
+                ),
+                // The event can never be stored as-is; no re-sync can help.
+                SessionFaultScope::PermanentTurnLocal => self.fail_turn(
+                    &session_id,
+                    exec_turn_id.as_deref(),
+                    category,
+                    event_id.as_deref(),
+                    detail.as_deref(),
+                ),
+                // Recoverable: attempt one bounded native re-sync, then contain.
+                SessionFaultScope::RecoverableTurnLocal => {
+                    if let Some(turn_id) = exec_turn_id.as_deref() {
+                        match self.observer.begin_reconcile_turn(&session_id, turn_id) {
+                            Ok(true) => {
+                                self.dispatch_turn_reconciliation(
+                                    &session_id,
+                                    turn_id,
+                                    category,
+                                    event_id.as_deref(),
+                                    detail.as_deref(),
+                                );
+                                return true;
+                            }
+                            Ok(false) => {}
+                            Err(ObserveError::StoreFault { category }) => {
+                                return self.fail_epoch(category);
+                            }
+                            Err(_) => {}
+                        }
+                    }
+                    self.fail_turn(
+                        &session_id,
+                        exec_turn_id.as_deref(),
+                        category,
+                        event_id.as_deref(),
+                        detail.as_deref(),
+                    )
+                }
+            },
             Err(ObserveError::StoreFault { category }) => self.fail_epoch(category),
         }
+    }
+
+    pub(super) fn dispatch_turn_reconciliation(
+        &self,
+        session_id: &str,
+        exec_turn_id: &str,
+        category: &'static str,
+        event_id: Option<&str>,
+        detail: Option<&str>,
+    ) {
+        let Some(shared) = self.self_ref.get().and_then(|w| w.upgrade()) else {
+            let diagnostic = crate::store::ledger::QuarantineDiagnostic {
+                category,
+                event_id,
+                detail,
+            };
+            let _ =
+                self.observer
+                    .finish_reconcile_turn(session_id, exec_turn_id, false, diagnostic);
+            return;
+        };
+        let session_id = session_id.to_owned();
+        let exec_turn_id = exec_turn_id.to_owned();
+        let event_id = event_id.map(str::to_owned);
+        let detail = detail.map(str::to_owned);
+        tokio::spawn(async move {
+            let request =
+                HarnessRequest::SessionReconcileRequest(protocol::SessionReconcileRequest {
+                    exec_turn_id: exec_turn_id.clone(),
+                    op: "session.reconcile".into(),
+                    reason: protocol::SessionReconcileRequestReason::MissingOutput,
+                    session_id: session_id.clone(),
+                });
+            let succeeded = shared.request(request).await.is_ok();
+            let diagnostic = crate::store::ledger::QuarantineDiagnostic {
+                category,
+                event_id: event_id.as_deref(),
+                detail: detail.as_deref(),
+            };
+            if let Err(ObserveError::StoreFault { category }) = shared
+                .observer
+                .finish_reconcile_turn(&session_id, &exec_turn_id, succeeded, diagnostic)
+            {
+                shared.fail_epoch(category);
+            }
+        });
+    }
+
+    pub(super) fn fail_turn(
+        &self,
+        session_id: &str,
+        exec_turn_id: Option<&str>,
+        category: &'static str,
+        event_id: Option<&str>,
+        detail: Option<&str>,
+    ) -> bool {
+        let diagnostic = crate::store::ledger::QuarantineDiagnostic {
+            category,
+            event_id,
+            detail,
+        };
+        if let Err(ObserveError::StoreFault { category }) =
+            self.observer
+                .fail_turn(session_id, exec_turn_id, diagnostic)
+        {
+            return self.fail_epoch(category);
+        }
+        self.reject(format!("turn failed: {category}"));
+        true
     }
 
     pub(super) fn quarantine_session(
@@ -77,9 +206,17 @@ impl Shared {
         session_id: &str,
         exec_turn_id: Option<&str>,
         category: &'static str,
+        event_id: Option<&str>,
+        detail: Option<&str>,
     ) -> bool {
+        let diagnostic = crate::store::ledger::QuarantineDiagnostic {
+            category,
+            event_id,
+            detail,
+        };
         if let Err(ObserveError::StoreFault { category }) =
-            self.observer.quarantine(session_id, exec_turn_id, category)
+            self.observer
+                .quarantine(session_id, exec_turn_id, diagnostic)
         {
             return self.fail_epoch(category);
         }
@@ -126,9 +263,13 @@ impl Shared {
                     .get("execTurnId")
                     .and_then(serde_json::Value::as_str)
                     .map(str::to_owned);
-                Some((session_id, generation, exec_turn_id))
+                let event_id = envelope
+                    .get("eventId")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned);
+                Some((session_id, generation, exec_turn_id, event_id))
             });
-        let Some((session_id, generation, exec_turn_id)) = attribution else {
+        let Some((session_id, generation, exec_turn_id, event_id)) = attribution else {
             self.reject(reason);
             return self.fail_epoch("unattributable_frame");
         };
@@ -147,6 +288,8 @@ impl Shared {
             &session_id,
             exec_turn_id.as_deref(),
             "event_semantic_validation",
+            event_id.as_deref(),
+            None,
         )
     }
 

@@ -27,7 +27,9 @@ import {
 
 import { AdapterError } from '../../adapter.js';
 import { newEventEpoch } from '../../eventEpoch.js';
+import { noteUnknownVendorEvent } from '../../unknownVendorEvent.js';
 import type {
+  AdapterEvent,
   AdapterEventSink,
   AdapterSession,
   AdapterSessionReady,
@@ -442,7 +444,9 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
           itemId: String(message.uuid),
           text: delta.text,
         });
+        return;
       }
+      this.noteUnknownVendorNotification(event.type);
       return;
     }
 
@@ -463,10 +467,12 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
 
     if (message.type === 'system') {
       const system = message as unknown as Record<string, unknown>;
+      let handled = false;
       if (
         system.subtype === CLAUDE_SYSTEM_EVENT.commandsChanged &&
         Array.isArray(system.commands)
       ) {
+        handled = true;
         const commands = mapCommands(system.commands as SlashCommand[]);
         session.commands.clear();
         for (const command of commands) session.commands.set(command.id, command);
@@ -476,6 +482,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
         });
       }
       if (system.subtype === CLAUDE_SYSTEM_EVENT.sessionStateChanged) {
+        handled = true;
         const phase =
           system.state === 'idle'
             ? 'idle'
@@ -487,7 +494,11 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
           phase,
         });
       }
+      if (!handled) this.noteUnknownVendorNotification(system.subtype);
+      return;
     }
+
+    this.noteUnknownVendorNotification(message.type);
   }
 
   private async onAssistantMessage(session: ClaudeCodeSession, message: Record<string, unknown>): Promise<void> {
@@ -716,7 +727,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
         message: 'Claude Code stopped unexpectedly. Send your task again to restart it.',
         retryable: true,
       },
-    });
+    }, undefined, 'stream_error');
     this.emit(session, this.nextEventId(session, 'phase-failed'), {
       kind: 'phase_changed',
       phase: 'failed',
@@ -772,10 +783,18 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     );
   }
 
-  private emit(session: ClaudeCodeSession, eventId: string, event: HarnessEvent): void {
+  private emit(
+    session: ClaudeCodeSession,
+    eventId: string,
+    event: HarnessEvent,
+    runtime?: AdapterEvent['runtime'],
+    bindingExit?: AdapterEvent['bindingExit'],
+  ): void {
     const adapterEvent = {
       eventId: `${session.sessionId}:${eventId}`,
       bindingGeneration: session.bindingGeneration,
+      ...(runtime ? { runtime } : {}),
+      ...(bindingExit ? { bindingExit } : {}),
       event,
     };
     if (session.transcriptProtocol !== 'v2') {
@@ -805,6 +824,10 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
   private nextEventId(session: ClaudeCodeSession, prefix: string): string {
     session.eventCounter += 1;
     return `${prefix}:${session.eventEpoch}:${session.eventCounter}`;
+  }
+
+  private noteUnknownVendorNotification(type: unknown): void {
+    noteUnknownVendorEvent(this.harnessId, 'vendor_notification', type);
   }
 
   private toAdapterError(error: unknown, fallback: string): AdapterError {

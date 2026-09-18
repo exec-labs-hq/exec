@@ -18,7 +18,7 @@ fn a_first_publish_writes_plain_files_and_a_hidden_marker() {
 
     let directory = home.path().join(".claude/skills/exec-orchestrator");
     let body = std::fs::read_to_string(directory.join("SKILL.md")).unwrap();
-    assert!(body.contains("Delegating work in Exec"));
+    assert!(body.contains("Exec Orchestrator"));
     assert!(
         !body.to_lowercase().contains("hash") && !body.contains("version:"),
         "the vendor file carries no visible version or hash"
@@ -78,6 +78,30 @@ fn a_second_launch_does_not_rewrite_a_managed_file() {
 }
 
 #[test]
+fn a_launch_refreshes_a_managed_file_when_the_canonical_body_changed() {
+    let home = tempdir();
+    std::fs::create_dir_all(home.path().join(".claude")).unwrap();
+    let store = store();
+    publish_first_use(&store, home.path(), 1);
+    let dir = home.path().join(".claude/skills/exec-orchestrator");
+    // Simulate a stale managed copy from an older Exec: an out-of-date body and
+    // a marker whose fingerprint no longer matches the current catalog.
+    std::fs::write(dir.join("SKILL.md"), "stale body from an older Exec").unwrap();
+    std::fs::write(
+        dir.join(MANAGED_MARKER),
+        "Managed by Exec. Do not edit; changes are overwritten.\nfingerprint: 0000000000000000\n",
+    )
+    .unwrap();
+    publish_first_use(&store, home.path(), 2);
+    assert!(
+        std::fs::read_to_string(dir.join("SKILL.md"))
+            .unwrap()
+            .contains("Exec Orchestrator"),
+        "a managed skill that drifted from the catalog is refreshed on the next launch"
+    );
+}
+
+#[test]
 fn repair_rewrites_a_managed_file_but_still_refuses_a_conflict() {
     let home = tempdir();
     std::fs::create_dir_all(home.path().join(".claude")).unwrap();
@@ -88,7 +112,7 @@ fn repair_rewrites_a_managed_file_but_still_refuses_a_conflict() {
     repair(&store, home.path(), 2);
     assert!(std::fs::read_to_string(&path)
         .unwrap()
-        .contains("delegated worker"));
+        .contains("Exec Worker"));
 
     // A conflicting user directory is still refused by repair.
     let conflict = home.path().join(".agents/skills/exec-orchestrator");

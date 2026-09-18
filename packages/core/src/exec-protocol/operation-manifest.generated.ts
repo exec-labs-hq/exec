@@ -127,6 +127,11 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'orchestration_save_skill', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_send_worker_message', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_skill_status', area: 'orchestration', lane: 'unary' },
+  { name: 'orchestration_ask_parent', area: 'orchestration', lane: 'unary' },
+  { name: 'orchestration_delegation_catalog', area: 'orchestration', lane: 'unary' },
+  { name: 'orchestration_get_delegation_status', area: 'orchestration', lane: 'unary' },
+  { name: 'orchestration_report_worker', area: 'orchestration', lane: 'unary' },
+  { name: 'orchestration_start_delegated_worker', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_start_ephemeral_worker', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_start_terminal_worker', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_start_worker', area: 'orchestration', lane: 'unary' },
@@ -336,6 +341,11 @@ export type CoreOperationName =
   | 'orchestration_save_skill'
   | 'orchestration_send_worker_message'
   | 'orchestration_skill_status'
+  | 'orchestration_ask_parent'
+  | 'orchestration_delegation_catalog'
+  | 'orchestration_get_delegation_status'
+  | 'orchestration_report_worker'
+  | 'orchestration_start_delegated_worker'
   | 'orchestration_start_ephemeral_worker'
   | 'orchestration_start_terminal_worker'
   | 'orchestration_start_worker'
@@ -535,6 +545,11 @@ export type UnaryOperationName =
   | 'orchestration_save_skill'
   | 'orchestration_send_worker_message'
   | 'orchestration_skill_status'
+  | 'orchestration_ask_parent'
+  | 'orchestration_delegation_catalog'
+  | 'orchestration_get_delegation_status'
+  | 'orchestration_report_worker'
+  | 'orchestration_start_delegated_worker'
   | 'orchestration_start_ephemeral_worker'
   | 'orchestration_start_terminal_worker'
   | 'orchestration_start_worker'

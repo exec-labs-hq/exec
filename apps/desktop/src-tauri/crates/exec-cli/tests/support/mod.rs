@@ -63,6 +63,7 @@ pub fn seed_worker(
             model_id: None,
             title: "Inspect",
             task: "Inspect the change.",
+            delegation_receipt_id: None,
             limits: AdmissionLimits {
                 max_active_workers: 4,
                 max_active_mutation_workers: 1,

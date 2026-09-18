@@ -2,8 +2,11 @@ package middleware
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/clerk/clerk-sdk-go/v2"
 	clerkhttp "github.com/clerk/clerk-sdk-go/v2/http"
@@ -68,17 +71,75 @@ func withVerifiedClerkClaims(mirror ClerkUserMirror, next http.Handler) http.Han
 		}
 		// Organization context comes from the signed token only. A client-supplied
 		// organization or role is never trusted for authorization.
+		activeOrgID := claims.ActiveOrganizationID
+		activeOrgSlug := claims.ActiveOrganizationSlug
+		activeOrgRole := claims.ActiveOrganizationRole
+		if activeOrgID == "" {
+			if v2ID, v2Role, v2Slug := extractClerkV2Org(r.Header.Get("Authorization")); v2ID != "" {
+				activeOrgID = v2ID
+				if activeOrgRole == "" {
+					activeOrgRole = v2Role
+				}
+				if activeOrgSlug == "" {
+					activeOrgSlug = v2Slug
+				}
+			}
+		}
+		activeOrgRole = canonicalizeRole(activeOrgRole)
+
 		auth := AuthContext{
 			UserID:                  claims.Subject,
 			SessionID:               claims.SessionID,
-			ActiveOrganizationID:    claims.ActiveOrganizationID,
-			ActiveOrganizationSlug:  claims.ActiveOrganizationSlug,
-			ActiveOrganizationRole:  claims.ActiveOrganizationRole,
+			ActiveOrganizationID:    activeOrgID,
+			ActiveOrganizationSlug:  activeOrgSlug,
+			ActiveOrganizationRole:  activeOrgRole,
 			OrganizationPermissions: claims.ActiveOrganizationPermissions,
 		}
 		ctx := observability.WithScope(WithAuth(r.Context(), auth), auth.UserID, auth.ActiveOrganizationID)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+type clerkV2Claims struct {
+	Org *struct {
+		ID   string `json:"id"`
+		Role string `json:"rol"`
+		Slug string `json:"slg"`
+	} `json:"o"`
+}
+
+func extractClerkV2Org(authHeader string) (id, role, slug string) {
+	parts := strings.SplitN(authHeader, " ", 2)
+	if len(parts) != 2 || !strings.EqualFold(parts[0], "bearer") {
+		return "", "", ""
+	}
+	jwtParts := strings.Split(parts[1], ".")
+	if len(jwtParts) != 3 || jwtParts[1] == "" {
+		return "", "", ""
+	}
+	decoded, err := base64.RawURLEncoding.DecodeString(jwtParts[1])
+	if err != nil {
+		decoded, err = base64.URLEncoding.DecodeString(jwtParts[1])
+		if err != nil {
+			return "", "", ""
+		}
+	}
+	var claims clerkV2Claims
+	if err := json.Unmarshal(decoded, &claims); err != nil || claims.Org == nil {
+		return "", "", ""
+	}
+	return claims.Org.ID, claims.Org.Role, claims.Org.Slug
+}
+
+func canonicalizeRole(role string) string {
+	switch role {
+	case "admin", "org:admin":
+		return "org:admin"
+	case "member", "org:member":
+		return "org:member"
+	default:
+		return role
+	}
 }
 
 func reject(w http.ResponseWriter, r *http.Request, code string) {

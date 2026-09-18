@@ -22,6 +22,14 @@ import type {
   HarnessResponse,
   HostToHarnessHost,
 } from './protocol.js';
+import {
+  CANONICAL_RUNTIME_EVENT_TYPES,
+  CANONICAL_RUNTIME_RAW_SOURCES,
+  MAX_RUNTIME_RAW_BYTES,
+  RUNTIME_RAW_METADATA_LIMIT,
+  RUNTIME_RAW_VALUE_BYTES,
+  type HarnessRuntimeEvent,
+} from './runtimeEvent.js';
 
 export { HARNESS_PROTOCOL_VERSION } from './protocol.generated.js';
 
@@ -359,6 +367,12 @@ export function decodeHarnessHostFrame(line: string): DecodeResult<HarnessHostTo
         return { ok: false, error: { reason: 'invalid', frame: 'event', detail } };
       }
     }
+    if (envelope.runtime !== undefined) {
+      const detail = validateRuntimeEventShape(envelope, envelope.runtime);
+      if (detail) {
+        return { ok: false, error: { reason: 'invalid', frame: 'event', detail } };
+      }
+    }
   }
 
   if (frameType === 'response') {
@@ -409,6 +423,152 @@ export function decodeHarnessHostFrame(line: string): DecodeResult<HarnessHostTo
   }
 
   return { ok: true, frame: object as unknown as HarnessHostToHost };
+}
+
+/**
+ * Validate the optional runtime projection before it reaches a persistence
+ * replay or test consumer. Rust performs the matching schema decode in the
+ * production direction; this makes the TypeScript seam equally strict.
+ */
+function validateRuntimeEventShape(
+  envelope: Record<string, unknown>,
+  value: unknown,
+): string | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return 'envelope.runtime must be an object';
+  }
+  const runtime = value as Record<string, unknown>;
+  if (!hasOnlyKeys(runtime, RUNTIME_EVENT_FIELDS)) {
+    return 'envelope.runtime contains an unsupported field';
+  }
+  if (runtime.v !== 1) return 'envelope.runtime.v must be 1';
+  const missing = requireStrings(runtime, ['eventId', 'harnessId', 'threadId']);
+  if (missing) return `envelope.runtime.${missing}`;
+  if (!isNonNegativeInteger(runtime.createdAt)) {
+    return 'envelope.runtime.createdAt must be a non-negative integer';
+  }
+  if (runtime.eventId !== envelope.eventId) {
+    return 'envelope.runtime.eventId must match envelope.eventId';
+  }
+  for (const field of ['turnId', 'itemId', 'requestId']) {
+    if (runtime[field] !== undefined && (typeof runtime[field] !== 'string' || runtime[field] === '')) {
+      return `envelope.runtime.${field} must be a non-empty string when present`;
+    }
+  }
+  if (runtime.turnId !== undefined && runtime.turnId !== envelope.execTurnId) {
+    return 'envelope.runtime.turnId must match envelope.execTurnId';
+  }
+  const type = discriminant(runtime, 'type');
+  if (type === null || !(CANONICAL_RUNTIME_EVENT_TYPES as readonly string[]).includes(type)) {
+    return 'envelope.runtime.type is invalid';
+  }
+  const payload = runtime.payload;
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    return 'envelope.runtime.payload must be an object';
+  }
+  for (const [key, field] of Object.entries(payload as Record<string, unknown>)) {
+    if (![
+      'code', 'status', 'semanticType', 'requestKind', 'deltaLength', 'complete',
+      'taskId', 'spawnTurnId', 'taskLabel', 'taskRole', 'taskStatus',
+    ].includes(key)) {
+      return `envelope.runtime.payload.${key} is not supported`;
+    }
+    if (
+      ['code', 'status', 'semanticType', 'requestKind', 'taskId', 'spawnTurnId', 'taskLabel', 'taskRole'].includes(key)
+      && typeof field !== 'string'
+    ) {
+      return `envelope.runtime.payload.${key} must be a string`;
+    }
+    if (key === 'deltaLength' && !isNonNegativeInteger(field)) {
+      return 'envelope.runtime.payload.deltaLength must be a non-negative integer';
+    }
+    if (key === 'complete' && typeof field !== 'boolean') {
+      return 'envelope.runtime.payload.complete must be a boolean';
+    }
+    if (
+      key === 'taskStatus'
+      && !['working', 'waiting', 'idle', 'completed', 'failed', 'interrupted'].includes(String(field))
+    ) {
+      return 'envelope.runtime.payload.taskStatus is invalid';
+    }
+  }
+  if (type.startsWith('task.')) {
+    const task = payload as Record<string, unknown>;
+    if (
+      typeof task.taskId !== 'string'
+      || typeof task.spawnTurnId !== 'string'
+      || typeof task.taskStatus !== 'string'
+    ) {
+      return 'sub-agent task runtime events require taskId, spawnTurnId, and taskStatus';
+    }
+    if (type === 'task.started' && (typeof task.taskLabel !== 'string' || task.taskLabel === '')) {
+      return 'task.started requires taskLabel';
+    }
+    if (
+      type === 'task.completed'
+      && !['completed', 'failed', 'interrupted'].includes(task.taskStatus)
+    ) {
+      return 'task.completed requires a terminal taskStatus';
+    }
+  }
+  return validateRuntimeRawShape(runtime.raw);
+}
+
+function validateRuntimeRawShape(value: unknown): string | null {
+  if (value === undefined) return null;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return 'envelope.runtime.raw must be an object';
+  }
+  if (Buffer.byteLength(JSON.stringify(value), 'utf8') > MAX_RUNTIME_RAW_BYTES) {
+    return 'envelope.runtime.raw exceeds its byte budget';
+  }
+  const raw = value as Record<string, unknown>;
+  if (!hasOnlyKeys(raw, RUNTIME_RAW_FIELDS)) {
+    return 'envelope.runtime.raw contains an unsupported field';
+  }
+  if (typeof raw.source !== 'string' || !(CANONICAL_RUNTIME_RAW_SOURCES as readonly string[]).includes(raw.source)) {
+    return 'envelope.runtime.raw.source is invalid';
+  }
+  if (raw.method !== undefined && (typeof raw.method !== 'string' || !/^[A-Za-z0-9._:/-]{1,160}$/.test(raw.method))) {
+    return 'envelope.runtime.raw.method is invalid';
+  }
+  if (raw.truncated !== undefined && typeof raw.truncated !== 'boolean') {
+    return 'envelope.runtime.raw.truncated must be a boolean';
+  }
+  if (raw.metadata === undefined) return null;
+  if (!raw.metadata || typeof raw.metadata !== 'object' || Array.isArray(raw.metadata)) {
+    return 'envelope.runtime.raw.metadata must be an object';
+  }
+  const metadata = Object.entries(raw.metadata as Record<string, unknown>);
+  if (metadata.length > RUNTIME_RAW_METADATA_LIMIT) {
+    return 'envelope.runtime.raw.metadata exceeds its field budget';
+  }
+  for (const [key, field] of metadata) {
+    if (!isSafeRuntimeMetadataKey(key)) {
+      return 'envelope.runtime.raw.metadata contains an unsafe field';
+    }
+    if (field !== null && typeof field !== 'boolean' && (typeof field !== 'number' || !Number.isFinite(field)) && typeof field !== 'string') {
+      return 'envelope.runtime.raw.metadata values must be scalar';
+    }
+    if (typeof field === 'string' && Buffer.byteLength(field, 'utf8') > RUNTIME_RAW_VALUE_BYTES) {
+      return 'envelope.runtime.raw.metadata string exceeds its byte budget';
+    }
+  }
+  return null;
+}
+
+const RUNTIME_EVENT_FIELDS = [
+  'v', 'eventId', 'harnessId', 'threadId', 'turnId', 'itemId', 'requestId', 'createdAt', 'type', 'payload', 'raw',
+] as const;
+const RUNTIME_RAW_FIELDS = ['source', 'method', 'metadata', 'truncated'] as const;
+const UNSAFE_RUNTIME_METADATA_KEY = /(?:api[_-]?key|authorization|command|content|cookie|credential|directory|env|file|location|message|output|password|path|prompt|secret|text|token|url|argv)/iu;
+
+function hasOnlyKeys(value: Record<string, unknown>, allowed: readonly string[]): boolean {
+  return Object.keys(value).every((key) => allowed.includes(key));
+}
+
+function isSafeRuntimeMetadataKey(key: string): boolean {
+  return /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(key) && !UNSAFE_RUNTIME_METADATA_KEY.test(key);
 }
 
 function validateItemUpsertShape(event: Record<string, unknown>): string | null {
@@ -513,6 +673,7 @@ export const harnessHost = {
     event: HarnessEvent,
     execTurnId?: string,
     bindingGeneration?: number,
+    runtime?: HarnessRuntimeEvent,
   ): HarnessHostToHost {
     return {
       t: 'event',
@@ -522,6 +683,7 @@ export const harnessHost = {
         sequence,
         at,
         event,
+        ...(runtime === undefined ? {} : { runtime }),
         ...(execTurnId ? { execTurnId } : {}),
         ...(bindingGeneration === undefined ? {} : { bindingGeneration }),
       },

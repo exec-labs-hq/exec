@@ -17,7 +17,8 @@ pub fn conversation_turns_from_connection(
     let mut statement = connection.prepare(
         "SELECT id,user_item_id,ordinal,lifecycle_state,terminal_state, \
                 terminal_assistant_contract,output_disposition,integrity_state, \
-                integrity_code,settled_at,completed_at \
+                integrity_code,integrity_category,integrity_event_id,integrity_detail, \
+                settled_at,completed_at \
          FROM conversation_turns WHERE conversation_id=?1 ORDER BY ordinal",
     )?;
     let rows = statement.query_map([conversation_id], |row| {
@@ -31,8 +32,11 @@ pub fn conversation_turns_from_connection(
             output_disposition: row.get(6)?,
             integrity_state: row.get(7)?,
             integrity_code: row.get(8)?,
-            settled_at: row.get(9)?,
-            completed_at: row.get(10)?,
+            integrity_category: row.get(9)?,
+            integrity_event_id: row.get(10)?,
+            integrity_detail: row.get(11)?,
+            settled_at: row.get(12)?,
+            completed_at: row.get(13)?,
         })
     })?;
     rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
@@ -48,7 +52,8 @@ pub fn conversation_turns_for_window_from_connection(
     let mut statement = connection.prepare(
         "SELECT turn.id,turn.user_item_id,turn.ordinal,turn.lifecycle_state,turn.terminal_state, \
                 turn.terminal_assistant_contract,turn.output_disposition,turn.integrity_state, \
-                turn.integrity_code,turn.settled_at,turn.completed_at \
+                turn.integrity_code,turn.integrity_category,turn.integrity_event_id, \
+                turn.integrity_detail,turn.settled_at,turn.completed_at \
          FROM conversation_turns AS turn \
          JOIN conversations AS conversation ON conversation.id=turn.conversation_id \
          WHERE conversation.id=?1 AND conversation.user_id=?2 AND conversation.deleted_at IS NULL \
@@ -71,8 +76,11 @@ pub fn conversation_turns_for_window_from_connection(
             output_disposition: row.get(6)?,
             integrity_state: row.get(7)?,
             integrity_code: row.get(8)?,
-            settled_at: row.get(9)?,
-            completed_at: row.get(10)?,
+            integrity_category: row.get(9)?,
+            integrity_event_id: row.get(10)?,
+            integrity_detail: row.get(11)?,
+            settled_at: row.get(12)?,
+            completed_at: row.get(13)?,
         })
     })?;
     rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)

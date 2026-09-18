@@ -18,9 +18,14 @@ pub(crate) fn emit_exit(
     reason: &'static str,
 ) {
     let event_name = format!("pty-exit-{id}");
+    let scope = if owner.as_str() == "*" {
+        EventScope::Everyone
+    } else {
+        EventScope::Owner(owner.clone())
+    };
     crate::event_sink::emit(
         events,
-        EventScope::Owner(owner.clone()),
+        scope,
         &event_name,
         PtyExitEvent {
             id: id.to_string(),

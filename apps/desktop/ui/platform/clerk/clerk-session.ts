@@ -9,6 +9,10 @@ const MINIMUM_REFRESH_DELAY_MS = 1_000;
 interface JwtPayload {
   exp?: unknown;
   org_id?: unknown;
+  o?: {
+    id?: unknown;
+    rol?: unknown;
+  };
 }
 
 /** Read the expiry from Clerk's signed JWT without treating decoded claims as verified. */
@@ -33,6 +37,8 @@ export function clerkTokenExpiresAt(token: string): number {
  * confirm that a freshly minted token actually carries the organization it just
  * activated, instead of assuming the switch propagated.
  *
+ * Supports both Clerk v1 root claims (`org_id`) and Clerk v2 nested claims (`o.id`).
+ *
  * Returns null for a token with no organization, and for any token it cannot
  * decode, because an unreadable token must never be reported as a match.
  */
@@ -43,6 +49,9 @@ export function clerkTokenOrganizationId(token: string): string | null {
     const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(parts[1].length / 4) * 4, '=');
     const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
     const payload = JSON.parse(new TextDecoder().decode(bytes)) as JwtPayload;
+    if (typeof payload.o?.id === 'string' && payload.o.id) {
+      return payload.o.id;
+    }
     return typeof payload.org_id === 'string' && payload.org_id ? payload.org_id : null;
   } catch {
     return null;

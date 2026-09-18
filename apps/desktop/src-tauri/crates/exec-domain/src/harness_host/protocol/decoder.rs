@@ -111,6 +111,7 @@ pub fn decode(line: &str) -> Result<HarnessHostToHost, FrameError> {
                 value: kind.to_string(),
             });
         }
+        validate_runtime_task(object)?;
     }
     if frame_type == "response" {
         if let Some(op) = object
@@ -132,4 +133,70 @@ pub fn decode(line: &str) -> Result<HarnessHostToHost, FrameError> {
         frame: frame_type,
         reason: error.to_string(),
     })
+}
+
+fn validate_runtime_task(
+    frame: &serde_json::Map<String, serde_json::Value>,
+) -> Result<(), FrameError> {
+    let Some(runtime) = frame
+        .get("envelope")
+        .and_then(|envelope| envelope.get("runtime"))
+    else {
+        return Ok(());
+    };
+    let runtime = runtime
+        .as_object()
+        .ok_or_else(|| invalid_task_runtime("runtime is not an object"))?;
+    let Some(event_type) = runtime.get("type").and_then(serde_json::Value::as_str) else {
+        return Ok(());
+    };
+    if !event_type.starts_with("task.") {
+        return Ok(());
+    }
+
+    let payload = runtime
+        .get("payload")
+        .and_then(serde_json::Value::as_object)
+        .ok_or_else(|| invalid_task_runtime("task payload is not an object"))?;
+    for field in ["taskId", "spawnTurnId", "taskStatus"] {
+        if payload
+            .get(field)
+            .and_then(serde_json::Value::as_str)
+            .is_none_or(str::is_empty)
+        {
+            return Err(invalid_task_runtime(&format!(
+                "task payload.{field} is missing"
+            )));
+        }
+    }
+    if event_type == "task.started"
+        && payload
+            .get("taskLabel")
+            .and_then(serde_json::Value::as_str)
+            .is_none_or(str::is_empty)
+    {
+        return Err(invalid_task_runtime(
+            "task.started payload.taskLabel is missing",
+        ));
+    }
+    if event_type == "task.completed"
+        && !matches!(
+            payload
+                .get("taskStatus")
+                .and_then(serde_json::Value::as_str),
+            Some("completed" | "failed" | "interrupted")
+        )
+    {
+        return Err(invalid_task_runtime(
+            "task.completed payload.taskStatus is not terminal",
+        ));
+    }
+    Ok(())
+}
+
+fn invalid_task_runtime(reason: &str) -> FrameError {
+    FrameError::Invalid {
+        frame: "event".into(),
+        reason: reason.into(),
+    }
 }

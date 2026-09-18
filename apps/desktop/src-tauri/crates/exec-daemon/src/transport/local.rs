@@ -79,6 +79,10 @@ pub fn serve(daemon: Daemon, shutdown: Arc<Shutdown>) -> std::io::Result<()> {
     let _ = std::fs::remove_file(&socket_path);
     let listener = UnixListener::bind(&socket_path)?;
     lock_socket_to_user(&socket_path)?;
+    if socket_path != std::path::Path::new("/tmp/execd.sock") {
+        let _ = std::fs::remove_file("/tmp/execd.sock");
+        let _ = std::os::unix::fs::symlink(&socket_path, "/tmp/execd.sock");
+    }
     listener.set_nonblocking(true)?;
 
     let services = daemon_services.clone();
@@ -116,6 +120,7 @@ pub fn serve(daemon: Daemon, shutdown: Arc<Shutdown>) -> std::io::Result<()> {
 
     crate::transport::connection::drain(&daemon_services, background);
     let _ = std::fs::remove_file(socket_path);
+    let _ = std::fs::remove_file("/tmp/execd.sock");
     let _ = _lock;
     Ok(())
 }

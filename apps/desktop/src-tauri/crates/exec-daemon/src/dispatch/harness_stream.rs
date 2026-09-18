@@ -50,7 +50,9 @@ pub(crate) fn dispatch_stream(
         | "harness_session_invoke_command"
         | "harness_session_respond"
         | "harness_session_resume"
-        | "harness_session_send" => session::dispatch(services, user_id, name, payload),
+        | "harness_session_send" => {
+            session::dispatch(services, context.principal.clone(), name, payload)
+        }
         "plan_harness_session_close"
         | "plan_harness_session_create"
         | "plan_harness_session_interrupt"

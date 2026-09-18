@@ -12,10 +12,10 @@ const BUTTON_BASE =
   + 'disabled:cursor-not-allowed disabled:text-muted-foreground';
 
 const BUTTON_VARIANT: Readonly<Record<SettingsButtonVariant, string>> = {
-  secondary: 'border border-border text-foreground hover:bg-muted',
-  primary: 'bg-primary text-primary-foreground hover:opacity-90 disabled:bg-muted',
-  quiet: 'text-muted-foreground hover:bg-muted hover:text-foreground',
-  danger: 'border border-border text-danger hover:bg-muted',
+  secondary: 'border border-border bg-card text-foreground hover:bg-muted hover:border-border-strong',
+  primary: 'border border-primary/50 bg-primary text-primary-foreground hover:opacity-90 disabled:bg-muted',
+  quiet: 'border border-border bg-card/40 text-muted-foreground hover:bg-muted hover:text-foreground hover:border-border-strong',
+  danger: 'border border-border bg-card text-danger hover:bg-muted hover:border-destructive/60',
 };
 
 /** One compact Settings action with a visible pending state. */

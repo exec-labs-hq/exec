@@ -10,7 +10,9 @@ import * as acp from '@agentclientprotocol/sdk';
 
 import { AdapterError } from '../../adapter.js';
 import { newEventEpoch } from '../../eventEpoch.js';
+import { noteUnknownVendorEvent } from '../../unknownVendorEvent.js';
 import type {
+  AdapterEvent,
   AdapterEventSink,
   AdapterSession,
   AdapterSessionReady,
@@ -56,7 +58,12 @@ interface KimiSession extends AdapterSession {
   readonly toolLabels: Map<string, string>;
   readonly transcriptState: AcpTranscriptState;
   readonly pendingPermissions: Map<string, PendingPermission>;
-  readonly pendingEvents: Array<{ eventId: string; event: HarnessEvent }>;
+  readonly pendingEvents: Array<{
+    eventId: string;
+    event: HarnessEvent;
+    runtime?: AdapterEvent['runtime'];
+    bindingExit?: AdapterEvent['bindingExit'];
+  }>;
   readyForEvents: boolean;
   activeTurnId: string | null;
   activeExecTurnId: string | null;
@@ -256,7 +263,7 @@ export class KimiCodeAdapter implements HarnessAdapter {
     if (bound.readyForEvents) return;
     bound.readyForEvents = true;
     for (const pending of bound.pendingEvents.splice(0)) {
-      this.emit(bound, pending.eventId, pending.event);
+      this.emit(bound, pending.eventId, pending.event, pending.runtime, pending.bindingExit);
     }
   }
 
@@ -509,6 +516,7 @@ export class KimiCodeAdapter implements HarnessAdapter {
         return;
       }
       default:
+        this.noteUnknownVendorNotification((update as { sessionUpdate?: unknown }).sessionUpdate);
         return;
     }
   }
@@ -597,7 +605,7 @@ export class KimiCodeAdapter implements HarnessAdapter {
         message: 'Kimi Code stopped unexpectedly. Send your task again to restart it.',
         retryable: true,
       },
-    });
+    }, undefined, 'process_exit');
     this.emit(session, this.nextEventId(session, 'phase-failed'), { kind: 'phase_changed', phase: 'failed' });
   }
 
@@ -621,14 +629,22 @@ export class KimiCodeAdapter implements HarnessAdapter {
     return bound;
   }
 
-  private emit(session: KimiSession, eventId: string, event: HarnessEvent): void {
+  private emit(
+    session: KimiSession,
+    eventId: string,
+    event: HarnessEvent,
+    runtime?: AdapterEvent['runtime'],
+    bindingExit?: AdapterEvent['bindingExit'],
+  ): void {
     if (!session.readyForEvents) {
-      session.pendingEvents.push({ eventId, event });
+      session.pendingEvents.push({ eventId, event, runtime, bindingExit });
       return;
     }
     const adapterEvent = {
       eventId: `${session.sessionId}:${eventId}`,
       bindingGeneration: session.bindingGeneration,
+      ...(runtime ? { runtime } : {}),
+      ...(bindingExit ? { bindingExit } : {}),
       event,
     };
     if (session.transcriptProtocol !== 'v2') {
@@ -658,6 +674,10 @@ export class KimiCodeAdapter implements HarnessAdapter {
   private nextEventId(session: KimiSession, prefix: string): string {
     session.eventCounter += 1;
     return `${prefix}:${session.eventEpoch}:${session.eventCounter}`;
+  }
+
+  private noteUnknownVendorNotification(type: unknown): void {
+    noteUnknownVendorEvent(this.harnessId, 'vendor_notification', type);
   }
 
   private toAdapterError(error: unknown, fallback: string): AdapterError {

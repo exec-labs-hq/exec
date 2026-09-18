@@ -65,6 +65,9 @@ func (h *Orchestration) ListRoles(w http.ResponseWriter, r *http.Request) {
 		writeOrchestrationError(w, r, err)
 		return
 	}
+	if roles == nil {
+		roles = []orchestration.Role{}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"roles": roles})
 }
 
@@ -80,6 +83,44 @@ func (h *Orchestration) SaveRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	saved, err := h.Service.SaveRole(r.Context(), orgID, body)
+	if err != nil {
+		writeOrchestrationError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, saved)
+}
+
+// ListBuiltinRoleRoutes returns organization-owned candidate overrides for shipped roles.
+func (h *Orchestration) ListBuiltinRoleRoutes(w http.ResponseWriter, r *http.Request) {
+	orgID, ok := scopedOrg(w, r)
+	if !ok {
+		return
+	}
+	routes, err := h.Service.ListBuiltinRoleRoutes(r.Context(), orgID)
+	if err != nil {
+		writeOrchestrationError(w, r, err)
+		return
+	}
+	if routes == nil {
+		routes = []orchestration.BuiltinRoleRoute{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"routes": routes})
+}
+
+// SaveBuiltinRoleRoute replaces only the ordered route of a shipped role.
+func (h *Orchestration) SaveBuiltinRoleRoute(w http.ResponseWriter, r *http.Request) {
+	orgID, ok := scopedOrg(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Candidates []orchestration.RoleCandidateInput `json:"candidates"`
+	}
+	if err := decodeJSONLimit(w, r, &body, maxOrchestrationRequestBytes); err != nil {
+		writeError(w, r, http.StatusBadRequest, "invalid_request", "That coding-agent route could not be read.")
+		return
+	}
+	saved, err := h.Service.SaveBuiltinRoleRoute(r.Context(), orgID, chi.URLParam(r, "role_id"), body.Candidates)
 	if err != nil {
 		writeOrchestrationError(w, r, err)
 		return

@@ -26,8 +26,10 @@ import {
 import { PiAdapter } from '../src/harness-host/packs/pi/index.js';
 import type { PiDetection } from '../src/harness-host/packs/pi/settings.js';
 import type { HarnessEvent } from '../src/harness-host/protocol.js';
+import type { HarnessRuntimeEventDraft } from '../src/harness-host/runtimeEvent.js';
 import type { JsonRpcChannel } from '../src/harness-host/transport/jsonRpc.js';
 import { assertTaskLifecycleContract } from './integration/taskLifecycleContract.js';
+import { assertUnexpectedBindingExitSettlesTurn } from './support/turnTerminalConformance.js';
 
 const HANDSHAKE = readFileSync(join(import.meta.dirname, 'golden/pi/handshake.ndjson'), 'utf8')
   .trim()
@@ -125,6 +127,7 @@ class ReplayChannel implements JsonRpcChannel {
 interface Recorded {
   sessionId: string | null;
   eventId: string;
+  runtime?: HarnessRuntimeEventDraft;
   event: HarnessEvent;
 }
 
@@ -221,6 +224,35 @@ test('Pi does not record its unconfigured unknown model placeholder as provenanc
     worktreePath: WORKTREE,
   });
   assert.equal(ready.session.modelId, null);
+});
+
+test('Pi keeps a routine unmapped JSONL notification out of the transcript', async () => {
+  const harness = setup();
+  await open(harness);
+
+  await harness.channel.replay(JSON.stringify({
+    type: 'model_capabilities_changed',
+    content: 'private vendor payload',
+    authorization: 'Bearer must-not-reach-the-transcript',
+  }));
+
+  assert.equal(harness.events.length, 0, 'a routine unmapped notification must not surface a transcript fault');
+  assert.doesNotMatch(JSON.stringify(harness.events), /private vendor|must-not-reach/);
+});
+
+test('Pi marks an unexpected RPC channel close as a terminal binding exit', async () => {
+  const harness = setup();
+  await harness.adapter.create({
+    sessionId: 'conversation-1',
+    threadId: 'thread-1',
+    worktreePath: WORKTREE,
+    bindingGeneration: 1,
+  });
+
+  harness.channel.exit();
+  await new Promise((resolve) => setImmediate(resolve));
+
+  await assertUnexpectedBindingExitSettlesTurn(harness.events, 'pi', 'process_exit');
 });
 
 test('Pi restore uses the documented session switch command and never creates a replacement conversation', async () => {

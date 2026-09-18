@@ -3,7 +3,10 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import type { HarnessConversationSnapshot } from '../../../../../entities/harness/model/conversation.js';
-import type { HarnessLedgerItem } from '../../../../../entities/harness/model/ledger.js';
+import type {
+  HarnessLedgerItem,
+  HarnessSubagentTask,
+} from '../../../../../entities/harness/model/ledger.js';
 import { useConversationSync } from '../useConversationSync.js';
 
 const mocks = vi.hoisted(() => ({
@@ -47,7 +50,11 @@ const item = (id: string, sequence: number): HarnessLedgerItem => ({
   contentBlocksTruncated: false,
 });
 
-function snapshot(conversationId: string, items: HarnessLedgerItem[] = []): HarnessConversationSnapshot {
+function snapshot(
+  conversationId: string,
+  items: HarnessLedgerItem[] = [],
+  tasks: HarnessSubagentTask[] = [],
+): HarnessConversationSnapshot {
   return {
     binding: {
       id: conversationId,
@@ -64,6 +71,7 @@ function snapshot(conversationId: string, items: HarnessLedgerItem[] = []): Harn
     },
     items,
     turns: [],
+    tasks,
   };
 }
 
@@ -127,6 +135,24 @@ test('seeds only a matching conversation snapshot', async () => {
   expect(current?.initialLoading).toBe(false);
 });
 
+test('keeps the child task projection separate from timeline items', async () => {
+  const tasks: HarnessSubagentTask[] = [{
+    id: 'child-planner',
+    spawnTurnId: 'turn_1',
+    label: 'Planner',
+    role: 'Planner',
+    status: 'working',
+    startedAt: 1,
+    updatedAt: 1,
+    completedAt: null,
+  }];
+
+  await render('conversation_1', snapshot('conversation_1', [item('item_1', 7)], tasks));
+
+  expect(current?.items.map((entry) => entry.id)).toEqual(['item_1']);
+  expect(current?.subagentTasks).toEqual(tasks);
+});
+
 test('batches ordered deltas and fences old subscriptions when the conversation changes', async () => {
   await render('conversation_1');
   const firstEventHandler = mocks.onHarnessEvent.mock.calls[0]?.[0] as ((event: never) => void) | undefined;
@@ -175,4 +201,47 @@ test('batches ordered deltas and fences old subscriptions when the conversation 
     await vi.advanceTimersByTimeAsync(16);
   });
   expect(current?.deltaTails).toEqual([]);
+});
+
+test('turn-local persistence failure preserves conversation state and records turn fault', async () => {
+  await render('conversation_1');
+  const failureHandler = mocks.onHarnessPersistenceFailure.mock.calls[0]?.[0] as (
+    failure: { conversationId: string; execTurnId: string | null; category: string; scope: string }
+  ) => void;
+  expect(failureHandler).toBeDefined();
+
+  await act(async () => {
+    failureHandler({
+      conversationId: 'conversation_1',
+      execTurnId: 'turn_42',
+      category: 'event_persistence',
+      scope: 'turn',
+    });
+  });
+
+  expect(current?.persistenceFault).toBe(true);
+  expect(current?.persistenceFaultScope).toBe('turn');
+  expect(current?.state).toBe('idle');
+  expect(current?.incompleteTurns.has('turn_42')).toBe(true);
+});
+
+test('session persistence failure sets state to failed and marks fault', async () => {
+  await render('conversation_1');
+  const failureHandler = mocks.onHarnessPersistenceFailure.mock.calls[0]?.[0] as (
+    failure: { conversationId: string; execTurnId: string | null; category: string; scope: string }
+  ) => void;
+
+  await act(async () => {
+    failureHandler({
+      conversationId: 'conversation_1',
+      execTurnId: 'turn_fatal',
+      category: 'event_persistence',
+      scope: 'session',
+    });
+  });
+
+  expect(current?.persistenceFault).toBe(true);
+  expect(current?.persistenceFaultScope).toBe('session');
+  expect(current?.state).toBe('failed');
+  expect(current?.incompleteTurns.has('turn_fatal')).toBe(true);
 });

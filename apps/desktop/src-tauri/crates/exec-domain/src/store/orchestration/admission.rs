@@ -1,12 +1,13 @@
-use rusqlite::{params, TransactionBehavior};
+use rusqlite::{TransactionBehavior, params};
 
-use super::super::{db_error, Store};
+use super::super::{Store, db_error};
 use super::admission_support::{
     acquire_lease, count_active_mutation_workers, count_active_workers, ensure_active_run,
     insert_attempt, lease_held, plan_decided, record_observation,
 };
+use super::receipts::mark_receipt_started;
 use super::types::{
-    Admission, AdmissionOutcome, AdmissionRefusal, AdmitWorker, MutationCapability, MAX_TASK_BYTES,
+    Admission, AdmissionOutcome, AdmissionRefusal, AdmitWorker, MAX_TASK_BYTES, MutationCapability,
 };
 use super::worker_view::truncate_title;
 
@@ -113,6 +114,17 @@ impl Store {
         } else {
             None
         };
+
+        if let Some(receipt_id) = request.delegation_receipt_id {
+            mark_receipt_started(
+                &transaction,
+                receipt_id,
+                request.user_id,
+                &run_id,
+                &worker_id,
+                request.now_ms,
+            )?;
+        }
 
         transaction.commit().map_err(db_error)?;
         Ok(AdmissionOutcome::Admitted(Admission {

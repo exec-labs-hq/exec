@@ -62,6 +62,24 @@ func (s *Service) SaveRole(ctx context.Context, orgID string, in RoleInput) (Rol
 	return role, nil
 }
 
+func (s *Service) ListBuiltinRoleRoutes(ctx context.Context, orgID string) ([]BuiltinRoleRoute, error) {
+	return s.repo.ListBuiltinRoleRoutes(ctx, orgID)
+}
+
+func (s *Service) SaveBuiltinRoleRoute(ctx context.Context, orgID, roleID string, candidates []RoleCandidateInput) (BuiltinRoleRoute, error) {
+	if err := validateBuiltinRoleRoute(roleID, candidates); err != nil {
+		return BuiltinRoleRoute{}, err
+	}
+	if err := s.repo.SaveBuiltinRoleRoute(ctx, orgID, roleID, candidates); err != nil {
+		return BuiltinRoleRoute{}, err
+	}
+	route, err := s.repo.BuiltinRoleRoute(ctx, orgID, roleID)
+	if err != nil {
+		return BuiltinRoleRoute{}, err
+	}
+	return route, nil
+}
+
 func (s *Service) DeleteRole(ctx context.Context, orgID, roleID string) error {
 	err := s.repo.DeleteRole(ctx, orgID, roleID)
 	if errors.Is(err, errRoleNotRemovable) {

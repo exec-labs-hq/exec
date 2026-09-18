@@ -2,12 +2,12 @@
 
 use std::sync::Arc;
 
-use exec_domain::cloud_api::orchestration::{self as cloud, Role};
+use exec_domain::VerifiedPrincipal;
+use exec_domain::cloud_api::orchestration::{self as cloud, BuiltinRoleRoute, Role};
 use exec_domain::event_sink::EventSink;
 use exec_domain::execution_context::{AppContext, Clock, PrincipalProvider};
 use exec_domain::reliability::ServiceError;
 use exec_domain::store::orchestration::AdmissionLimits;
-use exec_domain::VerifiedPrincipal;
 
 use crate::services::Services;
 
@@ -43,13 +43,47 @@ pub(super) fn resolve_role(
     role_id: &str,
 ) -> Result<Option<Role>, ServiceError> {
     if exec_domain::orchestration::builtins::is_built_in(role_id) {
-        return Ok(exec_domain::orchestration::builtins::built_in_role(role_id));
+        return Ok(effective_builtin_roles(services, Some(organization_id))
+            .into_iter()
+            .find(|role| role.id == role_id || role.slug == role_id));
     }
     services.runtime.block_on(cloud::get_role(
         services.cloud.as_ref(),
         organization_id,
         role_id,
     ))
+}
+
+/// Applies persisted routes to immutable product-default roles. A failed cloud
+/// read leaves the defaults usable, which keeps delegation available offline.
+pub(super) fn effective_builtin_roles(
+    services: &Services,
+    organization_id: Option<&str>,
+) -> Vec<Role> {
+    let mut roles = exec_domain::orchestration::builtins::built_in_roles();
+    let Some(organization_id) = organization_id else {
+        return roles;
+    };
+    let Ok(routes) = services.runtime.block_on(cloud::list_builtin_role_routes(
+        services.cloud.as_ref(),
+        organization_id,
+    )) else {
+        return roles;
+    };
+    apply_builtin_role_routes(&mut roles, &routes);
+    roles
+}
+
+pub(super) fn apply_builtin_role_routes(roles: &mut [Role], routes: &[BuiltinRoleRoute]) {
+    for role in roles {
+        if let Some(route) = routes.iter().find(|route| route.role_id == role.id) {
+            // A malformed or partially deleted override must never make a
+            // default worker unlaunchable.
+            if !route.candidates.is_empty() {
+                role.candidates = route.candidates.clone();
+            }
+        }
+    }
 }
 
 pub(super) fn skill_body_for(
@@ -109,8 +143,9 @@ impl PrincipalProvider for RequestPrincipal {
 
 #[cfg(test)]
 mod tests {
-    use super::{active_org, default_worker_title};
+    use super::{active_org, apply_builtin_role_routes, default_worker_title};
     use exec_domain::VerifiedPrincipal;
+    use exec_domain::cloud_api::orchestration::{BuiltinRoleRoute, RoleCandidate};
 
     #[test]
     fn preserves_workspace_and_title_contracts() {
@@ -127,5 +162,33 @@ mod tests {
             default_worker_title("Planner", " first line\nsecond line"),
             "first line"
         );
+    }
+
+    #[test]
+    fn only_a_nonempty_route_can_override_a_built_in() {
+        let mut roles = exec_domain::orchestration::builtins::built_in_roles();
+        let replacement = vec![RoleCandidate {
+            position: 0,
+            interface_mode: "managed".to_owned(),
+            harness_id: "codex".to_owned(),
+            model_id: Some("gpt-5.6".to_owned()),
+            model_effort: Some("medium".to_owned()),
+        }];
+        apply_builtin_role_routes(
+            &mut roles,
+            &[BuiltinRoleRoute {
+                role_id: "builtin_planner".to_owned(),
+                candidates: Vec::new(),
+            }],
+        );
+        assert_eq!(roles[0].candidates[0].harness_id, "opencode");
+        apply_builtin_role_routes(
+            &mut roles,
+            &[BuiltinRoleRoute {
+                role_id: "builtin_planner".to_owned(),
+                candidates: replacement,
+            }],
+        );
+        assert_eq!(roles[0].candidates[0].harness_id, "codex");
     }
 }

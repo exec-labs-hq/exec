@@ -15,10 +15,12 @@ export function ModelEffortSelector({
   efforts,
   effort,
   onEffortChange,
+  ariaLabel = 'Model effort',
 }: {
   efforts: readonly HarnessModelEffort[];
   effort: string | null;
   onEffortChange: (effort: string) => void;
+  ariaLabel?: string;
 }): React.JSX.Element | null {
   if (efforts.length < 2 || !effort) return null;
 
@@ -34,7 +36,7 @@ export function ModelEffortSelector({
     <button
       type="button"
       role="slider"
-      aria-label="Model effort"
+      aria-label={ariaLabel}
       aria-valuemin={1}
       aria-valuemax={efforts.length}
       aria-valuenow={index + 1}

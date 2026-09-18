@@ -2,7 +2,8 @@
 export type TerminalLaunch =
   | { kind: 'shell' }
   | { kind: 'agent'; agentId: string; agentName: string; icon: string; prompt?: string }
-  | { kind: 'agent-session'; ticketId: string; agentName: string; icon: string };
+  | { kind: 'agent-session'; ticketId: string; agentName: string; icon: string }
+  | { kind: 'worker'; workerId?: string; roleId: string; roleName: string; ptyId: string | null; title?: string };
 
 export type SessionState = 'idle' | 'starting' | 'live' | 'closing' | 'closed';
 
@@ -12,6 +13,7 @@ export function sameTerminalLaunch(left: TerminalLaunch, right: TerminalLaunch):
   if (left.kind !== right.kind) return false;
   if (left.kind === 'agent' && right.kind === 'agent') return left.agentId === right.agentId;
   if (left.kind === 'agent-session' && right.kind === 'agent-session') return left.ticketId === right.ticketId;
+  if (left.kind === 'worker' && right.kind === 'worker') return left.workerId === right.workerId && left.ptyId === right.ptyId;
   return true;
 }
 

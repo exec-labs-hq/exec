@@ -81,7 +81,7 @@ func (r *Repository) ListRoles(ctx context.Context, orgID string) ([]Role, error
 		return nil, err
 	}
 	defer rows.Close()
-	var roles []Role
+	roles := []Role{}
 	for rows.Next() {
 		var role Role
 		if err := rows.Scan(&role.ID, &role.BuiltIn, &role.Slug, &role.Name, &role.Summary,
@@ -105,7 +105,7 @@ func (r *Repository) ListRoles(ctx context.Context, orgID string) ([]Role, error
 
 func (r *Repository) candidatesFor(ctx context.Context, roleID string) ([]RoleCandidate, error) {
 	rows, err := r.pool.Query(ctx,
-		`SELECT position, interface_mode, harness_id, model_id
+		`SELECT position, interface_mode, harness_id, model_id, model_effort
 		   FROM orchestration_role_candidates WHERE role_id = $1 ORDER BY position`, roleID)
 	if err != nil {
 		return nil, err
@@ -114,7 +114,7 @@ func (r *Repository) candidatesFor(ctx context.Context, roleID string) ([]RoleCa
 	candidates := []RoleCandidate{}
 	for rows.Next() {
 		var c RoleCandidate
-		if err := rows.Scan(&c.Position, &c.InterfaceMode, &c.HarnessID, &c.ModelID); err != nil {
+		if err := rows.Scan(&c.Position, &c.InterfaceMode, &c.HarnessID, &c.ModelID, &c.ModelEffort); err != nil {
 			return nil, err
 		}
 		candidates = append(candidates, c)
@@ -212,9 +212,9 @@ func insertCandidates(ctx context.Context, q db.Querier, roleID string, candidat
 			break
 		}
 		if _, err := q.Exec(ctx,
-			`INSERT INTO orchestration_role_candidates(role_id, position, interface_mode, harness_id, model_id)
-			 VALUES ($1, $2, $3, $4, $5)`,
-			roleID, position, candidate.InterfaceMode, candidate.HarnessID, candidate.ModelID); err != nil {
+			`INSERT INTO orchestration_role_candidates(role_id, position, interface_mode, harness_id, model_id, model_effort)
+		 VALUES ($1, $2, $3, $4, $5, $6)`,
+			roleID, position, candidate.InterfaceMode, candidate.HarnessID, candidate.ModelID, candidate.ModelEffort); err != nil {
 			return err
 		}
 	}
@@ -232,7 +232,7 @@ func (r *Repository) readRoleTx(ctx context.Context, q db.Querier, orgID, id str
 		return Role{}, err
 	}
 	rows, err := q.Query(ctx,
-		`SELECT position, interface_mode, harness_id, model_id
+		`SELECT position, interface_mode, harness_id, model_id, model_effort
 		   FROM orchestration_role_candidates WHERE role_id = $1 ORDER BY position`, id)
 	if err != nil {
 		return Role{}, err
@@ -241,7 +241,7 @@ func (r *Repository) readRoleTx(ctx context.Context, q db.Querier, orgID, id str
 	role.Candidates = []RoleCandidate{}
 	for rows.Next() {
 		var c RoleCandidate
-		if err := rows.Scan(&c.Position, &c.InterfaceMode, &c.HarnessID, &c.ModelID); err != nil {
+		if err := rows.Scan(&c.Position, &c.InterfaceMode, &c.HarnessID, &c.ModelID, &c.ModelEffort); err != nil {
 			return Role{}, err
 		}
 		role.Candidates = append(role.Candidates, c)

@@ -81,7 +81,7 @@ pub(in crate::pty) fn ensure_owner(
     instance: &PtyInstance,
     subscriber: &SubscriberId,
 ) -> Result<(), ServiceError> {
-    if instance.owner == *subscriber {
+    if instance.owner.as_str() == "*" || instance.owner == *subscriber {
         Ok(())
     } else {
         Err(pty_error(

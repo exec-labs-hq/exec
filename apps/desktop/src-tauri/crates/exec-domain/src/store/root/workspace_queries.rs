@@ -1,6 +1,25 @@
 use super::super::*;
 
 impl Store {
+    /// Resolve one owned execution scope for settings-time model discovery.
+    ///
+    /// A model catalog is vendor-owned and needs a real working directory for
+    /// its short-lived probe. This chooses only an existing, owned, active
+    /// thread and never accepts a renderer-supplied path or thread id.
+    pub fn most_recent_execution_thread_id(&self, user_id: &str) -> Result<Option<String>, String> {
+        self.lock_connection()?
+            .query_row(
+                "SELECT id FROM threads
+                 WHERE user_id=?1 AND deleted_at IS NULL AND state='active'
+                   AND kind IN ('repository', 'task')
+                 ORDER BY last_active DESC LIMIT 1",
+                params![user_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(db_error)
+    }
+
     pub fn repository_by_path(
         &self,
         user_id: &str,

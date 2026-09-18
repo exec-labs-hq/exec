@@ -55,6 +55,7 @@ type RoleCandidate struct {
 	InterfaceMode string  `json:"interfaceMode"`
 	HarnessID     string  `json:"harnessId"`
 	ModelID       *string `json:"modelId"`
+	ModelEffort   *string `json:"modelEffort"`
 }
 
 // Role is a job a worker can be delegated, plus the ordered agents that may do
@@ -89,6 +90,14 @@ type RoleCandidateInput struct {
 	InterfaceMode string  `json:"interfaceMode"`
 	HarnessID     string  `json:"harnessId"`
 	ModelID       *string `json:"modelId"`
+	ModelEffort   *string `json:"modelEffort"`
+}
+
+// BuiltinRoleRoute is the organization-owned candidate order for one shipped
+// role. The role's name, instructions, and safety policy remain product code.
+type BuiltinRoleRoute struct {
+	RoleID     string          `json:"roleId"`
+	Candidates []RoleCandidate `json:"candidates"`
 }
 
 // Skill is a named block of instructions a role can reference and the desktop
@@ -117,8 +126,9 @@ const (
 	maxInstructions = 8000
 	maxSkillName    = 60
 	maxSkillBody    = 32768
-	maxCandidates   = 8
+	maxCandidates   = 2
 	maxHarnessID    = 64
+	maxModelEffort  = 64
 )
 
 var slugStripper = regexp.MustCompile(`[^a-z0-9]+`)
@@ -156,10 +166,24 @@ func validateRoleInput(in RoleInput) error {
 	if in.MutationCapability != "read_only" && in.MutationCapability != "mutating" {
 		return invalid("That is not a valid file capability.")
 	}
-	if len(in.Candidates) > maxCandidates {
-		return invalid("A role can list up to eight coding agents.")
+	return validateCandidates(in.Candidates)
+}
+
+func validateBuiltinRoleRoute(roleID string, candidates []RoleCandidateInput) error {
+	if !builtinRoleIDs[roleID] {
+		return invalid("That worker role cannot be configured.")
 	}
-	for _, candidate := range in.Candidates {
+	if len(candidates) == 0 {
+		return invalid("Choose a primary coding agent.")
+	}
+	return validateCandidates(candidates)
+}
+
+func validateCandidates(candidates []RoleCandidateInput) error {
+	if len(candidates) > maxCandidates {
+		return invalid("A role can list one primary coding agent and one fallback.")
+	}
+	for _, candidate := range candidates {
 		if candidate.InterfaceMode != "managed" && candidate.InterfaceMode != "terminal" {
 			return invalid("That is not a valid coding-agent kind.")
 		}
@@ -167,8 +191,36 @@ func validateRoleInput(in RoleInput) error {
 		if harness == "" || len(harness) > maxHarnessID {
 			return invalid("Choose a coding agent for every step of this route.")
 		}
+		if candidate.ModelEffort != nil {
+			effort := strings.TrimSpace(*candidate.ModelEffort)
+			if candidate.InterfaceMode != "managed" || candidate.ModelID == nil || strings.TrimSpace(*candidate.ModelID) == "" || effort == "" || len(effort) > maxModelEffort {
+				return invalid("Choose an effort offered by the selected model.")
+			}
+		}
+	}
+	if len(candidates) == 2 {
+		primary, fallback := candidates[0], candidates[1]
+		if primary.InterfaceMode == fallback.InterfaceMode &&
+			strings.TrimSpace(primary.HarnessID) == strings.TrimSpace(fallback.HarnessID) &&
+			normalizedModelID(primary.ModelID) == normalizedModelID(fallback.ModelID) {
+			return invalid("Choose a different coding agent or model for the fallback.")
+		}
 	}
 	return nil
+}
+
+func normalizedModelID(modelID *string) string {
+	if modelID == nil {
+		return ""
+	}
+	return strings.TrimSpace(*modelID)
+}
+
+var builtinRoleIDs = map[string]bool{
+	"builtin_planner":      true,
+	"builtin_implementer":  true,
+	"builtin_reviewer":     true,
+	"builtin_investigator": true,
 }
 
 func validateSkillInput(in SkillInput) error {

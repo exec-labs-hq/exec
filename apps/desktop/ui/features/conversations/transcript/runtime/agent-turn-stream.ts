@@ -4,8 +4,6 @@ import type { TurnEnd, TurnProgress } from '../model/agent-turn.js';
 
 /** The event stream state retained while one bounded turn is active. */
 export interface AgentTurnStream {
-  resetIdleDeadline: (at: number) => void;
-  lastEventAt: () => number;
   outputText: () => string;
   stopListening: () => void;
 }
@@ -29,12 +27,10 @@ export async function listenForAgentTurn(
   failed: (message: string) => TurnEnd,
   onProgress?: (progress: TurnProgress) => void,
 ): Promise<AgentTurnStream> {
-  let lastEventAt = Date.now();
   const completedMessages = new Map<string, string>();
   const messageDeltas = new Map<string, string>();
   const unlisten = await onHarnessEvent((envelope) => {
     if (envelope.sessionId !== sessionId) return;
-    lastEventAt = Date.now();
     if (envelope.event.kind === 'message_delta') {
       messageDeltas.set(
         envelope.event.itemId,
@@ -62,8 +58,6 @@ export async function listenForAgentTurn(
 
   let listening = true;
   return {
-    resetIdleDeadline: (at) => { lastEventAt = at; },
-    lastEventAt: () => lastEventAt,
     outputText: () => [...completedMessages.values()].at(-1)
       ?? [...messageDeltas.values()].at(-1)
       ?? '',

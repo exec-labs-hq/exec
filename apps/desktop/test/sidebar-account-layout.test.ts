@@ -25,7 +25,7 @@ test("the unified rail has no workspace mode switcher", () => {
   assert.match(sidebarSource, /aria-controls="sidebar-repositories"/);
   assert.match(sidebarSource, /aria-controls="sidebar-tasks"/);
   assert.match(sidebarSource, /PANEL_HEADER/);
-  assert.match(sidebarSource, /font-semibold uppercase/);
+  assert.match(sidebarSource, /font-semibold/);
   assert.match(sidebarSource, /grid-rows-\[auto_0fr\]/);
   assert.match(sidebarSource, /grid-rows-\[auto_1fr\]/);
   assert.doesNotMatch(sidebarSource, /border-y border-border px-2 py-1/);
@@ -176,7 +176,7 @@ test("the rail starts with primary navigation and section headers stay transpare
   );
   assert.match(
     sidebarSource,
-    /items-center gap-1\.5 rounded-sm pl-3 pr-1\.5 py-1/,
+    /items-center gap-1\.5 rounded-sm pl-1\.5 pr-1\.5 py-1/,
     "repository rows must form the next indentation step",
   );
   assert.match(

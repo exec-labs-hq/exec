@@ -18,6 +18,8 @@ pub(super) struct Claims {
     parent_conversation_id: String,
     conversation_id: Option<String>,
     may_delegate: bool,
+    #[serde(default)]
+    root: bool,
     expires_at_ms: i64,
 }
 
@@ -65,6 +67,7 @@ impl From<&DelegatedActor> for Claims {
             parent_conversation_id: actor.parent_conversation_id.clone(),
             conversation_id: actor.conversation_id.clone(),
             may_delegate: actor.may_delegate,
+            root: actor.root,
             expires_at_ms: actor.expires_at_ms,
         }
     }

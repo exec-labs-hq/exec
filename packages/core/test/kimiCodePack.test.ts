@@ -6,6 +6,7 @@ import * as acp from '@agentclientprotocol/sdk';
 import { KimiCodeAdapter } from '../src/harness-host/packs/kimi_code/index.js';
 import type { HarnessEvent } from '../src/harness-host/protocol.js';
 import { assertExactV2Payload, waitForCompletedTurn } from './acpPackV2Assertions.js';
+import { assertUnexpectedBindingExitSettlesTurn } from './support/turnTerminalConformance.js';
 
 interface Recorded {
   readonly sessionId: string | null;
@@ -216,6 +217,19 @@ test('Kimi Code holds startup notifications until Harness Host binds the session
   assert.deepEqual(harness.events, []);
   harness.adapter.bound(ready.session);
   assert.equal(harness.events[0]?.event.kind, 'commands_changed');
+});
+
+test('Kimi Code marks an unexpected ACP close as a terminal binding exit', async () => {
+  const harness = setup();
+  const ready = await harness.adapter.create({
+    sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree', bindingGeneration: 1,
+  });
+  harness.adapter.bound?.(ready.session);
+
+  harness.callbacks().onClosed();
+  await new Promise((resolve) => setImmediate(resolve));
+
+  await assertUnexpectedBindingExitSettlesTurn(harness.events, 'kimi_code', 'process_exit');
 });
 
 test('Kimi Code never binds a conversation when ACP stops during startup', async () => {

@@ -106,6 +106,15 @@ pub enum ObserveError {
         session_id: String,
         exec_turn_id: Option<String>,
         category: &'static str,
+        /// The offending event's id, so a quarantine can be traced to the exact
+        /// event that tripped it. Content-free.
+        event_id: Option<String>,
+        /// Bounded, content-free structural detail, interpreted by category
+        /// (for a persistence fault, the ledger's own reason).
+        detail: Option<String>,
+        /// How the bridge must route this fault (recover, fail turn, or
+        /// quarantine). Typed at the source so routing never parses `detail`.
+        scope: crate::harness_host::runtime::SessionFaultScope,
     },
     StoreFault {
         category: &'static str,
@@ -119,11 +128,35 @@ pub trait EventObserver: Send + Sync + 'static {
     /// A frame the bridge refused, with a reason safe to log.
     fn reject(&self, reason: String);
     /// Durably quarantine one attributable binding while preserving history.
+    ///
+    /// The diagnostic is recorded on the turn so the quarantine is diagnosable
+    /// after the fact rather than only visible in a stderr no one keeps.
     fn quarantine(
         &self,
         session_id: &str,
         exec_turn_id: Option<&str>,
-        category: &'static str,
+        diagnostic: crate::store::ledger::QuarantineDiagnostic<'_>,
+    ) -> Result<(), ObserveError>;
+    /// Durably settle one turn as failed while preserving the conversation and binding.
+    fn fail_turn(
+        &self,
+        session_id: &str,
+        exec_turn_id: Option<&str>,
+        diagnostic: crate::store::ledger::QuarantineDiagnostic<'_>,
+    ) -> Result<(), ObserveError>;
+    /// Check whether a turn is eligible for native reconciliation and mark it as catching up.
+    fn begin_reconcile_turn(
+        &self,
+        session_id: &str,
+        exec_turn_id: &str,
+    ) -> Result<bool, ObserveError>;
+    /// Durably finish native reconciliation: mark finalizing on success, or settle turn failed on failure.
+    fn finish_reconcile_turn(
+        &self,
+        session_id: &str,
+        exec_turn_id: &str,
+        succeeded: bool,
+        diagnostic: crate::store::ledger::QuarantineDiagnostic<'_>,
     ) -> Result<(), ObserveError>;
     /// The host disconnected. Every pending request is already failed by then.
     fn disconnected(&self);

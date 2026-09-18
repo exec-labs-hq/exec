@@ -16,5 +16,7 @@ export const GROK_BUILD_CAPABILITIES: HarnessCapabilities = {
   questions: false,
   pluginsOrExtensions: true,
   terminalAssistantContract: 'required',
+  // Grok Build runs over ACP which provides no transcript replay or turn-scoped
+  // session file reader. Protected by Brief #1 fallback.
   nativeReconciliation: 'none',
 };

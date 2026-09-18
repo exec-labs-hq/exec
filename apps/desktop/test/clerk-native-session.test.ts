@@ -74,7 +74,6 @@ test('the published organization is available from the token claim, not a separa
   assert.equal(sink.published[0]?.user.email, 'ada@example.test');
   assert.equal(sink.published[0]?.user.email_verified, true);
 });
-
 test('a session with no organization carries no organization claim', async () => {
   const sink = recorder();
   const result = await publishNativeSession({
@@ -161,4 +160,15 @@ test('a forced workspace activation cannot be overwritten by an earlier backgrou
 
   assert.equal(sink.published.length, 2);
   assert.equal(clerkTokenOrganizationId(sink.published.at(-1)?.token ?? ''), 'org_side');
+});
+
+test('clerkTokenOrganizationId reads organization from both v1 and v2 token claims', () => {
+  const encode = (value: object): string => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const v1Token = `${encode({ alg: 'none' })}.${encode({ exp: 1234567, org_id: 'org_v1' })}.sig`;
+  const v2Token = `${encode({ alg: 'none' })}.${encode({ exp: 1234567, v: 2, o: { id: 'org_v2', rol: 'admin' } })}.sig`;
+  const personalToken = `${encode({ alg: 'none' })}.${encode({ exp: 1234567, sub: 'user_1' })}.sig`;
+
+  assert.equal(clerkTokenOrganizationId(v1Token), 'org_v1');
+  assert.equal(clerkTokenOrganizationId(v2Token), 'org_v2');
+  assert.equal(clerkTokenOrganizationId(personalToken), null);
 });

@@ -1,6 +1,50 @@
 use super::*;
 
 impl Store {
+    /// Session ids that are eligible for passive Host retirement.
+    ///
+    /// This is deliberately a bounded durable pre-filter, not the final
+    /// decision. The runtime intersects it with this Host epoch and checks the
+    /// in-memory active-turn and child-liveness registries immediately before
+    /// asking the Host to close anything.
+    pub(crate) fn idle_harness_session_ids(
+        &self,
+        user_id: &str,
+        idle_before: i64,
+        limit: i64,
+    ) -> Result<Vec<String>, LedgerError> {
+        let guard = self.lock_connection().map_err(LedgerError::Database)?;
+        let mut statement = guard.prepare(
+            "SELECT conversation.id \
+             FROM conversations AS conversation \
+             JOIN threads AS thread ON thread.id = conversation.thread_id \
+             WHERE conversation.user_id = ?1 \
+               AND conversation.deleted_at IS NULL \
+               AND conversation.archived_at IS NULL \
+               AND conversation.binding_state = 'active' \
+               AND conversation.native_session_id IS NOT NULL \
+               AND conversation.state IN ('ready', 'idle') \
+               AND conversation.updated_at <= ?2 \
+               AND thread.user_id = ?1 \
+               AND thread.deleted_at IS NULL \
+               AND thread.state = 'active' \
+               AND NOT EXISTS( \
+                   SELECT 1 FROM conversation_turns AS turn \
+                   WHERE turn.conversation_id = conversation.id \
+                     AND turn.terminal_state IS NULL \
+               ) \
+             ORDER BY conversation.updated_at ASC, conversation.id ASC \
+             LIMIT ?3",
+        )?;
+        let session_ids = statement
+            .query_map(params![user_id, idle_before, limit.clamp(1, 64)], |row| {
+                row.get(0)
+            })?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(Into::into);
+        session_ids
+    }
+
     pub fn conversation_turns_for_window(
         &self,
         user_id: &str,

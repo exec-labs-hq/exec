@@ -184,6 +184,7 @@ impl Store {
         &self,
         conversation_id: &str,
         exec_turn_id: Option<&str>,
+        diagnostic: QuarantineDiagnostic<'_>,
         now: i64,
     ) -> Result<(), LedgerError> {
         let mut guard = self.lock_connection().map_err(LedgerError::Database)?;
@@ -199,10 +200,77 @@ impl Store {
         if let Some(turn_id) = exec_turn_id {
             transaction.execute(
                 "UPDATE conversation_turns SET integrity_state='incomplete', \
-                   integrity_code='host_session_quarantined', entity_version=entity_version+1 \
+                   integrity_code='host_session_quarantined', \
+                   integrity_category=?3, integrity_event_id=?4, integrity_detail=?5, \
+                   entity_version=entity_version+1 \
                  WHERE id=?1 AND conversation_id=?2",
-                params![turn_id, conversation_id],
+                params![
+                    turn_id,
+                    conversation_id,
+                    diagnostic.category,
+                    diagnostic.event_id,
+                    diagnostic.detail,
+                ],
             )?;
+        }
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// Settle only the active turn as failed due to a turn-local fault, leaving
+    /// the conversation and binding alive and healthy for continued interaction.
+    pub fn fail_host_turn(
+        &self,
+        conversation_id: &str,
+        exec_turn_id: Option<&str>,
+        diagnostic: QuarantineDiagnostic<'_>,
+        now: i64,
+    ) -> Result<(), LedgerError> {
+        let mut guard = self.lock_connection().map_err(LedgerError::Database)?;
+        let transaction = guard.transaction()?;
+        let exists: bool = transaction.query_row(
+            "SELECT EXISTS(SELECT 1 FROM conversations WHERE id=?1 AND deleted_at IS NULL)",
+            params![conversation_id],
+            |row| row.get(0),
+        )?;
+        if !exists {
+            return Err(LedgerError::UnknownConversation);
+        }
+        let target_turn_id: Option<String> = match exec_turn_id {
+            Some(id) => Some(id.to_owned()),
+            None => transaction
+                .query_row(
+                    "SELECT id FROM conversation_turns \
+                     WHERE conversation_id=?1 AND terminal_state IS NULL \
+                     ORDER BY opened_at DESC LIMIT 1",
+                    params![conversation_id],
+                    |row| row.get(0),
+                )
+                .optional()?,
+        };
+        if let Some(turn_id) = target_turn_id.as_deref() {
+            transaction.execute(
+                "UPDATE conversation_turns SET \
+                   terminal_state=COALESCE(terminal_state, 'failed'), \
+                   terminal_source_key=COALESCE(terminal_source_key, ?6), \
+                   settled_at=COALESCE(settled_at, ?7), \
+                   completed_at=COALESCE(completed_at, ?7), \
+                   integrity_state='incomplete', \
+                   integrity_code='host_session_quarantined', \
+                   integrity_category=?3, integrity_event_id=?4, integrity_detail=?5, \
+                   entity_version=entity_version+1 \
+                 WHERE id=?1 AND conversation_id=?2",
+                params![
+                    turn_id,
+                    conversation_id,
+                    diagnostic.category,
+                    diagnostic.event_id,
+                    diagnostic.detail,
+                    format!("exec-local:{turn_id}"),
+                    now,
+                ],
+            )?;
+            super::output::recompute_output_disposition(&transaction, turn_id)?;
         }
         transaction.commit()?;
         Ok(())

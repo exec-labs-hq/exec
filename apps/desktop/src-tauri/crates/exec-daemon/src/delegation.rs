@@ -23,6 +23,11 @@ use uuid::Uuid;
 use token::same_claims;
 
 const CAPABILITY_TTL_MS: i64 = 60 * 60 * 1_000;
+/// A root chat outlives a single worker: it plans, then implements, then
+/// reviews. Its capability is capped generously rather than at the worker hour,
+/// because the real lifetime is the chat's - closing it revokes the badge at
+/// once through the shared conversation-scoped revoker.
+const ROOT_CAPABILITY_TTL_MS: i64 = 12 * 60 * 60 * 1_000;
 pub(super) const MAX_CAPABILITY_BYTES: usize = 8 * 1024;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -35,6 +40,10 @@ pub struct DelegatedActor {
     pub parent_conversation_id: String,
     pub conversation_id: Option<String>,
     pub may_delegate: bool,
+    /// The top of the delegation tree: the Managed chat a person opened, rather
+    /// than an admitted worker. A root actor is authorized against a live chat,
+    /// not a worker attempt, and can never stop itself as a worker would.
+    pub root: bool,
     capability_id: String,
     expires_at_ms: i64,
 }
@@ -46,6 +55,7 @@ pub struct DelegationAuthority {
     grants: Mutex<HashMap<String, DelegatedActor>>,
     children: Mutex<HashMap<ActorKey, HashSet<ActorKey>>>,
     endpoint: String,
+    cap_path: Option<std::path::PathBuf>,
     execctl_directory: Option<String>,
 }
 
@@ -60,11 +70,15 @@ impl DelegationAuthority {
         let mut signing_key = [0; 32];
         signing_key[..16].copy_from_slice(Uuid::new_v4().as_bytes());
         signing_key[16..].copy_from_slice(Uuid::new_v4().as_bytes());
+        let cap_path = socket_path
+            .parent()
+            .map(|parent| parent.join("execd.cap"));
         Arc::new(Self {
             signing_key,
             grants: Mutex::new(HashMap::new()),
             children: Mutex::new(HashMap::new()),
             endpoint: socket_path.to_string_lossy().into_owned(),
+            cap_path,
             execctl_directory,
         })
     }
@@ -78,6 +92,59 @@ impl DelegationAuthority {
             authority: self.clone(),
             principal,
             parent,
+        })
+    }
+
+    /// Mint the root capability for a Managed chat a person opened directly.
+    ///
+    /// This is not bound to an admitted worker, because the root chat is the
+    /// top of the delegation tree: it carries `may_delegate` and a chat-shaped
+    /// lifetime. Its authority is still fully re-checked on every call, and
+    /// closing the chat revokes it at once through the conversation-scoped
+    /// revoker. A minting failure is surfaced so the caller can degrade to a
+    /// chat without delegation rather than block the chat from opening.
+    pub fn issue_root(
+        &self,
+        principal: VerifiedPrincipal,
+        thread_id: String,
+        conversation_id: String,
+    ) -> Result<WorkerDelegationEnvironment, ServiceError> {
+        if principal.user_id.trim().is_empty() || !valid_root_scope(&thread_id, &conversation_id) {
+            return Err(denied());
+        }
+        let now_ms = chrono::Utc::now().timestamp_millis();
+        let actor = DelegatedActor {
+            principal,
+            // The chat's own id is the stable key for its grant and any children
+            // it starts, mirroring how a worker keys on its worker id.
+            worker_id: conversation_id.clone(),
+            generation: 0,
+            run_id: String::new(),
+            thread_id,
+            parent_conversation_id: conversation_id.clone(),
+            conversation_id: Some(conversation_id),
+            may_delegate: true,
+            root: true,
+            capability_id: Uuid::new_v4().to_string(),
+            expires_at_ms: now_ms.saturating_add(ROOT_CAPABILITY_TTL_MS),
+        };
+        let token = self.sign(&actor)?;
+        self.grants
+            .lock()
+            .map_err(|_| unavailable())?
+            .insert(actor.capability_id.clone(), actor.clone());
+        if let Some(cap_path) = &self.cap_path {
+            let _ = std::fs::write(cap_path, &token);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(cap_path, std::fs::Permissions::from_mode(0o600));
+            }
+        }
+        Ok(WorkerDelegationEnvironment {
+            capability: token,
+            daemon_endpoint: self.endpoint.clone(),
+            execctl_directory: self.execctl_directory.clone(),
         })
     }
 
@@ -124,6 +191,7 @@ impl DelegationAuthority {
             parent_conversation_id: request.parent_conversation_id,
             conversation_id: request.conversation_id,
             may_delegate: request.may_delegate,
+            root: false,
             capability_id: Uuid::new_v4().to_string(),
             expires_at_ms: now_ms.saturating_add(CAPABILITY_TTL_MS),
         };
@@ -213,6 +281,12 @@ fn key_of(actor: &DelegatedActor) -> ActorKey {
         worker_id: actor.worker_id.clone(),
         generation: actor.generation,
     }
+}
+
+fn valid_root_scope(thread_id: &str, conversation_id: &str) -> bool {
+    [thread_id, conversation_id]
+        .into_iter()
+        .all(|value| !value.trim().is_empty() && value.len() <= 512)
 }
 
 fn valid_scope(request: &WorkerDelegationRequest) -> bool {

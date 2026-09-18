@@ -669,6 +669,11 @@
         "orchestration_save_skill",
         "orchestration_send_worker_message",
         "orchestration_skill_status",
+        "orchestration_ask_parent",
+        "orchestration_delegation_catalog",
+        "orchestration_get_delegation_status",
+        "orchestration_report_worker",
+        "orchestration_start_delegated_worker",
         "orchestration_start_ephemeral_worker",
         "orchestration_start_terminal_worker",
         "orchestration_start_worker",
@@ -846,6 +851,6 @@
     "lane_b"
   ],
   "type": "object",
-  "x-protocol-hash": "a9b7ffb24e6cb407d8695855b4ba93ff9f0d2723d73b7e074e47f6cdc2381df0",
-  "x-protocol-version": 2847408050
+  "x-protocol-hash": "0d864fd13042a3ac5fc24c3966d7da1094f90126fc32d77fb16a6fe3b7fc49c5",
+  "x-protocol-version": 226906065
 }

@@ -1,6 +1,6 @@
 use rusqlite::params;
 
-use super::super::{db_error, Store};
+use super::super::{Store, db_error};
 use super::types::SkillInstallation;
 
 impl Store {

@@ -19,7 +19,7 @@ pub(crate) mod harness_stream;
 mod loops;
 mod notifications;
 mod operation;
-mod orchestration;
+pub(crate) mod orchestration;
 pub(crate) mod pty;
 mod repository_operations;
 mod review;

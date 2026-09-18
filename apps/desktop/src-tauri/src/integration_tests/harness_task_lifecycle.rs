@@ -22,7 +22,7 @@ use crate::harness_host::protocol::{
 use crate::operation::process::ChildProcessRegistry;
 use crate::store::ledger::{
     AppendItem, BeginUserTurn, BindNativeSession, ContentOrigin, ItemKind, ItemSource,
-    NewConversationBinding, NewTurn,
+    NewConversationBinding, NewTurn, QuarantineDiagnostic,
 };
 use crate::store::{tests::store_with_conversation, Store};
 
@@ -67,10 +67,13 @@ impl EventObserver for LedgerObserver {
         };
         self.store
             .append_harness_event(&session_id, &envelope, 1_786_646_000)
-            .map_err(|_| ObserveError::SessionFault {
+            .map_err(|err| ObserveError::SessionFault {
                 session_id,
                 exec_turn_id: envelope.exec_turn_id,
+                event_id: Some(envelope.event_id),
                 category: "event_persistence",
+                detail: Some(err.to_string()),
+                scope: exec_domain::harness_host::runtime::SessionFaultScope::Fatal,
             })
     }
 
@@ -82,14 +85,67 @@ impl EventObserver for LedgerObserver {
         &self,
         session_id: &str,
         exec_turn_id: Option<&str>,
-        _category: &'static str,
+        diagnostic: QuarantineDiagnostic<'_>,
     ) -> Result<(), ObserveError> {
         self.quarantined.fetch_add(1, Ordering::SeqCst);
         self.store
-            .quarantine_host_conversation(session_id, exec_turn_id, 1_786_646_001)
+            .quarantine_host_conversation(session_id, exec_turn_id, diagnostic, 1_786_646_001)
             .map_err(|_| ObserveError::StoreFault {
                 category: "store_unavailable",
             })
+    }
+
+    fn fail_turn(
+        &self,
+        session_id: &str,
+        exec_turn_id: Option<&str>,
+        diagnostic: QuarantineDiagnostic<'_>,
+    ) -> Result<(), ObserveError> {
+        self.store
+            .fail_host_turn(session_id, exec_turn_id, diagnostic, 1_786_646_001)
+            .map_err(|_| ObserveError::StoreFault {
+                category: "store_unavailable",
+            })
+    }
+
+    fn begin_reconcile_turn(
+        &self,
+        session_id: &str,
+        exec_turn_id: &str,
+    ) -> Result<bool, ObserveError> {
+        match self
+            .store
+            .begin_native_reconciliation(USER_ID, session_id, exec_turn_id)
+        {
+            Ok(_) => Ok(true),
+            Err(crate::store::ledger::LedgerError::InvalidEvent(_)) => Ok(false),
+            Err(crate::store::ledger::LedgerError::UnknownConversation) => Ok(false),
+            Err(_) => Err(ObserveError::StoreFault {
+                category: "store_unavailable",
+            }),
+        }
+    }
+
+    fn finish_reconcile_turn(
+        &self,
+        session_id: &str,
+        exec_turn_id: &str,
+        succeeded: bool,
+        diagnostic: QuarantineDiagnostic<'_>,
+    ) -> Result<(), ObserveError> {
+        let finish_result = self
+            .store
+            .finish_native_reconciliation(exec_turn_id, succeeded);
+        if !succeeded {
+            self.store
+                .fail_host_turn(session_id, Some(exec_turn_id), diagnostic, 1_786_646_001)
+                .map_err(|_| ObserveError::StoreFault {
+                    category: "store_unavailable",
+                })?;
+        }
+        finish_result.map_err(|_| ObserveError::StoreFault {
+            category: "store_unavailable",
+        })
     }
 
     fn disconnected(&self) {}

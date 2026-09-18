@@ -254,11 +254,19 @@ test('the request parameters the adapter sends are still required or optional as
   const threadStart = read('v2', 'ThreadStartParams.json');
   assert.ok(threadStart.properties?.cwd, 'thread/start no longer takes cwd');
   assert.ok(threadStart.properties?.model, 'thread/start no longer takes model');
+  assert.ok(
+    threadStart.properties?.developerInstructions,
+    'thread/start no longer accepts Exec managed-delegation instructions',
+  );
 
   const threadResume = read('v2', 'ThreadResumeParams.json');
   assert.ok(
     (threadResume.required ?? []).includes('threadId'),
     'thread/resume no longer requires threadId',
+  );
+  assert.ok(
+    threadResume.properties?.developerInstructions,
+    'thread/resume no longer accepts Exec managed-delegation instructions',
   );
 });
 

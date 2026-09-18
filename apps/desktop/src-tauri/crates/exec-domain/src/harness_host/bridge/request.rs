@@ -23,96 +23,7 @@ impl HarnessHostBridge {
     /// those are exactly the cases where waiting behind a backlog *is* the
     /// failure the user is complaining about.
     pub async fn request(&self, payload: HarnessRequest) -> Result<HarnessResponse, RequestError> {
-        if *self.shared.shutting_down.lock().unwrap() {
-            return Err(RequestError::Rejected);
-        }
-        if quarantinable_session_id(&payload).is_some_and(|session_id| {
-            self.shared
-                .quarantined_sessions
-                .lock()
-                .unwrap()
-                .contains(session_id)
-        }) {
-            return Err(RequestError::Quarantined);
-        }
-        let reserved_turn = request_turn_owner(&payload)
-            .map(|(session_id, exec_turn_id)| (session_id.to_owned(), exec_turn_id.to_owned()));
-        if let Some((session_id, exec_turn_id)) = &reserved_turn {
-            // The outbound request is the authority for ownership. Content may
-            // legitimately arrive before the first durable event, so waiting
-            // for an inbound event here creates an undocumented ordering trap.
-            self.shared
-                .active_turns
-                .lock()
-                .unwrap()
-                .insert(session_id.clone(), exec_turn_id.clone());
-        }
-        let (sender, receiver) = oneshot::channel();
-        // Allocation, waiter registration, and enqueue are one admission
-        // transaction. A refused frame does not consume an id, so the receiver
-        // can advance its contiguous deduplication floor without guessing that
-        // a missing id will never arrive.
-        let id = {
-            let mut next = self.shared.next_request_id.lock().unwrap();
-            let candidate = *next + 1;
-            let id = format!("r{candidate}");
-            self.shared
-                .pending
-                .lock()
-                .unwrap()
-                .insert(id.clone(), sender);
-            let frame = host::request(id.clone(), payload);
-            let outbound = OutboundFrame {
-                line: encode(&frame),
-                label: request_label(&frame),
-            };
-            let acceptance = if is_priority(&frame) {
-                self.shared.writer.priority(outbound)
-            } else {
-                self.shared.writer.normal(outbound)
-            };
-            if acceptance == WriteAcceptance::Rejected {
-                self.shared.pending.lock().unwrap().remove(&id);
-                self.rollback_reserved_turn(reserved_turn.as_ref());
-                return Err(RequestError::Rejected);
-            }
-            *next = candidate;
-            id
-        };
-
-        match tokio::time::timeout(REQUEST_TIMEOUT, receiver).await {
-            Ok(Ok(Ok(payload))) => Ok(payload),
-            Ok(Ok(Err(failure))) => {
-                self.rollback_reserved_turn(reserved_turn.as_ref());
-                Err(RequestError::Failed(failure))
-            }
-            Ok(Err(_)) => {
-                self.rollback_reserved_turn(reserved_turn.as_ref());
-                Err(RequestError::Disconnected)
-            }
-            Err(_) => {
-                // Stop waiting, and stop holding the slot: a late answer must be
-                // dropped, not applied to whatever call reuses this id next.
-                //
-                // Turn ownership is deliberately NOT released here. We stopped
-                // waiting; the native turn may still be running and streaming
-                // content, and disowning it would make the bridge reject that
-                // work as belonging to no active task.
-                self.shared.pending.lock().unwrap().remove(&id);
-                self.shared.counters.lock().unwrap().requests_timed_out += 1;
-                Err(RequestError::TimedOut)
-            }
-        }
-    }
-
-    fn rollback_reserved_turn(&self, reservation: Option<&(String, String)>) {
-        let Some((session_id, exec_turn_id)) = reservation else {
-            return;
-        };
-        let mut active_turns = self.shared.active_turns.lock().unwrap();
-        if active_turns.get(session_id) == Some(exec_turn_id) {
-            active_turns.remove(session_id);
-        }
+        self.shared.request(payload).await
     }
 
     /// A session that closed must not have its stale counter reject the first
@@ -149,6 +60,17 @@ impl HarnessHostBridge {
 
     pub fn has_active_turns(&self) -> bool {
         !self.shared.active_turns.lock().unwrap().is_empty()
+    }
+
+    /// Check the precise session a passive lifecycle sweep intends to retire.
+    /// A process-wide boolean cannot safely make that decision when several
+    /// conversations share one Host epoch.
+    pub fn has_active_turn(&self, session_id: &str) -> bool {
+        self.shared
+            .active_turns
+            .lock()
+            .unwrap()
+            .contains_key(session_id)
     }
 
     /// Ask every active native turn to stop when the shared store has made no
@@ -212,5 +134,80 @@ impl HarnessHostBridge {
 impl Drop for HarnessHostBridge {
     fn drop(&mut self) {
         self.shutdown();
+    }
+}
+
+impl Shared {
+    pub async fn request(&self, payload: HarnessRequest) -> Result<HarnessResponse, RequestError> {
+        if *self.shutting_down.lock().unwrap() {
+            return Err(RequestError::Rejected);
+        }
+        if quarantinable_session_id(&payload).is_some_and(|session_id| {
+            self.quarantined_sessions
+                .lock()
+                .unwrap()
+                .contains(session_id)
+        }) {
+            return Err(RequestError::Quarantined);
+        }
+        let reserved_turn = request_turn_owner(&payload)
+            .map(|(session_id, exec_turn_id)| (session_id.to_owned(), exec_turn_id.to_owned()));
+        if let Some((session_id, exec_turn_id)) = &reserved_turn {
+            self.active_turns
+                .lock()
+                .unwrap()
+                .insert(session_id.clone(), exec_turn_id.clone());
+        }
+        let (sender, receiver) = oneshot::channel();
+        let id = {
+            let mut next = self.next_request_id.lock().unwrap();
+            let candidate = *next + 1;
+            let id = format!("r{candidate}");
+            self.pending.lock().unwrap().insert(id.clone(), sender);
+            let frame = host::request(id.clone(), payload);
+            let outbound = OutboundFrame {
+                line: encode(&frame),
+                label: request_label(&frame),
+            };
+            let acceptance = if is_priority(&frame) {
+                self.writer.priority(outbound)
+            } else {
+                self.writer.normal(outbound)
+            };
+            if acceptance == WriteAcceptance::Rejected {
+                self.pending.lock().unwrap().remove(&id);
+                self.rollback_reserved_turn(reserved_turn.as_ref());
+                return Err(RequestError::Rejected);
+            }
+            *next = candidate;
+            id
+        };
+
+        match tokio::time::timeout(REQUEST_TIMEOUT, receiver).await {
+            Ok(Ok(Ok(payload))) => Ok(payload),
+            Ok(Ok(Err(failure))) => {
+                self.rollback_reserved_turn(reserved_turn.as_ref());
+                Err(RequestError::Failed(failure))
+            }
+            Ok(Err(_)) => {
+                self.rollback_reserved_turn(reserved_turn.as_ref());
+                Err(RequestError::Disconnected)
+            }
+            Err(_) => {
+                self.pending.lock().unwrap().remove(&id);
+                self.counters.lock().unwrap().requests_timed_out += 1;
+                Err(RequestError::TimedOut)
+            }
+        }
+    }
+
+    fn rollback_reserved_turn(&self, reservation: Option<&(String, String)>) {
+        let Some((session_id, exec_turn_id)) = reservation else {
+            return;
+        };
+        let mut active_turns = self.active_turns.lock().unwrap();
+        if active_turns.get(session_id) == Some(exec_turn_id) {
+            active_turns.remove(session_id);
+        }
     }
 }

@@ -25,6 +25,7 @@ export class TerminalSessionReconciler {
           return;
         }
         if (!session.startRequested) return;
+        if (session.launch.kind === 'worker' && !session.launch.ptyId) return;
         await this.start(session);
         continue;
       }
@@ -48,7 +49,9 @@ export class TerminalSessionReconciler {
 
   private async start(session: ManagedTerminalSession): Promise<void> {
     const generation = ++session.generation;
-    const wireId = this.mintWireId();
+    const wireId = (session.launch.kind === 'worker' && session.launch.ptyId)
+      ? session.launch.ptyId
+      : this.mintWireId();
     session.wireId = wireId;
     session.lastFailure = null;
     session.outputBytes = 0;
@@ -64,8 +67,7 @@ export class TerminalSessionReconciler {
         wireId,
         onData: (data) => {
           if (!this.isCurrent(session, generation, wireId)) return this.store.noteStaleCallback();
-          session.outputBytes += data.length;
-          session.lastOutputAt = Date.now();
+          this.store.recordOutput(session, data.length, Date.now());
           session.onData(data);
         },
         onExit: () => {

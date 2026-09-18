@@ -34,6 +34,24 @@ export interface HarnessLedgerTurn {
     | null;
   integrityState: string | null;
   integrityCode: string | null;
+  /** The specific fault that quarantined this turn, refining `integrityCode`. */
+  integrityCategory: string | null;
+  /** The offending event's id, when the fault was attributable to one event. */
+  integrityEventId: string | null;
+  /** Bounded, content-free structural detail, interpreted by category. */
+  integrityDetail: string | null;
   settledAt: number | null;
+  completedAt: number | null;
+}
+
+/** Current child-agent task state, separate from the parent's transcript ledger. */
+export interface HarnessSubagentTask {
+  id: string;
+  spawnTurnId: string;
+  label: string;
+  role: string | null;
+  status: 'working' | 'waiting' | 'idle' | 'completed' | 'failed' | 'interrupted';
+  startedAt: number;
+  updatedAt: number;
   completedAt: number | null;
 }

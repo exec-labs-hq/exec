@@ -24,6 +24,7 @@ interface TranscriptViewportProps {
   transcriptContent: ReactNode;
   liveTailContent: ReactNode;
   hasIncompleteOutput: boolean;
+  isTurnLocalFault?: boolean;
   onRetryPersistence?: () => void;
   reconnecting: boolean;
   decisionError: string | null;
@@ -48,6 +49,7 @@ export function TranscriptViewport({
   transcriptContent,
   liveTailContent,
   hasIncompleteOutput,
+  isTurnLocalFault = false,
   onRetryPersistence,
   reconnecting,
   decisionError,
@@ -121,20 +123,34 @@ export function TranscriptViewport({
                 <Banner
                   status="error"
                   container="card"
-                  title="The latest response was not saved completely."
+                  title={isTurnLocalFault ? 'This turn did not finish.' : 'The latest response was not saved completely.'}
                   description="Your saved history is available. Send a new message to continue."
                   endContent={(
                     <div className="flex shrink-0 items-center gap-1">
-                      {onRetryPersistence && (
-                        <Button
-                          label="Try again"
-                          isLoading={reconnecting}
-                          isDisabled={reconnecting}
-                          onClick={onRetryPersistence}
-                          size="sm"
-                        />
+                      {isTurnLocalFault ? (
+                        onRetryPersistence && (
+                          <Button
+                            label="Reconnect and continue"
+                            isLoading={reconnecting}
+                            isDisabled={reconnecting}
+                            onClick={onRetryPersistence}
+                            size="sm"
+                          />
+                        )
+                      ) : (
+                        <>
+                          {onRetryPersistence && (
+                            <Button
+                              label="Try again"
+                              isLoading={reconnecting}
+                              isDisabled={reconnecting}
+                              onClick={onRetryPersistence}
+                              size="sm"
+                            />
+                          )}
+                          {onStartNewChat && <Button label="Start new chat" onClick={onStartNewChat} size="sm" variant="ghost" />}
+                        </>
                       )}
-                      {onStartNewChat && <Button label="Start new chat" onClick={onStartNewChat} size="sm" variant="ghost" />}
                     </div>
                   )}
                 />

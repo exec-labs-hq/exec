@@ -9,10 +9,15 @@ pub struct DelegatedIdentity {
 
 impl DelegatedIdentity {
     pub fn from_environment() -> Result<Self, String> {
-        Self::from_values(
-            std::env::var("EXEC_DAEMON_ENDPOINT").ok(),
-            std::env::var("EXEC_DELEGATION_CAP").ok(),
-        )
+        let endpoint = std::env::var("EXEC_DAEMON_ENDPOINT")
+            .ok()
+            .or_else(default_endpoint);
+        let capability = std::env::var("EXEC_DELEGATION_CAP").ok().or_else(|| {
+            let socket_path = PathBuf::from(endpoint.as_deref()?);
+            let cap_path = socket_path.with_file_name("execd.cap");
+            std::fs::read_to_string(cap_path).ok().map(|s| s.trim().to_owned())
+        });
+        Self::from_values(endpoint, capability)
     }
 
     fn from_values(endpoint: Option<String>, capability: Option<String>) -> Result<Self, String> {
@@ -31,6 +36,22 @@ impl DelegatedIdentity {
             capability,
         })
     }
+}
+
+fn default_endpoint() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    let base = std::env::var("HOME").ok().map(|h| {
+        PathBuf::from(h).join("Library/Application Support/com.exec.app/execd.sock")
+    });
+    #[cfg(not(target_os = "macos"))]
+    let base = std::env::var("XDG_DATA_HOME")
+        .ok()
+        .map(PathBuf::from)
+        .or_else(|| std::env::var("HOME").ok().map(|h| PathBuf::from(h).join(".local/share")))
+        .map(|p| p.join("com.exec.app/execd.sock"));
+
+    base.filter(|p| p.exists())
+        .map(|p| p.to_string_lossy().into_owned())
 }
 
 #[cfg(test)]

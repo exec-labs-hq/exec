@@ -119,7 +119,22 @@ export type TerminalLaunch =
       /** Snapshot for display while the tab is open. Never used to launch. */
       agentName: string;
       icon: string;
+    }
+  | {
+      kind: 'worker';
+      workerId?: string;
+      roleId: string;
+      roleName: string;
+      ptyId: string | null;
+      title?: string;
     };
+
+/** Durable, bounded facts needed to reopen a settled delegated terminal. */
+export interface TerminalWorkerOutcome {
+  liveness: 'queued' | 'starting' | 'working' | 'needs_parent' | 'quiet' | 'ready' | 'stopped' | 'failed';
+  failureCode: string | null;
+  report: string | null;
+}
 
 export interface TerminalWorkspaceTab extends WorkspaceTabBase<'terminal'> {
   /** Stable worktree-local terminal slot. */
@@ -129,6 +144,11 @@ export interface TerminalWorkspaceTab extends WorkspaceTabBase<'terminal'> {
   /** Display-only worktree path. Rust derives the actual cwd from threadId. */
   cwd: string;
   launch: TerminalLaunch;
+  workerOutcome?: TerminalWorkerOutcome;
+  delegation?: {
+    workerId: string;
+    roleName: string;
+  };
 }
 
 /**

@@ -76,6 +76,9 @@ test('ledger refreshes replace matching records, preserve order, and keep the ne
     outputDisposition: null,
     integrityState: null,
     integrityCode: null,
+    integrityCategory: null,
+    integrityEventId: null,
+    integrityDetail: null,
     settledAt: null,
     completedAt: null,
   });

@@ -35,8 +35,35 @@ pub struct LedgerTurn {
     pub output_disposition: Option<String>,
     pub integrity_state: Option<String>,
     pub integrity_code: Option<String>,
+    /// The specific fault that quarantined this turn, when one did. Refines the
+    /// coarse `integrity_code`; see [`QuarantineDiagnostic`]. Content-free.
+    pub integrity_category: Option<String>,
+    /// The offending event's id, when the fault was attributable to one event.
+    pub integrity_event_id: Option<String>,
+    /// Bounded, content-free structural detail, interpreted by category.
+    pub integrity_detail: Option<String>,
     pub settled_at: Option<i64>,
     pub completed_at: Option<i64>,
+}
+
+/// Why one binding was quarantined, as written to its open turn.
+///
+/// A quarantine is a rare, terminal event for a conversation, and it was
+/// previously recorded only as a generic code with the specific reason logged
+/// to a stderr no one keeps. This is the durable, queryable record that makes a
+/// quarantine diagnosable after the fact. Every field is content-free by
+/// construction: a stable category, an event id, and a bounded structural
+/// detail. It carries no user or model text.
+#[derive(Debug, Clone, Copy)]
+pub struct QuarantineDiagnostic<'a> {
+    /// Stable fault category, e.g. `event_persistence`, `event_sequence_gap`.
+    /// Always a compile-time literal, so it can flow to the persistence-failure
+    /// event, which is `&'static str` by contract.
+    pub category: &'static str,
+    /// The offending event's id, when the fault is attributable to one event.
+    pub event_id: Option<&'a str>,
+    /// Bounded, content-free structural detail, interpreted by `category`.
+    pub detail: Option<&'a str>,
 }
 
 /// A conversation's durable binding, as the workspace needs it to restore.
@@ -59,11 +86,14 @@ pub struct ConversationBinding {
 
 /// The durable conversation a thread restores, including the first timeline
 /// page needed to paint it without a second database read.
+use super::subagent_tasks::HarnessSubagentTask;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ThreadConversationRestore {
     pub binding: ConversationBinding,
     pub items: Vec<LedgerItem>,
     pub turns: Vec<LedgerTurn>,
+    pub tasks: Vec<HarnessSubagentTask>,
 }
 
 /// The minimal binding the native event path needs to resolve an event without

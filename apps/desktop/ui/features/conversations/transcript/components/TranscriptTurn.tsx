@@ -2,7 +2,7 @@ import type { JSX } from 'react';
 
 import type { HarnessContentBlock } from '../../../../entities/harness/model/content.js';
 import type { HarnessLedgerItem } from '../../../../entities/harness/model/ledger.js';
-import type { PendingHarnessDecision } from '../model/harness-decisions.js';
+import type { PendingHarnessDecision, SettledHarnessDecision } from '../model/harness-decisions.js';
 import {
   formatTurnOutcome,
   turnOutcome,
@@ -27,6 +27,7 @@ interface TranscriptTurnProps {
   conversationId: string;
   worktreePath: string | null | undefined;
   decisionsByItemId: ReadonlyMap<string, PendingHarnessDecision>;
+  settledByItemId: ReadonlyMap<string, SettledHarnessDecision>;
   onOpenAttachment: (
     item: HarnessLedgerItem,
     attachments: readonly TranscriptAttachment[],
@@ -48,6 +49,7 @@ export function TranscriptTurn({
   conversationId,
   worktreePath,
   decisionsByItemId,
+  settledByItemId,
   onOpenAttachment,
   onRespond,
   onOpenOutput,
@@ -76,6 +78,7 @@ export function TranscriptTurn({
       key={item.id}
       item={item}
       decision={decisionsByItemId.get(item.id)}
+      settled={settledByItemId.get(item.id)}
       onOpenAttachment={onOpenAttachment}
       onRespond={onRespond}
       {...(onOpenOutput ? { onOpenOutput } : {})}
@@ -110,13 +113,7 @@ export function TranscriptTurn({
           className="type-hint normal-case tracking-normal text-muted-foreground"
         />
       )}
-      {lifecycle === 'catching_up' && (
-        <LoadingIndicator
-          label="Catching up on recent activity"
-          className="type-hint normal-case tracking-normal text-muted-foreground"
-        />
-      )}
-      {materializedOutcome && lifecycle !== 'finalizing' && lifecycle !== 'catching_up' && (
+      {materializedOutcome && lifecycle !== 'finalizing' && (
         showsChangeSummary ? (
           <TaskCompletionSummary summary={summaryForTurn} onViewChanges={onViewChanges} onReviewChanges={onReviewChanges} />
         ) : (

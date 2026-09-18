@@ -10,12 +10,6 @@ export interface TurnScope {
   close: (sessionId: string) => Promise<AcknowledgedResult>;
 }
 
-/** How long a turn may go without an event before it is treated as lost. */
-export const AGENT_TURN_IDLE_TIMEOUT_MS = 10 * 60 * 1000;
-
-/** The maximum duration a turn may run, regardless of progress events. */
-export const AGENT_TURN_CEILING_MS = 60 * 60 * 1000;
-
 /** Shown when the session could not be closed, so the agent may still write. */
 export const UNCONTROLLED_COPY = "Exec couldn't stop the agent. Try again.";
 

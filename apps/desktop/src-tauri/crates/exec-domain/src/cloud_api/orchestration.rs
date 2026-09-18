@@ -16,9 +16,10 @@ mod types;
 
 #[allow(unused_imports)]
 pub use types::{
-    OrchestrationSettings, Role, RoleCandidate, RoleCandidateInput, RoleInput, Skill, SkillInput,
+    BuiltinRoleRoute, BuiltinRoleRouteInput, OrchestrationSettings, Role, RoleCandidate,
+    RoleCandidateInput, RoleInput, Skill, SkillInput,
 };
-use types::{RolesEnvelope, SkillsEnvelope};
+use types::{BuiltinRoleRoutesEnvelope, RolesEnvelope, SkillsEnvelope};
 
 const MAX_IDENTIFIER_BYTES: usize = 128;
 
@@ -134,7 +135,55 @@ pub async fn get_role(
     role_id: &str,
 ) -> Result<Option<Role>, ServiceError> {
     let roles = list_roles(gateway, organization_id_value).await?;
-    Ok(roles.into_iter().find(|role| role.id == role_id))
+    Ok(roles
+        .into_iter()
+        .find(|role| role.id == role_id || role.slug == role_id))
+}
+
+/// Lists organization-owned routes that override only the candidates of a built-in role.
+pub async fn list_builtin_role_routes(
+    gateway: &dyn CloudGateway,
+    organization_id_value: &str,
+) -> Result<Vec<BuiltinRoleRoute>, ServiceError> {
+    let org = organization_id(organization_id_value)?;
+    let envelope: BuiltinRoleRoutesEnvelope = send(
+        gateway,
+        Request::get(&[
+            "v1",
+            "organizations",
+            org,
+            "orchestration",
+            "builtin-role-routes",
+        ]),
+    )
+    .await?;
+    Ok(envelope.routes)
+}
+
+/// Persists a replacement candidate route without allowing edits to the built-in job definition.
+pub async fn save_builtin_role_route(
+    gateway: &dyn CloudGateway,
+    organization_id_value: &str,
+    role_id: &str,
+    input: BuiltinRoleRouteInput,
+) -> Result<BuiltinRoleRoute, ServiceError> {
+    let org = organization_id(organization_id_value)?;
+    let id = identifier(role_id)?;
+    send(
+        gateway,
+        Request::put(
+            &[
+                "v1",
+                "organizations",
+                org,
+                "orchestration",
+                "builtin-role-routes",
+                id,
+            ],
+            input,
+        )?,
+    )
+    .await
 }
 
 // -- skills -------------------------------------------------------------------

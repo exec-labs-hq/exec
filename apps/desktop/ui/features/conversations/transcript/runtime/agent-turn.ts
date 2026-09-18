@@ -1,9 +1,5 @@
 import { errorMessage } from '../../../../platform/tauri/operations.js';
-import {
-  AGENT_TURN_CEILING_MS,
-  AGENT_TURN_IDLE_TIMEOUT_MS,
-  UNCONTROLLED_COPY,
-} from '../model/agent-turn.js';
+import { UNCONTROLLED_COPY } from '../model/agent-turn.js';
 import type {
   AgentTurnHandle,
   TurnEnd,
@@ -12,8 +8,6 @@ import type {
   TurnTermination,
 } from '../model/agent-turn.js';
 import { listenForAgentTurn } from './agent-turn-stream.js';
-
-const DEADLINE_TICK_MS = 5_000;
 
 /** Start a bounded turn whose session is always closed before settlement. */
 export async function startAgentTurn(
@@ -38,11 +32,11 @@ export async function startAgentTurn(
   let isClosed = false;
   const close = (): Promise<void> => {
     if (closed) return closed;
-    const attempt = (async () => {
-      await scope.close(sessionId);
+    const attempt = scope.close(sessionId).then(() => {
       isClosed = true;
+    }).finally(() => {
       stream.stopListening();
-    })();
+    });
     closed = attempt;
     attempt.catch(() => {
       if (closed === attempt) closed = null;
@@ -51,27 +45,12 @@ export async function startAgentTurn(
   };
 
   const settled = (async (): Promise<TurnTermination> => {
-    let timeoutId = 0;
     let end: TurnEnd;
     try {
       await scope.send(sessionId, prompt);
-      const startedAt = Date.now();
-      stream.resetIdleDeadline(startedAt);
-      end = await Promise.race([
-        ended,
-        new Promise<TurnEnd>((resolve) => {
-          timeoutId = window.setInterval(() => {
-            const now = Date.now();
-            if (now - stream.lastEventAt() < AGENT_TURN_IDLE_TIMEOUT_MS
-              && now - startedAt < AGENT_TURN_CEILING_MS) return;
-            resolve(failed('The agent stopped responding.'));
-          }, DEADLINE_TICK_MS);
-        }),
-      ]);
+      end = await ended;
     } catch (error) {
       end = failed(errorMessage(error, "The agent couldn't finish. Try again."));
-    } finally {
-      window.clearInterval(timeoutId);
     }
     try {
       await close();

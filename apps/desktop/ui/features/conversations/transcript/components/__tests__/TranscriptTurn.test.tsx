@@ -36,6 +36,9 @@ const projection = (overrides: Partial<HarnessLedgerTurn> = {}): HarnessLedgerTu
   outputDisposition: null,
   integrityState: null,
   integrityCode: null,
+  integrityCategory: null,
+  integrityEventId: null,
+  integrityDetail: null,
   settledAt: null,
   completedAt: null,
   ...overrides,
@@ -53,6 +56,7 @@ function render(
     conversationId: 'conversation_1',
     worktreePath: '/repo',
     decisionsByItemId: new Map(),
+    settledByItemId: new Map(),
     onOpenAttachment: async () => undefined,
     onRespond: async () => undefined,
     ...overrides,
@@ -96,9 +100,15 @@ test('keeps lifecycle, materialized, and legacy outcome copy distinct', () => {
 
   const catchingUp = render({
     kind: 'turn', id: 'turn_1', rows: [],
-    projection: projection({ lifecycleState: 'catching_up' }),
+    projection: projection({
+      lifecycleState: 'catching_up',
+      terminalState: 'failed',
+      outputDisposition: 'partial',
+    }),
   });
-  expect(catchingUp).toContain('Catching up on recent activity');
+  expect(catchingUp).not.toContain('Catching up on recent activity');
+  expect(catchingUp).toContain('Task could not finish');
+  expect(catchingUp).toContain('Some saved output is incomplete.');
 
   const materialized = render({
     kind: 'turn', id: 'turn_1', rows: [],

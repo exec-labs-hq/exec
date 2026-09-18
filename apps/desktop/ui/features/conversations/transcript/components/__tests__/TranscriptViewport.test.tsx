@@ -108,3 +108,24 @@ test('keeps recovery, loading, working, and empty presentation distinct', async 
   await render();
   expect(host.textContent).toContain('Send a task to start this coding conversation.');
 });
+
+test('renders turn-local persistence fault with reconnect action and omits start new chat', async () => {
+  await render({
+    hasTranscriptContent: true,
+    hasIncompleteOutput: true,
+    isTurnLocalFault: true,
+    onStartNewChat: callbacks.onStartNewChat,
+    onRetryPersistence: callbacks.onRetryPersistence,
+  });
+
+  expect(host.textContent).toContain('This turn did not finish.');
+  expect(button('Reconnect and continue')).toBeDefined();
+  expect(button('Start new chat')).toBeUndefined();
+  expect(button('Try again')).toBeUndefined();
+
+  await act(async () => {
+    button('Reconnect and continue')?.click();
+  });
+  expect(callbacks.onRetryPersistence).toHaveBeenCalledTimes(1);
+  expect(callbacks.onStartNewChat).not.toHaveBeenCalled();
+});

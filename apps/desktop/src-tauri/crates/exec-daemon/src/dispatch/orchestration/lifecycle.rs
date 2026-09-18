@@ -22,6 +22,8 @@ pub(super) fn dispatch(
         "orchestration_send_worker_message" => {
             send_worker_message(services, context, decode(payload)?)
         }
+        "orchestration_report_worker" => report_worker(services, context, decode(payload)?),
+        "orchestration_ask_parent" => ask_parent(services, context, decode(payload)?),
         "orchestration_acknowledge_run" => acknowledge_run(services, context, decode(payload)?),
         "orchestration_record_plan_decision" => {
             record_plan_decision(services, context, decode(payload)?)
@@ -93,6 +95,7 @@ fn stop_worker(
             .delegations
             .revoke_worker(&worker_id, scope.generation);
     }
+    super::delegation::pump_queue(services, context);
     to_json(&())
 }
 
@@ -120,6 +123,7 @@ fn send_worker_message(
         user_id,
         conversation_id,
         args.text,
+        None,
     ))?;
     notify_changed_with_sink(services.events.as_ref(), &scope.thread_id);
     to_json(&())
@@ -179,6 +183,82 @@ fn worker_unavailable() -> ServiceError {
     ServiceError::new("worker_unavailable", "That worker is unavailable.", false)
 }
 
+fn report_worker(
+    services: &Services,
+    context: &RequestContext,
+    args: ReportArgs,
+) -> Result<serde_json::Value, ServiceError> {
+    let scope = services
+        .store
+        .worker_scope(&context.principal.user_id, &args.worker_id)
+        .map_err(store_error)?
+        .ok_or_else(worker_unavailable)?;
+    if scope.generation != args.generation {
+        return Err(ServiceError::new(
+            "stale_generation",
+            "That report is for an older attempt and was ignored.",
+            false,
+        ));
+    }
+    let key = exec_domain::store::orchestration::mailbox_key(
+        "report",
+        &args.worker_id,
+        args.generation,
+        &args.summary,
+    );
+    let sequence = services
+        .store
+        .mailbox_append(
+            &args.worker_id,
+            args.generation,
+            "report",
+            &args.summary,
+            &key,
+            services.now_ms(),
+        )
+        .map_err(store_error)?;
+    notify_changed_with_sink(services.events.as_ref(), &scope.thread_id);
+    to_json(&serde_json::json!({ "sequence": sequence }))
+}
+
+fn ask_parent(
+    services: &Services,
+    context: &RequestContext,
+    args: AskArgs,
+) -> Result<serde_json::Value, ServiceError> {
+    let scope = services
+        .store
+        .worker_scope(&context.principal.user_id, &args.worker_id)
+        .map_err(store_error)?
+        .ok_or_else(worker_unavailable)?;
+    if scope.generation != args.generation {
+        return Err(ServiceError::new(
+            "stale_generation",
+            "That question is for an older attempt and was ignored.",
+            false,
+        ));
+    }
+    let key = exec_domain::store::orchestration::mailbox_key(
+        "ask",
+        &args.worker_id,
+        args.generation,
+        &args.question,
+    );
+    let sequence = services
+        .store
+        .mailbox_append(
+            &args.worker_id,
+            args.generation,
+            "question",
+            &args.question,
+            &key,
+            services.now_ms(),
+        )
+        .map_err(store_error)?;
+    notify_changed_with_sink(services.events.as_ref(), &scope.thread_id);
+    to_json(&serde_json::json!({ "sequence": sequence }))
+}
+
 fn role_unavailable() -> ServiceError {
     ServiceError::new("role_unavailable", "That role is unavailable.", false)
 }
@@ -217,6 +297,24 @@ struct WorkerArgs {
 struct SendMessageArgs {
     worker_id: String,
     text: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+struct ReportArgs {
+    worker_id: String,
+    generation: i64,
+    summary: String,
+    #[allow(dead_code)]
+    artifact: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+struct AskArgs {
+    worker_id: String,
+    generation: i64,
+    question: String,
 }
 
 #[derive(Deserialize)]

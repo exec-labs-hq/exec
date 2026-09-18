@@ -26,9 +26,14 @@ export interface WorkspaceTabStripProps {
   onSplit: (id: string, side: 'left' | 'right') => void;
   /** The document an agent is currently writing, if any. */
   agentOwnedTabId?: string | null;
+  /** Tabs whose agent is working, rendered as a living underline. */
+  workingTabIds?: ReadonlySet<string>;
   /** A split pane has its own strip but cannot create an unrelated tab there. */
   allowNewChat?: boolean;
 }
+
+/** A shared empty set, so the default prop is referentially stable per render. */
+const EMPTY_WORKING_TAB_IDS: ReadonlySet<string> = new Set();
 
 /** Accessible workspace strip with roving focus, title editing, and anchored menus. */
 export function WorkspaceTabStrip({
@@ -47,6 +52,7 @@ export function WorkspaceTabStrip({
   onTogglePin,
   onSplit,
   agentOwnedTabId = null,
+  workingTabIds = EMPTY_WORKING_TAB_IDS,
   allowNewChat = true,
 }: WorkspaceTabStripProps): React.JSX.Element {
   const tabRefs = useRef(new Map<string, HTMLButtonElement>());
@@ -141,6 +147,7 @@ export function WorkspaceTabStrip({
         activeId={activeId}
         editingTabId={editingTabId}
         agentOwnedTabId={agentOwnedTabId}
+        workingTabIds={workingTabIds}
         manifest={iconManifest}
         tabRefs={tabRefs}
         tabContainerRefs={tabContainerRefs}

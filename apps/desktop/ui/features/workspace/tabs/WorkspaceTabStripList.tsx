@@ -12,6 +12,8 @@ interface WorkspaceTabStripListProps {
   activeId: string;
   editingTabId: string | null;
   agentOwnedTabId: string | null;
+  /** Tabs whose agent is currently working, drawn as a living underline. */
+  workingTabIds: ReadonlySet<string>;
   manifest: IconManifest | null;
   tabRefs: MutableRefObject<Map<string, HTMLButtonElement>>;
   tabContainerRefs: MutableRefObject<Map<string, HTMLDivElement>>;
@@ -27,6 +29,7 @@ export function WorkspaceTabStripList({
   activeId,
   editingTabId,
   agentOwnedTabId,
+  workingTabIds,
   manifest,
   tabRefs,
   tabContainerRefs,
@@ -45,6 +48,10 @@ export function WorkspaceTabStripList({
         const active = tab.id === activeId;
         const editing = tab.id === editingTabId;
         const agentOwned = tab.id === agentOwnedTabId;
+        const working = workingTabIds.has(tab.id);
+        // A delegated worker tab rests as a faint agent-toned line even when
+        // inactive, so the family reads at a glance without a label.
+        const delegated = (tab.kind === 'chat' || tab.kind === 'terminal') && tab.delegation !== undefined;
         const hasErrors = (tab.kind === 'edit' || tab.kind === 'diff') && tab.hasErrors;
         const contextLabel = tab.kind === 'diff'
           ? tab.reviewFinding ? 'Reviewed snapshot' : 'Working Tree'
@@ -137,10 +144,47 @@ export function WorkspaceTabStripList({
                 </button>
               </Tooltip>
             )}
-            {active && <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-px bg-foreground" />}
+            <TabUnderline active={active} delegated={delegated} working={working} />
           </div>
         );
       })}
     </div>
   );
+}
+
+/**
+ * The tab's bottom edge, the one surface that says what a tab is and whether it
+ * is alive. Colour is identity, motion is liveness:
+ *   working  -> a travelling agent-toned beam over a faint static base (which
+ *               also carries the state on colour when motion is reduced);
+ *   active   -> a solid foreground line (unchanged from before);
+ *   worker   -> a faint agent-toned resting line, no label needed;
+ *   plain    -> nothing but the strip's own hairline.
+ * Motion outranks active colour outranks worker colour, so a working tab always
+ * shows it is alive whatever else is true of it.
+ */
+function TabUnderline({
+  active,
+  delegated,
+  working,
+}: {
+  active: boolean;
+  delegated: boolean;
+  working: boolean;
+}): React.JSX.Element | null {
+  if (working) {
+    return (
+      <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-px overflow-hidden">
+        <span className="absolute inset-0 bg-agent/50" />
+        <span className="tab-work-sweep absolute inset-y-0 left-0 w-1/3 bg-agent" />
+      </span>
+    );
+  }
+  if (active) {
+    return <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-px bg-foreground" />;
+  }
+  if (delegated) {
+    return <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-px bg-agent/40" />;
+  }
+  return null;
 }

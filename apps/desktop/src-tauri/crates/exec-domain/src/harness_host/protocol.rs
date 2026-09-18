@@ -5,6 +5,7 @@
 
 #![allow(
     clippy::clone_on_copy,
+    clippy::derivable_impls,
     clippy::enum_variant_names,
     clippy::large_enum_variant
 )]

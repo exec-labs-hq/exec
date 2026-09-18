@@ -49,10 +49,15 @@ pub async fn harness_conversation_snapshot(
             .store
             .conversation_turns_for_window(&user_id, &conversation_id, &items)
             .map_err(ledger_error)?;
+        let tasks = runtime
+            .store
+            .conversation_subagent_tasks(&user_id, &conversation_id)
+            .map_err(ledger_error)?;
         Ok::<_, ServiceError>(HarnessConversationSnapshot {
             binding,
             items,
             turns,
+            tasks,
         })
     })
     .await

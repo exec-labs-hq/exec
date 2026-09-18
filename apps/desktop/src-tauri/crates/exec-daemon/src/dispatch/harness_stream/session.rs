@@ -6,6 +6,7 @@ use exec_domain::harness_host::runtime::operations::{
 };
 use exec_domain::harness_host::runtime::PastedTextAttachmentInput;
 use exec_domain::reliability::ServiceError;
+use exec_domain::VerifiedPrincipal;
 use serde::Deserialize;
 
 use super::super::support::{decode, to_json, unsupported};
@@ -13,14 +14,25 @@ use crate::services::Services;
 
 pub(super) fn dispatch(
     services: &Services,
-    user_id: String,
+    principal: VerifiedPrincipal,
     name: &str,
     payload: serde_json::Value,
 ) -> Result<serde_json::Value, ServiceError> {
     let runtime = services.harness.clone();
+    let user_id = principal.user_id.clone();
     match name {
         "harness_session_create" => {
             let args: CreateArgs = decode(payload)?;
+            // The chat a person opens is the top of the delegation tree. Mint its
+            // root capability here, bound to a server-owned conversation id, so
+            // its coding agent can start and coordinate workers through the same
+            // execctl door every worker uses. A minting hiccup must never keep a
+            // chat from opening, so a failure degrades to a chat without it.
+            let conversation_id = uuid::Uuid::new_v4().to_string();
+            let delegation = services
+                .delegations
+                .issue_root(principal, args.thread_id.clone(), conversation_id.clone())
+                .ok();
             to_json(
                 &services
                     .runtime
@@ -31,6 +43,8 @@ pub(super) fn dispatch(
                         args.thread_id,
                         args.harness_id,
                         args.model_id,
+                        conversation_id,
+                        delegation,
                     ))?,
             )
         }

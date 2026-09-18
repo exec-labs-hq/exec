@@ -51,6 +51,26 @@ impl std::fmt::Display for LedgerError {
     }
 }
 
+impl LedgerError {
+    /// A stable, content-free reason for a durable quarantine diagnostic.
+    ///
+    /// This is persisted, so it must never carry user or model content. The
+    /// variant name plus bounded structural fields (a static field label, a
+    /// byte count) are safe. `InvalidEvent` messages are developer-authored and
+    /// any interpolated `serde_json` error reports a position, not a value, so
+    /// they are safe too; the reason is still bounded defensively.
+    pub fn diagnostic_reason(&self) -> String {
+        let reason = match self {
+            Self::UnknownConversation => "unknown_conversation".to_owned(),
+            Self::NotOwned => "not_owned".to_owned(),
+            Self::TooLarge { field, bytes } => format!("too_large:{field}:{bytes}"),
+            Self::InvalidEvent(message) => format!("invalid_event:{message}"),
+            Self::Database(_) => "database".to_owned(),
+        };
+        reason.chars().take(240).collect()
+    }
+}
+
 impl From<rusqlite::Error> for LedgerError {
     fn from(error: rusqlite::Error) -> Self {
         if matches!(

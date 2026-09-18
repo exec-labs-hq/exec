@@ -9,8 +9,10 @@
 import { AdapterError } from '../../adapter.js';
 import { newEventEpoch } from '../../eventEpoch.js';
 import { delegationEnvironmentForChild } from '../../transport/delegationEnvironment.js';
+import { noteUnknownVendorEvent } from '../../unknownVendorEvent.js';
 import { randomUUID } from 'node:crypto';
 import type {
+  AdapterEvent,
   AdapterEventSink,
   AdapterSession,
   AdapterSessionReady,
@@ -526,6 +528,7 @@ export class PiAdapter implements HarnessAdapter {
         return;
 
       default:
+        this.noteUnknownVendorNotification(type);
         return;
     }
   }
@@ -749,7 +752,7 @@ export class PiAdapter implements HarnessAdapter {
         message: 'Pi stopped unexpectedly. Send your task again to restart it.',
         retryable: true,
       },
-    });
+    }, undefined, 'process_exit');
     if (task) {
       await this.emitDurable(session, `${task.nativeTurnId}:failed`, {
         kind: 'turn',
@@ -776,13 +779,21 @@ export class PiAdapter implements HarnessAdapter {
     return bound;
   }
 
-  private emit(session: PiSession, eventId: string, event: HarnessEvent): void {
+  private emit(
+    session: PiSession,
+    eventId: string,
+    event: HarnessEvent,
+    runtime?: AdapterEvent['runtime'],
+    bindingExit?: AdapterEvent['bindingExit'],
+  ): void {
     const adapterEvent = {
       eventId: `${session.sessionId}:${eventId}`,
       bindingGeneration: session.bindingGeneration,
       ...(session.activeTask?.execTurnId
         ? { execTurnId: session.activeTask.execTurnId }
         : {}),
+      ...(runtime ? { runtime } : {}),
+      ...(bindingExit ? { bindingExit } : {}),
       event,
     };
     if (session.transcriptProtocol !== 'v2') {
@@ -797,13 +808,21 @@ export class PiAdapter implements HarnessAdapter {
     }
   }
 
-  private emitDurable(session: PiSession, eventId: string, event: HarnessEvent): Promise<void> {
+  private emitDurable(
+    session: PiSession,
+    eventId: string,
+    event: HarnessEvent,
+    runtime?: AdapterEvent['runtime'],
+    bindingExit?: AdapterEvent['bindingExit'],
+  ): Promise<void> {
     return this.transcript.durable(session, {
       eventId: `${session.sessionId}:${eventId}`,
       bindingGeneration: session.bindingGeneration,
       ...(session.activeTask?.execTurnId
         ? { execTurnId: session.activeTask.execTurnId }
         : {}),
+      ...(runtime ? { runtime } : {}),
+      ...(bindingExit ? { bindingExit } : {}),
       event,
     });
   }
@@ -823,6 +842,10 @@ export class PiAdapter implements HarnessAdapter {
   private nextEventId(session: PiSession, prefix: string): string {
     session.eventCounter += 1;
     return `${prefix}:${session.eventEpoch}:${session.eventCounter}`;
+  }
+
+  private noteUnknownVendorNotification(type: unknown): void {
+    noteUnknownVendorEvent(this.harnessId, 'vendor_notification', type);
   }
 
   private toAdapterError(error: unknown, fallback: string): AdapterError {

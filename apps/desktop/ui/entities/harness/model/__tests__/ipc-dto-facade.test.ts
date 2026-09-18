@@ -13,7 +13,7 @@ import type {
   HarnessContentBlockStorage,
   SafeContentTarget,
 } from '../content.js';
-import type { HarnessLedgerItem, HarnessLedgerTurn } from '../ledger.js';
+import type { HarnessLedgerItem, HarnessLedgerTurn, HarnessSubagentTask } from '../ledger.js';
 import { TASK_PAGE_SIZE } from '../tasks.js';
 import type { TaskPage, TaskState, TaskSummary } from '../tasks.js';
 import type { HarnessArtifactRange, ItemArtifactSummary } from '../artifacts.js';
@@ -44,6 +44,7 @@ test('typed harness platform clients preserve every extracted entity DTO', () =>
   expectTypeOf<HarnessConversationSnapshot['binding']>().toEqualTypeOf<HarnessConversationBinding>();
   expectTypeOf<HarnessConversationSnapshot['items'][number]>().toEqualTypeOf<HarnessLedgerItem>();
   expectTypeOf<HarnessConversationSnapshot['turns'][number]>().toEqualTypeOf<HarnessLedgerTurn>();
+  expectTypeOf<NonNullable<HarnessConversationSnapshot['tasks']>[number]>().toEqualTypeOf<HarnessSubagentTask>();
   expectTypeOf<Awaited<ReturnType<typeof getHarnessItemContentBlocks>>>().toEqualTypeOf<HarnessContentBlockPage>();
   expectTypeOf<HarnessContentBlockPage['blocks'][number]>().toEqualTypeOf<HarnessContentBlock>();
   expectTypeOf<HarnessContentBlock['storage']>().toEqualTypeOf<HarnessContentBlockStorage>();

@@ -6,14 +6,18 @@ use crate::pty::PtyManager;
 use crate::reliability::ServiceError;
 use crate::store::Store;
 
+use super::delegation_policy::STOP_TIMEOUT_MS;
 use super::events::notify_changed_with_sink;
 use super::support::{blocking, now_ms, worker_unavailable};
 
 /// Stop one running worker: end its native turn and settle its attempt once.
 ///
-/// The tab, the transcript, and any worktree changes are preserved. Stopping is
-/// an authoritative terminal event, so the worker settles to `stopped` rather
-/// than being left to look quiet forever.
+/// Cancellation is a bounded durable state transition, not a best-effort UI
+/// request. The attempt settles to `stopped` first - and that settlement
+/// writes the terminal mailbox receipt in the same transaction - so a
+/// disconnected caller or a hung provider can never leave the parent turn
+/// working; runtime teardown then runs under an independent bounded deadline.
+/// The tab, transcript, and worktree changes are kept.
 pub async fn stop_worker(
     events: &dyn EventSink,
     runtime: Arc<HarnessHostRuntime>,
@@ -29,19 +33,7 @@ pub async fn stop_worker(
         .await?
         .ok_or_else(worker_unavailable)?;
 
-    if scope.interface_mode == "terminal" {
-        // A terminal worker is an app-owned process. Killing its PTY is what
-        // stops the agent and frees the shared worktree; the reader's own
-        // settle is a fenced no-op after the authoritative stop below.
-        if let Some(slot) = scope.terminal_slot_id.clone() {
-            manager.close_supervised(&slot);
-        }
-    } else if let Some(conversation_id) = scope.conversation_id.clone() {
-        // Best effort: the vendor process may already be gone, and a close that
-        // finds nothing to close is still a clean stop.
-        let _ =
-            close_conversation_for_archive(runtime.clone(), user_id.clone(), conversation_id).await;
-    }
+    // Persist cancellation intent before touching the runtime.
     let settle_store = store.clone();
     let settle_worker = worker_id.clone();
     let generation = scope.generation;
@@ -55,6 +47,23 @@ pub async fn stop_worker(
         )
     })
     .await?;
+
+    if scope.interface_mode == "terminal" {
+        // A terminal worker is an app-owned process. Killing its PTY is what
+        // stops the agent and frees the shared worktree.
+        if let Some(slot) = scope.terminal_slot_id.clone() {
+            manager.close_supervised(&slot);
+        }
+    } else if let Some(conversation_id) = scope.conversation_id.clone() {
+        // Bounded teardown: a hung provider interrupt must not leave the
+        // parent turn working. The bound lives in delegation policy next to
+        // every other delegation deadline.
+        let _ = tokio::time::timeout(
+            std::time::Duration::from_millis(STOP_TIMEOUT_MS as u64),
+            close_conversation_for_archive(runtime.clone(), user_id.clone(), conversation_id),
+        )
+        .await;
+    }
     notify_changed_with_sink(events, &scope.thread_id);
     Ok(())
 }

@@ -77,16 +77,47 @@ fn pasted_text_harness_request_uses_the_private_path_not_the_clipboard_body() {
 }
 
 #[test]
-fn persistence_fault_classification_keeps_event_faults_session_scoped() {
-    assert!(is_session_persistence_fault(&LedgerError::InvalidEvent(
-        "bad turn correlation".into(),
+fn persistence_fault_classification_distinguishes_fatal_and_turn_local() {
+    assert_eq!(
+        classify_session_persistence_fault(&LedgerError::UnknownConversation),
+        Some(SessionFaultScope::Fatal)
+    );
+    assert_eq!(
+        classify_session_persistence_fault(&LedgerError::NotOwned),
+        Some(SessionFaultScope::Fatal)
+    );
+    assert!(is_fatal_session_persistence_fault(
+        &LedgerError::UnknownConversation
+    ));
+    assert!(is_fatal_session_persistence_fault(&LedgerError::NotOwned));
+
+    assert_eq!(
+        classify_session_persistence_fault(&LedgerError::InvalidEvent(
+            "bad turn correlation".into()
+        )),
+        Some(SessionFaultScope::RecoverableTurnLocal)
+    );
+    assert_eq!(
+        classify_session_persistence_fault(&LedgerError::TooLarge {
+            field: "payload_json",
+            bytes: 1_000_000,
+        }),
+        Some(SessionFaultScope::PermanentTurnLocal)
+    );
+    assert!(is_turn_local_persistence_fault(&LedgerError::InvalidEvent(
+        "bad turn correlation".into()
     )));
-    assert!(is_session_persistence_fault(&LedgerError::TooLarge {
+    assert!(is_turn_local_persistence_fault(&LedgerError::TooLarge {
         field: "payload_json",
         bytes: 1_000_000,
     }));
+
+    assert_eq!(
+        classify_session_persistence_fault(&LedgerError::Database("disk unavailable".into())),
+        None
+    );
     assert!(!is_session_persistence_fault(&LedgerError::Database(
-        "disk unavailable".into(),
+        "disk unavailable".into()
     )));
 }
 

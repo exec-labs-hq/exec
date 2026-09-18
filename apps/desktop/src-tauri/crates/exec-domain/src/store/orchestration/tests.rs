@@ -67,8 +67,10 @@ fn admit(
             interface_mode: InterfaceMode::Managed,
             harness_id: "codex",
             model_id: None,
+            model_effort: None,
             title: "Find the callers",
             task: "Find every caller of the auth helper.",
+            delegation_receipt_id: None,
             limits,
             now_ms: NOW,
         })
@@ -101,6 +103,74 @@ fn a_read_only_worker_is_admitted_and_takes_no_write_lease() {
 }
 
 #[test]
+fn worker_projection_preserves_the_selected_model_effort() {
+    let (store, user, thread, parent) = fixture();
+    store
+        .admit_worker(&AdmitWorker {
+            user_id: &user,
+            thread_id: &thread,
+            parent_conversation_id: &parent,
+            role_id: "role_test",
+            role_name: "Tester",
+            mutation_capability: MutationCapability::ReadOnly,
+            planner_capability: false,
+            candidate_position: 0,
+            interface_mode: InterfaceMode::Managed,
+            harness_id: "codex",
+            model_id: Some("gpt-5.6-luna"),
+            model_effort: Some("medium"),
+            title: "Inspect",
+            task: "Inspect the change.",
+            delegation_receipt_id: None,
+            limits: limits(4, 1),
+            now_ms: NOW,
+        })
+        .unwrap();
+
+    let run = store
+        .thread_orchestration(&user, &thread, NOW)
+        .unwrap()
+        .expect("worker is visible");
+    assert_eq!(run.workers[0].model_effort.as_deref(), Some("medium"));
+}
+
+#[test]
+fn refused_delegation_has_a_durable_parent_receipt_without_a_worker() {
+    let (store, user, thread, parent) = fixture();
+    let receipt = store
+        .create_delegation_receipt(&DelegationReceiptRequest {
+            user_id: &user,
+            thread_id: &thread,
+            parent_conversation_id: &parent,
+            role_id: "builtin_implementer",
+            idempotency_key: Some("disabled-implementer"),
+            now_ms: NOW,
+        })
+        .expect("receipt is recorded before admission")
+        .receipt;
+    store
+        .refuse_delegation_receipt(
+            &receipt.id,
+            "agent_disabled",
+            "Enable a coding agent in Settings and try again.",
+            NOW,
+        )
+        .expect("refusal is retained");
+
+    let run = store
+        .thread_orchestration(&user, &thread, NOW)
+        .unwrap()
+        .expect("a refused request remains visible to the parent");
+    assert!(run.workers.is_empty(), "a refusal must not invent a worker");
+    assert_eq!(run.receipts.len(), 1);
+    assert_eq!(run.receipts[0].state, DelegationReceiptState::Refused);
+    assert_eq!(
+        run.receipts[0].failure_code.as_deref(),
+        Some("agent_disabled")
+    );
+}
+
+#[test]
 fn a_terminal_worker_derives_its_phase_from_its_activity_fact() {
     let (store, user, thread, parent) = fixture();
     let AdmissionOutcome::Admitted(admission) = store
@@ -116,8 +186,10 @@ fn a_terminal_worker_derives_its_phase_from_its_activity_fact() {
             interface_mode: InterfaceMode::Terminal,
             harness_id: "codex",
             model_id: None,
+            model_effort: None,
             title: "Investigate",
             task: "Investigate the failing test.",
+            delegation_receipt_id: None,
             limits: limits(4, 1),
             now_ms: NOW,
         })
@@ -140,30 +212,78 @@ fn a_terminal_worker_derives_its_phase_from_its_activity_fact() {
 
     // A permission prompt asks for the parent; an idle composer means the
     // turn settled and the result is in the worker's own tab.
-    assert!(store
-        .record_terminal_activity(&admission.worker_id, 1, "waiting_input", NOW)
-        .unwrap());
+    assert!(
+        store
+            .record_terminal_activity(&admission.worker_id, 1, "waiting_input", NOW)
+            .unwrap()
+    );
     assert_eq!(liveness(NOW), WorkerLiveness::NeedsParent);
-    assert!(store
-        .record_terminal_activity(&admission.worker_id, 1, "idle", NOW)
-        .unwrap());
+    assert!(
+        store
+            .record_terminal_activity(&admission.worker_id, 1, "idle", NOW)
+            .unwrap()
+    );
     assert_eq!(liveness(NOW), WorkerLiveness::Ready);
 
     // Silence while working is only ever Quiet, never Stopped.
-    assert!(store
-        .record_terminal_activity(&admission.worker_id, 1, "working", NOW)
-        .unwrap());
+    assert!(
+        store
+            .record_terminal_activity(&admission.worker_id, 1, "working", NOW)
+            .unwrap()
+    );
     assert_eq!(liveness(NOW), WorkerLiveness::Working);
     assert_eq!(liveness(NOW + QUIET_AFTER_MS + 1), WorkerLiveness::Quiet);
 
     // A settled attempt no longer accepts activity: a late signal is ignored.
-    assert!(store
-        .settle_worker_attempt(&admission.worker_id, 1, "succeeded", None, NOW)
-        .unwrap());
-    assert!(!store
-        .record_terminal_activity(&admission.worker_id, 1, "working", NOW)
-        .unwrap());
+    assert!(
+        store
+            .settle_worker_attempt(&admission.worker_id, 1, "succeeded", None, NOW)
+            .unwrap()
+    );
+    assert!(
+        !store
+            .record_terminal_activity(&admission.worker_id, 1, "working", NOW)
+            .unwrap()
+    );
     assert_eq!(liveness(NOW), WorkerLiveness::Ready);
+}
+
+#[test]
+fn a_terminal_worker_retains_its_latest_explicit_report_after_its_pty_exits() {
+    let (store, user, thread, parent) = fixture();
+    let AdmissionOutcome::Admitted(admission) = admit(
+        &store,
+        &user,
+        &thread,
+        &parent,
+        MutationCapability::ReadOnly,
+        false,
+        limits(4, 1),
+    ) else {
+        panic!("a terminal worker must be admitted");
+    };
+    store
+        .mailbox_append(
+            &admission.worker_id,
+            1,
+            "report",
+            "The dependency graph has no cycles.",
+            "report-1",
+            NOW,
+        )
+        .unwrap();
+    store
+        .settle_worker_attempt(&admission.worker_id, 1, "succeeded", None, NOW + 1)
+        .unwrap();
+
+    let run = store
+        .thread_orchestration(&user, &thread, NOW + 1)
+        .unwrap()
+        .expect("settled workers remain inspectable");
+    assert_eq!(
+        run.workers[0].latest_report.as_deref(),
+        Some("The dependency graph has no cycles."),
+    );
 }
 
 #[test]
@@ -258,13 +378,17 @@ fn an_attempt_settles_exactly_once() {
     ) else {
         panic!("admitted");
     };
-    assert!(store
-        .settle_worker_attempt(&admission.worker_id, 1, "succeeded", None, NOW)
-        .unwrap());
+    assert!(
+        store
+            .settle_worker_attempt(&admission.worker_id, 1, "succeeded", None, NOW)
+            .unwrap()
+    );
     // A late duplicate terminal event changes nothing.
-    assert!(!store
-        .settle_worker_attempt(&admission.worker_id, 1, "failed", Some("late"), NOW)
-        .unwrap());
+    assert!(
+        !store
+            .settle_worker_attempt(&admission.worker_id, 1, "failed", Some("late"), NOW)
+            .unwrap()
+    );
     let run = store
         .thread_orchestration(&user, &thread, NOW)
         .unwrap()
@@ -298,6 +422,7 @@ fn a_stale_generation_cannot_settle_its_replacement() {
             InterfaceMode::Managed,
             "claude_code",
             Some("sonnet"),
+            None,
             limits(4, 1),
             NOW + 1,
         )
@@ -308,9 +433,11 @@ fn a_stale_generation_cannot_settle_its_replacement() {
     assert_eq!(second.generation, 2);
 
     // The dead attempt's late event names generation 1 and is ignored.
-    assert!(!store
-        .settle_worker_attempt(&first.worker_id, 1, "stopped", Some("stale"), NOW + 2)
-        .unwrap());
+    assert!(
+        !store
+            .settle_worker_attempt(&first.worker_id, 1, "stopped", Some("stale"), NOW + 2)
+            .unwrap()
+    );
     let run = store
         .thread_orchestration(&user, &thread, NOW + 2)
         .unwrap()
@@ -452,10 +579,12 @@ fn a_run_is_only_acknowledged_once_nothing_is_running() {
         .settle_worker_attempt(&admission.worker_id, 1, "succeeded", None, NOW)
         .unwrap();
     assert!(store.acknowledge_run(&user, &run.run_id, NOW + 1).unwrap());
-    assert!(store
-        .thread_orchestration(&user, &thread, NOW + 1)
-        .unwrap()
-        .is_none());
+    assert!(
+        store
+            .thread_orchestration(&user, &thread, NOW + 1)
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[test]

@@ -46,6 +46,7 @@ impl HarnessHostRuntime {
             plan_sessions: Arc::new(Mutex::new(HashMap::new())),
             review_watchers: Arc::new(Mutex::new(HashMap::new())),
             retired_review_sessions: Arc::new(Mutex::new(VecDeque::new())),
+            background_liveness: Arc::new(BackgroundLiveness::default()),
         }
     }
 
@@ -74,6 +75,7 @@ impl HarnessHostRuntime {
                     if let Ok(mut sessions) = self.plan_sessions.lock() {
                         sessions.clear();
                     }
+                    self.background_liveness.clear();
                     return self.bridge(user_id);
                 }
                 RuntimeState::Starting => {
@@ -118,6 +120,7 @@ impl HarnessHostRuntime {
                 plan_sessions: self.plan_sessions.clone(),
                 review_watchers: self.review_watchers.clone(),
                 retired_review_sessions: self.retired_review_sessions.clone(),
+                background_liveness: self.background_liveness.clone(),
                 worker_capability_revoker: self.worker_capability_revoker.clone(),
             });
             HarnessHostBridge::spawn(
@@ -135,7 +138,7 @@ impl HarnessHostRuntime {
         })();
 
         if let Ok(bridge) = &result {
-            self.start_health_supervisor(bridge.clone());
+            self.start_health_supervisor(user_id.to_owned(), bridge.clone());
         }
 
         let mut state = self
@@ -153,10 +156,11 @@ impl HarnessHostRuntime {
         result
     }
 
-    pub(crate) fn start_health_supervisor(&self, bridge: Arc<HarnessHostBridge>) {
+    pub(crate) fn start_health_supervisor(&self, user_id: String, bridge: Arc<HarnessHostBridge>) {
         let supervisors = self.health_supervisor_generation.clone();
         let generation = supervisors.fetch_add(1, Ordering::AcqRel) + 1;
         let health = self.commit_health.clone();
+        let health_bridge = bridge.clone();
         let artifact_supervisors = supervisors.clone();
         let artifact_store = self.store.clone();
         let artifacts = self.artifacts.clone();
@@ -175,7 +179,7 @@ impl HarnessHostRuntime {
                 }
                 emit_storage_health(events.as_ref(), current);
                 if current == StorageHealth::Stalled {
-                    bridge.interrupt_active_sessions().await;
+                    health_bridge.interrupt_active_sessions().await;
                 }
                 published = current;
             }
@@ -201,6 +205,7 @@ impl HarnessHostRuntime {
                 }
             }
         });
+        self.start_idle_reaper(user_id, bridge, generation);
     }
 
     pub(crate) fn ensure_artifact_recovery(&self) -> Result<(), String> {
@@ -242,6 +247,7 @@ impl HarnessHostRuntime {
         if let Ok(mut sessions) = self.plan_sessions.lock() {
             sessions.clear();
         }
+        self.background_liveness.clear();
     }
 
     /// Restart after a persisted launch setting changes. A running vendor

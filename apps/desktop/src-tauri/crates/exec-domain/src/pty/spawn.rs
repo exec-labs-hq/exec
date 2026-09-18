@@ -129,6 +129,11 @@ pub fn spawn_pty(
     let event_name = format!("pty-data-{emit_id}");
     let emit_events = context.events();
     let emit_owner = owner;
+    let emit_scope = if emit_owner.as_str() == "*" {
+        EventScope::Everyone
+    } else {
+        EventScope::Owner(emit_owner.clone())
+    };
     let _ = std::thread::Builder::new()
         .name(format!("pty-emitter-{emit_id}"))
         .spawn(move || {
@@ -142,7 +147,7 @@ pub fn spawn_pty(
                             let encoded = STANDARD.encode(&pending);
                             crate::event_sink::emit(
                                 emit_events.as_ref(),
-                                EventScope::Owner(emit_owner.clone()),
+                                emit_scope.clone(),
                                 &event_name,
                                 encoded,
                             );
@@ -154,7 +159,7 @@ pub fn spawn_pty(
                             let encoded = STANDARD.encode(&pending);
                             crate::event_sink::emit(
                                 emit_events.as_ref(),
-                                EventScope::Owner(emit_owner.clone()),
+                                emit_scope.clone(),
                                 &event_name,
                                 encoded,
                             );
@@ -166,7 +171,7 @@ pub fn spawn_pty(
                             let encoded = STANDARD.encode(&pending);
                             crate::event_sink::emit(
                                 emit_events.as_ref(),
-                                EventScope::Owner(emit_owner.clone()),
+                                emit_scope.clone(),
                                 &event_name,
                                 encoded,
                             );

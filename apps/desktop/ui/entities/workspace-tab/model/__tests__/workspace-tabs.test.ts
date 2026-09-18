@@ -458,6 +458,7 @@ test('workspace tab serialization stores metadata only and restores tab structur
       sessionId: 'sess-123',
       harnessId: 'codex',
       selectedModelId: 'gpt-5.6-codex',
+      delegation: { workerId: 'worker-123', roleName: 'Component auditor' },
     },
     {
       id: 'term-tab-1',
@@ -467,6 +468,11 @@ test('workspace tab serialization stores metadata only and restores tab structur
       slotId: 'slot-abc',
       cwd: '/repo',
       launch: { kind: 'shell' },
+      workerOutcome: {
+        liveness: 'ready',
+        failureCode: null,
+        report: 'The audit is complete.',
+      },
     },
     {
       id: 'edit-tab-1',
@@ -509,9 +515,22 @@ test('workspace tab serialization stores metadata only and restores tab structur
   assert.equal(restoredChat.sessionId, 'sess-123');
   assert.equal(restoredChat.harnessId, 'codex');
 
+  // A managed worker chat must remain identifiable after restart. Without this
+  // identity the worker-tab reconciler mistakes it for an ordinary chat and
+  // cannot restore the parent-child relationship.
+  assert.deepEqual(restoredChat.delegation, {
+    workerId: 'worker-123',
+    roleName: 'Component auditor',
+  });
+
   const restoredTerm = restored.tabs.find((t) => t.id === 'term-tab-1');
   assert.ok(restoredTerm && restoredTerm.kind === 'terminal');
   assert.equal(restoredTerm.slotId, 'slot-abc');
+  assert.deepEqual(restoredTerm.workerOutcome, {
+    liveness: 'ready',
+    failureCode: null,
+    report: 'The audit is complete.',
+  });
 
   const restoredEdit = restored.tabs.find((t) => t.id === 'edit-tab-1');
   assert.ok(restoredEdit && restoredEdit.kind === 'edit');
@@ -590,6 +609,25 @@ test('terminal agent prompt is omitted from serialization so it never re-execute
       assert.equal(tab.launch.prompt, undefined);
     }
   }
+});
+
+test('invalid persisted worker delegation metadata is ignored during restore', () => {
+  const restored = deserializeWorkspaceTabs(JSON.stringify({
+    version: 1,
+    activeId: 'worker-chat',
+    tabs: [{
+      id: 'worker-chat',
+      kind: 'chat',
+      title: 'Worker',
+      sessionId: 'session-1',
+      delegation: { workerId: 42, roleName: null },
+    }],
+  }));
+
+  assert.ok(restored);
+  const tab = restored.tabs[0];
+  assert.equal(tab?.kind, 'chat');
+  if (tab?.kind === 'chat') assert.equal(tab.delegation, undefined);
 });
 
 test('agent-session launch with dead native ticket safely deserializes as a shell', () => {

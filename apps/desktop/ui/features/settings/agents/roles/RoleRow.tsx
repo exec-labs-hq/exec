@@ -3,8 +3,8 @@ import { Icon } from '@astryxdesign/core/Icon';
 import { HarnessIcon } from '../../../agents/public.js';
 import type { Role, RoleInput, Skill } from '../../../orchestration/public.js';
 import { ChevronDownGlyph, ChevronRightGlyph } from '../../../../components/icons/index.js';
+import { BuiltinRoleRouteEditor } from './BuiltinRoleRouteEditor.js';
 import { RoleEditor } from './RoleEditor.js';
-import { RoleView } from './RoleView.js';
 import { DRAFT_ROLE_ID, type AvailableAgent } from './model.js';
 
 interface RoleRowProps {
@@ -15,11 +15,10 @@ interface RoleRowProps {
   onToggle: () => void;
   onSave: (input: RoleInput) => Promise<void>;
   onDelete: (roleId: string) => Promise<void>;
-  onDuplicate: () => void;
 }
 
 /** Expandable worker role row that selects its immutable view or editable form. */
-export function RoleRow({ role, agents, skills, expanded, onToggle, onSave, onDelete, onDuplicate }: RoleRowProps): React.JSX.Element {
+export function RoleRow({ role, agents, skills, expanded, onToggle, onSave, onDelete }: RoleRowProps): React.JSX.Element {
   const isDraft = role.id === DRAFT_ROLE_ID;
   const shownHarnesses = Array.from(new Set(role.candidates.map((candidate) => candidate.harnessId)));
   return (
@@ -46,7 +45,7 @@ export function RoleRow({ role, agents, skills, expanded, onToggle, onSave, onDe
         )}
       </button>
       {expanded && (role.builtIn ? (
-        <RoleView role={role} agents={agents} onDuplicate={onDuplicate} />
+        <BuiltinRoleRouteEditor role={role} agents={agents} onSave={onSave} />
       ) : (
         <RoleEditor role={role} agents={agents} skills={skills} isDraft={isDraft} onSave={onSave} onDelete={onDelete} />
       ))}

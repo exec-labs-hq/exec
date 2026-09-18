@@ -8,6 +8,7 @@
 export type MutationCapability = 'read_only' | 'mutating';
 export type InterfaceMode = 'managed' | 'terminal';
 export type WorkerLiveness =
+  | 'queued'
   | 'starting'
   | 'working'
   | 'needs_parent'
@@ -27,8 +28,11 @@ export interface WorkerView {
   interfaceMode: InterfaceMode;
   harnessId: string;
   modelId: string | null;
+  modelEffort?: string | null;
   conversationId: string | null;
+  terminalSlotId?: string | null;
   lastActivity: string | null;
+  latestReport: string | null;
   lastEventAtMs: number;
   startedAtMs: number | null;
   endedAtMs: number | null;
@@ -43,6 +47,18 @@ export interface PlanDecisionView {
   decidedAtMs: number;
   skipReason: string | null;
 }
+export type DelegationReceiptState = 'pending' | 'queued' | 'started' | 'refused' | 'settled';
+export interface DelegationReceiptView {
+  id: string;
+  roleId: string;
+  state: DelegationReceiptState;
+  workerId: string | null;
+  queueId: string | null;
+  failureCode: string | null;
+  failureMessage: string | null;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
 export interface RunView {
   runId: string;
   threadId: string;
@@ -51,6 +67,8 @@ export interface RunView {
   createdAtMs: number;
   planDecision: PlanDecisionView | null;
   workers: WorkerView[];
+  // Optional while a renderer connected to an earlier daemon is upgraded.
+  receipts?: DelegationReceiptView[];
 }
 
 export interface OrchestrationSettings {
@@ -65,6 +83,7 @@ export interface RoleCandidate {
   interfaceMode: InterfaceMode;
   harnessId: string;
   modelId: string | null;
+  modelEffort?: string | null;
 }
 
 export interface Role {
@@ -122,6 +141,7 @@ export interface StartedWorker {
   ptyId: string | null;
   harnessId: string;
   modelId: string | null;
+  modelEffort?: string | null;
   title: string;
   roleName: string;
 }
@@ -138,6 +158,7 @@ export function runAggregate(run: RunView): RunAggregate {
   if (run.workers.some((worker) => isWorking(worker.liveness))) return 'working';
   if (run.workers.some((worker) => worker.liveness === 'starting')) return 'preparing';
   if (run.workers.some((worker) => worker.liveness === 'ready')) return 'ready';
+  if (run.receipts?.some((receipt) => receipt.state === 'pending' || receipt.state === 'queued')) return 'preparing';
   return 'stopped';
 }
 
@@ -149,8 +170,15 @@ export function workingCount(run: RunView): number {
   return run.workers.filter((worker) => isWorking(worker.liveness)).length;
 }
 
+/** A terminal worker opens its durable terminal tab, not a chat conversation. */
+export function openableWorker(run: RunView): WorkerView | null {
+  return run.workers.find((worker) => worker.conversationId || worker.terminalSlotId) ?? null;
+}
+
 export function livenessLabel(worker: WorkerView): string {
   switch (worker.liveness) {
+    case 'queued':
+      return 'Queued';
     case 'starting':
       return 'Starting';
     case 'working':
@@ -186,6 +214,36 @@ export function failureSentence(code: string | null): string | null {
     default:
       return 'This worker stopped.';
   }
+}
+
+export function delegationReceiptSentence(receipt: DelegationReceiptView): string {
+  if (receipt.failureMessage) return receipt.failureMessage;
+  if (receipt.state === 'queued') return 'Waiting for a worker slot.';
+  if (receipt.state === 'pending') return 'Starting a worker.';
+  if (receipt.state === 'refused') return 'This worker could not be started.';
+  return 'This worker stopped.';
+}
+
+export function parentStatusSentence(run: RunView, nowMs: number): string {
+  const total = run.workers.length;
+  const latestReceipt = run.receipts?.at(-1);
+  if (total === 0 && latestReceipt) return delegationReceiptSentence(latestReceipt);
+  const working = workingCount(run);
+  const needing = run.workers.filter((worker) => worker.liveness === 'needs_parent');
+  const stopped = run.workers.filter((worker) => worker.liveness === 'stopped' || worker.liveness === 'failed');
+  const ready = run.workers.filter((worker) => worker.liveness === 'ready');
+  const parts = [`${total} ${total === 1 ? 'worker' : 'workers'}`];
+  const longest = run.workers
+    .filter((worker) => worker.liveness === 'working')
+    .sort((a, b) => (a.startedAtMs ?? nowMs) - (b.startedAtMs ?? nowMs))[0];
+  if (needing[0]) parts.push(`${needing[0].roleName} needs review`);
+  else if (working > 0 && longest) {
+    const elapsed = elapsedLabel(longest.startedAtMs, nowMs);
+    parts.push(`${longest.roleName} working${elapsed ? ` ${elapsed}` : ''}${longest.lastActivity ? ` · ${longest.lastActivity}` : ''}`);
+  } else if (run.workers.some((worker) => worker.liveness === 'starting')) parts.push('Preparing workers');
+  else if (stopped[0]) parts.push(`${stopped[0].roleName} stopped. Review changes before retrying.`);
+  else if (ready.length > 0) parts.push('Ready to review');
+  return parts.join(' · ');
 }
 
 export function elapsedLabel(startedAtMs: number | null, nowMs: number): string | null {

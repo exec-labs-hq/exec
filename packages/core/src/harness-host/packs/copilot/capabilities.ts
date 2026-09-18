@@ -16,5 +16,7 @@ export const COPILOT_CAPABILITIES: HarnessCapabilities = {
   questions: false,
   pluginsOrExtensions: true,
   terminalAssistantContract: 'required',
+  // Copilot runs over ACP which provides no transcript replay or turn-scoped
+  // session file reader. Protected by Brief #1 fallback.
   nativeReconciliation: 'none',
 };

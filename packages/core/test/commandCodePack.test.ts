@@ -5,6 +5,7 @@ import type { ProcessResult } from '../src/reliability/processSupervisor.js';
 import { CommandCodeAdapter } from '../src/harness-host/packs/command_code/index.js';
 import type { BatchProcessRequest } from '../src/harness-host/transport/batch.js';
 import type { HarnessEvent } from '../src/harness-host/protocol.js';
+import { assertUnexpectedBindingExitSettlesTurn } from './support/turnTerminalConformance.js';
 
 interface Recorded {
   readonly sessionId: string | null;
@@ -100,6 +101,18 @@ test('Command Code prevents concurrent tasks and cancels its owned process on in
     'turn', 'phase_changed', 'turn', 'phase_changed',
   ]);
   assert.equal((harness.events[2]?.event as { status: string }).status, 'cancelled');
+});
+
+test('Command Code marks an unexpected process runner loss as a terminal binding exit', async () => {
+  const harness = setup();
+  const ready = await harness.adapter.create({
+    sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree', bindingGeneration: 1,
+  });
+  await harness.adapter.send(ready.session, 'Inspect the patch.');
+  harness.run.reject(new Error('the owned process exited unexpectedly'));
+  await new Promise((resolve) => setImmediate(resolve));
+
+  await assertUnexpectedBindingExitSettlesTurn(harness.events, 'command_code', 'stream_error');
 });
 
 test('Command Code reports bounded terminal failures without exposing child output', async () => {

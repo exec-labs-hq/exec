@@ -3,16 +3,17 @@
  * orchestration snapshot. The caller retains tab navigation ownership.
  */
 import { orchestrationAcknowledgeRun } from '../api/runs.js';
-import { runAggregate } from '../model/contracts.js';
+import { openableWorker, runAggregate, type WorkerView } from '../model/contracts.js';
 import { useOrchestration, useRunForParent, useWorkerForConversation } from '../runtime/useOrchestration.js';
 import { ParentOrchestrationStrip, WorkerContextStrip } from './OrchestrationStrip.js';
 
 export interface OrchestrationStripHostProps {
   activeConversationId: string | null;
   onOpenConversation: (conversationId: string) => void;
+  onOpenWorker: (worker: WorkerView) => void;
 }
 
-export function OrchestrationStripHost({ activeConversationId, onOpenConversation }: OrchestrationStripHostProps): React.JSX.Element | null {
+export function OrchestrationStripHost({ activeConversationId, onOpenConversation, onOpenWorker }: OrchestrationStripHostProps): React.JSX.Element | null {
   const { nowMs, refresh } = useOrchestration();
   const parentRun = useRunForParent(activeConversationId);
   const asWorker = useWorkerForConversation(activeConversationId);
@@ -23,8 +24,8 @@ export function OrchestrationStripHost({ activeConversationId, onOpenConversatio
       run={parentRun}
       nowMs={nowMs}
       onOpenWorkers={() => {
-        const conversationId = parentRun.workers.find((worker) => worker.conversationId)?.conversationId;
-        if (conversationId) onOpenConversation(conversationId);
+        const worker = openableWorker(parentRun);
+        if (worker) onOpenWorker(worker);
       }}
       {...(canAcknowledge ? { onAcknowledge: () => { void orchestrationAcknowledgeRun(parentRun.runId, parentRun.threadId).then(() => refresh()); } } : {})}
     />;

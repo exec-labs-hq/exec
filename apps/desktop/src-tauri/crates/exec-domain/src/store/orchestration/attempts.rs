@@ -1,7 +1,9 @@
-use rusqlite::{params, OptionalExtension, TransactionBehavior};
+use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 
-use super::super::{db_error, Store};
+use super::super::{Store, db_error};
 use super::admission_support::record_observation;
+use super::mailbox::{mailbox_insert_in_transaction, mailbox_key, terminal_receipt_text};
+use super::receipts::settle_receipt_for_worker;
 
 impl Store {
     /// Bind an admitted attempt to the session that will do the work.
@@ -49,6 +51,15 @@ impl Store {
             // which happens when a cancellation won the race. Leave it settled.
             return Ok(());
         }
+        mailbox_insert_in_transaction(
+            &transaction,
+            worker_id,
+            generation,
+            "started",
+            "Worker started.",
+            &mailbox_key("started", worker_id, generation, "started"),
+            now_ms,
+        )?;
         transaction
             .execute(
                 "UPDATE orchestration_workers SET state = 'active', updated_at_ms = ?2
@@ -150,47 +161,80 @@ impl Store {
         let transaction = guard
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(db_error)?;
-        let changed = transaction
-            .execute(
-                "UPDATE orchestration_worker_attempts
-                 SET state = ?3, failure_code = ?4, ended_at_ms = ?5
-                 WHERE worker_id = ?1 AND generation = ?2
-                   AND state IN ('admitting', 'running')",
-                params![worker_id, generation, state, failure_code, now_ms],
-            )
-            .map_err(db_error)?;
-        if changed == 0 {
-            return Ok(false);
-        }
-        let worker_state = match state {
-            "succeeded" => "completed",
-            "stopped" => "stopped",
-            _ => "failed",
-        };
-        transaction
-            .execute(
-                "UPDATE orchestration_workers SET state = ?2, updated_at_ms = ?3
-                 WHERE id = ?1 AND current_generation = ?4",
-                params![worker_id, worker_state, now_ms, generation],
-            )
-            .map_err(db_error)?;
-        transaction
-            .execute(
-                "DELETE FROM worktree_write_leases
-                 WHERE holder_worker_id = ?1 AND holder_generation = ?2",
-                params![worker_id, generation],
-            )
-            .map_err(db_error)?;
-        record_observation(
+        let changed = settle_worker_attempt_in_transaction(
             &transaction,
             worker_id,
             generation,
-            now_ms,
-            "settled",
-            None,
+            state,
             failure_code,
+            now_ms,
         )?;
         transaction.commit().map_err(db_error)?;
-        Ok(true)
+        Ok(changed)
     }
+}
+
+pub(super) fn settle_worker_attempt_in_transaction(
+    transaction: &Transaction<'_>,
+    worker_id: &str,
+    generation: i64,
+    state: &str,
+    failure_code: Option<&str>,
+    now_ms: i64,
+) -> Result<bool, String> {
+    debug_assert!(matches!(state, "succeeded" | "failed" | "stopped"));
+    let changed = transaction
+        .execute(
+            "UPDATE orchestration_worker_attempts
+             SET state = ?3, failure_code = ?4, ended_at_ms = ?5
+             WHERE worker_id = ?1 AND generation = ?2
+               AND state IN ('admitting', 'running')",
+            params![worker_id, generation, state, failure_code, now_ms],
+        )
+        .map_err(db_error)?;
+    if changed == 0 {
+        return Ok(false);
+    }
+    let worker_state = match state {
+        "succeeded" => "completed",
+        "stopped" => "stopped",
+        _ => "failed",
+    };
+    transaction
+        .execute(
+            "UPDATE orchestration_workers SET state = ?2, updated_at_ms = ?3
+             WHERE id = ?1 AND current_generation = ?4",
+            params![worker_id, worker_state, now_ms, generation],
+        )
+        .map_err(db_error)?;
+    transaction
+        .execute(
+            "DELETE FROM worktree_write_leases
+             WHERE holder_worker_id = ?1 AND holder_generation = ?2",
+            params![worker_id, generation],
+        )
+        .map_err(db_error)?;
+    // The terminal receipt is written in the same transaction as the
+    // settlement, so every attempt carries exactly one durable terminal
+    // outcome even if the process dies immediately afterwards.
+    mailbox_insert_in_transaction(
+        transaction,
+        worker_id,
+        generation,
+        "terminal",
+        &terminal_receipt_text(state, failure_code),
+        &mailbox_key("terminal", worker_id, generation, state),
+        now_ms,
+    )?;
+    record_observation(
+        transaction,
+        worker_id,
+        generation,
+        now_ms,
+        "settled",
+        None,
+        failure_code,
+    )?;
+    settle_receipt_for_worker(transaction, worker_id, failure_code, now_ms)?;
+    Ok(true)
 }

@@ -8,7 +8,7 @@ export interface HarnessPersistenceFailure {
   conversationId: string;
   execTurnId: string | null;
   category: string;
-  scope: 'session' | 'global';
+  scope: 'turn' | 'session' | 'global';
 }
 
 /** Payload-free health of the local transcript writer. */

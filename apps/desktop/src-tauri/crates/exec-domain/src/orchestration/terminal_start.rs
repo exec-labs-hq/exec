@@ -1,17 +1,18 @@
 use std::sync::Arc;
 
+use crate::SubscriberId;
 use crate::cloud_api::orchestration::Role;
 use crate::execution_context::AppContext;
-use crate::pty::{spawn_supervised_worker, PtyManager};
+use crate::pty::{PtyManager, spawn_supervised_worker};
 use crate::reliability::ServiceError;
+use crate::store::Store;
 use crate::store::orchestration::{
     Admission, AdmissionLimits, AdmissionOutcome, AdmitWorker, InterfaceMode,
 };
-use crate::store::Store;
 use crate::terminal_agents::TerminalAgentService;
-use crate::SubscriberId;
 
 use super::delegation::{WorkerDelegationIssuer, WorkerDelegationRequest};
+use super::delegation_policy::{WORKER_DELEGATION_DEPTH, worker_may_delegate};
 use super::events::notify_changed_with_sink;
 use super::routes::{role_mutation, terminal_route, worker_opening_message};
 use super::support::{blocking, now_ms, pre_start_failure_code, refusal_error};
@@ -44,6 +45,7 @@ pub async fn start_terminal_worker(
     from_position: i64,
     owner: SubscriberId,
     delegation_issuer: Option<Arc<dyn WorkerDelegationIssuer>>,
+    delegation_receipt_id: Option<String>,
 ) -> Result<StartedWorker, ServiceError> {
     let route = terminal_route(&role, from_position);
     if route.is_empty() {
@@ -68,6 +70,7 @@ pub async fn start_terminal_worker(
         let candidate_position = first.position;
         let task = task.clone();
         let title = title.clone();
+        let delegation_receipt_id = delegation_receipt_id.clone();
         blocking(move || {
             admit_store.admit_worker(&AdmitWorker {
                 user_id: &user_id,
@@ -81,8 +84,10 @@ pub async fn start_terminal_worker(
                 interface_mode: InterfaceMode::Terminal,
                 harness_id: &harness_id,
                 model_id: None,
+                model_effort: None,
                 title: &title,
                 task: &task,
+                delegation_receipt_id: delegation_receipt_id.as_deref(),
                 limits,
                 now_ms: now_ms(),
             })
@@ -121,7 +126,10 @@ pub async fn start_terminal_worker(
                     thread_id: thread_id.clone(),
                     parent_conversation_id: parent_conversation_id.clone(),
                     conversation_id: None,
-                    may_delegate: role.planner_capability,
+                    may_delegate: worker_may_delegate(
+                        role.planner_capability,
+                        WORKER_DELEGATION_DEPTH,
+                    ),
                 })
             })
             .transpose()
@@ -207,6 +215,7 @@ pub async fn start_terminal_worker(
                     pty_id: Some(pty_id),
                     harness_id: candidate.harness_id.clone(),
                     model_id: None,
+                    model_effort: None,
                     title,
                     role_name: role.name.clone(),
                 });
@@ -249,6 +258,7 @@ pub async fn start_terminal_worker(
                         retry_position,
                         InterfaceMode::Terminal,
                         &retry_harness,
+                        None,
                         None,
                         limits,
                         now_ms(),

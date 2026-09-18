@@ -20,8 +20,10 @@ import {
 import { ClaudeCodeAdapter } from '../src/harness-host/packs/claude_code/index.js';
 import type { ClaudeCodeDetection } from '../src/harness-host/packs/claude_code/settings.js';
 import type { HarnessEvent } from '../src/harness-host/protocol.js';
+import type { HarnessRuntimeEventDraft } from '../src/harness-host/runtimeEvent.js';
 import type { ArtifactContentClient } from '../src/harness-host/transcriptV2.js';
 import { assertTaskLifecycleContract } from './integration/taskLifecycleContract.js';
+import { assertUnexpectedBindingExitSettlesTurn } from './support/turnTerminalConformance.js';
 
 const WORKTREE = '/tmp/exec-worktree';
 const NATIVE_SESSION_ID = '7f510e62-c616-4249-b902-a236fd2a3d90';
@@ -29,6 +31,7 @@ const NATIVE_SESSION_ID = '7f510e62-c616-4249-b902-a236fd2a3d90';
 interface Recorded {
   sessionId: string | null;
   eventId: string;
+  runtime?: HarnessRuntimeEventDraft;
   event: HarnessEvent;
 }
 
@@ -178,6 +181,38 @@ test('Claude Agent captures the native session, catalog, and native slash comman
   assert.equal(harness.sdkOptions?.includePartialMessages, true);
   assert.equal(harness.sdkOptions?.pathToClaudeCodeExecutable, '/usr/local/bin/claude');
   await harness.adapter.close(ready.session);
+});
+
+test('Claude Agent keeps a routine unmapped SDK notification out of the transcript', async () => {
+  const harness = setup();
+  const ready = await open(harness);
+
+  harness.query.emit(message({
+    type: 'future_message',
+    content: 'private vendor payload',
+    authorization: 'Bearer must-not-reach-the-transcript',
+  }));
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(harness.events.length, 0, 'a routine unmapped notification must not surface a transcript fault');
+  assert.doesNotMatch(JSON.stringify(harness.events), /private vendor|must-not-reach/);
+  await harness.adapter.close(ready.session);
+});
+
+test('Claude Agent marks an unexpected SDK stream end as a terminal binding exit', async () => {
+  const harness = setup();
+  const ready = await harness.adapter.create({
+    sessionId: 'conversation-1',
+    threadId: 'thread-1',
+    worktreePath: WORKTREE,
+    bindingGeneration: 1,
+  });
+  harness.adapter.bound?.(ready.session);
+
+  harness.query.close();
+  await new Promise((resolve) => setImmediate(resolve));
+
+  await assertUnexpectedBindingExitSettlesTurn(harness.events, 'claude_code', 'stream_error');
 });
 
 test('plan sessions ignore user and repository Claude settings', async () => {

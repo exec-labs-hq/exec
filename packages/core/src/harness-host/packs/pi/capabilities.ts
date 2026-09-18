@@ -20,5 +20,8 @@ export const PI_CAPABILITIES: HarnessCapabilities = {
   questions: false,
   pluginsOrExtensions: true,
   terminalAssistantContract: 'required',
+  // Live Pi streaming mints dynamic ephemeral message IDs in memory rather than
+  // stable vendor IDs matching on-disk logs. Replaying would create duplicate
+  // ledger items and violate idempotency. Protected by Brief #1 fallback.
   nativeReconciliation: 'none',
 };

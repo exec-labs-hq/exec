@@ -7,6 +7,7 @@ pub struct ManagedCandidate {
     pub position: i64,
     pub harness_id: String,
     pub model_id: Option<String>,
+    pub model_effort: Option<String>,
 }
 
 /// The Managed candidates of a role, in preference order, at or after a start
@@ -21,6 +22,7 @@ pub fn managed_route(role: &Role, from_position: i64) -> Vec<ManagedCandidate> {
             position: candidate.position,
             harness_id: candidate.harness_id.clone(),
             model_id: candidate.model_id.clone(),
+            model_effort: candidate.model_effort.clone(),
         })
         .collect()
 }

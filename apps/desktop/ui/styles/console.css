@@ -50,11 +50,11 @@ body {
 }
 
 /* Shell grid (IDE redesign 2026-07-15): three columns like a modern IDE -
-   260px command rail | fluid editor | 280px right panel (files + terminal).
+   260px command rail | fluid editor | 300px right panel (files + terminal).
    Hairline column separators come from each column's own border, not fills. */
 #root {
   display: grid;
-  grid-template-columns: var(--col-side, 260px) minmax(0, 1fr) var(--col-right, 280px);
+  grid-template-columns: var(--col-side, 260px) minmax(0, 1fr) var(--col-right, 300px);
   height: 100%;
   box-sizing: border-box;
   background: var(--background);
@@ -168,6 +168,31 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .mode-in {
     animation-duration: 0ms;
+  }
+}
+
+/* --- workspace tab: living underline ------------------------------------------------
+   A tab's 1px bottom edge carries two facts and nothing else: colour is
+   identity (a delegated worker rests as a faint agent-toned line) and motion is
+   liveness (a working tab's line becomes a travelling beam). The beam is
+   transform-only and clipped to the tab, so ten working tabs stay calm rather
+   than flashing. The loop is intentionally ~1.2s so it reads as considered, not
+   as a throbber. Under reduced motion the beam is frozen off-screen and the
+   faint static base carries the working state on colour alone. */
+@keyframes tab-work-sweep {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(400%);
+  }
+}
+.tab-work-sweep {
+  animation: tab-work-sweep 1200ms var(--motion-ease-standard) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tab-work-sweep {
+    animation: none;
   }
 }
 

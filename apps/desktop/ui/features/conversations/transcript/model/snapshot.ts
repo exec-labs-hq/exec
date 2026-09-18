@@ -1,5 +1,9 @@
 import type { HarnessConversationSnapshot } from '../../../../entities/harness/model/conversation.js';
-import type { HarnessLedgerItem, HarnessLedgerTurn } from '../../../../entities/harness/model/ledger.js';
+import type {
+  HarnessLedgerItem,
+  HarnessLedgerTurn,
+  HarnessSubagentTask,
+} from '../../../../entities/harness/model/ledger.js';
 
 export function snapshotForConversationCache(
   initialSnapshot: HarnessConversationSnapshot | undefined,
@@ -8,6 +12,7 @@ export function snapshotForConversationCache(
   lastSequence: number,
   items: HarnessLedgerItem[],
   turns: HarnessLedgerTurn[],
+  tasks: HarnessSubagentTask[],
 ): HarnessConversationSnapshot {
   const baseBinding = initialSnapshot?.binding;
   const binding = baseBinding ? {
@@ -28,5 +33,5 @@ export function snapshotForConversationCache(
     createdAt: 0,
     updatedAt: Date.now(),
   };
-  return { binding, items, turns };
+  return { binding, items, turns, tasks };
 }

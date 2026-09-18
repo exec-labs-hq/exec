@@ -11,10 +11,10 @@
 //! newer schema history is rejected rather than guessed at or downgraded.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 
 const MINIMUM_MIGRATION_SPACE: u64 = 512 * 1024 * 1024;
 const MINIMUM_V4_ESTIMATE: u64 = 64 * 1024 * 1024;
@@ -2008,6 +2008,170 @@ CREATE TABLE orchestration_skill_installations(
 ) STRICT;
 "#;
 
+const MIGRATION_V28: &str = r#"
+-- Durable, content-free diagnostics for why one binding was quarantined.
+--
+-- The generic `integrity_code` only records that a host session was
+-- quarantined. These record which specific fault tripped it, the offending
+-- event's id, and a bounded structural detail (sequence counters, or a ledger
+-- reason such as `too_large:payload_json:16400`). Persisting them is what turns
+-- an unreproducible "the response was not saved" into a proven root cause on the
+-- next occurrence. By construction they carry no user or model content.
+ALTER TABLE conversation_turns ADD COLUMN integrity_category TEXT;
+ALTER TABLE conversation_turns ADD COLUMN integrity_event_id TEXT;
+ALTER TABLE conversation_turns ADD COLUMN integrity_detail TEXT;
+"#;
+
+const MIGRATION_V29: &str = r#"
+-- One current-state child-agent task per explicitly identified vendor thread.
+--
+-- These lifecycle rows are intentionally separate from conversation_items:
+-- child activity is operational state for the parent conversation, not text or
+-- tool output that belongs in the parent's transcript. `spawn_turn_id` is
+-- immutable in the writer and ties a task to the parent turn that created it.
+CREATE TABLE harness_subagent_tasks(
+  conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  task_id TEXT NOT NULL,
+  spawn_turn_id TEXT NOT NULL REFERENCES conversation_turns(id) ON DELETE RESTRICT,
+  task_label TEXT NOT NULL,
+  task_role TEXT,
+  status TEXT NOT NULL CHECK(status IN (
+    'working', 'waiting', 'idle', 'completed', 'failed', 'interrupted'
+  )),
+  last_event_id TEXT NOT NULL,
+  started_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  completed_at INTEGER,
+  PRIMARY KEY(conversation_id, task_id),
+  UNIQUE(conversation_id, last_event_id)
+) STRICT;
+CREATE INDEX harness_subagent_tasks_conversation_status_idx
+  ON harness_subagent_tasks(conversation_id, status, updated_at);
+"#;
+
+const MIGRATION_V30: &str = r#"
+-- Canonical runtime facts for PTY-backed workers. These are deliberately not
+-- conversation events: terminal workers have no Harness Host binding. The JSON
+-- is generated-schema data and contains no terminal text; `sequence` is local
+-- to the durable worker attempt and gives replay a strict order.
+CREATE TABLE orchestration_terminal_runtime_events(
+  worker_id TEXT NOT NULL,
+  generation INTEGER NOT NULL CHECK(generation >= 1),
+  sequence INTEGER NOT NULL CHECK(sequence >= 1),
+  event_id TEXT NOT NULL CHECK(length(event_id) BETWEEN 1 AND 256),
+  turn_id TEXT NOT NULL CHECK(length(turn_id) BETWEEN 1 AND 256),
+  event_type TEXT NOT NULL CHECK(event_type IN (
+    'turn.started', 'content.delta', 'turn.aborted', 'runtime.error'
+  )),
+  event_json TEXT NOT NULL CHECK(length(event_json) BETWEEN 1 AND 1024),
+  created_at_ms INTEGER NOT NULL,
+  PRIMARY KEY(worker_id, generation, sequence),
+  UNIQUE(worker_id, generation, event_id),
+  FOREIGN KEY(worker_id, generation)
+    REFERENCES orchestration_worker_attempts(worker_id, generation) ON DELETE CASCADE
+) STRICT;
+CREATE INDEX orchestration_terminal_runtime_events_worker_turn_idx
+  ON orchestration_terminal_runtime_events(worker_id, generation, turn_id, sequence);
+"#;
+
+const MIGRATION_V31: &str = r#"
+-- Durable parent mailbox: one ordered message stream per worker generation.
+--
+-- A worker is an ordinary conversation whose phase already lives in the
+-- ledger; what the ledger cannot answer is what the worker asked its parent.
+-- Each row is one such message with a per-generation sequence, an idempotency
+-- key supplied by the writer, and delivery/acknowledgement stamps owned by
+-- the parent drain. `payload_digest` is a caller-side hint and is not stored:
+-- the idempotency key is the dedupe identity.
+CREATE TABLE orchestration_mailbox(
+  entry_id TEXT PRIMARY KEY,
+  worker_id TEXT NOT NULL REFERENCES orchestration_workers(id) ON DELETE CASCADE,
+  generation INTEGER NOT NULL CHECK(generation >= 1),
+  sequence INTEGER NOT NULL CHECK(sequence >= 1),
+  kind TEXT NOT NULL CHECK(kind IN ('started', 'progress', 'question', 'report', 'terminal')),
+  payload_text TEXT NOT NULL,
+  idempotency_key TEXT NOT NULL CHECK(length(idempotency_key) BETWEEN 1 AND 256),
+  created_at_ms INTEGER NOT NULL,
+  delivered_at_ms INTEGER,
+  acknowledged_at_ms INTEGER,
+  UNIQUE(worker_id, generation, idempotency_key),
+  UNIQUE(worker_id, generation, sequence)
+) STRICT;
+CREATE INDEX orchestration_mailbox_worker_seq_idx
+  ON orchestration_mailbox(worker_id, generation, sequence);
+"#;
+
+const MIGRATION_V32: &str = r#"
+-- Delegation idempotency and the bounded capacity queue.
+--
+-- `orchestration_idempotency` maps a caller-supplied start key to the worker
+-- it created, so a retried `delegate start` returns the original worker
+-- instead of starting a second one. Keys are caller-scoped and carry no
+-- content: the worker row is the record.
+--
+-- `orchestration_queued_requests` holds start requests refused only for lack
+-- of capacity. The run does not exist yet - admission creates it at drain -
+-- so the queue stores the request, not a worker. A row is claimed by one
+-- drain, revalidated through the full eligibility gate, and either started
+-- or settled as an expired worker with a terminal mailbox receipt.
+CREATE TABLE orchestration_idempotency(
+  idempotency_key TEXT PRIMARY KEY CHECK(length(idempotency_key) BETWEEN 1 AND 256),
+  worker_id TEXT NOT NULL REFERENCES orchestration_workers(id) ON DELETE CASCADE,
+  created_at_ms INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE orchestration_queued_requests(
+  queue_id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+  parent_conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  role_id TEXT NOT NULL,
+  task TEXT NOT NULL CHECK(length(task) BETWEEN 1 AND 16384),
+  title TEXT NOT NULL,
+  requested_agent_id TEXT,
+  idempotency_key TEXT UNIQUE,
+  deadline_ms INTEGER NOT NULL,
+  created_at_ms INTEGER NOT NULL
+) STRICT;
+CREATE INDEX orchestration_queued_requests_drain_idx
+  ON orchestration_queued_requests(deadline_ms, created_at_ms);
+"#;
+
+const MIGRATION_V33: &str = r#"
+-- A worker route chooses its effort together with its model. Persist the
+-- snapshot on every local attempt so a reopened worker records the exact
+-- first-turn configuration that was sent to the harness.
+ALTER TABLE orchestration_worker_attempts
+  ADD COLUMN model_effort TEXT CHECK(length(model_effort) BETWEEN 1 AND 64);
+"#;
+
+const MIGRATION_V34: &str = r#"
+-- Parent-owned outcome for every accepted delegated-start request. Unlike a
+-- mailbox entry, this may exist before a worker is admitted, so a refusal is
+-- visible after reload without fabricating a worker or terminal.
+CREATE TABLE orchestration_delegation_receipts(
+  id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL REFERENCES orchestration_runs(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role_id TEXT NOT NULL,
+  idempotency_key TEXT,
+  state TEXT NOT NULL CHECK(state IN ('pending', 'queued', 'started', 'refused', 'settled')),
+  worker_id TEXT REFERENCES orchestration_workers(id) ON DELETE SET NULL,
+  queue_id TEXT,
+  failure_code TEXT,
+  failure_message TEXT,
+  created_at_ms INTEGER NOT NULL,
+  updated_at_ms INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX orchestration_delegation_receipts_user_key_idx
+  ON orchestration_delegation_receipts(user_id, idempotency_key)
+  WHERE idempotency_key IS NOT NULL;
+CREATE INDEX orchestration_delegation_receipts_run_idx
+  ON orchestration_delegation_receipts(run_id, created_at_ms, id);
+CREATE INDEX orchestration_delegation_receipts_queue_idx
+  ON orchestration_delegation_receipts(queue_id) WHERE queue_id IS NOT NULL;
+"#;
+
 struct Migration {
     version: i64,
     sql: &'static str,
@@ -2150,6 +2314,41 @@ const MIGRATIONS: &[Migration] = &[
         sql: MIGRATION_V27,
         suspends_foreign_keys: false,
     },
+    Migration {
+        version: 28,
+        sql: MIGRATION_V28,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 29,
+        sql: MIGRATION_V29,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 30,
+        sql: MIGRATION_V30,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 31,
+        sql: MIGRATION_V31,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 32,
+        sql: MIGRATION_V32,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 33,
+        sql: MIGRATION_V33,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 34,
+        sql: MIGRATION_V34,
+        suspends_foreign_keys: false,
+    },
 ];
 
 /// The schema version a freshly opened database converges on.
@@ -2160,8 +2359,7 @@ pub fn latest_version() -> i64 {
         .unwrap_or(0)
 }
 
-const LEDGER_TABLE: &str =
-    "CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL);";
+const LEDGER_TABLE: &str = "CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL);";
 
 /// Why a database could not be brought to the current schema.
 #[derive(Debug)]
@@ -2724,6 +2922,13 @@ mod tests {
         (25, "5627c84e81683046"),
         (26, "c38012447126f1fe"),
         (27, "b59c559eab399374"),
+        (28, "f4f3cc85adc236ca"),
+        (29, "14526fe882263e37"),
+        (30, "4026c681ecd45678"),
+        (31, "143b587e587d0c58"),
+        (32, "8b149707a36c93a3"),
+        (33, "5afa43444bee1ff6"),
+        (34, "09dbb349763d3685"),
     ];
 
     fn fresh() -> Connection {

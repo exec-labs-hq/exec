@@ -1,4 +1,4 @@
-import type { TerminalLaunch } from './types.js';
+import type { TerminalLaunch, TerminalWorkerOutcome } from './types.js';
 import type { WorkspaceTab } from './state.js';
 
 export interface SerializedWorkspaceTab {
@@ -21,6 +21,11 @@ export interface SerializedWorkspaceTab {
   slotId?: string;
   cwd?: string;
   launch?: TerminalLaunch;
+  workerOutcome?: TerminalWorkerOutcome;
+  delegation?: {
+    workerId: string;
+    roleName: string;
+  };
 }
 
 export interface SerializedWorkspaceTabsState {

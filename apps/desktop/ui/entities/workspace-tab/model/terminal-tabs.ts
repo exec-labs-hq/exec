@@ -12,22 +12,53 @@ export function openTerminalTab(
     threadId: string;
     cwd: string;
     launch?: TerminalLaunch;
+    workerOutcome?: TerminalWorkspaceTab['workerOutcome'];
+    delegation?: {
+      workerId: string;
+      roleName: string;
+    };
+  },
+  options?: {
+    activate?: boolean;
+    tabId?: string;
   },
 ): WorkspaceTabsState {
-  const existing = state.tabs.find(
-    (tab) => tab.kind === 'terminal' && tab.threadId === input.threadId && tab.slotId === input.slotId,
+  const existingIndex = state.tabs.findIndex(
+    (tab) =>
+      tab.kind === 'terminal' &&
+      tab.threadId === input.threadId &&
+      (tab.slotId === input.slotId || (options?.tabId && tab.id === options.tabId)),
   );
-  if (existing) return activateTab(state, existing.id);
+  if (existingIndex >= 0) {
+    const existing = state.tabs[existingIndex] as TerminalWorkspaceTab;
+    const updated: TerminalWorkspaceTab = {
+      ...existing,
+      title: input.title,
+      slotId: input.slotId,
+      launch: input.launch ?? existing.launch,
+      workerOutcome: input.workerOutcome ?? existing.workerOutcome,
+      delegation: input.delegation ?? existing.delegation,
+    };
+    const nextTabs = [...state.tabs];
+    nextTabs[existingIndex] = updated;
+    return options?.activate === false
+      ? { ...state, tabs: nextTabs }
+      : { tabs: nextTabs, activeId: existing.id };
+  }
   const tab: TerminalWorkspaceTab = {
-    id: createWorkspaceTabId('terminal'),
+    id: options?.tabId ?? createWorkspaceTabId('terminal'),
     kind: 'terminal',
     title: input.title,
     slotId: input.slotId,
     threadId: input.threadId,
     cwd: input.cwd,
     launch: input.launch ?? { kind: 'shell' },
+    workerOutcome: input.workerOutcome,
+    delegation: input.delegation,
   };
-  return { tabs: [...state.tabs, tab], activeId: tab.id };
+  return options?.activate === false
+    ? { ...state, tabs: [...state.tabs, tab] }
+    : { tabs: [...state.tabs, tab], activeId: tab.id };
 }
 
 /**

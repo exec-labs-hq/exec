@@ -35,6 +35,7 @@ import type {
 } from './protocol.js';
 import type {
   AdapterEvent,
+  AdapterEventSink,
   AdapterSession,
   FlowControlledAdapterEventSink,
   HarnessAdapter,
@@ -45,6 +46,28 @@ import type {
   HarnessSessionOperationRecorder,
 } from '../diagnostics/recorder.js';
 import { deliveryClassForEvent, type HarnessRateTraceSink } from './rateTrace.js';
+import {
+  abandonedTurnSettlement,
+  beginTurnState,
+  recordTurnProgress,
+  resumeAfterUserInput,
+  synthesizedTurnSettlement,
+  type ActiveTurnState,
+  type SynthesizedTurnTerminal,
+  type TurnSettlementReason,
+  type TurnWatchdogPolicy,
+  waitForUser,
+  watchdogExpired,
+} from './turnSettlement.js';
+import {
+  HARNESS_TURN_CEILING_MS,
+  HARNESS_TURN_IDLE_TIMEOUT_MS,
+} from './deadlines.js';
+import {
+  createHarnessRuntimeEvent,
+  runtimeEventDraftFromLegacy,
+} from './runtimeEvent.js';
+import type { HarnessRuntimeEventDraft } from './runtimeEvent.js';
 import { HarnessTextLane } from './textLane.js';
 import {
   MAX_ACTIVE_HARNESS_SESSIONS,
@@ -100,9 +123,24 @@ interface BoundSession {
    * an adapter's phase_changed event.
    */
   phase: SessionPhase;
-  activeTurn: { execTurnId: string; terminalObserved: boolean } | null;
+  activeTurn: ActiveTurnState | null;
+  /** A Host terminal claimed synchronously and awaiting durable delivery. */
+  settlingTurn: ActiveTurnState | null;
   reconcileTurnId: string | null;
+  /** The external (Rust-owned) session id this binding answers to. Needed so the
+   * host can synthesize a settlement event without threading the id through the
+   * settlement call sites. */
+  readonly externalSessionId: string;
 }
+
+interface DurableDeliveryLane {
+  /** Never rejects, so one refused frame cannot poison later delivery. */
+  tail: Promise<void>;
+  queued: number;
+}
+
+const MAX_QUEUED_DURABLE_EVENTS_PER_SESSION = 256;
+const RESERVED_TERMINAL_DELIVERY_SLOTS = 1;
 
 interface LiveBindingIdentity {
   readonly harnessId: string;
@@ -114,6 +152,8 @@ interface LiveBindingIdentity {
 
 type EventInput = Omit<AdapterEvent, 'bindingGeneration'> & {
   readonly bindingGeneration?: number;
+  /** Internal marker for the one terminal a Host backstop is currently writing. */
+  readonly hostSettlement?: true;
 };
 
 type ResumeAdmission =
@@ -141,6 +181,8 @@ export interface HarnessHostOptions {
   readonly sessionOperationRecorder?: HarnessSessionOperationRecorder;
   /** Injected for deterministic event timestamps in tests. */
   readonly now?: () => number;
+  /** Test seam and future per-capability policy override. Production uses the canonical bounds. */
+  readonly turnWatchdogPolicy?: TurnWatchdogPolicy;
 }
 
 export class HarnessHost {
@@ -158,6 +200,13 @@ export class HarnessHost {
   /** Payload-free counter for duplicate request frames. Diagnostics only. */
   private duplicateRequestFrames = 0;
   private readonly now: () => number;
+  private readonly turnWatchdogPolicy: TurnWatchdogPolicy;
+  /**
+   * The Host owns the final terminal writer, so it also serializes all durable
+   * frames per session. This prevents a Host settlement from racing an adapter
+   * frame already admitted to the bounded outbound arbiter.
+   */
+  private readonly durableLanes = new Map<string, DurableDeliveryLane>();
   /**
    * Lossless delivery for visible assistant text.
    *
@@ -173,6 +222,10 @@ export class HarnessHost {
       this.adapters.set(adapter.harnessId, adapter);
     }
     this.now = options.now ?? (() => Date.now());
+    this.turnWatchdogPolicy = options.turnWatchdogPolicy ?? {
+      idleTimeoutMs: HARNESS_TURN_IDLE_TIMEOUT_MS,
+      ceilingMs: HARNESS_TURN_CEILING_MS,
+    };
     this.textLane = new HarnessTextLane(
       {
         tryEmit: (sessionId, event) => this.admitTransient(sessionId, event),
@@ -238,6 +291,7 @@ export class HarnessHost {
    * be remembered in four places is an owner that will be forgotten in one.
    */
   private forgetSessionDelivery(sessionId: string): void {
+    this.durableLanes.delete(sessionId);
     this.sequences.delete(sessionId);
     this.textLane.forget(sessionId);
     this.options.transport.forgetSession?.(sessionId);
@@ -473,7 +527,8 @@ export class HarnessHost {
             ...(request.effort ? { effort: request.effort } : {}),
           });
         } catch (error) {
-          bound.activeTurn = null;
+          const settlement = this.settleActiveTurn(bound, 'failed', 'dispatch_failed');
+          if (settlement) await settlement;
           throw error;
         }
         return { op: 'acknowledged', sessionId: request.sessionId };
@@ -506,7 +561,8 @@ export class HarnessHost {
             execTurnId: request.execTurnId,
           });
         } catch (error) {
-          bound.activeTurn = null;
+          const settlement = this.settleActiveTurn(bound, 'failed', 'dispatch_failed');
+          if (settlement) await settlement;
           throw error;
         }
         return { op: 'acknowledged', sessionId: request.sessionId };
@@ -515,12 +571,15 @@ export class HarnessHost {
       case 'session.respond': {
         const bound = this.requireSession(request.sessionId);
         await bound.adapter.respond(bound.session, request.nativeRequestId, request.response);
+        if (bound.activeTurn) resumeAfterUserInput(bound.activeTurn, this.now());
         return { op: 'acknowledged', sessionId: request.sessionId };
       }
 
       case 'session.interrupt': {
         const bound = this.requireSession(request.sessionId);
         await bound.adapter.interrupt(bound.session);
+        const settlement = this.settleActiveTurn(bound, 'interrupted', 'interrupted');
+        if (settlement) await settlement;
         return { op: 'acknowledged', sessionId: request.sessionId };
       }
 
@@ -535,7 +594,11 @@ export class HarnessHost {
             'This coding agent cannot restore native conversation history.',
           );
         }
-        if (bound.activeTurn || bound.reconcileTurnId) {
+        if (
+          (bound.activeTurn && bound.activeTurn.execTurnId !== request.execTurnId)
+          || bound.settlingTurn
+          || bound.reconcileTurnId
+        ) {
           throw new AdapterError(
             'invalid_request',
             'This coding conversation is already working.',
@@ -560,7 +623,17 @@ export class HarnessHost {
           // unknown session on the next attempt, and an unknown session is
           // answered with success - so a caller could be told an agent had
           // stopped while it was still running and still writing files.
-          await bound.adapter.close(bound.session);
+          try {
+            await bound.adapter.close(bound.session);
+          } finally {
+            // A turn still open at close was abandoned by the user, not completed.
+            // Settle it before the binding is gone so the conversation never
+            // persists at `working` with no terminal state, even if the adapter
+            // teardown threw.
+            const settlement = this.settleActiveTurn(bound, 'interrupted', 'session_closed');
+            if (settlement) await settlement;
+            await this.drainDurableSession(bound.externalSessionId);
+          }
           this.sessions.delete(request.sessionId);
         }
         this.forgetSessionDelivery(request.sessionId);
@@ -639,7 +712,9 @@ export class HarnessHost {
       models: ready.models,
       phase: 'ready',
       activeTurn: null,
+      settlingTurn: null,
       reconcileTurnId: null,
+      externalSessionId,
     };
     this.sessions.set(externalSessionId, bound);
     adapter.bound?.(ready.session);
@@ -710,22 +785,34 @@ export class HarnessHost {
     event: HarnessEvent,
     bindingGeneration?: number,
     explicitExecTurnId?: string,
+    runtime?: HarnessRuntimeEventDraft,
   ): void {
-    const prepared = this.prepareEvent(sessionId, {
+    this.emitAdapterEvent(sessionId, {
       eventId,
       event,
       ...(bindingGeneration === undefined ? {} : { bindingGeneration }),
       ...(explicitExecTurnId === undefined ? {} : { execTurnId: explicitExecTurnId }),
-    }, false);
+      ...(runtime === undefined ? {} : { runtime }),
+    });
+  }
+
+  /** Publish one legacy or V1 adapter event with all internal lifecycle facts. */
+  private emitAdapterEvent(sessionId: string | null, adapterEvent: EventInput): void {
+    const prepared = this.prepareEvent(sessionId, adapterEvent, false);
     if (!prepared) return;
     const { bound, deliveryClass, createFrame, createLine } = prepared;
+    const terminalTurn = this.claimAdapterTerminal(bound, adapterEvent);
     if (this.options.transport.sendEvent) {
-      void this.options.transport.sendEvent(
-        deliveryClass,
-        sessionId,
-        coalescedKeyForEvent(event),
-        createLine,
-      ).then((accepted) => {
+      const delivery = deliveryClass === 'durable' && sessionId !== null
+        ? this.enqueueDurable(sessionId, createLine, isTerminalTurnEvent(adapterEvent.event))
+        : this.options.transport.sendEvent(
+          deliveryClass,
+          sessionId,
+          coalescedKeyForEvent(adapterEvent.event),
+          createLine,
+        );
+      void delivery.then((accepted) => {
+        this.completeDeliveredAdapterTerminal(bound, terminalTurn);
         if (!accepted && deliveryClass === 'transient') {
           this.diagnose(`dropped transient hint for session ${sessionId ?? 'host'}`);
         }
@@ -733,28 +820,160 @@ export class HarnessHost {
         // V1 adapters cannot yet await pressure. Failing visibly and stopping the
         // affected binding is safer than silently claiming its transcript is complete.
         this.diagnose(`event delivery stopped for session ${sessionId ?? 'host'}: ${describeError(error)}`);
-        if (bound) void this.quarantineBinding(sessionId as string, bound);
+        if (bound && terminalTurn) {
+          void this.recoverRefusedAdapterTerminal(sessionId as string, bound, terminalTurn, error);
+        } else if (bound) {
+          void this.quarantineBinding(sessionId as string, bound);
+        }
       });
     } else {
       const scope = sessionId;
       const sequence = (this.sequences.get(scope) ?? 0) + 1;
       this.sequences.set(scope, sequence);
       const frame = createFrame(sequence);
-      if (bound) this.recordRate(bound, deliveryClass, event, frame);
-      void Promise.resolve(this.options.transport.send(frame)).catch((error: unknown) => {
+      if (bound) this.recordRate(bound, deliveryClass, adapterEvent.event, frame);
+      void Promise.resolve(this.options.transport.send(frame)).then(() => {
+        this.completeDeliveredAdapterTerminal(bound, terminalTurn);
+      }).catch((error: unknown) => {
         this.diagnose(`event delivery stopped for session ${sessionId ?? 'host'}: ${describeError(error)}`);
-        if (bound) void this.quarantineBinding(sessionId as string, bound);
+        if (bound && terminalTurn) {
+          void this.recoverRefusedAdapterTerminal(sessionId as string, bound, terminalTurn, error);
+        } else if (bound) {
+          void this.quarantineBinding(sessionId as string, bound);
+        }
       });
     }
-    this.settleEventTurn(bound, event);
+    if (!terminalTurn) this.settleEventTurn(bound, adapterEvent);
+  }
+
+  /**
+   * Queue one durable frame behind earlier durable work from this session.
+   * The arbiter intentionally permits only one such frame at a time; this lane
+   * supplies the missing per-session serialization for Host-owned terminals and
+   * V1 adapter emissions that cannot await their own delivery.
+   */
+  private enqueueDurable(
+    sessionId: string,
+    createLine: SequencedFrameFactory,
+    terminal = false,
+  ): Promise<void> {
+    const transport = this.options.transport.sendEvent;
+    if (!transport) return Promise.reject(new Error('durable delivery requires an event transport'));
+    const lane = this.durableLanes.get(sessionId) ?? { tail: Promise.resolve(), queued: 0 };
+    const capacity = MAX_QUEUED_DURABLE_EVENTS_PER_SESSION
+      + (terminal ? RESERVED_TERMINAL_DELIVERY_SLOTS : 0);
+    if (lane.queued >= capacity) {
+      return Promise.reject(new Error('durable event delivery is backlogged for this session'));
+    }
+    this.durableLanes.set(sessionId, lane);
+    lane.queued += 1;
+    const delivery = lane.tail.then(async () => {
+      const accepted = await transport('durable', sessionId, null, createLine);
+      if (!accepted) throw new Error('durable event delivery was refused');
+    });
+    lane.tail = delivery.then(() => undefined, () => undefined);
+    return delivery.finally(() => {
+      lane.queued -= 1;
+      if (lane.queued === 0 && this.durableLanes.get(sessionId) === lane) {
+        this.durableLanes.delete(sessionId);
+      }
+    });
+  }
+
+  /** Wait for all already-claimed durable output for this session. */
+  private async drainDurableSession(sessionId: string): Promise<void> {
+    const lane = this.durableLanes.get(sessionId);
+    if (lane) await lane.tail;
   }
 
   private beginActiveTurn(bound: BoundSession, execTurnId: string): void {
-    if (bound.activeTurn !== null) {
+    if (bound.activeTurn !== null || bound.settlingTurn !== null) {
       throw new AdapterError('invalid_request', 'This coding conversation is already working.');
     }
-    bound.activeTurn = { execTurnId, terminalObserved: false };
+    bound.activeTurn = beginTurnState(execTurnId, this.now());
     bound.phase = 'working';
+  }
+
+  /**
+   * Claim and publish the one Host-synthesized terminal for an active turn.
+   *
+   * The active-turn slot is cleared before any asynchronous delivery begins.
+   * That synchronous claim is the single-writer latch. A late vendor terminal
+   * can be observed, but it cannot settle this durable turn a second time.
+   */
+  private settleActiveTurn(
+    bound: BoundSession,
+    terminal: SynthesizedTurnTerminal,
+    reason: TurnSettlementReason,
+  ): Promise<void> | null {
+    const active = bound.activeTurn;
+    if (!active) return null;
+    bound.activeTurn = null;
+    bound.settlingTurn = active;
+    const settlement = reason === 'session_closed' && terminal === 'interrupted'
+      ? abandonedTurnSettlement(active)
+      : synthesizedTurnSettlement(active, terminal, reason);
+    return this.emitHostSettlement(bound, settlement.eventId, settlement.event, active)
+      .then(() => {
+        if (bound.phase === 'working') bound.phase = 'idle';
+      })
+      .finally(() => {
+        if (bound.settlingTurn === active) bound.settlingTurn = null;
+      });
+  }
+
+  /**
+   * Deliver the Host's own terminal through the durable path without routing it
+   * back through adapter settlement observation. The session may not be
+   * forgotten until this promise resolves, or the arbiter can discard the last
+   * event for a turn that was already claimed locally.
+   */
+  private async emitHostSettlement(
+    bound: BoundSession,
+    eventId: string,
+    event: HarnessEvent,
+    active: ActiveTurnState,
+  ): Promise<void> {
+    const prepared = this.prepareEvent(bound.externalSessionId, {
+      eventId,
+      event,
+      bindingGeneration: bound.bindingGeneration,
+      execTurnId: active.execTurnId,
+      hostSettlement: true,
+    }, true);
+    if (!prepared) {
+      throw new AdapterError('unknown_session', 'This coding conversation is no longer connected.', true);
+    }
+    if (this.options.transport.sendEvent) {
+      await this.enqueueDurable(bound.externalSessionId, prepared.createLine, true);
+      return;
+    }
+    const sequence = (this.sequences.get(bound.externalSessionId) ?? 0) + 1;
+    this.sequences.set(bound.externalSessionId, sequence);
+    const frame = prepared.createFrame(sequence);
+    this.recordRate(bound, 'durable', event, frame);
+    await this.options.transport.send(frame);
+  }
+
+  /**
+   * Settle silent turns against host-owned time. Called by the process timer
+   * and directly by deterministic tests.
+   */
+  sweepTurnWatchdog(now = this.now()): number {
+    if (this.shuttingDown) return 0;
+    let settled = 0;
+    for (const bound of this.sessions.values()) {
+      const active = bound.activeTurn;
+      if (!active || !watchdogExpired(active, now, this.turnWatchdogPolicy)) continue;
+      const settlement = this.settleActiveTurn(bound, 'failed', 'watchdog_expired');
+      if (settlement) {
+        settled += 1;
+        void settlement.catch((error: unknown) => {
+          this.diagnose(`watchdog settlement failed: ${describeError(error)}`);
+        });
+      }
+    }
+    return settled;
   }
 
   private nextBindingGeneration(sessionId: string): number {
@@ -830,6 +1049,15 @@ export class HarnessHost {
 
   private async quarantineBinding(sessionId: string, bound: BoundSession): Promise<void> {
     if (this.sessions.get(sessionId) !== bound) return;
+    const settlement = this.settleActiveTurn(bound, 'failed', 'binding_quarantined');
+    if (settlement) {
+      try {
+        await settlement;
+      } catch (error) {
+        this.diagnose(`binding settlement failed for ${bound.adapter.harnessId}: ${describeError(error)}`);
+      }
+    }
+    await this.drainDurableSession(sessionId);
     this.sessions.delete(sessionId);
     this.forgetSessionDelivery(sessionId);
     try {
@@ -845,12 +1073,8 @@ export class HarnessHost {
   }
 
   /** Sink an adapter can hold without reaching into the host. */
-  eventSink(): (
-    sessionId: string | null,
-    event: { eventId: string; bindingGeneration: number; event: HarnessEvent },
-  ) => void {
-    return (sessionId, { eventId, bindingGeneration, event }) =>
-      this.emit(sessionId, eventId, event, bindingGeneration);
+  eventSink(): AdapterEventSink {
+    return (sessionId, event) => this.emitAdapterEvent(sessionId, event);
   }
 
   /**
@@ -877,9 +1101,9 @@ export class HarnessHost {
        * text does not. The lane holds what is refused and delivers it in order
        * once the pipe is free, so a pack never has to choose between dropping a
        * fragment and stalling its vendor.
-       */
+      */
       tryEmitTransient: (sessionId, event) => {
-        const deliveryClass = deliveryClassForEvent(event.event);
+        const deliveryClass = this.deliveryClassForAdapterEvent(event);
         if (deliveryClass !== 'transient') {
           throw new AdapterError('invalid_request', 'The coding agent emitted an invalid event class.');
         }
@@ -896,13 +1120,7 @@ export class HarnessHost {
     // Reporting it as refused would make the lane hold it forever.
     if (!prepared) return true;
     if (!this.options.transport.trySendTransient) {
-      this.emit(
-        sessionId,
-        event.eventId,
-        event.event,
-        event.bindingGeneration,
-        event.execTurnId,
-      );
+      this.emitAdapterEvent(sessionId, event);
       return true;
     }
     return this.options.transport.trySendTransient(sessionId, prepared.createLine);
@@ -913,7 +1131,7 @@ export class HarnessHost {
     adapterEvent: EventInput,
     expected: 'durable' | 'coalesced',
   ): Promise<void> {
-    const actual = deliveryClassForEvent(adapterEvent.event);
+    const actual = this.deliveryClassForAdapterEvent(adapterEvent);
     if (actual !== expected) {
       throw new AdapterError('invalid_request', 'The coding agent emitted an invalid event class.');
     }
@@ -929,13 +1147,21 @@ export class HarnessHost {
     const prepared = this.prepareEvent(sessionId, adapterEvent, true);
     if (!prepared) return;
     if (!this.options.transport.sendEvent) {
-      this.emit(
-        sessionId,
-        adapterEvent.eventId,
-        adapterEvent.event,
-        adapterEvent.bindingGeneration,
-        adapterEvent.execTurnId,
-      );
+      this.emitAdapterEvent(sessionId, adapterEvent);
+      return;
+    }
+    if (expected === 'durable' && sessionId !== null) {
+      const terminalTurn = this.claimAdapterTerminal(prepared.bound, adapterEvent);
+      try {
+        await this.enqueueDurable(sessionId, prepared.createLine, isTerminalTurnEvent(adapterEvent.event));
+        this.completeDeliveredAdapterTerminal(prepared.bound, terminalTurn);
+      } catch (error) {
+        if (prepared.bound && terminalTurn) {
+          await this.recoverRefusedAdapterTerminal(sessionId, prepared.bound, terminalTurn, error);
+        }
+        throw error;
+      }
+      if (!terminalTurn) this.settleEventTurn(prepared.bound, adapterEvent);
       return;
     }
     await this.options.transport.sendEvent(
@@ -944,7 +1170,7 @@ export class HarnessHost {
       expected === 'coalesced' ? coalescedKeyForEvent(adapterEvent.event) : null,
       prepared.createLine,
     );
-    this.settleEventTurn(prepared.bound, adapterEvent.event);
+    this.settleEventTurn(prepared.bound, adapterEvent);
   }
 
   private prepareEvent(
@@ -990,18 +1216,52 @@ export class HarnessHost {
     if (bound && adapterEvent.event.kind === 'phase_changed') {
       bound.phase = adapterEvent.event.phase;
     }
+    if (
+      bound
+      && adapterEvent.event.kind === 'turn'
+      && adapterEvent.event.status !== 'started'
+      && bound.activeTurn === null
+      && bound.reconcileTurnId === null
+      && adapterEvent.hostSettlement !== true
+    ) {
+      // The active-turn slot is the terminal writer latch. A delayed native
+      // terminal after a real or synthesized terminal must not create a second
+      // durable outcome for the same Exec turn.
+      this.diagnose(`ignored late terminal for settled session ${sessionId}`);
+      return null;
+    }
     const execTurnId = bound && eventOwnsTurn(adapterEvent.event)
       ? this.resolveEventTurnId(bound, adapterEvent)
       : undefined;
-    const deliveryClass = deliveryClassForEvent(adapterEvent.event);
+    const deliveryClass = this.deliveryClassForAdapterEvent(adapterEvent);
+    const observedAt = this.now();
+    this.observeTurnProgress(bound, adapterEvent, observedAt);
+    const runtimeDraft = adapterEvent.runtime ?? runtimeEventDraftFromLegacy(adapterEvent.event);
+    const runtime = bound === undefined
+      ? undefined
+      : createHarnessRuntimeEvent({
+        eventId: adapterEvent.eventId,
+        harnessId: bound.requestedIdentity.harnessId,
+        threadId: bound.threadId,
+        createdAt: observedAt,
+        draft: {
+          type: runtimeDraft.type,
+          ...(execTurnId === undefined ? {} : { turnId: execTurnId }),
+          ...(runtimeDraft.itemId === undefined ? {} : { itemId: runtimeDraft.itemId }),
+          ...(runtimeDraft.requestId === undefined ? {} : { requestId: runtimeDraft.requestId }),
+          payload: runtimeDraft.payload,
+          ...(runtimeDraft.raw === undefined ? {} : { raw: runtimeDraft.raw }),
+        },
+      });
     const createFrame = (sequence: number) => harnessHost.event(
       adapterEvent.eventId,
       sessionId,
       sequence,
-      this.now(),
+      observedAt,
       adapterEvent.event,
       execTurnId,
       eventGeneration,
+      runtime,
     );
     const createLine = (sequence: number) => {
       const frame = createFrame(sequence);
@@ -1011,16 +1271,124 @@ export class HarnessHost {
     return { bound, deliveryClass, createFrame, createLine };
   }
 
-  private settleEventTurn(bound: BoundSession | undefined, event: HarnessEvent): void {
-    if (bound?.activeTurn && event.kind === 'turn' && event.status !== 'started') {
-      bound.activeTurn.terminalObserved = true;
-      bound.activeTurn = null;
-      if (bound.phase === 'working') bound.phase = 'idle';
+  private settleEventTurn(bound: BoundSession | undefined, adapterEvent: EventInput): void {
+    const active = bound?.activeTurn;
+    if (!bound || !active) return;
+    if (adapterEvent.bindingExit !== undefined) {
+      const terminal = adapterEvent.bindingExit === 'idle_return' ? 'interrupted' : 'failed';
+      const settlement = this.settleActiveTurn(bound, terminal, adapterEvent.bindingExit);
+      if (settlement) {
+        void settlement.catch((error: unknown) => {
+          this.diagnose(`binding-exit settlement failed: ${describeError(error)}`);
+        });
+      }
+      return;
+    }
+    const { event } = adapterEvent;
+    if (event.kind !== 'turn') return;
+    if (event.status === 'started') {
+      // Capture the native identity so a later synthesized terminal can carry the
+      // real turn id rather than an invented one.
+      active.nativeTurnId = event.nativeTurnId;
+      return;
+    }
+    // Terminal ownership is claimed before the asynchronous delivery starts,
+    // then completed only after the durable sink accepts the event.
+    this.claimAdapterTerminal(bound, adapterEvent);
+  }
+
+  /**
+   * Claim a real adapter terminal without declaring it durable yet.
+   *
+   * `settlingTurn` preserves the single-writer latch while the durable sink is
+   * pending, and gives a refusal a stable turn identity for one host-owned
+   * failed settlement.
+   */
+  private claimAdapterTerminal(
+    bound: BoundSession | undefined,
+    adapterEvent: EventInput,
+  ): ActiveTurnState | null {
+    if (!bound || !isTerminalTurnEvent(adapterEvent.event)) return null;
+    const active = bound.activeTurn;
+    if (!active) return null;
+    bound.activeTurn = null;
+    bound.settlingTurn = active;
+    return active;
+  }
+
+  private completeDeliveredAdapterTerminal(
+    bound: BoundSession | undefined,
+    active: ActiveTurnState | null,
+  ): void {
+    if (!bound || !active || bound.settlingTurn !== active) return;
+    bound.settlingTurn = null;
+    if (bound.phase === 'working') bound.phase = 'idle';
+  }
+
+  /** Retry one refused real terminal through the host-owned durable terminal. */
+  private async recoverRefusedAdapterTerminal(
+    sessionId: string,
+    bound: BoundSession,
+    active: ActiveTurnState,
+    initialError: unknown,
+  ): Promise<void> {
+    if (this.sessions.get(sessionId) !== bound || bound.settlingTurn !== active) return;
+    this.diagnose(`native terminal delivery refused for session ${sessionId}: ${describeError(initialError)}`);
+    const settlement = synthesizedTurnSettlement(active, 'failed', 'binding_quarantined');
+    try {
+      await this.emitHostSettlement(bound, settlement.eventId, settlement.event, active);
+      this.completeDeliveredAdapterTerminal(bound, active);
+    } catch (error) {
+      this.diagnose(`fallback terminal delivery stopped for session ${sessionId}: ${describeError(error)}`);
+      await this.quarantineBinding(sessionId, bound);
     }
   }
 
+  /**
+   * The transitional task carrier is a legacy `usage` event to keep old
+   * renderers silent. Its canonical runtime projection is nevertheless
+   * durable task state, so it cannot share normal usage coalescing.
+   */
+  private deliveryClassForAdapterEvent(
+    adapterEvent: EventInput,
+  ): ReturnType<typeof deliveryClassForEvent> {
+    if (adapterEvent.runtime?.type.startsWith('task.')) return 'durable';
+    return deliveryClassForEvent(adapterEvent.event);
+  }
+
+  /** Capture only useful accepted work as watchdog progress. */
+  private observeTurnProgress(
+    bound: BoundSession | undefined,
+    adapterEvent: EventInput,
+    observedAt: number,
+  ): void {
+    const active = bound?.activeTurn;
+    if (!active) return;
+    // Unsupported vendor frames are recorded as an activity warning for
+    // visibility, not proof that useful work advanced. A noisy new protocol
+    // must not keep a stranded turn alive indefinitely.
+    if (
+      adapterEvent.runtime?.type === 'runtime.warning'
+      || adapterEvent.runtime?.type === 'runtime.error'
+      || adapterEvent.runtime?.type.startsWith('task.')
+    ) return;
+    const { event } = adapterEvent;
+    if (event.kind === 'approval_request' || event.kind === 'question') {
+      waitForUser(active);
+      return;
+    }
+    if (event.kind === 'turn' && event.status === 'started') {
+      recordTurnProgress(active, observedAt);
+      return;
+    }
+    if (isTurnProgressEvent(event)) recordTurnProgress(active, observedAt);
+  }
+
   private resolveEventTurnId(bound: BoundSession, event: EventInput): string | undefined {
-    const hostTurnId = bound.activeTurn?.execTurnId ?? bound.reconcileTurnId ?? undefined;
+    const hostTurnId = bound.activeTurn?.execTurnId
+      ?? (event.hostSettlement ? bound.settlingTurn?.execTurnId : undefined)
+      ?? bound.reconcileTurnId
+      ?? undefined;
     if (event.execTurnId && event.execTurnId !== hostTurnId) {
       throw new AdapterError(
         'invalid_request',
@@ -1041,20 +1409,34 @@ export class HarnessHost {
     if (this.shuttingDown) return;
     this.shuttingDown = true;
     const bound = [...this.sessions.values()];
-    this.sessions.clear();
-    this.sequences.clear();
-    for (const entry of bound) this.forgetSessionDelivery(entry.session.sessionId);
     await Promise.all(
       bound.map(async (entry) => {
+        const settlement = this.settleActiveTurn(entry, 'interrupted', 'host_shutdown');
         try {
           await entry.adapter.close(entry.session);
         } catch (error) {
           this.diagnose(
             `close failed for ${entry.adapter.harnessId}: ${describeError(error)}`,
           );
+        } finally {
+          if (settlement) {
+            try {
+              await settlement;
+            } catch (error) {
+              this.diagnose(
+                `shutdown settlement failed for ${entry.adapter.harnessId}: ${describeError(error)}`,
+              );
+            }
+          }
+          await this.drainDurableSession(entry.externalSessionId);
+          if (this.sessions.get(entry.externalSessionId) === entry) {
+            this.sessions.delete(entry.externalSessionId);
+            this.forgetSessionDelivery(entry.externalSessionId);
+          }
         }
       }),
     );
+    this.sequences.clear();
   }
 
   get isShuttingDown(): boolean {
@@ -1256,6 +1638,31 @@ function eventOwnsTurn(event: HarnessEvent): boolean {
   return event.kind !== 'commands_changed'
     && event.kind !== 'models_changed'
     && event.kind !== 'inventory_changed';
+}
+
+function isTurnProgressEvent(event: HarnessEvent): boolean {
+  switch (event.kind) {
+    case 'message_delta':
+    case 'message_completed':
+    case 'item_upsert':
+    case 'activity':
+    case 'usage':
+      return true;
+    case 'approval_request':
+    case 'question':
+    case 'error':
+    case 'phase_changed':
+    case 'turn':
+    case 'commands_changed':
+    case 'models_changed':
+    case 'inventory_changed':
+      return false;
+  }
+}
+
+/** The one reserved Host lane slot is only for a terminal turn outcome. */
+function isTerminalTurnEvent(event: HarnessEvent): boolean {
+  return event.kind === 'turn' && event.status !== 'started';
 }
 
 function coalescedKeyForEvent(event: HarnessEvent): CoalescedStateKey | null {

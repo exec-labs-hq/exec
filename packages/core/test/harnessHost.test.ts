@@ -51,6 +51,7 @@ const COMMANDS: HarnessCommand[] = [
 class FakeAdapter implements HarnessAdapter {
   readonly harnessId: string;
   readonly adapterVersion = 'fake/1.0.0';
+  readonly supportedTranscriptProtocols = ['v1', 'v2'] as const;
   readonly sent: string[] = [];
   readonly invoked: Array<{ id: string; argumentText?: string }> = [];
   readonly closed: string[] = [];
@@ -223,7 +224,11 @@ function line(frame: unknown): string {
   return JSON.stringify(frame);
 }
 
-async function openSession(harness: Harness, sessionId = 'conversation-1'): Promise<void> {
+async function openSession(
+  harness: Harness,
+  sessionId = 'conversation-1',
+  transcriptProtocol?: 'v1' | 'v2',
+): Promise<void> {
   await harness.host.handleLine(
     line({
       t: 'request',
@@ -234,10 +239,53 @@ async function openSession(harness: Harness, sessionId = 'conversation-1'): Prom
         threadId: 'thread-1',
         harnessId: 'fake',
         worktreePath: '/Users/example/exec/worktrees/repo/wt-1',
+        ...(transcriptProtocol === undefined ? {} : { transcriptProtocol }),
       },
     }),
   );
 }
+
+test('a canonical task carrier enters the durable V2 lane', async () => {
+  const frames: HarnessHostToHost[] = [];
+  const deliveryClasses: string[] = [];
+  const adapter = new FakeAdapter();
+  const host = new HarnessHost({
+    hostVersion: 'harness-host/test',
+    adapters: [adapter],
+    transport: {
+      send: (frame) => frames.push(frame),
+      sendEvent: async (deliveryClass, _sessionId, _key, createLine) => {
+        deliveryClasses.push(deliveryClass);
+        frames.push(JSON.parse(createLine(1)) as HarnessHostToHost);
+        return true;
+      },
+      log: () => {},
+    },
+    now: () => 1_700_000_000_000,
+  });
+  const harness: Harness = { host, adapter, frames, logs: [], sessionOperations: [] };
+  await openSession(harness, 'conversation-task', 'v2');
+
+  await host.flowControlledEventSink().emitDurable('conversation-task', {
+    eventId: 'child-planner-started',
+    bindingGeneration: 1,
+    event: { kind: 'usage', scope: 'thread', aggregation: 'cumulative' },
+    runtime: {
+      type: 'task.started',
+      payload: {
+        taskId: 'child-planner',
+        spawnTurnId: 'exec-parent-turn',
+        taskLabel: 'Planner',
+        taskStatus: 'working',
+      },
+    },
+  });
+
+  assert.deepEqual(deliveryClasses, ['durable']);
+  const taskEvent = frames.find((frame) => frame.t === 'event');
+  assert.equal(taskEvent?.t, 'event');
+  if (taskEvent?.t === 'event') assert.equal(taskEvent.envelope.runtime?.type, 'task.started');
+});
 
 function responses(harness: Harness) {
   return harness.frames.filter((frame) => frame.t === 'response');
@@ -662,6 +710,31 @@ test('event sequences are gapless and counted per session and per host scope', a
     [null, 1],
     [null, 2],
   ]);
+});
+
+test('the runtime projection uses the resolved Exec turn correlation, never an adapter turn id', async () => {
+  const harness = setup();
+  await openSession(harness);
+  await harness.host.handleLine(line({
+    t: 'request',
+    id: 'send-1',
+    payload: { op: 'session.send', sessionId: 'conversation-1', execTurnId: 'exec-turn-1', text: 'go' },
+  }));
+
+  harness.host.emit(
+    'conversation-1',
+    'native-event-1',
+    { kind: 'turn', nativeTurnId: 'vendor-turn-1', status: 'started' },
+    1,
+    undefined,
+    { type: 'turn.started', turnId: 'adapter-turn-1', payload: { status: 'started' } },
+  );
+
+  const frame = events(harness).at(-1);
+  assert.equal(frame?.t, 'event');
+  if (frame?.t !== 'event') return;
+  assert.equal(frame.envelope.execTurnId, 'exec-turn-1');
+  assert.equal(frame.envelope.runtime?.turnId, 'exec-turn-1');
 });
 
 /**

@@ -56,11 +56,21 @@ impl ActiveOrganization {
     /// two competing session truths in the desktop.
     fn from_session_token(token: &str) -> Result<Self, String> {
         #[derive(Deserialize)]
+        struct ClerkOrgV2 {
+            #[serde(default)]
+            id: Option<String>,
+            #[serde(default)]
+            rol: Option<String>,
+        }
+
+        #[derive(Deserialize)]
         struct Claims {
             #[serde(default)]
             org_id: Option<String>,
             #[serde(default)]
             org_role: Option<String>,
+            #[serde(default)]
+            o: Option<ClerkOrgV2>,
         }
 
         let payload = token
@@ -74,11 +84,17 @@ impl ActiveOrganization {
             .map_err(|_| "invalid_session".to_string())?;
         let claims: Claims =
             serde_json::from_slice(&decoded).map_err(|_| "invalid_session".to_string())?;
-        Self {
-            id: claims.org_id,
-            role: claims.org_role,
-        }
-        .normalized()
+        let id = claims
+            .o
+            .as_ref()
+            .and_then(|o| o.id.clone())
+            .or(claims.org_id);
+        let role = claims
+            .o
+            .as_ref()
+            .and_then(|o| o.rol.clone())
+            .or(claims.org_role);
+        Self { id, role }.normalized()
     }
 
     /// Reject shapes the rest of the desktop should never observe, so a
@@ -99,8 +115,8 @@ impl ActiveOrganization {
             }
         };
         let role = match self.role.as_deref().map(str::trim) {
-            Some("org:admin") => Some("org:admin".to_string()),
-            Some("org:member") => Some("org:member".to_string()),
+            Some("org:admin") | Some("admin") => Some("org:admin".to_string()),
+            Some("org:member") | Some("member") => Some("org:member".to_string()),
             // An unknown provider role is carried as no role, never as admin.
             _ => None,
         };
@@ -978,6 +994,19 @@ mod tests {
     fn active_workspace_is_derived_from_the_bearer_claim() {
         // {"org_id":"org_acme","org_role":"org:admin"}, base64url encoded.
         let token = "header.eyJvcmdfaWQiOiJvcmdfYWNtZSIsIm9yZ19yb2xlIjoib3JnOmFkbWluIn0.signature";
+        assert_eq!(
+            ActiveOrganization::from_session_token(token),
+            Ok(ActiveOrganization {
+                id: Some("org_acme".into()),
+                role: Some("org:admin".into()),
+            })
+        );
+    }
+
+    #[test]
+    fn active_workspace_is_derived_from_the_v2_bearer_claim() {
+        // {"v":2,"o":{"id":"org_acme","rol":"admin","slg":"acme"}}, base64url encoded.
+        let token = "header.eyJ2IjoyLCJvIjp7ImlkIjoib3JnX2FjbWUiLCJyb2wiOiJhZG1pbiIsInNsZyI6ImFjbWUifX0.signature";
         assert_eq!(
             ActiveOrganization::from_session_token(token),
             Ok(ActiveOrganization {

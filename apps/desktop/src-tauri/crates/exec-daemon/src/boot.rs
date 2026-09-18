@@ -113,6 +113,35 @@ pub fn boot_with_config(config: &DaemonBootConfig) -> Result<Daemon, Box<dyn std
     let cloud = DaemonCloudGateway::new(session.clone());
     let delegations = DelegationAuthority::new(&socket_path, packaged_execctl_directory());
 
+    let initial_user_and_thread: Option<(String, String, String)> = (|| {
+        let user_id: String = store
+            .lock_connection()
+            .ok()?
+            .query_row("SELECT id FROM users LIMIT 1", [], |r| r.get(0))
+            .ok()?;
+        let workspace = store.load_workspace(&user_id).ok()?;
+        let thread = workspace.threads.into_iter().next()?;
+        let conversation_id: String = store
+            .lock_connection()
+            .ok()?
+            .query_row(
+                "SELECT id FROM conversations WHERE thread_id=?1 ORDER BY updated_at DESC LIMIT 1",
+                [&thread.id],
+                |r| r.get(0),
+            )
+            .unwrap_or_else(|_| thread.id.clone());
+        Some((user_id, thread.id, conversation_id))
+    })();
+
+    if let Some((user_id, thread_id, conversation_id)) = initial_user_and_thread {
+        let principal = exec_domain::VerifiedPrincipal {
+            user_id,
+            organization_id: None,
+            organization_role: None,
+        };
+        let _ = delegations.issue_root(principal, thread_id, conversation_id);
+    }
+
     // A one-shot boot task: settle task conversations the previous process left
     // orphaned before any surface reads them.
     let tasks = Arc::new(TaskService::new(private.work_scopes.clone()).map_err(boxed)?);
@@ -269,6 +298,45 @@ fn start_background_loops(runtime: &tokio::runtime::Runtime, services: &Services
         services.visible_roots.clone(),
         services.private_roots.clone(),
     ));
+    let queue_services = services.clone();
+    std::thread::Builder::new()
+        .name("exec-queue-drain".to_string())
+        .spawn(move || {
+            loop {
+                let had_work = if let Ok(due) = queue_services.store.queue_due(1) {
+                    if !due.is_empty() {
+                        let principal = queue_services.session.principal().or_else(|| {
+                            let first = due.first()?;
+                            Some(exec_domain::VerifiedPrincipal {
+                                user_id: first.user_id.clone(),
+                                organization_id: None,
+                                organization_role: None,
+                            })
+                        });
+                        if let Some(principal) = principal {
+                            let context = crate::dispatch::RequestContext {
+                                principal,
+                                subscriber_id: "daemon-queue-worker".to_string(),
+                                delegated_actor: None,
+                            };
+                            crate::dispatch::orchestration::delegation::pump_queue(
+                                &queue_services,
+                                &context,
+                            );
+                        }
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                };
+
+                let delay_ms = if had_work { 25 } else { 100 };
+                std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+            }
+        })
+        .expect("queue drain thread");
     drop(guard);
 }
 

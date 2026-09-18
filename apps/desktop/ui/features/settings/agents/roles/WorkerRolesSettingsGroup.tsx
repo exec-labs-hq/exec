@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react';
 
 import { orchestrationBuiltinRoles, orchestrationDeleteRole, orchestrationListRoles, orchestrationListSkills, orchestrationSaveRole, type Role, type RoleInput, type Skill } from '../../../orchestration/public.js';
 import { getHarnessInventory } from '../../../../platform/tauri/harness/catalog.js';
+import { getTerminalAgentCatalog } from '../../../../platform/tauri/terminal/catalog.js';
 import { SettingsButton, SettingsError, SettingsGroup } from '../../primitives/public.js';
 import { RoleRow } from './RoleRow.js';
-import { DRAFT_ROLE_ID, roleErrorMessage, sortRoles, type AvailableAgent } from './model.js';
+import { DRAFT_ROLE_ID, availableWorkerAgents, roleErrorMessage, sortRoles, type AvailableAgent } from './model.js';
 
 /** Agent Settings group for product-default and organization-authored worker roles. */
 export function WorkerRolesSettingsGroup(): React.JSX.Element {
@@ -32,8 +33,8 @@ export function WorkerRolesSettingsGroup(): React.JSX.Element {
   };
   useEffect(() => {
     void load();
-    getHarnessInventory()
-      .then((inventory) => setAgents(inventory.items.map((item) => ({ harnessId: item.harnessId, displayName: item.displayName }))))
+    Promise.all([getHarnessInventory(), getTerminalAgentCatalog()])
+      .then(([inventory, terminalAgents]) => setAgents(availableWorkerAgents(inventory.items, terminalAgents.items)))
       .catch(() => setAgents([]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -64,18 +65,18 @@ export function WorkerRolesSettingsGroup(): React.JSX.Element {
       setError(roleErrorMessage(caught, 'That role could not be removed.'));
     }
   };
-  const openDraft = (from?: Role): void => {
+  const openDraft = (): void => {
     const draft: Role = {
       id: DRAFT_ROLE_ID,
       builtIn: false,
       slug: '',
-      name: from ? `${from.name} copy` : 'New worker role',
-      summary: from?.summary ?? '',
-      instructions: from?.instructions ?? '',
-      mutationCapability: from?.mutationCapability ?? 'read_only',
-      plannerCapability: from?.plannerCapability ?? false,
-      skillId: from?.skillId ?? null,
-      candidates: from ? from.candidates.map((candidate) => ({ ...candidate })) : [],
+      name: 'New worker role',
+      summary: '',
+      instructions: '',
+      mutationCapability: 'read_only',
+      plannerCapability: false,
+      skillId: null,
+      candidates: [{ position: 0, interfaceMode: 'managed', harnessId: 'opencode', modelId: null, modelEffort: null }],
     };
     setRoles((current) => [...current.filter((role) => role.id !== DRAFT_ROLE_ID), draft].sort(sortRoles));
     setExpandedRoleId(DRAFT_ROLE_ID);
@@ -87,7 +88,7 @@ export function WorkerRolesSettingsGroup(): React.JSX.Element {
         {roles.length === 0 ? (
           <div className="px-3.5 py-4"><p className="type-caption font-medium text-foreground">No worker roles yet.</p><p className="mt-1 type-hint normal-case tracking-normal text-muted-foreground">Create a worker role to give a delegated worker a job and an ordered list of coding agents.</p></div>
         ) : roles.map((role) => (
-          <RoleRow key={role.id} role={role} agents={agents} skills={skills} expanded={expandedRoleId === role.id} onToggle={() => setExpandedRoleId((current) => (current === role.id ? null : role.id))} onSave={saveRole} onDelete={deleteRole} onDuplicate={() => openDraft(role)} />
+          <RoleRow key={role.id} role={role} agents={agents} skills={skills} expanded={expandedRoleId === role.id} onToggle={() => setExpandedRoleId((current) => (current === role.id ? null : role.id))} onSave={saveRole} onDelete={deleteRole} />
         ))}
       </SettingsGroup>
     </>

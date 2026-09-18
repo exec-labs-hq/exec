@@ -26,7 +26,7 @@ test('workspace layout owns split, rail, dimensions, and pending split state thr
   assert.match(layout, /const \[pendingWorkspaceSplitFile, setPendingWorkspaceSplitFile\]/);
   assert.match(layout, /const \[workspaceRailVisibility, setWorkspaceRailVisibility\] = useState<WorkspaceRailVisibility>\(\{/);
   assert.match(layout, /const \[gitChangesRequest, setGitChangesRequest\] = useState\(0\);[\s\S]*const \[reviewRequest, setReviewRequest\] = useState\(0\);/);
-  assert.match(layout, /const \[rightWidth, setRightWidth\] = useState\(280\);[\s\S]*const \[sidebarWidth, setSidebarWidth\] = useState\(260\);/);
+  assert.match(layout, /const \[rightWidth, setRightWidth\] = useState\(300\);[\s\S]*const \[sidebarWidth, setSidebarWidth\] = useState\(260\);/);
   assert.match(layout, /const split = useWorkspaceSplit\([\s\S]*const rails = useWorkspaceRailControls\(/);
   assert.doesNotMatch(layout, /console\//);
   assert.doesNotMatch(workspaceRuntime, /const \[workspaceSplit, setWorkspaceSplit\]/);

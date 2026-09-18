@@ -39,6 +39,7 @@ export function serializeWorkspaceTabs(state: WorkspaceTabsState): string {
             threadId: tab.threadId,
             harnessId: tab.harnessId,
             selectedModelId: tab.selectedModelId,
+            delegation: tab.delegation,
           };
         case 'terminal': {
           let launch = tab.launch;
@@ -56,6 +57,8 @@ export function serializeWorkspaceTabs(state: WorkspaceTabsState): string {
             threadId: tab.threadId,
             cwd: tab.cwd,
             launch,
+            workerOutcome: tab.workerOutcome,
+            delegation: tab.delegation,
           };
         }
         case 'plan':

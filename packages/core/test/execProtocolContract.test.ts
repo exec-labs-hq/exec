@@ -27,11 +27,11 @@ test('the derived command inventory matches the authored operations contract', a
     }>;
   };
 
-  assert.equal(inventory.command_count, 243);
-  assert.equal(inventory.core_command_count, 206);
+  assert.equal(inventory.command_count, 248);
+  assert.equal(inventory.core_command_count, 211);
   assert.equal(inventory.shell_command_count, 37);
   assert.equal(new Set(inventory.commands.map((command) => command.name)).size, inventory.command_count);
-  assert.equal(inventory.commands.filter((command) => command.scope === 'core').length, 206);
+  assert.equal(inventory.commands.filter((command) => command.scope === 'core').length, 211);
   assert.equal(inventory.commands.filter((command) => command.lane === 'stream').length, 22);
   assert.equal(inventory.commands.filter((command) => command.area === 'harness').length, 34);
   assert.deepEqual(
@@ -89,7 +89,7 @@ test('execd generated bindings have one schema identity and reject a mismatch', 
   assert.equal(schema.definitions.StreamEvent.properties.name.$ref, '#/definitions/CoreEventName');
   assert.ok(schema.definitions.StreamSnapshot, 'durable state requires a snapshot frame');
   assert.ok(schema.definitions.StreamSubscribed.properties.snapshot_required);
-  assert.equal(schema.definitions.UnaryOperationName.enum.length, 184);
+  assert.equal(schema.definitions.UnaryOperationName.enum.length, 189);
   assert.equal(schema.definitions.StreamOperationName.enum.length, 22);
   const missingIdempotencyKey = structuredClone(schema);
   delete missingIdempotencyKey.definitions.UnaryRequest.properties.idempotency_key;

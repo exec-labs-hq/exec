@@ -86,7 +86,7 @@ test('ACP prompt stays alive while the agent continues publishing session update
     .onRequest(acp.methods.agent.session.prompt, async ({ params, client }) => {
       // Keep enough scheduler headroom for a loaded CI runner. Without the
       // renewal this still exceeds the deadline; with it, the turn completes.
-      await new Promise((resolve) => setTimeout(resolve, 60));
+      await new Promise((resolve) => setTimeout(resolve, 150));
       await client.notify(acp.methods.client.session.update, {
         sessionId: params.sessionId,
         update: {
@@ -95,7 +95,7 @@ test('ACP prompt stays alive while the agent continues publishing session update
           content: { type: 'text', text: 'Still working' },
         },
       });
-      await new Promise((resolve) => setTimeout(resolve, 60));
+      await new Promise((resolve) => setTimeout(resolve, 150));
       return { stopReason: 'end_turn' };
     });
   agent.connect(agentStream);
@@ -104,7 +104,7 @@ test('ACP prompt stays alive while the agent continues publishing session update
     stream: clientStream,
     onSessionUpdate: () => {},
     onPermissionRequest: async () => ({ outcome: { outcome: 'cancelled' } }),
-    requestTimeoutMs: 100,
+    requestTimeoutMs: 250,
   });
   const session = await client.newSession({ cwd: '/tmp/exec-worktree', mcpServers: [] });
   const result = await client.prompt({
@@ -149,6 +149,39 @@ test('ACP prompt stays alive while a native permission decision is pending', asy
   const result = await client.prompt({
     sessionId: session.sessionId,
     prompt: [{ type: 'text', text: 'Wait for my approval.' }],
+  });
+
+  assert.equal(result.stopReason, 'end_turn');
+  client.close();
+});
+
+test('ACP rejects an unknown client request with method-not-found', async () => {
+  const [clientStream, agentStream] = streamPair();
+  const agent = acp
+    .agent({ name: 'unknown-request fixture agent' })
+    .onRequest(acp.methods.agent.initialize, ({ params }) => ({
+      protocolVersion: params.protocolVersion,
+      agentCapabilities: {},
+    }))
+    .onRequest(acp.methods.agent.session.new, () => ({ sessionId: 'native-session-1' }))
+    .onRequest(acp.methods.agent.session.prompt, async ({ client }) => {
+      await assert.rejects(
+        client.request('vendor/unsupported_request', {}),
+        (error: unknown) => error instanceof acp.RequestError && error.code === -32601,
+      );
+      return { stopReason: 'end_turn' };
+    });
+  agent.connect(agentStream);
+
+  const client = await AcpClient.connect({
+    stream: clientStream,
+    onSessionUpdate: () => {},
+    onPermissionRequest: async () => ({ outcome: { outcome: 'cancelled' } }),
+  });
+  const session = await client.newSession({ cwd: '/tmp/exec-worktree', mcpServers: [] });
+  const result = await client.prompt({
+    sessionId: session.sessionId,
+    prompt: [{ type: 'text', text: 'Exercise the fallback.' }],
   });
 
   assert.equal(result.stopReason, 'end_turn');

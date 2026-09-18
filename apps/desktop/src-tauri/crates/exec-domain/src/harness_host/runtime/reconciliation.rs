@@ -60,6 +60,22 @@ pub fn schedule_native_reconciliation(
                 return;
             }
             if !succeeded {
+                let fail_store = runtime.store.clone();
+                let fail_conv_id = conversation_id.clone();
+                let fail_turn_id = turn_id.clone();
+                let _ = run_ledger(move || {
+                    fail_store.fail_host_turn(
+                        &fail_conv_id,
+                        Some(&fail_turn_id),
+                        crate::store::ledger::QuarantineDiagnostic {
+                            category: "native_reconciliation_failed",
+                            event_id: None,
+                            detail: None,
+                        },
+                        chrono::Utc::now().timestamp(),
+                    )
+                })
+                .await;
                 emit_persistence_failure(
                     runtime.events.as_ref(),
                     &conversation_id,

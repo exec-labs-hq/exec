@@ -1,6 +1,6 @@
-use rusqlite::{params, OptionalExtension, TransactionBehavior};
+use rusqlite::{OptionalExtension, TransactionBehavior, params};
 
-use super::super::{db_error, Store};
+use super::super::{Store, db_error};
 use super::admission_support::{
     acquire_lease, count_active_workers, lease_held, record_observation, worker_has_live_attempt,
 };
@@ -24,6 +24,7 @@ impl Store {
         interface_mode: InterfaceMode,
         harness_id: &str,
         model_id: Option<&str>,
+        model_effort: Option<&str>,
         limits: AdmissionLimits,
         now_ms: i64,
     ) -> Result<AdmissionOutcome, String> {
@@ -76,8 +77,8 @@ impl Store {
             .execute(
                 "INSERT INTO orchestration_worker_attempts(
                    worker_id, generation, candidate_position, interface_mode,
-                   harness_id, model_id, state, may_have_mutated
-                 ) VALUES(?1, ?2, ?3, ?4, ?5, ?6, 'admitting', 0)",
+                   harness_id, model_id, model_effort, state, may_have_mutated
+                 ) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, 'admitting', 0)",
                 params![
                     worker_id,
                     next,
@@ -85,6 +86,7 @@ impl Store {
                     interface_mode.as_str(),
                     harness_id,
                     model_id,
+                    model_effort,
                 ],
             )
             .map_err(db_error)?;

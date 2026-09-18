@@ -109,6 +109,13 @@ test('a real Codex session starts in the worktree, accepts a task, and tears dow
       sessionId: 'integration-1',
       threadId: 'thread-integration',
       worktreePath: worktree,
+      // The real app-server must accept the same developer-instruction field
+      // used by an Exec Managed chat. No delegation command is issued here.
+      delegationEnvironment: {
+        capability: 'integration-test-capability',
+        daemonEndpoint: '/tmp/execd-integration.sock',
+        execctlDirectory: '/tmp/exec-bin',
+      },
     });
 
     // The handshake produced a real vendor thread bound to the real worktree.

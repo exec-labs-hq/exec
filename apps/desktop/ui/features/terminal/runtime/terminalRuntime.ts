@@ -121,6 +121,9 @@ const runtime: TerminalRuntime = {
     try {
       if (launch.kind === 'agent') await ptyCreateAgent(wireId, threadId, launch.agentId, cols, rows, launch.prompt ?? null);
       else if (launch.kind === 'agent-session') await ptyCreateAgentSession(wireId, launch.ticketId, cols, rows);
+      else if (launch.kind === 'worker') {
+        await ptyResize(wireId, cols, rows);
+      }
       else await ptyCreate(wireId, threadId, cwd, cols, rows);
     } catch (error) {
       listenerCleanup.get(wireId)?.();

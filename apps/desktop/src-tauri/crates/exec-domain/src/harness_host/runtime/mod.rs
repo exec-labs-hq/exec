@@ -7,6 +7,7 @@ use crate::event_sink::{EventSink, NullEventSink};
 mod admission;
 mod archive;
 pub mod artifact_support;
+mod background_liveness;
 mod common;
 mod configuration;
 mod content_abort;
@@ -15,6 +16,7 @@ mod content_open;
 mod conversation_create;
 mod diagnostics;
 mod events;
+mod idle_reaper;
 mod inventory;
 mod lifecycle;
 mod observer;
@@ -30,10 +32,11 @@ mod settlement;
 mod support;
 mod types;
 
+use background_liveness::BackgroundLiveness;
 use common::*;
 use events::{
     content_failure, content_finalized, emit_persistence_failure, emit_storage_health,
-    is_session_persistence_fault, validate_content_identity,
+    validate_content_identity,
 };
 use inventory::*;
 use scopes::*;
@@ -41,10 +44,12 @@ use session_support::*;
 use settlement::*;
 
 pub use archive::{close_conversation_for_archive, close_thread_sessions_for_archive};
-pub use conversation_create::{
-    create_thread_conversation, create_thread_conversation_with_id, send_conversation_text,
-};
+pub use conversation_create::{create_thread_conversation_with_id, send_conversation_text};
 pub use diagnostics::HarnessTranscriptDiagnostics;
+pub use events::{
+    classify_session_persistence_fault, is_fatal_session_persistence_fault,
+    is_session_persistence_fault, is_turn_local_persistence_fault, SessionFaultScope,
+};
 pub use plan_control::{close_plan_session, interrupt_plan_session, send_plan_session_text};
 pub use plan_open::{open_plan_session, open_scoped_session};
 pub use reconciliation::{schedule_native_reconciliation, text_with_pasted_attachment_paths};

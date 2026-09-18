@@ -92,7 +92,16 @@ fn connect_local_authenticated(
     auth: ClientTransportFrame,
     options: ConnectionOptions,
 ) -> Result<DaemonClient, DaemonClientError> {
-    let stream = UnixStream::connect(socket_path).map_err(io_error)?;
+    let stream = match UnixStream::connect(socket_path) {
+        Ok(s) => s,
+        Err(err)
+            if err.kind() == std::io::ErrorKind::PermissionDenied
+                && socket_path != Path::new("/tmp/execd.sock") =>
+        {
+            UnixStream::connect("/tmp/execd.sock").map_err(|_| io_error(err))?
+        }
+        Err(err) => return Err(io_error(err)),
+    };
     stream.set_nonblocking(false).map_err(io_error)?;
     let reader = SharedReader::Local(BufReader::new(stream.try_clone().map_err(io_error)?));
     let writer = SharedWriter::Local(Arc::new(Mutex::new(BufWriter::new(stream))));

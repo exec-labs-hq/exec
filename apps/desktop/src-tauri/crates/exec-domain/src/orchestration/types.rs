@@ -13,6 +13,7 @@ pub struct StartedWorker {
     pub pty_id: Option<String>,
     pub harness_id: String,
     pub model_id: Option<String>,
+    pub model_effort: Option<String>,
     pub title: String,
     pub role_name: String,
 }

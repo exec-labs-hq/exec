@@ -68,12 +68,13 @@ test('orchestration role catalog API preserves finite commands and wire payloads
     mutationCapability: 'read_only',
     plannerCapability: false,
     skillId: null,
-    candidates: [{ interfaceMode: 'managed', harnessId: 'codex', modelId: 'gpt-5' }],
+    candidates: [{ interfaceMode: 'managed', harnessId: 'codex', modelId: 'gpt-5', modelEffort: 'medium' }],
   } satisfies RoleInput;
 
   await api.orchestrationBuiltinRoles();
   await api.orchestrationListRoles();
   await api.orchestrationKnownModels('codex');
+  await api.orchestrationWorkerModels('codex');
   await api.orchestrationSaveRole(role);
   await api.orchestrationDeleteRole('role_1');
 
@@ -81,6 +82,7 @@ test('orchestration role catalog API preserves finite commands and wire payloads
     ['orchestration_builtin_roles'],
     ['orchestration_list_roles'],
     ['orchestration_known_models', { harness_id: 'codex' }],
+    ['orchestration_worker_models', { harness_id: 'codex' }],
     ['orchestration_save_role', { role }],
     ['orchestration_delete_role', { role_id: 'role_1' }],
   ]);
@@ -115,7 +117,7 @@ test('orchestration settings group uses the feature API without changing its upd
 test('Worker Roles retains its final orchestration owners while Skills owns its final screen', () => {
   const roles = [
     readFileSync('ui/features/settings/agents/roles/WorkerRolesSettingsGroup.tsx', 'utf8'),
-    readFileSync('ui/features/settings/agents/roles/ModelSelect.tsx', 'utf8'),
+    readFileSync('ui/features/settings/agents/roles/CandidateList.tsx', 'utf8'),
   ].join('\n');
   const skills = [
     readFileSync('ui/features/settings/skills/SkillsSettingsPage.tsx', 'utf8'),

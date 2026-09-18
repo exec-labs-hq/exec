@@ -7,7 +7,9 @@
 
 import { AdapterError } from '../../adapter.js';
 import { newEventEpoch } from '../../eventEpoch.js';
+import { noteUnknownVendorEvent } from '../../unknownVendorEvent.js';
 import type {
+  AdapterEvent,
   AdapterEventSink,
   AdapterSession,
   AdapterSessionReady,
@@ -53,7 +55,12 @@ interface OpenCodeSession extends AdapterSession {
   readonly assistantMessageIds: Set<string>;
   readonly assistantText: Map<string, string>;
   readonly transcriptState: OpenCodeTranscriptState;
-  readonly pendingEvents: Array<{ eventId: string; event: HarnessEvent }>;
+  readonly pendingEvents: Array<{
+    eventId: string;
+    event: HarnessEvent;
+    runtime?: AdapterEvent['runtime'];
+    bindingExit?: AdapterEvent['bindingExit'];
+  }>;
   readonly eventAbort: AbortController;
   readyForEvents: boolean;
   activeTurnId: string | null;
@@ -186,7 +193,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
     if (bound.readyForEvents) return;
     bound.readyForEvents = true;
     for (const pending of bound.pendingEvents.splice(0)) {
-      this.emit(bound, pending.eventId, pending.event);
+      this.emit(bound, pending.eventId, pending.event, pending.runtime, pending.bindingExit);
     }
   }
 
@@ -331,9 +338,15 @@ export class OpenCodeAdapter implements HarnessAdapter {
   private async onEvent(session: OpenCodeSession, raw: unknown): Promise<void> {
     if (session.closed) return;
     const event = unwrapEvent(raw);
-    if (!event) return;
+    if (!event) {
+      this.noteUnknownVendorNotification(undefined);
+      return;
+    }
     const properties = object(event.properties);
-    if (!properties) return;
+    if (!properties) {
+      this.noteUnknownVendorNotification(event.type);
+      return;
+    }
     switch (event.type) {
       case 'message.updated': {
         const info = object(properties.info);
@@ -392,6 +405,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
         }
         return;
       default:
+        this.noteUnknownVendorNotification(event.type);
         return;
     }
   }
@@ -454,7 +468,11 @@ export class OpenCodeAdapter implements HarnessAdapter {
     this.emit(session, this.nextEventId(session, 'phase-idle'), { kind: 'phase_changed', phase: 'idle' });
   }
 
-  private async failTurn(session: OpenCodeSession, error: unknown): Promise<void> {
+  private async failTurn(
+    session: OpenCodeSession,
+    error: unknown,
+    bindingExit?: AdapterEvent['bindingExit'],
+  ): Promise<void> {
     if (session.closed || !session.prompting) return;
     const turnId = session.activeTurnId ?? this.nextEventId(session, 'turn');
     if (session.transcriptProtocol === 'v1') {
@@ -464,7 +482,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
       this.emit(session, this.nextEventId(session, 'error'), {
         kind: 'error',
         failure: toFailure(this.toAdapterError(error, 'OpenCode could not complete that task.')),
-      });
+      }, undefined, bindingExit);
       session.prompting = false;
       session.activeTurnId = null;
       session.activeExecTurnId = null;
@@ -478,7 +496,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
     });
     await this.emitDurable(session, this.nextEventId(session, 'error'), {
       kind: 'error', failure: toFailure(this.toAdapterError(error, 'OpenCode could not complete that task.')),
-    });
+    }, undefined, bindingExit);
     session.prompting = false;
     session.activeTurnId = null;
     session.activeExecTurnId = null;
@@ -490,7 +508,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
     const wasPrompting = session.prompting;
     if (wasPrompting) {
       try {
-        await this.failTurn(session, error);
+        await this.failTurn(session, error, 'stream_error');
       } catch {
         // The stream is already unusable. Closing below is the recovery path.
       }
@@ -499,7 +517,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
       try {
         await this.emitDurable(session, this.nextEventId(session, 'error'), {
           kind: 'error', failure: toFailure(this.toAdapterError(error, 'OpenCode event streaming stopped unexpectedly. Send your task again to restart it.')),
-        });
+        }, undefined, 'stream_error');
         this.emit(session, this.nextEventId(session, 'phase-failed'), {
           kind: 'phase_changed', phase: 'failed',
         });
@@ -523,7 +541,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
     this.sessions.delete(session.sessionId);
     this.emit(session, this.nextEventId(session, 'error'), {
       kind: 'error', failure: { code: 'native_protocol_error', message: 'OpenCode stopped unexpectedly. Send your task again to restart it.', retryable: true },
-    });
+    }, undefined, 'process_exit');
     this.emit(session, this.nextEventId(session, 'phase-failed'), { kind: 'phase_changed', phase: 'failed' });
   }
 
@@ -540,15 +558,23 @@ export class OpenCodeAdapter implements HarnessAdapter {
     return bound;
   }
 
-  private emit(session: OpenCodeSession, eventId: string, event: HarnessEvent): void {
+  private emit(
+    session: OpenCodeSession,
+    eventId: string,
+    event: HarnessEvent,
+    runtime?: AdapterEvent['runtime'],
+    bindingExit?: AdapterEvent['bindingExit'],
+  ): void {
     if (!session.readyForEvents) {
-      session.pendingEvents.push({ eventId, event });
+      session.pendingEvents.push({ eventId, event, runtime, bindingExit });
       return;
     }
     const adapterEvent = {
       eventId: `${session.sessionId}:${eventId}`,
       bindingGeneration: session.bindingGeneration,
       ...(session.activeExecTurnId ? { execTurnId: session.activeExecTurnId } : {}),
+      ...(runtime ? { runtime } : {}),
+      ...(bindingExit ? { bindingExit } : {}),
       event,
     };
     if (event.kind === 'message_delta') {
@@ -573,15 +599,19 @@ export class OpenCodeAdapter implements HarnessAdapter {
     session: OpenCodeSession,
     eventId: string,
     event: HarnessEvent,
+    runtime?: AdapterEvent['runtime'],
+    bindingExit?: AdapterEvent['bindingExit'],
   ): Promise<void> {
     if (!session.readyForEvents) {
-      session.pendingEvents.push({ eventId, event });
+      session.pendingEvents.push({ eventId, event, runtime, bindingExit });
       return Promise.resolve();
     }
     return this.delivery.durable(session, {
       eventId: `${session.sessionId}:${eventId}`,
       bindingGeneration: session.bindingGeneration,
       ...(session.activeExecTurnId ? { execTurnId: session.activeExecTurnId } : {}),
+      ...(runtime ? { runtime } : {}),
+      ...(bindingExit ? { bindingExit } : {}),
       event,
     });
   }
@@ -589,6 +619,10 @@ export class OpenCodeAdapter implements HarnessAdapter {
   private nextEventId(session: OpenCodeSession, prefix: string): string {
     session.eventCounter += 1;
     return `${prefix}:${session.eventEpoch}:${session.eventCounter}`;
+  }
+
+  private noteUnknownVendorNotification(type: unknown): void {
+    noteUnknownVendorEvent(this.harnessId, 'vendor_notification', type);
   }
 
   private toAdapterError(error: unknown, fallback: string): AdapterError {

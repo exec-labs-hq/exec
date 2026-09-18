@@ -765,7 +765,19 @@
       "area": "orchestration"
     },
     {
+      "name": "orchestration_ask_parent",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
       "name": "orchestration_builtin_roles",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
+      "name": "orchestration_delegation_catalog",
       "scope": "core",
       "lane": "unary",
       "area": "orchestration"
@@ -778,6 +790,12 @@
     },
     {
       "name": "orchestration_delete_skill",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
+      "name": "orchestration_get_delegation_status",
       "scope": "core",
       "lane": "unary",
       "area": "orchestration"
@@ -843,6 +861,12 @@
       "area": "orchestration"
     },
     {
+      "name": "orchestration_report_worker",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
       "name": "orchestration_retry_worker",
       "scope": "core",
       "lane": "unary",
@@ -868,6 +892,12 @@
     },
     {
       "name": "orchestration_skill_status",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
+      "name": "orchestration_start_delegated_worker",
       "scope": "core",
       "lane": "unary",
       "area": "orchestration"

@@ -22,6 +22,7 @@ export function useTerminalSessionState(
       && previous.threadId === next.threadId && previous.slotId === next.slotId
       && previous.state === next.state && previous.generation === next.generation
       && previous.lastFailure === next.lastFailure
+      && previous.outputBytes === next.outputBytes
     ) return previous;
     cached.current = next;
     return next;

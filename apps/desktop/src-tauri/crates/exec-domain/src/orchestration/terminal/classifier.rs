@@ -5,7 +5,9 @@ use super::types::Activity;
 /// made from the result and the worktree, not from the exit code alone.
 pub fn settlement_from_exit(code: Option<i32>) -> (&'static str, Option<&'static str>) {
     match code {
-        Some(0) => ("succeeded", None),
+        // A clean CLI exit ends the terminal turn, but cannot prove that the
+        // delegated task itself succeeded.
+        Some(0) => ("stopped", Some("terminal_process_exited")),
         Some(_) => ("failed", Some("nonzero_exit")),
         // No code means the process was signalled (killed / crashed).
         None => ("failed", Some("terminated_by_signal")),
@@ -73,23 +75,38 @@ fn tail_lines(screen: &str, n: usize) -> Vec<String> {
     lines.split_off(start)
 }
 
-/// Does the recent output positively prove a decision prompt is waiting?
+/// Does the trailing output positively prove a decision prompt is waiting?
 ///
 /// Conservative and shared across agents: these are the common, unambiguous
 /// permission phrasings. Anything less certain returns false and the worker
 /// stays Working, because a false "needs input" would wake the parent for
 /// nothing.
 fn looks_like_waiting_input(lines: &[String]) -> bool {
-    lines.iter().any(|line| {
-        let lower = line.to_ascii_lowercase();
-        lower.contains("do you want to proceed")
-            || lower.contains("do you want to continue")
-            || lower.contains("allow this")
-            || lower.contains("(y/n)")
-            || lower.contains("[y/n]")
-            || lower.contains("yes/no")
-            || lower.ends_with("? (y)")
-    })
+    let Some(last) = lines.last() else {
+        return false;
+    };
+    if is_decision_question(last) && has_answer_grammar(last) {
+        return true;
+    }
+    lines
+        .get(lines.len().saturating_sub(2))
+        .is_some_and(|line| is_decision_question(line))
+        && has_answer_grammar(last)
+}
+
+fn is_decision_question(line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    lower.contains("do you want to proceed")
+        || lower.contains("do you want to continue")
+        || lower.contains("allow this")
+}
+
+fn has_answer_grammar(line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    lower.contains("(y/n)")
+        || lower.contains("[y/n]")
+        || lower.contains("yes/no")
+        || lower.ends_with("? (y)")
 }
 
 /// Classify one agent's recent output into a positively-proven state, or None.
@@ -115,24 +132,34 @@ pub fn classify(harness_id: &str, screen: &str) -> Option<Activity> {
     if busy {
         return Some(Activity::Working);
     }
-    match harness_id {
+    let classifier_id = harness_id
+        .strip_prefix(crate::terminal_agents::CURATED_TERMINAL_PREFIX)
+        .unwrap_or(harness_id);
+    match classifier_id {
         // Codex shows its composer marker with a model-and-workspace footer when
         // it is idle and awaiting the next instruction.
-        "codex" => {
-            let has_composer = lines.iter().any(|line| line.starts_with('\u{203a}')); // ›
-            let has_footer = lines.iter().any(|line| line.contains(" · "));
-            (has_composer && has_footer).then_some(Activity::Idle)
-        }
+        "codex" => codex_idle_prompt(&lines).then_some(Activity::Idle),
         // Claude Code frames its idle prompt box; the boxed prompt line is a
         // stable, positive idle marker.
-        "claude_code" => {
-            let idle_prompt = lines
-                .iter()
-                .any(|line| line.starts_with('\u{2502}') && line.contains('>')); // │ >
-            idle_prompt.then_some(Activity::Idle)
-        }
+        "claude_code" => claude_idle_prompt(&lines).then_some(Activity::Idle),
         // An agent without a tested idle marker never gets a guessed idle state.
         // Its worker settles on process exit instead, which is always correct.
         _ => None,
     }
+}
+
+fn codex_idle_prompt(lines: &[String]) -> bool {
+    let Some((composer, footer)) = lines.get(lines.len().saturating_sub(2)).zip(lines.last())
+    else {
+        return false;
+    };
+    // `\u{203a}` followed immediately by the model/workspace footer is Codex's
+    // empty composer. Older lines cannot remain authoritative after new output.
+    composer == "\u{203a}" && footer.contains(" · ")
+}
+
+fn claude_idle_prompt(lines: &[String]) -> bool {
+    // Claude's empty boxed composer must be the current final line, not an
+    // earlier prompt box left in the append-only screen tail.
+    lines.last().is_some_and(|line| line == "\u{2502} >")
 }

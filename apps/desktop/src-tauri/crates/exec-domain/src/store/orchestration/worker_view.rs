@@ -1,21 +1,21 @@
-use rusqlite::{params, Connection, OptionalExtension, Row};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::super::db_error;
 use super::types::{
-    InterfaceMode, MutationCapability, WorkerLiveness, WorkerView, MAX_TITLE_BYTES, QUIET_AFTER_MS,
+    InterfaceMode, MAX_TITLE_BYTES, MutationCapability, QUIET_AFTER_MS, WorkerLiveness, WorkerView,
 };
 
 pub fn worker_from_row(row: &Row<'_>, now_ms: i64) -> rusqlite::Result<WorkerView> {
     let worker_updated_at_ms: i64 = row.get(8)?;
-    let attempt_state: String = row.get(13)?;
+    let attempt_state: String = row.get(14)?;
     let interface_mode = InterfaceMode::parse(&row.get::<_, String>(9)?);
-    let conversation_state: Option<String> = row.get(18)?;
-    let activity_state: Option<String> = row.get(21)?;
-    let activity_at_ms: Option<i64> = row.get(22)?;
+    let conversation_state: Option<String> = row.get(19)?;
+    let activity_state: Option<String> = row.get(22)?;
+    let activity_at_ms: Option<i64> = row.get(23)?;
     // The ledger stores seconds. Converting here, once, is why nothing
     // downstream has to remember which unit it is holding.
     let conversation_updated_at_ms: Option<i64> =
-        row.get::<_, Option<i64>>(19)?.map(|seconds| seconds * 1000);
+        row.get::<_, Option<i64>>(20)?.map(|seconds| seconds * 1000);
     // A managed worker's clock is its conversation; a terminal worker's clock is
     // its own last activity fact, because it has no conversation to read.
     let last_event_at_ms = conversation_updated_at_ms
@@ -42,14 +42,17 @@ pub fn worker_from_row(row: &Row<'_>, now_ms: i64) -> rusqlite::Result<WorkerVie
         interface_mode,
         harness_id: row.get(10)?,
         model_id: row.get(11)?,
-        conversation_id: row.get(12)?,
+        model_effort: row.get(12)?,
+        conversation_id: row.get(13)?,
+        terminal_slot_id: row.get(24)?,
         last_activity: None,
+        latest_report: None,
         last_event_at_ms,
         started_at_ms: row.get(16)?,
         ended_at_ms: row.get(17)?,
-        may_have_mutated: row.get::<_, i64>(15)? != 0,
-        failure_code: row.get(14)?,
-        holds_write_lease: row.get::<_, Option<String>>(20)?.is_some(),
+        may_have_mutated: row.get::<_, i64>(16)? != 0,
+        failure_code: row.get(15)?,
+        holds_write_lease: row.get::<_, Option<String>>(21)?.is_some(),
     })
 }
 
@@ -138,6 +141,28 @@ pub fn latest_activity(
         let single_line = value.split('\n').next().unwrap_or("").trim().to_string();
         truncate_chars(&single_line, 120)
     }))
+}
+
+/// The latest bounded report supplied by this worker to its parent.
+///
+/// Terminal bytes are intentionally not persisted. The report is the explicit,
+/// structured handoff a worker chose to retain, and therefore remains safe to
+/// render after the PTY and xterm renderer have exited.
+pub fn latest_report(
+    connection: &Connection,
+    worker_id: &str,
+    generation: i64,
+) -> Result<Option<String>, String> {
+    connection
+        .query_row(
+            "SELECT payload_text FROM orchestration_mailbox
+             WHERE worker_id = ?1 AND generation = ?2 AND kind = 'report'
+             ORDER BY sequence DESC LIMIT 1",
+            params![worker_id, generation],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(db_error)
 }
 
 pub fn truncate_title(value: &str) -> String {

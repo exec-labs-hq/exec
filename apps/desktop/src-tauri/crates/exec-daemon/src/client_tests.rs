@@ -6,19 +6,19 @@
 
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use exec_domain::SubscriberId;
 use exec_domain::event_sink::{EventScope, EventSink};
 use exec_domain::orchestration::delegation::WorkerDelegationRequest;
 use exec_domain::store::orchestration::{
     AdmissionLimits, AdmissionOutcome, AdmitWorker, InterfaceMode, MutationCapability,
 };
-use exec_domain::SubscriberId;
 
-use crate::client::{connect, connect_delegated, DaemonClientError};
+use crate::client::{DaemonClientError, connect, connect_delegated};
 use crate::supervise::Shutdown;
 use crate::wire::WirePrincipal;
 
@@ -97,8 +97,10 @@ fn seed_delegated_worker(store: &exec_domain::store::Store) -> (String, String) 
             interface_mode: InterfaceMode::Managed,
             harness_id: "codex",
             model_id: None,
+            model_effort: None,
             title: "Inspect",
             task: "Inspect the change.",
+            delegation_receipt_id: None,
             limits: AdmissionLimits {
                 max_active_workers: 4,
                 max_active_mutation_workers: 1,

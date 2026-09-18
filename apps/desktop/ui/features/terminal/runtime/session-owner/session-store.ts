@@ -41,6 +41,19 @@ export class TerminalSessionStore {
     this.notify();
   }
 
+  /**
+   * Record terminal output without making every streamed chunk a React update.
+   * The first byte is a lifecycle fact because it decides whether a settled
+   * worker should show its transcript or its recovery card.
+   */
+  recordOutput(session: ManagedTerminalSession, bytes: number, at: number): void {
+    if (bytes <= 0) return;
+    const wasEmpty = session.outputBytes === 0;
+    session.outputBytes += bytes;
+    session.lastOutputAt = at;
+    if (wasEmpty) this.notify();
+  }
+
   outputProgress(threadId: string, slotId: string): { bytes: number; at: number } | null {
     const session = this.get(threadId, slotId);
     return session ? { bytes: session.outputBytes, at: session.lastOutputAt } : null;
@@ -64,7 +77,12 @@ export class TerminalSessionStore {
     if (existing) {
       if (existing.cwd !== cwd) throw new Error('A terminal session cannot change folders.');
       if (!sameTerminalLaunch(existing.launch, launch)) {
-        this.reportFault(new Error('Ignored a stale terminal launch for an existing session.'));
+        if (existing.launch.kind === 'worker' && launch.kind === 'worker') {
+          existing.launch = launch;
+          this.notify();
+        } else {
+          this.reportFault(new Error('Ignored a stale terminal launch for an existing session.'));
+        }
       }
       return existing;
     }

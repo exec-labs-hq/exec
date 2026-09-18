@@ -120,6 +120,12 @@ fn execctl_starts_a_managed_worker_from_its_planner_capability() {
         .store
         .set_harness_executable_path("user-1", "pi", Some(&pi), 2)
         .expect("configure deterministic Pi candidate");
+    // Delegation requires explicit Settings enablement: a configured binary
+    // alone must never make an agent delegatable.
+    services
+        .store
+        .set_harness_enabled("user-1", "pi", true, 2)
+        .expect("enable Pi for delegation");
     let issuer = services.delegations.issuer(
         VerifiedPrincipal {
             user_id: "user-1".to_owned(),

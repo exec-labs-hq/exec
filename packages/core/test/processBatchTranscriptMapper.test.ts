@@ -80,3 +80,43 @@ test('batch terminal events retain their immutable turn and artifact manifest', 
   if (settledOutput?.event.kind !== 'item_upsert') assert.fail('missing settled output item');
   assert.equal(settledOutput.event.blocks[0]?.storage.kind, 'artifact');
 });
+
+test('a batch runner loss retains its binding exit after the V2 terminal', async () => {
+  const durable: AdapterEvent[] = [];
+  const coalesced: AdapterEvent[] = [];
+  const mapper = new ProcessBatchTranscriptMapper(
+    () => {},
+    {
+      emitDurable: async (_sessionId, event) => { durable.push(event); },
+      emitCoalesced: (_sessionId, event) => { coalesced.push(event); },
+      tryEmitTransient: () => true,
+    },
+    { open: async () => ({ write: async () => {}, close: async () => unreachableFinalized(), abort: async () => unreachableFinalized() }) },
+    {
+      semanticNamespace: 'command_code',
+      processTitle: 'Command Code task',
+      failureMessage: 'Command Code could not complete that task.',
+      timeoutMessage: 'Command Code took too long to complete that task.',
+    },
+  );
+  const session = {
+    sessionId: 'conversation-1',
+    bindingGeneration: 2,
+    nativeSessionId: null,
+    worktreePath: '/tmp/worktree',
+    modelId: null,
+    transcriptProtocol: 'v2' as const,
+    activeExecTurnId: 'turn-1' as string | null,
+  };
+
+  const turn = await mapper.begin(session, 'turn-1', 'native-turn-1');
+  await mapper.fail(session, turn, 'stream_error');
+
+  assertTaskLifecycleContract(durable, { execTurnId: 'turn-1', terminalStatus: 'failed' });
+  assert.equal(coalesced.at(-1)?.event.kind, 'phase_changed');
+  assert.equal(coalesced.at(-1)?.bindingExit, 'stream_error');
+});
+
+function unreachableFinalized(): never {
+  throw new Error('no artifact content was written in this test');
+}
