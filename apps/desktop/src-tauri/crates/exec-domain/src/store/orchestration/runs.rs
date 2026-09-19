@@ -48,6 +48,23 @@ impl Store {
     }
 
     /// The parent has read the result. The card returns to a normal leaf.
+    /// Whether this run is owned by this person.
+    ///
+    /// Ownership is rechecked at every boundary that acts on a run rather
+    /// than inferred from having its id: an id is not a capability.
+    pub fn run_belongs_to(&self, user_id: &str, run_id: &str) -> Result<bool, String> {
+        let found: Option<i64> = self
+            .lock_connection()?
+            .query_row(
+                "SELECT 1 FROM orchestration_runs WHERE id = ?1 AND user_id = ?2",
+                params![run_id, user_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(db_error)?;
+        Ok(found.is_some())
+    }
+
     pub fn acknowledge_run(
         &self,
         user_id: &str,
@@ -166,19 +183,10 @@ impl Store {
         let transaction = guard
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(db_error)?;
-        // Re-anchor elapsed queue deadlines before anything drains: after a
-        // long downtime the whole backlog is past its deadline, and settling
-        // it all at once would mass-expire work the restart should recover.
-        transaction
-            .execute(
-                "UPDATE orchestration_queued_requests SET deadline_ms = ?1 WHERE deadline_ms < ?2",
-                params![
-                    now_ms
-                        .saturating_add(crate::orchestration::delegation_policy::QUEUE_DEADLINE_MS),
-                    now_ms
-                ],
-            )
-            .map_err(db_error)?;
+        // The queue itself needs no recovery. Requests wait on capacity and a
+        // cause, never on a clock, so downtime cannot invalidate a backlog and
+        // a restart has nothing to re-anchor. The rows simply resume draining.
+        //
         // A pending receipt has no admitted worker and cannot resume after a
         // process restart. Settle it explicitly instead of leaving the parent
         // with an outcome that will never arrive.

@@ -337,8 +337,33 @@ fn start_background_loops(runtime: &tokio::runtime::Runtime, services: &Services
             }
         })
         .expect("queue drain thread");
+
+    // The orchestrator wake scheduler.
+    //
+    // Separate from the queue drain on purpose. The drain is a hot loop that
+    // must react within milliseconds of a slot freeing; this ticks on a human
+    // timescale and its own work is rate-limited by a debounce and a budget.
+    // Sharing one thread would either make the drain sluggish or make this
+    // needlessly hot.
+    let wake_services = services.clone();
+    std::thread::Builder::new()
+        .name("exec-wake-scheduler".to_string())
+        .spawn(move || {
+            loop {
+                std::thread::sleep(WAKE_SCHEDULER_TICK);
+                crate::dispatch::orchestration::wake::pump_wakes(&wake_services);
+            }
+        })
+        .expect("wake scheduler thread");
     drop(guard);
 }
+
+/// How often the wake scheduler evaluates active runs.
+///
+/// Well below the debounce window, so a burst of worker activity is noticed
+/// promptly, and far above anything that would make an idle machine busy: a
+/// pass over zero active runs is a single indexed query.
+const WAKE_SCHEDULER_TICK: std::time::Duration = std::time::Duration::from_secs(5);
 
 fn boxed(message: String) -> Box<dyn std::error::Error> {
     Box::<dyn std::error::Error>::from(message)

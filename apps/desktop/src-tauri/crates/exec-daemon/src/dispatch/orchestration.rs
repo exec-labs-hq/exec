@@ -17,6 +17,8 @@ mod reads;
 mod skills;
 #[path = "orchestration/support.rs"]
 mod support;
+#[path = "orchestration/wake.rs"]
+pub(crate) mod wake;
 #[path = "orchestration/workers.rs"]
 mod workers;
 
@@ -42,11 +44,13 @@ pub(super) fn supports(name: &str) -> bool {
             | "orchestration_worker_models"
             | "orchestration_list_active"
             | "orchestration_list_roles"
+            | "orchestration_list_workers"
             | "orchestration_list_skills"
             | "orchestration_publish_skill"
             | "orchestration_read_skill"
             | "orchestration_record_plan_decision"
             | "orchestration_report_worker"
+            | "orchestration_resume_wakes"
             | "orchestration_retry_worker"
             | "orchestration_save_role"
             | "orchestration_save_skill"
@@ -88,9 +92,8 @@ pub(super) fn dispatch(
         | "orchestration_list_active"
         | "orchestration_thread_agents"
         | "orchestration_delegation_catalog"
-        | "orchestration_get_delegation_status" => {
-            reads::dispatch(services, context, name, payload)
-        }
+        | "orchestration_get_delegation_status"
+        | "orchestration_list_workers" => reads::dispatch(services, context, name, payload),
         "orchestration_start_worker"
         | "orchestration_start_delegated_worker"
         | "orchestration_start_terminal_worker"
@@ -103,6 +106,7 @@ pub(super) fn dispatch(
         | "orchestration_report_worker"
         | "orchestration_ask_parent"
         | "orchestration_acknowledge_run"
+        | "orchestration_resume_wakes"
         | "orchestration_record_plan_decision" => {
             lifecycle::dispatch(services, context, name, payload)
         }

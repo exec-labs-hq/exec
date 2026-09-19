@@ -15,6 +15,7 @@ pub mod support;
 pub mod terminal;
 mod terminal_start;
 pub mod types;
+pub mod wake;
 
 pub use managed::start_worker;
 pub use retry::retry_worker;

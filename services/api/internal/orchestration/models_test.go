@@ -5,22 +5,47 @@ import (
 	"testing"
 )
 
-func TestSettingsClampBringsValuesIntoRange(t *testing.T) {
-	got := Settings{
-		MaxActiveWorkers:         999,
-		MaxActiveMutationWorkers: 99,
-		OpenTabsInBackground:     true,
-		DelegationEnabled:        true,
-	}.clamp()
-	if got.MaxActiveWorkers != 8 {
-		t.Fatalf("max active workers not clamped to ceiling: %d", got.MaxActiveWorkers)
+func TestSettingsClampPinsConcurrencyToTheProductValues(t *testing.T) {
+	// Concurrency is not a preference any more. Whatever a client sends, and
+	// whatever an organization saved back when the selectors existed, the
+	// server answers with what it will actually apply.
+	for _, requested := range []Settings{
+		{MaxActiveWorkers: 999, MaxActiveMutationWorkers: 99},
+		{MaxActiveWorkers: 0, MaxActiveMutationWorkers: 0},
+		{MaxActiveWorkers: 4, MaxActiveMutationWorkers: 1},
+		{MaxActiveWorkers: -7, MaxActiveMutationWorkers: -1},
+	} {
+		got := requested.clamp()
+		if got.MaxActiveWorkers != activeWorkersInRun {
+			t.Fatalf("worker concurrency not pinned for %+v: %d", requested, got.MaxActiveWorkers)
+		}
+		if got.MaxActiveMutationWorkers != activeMutationWorkersInRun {
+			t.Fatalf("writer concurrency not pinned for %+v: %d", requested, got.MaxActiveMutationWorkers)
+		}
 	}
-	if got.MaxActiveMutationWorkers != 2 {
-		t.Fatalf("max mutation workers not clamped to ceiling: %d", got.MaxActiveMutationWorkers)
+}
+
+func TestSettingsClampPreservesRealPreferences(t *testing.T) {
+	// The two remaining switches are genuine preferences and must survive.
+	got := Settings{OpenTabsInBackground: false, DelegationEnabled: false}.clamp()
+	if got.OpenTabsInBackground || got.DelegationEnabled {
+		t.Fatalf("a user preference was overwritten: %+v", got)
 	}
-	low := Settings{MaxActiveWorkers: 0, MaxActiveMutationWorkers: 0}.clamp()
-	if low.MaxActiveWorkers != 1 || low.MaxActiveMutationWorkers != 1 {
-		t.Fatalf("values below floor not clamped up: %+v", low)
+	on := Settings{OpenTabsInBackground: true, DelegationEnabled: true}.clamp()
+	if !on.OpenTabsInBackground || !on.DelegationEnabled {
+		t.Fatalf("a user preference was overwritten: %+v", on)
+	}
+}
+
+func TestDefaultSettingsLeaveRoomForOtherChats(t *testing.T) {
+	// The per-run allowance must stay below the desktop machine ceiling of
+	// 64, or one run could consume every slot on the computer.
+	got := DefaultSettings()
+	if got.MaxActiveWorkers >= 64 {
+		t.Fatalf("per-run concurrency must stay under the machine ceiling: %d", got.MaxActiveWorkers)
+	}
+	if got.MaxActiveMutationWorkers != 1 {
+		t.Fatalf("a shared worktree admits one writer: %d", got.MaxActiveMutationWorkers)
 	}
 }
 

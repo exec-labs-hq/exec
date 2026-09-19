@@ -17,7 +17,7 @@ use super::events::notify_changed_with_sink;
 use super::routes::{role_mutation, terminal_route, worker_opening_message};
 use super::support::{blocking, now_ms, pre_start_failure_code, refusal_error};
 use super::terminal::launch_prompt;
-use super::types::StartedWorker;
+use super::types::{StartedWorker, WorkerStartRequest};
 
 /// Start one terminal worker: admit it, launch a supervised PTY, and fall
 /// through the role's ordered Terminal candidates if an earlier one cannot
@@ -34,19 +34,23 @@ pub async fn start_terminal_worker(
     store: Arc<Store>,
     manager: Arc<PtyManager>,
     agents: Arc<TerminalAgentService>,
-    user_id: String,
-    thread_id: String,
-    parent_conversation_id: String,
     role: Role,
     limits: AdmissionLimits,
     skill_body: Option<String>,
-    task: String,
-    title: String,
-    from_position: i64,
     owner: SubscriberId,
     delegation_issuer: Option<Arc<dyn WorkerDelegationIssuer>>,
-    delegation_receipt_id: Option<String>,
+    request: WorkerStartRequest,
 ) -> Result<StartedWorker, ServiceError> {
+    let WorkerStartRequest {
+        user_id,
+        thread_id,
+        parent_conversation_id,
+        task,
+        title,
+        exec_task_id,
+        from_position,
+        delegation_receipt_id,
+    } = request;
     let route = terminal_route(&role, from_position);
     if route.is_empty() {
         return Err(ServiceError::new(
@@ -70,6 +74,7 @@ pub async fn start_terminal_worker(
         let candidate_position = first.position;
         let task = task.clone();
         let title = title.clone();
+        let exec_task_id = exec_task_id.clone();
         let delegation_receipt_id = delegation_receipt_id.clone();
         blocking(move || {
             admit_store.admit_worker(&AdmitWorker {
@@ -87,6 +92,7 @@ pub async fn start_terminal_worker(
                 model_effort: None,
                 title: &title,
                 task: &task,
+                exec_task_id: exec_task_id.as_deref(),
                 delegation_receipt_id: delegation_receipt_id.as_deref(),
                 limits,
                 now_ms: now_ms(),

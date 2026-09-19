@@ -1,6 +1,18 @@
 #[derive(Debug, Eq, PartialEq)]
 pub enum DelegateCommand {
-    Catalog { role_id: Option<String> },
+    Catalog {
+        role_id: Option<String>,
+        thread_id: Option<String>,
+    },
+    /// Compact, cursor-paged list of this run's workers.
+    ///
+    /// The routine read: cheap enough to call every turn, and bounded by what
+    /// changed rather than by how much work the run has ever done.
+    List {
+        thread_id: String,
+        since: Option<String>,
+        limit: Option<i64>,
+    },
     Status {
         worker_id: Option<String>,
         acknowledged_entry_ids: Vec<String>,
@@ -32,6 +44,7 @@ impl DelegateCommand {
     pub fn operation(&self) -> &'static str {
         match self {
             Self::Catalog { .. } => "orchestration_delegation_catalog",
+            Self::List { .. } => "orchestration_list_workers",
             Self::Status { worker_id: None, .. } => "orchestration_get_thread",
             Self::Status { worker_id: Some(_), .. } => "orchestration_get_delegation_status",
             Self::StopSelf => "orchestration_stop_worker",
@@ -45,10 +58,30 @@ impl DelegateCommand {
 
     pub fn payload(&self) -> serde_json::Value {
         match self {
-            Self::Catalog { role_id } => match role_id {
-                Some(role_id) => serde_json::json!({ "role_id": role_id }),
-                None => serde_json::json!({}),
-            },
+            Self::Catalog { role_id, thread_id } => {
+                let mut payload = serde_json::json!({});
+                if let Some(role_id) = role_id {
+                    payload["role_id"] = serde_json::Value::String(role_id.clone());
+                }
+                if let Some(thread_id) = thread_id {
+                    payload["thread_id"] = serde_json::Value::String(thread_id.clone());
+                }
+                payload
+            }
+            Self::List {
+                thread_id,
+                since,
+                limit,
+            } => {
+                let mut payload = serde_json::json!({ "thread_id": thread_id });
+                if let Some(since) = since {
+                    payload["since"] = serde_json::Value::String(since.clone());
+                }
+                if let Some(limit) = limit {
+                    payload["limit"] = serde_json::Value::Number((*limit).into());
+                }
+                payload
+            }
             Self::Status { worker_id, acknowledged_entry_ids } => match worker_id {
                 Some(worker_id) => serde_json::json!({
                     "worker_id": worker_id,
@@ -141,6 +174,7 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Result<DelegateCommand, 
     let subcommand = args.next();
     match (head.as_deref(), subcommand.as_deref()) {
         (Some("delegate"), Some("catalog")) => parse_catalog(args),
+        (Some("delegate"), Some("list")) => parse_list(args),
         (Some("delegate"), Some("status")) => parse_status(args),
         (Some("delegate"), Some("stop-self")) => {
             reject_remaining(args)?;
@@ -203,12 +237,30 @@ fn parse_generation(raw: &str) -> Result<i64, String> {
 }
 
 fn parse_catalog(args: impl Iterator<Item = String>) -> Result<DelegateCommand, String> {
-    let mut values = collect_flags(args, &["role"])?;
+    let mut values = collect_flags(args, &["role", "thread"])?;
     let role_id = optional_flag(&mut values, "role");
+    let thread_id = optional_flag(&mut values, "thread");
     if !values.is_empty() {
         return Err(usage());
     }
-    Ok(DelegateCommand::Catalog { role_id })
+    Ok(DelegateCommand::Catalog { role_id, thread_id })
+}
+
+fn parse_list(args: impl Iterator<Item = String>) -> Result<DelegateCommand, String> {
+    let mut values = collect_flags(args, &["thread", "since", "limit"])?;
+    let thread_id = required_flag(&mut values, "thread")?;
+    let since = optional_flag(&mut values, "since");
+    let limit = optional_flag(&mut values, "limit")
+        .map(|value| value.trim().parse::<i64>().map_err(|_| usage()))
+        .transpose()?;
+    if !values.is_empty() {
+        return Err(usage());
+    }
+    Ok(DelegateCommand::List {
+        thread_id,
+        since,
+        limit,
+    })
 }
 
 fn parse_status(args: impl Iterator<Item = String>) -> Result<DelegateCommand, String> {
@@ -314,367 +366,9 @@ fn parse_message(args: impl Iterator<Item = String>) -> Result<DelegateCommand, 
 }
 
 fn usage() -> String {
-    "usage: execctl delegate <catalog [--role <role>]|status [--worker <id> [--ack <entry-id,...>]]|stop-self|stop --worker <id>|start --role <role> --task <task> [--title <title>] [--agent <agent>] [--idempotency-key <key>]|report --worker <id> --generation <n> --summary <text> [--artifact <ref>]|ask --worker <id> --generation <n> --question <text>|message --worker <id> --text <text>>".to_owned()
+    "usage: execctl delegate <catalog [--role <role>] [--thread <id>]|list --thread <id> [--since <cursor>] [--limit <n>]|status [--worker <id> [--ack <entry-id,...>]]|stop-self|stop --worker <id>|start --role <role> --task <task> [--title <title>] [--agent <agent>] [--idempotency-key <key>]|report --worker <id> --generation <n> --summary <text> [--artifact <ref>]|ask --worker <id> --generation <n> --question <text>|message --worker <id> --text <text>>".to_owned()
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{invalid_role_error, parse, stable_error, DelegateCommand};
-
-    fn command(args: &[&str]) -> Result<DelegateCommand, String> {
-        parse(args.iter().map(|arg| (*arg).to_owned()))
-    }
-
-    #[test]
-    fn accepts_only_the_fixed_delegate_grammar() {
-        assert_eq!(
-            command(&["delegate", "status"]),
-            Ok(DelegateCommand::Status { worker_id: None, acknowledged_entry_ids: vec![] })
-        );
-        assert_eq!(
-            command(&["delegate", "stop-self"]),
-            Ok(DelegateCommand::StopSelf)
-        );
-        assert_eq!(
-            command(&["delegate", "start", "--role", "reviewer", "--task", "inspect"]),
-            Ok(DelegateCommand::Start {
-                role_id: "reviewer".into(),
-                task: "inspect".into(),
-                title: None,
-                requested_agent_id: None,
-                idempotency_key: None,
-            })
-        );
-        assert_eq!(
-            command(&["delegate", "message", "--worker", "child", "--text", "continue"]),
-            Ok(DelegateCommand::Message {
-                worker_id: "child".into(),
-                text: "continue".into()
-            })
-        );
-        assert!(command(&["delegate", "report"]).is_err());
-        assert!(
-            command(&["delegate", "start", "--role", "r", "--role", "r", "--task", "t"]).is_err()
-        );
-    }
-
-    #[test]
-    fn emits_the_daemon_snake_case_request_shape() {
-        assert_eq!(
-            DelegateCommand::Start {
-                role_id: "reviewer".into(),
-                task: "inspect".into(),
-                title: None,
-                requested_agent_id: None,
-                idempotency_key: None,
-            }
-            .payload(),
-            serde_json::json!({ "role_id": "reviewer", "task": "inspect" }),
-        );
-        assert_eq!(
-            DelegateCommand::Message {
-                worker_id: "worker-1".into(),
-                text: "continue".into(),
-            }
-            .payload(),
-            serde_json::json!({ "worker_id": "worker-1", "text": "continue" }),
-        );
-    }
-
-    #[test]
-    fn parses_catalog_with_optional_role() {
-        assert_eq!(
-            command(&["delegate", "catalog"]),
-            Ok(DelegateCommand::Catalog { role_id: None })
-        );
-        assert_eq!(
-            command(&["delegate", "catalog", "--role", "reviewer"]),
-            Ok(DelegateCommand::Catalog {
-                role_id: Some("reviewer".into())
-            })
-        );
-        assert_eq!(
-            DelegateCommand::Catalog { role_id: None }.operation(),
-            "orchestration_delegation_catalog"
-        );
-        assert_eq!(
-            DelegateCommand::Catalog { role_id: None }.payload(),
-            serde_json::json!({}),
-        );
-        assert_eq!(
-            DelegateCommand::Catalog {
-                role_id: Some("reviewer".into())
-            }
-            .payload(),
-            serde_json::json!({ "role_id": "reviewer" }),
-        );
-        assert!(command(&["delegate", "catalog", "--role", "a", "--role", "b"]).is_err());
-        assert!(command(&["delegate", "catalog", "--worker", "x"]).is_err());
-    }
-
-    #[test]
-    fn keeps_bare_status_on_the_legacy_thread_operation() {
-        assert_eq!(
-            command(&["delegate", "status"]),
-            Ok(DelegateCommand::Status { worker_id: None, acknowledged_entry_ids: vec![] })
-        );
-        assert_eq!(
-            DelegateCommand::Status { worker_id: None, acknowledged_entry_ids: vec![] }.operation(),
-            "orchestration_get_thread"
-        );
-        assert_eq!(
-            DelegateCommand::Status { worker_id: None, acknowledged_entry_ids: vec![] }.payload(),
-            serde_json::json!({}),
-        );
-        assert_eq!(
-            command(&["delegate", "status", "--worker", "child-1"]),
-            Ok(DelegateCommand::Status {
-                worker_id: Some("child-1".into()),
-                acknowledged_entry_ids: vec![],
-            })
-        );
-        assert_eq!(
-            DelegateCommand::Status {
-                worker_id: Some("child-1".into()),
-                acknowledged_entry_ids: vec![],
-            }
-            .operation(),
-            "orchestration_get_delegation_status"
-        );
-        assert_eq!(
-            DelegateCommand::Status {
-                worker_id: Some("child-1".into()),
-                acknowledged_entry_ids: vec![],
-            }
-            .payload(),
-            serde_json::json!({ "worker_id": "child-1", "acknowledged_entry_ids": [] }),
-        );
-        let entry_id = "e5ea7c9a-df7c-4b76-ae2d-1d8f02a94cc9";
-        assert_eq!(
-            command(&["delegate", "status", "--worker", "child-1", "--ack", entry_id]),
-            Ok(DelegateCommand::Status {
-                worker_id: Some("child-1".into()),
-                acknowledged_entry_ids: vec![entry_id.into()],
-            }),
-        );
-        assert!(command(&["delegate", "status", "--ack", entry_id]).is_err());
-    }
-
-    #[test]
-    fn parses_stop_with_worker_id() {
-        assert_eq!(
-            command(&["delegate", "stop-self"]),
-            Ok(DelegateCommand::StopSelf)
-        );
-        assert_eq!(
-            DelegateCommand::StopSelf.operation(),
-            "orchestration_stop_worker"
-        );
-        assert_eq!(
-            DelegateCommand::StopSelf.payload(),
-            serde_json::json!({}),
-        );
-        assert_eq!(
-            command(&["delegate", "stop", "--worker", "child-1"]),
-            Ok(DelegateCommand::Stop {
-                worker_id: "child-1".into()
-            })
-        );
-        assert_eq!(
-            DelegateCommand::Stop {
-                worker_id: "child-1".into()
-            }
-            .operation(),
-            "orchestration_stop_worker"
-        );
-        assert_eq!(
-            DelegateCommand::Stop {
-                worker_id: "child-1".into()
-            }
-            .payload(),
-            serde_json::json!({ "worker_id": "child-1" }),
-        );
-        assert!(command(&["delegate", "stop"]).is_err());
-        assert!(command(&["delegate", "stop-self", "--worker", "x"]).is_err());
-    }
-
-    #[test]
-    fn parses_start_with_optional_flags() {
-        assert_eq!(
-            DelegateCommand::Start {
-                role_id: "r".into(),
-                task: "t".into(),
-                title: None,
-                requested_agent_id: None,
-                idempotency_key: None,
-            }
-            .operation(),
-            "orchestration_start_delegated_worker"
-        );
-        assert_eq!(
-            command(&[
-                "delegate",
-                "start",
-                "--role",
-                "reviewer",
-                "--task",
-                "inspect",
-                "--title",
-                "Review",
-                "--agent",
-                "pi",
-                "--idempotency-key",
-                "key-1",
-            ]),
-            Ok(DelegateCommand::Start {
-                role_id: "reviewer".into(),
-                task: "inspect".into(),
-                title: Some("Review".into()),
-                requested_agent_id: Some("pi".into()),
-                idempotency_key: Some("key-1".into()),
-            })
-        );
-        assert_eq!(
-            DelegateCommand::Start {
-                role_id: "reviewer".into(),
-                task: "inspect".into(),
-                title: Some("Review".into()),
-                requested_agent_id: Some("pi".into()),
-                idempotency_key: Some("key-1".into()),
-            }
-            .payload(),
-            serde_json::json!({
-                "role_id": "reviewer",
-                "task": "inspect",
-                "title": "Review",
-                "requested_agent_id": "pi",
-                "idempotency_key": "key-1",
-            }),
-        );
-        assert!(command(&["delegate", "start", "--role", "r"]).is_err());
-        assert!(command(&["delegate", "start", "--role", "r", "--task", "t", "--bogus", "x"]).is_err());
-    }
-
-    #[test]
-    fn parses_report_and_ask() {
-        assert_eq!(
-            command(&[
-                "delegate",
-                "report",
-                "--worker",
-                "child-1",
-                "--generation",
-                "3",
-                "--summary",
-                "done",
-            ]),
-            Ok(DelegateCommand::Report {
-                worker_id: "child-1".into(),
-                generation: 3,
-                summary: "done".into(),
-                artifact: None,
-            })
-        );
-        assert_eq!(
-            command(&[
-                "delegate",
-                "report",
-                "--worker",
-                "child-1",
-                "--generation",
-                "3",
-                "--summary",
-                "done",
-                "--artifact",
-                "file:patch",
-            ]),
-            Ok(DelegateCommand::Report {
-                worker_id: "child-1".into(),
-                generation: 3,
-                summary: "done".into(),
-                artifact: Some("file:patch".into()),
-            })
-        );
-        assert_eq!(
-            DelegateCommand::Report {
-                worker_id: "child-1".into(),
-                generation: 3,
-                summary: "done".into(),
-                artifact: None,
-            }
-            .operation(),
-            "orchestration_report_worker"
-        );
-        assert_eq!(
-            command(&[
-                "delegate", "ask", "--worker", "child-1", "--generation", "2", "--question",
-                "which approach?",
-            ]),
-            Ok(DelegateCommand::Ask {
-                worker_id: "child-1".into(),
-                generation: 2,
-                question: "which approach?".into(),
-            })
-        );
-        assert_eq!(
-            DelegateCommand::Ask {
-                worker_id: "child-1".into(),
-                generation: 2,
-                question: "q".into(),
-            }
-            .operation(),
-            "orchestration_ask_parent"
-        );
-        assert_eq!(
-            DelegateCommand::Ask {
-                worker_id: "child-1".into(),
-                generation: 2,
-                question: "q".into(),
-            }
-            .payload(),
-            serde_json::json!({
-                "worker_id": "child-1",
-                "generation": 2,
-                "question": "q",
-            }),
-        );
-        assert!(command(&["delegate", "report", "--worker", "w"]).is_err());
-        assert!(
-            command(&[
-                "delegate", "report", "--worker", "w", "--generation", "nan", "--summary", "s",
-            ])
-            .is_err()
-        );
-        assert!(command(&["delegate", "ask", "--worker", "w", "--generation", "1"]).is_err());
-    }
-
-    #[test]
-    fn formats_stable_errors() {
-        assert_eq!(
-            stable_error("agent_disabled", "agent pi is disabled"),
-            "error[agent_disabled]: agent pi is disabled"
-        );
-        assert_eq!(
-            stable_error("worker_limit_reached", "too many workers"),
-            "error[worker_limit_reached]: too many workers"
-        );
-        let invalid = invalid_role_error(&["builtin_reviewer", "builtin_planner"]);
-        assert_eq!(
-            invalid,
-            "error[invalid_role]: unknown role (valid: builtin_reviewer, builtin_planner)"
-        );
-        assert!(invalid.starts_with("error[invalid_role]: "));
-        assert!(invalid.contains("builtin_reviewer"));
-    }
-
-    #[test]
-    fn usage_lists_every_subcommand() {
-        let message = super::usage();
-        for subcommand in [
-            "catalog", "status", "stop-self", "stop", "start", "report", "ask", "message",
-        ] {
-            assert!(message.contains(subcommand), "usage missing {subcommand}");
-        }
-        assert!(!message.contains(&["terminal", "error"].join(" ")));
-    }
-}
+#[path = "delegate/tests.rs"]
+mod tests;

@@ -25,6 +25,7 @@ pub(super) fn dispatch(
         "orchestration_report_worker" => report_worker(services, context, decode(payload)?),
         "orchestration_ask_parent" => ask_parent(services, context, decode(payload)?),
         "orchestration_acknowledge_run" => acknowledge_run(services, context, decode(payload)?),
+        "orchestration_resume_wakes" => resume_wakes(services, context, decode(payload)?),
         "orchestration_record_plan_decision" => {
             record_plan_decision(services, context, decode(payload)?)
         }
@@ -142,6 +143,37 @@ fn acknowledge_run(
         notify_changed_with_sink(services.events.as_ref(), &args.thread_id);
     }
     to_json(&acknowledged)
+}
+
+/// A person approved another batch of autonomous progress.
+///
+/// Scoped through `worker_scope`-style ownership by reading the run under the
+/// caller's user id: a run somebody else owns must not be resumable, or the
+/// human gate would be no gate at all.
+fn resume_wakes(
+    services: &Services,
+    context: &RequestContext,
+    args: AcknowledgeArgs,
+) -> Result<serde_json::Value, ServiceError> {
+    if !services
+        .store
+        .run_belongs_to(&context.principal.user_id, &args.run_id)
+        .map_err(store_error)?
+    {
+        return Err(ServiceError::new(
+            "run_unavailable",
+            "That run is unavailable.",
+            false,
+        ));
+    }
+    let resumed = services
+        .store
+        .resume_parent_wakes(&args.run_id, services.now_ms())
+        .map_err(store_error)?;
+    if resumed {
+        notify_changed_with_sink(services.events.as_ref(), &args.thread_id);
+    }
+    to_json(&resumed)
 }
 
 fn record_plan_decision(
@@ -300,7 +332,7 @@ struct SendMessageArgs {
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 struct ReportArgs {
     worker_id: String,
     generation: i64,
@@ -310,7 +342,7 @@ struct ReportArgs {
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 struct AskArgs {
     worker_id: String,
     generation: i64,

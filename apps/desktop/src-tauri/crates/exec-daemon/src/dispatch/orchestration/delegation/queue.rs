@@ -1,12 +1,13 @@
 use std::collections::HashMap;
 
 use exec_domain::orchestration::eligibility::{
-    queue_claim_due, queue_expire_due, resolve_for_role, select_candidate,
+    queue_claim_due, resolve_for_role, select_candidate,
 };
 use exec_domain::orchestration::routes::role_mutation;
 use exec_domain::orchestration::types::StartedWorker;
 use exec_domain::reliability::ServiceError;
 use exec_domain::store::orchestration::{AdmissionLimits, MutationCapability, QueuedRequest};
+use exec_domain::orchestration::delegation_policy::ERR_ROLE_REMOVED;
 
 use super::super::support::{active_org, limits_from, resolve_role};
 use super::super::workers::{start_terminal_worker, start_worker, StartWorkerArgs};
@@ -25,8 +26,9 @@ pub(super) fn is_capacity_refusal(error: &ServiceError) -> bool {
 ///
 /// Each row re-runs the full gate - role, eligibility, capacity - because
 /// Settings, capacity, or the worktree may have changed while it waited. A
-/// row that still cannot start stays queued; an overdue row settles with a
-/// durable request receipt.
+/// row that still cannot start simply stays queued: waiting is not a failure,
+/// and a long-running plan may legitimately keep work parked for days. Only a
+/// cause that makes the request permanently unstartable removes it.
 pub(crate) fn pump_queue(services: &Services, context: &RequestContext) {
     let user_id = context.principal.user_id.clone();
     let due = match services.store.queue_due(10) {
@@ -54,20 +56,6 @@ pub(crate) fn pump_queue(services: &Services, context: &RequestContext) {
     for request in &mine {
         drain_one(services, context, &organization_id, limits, request);
     }
-    let names = role_names(services, &organization_id);
-    let expired = services.store.queue_expire_overdue(
-        &user_id,
-        &|role_id| names.get(role_id).cloned(),
-        services.now_ms(),
-    );
-    if matches!(expired, Ok(ref worker_ids) if !worker_ids.is_empty()) {
-        for request in &mine {
-            exec_domain::orchestration::events::notify_changed_with_sink(
-                services.events.as_ref(),
-                &request.thread_id,
-            );
-        }
-    }
 }
 
 fn drain_one(
@@ -80,13 +68,17 @@ fn drain_one(
     let role = match resolve_role(services, organization_id, &request.role_id) {
         Ok(Some(role)) => role,
         _ => {
+            // A deleted role is a permanent cause: this request can never
+            // start, so settle it now with a reason the parent can act on
+            // rather than leaving it to wait for something that is gone.
             let names = role_names(services, organization_id);
-            let _ = services.store.expire_queued_row(
+            let _ = services.store.cancel_queued_row(
                 &request.queue_id,
-                "invalid_role",
+                ERR_ROLE_REMOVED,
                 &|role_id| names.get(role_id).cloned(),
                 services.now_ms(),
             );
+            notify(services, &request.thread_id);
             return;
         }
     };
@@ -107,19 +99,14 @@ fn drain_one(
         .store
         .queue_capacity_ok(
             &request.user_id,
+            &request.thread_id,
             role_mutation(&role) == MutationCapability::Mutating,
             limits,
         )
         .unwrap_or(false);
+    // Not startable yet. The row stays exactly where it is: capacity comes
+    // and goes, and the next pass will try again.
     if !queue_claim_due(true, capacity) {
-        if queue_expire_due(true, capacity, request.deadline_ms <= services.now_ms()) {
-            let names = role_names(services, organization_id);
-            let _ = services.store.queue_expire_overdue(
-                &request.user_id,
-                &|role_id| names.get(role_id).cloned(),
-                services.now_ms(),
-            );
-        }
         return;
     }
     let args = DelegatedStartArgs {
@@ -130,6 +117,7 @@ fn drain_one(
         title: Some(request.title.clone()),
         requested_agent_id: request.requested_agent_id.clone(),
         idempotency_key: request.idempotency_key.clone(),
+        exec_task_id: request.exec_task_id.clone(),
     };
     let queue_id = request.queue_id.clone();
     let receipt_id = services
@@ -140,11 +128,10 @@ fn drain_one(
     match start_delegated_worker_inner(services, context, args, selected, receipt_id) {
         Ok(_) => {
             let _ = services.store.queue_remove(&queue_id);
-            exec_domain::orchestration::events::notify_changed_with_sink(
-                services.events.as_ref(),
-                &request.thread_id,
-            );
+            notify(services, &request.thread_id);
         }
+        // Capacity vanished between the check and the start. Leave the row
+        // queued; nothing was consumed and the next pass retries it.
         Err(error) if is_capacity_refusal(&error) => {}
         Err(error) => {
             let _ = services.store.settle_delegation_receipt_for_queue(
@@ -154,12 +141,13 @@ fn drain_one(
                 services.now_ms(),
             );
             let _ = services.store.queue_remove(&queue_id);
-            exec_domain::orchestration::events::notify_changed_with_sink(
-                services.events.as_ref(),
-                &request.thread_id,
-            );
+            notify(services, &request.thread_id);
         }
     }
+}
+
+fn notify(services: &Services, thread_id: &str) {
+    exec_domain::orchestration::events::notify_changed_with_sink(services.events.as_ref(), thread_id);
 }
 
 pub(super) fn start_delegated_worker_inner(
@@ -176,6 +164,7 @@ pub(super) fn start_delegated_worker_inner(
         task: args.task,
         title: args.title,
         candidate_position: Some(selected.candidate_position),
+        exec_task_id: args.exec_task_id,
         delegation_receipt_id,
     };
     if selected.interface_mode == "terminal" {

@@ -37,3 +37,9 @@ export type {
   SkillInput,
   SkillInstallation,
 } from './model/contracts.js';
+export {
+  orchestrationListWorkers,
+  WORKER_DIGEST_START,
+  type WorkerDigest,
+  type WorkerDigestPage,
+} from './api/workers.js';

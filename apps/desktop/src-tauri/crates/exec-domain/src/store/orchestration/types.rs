@@ -1,7 +1,29 @@
 use serde::{Deserialize, Serialize};
 
-pub const MAX_ACTIVE_WORKERS_CEILING: i64 = 8;
+/// Upper bound on the per-run worker setting.
+///
+/// This is a defensive clamp against a corrupt or hostile configuration
+/// value, not a product limit. How many workers a piece of work needs is a
+/// property of that work, so the product limit is the user's setting and this
+/// only stops a nonsense number from reaching the scheduler.
+pub const MAX_ACTIVE_WORKERS_CEILING: i64 = 64;
+
+/// Upper bound on concurrent file-changing workers in one run.
+///
+/// Stays small on purpose. Workers in a run share one worktree, so this is a
+/// correctness bound rather than a capacity one: the orchestrator is expected
+/// to sequence writes, and the write lease enforces it if the orchestrator
+/// errs.
 pub const MAX_ACTIVE_MUTATION_WORKERS_CEILING: i64 = 2;
+
+/// Hard ceiling on concurrently active workers for one person, across every
+/// run on the machine.
+///
+/// Per-run limits answer "how much parallelism does this work want". This
+/// answers "how much can this computer actually survive", and no per-run
+/// setting may exceed it. Without it, N concurrent runs each honouring their
+/// own limit could still spawn an unbounded number of agent processes.
+pub const MACHINE_ACTIVE_WORKERS_CEILING: i64 = 64;
 
 /// How long a worker may be silent before Exec says it is checking on it.
 ///
@@ -162,6 +184,9 @@ pub struct WorkerView {
     pub model_effort: Option<String>,
     pub conversation_id: Option<String>,
     pub terminal_slot_id: Option<String>,
+    /// The plan task this worker executes. `None` when it was started outside
+    /// a plan, which stays a valid way to delegate.
+    pub exec_task_id: Option<String>,
     pub last_activity: Option<String>,
     /// Bounded worker-authored report retained after a terminal PTY exits.
     pub latest_report: Option<String>,
@@ -184,6 +209,9 @@ pub struct RunView {
     pub plan_decision: Option<PlanDecisionView>,
     pub workers: Vec<WorkerView>,
     pub receipts: Vec<DelegationReceiptView>,
+    /// Set when autonomous progress has stopped and is waiting for a person
+    /// to approve continuing. `None` while the run is progressing normally.
+    pub wakes_paused_at_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -215,6 +243,8 @@ pub struct AdmitWorker<'a> {
     pub model_effort: Option<&'a str>,
     pub title: &'a str,
     pub task: &'a str,
+    /// The plan task this worker executes, when the start came from a plan.
+    pub exec_task_id: Option<&'a str>,
     /// A parent receipt already recorded by the unified delegated-start path.
     pub delegation_receipt_id: Option<&'a str>,
     pub limits: AdmissionLimits,

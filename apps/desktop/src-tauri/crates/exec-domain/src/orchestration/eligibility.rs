@@ -193,15 +193,14 @@ pub fn queue_claim_due(eligible: bool, capacity_ok: bool) -> bool {
     can_start_now(eligible, capacity_ok)
 }
 
-/// A queued worker expires exactly when its deadline passed while the
-/// shared predicate still refused it. Launch and expiry can never disagree:
+/// Whether a queued request has waited long enough to be worth reporting.
 ///
-/// ```text
-/// deadline passed + can_start_now     -> claim (never expire)
-/// deadline passed + cannot start      -> expire (never claim)
-/// ```
-pub fn queue_expire_due(eligible: bool, capacity_ok: bool, deadline_passed: bool) -> bool {
-    deadline_passed && !can_start_now(eligible, capacity_ok)
+/// Purely a reporting predicate. Nothing in the start path consults it, so a
+/// stale request is claimed the moment capacity allows, exactly like a fresh
+/// one. Long-running plans depend on that: waiting a week is normal, and the
+/// system must surface it without acting on it.
+pub fn queue_is_stale(age_ms: i64) -> bool {
+    age_ms >= super::delegation_policy::QUEUE_STALE_AFTER_MS
 }
 
 #[cfg(test)]
@@ -209,21 +208,36 @@ mod tests {
     use super::*;
 
     #[test]
-    fn claim_and_expiry_partition_every_overdue_state() {
-        // Over the full eligible x capacity matrix, an overdue queue row is
-        // claimed or expired, never both and never neither. Both sides call
-        // the one shared predicate, so they cannot drift apart.
+    fn claiming_depends_only_on_eligibility_and_capacity() {
+        // Over the full matrix, a queued row is claimed exactly when the one
+        // shared predicate says it may start. Age is absent by construction.
         for eligible in [false, true] {
             for capacity_ok in [false, true] {
-                let claim = queue_claim_due(eligible, capacity_ok);
-                let expire = queue_expire_due(eligible, capacity_ok, true);
-                assert_ne!(claim, expire, "eligible={eligible} capacity={capacity_ok}");
-                assert_eq!(claim, eligible && capacity_ok);
+                assert_eq!(
+                    queue_claim_due(eligible, capacity_ok),
+                    eligible && capacity_ok,
+                    "eligible={eligible} capacity={capacity_ok}"
+                );
             }
         }
-        // Before the deadline nothing expires, even when unstartable.
-        assert!(!queue_expire_due(false, false, false));
-        assert!(!queue_expire_due(true, true, false));
+    }
+
+    #[test]
+    fn a_stale_request_is_still_claimable() {
+        // The regression this guards: a long wait used to destroy the request.
+        // Now it only labels it, and the row still starts the moment capacity
+        // frees up, even after weeks.
+        let a_week = 7 * 24 * 60 * 60 * 1000;
+        assert!(queue_is_stale(a_week));
+        assert!(queue_claim_due(true, true));
+    }
+
+    #[test]
+    fn staleness_threshold_is_exact_and_not_early() {
+        use super::super::delegation_policy::QUEUE_STALE_AFTER_MS;
+        assert!(!queue_is_stale(0));
+        assert!(!queue_is_stale(QUEUE_STALE_AFTER_MS - 1));
+        assert!(queue_is_stale(QUEUE_STALE_AFTER_MS));
     }
 
     #[test]

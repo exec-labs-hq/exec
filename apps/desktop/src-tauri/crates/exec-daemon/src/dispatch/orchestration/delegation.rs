@@ -13,7 +13,7 @@ use std::sync::{Mutex, OnceLock};
 use exec_domain::orchestration::delegation_policy::TASK_MAX_CHARS;
 use exec_domain::orchestration::eligibility::{resolve_for_role, select_candidate};
 use exec_domain::reliability::ServiceError;
-use exec_domain::store::orchestration::DelegationReceiptRequest;
+use exec_domain::store::orchestration::{DelegationReceiptRequest, QueueEnqueue};
 use serde::Deserialize;
 
 use super::support::{active_org, resolve_role, store_error};
@@ -29,7 +29,7 @@ pub(crate) use queue::pump_queue;
 use queue::{is_capacity_refusal, start_delegated_worker_inner};
 
 #[derive(Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub(super) struct DelegatedStartArgs {
     parent_conversation_id: String,
     thread_id: String,
@@ -38,6 +38,9 @@ pub(super) struct DelegatedStartArgs {
     title: Option<String>,
     requested_agent_id: Option<String>,
     idempotency_key: Option<String>,
+    /// The plan task this worker executes, when the start came from a plan.
+    /// Absent for an unplanned, conversational delegation.
+    exec_task_id: Option<String>,
 }
 
 fn in_flight_keys() -> &'static Mutex<HashSet<String>> {
@@ -207,6 +210,7 @@ pub(super) fn start_delegated_worker(
         title,
         requested_agent_id: args.requested_agent_id.clone(),
         idempotency_key: key.clone(),
+        exec_task_id: args.exec_task_id.clone(),
     };
 
     match start_delegated_worker_inner(
@@ -246,20 +250,22 @@ pub(super) fn start_delegated_worker(
             Ok(value)
         }
         Err(error) if is_capacity_refusal(&error) => {
+            let queued_title = args.title.unwrap_or_default();
             let queue_id = services
                 .store
-                .queue_enqueue(
-                    &context.principal.user_id,
-                    &args.thread_id,
-                    &args.parent_conversation_id,
-                    &args.role_id,
-                    &args.task,
-                    &args.title.unwrap_or_default(),
-                    args.requested_agent_id.as_deref(),
-                    key.as_deref(),
-                    Some(&receipt.id),
-                    services.now_ms(),
-                )
+                .queue_enqueue(&QueueEnqueue {
+                    user_id: &context.principal.user_id,
+                    thread_id: &args.thread_id,
+                    parent_conversation_id: &args.parent_conversation_id,
+                    role_id: &args.role_id,
+                    task: &args.task,
+                    title: &queued_title,
+                    requested_agent_id: args.requested_agent_id.as_deref(),
+                    idempotency_key: key.as_deref(),
+                    exec_task_id: args.exec_task_id.as_deref(),
+                    delegation_receipt_id: Some(&receipt.id),
+                    now_ms: services.now_ms(),
+                })
                 .map_err(store_error)?;
             exec_domain::orchestration::events::notify_changed_with_sink(
                 services.events.as_ref(),

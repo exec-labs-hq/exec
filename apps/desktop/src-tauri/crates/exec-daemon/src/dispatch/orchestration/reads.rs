@@ -7,6 +7,9 @@ use super::support::store_error;
 use crate::dispatch::RequestContext;
 use crate::services::Services;
 
+#[path = "reads/delta.rs"]
+mod delta;
+
 pub(super) fn dispatch(
     services: &Services,
     context: &RequestContext,
@@ -23,6 +26,7 @@ pub(super) fn dispatch(
         "orchestration_get_delegation_status" => {
             delegation_status(services, context, decode(payload)?)
         }
+        "orchestration_list_workers" => delta::list_workers(services, context, decode(payload)?),
         other => Err(super::super::support::unsupported(other)),
     }
 }
@@ -89,16 +93,17 @@ struct ThreadArgs {
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 struct CatalogArgs {
     role_id: Option<String>,
-    // Accepted for wire tolerance; the catalog is user-scoped, not thread-scoped.
-    #[allow(dead_code)]
+    /// Optional. Roles are user-scoped, but capacity is per run, so naming a
+    /// thread upgrades the answer from "who could take this" to "who could
+    /// take this, and is there room right now".
     thread_id: Option<String>,
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 struct DelegationStatusArgs {
     worker_id: Option<String>,
     thread_id: Option<String>,
@@ -185,7 +190,11 @@ fn delegation_catalog(
             "candidates": candidates,
         }));
     }
-    to_json(&serde_json::json!({ "roles": rendered, "canonical_role_ids": canonical_role_ids }))
+    to_json(&serde_json::json!({
+        "roles": rendered,
+        "canonical_role_ids": canonical_role_ids,
+        "capacity": delta::capacity_for(services, context, args.thread_id.as_deref()),
+    }))
 }
 
 fn delegation_status(

@@ -45,6 +45,7 @@ pub fn worker_from_row(row: &Row<'_>, now_ms: i64) -> rusqlite::Result<WorkerVie
         model_effort: row.get(12)?,
         conversation_id: row.get(13)?,
         terminal_slot_id: row.get(24)?,
+        exec_task_id: row.get(25)?,
         last_activity: None,
         latest_report: None,
         last_event_at_ms,
@@ -62,6 +63,26 @@ pub fn worker_from_row(row: &Row<'_>, now_ms: i64) -> rusqlite::Result<WorkerVie
 /// blocking the agent always beats a stale activity timestamp. And silence is
 /// only ever silence: it becomes `Quiet`, never `Stopped`, because nothing has
 /// said the worker stopped.
+/// Shared liveness derivation, exposed so the compact digest read and the
+/// full run view cannot drift into two different answers for one worker.
+pub(super) fn derive_liveness_for_row(
+    interface_mode: InterfaceMode,
+    attempt_state: &str,
+    conversation_state: Option<&str>,
+    activity_state: Option<&str>,
+    last_event_at_ms: i64,
+    now_ms: i64,
+) -> WorkerLiveness {
+    derive_liveness(
+        interface_mode,
+        attempt_state,
+        conversation_state,
+        activity_state,
+        last_event_at_ms,
+        now_ms,
+    )
+}
+
 fn derive_liveness(
     interface_mode: InterfaceMode,
     attempt_state: &str,

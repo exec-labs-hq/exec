@@ -16,7 +16,8 @@ SELECT worker.id, worker.role_id, worker.role_name, worker.planner, worker.title
        conversation.state, conversation.updated_at,
        lease.holder_worker_id,
        attempt.activity_state, attempt.activity_at_ms,
-       attempt.terminal_slot_id
+       attempt.terminal_slot_id,
+       worker.exec_task_id
 FROM orchestration_workers AS worker
 JOIN orchestration_worker_attempts AS attempt
   ON attempt.worker_id = worker.id AND attempt.generation = worker.current_generation
@@ -35,7 +36,8 @@ fn read_queued_workers(
     use super::types::{InterfaceMode, MutationCapability, WorkerLiveness, WorkerView};
     let mut stmt = connection
         .prepare(
-            "SELECT queue_id, role_id, task, title, requested_agent_id, created_at_ms
+            "SELECT queue_id, role_id, task, title, requested_agent_id, created_at_ms,
+                    exec_task_id
              FROM orchestration_queued_requests
              WHERE user_id = ?1 AND thread_id = ?2
              ORDER BY created_at_ms ASC",
@@ -49,6 +51,7 @@ fn read_queued_workers(
             let title: String = row.get(3)?;
             let requested_agent: Option<String> = row.get(4)?;
             let created_at_ms: i64 = row.get(5)?;
+            let exec_task_id: Option<String> = row.get(6)?;
             Ok(WorkerView {
                 id: format!("queued_{queue_id}"),
                 role_id: role_id.clone(),
@@ -65,6 +68,7 @@ fn read_queued_workers(
                 model_effort: None,
                 conversation_id: None,
                 terminal_slot_id: None,
+                exec_task_id,
                 last_activity: Some("Waiting in queue...".to_string()),
                 latest_report: None,
                 last_event_at_ms: created_at_ms,
@@ -131,6 +135,9 @@ pub fn read_run(
             plan_decision: None,
             workers: queued,
             receipts: Vec::new(),
+            // A run that exists only as queued requests has no wake state
+            // yet, so it cannot be paused.
+            wakes_paused_at_ms: None,
         }));
     };
     let parent_title: String = connection
@@ -178,6 +185,7 @@ pub fn read_run(
         .map_err(db_error)?;
     let receipts = read_receipts_for_run(connection, &run_id)?;
 
+    let run_id_for_wakes = run_id.clone();
     Ok(Some(RunView {
         run_id,
         thread_id: thread_id.to_string(),
@@ -187,5 +195,14 @@ pub fn read_run(
         plan_decision,
         workers,
         receipts,
+        wakes_paused_at_ms: connection
+            .query_row(
+                "SELECT paused_at_ms FROM orchestration_parent_wakes WHERE run_id = ?1",
+                params![run_id_for_wakes],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(db_error)?
+            .flatten(),
     }))
 }

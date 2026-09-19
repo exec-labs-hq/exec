@@ -45,6 +45,7 @@ pub(super) fn started_terminal_attempt() -> (Arc<Store>, String, String) {
             model_effort: None,
             title: "Task",
             task: "Finish the task.",
+            exec_task_id: None,
             delegation_receipt_id: None,
             limits: AdmissionLimits {
                 max_active_workers: 4,

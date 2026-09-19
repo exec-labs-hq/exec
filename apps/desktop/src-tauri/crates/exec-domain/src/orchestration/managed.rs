@@ -17,7 +17,7 @@ use super::delegation_policy::{WORKER_DELEGATION_DEPTH, worker_may_delegate};
 use super::events::notify_changed_with_sink;
 use super::routes::{managed_route, role_mutation, worker_opening_message};
 use super::support::{blocking, now_ms, pre_start_failure_code, refusal_error};
-use super::types::StartedWorker;
+use super::types::{StartedWorker, WorkerStartRequest};
 
 /// Start one worker: admit it, create its conversation, send its task, and fall
 /// through the role's ordered Managed candidates if an earlier one cannot start.
@@ -33,17 +33,21 @@ pub async fn start_worker(
     store: Arc<Store>,
     tasks: Arc<TaskService>,
     delegation_issuer: Option<Arc<dyn WorkerDelegationIssuer>>,
-    user_id: String,
-    thread_id: String,
-    parent_conversation_id: String,
     role: Role,
     limits: AdmissionLimits,
     skill_body: Option<String>,
-    task: String,
-    title: String,
-    from_position: i64,
-    delegation_receipt_id: Option<String>,
+    request: WorkerStartRequest,
 ) -> Result<StartedWorker, ServiceError> {
+    let WorkerStartRequest {
+        user_id,
+        thread_id,
+        parent_conversation_id,
+        task,
+        title,
+        exec_task_id,
+        from_position,
+        delegation_receipt_id,
+    } = request;
     let route = managed_route(&role, from_position);
     if route.is_empty() {
         return Err(ServiceError::new(
@@ -72,6 +76,7 @@ pub async fn start_worker(
         let candidate_position = first.position;
         let task = task.clone();
         let title = title.clone();
+        let exec_task_id = exec_task_id.clone();
         let delegation_receipt_id = delegation_receipt_id.clone();
         blocking(move || {
             admit_store.admit_worker(&AdmitWorker {
@@ -89,6 +94,7 @@ pub async fn start_worker(
                 model_effort: model_effort.as_deref(),
                 title: &title,
                 task: &task,
+                exec_task_id: exec_task_id.as_deref(),
                 delegation_receipt_id: delegation_receipt_id.as_deref(),
                 limits,
                 now_ms: now_ms(),

@@ -843,6 +843,12 @@
       "area": "orchestration"
     },
     {
+      "name": "orchestration_list_workers",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
       "name": "orchestration_publish_skill",
       "scope": "core",
       "lane": "unary",
@@ -862,6 +868,12 @@
     },
     {
       "name": "orchestration_report_worker",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
+      "name": "orchestration_resume_wakes",
       "scope": "core",
       "lane": "unary",
       "area": "orchestration"

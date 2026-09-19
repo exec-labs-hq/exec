@@ -30,6 +30,12 @@ impl CredentialResponder for TestCredentialResponder {
     }
 }
 
+/// A cloud stub that serves every orchestration read the start path makes.
+///
+/// It routes by path and keeps serving until the test drops it. An earlier
+/// version accepted exactly one connection and asserted it was the settings
+/// request, so the moment production code gained a second cloud read the
+/// suite failed on the fixture rather than on the behavior under test.
 fn start_settings_server() -> (String, thread::JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind settings server");
     listener
@@ -37,31 +43,53 @@ fn start_settings_server() -> (String, thread::JoinHandle<()>) {
         .expect("make settings server nonblocking");
     let address = listener.local_addr().expect("read settings server address");
     let server = thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(3);
-        let mut stream = loop {
-            match listener.accept() {
-                Ok((stream, _)) => break stream,
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    assert!(Instant::now() < deadline, "settings request was never made");
-                    thread::sleep(Duration::from_millis(10));
-                }
-                Err(error) => panic!("accept settings request: {error}"),
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut served_settings = false;
+        loop {
+            if Instant::now() >= deadline {
+                assert!(served_settings, "settings request was never made");
+                return;
             }
-        };
-        let mut request = [0_u8; 1024];
-        let bytes = stream.read(&mut request).expect("read settings request");
-        let request = std::str::from_utf8(&request[..bytes]).expect("settings request is utf-8");
-        assert!(
-            request.starts_with("GET /v1/organizations/org_1/orchestration/settings "),
-            "unexpected settings request: {request}"
-        );
-        let body = r#"{"maxActiveWorkers":4,"maxActiveMutationWorkers":1,"openTabsInBackground":true,"delegationEnabled":true}"#;
-        write!(
-            stream,
-            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-            body.len(),
-        )
-        .expect("write settings response");
+            let mut stream = match listener.accept() {
+                Ok((stream, _)) => stream,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    thread::sleep(Duration::from_millis(10));
+                    continue;
+                }
+                Err(_) => return,
+            };
+            let mut request = [0_u8; 1024];
+            let Ok(bytes) = stream.read(&mut request) else {
+                continue;
+            };
+            if bytes == 0 {
+                continue;
+            }
+            let request =
+                std::str::from_utf8(&request[..bytes]).expect("settings request is utf-8");
+            let body = if request.contains("/orchestration/settings ") {
+                served_settings = true;
+                r#"{"maxActiveWorkers":4,"maxActiveMutationWorkers":1,"openTabsInBackground":true,"delegationEnabled":true}"#
+            } else if request.contains("/orchestration/builtin-role-routes") {
+                // Pin the reviewer's route for this test instead of inheriting
+                // whichever agent the product currently ships as its default.
+                // The first candidate is deliberately unavailable, so the run
+                // also proves managed-route fallback to the second.
+                r#"{"routes":[{"roleId":"builtin_reviewer","candidates":[
+                     {"position":0,"interfaceMode":"managed","harnessId":"codex","modelId":null,"modelEffort":null},
+                     {"position":1,"interfaceMode":"managed","harnessId":"pi","modelId":null,"modelEffort":null}
+                   ]}]}"#
+            } else if request.contains("/orchestration/roles") {
+                r#"{"roles":[]}"#
+            } else {
+                "{}"
+            };
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len(),
+            );
+        }
     });
     (format!("http://{address}"), server)
 }
@@ -110,7 +138,8 @@ fn execctl_starts_a_managed_worker_from_its_planner_capability() {
     set_thread_worktree(services.store.as_ref(), &root.join("worktree"));
     // The production Harness Host runs unchanged. Its external vendor is the
     // deterministic Pi RPC fixture, so this transport test remains hermetic.
-    // A missing Codex first candidate also proves managed-route fallback.
+    // The reviewer route is pinned by the cloud stub to codex then pi, and the
+    // missing codex binary below is what proves managed-route fallback.
     services
         .store
         .set_harness_executable_path("user-1", "codex", Some("/missing/codex"), 2)

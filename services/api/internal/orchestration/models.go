@@ -13,7 +13,13 @@ import (
 	"time"
 )
 
-// Settings are the delegation limits and defaults for one organization.
+// Settings are the delegation preferences for one organization.
+//
+// MaxActiveWorkers and MaxActiveMutationWorkers are no longer preferences.
+// They remain on the wire so an older desktop build still receives a
+// well-formed payload, but the server pins them to the product values in
+// clamp(): concurrency belongs to the orchestrator and the machine, not to a
+// number somebody picked once in a settings pane.
 type Settings struct {
 	MaxActiveWorkers         int  `json:"maxActiveWorkers"`
 	MaxActiveMutationWorkers int  `json:"maxActiveMutationWorkers"`
@@ -21,31 +27,40 @@ type Settings struct {
 	DelegationEnabled        bool `json:"delegationEnabled"`
 }
 
+// Concurrency allowed inside one run.
+//
+// Generous headroom for an orchestrator that wants real parallelism, while
+// staying well under the desktop's machine ceiling so one long-running plan
+// cannot consume every slot and starve the interactive chats beside it.
+const activeWorkersInRun = 16
+
+// Concurrent file-changing workers allowed inside one run.
+//
+// One, and not configurable. Workers in a run share a worktree, so this is a
+// correctness rule rather than a capacity preference: the orchestrator is
+// expected to sequence writes, and the write lease enforces it if it errs.
+const activeMutationWorkersInRun = 1
+
 // DefaultSettings is what an organization sees before anyone changes it.
 func DefaultSettings() Settings {
 	return Settings{
-		MaxActiveWorkers:         4,
-		MaxActiveMutationWorkers: 1,
+		MaxActiveWorkers:         activeWorkersInRun,
+		MaxActiveMutationWorkers: activeMutationWorkersInRun,
 		OpenTabsInBackground:     true,
 		DelegationEnabled:        true,
 	}
 }
 
-// clamp brings a requested setting inside what the product supports, so an
-// out-of-range value is corrected rather than rejected.
+// clamp normalizes a requested setting to what the product actually applies.
+//
+// The two concurrency fields are pinned rather than range-checked. They were
+// user-facing in an earlier release, so organizations still carry whatever
+// number was saved then; honouring it would silently cap an orchestrator at a
+// value nobody can see or change any more. Pinning here makes both the read
+// and the write path return the truth.
 func (s Settings) clamp() Settings {
-	if s.MaxActiveWorkers < 1 {
-		s.MaxActiveWorkers = 1
-	}
-	if s.MaxActiveWorkers > 8 {
-		s.MaxActiveWorkers = 8
-	}
-	if s.MaxActiveMutationWorkers < 1 {
-		s.MaxActiveMutationWorkers = 1
-	}
-	if s.MaxActiveMutationWorkers > 2 {
-		s.MaxActiveMutationWorkers = 2
-	}
+	s.MaxActiveWorkers = activeWorkersInRun
+	s.MaxActiveMutationWorkers = activeMutationWorkersInRun
 	return s
 }
 

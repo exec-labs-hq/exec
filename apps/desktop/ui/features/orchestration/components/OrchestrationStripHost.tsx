@@ -2,8 +2,8 @@
  * Chooses the delegation strip for the active chat tab from the shared
  * orchestration snapshot. The caller retains tab navigation ownership.
  */
-import { orchestrationAcknowledgeRun } from '../api/runs.js';
-import { openableWorker, runAggregate, type WorkerView } from '../model/contracts.js';
+import { orchestrationAcknowledgeRun, orchestrationResumeWakes } from '../api/runs.js';
+import { isAwaitingHuman, openableWorker, runAggregate, type WorkerView } from '../model/contracts.js';
 import { useOrchestration, useRunForParent, useWorkerForConversation } from '../runtime/useOrchestration.js';
 import { ParentOrchestrationStrip, WorkerContextStrip } from './OrchestrationStrip.js';
 
@@ -19,7 +19,10 @@ export function OrchestrationStripHost({ activeConversationId, onOpenConversatio
   const asWorker = useWorkerForConversation(activeConversationId);
   if (parentRun) {
     const aggregate = runAggregate(parentRun);
-    const canAcknowledge = aggregate === 'ready' || aggregate === 'stopped';
+    // A paused run is waiting on a decision, so Continue replaces Dismiss:
+    // offering both would let someone dismiss a run that has not finished.
+    const awaitingHuman = isAwaitingHuman(parentRun);
+    const canAcknowledge = !awaitingHuman && (aggregate === 'ready' || aggregate === 'stopped');
     return <ParentOrchestrationStrip
       run={parentRun}
       nowMs={nowMs}
@@ -27,6 +30,7 @@ export function OrchestrationStripHost({ activeConversationId, onOpenConversatio
         const worker = openableWorker(parentRun);
         if (worker) onOpenWorker(worker);
       }}
+      {...(awaitingHuman ? { onContinue: () => { void orchestrationResumeWakes(parentRun.runId, parentRun.threadId).then(() => refresh()); } } : {})}
       {...(canAcknowledge ? { onAcknowledge: () => { void orchestrationAcknowledgeRun(parentRun.runId, parentRun.threadId).then(() => refresh()); } } : {})}
     />;
   }

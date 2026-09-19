@@ -3,6 +3,10 @@ use rusqlite::{Connection, OptionalExtension, params};
 use super::super::db_error;
 use super::types::{AdmitWorker, InterfaceMode};
 
+/// Active workers for one person across every run on this machine.
+///
+/// Backs the machine safety ceiling only. Product capacity is decided per
+/// run by [`count_active_workers_in_run`].
 pub fn count_active_workers(connection: &Connection, user_id: &str) -> Result<i64, String> {
     connection
         .query_row(
@@ -21,9 +25,15 @@ pub fn count_active_workers(connection: &Connection, user_id: &str) -> Result<i6
         .map_err(db_error)
 }
 
-pub fn count_active_mutation_workers(
+/// Active workers inside one run, identified by its thread.
+///
+/// A run is scoped to a thread and its worktree, which is also the scope the
+/// write lease uses. Counting here means one long migration cannot starve the
+/// interactive chats in other threads, and vice versa.
+pub fn count_active_workers_in_run(
     connection: &Connection,
     user_id: &str,
+    thread_id: &str,
 ) -> Result<i64, String> {
     connection
         .query_row(
@@ -34,10 +44,39 @@ pub fn count_active_mutation_workers(
              LEFT JOIN conversations AS conversation
                ON conversation.id = attempt.child_conversation_id AND conversation.deleted_at IS NULL
              WHERE run.user_id = ?1
+               AND run.thread_id = ?2
+               AND attempt.state IN ('admitting', 'running')
+               AND (attempt.child_conversation_id IS NULL OR conversation.state = 'working')",
+            params![user_id, thread_id],
+            |row| row.get(0),
+        )
+        .map_err(db_error)
+}
+
+/// Active file-changing workers inside one run.
+///
+/// Scoped to the run because the worktree they contend for is scoped to the
+/// run. A writer in another thread touches a different checkout and is not a
+/// conflict.
+pub fn count_active_mutation_workers(
+    connection: &Connection,
+    user_id: &str,
+    thread_id: &str,
+) -> Result<i64, String> {
+    connection
+        .query_row(
+            "SELECT COUNT(*)
+             FROM orchestration_worker_attempts AS attempt
+             JOIN orchestration_workers AS worker ON worker.id = attempt.worker_id
+             JOIN orchestration_runs AS run ON run.id = worker.run_id
+             LEFT JOIN conversations AS conversation
+               ON conversation.id = attempt.child_conversation_id AND conversation.deleted_at IS NULL
+             WHERE run.user_id = ?1
+               AND run.thread_id = ?2
                AND worker.mutation_capability = 'mutating'
                AND attempt.state IN ('admitting', 'running')
                AND (attempt.child_conversation_id IS NULL OR conversation.state = 'working')",
-            params![user_id],
+            params![user_id, thread_id],
             |row| row.get(0),
         )
         .map_err(db_error)

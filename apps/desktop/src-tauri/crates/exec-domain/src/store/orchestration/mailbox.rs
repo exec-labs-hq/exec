@@ -438,7 +438,6 @@ mod tests {
         assert_eq!(store.mailbox_list(&w, Some(1), false).unwrap().len(), 3);
         assert!(store.mailbox_acknowledge(&w, 1, 1, NOW).unwrap());
         assert_eq!(store.mailbox_list(&w, Some(1), false).unwrap().len(), 2);
-        assert_eq!(store.reanchor_queue_deadlines(NOW).unwrap(), 0);
         assert_eq!(store.mailbox_prune(NOW).unwrap(), 1);
         let kinds: Vec<String> = store
             .mailbox_list(&w, Some(1), true)

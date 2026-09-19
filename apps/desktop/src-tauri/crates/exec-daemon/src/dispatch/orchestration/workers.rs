@@ -2,7 +2,7 @@
 
 use exec_domain::SubscriberId;
 use exec_domain::cloud_api::orchestration::{self as cloud, Role};
-use exec_domain::orchestration::types::StartedWorker;
+use exec_domain::orchestration::types::{StartedWorker, WorkerStartRequest};
 use exec_domain::reliability::ServiceError;
 use exec_domain::store::orchestration::AdmissionLimits;
 use serde::{Deserialize, Serialize};
@@ -56,16 +56,19 @@ pub(super) fn start_worker(
                     .delegations
                     .issuer(context.principal.clone(), context.delegated_actor.clone()),
             ),
-            context.principal.user_id.clone(),
-            args.thread_id,
-            args.parent_conversation_id,
             configured.role,
             configured.limits,
             configured.skill_body,
-            args.task,
-            configured.title,
-            args.candidate_position.unwrap_or(0),
-            args.delegation_receipt_id,
+            WorkerStartRequest {
+                user_id: context.principal.user_id.clone(),
+                thread_id: args.thread_id,
+                parent_conversation_id: args.parent_conversation_id,
+                task: args.task,
+                title: configured.title,
+                exec_task_id: args.exec_task_id,
+                from_position: args.candidate_position.unwrap_or(0),
+                delegation_receipt_id: args.delegation_receipt_id,
+            },
         ))
 }
 
@@ -83,22 +86,25 @@ pub(super) fn start_terminal_worker(
             services.store.clone(),
             services.ptys.clone(),
             services.terminal_agents.clone(),
-            context.principal.user_id.clone(),
-            args.thread_id,
-            args.parent_conversation_id,
             configured.role,
             configured.limits,
             configured.skill_body,
-            args.task,
-            configured.title,
-            args.candidate_position.unwrap_or(0),
             owner,
             Some(
                 services
                     .delegations
                     .issuer(context.principal.clone(), context.delegated_actor.clone()),
             ),
-            args.delegation_receipt_id,
+            WorkerStartRequest {
+                user_id: context.principal.user_id.clone(),
+                thread_id: args.thread_id,
+                parent_conversation_id: args.parent_conversation_id,
+                task: args.task,
+                title: configured.title,
+                exec_task_id: args.exec_task_id,
+                from_position: args.candidate_position.unwrap_or(0),
+                delegation_receipt_id: args.delegation_receipt_id,
+            },
         ))
 }
 
@@ -140,16 +146,20 @@ fn start_ephemeral_worker(
             services.store.clone(),
             services.tasks.clone(),
             Some(services.delegations.issuer(context.principal.clone(), None)),
-            context.principal.user_id.clone(),
-            args.thread_id,
-            args.parent_conversation_id,
             role,
             limits_from(settings),
             None,
-            args.task,
-            title,
-            0,
-            None,
+            WorkerStartRequest {
+                user_id: context.principal.user_id.clone(),
+                thread_id: args.thread_id,
+                parent_conversation_id: args.parent_conversation_id,
+                task: args.task,
+                title,
+                // An ad-hoc worker is started outside any plan by definition.
+                exec_task_id: None,
+                from_position: 0,
+                delegation_receipt_id: None,
+            },
         ))
 }
 
@@ -249,6 +259,9 @@ pub(super) struct StartWorkerArgs {
     pub(super) task: String,
     pub(super) title: Option<String>,
     pub(super) candidate_position: Option<i64>,
+    /// The plan task this worker executes. Absent for an unplanned start.
+    #[serde(default)]
+    pub(super) exec_task_id: Option<String>,
     #[serde(skip)]
     pub(super) delegation_receipt_id: Option<String>,
 }

@@ -2172,6 +2172,83 @@ CREATE INDEX orchestration_delegation_receipts_queue_idx
   ON orchestration_delegation_receipts(queue_id) WHERE queue_id IS NOT NULL;
 "#;
 
+const MIGRATION_V35: &str = r#"
+-- A queued delegated start no longer expires on a clock.
+--
+-- The wall-clock deadline was the wrong mechanism. Work inside a multi-week
+-- plan can legitimately wait days for capacity, and a 24h timer destroyed it
+-- with a failure the parent did not cause and could not prevent. Time is not
+-- evidence that a request became unstartable.
+--
+-- Cancellation is now cause-based: a queued request ends only when something
+-- observable makes it unstartable - its run stopped, its role was deleted, its
+-- parent went away. Age is still recorded in `created_at_ms` and surfaced as a
+-- staleness signal, which informs the orchestrator instead of overruling it.
+DROP INDEX orchestration_queued_requests_drain_idx;
+ALTER TABLE orchestration_queued_requests DROP COLUMN deadline_ms;
+CREATE INDEX orchestration_queued_requests_drain_idx
+  ON orchestration_queued_requests(created_at_ms);
+"#;
+
+const MIGRATION_V36: &str = r#"
+-- Join a delegated worker to the plan task it executes.
+--
+-- Without this link the board can show a plan and its tasks but never who is
+-- working on them, and an orchestrator has to hold the task-to-worker mapping
+-- in its own context: the one place that does not survive a restart. NULL
+-- stays valid and means the worker was started outside any plan.
+ALTER TABLE orchestration_workers
+  ADD COLUMN exec_task_id TEXT
+  CHECK(exec_task_id IS NULL OR length(exec_task_id) BETWEEN 1 AND 128);
+ALTER TABLE orchestration_queued_requests
+  ADD COLUMN exec_task_id TEXT
+  CHECK(exec_task_id IS NULL OR length(exec_task_id) BETWEEN 1 AND 128);
+CREATE INDEX orchestration_workers_task_idx
+  ON orchestration_workers(exec_task_id) WHERE exec_task_id IS NOT NULL;
+"#;
+
+const MIGRATION_V37: &str = r#"
+-- Wake bookkeeping for one orchestrator, so the scheduler's decisions
+-- survive a restart.
+--
+-- Without durable state a daemon restart would reset every budget and every
+-- debounce, which turns a crash loop into a wake loop. `last_wake_at_ms`
+-- anchors both the coalescing window and the heartbeat;
+-- `pending_mail_at_last_wake` is what makes "is there anything NEW to say"
+-- answerable, so a parent that reads without acknowledging is not woken
+-- forever.
+CREATE TABLE orchestration_parent_wakes(
+  run_id TEXT PRIMARY KEY REFERENCES orchestration_runs(id) ON DELETE CASCADE,
+  last_wake_at_ms INTEGER NOT NULL,
+  pending_mail_at_last_wake INTEGER NOT NULL DEFAULT 0,
+  window_started_at_ms INTEGER NOT NULL,
+  wakes_in_window INTEGER NOT NULL DEFAULT 0,
+  -- Why the most recent evaluation did not wake. Kept because "nothing
+  -- happened" is the hardest orchestration failure to diagnose after it.
+  last_skip_reason TEXT,
+  updated_at_ms INTEGER NOT NULL
+) STRICT;
+"#;
+
+const MIGRATION_V38: &str = r#"
+-- Autonomous wakes become a ceiling that a person clears, not a rate that
+-- heals on its own.
+--
+-- A rolling window throttles a runaway loop forever but never stops it and
+-- never asks anybody. Unattended progress needs a point at which someone
+-- looks at what was produced, so the count is now cumulative and only a
+-- human "continue" resets it.
+--
+-- `stalled_workers_at_last_wake` mirrors the mail counter for the other
+-- milestone: a worker that dies without settling writes no mailbox entry, so
+-- its silence is the event, and this is what stops the same silence from
+-- being reported over and over.
+ALTER TABLE orchestration_parent_wakes
+  ADD COLUMN stalled_workers_at_last_wake INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE orchestration_parent_wakes
+  ADD COLUMN paused_at_ms INTEGER;
+"#;
+
 struct Migration {
     version: i64,
     sql: &'static str,
@@ -2347,6 +2424,26 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 34,
         sql: MIGRATION_V34,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 35,
+        sql: MIGRATION_V35,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 36,
+        sql: MIGRATION_V36,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 37,
+        sql: MIGRATION_V37,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 38,
+        sql: MIGRATION_V38,
         suspends_foreign_keys: false,
     },
 ];
@@ -2929,6 +3026,10 @@ mod tests {
         (32, "8b149707a36c93a3"),
         (33, "5afa43444bee1ff6"),
         (34, "09dbb349763d3685"),
+        (35, "b219a741539084b7"),
+        (36, "328751e3f022fddc"),
+        (37, "e4134f1e939dab15"),
+        (38, "e07efa3b57859b05"),
     ];
 
     fn fresh() -> Connection {

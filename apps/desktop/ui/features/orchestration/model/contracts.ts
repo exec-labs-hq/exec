@@ -31,6 +31,8 @@ export interface WorkerView {
   modelEffort?: string | null;
   conversationId: string | null;
   terminalSlotId?: string | null;
+  /** The plan task this worker executes, when it was started from a plan. */
+  execTaskId?: string | null;
   lastActivity: string | null;
   latestReport: string | null;
   lastEventAtMs: number;
@@ -69,6 +71,11 @@ export interface RunView {
   workers: WorkerView[];
   // Optional while a renderer connected to an earlier daemon is upgraded.
   receipts?: DelegationReceiptView[];
+  /**
+   * Set when autonomous progress has stopped and is waiting for a person.
+   * Optional for the same upgrade reason.
+   */
+  wakesPausedAtMs?: number | null;
 }
 
 export interface OrchestrationSettings {
@@ -153,6 +160,25 @@ export type RunAggregate =
   | 'ready'
   | 'stopped';
 
+/**
+ * What a paused run says.
+ *
+ * States the cause in the user's terms and names the action, because the run
+ * will not move again until somebody takes it. No jargon: a person does not
+ * need to know what a wake is to understand that progress stopped and a
+ * button restarts it.
+ */
+export function pausedSentence(run: RunView): string {
+  const total = run.workers.length;
+  const noun = total === 1 ? 'worker' : 'workers';
+  return `Paused after several automatic steps. ${total} ${noun}. Continue to carry on.`;
+}
+
+/** Whether this run is waiting for a person to approve continuing. */
+export function isAwaitingHuman(run: RunView): boolean {
+  return run.wakesPausedAtMs !== null && run.wakesPausedAtMs !== undefined;
+}
+
 export function runAggregate(run: RunView): RunAggregate {
   if (run.workers.some((worker) => worker.liveness === 'needs_parent')) return 'needs_parent';
   if (run.workers.some((worker) => isWorking(worker.liveness))) return 'working';
@@ -211,9 +237,29 @@ export function failureSentence(code: string | null): string | null {
       return 'You stopped this worker.';
     case 'interrupted_before_start':
       return 'This worker was interrupted before it started.';
+    case 'run_stopped':
+      return 'This work was cancelled because its run stopped.';
+    case 'role_removed':
+      return 'That worker role no longer exists.';
     default:
       return 'This worker stopped.';
   }
+}
+
+/** One day. Past this a queued request is reported as waiting a long time. */
+const QUEUE_STALE_AFTER_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * How long a request has been queued, phrased for a person.
+ *
+ * Waiting is not a failure and never becomes one: work can sit here for days
+ * inside a long-running plan. This only makes a long wait visible so somebody
+ * can decide whether it means something.
+ */
+export function queuedWaitSentence(queuedForMs: number): string | null {
+  if (queuedForMs < QUEUE_STALE_AFTER_MS) return null;
+  const days = Math.floor(queuedForMs / QUEUE_STALE_AFTER_MS);
+  return days <= 1 ? 'Waiting for a slot since yesterday.' : `Waiting for a slot for ${days} days.`;
 }
 
 export function delegationReceiptSentence(receipt: DelegationReceiptView): string {

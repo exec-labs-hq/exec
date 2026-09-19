@@ -4,6 +4,7 @@
 //! projection, and machine-local skill persistence independently readable.
 
 mod admission;
+mod capacity;
 mod admission_support;
 mod attempts;
 mod mailbox;
@@ -15,13 +16,18 @@ mod runs;
 mod runtime_events;
 mod skills;
 mod types;
+mod wake;
+mod worker_digest;
 mod worker_view;
 
 #[cfg(test)]
 mod tests;
 
 pub use mailbox::{MAX_MAILBOX_PAYLOAD_CHARS, MailboxEntry, MailboxKind, mailbox_key};
-pub use queue::QueuedRequest;
+pub use capacity::CapacitySnapshot;
+pub use wake::WakeCandidate;
+pub use queue::{QueueEnqueue, QueuedRequest};
+pub use worker_digest::{WORKER_DIGEST_PAGE_MAX, WORKER_DIGEST_START, WorkerDigest, WorkerDigestPage};
 pub use runtime_events::TerminalRuntimeEvent;
 #[allow(unused_imports)]
 pub use types::{

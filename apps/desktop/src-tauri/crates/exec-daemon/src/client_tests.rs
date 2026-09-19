@@ -100,6 +100,7 @@ fn seed_delegated_worker(store: &exec_domain::store::Store) -> (String, String) 
             model_effort: None,
             title: "Inspect",
             task: "Inspect the change.",
+            exec_task_id: None,
             delegation_receipt_id: None,
             limits: AdmissionLimits {
                 max_active_workers: 4,
