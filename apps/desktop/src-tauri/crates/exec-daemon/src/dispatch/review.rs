@@ -4,6 +4,7 @@
 //! sessions, and recovery. This adapter supplies the authenticated user from
 //! the connection only; request payloads never select an account.
 
+use exec_domain::orchestration::skills::publish_review_skill;
 use exec_domain::reliability::ServiceError;
 use exec_domain::review::{
     self, PlanReviewStartRequest, ReviewerSelection, WorkspaceReviewStartRequest,
@@ -19,6 +20,7 @@ pub(super) fn supports(name: &str) -> bool {
         name,
         "review_consented_providers"
             | "review_current_tree"
+            | "review_prepare_worktree"
             | "review_grant_provider_consent"
             | "review_list_workspace_batches"
             | "review_operation_status"
@@ -82,6 +84,11 @@ pub(super) fn dispatch(
                 user_id,
                 args.thread_id,
             ))?)
+        }
+        "review_prepare_worktree" => {
+            let args: ThreadArgs = decode(payload)?;
+            prepare_worktree_review(services, &user_id, &args.thread_id)?;
+            to_json(&())
         }
         "review_workspace_finding_view" => {
             let args: FindingArgs = decode(payload)?;
@@ -159,6 +166,42 @@ pub(super) fn dispatch(
     }
 }
 
+/// Authorize a worktree by its owned thread before publishing the local skill.
+///
+/// The renderer supplies only an opaque thread id. It never chooses a path for
+/// a filesystem write, and a stale or foreign thread cannot receive a skill.
+fn prepare_worktree_review(
+    services: &Services,
+    user_id: &str,
+    thread_id: &str,
+) -> Result<(), ServiceError> {
+    let thread = services
+        .store
+        .active_repository_thread(user_id, thread_id)
+        .map_err(|_| ServiceError::internal())?
+        .ok_or_else(|| {
+            ServiceError::new(
+                "worktree_unavailable",
+                "Open an active worktree before starting a review.",
+                true,
+            )
+        })?;
+    let root = services
+        .runtime
+        .block_on(exec_domain::exec::registered_root(
+            thread.worktree_path,
+            services.store.clone(),
+            user_id.to_owned(),
+        ))?;
+    publish_review_skill(&root).map_err(|_| {
+        ServiceError::new(
+            "review_skill_unavailable",
+            "Couldn't prepare the review. Check the worktree and try again.",
+            true,
+        )
+    })
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 struct HarnessArgs {
@@ -233,6 +276,7 @@ mod tests {
         let expected = [
             "review_consented_providers",
             "review_current_tree",
+            "review_prepare_worktree",
             "review_grant_provider_consent",
             "review_list_workspace_batches",
             "review_operation_status",

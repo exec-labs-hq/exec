@@ -1,16 +1,18 @@
 import { LiveTaskChat } from '../../../../features/tasks/public.js';
 import type { useConsoleConversationCore } from '../runtime/useConsoleConversationCore.js';
 import type { useConsoleRootState } from '../runtime/useConsoleRootState.js';
+import type { useConsoleReviewLauncher } from '../runtime/useConsoleReviewLauncher.js';
 import type { useConsoleWorkspaceRuntime } from '../runtime/useConsoleWorkspaceRuntime.js';
 
 interface LiveTaskChatRendererInput {
   conversation: ReturnType<typeof useConsoleConversationCore>;
   root: ReturnType<typeof useConsoleRootState>;
+  review: ReturnType<typeof useConsoleReviewLauncher>;
   workspace: ReturnType<typeof useConsoleWorkspaceRuntime>;
 }
 
 /** Keeps active task chat rendering aligned with the dock clearance. */
-export function useLiveTaskChatRenderer({ conversation, root, workspace }: LiveTaskChatRendererInput) {
+export function useLiveTaskChatRenderer({ conversation, review, root, workspace }: LiveTaskChatRendererInput) {
   return (conversationId: string): React.JSX.Element => (
     <LiveTaskChat
       conversationId={conversationId}
@@ -19,7 +21,7 @@ export function useLiveTaskChatRenderer({ conversation, root, workspace }: LiveT
       worktreePath={workspace.activeThread?.worktreePath ?? null}
       bottomInset={conversation.composerClearance.height + conversation.composerClearance.gap}
       onViewChanges={workspace.showGitChanges}
-      onReviewChanges={workspace.showGitReview}
+      onReviewChanges={review.openWorktreeReview}
       onReconnect={async () => {
         await conversation.resumeManagedConversation(conversationId);
       }}

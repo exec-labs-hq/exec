@@ -23,10 +23,10 @@ test('Workspace tab rendering is feature-owned', () => {
 });
 
 test('every workspace tab kind retains its existing child and callback boundaries', () => {
-  for (const kind of ['plan', 'chat', 'markdown', 'edit', 'review-finding', 'output', 'terminal']) {
+  for (const kind of ['goal', 'chat', 'markdown', 'edit', 'review-finding', 'output', 'terminal']) {
     assert.match(adapter, new RegExp(`tab\\.kind === '${kind}'`), `${kind} tab branch must remain`);
   }
-  assert.match(adapter, /<PlanEditorPage[\s\S]*?onStartPlanImplementation=\{onStartPlanImplementation\}/);
+  assert.match(adapter, /<PlanEditorPage[\s\S]*?onStartPlanImplementation=\{\(request\) => onStartPlanImplementation\(request, tab\.goalId\)\}/);
   assert.match(adapter, /<HarnessThreadView[\s\S]*?onReconnect=\{\(\) => onReconnect\(tab\.sessionId!\)\}[\s\S]*?onSnapshotLoaded=/);
   assert.match(adapter, /<MarkdownDocumentView[\s\S]*?onChange=\{\(content\) => onMarkdownChange\(tab, content\)\}/);
   assert.match(adapter, /<CodeEditor[\s\S]*?onDiagnosticsChange=\{\(hasErrors\) => onEditDiagnosticsChange\(tab, hasErrors\)\}/);
@@ -35,7 +35,7 @@ test('every workspace tab kind retains its existing child and callback boundarie
   assert.doesNotMatch(adapter, /console\//);
   assert.match(adapter, /TerminalView.*terminal\/public\.js/);
   assert.match(adapter, /ReviewFindingAnnotation.*reviews\/public\.js/);
-  assert.match(adapter, /PlanEditorPage.*plans\/public\.js/);
+  assert.match(adapter, /PlanEditorPage.*goals\/public\.js/);
 });
 
 test('terminal and review tab leaves are final-owned', () => {

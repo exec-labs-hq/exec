@@ -2374,11 +2374,33 @@
         "execctlDirectory": {
           "description": "Directory containing the packaged `execctl` binary, when available.",
           "type": "string"
+        },
+        "worker": {
+          "$ref": "#/definitions/WorkerDelegationIdentity",
+          "description": "Present only for a delegated worker chat, absent for a chat a person opened. A capability alone cannot tell the two apart, and a worker that is addressed as an orchestrator never learns how to return its result."
         }
       },
       "required": [
         "capability",
         "daemonEndpoint"
+      ],
+      "type": "object"
+    },
+    "WorkerDelegationIdentity": {
+      "additionalProperties": false,
+      "description": "Who a worker chat is, in the terms its own control commands require.",
+      "properties": {
+        "generation": {
+          "description": "The current attempt. A report for an older attempt is rejected.",
+          "type": "integer"
+        },
+        "workerId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workerId",
+        "generation"
       ],
       "type": "object"
     }
@@ -2397,6 +2419,6 @@
     "harnessHostToHost"
   ],
   "type": "object",
-  "x-protocol-hash": "2f2847614dbede752b5d114df011e1db0e326f6077e82e7e50a2e78350deab06",
-  "x-protocol-version": 791168865
+  "x-protocol-hash": "6b33b850bddb0894275264d89e62ead11d5755b003827d673256368f54e7b0f5",
+  "x-protocol-version": 1798551632
 }

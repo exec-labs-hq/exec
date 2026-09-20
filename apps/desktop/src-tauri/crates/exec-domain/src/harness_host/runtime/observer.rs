@@ -284,19 +284,32 @@ impl EventObserver for RuntimeEventObserver {
         if let Ok(mut complete) = recovery_complete.lock() {
             *complete = false;
         }
+        let events = self.events.clone();
         let _ = std::thread::Builder::new()
             .name("artifact-crash-recovery".into())
             .spawn(move || {
                 let Ok(_guard) = recovery_gate.lock() else {
                     return;
                 };
-                if artifacts
+                match artifacts
                     .recover_interrupted(&store, false, chrono::Utc::now().timestamp())
-                    .is_err()
                 {
-                    eprintln!("[harness-host] local output recovery is waiting for storage");
-                } else if let Ok(mut complete) = recovery_complete.lock() {
-                    *complete = true;
+                    Ok(recovered) => {
+                        for conversation_id in recovered {
+                            crate::event_sink::emit(
+                                events.as_ref(),
+                                EventScope::Everyone,
+                                HARNESS_RESYNCHRONISE,
+                                conversation_id,
+                            );
+                        }
+                        if let Ok(mut complete) = recovery_complete.lock() {
+                            *complete = true;
+                        }
+                    }
+                    Err(_) => {
+                        eprintln!("[harness-host] local output recovery is waiting for storage");
+                    }
                 }
             });
     }

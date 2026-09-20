@@ -1,8 +1,9 @@
-import type {
-  JSX,
-  KeyboardEventHandler,
-  MouseEventHandler,
-  ReactNode,
+import {
+  useMemo,
+  type JSX,
+  type KeyboardEventHandler,
+  type MouseEventHandler,
+  type ReactNode,
 } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
@@ -10,18 +11,21 @@ import { Tooltip } from '@astryxdesign/core/Tooltip';
 import type { ChangeEntry } from '../../../../entities/workspace/model/files.js';
 import { ChevronDownGlyph, ChevronRightGlyph, FolderGlyph, RefreshGlyph } from '../../../../components/icons/index.js';
 import { LoadingIndicator } from '../../../../components/LoadingIndicator.js';
-import type {
-  VisibleWorkspaceChange,
+import {
+  buildWorkspaceChangesTree,
+  type VisibleWorkspaceChange,
+  type WorkspaceChangesTreeNode,
 } from '../model/visible-changes.js';
 import {
-  WorkspaceChangesFileGroup,
+  WorkspaceChangesFileTreeRows,
   type WorkspaceChangeStatus,
 } from './WorkspaceChangesFileGroup.js';
 
 export interface WorkspaceChangesFileListProps {
   rootPath: string | null;
   rootLabel: string;
-  groups: Readonly<Record<string, readonly VisibleWorkspaceChange[]>>;
+  groups?: Readonly<Record<string, readonly VisibleWorkspaceChange[]>>;
+  tree?: readonly WorkspaceChangesTreeNode[];
   loading: boolean;
   error: string | null;
   sectionCollapsed: boolean;
@@ -44,6 +48,7 @@ export function WorkspaceChangesFileList({
   rootPath,
   rootLabel,
   groups,
+  tree,
   loading,
   error,
   sectionCollapsed,
@@ -60,7 +65,16 @@ export function WorkspaceChangesFileList({
   renderFileIcon,
   visibleStatus,
 }: WorkspaceChangesFileListProps): JSX.Element {
-  const empty = Object.keys(groups).length === 0;
+  const treeNodes = useMemo(() => {
+    if (tree) return tree;
+    if (groups) {
+      const allChanges = Object.values(groups).flat();
+      return buildWorkspaceChangesTree(allChanges);
+    }
+    return [];
+  }, [tree, groups]);
+
+  const empty = treeNodes.length === 0;
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
       {loading && empty ? (
@@ -102,21 +116,20 @@ export function WorkspaceChangesFileList({
               </button>
             </Tooltip>
           </div>
-          {!sectionCollapsed && Object.entries(groups).map(([folder, entries]) => (
-            <WorkspaceChangesFileGroup
-              key={folder}
-              folder={folder}
-              entries={entries}
-              collapsed={isFolderCollapsed(folder)}
+          {!sectionCollapsed && (
+            <WorkspaceChangesFileTreeRows
+              nodes={treeNodes}
+              depth={0}
               reviewCountsByPath={reviewCountsByPath}
-              onToggle={() => onToggleFolder(folder)}
+              isFolderCollapsed={isFolderCollapsed}
+              onToggleFolder={onToggleFolder}
               onOpenChange={onOpenChange}
               onOpenReviewPath={onOpenReviewPath}
               renderFolderIcon={renderFolderIcon}
               renderFileIcon={renderFileIcon}
               visibleStatus={visibleStatus}
             />
-          ))}
+          )}
         </div>
       )}
     </div>

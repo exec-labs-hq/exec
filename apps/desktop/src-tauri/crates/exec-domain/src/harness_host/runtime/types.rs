@@ -4,9 +4,9 @@ use super::background_liveness::BackgroundLiveness;
 use super::common::*;
 use super::{HarnessRequestDiagnostics, HarnessSecrets, WorkerCapabilityRevoker};
 
-// Capability lifetime exceeds the longest owned batch task plus final fsync
-// and commit. The token remains single-use, path-scoped, and byte-bound.
-pub const ARTIFACT_GRANT_TTL_SECONDS: i64 = 20 * 60;
+// Capability lifetime is bounded to 30s. The token remains single-use, path-scoped, and byte-bound.
+// A bounded TTL ensures interrupted or crashed tasks are promptly recovered.
+pub const ARTIFACT_GRANT_TTL_SECONDS: i64 = 30;
 pub const MAX_ACTIVE_PLAN_SESSIONS: usize = 16;
 
 pub fn plan_tool_policy() -> PlanToolPolicy {

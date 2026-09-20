@@ -4,7 +4,7 @@ import { Icon, type IconType } from '@astryxdesign/core/Icon';
 import { useNotifications } from '../../notifications/public.js';
 import { badgeLabel } from '../../notifications/model/notification-types.js';
 import {
-  CodeGlyph,
+  AgentSettingsGlyph,
   LockGlyph,
   NotificationGlyph,
   SettingsGlyph,
@@ -17,8 +17,8 @@ import type { SettingsTab } from '../model/routes.js';
 
 const TABS: ReadonlyArray<{ id: SettingsTab; label: string; icon: IconType }> = [
   { id: 'general', label: 'General', icon: SettingsGlyph },
+  { id: 'agents', label: 'Agents', icon: AgentSettingsGlyph },
   { id: 'notifications', label: 'Notifications', icon: NotificationGlyph },
-  { id: 'agents', label: 'Agents', icon: CodeGlyph },
   { id: 'skills', label: 'Skills', icon: ToolGlyph },
   { id: 'usage', label: 'Usage', icon: UsageGlyph },
   { id: 'voice', label: 'Voice & Audio', icon: VoiceModeGlyph },

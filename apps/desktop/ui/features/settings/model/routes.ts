@@ -1,8 +1,8 @@
 /** Settings tabs are the public route contract with the Console shell. */
 export const SETTINGS_TAB_IDS = [
   'general',
-  'notifications',
   'agents',
+  'notifications',
   'skills',
   'usage',
   'voice',

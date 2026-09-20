@@ -2,10 +2,9 @@ import { ChevronDown } from 'lucide-react';
 import { HarnessIcon } from '../../agents/HarnessIcon.js';
 
 export interface SidebarHarnessClusterProps {
+  /** The agents actually running. An empty cluster is not rendered at all. */
   harnessIds: string[];
-  totalAgents?: number;
-  hasAttention?: boolean;
-  isWorking?: boolean;
+  totalAgents: number;
   onClick: (e: React.MouseEvent) => void;
   isOpen?: boolean;
 }
@@ -16,13 +15,13 @@ export interface SidebarHarnessClusterProps {
  */
 export function SidebarHarnessCluster({
   harnessIds,
-  totalAgents = 1,
+  totalAgents,
   onClick,
   isOpen,
-}: SidebarHarnessClusterProps): React.JSX.Element {
-  const uniqueHarnesses = harnessIds.length > 0
-    ? [...new Set(harnessIds)].slice(0, 3)
-    : ['opencode', 'claude_code'];
+}: SidebarHarnessClusterProps): React.JSX.Element | null {
+  // Placeholder vendor icons would claim agents that do not exist.
+  if (harnessIds.length === 0) return null;
+  const uniqueHarnesses = [...new Set(harnessIds)].slice(0, 3);
 
   return (
     <button
@@ -30,7 +29,7 @@ export function SidebarHarnessCluster({
       onClick={onClick}
       aria-haspopup="dialog"
       aria-expanded={isOpen}
-      aria-label={`${totalAgents} active agents. Click to open orchestration details.`}
+      aria-label={`${totalAgents} delegated ${totalAgents === 1 ? 'worker' : 'workers'}. Show workers.`}
       className={`group/cluster flex h-5 items-center gap-1 rounded-sm border px-1.25 text-[10.5px] transition-colors duration-(--duration-fast) outline-none ${
         isOpen
           ? 'border-border-strong bg-accent text-foreground'

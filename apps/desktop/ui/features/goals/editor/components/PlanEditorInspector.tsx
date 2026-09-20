@@ -14,15 +14,12 @@ export function PlanEditorInspector({
     <PlanRail
       className="h-full border-l-0 bg-transparent"
       detail={detail}
-      userId={controller.userId}
-      hasBinding={!!controller.binding}
-      agent={controller.agent}
-      review={controller.review}
       displayNameOf={controller.comments.displayNameOf}
       draft={controller.document.draft}
       headings={controller.outline.structure.headings}
       activeHeading={controller.outline.activeHeading}
       onSelectHeading={controller.outline.selectHeading}
+      onRequestReview={controller.onRequestPlanReview}
       comments={(
         <PlanCommentsPanel
           planId={detail.plan.id}
@@ -30,11 +27,7 @@ export function PlanEditorInspector({
           draft={controller.document.draft}
           editorRef={controller.editorRef}
           onRequestWriting={() => controller.setDocumentMode('developer')}
-          canSendToAgent={
-            (controller.canBrainstorm || controller.terminalAgents.length > 0)
-            && !controller.isAgentBusy
-            && !controller.run.isSubmitting
-          }
+          canSendToAgent={!controller.isAgentBusy && !controller.run.isSubmitting}
           onSendToAgent={controller.sendThreadToAgent}
         />
       )}

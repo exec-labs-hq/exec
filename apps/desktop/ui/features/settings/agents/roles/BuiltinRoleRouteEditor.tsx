@@ -3,7 +3,13 @@ import { useState } from 'react';
 import type { Role, RoleCandidate, RoleInput } from '../../../orchestration/public.js';
 import { SettingsButton } from '../../primitives/public.js';
 import { CandidateList } from './CandidateList.js';
-import { hasDuplicateFallback, reorderCandidates, type AvailableAgent } from './model.js';
+import {
+  createFallbackCandidate,
+  hasDuplicateFallback,
+  removeCandidateSafely,
+  reorderCandidates,
+  type AvailableAgent,
+} from './model.js';
 
 /** Edits only the durable agent route of a product-default worker role. */
 export function BuiltinRoleRouteEditor({
@@ -26,22 +32,13 @@ export function BuiltinRoleRouteEditor({
         : null;
   const addCandidate = (): void => setCandidates((current) => {
     if (current.length >= 2) return current;
-    const primary = current[0] ?? {
-      interfaceMode: 'managed' as const,
-      harnessId: 'opencode',
-    };
-    return [...current, {
-      position: current.length,
-      interfaceMode: primary.interfaceMode,
-      harnessId: primary.harnessId,
-      modelId: null,
-      modelEffort: null,
-    }];
+    return [...current, createFallbackCandidate(current[0], agents, current.length)];
   });
   const move = (index: number, delta: number): void =>
     setCandidates((current) => reorderCandidates(current, index, index + delta));
   const removeCandidate = (index: number): void =>
-    setCandidates((current) => current.filter((_, candidateIndex) => candidateIndex !== index).map((candidate, position) => ({ ...candidate, position })));
+    setCandidates((current) => removeCandidateSafely(current, index));
+
   const patchCandidate = (index: number, patch: Partial<RoleCandidate>): void =>
     setCandidates((current) => current.map((candidate, candidateIndex) => candidateIndex === index ? { ...candidate, ...patch } : candidate));
   const save = async (): Promise<void> => {
@@ -77,8 +74,9 @@ export function BuiltinRoleRouteEditor({
         <CandidateList candidates={candidates} agents={agents} onAdd={addCandidate} onMove={move} onRemove={removeCandidate} onPatch={patchCandidate} />
         {routeError && <p className="type-hint normal-case tracking-normal text-warning">{routeError}</p>}
         <div className="flex justify-end">
-          <SettingsButton label="Save agent order" variant="primary" disabled={routeError !== null} busy={saving} busyLabel="Saving" onClick={() => void save()} />
+          <SettingsButton label="Save" variant="primary" disabled={routeError !== null} busy={saving} busyLabel="Saving" onClick={() => void save()} />
         </div>
+
       </div>
     </div>
   );

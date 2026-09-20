@@ -10,7 +10,6 @@ import {
 
 export interface WorkspaceRailControlsPort {
   setGitChangesRequest: Dispatch<SetStateAction<number>>;
-  setReviewRequest: Dispatch<SetStateAction<number>>;
   setWorkspaceRailVisibility: Dispatch<SetStateAction<WorkspaceRailVisibility>>;
 }
 
@@ -31,13 +30,11 @@ export function useWorkspaceRailControls({
   visibility,
 }: UseWorkspaceRailControlsOptions): {
   showGitChanges: () => void;
-  showGitReview: () => void;
   showRight: boolean;
   showSidePanel: (side: WorkspaceRailSide, open: boolean) => void;
 } {
   const {
     setGitChangesRequest,
-    setReviewRequest,
     setWorkspaceRailVisibility,
   } = port;
 
@@ -59,14 +56,8 @@ export function useWorkspaceRailControls({
     setGitChangesRequest((request) => request + 1);
   }, [setGitChangesRequest, showSidePanel]);
 
-  const showGitReview = useCallback((): void => {
-    showSidePanel('right', true);
-    setReviewRequest((request) => request + 1);
-  }, [setReviewRequest, showSidePanel]);
-
   return {
     showGitChanges,
-    showGitReview,
     showRight: isWorkspaceRightPanelVisible(visibility, isLive, hasActiveThread),
     showSidePanel,
   };

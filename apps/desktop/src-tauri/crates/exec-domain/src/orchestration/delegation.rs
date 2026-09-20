@@ -11,6 +11,19 @@ pub struct WorkerDelegationEnvironment {
     pub capability: String,
     pub daemon_endpoint: String,
     pub execctl_directory: Option<String>,
+    /// `Some` for a delegated worker, `None` for a chat a person opened.
+    ///
+    /// The capability proves a chat may talk to execd. It does not say which
+    /// end of the delegation the chat sits on, and a worker addressed as an
+    /// orchestrator is never told how to return its result.
+    pub worker: Option<WorkerDelegationIdentity>,
+}
+
+/// Who a worker is, in the terms its own control commands require.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorkerDelegationIdentity {
+    pub worker_id: String,
+    pub generation: i64,
 }
 
 /// Durable scope known only after worker admission succeeds.

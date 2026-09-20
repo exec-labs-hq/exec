@@ -66,6 +66,17 @@ export interface WorkerDelegationEnvironment {
   readonly capability: string;
   readonly daemonEndpoint: string;
   readonly execctlDirectory?: string;
+  /**
+   * Present only for a delegated worker chat, absent for a chat a person
+   * opened. A pack needs the difference: a worker is told how to report back,
+   * an orchestrator is told how to delegate.
+   */
+  readonly worker?: WorkerDelegationIdentity;
+}
+
+export interface WorkerDelegationIdentity {
+  readonly workerId: string;
+  readonly generation: number;
 }
 
 export interface ResumeSessionRequest extends CreateSessionRequest {

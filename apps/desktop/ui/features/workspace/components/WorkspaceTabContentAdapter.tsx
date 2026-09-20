@@ -65,6 +65,8 @@ export interface WorkspaceTabContentAdapterProps {
   onNavigate: (target: string) => void;
   onBindPlanRepository: (plan: RemotePlan) => Promise<void>;
   onStartPlanImplementation: (request: PlanImplementationRequest, goalId: string | null) => Promise<void>;
+  onRequestPlanReview: () => void;
+  onRequestPlanCommentReview: (context: string) => void;
   onGoalViewChange: (tabId: string, view: GoalTabView) => void;
   /** Terminal agents a plan surface can hand a message to, in catalog order. */
   terminalAgents: readonly TerminalPromptAgent[];
@@ -100,6 +102,8 @@ export function WorkspaceTabContentAdapter({
   onNavigate,
   onBindPlanRepository,
   onStartPlanImplementation,
+  onRequestPlanReview,
+  onRequestPlanCommentReview,
   onGoalViewChange,
   terminalAgents,
   onSubmitToTerminalAgent,
@@ -119,6 +123,8 @@ export function WorkspaceTabContentAdapter({
             onNavigate={onNavigate}
             onBindPlanRepository={onBindPlanRepository}
             onStartPlanImplementation={(request) => onStartPlanImplementation(request, tab.goalId)}
+            onRequestPlanReview={onRequestPlanReview}
+            onRequestPlanCommentReview={onRequestPlanCommentReview}
             terminalAgents={terminalAgents}
             onSubmitToTerminalAgent={onSubmitToTerminalAgent}
           />

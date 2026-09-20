@@ -11,7 +11,7 @@ import { DRAFT_ROLE_ID, availableWorkerAgents, roleErrorMessage, sortRoles, type
 export function WorkerRolesSettingsGroup(): React.JSX.Element {
   const [roles, setRoles] = useState<Role[]>([]);
   const [skills, setSkills] = useState<Skill[]>([]);
-  const [agents, setAgents] = useState<AvailableAgent[]>([]);
+  const [agents, setAgents] = useState<AvailableAgent[]>(() => availableWorkerAgents([], []));
   const [expandedRoleId, setExpandedRoleId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = async (): Promise<void> => {
@@ -35,9 +35,10 @@ export function WorkerRolesSettingsGroup(): React.JSX.Element {
     void load();
     Promise.all([getHarnessInventory(), getTerminalAgentCatalog()])
       .then(([inventory, terminalAgents]) => setAgents(availableWorkerAgents(inventory.items, terminalAgents.items)))
-      .catch(() => setAgents([]));
+      .catch(() => setAgents(availableWorkerAgents([], [])));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
   const saveRole = async (input: RoleInput): Promise<void> => {
     try {
       const saved = await orchestrationSaveRole(input);

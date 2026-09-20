@@ -11,6 +11,10 @@ import { invokeFinite } from '../../platform/tauri/client.js';
 import { on } from '../../platform/tauri/events.js';
 import { isBrowserPreview } from '../../platform/tauri/runtime.js';
 
+/** Authorize the selected worktree and install its transient Review skill. */
+export const reviewPrepareWorktree = (threadId: string): Promise<void> =>
+  isBrowserPreview ? Promise.resolve() : invokeFinite('review_prepare_worktree', { thread_id: threadId });
+
 /**
  * Admit one Plan review. This resolves when native durably owns the admission,
  * before provider work starts, so it acknowledges admission rather than a result.

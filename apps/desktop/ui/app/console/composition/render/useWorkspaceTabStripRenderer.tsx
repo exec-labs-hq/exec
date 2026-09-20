@@ -1,6 +1,7 @@
 import { WorkspaceTabStrip } from '../../../../features/workspace/public.js';
 import { trackConversationGoal } from '../../../../features/goals/public.js';
-import { toggleTabPinned, type WorkspaceTab } from '../../../../entities/workspace-tab/model/state.js';
+import { useDelegatingConversationIds, WorkerTabBadge } from '../../../../features/orchestration/public.js';
+import { activateTab, toggleTabPinned, type WorkspaceTab } from '../../../../entities/workspace-tab/model/state.js';
 import type { useConsoleDocumentRuntime } from '../runtime/useConsoleDocumentRuntime.js';
 import type { useConsoleConversationCore } from '../runtime/useConsoleConversationCore.js';
 import type { useConsoleWorkspaceCommands } from '../runtime/useConsoleWorkspaceCommands.js';
@@ -31,6 +32,9 @@ function workingChatTabIds(tabs: WorkspaceTab[], states: Readonly<Record<string,
 
 /** Produces the shared primary/split tab-strip renderer. */
 export function useWorkspaceTabStripRenderer({ conversation, document, terminal, workspace, workspaceCommands, root }: WorkspaceTabStripRendererInput) {
+  // Only a chat that really has workers gets badge chrome, so an ordinary tab
+  // keeps its ordinary width.
+  const delegatingConversationIds = useDelegatingConversationIds();
   return (tabs: WorkspaceTab[], activeId: string, allowNewChat = true): React.JSX.Element => (
     <WorkspaceTabStrip
       tabs={tabs}
@@ -51,6 +55,20 @@ export function useWorkspaceTabStripRenderer({ conversation, document, terminal,
       onTrackConversation={async (conversationId) => { await trackConversationGoal(conversationId); }}
       agentOwnedTabId={document.documentAgent.state.run?.tabId ?? null}
       allowNewChat={allowNewChat}
+      renderTabAccessory={(tab) => tab.kind === 'chat' && tab.sessionId !== null && delegatingConversationIds.has(tab.sessionId) ? (
+        <WorkerTabBadge
+          conversationId={tab.sessionId}
+          onOpenWorker={(worker) => {
+            // A managed worker is reached through its conversation; a terminal
+            // or still-queued worker only has the tab admission created for it.
+            if (worker.conversationId) {
+              void conversation.openSavedConversation({ conversationId: worker.conversationId });
+              return;
+            }
+            workspace.setWorkspaceTabs((current) => activateTab(current, `worker-tab-${worker.id}`));
+          }}
+        />
+      ) : null}
     />
   );
 }

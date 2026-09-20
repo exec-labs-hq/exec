@@ -78,13 +78,8 @@ async fn resume_harness_session_with_delegation(
                 session_id: conversation_id.clone(),
                 thread_id: binding.thread_id,
                 worktree_path: scope.working_directory,
-                delegation_environment: delegation_environment.map(|environment| {
-                    crate::harness_host::protocol::WorkerDelegationEnvironment {
-                        capability: environment.capability,
-                        daemon_endpoint: environment.daemon_endpoint,
-                        execctl_directory: environment.execctl_directory,
-                    }
-                }),
+                delegation_environment: delegation_environment
+                    .map(super::conversation_create::delegation_for_host),
                 transcript_protocol: Some(match binding.transcript_protocol.as_str() {
                     "v1" => SessionResumeRequestTranscriptProtocol::V1,
                     "v2" => SessionResumeRequestTranscriptProtocol::V2,

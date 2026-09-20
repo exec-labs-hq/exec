@@ -33,6 +33,11 @@ export function useTerminalTabCommands({
     agent: TerminalAgent,
     prompt?: string,
   ) => { threadId: string; slotId: string };
+  openFreshTerminalAgentTab: (
+    thread: Pick<Thread, 'id' | 'worktreePath'>,
+    agent: TerminalAgent,
+    prompt?: string,
+  ) => { threadId: string; slotId: string };
 } {
   const createTerminalTab = useCallback((): void => {
     if (!activeThread) return;
@@ -81,5 +86,22 @@ export function useTerminalTabCommands({
     return { threadId: thread.id, slotId };
   }, [setRouteDirect, setWorkspaceTabs, workspaceTabs.tabs]);
 
-  return { createTerminalAgentTab, createTerminalTab, openTerminalAgentTab };
+  const openFreshTerminalAgentTab = useCallback((
+    thread: Pick<Thread, 'id' | 'worktreePath'>,
+    agent: TerminalAgent,
+    prompt?: string,
+  ): { threadId: string; slotId: string } => {
+    const slotId = createTerminalSessionId();
+    setWorkspaceTabs((current) => openTerminalTab(current, {
+      slotId,
+      title: nextTerminalAgentTitle(current, agent.name),
+      threadId: thread.id,
+      cwd: thread.worktreePath,
+      launch: { kind: 'agent', agentId: agent.id, agentName: agent.name, icon: agent.icon, prompt },
+    }));
+    setRouteDirect('live');
+    return { threadId: thread.id, slotId };
+  }, [setRouteDirect, setWorkspaceTabs]);
+
+  return { createTerminalAgentTab, createTerminalTab, openFreshTerminalAgentTab, openTerminalAgentTab };
 }

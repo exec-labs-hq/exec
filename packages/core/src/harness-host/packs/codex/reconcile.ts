@@ -67,17 +67,21 @@ export function findCodexRolloutFilePath(
 export function extractAgentMessageText(item: Record<string, unknown>): string {
   if (Array.isArray(item.content)) {
     return item.content
-      .filter((c: unknown) => {
-        if (!c || typeof c !== 'object') return false;
-        const candidate = c as { type?: string; text?: string };
-        return (candidate.type === 'Text' || candidate.type === 'text')
-          && typeof candidate.text === 'string';
+      .map((c: unknown) => {
+        if (typeof c === 'string') return c;
+        if (!c || typeof c !== 'object') return '';
+        const candidate = c as { type?: string; text?: string; value?: string };
+        if (typeof candidate.text === 'string') return candidate.text;
+        if (typeof candidate.value === 'string') return candidate.value;
+        return '';
       })
-      .map((c: unknown) => (c as { text: string }).text)
       .join('');
   }
   if (typeof item.text === 'string') {
     return item.text;
+  }
+  if (typeof item.value === 'string') {
+    return item.value;
   }
   return '';
 }

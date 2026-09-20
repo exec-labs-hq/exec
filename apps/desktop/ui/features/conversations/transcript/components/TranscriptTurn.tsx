@@ -1,4 +1,4 @@
-import type { JSX } from 'react';
+import { useEffect, useState, type JSX } from 'react';
 
 import type { HarnessContentBlock } from '../../../../entities/harness/model/content.js';
 import type { HarnessLedgerItem } from '../../../../entities/harness/model/ledger.js';
@@ -17,6 +17,8 @@ import { TaskDelimiter } from './TaskDelimiter.js';
 import { TaskCompletionSummary } from './TaskCompletionSummary.js';
 import { TranscriptItem } from './TranscriptItem.js';
 import { ToolCallRow } from './ToolCallRow.js';
+
+const FINALIZING_WATCHDOG_MS = 4000;
 
 interface TranscriptTurnProps {
   turn: HarnessTranscriptTurn;
@@ -56,13 +58,27 @@ export function TranscriptTurn({
   onViewChanges,
   onReviewChanges,
 }: TranscriptTurnProps): JSX.Element {
+  const [finalizingTimedOut, setFinalizingTimedOut] = useState(false);
+  const lifecycle = turn.projection?.lifecycleState;
+
+  useEffect(() => {
+    if (lifecycle !== 'finalizing') {
+      setFinalizingTimedOut(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setFinalizingTimedOut(true);
+    }, FINALIZING_WATCHDOG_MS);
+    return () => window.clearTimeout(timer);
+  }, [lifecycle]);
+
+  const isSaving = lifecycle === 'finalizing' && !finalizingTimedOut;
   const materializedOutcome = turn.projection
     ? formatTurnOutcome(turn.projection.terminalState, turn.projection.outputDisposition)
     : null;
   const legacyOutcome = !materializedOutcome && turn.status && turn.status !== 'working'
     ? turnOutcome(turn.status, incompleteTurns.has(turn.id))
     : null;
-  const lifecycle = turn.projection?.lifecycleState;
   const summaryForTurn = completionSummary?.conversationId === conversationId &&
     completionSummary.turnId === turn.id &&
     completionSummary.worktreePath === worktreePath
@@ -107,13 +123,13 @@ export function TranscriptTurn({
           })}
         </div>
       ))}
-      {lifecycle === 'finalizing' && (
+      {isSaving && (
         <LoadingIndicator
           label="Saving the latest response"
           className="type-hint normal-case tracking-normal text-muted-foreground"
         />
       )}
-      {materializedOutcome && lifecycle !== 'finalizing' && (
+      {materializedOutcome && !isSaving && (
         showsChangeSummary ? (
           <TaskCompletionSummary summary={summaryForTurn} onViewChanges={onViewChanges} onReviewChanges={onReviewChanges} />
         ) : (
@@ -123,7 +139,7 @@ export function TranscriptTurn({
           </div>
         )
       )}
-      {legacyOutcome && (
+      {legacyOutcome && !isSaving && (
         <p className={`type-hint normal-case tracking-normal ${turn.status === 'completed' ? 'text-muted-foreground' : 'text-danger'}`}>
           {legacyOutcome}
         </p>

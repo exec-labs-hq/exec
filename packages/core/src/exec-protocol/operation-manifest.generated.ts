@@ -101,6 +101,7 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'orchestration_install_skills', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_known_models', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_list_active', area: 'orchestration', lane: 'unary' },
+  { name: 'orchestration_list_all_skills', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_list_roles', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_list_skills', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_publish_skill', area: 'orchestration', lane: 'unary' },
@@ -165,6 +166,7 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'review_grant_provider_consent', area: 'review', lane: 'unary' },
   { name: 'review_list_workspace_batches', area: 'review', lane: 'unary' },
   { name: 'review_operation_status', area: 'review', lane: 'unary' },
+  { name: 'review_prepare_worktree', area: 'review', lane: 'unary' },
   { name: 'review_reconcile', area: 'review', lane: 'unary' },
   { name: 'review_revoke_provider_consent', area: 'review', lane: 'unary' },
   { name: 'review_secret_shaped_paths', area: 'review', lane: 'unary' },
@@ -305,6 +307,7 @@ export type CoreOperationName =
   | 'orchestration_install_skills'
   | 'orchestration_known_models'
   | 'orchestration_list_active'
+  | 'orchestration_list_all_skills'
   | 'orchestration_list_roles'
   | 'orchestration_list_skills'
   | 'orchestration_publish_skill'
@@ -369,6 +372,7 @@ export type CoreOperationName =
   | 'review_grant_provider_consent'
   | 'review_list_workspace_batches'
   | 'review_operation_status'
+  | 'review_prepare_worktree'
   | 'review_reconcile'
   | 'review_revoke_provider_consent'
   | 'review_secret_shaped_paths'
@@ -499,6 +503,7 @@ export type UnaryOperationName =
   | 'orchestration_install_skills'
   | 'orchestration_known_models'
   | 'orchestration_list_active'
+  | 'orchestration_list_all_skills'
   | 'orchestration_list_roles'
   | 'orchestration_list_skills'
   | 'orchestration_publish_skill'
@@ -551,6 +556,7 @@ export type UnaryOperationName =
   | 'review_grant_provider_consent'
   | 'review_list_workspace_batches'
   | 'review_operation_status'
+  | 'review_prepare_worktree'
   | 'review_reconcile'
   | 'review_revoke_provider_consent'
   | 'review_secret_shaped_paths'

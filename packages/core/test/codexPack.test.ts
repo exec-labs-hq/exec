@@ -250,6 +250,38 @@ test('a delegation-capable Codex session receives Exec delegation instructions a
   assert.doesNotMatch(String(params?.developerInstructions), /never call.*spawnAgent/i);
 });
 
+test('a delegated worker session is told how to report, not how to delegate', async () => {
+  const harness = setup();
+  await harness.adapter.create({
+    sessionId: 'delegation-policy-2',
+    bindingGeneration: 1,
+    threadId: 'thread-1',
+    worktreePath: WORKTREE,
+    delegationEnvironment: {
+      capability: 'capability-for-test-only',
+      daemonEndpoint: '/tmp/execd.sock',
+      execctlDirectory: '/tmp/exec-bin',
+      worker: { workerId: 'worker_abc', generation: 2 },
+    },
+  });
+
+  const start = harness.channel.requestsFor('thread/start')[0];
+  const instructions = String((start?.params as Record<string, unknown> | undefined)?.developerInstructions);
+
+  assert.match(
+    instructions,
+    /execctl delegate report --worker worker_abc --generation 2/,
+    'a worker must be given its own report command, already addressed to itself',
+  );
+  assert.match(instructions, /execctl delegate ask --worker worker_abc --generation 2/);
+  assert.match(instructions, /\[from parent chat\]/);
+  assert.doesNotMatch(
+    instructions,
+    /execctl delegate start/,
+    'a worker must not be handed the orchestrator instructions',
+  );
+});
+
 test('Codex keeps a routine unmapped notification out of the transcript', async () => {
   const harness = setup();
   await open(harness);
@@ -773,6 +805,32 @@ test('a user message item produces no event because the ledger already has it', 
   );
 
   assert.deepEqual(harness.events, [], "Exec must not echo the user's own message back");
+});
+
+test('a completed agent message with content block array is preserved and emitted', async () => {
+  const harness = setup();
+  await open(harness);
+  harness.events.length = 0;
+
+  harness.channel.replay(
+    JSON.stringify({
+      method: 'item/completed',
+      params: {
+        threadId: THREAD_ID,
+        turnId: 'turn-1',
+        item: {
+          type: 'agentMessage',
+          id: 'agent-msg-content-1',
+          content: [{ type: 'text', text: 'response from structured content block' }],
+        },
+      },
+    }),
+  );
+
+  assert.equal(harness.events.length, 1);
+  const event = harness.events[0]?.event as { kind: string; text: string };
+  assert.equal(event.kind, 'message_completed');
+  assert.equal(event.text, 'response from structured content block');
 });
 
 test("reasoning is not surfaced as work performed", async () => {

@@ -16,7 +16,8 @@ use std::sync::{Arc, Mutex};
 
 use exec_domain::harness_host::runtime::WorkerCapabilityRevoker;
 use exec_domain::orchestration::delegation::{
-    WorkerDelegationEnvironment, WorkerDelegationIssuer, WorkerDelegationRequest,
+    WorkerDelegationEnvironment, WorkerDelegationIdentity, WorkerDelegationIssuer,
+    WorkerDelegationRequest,
 };
 use exec_domain::reliability::ServiceError;
 use exec_domain::VerifiedPrincipal;
@@ -145,6 +146,9 @@ impl DelegationAuthority {
             capability: token,
             daemon_endpoint: self.endpoint.clone(),
             execctl_directory: self.execctl_directory.clone(),
+            // The root chat is the top of the delegation tree: it has a parent
+            // nowhere to report to.
+            worker: None,
         })
     }
 
@@ -212,6 +216,10 @@ impl DelegationAuthority {
             capability: token,
             daemon_endpoint: self.endpoint.clone(),
             execctl_directory: self.execctl_directory.clone(),
+            worker: Some(WorkerDelegationIdentity {
+                worker_id: actor.worker_id.clone(),
+                generation: actor.generation,
+            }),
         })
     }
 

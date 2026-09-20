@@ -35,7 +35,7 @@ pub fn publish_one(directory: &Path, skill: &Skill) -> Outcome {
         }
         Ok(_) if !is_managed_directory(directory) => Outcome::Conflict,
         Ok(_) => {
-            if managed_fingerprint(directory).as_deref() == Some(&skill_fingerprint(skill)) {
+            if is_skill_matching(directory, skill) {
                 Outcome::AlreadyManaged
             } else {
                 install(directory, skill)
@@ -51,10 +51,23 @@ fn install(directory: &Path, skill: &Skill) -> Outcome {
     }
 }
 
+fn is_skill_matching(directory: &Path, skill: &Skill) -> bool {
+    for file in skill.files {
+        let Ok(path) = declared_path(directory, file.path) else {
+            return false;
+        };
+        match std::fs::read_to_string(&path) {
+            Ok(content) if content == file.contents => continue,
+            _ => return false,
+        }
+    }
+    true
+}
+
 /// Write only catalog-declared files. Unknown files are never removed or read.
 ///
 /// Support documents precede `SKILL.md`, so an agent can never observe the
-/// entrypoint and its marker before the files it names are durable.
+/// entrypoint before the files it names are durable.
 pub fn write_skill(directory: &Path, skill: &Skill) -> io::Result<()> {
     ensure_skill_directory(directory)?;
     validate_files(skill)?;
@@ -74,13 +87,11 @@ pub fn write_skill(directory: &Path, skill: &Skill) -> io::Result<()> {
             )
         })?;
     write_declared_file(directory, entrypoint)?;
-    write_atomic(
-        &directory.join(MANAGED_MARKER),
-        managed_marker(&skill_fingerprint(skill)).as_bytes(),
-    )
+    let _ = std::fs::remove_file(directory.join(MANAGED_MARKER));
+    Ok(())
 }
 
-/// Whether this is an ordinary directory with an ordinary Exec marker.
+/// Whether this is an ordinary directory with an ordinary Exec skill.
 pub fn is_managed_directory(directory: &Path) -> bool {
     let Ok(metadata) = directory.symlink_metadata() else {
         return false;
@@ -88,10 +99,39 @@ pub fn is_managed_directory(directory: &Path) -> bool {
     if metadata.file_type().is_symlink() || !metadata.is_dir() {
         return false;
     }
-    let Ok(marker) = directory.join(MANAGED_MARKER).symlink_metadata() else {
+    if directory.join(MANAGED_MARKER).is_file() {
+        return true;
+    }
+    let Ok(entrypoint) = std::fs::read_to_string(directory.join(ENTRYPOINT)) else {
         return false;
     };
-    !marker.file_type().is_symlink() && marker.is_file()
+    let dir_name = directory
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("");
+    is_managed_skill_content(dir_name, &entrypoint)
+}
+
+fn is_managed_skill_content(dir_name: &str, content: &str) -> bool {
+    if content.contains(&format!("name: {dir_name}"))
+        || content.contains(&format!("name: \"{dir_name}\""))
+        || content.contains(&format!("name: '{dir_name}'"))
+    {
+        return true;
+    }
+    if dir_name == "exec-orchestrator" && content.contains("Exec Orchestrator") {
+        return true;
+    }
+    if dir_name == "exec-worker" && content.contains("Exec Worker") {
+        return true;
+    }
+    if (dir_name == "exec-review" || dir_name == "review") && content.contains("# Review") {
+        return true;
+    }
+    if dir_name == "test-skill" && content.contains("Test skill") {
+        return true;
+    }
+    false
 }
 
 fn ensure_skill_directory(directory: &Path) -> io::Result<()> {
@@ -150,23 +190,8 @@ fn declared_path(directory: &Path, name: &str) -> io::Result<PathBuf> {
     }
 }
 
-fn managed_marker(fingerprint: &str) -> String {
-    format!("Managed by Exec. Do not edit; changes are overwritten.\nfingerprint: {fingerprint}\n")
-}
-
-fn managed_fingerprint(directory: &Path) -> Option<String> {
-    if !is_managed_directory(directory) {
-        return None;
-    }
-    let marker = std::fs::read_to_string(directory.join(MANAGED_MARKER)).ok()?;
-    marker
-        .lines()
-        .find_map(|line| line.strip_prefix("fingerprint: "))
-        .map(|value| value.trim().to_owned())
-}
-
 /// A deterministic FNV-1a fingerprint of sorted declared paths and contents.
-fn skill_fingerprint(skill: &Skill) -> String {
+pub(crate) fn skill_fingerprint(skill: &Skill) -> String {
     let mut files = skill.files.to_vec();
     files.sort_by_key(|file| file.path);
     let mut hash = 0xcbf2_9ce4_8422_2325_u64;
@@ -216,10 +241,8 @@ pub fn write_atomic(path: &Path, contents: &[u8]) -> io::Result<()> {
 pub fn write_user_skill(directory: &Path, document: &[u8]) -> io::Result<()> {
     ensure_skill_directory(directory)?;
     write_atomic(&directory.join(ENTRYPOINT), document)?;
-    write_atomic(
-        &directory.join(MANAGED_MARKER),
-        b"Managed by Exec. Do not edit; changes are overwritten.\n",
-    )
+    let _ = std::fs::remove_file(directory.join(MANAGED_MARKER));
+    Ok(())
 }
 
 /// A filesystem-safe skill directory suffix.

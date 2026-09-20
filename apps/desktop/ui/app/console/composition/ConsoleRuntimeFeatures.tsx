@@ -12,6 +12,7 @@ import { useConsoleConversationLifecycle } from './runtime/useConsoleConversatio
 import { useConsoleDocumentRuntime } from './runtime/useConsoleDocumentRuntime.js';
 import { useConsoleHomeFlows } from './runtime/useConsoleHomeFlows.js';
 import { useConsolePlanAssembly } from './runtime/useConsolePlanAssembly.js';
+import { useConsoleReviewLauncher } from './runtime/useConsoleReviewLauncher.js';
 import type { useConsoleRootState } from './runtime/useConsoleRootState.js';
 import type { useConsoleShellRuntime } from './runtime/useConsoleShellRuntime.js';
 import { useConsoleWorkspaceCommands } from './runtime/useConsoleWorkspaceCommands.js';
@@ -44,6 +45,8 @@ export function ConsoleRuntimeFeatures({ root, shell, workspace }: ConsoleRuntim
   const planAssembly = useConsolePlanAssembly({ root, shell, workspace });
   const conversation = useConsoleConversationCore({ root, shell, workspace });
   const lifecycle = useConsoleConversationLifecycle({ conversation, root, shell, workspace });
+  const composer = useConsoleComposerRuntime({ conversation, root, shell, workspace });
+  const review = useConsoleReviewLauncher({ composer, root, terminal, workspace });
   const workspaceCommands = useConsoleWorkspaceCommands({
     conversation,
     plans: planAssembly.plans,
@@ -52,7 +55,6 @@ export function ConsoleRuntimeFeatures({ root, shell, workspace }: ConsoleRuntim
     terminal,
     workspace,
   });
-  const composer = useConsoleComposerRuntime({ conversation, root, shell, workspace });
   useConsoleDocumentTitle(composer.topBarFileName);
   const document = useConsoleDocumentRuntime({
     composer,
@@ -69,6 +71,7 @@ export function ConsoleRuntimeFeatures({ root, shell, workspace }: ConsoleRuntim
     onBindPlanRepository: planAssembly.bindPlanRepositoryForPlan,
     plans: planAssembly.plans,
     root,
+    review,
     shell,
     workspace,
     workspaceCommands,
@@ -81,7 +84,7 @@ export function ConsoleRuntimeFeatures({ root, shell, workspace }: ConsoleRuntim
     workspaceCommands,
     root,
   });
-  const renderLiveTaskChat = useLiveTaskChatRenderer({ conversation, root, workspace });
+  const renderLiveTaskChat = useLiveTaskChatRenderer({ conversation, review, root, workspace });
   const { handleTitleBarDoubleClick, handleTitleBarMouseDown } = useTitleBarInteractions();
   const ports: ConsoleCompositionPorts = {
     binding: { bindPlanRepositoryForPlan: planAssembly.bindPlanRepositoryForPlan },
@@ -93,6 +96,7 @@ export function ConsoleRuntimeFeatures({ root, shell, workspace }: ConsoleRuntim
     plans: planAssembly.plans,
     render: { renderLiveTaskChat, renderWorkspaceTabContent, renderWorkspaceTabStrip },
     repository: { startRepositoryWork: planAssembly.startRepositoryWork },
+    review,
     root,
     shell,
     terminal,
@@ -100,10 +104,13 @@ export function ConsoleRuntimeFeatures({ root, shell, workspace }: ConsoleRuntim
     workspaceCommands,
   };
   return (
-    <ConsoleAppLayout
-      ports={ports}
-      onTitleBarDoubleClick={handleTitleBarDoubleClick}
-      onTitleBarMouseDown={handleTitleBarMouseDown}
-    />
+    <>
+      <ConsoleAppLayout
+        ports={ports}
+        onTitleBarDoubleClick={handleTitleBarDoubleClick}
+        onTitleBarMouseDown={handleTitleBarMouseDown}
+      />
+      {review.modal}
+    </>
   );
 }

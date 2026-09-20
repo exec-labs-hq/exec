@@ -2397,6 +2397,39 @@ fn native_reconciliation_is_v2_only_and_has_an_explicit_lifecycle() {
     assert!(matches!(legacy, Err(LedgerError::InvalidEvent(_))));
 }
 
+#[test]
+fn native_reconciliation_succeeded_settles_terminal_state_and_lifecycle() {
+    let store = store_with_open_turn();
+    store
+        .begin_native_reconciliation("user-1", "codex-1", "turn-1")
+        .unwrap();
+
+    store.finish_native_reconciliation("turn-1", true).unwrap();
+
+    let (lifecycle, terminal_state): (String, Option<String>) = store
+        .connection
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT lifecycle_state, terminal_state FROM conversation_turns WHERE id='turn-1'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+
+    assert_eq!(
+        terminal_state.as_deref(),
+        Some("completed"),
+        "reconciled turn must have terminal_state populated as completed"
+    );
+    assert_eq!(
+        lifecycle,
+        "settled",
+        "reconciled turn with no open ingests must settle rather than hang in finalizing"
+    );
+}
+
+
 // --- conversation browsing projection ----------------------------------------
 //
 // Feature: `planning/features/2026-08-13-conversation-history-and-agent-handoff.md` (T2).

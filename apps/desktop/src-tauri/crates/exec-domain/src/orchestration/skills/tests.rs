@@ -4,7 +4,7 @@ use crate::store::Store;
 
 use super::catalog::{skills, Skill, SkillFile, MANAGED_MARKER};
 use super::files::{publish_one, Outcome};
-use super::{publish_first_use, repair};
+use super::{publish_first_use, publish_review_skill, repair};
 
 const TEST_FILES_V1: &[SkillFile] = &[
     SkillFile {
@@ -44,7 +44,7 @@ fn store() -> Store {
 }
 
 #[test]
-fn a_first_publish_writes_plain_files_and_a_hidden_marker() {
+fn a_first_publish_writes_plain_files_without_marker() {
     let home = tempdir();
     std::fs::create_dir_all(home.path().join(".claude")).unwrap();
     let store = store();
@@ -57,7 +57,7 @@ fn a_first_publish_writes_plain_files_and_a_hidden_marker() {
         !body.to_lowercase().contains("hash") && !body.contains("version:"),
         "the vendor file carries no visible version or hash"
     );
-    assert!(directory.join(MANAGED_MARKER).is_file());
+    assert!(!directory.join(MANAGED_MARKER).exists());
     assert!(body.contains("planning.md"));
     assert!(std::fs::read_to_string(directory.join("planning.md"))
         .unwrap()
@@ -123,13 +123,17 @@ fn a_launch_refreshes_a_managed_file_when_the_canonical_body_changed() {
     publish_first_use(&store, home.path(), 1);
     let dir = home.path().join(".claude/skills/exec-orchestrator");
     // Simulate a stale managed copy from an older Exec: an out-of-date body and
-    // a marker whose fingerprint no longer matches the current catalog.
+    // an older recorded catalog fingerprint in store.
     std::fs::write(dir.join("SKILL.md"), "stale body from an older Exec").unwrap();
-    std::fs::write(
-        dir.join(MANAGED_MARKER),
-        "Managed by Exec. Do not edit; changes are overwritten.\nfingerprint: 0000000000000000\n",
-    )
-    .unwrap();
+    store
+        .record_skill_installation(
+            "claude",
+            "exec-orchestrator",
+            "installed",
+            Some("0000000000000000"),
+            1,
+        )
+        .unwrap();
     publish_first_use(&store, home.path(), 2);
     assert!(
         std::fs::read_to_string(dir.join("SKILL.md"))
@@ -180,7 +184,7 @@ fn a_support_file_change_refreshes_sorted_declared_files_without_touching_unknow
 }
 
 #[test]
-fn a_failed_support_refresh_does_not_advance_the_entrypoint_or_marker() {
+fn a_failed_support_refresh_does_not_advance_the_entrypoint() {
     let home = tempdir();
     let directory = home.path().join("skills/test-skill");
     let first = Skill {
@@ -196,9 +200,7 @@ fn a_failed_support_refresh_does_not_advance_the_entrypoint_or_marker() {
         Outcome::Installed
     ));
     let entrypoint = directory.join("SKILL.md");
-    let marker = directory.join(MANAGED_MARKER);
     let original_entrypoint = std::fs::read_to_string(&entrypoint).unwrap();
-    let original_marker = std::fs::read_to_string(&marker).unwrap();
     std::fs::remove_file(directory.join("planning.md")).unwrap();
     std::fs::create_dir(directory.join("planning.md")).unwrap();
 
@@ -210,7 +212,6 @@ fn a_failed_support_refresh_does_not_advance_the_entrypoint_or_marker() {
         std::fs::read_to_string(&entrypoint).unwrap(),
         original_entrypoint
     );
-    assert_eq!(std::fs::read_to_string(&marker).unwrap(), original_marker);
 }
 
 #[test]
@@ -261,6 +262,50 @@ fn a_symlinked_skill_destination_is_refused_without_following_it() {
         Outcome::Conflict
     ));
     assert!(!target.join("SKILL.md").exists());
+}
+
+#[test]
+fn review_skill_is_published_into_the_reviewed_worktree_only() {
+    let worktree = tempdir();
+    publish_review_skill(worktree.path()).unwrap();
+
+    for path in [
+        ".agents/skills/exec-review/SKILL.md",
+        ".claude/skills/exec-review/SKILL.md",
+    ] {
+        let body = std::fs::read_to_string(worktree.path().join(path)).unwrap();
+        assert!(body.contains("# Review"));
+        assert!(body.contains(".exec/reviews/<review-run-id>.md"));
+        assert!(body.contains("[ ]"));
+    }
+}
+
+#[test]
+fn review_skill_never_replaces_a_user_owned_directory() {
+    let worktree = tempdir();
+    let directory = worktree.path().join(".agents/skills/exec-review");
+    std::fs::create_dir_all(&directory).unwrap();
+    std::fs::write(directory.join("SKILL.md"), "my review skill").unwrap();
+
+    assert!(publish_review_skill(worktree.path()).is_err());
+    assert_eq!(
+        std::fs::read_to_string(directory.join("SKILL.md")).unwrap(),
+        "my review skill"
+    );
+    assert!(!worktree.path().join(".claude/skills/exec-review").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn review_skill_refuses_a_symlinked_parent_inside_the_worktree() {
+    use std::os::unix::fs::symlink;
+
+    let worktree = tempdir();
+    let target = tempdir();
+    symlink(target.path(), worktree.path().join(".agents")).unwrap();
+
+    assert!(publish_review_skill(worktree.path()).is_err());
+    assert!(!target.path().join("skills/exec-review/SKILL.md").exists());
 }
 
 struct TempDir {

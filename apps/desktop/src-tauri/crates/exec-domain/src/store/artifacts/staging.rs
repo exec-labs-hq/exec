@@ -133,7 +133,8 @@ impl ArtifactStore {
         store: &Store,
         expired_only: bool,
         now: i64,
-    ) -> Result<(), String> {
+    ) -> Result<Vec<String>, String> {
+        let mut recovered_conversations = Vec::new();
         for ingest in store.open_artifact_ingests()? {
             if expired_only && ingest.expires_at > now {
                 continue;
@@ -147,12 +148,14 @@ impl ArtifactStore {
                 Ok(metadata) => metadata.len(),
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                     store.finish_unavailable_artifact_ingest(&ingest, 0, now)?;
+                    recovered_conversations.push(ingest.conversation_id);
                     continue;
                 }
                 Err(error) => return Err(error.to_string()),
             };
             if observed > ingest.maximum_bytes {
                 store.finish_unavailable_artifact_ingest(&ingest, observed, now)?;
+                recovered_conversations.push(ingest.conversation_id);
                 continue;
             }
             match self.abort_staging(&ingest.staging_name, ingest.maximum_bytes) {
@@ -165,11 +168,17 @@ impl ArtifactStore {
                         now,
                     )?;
                     store.finish_artifact_ingest(&ingest, &finalized.artifact, false, now)?;
+                    recovered_conversations.push(ingest.conversation_id);
                 }
-                Ok(None) => store.finish_unavailable_artifact_ingest(&ingest, 0, now)?,
+                Ok(None) => {
+                    store.finish_unavailable_artifact_ingest(&ingest, 0, now)?;
+                    recovered_conversations.push(ingest.conversation_id);
+                }
                 Err(error) => return Err(error),
             }
         }
-        Ok(())
+        recovered_conversations.sort();
+        recovered_conversations.dedup();
+        Ok(recovered_conversations)
     }
 }

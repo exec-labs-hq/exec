@@ -12,6 +12,7 @@ import type { useConsoleConversationCore } from '../runtime/useConsoleConversati
 import type { useConsoleDocumentRuntime } from '../runtime/useConsoleDocumentRuntime.js';
 import type { useConsolePlanFlows } from '../runtime/useConsolePlanFlows.js';
 import type { useConsoleRootState } from '../runtime/useConsoleRootState.js';
+import type { useConsoleReviewLauncher } from '../runtime/useConsoleReviewLauncher.js';
 import type { useConsoleShellRuntime } from '../runtime/useConsoleShellRuntime.js';
 import type { useConsoleWorkspaceCommands } from '../runtime/useConsoleWorkspaceCommands.js';
 import type { useConsoleWorkspaceRuntime } from '../runtime/useConsoleWorkspaceRuntime.js';
@@ -23,6 +24,7 @@ interface WorkspaceTabContentRendererInput {
   onBindPlanRepository: (plan: RemotePlan) => Promise<void>;
   plans: ReturnType<typeof useConsolePlanFlows>;
   root: ReturnType<typeof useConsoleRootState>;
+  review: ReturnType<typeof useConsoleReviewLauncher>;
   shell: ReturnType<typeof useConsoleShellRuntime>;
   workspace: ReturnType<typeof useConsoleWorkspaceRuntime>;
   workspaceCommands: ReturnType<typeof useConsoleWorkspaceCommands>;
@@ -36,6 +38,7 @@ export function useWorkspaceTabContentRenderer({
   onBindPlanRepository,
   plans,
   root,
+  review,
   shell,
   workspace,
   workspaceCommands,
@@ -66,7 +69,7 @@ export function useWorkspaceTabContentRenderer({
           root.setRestoredConversationSnapshots((current) => ({ ...current, [conversationId]: snapshot }));
         }}
         onViewChanges={workspace.showGitChanges}
-        onReviewChanges={workspace.showGitReview}
+        onReviewChanges={review.openWorktreeReview}
         agentOwnedDocumentId={document.documentAgent.state.run?.tabId ?? null}
         onMarkdownChange={(markdown, content) => workspace.setWorkspaceTabs((current) => (
           updateMarkdownTab(current, markdown.id, { content })
@@ -111,6 +114,8 @@ export function useWorkspaceTabContentRenderer({
         onNavigate={shell.navigate}
         onBindPlanRepository={onBindPlanRepository}
         onStartPlanImplementation={plans.startPlanImplementation}
+        onRequestPlanReview={review.openPlanReview}
+        onRequestPlanCommentReview={review.openPlanCommentReview}
         onGoalViewChange={(tabId, view) => {
           workspace.setWorkspaceTabs((current) => setGoalTabView(current, tabId, view));
           if (view === 'changes') workspace.showGitChanges();

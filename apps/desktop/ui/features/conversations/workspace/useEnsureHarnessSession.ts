@@ -29,6 +29,7 @@ export function useEnsureHarnessSession({
   setWorkspaceTabs,
 }: UseEnsureHarnessSessionOptions): {
   ensureHarnessSession: (request: SessionTargetRequest) => Promise<HarnessSessionReady>;
+  startFreshHarnessSession: (harnessId: string, modelId: string | null) => Promise<HarnessSessionReady>;
 } {
   const ensureHarnessSession = useCallback(async (request: SessionTargetRequest): Promise<HarnessSessionReady> => {
     if (!activeThread) throw new Error('Choose an active worktree before starting a coding conversation.');
@@ -108,5 +109,47 @@ export function useEnsureHarnessSession({
     setWorkspaceTabs,
   ]);
 
-  return { ensureHarnessSession };
+  const startFreshHarnessSession = useCallback(async (
+    harnessId: string,
+    modelId: string | null,
+  ): Promise<HarnessSessionReady> => {
+    if (!activeThread) throw new Error('Choose an active worktree before starting a coding conversation.');
+    const chat = createUntitledChat(activeThread.id);
+    const ready = await createHarnessSession(activeThread.id, harnessId, modelId);
+    harnessReadyByConversation.current[ready.binding.sessionId] = ready;
+    const now = Date.now();
+    setRestoredConversationSnapshots((current) => ({
+      ...current,
+      [ready.binding.sessionId]: {
+        binding: {
+          id: ready.binding.sessionId,
+          threadId: activeThread.id,
+          title: UNTITLED_CHAT_TITLE,
+          harnessId: ready.binding.harnessId,
+          nativeSessionId: ready.binding.nativeSessionId,
+          selectedModelId: ready.binding.modelId,
+          adapterVersion: ready.binding.adapterVersion,
+          state: 'idle',
+          lastSequence: 0,
+          createdAt: now,
+          updatedAt: now,
+        },
+        items: [],
+        turns: [],
+      },
+    }));
+    setWorkspaceTabs((current) => bindHarnessChat(
+      { tabs: [...current.tabs, chat], activeId: chat.id },
+      chat.id,
+      { id: ready.binding.sessionId, harnessId: ready.binding.harnessId, modelId: ready.binding.modelId },
+    ));
+    return ready;
+  }, [
+    activeThread,
+    harnessReadyByConversation,
+    setRestoredConversationSnapshots,
+    setWorkspaceTabs,
+  ]);
+
+  return { ensureHarnessSession, startFreshHarnessSession };
 }

@@ -3,20 +3,41 @@ import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { availableWorkerAgents, isTerminalWorkerCandidate, reorderCandidates, workerAgentName } from '../model.js';
+import {
+  availableWorkerAgents,
+  createFallbackCandidate,
+  isTerminalWorkerCandidate,
+  removeCandidateSafely,
+  reorderCandidates,
+  workerAgentName,
+} from '../model.js';
 
 describe('availableWorkerAgents', () => {
-  it('offers only enabled, ready harnesses with a certified managed route', () => {
+  it('always offers all certified managed worker harnesses regardless of installation readiness', () => {
+    // Inventory with unready and uninstalled states (fresh install scenario)
     const agents = availableWorkerAgents([
-      { harnessId: 'codex', displayName: 'Codex', enabled: true, readiness: 'ready' },
+      { harnessId: 'codex', displayName: 'Codex Custom', enabled: true, readiness: 'not_installed' },
       { harnessId: 'antigravity', displayName: 'Antigravity', enabled: true, readiness: 'ready' },
-      { harnessId: 'pi', displayName: 'Pi', enabled: false, readiness: 'ready' },
-      { harnessId: 'opencode', displayName: 'OpenCode', enabled: true, readiness: 'needs_sign_in' },
+      { harnessId: 'pi', displayName: 'Pi', enabled: false, readiness: 'needs_setup' },
+      { harnessId: 'opencode', displayName: 'OpenCode', enabled: false, readiness: 'needs_sign_in' },
     ] as never);
 
-    expect(agents).toEqual([{ harnessId: 'codex', displayName: 'Codex', interfaceMode: 'managed' }]);
+    const managedIds = agents.filter((a) => a.interfaceMode === 'managed').map((a) => a.harnessId);
+    expect(managedIds).toContain('opencode');
+    expect(managedIds).toContain('codex');
+    expect(managedIds).toContain('claude_code');
+    expect(managedIds).toContain('pi');
+    // Display name enrichment from inventory
+    expect(agents.find((a) => a.harnessId === 'codex')?.displayName).toBe('Codex Custom');
+  });
+
+  it('returns all certified managed harnesses even when inventory is empty', () => {
+    const agents = availableWorkerAgents([], []);
+    const managedIds = agents.filter((a) => a.interfaceMode === 'managed').map((a) => a.harnessId);
+    expect(managedIds).toEqual(['opencode', 'codex', 'claude_code', 'pi']);
   });
 });
+
 
 it('never shows a curated terminal identifier as the worker-facing name', () => {
   expect(workerAgentName('terminal:curated:antigravity', [])).toBe('Antigravity');
@@ -45,6 +66,40 @@ describe('reorderCandidates', () => {
     expect(reorderCandidates(candidates, 0, 1)).toEqual(candidates);
   });
 });
+
+describe('removeCandidateSafely', () => {
+  it('strictly prevents removing the only candidate when candidates.length <= 1', () => {
+    const single = [{ harnessId: 'opencode', position: 0 }];
+    expect(removeCandidateSafely(single, 0)).toEqual(single);
+  });
+
+  it('removes candidate and renumbers remaining candidates when length > 1', () => {
+    const two = [
+      { harnessId: 'opencode', position: 0 },
+      { harnessId: 'codex', position: 1 },
+    ];
+    expect(removeCandidateSafely(two, 0)).toEqual([{ harnessId: 'codex', position: 0 }]);
+  });
+});
+
+describe('createFallbackCandidate', () => {
+  it('picks an alternative certified agent from the available list to avoid duplicate error', () => {
+    const primary = {
+      interfaceMode: 'managed' as const,
+      harnessId: 'opencode',
+      modelId: null,
+      modelEffort: null,
+      position: 0,
+    };
+    const agents = availableWorkerAgents();
+    const fallback = createFallbackCandidate(primary, agents, 1);
+
+    expect(fallback.position).toBe(1);
+    expect(fallback.harnessId).not.toBe('opencode');
+    expect(fallback.interfaceMode).toBe('managed');
+  });
+});
+
 
 it('edits the coding-agent route for built-in worker roles instead of rendering it read-only', () => {
   const roleRow = readFileSync(resolve(import.meta.dirname, '../RoleRow.tsx'), 'utf8');
@@ -77,4 +132,6 @@ it('keeps a compact left agent picker and a right model plus effort control', ()
   expect(modelSelect).toContain('appearance-none');
   expect(roleEditors).toContain('modelId: candidate.modelId');
   expect(roleEditors).toContain('modelEffort: candidate.modelEffort');
+  expect(candidateList).toContain('disabled={candidates.length <= 1}');
 });
+

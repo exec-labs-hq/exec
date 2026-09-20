@@ -23,7 +23,6 @@ export interface WorkspaceLayoutRuntime extends WorkspaceSplitRuntime {
   gitChangesRequest: number;
   pendingWorkspaceSplitFile: PendingWorkspaceSplitFile | null;
   planInspectorHost: HTMLDivElement | null;
-  reviewRequest: number;
   rightPanel: boolean;
   rightWidth: number;
   setPendingWorkspaceSplitFile: Setter<PendingWorkspaceSplitFile | null>;
@@ -33,7 +32,6 @@ export interface WorkspaceLayoutRuntime extends WorkspaceSplitRuntime {
   setWorkspaceRailVisibility: Setter<WorkspaceRailVisibility>;
   setWorkspaceSplit: Setter<WorkspaceSplit | null>;
   showGitChanges: () => void;
-  showGitReview: () => void;
   showRight: boolean;
   showSidePanel: (side: WorkspaceRailSide, open: boolean) => void;
   sidebarOpen: boolean;
@@ -59,7 +57,6 @@ export function useWorkspaceLayout({
     filesPanelOpen: true,
   });
   const [gitChangesRequest, setGitChangesRequest] = useState(0);
-  const [reviewRequest, setReviewRequest] = useState(0);
   const [rightWidth, setRightWidth] = useState(300);
   const [sidebarWidth, setSidebarWidth] = useState(260);
   const [planInspectorHost, setPlanInspectorHost] = useState<HTMLDivElement | null>(null);
@@ -84,7 +81,6 @@ export function useWorkspaceLayout({
     isLive,
     port: {
       setGitChangesRequest,
-      setReviewRequest,
       setWorkspaceRailVisibility,
     },
     visibility: workspaceRailVisibility,
@@ -95,7 +91,6 @@ export function useWorkspaceLayout({
     gitChangesRequest,
     pendingWorkspaceSplitFile,
     planInspectorHost,
-    reviewRequest,
     rightPanel,
     rightWidth,
     setPendingWorkspaceSplitFile,
@@ -105,7 +100,6 @@ export function useWorkspaceLayout({
     setWorkspaceRailVisibility,
     setWorkspaceSplit,
     showGitChanges: rails.showGitChanges,
-    showGitReview: rails.showGitReview,
     showRight: rails.showRight,
     showSidePanel: rails.showSidePanel,
     sidebarOpen,

@@ -14,11 +14,13 @@ interface SkillViewerProps {
 
 /** Read-only built-in or authored Skill document viewer. */
 export function SkillViewer({ target, onBack }: SkillViewerProps): React.JSX.Element {
-  const [body, setBody] = useState<string | null>(target.kind === 'user' ? target.body : null);
+  const [body, setBody] = useState<string | null>(
+    target.kind === 'user' || ('body' in target && target.body) ? target.body ?? null : null,
+  );
   const [failed, setFailed] = useState(false);
   useEffect(() => {
-    if (target.kind === 'user') {
-      setBody(target.body);
+    if (target.kind === 'user' || ('body' in target && target.body)) {
+      setBody(target.body ?? null);
       return;
     }
     let live = true;
@@ -36,7 +38,9 @@ export function SkillViewer({ target, onBack }: SkillViewerProps): React.JSX.Ele
         Skills
       </button>
       <h1 className="mt-2 type-display text-foreground">{target.label}</h1>
-      <p className="mt-0.5 type-hint normal-case tracking-normal text-muted-foreground">{target.kind === 'builtin' ? 'Built-in Exec skill' : 'Your skill'}</p>
+      <p className="mt-0.5 type-hint normal-case tracking-normal text-muted-foreground">
+        {target.kind === 'builtin' ? 'Built-in Exec skill' : target.kind === 'user' ? 'Your skill' : 'Agent skill'}
+      </p>
       <div className="mt-5">
         {failed ? <SettingsError message="This skill could not be read." /> : body === null ? (
           <p className="type-caption text-muted-foreground">Loading…</p>

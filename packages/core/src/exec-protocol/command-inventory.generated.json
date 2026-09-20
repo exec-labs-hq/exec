@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "command_count": 237,
-  "core_command_count": 201,
+  "command_count": 239,
+  "core_command_count": 203,
   "shell_command_count": 36,
   "commands": [
     {
@@ -719,6 +719,12 @@
       "area": "orchestration"
     },
     {
+      "name": "orchestration_list_all_skills",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
       "name": "orchestration_list_roles",
       "scope": "core",
       "lane": "unary",
@@ -1158,6 +1164,12 @@
     },
     {
       "name": "review_operation_status",
+      "scope": "core",
+      "lane": "unary",
+      "area": "review"
+    },
+    {
+      "name": "review_prepare_worktree",
       "scope": "core",
       "lane": "unary",
       "area": "review"

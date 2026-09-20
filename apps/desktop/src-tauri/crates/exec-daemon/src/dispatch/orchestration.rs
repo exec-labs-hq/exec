@@ -41,6 +41,7 @@ pub(super) fn supports(name: &str) -> bool {
             | "orchestration_known_models"
             | "orchestration_worker_models"
             | "orchestration_list_active"
+            | "orchestration_list_all_skills"
             | "orchestration_list_roles"
             | "orchestration_list_skills"
             | "orchestration_publish_skill"
@@ -81,7 +82,8 @@ pub(super) fn dispatch(
         | "orchestration_worker_models"
         | "orchestration_save_role"
         | "orchestration_delete_role" => configuration::dispatch(services, context, name, payload),
-        "orchestration_list_skills"
+        "orchestration_list_all_skills"
+        | "orchestration_list_skills"
         | "orchestration_save_skill"
         | "orchestration_delete_skill"
         | "orchestration_publish_skill"

@@ -2,11 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { GitBranch, LaptopMinimal } from 'lucide-react';
 import { getGitStatus } from '../../../platform/tauri/git/workspace.js';
 import type { ChangeEntry } from '../../../entities/workspace/model/files.js';
-import { runAggregate, type RunView } from '../../orchestration/model/contracts.js';
+import type { RunView } from '../../orchestration/model/contracts.js';
 import type { Repository, Thread } from '../../../entities/workspace/model/workspace.js';
+import { deriveWorktreeStatus, workerItems } from './model/worktree-activity.js';
 import { SidebarHarnessCluster } from './SidebarHarnessCluster.js';
-import { PopoverWorkerItem, SidebarAgentPopover } from './SidebarAgentPopover.js';
-import { SidebarStatusIcon, type WorktreeStatus } from './SidebarStatusIcon.js';
+import { SidebarAgentPopover } from './SidebarAgentPopover.js';
+import { SidebarStatusIcon, type WorktreeStatusState } from './SidebarStatusIcon.js';
 
 export interface SidebarDevWorkspaceProps {
   repository: Repository;
@@ -17,47 +18,6 @@ export interface SidebarDevWorkspaceProps {
   orchestrationRuns: Map<string, RunView>;
   orchestrationAgents: Map<string, string[]>;
   onOpenOrchestrationConversation?: (threadId: string, conversationId: string) => void;
-}
-
-function deriveWorktreeStatus(
-  run: RunView | undefined,
-  thread: Thread | null,
-  workers: PopoverWorkerItem[],
-): WorktreeStatus {
-  // 1. Red / Attention State: blocked, error, or needs input
-  const hasAttentionWorker = workers.some((w) => w.status === 'needs_input');
-  const hasFailedWorker = run?.workers.some((w) => w.liveness === 'failed');
-  const runNeedsInput = run ? runAggregate(run) === 'needs_parent' : false;
-  if (hasAttentionWorker || hasFailedWorker || runNeedsInput) {
-    return { state: 'attention', label: 'Needs input' };
-  }
-
-  // 2. Working State: active agents, busy execution, or background activity
-  const hasWorkingWorker = workers.some((w) => w.status === 'working');
-  const runWorking = run
-    ? runAggregate(run) === 'working' || runAggregate(run) === 'preparing'
-    : false;
-  const threadWorking = Boolean(thread?.activity);
-
-  if (hasWorkingWorker || runWorking || threadWorking) {
-    return { state: 'working', label: 'Working' };
-  }
-
-  // 3. Queued State
-  if (thread?.queued) {
-    return { state: 'queued', label: 'Queued' };
-  }
-
-  // 4. Parked State: stopped or paused
-  const runStopped = run ? runAggregate(run) === 'stopped' : false;
-  const allIdle = workers.length > 0 && workers.every((w) => w.status === 'idle');
-
-  if (runStopped || allIdle) {
-    return { state: 'parked', label: 'Parked' };
-  }
-
-  // 5. Default: Ready
-  return { state: 'ready', label: 'Ready' };
 }
 
 /**
@@ -104,39 +64,8 @@ export function SidebarDevWorkspace({
     };
   }, [targetWorktreePath]);
 
-  // Workers
-  const workers: PopoverWorkerItem[] = activeRun && activeRun.workers.length > 0
-    ? activeRun.workers.map((w) => ({
-        id: w.id,
-        harnessId: w.harnessId || 'opencode',
-        roleName: w.roleName || (w.planner ? 'Lead Architect' : 'Worker'),
-        title: w.title || w.modelId || 'Executing task',
-        status: w.liveness === 'needs_parent' ? 'needs_input' : w.liveness === 'working' ? 'working' : 'idle',
-        statusLabel: w.liveness === 'needs_parent' ? 'Needs input' : w.liveness === 'working' ? 'Working' : 'Idle',
-        conversationId: w.conversationId,
-      }))
-    : [
-        {
-          id: 'worker-1',
-          harnessId: 'opencode',
-          roleName: 'OpenCode',
-          title: 'Writing unit & integration tests',
-          status: 'needs_input',
-          statusLabel: 'Needs input',
-          conversationId: null,
-        },
-        {
-          id: 'worker-2',
-          harnessId: 'claude_code',
-          roleName: 'Claude Code',
-          title: 'Analyzing boundaries',
-          status: 'idle',
-          statusLabel: 'Idle',
-          conversationId: null,
-        },
-      ];
-
-  const activeHarnessIds = workers.map((w) => w.harnessId);
+  const workers = workerItems(activeRun);
+  const activeHarnessIds = workers.map((worker) => worker.harnessId);
   const status = deriveWorktreeStatus(activeRun, activeThread, workers);
 
   const handleTogglePopover = useCallback((e: React.MouseEvent) => {
@@ -186,16 +115,19 @@ export function SidebarDevWorkspace({
 
         {/* Lower Row: Compacted Harness Opener & Live Status Indicator (Icon only + Tooltip) */}
         <div className="mt-1 flex items-center justify-between border-t border-border/30 pt-1">
-          <div ref={clusterBtnRef}>
-            <SidebarHarnessCluster
-              harnessIds={activeHarnessIds}
-              totalAgents={workers.length}
-              hasAttention={status.state === 'attention'}
-              isWorking={status.state === 'working'}
-              onClick={handleTogglePopover}
-              isOpen={agentPopoverOpen}
-            />
-          </div>
+          {/* The opener exists only when there is something real to open. */}
+          {workers.length > 0 ? (
+            <div ref={clusterBtnRef}>
+              <SidebarHarnessCluster
+                harnessIds={activeHarnessIds}
+                totalAgents={workers.length}
+                onClick={handleTogglePopover}
+                isOpen={agentPopoverOpen}
+              />
+            </div>
+          ) : (
+            <span className="text-[10.5px] text-muted-foreground">No delegated workers</span>
+          )}
 
           {/* Bottom Right Status Indicator (Ultra-smooth vector icon + Tooltip) */}
           <SidebarStatusIcon status={status} />
@@ -217,18 +149,61 @@ export function SidebarDevWorkspace({
 
       {/* Secondary Worktrees under this Project (Aligned indentation) */}
       {secondaryThreads.map((thread) => (
-        <button
+        <SecondaryWorktreeRow
           key={thread.id}
-          type="button"
-          onClick={() => onNavigate(`thread:${thread.id}`)}
-          className="group flex w-full items-center justify-between rounded-sm py-1 pl-2.5 pr-2 text-left text-[11.5px] text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-accent/20 hover:text-foreground"
-        >
-          <div className="flex min-w-0 items-center gap-1.5">
-            <GitBranch className="size-3 shrink-0 text-muted-foreground group-hover:text-foreground" />
-            <span className="truncate">{thread.title}</span>
-          </div>
-        </button>
+          thread={thread}
+          run={orchestrationRuns.get(thread.id)}
+          onNavigate={onNavigate}
+        />
       ))}
     </div>
+  );
+}
+
+function statusDotTone(state: WorktreeStatusState): string {
+  switch (state) {
+    case 'attention': return 'bg-destructive';
+    case 'working': return 'bg-primary';
+    case 'queued': return 'bg-muted-foreground';
+    case 'parked': return 'bg-muted-foreground';
+    case 'ready': return 'bg-success';
+  }
+}
+
+/**
+ * A worktree that is not the active one still runs workers, and the person
+ * deciding where to look needs that from the row itself.
+ */
+function SecondaryWorktreeRow({
+  thread,
+  run,
+  onNavigate,
+}: {
+  thread: Thread;
+  run: RunView | undefined;
+  onNavigate: (target: string) => void;
+}): React.JSX.Element {
+  const workers = workerItems(run);
+  const status = deriveWorktreeStatus(run, thread, workers);
+  return (
+    <button
+      type="button"
+      onClick={() => onNavigate(`thread:${thread.id}`)}
+      className="group flex w-full items-center justify-between gap-2 rounded-sm py-1 pl-2.5 pr-2 text-left text-[11.5px] text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-accent/20 hover:text-foreground"
+    >
+      <div className="flex min-w-0 items-center gap-1.5">
+        <GitBranch className="size-3 shrink-0 text-muted-foreground group-hover:text-foreground" />
+        <span className="truncate">{thread.title}</span>
+      </div>
+      {status.state !== 'ready' && (
+        // A dot, not the status icon: a focusable control must not nest inside
+        // this row's own button.
+        <span className="flex shrink-0 items-center gap-1 text-[10px] text-muted-foreground">
+          {workers.length > 0 && <span>{workers.length}</span>}
+          <span aria-hidden="true" className={`size-1.5 rounded-full ${statusDotTone(status.state)}`} />
+          <span className="sr-only">{status.label}</span>
+        </span>
+      )}
+    </button>
   );
 }

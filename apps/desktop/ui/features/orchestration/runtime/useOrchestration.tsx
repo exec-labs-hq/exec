@@ -19,6 +19,12 @@ export interface OrchestrationContextValue {
 }
 
 const OrchestrationContext = createContext<OrchestrationContextValue | null>(null);
+
+/**
+ * The same context, exposed so a delegation surface can be rendered against a
+ * fixed snapshot in a test without standing up the live provider.
+ */
+export const OrchestrationContextForTests = OrchestrationContext;
 const CLOCK_INTERVAL_MS = 30_000;
 
 /** Shares authoritative delegation state between the Console's active surfaces. */
@@ -82,6 +88,23 @@ export function useWorkerForConversation(
     }
     return null;
   }, [runsByThread, conversationId]);
+}
+
+/**
+ * The parent conversations that actually have delegated workers right now.
+ *
+ * Surfaces that decorate a conversation need this before they render anything,
+ * so an ordinary chat never reserves room for a badge it will not draw.
+ */
+export function useDelegatingConversationIds(): ReadonlySet<string> {
+  const { runsByThread } = useOrchestration();
+  return useMemo(() => {
+    const parents = new Set<string>();
+    for (const run of runsByThread.values()) {
+      if (run.workers.length > 0) parents.add(run.parentConversationId);
+    }
+    return parents;
+  }, [runsByThread]);
 }
 
 export function useRunForParent(conversationId: string | null): RunView | null {

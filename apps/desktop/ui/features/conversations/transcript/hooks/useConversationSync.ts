@@ -244,6 +244,21 @@ export function useConversationSync({
     };
   }, [conversationId]);
 
+  useEffect(() => {
+    const hasFinalizing = turns.some((turn) => turn.lifecycleState === 'finalizing');
+    if (!hasFinalizing || !conversationId) return;
+    const timer = window.setTimeout(async () => {
+      try {
+        const tail = await getHarnessConversationPageBefore(conversationId, null);
+        setItems((current) => mergeHarnessLedgerItems(current, tail.items));
+        setTurns((current) => mergeHarnessLedgerTurns(current, tail.turns));
+      } catch {
+        // Ignored; UI watchdog handles fallback
+      }
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [turns, conversationId]);
+
   return {
     items,
     setItems,

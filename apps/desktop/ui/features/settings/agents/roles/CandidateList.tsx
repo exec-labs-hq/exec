@@ -102,7 +102,15 @@ export function CandidateList({ candidates, agents, onAdd, onMove, onRemove, onP
               </div>
               <button type="button" aria-label={`Move agent ${index + 1} up`} onClick={() => onMove(index, -1)} disabled={index === 0} className="flex h-7 w-5 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40">↑</button>
               <button type="button" aria-label={`Move agent ${index + 1} down`} onClick={() => onMove(index, 1)} disabled={index === candidates.length - 1} className="flex h-7 w-5 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40">↓</button>
-              <button type="button" aria-label={`Remove agent ${index + 1}`} onClick={() => onRemove(index)} className="flex h-7 w-5 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-danger">✕</button>
+              <button
+                type="button"
+                aria-label={`Remove agent ${index + 1}`}
+                onClick={() => onRemove(index)}
+                disabled={candidates.length <= 1}
+                className="flex h-7 w-5 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-danger disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground disabled:cursor-not-allowed"
+              >
+                ✕
+              </button>
             </div>
           );
         })}

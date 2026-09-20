@@ -28,7 +28,7 @@ function isFileTab(tab: WorkspaceTab | null | undefined) {
 
 /** Assembles the final Composer and task session ports without duplicate state. */
 export function useConsoleComposerRuntime({ conversation, root, shell, workspace }: ConsoleComposerRuntimeInput) {
-  const { ensureHarnessSession } = useEnsureHarnessSession({
+  const { ensureHarnessSession, startFreshHarnessSession } = useEnsureHarnessSession({
     activeThread: workspace.activeThread,
     composerOwnerTab: conversation.composerOwnerTab,
     harnessReadyByConversation: root.harnessReadyByConversation,
@@ -97,6 +97,7 @@ export function useConsoleComposerRuntime({ conversation, root, shell, workspace
     : workspace.activeWorkspaceTab?.title ?? workspace.activeRepository?.name ?? 'Exec';
   return {
     ensureHarnessSession,
+    startFreshHarnessSession,
     startHomeLoop,
     submitHarnessText,
     taskComposerRuntime,

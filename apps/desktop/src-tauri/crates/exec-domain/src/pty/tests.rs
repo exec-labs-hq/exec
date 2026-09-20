@@ -53,6 +53,7 @@ fn a_delegated_agent_receives_the_packaged_execctl_before_login_path_entries() {
             capability: "capability".into(),
             daemon_endpoint: "/tmp/execd.sock".into(),
             execctl_directory: Some("/Applications/Exec.app/Contents/MacOS".into()),
+            worker: None,
         },
     );
     let command = launch.into_command(PathBuf::from("/tmp"));

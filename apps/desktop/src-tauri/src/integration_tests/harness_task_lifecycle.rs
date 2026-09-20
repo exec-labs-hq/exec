@@ -301,6 +301,7 @@ async fn multi_iteration_native_task_commits_once_without_quarantining_the_bindi
             session_id: CONVERSATION_ID.into(),
             thread_id: "thread-1".into(),
             worktree_path: worktree.path().to_string_lossy().into_owned(),
+            delegation_environment: None,
             transcript_protocol: Some(SessionResumeRequestTranscriptProtocol::V2),
         }))
         .await

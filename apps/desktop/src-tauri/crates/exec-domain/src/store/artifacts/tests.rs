@@ -569,7 +569,8 @@ fn idle_recovery_waits_for_expiry_then_preserves_verified_partial_bytes() {
         .unwrap()
         .is_some());
 
-    artifacts.recover_interrupted(&store, true, 101).unwrap();
+    let recovered = artifacts.recover_interrupted(&store, true, 101).unwrap();
+    assert_eq!(recovered, vec!["conversation-1"]);
     assert!(!grant.staging_path.exists());
     assert!(store
         .artifact_ingest("conversation-1", "stdout:1")

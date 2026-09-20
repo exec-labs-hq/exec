@@ -4,6 +4,7 @@ import type { WorkspaceTab } from '../../../entities/workspace-tab/model/state.j
 import { loadIconManifest, type IconManifest } from '../files/model/material-icons.js';
 import type { WorkspaceTabMenuTarget } from './context-menu/model.js';
 import type { WorkspaceTabCreateMenuTarget } from './create-menu/model.js';
+import { stripVisibleTabs } from './model/delegated-tabs.js';
 import { WorkspaceTabStripList } from './WorkspaceTabStripList.js';
 import { WorkspaceTabStripMenus } from './WorkspaceTabStripMenus.js';
 import { WorkspaceTabTitleEditor } from './WorkspaceTabTitleEditor.js';
@@ -31,6 +32,11 @@ export interface WorkspaceTabStripProps {
   workingTabIds?: ReadonlySet<string>;
   /** A split pane has its own strip but cannot create an unrelated tab there. */
   allowNewChat?: boolean;
+  /**
+   * Optional per-tab chrome the strip itself knows nothing about, such as the
+   * delegated-worker badge a parent chat carries. Returning null is normal.
+   */
+  renderTabAccessory?: (tab: WorkspaceTab) => React.ReactNode;
 }
 
 /** A shared empty set, so the default prop is referentially stable per render. */
@@ -38,7 +44,7 @@ const EMPTY_WORKING_TAB_IDS: ReadonlySet<string> = new Set();
 
 /** Accessible workspace strip with roving focus, title editing, and anchored menus. */
 export function WorkspaceTabStrip({
-  tabs,
+  tabs: allTabs,
   activeId,
   onActivate,
   onClose,
@@ -56,7 +62,11 @@ export function WorkspaceTabStrip({
   agentOwnedTabId = null,
   workingTabIds = EMPTY_WORKING_TAB_IDS,
   allowNewChat = true,
+  renderTabAccessory,
 }: WorkspaceTabStripProps): React.JSX.Element {
+  // Worker tabs stay open and addressable, but they belong behind their
+  // parent's badge rather than in the person's own tab row.
+  const tabs = stripVisibleTabs(allTabs, activeId);
   const tabRefs = useRef(new Map<string, HTMLButtonElement>());
   const tabContainerRefs = useRef(new Map<string, HTMLDivElement>());
   const createButtonRef = useRef<HTMLButtonElement>(null);
@@ -157,6 +167,7 @@ export function WorkspaceTabStrip({
         onKeyDown={onTabKeyDown}
         onOpenContextMenu={openContextMenu}
         onClose={closeWorkspaceTab}
+        renderTabAccessory={renderTabAccessory}
       />
       {editingTab && <WorkspaceTabTitleEditor anchor={() => tabContainerRefs.current.get(editingTab.id) ?? null} title={editingTitle} originalTitle={editingTab.title} onTitleChange={setEditingTitle} onCommit={finishRename} onCancel={cancelRename} />}
       <WorkspaceTabStripMenus

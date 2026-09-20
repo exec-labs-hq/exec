@@ -140,6 +140,15 @@ export interface SkillInstallation {
   observedAtMs: number;
 }
 
+export interface DiscoveredSkill {
+  name: string;
+  label: string;
+  description: string;
+  sources: string[];
+  scope: 'builtin' | 'workspace' | 'global';
+  path?: string;
+}
+
 export interface StartedWorker {
   workerId: string;
   runId: string;

@@ -1,4 +1,5 @@
-import { createElement, type ComponentProps } from 'react';
+import { act, createElement, type ComponentProps } from 'react';
+import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test, vi } from 'vitest';
 
@@ -119,4 +120,51 @@ test('keeps lifecycle, materialized, and legacy outcome copy distinct', () => {
   const legacy = render({ kind: 'turn', id: 'turn_1', status: 'failed', rows: [] });
   expect(legacy).toContain('Task could not finish');
   expect(legacy).toContain('text-danger');
+});
+
+test('watchdog stops saving indicator and reveals materialized outcome after timeout', async () => {
+  (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  vi.useFakeTimers();
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+
+  const turn: HarnessTranscriptTurn = {
+    kind: 'turn',
+    id: 'turn_1',
+    rows: [],
+    projection: projection({ lifecycleState: 'finalizing', terminalState: 'completed', outputDisposition: 'present' }),
+  };
+
+  await act(async () => {
+    root.render(createElement(TranscriptTurn, {
+      turn,
+      incompleteTurns: new Set<string>(),
+      completionSummary: null,
+      latestCompletedTurn: null,
+      conversationId: 'conversation_1',
+      worktreePath: '/repo',
+      decisionsByItemId: new Map(),
+      settledByItemId: new Map(),
+      onOpenAttachment: async () => undefined,
+      onRespond: async () => undefined,
+    }));
+  });
+
+  expect(host.textContent).toContain('Saving the latest response');
+  expect(host.textContent).not.toContain('Task completed');
+
+  // Advance timers past 4000ms watchdog
+  await act(async () => {
+    vi.advanceTimersByTime(4000);
+  });
+
+  expect(host.textContent).not.toContain('Saving the latest response');
+  expect(host.textContent).toContain('Task completed');
+
+  await act(async () => {
+    root.unmount();
+  });
+  host.remove();
+  vi.useRealTimers();
 });

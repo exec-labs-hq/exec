@@ -4,7 +4,13 @@ import type { Role, RoleCandidate, RoleInput, Skill } from '../../../orchestrati
 import { SettingsButton } from '../../primitives/public.js';
 import { CandidateList } from './CandidateList.js';
 import { RoleDetails } from './RoleDetails.js';
-import { hasDuplicateFallback, reorderCandidates, type AvailableAgent } from './model.js';
+import {
+  createFallbackCandidate,
+  hasDuplicateFallback,
+  removeCandidateSafely,
+  reorderCandidates,
+  type AvailableAgent,
+} from './model.js';
 
 /** Editable user-defined role, including its ordered managed candidates. */
 export function RoleEditor({
@@ -37,24 +43,13 @@ export function RoleEditor({
         : null;
   const addCandidate = (): void => setCandidates((current) => {
     if (current.length >= 2) return current;
-    const primary = current[0] ?? {
-      interfaceMode: 'managed' as const,
-      harnessId: 'opencode',
-    };
-    return [...current, {
-      position: current.length,
-      interfaceMode: primary.interfaceMode,
-      harnessId: primary.harnessId,
-      modelId: null,
-      modelEffort: null,
-    }];
+    return [...current, createFallbackCandidate(current[0], agents, current.length)];
   });
   const move = (index: number, delta: number): void =>
     setCandidates((current) => reorderCandidates(current, index, index + delta));
   const removeCandidate = (index: number): void =>
-    setCandidates((current) =>
-      current.filter((_, i) => i !== index).map((candidate, position) => ({ ...candidate, position })),
-    );
+    setCandidates((current) => removeCandidateSafely(current, index));
+
   const setCandidate = (index: number, patch: Partial<RoleCandidate>): void =>
     setCandidates((current) => current.map((candidate, i) => (i === index ? { ...candidate, ...patch } : candidate)));
   const save = async (): Promise<void> => {

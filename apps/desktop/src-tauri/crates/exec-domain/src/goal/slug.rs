@@ -4,6 +4,13 @@ use serde::{Deserialize, Serialize};
 
 const MAX_SLUG_BYTES: usize = 200;
 
+/// The `goals.title` column boundary, counted the way SQLite counts it.
+///
+/// `CHECK(length(title) BETWEEN 1 AND 200)` measures characters, so this
+/// derivation must measure characters too. Measuring bytes instead is safe
+/// only by accident, and hides the real boundary from the reader.
+const MAX_TITLE_CHARS: usize = 200;
+
 /// A validated Goal directory name.
 ///
 /// This type validates an identifier that has already been chosen. It does not
@@ -50,22 +57,30 @@ impl AsRef<str> for GoalSlug {
 /// The opening delegation is the only durable statement of what the work is.
 /// Collapse it to one readable line so a worker-specific display title cannot
 /// become the Goal's identity.
+///
+/// The separating space is charged to the budget *before* it is written. A
+/// space written first and measured afterwards produced a 201-character title
+/// that the column rejected, which surfaced to the delegating agent as a raw
+/// constraint failure on an otherwise valid task.
 pub fn title_from_objective(objective: &str) -> Option<String> {
     let mut title = String::new();
+    let mut characters = 0usize;
     let mut pending_space = false;
     for character in objective.chars() {
         if character.is_whitespace() || character.is_control() {
             pending_space = !title.is_empty();
             continue;
         }
-        if pending_space {
-            title.push(' ');
-            pending_space = false;
-        }
-        if title.len() + character.len_utf8() > 200 {
+        if characters + usize::from(pending_space) + 1 > MAX_TITLE_CHARS {
             break;
         }
+        if pending_space {
+            title.push(' ');
+            characters += 1;
+            pending_space = false;
+        }
         title.push(character);
+        characters += 1;
     }
     (!title.is_empty()).then_some(title)
 }
@@ -162,5 +177,45 @@ mod tests {
             slug_base_from_objective("Fix the OAuth callback retries."),
             "fix-the-oauth-callback-retries"
         );
+    }
+
+    #[test]
+    fn objective_title_stays_inside_the_column_boundary() {
+        // A real delegation that used to produce 201 characters: the budget
+        // filled on a word boundary, and the separating space was written
+        // before it was measured.
+        let objective = "Read-only repository investigation. Explain what this repository is for: inspect README, package manifests, top-level structure, main application entry points, and active product documentation. Do not edit files or run mutating commands. Return a concise evidence-backed summary with relevant paths.";
+
+        let title = title_from_objective(objective).unwrap();
+
+        assert_eq!(title.chars().count(), MAX_TITLE_CHARS);
+        assert!(!title.ends_with(' '));
+    }
+
+    #[test]
+    fn objective_title_boundary_holds_for_every_word_alignment() {
+        // Sweeping the word boundary across the limit is what catches an
+        // off-by-one that only one input length can reveal.
+        for leading in 0..24 {
+            let objective = format!("{} {}", "a".repeat(190 + leading), "b".repeat(64));
+
+            let title = title_from_objective(&objective).unwrap();
+
+            assert!(
+                title.chars().count() <= MAX_TITLE_CHARS,
+                "leading {leading} produced {}",
+                title.chars().count()
+            );
+            assert!(!title.ends_with(' '), "leading {leading} ended with a space");
+        }
+    }
+
+    #[test]
+    fn objective_title_keeps_whole_multi_byte_characters() {
+        let objective = "é".repeat(400);
+
+        let title = title_from_objective(&objective).unwrap();
+
+        assert_eq!(title.chars().count(), MAX_TITLE_CHARS);
     }
 }

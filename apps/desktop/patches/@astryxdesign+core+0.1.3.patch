@@ -1,0 +1,185 @@
+diff --git a/node_modules/@astryxdesign/core/dist/Heading/Heading.js b/node_modules/@astryxdesign/core/dist/Heading/Heading.js
+index 481c1f2..fc73e06 100644
+--- a/node_modules/@astryxdesign/core/dist/Heading/Heading.js
++++ b/node_modules/@astryxdesign/core/dist/Heading/Heading.js
+@@ -16,14 +16,14 @@
+  * - /packages/cli/templates/blocks/components/Heading/ (showcase blocks)
+  * - /packages/cli/templates/blocks/components/Text/ (showcase blocks)
+  */
+-import { lazy, Suspense, useRef } from 'react';
++import { lazy, Suspense, useMemo, useRef } from 'react';
+ import * as stylex from '@stylexjs/stylex';
+ import { colorStyles, sizeByLevelStyles, sizeByTypeStyles, defaultWeightByTypeStyles, displayStyles, justifyStyles, truncationStyles, wordBreakStyles, textWrapStyles, capsizeStyles, decorationStyles, truncationTooltipStyles } from "../Text/text.stylex.js";
+ import { useTruncation } from "../Text/useTruncation.js";
+ import { mergeProps, mergeRefs } from "../utils/index.js";
+ import { themeProps } from "../utils/themeProps.js";
+ import { jsx as _jsx, Fragment as _Fragment, jsxs as _jsxs } from "react/jsx-runtime";
+-const LazyXDSTooltip = /*#__PURE__*/lazy(async () => import('../Tooltip/Tooltip').then(mod => ({
++const LazyXDSTooltip = /*#__PURE__*/lazy(async () => import('../Tooltip/Tooltip.js').then(mod => ({
+   default: mod.Tooltip
+ })));
+ 
+@@ -110,9 +110,10 @@ export function Heading({
+   const inlineStyle = maxLines > 1 ? {
+     WebkitLineClamp: maxLines
+   } : undefined;
++  const mergedRef = useMemo(() => mergeRefs(ref, truncation.ref, headingRef), [ref, truncation.ref]);
+   return /*#__PURE__*/_jsxs(_Fragment, {
+     children: [/*#__PURE__*/_jsx(Component, {
+-      ref: mergeRefs(ref, truncation.ref, headingRef),
++      ref: mergedRef,
+       ...mergeProps(themeProps('heading', {
+         level,
+         color,
+diff --git a/node_modules/@astryxdesign/core/dist/Text/Text.js b/node_modules/@astryxdesign/core/dist/Text/Text.js
+index 82c47f4..3e161cf 100644
+--- a/node_modules/@astryxdesign/core/dist/Text/Text.js
++++ b/node_modules/@astryxdesign/core/dist/Text/Text.js
+@@ -15,14 +15,14 @@
+  * - /apps/storybook/stories/Text.stories.tsx (storybook stories)
+  * - /packages/cli/templates/blocks/components/Text/ (showcase blocks)
+  */
+-import { lazy, Suspense, useRef } from 'react';
++import { lazy, Suspense, useMemo, useRef } from 'react';
+ import * as stylex from '@stylexjs/stylex';
+ import { colorStyles, defaultWeightByTypeStyles, sizeByTypeStyles, weightStyles, displayStyles, justifyStyles, truncationStyles, wordBreakStyles, textWrapStyles, capsizeStyles, decorationStyles, tabularNumbersStyle, truncationTooltipStyles } from "./text.stylex.js";
+ import { useTruncation } from "./useTruncation.js";
+ import { mergeProps, mergeRefs } from "../utils/index.js";
+ import { themeProps } from "../utils/themeProps.js";
+ import { jsx as _jsx, Fragment as _Fragment, jsxs as _jsxs } from "react/jsx-runtime";
+-const LazyXDSTooltip = /*#__PURE__*/lazy(async () => import('../Tooltip/Tooltip').then(mod => ({
++const LazyXDSTooltip = /*#__PURE__*/lazy(async () => import('../Tooltip/Tooltip.js').then(mod => ({
+   default: mod.Tooltip
+ })));
+ // Default color by text type — custom types fall back to 'primary'
+@@ -115,9 +115,10 @@ export function Text({
+   const inlineStyle = maxLines > 1 ? {
+     WebkitLineClamp: maxLines
+   } : undefined;
++  const mergedRef = useMemo(() => mergeRefs(ref, truncation.ref, textRef), [ref, truncation.ref]);
+   return /*#__PURE__*/_jsxs(_Fragment, {
+     children: [/*#__PURE__*/_jsx(Component, {
+-      ref: mergeRefs(ref, truncation.ref, textRef),
++      ref: mergedRef,
+       ...mergeProps(themeProps('text', {
+         type,
+         color: resolvedColor
+diff --git a/node_modules/@astryxdesign/core/dist/Text/useTruncation.js b/node_modules/@astryxdesign/core/dist/Text/useTruncation.js
+index 88e38ac..8ad237d 100644
+--- a/node_modules/@astryxdesign/core/dist/Text/useTruncation.js
++++ b/node_modules/@astryxdesign/core/dist/Text/useTruncation.js
+@@ -44,18 +44,20 @@ export function useTruncation(options) {
+   const [fullText, setFullText] = useState('');
+   const elementRef = useRef(null);
+   const checkTruncation = useCallback(element => {
+-    if (maxLines === 0) {
+-      setIsTruncated(false);
++    if (maxLines <= 0) {
++      setIsTruncated(prev => (prev ? false : prev));
+       return;
+     }
+ 
+     // Capture full text content
+-    setFullText(element.textContent ?? '');
++    const text = element.textContent ?? '';
++    setFullText(prev => (prev !== text ? text : prev));
+ 
+     // Check for overflow
+     if (maxLines === 1) {
+       // Single-line: check horizontal overflow
+-      setIsTruncated(element.scrollWidth > element.offsetWidth);
++      const truncated = element.scrollWidth > element.offsetWidth;
++      setIsTruncated(prev => (prev !== truncated ? truncated : prev));
+     } else {
+       // Multi-line: use Range to measure actual content height.
+       // When -webkit-line-clamp is active, browsers may report
+@@ -71,7 +73,8 @@ export function useTruncation(options) {
+       } catch {
+         // Fallback to scrollHeight (e.g. jsdom in tests)
+       }
+-      setIsTruncated(contentHeight > element.offsetHeight);
++      const truncated = contentHeight > element.offsetHeight;
++      setIsTruncated(prev => (prev !== truncated ? truncated : prev));
+     }
+   }, [maxLines]);
+   const ref = useCallback(element => {
+@@ -91,9 +94,6 @@ export function useTruncation(options) {
+       } else {
+         checkTruncation(element);
+       }
+-    } else {
+-      setIsTruncated(false);
+-      setFullText('');
+     }
+   }, [maxLines, checkTruncation]);
+   return {
+diff --git a/node_modules/@astryxdesign/core/src/Text/Text.tsx b/node_modules/@astryxdesign/core/src/Text/Text.tsx
+index 0f2968c..dcc49e2 100644
+--- a/node_modules/@astryxdesign/core/src/Text/Text.tsx
++++ b/node_modules/@astryxdesign/core/src/Text/Text.tsx
+@@ -245,6 +245,7 @@ export function Text({
+ 
+   // Ref for the text element (used as tooltip anchor)
+   const textRef = useRef<HTMLElement>(null);
++  const mergedRef = useMemo(() => mergeRefs(ref, truncation.ref, textRef), [ref, truncation.ref]);
+ 
+   // Build inline style for -webkit-line-clamp (dynamic value)
+   const inlineStyle = maxLines > 1 ? {WebkitLineClamp: maxLines} : undefined;
+@@ -252,7 +253,7 @@ export function Text({
+   return (
+     <>
+       <Component
+-        ref={mergeRefs(ref, truncation.ref, textRef)}
++        ref={mergedRef}
+         {...mergeProps(
+           themeProps('text', {type, color: resolvedColor}),
+           stylex.props(
+diff --git a/node_modules/@astryxdesign/core/src/Text/useTruncation.ts b/node_modules/@astryxdesign/core/src/Text/useTruncation.ts
+index 4de0ddb..8df9c18 100644
+--- a/node_modules/@astryxdesign/core/src/Text/useTruncation.ts
++++ b/node_modules/@astryxdesign/core/src/Text/useTruncation.ts
+@@ -73,18 +73,20 @@ export function useTruncation(
+ 
+   const checkTruncation = useCallback(
+     (element: HTMLElement) => {
+-      if (maxLines === 0) {
+-        setIsTruncated(false);
++      if (maxLines <= 0) {
++        setIsTruncated((prev) => (prev ? false : prev));
+         return;
+       }
+ 
+       // Capture full text content
+-      setFullText(element.textContent ?? '');
++      const text = element.textContent ?? '';
++      setFullText((prev) => (prev !== text ? text : prev));
+ 
+       // Check for overflow
+       if (maxLines === 1) {
+         // Single-line: check horizontal overflow
+-        setIsTruncated(element.scrollWidth > element.offsetWidth);
++        const truncated = element.scrollWidth > element.offsetWidth;
++        setIsTruncated((prev) => (prev !== truncated ? truncated : prev));
+       } else {
+         // Multi-line: use Range to measure actual content height.
+         // When -webkit-line-clamp is active, browsers may report
+@@ -100,7 +102,8 @@ export function useTruncation(
+         } catch {
+           // Fallback to scrollHeight (e.g. jsdom in tests)
+         }
+-        setIsTruncated(contentHeight > element.offsetHeight);
++        const truncated = contentHeight > element.offsetHeight;
++        setIsTruncated((prev) => (prev !== truncated ? truncated : prev));
+       }
+     },
+     [maxLines],
+@@ -126,9 +129,6 @@ export function useTruncation(
+         } else {
+           checkTruncation(element);
+         }
+-      } else {
+-        setIsTruncated(false);
+-        setFullText('');
+       }
+     },
+     [maxLines, checkTruncation],

@@ -53,12 +53,6 @@ impl RuntimeEventObserver {
                 .store
                 .finish_artifact_ingest(&ingest, &finalized.artifact, false, now)
                 .map_err(|_| content_failure("Exec could not preserve local output.", true))?;
-            crate::event_sink::emit(
-                self.events.as_ref(),
-                EventScope::Everyone,
-                HARNESS_RESYNCHRONISE,
-                ingest.conversation_id.clone(),
-            );
             (Some(artifact_id), finalized.artifact.byte_count as i64)
         } else {
             self.store
@@ -66,6 +60,13 @@ impl RuntimeEventObserver {
                 .map_err(|_| content_failure("Exec could not preserve local output.", true))?;
             (None, 0)
         };
+        crate::event_sink::emit(
+            self.events.as_ref(),
+            EventScope::Everyone,
+            HARNESS_RESYNCHRONISE,
+            ingest.conversation_id.clone(),
+        );
+
         Ok(content_finalized(
             request.session_id,
             request.artifact_stream_key,

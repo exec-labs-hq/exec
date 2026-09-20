@@ -23,6 +23,10 @@ export { ReviewFindingAnnotation } from './components/ReviewFindingAnnotation.js
 export { ReviewFindingView } from './components/ReviewFindingView.js';
 export { canStartReview, startWorkspaceReview } from './workspace/startWorkspaceReview.js';
 export { onReviewChanged, reviewReconcile, reviewStartPlanBatch } from './api.js';
+export { reviewPrepareWorktree } from './api.js';
+export { ReviewRequestModal } from './components/ReviewRequestModal.js';
+export { reviewPrompt } from './model/review-request.js';
+export type { ReviewDestination, ReviewRequest, ReviewScope } from './model/review-request.js';
 export { reviewFindingContext, reviewFindingGroupContext } from './model/review-finding-context.js';
 export type { ReviewFindingContextItem } from './model/review-finding-context.js';
 export type { WorkspaceReview } from './model/workspace-review.js';

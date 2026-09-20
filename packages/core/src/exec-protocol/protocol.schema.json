@@ -643,6 +643,7 @@
         "orchestration_install_skills",
         "orchestration_known_models",
         "orchestration_list_active",
+        "orchestration_list_all_skills",
         "orchestration_list_roles",
         "orchestration_list_skills",
         "orchestration_publish_skill",
@@ -695,6 +696,7 @@
         "review_grant_provider_consent",
         "review_list_workspace_batches",
         "review_operation_status",
+        "review_prepare_worktree",
         "review_reconcile",
         "review_revoke_provider_consent",
         "review_secret_shaped_paths",
@@ -841,6 +843,6 @@
     "lane_b"
   ],
   "type": "object",
-  "x-protocol-hash": "6f85adff2bc1f4dcb0f62834fab7792c3b88b518d8dd69271a84ad28c8642fa6",
-  "x-protocol-version": 1871031807
+  "x-protocol-hash": "b4d7bfaae9af7b68997dadd237e5539c2dc7e07eafbf56637464d324c1e54013",
+  "x-protocol-version": 3034038186
 }

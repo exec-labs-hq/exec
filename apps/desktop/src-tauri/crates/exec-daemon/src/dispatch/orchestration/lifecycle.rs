@@ -123,7 +123,7 @@ fn send_worker_message(
         services.tasks.clone(),
         user_id,
         conversation_id,
-        args.text,
+        attributed_parent_message(&args.text),
         None,
     ))?;
     notify_changed_with_sink(services.events.as_ref(), &scope.thread_id);
@@ -218,6 +218,17 @@ fn record_plan_decision(
 fn worker_unavailable() -> ServiceError {
     ServiceError::new("worker_unavailable", "That worker is unavailable.", false)
 }
+
+/// Mark a parent's message so the worker never mistakes it for the person.
+///
+/// The message is delivered on the same channel a human types into. Without
+/// attribution, a worker cannot tell an orchestrating chat from its user, and
+/// neither can anyone reading the transcript afterwards.
+fn attributed_parent_message(text: &str) -> String {
+    format!("{PARENT_MESSAGE_PREFIX}\n\n{}", text.trim())
+}
+
+const PARENT_MESSAGE_PREFIX: &str = "[from parent chat]";
 
 fn report_worker(
     services: &Services,
@@ -373,7 +384,14 @@ struct PlanDecisionArgs {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_decision_author, is_plan_decision};
+    use super::{attributed_parent_message, is_decision_author, is_plan_decision};
+
+    #[test]
+    fn a_parent_message_is_attributed_to_the_parent_not_the_person() {
+        let delivered = attributed_parent_message("  status?  ");
+
+        assert_eq!(delivered, "[from parent chat]\n\nstatus?");
+    }
 
     #[test]
     fn accepts_only_the_durable_plan_decision_values() {

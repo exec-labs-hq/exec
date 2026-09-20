@@ -321,6 +321,19 @@ export interface WorkerDelegationEnvironment {
   daemonEndpoint: string;
   /** Directory containing the packaged `execctl` binary, when available. */
   execctlDirectory?: string;
+  /**
+   * Present only for a delegated worker chat, absent for a chat a person
+   * opened. A capability alone cannot tell the two apart, and a worker that is
+   * addressed as an orchestrator never learns how to return its result.
+   */
+  worker?: WorkerDelegationIdentity;
+}
+
+/** Who a worker chat is, in the terms its own control commands require. */
+export interface WorkerDelegationIdentity {
+  workerId: string;
+  /** The current attempt. A report for an older attempt is rejected. */
+  generation: number;
 }
 
 /** Reattach to a vendor session recorded in the ledger. */

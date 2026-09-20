@@ -21,6 +21,8 @@ interface WorkspaceTabStripListProps {
   onKeyDown: (event: KeyboardEvent, index: number) => void;
   onOpenContextMenu: (tab: WorkspaceTab, event: MouseEvent) => void;
   onClose: (id: string) => void;
+  /** Per-tab chrome owned by another feature, such as the worker badge. */
+  renderTabAccessory?: (tab: WorkspaceTab) => React.ReactNode;
 }
 
 /** The tablist remains purely visual while strip actions stay in its controller. */
@@ -37,6 +39,7 @@ export function WorkspaceTabStripList({
   onKeyDown,
   onOpenContextMenu,
   onClose,
+  renderTabAccessory,
 }: WorkspaceTabStripListProps): React.JSX.Element {
   return (
     <div
@@ -45,6 +48,7 @@ export function WorkspaceTabStripList({
       className="flex min-w-0 flex-1 items-stretch overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       {tabs.map((tab, index) => {
+        const accessory = renderTabAccessory?.(tab) ?? null;
         const active = tab.id === activeId;
         const editing = tab.id === editingTabId;
         const agentOwned = tab.id === agentOwnedTabId;
@@ -85,7 +89,8 @@ export function WorkspaceTabStripList({
               else tabContainerRefs.current.delete(tab.id);
             }}
             className={
-              'group/tab relative flex min-w-[112px] max-w-[204px] shrink-0 select-none items-stretch ' +
+              'group/tab relative flex min-w-[112px] shrink-0 select-none items-stretch ' +
+              (accessory ? 'max-w-[248px] ' : 'max-w-[204px] ') +
               (hasErrors ? 'text-destructive' : active ? 'text-foreground' : 'text-muted-foreground')
             }
           >
@@ -103,7 +108,8 @@ export function WorkspaceTabStripList({
               onKeyDown={(event) => onKeyDown(event, index)}
               onContextMenu={(event) => onOpenContextMenu(tab, event)}
               className={
-                'flex min-w-0 flex-1 select-none items-center py-0 pl-2 pr-8 text-left outline-none ' +
+                'flex min-w-0 flex-1 select-none items-center py-0 pl-2 text-left outline-none ' +
+                (accessory ? 'pr-16 ' : 'pr-8 ') +
                 'hover:text-foreground focus:outline-none focus-visible:outline-none ' +
                 (editing ? 'pointer-events-none opacity-0' : '')
               }
@@ -124,6 +130,7 @@ export function WorkspaceTabStripList({
                 {visibleContextLabel && <span className="shrink-0 text-muted-foreground">[{visibleContextLabel}]</span>}
               </span>
             </button>
+            {!editing && accessory}
             {!editing && (
               <Tooltip content="Close tab" hasHoverIndication={false}>
                 <button

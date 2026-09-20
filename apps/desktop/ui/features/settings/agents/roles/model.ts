@@ -11,27 +11,33 @@ export interface AvailableAgent {
   interfaceMode: 'managed' | 'terminal';
 }
 
-/**
- * Managed worker launch profiles are deliberately certified, rather than
- * inferred from installation. Keep the Settings picker aligned with that
- * narrow product contract so saved routes cannot offer an agent that launch
- * will immediately reject.
- */
-const MANAGED_WORKER_HARNESS_IDS = new Set(['codex', 'pi', 'claude_code', 'opencode']);
+export const CERTIFIED_MANAGED_WORKER_AGENTS: readonly AvailableAgent[] = [
+  { harnessId: 'opencode', displayName: 'OpenCode', interfaceMode: 'managed' },
+  { harnessId: 'codex', displayName: 'Codex', interfaceMode: 'managed' },
+  { harnessId: 'claude_code', displayName: 'Claude Code', interfaceMode: 'managed' },
+  { harnessId: 'pi', displayName: 'Pi', interfaceMode: 'managed' },
+];
 
+/**
+ * Managed worker launch profiles are certified, so all supported managed harnesses
+ * are always selectable in Settings role configuration. Real-time installation and
+ * readiness are evaluated at launch/dispatch time with automatic fallback.
+ */
 export function availableWorkerAgents(
-  inventory: readonly HarnessInventoryItem[],
+  inventory: readonly HarnessInventoryItem[] = [],
   terminalAgents: readonly TerminalAgentCatalogItem[] = [],
 ): AvailableAgent[] {
-  const managed = inventory
-    .filter((item) => item.enabled === true && item.readiness === 'ready')
-    .filter((item) => MANAGED_WORKER_HARNESS_IDS.has(item.harnessId))
-    .map((item) => ({ harnessId: item.harnessId, displayName: item.displayName, interfaceMode: 'managed' as const }));
+  const inventoryMap = new Map(inventory.map((item) => [item.harnessId, item.displayName]));
+  const managed = CERTIFIED_MANAGED_WORKER_AGENTS.map((agent) => ({
+    ...agent,
+    displayName: inventoryMap.get(agent.harnessId) ?? agent.displayName,
+  }));
   const terminal = terminalAgents
-    .filter((item) => item.enabled === true && item.readiness === 'ready')
+    .filter((item) => item.acceptsLaunchPrompt)
     .map((item) => ({ harnessId: item.id, displayName: item.displayName, interfaceMode: 'terminal' as const }));
   return [...managed, ...terminal];
 }
+
 
 /** Converts a durable terminal id into readable fallback copy when its catalog is unavailable. */
 export function workerAgentName(harnessId: string, agents: readonly AvailableAgent[]): string {
@@ -70,7 +76,40 @@ export function reorderCandidates<T extends { position: number }>(candidates: re
   return reordered.map((item, position) => ({ ...item, position }));
 }
 
+/** Strictly prevents deleting the primary coding agent. A role must retain at least one candidate. */
+export function removeCandidateSafely<T extends { position: number }>(candidates: readonly T[], index: number): T[] {
+  if (candidates.length <= 1) return [...candidates];
+  return candidates
+    .filter((_, i) => i !== index)
+    .map((candidate, position) => ({ ...candidate, position }));
+}
+
+/** Creates a fallback candidate choosing an alternative available coding agent to avoid duplicate fallback errors. */
+export function createFallbackCandidate(
+  primary: RoleCandidate | undefined,
+  agents: readonly AvailableAgent[],
+  position = 1,
+): RoleCandidate {
+  const defaultAgent = CERTIFIED_MANAGED_WORKER_AGENTS[0]!;
+  const base = primary ?? {
+    interfaceMode: defaultAgent.interfaceMode,
+    harnessId: defaultAgent.harnessId,
+    modelId: null,
+    modelEffort: null,
+    position: 0,
+  };
+  const alternate = agents.find((agent) => agent.harnessId !== base.harnessId) ?? base;
+  return {
+    position,
+    interfaceMode: alternate.interfaceMode,
+    harnessId: alternate.harnessId,
+    modelId: null,
+    modelEffort: null,
+  };
+}
+
 export function sortRoles(a: Role, b: Role): number {
+
   if (a.builtIn !== b.builtIn) return a.builtIn ? -1 : 1;
   return a.name.localeCompare(b.name);
 }

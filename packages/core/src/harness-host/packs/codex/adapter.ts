@@ -102,7 +102,7 @@ import {
   type PreparedContentBlock,
   TranscriptEmitter,
 } from '../../transcriptV2.js';
-import { reconcileCodexSession } from './reconcile.js';
+import { extractAgentMessageText, reconcileCodexSession } from './reconcile.js';
 import { codexTurnTerminal } from './turnLifecycle.js';
 import {
   createCodexSubagentTasks,
@@ -327,9 +327,7 @@ export class CodexAdapter implements HarnessAdapter {
     request: CreateSessionRequest,
     resumeThreadId: string | null,
   ): Promise<CodexThreadResult> {
-    const developerInstructions = managedDelegationInstructions(
-      request.delegationEnvironment !== undefined,
-    );
+    const developerInstructions = managedDelegationInstructions(request.delegationEnvironment);
     const params: JsonObject = {
       cwd: request.worktreePath,
       ...(developerInstructions ? { developerInstructions } : {}),
@@ -648,10 +646,11 @@ export class CodexAdapter implements HarnessAdapter {
 
         // A completed agent message is the authoritative text, superseding deltas.
         if (item.type === 'agentMessage') {
-          if (completed && typeof item.text === 'string') {
+          const text = extractAgentMessageText(item as unknown as Record<string, unknown>);
+          if (completed && text.length > 0) {
             if (session.transcriptProtocol === 'v2') {
               const canonicalKey = codexCanonicalKey(notification.turnId, item.id);
-              const prepared = [prepareTextBlock('text', 'assistant.text', item.text, 1)];
+              const prepared = [prepareTextBlock('text', 'assistant.text', text, 1)];
               await this.emitDurable(session, `upsert:${canonicalKey}:1`, itemUpsert({
                 canonicalKey,
                 nativeItemId: item.id,
@@ -670,7 +669,7 @@ export class CodexAdapter implements HarnessAdapter {
               );
             } else {
               await this.emitDurable(session, `item:${item.id}:completed`, {
-                kind: 'message_completed', itemId: item.id, text: item.text,
+                kind: 'message_completed', itemId: item.id, text,
               });
             }
           }

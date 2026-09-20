@@ -165,7 +165,8 @@ impl HarnessHostRuntime {
         let artifact_store = self.store.clone();
         let artifacts = self.artifacts.clone();
         let artifact_recovery_gate = self.artifact_recovery_gate.clone();
-        let events = self.events.clone();
+        let storage_events = self.events.clone();
+        let artifact_events = self.events.clone();
         tokio::spawn(async move {
             let mut published = StorageHealth::Healthy;
             loop {
@@ -177,7 +178,7 @@ impl HarnessHostRuntime {
                 if current == published {
                     continue;
                 }
-                emit_storage_health(events.as_ref(), current);
+                emit_storage_health(storage_events.as_ref(), current);
                 if current == StorageHealth::Stalled {
                     health_bridge.interrupt_active_sessions().await;
                 }
@@ -193,6 +194,7 @@ impl HarnessHostRuntime {
                 let store = artifact_store.clone();
                 let artifacts = artifacts.clone();
                 let recovery_gate = artifact_recovery_gate.clone();
+                let events = artifact_events.clone();
                 let result = tokio::task::spawn_blocking(move || {
                     let _guard = recovery_gate
                         .lock()
@@ -200,8 +202,20 @@ impl HarnessHostRuntime {
                     artifacts.recover_interrupted(&store, true, chrono::Utc::now().timestamp())
                 })
                 .await;
-                if matches!(result, Ok(Err(_)) | Err(_)) {
-                    eprintln!("[harness-host] local output recovery is waiting for storage");
+                match result {
+                    Ok(Ok(recovered)) => {
+                        for conversation_id in recovered {
+                            crate::event_sink::emit(
+                                events.as_ref(),
+                                EventScope::Everyone,
+                                HARNESS_RESYNCHRONISE,
+                                conversation_id,
+                            );
+                        }
+                    }
+                    Ok(Err(_)) | Err(_) => {
+                        eprintln!("[harness-host] local output recovery is waiting for storage");
+                    }
                 }
             }
         });
@@ -224,8 +238,16 @@ impl HarnessHostRuntime {
         if *recovered {
             return Ok(());
         }
-        self.artifacts
+        let recovered_conversations = self.artifacts
             .recover_interrupted(&self.store, false, chrono::Utc::now().timestamp())?;
+        for conversation_id in recovered_conversations {
+            crate::event_sink::emit(
+                self.events.as_ref(),
+                EventScope::Everyone,
+                HARNESS_RESYNCHRONISE,
+                conversation_id,
+            );
+        }
         *recovered = true;
         Ok(())
     }

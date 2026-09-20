@@ -1,8 +1,26 @@
 //! Durable conversation creation and delegated text dispatch.
 
 use super::*;
-use crate::harness_host::protocol::WorkerDelegationEnvironment;
+use crate::harness_host::protocol::{WorkerDelegationEnvironment, WorkerDelegationIdentity};
 use crate::orchestration::delegation::WorkerDelegationEnvironment as DomainDelegationEnvironment;
+
+/// Carry the delegation values across the Harness Host seam unchanged.
+///
+/// Worker identity travels with the capability so the pack can address the
+/// chat by the role it actually holds.
+pub(crate) fn delegation_for_host(
+    environment: DomainDelegationEnvironment,
+) -> WorkerDelegationEnvironment {
+    WorkerDelegationEnvironment {
+        capability: environment.capability,
+        daemon_endpoint: environment.daemon_endpoint,
+        execctl_directory: environment.execctl_directory,
+        worker: environment.worker.map(|worker| WorkerDelegationIdentity {
+            worker_id: worker.worker_id,
+            generation: worker.generation,
+        }),
+    }
+}
 
 /// Create a managed worker conversation with a caller-owned durable identity.
 ///
@@ -69,13 +87,7 @@ pub async fn create_thread_conversation_with_id(
                 thread_id,
                 worktree_path: scope.working_directory,
                 transcript_protocol: Some(SessionCreateRequestTranscriptProtocol::V2),
-                delegation_environment: delegation_environment.map(|environment| {
-                    WorkerDelegationEnvironment {
-                        capability: environment.capability,
-                        daemon_endpoint: environment.daemon_endpoint,
-                        execctl_directory: environment.execctl_directory,
-                    }
-                }),
+                delegation_environment: delegation_environment.map(delegation_for_host),
             }),
         )
         .await;

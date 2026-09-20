@@ -26,10 +26,14 @@ import {
   ShieldCheck,
   Sparkles,
   Sun,
+  Terminal,
   Trash2,
   User,
   Users,
 } from 'lucide-react';
+
+
+export const AgentSettingsGlyph: IconType = Terminal;
 
 export const SkillsGlyph: IconType = Sparkles;
 export const SettingsGlyph: IconType = Settings;

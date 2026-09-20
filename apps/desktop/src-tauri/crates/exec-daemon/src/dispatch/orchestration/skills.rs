@@ -19,13 +19,14 @@ pub(super) fn dispatch(
     payload: serde_json::Value,
 ) -> Result<serde_json::Value, ServiceError> {
     match name {
+        "orchestration_list_all_skills" => list_all_skills(services, context),
         "orchestration_list_skills" => list_skills(services, context),
         "orchestration_save_skill" => save_skill(services, context, decode(payload)?),
         "orchestration_delete_skill" => delete_skill(services, context, decode(payload)?),
         "orchestration_publish_skill" => publish_skill(services, context, decode(payload)?),
         "orchestration_skill_status" => skill_status(services),
-        "orchestration_read_skill" => read_skill(decode(payload)?),
-        "orchestration_install_skills" => install_skills(services),
+        "orchestration_read_skill" => read_skill(services, context, decode(payload)?),
+        "orchestration_install_skills" => install_skills(services, context),
         other => Err(super::super::support::unsupported(other)),
     }
 }
@@ -107,18 +108,67 @@ fn skill_status(services: &Services) -> Result<serde_json::Value, ServiceError> 
     to_json(&services.store.skill_installations().map_err(store_error)?)
 }
 
-fn read_skill(args: ReadSkillArgs) -> Result<serde_json::Value, ServiceError> {
-    let body = skills::skill_body(&args.name)
-        .map(str::to_owned)
-        .ok_or_else(|| {
-            ServiceError::new("skill_unavailable", "That skill is unavailable.", false)
-        })?;
+fn resolve_skill_roots(services: &Services, context: &RequestContext) -> Vec<std::path::PathBuf> {
+    let mut roots = Vec::new();
+    if let Ok(workspace) = services.store.load_workspace(&context.principal.user_id) {
+        for repo in workspace.repositories {
+            roots.push(std::path::PathBuf::from(repo.path));
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        if !roots.contains(&cwd) {
+            roots.push(cwd);
+        }
+    }
+    if let Ok(home) = home_root(services, REPAIR_HOME_UNAVAILABLE) {
+        let home_buf = home.to_path_buf();
+        if !roots.contains(&home_buf) {
+            roots.push(home_buf);
+        }
+    }
+    roots
+}
+
+fn list_all_skills(
+    services: &Services,
+    context: &RequestContext,
+) -> Result<serde_json::Value, ServiceError> {
+    let roots = resolve_skill_roots(services, context);
+    let all = skills::discover_all_skills(&roots);
+    to_json(&all)
+}
+
+fn read_skill(
+    services: &Services,
+    context: &RequestContext,
+    args: ReadSkillArgs,
+) -> Result<serde_json::Value, ServiceError> {
+    let roots = resolve_skill_roots(services, context);
+    let body = skills::find_skill_body(&roots, &args.name).ok_or_else(|| {
+        ServiceError::new("skill_unavailable", "That skill is unavailable.", false)
+    })?;
     to_json(&body)
 }
 
-fn install_skills(services: &Services) -> Result<serde_json::Value, ServiceError> {
+fn install_skills(
+    services: &Services,
+    context: &RequestContext,
+) -> Result<serde_json::Value, ServiceError> {
     let home = home_root(services, REPAIR_HOME_UNAVAILABLE)?;
     skills::repair(&services.store, home, services.now_ms());
+
+    if let Ok(workspace) = services.store.load_workspace(&context.principal.user_id) {
+        for repo in workspace.repositories {
+            let path = std::path::Path::new(&repo.path);
+            if path.is_dir() {
+                let _ = skills::publish_review_skill(path);
+            }
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        let _ = skills::publish_review_skill(&cwd);
+    }
+
     to_json(&services.store.skill_installations().map_err(store_error)?)
 }
 

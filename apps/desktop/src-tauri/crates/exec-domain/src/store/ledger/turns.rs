@@ -218,13 +218,24 @@ impl Store {
     ) -> Result<(), LedgerError> {
         let mut guard = self.lock_connection().map_err(LedgerError::Database)?;
         let transaction = guard.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let now = chrono::Utc::now().timestamp();
         let changed = transaction.execute(
             "UPDATE conversation_turns SET lifecycle_state=?1, \
+               terminal_state=CASE WHEN ?2=1 THEN COALESCE(terminal_state, 'completed') ELSE terminal_state END, \
+               terminal_source_key=CASE WHEN ?2=1 THEN COALESCE(terminal_source_key, ?3) ELSE terminal_source_key END, \
+               settled_at=CASE WHEN ?2=1 THEN COALESCE(settled_at, ?4) ELSE settled_at END, \
+               completed_at=CASE WHEN ?2=1 THEN COALESCE(completed_at, ?4) ELSE completed_at END, \
                integrity_state=CASE WHEN ?2=1 THEN integrity_state ELSE 'incomplete' END, \
                integrity_code=CASE WHEN ?2=1 THEN integrity_code ELSE 'native_reconciliation_failed' END, \
                entity_version=entity_version+1 \
-             WHERE id=?3 AND lifecycle_state='catching_up'",
-            params![if succeeded { "finalizing" } else { "failed" }, succeeded as i64, turn_id],
+             WHERE id=?5 AND lifecycle_state='catching_up'",
+            params![
+                if succeeded { "finalizing" } else { "failed" },
+                succeeded as i64,
+                format!("exec-local:{turn_id}"),
+                now,
+                turn_id
+            ],
         )?;
         if changed != 1 {
             return Err(LedgerError::InvalidEvent(

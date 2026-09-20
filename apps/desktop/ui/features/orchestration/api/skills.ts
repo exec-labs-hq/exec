@@ -1,5 +1,9 @@
-import type { Skill, SkillInput, SkillInstallation } from '../model/contracts.js';
+import type { DiscoveredSkill, Skill, SkillInput, SkillInstallation } from '../model/contracts.js';
 import { invokeFinite } from '../../../platform/tauri/client.js';
+
+/** Discovers all skills found across .agents and .claude folders. */
+export const orchestrationListAllSkills = (): Promise<DiscoveredSkill[]> =>
+  invokeFinite('orchestration_list_all_skills');
 
 /** The organization-authored skills available to delegated workers. */
 export const orchestrationListSkills = (): Promise<Skill[]> =>

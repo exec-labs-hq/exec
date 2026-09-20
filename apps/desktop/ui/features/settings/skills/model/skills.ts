@@ -3,11 +3,22 @@ import type { SkillInstallation } from '../../../orchestration/public.js';
 export const BUILTIN_SKILLS = [
   { name: 'exec-orchestrator', label: 'Orchestrator', description: 'How a chat delegates and coordinates worker chats.' },
   { name: 'exec-worker', label: 'Worker', description: 'How a delegated worker chat behaves.' },
+  { name: 'exec-review', label: 'Review', description: 'How an agent reviews a worktree or plan.' },
 ] as const;
 
 export type SkillViewerTarget =
   | { kind: 'builtin'; label: string; name: string }
-  | { kind: 'user'; label: string; body: string };
+  | { kind: 'user'; label: string; body: string }
+  | { kind: 'discovered'; label: string; name: string; body?: string };
+
+export function skillSourcesLabel(sources: readonly string[]): string {
+  const hasAgents = sources.includes('agents');
+  const hasClaude = sources.includes('claude');
+  if (hasAgents && hasClaude) return 'Agents & Claude';
+  if (hasClaude) return 'Claude';
+  if (hasAgents) return 'Agents';
+  return 'Available';
+}
 
 export function groupSkillStatus(status: SkillInstallation[]): Map<string, SkillInstallation[]> {
   const grouped = new Map<string, SkillInstallation[]>();

@@ -22,7 +22,7 @@ export function WorkspaceRightPanelHost(props: RightPanelProps): React.JSX.Eleme
   const rootLabel = workspaceRootLabel(props.rootPath, props.repository?.name);
   return <WorkspaceRailShell onResizeWidth={props.onResizeWidth} header={
     <WorkspaceRailDestinations activeTab={controller.tab} hasRepository={!!props.repository}
-      reviewCommentCount={controller.workspaceReview.currentCommentCount} onSelect={controller.selectRailDestination} />
+      reviewCommentCount={0} onSelect={controller.selectRailDestination} />
   }>
     <WorkspaceRailBranches tab={controller.tab}
       plan={<WorkspaceRightPanelPlans repository={props.repository} thread={props.thread} activePlanId={props.activePlanId}
@@ -32,17 +32,13 @@ export function WorkspaceRightPanelHost(props: RightPanelProps): React.JSX.Eleme
         activeConversationId={props.activeConversationId} onNewConversation={props.onNewConversation}
         onResumeAgentSession={props.onResumeAgentSession} onContinueAgentSession={props.onContinueAgentSession}
         onManageAgents={props.onManageAgents} />}
-      changes={<WorkspaceRightPanelChanges rootPath={props.rootPath} rootLabel={rootLabel} thread={props.thread}
+      changes={<WorkspaceRightPanelChanges rootPath={props.rootPath} rootLabel={rootLabel}
         unsavedChanges={props.unsavedChanges} fileTree={controller.fileTree} gitChanges={controller.gitChanges}
-        entryActions={controller.entryActions} workspaceReview={controller.workspaceReview} changesView={controller.changesView}
-        collapsedChangeFolders={controller.collapsedChangeFolders} openingReviewCommentId={controller.openingReviewCommentId}
-        reviewFilterPath={controller.reviewFilterPath} reviewFindingOpenError={controller.reviewFindingOpenError} sectionCollapsed={controller.sectionCollapsed}
+        entryActions={controller.entryActions} collapsedChangeFolders={controller.collapsedChangeFolders} sectionCollapsed={controller.sectionCollapsed}
         tabIsChanges={controller.tab === 'changes'} toggleSection={controller.toggleSection}
-        toggleChangeFolder={controller.toggleChangeFolder} onChangesViewChange={controller.setChangesView}
-        onOpenReviewFindingFromController={controller.openReviewFinding} onReviewFilterPathChange={controller.setReviewFilterPath}
+        toggleChangeFolder={controller.toggleChangeFolder}
         onOpenChange={props.onOpenChange} onOpenUnsavedChange={props.onOpenUnsavedChange}
-        onAttachReviewContext={props.onAttachReviewContext}
-        onOpenReviewSettings={props.onOpenReviewSettings} />}
+        onRequestReview={props.onRequestReview} />}
       files={<WorkspaceRightPanelFiles rootPath={props.rootPath} rootLabel={rootLabel} activeFilePath={props.activeFilePath}
         fileTree={controller.fileTree} fileSearch={controller.fileSearch} entryActions={controller.entryActions}
         sectionCollapsed={controller.sectionCollapsed} tabIsFiles={controller.tab === 'all'} toggleSection={controller.toggleSection}

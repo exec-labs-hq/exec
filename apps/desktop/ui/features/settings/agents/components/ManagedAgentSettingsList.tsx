@@ -1,7 +1,7 @@
 import { Icon } from '@astryxdesign/core/Icon';
 
 import { HarnessIcon } from '../../../agents/public.js';
-import { ChevronRightGlyph, CodeGlyph } from '../../../../components/icons/index.js';
+import { AgentSettingsGlyph, ChevronRightGlyph } from '../../../../components/icons/index.js';
 import {
   SettingsButton,
   SettingsEmpty,
@@ -28,7 +28,7 @@ export function ManagedAgentSettingsList({ state }: ManagedAgentSettingsListProp
         id="agents-heading"
         title="Agents"
         description="Choose how coding tools open in Exec."
-        icon={CodeGlyph}
+        icon={AgentSettingsGlyph}
         actions={<SettingsButton label="Refresh" busy={loading} busyLabel="Refreshing" onClick={() => void refresh()} />}
       />
       {error && <SettingsError message={error} />}

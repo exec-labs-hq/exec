@@ -8,6 +8,7 @@ import type { useConsoleRootState } from '../runtime/useConsoleRootState.js';
 import type { useConsoleShellRuntime } from '../runtime/useConsoleShellRuntime.js';
 import type { useConsoleWorkspaceCommands } from '../runtime/useConsoleWorkspaceCommands.js';
 import type { useConsoleWorkspaceRuntime } from '../runtime/useConsoleWorkspaceRuntime.js';
+import type { useConsoleReviewLauncher } from '../runtime/useConsoleReviewLauncher.js';
 import type { useTerminalTabCommands } from '../../../../features/terminal/public.js';
 import type { RemotePlan } from '../../../../features/goals/public.js';
 import type { useLiveTaskChatRenderer } from '../render/useLiveTaskChatRenderer.js';
@@ -30,6 +31,7 @@ export interface ConsoleCompositionPorts {
     renderWorkspaceTabStrip: ReturnType<typeof useWorkspaceTabStripRenderer>;
   };
   repository: { startRepositoryWork: (repositoryId: string) => void };
+  review: ReturnType<typeof useConsoleReviewLauncher>;
   shell: ReturnType<typeof useConsoleShellRuntime>;
   terminal: ReturnType<typeof useTerminalTabCommands>;
   workspace: ReturnType<typeof useConsoleWorkspaceRuntime>;

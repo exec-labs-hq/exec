@@ -8,7 +8,7 @@ import type { ConsoleCompositionPorts } from './model/ports.js';
 
 /** Keeps the live right rail mounted while its grid column animates. */
 export function ConsoleRightPanelRegion({ ports }: { ports: ConsoleCompositionPorts }): React.JSX.Element | null {
-  const { conversation, document, plans, root, shell, workspace, workspaceCommands } = ports;
+  const { conversation, document, plans, review, root, shell, workspace, workspaceCommands } = ports;
   const activeThread = workspace.activeThread;
   if (!root.routeState.isLive || !activeThread) return null;
   return (
@@ -20,7 +20,6 @@ export function ConsoleRightPanelRegion({ ports }: { ports: ConsoleCompositionPo
         changesVersion={root.changesVersion}
         filesVersion={root.filesVersion}
         gitChangesRequest={workspace.gitChangesRequest}
-        reviewRequest={workspace.reviewRequest}
         unsavedChanges={document.unsavedWorkspaceChanges}
         activeFilePath={conversation.activeFilePath}
         onOpenTerminal={(cwd) => workspace.setWorkspaceTabs((current) => openTerminalTab(current, {
@@ -48,6 +47,7 @@ export function ConsoleRightPanelRegion({ ports }: { ports: ConsoleCompositionPo
         }}
         onOpenChange={(change) => workspaceCommands.openWorkspaceDiff(change, 'head')}
         onOpenReviewFinding={workspaceCommands.openWorkspaceReviewFinding}
+        onRequestReview={review.openWorktreeReview}
         onOpenUnsavedChange={workspaceCommands.openUnsavedWorkspaceChange}
         width={workspace.rightWidth}
         onResizeWidth={workspace.setRightWidth}

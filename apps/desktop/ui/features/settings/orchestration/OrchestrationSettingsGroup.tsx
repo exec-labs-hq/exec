@@ -63,11 +63,7 @@ export function OrchestrationSettingsGroup(): React.JSX.Element {
         description="When on, a Managed chat can start worker chats in the same worktree when it decides that is useful."
         control={<SettingsSegmented ariaLabel="Delegation enabled" value={settings?.delegationEnabled ? 'on' : 'off'} options={ON_OFF} onChange={(value) => settings && save({ ...settings, delegationEnabled: value === 'on' })} />}
       />
-      <SettingsRow
-        title="Open worker tabs in the background"
-        description="A new worker tab opens without stealing focus from the chat you are in."
-        control={<SettingsSegmented ariaLabel="Open worker tabs in the background" value={settings?.openTabsInBackground ? 'on' : 'off'} options={ON_OFF} onChange={(value) => settings && save({ ...settings, openTabsInBackground: value === 'on' })} />}
-      />
     </SettingsGroup>
+
   );
 }

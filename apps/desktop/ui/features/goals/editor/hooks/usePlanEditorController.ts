@@ -15,7 +15,6 @@ import { useArchivedPlanDetail as usePlanDetail } from '../../screens/useArchive
 import { usePlanDocument } from './usePlanDocument.js';
 import { usePlanOutline } from './usePlanOutline.js';
 import { usePlanPublish } from './usePlanPublish.js';
-import { usePlanReview } from './usePlanReview.js';
 import { usePlanRun } from './usePlanRun.js';
 import { usePlanStatus } from '../model/plan-status.js';
 import { usePlanTerminalAgent } from './usePlanTerminalAgent.js';
@@ -32,6 +31,8 @@ export function usePlanEditorController({
   onStartPlanImplementation,
   terminalAgents: suppliedTerminalAgents,
   onSubmitToTerminalAgent,
+  onRequestPlanReview,
+  onRequestPlanCommentReview,
 }: PlanEditorPageProps) {
   const terminalAgents = suppliedTerminalAgents ?? [];
   const { organizationId, getPlanBinding, refreshPlans } = useCadence();
@@ -112,14 +113,6 @@ export function usePlanEditorController({
     return (await document.requestLeave()) ? 'allow' : 'unsaved';
   }, [brainstorm, document]);
   const isPlanOwner = detail?.plan.ownerUserId === user?.id;
-  const review = usePlanReview({
-    organizationId,
-    detail,
-    binding,
-    userId: user?.id,
-    isOwner: !!isPlanOwner,
-    reload,
-  });
   const run = usePlanRun({
     plan: detail?.plan ?? null,
     isOwner: !!isPlanOwner,
@@ -174,18 +167,13 @@ export function usePlanEditorController({
     agent.setSelectedAgent(harnessId);
   }, [agent, terminal]);
   const sendThreadToAgent = useCallback((thread: CommentThread): void => {
-    setAnchor({
-      section: thread.root.anchorSection,
-      text: thread.root.anchorSelection || thread.root.anchorSection,
-    });
     const handoff = planThreadHandoff({
       section: thread.root.anchorSection,
       excerpt: thread.root.anchorSelection,
       thread: threadAsPrompt(thread, comments.displayNameOf),
     });
-    setComposerText((current) => (current.trim() ? `${current.trimEnd()}\n\n${handoff}` : handoff));
-    changeMode('brainstorm');
-  }, [changeMode, comments.displayNameOf]);
+    onRequestPlanCommentReview(handoff);
+  }, [comments.displayNameOf, onRequestPlanCommentReview]);
 
   const failure = detail ? (document.phase === 'error' ? document.loadError : null) : loadError;
   const canBrainstorm = terminal.agent
@@ -202,6 +190,7 @@ export function usePlanEditorController({
   return {
     planId,
     onNavigate,
+    onRequestPlanReview,
     userId: user?.id,
     organizationId,
     status,
@@ -231,7 +220,6 @@ export function usePlanEditorController({
     editorRef,
     previewRef,
     planKey: planKeyValue,
-    review,
     run,
     isAgentBusy,
     isReadOnly,

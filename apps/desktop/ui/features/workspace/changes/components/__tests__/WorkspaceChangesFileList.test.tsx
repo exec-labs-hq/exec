@@ -13,11 +13,11 @@ let root: Root;
 
 const unsaved: UnsavedWorkspaceChange[] = [
   {
-    path: 'draft.ts', absolutePath: '/repo/draft.ts', title: 'draft.ts', tabId: 'tab-1', additions: 1, deletions: 0,
+    path: 'src/draft.ts', absolutePath: '/repo/src/draft.ts', title: 'draft.ts', tabId: 'tab-1', additions: 1, deletions: 0,
   },
 ];
 const changes: ChangeEntry[] = [
-  { path: 'draft.ts', status: 'M', additions: 1, deletions: 0 },
+  { path: 'src/draft.ts', status: 'M', additions: 1, deletions: 0 },
   { path: 'src/saved.ts', status: 'D', additions: 0, deletions: 1 },
 ];
 
@@ -68,7 +68,7 @@ test('preserves unsaved-first file rows, review navigation, and refresh accessib
 
   const rowButton = [...host.querySelectorAll('button')].find((button) => button.textContent?.includes('draft.ts'));
   await act(async () => rowButton?.click());
-  expect(onOpenChange).toHaveBeenCalledWith(expect.objectContaining({ source: 'unsaved', path: 'draft.ts' }));
+  expect(onOpenChange).toHaveBeenCalledWith(expect.objectContaining({ source: 'unsaved', path: 'src/draft.ts' }));
 
   const reviewButton = host.querySelector<HTMLButtonElement>('[aria-label="2 AI review comments on src/saved.ts"]');
   await act(async () => reviewButton?.click());
@@ -79,18 +79,11 @@ test('keeps the fixed review and placeholder pull-request action order', async (
   await act(async () => {
     root.render(
       <WorkspaceChangesActionBar
-        isReviewAction
-        isReviewing={false}
-        isPreparing={false}
-        hasLatestReview
-        reviewPressed
-        reviewDisabled={false}
         onReview={vi.fn()}
       />,
     );
   });
 
   const text = host.textContent ?? '';
-  expect(text.indexOf('Review again')).toBeLessThan(text.indexOf('Create a PR'));
-  expect(host.querySelector('[aria-pressed="true"]')).not.toBeNull();
+  expect(text.indexOf('Review')).toBeLessThan(text.indexOf('Create a PR'));
 });

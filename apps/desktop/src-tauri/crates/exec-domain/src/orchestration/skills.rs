@@ -4,12 +4,16 @@
 //! catalog so filesystem ownership rules stay narrow and auditable.
 
 mod catalog;
+mod discovery;
 mod files;
 mod planning;
 mod publish;
 
 #[cfg(test)]
+mod discovery_tests;
+#[cfg(test)]
 mod tests;
 
 pub use catalog::{skill_body, skill_files, SkillFile};
-pub use publish::{publish_first_use, publish_user_skill, repair};
+pub use discovery::{discover_all_skills, find_skill_body, DiscoveredSkill};
+pub use publish::{publish_first_use, publish_review_skill, publish_user_skill, repair};

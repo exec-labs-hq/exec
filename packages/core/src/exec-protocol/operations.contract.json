@@ -717,6 +717,12 @@
       "area": "orchestration"
     },
     {
+      "name": "orchestration_list_all_skills",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
       "name": "orchestration_list_roles",
       "scope": "core",
       "lane": "unary",
@@ -1138,6 +1144,12 @@
     },
     {
       "name": "review_current_tree",
+      "scope": "core",
+      "lane": "unary",
+      "area": "review"
+    },
+    {
+      "name": "review_prepare_worktree",
       "scope": "core",
       "lane": "unary",
       "area": "review"

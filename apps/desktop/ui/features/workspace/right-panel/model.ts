@@ -32,8 +32,6 @@ export interface RightPanelProps {
   filesVersion: number;
   /** One-shot request from the completion card to reveal the Git Changes tab. */
   gitChangesRequest?: number;
-  /** One-shot request from the completion card to open the AI review. */
-  reviewRequest?: number;
   unsavedChanges: UnsavedWorkspaceChange[];
   activeFilePath?: string;
   onOpenFile: (file: FileNode, options?: { split?: 'left' | 'right' }) => void;
@@ -43,6 +41,7 @@ export interface RightPanelProps {
   getWorkspaceEntryStatus?: (path: string) => { dirtyCount: number; agentIsEditing: boolean };
   onOpenChange: (change: ChangeEntry) => void;
   onOpenReviewFinding: (request: ReviewFindingOpenRequest) => Promise<void>;
+  onRequestReview: () => void;
   onOpenUnsavedChange: (change: UnsavedWorkspaceChange) => void;
   /** Called with a new panel width (px) while the left-edge handle is dragged. */
   width: number;
