@@ -10,9 +10,9 @@ const stream = read('../ui/features/conversations/transcript/runtime/agent-turn-
 const scope = read('../ui/features/conversations/transcript/runtime/plan-turn-scope.ts');
 const model = read('../ui/features/conversations/transcript/model/agent-turn.ts');
 const consumers = [
-  read('../ui/features/plans/editor/hooks/usePlanBrainstorm.ts'),
-  read('../ui/features/plans/editor/hooks/usePlanAgentProposal.ts'),
-  read('../ui/features/plans/editor/hooks/usePlanBrainstormSession.ts'),
+  read('../ui/features/goals/editor/hooks/usePlanBrainstorm.ts'),
+  read('../ui/features/goals/editor/hooks/usePlanAgentProposal.ts'),
+  read('../ui/features/goals/editor/hooks/usePlanBrainstormSession.ts'),
   read('../ui/features/workspace/documents/agent/hooks/useDocumentAgentRun.ts'),
   read('../ui/features/workspace/documents/agent/hooks/useDocumentAgentRecovery.ts'),
   read('../ui/features/workspace/documents/agent/hooks/useDocumentAgentState.ts'),

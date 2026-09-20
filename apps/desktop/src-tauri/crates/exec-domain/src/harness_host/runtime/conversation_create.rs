@@ -139,6 +139,30 @@ pub async fn send_conversation_text(
     text: String,
     effort: Option<String>,
 ) -> Result<(), ServiceError> {
+    send_conversation_text_with_recovery_delegation(
+        runtime,
+        tasks,
+        user_id,
+        conversation_id,
+        text,
+        effort,
+        None,
+    )
+    .await
+}
+
+/// Send text while supplying a freshly minted delegation capability only if a
+/// recovered parent must create a new native attachment.
+#[allow(clippy::too_many_arguments)]
+pub async fn send_conversation_text_with_recovery_delegation(
+    runtime: Arc<HarnessHostRuntime>,
+    tasks: Arc<TaskService>,
+    user_id: String,
+    conversation_id: String,
+    text: String,
+    effort: Option<String>,
+    delegation_environment: Option<DomainDelegationEnvironment>,
+) -> Result<(), ServiceError> {
     if text.trim().is_empty() || text.len() > crate::store::ledger::MAX_TEXT_BYTES {
         return Err(ServiceError::new(
             "task_too_large",
@@ -148,11 +172,12 @@ pub async fn send_conversation_text(
     }
     validate_effort(effort.as_deref())?;
     let _ = &tasks;
-    ensure_harness_session_connected(
+    ensure_harness_session_connected_with_delegation(
         runtime.clone(),
         tasks,
         user_id.clone(),
         conversation_id.clone(),
+        delegation_environment,
     )
     .await?;
     require_writable_transcript(&runtime)?;

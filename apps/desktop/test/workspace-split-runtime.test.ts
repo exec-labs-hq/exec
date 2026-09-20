@@ -8,6 +8,7 @@ import {
   workspaceSplitLeftWidthForRatio,
   workspaceSplitRatioForLeftWidth,
 } from '../ui/features/workspace/tabs/model/selectWorkspaceLayout.js';
+import type { WorkspaceTabsState } from '../ui/entities/workspace-tab/model/state.js';
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8');
 const workspaceRuntime = read('../ui/app/console/composition/runtime/useConsoleWorkspaceRuntime.ts');
@@ -42,6 +43,21 @@ test('workspace split selection preserves empty, side, and bounded geometry rule
   assert.deepEqual(bounds, { min: 149, max: 150 });
   assert.equal(workspaceSplitLeftWidthForRatio(300, 0.5, bounds), 150);
   assert.equal(workspaceSplitRatioForLeftWidth(300, 150, bounds), 150 / 299);
+});
+
+test('a Goal tab keeps its optional Plan identity separate from its Goal identity', () => {
+  const goalTab: WorkspaceTabsState = {
+    tabs: [{
+      id: 'goal',
+      kind: 'goal' as const,
+      title: 'Authentication',
+      goalId: 'goal-auth',
+      planId: 'plan-auth',
+      view: 'runs' as const,
+    }],
+    activeId: 'goal',
+  };
+  assert.equal(selectWorkspaceLayout(goalTab, null).activePlanId, 'plan-auth');
 });
 
 test('workspace split runtime owns derivation, observer cleanup, and split reconciliation', () => {

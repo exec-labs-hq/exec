@@ -1,29 +1,21 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import {
-  loopAttentionAcknowledge,
-  loopCreate,
-  loopDelete,
-  loopRunRetry,
-  loopRunStart,
-  loopRunStop,
-  loopSyncRetry,
-  loopUpdate,
+  goalScheduleArchive,
+  goalScheduleCreate,
+  goalScheduleUpdate,
 } from '../api.js';
 import {
   draftFromLoop,
-  toDefinition,
+  toScheduleDefinition,
   type LoopDraft,
 } from '../model/loop-configuration.js';
-import { reasonText } from '../model/loop-run-presentation.js';
-import type { LoopRun, LoopView } from '../model/contracts.js';
-import { loopRoute } from '../model/route.js';
+import type { LoopView } from '../model/contracts.js';
 import type { LoopsRootProps } from '../model/loops-root-props.js';
 import { useLoops } from './useLoopsIndex.js';
-import { useLoopActions } from './useLoopActions.js';
 import { useLoopsRootDrafts } from './useLoopsRootDrafts.js';
 
-/** Feature controller for route state and all native Loop actions. */
+/** Definition management actions. Goal executions stay on the Goal board. */
 export function useLoopsRootController({
   route,
   projects,
@@ -31,16 +23,12 @@ export function useLoopsRootController({
   draftProjectId,
   draftNotice,
   onNavigate,
-  onOpenThread,
 }: LoopsRootProps) {
   const { loops, refresh } = useLoops();
-  const [reportRun, setReportRun] = useState<LoopRun | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<LoopView | null>(null);
-  const [confirmCancel, setConfirmCancel] = useState<LoopRun | null>(null);
-  const { busy, error, notice, run, openRun, showNotice, dismiss } = useLoopActions({
-    refresh,
-    onOpenThread,
-  });
   const drafts = useLoopsRootDrafts({
     route,
     projects,
@@ -48,101 +36,69 @@ export function useLoopsRootController({
     draftProjectId,
     onNavigate,
   });
-
   const loop = useMemo(
-    () =>
-      route.kind === 'loop'
-        ? loops.find((candidate) => candidate.id === route.loopId) ?? null
-        : null,
+    () => route.kind === 'loop'
+      ? loops.find((candidate) => candidate.id === route.loopId) ?? null
+      : null,
     [loops, route],
   );
 
-  // Anything Home could not bring with it is said here, where the person can
-  // still act on it, rather than being dropped in silence.
   useEffect(() => {
-    if (route.kind === 'new' && draftNotice) showNotice(draftNotice);
-  }, [route.kind, draftNotice, showNotice]);
+    if (route.kind === 'new' && draftNotice) setNotice(draftNotice);
+  }, [draftNotice, route.kind]);
+
+  const run = useCallback(async (work: () => Promise<void>, success?: string): Promise<void> => {
+    setBusy(true);
+    setError(null);
+    try {
+      await work();
+      await refresh();
+      if (success) setNotice(success);
+    } catch (failure) {
+      setError(errorText(failure));
+    } finally {
+      setBusy(false);
+    }
+  }, [refresh]);
 
   const createLoop = useCallback((draft: LoopDraft): void => {
     void run(async () => {
-      const created = await loopCreate(toDefinition(draft));
+      await goalScheduleCreate(toScheduleDefinition(draft));
       drafts.setDraft(null);
-      onNavigate(loopRoute(created.id));
-    });
+      onNavigate('loops');
+    }, 'Schedule created');
   }, [drafts, onNavigate, run]);
 
-  const updateLoop = useCallback((loop: LoopView, draft: LoopDraft): void => {
+  const updateLoop = useCallback((target: LoopView, draft: LoopDraft, state = target.state): void => {
     void run(async () => {
-      await loopUpdate(loop.id, loop.version, toDefinition(draft));
+      await goalScheduleUpdate(target.id, target.version, toScheduleDefinition(draft), state);
       drafts.setDraft(null);
-    }, 'Loop updated');
+    }, 'Schedule saved');
   }, [drafts, run]);
 
-  const runNow = useCallback((loop: LoopView): void => {
-    void run(async () => {
-      // A fresh request id per click, so a genuine second click starts a
-      // second Run while a retried delivery of one click does not.
-      const outcome = await loopRunStart(loop.id, crypto.randomUUID());
-      if (!outcome.admitted && outcome.reasonCode) {
-        showNotice(reasonText(outcome.reasonCode) ?? 'This Loop is already running.');
-      }
-    });
-  }, [run, showNotice]);
-
-  const togglePause = useCallback((loop: LoopView): void => {
-    void run(async () => {
-      await loopUpdate(
-        loop.id,
-        loop.version,
-        toDefinition(draftFromLoop(loop)),
-        loop.state === 'paused' ? 'enabled' : 'paused',
-      );
-    });
-  }, [run]);
-
-  const retryRun = useCallback((runTarget: LoopRun): void => {
-    void run(async () => {
-      await loopRunRetry(runTarget.id, runTarget.version);
-    }, 'Run queued again');
-  }, [run]);
-
-  const retrySync = useCallback((loop: LoopView): void => {
-    void run(async () => {
-      await loopSyncRetry('loop', loop.id);
-    }, 'Trying again');
-  }, [run]);
-
-  const acknowledgeRun = useCallback((runTarget: LoopRun): void => {
-    void run(async () => {
-      await loopAttentionAcknowledge(runTarget.id);
-    }, 'Marked as seen');
-  }, [run]);
+  const togglePause = useCallback((target: LoopView): void => {
+    const state = target.state === 'paused' ? 'enabled' : 'paused';
+    updateLoop(target, draftFromLoop(target), state);
+  }, [updateLoop]);
 
   const deleteConfirmed = useCallback((): void => {
     const target = confirmDelete;
     setConfirmDelete(null);
     if (!target) return;
     void run(async () => {
-      await loopDelete(target.id, target.version);
+      await goalScheduleArchive(target.id, target.version);
       onNavigate('loops');
-    }, 'Loop deleted');
+    }, 'Schedule deleted');
   }, [confirmDelete, onNavigate, run]);
 
-  const cancelConfirmed = useCallback((): void => {
-    const target = confirmCancel;
-    setConfirmCancel(null);
-    if (!target) return;
-    void run(async () => {
-      await loopRunStop(target.id, target.version);
-    }, 'Run canceled');
-  }, [confirmCancel, run]);
+  const dismiss = useCallback(() => {
+    setError(null);
+    setNotice(null);
+  }, []);
 
   return {
     ...drafts,
-    acknowledgeRun,
     busy,
-    cancelConfirmed,
-    confirmCancel,
     confirmDelete,
     createLoop,
     deleteConfirmed,
@@ -150,17 +106,18 @@ export function useLoopsRootController({
     error,
     loop,
     notice,
-    openRun,
-    reportRun,
-    retryRun,
-    retrySync,
-    runNow,
-    setConfirmCancel,
     setConfirmDelete,
-    setReportRun,
     togglePause,
     updateLoop,
   };
+}
+
+function errorText(error: unknown): string {
+  if (error && typeof error === 'object' && 'message' in error) {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === 'string' && message) return message;
+  }
+  return 'That could not be completed. Try again.';
 }
 
 export type LoopsRootController = ReturnType<typeof useLoopsRootController>;

@@ -14,7 +14,10 @@ mod grammar {
     fn accepts_only_the_fixed_delegate_grammar() {
         assert_eq!(
             command(&["delegate", "status"]),
-            Ok(DelegateCommand::Status { worker_id: None, acknowledged_entry_ids: vec![] })
+            Ok(DelegateCommand::Status {
+                worker_id: None,
+                acknowledged_entry_ids: vec![]
+            })
         );
         assert_eq!(
             command(&["delegate", "stop-self"]),
@@ -70,7 +73,10 @@ mod grammar {
     fn parses_catalog_with_optional_role() {
         assert_eq!(
             command(&["delegate", "catalog"]),
-            Ok(DelegateCommand::Catalog { role_id: None, thread_id: None })
+            Ok(DelegateCommand::Catalog {
+                role_id: None,
+                thread_id: None
+            })
         );
         assert_eq!(
             command(&["delegate", "catalog", "--role", "reviewer"]),
@@ -80,11 +86,19 @@ mod grammar {
             })
         );
         assert_eq!(
-            DelegateCommand::Catalog { role_id: None, thread_id: None }.operation(),
+            DelegateCommand::Catalog {
+                role_id: None,
+                thread_id: None
+            }
+            .operation(),
             "orchestration_delegation_catalog"
         );
         assert_eq!(
-            DelegateCommand::Catalog { role_id: None, thread_id: None }.payload(),
+            DelegateCommand::Catalog {
+                role_id: None,
+                thread_id: None
+            }
+            .payload(),
             serde_json::json!({}),
         );
         assert_eq!(
@@ -103,14 +117,25 @@ mod grammar {
     fn keeps_bare_status_on_the_legacy_thread_operation() {
         assert_eq!(
             command(&["delegate", "status"]),
-            Ok(DelegateCommand::Status { worker_id: None, acknowledged_entry_ids: vec![] })
+            Ok(DelegateCommand::Status {
+                worker_id: None,
+                acknowledged_entry_ids: vec![]
+            })
         );
         assert_eq!(
-            DelegateCommand::Status { worker_id: None, acknowledged_entry_ids: vec![] }.operation(),
+            DelegateCommand::Status {
+                worker_id: None,
+                acknowledged_entry_ids: vec![]
+            }
+            .operation(),
             "orchestration_get_thread"
         );
         assert_eq!(
-            DelegateCommand::Status { worker_id: None, acknowledged_entry_ids: vec![] }.payload(),
+            DelegateCommand::Status {
+                worker_id: None,
+                acknowledged_entry_ids: vec![]
+            }
+            .payload(),
             serde_json::json!({}),
         );
         assert_eq!(
@@ -126,7 +151,7 @@ mod grammar {
                 acknowledged_entry_ids: vec![],
             }
             .operation(),
-            "orchestration_get_delegation_status"
+            "run_delegation_status"
         );
         assert_eq!(
             DelegateCommand::Status {
@@ -157,10 +182,7 @@ mod grammar {
             DelegateCommand::StopSelf.operation(),
             "orchestration_stop_worker"
         );
-        assert_eq!(
-            DelegateCommand::StopSelf.payload(),
-            serde_json::json!({}),
-        );
+        assert_eq!(DelegateCommand::StopSelf.payload(), serde_json::json!({}),);
         assert_eq!(
             command(&["delegate", "stop", "--worker", "child-1"]),
             Ok(DelegateCommand::Stop {
@@ -239,7 +261,9 @@ mod grammar {
             }),
         );
         assert!(command(&["delegate", "start", "--role", "r"]).is_err());
-        assert!(command(&["delegate", "start", "--role", "r", "--task", "t", "--bogus", "x"]).is_err());
+        assert!(
+            command(&["delegate", "start", "--role", "r", "--task", "t", "--bogus", "x"]).is_err()
+        );
     }
 
     #[test]
@@ -294,7 +318,13 @@ mod grammar {
         );
         assert_eq!(
             command(&[
-                "delegate", "ask", "--worker", "child-1", "--generation", "2", "--question",
+                "delegate",
+                "ask",
+                "--worker",
+                "child-1",
+                "--generation",
+                "2",
+                "--question",
                 "which approach?",
             ]),
             Ok(DelegateCommand::Ask {
@@ -326,12 +356,17 @@ mod grammar {
             }),
         );
         assert!(command(&["delegate", "report", "--worker", "w"]).is_err());
-        assert!(
-            command(&[
-                "delegate", "report", "--worker", "w", "--generation", "nan", "--summary", "s",
-            ])
-            .is_err()
-        );
+        assert!(command(&[
+            "delegate",
+            "report",
+            "--worker",
+            "w",
+            "--generation",
+            "nan",
+            "--summary",
+            "s",
+        ])
+        .is_err());
         assert!(command(&["delegate", "ask", "--worker", "w", "--generation", "1"]).is_err());
     }
 
@@ -358,7 +393,15 @@ mod grammar {
     fn usage_lists_every_subcommand() {
         let message = crate::commands::delegate::usage();
         for subcommand in [
-            "catalog", "list", "status", "stop-self", "stop", "start", "report", "ask", "message",
+            "catalog",
+            "list",
+            "status",
+            "stop-self",
+            "stop",
+            "start",
+            "report",
+            "ask",
+            "message",
         ] {
             assert!(message.contains(subcommand), "usage missing {subcommand}");
         }
@@ -438,15 +481,18 @@ mod skill_contract {
     fn every_command_the_skills_document_actually_parses() {
         let mut checked = 0;
         for name in ["exec-orchestrator", "exec-worker"] {
-            let body = exec_domain::orchestration::skills::skill_body(name)
+            let files = exec_domain::orchestration::skills::skill_files(name)
                 .unwrap_or_else(|| panic!("{name} skill must exist"));
-            for argv in documented_commands(body) {
-                let rendered = argv.join(" ");
-                assert!(
-                    parse(argv.clone().into_iter()).is_ok(),
-                    "{name} documents a command execctl cannot parse: {rendered}"
-                );
-                checked += 1;
+            for file in files {
+                for argv in documented_commands(file.contents) {
+                    let rendered = argv.join(" ");
+                    assert!(
+                        parse(argv.clone().into_iter()).is_ok(),
+                        "{name}/{} documents a command execctl cannot parse: {rendered}",
+                        file.path,
+                    );
+                    checked += 1;
+                }
             }
         }
         assert!(
@@ -472,8 +518,8 @@ mod skill_contract {
 
     #[test]
     fn the_worker_skill_teaches_reporting_and_long_task_behaviour() {
-        let body = exec_domain::orchestration::skills::skill_body("exec-worker")
-            .expect("worker skill");
+        let body =
+            exec_domain::orchestration::skills::skill_body("exec-worker").expect("worker skill");
         // A worker that never reports is invisible: the parent is not running.
         assert!(body.contains("delegate report"));
         assert!(body.contains("delegate ask"));

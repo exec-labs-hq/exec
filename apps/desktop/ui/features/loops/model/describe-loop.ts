@@ -14,7 +14,6 @@ import { formatLocalTime } from './schedule-preview.js';
 export interface DescribedLoop {
   name: string;
   objective: string;
-  type: 'goal' | 'scheduled';
   /** Only the parts a sentence can honestly determine. */
   schedule: Omit<LoopSchedule, 'timezone'> | null;
   /** What was read out of the sentence, so the form can say so. */
@@ -124,7 +123,6 @@ export function describeLoop(sentence: string): DescribedLoop {
   return {
     name: nameFromSentence(text),
     objective,
-    type: days ? 'scheduled' : 'goal',
     schedule: days ? { weekdays: days.mask, localTime } : null,
     found,
   };

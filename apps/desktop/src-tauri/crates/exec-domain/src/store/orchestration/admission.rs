@@ -1,19 +1,56 @@
-use rusqlite::{TransactionBehavior, params};
+use rusqlite::{params, Connection, TransactionBehavior};
 
-use super::super::{Store, db_error};
+use super::super::{db_error, Store};
 use super::admission_support::{
     acquire_lease, count_active_mutation_workers, count_active_workers,
-    count_active_workers_in_run, ensure_active_run, insert_attempt, lease_held, plan_decided,
-    record_observation,
+    count_active_workers_in_run, ensure_active_run, insert_attempt, lease_held,
+    parent_plan_decided, record_observation,
 };
 use super::receipts::mark_receipt_started;
 use super::types::{
-    Admission, AdmissionOutcome, AdmissionRefusal, AdmitWorker, MACHINE_ACTIVE_WORKERS_CEILING,
-    MAX_TASK_BYTES, MutationCapability,
+    Admission, AdmissionOutcome, AdmissionRefusal, AdmitWorker, MutationCapability,
+    MACHINE_ACTIVE_WORKERS_CEILING, MAX_TASK_BYTES,
 };
 use super::worker_view::truncate_title;
 
+fn task_thread_requires_repository(
+    connection: &Connection,
+    user_id: &str,
+    thread_id: &str,
+    parent_conversation_id: &str,
+) -> Result<bool, String> {
+    let is_task_thread: i64 = connection
+        .query_row(
+            "SELECT EXISTS(
+               SELECT 1
+               FROM threads AS thread
+               JOIN conversations AS parent
+                 ON parent.id = ?1
+                AND parent.thread_id = thread.id
+                AND parent.user_id = thread.user_id
+                AND parent.deleted_at IS NULL
+               WHERE thread.id = ?2 AND thread.user_id = ?3 AND thread.kind = 'task'
+             )",
+            params![parent_conversation_id, thread_id, user_id],
+            |row| row.get(0),
+        )
+        .map_err(db_error)?;
+    Ok(is_task_thread != 0)
+}
+
 impl Store {
+    /// Returns whether this owned parent belongs to a task thread, which
+    /// cannot host a Goal because it has no repository worktree.
+    pub fn task_thread_requires_repository(
+        &self,
+        user_id: &str,
+        thread_id: &str,
+        parent_conversation_id: &str,
+    ) -> Result<bool, String> {
+        let connection = self.lock_connection()?;
+        task_thread_requires_repository(&connection, user_id, thread_id, parent_conversation_id)
+    }
+
     /// Admit one worker, or say exactly why not.
     ///
     /// Everything this decides is decided here, together, inside one immediate
@@ -33,6 +70,20 @@ impl Store {
         let transaction = guard
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(db_error)?;
+
+        // A Goal owns durable files in a repository worktree. A task thread
+        // has no repository by design, so reject it before creating any state.
+        // Joining the parent preserves the existing parent-scope validation.
+        if task_thread_requires_repository(
+            &transaction,
+            request.user_id,
+            request.thread_id,
+            request.parent_conversation_id,
+        )? {
+            return Ok(AdmissionOutcome::Refused(
+                AdmissionRefusal::GoalRequiresRepository,
+            ));
+        }
 
         if !limits.delegation_enabled {
             return Ok(AdmissionOutcome::Refused(
@@ -68,23 +119,30 @@ impl Store {
             }
         }
 
-        let run_id = ensure_active_run(
-            &transaction,
-            request.user_id,
-            request.thread_id,
-            request.parent_conversation_id,
-            request.now_ms,
-        )?;
-
-        // Plan-first. A worker that can change the repository does not start on
-        // an unconfirmed direction, and "no plan needed" is a decision somebody
-        // recorded rather than a default nobody noticed. A Planner is exempt:
-        // producing the plan is its whole job.
-        if mutating && !request.planner_capability && !plan_decided(&transaction, &run_id)? {
+        // This policy must run before Goal creation. A rejected implementation
+        // request is not durable work and therefore cannot create a board card.
+        if mutating
+            && !request.planner_capability
+            && !parent_plan_decided(
+                &transaction,
+                request.user_id,
+                request.thread_id,
+                request.parent_conversation_id,
+            )?
+        {
             return Ok(AdmissionOutcome::Refused(
                 AdmissionRefusal::PlanDecisionRequired,
             ));
         }
+
+        let run = ensure_active_run(
+            &transaction,
+            request.user_id,
+            request.thread_id,
+            request.parent_conversation_id,
+            request.task,
+            request.now_ms,
+        )?;
 
         let worker_id = format!("worker_{}", uuid::Uuid::new_v4());
         transaction
@@ -96,7 +154,7 @@ impl Store {
                  ) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'starting', 1, ?9, ?10, ?10)",
                 params![
                     worker_id,
-                    run_id,
+                    run.id,
                     request.role_id,
                     request.role_name,
                     i64::from(request.planner_capability),
@@ -137,7 +195,7 @@ impl Store {
                 &transaction,
                 receipt_id,
                 request.user_id,
-                &run_id,
+                &run.id,
                 &worker_id,
                 request.now_ms,
             )?;
@@ -145,10 +203,11 @@ impl Store {
 
         transaction.commit().map_err(db_error)?;
         Ok(AdmissionOutcome::Admitted(Admission {
-            run_id,
+            run_id: run.id,
             worker_id,
             generation: 1,
             lease_fence,
+            tracking_key: run.tracking_key,
         }))
     }
 }

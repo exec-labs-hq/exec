@@ -105,7 +105,7 @@ pub fn plan_review_prompt(
         "Review the active confirmed Exec plan as a senior software architect.".to_string(),
         "Focus on correctness, system design, scalability, reliability, security, maintainability, and testability.".to_string(),
         "This is comments-only. Do not edit plan.md, any revision file, source code, or task progress.".to_string(),
-        format!("Read the immutable revision {revision} under .exec/plans/{slug}/revisions/."),
+        format!("Read the immutable revision {revision} under .exec/goals/{slug}/revisions/."),
         format!("Write exactly one JSON document to {relative_path}."),
         "Write to a sibling temporary file first, fsync if supported, then rename it into place.".to_string(),
         format!(

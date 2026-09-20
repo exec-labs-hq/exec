@@ -93,19 +93,7 @@
       "area": "shell"
     },
     {
-      "name": "cloud_loop_get",
-      "scope": "core",
-      "lane": "unary",
-      "area": "cloud"
-    },
-    {
-      "name": "cloud_loop_list",
-      "scope": "core",
-      "lane": "unary",
-      "area": "cloud"
-    },
-    {
-      "name": "cloud_loop_runs",
+      "name": "cloud_goal_list",
       "scope": "core",
       "lane": "unary",
       "area": "cloud"
@@ -189,52 +177,10 @@
       "area": "shell"
     },
     {
-      "name": "exec_acknowledge_loop_attention",
-      "scope": "core",
-      "lane": "unary",
-      "area": "loops"
-    },
-    {
-      "name": "exec_bind_plan_worktree",
-      "scope": "core",
-      "lane": "unary",
-      "area": "exec"
-    },
-    {
-      "name": "exec_claim_plan_implementation_worktree",
-      "scope": "core",
-      "lane": "unary",
-      "area": "exec"
-    },
-    {
-      "name": "exec_create_loop",
-      "scope": "core",
-      "lane": "unary",
-      "area": "loops"
-    },
-    {
-      "name": "exec_delete_loop",
-      "scope": "core",
-      "lane": "unary",
-      "area": "loops"
-    },
-    {
       "name": "exec_dismiss_notification",
       "scope": "core",
       "lane": "unary",
       "area": "notifications"
-    },
-    {
-      "name": "exec_get_loop",
-      "scope": "core",
-      "lane": "unary",
-      "area": "loops"
-    },
-    {
-      "name": "exec_get_plan_implementation_worktree",
-      "scope": "core",
-      "lane": "unary",
-      "area": "exec"
     },
     {
       "name": "exec_ingest",
@@ -249,40 +195,10 @@
       "area": "exec"
     },
     {
-      "name": "exec_list_loop_runs",
-      "scope": "core",
-      "lane": "unary",
-      "area": "loops"
-    },
-    {
-      "name": "exec_list_loop_workspaces",
-      "scope": "core",
-      "lane": "unary",
-      "area": "loops"
-    },
-    {
-      "name": "exec_list_loops",
-      "scope": "core",
-      "lane": "unary",
-      "area": "loops"
-    },
-    {
       "name": "exec_list_notifications",
       "scope": "core",
       "lane": "unary",
       "area": "notifications"
-    },
-    {
-      "name": "exec_list_plan_worktree_bindings",
-      "scope": "core",
-      "lane": "unary",
-      "area": "exec"
-    },
-    {
-      "name": "exec_loop_diagnostics",
-      "scope": "core",
-      "lane": "unary",
-      "area": "loops"
     },
     {
       "name": "exec_mark_notifications_read",
@@ -291,28 +207,10 @@
       "area": "notifications"
     },
     {
-      "name": "exec_materialize_plan_implementation_snapshot",
-      "scope": "core",
-      "lane": "unary",
-      "area": "exec"
-    },
-    {
       "name": "exec_notification_summary",
       "scope": "core",
       "lane": "unary",
       "area": "notifications"
-    },
-    {
-      "name": "exec_open_loop_run",
-      "scope": "core",
-      "lane": "unary",
-      "area": "loops"
-    },
-    {
-      "name": "exec_plan_base_drift",
-      "scope": "core",
-      "lane": "unary",
-      "area": "exec"
     },
     {
       "name": "exec_plan_content_drift",
@@ -357,12 +255,6 @@
       "area": "exec"
     },
     {
-      "name": "exec_read_loop_run_report",
-      "scope": "core",
-      "lane": "unary",
-      "area": "loops"
-    },
-    {
       "name": "exec_read_plan",
       "scope": "core",
       "lane": "unary",
@@ -375,64 +267,16 @@
       "area": "notifications"
     },
     {
-      "name": "exec_recover_plan_worktree_bindings",
-      "scope": "core",
-      "lane": "unary",
-      "area": "exec"
-    },
-    {
       "name": "exec_reindex",
       "scope": "core",
       "lane": "unary",
       "area": "exec"
     },
     {
-      "name": "exec_release_unusable_plan_implementation_worktree",
-      "scope": "core",
-      "lane": "unary",
-      "area": "exec"
-    },
-    {
-      "name": "exec_retry_loop_run",
-      "scope": "core",
-      "lane": "unary",
-      "area": "loops"
-    },
-    {
-      "name": "exec_retry_loop_sync",
-      "scope": "core",
-      "lane": "unary",
-      "area": "loops"
-    },
-    {
       "name": "exec_scaffold_repo",
       "scope": "core",
       "lane": "unary",
       "area": "exec"
-    },
-    {
-      "name": "exec_scan_worktree_plans",
-      "scope": "core",
-      "lane": "unary",
-      "area": "exec"
-    },
-    {
-      "name": "exec_start_loop_run",
-      "scope": "core",
-      "lane": "unary",
-      "area": "loops"
-    },
-    {
-      "name": "exec_stop_loop_run",
-      "scope": "core",
-      "lane": "unary",
-      "area": "loops"
-    },
-    {
-      "name": "exec_update_loop",
-      "scope": "core",
-      "lane": "unary",
-      "area": "loops"
     },
     {
       "name": "exec_write_plan",
@@ -511,6 +355,60 @@
       "scope": "core",
       "lane": "unary",
       "area": "git"
+    },
+    {
+      "name": "goal_archive",
+      "scope": "core",
+      "lane": "unary",
+      "area": "goals"
+    },
+    {
+      "name": "goal_attach_plan",
+      "scope": "core",
+      "lane": "unary",
+      "area": "goals"
+    },
+    {
+      "name": "goal_board_list",
+      "scope": "core",
+      "lane": "unary",
+      "area": "goals"
+    },
+    {
+      "name": "goal_create",
+      "scope": "core",
+      "lane": "unary",
+      "area": "goals"
+    },
+    {
+      "name": "goal_get",
+      "scope": "core",
+      "lane": "unary",
+      "area": "goals"
+    },
+    {
+      "name": "goal_schedule_list",
+      "scope": "core",
+      "lane": "unary",
+      "area": "goals"
+    },
+    {
+      "name": "goal_set_schedule",
+      "scope": "core",
+      "lane": "unary",
+      "area": "goals"
+    },
+    {
+      "name": "goal_track_conversation",
+      "scope": "core",
+      "lane": "unary",
+      "area": "goals"
+    },
+    {
+      "name": "goal_update",
+      "scope": "core",
+      "lane": "unary",
+      "area": "goals"
     },
     {
       "name": "harness_artifact_open_local",
@@ -759,12 +657,6 @@
       "area": "shell"
     },
     {
-      "name": "orchestration_acknowledge_run",
-      "scope": "core",
-      "lane": "unary",
-      "area": "orchestration"
-    },
-    {
       "name": "orchestration_ask_parent",
       "scope": "core",
       "lane": "unary",
@@ -790,12 +682,6 @@
     },
     {
       "name": "orchestration_delete_skill",
-      "scope": "core",
-      "lane": "unary",
-      "area": "orchestration"
-    },
-    {
-      "name": "orchestration_get_delegation_status",
       "scope": "core",
       "lane": "unary",
       "area": "orchestration"
@@ -843,12 +729,6 @@
       "area": "orchestration"
     },
     {
-      "name": "orchestration_list_workers",
-      "scope": "core",
-      "lane": "unary",
-      "area": "orchestration"
-    },
-    {
       "name": "orchestration_publish_skill",
       "scope": "core",
       "lane": "unary",
@@ -868,12 +748,6 @@
     },
     {
       "name": "orchestration_report_worker",
-      "scope": "core",
-      "lane": "unary",
-      "area": "orchestration"
-    },
-    {
-      "name": "orchestration_resume_wakes",
       "scope": "core",
       "lane": "unary",
       "area": "orchestration"
@@ -1221,12 +1095,6 @@
       "area": "shell"
     },
     {
-      "name": "resize_for",
-      "scope": "shell",
-      "lane": "shell",
-      "area": "shell"
-    },
-    {
       "name": "restart_core_service",
       "scope": "shell",
       "lane": "shell",
@@ -1345,6 +1213,60 @@
       "scope": "core",
       "lane": "unary",
       "area": "review"
+    },
+    {
+      "name": "run_acknowledge",
+      "scope": "core",
+      "lane": "unary",
+      "area": "goals"
+    },
+    {
+      "name": "run_delegation_status",
+      "scope": "core",
+      "lane": "unary",
+      "area": "goals"
+    },
+    {
+      "name": "run_get",
+      "scope": "core",
+      "lane": "unary",
+      "area": "goals"
+    },
+    {
+      "name": "run_list",
+      "scope": "core",
+      "lane": "unary",
+      "area": "goals"
+    },
+    {
+      "name": "run_list_workers",
+      "scope": "core",
+      "lane": "unary",
+      "area": "goals"
+    },
+    {
+      "name": "run_read_journal",
+      "scope": "core",
+      "lane": "unary",
+      "area": "goals"
+    },
+    {
+      "name": "run_read_report",
+      "scope": "core",
+      "lane": "unary",
+      "area": "goals"
+    },
+    {
+      "name": "run_resume_wakes",
+      "scope": "core",
+      "lane": "unary",
+      "area": "goals"
+    },
+    {
+      "name": "run_start",
+      "scope": "core",
+      "lane": "unary",
+      "area": "goals"
     },
     {
       "name": "save_clerk_client_token",

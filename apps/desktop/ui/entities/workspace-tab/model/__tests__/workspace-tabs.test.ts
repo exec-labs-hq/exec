@@ -17,12 +17,10 @@ import {
   openMarkdownTab,
   updateMarkdownTab,
 } from '../markdown-tabs.js';
-import { openPlanTab } from '../plan-tabs.js';
 import { loadStoredWorkspaceTabs, removeStoredWorkspaceTabs, saveStoredWorkspaceTabs } from '../browser-storage.js';
 import { serializeWorkspaceTabs } from '../serialization-v1.js';
 import { renameTab, toggleTabPinned } from '../state.js';
 import { openTerminalTab } from '../terminal-tabs.js';
-import type { PlanWorkspaceTab } from '../types.js';
 import type { WorkspaceTab, WorkspaceTabsState } from '../state.js';
 import { getUnsavedWorkspaceChanges } from '../unsaved-changes.js';
 import { test, vi } from 'vitest';
@@ -132,28 +130,16 @@ test('a new implementation session preserves an existing worktree layout', () =>
   assert.equal(active?.kind === 'chat' ? active.sessionId : null, 'new-session');
 });
 
-test('plans are first-class tabs deduplicated by plan identity', () => {
-  let state = chatTabState('thread-1');
-  state = openPlanTab(state, { planId: 'plan-auth', title: 'Authentication' });
-  const planTabId = state.activeId;
-
-  state = openTerminalTab(state, {
-    slotId: 'terminal-1', title: 'Terminal', threadId: 'thread-1', cwd: '/repo',
-  });
-  state = openPlanTab(state, { planId: 'plan-auth', title: 'Renamed remotely' });
-
-  assert.equal(state.activeId, planTabId);
-  assert.equal(state.tabs.filter((tab) => tab.kind === 'plan').length, 1);
-  const plan = state.tabs.find((tab) => tab.id === planTabId);
-  assert.ok(plan?.kind === 'plan');
-  assert.equal(plan.planId, 'plan-auth');
-  assert.equal(plan.title, 'Renamed remotely');
-});
-
-test('an implementation chat can open beside its originating Plan tab', () => {
-  let state = openPlanTab({ tabs: [], activeId: '' }, {
-    planId: 'plan-auth', title: 'Authentication',
-  });
+test('an implementation chat can open beside its originating Goal tab', () => {
+  const goalTab = {
+    id: 'goal-auth',
+    kind: 'goal' as const,
+    goalId: 'goal-auth',
+    planId: 'plan-auth',
+    title: 'Authentication',
+    view: 'runs' as const,
+  };
+  let state: WorkspaceTabsState = { tabs: [goalTab], activeId: goalTab.id };
   state = addBoundHarnessChat(state, {
     threadId: 'implementation-thread',
     sessionId: 'implementation-session',
@@ -161,21 +147,29 @@ test('an implementation chat can open beside its originating Plan tab', () => {
     selectedModelId: 'gpt-5.6-codex',
   });
 
-  assert.deepEqual(state.tabs.map((tab) => tab.kind), ['plan', 'chat']);
+  assert.deepEqual(state.tabs.map((tab) => tab.kind), ['goal', 'chat']);
   assert.equal(state.activeId, state.tabs[1]?.id);
 });
 
-test('a new plan in an existing workspace preserves existing tabs and activates the plan tab', () => {
+test('a Goal tab in an existing workspace preserves existing tabs and stays active', () => {
   let state = chatTabState('thread-1');
   state = openTerminalTab(state, {
     slotId: 'terminal-1', title: 'Terminal', threadId: 'thread-1', cwd: '/repo',
   });
-  state = openPlanTab(state, { planId: 'plan-new', title: 'Untitled plan' });
+  const goalTab = {
+    id: 'goal-new',
+    kind: 'goal' as const,
+    goalId: 'goal-new',
+    planId: 'plan-new',
+    title: 'Untitled goal',
+    view: 'runs' as const,
+  };
+  state = { tabs: [...state.tabs, goalTab], activeId: goalTab.id };
 
   assert.equal(state.tabs.length, 3);
-  assert.deepEqual(state.tabs.map((tab) => tab.kind), ['chat', 'terminal', 'plan']);
+  assert.deepEqual(state.tabs.map((tab) => tab.kind), ['chat', 'terminal', 'goal']);
   assert.equal(state.activeId, state.tabs[2]?.id);
-  assert.equal((state.tabs[2] as PlanWorkspaceTab).planId, 'plan-new');
+  assert.equal(state.tabs[2]?.kind === 'goal' ? state.tabs[2].goalId : null, 'goal-new');
 });
 
 test('dismissing a chat tab detaches the view without closing its durable conversation', () => {
@@ -489,10 +483,12 @@ test('workspace tab serialization stores metadata only and restores tab structur
       hasErrors: false,
     },
     {
-      id: 'plan-tab-1',
-      kind: 'plan',
-      title: 'Migration Plan',
+      id: 'goal-tab-1',
+      kind: 'goal',
+      title: 'Migration Goal',
+      goalId: 'goal-xyz',
       planId: 'plan-xyz',
+      view: 'runs',
     },
   ];
 
@@ -536,6 +532,12 @@ test('workspace tab serialization stores metadata only and restores tab structur
   assert.ok(restoredEdit && restoredEdit.kind === 'edit');
   assert.equal(restoredEdit.path, '/repo/main.ts');
   assert.equal(restoredEdit.content, null); // edit content reloaded on demand, not in manifest
+
+  const restoredGoal = restored.tabs.find((t) => t.id === 'goal-tab-1');
+  assert.ok(restoredGoal && restoredGoal.kind === 'goal');
+  assert.equal(restoredGoal.goalId, 'goal-xyz');
+  assert.equal(restoredGoal.planId, 'plan-xyz');
+  assert.equal(restoredGoal.view, 'runs');
 });
 
 test('loadStoredWorkspaceTabs and saveStoredWorkspaceTabs persist to memory storage', () => {

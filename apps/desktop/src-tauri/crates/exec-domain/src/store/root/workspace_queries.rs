@@ -1,6 +1,27 @@
 use super::super::*;
 
 impl Store {
+    /// Every local repository root currently owned by a user.
+    ///
+    /// Paths are used to authorize filesystem operations, independently of
+    /// whether a cloud plan is materialized in a worktree.
+    pub fn registered_roots(&self, user_id: &str) -> Result<Vec<String>, String> {
+        let connection = self.lock_connection()?;
+        let mut statement = connection
+            .prepare(
+                "SELECT path FROM repositories WHERE user_id=?1 AND deleted_at IS NULL \
+                 UNION \
+                 SELECT worktree_path FROM threads WHERE user_id=?1 AND kind='repository' AND deleted_at IS NULL AND state='active'",
+            )
+            .map_err(db_error)?;
+        let roots = statement
+            .query_map([user_id], |row| row.get(0))
+            .map_err(db_error)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(db_error)?;
+        Ok(roots)
+    }
+
     /// Resolve one owned execution scope for settings-time model discovery.
     ///
     /// A model catalog is vendor-owned and needs a real working directory for
@@ -31,6 +52,30 @@ impl Store {
                  FROM repositories WHERE path=?1 AND user_id=?2 AND deleted_at IS NULL",
                 params![path, user_id],
                 repository_from_row,
+            )
+            .optional()
+            .map_err(db_error)
+    }
+
+    /// Return the default branch for one active, owned repository worktree.
+    ///
+    /// This repository lookup authorizes content observation. It is unrelated
+    /// to the removed local plan-worktree binding state.
+    pub fn repository_base_branch_for_worktree(
+        &self,
+        user_id: &str,
+        worktree_path: &str,
+    ) -> Result<Option<String>, String> {
+        self.lock_connection()?
+            .query_row(
+                "SELECT repository.base_branch FROM threads AS thread \
+                 JOIN repositories AS repository \
+                   ON repository.id=thread.repository_id AND repository.user_id=thread.user_id \
+                 WHERE thread.user_id=?1 AND thread.worktree_path=?2 AND thread.kind='repository' \
+                   AND thread.deleted_at IS NULL AND thread.state='active' \
+                   AND repository.deleted_at IS NULL LIMIT 1",
+                params![user_id, worktree_path],
+                |row| row.get(0),
             )
             .optional()
             .map_err(db_error)

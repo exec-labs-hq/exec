@@ -9,7 +9,7 @@ import type { useConsoleShellRuntime } from '../runtime/useConsoleShellRuntime.j
 import type { useConsoleWorkspaceCommands } from '../runtime/useConsoleWorkspaceCommands.js';
 import type { useConsoleWorkspaceRuntime } from '../runtime/useConsoleWorkspaceRuntime.js';
 import type { useTerminalTabCommands } from '../../../../features/terminal/public.js';
-import type { RemotePlan } from '../../../../features/plans/public.js';
+import type { RemotePlan } from '../../../../features/goals/public.js';
 import type { useLiveTaskChatRenderer } from '../render/useLiveTaskChatRenderer.js';
 import type { useWorkspaceTabContentRenderer } from '../render/useWorkspaceTabContentRenderer.js';
 import type { useWorkspaceTabStripRenderer } from '../render/useWorkspaceTabStripRenderer.js';

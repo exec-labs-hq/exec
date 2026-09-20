@@ -1,5 +1,5 @@
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use exec_domain::exec::{
     confirmed_plan_path, digest_hex, disk_error, read_current, read_working_plan_bytes, valid_slug,
@@ -7,7 +7,7 @@ use exec_domain::exec::{
 };
 use exec_domain::git::observe_plan_git_propagation;
 use exec_domain::reliability::ServiceError;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use super::super::support::to_json;
 use super::common::{authorized_root, internal, invalid_request};
@@ -74,7 +74,7 @@ pub(super) fn git_propagation(
         })?;
     let confirmed_plan = confirmed_plan_path(&root, &args.slug).map_err(|_| disk_error())?;
     let relative = PathBuf::from(".exec")
-        .join("plans")
+        .join("goals")
         .join(args.slug)
         .join("plan.md");
     to_json(&services.runtime.block_on(observe_plan_git_propagation(
@@ -98,39 +98,6 @@ pub(super) fn scaffold(
     to_json(&ScaffoldResult { changed })
 }
 
-pub(super) fn base_drift(
-    services: &Services,
-    user_id: String,
-    args: PlanArgs,
-) -> Result<serde_json::Value, ServiceError> {
-    let binding = services
-        .store
-        .plan_implementation_worktree(&user_id, &args.plan_id)
-        .map_err(internal)?;
-    let revision = services
-        .store
-        .latest_local_plan_revision(&user_id, &args.plan_id)
-        .map_err(internal)?;
-    let (Some(binding), Some(revision)) = (binding, revision) else {
-        return to_json(&Option::<PlanBaseDrift>::None);
-    };
-    let Some(planned_commit) = revision.planned_against_commit else {
-        return to_json(&Option::<PlanBaseDrift>::None);
-    };
-    let current_commit = services
-        .runtime
-        .block_on(exec_domain::git::current_head(Path::new(
-            &binding.worktree_path,
-        )))?;
-    if current_commit == planned_commit {
-        return to_json(&Option::<PlanBaseDrift>::None);
-    }
-    to_json(&Some(PlanBaseDrift {
-        planned_commit,
-        current_commit,
-    }))
-}
-
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub(super) struct WorktreeArgs {
@@ -142,16 +109,4 @@ pub(super) struct WorktreeArgs {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub(super) struct WorktreePathArgs {
     pub(super) worktree_path: String,
-}
-
-#[derive(Deserialize)]
-pub(super) struct PlanArgs {
-    pub(super) plan_id: String,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct PlanBaseDrift {
-    planned_commit: String,
-    current_commit: String,
 }

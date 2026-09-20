@@ -261,7 +261,7 @@ fn the_layout_matches_the_path_the_prompt_gives_the_agent() {
     // two drift, the agent writes somewhere nothing reads.
     assert_eq!(
         current_task_path(Path::new("/repo"), "my-plan"),
-        Path::new("/repo/.exec/plans/my-plan/progress/current-task")
+        Path::new("/repo/.exec/goals/my-plan/progress/current-task")
     );
 }
 
@@ -282,7 +282,7 @@ fn preparing_refuses_a_symlinked_progress_parent_instead_of_writing_outside_the_
 
     let root = TemporaryRoot::new();
     let outside = TemporaryRoot::new();
-    let plan_dir = root.path().join(".exec").join("plans").join("demo");
+    let plan_dir = root.path().join(".exec").join("goals").join("demo");
     std::fs::create_dir_all(&plan_dir).unwrap();
     symlink(outside.path(), plan_dir.join("progress")).unwrap();
 
@@ -313,7 +313,7 @@ fn a_symlinked_exec_root_stops_a_read_before_it_leaves_the_worktree() {
 
     let root = TemporaryRoot::new();
     let outside = TemporaryRoot::new();
-    let progress = outside.path().join("plans").join("demo").join("progress");
+    let progress = outside.path().join("goals").join("demo").join("progress");
     std::fs::create_dir_all(&progress).unwrap();
     std::fs::write(
         progress.join("current-task"),
@@ -334,7 +334,7 @@ fn reading_through_a_symlinked_parent_is_refused_rather_than_followed() {
 
     let root = TemporaryRoot::new();
     let outside = TemporaryRoot::new();
-    let plan_dir = root.path().join(".exec").join("plans").join("demo");
+    let plan_dir = root.path().join(".exec").join("goals").join("demo");
     std::fs::create_dir_all(&plan_dir).unwrap();
     std::fs::write(
         outside.path().join("current-task"),

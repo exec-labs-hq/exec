@@ -1,4 +1,4 @@
-import { PlanPanel, useCadence } from '../../plans/public.js';
+import { PlanPanel, useCadence } from '../../goals/public.js';
 import { WorkspaceRailPlanBranch } from '../rail/WorkspaceRailPlanBranch.js';
 import type { RightPanelProps } from './model.js';
 

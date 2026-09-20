@@ -37,8 +37,8 @@ export function LoopsNewRoute({
         />
       </div>
       <LoopConfigurationDrawer
-        heading="New Loop"
-        submitLabel="Create Loop"
+        heading="New schedule"
+        submitLabel="Create schedule"
         draft={current}
         projects={projects}
         busy={controller.busy}

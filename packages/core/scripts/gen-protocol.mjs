@@ -165,6 +165,7 @@ async function buildContract(contract) {
     format: false,
     style: { singleQuote: true },
   });
+  const normalizedGeneratedTypes = generatedTypes.replace(/[ \t]+$/gmu, '');
 
   return {
     hash,
@@ -173,7 +174,7 @@ async function buildContract(contract) {
       [join(core, contract.schemaPath), `${JSON.stringify(schema, null, 2)}\n`],
       [
         join(core, contract.generatedTsPath),
-        `${generatedTypes.trim()}\n\nexport const ${contract.versionConstant} = ${version} as const;\n`,
+        `${normalizedGeneratedTypes.trim()}\n\nexport const ${contract.versionConstant} = ${version} as const;\n`,
       ],
       [
         resolve(core, contract.rustVersionPath),

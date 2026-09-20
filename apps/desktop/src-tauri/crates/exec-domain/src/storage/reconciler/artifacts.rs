@@ -18,8 +18,8 @@ pub(super) fn import_plan_draft(
     if store.plan_draft(user_id, plan_id)?.is_some() {
         return Ok(());
     }
-    let plans = root.join(".exec").join("plans");
-    let Ok(entries) = fs::read_dir(plans) else {
+    let goals = root.join(".exec").join("goals");
+    let Ok(entries) = fs::read_dir(goals) else {
         return Ok(());
     };
     let candidates = entries

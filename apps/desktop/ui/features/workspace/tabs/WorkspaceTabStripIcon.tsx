@@ -30,7 +30,7 @@ export function WorkspaceTabStripIcon({
       ? <HarnessIcon harnessId={tab.launch.icon} label="" />
       : <Icon icon={ToolGlyph} size="xsm" color="inherit" />;
   }
-  if (tab.kind === 'plan') return <Icon icon={PlanGlyph} size="xsm" color="inherit" />;
+  if (tab.kind === 'goal') return <Icon icon={PlanGlyph} size="xsm" color="inherit" />;
   if (tab.kind === 'review-finding') return <Icon icon={ReviewGlyph} size="xsm" color="inherit" />;
   const fileName = tabFileName(tab);
   if (manifest && fileName) {

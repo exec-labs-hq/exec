@@ -12,9 +12,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use exec_domain::cloud_api::{send_authorized, CloudApiClient, CloudGateway, Request};
+use exec_domain::goal::schedule::notifications::GoalNotificationDelivery;
+use exec_domain::goal::schedule::runner::{
+    CurrentGoalProjectionScope, CurrentUser, GoalProjectionScope,
+};
 use exec_domain::harness_host::runtime::{HarnessRequestDiagnostics, HarnessSecrets};
-use exec_domain::loops::notifications::LoopNotificationDelivery;
-use exec_domain::loops::runner::CurrentUser;
 use exec_domain::reliability::ServiceError;
 use exec_domain::store::Store;
 use exec_domain::VerifiedPrincipal;
@@ -394,7 +396,7 @@ impl CloudGateway for DaemonCloudGateway {
 /// shell to deliver.
 pub struct DaemonNotificationDelivery;
 
-impl LoopNotificationDelivery for DaemonNotificationDelivery {
+impl GoalNotificationDelivery for DaemonNotificationDelivery {
     fn deliver<'a>(
         &'a self,
         _store: &'a Arc<Store>,
@@ -407,6 +409,15 @@ impl LoopNotificationDelivery for DaemonNotificationDelivery {
 impl CurrentUser for SessionAuthority {
     fn current_user_id(&self) -> Option<String> {
         self.principal().map(|principal| principal.user_id)
+    }
+}
+
+impl CurrentGoalProjectionScope for SessionAuthority {
+    fn current_goal_projection_scope(&self) -> Option<GoalProjectionScope> {
+        self.principal().map(|principal| GoalProjectionScope {
+            user_id: principal.user_id,
+            organization_id: principal.organization_id,
+        })
     }
 }
 

@@ -1,5 +1,5 @@
 import { WorkspaceChrome } from '../../../features/workspace/public.js';
-import { PlanWorkStrip } from '../../../features/plans/public.js';
+import { PlanWorkStrip } from '../../../features/goals/public.js';
 import { OrchestrationStripHost } from '../../../features/orchestration/public.js';
 import { activateTab } from '../../../entities/workspace-tab/model/state.js';
 import type { ConsoleCompositionPorts } from './model/ports.js';
@@ -38,9 +38,6 @@ export function ConsoleWorkspaceChromeRegion({ ports }: { ports: ConsoleComposit
           }}
         />
       )}
-      planBaseDrift={workspace.activeThread && root.planBaseDrift?.threadId === workspace.activeThread.id
-        ? root.planBaseDrift
-        : null}
     />
   );
 }

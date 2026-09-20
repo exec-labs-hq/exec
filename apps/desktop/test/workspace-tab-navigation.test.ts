@@ -12,7 +12,7 @@ const strip = read('../ui/features/workspace/tabs/WorkspaceTabStrip.tsx');
 const list = read('../ui/features/workspace/tabs/WorkspaceTabStripList.tsx');
 const menus = read('../ui/features/workspace/tabs/WorkspaceTabStripMenus.tsx');
 
-test('workspace tab activation keeps Plan leave confirmation and route-owned state updates', () => {
+test('workspace tab activation keeps Goal leave confirmation and route-owned state updates', () => {
   assert.match(conversationComposition, /useComposerRuntime\(\{/);
   assert.match(conversationComposition, /workspace: \{[\s\S]*?confirmLeave: shell\.confirmLeave,[\s\S]*?setActiveThreadId: workspace\.setActiveThreadId,[\s\S]*?setWorkspaceRailVisibility: workspace\.setWorkspaceRailVisibility,[\s\S]*?setWorkspaceTabs: workspace\.setWorkspaceTabs,/);
   assert.match(composerRuntime, /type WorkspaceState = Omit<[\s\S]*?WorkspaceComposerDestinationStatePort/);
@@ -21,8 +21,8 @@ test('workspace tab activation keeps Plan leave confirmation and route-owned sta
   assert.match(composerDestination, /const tabNavigation = useWorkspaceTabNavigation\(\{[\s\S]*?activeWorkspaceTab: state\.activeWorkspaceTab,[\s\S]*?confirmLeave: actions\.confirmLeave,[\s\S]*?setActiveThreadId: actions\.setActiveThreadId,[\s\S]*?setWorkspaceRailVisibility: actions\.setWorkspaceRailVisibility,[\s\S]*?setWorkspaceTabs: actions\.setWorkspaceTabs,[\s\S]*?workspaceTabs: state\.workspaceTabs,/);
   assert.match(composerDestination, /activateWorkspaceTab: tabNavigation\.activateWorkspaceTab,/);
   assert.match(navigation, /if \(tab\.kind === 'chat' && tab\.threadId\) setActiveThreadId\(tab\.threadId\);/);
-  assert.match(navigation, /if \(tab\.kind === 'plan'\) \{[\s\S]*?filesPanelOpen: true/);
-  assert.match(navigation, /if \(activeWorkspaceTab\?\.kind === 'plan'\) \{[\s\S]*?confirmLeave\(\)\.then\(\(mayLeave\) => \{ if \(mayLeave\) activate\(\); \}\)/);
+  assert.match(navigation, /if \(tab\.kind === 'goal'\) \{[\s\S]*?filesPanelOpen: true/);
+  assert.match(navigation, /if \(activeWorkspaceTab\?\.kind === 'goal'\) \{[\s\S]*?confirmLeave\(\)\.then\(\(mayLeave\) => \{ if \(mayLeave\) activate\(\); \}\)/);
   assert.match(navigation, /setWorkspaceTabs\(\(current\) => activateTab\(current, id\)\)/);
 });
 

@@ -20,7 +20,7 @@ export interface WorkspaceSplitLayout {
 /** The single catalog for split defaults. */
 export const WORKSPACE_SPLIT_LAYOUTS = {
   chat: { defaultLeftRatio: 0.5, status: 'planned' },
-  plan: { defaultLeftRatio: 0.5, status: 'planned' },
+  goal: { defaultLeftRatio: 0.5, status: 'planned' },
   edit: { defaultLeftRatio: 0.5, status: 'planned' },
   diff: { defaultLeftRatio: 0.5, status: 'planned' },
   'review-finding': { defaultLeftRatio: 0.5, status: 'planned' },
@@ -72,7 +72,7 @@ export function selectWorkspaceLayout(
     : primaryWorkspaceTab;
 
   return {
-    activePlanId: activeWorkspaceTab?.kind === 'plan' ? activeWorkspaceTab.planId : null,
+    activePlanId: activeWorkspaceTab?.kind === 'goal' ? activeWorkspaceTab.planId : null,
     activeWorkspaceTab,
     hasActiveWorkspaceTab,
     hasWorkspaceSplit,

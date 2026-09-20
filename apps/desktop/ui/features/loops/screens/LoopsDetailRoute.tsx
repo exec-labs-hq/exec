@@ -3,14 +3,11 @@ import { Button } from '@astryxdesign/core/Button';
 import { LoopConfigurationPage } from './LoopConfigurationPage.js';
 import { draftFromLoop, type LoopDraft } from '../model/loop-configuration.js';
 import { LoopDetailPage } from './LoopDetailPage.js';
-import type { LoopDetailTab } from '../model/loop-detail.js';
 import type { Repository } from '../../../entities/workspace/model/workspace.js';
 import { LoopActionConfirmations } from '../components/LoopActionConfirmations.js';
 import { LoopsNotice } from '../components/LoopsNotice.js';
-import { ReportDialog } from '../components/ReportDialog.js';
 import type { LoopsRootController } from '../hooks/useLoopsRootController.js';
 import type { LoopsRoute } from '../model/route.js';
-import { loopRoute } from '../model/route.js';
 
 /** The Loop detail, edit state, and destructive-action recovery branches. */
 export function LoopsDetailRoute({
@@ -47,33 +44,18 @@ export function LoopsDetailRoute({
     <>
       <LoopDetailPage
         loop={loop}
-        tab={route.tab as LoopDetailTab}
         busy={controller.busy}
         onBack={() => onNavigate('loops')}
-        onSelectTab={(tab) => onNavigate(loopRoute(loop.id, tab))}
         onEdit={() => controller.setDraft(draftFromLoop(loop))}
-        onRunNow={() => controller.runNow(loop)}
         onTogglePause={() => controller.togglePause(loop)}
         onDelete={() => controller.setConfirmDelete(loop)}
-        onOpenRun={(target) => void controller.openRun(target)}
-        onOpenReport={controller.setReportRun}
-        onStopRun={controller.setConfirmCancel}
-        onRetryRun={controller.retryRun}
-        onRetrySync={() => controller.retrySync(loop)}
-        onAcknowledgeRun={controller.acknowledgeRun}
+        onOpenBoard={() => onNavigate('plans')}
       />
-
-      {controller.reportRun && (
-        <ReportDialog run={controller.reportRun} onClose={() => controller.setReportRun(null)} />
-      )}
 
       <LoopActionConfirmations
         confirmDelete={controller.confirmDelete}
-        confirmCancel={controller.confirmCancel}
         onClearDelete={() => controller.setConfirmDelete(null)}
-        onClearCancel={() => controller.setConfirmCancel(null)}
         onDelete={controller.deleteConfirmed}
-        onCancel={controller.cancelConfirmed}
       />
 
       <LoopsNotice text={controller.notice ?? controller.error} onDismiss={controller.dismiss} />
@@ -94,8 +76,8 @@ function EditLoopRoute({
 }): React.JSX.Element {
   return (
     <LoopConfigurationPage
-      heading="Edit Loop"
-      submitLabel="Save changes"
+      heading="Edit schedule"
+      submitLabel="Save schedule"
       draft={loopDraft}
       projects={projects}
       busy={controller.busy}

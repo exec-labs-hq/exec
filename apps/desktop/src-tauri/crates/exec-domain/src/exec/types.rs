@@ -7,13 +7,14 @@ pub const MAX_LOGICAL_PATH_BYTES: usize = 512;
 pub const MAX_BODY_BYTES: usize = 65_536;
 pub const MAX_AI_REVIEW_BYTES: u64 = 256 * 1024;
 pub const MAX_AI_REVIEW_COMMENTS: usize = 200;
+pub(crate) const GOALS_DIR: &str = "goals";
 pub const MAX_EXEC_GITIGNORE_BYTES: u64 = 64 * 1024;
-pub const IMPLEMENTATION_SNAPSHOT_IGNORE_RULE: &str = "plans/*/implementation-snapshots/";
+pub const IMPLEMENTATION_SNAPSHOT_IGNORE_RULE: &str = "goals/*/implementation-snapshots/";
 pub const EXEC_CONFIG: &str = "{\n  \"schemaVersion\": 2\n}\n";
-pub const EXEC_README: &str = "# Exec plan workspace\n\nWork on the mutable `plans/<slug>/plan.md` draft.\nConfirm creates an immutable revision.\nImplementation snapshots are local worktree context and are ignored by Git.\nTask progress belongs in `plans/<slug>/progress/tasks/`, never in a revision.\nUse the stable `<!-- exec:task=<id> -->` marker in every task progress file.\nHuman review lives in `plans/<slug>/notes.md`, which Exec generates from the plan's comment threads.\n";
+pub const EXEC_README: &str = "# Exec goal workspace\n\nWork on the mutable `goals/<slug>/plan.md` draft.\nConfirm creates an immutable revision.\nImplementation snapshots are local worktree context and are ignored by Git.\nTask progress belongs in `goals/<slug>/progress/tasks/`, never in a revision.\nUse the stable `<!-- exec:task=<id> -->` marker in every task progress file.\nHuman review lives in `goals/<slug>/notes.md`, which Exec generates from the plan's comment threads.\n";
 pub const MANAGED_BLOCK_START: &str = "<!-- BEGIN EXEC (managed) -->";
 pub const MANAGED_BLOCK_END: &str = "<!-- END EXEC (managed) -->";
-pub const MANAGED_BLOCK: &str = "<!-- BEGIN EXEC (managed) -->\n## Exec plan files\n\nPlan drafts live in `.exec/plans/<slug>/plan.md`.\nRead `.exec/plans/<slug>/notes.md` for the team's review comments on that plan; `plan.md` is the spec, notes.md is the conversation about it.\nNever edit `.exec/plans/<slug>/notes.md`: Exec regenerates it and your edits are overwritten.\nDo not edit immutable files under `.exec/plans/<slug>/revisions/` or local implementation snapshots under `.exec/plans/<slug>/implementation-snapshots/`.\nImplementation snapshots are ignored by Git and are removed when their implementation worktree is archived.\nRecord task completion only in `.exec/plans/<slug>/progress/tasks/` and preserve each `exec:task` marker.\n<!-- END EXEC (managed) -->";
+pub const MANAGED_BLOCK: &str = "<!-- BEGIN EXEC (managed) -->\n## Exec goal files\n\nPlan drafts live in `.exec/goals/<slug>/plan.md`.\nRead `.exec/goals/<slug>/notes.md` for the team's review comments on that plan; `plan.md` is the spec, notes.md is the conversation about it.\nNever edit `.exec/goals/<slug>/notes.md`: Exec regenerates it and your edits are overwritten.\nDo not edit immutable files under `.exec/goals/<slug>/revisions/` or local implementation snapshots under `.exec/goals/<slug>/implementation-snapshots/`.\nImplementation snapshots are ignored by Git and are removed when their implementation worktree is archived.\nRecord task completion only in `.exec/goals/<slug>/progress/tasks/` and preserve each `exec:task` marker.\n<!-- END EXEC (managed) -->";
 
 // --- request/response shapes -------------------------------------------------
 

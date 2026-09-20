@@ -9,6 +9,15 @@ use super::super::{db_error, migrations};
 /// The connection is read-only so validation can never create a WAL file,
 /// apply a migration, or otherwise mutate the backup being inspected.
 pub fn validate_backup(path: &Path) -> Result<(), String> {
+    validate_backup_at_version(path, migrations::latest_version())
+}
+
+/// Validate a backup captured before a known schema transition.
+///
+/// A pre-transition snapshot intentionally does not match the running
+/// application's latest schema version. The caller must therefore provide the
+/// exact version it is protecting instead of weakening normal backup checks.
+pub(super) fn validate_backup_at_version(path: &Path, expected_version: i64) -> Result<(), String> {
     let connection =
         Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(db_error)?;
     let quick_check = connection
@@ -24,7 +33,7 @@ pub fn validate_backup(path: &Path) -> Result<(), String> {
             |row| row.get::<_, i64>(0),
         )
         .map_err(db_error)?;
-    if version != migrations::latest_version() {
+    if version != expected_version {
         return Err("backup schema is incompatible with this version of Exec".into());
     }
     let foreign_key_violations = connection

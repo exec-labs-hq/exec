@@ -13,7 +13,7 @@ import {
   exceedsPlanBodyLimit,
   firstHeading,
   MAX_PLAN_BODY_BYTES,
-} from '../ui/features/plans/editor/model/plan-append.js';
+} from '../ui/features/goals/editor/model/plan-append.js';
 import {
   insertLink,
   toggleInlineMark,

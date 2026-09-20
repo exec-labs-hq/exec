@@ -14,15 +14,15 @@ import {
   resolvePlanWorkContext,
   speakingConversation,
   type PlanConversation,
-} from '../ui/features/plans/workspace/model/plan-work-context.js';
-import { planWorkSentence } from '../ui/features/plans/workspace/model/plan-work-sentence.js';
-import { parseCadenceRoute, isPlansRoute } from '../ui/features/plans/model/route.js';
-import type { RemoteSubPlan } from '../ui/features/plans/model/contracts.js';
-import type { CurrentTaskDeclaration } from '../ui/features/plans/model/projector.js';
+} from '../ui/features/goals/workspace/model/plan-work-context.js';
+import { planWorkSentence } from '../ui/features/goals/workspace/model/plan-work-sentence.js';
+import { parseCadenceRoute, isPlansRoute } from '../ui/features/goals/model/route.js';
+import type { RemoteSubPlan } from '../ui/features/goals/model/contracts.js';
+import type { CurrentTaskDeclaration } from '../ui/features/goals/model/projector.js';
 
 const read = (path: string): string =>
   readFileSync(new URL(`../ui/${path}`, import.meta.url), 'utf8');
-const finalPlansRoute = read('features/plans/model/route.ts');
+const finalPlansRoute = read('features/goals/model/route.ts');
 
 const readNative = (path: string): string =>
   readFileSync(new URL(`../src-tauri/src/${path}`, import.meta.url), 'utf8');
@@ -233,9 +233,9 @@ test('the named agent is the one doing the work, not whichever came first', () =
 
 test('naming a current task never writes plan truth', () => {
   for (const path of [
-    'features/plans/workspace/model/plan-work-context.ts',
-    'features/plans/workspace/runtime/usePlanWorkContext.tsx',
-    'features/plans/workspace/PlanWorkStrip.tsx',
+    'features/goals/workspace/model/plan-work-context.ts',
+    'features/goals/workspace/runtime/usePlanWorkContext.tsx',
+    'features/goals/workspace/PlanWorkStrip.tsx',
   ]) {
     const source = read(path);
     assert.doesNotMatch(source, /observeTask|planObserve|setSubPlanStatus/, path);
@@ -243,15 +243,15 @@ test('naming a current task never writes plan truth', () => {
   }
   // Exactly one surface may settle a task, and it is the plan surface a person
   // opened on purpose - never the passive act of looking at a workspace.
-  assert.match(read('features/plans/inspector/PlanPanel.tsx'), /ingestPlanProgress=\{execIngest\}/);
+  assert.match(read('features/goals/inspector/PlanPanel.tsx'), /ingestPlanProgress=\{execIngest\}/);
   assert.match(
-    read('features/plans/inspector/PlanInspectorRail.tsx'),
+    read('features/goals/inspector/PlanInspectorRail.tsx'),
     /await ingestPlanProgress\(organizationId, planId, slug, worktreePath\)/,
   );
 });
 
 test('the visibility hook never reaches task-completion ingest or Observe', () => {
-  const hook = read('features/plans/workspace/runtime/usePlanWorkContext.tsx');
+  const hook = read('features/goals/workspace/runtime/usePlanWorkContext.tsx');
   assert.doesNotMatch(
     hook,
     /ingestPlanProgress|execIngest|observeTask/,
@@ -272,20 +272,20 @@ test('liveness and agent identity never come from open tabs', () => {
   // One reader of current Host-epoch sessions, shared by the workspace and Run, so
   // "an agent is running here" cannot mean two different things.
   assert.match(
-    read('features/plans/workspace/runtime/read-plan-conversations.ts'),
+    read('features/goals/workspace/runtime/read-plan-conversations.ts'),
     /listCurrentHarnessConversations/,
   );
-  assert.match(read('features/plans/workspace/runtime/usePlanWorkContext.tsx'), /readPlanConversations/);
+  assert.match(read('features/goals/workspace/runtime/usePlanWorkContext.tsx'), /readPlanConversations/);
   // Run receives the same current-epoch source through its explicit Plan port.
   assert.match(read('app/console/composition/runtime/useConsolePlanAssembly.ts'), /listCurrent:\s*listCurrentHarnessConversations/);
   assert.match(
-    read('features/plans/workspace/usePlanImplementation.ts'),
+    read('features/goals/workspace/usePlanImplementation.ts'),
     /hasActiveSession:[\s\S]*?\.length > 0/,
   );
 });
 
 test('liveness comes from current Host sessions, never conversation history or the restore pointer', () => {
-  const source = read('features/plans/workspace/runtime/read-plan-conversations.ts');
+  const source = read('features/goals/workspace/runtime/read-plan-conversations.ts');
   assert.match(source, /listCurrentHarnessConversations/);
   assert.match(source, /isLive: true/);
   assert.doesNotMatch(source, /listHarnessConversationPage|nextCursor|MAX_PAGES/);
@@ -293,7 +293,7 @@ test('liveness comes from current Host sessions, never conversation history or t
 });
 
 test('a second Run is refused while the first agent is still working', () => {
-  const admission = read('features/plans/workspace/implementation-admission.ts');
+  const admission = read('features/goals/workspace/implementation-admission.ts');
   // One declaration file per plan means two agents would overwrite each other's
   // answer, so the worktree claim alone is not enough.
   assert.match(admission, /PlanImplementationAlreadyRunningError/);
@@ -390,39 +390,39 @@ test('the sidebar has exactly one plan destination and highlights it for every a
 });
 
 test('one page header serves both views, and the control slot never shows both controls', () => {
-  const page = read('features/plans/screens/PlansPage.tsx');
+  const page = read('features/goals/screens/PlansPage.tsx');
   assert.equal(page.match(/<header/g)?.length, 1);
   assert.match(page, /view === 'list' \? <TextInput/);
   assert.match(page, /<SegmentedControl label="Plan view"/);
-  for (const body of ['features/plans/list/PlanList.tsx', 'features/plans/board/PlanBoard.tsx']) {
+  for (const body of ['features/goals/list/PlanList.tsx', 'features/goals/board/PlanBoard.tsx']) {
     assert.doesNotMatch(read(body), /PageHeader/, `${body} must not own a page header`);
   }
 });
 
 test('a cached list is never blanked by a refresh failure', () => {
-  const list = read('features/plans/list/PlanList.tsx');
+  const list = read('features/goals/list/PlanList.tsx');
   assert.match(list, /plansStatus === ['"]error['"] && plans\.length === 0/);
   assert.match(list, /Showing the last known plans\./);
 });
 
 test('no plan surface draws a status mark with a font-dependent character', () => {
   for (const path of [
-    'features/plans/inspector/PlanPanel.tsx',
-    'features/plans/inspector/PlanInspectorRail.tsx',
-    'features/plans/inspector/ActivePlanCard.tsx',
-    'features/plans/inspector/PlanInspectorRow.tsx',
-    'features/plans/list/PlanListRow.tsx',
-    'features/plans/list/PlanListStatus.tsx',
-    'features/plans/board/PlanBoardCard.tsx',
-    'features/plans/workspace/PlanWorkStrip.tsx',
+    'features/goals/inspector/PlanPanel.tsx',
+    'features/goals/inspector/PlanInspectorRail.tsx',
+    'features/goals/inspector/ActivePlanCard.tsx',
+    'features/goals/inspector/PlanInspectorRow.tsx',
+    'features/goals/list/PlanListRow.tsx',
+    'features/goals/list/PlanListStatus.tsx',
+    'features/goals/board/PlanBoardCard.tsx',
+    'features/goals/workspace/PlanWorkStrip.tsx',
   ]) {
     assert.doesNotMatch(read(path), /[\u25CB\u25D0\u25CF\u25C9\u2298]/, `${path} must use plan-glyphs`);
   }
 });
 
 test('plan list rows render coding harness icon, priority, and rich plan metadata', () => {
-  const list = read('features/plans/list/PlanList.tsx');
-  const row = read('features/plans/list/PlanListRow.tsx');
+  const list = read('features/goals/list/PlanList.tsx');
+  const row = read('features/goals/list/PlanListRow.tsx');
   assert.match(row, /<PlanPriorityPicker/);
   assert.match(row, /<SubPlanProgressRing/);
   assert.match(row, /TaskConversationGlyph/);
@@ -432,10 +432,10 @@ test('plan list rows render coding harness icon, priority, and rich plan metadat
 });
 
 test('the final List owns grouping, row hydration, and presentation', () => {
-  const root = read('features/plans/list/PlanList.tsx');
-  const row = read('features/plans/list/PlanListRow.tsx');
-  const groups = read('features/plans/list/model/groups.ts');
-  const hydration = read('features/plans/list/hooks/usePlanListRowHydration.ts');
+  const root = read('features/goals/list/PlanList.tsx');
+  const row = read('features/goals/list/PlanListRow.tsx');
+  const groups = read('features/goals/list/model/groups.ts');
+  const hydration = read('features/goals/list/hooks/usePlanListRowHydration.ts');
 
   assert.ok(root.split('\n').length < 200);
   assert.match(root, /groupPlansForList/);
@@ -451,7 +451,7 @@ test('the final List owns grouping, row hydration, and presentation', () => {
 // --- workspace Plan tab visibility -------------------------------------------
 
 test('the Plan tab is resolved from the checkout, not only from a recorded binding', () => {
-  const provider = read('features/plans/runtime/usePlanWorktrees.ts');
+  const provider = read('features/goals/runtime/usePlanWorktrees.ts');
 
   // A binding row exists only when this device started the work, and recovery
   // deliberately drops a plan found in two worktrees, so a person can be
@@ -485,11 +485,11 @@ test('a listed binding carries the slug the Plan panel needs to read files', () 
 });
 
 test('PlanWorkStrip provides a close button allowing dismissal of the banner', () => {
-  const strip = read('features/plans/workspace/PlanWorkStrip.tsx');
+  const strip = read('features/goals/workspace/PlanWorkStrip.tsx');
   const conversation = read('app/console/composition/runtime/useConsoleConversationCore.ts');
   const canvas = read('app/console/composition/ConsoleWorkspaceCanvasRegion.tsx');
   const chrome = read('features/workspace/screens/WorkspaceChrome.tsx');
-  const runtime = read('features/plans/workspace/usePlanWorkStrip.ts');
+  const runtime = read('features/goals/workspace/usePlanWorkStrip.ts');
 
   assert.match(strip, /onDismiss\?: \(\) => void/);
   assert.match(strip, /aria-label="Dismiss plan work banner"/);

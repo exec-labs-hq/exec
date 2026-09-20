@@ -1,6 +1,6 @@
-use rusqlite::{OptionalExtension, TransactionBehavior, params};
+use rusqlite::{params, OptionalExtension, TransactionBehavior};
 
-use super::super::{Store, db_error};
+use super::super::{db_error, Store};
 use super::admission_support::{
     acquire_lease, count_active_workers, lease_held, record_observation, worker_has_live_attempt,
 };
@@ -44,7 +44,7 @@ impl Store {
             .query_row(
                 "SELECT run.thread_id, worker.mutation_capability, worker.current_generation
                  FROM orchestration_workers AS worker
-                 JOIN orchestration_runs AS run ON run.id = worker.run_id
+                 JOIN runs AS run ON run.id = worker.run_id
                  WHERE worker.id = ?1 AND run.user_id = ?2",
                 params![worker_id, user_id],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
@@ -134,6 +134,7 @@ impl Store {
             worker_id: worker_id.to_string(),
             generation: next,
             lease_fence,
+            tracking_key: None,
         }))
     }
 }

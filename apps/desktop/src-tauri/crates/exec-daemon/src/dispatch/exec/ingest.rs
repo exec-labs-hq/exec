@@ -55,7 +55,7 @@ pub(super) fn run(
 fn read_progress_tasks(root: &Path, slug: &str) -> io::Result<Vec<ObservedTask>> {
     let directory = root
         .join(".exec")
-        .join("plans")
+        .join("goals")
         .join(slug)
         .join("progress")
         .join("tasks");

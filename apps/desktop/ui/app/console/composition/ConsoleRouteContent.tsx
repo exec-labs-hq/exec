@@ -9,7 +9,7 @@ import {
 import {
   PlansRouteScreen,
   type PlansRouteScreenProps,
-} from '../../../features/plans/public.js';
+} from '../../../features/goals/public.js';
 import {
   MemoryRouteScreen,
   type MemoryRouteScreenProps,

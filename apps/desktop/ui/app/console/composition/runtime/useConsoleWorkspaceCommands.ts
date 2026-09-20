@@ -4,7 +4,7 @@ import {
 } from '../../../../features/conversations/public.js';
 import { useDelegatedWorkerTabs } from '../../../../features/orchestration/public.js';
 import { useOpenReviewFinding, useReviewFindingComposerAction } from '../../../../features/reviews/public.js';
-import { planMatchesRepository, usePlanTabCommands } from '../../../../features/plans/public.js';
+import { planMatchesRepository, usePlanTabCommands } from '../../../../features/goals/public.js';
 import {
   useMarkdownTabCommands,
   useOpenUnsavedWorkspaceChange,
@@ -25,7 +25,7 @@ import {
   type useTerminalTabCommands,
 } from '../../../../features/terminal/public.js';
 import { latestRepositoryThread } from '../../../../entities/workspace/model/latest-repository-thread.js';
-import { UNTITLED_PLAN_TITLE } from '../../../../features/plans/public.js';
+import { UNTITLED_PLAN_TITLE } from '../../../../features/goals/public.js';
 import type { useConsoleConversationCore } from './useConsoleConversationCore.js';
 import type { useConsolePlanFlows } from './useConsolePlanFlows.js';
 import type { useConsoleRootState } from './useConsoleRootState.js';

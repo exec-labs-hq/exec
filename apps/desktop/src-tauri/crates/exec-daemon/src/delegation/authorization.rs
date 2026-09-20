@@ -2,6 +2,7 @@ use exec_domain::reliability::ServiceError;
 use exec_domain::store::Store;
 use exec_domain::VerifiedPrincipal;
 
+use super::authorization_input::optional_entry_ids;
 use super::{denied, DelegatedActor, DelegationAuthority};
 
 /// Request authorization after the bearer has been authenticated.
@@ -52,15 +53,27 @@ impl DelegationAuthority {
                 })
                 .ok_or_else(denied)?;
         }
-        self.authorize_operation(actor, name, payload)
+        self.authorize_operation(store, actor, name, payload)
     }
 
     fn authorize_operation(
         &self,
+        store: &Store,
         actor: &DelegatedActor,
         name: &str,
         payload: serde_json::Value,
     ) -> Result<AuthorizedDelegation, ServiceError> {
+        if actor.root {
+            if let Some(result) = super::root_authorization::authorize_root_operation(
+                self,
+                store,
+                actor,
+                name,
+                payload.clone(),
+            ) {
+                return result;
+            }
+        }
         match name {
             "orchestration_get_thread" => {
                 exact_object(&payload, &[])?;
@@ -82,22 +95,21 @@ impl DelegationAuthority {
                     filter_status_to_worker: false,
                 })
             }
-            "orchestration_get_delegation_status" => {
+            "run_delegation_status" => {
                 let requested_worker_id = optional_string(&payload, "worker_id")?;
-                let acknowledged_entry_ids = optional_entry_ids(&payload, "acknowledged_entry_ids")?;
-                exact_object_allow(&payload, &["worker_id", "thread_id", "acknowledged_entry_ids"])?;
-                let worker_id = if actor.root {
-                    let worker_id = requested_worker_id.ok_or_else(denied)?;
-                    if !self.is_child(actor, &worker_id) {
-                        return Err(denied());
-                    }
-                    worker_id
-                } else {
-                    if requested_worker_id.as_deref().is_some_and(|id| id != actor.worker_id) {
-                        return Err(denied());
-                    }
-                    actor.worker_id.clone()
-                };
+                let acknowledged_entry_ids =
+                    optional_entry_ids(&payload, "acknowledged_entry_ids")?;
+                exact_object_allow(
+                    &payload,
+                    &["worker_id", "thread_id", "acknowledged_entry_ids"],
+                )?;
+                if requested_worker_id
+                    .as_deref()
+                    .is_some_and(|id| id != actor.worker_id)
+                {
+                    return Err(denied());
+                }
+                let worker_id = actor.worker_id.clone();
                 Ok(AuthorizedDelegation {
                     payload: serde_json::json!({
                         "thread_id": actor.thread_id,
@@ -112,7 +124,10 @@ impl DelegationAuthority {
             // Only a worker can end itself; a root chat is ended by the person
             // closing it, never by an `execctl` self-stop.
             "orchestration_stop_worker" if !actor.root => {
-                if payload.as_object().is_some_and(|o| o.contains_key("worker_id")) {
+                if payload
+                    .as_object()
+                    .is_some_and(|o| o.contains_key("worker_id"))
+                {
                     let worker_id = required_string(&payload, "worker_id")?;
                     exact_object(&payload, &["worker_id"])?;
                     if worker_id != actor.worker_id && !self.is_child(actor, &worker_id) {
@@ -126,16 +141,6 @@ impl DelegationAuthority {
                 exact_object(&payload, &[])?;
                 Ok(AuthorizedDelegation {
                     payload: serde_json::json!({ "worker_id": actor.worker_id }),
-                    filter_status_to_worker: false,
-                })
-            }
-            // A root parent stops a child it started; mailbox cleanup revokes
-            // the child grant. Self-stop via root stays forbidden.
-            "orchestration_stop_worker" if actor.root => {
-                let worker_id = required_string(&payload, "worker_id")?;
-                exact_object(&payload, &["worker_id"])?;
-                Ok(AuthorizedDelegation {
-                    payload: serde_json::json!({ "worker_id": worker_id }),
                     filter_status_to_worker: false,
                 })
             }
@@ -203,7 +208,10 @@ impl DelegationAuthority {
                     .and_then(serde_json::Value::as_i64)
                     .ok_or_else(denied)?;
                 let summary = required_string(&payload, "summary")?;
-                exact_object_allow(&payload, &["worker_id", "generation", "summary", "artifact"])?;
+                exact_object_allow(
+                    &payload,
+                    &["worker_id", "generation", "summary", "artifact"],
+                )?;
                 if worker_id != actor.worker_id || generation != actor.generation {
                     return Err(denied());
                 }
@@ -272,30 +280,6 @@ fn optional_string(value: &serde_json::Value, key: &str) -> Result<Option<String
         }
         _ => Err(denied()),
     }
-}
-
-fn optional_entry_ids(value: &serde_json::Value, key: &str) -> Result<Vec<String>, ServiceError> {
-    let Some(raw) = value.get(key) else {
-        return Ok(Vec::new());
-    };
-    let Some(entries) = raw.as_array() else {
-        return Err(denied());
-    };
-    if entries.len() > 100 {
-        return Err(denied());
-    }
-    let mut seen = std::collections::BTreeSet::new();
-    let mut result = Vec::with_capacity(entries.len());
-    for entry in entries {
-        let Some(entry_id) = entry.as_str() else {
-            return Err(denied());
-        };
-        if uuid::Uuid::parse_str(entry_id).is_err() || !seen.insert(entry_id) {
-            return Err(denied());
-        }
-        result.push(entry_id.to_owned());
-    }
-    Ok(result)
 }
 
 fn required_string(value: &serde_json::Value, key: &str) -> Result<String, ServiceError> {

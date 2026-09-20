@@ -24,25 +24,3 @@ pub fn is_foreign_key_violation(error: &rusqlite::Error) -> bool {
 pub fn db_error(error: rusqlite::Error) -> String {
     format!("workspace database error: {error}")
 }
-
-/// Report whether two worktree paths refer to the same checkout.
-///
-/// Paths are compared verbatim first, then canonically so a symlinked prefix
-/// (such as the macOS `/tmp -> /private/tmp` alias) still matches regardless of
-/// which side is stored non-canonically. Canonicalization performs blocking
-/// filesystem IO and must be called off the connection lock; a missing checkout
-/// simply yields no canonical match rather than an error.
-pub fn worktree_paths_match(left: &str, right: &str) -> bool {
-    if left == right {
-        return true;
-    }
-    let canonical = |path: &str| {
-        std::fs::canonicalize(path)
-            .ok()
-            .map(|resolved| resolved.to_string_lossy().into_owned())
-    };
-    match (canonical(left), canonical(right)) {
-        (Some(left), Some(right)) => left == right,
-        _ => false,
-    }
-}

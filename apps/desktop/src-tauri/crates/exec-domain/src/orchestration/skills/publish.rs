@@ -2,9 +2,10 @@ use std::path::Path;
 
 use crate::store::Store;
 
-use super::catalog::{skills, MANAGED_MARKER};
+use super::catalog::skills;
 use super::files::{
-    destinations, publish_one, sanitize_slug, write_atomic, write_skill, write_user_skill, Outcome,
+    destinations, is_managed_directory, publish_one, sanitize_slug, write_atomic, write_skill,
+    write_user_skill, Outcome,
 };
 
 /// Publish every skill into every eligible destination, recording what happened.
@@ -54,23 +55,22 @@ pub fn publish_user_skill(
     );
     for (label, root) in destinations(home) {
         let directory = root.join(&skill_name);
-        let outcome = if directory.exists() {
-            if directory.join(MANAGED_MARKER).is_file() {
+        let outcome = match directory.symlink_metadata() {
+            Ok(_) if is_managed_directory(&directory) => {
                 // Ours: refresh it, since a user skill is edited over time.
                 match write_atomic(&directory.join("SKILL.md"), document.as_bytes()) {
                     Ok(()) => Outcome::Installed,
                     Err(_) => Outcome::Unavailable,
                 }
-            } else {
-                Outcome::Conflict
             }
-        } else if directory.symlink_metadata().is_ok() {
-            Outcome::Conflict
-        } else {
-            match write_user_skill(&directory, document.as_bytes()) {
-                Ok(()) => Outcome::Installed,
-                Err(_) => Outcome::Unavailable,
+            Ok(_) => Outcome::Conflict,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                match write_user_skill(&directory, document.as_bytes()) {
+                    Ok(()) => Outcome::Installed,
+                    Err(_) => Outcome::Unavailable,
+                }
             }
+            Err(_) => Outcome::Unavailable,
         };
         let (state, detail) = match outcome {
             Outcome::Installed | Outcome::AlreadyManaged => ("installed", None),
@@ -93,18 +93,21 @@ pub fn repair(store: &Store, home: &Path, now_ms: i64) {
     for (label, root) in destinations(home) {
         for skill in skills() {
             let directory = root.join(skill.name);
-            let outcome = if directory.join(MANAGED_MARKER).is_file() || !directory.exists() {
-                // Ours, or free to take. Remove a stale managed copy first so a
-                // half-written earlier attempt cannot survive the repair.
-                if directory.join(MANAGED_MARKER).is_file() {
-                    let _ = std::fs::remove_dir_all(&directory);
+            let outcome = match directory.symlink_metadata() {
+                Ok(_) if is_managed_directory(&directory) => {
+                    match write_skill(&directory, &skill) {
+                        Ok(()) => Outcome::Installed,
+                        Err(_) => Outcome::Unavailable,
+                    }
                 }
-                match write_skill(&directory, &skill) {
-                    Ok(()) => Outcome::Installed,
-                    Err(_) => Outcome::Unavailable,
+                Ok(_) => Outcome::Conflict,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    match write_skill(&directory, &skill) {
+                        Ok(()) => Outcome::Installed,
+                        Err(_) => Outcome::Unavailable,
+                    }
                 }
-            } else {
-                Outcome::Conflict
+                Err(_) => Outcome::Unavailable,
             };
             let (state, detail) = match outcome {
                 Outcome::Installed | Outcome::AlreadyManaged => ("installed", None),

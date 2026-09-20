@@ -8,10 +8,10 @@ pub use artifacts::ItemArtifactSummary;
 pub mod backup;
 pub mod conversations;
 pub mod data_collection;
+pub mod goals;
 pub mod integrity;
 pub mod ledger;
 pub mod lifecycle;
-pub mod loops;
 pub mod migrations;
 pub mod notifications;
 pub mod orchestration;
@@ -25,12 +25,12 @@ pub use root::usage_types::{
 };
 pub(crate) use root::workspace_types::{LegacyPlanScope, ManagedWorktreePath, RelocatableArtifact};
 pub use root::workspace_types::{
-    LocalPlanRevision, PlanDraft, PlanImplementationWorktree, PlanImplementationWorktreeClaimError,
-    PlanWorktreeBinding, Repository, StoredTerminalAgent, Thread, ThreadKind, WorkspaceStore,
+    LocalPlanRevision, PlanDraft, Repository, StoredTerminalAgent, Thread, ThreadKind,
+    WorkspaceStore,
 };
 pub use root::PublicUser;
 
-use root::errors::{db_error, parented_db_error, worktree_paths_match};
+use root::errors::{db_error, parented_db_error};
 use root::rows::{repository_from_row, thread_from_row};
 
 /// The active execution host is the sole SQLite writer. A mutex gives callers a
@@ -50,3 +50,6 @@ pub mod test_support;
 
 #[cfg(test)]
 pub(crate) mod tests;
+
+#[cfg(test)]
+mod no_legacy_surface_tests;

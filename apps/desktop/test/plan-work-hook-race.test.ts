@@ -6,7 +6,7 @@ import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import type { ConversationListPage } from '../ui/entities/harness/model/conversation.js';
-import type { CurrentTaskRead, PlanDetail, PlanWorkContext } from '../ui/features/plans/public.js';
+import type { CurrentTaskRead, PlanDetail, PlanWorkContext } from '../ui/features/goals/public.js';
 
 const browser = new Window();
 Object.assign(globalThis, { window: browser, document: browser.document });
@@ -46,7 +46,7 @@ let conversationPageHandler: (threadId: string, cursor: string | null) => Conver
   activeConversationPage(threadId);
 let currentConversationsHandler = (threadId: string) => activeConversationPage(threadId).items;
 
-mock.module('../ui/features/plans/api/projector.js', {
+mock.module('../ui/features/goals/api/projector.js', {
   exports: {
     execReadCurrentTask: (slug: string) => reads.get(slug)!.promise,
   },
@@ -88,7 +88,7 @@ const bindings = {
 const getPlanByThread = (threadId: string) => bindings[threadId as keyof typeof bindings] ?? null;
 const getPlanDetail = async (planId: string) => details[planId]!;
 
-mock.module('../ui/features/plans/provider/CadenceContext.js', {
+mock.module('../ui/features/goals/provider/CadenceContext.js', {
   exports: {
     useCadence: () => ({
       organizationId: 'org_1',
@@ -98,7 +98,7 @@ mock.module('../ui/features/plans/provider/CadenceContext.js', {
   },
 } as Parameters<typeof mock.module>[1]);
 
-const { usePlanWorkContext } = await import('../ui/features/plans/workspace/runtime/usePlanWorkContext.js');
+const { usePlanWorkContext } = await import('../ui/features/goals/workspace/runtime/usePlanWorkContext.js');
 
 async function mount(t: TestContext): Promise<{
   contexts: Array<PlanWorkContext | null>;
@@ -159,7 +159,7 @@ test('the visibility hook reads, and never runs the ingest that settles task sta
   // reached for it the mount above would have thrown, so arriving here is the
   // proof. The explicit assertion keeps the intent readable.
   const hook = await import('node:fs').then(({ readFileSync }) =>
-    readFileSync(new URL('../ui/features/plans/workspace/runtime/usePlanWorkContext.tsx', import.meta.url), 'utf8'));
+    readFileSync(new URL('../ui/features/goals/workspace/runtime/usePlanWorkContext.tsx', import.meta.url), 'utf8'));
   assert.doesNotMatch(hook, /execIngest|ingestPlanProgress|observeTask/);
 });
 
@@ -271,7 +271,7 @@ test('a new live session wakes a stopped plan context without requiring a thread
 
 test('a resting worktree keeps polling instead of going permanently quiet', async () => {
   const hook = await import('node:fs').then(({ readFileSync }) =>
-    readFileSync(new URL('../ui/features/plans/workspace/runtime/usePlanWorkContext.tsx', import.meta.url), 'utf8'));
+    readFileSync(new URL('../ui/features/goals/workspace/runtime/usePlanWorkContext.tsx', import.meta.url), 'utf8'));
   // An on/off gate was cheap and wrong: nothing could ever restart it.
   assert.doesNotMatch(hook, /if \(!live\) return;/);
   assert.match(hook, /live \? ACTIVE_REFRESH_MS : RESTING_REFRESH_MS/);

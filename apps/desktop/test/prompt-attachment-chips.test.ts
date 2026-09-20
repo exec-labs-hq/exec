@@ -11,7 +11,7 @@ const attachmentModule = await import('../ui/features/conversations/composer/att
 const chips = read('../ui/features/conversations/composer/attachments/components/PromptAttachmentChips.tsx');
 const harnessComposer = read('../ui/features/conversations/composer/components/HarnessComposer.tsx');
 const composerAttachments = read('../ui/features/conversations/composer/components/ComposerAttachments.tsx');
-const planComposer = read('../ui/features/plans/editor/composer/components/PlanComposerInput.tsx');
+const planComposer = read('../ui/features/goals/editor/composer/components/PlanComposerInput.tsx');
 const attachmentPublic = read('../ui/features/conversations/composer/attachments/public.ts');
 
 function tsxFiles(dir: string): string[] {

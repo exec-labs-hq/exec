@@ -3,7 +3,6 @@ import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { FolderPlus } from 'lucide-react';
 import { ChevronDownGlyph, ChevronRightGlyph } from '../../../components/icons/index.js';
 import { RepositoryMenu } from '../../projects/public.js';
-import type { LoopWorkspaceEntry } from '../../loops/model/loop-types.js';
 import type { RunView } from '../../orchestration/model/contracts.js';
 import type { Thread, Workspace } from '../../../entities/workspace/model/workspace.js';
 import { COLLAPSED_COUNT, PANEL_HEADER, PANEL_SECTION, type RepositoryAction, type SidebarPanels, type SidebarProps } from './model.js';
@@ -22,7 +21,6 @@ export function SidebarRepositoryPanel({
   panels,
   repositoryMenuAnchor,
   repositoryMenuOpen,
-  runWorkspaces,
   setPanels,
   setRepositoryMenuOpen,
   startRepositoryWork: _startRepositoryWork,
@@ -35,7 +33,6 @@ export function SidebarRepositoryPanel({
   panels: SidebarPanels;
   repositoryMenuAnchor: React.RefObject<HTMLButtonElement | null>;
   repositoryMenuOpen: boolean;
-  runWorkspaces: Map<string, LoopWorkspaceEntry>;
   setPanels: React.Dispatch<React.SetStateAction<SidebarPanels>>;
   setRepositoryMenuOpen: React.Dispatch<React.SetStateAction<boolean>>;
   startRepositoryWork: (repositoryId: string) => void;
@@ -97,7 +94,6 @@ export function SidebarRepositoryPanel({
                 onCreateThread={() => _startRepositoryWork(repository.id)}
                 onRemoveThread={onRemoveThread}
                 onDeleteRepository={() => onDeleteRepository(repository.id)}
-                runWorkspaces={runWorkspaces}
                 orchestrationRuns={orchestrationRuns}
                 orchestrationAgents={orchestrationAgents}
                 onOpenOrchestrationConversation={onOpenOrchestrationConversation}

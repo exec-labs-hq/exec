@@ -110,7 +110,7 @@ They share admission, identity, capability issuance, state transitions, parent m
 
 ## Required durable model
 
-Extend the existing orchestration run, worker, and attempt records rather than introducing a parallel task store.
+Extend the existing Run, worker, and attempt records rather than introducing a parallel task store.
 Every record below is owned by the local SQLite ledger and updated transactionally.
 
 ```text
@@ -265,7 +265,7 @@ If the parent is idle, a bounded wake-up gives it the new result or failure.
 Wake-up failure records a visible recovery action and does not re-run a completed worker.
 
 Mailbox entries and terminal receipts are bounded by count and retention age.
-Pruning never removes the durable terminal state of an active orchestration run.
+Pruning never removes the durable terminal state of an active Run.
 
 ## Capacity, queueing, and deadlines
 

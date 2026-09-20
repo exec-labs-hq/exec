@@ -10,9 +10,9 @@ use std::sync::Arc;
 
 use exec_domain::agent_sessions::{AgentSessionService, CodingHarnessUsageService};
 use exec_domain::event_sink::EventSink;
+use exec_domain::goal::schedule::runner::{self, GoalScheduleHost};
+use exec_domain::goal::schedule::runtime::GoalScheduleRuntime;
 use exec_domain::harness_host::runtime::{HarnessHostRuntime, HarnessRuntimeCapabilities};
-use exec_domain::loops::runner::{self, LoopHost};
-use exec_domain::loops::runtime::LoopRuntime;
 use exec_domain::orchestration::skills::publish_first_use;
 use exec_domain::paths::{PrivateRoots, VisibleRoots};
 use exec_domain::pty::PtyManager;
@@ -96,6 +96,19 @@ pub fn boot_with_config(config: &DaemonBootConfig) -> Result<Daemon, Box<dyn std
             crate::boot_status::write(data_root, &status);
         }
         return Err(boxed(error.to_string()));
+    }
+    if exec_domain::store::migrations::requires_pre_v39_backup(&db_path)
+        .map_err(|error| boxed(error.to_string()))?
+    {
+        let worktree_roots = exec_domain::store::migrations::legacy_worktree_paths(&db_path)
+            .map_err(|error| boxed(error.to_string()))?;
+        exec_domain::store::backup::create_pre_v39_backup(
+            &db_path,
+            &data_root.join("exec.db.pre-v39"),
+            &data_root.join(".exec.pre-v39.tar"),
+            &worktree_roots,
+        )
+        .map_err(boxed)?;
     }
     let store = Arc::new(Store::open(&db_path).map_err(boxed)?);
     if let Err(error) = store.recover_interrupted_archives() {
@@ -188,7 +201,7 @@ pub fn boot_with_config(config: &DaemonBootConfig) -> Result<Daemon, Box<dyn std
     let agent_sessions = AgentSessionService::new();
     let coding_harness_usage = CodingHarnessUsageService::new();
     let operations = DaemonOperationRegistry::new(events.clone());
-    let loop_runtime = Arc::new(LoopRuntime::new());
+    let goal_schedule_runtime = Arc::new(GoalScheduleRuntime::new());
     let visible = VisibleRoots::from_home(home);
     let background = build_background_runtime();
 
@@ -202,7 +215,7 @@ pub fn boot_with_config(config: &DaemonBootConfig) -> Result<Daemon, Box<dyn std
         agent_sessions,
         coding_harness_usage,
         operations,
-        loop_runtime: loop_runtime.clone(),
+        loop_runtime: goal_schedule_runtime.clone(),
         session: session.clone(),
         cloud: cloud.clone(),
         delegations,
@@ -272,14 +285,14 @@ fn build_background_runtime() -> tokio::runtime::Runtime {
 }
 
 fn start_background_loops(runtime: &tokio::runtime::Runtime, services: &Services) {
-    let host = Arc::new(LoopHost {
+    let host = Arc::new(GoalScheduleHost {
         runtime: services.loop_runtime.clone(),
         store: services.store.clone(),
         events: services.events.clone() as Arc<dyn EventSink>,
-        gateway: services.cloud.clone(),
         notifications: Arc::new(DaemonNotificationDelivery),
-        visible: services.visible_roots.clone(),
+        cloud: services.cloud.clone(),
         current_user: services.session.clone(),
+        projection_scope: services.session.clone(),
     });
 
     let guard = runtime.enter();
@@ -301,42 +314,67 @@ fn start_background_loops(runtime: &tokio::runtime::Runtime, services: &Services
     let queue_services = services.clone();
     std::thread::Builder::new()
         .name("exec-queue-drain".to_string())
-        .spawn(move || {
-            loop {
-                let had_work = if let Ok(due) = queue_services.store.queue_due(1) {
-                    if !due.is_empty() {
-                        let principal = queue_services.session.principal().or_else(|| {
-                            let first = due.first()?;
-                            Some(exec_domain::VerifiedPrincipal {
-                                user_id: first.user_id.clone(),
-                                organization_id: None,
-                                organization_role: None,
-                            })
-                        });
-                        if let Some(principal) = principal {
-                            let context = crate::dispatch::RequestContext {
-                                principal,
-                                subscriber_id: "daemon-queue-worker".to_string(),
-                                delegated_actor: None,
-                            };
-                            crate::dispatch::orchestration::delegation::pump_queue(
-                                &queue_services,
-                                &context,
-                            );
-                        }
-                        true
-                    } else {
-                        false
+        .spawn(move || loop {
+            let had_work = if let Ok(due) = queue_services.store.queue_due(1) {
+                if !due.is_empty() {
+                    let principal = queue_services.session.principal().or_else(|| {
+                        let first = due.first()?;
+                        Some(exec_domain::VerifiedPrincipal {
+                            user_id: first.user_id.clone(),
+                            organization_id: None,
+                            organization_role: None,
+                        })
+                    });
+                    if let Some(principal) = principal {
+                        let context = crate::dispatch::RequestContext {
+                            principal,
+                            subscriber_id: "daemon-queue-worker".to_string(),
+                            delegated_actor: None,
+                        };
+                        crate::dispatch::orchestration::delegation::pump_queue(
+                            &queue_services,
+                            &context,
+                        );
                     }
+                    true
                 } else {
                     false
-                };
+                }
+            } else {
+                false
+            };
 
-                let delay_ms = if had_work { 25 } else { 100 };
-                std::thread::sleep(std::time::Duration::from_millis(delay_ms));
-            }
+            let delay_ms = if had_work { 25 } else { 100 };
+            std::thread::sleep(std::time::Duration::from_millis(delay_ms));
         })
         .expect("queue drain thread");
+
+    // Goal Run setup is daemon-owned durable work. It intentionally operates
+    // from the Run's persisted owner rather than a selected organization, so a
+    // scheduled Goal remains startable offline and without a workspace.
+    let goal_run_services = services.clone();
+    std::thread::Builder::new()
+        .name("exec-goal-run-engine".to_string())
+        .spawn(move || loop {
+            crate::dispatch::pump_scheduled_run_jobs(&goal_run_services);
+            std::thread::sleep(GOAL_RUN_ENGINE_TICK);
+        })
+        .expect("goal Run engine thread");
+
+    // Terminal report creation has a distinct owner from Run admission. A
+    // settlement can happen through a deadline, an explicit stop, or failed
+    // setup, and the report writer reconciles all of those paths uniformly.
+    let report_services = services.clone();
+    std::thread::Builder::new()
+        .name("exec-goal-report-writer".to_string())
+        .spawn(move || loop {
+            crate::dispatch::write_terminal_run_reports(
+                &report_services.store,
+                report_services.now_ms(),
+            );
+            std::thread::sleep(GOAL_REPORT_WRITER_TICK);
+        })
+        .expect("goal report writer thread");
 
     // The orchestrator wake scheduler.
     //
@@ -348,11 +386,9 @@ fn start_background_loops(runtime: &tokio::runtime::Runtime, services: &Services
     let wake_services = services.clone();
     std::thread::Builder::new()
         .name("exec-wake-scheduler".to_string())
-        .spawn(move || {
-            loop {
-                std::thread::sleep(WAKE_SCHEDULER_TICK);
-                crate::dispatch::orchestration::wake::pump_wakes(&wake_services);
-            }
+        .spawn(move || loop {
+            std::thread::sleep(WAKE_SCHEDULER_TICK);
+            crate::dispatch::orchestration::wake::pump_wakes(&wake_services);
         })
         .expect("wake scheduler thread");
     drop(guard);
@@ -364,6 +400,8 @@ fn start_background_loops(runtime: &tokio::runtime::Runtime, services: &Services
 /// promptly, and far above anything that would make an idle machine busy: a
 /// pass over zero active runs is a single indexed query.
 const WAKE_SCHEDULER_TICK: std::time::Duration = std::time::Duration::from_secs(5);
+const GOAL_RUN_ENGINE_TICK: std::time::Duration = std::time::Duration::from_secs(1);
+const GOAL_REPORT_WRITER_TICK: std::time::Duration = std::time::Duration::from_secs(1);
 
 fn boxed(message: String) -> Box<dyn std::error::Error> {
     Box::<dyn std::error::Error>::from(message)

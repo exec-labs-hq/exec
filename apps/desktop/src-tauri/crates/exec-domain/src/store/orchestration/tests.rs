@@ -145,6 +145,7 @@ fn refused_delegation_has_a_durable_parent_receipt_without_a_worker() {
             thread_id: &thread,
             parent_conversation_id: &parent,
             role_id: "builtin_implementer",
+            task: "Assess the configured agent.",
             idempotency_key: Some("disabled-implementer"),
             now_ms: NOW,
         })
@@ -215,39 +216,29 @@ fn a_terminal_worker_derives_its_phase_from_its_activity_fact() {
 
     // A permission prompt asks for the parent; an idle composer means the
     // turn settled and the result is in the worker's own tab.
-    assert!(
-        store
-            .record_terminal_activity(&admission.worker_id, 1, "waiting_input", NOW)
-            .unwrap()
-    );
+    assert!(store
+        .record_terminal_activity(&admission.worker_id, 1, "waiting_input", NOW)
+        .unwrap());
     assert_eq!(liveness(NOW), WorkerLiveness::NeedsParent);
-    assert!(
-        store
-            .record_terminal_activity(&admission.worker_id, 1, "idle", NOW)
-            .unwrap()
-    );
+    assert!(store
+        .record_terminal_activity(&admission.worker_id, 1, "idle", NOW)
+        .unwrap());
     assert_eq!(liveness(NOW), WorkerLiveness::Ready);
 
     // Silence while working is only ever Quiet, never Stopped.
-    assert!(
-        store
-            .record_terminal_activity(&admission.worker_id, 1, "working", NOW)
-            .unwrap()
-    );
+    assert!(store
+        .record_terminal_activity(&admission.worker_id, 1, "working", NOW)
+        .unwrap());
     assert_eq!(liveness(NOW), WorkerLiveness::Working);
     assert_eq!(liveness(NOW + QUIET_AFTER_MS + 1), WorkerLiveness::Quiet);
 
     // A settled attempt no longer accepts activity: a late signal is ignored.
-    assert!(
-        store
-            .settle_worker_attempt(&admission.worker_id, 1, "succeeded", None, NOW)
-            .unwrap()
-    );
-    assert!(
-        !store
-            .record_terminal_activity(&admission.worker_id, 1, "working", NOW)
-            .unwrap()
-    );
+    assert!(store
+        .settle_worker_attempt(&admission.worker_id, 1, "succeeded", None, NOW)
+        .unwrap());
+    assert!(!store
+        .record_terminal_activity(&admission.worker_id, 1, "working", NOW)
+        .unwrap());
     assert_eq!(liveness(NOW), WorkerLiveness::Ready);
 }
 
@@ -381,17 +372,13 @@ fn an_attempt_settles_exactly_once() {
     ) else {
         panic!("admitted");
     };
-    assert!(
-        store
-            .settle_worker_attempt(&admission.worker_id, 1, "succeeded", None, NOW)
-            .unwrap()
-    );
+    assert!(store
+        .settle_worker_attempt(&admission.worker_id, 1, "succeeded", None, NOW)
+        .unwrap());
     // A late duplicate terminal event changes nothing.
-    assert!(
-        !store
-            .settle_worker_attempt(&admission.worker_id, 1, "failed", Some("late"), NOW)
-            .unwrap()
-    );
+    assert!(!store
+        .settle_worker_attempt(&admission.worker_id, 1, "failed", Some("late"), NOW)
+        .unwrap());
     let run = store
         .thread_orchestration(&user, &thread, NOW)
         .unwrap()
@@ -436,11 +423,9 @@ fn a_stale_generation_cannot_settle_its_replacement() {
     assert_eq!(second.generation, 2);
 
     // The dead attempt's late event names generation 1 and is ignored.
-    assert!(
-        !store
-            .settle_worker_attempt(&first.worker_id, 1, "stopped", Some("stale"), NOW + 2)
-            .unwrap()
-    );
+    assert!(!store
+        .settle_worker_attempt(&first.worker_id, 1, "stopped", Some("stale"), NOW + 2)
+        .unwrap());
     let run = store
         .thread_orchestration(&user, &thread, NOW + 2)
         .unwrap()
@@ -582,12 +567,10 @@ fn a_run_is_only_acknowledged_once_nothing_is_running() {
         .settle_worker_attempt(&admission.worker_id, 1, "succeeded", None, NOW)
         .unwrap();
     assert!(store.acknowledge_run(&user, &run.run_id, NOW + 1).unwrap());
-    assert!(
-        store
-            .thread_orchestration(&user, &thread, NOW + 1)
-            .unwrap()
-            .is_none()
-    );
+    assert!(store
+        .thread_orchestration(&user, &thread, NOW + 1)
+        .unwrap()
+        .is_none());
 }
 
 #[test]

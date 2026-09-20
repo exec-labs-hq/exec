@@ -42,7 +42,11 @@ pub fn valid_bounded_id(value: &str) -> bool {
 }
 
 pub fn reviews_dir(root: &Path, slug: &str, create: bool) -> io::Result<PathBuf> {
-    let directory = root.join(".exec").join("plans").join(slug).join("reviews");
+    let directory = root
+        .join(".exec")
+        .join(GOALS_DIR)
+        .join(slug)
+        .join("reviews");
     if create {
         fs::create_dir_all(&directory)?;
     }

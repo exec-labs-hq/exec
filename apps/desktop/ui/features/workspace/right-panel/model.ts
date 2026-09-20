@@ -3,7 +3,7 @@ import type { ChangeEntry, FileNode } from '../../../entities/workspace/model/fi
 import type { WorkspaceReviewComment, WorkspaceReviewFindingGroup } from '../../../entities/workspace/model/review.js';
 import type { Repository, Thread } from '../../../entities/workspace/model/workspace.js';
 import type { UnsavedWorkspaceChange } from '../../../entities/workspace-tab/model/state.js';
-import type { PlanWorkContext } from '../../plans/public.js';
+import type { PlanWorkContext } from '../../goals/public.js';
 
 /** One context attachment from a review finding, identified for caller-side deduplication. */
 export interface WorkspaceReviewComposerContextItem {

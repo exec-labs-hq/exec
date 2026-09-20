@@ -18,7 +18,9 @@ pub enum DelegateCommand {
         acknowledged_entry_ids: Vec<String>,
     },
     StopSelf,
-    Stop { worker_id: String },
+    Stop {
+        worker_id: String,
+    },
     Start {
         role_id: String,
         task: String,
@@ -37,16 +39,23 @@ pub enum DelegateCommand {
         generation: i64,
         question: String,
     },
-    Message { worker_id: String, text: String },
+    Message {
+        worker_id: String,
+        text: String,
+    },
 }
 
 impl DelegateCommand {
     pub fn operation(&self) -> &'static str {
         match self {
             Self::Catalog { .. } => "orchestration_delegation_catalog",
-            Self::List { .. } => "orchestration_list_workers",
-            Self::Status { worker_id: None, .. } => "orchestration_get_thread",
-            Self::Status { worker_id: Some(_), .. } => "orchestration_get_delegation_status",
+            Self::List { .. } => "run_list_workers",
+            Self::Status {
+                worker_id: None, ..
+            } => "orchestration_get_thread",
+            Self::Status {
+                worker_id: Some(_), ..
+            } => "run_delegation_status",
             Self::StopSelf => "orchestration_stop_worker",
             Self::Stop { .. } => "orchestration_stop_worker",
             Self::Start { .. } => "orchestration_start_delegated_worker",
@@ -82,7 +91,10 @@ impl DelegateCommand {
                 }
                 payload
             }
-            Self::Status { worker_id, acknowledged_entry_ids } => match worker_id {
+            Self::Status {
+                worker_id,
+                acknowledged_entry_ids,
+            } => match worker_id {
                 Some(worker_id) => serde_json::json!({
                     "worker_id": worker_id,
                     "acknowledged_entry_ids": acknowledged_entry_ids,
@@ -98,8 +110,7 @@ impl DelegateCommand {
                 requested_agent_id,
                 idempotency_key,
             } => {
-                let mut payload =
-                    serde_json::json!({ "role_id": role_id, "task": task });
+                let mut payload = serde_json::json!({ "role_id": role_id, "task": task });
                 if let Some(title) = title {
                     payload["title"] = serde_json::Value::String(title.clone());
                 }
@@ -276,7 +287,10 @@ fn parse_status(args: impl Iterator<Item = String>) -> Result<DelegateCommand, S
     if !values.is_empty() {
         return Err(usage());
     }
-    Ok(DelegateCommand::Status { worker_id, acknowledged_entry_ids })
+    Ok(DelegateCommand::Status {
+        worker_id,
+        acknowledged_entry_ids,
+    })
 }
 
 fn parse_entry_ids(value: &str) -> Result<Vec<String>, String> {
@@ -302,10 +316,7 @@ fn parse_stop(args: impl Iterator<Item = String>) -> Result<DelegateCommand, Str
 }
 
 fn parse_start(args: impl Iterator<Item = String>) -> Result<DelegateCommand, String> {
-    let mut values = collect_flags(
-        args,
-        &["role", "task", "title", "agent", "idempotency-key"],
-    )?;
+    let mut values = collect_flags(args, &["role", "task", "title", "agent", "idempotency-key"])?;
     let role_id = required_flag(&mut values, "role")?;
     let task = required_flag(&mut values, "task")?;
     let title = optional_flag(&mut values, "title");

@@ -1,13 +1,11 @@
-use std::path::{Path, PathBuf};
+use std::io;
+use std::path::{Component, Path, PathBuf};
 
-use super::catalog::{Skill, MANAGED_MARKER};
+use super::catalog::{Skill, SkillFile, MANAGED_MARKER};
+
+const ENTRYPOINT: &str = "SKILL.md";
 
 /// The `skills` roots Exec publishes into, when their parent exists.
-///
-/// Only a destination whose parent (`~/.agents` or `~/.claude`) already exists
-/// is used: creating a vendor's entire configuration tree to drop a skill into
-/// it would be Exec deciding another tool is installed. A missing parent is
-/// simply a destination Exec does not publish to.
 pub fn destinations(home: &Path) -> Vec<(String, PathBuf)> {
     let mut roots = Vec::new();
     for (label, parent) in [
@@ -29,56 +27,137 @@ pub enum Outcome {
 }
 
 pub fn publish_one(directory: &Path, skill: &Skill) -> Outcome {
-    if directory.exists() {
-        // A directory Exec did not create is the person's, and is never touched.
-        if !directory.join(MANAGED_MARKER).is_file() {
-            return Outcome::Conflict;
+    match directory.symlink_metadata() {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => install(directory, skill),
+        Err(_) => Outcome::Unavailable,
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
+            Outcome::Conflict
         }
-        // Ours. Leave it untouched unless the canonical body actually changed,
-        // in which case an Exec upgrade must reach disk rather than a stale copy
-        // surviving forever. The marker carries the body fingerprint, so a
-        // refresh happens only on a real catalog change, not on every launch.
-        return if managed_fingerprint(directory).as_deref() == Some(&body_fingerprint(skill.body)) {
-            Outcome::AlreadyManaged
-        } else {
-            match write_skill(directory, skill) {
-                Ok(()) => Outcome::Installed,
-                Err(_) => Outcome::Unavailable,
+        Ok(_) if !is_managed_directory(directory) => Outcome::Conflict,
+        Ok(_) => {
+            if managed_fingerprint(directory).as_deref() == Some(&skill_fingerprint(skill)) {
+                Outcome::AlreadyManaged
+            } else {
+                install(directory, skill)
             }
-        };
+        }
     }
-    // A symlink where the directory should be is refused rather than followed:
-    // writing through it would land Exec's file wherever the link points, which
-    // is exactly the escape this check exists to stop.
-    if directory.symlink_metadata().is_ok() {
-        return Outcome::Conflict;
-    }
+}
+
+fn install(directory: &Path, skill: &Skill) -> Outcome {
     match write_skill(directory, skill) {
         Ok(()) => Outcome::Installed,
         Err(_) => Outcome::Unavailable,
     }
 }
 
-pub fn write_skill(directory: &Path, skill: &Skill) -> std::io::Result<()> {
-    std::fs::create_dir_all(directory)?;
-    write_atomic(&directory.join("SKILL.md"), skill.body.as_bytes())?;
+/// Write only catalog-declared files. Unknown files are never removed or read.
+///
+/// Support documents precede `SKILL.md`, so an agent can never observe the
+/// entrypoint and its marker before the files it names are durable.
+pub fn write_skill(directory: &Path, skill: &Skill) -> io::Result<()> {
+    ensure_skill_directory(directory)?;
+    validate_files(skill)?;
+
+    let mut files = skill.files.to_vec();
+    files.sort_by_key(|file| file.path);
+    for file in files.iter().filter(|file| file.path != ENTRYPOINT) {
+        write_declared_file(directory, file)?;
+    }
+    let entrypoint = files
+        .iter()
+        .find(|file| file.path == ENTRYPOINT)
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "skill must declare one SKILL.md entrypoint",
+            )
+        })?;
+    write_declared_file(directory, entrypoint)?;
     write_atomic(
         &directory.join(MANAGED_MARKER),
-        managed_marker(&body_fingerprint(skill.body)).as_bytes(),
-    )?;
-    Ok(())
+        managed_marker(&skill_fingerprint(skill)).as_bytes(),
+    )
 }
 
-/// The hidden marker's body: the human note plus the fingerprint a later launch
-/// compares against to decide whether this managed skill is still current.
+/// Whether this is an ordinary directory with an ordinary Exec marker.
+pub fn is_managed_directory(directory: &Path) -> bool {
+    let Ok(metadata) = directory.symlink_metadata() else {
+        return false;
+    };
+    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        return false;
+    }
+    let Ok(marker) = directory.join(MANAGED_MARKER).symlink_metadata() else {
+        return false;
+    };
+    !marker.file_type().is_symlink() && marker.is_file()
+}
+
+fn ensure_skill_directory(directory: &Path) -> io::Result<()> {
+    match directory.symlink_metadata() {
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
+            Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "skill destination is not a directory",
+            ))
+        }
+        Ok(_) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => std::fs::create_dir_all(directory),
+        Err(error) => Err(error),
+    }
+}
+
+fn validate_files(skill: &Skill) -> io::Result<()> {
+    let mut entrypoints = 0;
+    let mut paths = skill.files.iter().map(|file| file.path).collect::<Vec<_>>();
+    paths.sort_unstable();
+    if paths.windows(2).any(|pair| pair[0] == pair[1]) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "skill declares one file more than once",
+        ));
+    }
+    for path in &paths {
+        if *path == ENTRYPOINT {
+            entrypoints += 1;
+        }
+        declared_path(Path::new("."), path)?;
+    }
+    if entrypoints == 1 {
+        Ok(())
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "skill must declare one SKILL.md entrypoint",
+        ))
+    }
+}
+
+fn write_declared_file(directory: &Path, file: &SkillFile) -> io::Result<()> {
+    let path = declared_path(directory, file.path)?;
+    write_atomic(&path, file.contents.as_bytes())
+}
+
+fn declared_path(directory: &Path, name: &str) -> io::Result<PathBuf> {
+    let mut components = Path::new(name).components();
+    match (components.next(), components.next()) {
+        (Some(Component::Normal(_)), None) => Ok(directory.join(name)),
+        _ => Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "skill file name is not one ordinary path component",
+        )),
+    }
+}
+
 fn managed_marker(fingerprint: &str) -> String {
     format!("Managed by Exec. Do not edit; changes are overwritten.\nfingerprint: {fingerprint}\n")
 }
 
-/// The fingerprint recorded in a managed directory's marker, if any. A marker
-/// from an older Exec that predates fingerprinting returns `None`, which reads
-/// as "stale" and triggers exactly the one-time refresh we want on upgrade.
 fn managed_fingerprint(directory: &Path) -> Option<String> {
+    if !is_managed_directory(directory) {
+        return None;
+    }
     let marker = std::fs::read_to_string(directory.join(MANAGED_MARKER)).ok()?;
     marker
         .lines()
@@ -86,39 +165,64 @@ fn managed_fingerprint(directory: &Path) -> Option<String> {
         .map(|value| value.trim().to_owned())
 }
 
-/// A stable, dependency-free FNV-1a 64-bit fingerprint of a skill body. It is
-/// deterministic across builds and platforms so the value persisted in a marker
-/// on one launch is comparable on the next.
-fn body_fingerprint(body: &str) -> String {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in body.as_bytes() {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+/// A deterministic FNV-1a fingerprint of sorted declared paths and contents.
+fn skill_fingerprint(skill: &Skill) -> String {
+    let mut files = skill.files.to_vec();
+    files.sort_by_key(|file| file.path);
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    for file in files {
+        hash_part(&mut hash, file.path.as_bytes());
+        hash_part(&mut hash, file.contents.as_bytes());
     }
     format!("{hash:016x}")
 }
 
-/// Write through a temporary file and rename, so a reader never sees a partial
-/// file and a crash mid-write leaves the previous state rather than a truncated
-/// one.
-pub fn write_atomic(path: &Path, contents: &[u8]) -> std::io::Result<()> {
-    let temporary = path.with_extension("tmp");
-    std::fs::write(&temporary, contents)?;
-    std::fs::rename(&temporary, path)
+fn hash_part(hash: &mut u64, bytes: &[u8]) {
+    for byte in (bytes.len() as u64)
+        .to_le_bytes()
+        .iter()
+        .copied()
+        .chain(bytes.iter().copied())
+    {
+        *hash ^= u64::from(byte);
+        *hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
 }
 
-pub fn write_user_skill(directory: &Path, document: &[u8]) -> std::io::Result<()> {
-    std::fs::create_dir_all(directory)?;
-    write_atomic(&directory.join("SKILL.md"), document)?;
-    write_atomic(
-        &directory.join(MANAGED_MARKER),
-        b"Managed by Exec. Do not edit; changes are overwritten.\n",
-    )?;
+/// Write through a unique temporary file and rename, so a reader never sees a
+/// partial file. Refusing a symlink avoids writing through a user-controlled
+/// path anywhere inside a managed directory.
+pub fn write_atomic(path: &Path, contents: &[u8]) -> io::Result<()> {
+    if let Ok(metadata) = path.symlink_metadata() {
+        if metadata.file_type().is_symlink() || !metadata.is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "managed skill file is not a regular file",
+            ));
+        }
+    }
+    let temporary = path.with_extension(format!("exec-tmp-{}", uuid::Uuid::new_v4()));
+    if let Err(error) = std::fs::write(&temporary, contents) {
+        let _ = std::fs::remove_file(&temporary);
+        return Err(error);
+    }
+    if let Err(error) = std::fs::rename(&temporary, path) {
+        let _ = std::fs::remove_file(&temporary);
+        return Err(error);
+    }
     Ok(())
 }
 
-/// A filesystem-safe skill directory suffix. The Postgres slug is already ascii
-/// and hyphenated, but this is defence in depth before it becomes a path.
+pub fn write_user_skill(directory: &Path, document: &[u8]) -> io::Result<()> {
+    ensure_skill_directory(directory)?;
+    write_atomic(&directory.join(ENTRYPOINT), document)?;
+    write_atomic(
+        &directory.join(MANAGED_MARKER),
+        b"Managed by Exec. Do not edit; changes are overwritten.\n",
+    )
+}
+
+/// A filesystem-safe skill directory suffix.
 pub fn sanitize_slug(slug: &str) -> String {
     let cleaned: String = slug
         .chars()

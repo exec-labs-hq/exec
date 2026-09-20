@@ -37,7 +37,6 @@ export function useLoopsRootDrafts({
           ...base,
           name: read.name,
           objective: read.objective,
-          type: read.type,
           schedule: read.schedule
             ? { ...read.schedule, timezone: base.schedule.timezone }
             : base.schedule,
@@ -78,11 +77,8 @@ export function useLoopsRootDrafts({
       ...base,
       name: template.name,
       objective: template.objective,
-      type: template.type,
       maxRunSeconds: template.maxRunSeconds,
-      schedule: template.schedule
-        ? { ...template.schedule, timezone: base.schedule.timezone }
-        : base.schedule,
+      schedule: { ...template.schedule, timezone: base.schedule.timezone },
     });
   }, [defaultProjectId, startDraft]);
 
@@ -94,7 +90,6 @@ export function useLoopsRootDrafts({
       ...base,
       name: read.name,
       objective: read.objective,
-      type: read.type,
       schedule: read.schedule
         ? { ...read.schedule, timezone: base.schedule.timezone }
         : base.schedule,

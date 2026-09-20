@@ -1,14 +1,15 @@
 import { ConsoleRouteContent } from './ConsoleRouteContent.js';
 import { NotificationsPage } from '../../../features/notifications/public.js';
-import { PlansPage } from '../../../features/plans/public.js';
-import { ArchivedPlanPage } from '../../../features/plans/public.js';
+import { PlansPage } from '../../../features/goals/public.js';
+import { ArchivedPlanPage } from '../../../features/goals/public.js';
 import { PlaceholderPage } from '../model/pages.js';
 import { errorMessage } from '../../../platform/tauri/operations.js';
-import { planMatchesRepository } from '../../../features/plans/public.js';
+import { planMatchesRepository } from '../../../features/goals/public.js';
+import { runResumeWakes } from '../../../features/goals/public.js';
 import type { ConsoleCompositionPorts } from './model/ports.js';
 
 export function ConsoleFeatureRoutes({ ports }: { ports: ConsoleCompositionPorts }): React.JSX.Element {
-  const { conversation, plans, root, shell } = ports;
+  const { conversation, plans, root, shell, workspace: workspaceRuntime } = ports;
   const { route, routeState, homeDraft, workspace } = root;
   return (
     <ConsoleRouteContent
@@ -41,6 +42,19 @@ export function ConsoleFeatureRoutes({ ports }: { ports: ConsoleCompositionPorts
                 shell.setRepositoryFlowError(errorMessage(error));
               });
             }}
+            repositories={workspace.repositories.map(({ id, name }) => ({ id, name }))}
+            activeRepositoryId={workspaceRuntime.activeRepository?.id ?? null}
+            organizationId={conversation.activeOrganizationId}
+            currentUserId={root.currentUser?.id ?? null}
+            onOpenGoal={(item, initialView) => {
+              void plans.openGoalInWorkspace(item, initialView).catch((error: unknown) => {
+                shell.setRepositoryFlowError(errorMessage(error));
+              });
+            }}
+            onContinueGoalRun={async ({ id, threadId }) => {
+              await runResumeWakes(id, threadId);
+            }}
+            onGoalBoardError={(error) => shell.setRepositoryFlowError(errorMessage(error))}
           />
         ),
         renderArchivedPlan: (planId) => <ArchivedPlanPage planId={planId} />,

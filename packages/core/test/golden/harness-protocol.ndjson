@@ -1,4 +1,4 @@
-{"t":"hello","v":3351152280}
+{"t":"hello","v":791168865}
 {"t":"request","id":"req-1","payload":{"op":"inventory.refresh"}}
 {"t":"request","id":"req-1b","payload":{"op":"models.list","harnessId":"codex","threadId":"thread-1","worktreePath":"/Users/example/exec/worktrees/repo/wt-1"}}
 {"t":"request","id":"req-2","payload":{"op":"session.create","sessionId":"conversation-1","threadId":"thread-1","harnessId":"codex","worktreePath":"/Users/example/exec/worktrees/repo/wt-1","modelId":"gpt-5-codex"}}
@@ -14,7 +14,7 @@
 {"t":"content_response","id":"content-2","ok":true,"payload":{"op":"content.finalized","sessionId":"conversation-1","artifactStreamKey":"stdout:1","artifactId":"artifact-1","byteCount":12,"complete":true}}
 {"t":"content_response","id":"content-3","ok":false,"error":{"code":"internal_error","message":"Exec could not save local output.","retryable":true}}
 {"t":"shutdown"}
-{"t":"ready","v":3351152280,"hostVersion":"harness-host/0.1.0","packs":["codex","pi","claude_code"]}
+{"t":"ready","v":791168865,"hostVersion":"harness-host/0.1.0","packs":["codex","pi","claude_code"]}
 {"t":"response","id":"req-1","ok":true,"payload":{"op":"inventory.refresh","items":[{"harnessId":"codex","displayName":"Codex","tier":"A","detected":true,"version":"0.48.0","readiness":"ready","capabilities":{"authentication":"both","modelSelection":"new_session","commandDiscovery":"dynamic","executableCommands":true,"approvals":"native_interactive","persistentSessions":true,"interrupt":true,"questions":true,"pluginsOrExtensions":true,"terminalAssistantContract":"required","nativeReconciliation":"full"},"configuration":[{"id":"executable_path","title":"Codex executable","kind":"executable_path","satisfied":true}],"adapterVersion":"codex-app-server/1.0.0","models":[{"id":"gpt-5-codex","displayName":"GPT-5 Codex","isDefault":true}]}]}}
 {"t":"response","id":"req-1b","ok":true,"payload":{"op":"models.list","harnessId":"codex","models":[{"id":"gpt-5-codex","displayName":"GPT-5 Codex","isDefault":true}]}}
 {"t":"response","id":"req-2","ok":true,"payload":{"op":"session.ready","reused":false,"binding":{"sessionId":"conversation-1","threadId":"thread-1","harnessId":"codex","nativeSessionId":"thread_abc","modelId":"gpt-5-codex","worktreePath":"/Users/example/exec/worktrees/repo/wt-1","adapterVersion":"codex-app-server/1.0.0","bindingGeneration":1,"phase":"ready"},"capabilities":{"authentication":"both","modelSelection":"new_session","commandDiscovery":"dynamic","executableCommands":true,"approvals":"native_interactive","persistentSessions":true,"interrupt":true,"questions":true,"pluginsOrExtensions":true,"terminalAssistantContract":"required","nativeReconciliation":"full"},"models":[{"id":"gpt-5-codex","displayName":"GPT-5 Codex","isDefault":true}],"commands":[{"id":"codex.review","slash":"/review","title":"Review changes","executable":true}]}}

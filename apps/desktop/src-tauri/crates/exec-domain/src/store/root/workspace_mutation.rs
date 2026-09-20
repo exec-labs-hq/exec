@@ -57,7 +57,7 @@ impl Store {
     /// Record a Thread whose row may already exist, re-pointing it at the
     /// workspace that exists now.
     ///
-    /// A Loop Run's Thread id is derived from the Run id, so a retry after an
+    /// A Goal Run's Thread id is derived from the Run id, so a retry after an
     /// interrupted attempt addresses the same row. If the worktree it named was
     /// deleted and rebuilt, the row has to follow it: leaving the old branch and
     /// path in place would point a person at a directory that is not there.

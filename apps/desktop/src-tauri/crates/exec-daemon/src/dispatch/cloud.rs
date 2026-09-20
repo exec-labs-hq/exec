@@ -1,7 +1,7 @@
 //! Organization API operations authenticated by the native-session authority.
 
-#[path = "cloud_loops.rs"]
-mod cloud_loops;
+#[path = "cloud_goals.rs"]
+mod cloud_goals;
 #[path = "organizations.rs"]
 mod organizations;
 #[path = "plans.rs"]
@@ -13,7 +13,7 @@ use crate::dispatch::RequestContext;
 use crate::services::Services;
 
 pub(super) fn supports(name: &str) -> bool {
-    cloud_loops::supports(name) || organizations::supports(name) || plans::supports(name)
+    cloud_goals::supports(name) || organizations::supports(name) || plans::supports(name)
 }
 
 pub(super) fn dispatch(
@@ -22,8 +22,8 @@ pub(super) fn dispatch(
     name: &str,
     payload: serde_json::Value,
 ) -> Result<serde_json::Value, ServiceError> {
-    if cloud_loops::supports(name) {
-        cloud_loops::dispatch(services, context, name, payload)
+    if cloud_goals::supports(name) {
+        cloud_goals::dispatch(services, context, name, payload)
     } else if organizations::supports(name) {
         organizations::dispatch(services, context, name, payload)
     } else if plans::supports(name) {

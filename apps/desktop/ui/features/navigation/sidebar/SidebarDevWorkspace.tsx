@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { GitBranch, LaptopMinimal } from 'lucide-react';
 import { getGitStatus } from '../../../platform/tauri/git/workspace.js';
 import type { ChangeEntry } from '../../../entities/workspace/model/files.js';
-import type { LoopWorkspaceEntry } from '../../loops/model/loop-types.js';
 import { runAggregate, type RunView } from '../../orchestration/model/contracts.js';
 import type { Repository, Thread } from '../../../entities/workspace/model/workspace.js';
 import { SidebarHarnessCluster } from './SidebarHarnessCluster.js';
@@ -15,7 +14,6 @@ export interface SidebarDevWorkspaceProps {
   activeThreadId: string | null;
   onNavigate: (target: string) => void;
   onCreateThread: () => void;
-  runWorkspaces: Map<string, LoopWorkspaceEntry>;
   orchestrationRuns: Map<string, RunView>;
   orchestrationAgents: Map<string, string[]>;
   onOpenOrchestrationConversation?: (threadId: string, conversationId: string) => void;
@@ -23,7 +21,6 @@ export interface SidebarDevWorkspaceProps {
 
 function deriveWorktreeStatus(
   run: RunView | undefined,
-  loop: LoopWorkspaceEntry | undefined,
   thread: Thread | null,
   workers: PopoverWorkerItem[],
 ): WorktreeStatus {
@@ -31,11 +28,7 @@ function deriveWorktreeStatus(
   const hasAttentionWorker = workers.some((w) => w.status === 'needs_input');
   const hasFailedWorker = run?.workers.some((w) => w.liveness === 'failed');
   const runNeedsInput = run ? runAggregate(run) === 'needs_parent' : false;
-  const loopAttention = loop
-    ? loop.status === 'failed' || loop.status === 'blocked' || loop.status === 'time_limit_exceeded'
-    : false;
-
-  if (hasAttentionWorker || hasFailedWorker || runNeedsInput || loopAttention) {
+  if (hasAttentionWorker || hasFailedWorker || runNeedsInput) {
     return { state: 'attention', label: 'Needs input' };
   }
 
@@ -44,24 +37,22 @@ function deriveWorktreeStatus(
   const runWorking = run
     ? runAggregate(run) === 'working' || runAggregate(run) === 'preparing'
     : false;
-  const loopWorking = loop ? loop.status === 'preparing' : false;
   const threadWorking = Boolean(thread?.activity);
 
-  if (hasWorkingWorker || runWorking || loopWorking || threadWorking) {
+  if (hasWorkingWorker || runWorking || threadWorking) {
     return { state: 'working', label: 'Working' };
   }
 
   // 3. Queued State
-  if (thread?.queued || (loop && loop.status === 'queued')) {
+  if (thread?.queued) {
     return { state: 'queued', label: 'Queued' };
   }
 
   // 4. Parked State: stopped or paused
   const runStopped = run ? runAggregate(run) === 'stopped' : false;
-  const loopStopped = loop ? loop.status === 'stopped' : false;
   const allIdle = workers.length > 0 && workers.every((w) => w.status === 'idle');
 
-  if (runStopped || loopStopped || allIdle) {
+  if (runStopped || allIdle) {
     return { state: 'parked', label: 'Parked' };
   }
 
@@ -78,7 +69,6 @@ export function SidebarDevWorkspace({
   threads,
   activeThreadId,
   onNavigate,
-  runWorkspaces,
   orchestrationRuns,
   onOpenOrchestrationConversation,
 }: SidebarDevWorkspaceProps): React.JSX.Element {
@@ -93,7 +83,6 @@ export function SidebarDevWorkspace({
 
   const currentThreadId = activeThread?.id ?? repository.id;
   const activeRun = orchestrationRuns.get(currentThreadId);
-  const activeLoop = runWorkspaces.get(currentThreadId);
   const activeWorktreeName = activeThread?.branch || activeThread?.title || 'local';
   const targetWorktreePath = activeThread?.worktreePath || repository.path;
 
@@ -148,7 +137,7 @@ export function SidebarDevWorkspace({
       ];
 
   const activeHarnessIds = workers.map((w) => w.harnessId);
-  const status = deriveWorktreeStatus(activeRun, activeLoop, activeThread, workers);
+  const status = deriveWorktreeStatus(activeRun, activeThread, workers);
 
   const handleTogglePopover = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();

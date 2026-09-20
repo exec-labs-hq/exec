@@ -1,5 +1,3 @@
-import type { LoopRun } from './contracts.js';
-
 export function formatDuration(seconds: number): string {
   if (seconds % 3600 === 0 && seconds >= 3600) {
     const hours = seconds / 3600;
@@ -22,14 +20,6 @@ export function formatMoment(ms: number | null | undefined): string {
   if (days === 1) return `Tomorrow, ${time}`;
   if (days === -1) return `Yesterday, ${time}`;
   return `${at.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}, ${time}`;
-}
-
-export function formatElapsed(run: LoopRun): string {
-  const seconds = Math.max(0, Math.round(((run.terminalAtMs ?? Date.now()) - (run.startedAtMs ?? run.createdAtMs)) / 1000));
-  if (run.status === 'queued') return '—';
-  if (seconds < 60) return `${seconds} sec`;
-  if (seconds < 3600) return `${Math.round(seconds / 60)} min`;
-  return `${Math.round((seconds / 3600) * 10) / 10} hr`;
 }
 
 function calendarDaysBetween(from: Date, to: Date): number {

@@ -44,7 +44,10 @@ use session_support::*;
 use settlement::*;
 
 pub use archive::{close_conversation_for_archive, close_thread_sessions_for_archive};
-pub use conversation_create::{create_thread_conversation_with_id, send_conversation_text};
+pub use conversation_create::{
+    create_thread_conversation_with_id, send_conversation_text,
+    send_conversation_text_with_recovery_delegation,
+};
 pub use diagnostics::HarnessTranscriptDiagnostics;
 pub use events::{
     classify_session_persistence_fault, is_fatal_session_persistence_fault,
@@ -54,7 +57,8 @@ pub use plan_control::{close_plan_session, interrupt_plan_session, send_plan_ses
 pub use plan_open::{open_plan_session, open_scoped_session};
 pub use reconciliation::{schedule_native_reconciliation, text_with_pasted_attachment_paths};
 pub use resume::{
-    ensure_harness_session_connected, resume_harness_session, resume_harness_session_serialized,
+    ensure_harness_session_connected, ensure_harness_session_connected_with_delegation,
+    resume_harness_session, resume_harness_session_serialized,
 };
 pub use support::HARNESS_TIMEOUT_CODE;
 pub use types::{

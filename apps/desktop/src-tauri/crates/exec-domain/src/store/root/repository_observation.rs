@@ -120,25 +120,6 @@ impl Store {
         if changed != 1 {
             return Err("managed worktree changed during relocation".into());
         }
-        transaction
-            .execute(
-                "UPDATE plan_worktree_bindings SET worktree_path=?1 WHERE user_id=?2 AND thread_id=?3 AND worktree_path=?4",
-                params![next_path, user_id, thread_id, previous_path],
-            )
-            .map_err(db_error)?;
-        transaction
-            .execute(
-                "UPDATE plan_implementation_worktrees SET worktree_path=?1,updated_at=?2 \
-                 WHERE user_id=?3 AND thread_id=?4 AND worktree_path=?5",
-                params![
-                    next_path,
-                    chrono::Utc::now().timestamp(),
-                    user_id,
-                    thread_id,
-                    previous_path
-                ],
-            )
-            .map_err(db_error)?;
         transaction.commit().map_err(db_error)
     }
 
@@ -166,18 +147,6 @@ impl Store {
         if changed != 1 {
             return Err("retired worktree changed during cleanup".into());
         }
-        transaction
-            .execute(
-                "DELETE FROM plan_worktree_bindings WHERE user_id=?1 AND thread_id=?2 AND worktree_path=?3",
-                params![user_id, thread_id, previous_path],
-            )
-            .map_err(db_error)?;
-        transaction
-            .execute(
-                "DELETE FROM plan_implementation_worktrees WHERE user_id=?1 AND thread_id=?2 AND worktree_path=?3",
-                params![user_id, thread_id, previous_path],
-            )
-            .map_err(db_error)?;
         transaction.commit().map_err(db_error)
     }
 }

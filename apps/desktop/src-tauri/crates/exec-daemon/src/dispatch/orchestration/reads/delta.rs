@@ -4,7 +4,9 @@
 //! daemon policy or paying for a full run snapshot on every turn.
 
 use exec_domain::reliability::ServiceError;
-use exec_domain::store::orchestration::{CapacitySnapshot, WORKER_DIGEST_PAGE_MAX, WORKER_DIGEST_START};
+use exec_domain::store::orchestration::{
+    CapacitySnapshot, WORKER_DIGEST_PAGE_MAX, WORKER_DIGEST_START,
+};
 use serde::Deserialize;
 
 use super::super::support::{active_org, limits_from, store_error};
@@ -67,10 +69,6 @@ pub(in crate::dispatch::orchestration) fn capacity_for(
         .unwrap_or_default();
     services
         .store
-        .capacity_snapshot(
-            &context.principal.user_id,
-            thread_id,
-            limits_from(settings),
-        )
+        .capacity_snapshot(&context.principal.user_id, thread_id, limits_from(settings))
         .ok()
 }

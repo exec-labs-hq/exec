@@ -7,7 +7,7 @@ import {
   useComposerRuntime,
 } from '../../../../features/conversations/public.js';
 import { selectActiveTask } from '../../../../features/tasks/public.js';
-import { usePlanWorkContext, usePlanWorkStrip } from '../../../../features/plans/public.js';
+import { usePlanWorkContext, usePlanWorkStrip } from '../../../../features/goals/public.js';
 import { UNTITLED_CHAT_TITLE } from '../../../../entities/workspace-tab/model/chat-tabs.js';
 import type { useConsoleRootState } from './useConsoleRootState.js';
 import type { useConsoleShellRuntime } from './useConsoleShellRuntime.js';

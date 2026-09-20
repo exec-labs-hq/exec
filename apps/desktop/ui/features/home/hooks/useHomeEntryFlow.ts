@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 
-import { composeLoopObjective } from '../../loops/model/loop-types.js';
+import { composeGoalObjective } from '../model/goal-objective.js';
 import type { TaskComposerHomeEntry } from '../../tasks/components/TaskComposer.js';
 import type { TerminalPromptAgent } from '../../terminal/public.js';
 import type { HomeWorkMode } from '../../conversations/composer/model/contracts.js';
@@ -104,7 +104,7 @@ export function useHomeEntryFlow({
       // has nowhere else to go: it belongs in the objective, which is the
       // whole of what every Run is asked to do. Dropping it - which is what
       // happened before - lost part of what the person wrote.
-      const composed = composeLoopObjective(text, pastedText);
+      const composed = composeGoalObjective(text, pastedText);
       onStartLoop({
         objective: composed.objective,
         projectId: selectedRepositoryId,

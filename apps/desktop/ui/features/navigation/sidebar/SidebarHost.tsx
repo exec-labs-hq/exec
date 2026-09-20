@@ -35,7 +35,6 @@ export function SidebarHost(props: SidebarProps): React.JSX.Element {
             panels={controller.panels}
             repositoryMenuAnchor={controller.repositoryMenuAnchor}
             repositoryMenuOpen={controller.repositoryMenuOpen}
-            runWorkspaces={controller.runWorkspaces}
             setPanels={controller.setPanels}
             setRepositoryMenuOpen={controller.setRepositoryMenuOpen}
             startRepositoryWork={controller.startRepositoryWork}

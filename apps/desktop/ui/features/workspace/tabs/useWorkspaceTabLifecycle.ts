@@ -43,7 +43,7 @@ export function useWorkspaceTabLifecycle({
       if (!dismissWorkspaceTabs([id])) return;
       setWorkspaceTabs((current) => closeTab(current, id));
     };
-    if (tab?.kind === 'plan' && workspaceTabsRef.current.activeId === id) {
+    if (tab?.kind === 'goal' && workspaceTabsRef.current.activeId === id) {
       void confirmLeave().then((mayLeave) => { if (mayLeave) close(); });
       return;
     }

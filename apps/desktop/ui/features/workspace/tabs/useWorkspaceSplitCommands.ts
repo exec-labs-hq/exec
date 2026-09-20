@@ -21,7 +21,7 @@ interface UseWorkspaceSplitCommandsOptions {
   workspaceTabsRef: { current: WorkspaceTabsState };
 }
 
-/** Moves a non-Plan workspace tab into one side of a usable split view. */
+/** Moves a non-Goal workspace tab into one side of a usable split view. */
 export function useWorkspaceSplitCommands({
   activeThreadId,
   setWorkspaceRailVisibility,
@@ -33,7 +33,7 @@ export function useWorkspaceSplitCommands({
 } {
   const moveWorkspaceTabToSplit = useCallback((id: string, side: WorkspaceSplit['side']): void => {
     const movingTab = workspaceTabsRef.current.tabs.find((tab) => tab.id === id);
-    if (!movingTab || movingTab.kind === 'plan') return;
+    if (!movingTab || movingTab.kind === 'goal') return;
     // Generate the replacement outside the React state updater. Updaters must
     // remain pure because Strict Mode can invoke them more than once.
     const replacement = workspaceTabsRef.current.tabs.length === 1

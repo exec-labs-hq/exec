@@ -106,5 +106,8 @@ pub fn write_pointer_atomic(base: &Path, plan_revision_id: &str) -> io::Result<(
 }
 
 pub fn materialized_plan_path(root: &Path, slug: &str) -> PathBuf {
-    root.join(".exec").join("plans").join(slug).join("plan.md")
+    root.join(".exec")
+        .join(GOALS_DIR)
+        .join(slug)
+        .join("plan.md")
 }

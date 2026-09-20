@@ -1,5 +1,6 @@
 //! Portable orchestration policy, routing, skills, and terminal classification.
 
+mod artifacts;
 pub mod builtins;
 pub mod delegation;
 pub mod delegation_policy;
@@ -24,3 +25,6 @@ pub use terminal_start::start_terminal_worker;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod unified_run_model_characterization_tests;

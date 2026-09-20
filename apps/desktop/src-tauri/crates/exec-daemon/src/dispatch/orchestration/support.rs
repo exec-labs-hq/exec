@@ -2,23 +2,28 @@
 
 use std::sync::Arc;
 
-use exec_domain::VerifiedPrincipal;
 use exec_domain::cloud_api::orchestration::{self as cloud, BuiltinRoleRoute, Role};
 use exec_domain::event_sink::EventSink;
 use exec_domain::execution_context::{AppContext, Clock, PrincipalProvider};
 use exec_domain::reliability::ServiceError;
 use exec_domain::store::orchestration::AdmissionLimits;
+use exec_domain::VerifiedPrincipal;
 
 use crate::services::Services;
 
 pub(super) fn active_org(principal: &VerifiedPrincipal) -> Result<&str, ServiceError> {
-    principal.organization_id.as_deref().ok_or_else(|| {
-        ServiceError::new(
-            "organization_required",
-            "Choose a workspace to configure delegation.",
-            false,
-        )
-    })
+    principal
+        .organization_id
+        .as_deref()
+        .ok_or_else(organization_required)
+}
+
+pub(super) fn organization_required() -> ServiceError {
+    ServiceError::new(
+        "organization_required",
+        "Choose a workspace to configure delegation.",
+        false,
+    )
 }
 
 pub(super) fn viewer_org(principal: &VerifiedPrincipal) -> Option<&str> {
@@ -52,6 +57,41 @@ pub(super) fn resolve_role(
         organization_id,
         role_id,
     ))
+}
+
+/// Resolves product-default roles locally so a signed-in person can delegate
+/// before cloud projection has assigned an organization. Organization-owned
+/// roles remain unavailable without their owning organization.
+pub(super) fn resolve_delegation_role(
+    services: &Services,
+    organization_id: Option<&str>,
+    role_id: &str,
+) -> Result<Option<Role>, ServiceError> {
+    if exec_domain::orchestration::builtins::is_built_in(role_id) {
+        return Ok(effective_builtin_roles(services, organization_id)
+            .into_iter()
+            .find(|role| role.id == role_id || role.slug == role_id));
+    }
+    let organization_id = organization_id.ok_or_else(organization_required)?;
+    resolve_role(services, organization_id, role_id)
+}
+
+/// Cloud settings tune local admission but must not prevent built-in workers
+/// from starting while the daemon is offline.
+pub(super) fn delegation_settings(
+    services: &Services,
+    organization_id: Option<&str>,
+) -> cloud::OrchestrationSettings {
+    let Some(organization_id) = organization_id else {
+        return cloud::OrchestrationSettings::default();
+    };
+    services
+        .runtime
+        .block_on(cloud::get_settings(
+            services.cloud.as_ref(),
+            organization_id,
+        ))
+        .unwrap_or_default()
 }
 
 /// Applies persisted routes to immutable product-default roles. A failed cloud
@@ -144,8 +184,8 @@ impl PrincipalProvider for RequestPrincipal {
 #[cfg(test)]
 mod tests {
     use super::{active_org, apply_builtin_role_routes, default_worker_title};
-    use exec_domain::VerifiedPrincipal;
     use exec_domain::cloud_api::orchestration::{BuiltinRoleRoute, RoleCandidate};
+    use exec_domain::VerifiedPrincipal;
 
     #[test]
     fn preserves_workspace_and_title_contracts() {

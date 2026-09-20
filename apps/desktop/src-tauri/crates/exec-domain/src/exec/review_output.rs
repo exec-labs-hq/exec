@@ -36,7 +36,7 @@ pub async fn prepare_plan_review_output(
         let directory = reviews_dir(&root, &slug, true).map_err(|_| disk_error())?;
         fsync_dir(&directory).map_err(|_| disk_error())?;
         Ok(AIReviewPreparation {
-            relative_path: format!(".exec/plans/{slug}/reviews/{run_id}.json"),
+            relative_path: format!(".exec/{GOALS_DIR}/{slug}/reviews/{run_id}.json"),
             plan_revision_id: manifest.plan_revision_id,
             plan_digest: manifest.aggregate_digest,
         })

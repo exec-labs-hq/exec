@@ -9,8 +9,6 @@
  * A kind is described once. Adding a producer is an entry in `CATALOG` - not a
  * change to the bell, Home, the page, the counts, or the badge.
  */
-import { reasonText } from '../../loops/model/loop-run-presentation.js';
-import { loopRoute } from '../../loops/model/route.js';
 import type { StatusDotVariant } from '@astryxdesign/core/StatusDot';
 import type { Notification } from './contracts.js';
 
@@ -41,9 +39,9 @@ interface KindPresentation {
 }
 
 interface NotificationParams {
-  /** The subject's own name: a Loop's name, a plan's title. */
+  /** The subject's own name: a Goal's name, a plan's title. */
   label?: string;
-  loopId?: string;
+  goalId?: string;
   planId?: string;
   [key: string]: unknown;
 }
@@ -59,43 +57,41 @@ function parseParams(notification: Notification): NotificationParams {
 }
 
 const CATALOG: Record<string, KindPresentation> = {
-  'loops.run.blocked': {
-    sourceLabel: 'Loop',
+  'goals.run.blocked': {
+    sourceLabel: 'Goal',
     tone: 'warning',
-    // The Run's own reason code, so the inbox and the Loop page say the same
-    // sentence about the same problem.
     headline: (notification) => reasonText(notification.reasonCode) ?? 'Needs a look',
-    action: (notification, params) => ({
-      label: 'Open Loop',
-      route: loopRoute(params.loopId ?? notification.subjectId, 'runs'),
+    action: () => ({
+      label: 'Open Goals',
+      route: 'plans',
     }),
   },
-  'loops.run.failed': {
-    sourceLabel: 'Loop',
+  'goals.run.failed': {
+    sourceLabel: 'Goal',
     tone: 'error',
     headline: (notification) =>
       reasonText(notification.reasonCode) ?? 'This Run could not start',
-    action: (notification, params) => ({
-      label: 'Open Loop',
-      route: loopRoute(params.loopId ?? notification.subjectId, 'runs'),
+    action: () => ({
+      label: 'Open Goals',
+      route: 'plans',
     }),
   },
-  'loops.run.time_limit': {
-    sourceLabel: 'Loop',
+  'goals.run.time_limit': {
+    sourceLabel: 'Goal',
     tone: 'warning',
     headline: () => 'Reached its time limit',
-    action: (notification, params) => ({
-      label: 'Open Loop',
-      route: loopRoute(params.loopId ?? notification.subjectId, 'runs'),
+    action: () => ({
+      label: 'Open Goals',
+      route: 'plans',
     }),
   },
-  'loops.run.ready': {
-    sourceLabel: 'Loop',
+  'goals.run.ready': {
+    sourceLabel: 'Goal',
     tone: 'success',
-    headline: () => 'Finished · report ready',
-    action: (notification, params) => ({
-      label: 'Read report',
-      route: loopRoute(params.loopId ?? notification.subjectId, 'runs'),
+    headline: () => 'Finished - report ready',
+    action: () => ({
+      label: 'Open Goals',
+      route: 'plans',
     }),
   },
   'plans.blocked': {
@@ -174,9 +170,18 @@ export function sourcesOf(notifications: Notification[]): string[] {
   return [...seen].sort((a, b) => a.localeCompare(b));
 }
 
-/** `loops` → `Loops`. The producer id is never shown raw. */
+/** `goals` → `Goals`. The producer id is never shown raw. */
 export function sourceTitle(source: string): string {
   return source.charAt(0).toUpperCase() + source.slice(1);
+}
+
+function reasonText(reason: string | null): string | null {
+  switch (reason) {
+    case 'failed': return 'This Run could not finish';
+    case 'time_limit_exceeded': return 'Reached its time limit';
+    case 'stopped': return 'Stopped before it finished';
+    default: return null;
+  }
 }
 
 /** The badge's text. A number people can read at a glance, or nothing. */

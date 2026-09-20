@@ -113,133 +113,36 @@ fn all_agent_sessions_keep_active_exec_history_but_not_deleted_history() {
 }
 
 #[test]
-fn implementation_worktree_claim_replaces_an_archiving_workspace_and_releases_after_archive() {
+fn thread_archive_succeeds_without_plan_worktree_storage() {
     let store = store_with_conversation();
-    assert_eq!(
-        store
-            .claim_plan_implementation_worktree("user-1", "plan-1", "missing-thread", "rev-1")
-            .expect_err("an unknown thread is not an active-claim conflict"),
-        PlanImplementationWorktreeClaimError::ThreadUnavailable,
-    );
-    let claimed = store
-        .claim_plan_implementation_worktree("user-1", "plan-1", "thread-1", "rev-1")
-        .unwrap();
-    assert_eq!(claimed.plan_id, "plan-1");
-    assert_eq!(claimed.confirmed_plan_revision_id, "rev-1");
-    assert_eq!(
-        store
-            .plan_implementation_worktree("user-1", "plan-1")
-            .unwrap(),
-        Some(claimed.clone()),
-        "a retry can discover the same workspace after a later admission failure",
-    );
-
-    // Older clients stored a canonical path from renderer input. A repeat
-    // claim derives the raw authoritative thread path and repairs that
-    // legacy value instead of comparing two platform-specific spellings.
-    {
-        let connection = store.connection.lock().unwrap();
-        connection
-            .execute(
-                "UPDATE plan_implementation_worktrees SET worktree_path='\\\\?\\C:\\Users\\agent\\thread-1' \
-                 WHERE user_id='user-1' AND plan_id='plan-1'",
-                [],
-            )
-            .unwrap();
-    }
-
-    let refreshed = store
-        .claim_plan_implementation_worktree("user-1", "plan-1", "thread-1", "rev-2")
-        .unwrap();
-    assert_eq!(refreshed.created_at, claimed.created_at);
-    assert_eq!(refreshed.confirmed_plan_revision_id, "rev-2");
-    assert_eq!(refreshed.worktree_path, "/tmp/thread-1");
-    assert_eq!(
-        store
-            .plan_implementation_worktree("user-1", "plan-1")
-            .unwrap()
-            .expect("an active claim remains readable")
-            .worktree_path,
-        "/tmp/thread-1",
-    );
-
     store.mark_thread_archiving("user-1", "thread-1").unwrap();
-    assert_eq!(
-        store
-            .plan_implementation_worktree("user-1", "plan-1")
-            .unwrap(),
-        None,
-        "the reader treats an archiving workspace as unusable",
-    );
-    {
-        let connection = store.connection.lock().unwrap();
-        connection
-            .execute(
-                "INSERT INTO threads( \
-                   id,repository_id,user_id,title,last_active,created_at,updated_at,branch,worktree_path,state,kind \
-                 ) VALUES( \
-                   'thread-2','repository-1','user-1','Retry workspace',2,2,2,'thread-2','/tmp/thread-2','active','repository' \
-                 )",
-                [],
-            )
-            .unwrap();
-    }
-    let replacement = store
-        .claim_plan_implementation_worktree("user-1", "plan-1", "thread-2", "rev-3")
-        .unwrap();
-    assert_eq!(replacement.thread_id, "thread-2");
-    assert_eq!(replacement.worktree_path, "/tmp/thread-2");
-    assert_eq!(
-        store
-            .plan_implementation_worktree("user-1", "plan-1")
-            .unwrap(),
-        Some(replacement.clone()),
-        "the writer replaces exactly the claim the reader cannot reuse",
-    );
-
     store
         .finish_thread_archive("user-1", "thread-1", "archive-1", 2)
         .unwrap();
-    assert_eq!(
-        store
-            .plan_implementation_worktree("user-1", "plan-1")
-            .unwrap(),
-        Some(replacement),
-        "archiving the old workspace cannot erase the replacement claim",
-    );
 
-    store.mark_thread_archiving("user-1", "thread-2").unwrap();
-    store
-        .finish_thread_archive("user-1", "thread-2", "archive-2", 3)
+    let connection = store.connection.lock().unwrap();
+    let state: String = connection
+        .query_row(
+            "SELECT state FROM threads WHERE user_id='user-1' AND id='thread-1'",
+            [],
+            |row| row.get(0),
+        )
         .unwrap();
-    assert_eq!(
-        store
-            .plan_implementation_worktree("user-1", "plan-1")
-            .unwrap(),
-        None
-    );
+    assert_eq!(state, "archived");
 }
 
 #[test]
-fn implementation_worktree_recovery_never_releases_an_active_claim() {
-    let store = store_with_conversation();
-    store
-        .claim_plan_implementation_worktree("user-1", "plan-1", "thread-1", "rev-1")
+fn current_schema_omits_plan_implementation_worktrees() {
+    let store = Store::open_in_memory().unwrap();
+    let connection = store.connection.lock().unwrap();
+    let count: i64 = connection
+        .query_row(
+            "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='plan_implementation_worktrees'",
+            [],
+            |row| row.get(0),
+        )
         .unwrap();
-    assert!(!store
-        .release_unusable_plan_implementation_worktree("user-1", "plan-1")
-        .unwrap());
-
-    store.mark_thread_archiving("user-1", "thread-1").unwrap();
-    assert!(store
-        .release_unusable_plan_implementation_worktree("user-1", "plan-1")
-        .unwrap());
-    assert_eq!(
-        store
-            .plan_implementation_worktree("user-1", "plan-1")
-            .unwrap(),
-        None
-    );
+    assert_eq!(count, 0);
 }
 
 #[test]
@@ -891,117 +794,70 @@ fn scopes_workspace_rows_by_user() {
 }
 
 #[test]
-fn bind_plan_worktree_replaces_existing_thread_binding() {
+fn managed_worktree_repoint_succeeds_without_plan_binding_storage() {
     let store = store_with_conversation();
-    // First binding succeeds.
-    let first = store
-        .bind_plan_worktree("user-1", "plan-1", "thread-1", "/tmp/thread-1")
-        .expect("first binding succeeds");
-    assert_eq!(first.plan_id, "plan-1");
-    assert_eq!(first.thread_id, "thread-1");
-
-    // A second plan for the same thread evicts the first binding on the
-    // UNIQUE(user_id, thread_id) constraint instead of failing.
-    let second = store
-        .bind_plan_worktree("user-1", "plan-2", "thread-1", "/tmp/thread-1")
-        .expect("second binding rebinds thread-1 to plan-2");
-    assert_eq!(second.plan_id, "plan-2");
-    assert_eq!(second.thread_id, "thread-1");
-
-    let bindings = store
-        .list_plan_worktree_bindings("user-1")
-        .expect("list bindings");
-    assert_eq!(bindings.len(), 1);
-    assert_eq!(bindings[0].plan_id, "plan-2");
-    assert_eq!(bindings[0].thread_id, "thread-1");
-}
-
-#[test]
-fn bind_plan_worktree_evicts_prior_binding_that_collides_on_worktree_path() {
-    let store = store_with_conversation();
-    // A second active repository thread pointed at the same checkout path.
-    // This exercises the UNIQUE(user_id, worktree_path) eviction arm, which
-    // is distinct from the thread_id arm above.
-    {
-        let connection = store.connection.lock().expect("store connection");
-        connection
-            .execute(
-                "INSERT INTO threads(id,repository_id,user_id,title,last_active,created_at,updated_at,branch,worktree_path,kind) \
-                 VALUES('thread-2','repository-1','user-1','Thread Two',1,1,1,'thread-2','/tmp/thread-1','repository')",
-                [],
-            )
-            .expect("second thread");
-    }
-
     store
-        .bind_plan_worktree("user-1", "plan-1", "thread-1", "/tmp/thread-1")
-        .expect("first binding succeeds");
-    let rebound = store
-        .bind_plan_worktree("user-1", "plan-2", "thread-2", "/tmp/thread-1")
-        .expect("second binding evicts the worktree-path collision");
-    assert_eq!(rebound.plan_id, "plan-2");
-    assert_eq!(rebound.thread_id, "thread-2");
+        .repoint_managed_worktree(
+            "user-1",
+            "thread-1",
+            "/tmp/thread-1",
+            "/tmp/thread-1-repointed",
+        )
+        .unwrap();
 
-    let bindings = store
-        .list_plan_worktree_bindings("user-1")
-        .expect("list bindings");
-    assert_eq!(bindings.len(), 1);
-    assert_eq!(bindings[0].plan_id, "plan-2");
-    assert_eq!(bindings[0].worktree_path, "/tmp/thread-1");
+    let thread = store
+        .thread("user-1", "thread-1")
+        .unwrap()
+        .expect("repointed thread");
+    assert_eq!(thread.worktree_path, "/tmp/thread-1-repointed");
 }
 
 #[test]
-fn bind_plan_worktree_rejects_a_path_that_is_not_the_thread_checkout() {
+fn retired_worktree_cleanup_succeeds_without_plan_binding_storage() {
     let store = store_with_conversation();
-    let error = store
-        .bind_plan_worktree("user-1", "plan-1", "thread-1", "/tmp/somewhere-else")
-        .expect_err("a path that is not the thread checkout is rejected");
-    assert_eq!(error, "unknown active repository thread");
+    store.mark_thread_archiving("user-1", "thread-1").unwrap();
+    store
+        .finish_thread_archive("user-1", "thread-1", "archive-1", 2)
+        .unwrap();
+    store
+        .retire_managed_worktree_path("user-1", "thread-1", "/tmp/thread-1")
+        .unwrap();
+
+    let connection = store.connection.lock().unwrap();
+    let path: String = connection
+        .query_row(
+            "SELECT worktree_path FROM threads WHERE user_id='user-1' AND id='thread-1'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(path.is_empty());
+}
+
+#[test]
+fn repository_deletion_succeeds_without_plan_binding_storage() {
+    let store = store_with_conversation();
+    store
+        .soft_delete_repository("user-1", "repository-1")
+        .unwrap();
+
     assert!(store
-        .list_plan_worktree_bindings("user-1")
-        .expect("list bindings")
+        .load_workspace("user-1")
+        .unwrap()
+        .repositories
         .is_empty());
 }
 
-#[cfg(unix)]
 #[test]
-fn bind_plan_worktree_matches_a_symlinked_checkout_path() {
-    use std::os::unix::fs::symlink;
-
-    // A real checkout reached through a symlinked prefix: the thread stores
-    // the resolved path while the caller passes the symlinked alias (the
-    // macOS `/tmp -> /private/tmp` case). Binding must still succeed.
-    let root = std::env::temp_dir().join(format!("exec-bind-{}", uuid::Uuid::new_v4()));
-    let real = root.join("real");
-    let link = root.join("link");
-    std::fs::create_dir_all(&real).expect("create real checkout");
-    symlink(&real, &link).expect("create symlink alias");
-    let resolved = std::fs::canonicalize(&real)
-        .expect("canonicalize real checkout")
-        .to_string_lossy()
-        .into_owned();
-
+fn current_schema_omits_plan_worktree_bindings() {
     let store = Store::open_in_memory().unwrap();
-    store.upsert_user(&user()).unwrap();
-    {
-        let connection = store.connection.lock().unwrap();
-        connection
-            .execute_batch(&format!(
-                "INSERT INTO repositories(id,user_id,name,origin,created_at,updated_at,path,base_branch) \
-                   VALUES('repository-1','user-1','exec','local',1,1,'/tmp/exec','main'); \
-                 INSERT INTO threads(id,repository_id,user_id,title,last_active,created_at,updated_at,branch,worktree_path,kind) \
-                   VALUES('thread-1','repository-1','user-1','Thread',1,1,1,'thread-1','{}','repository');",
-                resolved
-            ))
-            .unwrap();
-    }
-
-    let binding = store
-        .bind_plan_worktree("user-1", "plan-1", "thread-1", &link.to_string_lossy())
-        .expect("symlinked alias resolves to the stored checkout");
-    // The caller's path is persisted verbatim; matching is only for
-    // validation, not rewriting.
-    assert_eq!(binding.worktree_path, link.to_string_lossy());
-
-    std::fs::remove_dir_all(&root).ok();
+    let connection = store.connection.lock().unwrap();
+    let count: i64 = connection
+        .query_row(
+            "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='plan_worktree_bindings'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(count, 0);
 }

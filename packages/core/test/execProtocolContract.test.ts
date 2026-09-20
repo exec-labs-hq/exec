@@ -27,11 +27,11 @@ test('the derived command inventory matches the authored operations contract', a
     }>;
   };
 
-  assert.equal(inventory.command_count, 248);
-  assert.equal(inventory.core_command_count, 211);
-  assert.equal(inventory.shell_command_count, 37);
+  assert.equal(inventory.command_count, 237);
+  assert.equal(inventory.core_command_count, 201);
+  assert.equal(inventory.shell_command_count, 36);
   assert.equal(new Set(inventory.commands.map((command) => command.name)).size, inventory.command_count);
-  assert.equal(inventory.commands.filter((command) => command.scope === 'core').length, 211);
+  assert.equal(inventory.commands.filter((command) => command.scope === 'core').length, 201);
   assert.equal(inventory.commands.filter((command) => command.lane === 'stream').length, 22);
   assert.equal(inventory.commands.filter((command) => command.area === 'harness').length, 34);
   assert.deepEqual(
@@ -56,8 +56,8 @@ test('the derived event inventory matches the authored events contract and prese
   assert.deepEqual(
     new Set(CORE_EVENT_MANIFEST.map((event) => event.event)),
     new Set([
-      'exec://loop-run-changed',
-      'exec://loops-changed',
+      'exec://goal-run-changed',
+      'exec://goal-schedules-changed',
       'exec://notifications-changed',
       'exec://orchestration-changed',
       'harness:event',
@@ -89,7 +89,7 @@ test('execd generated bindings have one schema identity and reject a mismatch', 
   assert.equal(schema.definitions.StreamEvent.properties.name.$ref, '#/definitions/CoreEventName');
   assert.ok(schema.definitions.StreamSnapshot, 'durable state requires a snapshot frame');
   assert.ok(schema.definitions.StreamSubscribed.properties.snapshot_required);
-  assert.equal(schema.definitions.UnaryOperationName.enum.length, 189);
+  assert.equal(schema.definitions.UnaryOperationName.enum.length, 179);
   assert.equal(schema.definitions.StreamOperationName.enum.length, 22);
   const missingIdempotencyKey = structuredClone(schema);
   delete missingIdempotencyKey.definitions.UnaryRequest.properties.idempotency_key;

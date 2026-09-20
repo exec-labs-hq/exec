@@ -1,8 +1,8 @@
-use rusqlite::{Connection, OptionalExtension, Row, params};
+use rusqlite::{params, Connection, OptionalExtension, Row};
 
 use super::super::db_error;
 use super::types::{
-    InterfaceMode, MAX_TITLE_BYTES, MutationCapability, QUIET_AFTER_MS, WorkerLiveness, WorkerView,
+    InterfaceMode, MutationCapability, WorkerLiveness, WorkerView, MAX_TITLE_BYTES, QUIET_AFTER_MS,
 };
 
 pub fn worker_from_row(row: &Row<'_>, now_ms: i64) -> rusqlite::Result<WorkerView> {

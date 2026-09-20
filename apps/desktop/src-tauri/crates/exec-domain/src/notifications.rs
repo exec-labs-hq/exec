@@ -10,7 +10,7 @@
 //!
 //! ## The two shapes
 //!
-//! An **event** happened: a Run finished, fifty Loops were due while Exec was
+//! An **event** happened: a Run finished, fifty Goals were due while Exec was
 //! away. It is immutable and it is read once. An **alert** is true right now: a
 //! Run is blocked, a plan is blocked. It has a lifetime, and it has to end by
 //! itself when the condition ends - including when somebody else ends it on
@@ -74,7 +74,7 @@ impl Severity {
 pub enum Interrupt {
     /// May contribute to the one banner a delivery pass is allowed to show.
     Banner,
-    /// Appears in the list and never interrupts. A Loop that succeeds every
+    /// Appears in the list and never interrupts. A Goal that succeeds every
     /// night for a year must not knock on the door 365 times.
     Silent,
 }
@@ -95,24 +95,24 @@ pub struct KindSpec {
 /// to put something in somebody's inbox that nobody described - including from
 /// the renderer, which is the one producer Exec does not compile.
 pub const KINDS: &[KindSpec] = &[
-    // --- Loops ---------------------------------------------------------------
+    // --- Goals ---------------------------------------------------------------
     KindSpec {
-        kind: "loops.run.blocked",
-        source: "loops",
+        kind: "goals.run.blocked",
+        source: "goals",
         shape: Shape::Alert,
         severity: Severity::Action,
         interrupt: Interrupt::Banner,
     },
     KindSpec {
-        kind: "loops.run.failed",
-        source: "loops",
+        kind: "goals.run.failed",
+        source: "goals",
         shape: Shape::Alert,
         severity: Severity::Action,
         interrupt: Interrupt::Banner,
     },
     KindSpec {
-        kind: "loops.run.time_limit",
-        source: "loops",
+        kind: "goals.run.time_limit",
+        source: "goals",
         shape: Shape::Alert,
         severity: Severity::Action,
         interrupt: Interrupt::Banner,
@@ -120,8 +120,8 @@ pub const KINDS: &[KindSpec] = &[
     // An event, and silent: it happened, it is worth a line in the list, and
     // succeeding is not a reason to interrupt anybody.
     KindSpec {
-        kind: "loops.run.ready",
-        source: "loops",
+        kind: "goals.run.ready",
+        source: "goals",
         shape: Shape::Event,
         severity: Severity::Info,
         interrupt: Interrupt::Silent,

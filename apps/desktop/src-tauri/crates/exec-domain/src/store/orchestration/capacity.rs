@@ -10,7 +10,7 @@
 //! Admission stays the only authority; the numbers below exist so a caller
 //! can make an informed guess, not so it can skip the gate.
 
-use super::super::{Store, db_error};
+use super::super::{db_error, Store};
 use super::admission_support::{
     count_active_mutation_workers, count_active_workers, count_active_workers_in_run,
 };

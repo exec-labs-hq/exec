@@ -1,5 +1,5 @@
 import { useClerk, useUser } from '@clerk/react';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 
 import type { HarnessConversationSnapshot } from '../../../../entities/harness/model/conversation.js';
 import type { createHarnessSession } from '../../../../platform/tauri/harness/sessions.js';
@@ -10,7 +10,7 @@ import { useTaskState } from '../../../../features/tasks/public.js';
 import { useHomeDraft } from '../../../../features/home/public.js';
 import { useServiceHealth } from '../../../../components/hooks/index.js';
 import { useThemeMode } from '../../../../components/AppTheme.js';
-import { useCadence } from '../../../../features/plans/public.js';
+import { useCadence } from '../../../../features/goals/public.js';
 import { useOrchestration } from '../../../../features/orchestration/public.js';
 import { getInitialWorkspace } from '../../model/workspace.js';
 import { PAGES } from '../../model/pages.js';
@@ -31,14 +31,6 @@ export function useConsoleRootState() {
   const [filesVersion, setFilesVersion] = useState(0);
   const { runsByThread: orchestrationRunsByThread } = useOrchestration();
   const [planWorkWake, setPlanWorkWake] = useState(0);
-  const [planBaseDrift, setPlanBaseDrift] = useState<{
-    threadId: string;
-    plannedCommit: string;
-    currentCommit: string;
-  } | null>(null);
-  useEffect(() => {
-    if (route !== 'live') setPlanBaseDrift(null);
-  }, [route]);
   const [restoredConversationSnapshots, setRestoredConversationSnapshots] = useState<Record<string, HarnessConversationSnapshot>>({});
   const [harnessConversationStates, setHarnessConversationStates] = useState<Record<string, string>>({});
   const [conversationResumeStates, setConversationResumeStates] = useState<Record<string, 'resuming' | 'failed'>>({});
@@ -86,7 +78,6 @@ export function useConsoleRootState() {
     pendingHarnessResumeByConversation,
     pendingManagedWarmConversationId,
     pendingWorkerConversationRef,
-    planBaseDrift,
     planWorkWake,
     refresh,
     repositoryDeleteTargetId,
@@ -101,7 +92,6 @@ export function useConsoleRootState() {
     setConversationSyncFailed,
     setFilesVersion,
     setHarnessConversationStates,
-    setPlanBaseDrift,
     setPlanWorkWake,
     setRepositoryDeleteTargetId,
     setRestoredConversationSnapshots,

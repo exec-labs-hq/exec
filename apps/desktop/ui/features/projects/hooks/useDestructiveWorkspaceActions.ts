@@ -48,7 +48,7 @@ export interface DestructiveWorkspaceActionsOptions {
 
 /**
  * Removes worktree-backed state only after document turns have settled and the
- * visible Plan surface has consented to leave. It owns archive and deletion
+ * visible Goal surface has consented to leave. It owns archive and deletion
  * sequencing; root supplies its live state and external actions as narrow ports.
  */
 export function useDestructiveWorkspaceActions({
@@ -70,10 +70,10 @@ export function useDestructiveWorkspaceActions({
       feedback.setRepositoryFlowError('An agent is still working in this workspace. Stop it and try again.');
       return 'refused';
     }
-    const activePlan = workspace.tabsRef.current.tabs.find(
-      (tab) => tab.id === workspace.tabsRef.current.activeId && tab.kind === 'plan',
+    const activeGoal = workspace.tabsRef.current.tabs.find(
+      (tab) => tab.id === workspace.tabsRef.current.activeId && tab.kind === 'goal',
     );
-    if (!activePlan || !workspace.activeThreadIdRef.current || !doomedThreadIds.has(workspace.activeThreadIdRef.current)) {
+    if (!activeGoal || !workspace.activeThreadIdRef.current || !doomedThreadIds.has(workspace.activeThreadIdRef.current)) {
       return 'unaffected';
     }
     if (!(await navigation.confirmLeave())) return 'refused';

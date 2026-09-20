@@ -13,10 +13,10 @@ use std::sync::{Mutex, OnceLock};
 use exec_domain::orchestration::delegation_policy::TASK_MAX_CHARS;
 use exec_domain::orchestration::eligibility::{resolve_for_role, select_candidate};
 use exec_domain::reliability::ServiceError;
-use exec_domain::store::orchestration::{DelegationReceiptRequest, QueueEnqueue};
+use exec_domain::store::orchestration::{AdmissionRefusal, DelegationReceiptRequest, QueueEnqueue};
 use serde::Deserialize;
 
-use super::support::{active_org, resolve_role, store_error};
+use super::support::{resolve_delegation_role, store_error};
 use crate::dispatch::RequestContext;
 use crate::services::Services;
 
@@ -128,15 +128,27 @@ pub(super) fn start_delegated_worker(
                 row.user_id == context.principal.user_id
                     && row.idempotency_key.as_deref() == Some(key.as_str())
             }) {
-                return queued_response(&waiting.queue_id);
+                return queued_response(&waiting.queue_id, None);
             }
         }
     }
     let _guard = InFlightGuard::claim(key.as_deref());
 
-    let organization_id = active_org(&context.principal)
-        .map(|org| org.to_owned())
-        .unwrap_or_else(|_| context.principal.user_id.clone());
+    if services
+        .store
+        .task_thread_requires_repository(
+            &context.principal.user_id,
+            &args.thread_id,
+            &args.parent_conversation_id,
+        )
+        .map_err(store_error)?
+    {
+        return Err(exec_domain::orchestration::support::refusal_error(
+            AdmissionRefusal::GoalRequiresRepository,
+        ));
+    }
+
+    let organization_id = context.principal.organization_id.as_deref();
     let created = services
         .store
         .create_delegation_receipt(&DelegationReceiptRequest {
@@ -144,6 +156,7 @@ pub(super) fn start_delegated_worker(
             thread_id: &args.thread_id,
             parent_conversation_id: &args.parent_conversation_id,
             role_id: &args.role_id,
+            task: &args.task,
             idempotency_key: key.as_deref(),
             now_ms: services.now_ms(),
         })
@@ -152,11 +165,12 @@ pub(super) fn start_delegated_worker(
         return recorded_response(services, context, &created.receipt);
     }
     let receipt = created.receipt;
-    let role = match resolve_role(services, &organization_id, &args.role_id) {
+    let tracking_key = created.tracking_key;
+    let role = match resolve_delegation_role(services, organization_id, &args.role_id) {
         Ok(Some(role)) => role,
         Ok(None) => {
             let error =
-                super::workers::invalid_role_error(services, &organization_id, &args.role_id);
+                super::workers::invalid_role_error(services, organization_id, &args.role_id);
             return Err(refuse_recorded_request(
                 services,
                 &args.thread_id,
@@ -219,6 +233,7 @@ pub(super) fn start_delegated_worker(
         launch,
         selected,
         Some(receipt.id.clone()),
+        tracking_key.clone(),
     ) {
         Ok(started) => {
             let value = super::super::support::to_json(&started)?;
@@ -271,7 +286,7 @@ pub(super) fn start_delegated_worker(
                 services.events.as_ref(),
                 &args.thread_id,
             );
-            queued_response(&queue_id)
+            queued_response(&queue_id, tracking_key.as_deref())
         }
         Err(error) => Err(refuse_recorded_request(
             services,

@@ -17,8 +17,8 @@ import {
   STILL_SAVING_COPY,
   createDraftWriter,
   type DraftWriter,
-} from '../ui/features/plans/editor/hooks/plan-draft-writer.js';
-import type { DraftState } from '../ui/features/plans/editor/model/plan-status.js';
+} from '../ui/features/goals/editor/hooks/plan-draft-writer.js';
+import type { DraftState } from '../ui/features/goals/editor/model/plan-status.js';
 
 const IDLE_MS = 20;
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));

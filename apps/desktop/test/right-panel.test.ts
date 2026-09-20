@@ -56,7 +56,7 @@ const agentSessionRowSource = readFileSync(
 );
 const consoleRightPanelRegionSource = readFileSync(new URL('../ui/app/console/composition/ConsoleRightPanelRegion.tsx', import.meta.url), 'utf8');
 const planPanelSource = readFileSync(
-  new URL('../ui/features/plans/inspector/PlanPanel.tsx', import.meta.url),
+  new URL('../ui/features/goals/inspector/PlanPanel.tsx', import.meta.url),
   'utf8',
 );
 const reviewFindingContextSource = readFileSync(
@@ -64,15 +64,15 @@ const reviewFindingContextSource = readFileSync(
   'utf8',
 );
 const planInspectorRailSource = readFileSync(
-  new URL('../ui/features/plans/inspector/PlanInspectorRail.tsx', import.meta.url),
+  new URL('../ui/features/goals/inspector/PlanInspectorRail.tsx', import.meta.url),
   'utf8',
 );
 const planEditorPageSource = readFileSync(
-  new URL('../ui/features/plans/editor/PlanEditorPage.tsx', import.meta.url),
+  new URL('../ui/features/goals/editor/PlanEditorPage.tsx', import.meta.url),
   'utf8',
 );
 const planEditorInspectorSource = readFileSync(
-  new URL('../ui/features/plans/editor/components/PlanEditorInspector.tsx', import.meta.url),
+  new URL('../ui/features/goals/editor/components/PlanEditorInspector.tsx', import.meta.url),
   'utf8',
 );
 const openWorkspaceFileSource = readFileSync(

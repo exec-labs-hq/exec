@@ -42,7 +42,7 @@ const {
   harnessChecklistAnnotations,
   protectHarnessChecklist,
 } = await import('../ui/features/workspace/documents/canvas/checklist-guard.js');
-const { parseChecklist } = await import('../ui/features/plans/editor/model/plan-facts.js');
+const { parseChecklist } = await import('../ui/features/goals/editor/model/plan-facts.js');
 
 const finalCanvasSource = (name: string): string =>
   readFileSync(new URL(`../ui/features/workspace/documents/canvas/${name}`, import.meta.url), 'utf8');

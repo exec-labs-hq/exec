@@ -1,14 +1,15 @@
 //! Admission of managed, terminal, and one-off workers.
 
-use exec_domain::SubscriberId;
 use exec_domain::cloud_api::orchestration::{self as cloud, Role};
 use exec_domain::orchestration::types::{StartedWorker, WorkerStartRequest};
 use exec_domain::reliability::ServiceError;
 use exec_domain::store::orchestration::AdmissionLimits;
+use exec_domain::SubscriberId;
 use serde::{Deserialize, Serialize};
 
 use super::support::{
-    active_org, default_worker_title, limits_from, resolve_role, skill_body_for, terminal_context,
+    active_org, default_worker_title, delegation_settings, limits_from, resolve_delegation_role,
+    skill_body_for, terminal_context,
 };
 use crate::dispatch::RequestContext;
 use crate::services::Services;
@@ -170,14 +171,16 @@ fn configured_worker(
     task: &str,
     supplied_title: Option<String>,
 ) -> Result<ConfiguredWorker, ServiceError> {
-    let organization_id = active_org(&context.principal)?;
-    let role = resolve_role(services, organization_id, role_id)?
+    let organization_id = context.principal.organization_id.as_deref();
+    let role = resolve_delegation_role(services, organization_id, role_id)?
         .ok_or_else(|| invalid_role_error(services, organization_id, role_id))?;
-    let settings = services.runtime.block_on(cloud::get_settings(
-        services.cloud.as_ref(),
-        organization_id,
-    ))?;
-    let skill_body = skill_body_for(services, organization_id, role.skill_id.as_deref())?;
+    let settings = delegation_settings(services, organization_id);
+    let skill_body = match organization_id {
+        Some(organization_id) => {
+            skill_body_for(services, organization_id, role.skill_id.as_deref())?
+        }
+        None => None,
+    };
     let title = supplied_title
         .and_then(|title| {
             let trimmed = title.trim().to_owned();
@@ -194,23 +197,25 @@ fn configured_worker(
 
 pub(super) fn invalid_role_error(
     services: &Services,
-    organization_id: &str,
+    organization_id: Option<&str>,
     role_id: &str,
 ) -> ServiceError {
     let mut valid: Vec<String> = exec_domain::orchestration::builtins::built_in_roles()
         .into_iter()
         .flat_map(|role| [role.id, role.slug])
         .collect();
-    if let Ok(settings_roles) = services
-        .runtime
-        .block_on(cloud::list_roles(services.cloud.as_ref(), organization_id))
-    {
-        for role in settings_roles {
-            if !valid.contains(&role.id) {
-                valid.push(role.id.clone());
-            }
-            if !valid.contains(&role.slug) {
-                valid.push(role.slug);
+    if let Some(organization_id) = organization_id {
+        if let Ok(settings_roles) = services
+            .runtime
+            .block_on(cloud::list_roles(services.cloud.as_ref(), organization_id))
+        {
+            for role in settings_roles {
+                if !valid.contains(&role.id) {
+                    valid.push(role.id.clone());
+                }
+                if !valid.contains(&role.slug) {
+                    valid.push(role.slug);
+                }
             }
         }
     }

@@ -110,7 +110,7 @@ test('review hooks use the final API and typed event seam without legacy IPC', (
   expect(workspaceReviewData).toContain('platform/tauri/events.js');
   expect(workspaceReviewData).toContain("on('review:changed'");
   expect(workspaceReviewData).toContain('void unlisten.then((stop) => stop()).catch(() => undefined)');
-  const planReview = readFileSync('ui/features/plans/editor/hooks/usePlanReview.ts', 'utf8');
+  const planReview = readFileSync('ui/features/goals/editor/hooks/usePlanReview.ts', 'utf8');
   const reviewsPublic = readFileSync('ui/features/reviews/public.ts', 'utf8');
   expect(planReview).toContain('reviews/public.js');
   expect(reviewsPublic).toContain('reviewStartPlanBatch');

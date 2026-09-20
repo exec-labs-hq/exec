@@ -2165,6 +2165,10 @@
       "additionalProperties": false,
       "description": "Reattach to a vendor session recorded in the ledger.",
       "properties": {
+        "delegationEnvironment": {
+          "$ref": "#/definitions/WorkerDelegationEnvironment",
+          "description": "A daemon-lifetime capability for a fresh attachment after host recovery.\n\nIts presence means the caller requires a new native process so the recovered parent cannot inherit credentials from before daemon restart."
+        },
         "harnessId": {
           "$ref": "#/definitions/HarnessId"
         },
@@ -2393,6 +2397,6 @@
     "harnessHostToHost"
   ],
   "type": "object",
-  "x-protocol-hash": "c7be86983719e94cd44b1ba8689632bb946fd12d7a532b72584ebee6c495dbf0",
-  "x-protocol-version": 3351152280
+  "x-protocol-hash": "2f2847614dbede752b5d114df011e1db0e326f6077e82e7e50a2e78350deab06",
+  "x-protocol-version": 791168865
 }

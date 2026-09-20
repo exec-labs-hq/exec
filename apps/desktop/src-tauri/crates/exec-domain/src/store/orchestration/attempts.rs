@@ -1,6 +1,6 @@
-use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
+use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 
-use super::super::{Store, db_error};
+use super::super::{db_error, Store};
 use super::admission_support::record_observation;
 use super::mailbox::{mailbox_insert_in_transaction, mailbox_key, terminal_receipt_text};
 use super::receipts::settle_receipt_for_worker;

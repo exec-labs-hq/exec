@@ -1,5 +1,5 @@
 import type { WorkspaceTabsState } from './state.js';
-import type { TerminalLaunch, TerminalWorkerOutcome } from './types.js';
+import type { GoalTabView, TerminalLaunch, TerminalWorkerOutcome } from './types.js';
 import type { SerializedWorkspaceTabsState } from './serialization-types.js';
 
 function deserializeDelegation(value: unknown): { workerId: string; roleName: string } | undefined {
@@ -27,6 +27,10 @@ function deserializeWorkerOutcome(value: unknown): TerminalWorkerOutcome | undef
 function isTerminalWorkerLiveness(value: unknown): value is TerminalWorkerOutcome['liveness'] {
   return typeof value === 'string'
     && ['queued', 'starting', 'working', 'needs_parent', 'quiet', 'ready', 'stopped', 'failed'].includes(value);
+}
+
+function isGoalTabView(value: unknown): value is GoalTabView {
+  return value === 'runs' || value === 'plan' || value === 'changes';
 }
 
 export function deserializeWorkspaceTabs(raw: string): WorkspaceTabsState | null {
@@ -75,15 +79,22 @@ export function deserializeWorkspaceTabs(raw: string): WorkspaceTabsState | null
           });
           break;
         }
-        case 'plan':
-          if (!item.planId) continue;
+        case 'goal':
+          if (
+            typeof item.goalId !== 'string'
+            || item.goalId.length === 0
+            || (item.planId !== null && typeof item.planId !== 'string')
+            || !isGoalTabView(item.view)
+          ) continue;
           tabs.push({
             id: item.id,
-            kind: 'plan',
+            kind: 'goal',
             title: item.title,
             pinned: item.pinned,
             unpinnedIndex: item.unpinnedIndex,
+            goalId: item.goalId,
             planId: item.planId,
+            view: item.view,
           });
           break;
         case 'edit':

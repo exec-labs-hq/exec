@@ -1,10 +1,11 @@
 import { WorkspaceTabContentAdapter } from '../../../../features/workspace/public.js';
-import type { RemotePlan } from '../../../../features/plans/public.js';
+import type { RemotePlan } from '../../../../features/goals/public.js';
 import { writeWorkspaceFile } from '../../../../platform/tauri/files/content.js';
 import { updateDiffTab } from '../../../../entities/workspace-tab/model/diff-tabs.js';
 import { updateEditTab } from '../../../../entities/workspace-tab/model/file-tabs.js';
 import { updateMarkdownTab } from '../../../../entities/workspace-tab/model/markdown-tabs.js';
 import { openOutputTab } from '../../../../entities/workspace-tab/model/output-tabs.js';
+import { setGoalTabView } from '../../../../entities/workspace-tab/model/goal-tabs.js';
 import type { WorkspaceTab } from '../../../../entities/workspace-tab/model/state.js';
 import type { useConsoleComposerRuntime } from '../runtime/useConsoleComposerRuntime.js';
 import type { useConsoleConversationCore } from '../runtime/useConsoleConversationCore.js';
@@ -110,6 +111,10 @@ export function useWorkspaceTabContentRenderer({
         onNavigate={shell.navigate}
         onBindPlanRepository={onBindPlanRepository}
         onStartPlanImplementation={plans.startPlanImplementation}
+        onGoalViewChange={(tabId, view) => {
+          workspace.setWorkspaceTabs((current) => setGoalTabView(current, tabId, view));
+          if (view === 'changes') workspace.showGitChanges();
+        }}
         terminalAgents={conversation.promptTerminalAgents}
         onSubmitToTerminalAgent={workspaceCommands.submitTerminalAgentPrompt}
       />

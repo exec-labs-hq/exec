@@ -55,17 +55,6 @@ pub struct Thread {
     pub archived_at: Option<i64>,
 }
 
-/// Per-user, device-local location of a cloud plan's materialized worktree.
-/// This contains no organization content and is never sent to the API.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct PlanWorktreeBinding {
-    pub plan_id: String,
-    pub thread_id: String,
-    pub worktree_path: String,
-    pub created_at: i64,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct PlanDraft {
@@ -114,32 +103,6 @@ pub struct ManagedWorktreePath {
     pub worktree_path: String,
     pub repository: Repository,
     pub retired: bool,
-}
-
-/// Per-user, device-local association between one cloud plan and its visible
-/// implementation workspace. This is intentionally separate from both the
-/// editable plan worktree binding and the private planning scope.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct PlanImplementationWorktree {
-    pub plan_id: String,
-    pub thread_id: String,
-    pub worktree_path: String,
-    pub confirmed_plan_revision_id: String,
-    pub created_at: i64,
-    pub updated_at: i64,
-}
-
-/// Why an implementation-worktree claim was not admitted.
-///
-/// The caller needs to distinguish an expected competing active claim from a
-/// store failure. Collapsing those states makes an infrastructure fault look
-/// like user work exists when it may not.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PlanImplementationWorktreeClaimError {
-    Conflict,
-    ThreadUnavailable,
-    Internal,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]

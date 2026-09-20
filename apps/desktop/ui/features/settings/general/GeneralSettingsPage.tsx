@@ -5,7 +5,6 @@ import { SettingsRowSkeleton } from '../../../components/skeletons/index.js';
 import { can } from '../../organizations/public.js';
 import { AccountSettingsGroup } from './components/AccountSettingsGroup.js';
 import { AppearanceSettingsGroup } from './components/AppearanceSettingsGroup.js';
-import { TeamLoopsSection } from './components/TeamLoopsSection.js';
 import { WorkspaceGeneralSection } from './components/WorkspaceGeneralSection.js';
 import { WorkspaceInvitationsSection } from './components/WorkspaceInvitationsSection.js';
 import { WorkspaceMembersSection } from './components/WorkspaceMembersSection.js';
@@ -29,7 +28,6 @@ export function GeneralSettingsPage(): React.JSX.Element {
           <WorkspaceGeneralSection organization={active} />
           {can(active, 'invitations.read') && <WorkspaceInvitationsSection organization={active} />}
           <WorkspaceMembersSection organization={active} />
-          <TeamLoopsSection organizationId={active.id} />
         </>
       ) : (
         <SettingsGroup title="Workspace" labelledBy="workspace-general-heading">

@@ -1,7 +1,7 @@
 use serde::Serialize;
 
 /// Keep the declaration out of Git status and code review.
-pub const CURRENT_TASK_IGNORE_RULE: &str = "plans/*/progress/current-task";
+pub const CURRENT_TASK_IGNORE_RULE: &str = "goals/*/progress/current-task";
 pub const MAX_DECLARATION_BYTES: u64 = 2 * 1024;
 pub const MAX_NOTE_SCALARS: usize = 240;
 pub const CURRENT_TASK_FILE: &str = "current-task";

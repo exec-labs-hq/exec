@@ -6,10 +6,15 @@
 //! restart, because a daemon that forgets its budget on every crash turns a
 //! crash loop into a wake loop.
 
-use rusqlite::{OptionalExtension, TransactionBehavior, params};
+use rusqlite::params;
 
-use super::super::{Store, db_error};
+use super::super::{db_error, Store};
 use crate::orchestration::wake::{ParentAvailability, WakeCounts, WakeInputs};
+
+mod bookkeeping;
+mod reseat;
+
+pub use reseat::ReseatProfile;
 
 /// One run the scheduler should evaluate, with every input already gathered.
 ///
@@ -50,6 +55,8 @@ fn availability(state: Option<&str>) -> ParentAvailability {
 const CANDIDATE_QUERY: &str = "
 SELECT run.id, run.user_id, run.thread_id, run.parent_conversation_id,
        parent.state,
+       CASE WHEN parent.id IS NULL OR parent.deleted_at IS NOT NULL OR parent.state='closed'
+            THEN 1 ELSE 0 END,
        (SELECT COUNT(*)
           FROM orchestration_mailbox AS box
           JOIN orchestration_workers AS w ON w.id = box.worker_id
@@ -100,11 +107,10 @@ SELECT run.id, run.user_id, run.thread_id, run.parent_conversation_id,
        wake.last_wake_at_ms, wake.pending_mail_at_last_wake,
        wake.wakes_in_window, wake.stalled_workers_at_last_wake,
        wake.paused_at_ms
-FROM orchestration_runs AS run
-JOIN conversations AS parent
-  ON parent.id = run.parent_conversation_id AND parent.deleted_at IS NULL
+FROM runs AS run
+LEFT JOIN conversations AS parent ON parent.id = run.parent_conversation_id
 LEFT JOIN orchestration_parent_wakes AS wake ON wake.run_id = run.id
-WHERE run.state = 'active'
+WHERE run.phase <> 'settled' AND run.parent_conversation_id IS NOT NULL
 ORDER BY run.created_at_ms
 LIMIT ?3";
 
@@ -123,18 +129,19 @@ impl Store {
         let rows = statement
             .query_map(params![stale_before, stale_before, limit.max(1)], |row| {
                 let parent_state: Option<String> = row.get(4)?;
-                let pending_mail: i64 = row.get(5)?;
-                let oldest_unread_mail_at_ms: Option<i64> = row.get(6)?;
-                let working: i64 = row.get(7)?;
-                let settled: i64 = row.get(8)?;
-                let queued: i64 = row.get(9)?;
-                let needs_parent: i64 = row.get(10)?;
-                let stalled: i64 = row.get(11)?;
-                let last_wake_at_ms: Option<i64> = row.get(12)?;
-                let pending_mail_at_last_wake: Option<i64> = row.get(13)?;
-                let autonomous_wakes: Option<i64> = row.get(14)?;
-                let stalled_workers_at_last_wake: Option<i64> = row.get(15)?;
-                let paused_at_ms: Option<i64> = row.get(16)?;
+                let parent_gone: bool = row.get(5)?;
+                let pending_mail: i64 = row.get(6)?;
+                let oldest_unread_mail_at_ms: Option<i64> = row.get(7)?;
+                let working: i64 = row.get(8)?;
+                let settled: i64 = row.get(9)?;
+                let queued: i64 = row.get(10)?;
+                let needs_parent: i64 = row.get(11)?;
+                let stalled: i64 = row.get(12)?;
+                let last_wake_at_ms: Option<i64> = row.get(13)?;
+                let pending_mail_at_last_wake: Option<i64> = row.get(14)?;
+                let autonomous_wakes: Option<i64> = row.get(15)?;
+                let stalled_workers_at_last_wake: Option<i64> = row.get(16)?;
+                let paused_at_ms: Option<i64> = row.get(17)?;
                 Ok(WakeCandidate {
                     run_id: row.get(0)?,
                     user_id: row.get(1)?,
@@ -149,7 +156,12 @@ impl Store {
                         stalled,
                     },
                     inputs: WakeInputs {
-                        parent: availability(parent_state.as_deref()),
+                        parent: if parent_gone {
+                            ParentAvailability::Unavailable
+                        } else {
+                            availability(parent_state.as_deref())
+                        },
+                        parent_gone,
                         pending_mail,
                         pending_mail_at_last_wake: pending_mail_at_last_wake.unwrap_or(0),
                         oldest_unread_mail_at_ms,
@@ -169,140 +181,14 @@ impl Store {
             .map_err(db_error)?;
         rows.map(|row| row.map_err(db_error)).collect()
     }
-
-    /// Record that a parent was woken, and spend one unit of its budget.
-    ///
-    /// Written *before* the turn is started, not after. A wake that is
-    /// recorded and then fails to send costs one skipped cycle; a turn that
-    /// is started and then fails to record can be started again immediately,
-    /// which is the loop the budget exists to prevent. Given the choice, lose
-    /// a wake rather than repeat one.
-    ///
-    /// The count is cumulative and is never reduced here. Only
-    /// [`Store::resume_parent_wakes`] clears it, because the ceiling exists
-    /// so that a person sees what unattended progress produced.
-    pub fn record_parent_wake(
-        &self,
-        run_id: &str,
-        pending_mail: i64,
-        stalled_workers: i64,
-        now_ms: i64,
-    ) -> Result<(), String> {
-        let mut guard = self.lock_connection()?;
-        let tx = guard
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(db_error)?;
-        let spent: Option<i64> = tx
-            .query_row(
-                "SELECT wakes_in_window FROM orchestration_parent_wakes WHERE run_id = ?1",
-                params![run_id],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(db_error)?;
-        let taken = spent.unwrap_or(0) + 1;
-        tx.execute(
-            "INSERT INTO orchestration_parent_wakes(
-               run_id, last_wake_at_ms, pending_mail_at_last_wake,
-               window_started_at_ms, wakes_in_window, stalled_workers_at_last_wake,
-               paused_at_ms, last_skip_reason, updated_at_ms)
-             VALUES(?1, ?2, ?3, ?2, ?4, ?5, NULL, NULL, ?2)
-             ON CONFLICT(run_id) DO UPDATE SET
-               last_wake_at_ms = ?2,
-               pending_mail_at_last_wake = ?3,
-               wakes_in_window = ?4,
-               stalled_workers_at_last_wake = ?5,
-               last_skip_reason = NULL,
-               updated_at_ms = ?2",
-            params![run_id, now_ms, pending_mail, taken, stalled_workers],
-        )
-        .map_err(db_error)?;
-        tx.commit().map_err(db_error)?;
-        Ok(())
-    }
-
-    /// Mark a run as paused until a person continues it.
-    ///
-    /// Idempotent: once paused the original moment is kept, so the UI can say
-    /// how long the run has been waiting rather than resetting every pass.
-    pub fn pause_parent_wakes(&self, run_id: &str, now_ms: i64) -> Result<bool, String> {
-        let changed = self
-            .lock_connection()?
-            .execute(
-                "UPDATE orchestration_parent_wakes
-                 SET paused_at_ms = ?2, last_skip_reason = 'awaiting_human', updated_at_ms = ?2
-                 WHERE run_id = ?1 AND paused_at_ms IS NULL",
-                params![run_id, now_ms],
-            )
-            .map_err(db_error)?;
-        Ok(changed > 0)
-    }
-
-    /// A person approved another batch of autonomous progress.
-    ///
-    /// Clears the pause and the spent budget together. The cooldown anchor is
-    /// deliberately left alone: continuing is an approval to carry on, not a
-    /// licence to ping immediately.
-    pub fn resume_parent_wakes(&self, run_id: &str, now_ms: i64) -> Result<bool, String> {
-        let changed = self
-            .lock_connection()?
-            .execute(
-                "UPDATE orchestration_parent_wakes
-                 SET paused_at_ms = NULL, wakes_in_window = 0,
-                     last_skip_reason = NULL, updated_at_ms = ?2
-                 WHERE run_id = ?1",
-                params![run_id, now_ms],
-            )
-            .map_err(db_error)?;
-        Ok(changed > 0)
-    }
-
-    /// Start this run's wake clock without spending any budget.
-    ///
-    /// Called the first time a run is seen with outstanding work. The anchor
-    /// is what makes elapsed time measurable on later passes.
-    ///
-    /// `pending_mail_at_last_wake` is deliberately zero rather than the
-    /// current count: mail that arrived before the anchor has provably not
-    /// been briefed by this scheduler, so it must still be able to trigger a
-    /// wake. The cost of being wrong is one extra turn in which the parent
-    /// finds nothing to do. The cost of the opposite mistake is a report
-    /// nobody ever reads.
-    pub fn anchor_parent_wake(&self, run_id: &str, now_ms: i64) -> Result<(), String> {
-        self.lock_connection()?
-            .execute(
-                "INSERT INTO orchestration_parent_wakes(
-                   run_id, last_wake_at_ms, pending_mail_at_last_wake,
-                   window_started_at_ms, wakes_in_window, last_skip_reason, updated_at_ms)
-                 VALUES(?1, ?2, 0, ?2, 0, 'anchored', ?2)
-                 ON CONFLICT(run_id) DO NOTHING",
-                params![run_id, now_ms],
-            )
-            .map_err(db_error)?;
-        Ok(())
-    }
-
-    /// Note why a run was not woken.
-    ///
-    /// Only ever updates an existing row. A run that has never been woken has
-    /// nothing worth explaining yet, and creating a row here would anchor its
-    /// heartbeat to an arbitrary moment.
-    pub fn record_parent_wake_skip(
-        &self,
-        run_id: &str,
-        reason: &str,
-        now_ms: i64,
-    ) -> Result<(), String> {
-        self.lock_connection()?
-            .execute(
-                "UPDATE orchestration_parent_wakes
-                 SET last_skip_reason = ?2, updated_at_ms = ?3 WHERE run_id = ?1",
-                params![run_id, reason, now_ms],
-            )
-            .map_err(db_error)?;
-        Ok(())
-    }
 }
 
 #[cfg(test)]
+#[rustfmt::skip]
 mod tests;
+#[cfg(test)]
+#[path = "wake/on_disk_reseat_tests.rs"]
+mod on_disk_reseat_tests;
+#[cfg(test)]
+#[path = "wake/reseat_tests.rs"]
+mod reseat_tests;

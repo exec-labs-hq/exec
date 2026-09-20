@@ -6,19 +6,19 @@
 
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use exec_domain::SubscriberId;
 use exec_domain::event_sink::{EventScope, EventSink};
 use exec_domain::orchestration::delegation::WorkerDelegationRequest;
 use exec_domain::store::orchestration::{
     AdmissionLimits, AdmissionOutcome, AdmitWorker, InterfaceMode, MutationCapability,
 };
+use exec_domain::SubscriberId;
 
-use crate::client::{DaemonClientError, connect, connect_delegated};
+use crate::client::{connect, connect_delegated, DaemonClientError};
 use crate::supervise::Shutdown;
 use crate::wire::WirePrincipal;
 

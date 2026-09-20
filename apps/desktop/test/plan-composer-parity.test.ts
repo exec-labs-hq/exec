@@ -8,16 +8,16 @@ const workspaceComposerController = read('../ui/features/conversations/composer/
 const workspaceComposerPresentation = read('../ui/features/conversations/composer/hooks/useComposerPresentationState.ts');
 const workspaceSelectorRow = read('../ui/features/conversations/composer/components/ComposerSelectorRow.tsx');
 const workspaceComposerTarget = read('../ui/features/conversations/composer/hooks/useComposerTarget.ts');
-const planComposer = read('../ui/features/plans/editor/composer/PlanComposer.tsx');
-const planComposerSelectorRow = read('../ui/features/plans/editor/composer/components/PlanComposerSelectorRow.tsx');
-const planComposerInput = read('../ui/features/plans/editor/composer/components/PlanComposerInput.tsx');
-const planComposerPresentation = read('../ui/features/plans/editor/composer/model/presentation.ts');
-const planDocument = read('../ui/features/plans/editor/components/PlanDocument.tsx');
-const planPage = read('../ui/features/plans/editor/components/PlanEditorCanvas.tsx');
+const planComposer = read('../ui/features/goals/editor/composer/PlanComposer.tsx');
+const planComposerSelectorRow = read('../ui/features/goals/editor/composer/components/PlanComposerSelectorRow.tsx');
+const planComposerInput = read('../ui/features/goals/editor/composer/components/PlanComposerInput.tsx');
+const planComposerPresentation = read('../ui/features/goals/editor/composer/model/presentation.ts');
+const planDocument = read('../ui/features/goals/editor/components/PlanDocument.tsx');
+const planPage = read('../ui/features/goals/editor/components/PlanEditorCanvas.tsx');
 const conversationComposition = read('../ui/app/console/composition/runtime/useConsoleConversationCore.ts');
 const picker = read('../ui/features/conversations/composer/components/HarnessModelPicker.tsx');
 const pickerMenus = read('../ui/features/conversations/composer/components/HarnessModelPickerMenus.tsx');
-const planAgent = read('../ui/features/plans/editor/hooks/usePlanAgentCatalog.ts');
+const planAgent = read('../ui/features/goals/editor/hooks/usePlanAgentCatalog.ts');
 const planTurn = [
   read('../ui/features/conversations/transcript/runtime/plan-turn-scope.ts'),
   read('../ui/features/conversations/transcript/runtime/agent-turn.ts'),

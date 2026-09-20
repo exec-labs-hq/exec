@@ -1,5 +1,5 @@
 import type { Repository } from '../../../entities/workspace/model/workspace.js';
-import { ALL_WEEKDAYS, type LoopDefinitionInput, type LoopSchedule, type LoopType, type LoopView } from './contracts.js';
+import { ALL_WEEKDAYS, type LoopSchedule, type LoopView } from './contracts.js';
 import { hasWeekday } from './loop-presentation.js';
 
 /** Bounded choices, plus the honest note that this is a limit and not a budget. */
@@ -9,7 +9,6 @@ export interface LoopDraft {
   name: string;
   projectId: string;
   objective: string;
-  type: LoopType;
   schedule: LoopSchedule;
   maxRunSeconds: number;
 }
@@ -34,7 +33,6 @@ export function emptyDraft(projectId = '', objective = ''): LoopDraft {
     name: '',
     projectId,
     objective,
-    type: 'goal',
     schedule: {
       localTime: '09:00',
       weekdays: ALL_WEEKDAYS,
@@ -49,19 +47,24 @@ export function draftFromLoop(loop: LoopView): LoopDraft {
     name: loop.name,
     projectId: loop.projectId,
     objective: loop.objective,
-    type: loop.type,
     schedule: loop.schedule ?? emptyDraft().schedule,
     maxRunSeconds: loop.maxRunSeconds,
   };
 }
 
-export function toDefinition(draft: LoopDraft): LoopDefinitionInput {
+/** A Loop now owns recurring definitions only. The board owns execution. */
+export function toScheduleDefinition(draft: LoopDraft): {
+  repositoryId: string;
+  title: string;
+  objective: string;
+  schedule: LoopSchedule;
+  maxRunSeconds: number;
+} {
   return {
-    projectId: draft.projectId,
-    name: draft.name.trim(),
+    repositoryId: draft.projectId,
+    title: draft.name.trim(),
     objective: draft.objective.trim(),
-    type: draft.type,
-    schedule: draft.type === 'scheduled' ? draft.schedule : null,
+    schedule: draft.schedule,
     maxRunSeconds: draft.maxRunSeconds,
   };
 }
@@ -88,14 +91,12 @@ export function draftProblem(draft: LoopDraft): string | null {
   if (!draft.name.trim()) return 'Give this Loop a name.';
   if (!draft.projectId) return 'Choose a Project.';
   if (!draft.objective.trim()) return 'Describe what this Loop should do.';
-  if (draft.type === 'scheduled') {
-    if (draft.schedule.weekdays === 0) return 'Choose at least one day.';
-    if (!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(draft.schedule.localTime)) {
-      return 'Enter a time as HH:MM.';
-    }
-    if (draft.maxRunSeconds >= shortestIntervalSeconds(draft.schedule.weekdays)) {
-      return 'Shorten the time limit so a Run finishes before the next one is due.';
-    }
+  if (draft.schedule.weekdays === 0) return 'Choose at least one day.';
+  if (!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(draft.schedule.localTime)) {
+    return 'Enter a time as HH:MM.';
+  }
+  if (draft.maxRunSeconds >= shortestIntervalSeconds(draft.schedule.weekdays)) {
+    return 'Shorten the time limit so a scheduled execution finishes before the next one is due.';
   }
   return null;
 }

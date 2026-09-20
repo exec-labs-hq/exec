@@ -5,9 +5,9 @@
 //! a worker exists. They are deliberately small and never duplicate task text
 //! or a worker transcript.
 
-use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
+use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 
-use super::super::{Store, db_error};
+use super::super::{db_error, Store};
 use super::admission_support::ensure_active_run;
 use super::types::{
     DelegationReceiptCreate, DelegationReceiptRequest, DelegationReceiptState,
@@ -82,14 +82,16 @@ impl Store {
                 return Ok(DelegationReceiptCreate {
                     receipt,
                     created: false,
+                    tracking_key: None,
                 });
             }
         }
-        let run_id = ensure_active_run(
+        let run = ensure_active_run(
             &transaction,
             request.user_id,
             request.thread_id,
             request.parent_conversation_id,
+            request.task,
             request.now_ms,
         )?;
         let receipt = DelegationReceiptView {
@@ -111,7 +113,7 @@ impl Store {
                  ) VALUES(?1,?2,?3,?4,?5,'pending',NULL,NULL,NULL,NULL,?6,?6)",
                 params![
                     receipt.id,
-                    run_id,
+                    run.id,
                     request.user_id,
                     receipt.role_id,
                     key,
@@ -123,6 +125,7 @@ impl Store {
         Ok(DelegationReceiptCreate {
             receipt,
             created: true,
+            tracking_key: run.tracking_key,
         })
     }
 

@@ -1,10 +1,10 @@
 use std::path::Path;
 
 use super::*;
-use exec_domain::store::Store;
 use exec_domain::store::orchestration::{
     AdmissionLimits, AdmissionOutcome, AdmitWorker, InterfaceMode, MutationCapability,
 };
+use exec_domain::store::Store;
 
 fn principal() -> VerifiedPrincipal {
     VerifiedPrincipal {
@@ -145,19 +145,30 @@ fn a_root_chat_capability_delegates_without_a_worker_attempt() {
         .unwrap();
     assert!(!status.filter_status_to_worker);
 
+    let worker_list = authority
+        .authorize(
+            &actor,
+            &principal(),
+            &store,
+            "run_list_workers",
+            serde_json::json!({ "thread_id": "forged", "limit": 20 }),
+            0,
+        )
+        .unwrap();
+    assert_eq!(worker_list.payload["thread_id"], "thread-1");
+    assert_eq!(worker_list.payload["limit"], 20);
+
     // It is not a worker, so it cannot stop itself as one.
-    assert!(
-        authority
-            .authorize(
-                &actor,
-                &principal(),
-                &store,
-                "orchestration_stop_worker",
-                serde_json::json!({}),
-                0,
-            )
-            .is_err()
-    );
+    assert!(authority
+        .authorize(
+            &actor,
+            &principal(),
+            &store,
+            "orchestration_stop_worker",
+            serde_json::json!({}),
+            0,
+        )
+        .is_err());
 
     // Closing the chat revokes the badge at once, the same path a worker uses.
     authority.revoke_conversation("conversation-root");
@@ -170,18 +181,53 @@ fn signed_capability_is_bound_to_one_live_worker() {
     let environment = authority.issue_for(principal(), None, request()).unwrap();
     let actor = authority.authenticate(&environment.capability, 0).unwrap();
     assert_eq!(actor.worker_id, "worker-1");
-    assert!(
-        authority
-            .authenticate(&format!("{}x", environment.capability), 0)
-            .is_none()
-    );
-    assert!(
-        authority
-            .authenticate(&environment.capability, actor.expires_at_ms)
-            .is_none()
-    );
+    assert!(authority
+        .authenticate(&format!("{}x", environment.capability), 0)
+        .is_none());
+    assert!(authority
+        .authenticate(&environment.capability, actor.expires_at_ms)
+        .is_none());
     authority.revoke_worker("worker-1", 1);
     assert!(authority.authenticate(&environment.capability, 0).is_none());
+}
+
+#[test]
+fn a_restarted_root_controls_only_its_durable_children() {
+    let authority = DelegationAuthority::new(Path::new("/tmp/execd.sock"), None);
+    let (store, worker) = active_store_and_actor(&authority);
+    let root_environment = authority
+        .issue_root(
+            principal(),
+            worker.thread_id.clone(),
+            worker.parent_conversation_id.clone(),
+        )
+        .unwrap();
+    let root = authority
+        .authenticate(&root_environment.capability, 0)
+        .unwrap();
+
+    let status = authority
+        .authorize(
+            &root,
+            &principal(),
+            &store,
+            "run_delegation_status",
+            serde_json::json!({ "worker_id": worker.worker_id }),
+            0,
+        )
+        .unwrap();
+    assert_eq!(status.payload["worker_id"], worker.worker_id);
+
+    assert!(authority
+        .authorize(
+            &root,
+            &principal(),
+            &store,
+            "run_delegation_status",
+            serde_json::json!({ "worker_id": "other-worker" }),
+            0,
+        )
+        .is_err());
 }
 
 #[test]
@@ -208,25 +254,23 @@ fn worker_payloads_are_closed_and_server_shaped() {
             &actor,
             &principal(),
             &store,
-            "orchestration_get_delegation_status",
+            "run_delegation_status",
             serde_json::json!({ "worker_id": actor.worker_id }),
             0,
         )
         .unwrap();
     assert_eq!(own_status.payload["worker_id"], actor.worker_id);
     assert!(!own_status.filter_status_to_worker);
-    assert!(
-        authority
-            .authorize(
-                &actor,
-                &principal(),
-                &store,
-                "orchestration_get_delegation_status",
-                serde_json::json!({ "worker_id": "other-worker" }),
-                0,
-            )
-            .is_err()
-    );
+    assert!(authority
+        .authorize(
+            &actor,
+            &principal(),
+            &store,
+            "run_delegation_status",
+            serde_json::json!({ "worker_id": "other-worker" }),
+            0,
+        )
+        .is_err());
     for (operation, payload) in [
         (
             "orchestration_stop_worker",
@@ -241,12 +285,20 @@ fn worker_payloads_are_closed_and_server_shaped() {
             serde_json::json!({ "worker_id": "other-worker", "text": "forged" }),
         ),
     ] {
-        assert!(
-            authority
-                .authorize(&actor, &principal(), &store, operation, payload, 0)
-                .is_err()
-        );
+        assert!(authority
+            .authorize(&actor, &principal(), &store, operation, payload, 0)
+            .is_err());
     }
+    assert!(authority
+        .authorize(
+            &actor,
+            &principal(),
+            &store,
+            "run_list_workers",
+            serde_json::json!({ "thread_id": "thread-1" }),
+            0,
+        )
+        .is_err());
 
     let planner_environment = authority
         .issue_for(

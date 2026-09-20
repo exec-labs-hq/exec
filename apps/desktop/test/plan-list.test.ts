@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { groupPlansForList } from '../ui/features/plans/list/model/groups.js';
-import type { RemotePlan } from '../ui/features/plans/public.js';
+import { groupPlansForList } from '../ui/features/goals/list/model/groups.js';
+import type { RemotePlan } from '../ui/features/goals/public.js';
 
 function plan(overrides: Partial<RemotePlan>): RemotePlan {
   return {

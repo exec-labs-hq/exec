@@ -9,42 +9,42 @@ import {
   planProgress,
   planSummaryLine,
   resolvePlanOwner,
-} from '../ui/features/plans/board/model/card-data.js';
-import { planKey, planKeys } from '../ui/features/plans/editor/model/plan-identity.js';
-import { workspacePlanGroupStatus } from '../ui/features/plans/model/workspace-plan-groups.js';
-import { planDisplayStatus, planLaneStatus, planStatusMeta } from '../ui/features/plans/model/status.js';
-import type { RemoteSubPlan } from '../ui/features/plans/model/plan-types.js';
+} from '../ui/features/goals/board/model/card-data.js';
+import { planKey, planKeys } from '../ui/features/goals/editor/model/plan-identity.js';
+import { workspacePlanGroupStatus } from '../ui/features/goals/model/workspace-plan-groups.js';
+import { planDisplayStatus, planLaneStatus, planStatusMeta } from '../ui/features/goals/model/status.js';
+import type { RemoteSubPlan } from '../ui/features/goals/model/plan-types.js';
 
 const plansPageSource = readFileSync(
-  new URL('../ui/features/plans/screens/PlansPage.tsx', import.meta.url),
+  new URL('../ui/features/goals/screens/PlansPage.tsx', import.meta.url),
   'utf8',
 );
 const boardRootSource = readFileSync(
-  new URL('../ui/features/plans/board/PlanBoard.tsx', import.meta.url),
+  new URL('../ui/features/goals/board/PlanBoard.tsx', import.meta.url),
   'utf8',
 );
 const boardCardSource = readFileSync(
-  new URL('../ui/features/plans/board/PlanBoardCard.tsx', import.meta.url),
+  new URL('../ui/features/goals/board/PlanBoardCard.tsx', import.meta.url),
   'utf8',
 );
 const boardLaneSource = readFileSync(
-  new URL('../ui/features/plans/board/PlanBoardLane.tsx', import.meta.url),
+  new URL('../ui/features/goals/board/PlanBoardLane.tsx', import.meta.url),
   'utf8',
 );
 const priorityPickerSource = readFileSync(
-  new URL('../ui/features/plans/board/PlanPriorityPicker.tsx', import.meta.url),
+  new URL('../ui/features/goals/board/PlanPriorityPicker.tsx', import.meta.url),
   'utf8',
 );
 const boardColumnsSource = readFileSync(
-  new URL('../ui/features/plans/board/model/columns.ts', import.meta.url),
+  new URL('../ui/features/goals/board/model/columns.ts', import.meta.url),
   'utf8',
 );
 const boardKeyboardSource = readFileSync(
-  new URL('../ui/features/plans/board/hooks/usePlanBoardKeyboard.ts', import.meta.url),
+  new URL('../ui/features/goals/board/hooks/usePlanBoardKeyboard.ts', import.meta.url),
   'utf8',
 );
 const boardHydrationSource = readFileSync(
-  new URL('../ui/features/plans/board/hooks/usePlanBoardCardHydration.ts', import.meta.url),
+  new URL('../ui/features/goals/board/hooks/usePlanBoardCardHydration.ts', import.meta.url),
   'utf8',
 );
 const boardSource = [
@@ -57,32 +57,32 @@ const boardSource = [
   boardHydrationSource,
 ].join('\n');
 const panelSource = readFileSync(
-  new URL('../ui/features/plans/inspector/PlanPanel.tsx', import.meta.url),
+  new URL('../ui/features/goals/inspector/PlanPanel.tsx', import.meta.url),
   'utf8',
 );
 const inspectorSource = readFileSync(
-  new URL('../ui/features/plans/inspector/PlanInspectorRail.tsx', import.meta.url),
+  new URL('../ui/features/goals/inspector/PlanInspectorRail.tsx', import.meta.url),
   'utf8',
 );
 const activePlanCardSource = readFileSync(
-  new URL('../ui/features/plans/inspector/ActivePlanCard.tsx', import.meta.url),
+  new URL('../ui/features/goals/inspector/ActivePlanCard.tsx', import.meta.url),
   'utf8',
 );
 const railGroupSource = readFileSync(
-  new URL('../ui/features/plans/inspector/PlanRailGroup.tsx', import.meta.url),
+  new URL('../ui/features/goals/inspector/PlanRailGroup.tsx', import.meta.url),
   'utf8',
 );
 const glyphSource = readFileSync(
-  new URL('../ui/features/plans/board/PlanBoardGlyphs.tsx', import.meta.url),
+  new URL('../ui/features/goals/board/PlanBoardGlyphs.tsx', import.meta.url),
   'utf8',
 );
 const providerSource = readFileSync(
-  new URL('../ui/features/plans/provider/CadenceProvider.tsx', import.meta.url),
+  new URL('../ui/features/goals/provider/CadenceProvider.tsx', import.meta.url),
   'utf8',
 )
-  + readFileSync(new URL('../ui/features/plans/runtime/usePlanCardDetails.ts', import.meta.url), 'utf8')
-  + readFileSync(new URL('../ui/features/plans/runtime/usePlansIndex.ts', import.meta.url), 'utf8')
-  + readFileSync(new URL('../ui/features/plans/runtime/useOrganizationMembers.ts', import.meta.url), 'utf8');
+  + readFileSync(new URL('../ui/features/goals/runtime/usePlanCardDetails.ts', import.meta.url), 'utf8')
+  + readFileSync(new URL('../ui/features/goals/runtime/usePlansIndex.ts', import.meta.url), 'utf8')
+  + readFileSync(new URL('../ui/features/goals/runtime/useOrganizationMembers.ts', import.meta.url), 'utf8');
 const menuSource = readFileSync(
   new URL('../ui/features/workspace/components/WorkspacePopoverMenu.tsx', import.meta.url),
   'utf8',

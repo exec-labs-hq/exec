@@ -27,6 +27,18 @@ pub async fn resume_harness_session(
     user_id: String,
     conversation_id: String,
 ) -> Result<SessionReadyResult, ServiceError> {
+    resume_harness_session_with_delegation(runtime, tasks, user_id, conversation_id, None).await
+}
+
+/// Restore one durable conversation, optionally replacing daemon-lifetime
+/// credentials for a recovered orchestration parent.
+async fn resume_harness_session_with_delegation(
+    runtime: Arc<HarnessHostRuntime>,
+    tasks: Arc<TaskService>,
+    user_id: String,
+    conversation_id: String,
+    delegation_environment: Option<crate::orchestration::delegation::WorkerDelegationEnvironment>,
+) -> Result<SessionReadyResult, ServiceError> {
     let (binding, _admission) =
         active_binding_with_admission(&runtime, &user_id, &conversation_id).await?;
     let native_session_id = match binding.native_session_id.clone() {
@@ -66,6 +78,13 @@ pub async fn resume_harness_session(
                 session_id: conversation_id.clone(),
                 thread_id: binding.thread_id,
                 worktree_path: scope.working_directory,
+                delegation_environment: delegation_environment.map(|environment| {
+                    crate::harness_host::protocol::WorkerDelegationEnvironment {
+                        capability: environment.capability,
+                        daemon_endpoint: environment.daemon_endpoint,
+                        execctl_directory: environment.execctl_directory,
+                    }
+                }),
                 transcript_protocol: Some(match binding.transcript_protocol.as_str() {
                     "v1" => SessionResumeRequestTranscriptProtocol::V1,
                     "v2" => SessionResumeRequestTranscriptProtocol::V2,
@@ -195,6 +214,22 @@ pub async fn ensure_harness_session_connected(
     user_id: String,
     conversation_id: String,
 ) -> Result<(), ServiceError> {
+    ensure_harness_session_connected_with_delegation(runtime, tasks, user_id, conversation_id, None)
+        .await
+}
+
+/// Connect a durable parent using a capability minted for the current daemon.
+///
+/// The capability is only passed when this Host has no live attachment. Once a
+/// session is connected, this preserves its current native process and avoids
+/// replacing credentials during ordinary turns.
+pub async fn ensure_harness_session_connected_with_delegation(
+    runtime: Arc<HarnessHostRuntime>,
+    tasks: Arc<TaskService>,
+    user_id: String,
+    conversation_id: String,
+    delegation_environment: Option<crate::orchestration::delegation::WorkerDelegationEnvironment>,
+) -> Result<(), ServiceError> {
     let gate = runtime.attachment_gate(&user_id, &conversation_id);
     let _preparing = gate.lock().await;
     let connected = runtime
@@ -208,7 +243,13 @@ pub async fn ensure_harness_session_connected(
     if connected {
         return Ok(());
     }
-    resume_harness_session(runtime, tasks, user_id, conversation_id)
-        .await
-        .map(|_| ())
+    resume_harness_session_with_delegation(
+        runtime,
+        tasks,
+        user_id,
+        conversation_id,
+        delegation_environment,
+    )
+    .await
+    .map(|_| ())
 }

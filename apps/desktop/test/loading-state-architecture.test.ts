@@ -33,9 +33,9 @@ test('ordinary waits use the shared loading indicator while richer loading surfa
     'features/workspace/documents/large-file/LargeFileView.tsx',
     'features/reviews/workspace/WorkspaceReviewFindingCard.tsx',
     'features/settings/primitives/components/SettingsButton.tsx',
-    'features/plans/editor/composer/components/PlanComposerSelectorRow.tsx',
-    'features/plans/editor/components/PlanHeader.tsx',
-    'features/plans/editor/review/components/PlanReviewSetup.tsx',
+    'features/goals/editor/composer/components/PlanComposerSelectorRow.tsx',
+    'features/goals/editor/components/PlanHeader.tsx',
+    'features/goals/editor/review/components/PlanReviewSetup.tsx',
     'features/reviews/components/ReviewProgress.tsx',
     'organization/OrganizationGate.tsx',
     'auth/main.tsx',
@@ -43,14 +43,14 @@ test('ordinary waits use the shared loading indicator while richer loading surfa
     assert.match(read(path), /LoadingIndicator/, `${path} must use the shared loading contract`);
   }
 
-  assert.match(read('features/plans/board/PlanBoard.tsx'), /PlanBoardSkeleton/);
-  assert.match(read('features/plans/list/PlanList.tsx'), /PlanListSkeleton/);
+  assert.match(read('features/goals/board/PlanBoard.tsx'), /PlanBoardSkeleton/);
+  assert.match(read('features/goals/list/PlanList.tsx'), /PlanListSkeleton/);
 
   assert.match(read('features/settings/general/GeneralSettingsPage.tsx'), /SettingsRowSkeleton/);
   assert.match(read('features/settings/agents/components/ManagedAgentSettingsList.tsx'), /SettingsRowSkeleton/);
   assert.match(read('features/settings/components/PrivacyDataSettingsPage.tsx'), /SettingsRowSkeleton/);
 
-  assert.match(read('features/plans/screens/PlanSkeleton.tsx'), /Loading plan/);
+  assert.match(read('features/goals/screens/PlanSkeleton.tsx'), /Loading plan/);
   assert.match(read('features/conversations/transcript/components/ThreadLoadingIndicator.tsx'), /ThreadLoadingIndicator/);
 });
 

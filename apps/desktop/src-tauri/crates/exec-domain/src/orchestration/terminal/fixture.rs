@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
-use crate::store::Store;
 use crate::store::orchestration::{
     AdmissionLimits, AdmissionOutcome, AdmitWorker, InterfaceMode, MutationCapability,
 };
+use crate::store::Store;
 
 const NOW: i64 = 1_700_000_000_000;
 

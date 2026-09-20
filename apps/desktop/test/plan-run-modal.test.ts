@@ -18,10 +18,10 @@ Object.assign(globalThis, {
   IS_REACT_ACT_ENVIRONMENT: true,
 });
 
-const { PlanRunModal } = await import('../ui/features/plans/editor/components/PlanRunModal.js');
+const { PlanRunModal } = await import('../ui/features/goals/editor/components/PlanRunModal.js');
 
 const modalSource = readFileSync(
-  new URL('../ui/features/plans/editor/components/PlanRunModal.tsx', import.meta.url),
+  new URL('../ui/features/goals/editor/components/PlanRunModal.tsx', import.meta.url),
   'utf8',
 );
 

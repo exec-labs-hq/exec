@@ -29,7 +29,7 @@ const digestOf = (body: string): string => `digest_${body.length}`;
 
 // `exports` is the current option name; the installed @types/node still
 // describes the deprecated `namedExports`, hence the cast.
-mock.module('../ui/features/plans/api/disk.js', {
+mock.module('../ui/features/goals/api/disk.js', {
   exports: {
     execReadPlan: async () => {
       return diskBody === null
@@ -50,8 +50,8 @@ mock.module('../ui/features/plans/api/disk.js', {
   },
 } as Parameters<typeof mock.module>[1]);
 
-const { usePlanDocument } = await import('../ui/features/plans/editor/hooks/usePlanDocument.js');
-const { planTemplate } = await import('../ui/features/plans/editor/model/plan-identity.js');
+const { usePlanDocument } = await import('../ui/features/goals/editor/hooks/usePlanDocument.js');
+const { planTemplate } = await import('../ui/features/goals/editor/model/plan-identity.js');
 
 type Document = ReturnType<typeof usePlanDocument>;
 

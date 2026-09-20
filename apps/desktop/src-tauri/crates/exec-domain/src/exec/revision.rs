@@ -86,7 +86,7 @@ pub fn write_revision(
     aggregate_digest: &str,
     tree_hash: &str,
 ) -> io::Result<()> {
-    let base = root.join(".exec").join("plans").join(slug);
+    let base = root.join(".exec").join(GOALS_DIR).join(slug);
     let revisions = base.join("revisions");
     fs::create_dir_all(&revisions)?;
 

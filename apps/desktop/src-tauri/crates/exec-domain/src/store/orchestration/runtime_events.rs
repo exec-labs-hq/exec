@@ -1,8 +1,8 @@
-use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
+use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 
 use crate::harness_host::protocol::{HarnessRuntimeEvent, HarnessRuntimeEventType};
 
-use super::super::{Store, db_error};
+use super::super::{db_error, Store};
 use super::attempts::settle_worker_attempt_in_transaction;
 
 const MAX_CONTENT_DELTAS_PER_ATTEMPT: i64 = 256;
@@ -87,7 +87,7 @@ impl Store {
                 "SELECT event.sequence, event_json
                  FROM orchestration_terminal_runtime_events AS event
                  JOIN orchestration_workers AS worker ON worker.id = event.worker_id
-                 JOIN orchestration_runs AS run ON run.id = worker.run_id
+                 JOIN runs AS run ON run.id = worker.run_id
                  WHERE event.worker_id = ?1 AND event.generation = ?2 AND run.user_id = ?3
                  ORDER BY event.sequence",
             )

@@ -18,7 +18,7 @@ test('Workspace tab lifecycle preserves close guards and durable chat rename rol
   assert.doesNotMatch(lifecycleSource, /shared\/ipc/);
   assert.match(lifecycleSource, /if \(documentAgentTabId === id\) \{\s+stopDocumentAgent\(\);\s+return;/);
   assert.match(lifecycleSource, /if \(!dismissWorkspaceTabs\(\[id\]\)\) return;/);
-  assert.match(lifecycleSource, /if \(tab\?\.kind === 'plan' && workspaceTabsRef\.current\.activeId === id\) \{[\s\S]*?confirmLeave\(\)/);
+  assert.match(lifecycleSource, /if \(tab\?\.kind === 'goal' && workspaceTabsRef\.current\.activeId === id\) \{[\s\S]*?confirmLeave\(\)/);
   assert.match(lifecycleSource, /setWorkspaceTabs\(\(current\) => renameTab\(current, id, title\)\);/);
   assert.match(lifecycleSource, /if \(tab\.kind !== 'chat' \|\| !tab\.sessionId\) return;/);
   assert.match(lifecycleSource, /renameHarnessConversation\(tab\.sessionId, title\)[\s\S]*?invalidateConversationList/);

@@ -15,8 +15,10 @@ fn fixture() -> Store {
              INSERT INTO threads(id,repository_id,user_id,title,last_active,created_at,updated_at,branch,worktree_path) VALUES('thread-2','repo-1','user-1','T2',1,1,1,'b2','/tmp/y');
              INSERT INTO conversations(id,thread_id,user_id,title,harness_id,title_source,created_at,updated_at) VALUES('parent-1','thread-1','user-1','T','codex','generated',1,1);
              INSERT INTO conversations(id,thread_id,user_id,title,harness_id,title_source,created_at,updated_at) VALUES('parent-2','thread-2','user-1','T2','codex','generated',1,1);
-             INSERT INTO orchestration_runs(id,user_id,thread_id,parent_conversation_id,state,created_at_ms,updated_at_ms) VALUES('run-1','user-1','thread-1','parent-1','active',1,1);
-             INSERT INTO orchestration_runs(id,user_id,thread_id,parent_conversation_id,state,created_at_ms,updated_at_ms) VALUES('run-2','user-1','thread-2','parent-2','active',1,1);",
+             INSERT INTO goals(id,user_id,organization_id,repository_id,slug,key,title,origin,created_at_ms,updated_at_ms) VALUES('goal-1','user-1','','repo-1','goal-1','EXE-1','T','chat',1,1);
+             INSERT INTO goals(id,user_id,organization_id,repository_id,slug,key,title,origin,created_at_ms,updated_at_ms) VALUES('goal-2','user-1','','repo-1','goal-2','EXE-2','T2','chat',1,1);
+             INSERT INTO runs(id,goal_id,user_id,organization_id,repository_id,attempt_no,trigger,thread_id,parent_conversation_id,phase,brief_snapshot,max_run_seconds,report_timestamp_ms,created_at_ms,updated_at_ms) VALUES('run-1','goal-1','user-1','','repo-1',1,'chat','thread-1','parent-1','running','Do work.',3600,1,1,1);
+             INSERT INTO runs(id,goal_id,user_id,organization_id,repository_id,attempt_no,trigger,thread_id,parent_conversation_id,phase,brief_snapshot,max_run_seconds,report_timestamp_ms,created_at_ms,updated_at_ms) VALUES('run-2','goal-2','user-1','','repo-1',1,'chat','thread-2','parent-2','running','Do work.',3600,1,1,1);",
         )
         .unwrap();
     store
@@ -109,7 +111,13 @@ fn workers_sharing_one_millisecond_are_never_skipped() {
 fn a_page_is_bounded_and_reports_more() {
     let store = fixture();
     for index in 0..5 {
-        worker(&store, &format!("worker-{index}"), "run-1", None, NOW + index);
+        worker(
+            &store,
+            &format!("worker-{index}"),
+            "run-1",
+            None,
+            NOW + index,
+        );
     }
     let page = store
         .worker_digests_since("user-1", "thread-1", WORKER_DIGEST_START, 2, NOW)
@@ -128,7 +136,13 @@ fn a_page_is_bounded_and_reports_more() {
 fn a_caller_cannot_request_an_unbounded_page() {
     let store = fixture();
     for index in 0..3 {
-        worker(&store, &format!("worker-{index}"), "run-1", None, NOW + index);
+        worker(
+            &store,
+            &format!("worker-{index}"),
+            "run-1",
+            None,
+            NOW + index,
+        );
     }
     // Far above the ceiling, and negative, both clamp into range instead of
     // letting a caller hold the connection for an arbitrary scan.

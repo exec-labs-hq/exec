@@ -1,8 +1,9 @@
 import { Icon } from '@astryxdesign/core/Icon';
 
+import { ScheduleTriggerGlyph } from '../../../components/icons/index.js';
 import { LOOP_TEMPLATES, TEMPLATE_CATEGORIES, countIn, type LoopTemplate, type TemplateCategory } from '../model/loop-templates.js';
 import { formatDuration } from '../model/loop-time-formatters.js';
-import { scheduleSummary, triggerMeta } from '../model/loop-presentation.js';
+import { scheduleSummary } from '../model/loop-presentation.js';
 import { Dot } from './LoopSurfaceState.js';
 import { Pill, PillGroup } from './LoopSurfaceControls.js';
 
@@ -38,10 +39,7 @@ export function TemplateCard({
   template: LoopTemplate;
   onSelect: () => void;
 }): React.JSX.Element {
-  const trigger = triggerMeta(template.type);
-  const cadence = template.type === 'scheduled' && template.schedule
-    ? scheduleSummary({ ...template.schedule, timezone: '' })
-    : 'On request';
+  const cadence = scheduleSummary({ ...template.schedule, timezone: '' });
 
   return (
     <button
@@ -51,7 +49,7 @@ export function TemplateCard({
     >
       <span className="flex min-w-0 items-center gap-2">
         <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-sm bg-muted text-muted-foreground">
-          <Icon icon={trigger.glyph} size="xsm" color="inherit" />
+          <Icon icon={ScheduleTriggerGlyph} size="xsm" color="inherit" />
         </span>
         <span className="truncate text-[12.5px] font-medium text-foreground">{template.name}</span>
       </span>

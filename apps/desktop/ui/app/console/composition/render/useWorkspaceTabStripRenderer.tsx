@@ -1,4 +1,5 @@
 import { WorkspaceTabStrip } from '../../../../features/workspace/public.js';
+import { trackConversationGoal } from '../../../../features/goals/public.js';
 import { toggleTabPinned, type WorkspaceTab } from '../../../../entities/workspace-tab/model/state.js';
 import type { useConsoleDocumentRuntime } from '../runtime/useConsoleDocumentRuntime.js';
 import type { useConsoleConversationCore } from '../runtime/useConsoleConversationCore.js';
@@ -47,6 +48,7 @@ export function useWorkspaceTabStripRenderer({ conversation, document, terminal,
       onRename={document.renameWorkspaceTab}
       onTogglePin={(id) => workspace.setWorkspaceTabs((current) => toggleTabPinned(current, id))}
       onSplit={workspaceCommands.moveWorkspaceTabToSplit}
+      onTrackConversation={async (conversationId) => { await trackConversationGoal(conversationId); }}
       agentOwnedTabId={document.documentAgent.state.run?.tabId ?? null}
       allowNewChat={allowNewChat}
     />

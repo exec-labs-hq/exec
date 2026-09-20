@@ -253,10 +253,10 @@ export interface EventPayloadMap {
   'auth:workspace-changed': EmptyPayload;
   'window:close-requested': EmptyPayload;
   'window:close-cancelled': EmptyPayload;
-  // Loop events are hints to refetch, never carriers of content: they hold no
+  // Goal events are hints to refetch, never carriers of content: they hold no
   // objective text, no path, and no command output.
-  'exec://loops-changed': EmptyPayload;
-  'exec://loop-run-changed': LoopRunChangedPayload;
+  'exec://goal-schedules-changed': EmptyPayload;
+  'exec://goal-run-changed': GoalRunChangedPayload;
   // Notification events are invalidations. Consumers refetch their snapshots;
   // notification content never travels in a broadcast payload.
   'exec://notifications-changed': EmptyPayload;
@@ -272,6 +272,6 @@ export interface OrchestrationChangedPayload {
   threadId: string;
 }
 
-export interface LoopRunChangedPayload {
+export interface GoalRunChangedPayload {
   runId: string;
 }

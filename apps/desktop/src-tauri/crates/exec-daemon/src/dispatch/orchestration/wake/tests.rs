@@ -5,146 +5,10 @@
 //! is durably spent before a turn is attempted, and that a failed attempt
 //! settles instead of spinning.
 
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-use exec_domain::orchestration::wake::{
-    MAX_AUTONOMOUS_WAKES, WAKE_COOLDOWN_MS, WAKE_DEBOUNCE_MS,
-};
+use exec_domain::orchestration::wake::{MAX_AUTONOMOUS_WAKES, WAKE_COOLDOWN_MS, WAKE_DEBOUNCE_MS};
 
 use super::pump_wakes;
-use crate::services::Services;
-
-static NEXT_SCRATCH_ID: AtomicU64 = AtomicU64::new(0);
-
-fn scratch_root() -> PathBuf {
-    let unique = NEXT_SCRATCH_ID.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!(
-        "execd-wake-{}-{}-{unique}",
-        std::process::id(),
-        chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
-
-/// A booted daemon whose store holds one active run with an idle parent.
-fn services_with_active_run() -> Services {
-    let daemon = crate::boot::boot(&scratch_root()).expect("boot");
-    let services = daemon.services.clone();
-    services
-        .store
-        .lock_connection()
-        .unwrap()
-        .execute_batch(
-            "INSERT INTO users(id,email,updated_at,last_seen_at) VALUES('user-1','a@e.com',1,1);
-             INSERT INTO repositories(id,user_id,name,origin,path,base_branch,created_at,updated_at) VALUES('repo-1','user-1','E','local','/tmp/x','main',1,1);
-             INSERT INTO threads(id,repository_id,user_id,title,last_active,created_at,updated_at,branch,worktree_path) VALUES('thread-1','repo-1','user-1','T',1,1,1,'b','/tmp/x');
-             INSERT INTO conversations(id,thread_id,user_id,title,harness_id,title_source,state,created_at,updated_at) VALUES('parent-1','thread-1','user-1','T','codex','generated','idle',1,1);
-             INSERT INTO orchestration_runs(id,user_id,thread_id,parent_conversation_id,state,created_at_ms,updated_at_ms) VALUES('run-1','user-1','thread-1','parent-1','active',1,1);
-             INSERT INTO orchestration_workers(id,run_id,role_id,role_name,planner,mutation_capability,title,task,state,current_generation,created_at_ms,updated_at_ms) VALUES('worker-a','run-1','builtin_reviewer','Reviewer',0,'read_only','T','Do work.','active',1,1,1);
-             INSERT INTO orchestration_worker_attempts(worker_id,generation,candidate_position,interface_mode,harness_id,state,may_have_mutated,started_at_ms,ended_at_ms) VALUES('worker-a',1,0,'managed','codex','succeeded',0,1,1);",
-        )
-        .unwrap();
-    // The seed rows use epoch timestamps for readability. Give the worker a
-    // realistic "last seen" instant, or every fixture worker looks silent for
-    // decades and trips stall detection the moment it is set running.
-    let now = services.now_ms();
-    services
-        .store
-        .lock_connection()
-        .unwrap()
-        .execute(
-            "UPDATE orchestration_workers SET updated_at_ms = ?1 WHERE id='worker-a'",
-            [now],
-        )
-        .unwrap();
-    services
-}
-
-fn wake_row(services: &Services) -> Option<(i64, i64, i64, Option<String>)> {
-    services
-        .store
-        .lock_connection()
-        .unwrap()
-        .query_row(
-            "SELECT last_wake_at_ms, pending_mail_at_last_wake, wakes_in_window, last_skip_reason
-             FROM orchestration_parent_wakes WHERE run_id='run-1'",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-        )
-        .ok()
-}
-
-/// Put the fixture worker back into a live attempt.
-///
-/// The fixture ships a settled worker because most tests care about its
-/// report. A run only anchors when something is outstanding, so tests about
-/// pacing need live work first.
-fn set_attempt_running(services: &Services) {
-    services
-        .store
-        .lock_connection()
-        .unwrap()
-        .execute(
-            "UPDATE orchestration_worker_attempts
-             SET state='running', ended_at_ms=NULL WHERE worker_id='worker-a'",
-            [],
-        )
-        .unwrap();
-    let now = services.now_ms();
-    services
-        .store
-        .lock_connection()
-        .unwrap()
-        .execute(
-            "UPDATE orchestration_workers SET updated_at_ms = ?1 WHERE id='worker-a'",
-            [now],
-        )
-        .unwrap();
-}
-
-fn paused_at(services: &Services) -> Option<i64> {
-    services
-        .store
-        .lock_connection()
-        .unwrap()
-        .query_row(
-            "SELECT paused_at_ms FROM orchestration_parent_wakes WHERE run_id='run-1'",
-            [],
-            |row| row.get(0),
-        )
-        .ok()
-        .flatten()
-}
-
-/// Age both the wake anchor and the mailbox so the cooldown has passed and
-/// the burst has settled, without sleeping.
-fn advance(services: &Services, by_ms: i64) {
-    let guard = services.store.lock_connection().unwrap();
-    guard
-        .execute(
-            "UPDATE orchestration_parent_wakes
-             SET last_wake_at_ms = last_wake_at_ms - ?1 WHERE run_id='run-1'",
-            [by_ms],
-        )
-        .unwrap();
-    guard
-        .execute(
-            "UPDATE orchestration_mailbox SET created_at_ms = created_at_ms - ?1",
-            [by_ms],
-        )
-        .unwrap();
-}
-
-/// Drive the run to the point where it has a real wake clock.
-///
-/// The first pass only anchors; a run cannot be judged until elapsed time is
-/// measurable. Tests that care about wake decisions start from here.
-fn anchor(services: &Services) {
-    pump_wakes(services);
-    advance(services, WAKE_COOLDOWN_MS + 1);
-}
+use super::test_support::{anchor, advance, paused_at, services_with_active_run, set_attempt_running, wake_row};
 
 #[test]
 fn a_run_with_nothing_outstanding_is_never_woken() {
@@ -344,7 +208,10 @@ fn acknowledging_everything_returns_the_run_to_silence() {
     pump_wakes(&services);
     advance(&services, WAKE_COOLDOWN_MS + 1);
 
-    let entries = services.store.mailbox_list("worker-a", Some(1), true).unwrap();
+    let entries = services
+        .store
+        .mailbox_list("worker-a", Some(1), true)
+        .unwrap();
     for entry in &entries {
         services
             .store

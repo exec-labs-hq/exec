@@ -1,6 +1,6 @@
 import type { ComponentProps } from 'react';
 
-import { ActivePlanWorkProvider } from '../../../features/plans/public.js';
+import { ActivePlanWorkProvider } from '../../../features/goals/public.js';
 import type { ConsoleTitleBar } from '../shell/ConsoleTitleBar.js';
 import { ConsoleMainRegion } from './ConsoleMainRegion.js';
 import { ConsoleRightPanelRegion } from './ConsoleRightPanelRegion.js';

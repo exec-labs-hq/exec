@@ -24,7 +24,6 @@ describe('parseConsoleRoute', () => {
     ['loop-new', { kind: 'loops', key: 'loop-new' }],
     ['loop-templates', { kind: 'loops', key: 'loop-templates' }],
     ['loops:project:project_1', { kind: 'loops', key: 'loops:project:project_1' }],
-    ['loop:loop_1:runs', { kind: 'loops', key: 'loop:loop_1:runs' }],
     ['thread:thread_1', { kind: 'thread', threadId: 'thread_1' }],
     ['session:session_1', { kind: 'session', sessionId: 'session_1' }],
   ])('preserves the legacy %s route', (legacyRoute, expected) => {

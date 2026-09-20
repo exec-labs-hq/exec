@@ -30,13 +30,11 @@ use crate::services::Services;
 pub(super) fn supports(name: &str) -> bool {
     matches!(
         name,
-        "orchestration_acknowledge_run"
-            | "orchestration_ask_parent"
+        "orchestration_ask_parent"
             | "orchestration_builtin_roles"
             | "orchestration_delegation_catalog"
             | "orchestration_delete_role"
             | "orchestration_delete_skill"
-            | "orchestration_get_delegation_status"
             | "orchestration_get_settings"
             | "orchestration_get_thread"
             | "orchestration_install_skills"
@@ -44,13 +42,15 @@ pub(super) fn supports(name: &str) -> bool {
             | "orchestration_worker_models"
             | "orchestration_list_active"
             | "orchestration_list_roles"
-            | "orchestration_list_workers"
             | "orchestration_list_skills"
             | "orchestration_publish_skill"
             | "orchestration_read_skill"
             | "orchestration_record_plan_decision"
             | "orchestration_report_worker"
-            | "orchestration_resume_wakes"
+            | "run_acknowledge"
+            | "run_delegation_status"
+            | "run_list_workers"
+            | "run_resume_wakes"
             | "orchestration_retry_worker"
             | "orchestration_save_role"
             | "orchestration_save_skill"
@@ -92,8 +92,8 @@ pub(super) fn dispatch(
         | "orchestration_list_active"
         | "orchestration_thread_agents"
         | "orchestration_delegation_catalog"
-        | "orchestration_get_delegation_status"
-        | "orchestration_list_workers" => reads::dispatch(services, context, name, payload),
+        | "run_delegation_status"
+        | "run_list_workers" => reads::dispatch(services, context, name, payload),
         "orchestration_start_worker"
         | "orchestration_start_delegated_worker"
         | "orchestration_start_terminal_worker"
@@ -105,8 +105,8 @@ pub(super) fn dispatch(
         | "orchestration_send_worker_message"
         | "orchestration_report_worker"
         | "orchestration_ask_parent"
-        | "orchestration_acknowledge_run"
-        | "orchestration_resume_wakes"
+        | "run_acknowledge"
+        | "run_resume_wakes"
         | "orchestration_record_plan_decision" => {
             lifecycle::dispatch(services, context, name, payload)
         }
@@ -121,13 +121,11 @@ mod tests {
     #[test]
     fn exposes_the_complete_orchestration_unary_inventory() {
         let expected = [
-            "orchestration_acknowledge_run",
             "orchestration_ask_parent",
             "orchestration_builtin_roles",
             "orchestration_delegation_catalog",
             "orchestration_delete_role",
             "orchestration_delete_skill",
-            "orchestration_get_delegation_status",
             "orchestration_get_settings",
             "orchestration_get_thread",
             "orchestration_install_skills",
@@ -152,6 +150,10 @@ mod tests {
             "orchestration_stop_worker",
             "orchestration_thread_agents",
             "orchestration_update_settings",
+            "run_acknowledge",
+            "run_delegation_status",
+            "run_list_workers",
+            "run_resume_wakes",
         ];
         assert!(expected.iter().all(|name| supports(name)));
         assert!(!supports("orchestration_live_updates"));

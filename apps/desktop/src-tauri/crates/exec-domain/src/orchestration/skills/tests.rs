@@ -2,8 +2,42 @@ use std::path::{Path, PathBuf};
 
 use crate::store::Store;
 
-use super::catalog::MANAGED_MARKER;
+use super::catalog::{skills, Skill, SkillFile, MANAGED_MARKER};
+use super::files::{publish_one, Outcome};
 use super::{publish_first_use, repair};
+
+const TEST_FILES_V1: &[SkillFile] = &[
+    SkillFile {
+        path: "SKILL.md",
+        contents: "# Test skill\n",
+    },
+    SkillFile {
+        path: "planning.md",
+        contents: "first planning document\n",
+    },
+];
+
+const TEST_FILES_REORDERED: &[SkillFile] = &[
+    SkillFile {
+        path: "planning.md",
+        contents: "first planning document\n",
+    },
+    SkillFile {
+        path: "SKILL.md",
+        contents: "# Test skill\n",
+    },
+];
+
+const TEST_FILES_V2: &[SkillFile] = &[
+    SkillFile {
+        path: "SKILL.md",
+        contents: "# Test skill\n",
+    },
+    SkillFile {
+        path: "planning.md",
+        contents: "changed planning document\n",
+    },
+];
 
 fn store() -> Store {
     Store::open_in_memory().unwrap()
@@ -24,6 +58,10 @@ fn a_first_publish_writes_plain_files_and_a_hidden_marker() {
         "the vendor file carries no visible version or hash"
     );
     assert!(directory.join(MANAGED_MARKER).is_file());
+    assert!(body.contains("planning.md"));
+    assert!(std::fs::read_to_string(directory.join("planning.md"))
+        .unwrap()
+        .contains("Planning Goal Work"));
 
     let recorded = store.skill_installations().unwrap();
     assert!(recorded
@@ -102,17 +140,94 @@ fn a_launch_refreshes_a_managed_file_when_the_canonical_body_changed() {
 }
 
 #[test]
+fn a_support_file_change_refreshes_sorted_declared_files_without_touching_unknown_files() {
+    let home = tempdir();
+    let directory = home.path().join("skills/test-skill");
+    let first = Skill {
+        name: "test-skill",
+        files: TEST_FILES_V1,
+    };
+    let reordered = Skill {
+        name: "test-skill",
+        files: TEST_FILES_REORDERED,
+    };
+    let changed = Skill {
+        name: "test-skill",
+        files: TEST_FILES_V2,
+    };
+
+    assert!(matches!(
+        publish_one(&directory, &first),
+        Outcome::Installed
+    ));
+    std::fs::write(directory.join("notes.md"), "person-owned notes").unwrap();
+    assert!(matches!(
+        publish_one(&directory, &reordered),
+        Outcome::AlreadyManaged
+    ));
+    assert!(matches!(
+        publish_one(&directory, &changed),
+        Outcome::Installed
+    ));
+    assert_eq!(
+        std::fs::read_to_string(directory.join("planning.md")).unwrap(),
+        "changed planning document\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(directory.join("notes.md")).unwrap(),
+        "person-owned notes"
+    );
+}
+
+#[test]
+fn a_failed_support_refresh_does_not_advance_the_entrypoint_or_marker() {
+    let home = tempdir();
+    let directory = home.path().join("skills/test-skill");
+    let first = Skill {
+        name: "test-skill",
+        files: TEST_FILES_V1,
+    };
+    let changed = Skill {
+        name: "test-skill",
+        files: TEST_FILES_V2,
+    };
+    assert!(matches!(
+        publish_one(&directory, &first),
+        Outcome::Installed
+    ));
+    let entrypoint = directory.join("SKILL.md");
+    let marker = directory.join(MANAGED_MARKER);
+    let original_entrypoint = std::fs::read_to_string(&entrypoint).unwrap();
+    let original_marker = std::fs::read_to_string(&marker).unwrap();
+    std::fs::remove_file(directory.join("planning.md")).unwrap();
+    std::fs::create_dir(directory.join("planning.md")).unwrap();
+
+    assert!(matches!(
+        publish_one(&directory, &changed),
+        Outcome::Unavailable
+    ));
+    assert_eq!(
+        std::fs::read_to_string(&entrypoint).unwrap(),
+        original_entrypoint
+    );
+    assert_eq!(std::fs::read_to_string(&marker).unwrap(), original_marker);
+}
+
+#[test]
 fn repair_rewrites_a_managed_file_but_still_refuses_a_conflict() {
     let home = tempdir();
     std::fs::create_dir_all(home.path().join(".claude")).unwrap();
     let store = store();
     publish_first_use(&store, home.path(), 1);
     let path = home.path().join(".claude/skills/exec-worker/SKILL.md");
+    let notes = path.parent().unwrap().join("notes.md");
     std::fs::write(&path, "damaged").unwrap();
+    std::fs::write(&notes, "keep this").unwrap();
     repair(&store, home.path(), 2);
     assert!(std::fs::read_to_string(&path)
         .unwrap()
         .contains("Exec Worker"));
+    assert_eq!(std::fs::read_to_string(&notes).unwrap(), "keep this");
 
     // A conflicting user directory is still refused by repair.
     let conflict = home.path().join(".agents/skills/exec-orchestrator");
@@ -123,6 +238,29 @@ fn repair_rewrites_a_managed_file_but_still_refuses_a_conflict() {
         std::fs::read_to_string(conflict.join("SKILL.md")).unwrap(),
         "mine"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlinked_skill_destination_is_refused_without_following_it() {
+    use std::os::unix::fs::symlink;
+
+    let home = tempdir();
+    let target = home.path().join("target");
+    let directory = home.path().join(".claude/skills/exec-orchestrator");
+    std::fs::create_dir_all(&target).unwrap();
+    std::fs::create_dir_all(directory.parent().unwrap()).unwrap();
+    symlink(&target, &directory).unwrap();
+    let orchestrator = skills()
+        .into_iter()
+        .find(|skill| skill.name == "exec-orchestrator")
+        .unwrap();
+
+    assert!(matches!(
+        publish_one(&directory, &orchestrator),
+        Outcome::Conflict
+    ));
+    assert!(!target.join("SKILL.md").exists());
 }
 
 struct TempDir {

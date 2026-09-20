@@ -23,10 +23,8 @@ pub(super) fn dispatch(
         "orchestration_delegation_catalog" => {
             delegation_catalog(services, context, decode(payload)?)
         }
-        "orchestration_get_delegation_status" => {
-            delegation_status(services, context, decode(payload)?)
-        }
-        "orchestration_list_workers" => delta::list_workers(services, context, decode(payload)?),
+        "run_delegation_status" => delegation_status(services, context, decode(payload)?),
+        "run_list_workers" => delta::list_workers(services, context, decode(payload)?),
         other => Err(super::super::support::unsupported(other)),
     }
 }
@@ -121,32 +119,35 @@ fn delegation_catalog(
     context: &RequestContext,
     args: CatalogArgs,
 ) -> Result<serde_json::Value, ServiceError> {
-    use super::support::{active_org, effective_builtin_roles, resolve_role};
+    use super::support::{effective_builtin_roles, resolve_delegation_role};
     use exec_domain::orchestration::eligibility::resolve_for_role;
-    let organization_id = active_org(&context.principal)?.to_owned();
+    let organization_id = context.principal.organization_id.as_deref();
     let mut roles = Vec::new();
     if let Some(role_id) = args.role_id {
-        let role = resolve_role(services, &organization_id, &role_id)?.ok_or_else(|| {
-            ServiceError::new(
-                "invalid_role",
-                "Choose one of the available worker roles.",
-                false,
-            )
-        })?;
+        let role =
+            resolve_delegation_role(services, organization_id, &role_id)?.ok_or_else(|| {
+                ServiceError::new(
+                    "invalid_role",
+                    "Choose one of the available worker roles.",
+                    false,
+                )
+            })?;
         roles.push(role);
     } else {
-        roles.extend(effective_builtin_roles(services, Some(&organization_id)));
-        if let Ok(cloud_roles) =
-            services
-                .runtime
-                .block_on(exec_domain::cloud_api::orchestration::list_roles(
-                    services.cloud.as_ref(),
-                    &organization_id,
-                ))
-        {
-            for role in cloud_roles {
-                if !roles.iter().any(|known| known.id == role.id) {
-                    roles.push(role);
+        roles.extend(effective_builtin_roles(services, organization_id));
+        if let Some(organization_id) = organization_id {
+            if let Ok(cloud_roles) =
+                services
+                    .runtime
+                    .block_on(exec_domain::cloud_api::orchestration::list_roles(
+                        services.cloud.as_ref(),
+                        organization_id,
+                    ))
+            {
+                for role in cloud_roles {
+                    if !roles.iter().any(|known| known.id == role.id) {
+                        roles.push(role);
+                    }
                 }
             }
         }

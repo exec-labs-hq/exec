@@ -28,6 +28,8 @@ mod client_tests;
 #[cfg(test)]
 mod conformance_tests;
 #[cfg(test)]
+mod offline_delegation_tests;
+#[cfg(test)]
 mod tests_e2e;
 
 use std::path::PathBuf;

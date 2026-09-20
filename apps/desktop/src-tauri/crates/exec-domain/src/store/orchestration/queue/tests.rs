@@ -50,17 +50,16 @@ fn duplicate_start_key_returns_one_worker() {
         .lock_connection()
         .unwrap()
         .execute_batch(
-            "INSERT INTO orchestration_runs(id,user_id,thread_id,parent_conversation_id,state,created_at_ms,updated_at_ms) VALUES('run-1','user-1','thread-1','parent-1','active',1,1);
+            "INSERT INTO goals(id,user_id,organization_id,repository_id,slug,key,title,origin,created_at_ms,updated_at_ms) VALUES('goal-1','user-1','','repo-1','goal-1','EXE-1','T','chat',1,1);
+             INSERT INTO runs(id,goal_id,user_id,organization_id,repository_id,attempt_no,trigger,thread_id,parent_conversation_id,phase,brief_snapshot,max_run_seconds,report_timestamp_ms,created_at_ms,updated_at_ms) VALUES('run-1','goal-1','user-1','','repo-1',1,'chat','thread-1','parent-1','running','Do work.',3600,1,1,1);
              INSERT INTO orchestration_workers(id,run_id,role_id,role_name,planner,mutation_capability,title,task,state,current_generation,created_at_ms,updated_at_ms) VALUES('worker-a','run-1','r','R',0,'read_only','T','Do work.','active',1,1,1);",
         )
         .unwrap();
     assert!(store.idempotency_lookup("key-1").unwrap().is_none());
-    assert!(
-        store
-            .idempotency_claim("key-1", "worker-a", NOW)
-            .unwrap()
-            .is_none()
-    );
+    assert!(store
+        .idempotency_claim("key-1", "worker-a", NOW)
+        .unwrap()
+        .is_none());
     assert_eq!(
         store.idempotency_lookup("key-1").unwrap().as_deref(),
         Some("worker-a")
@@ -190,6 +189,7 @@ fn queued_delegation_receipt_tracks_the_same_request_until_settlement() {
             thread_id: "thread-1",
             parent_conversation_id: "parent-1",
             role_id: "builtin_reviewer",
+            task: "Review the queued request.",
             idempotency_key: Some("queue-receipt"),
             now_ms: NOW,
         })
@@ -239,9 +239,7 @@ fn capacity_gate_uses_the_shared_admission_counts() {
         max_active_mutation_workers: 1,
         delegation_enabled: true,
     };
-    assert!(
-        store
-            .queue_capacity_ok("user-1", "thread-1", false, limits)
-            .unwrap()
-    );
+    assert!(store
+        .queue_capacity_ok("user-1", "thread-1", false, limits)
+        .unwrap());
 }

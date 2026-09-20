@@ -3,7 +3,7 @@
 export type DiagnosticEventSchema = (RequestAdmittedEvent | RequestCompletedEvent | RequestCancelledEvent | HealthChangedEvent | ChildStartedEvent | ChildRestartedEvent | ChildExitedEvent | HarnessSessionOperationEvent | RecorderLifecycleEvent | ClockStepEvent | DesktopPanicEvent | ApiPanicEvent | PreviousRunUncleanEvent)
 /**
  * Canonical cross-runtime diagnostic contract.
- * 
+ *
  * This is intentionally a closed, TypeScript-authored schema source. Runtime adapters may only construct one of these typed variants: accepting an arbitrary attribute map would turn diagnostics into an accidental sink for prompts, commands, paths, and credentials.
  */
 export type DiagnosticRuntime = ("desktop" | "core" | "engine" | "memory" | "api")
@@ -159,7 +159,7 @@ severity: DiagnosticSeverity
 }
 /**
  * Terminal outcome of a Harness Host attachment operation.
- * 
+ *
  * The allowlist deliberately excludes session ids, worktree paths, vendor errors, prompts, and raw protocol payloads.
  */
 export interface HarnessSessionOperationEvent {

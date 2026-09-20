@@ -1,4 +1,4 @@
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{params, Connection, OptionalExtension};
 
 use super::super::db_error;
 use super::receipts::read_receipts_for_run;
@@ -94,8 +94,9 @@ pub fn read_run(
     let queued = read_queued_workers(connection, user_id, thread_id)?;
     let run: Option<(String, String, i64)> = connection
         .query_row(
-            "SELECT id, parent_conversation_id, created_at_ms FROM orchestration_runs
-             WHERE user_id = ?1 AND thread_id = ?2 AND state = 'active'
+            "SELECT id, parent_conversation_id, created_at_ms FROM runs
+             WHERE user_id = ?1 AND thread_id = ?2 AND phase <> 'settled'
+               AND parent_conversation_id IS NOT NULL
              ORDER BY created_at_ms DESC LIMIT 1",
             params![user_id, thread_id],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),

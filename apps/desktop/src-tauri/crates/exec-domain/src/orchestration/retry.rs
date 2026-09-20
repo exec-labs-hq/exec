@@ -4,14 +4,15 @@ use uuid::Uuid;
 
 use crate::cloud_api::orchestration::Role;
 use crate::event_sink::EventSink;
-use crate::harness_host::runtime::{HarnessHostRuntime, send_conversation_text};
+use crate::harness_host::runtime::{send_conversation_text, HarnessHostRuntime};
 use crate::reliability::ServiceError;
-use crate::store::Store;
 use crate::store::orchestration::{AdmissionLimits, AdmissionOutcome, InterfaceMode};
+use crate::store::Store;
 use crate::tasks::TaskService;
 
+use super::artifacts::materialize_before_work;
 use super::delegation::{WorkerDelegationIssuer, WorkerDelegationRequest};
-use super::delegation_policy::{WORKER_DELEGATION_DEPTH, worker_may_delegate};
+use super::delegation_policy::{worker_may_delegate, WORKER_DELEGATION_DEPTH};
 use super::events::notify_changed_with_sink;
 use super::routes::worker_opening_message;
 use super::support::{blocking, now_ms, pre_start_failure_code, refusal_error, worker_unavailable};
@@ -81,6 +82,8 @@ pub async fn retry_worker(
         AdmissionOutcome::Admitted(admission) => admission,
         AdmissionOutcome::Refused(reason) => return Err(refusal_error(reason)),
     };
+
+    materialize_before_work(events, &store, &user_id, &scope.thread_id, &admission).await?;
 
     let conversation_id = Uuid::new_v4().to_string();
     let delegation = match delegation_issuer
@@ -211,5 +214,6 @@ pub async fn retry_worker(
         model_effort: candidate.model_effort,
         title: role.name.clone(),
         role_name: role.name,
+        tracking_key: None,
     })
 }

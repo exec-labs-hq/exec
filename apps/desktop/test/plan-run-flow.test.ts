@@ -13,15 +13,15 @@ import {
   ImplementationWorkspaceUnavailableError,
   type ImplementationThread,
   type PlanImplementationAdmissionPorts,
-} from '../ui/features/plans/workspace/implementation-admission.js';
+} from '../ui/features/goals/workspace/implementation-admission.js';
 import {
   buildPlanImplementationPrompt,
   planImplementationDirectory,
   planImplementationPath,
   planTaskIds,
   type PlanImplementationRequest,
-} from '../ui/features/plans/model/implementation.js';
-import type { RemotePlan } from '../ui/features/plans/model/plan-types.js';
+} from '../ui/features/goals/model/implementation.js';
+import type { RemotePlan } from '../ui/features/goals/model/plan-types.js';
 
 interface TestThread extends ImplementationThread {
   title: string;

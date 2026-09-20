@@ -21,7 +21,6 @@ pub struct PrivateRoots {
     pub backups: PathBuf,
     pub diagnostics: PathBuf,
     pub work_scopes: PathBuf,
-    pub loop_reports: PathBuf,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -51,12 +50,11 @@ impl PrivateRoots {
             backups: app_data.join("backups"),
             diagnostics: app_data.join("diagnostics"),
             work_scopes: app_data.join("work_scopes"),
-            loop_reports: app_data.join("loops").join("reports"),
             root: app_data.to_path_buf(),
         }
     }
 
-    pub fn all(&self) -> [&Path; 9] {
+    pub fn all(&self) -> [&Path; 8] {
         [
             &self.root,
             &self.models,
@@ -66,7 +64,6 @@ impl PrivateRoots {
             &self.backups,
             &self.diagnostics,
             &self.work_scopes,
-            &self.loop_reports,
         ]
     }
 }

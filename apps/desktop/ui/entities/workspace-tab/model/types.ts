@@ -37,15 +37,17 @@ export interface ChatWorkspaceTab extends WorkspaceTabBase<'chat'> {
   };
 }
 
+export type GoalTabView = 'runs' | 'plan' | 'changes';
+
 /**
- * A cloud-backed plan opened inside the repository workspace.
+ * A local Goal opened inside the repository workspace.
  *
- * The tab owns only stable identity and display chrome. Plan bytes, revisions,
- * comments, reviews, and agent state remain with the mounted Plan surface so a
- * tab snapshot can never become a second source of truth.
+ * Goal identity is the durable tab identity.
  */
-export interface PlanWorkspaceTab extends WorkspaceTabBase<'plan'> {
-  planId: string;
+export interface GoalWorkspaceTab extends WorkspaceTabBase<'goal'> {
+  goalId: string;
+  planId: string | null;
+  view: GoalTabView;
 }
 
 export interface EditWorkspaceTab extends WorkspaceTabBase<'edit'> {

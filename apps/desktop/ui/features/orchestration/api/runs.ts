@@ -5,7 +5,7 @@ export const orchestrationAcknowledgeRun = (
   runId: string,
   threadId: string,
 ): Promise<boolean> =>
-  invokeFinite('orchestration_acknowledge_run', { run_id: runId, thread_id: threadId });
+  invokeFinite('run_acknowledge', { run_id: runId, thread_id: threadId });
 
 /**
  * Approve another batch of autonomous progress on a paused run.
@@ -18,4 +18,4 @@ export const orchestrationResumeWakes = (
   runId: string,
   threadId: string,
 ): Promise<boolean> =>
-  invokeFinite('orchestration_resume_wakes', { run_id: runId, thread_id: threadId });
+  invokeFinite('run_resume_wakes', { run_id: runId, thread_id: threadId });

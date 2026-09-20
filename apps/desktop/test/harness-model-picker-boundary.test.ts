@@ -7,7 +7,7 @@ const picker = read('features/conversations/composer/components/HarnessModelPick
 const menus = read('features/conversations/composer/components/HarnessModelPickerMenus.tsx');
 const composerPort = read('features/conversations/composer/public.ts');
 const conversationSelector = read('features/conversations/composer/components/ComposerSelectorRow.tsx');
-const planSelector = read('features/plans/editor/composer/components/PlanComposerSelectorRow.tsx');
+const planSelector = read('features/goals/editor/composer/components/PlanComposerSelectorRow.tsx');
 const documentHeader = read('features/workspace/documents/markdown/composer/components/DocumentComposerHeader.tsx');
 
 test('the model picker has final Composer ownership', () => {

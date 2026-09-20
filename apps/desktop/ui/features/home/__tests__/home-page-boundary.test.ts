@@ -37,5 +37,5 @@ test('Home feature owns the rendered screen', () => {
   expect(terminal).toBeLessThan(loop);
   expect(loop).toBeLessThan(plan);
   expect(plan).toBeLessThan(free);
-  expect(entryFlowSource).toContain('composeLoopObjective(text, pastedText)');
+  expect(entryFlowSource).toContain('composeGoalObjective(text, pastedText)');
 });

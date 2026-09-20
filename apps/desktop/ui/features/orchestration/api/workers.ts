@@ -43,7 +43,7 @@ export const orchestrationListWorkers = (
   since: string = WORKER_DIGEST_START,
   limit?: number,
 ): Promise<WorkerDigestPage> =>
-  invokeFinite('orchestration_list_workers', {
+  invokeFinite('run_list_workers', {
     thread_id: threadId,
     since,
     ...(limit === undefined ? {} : { limit }),

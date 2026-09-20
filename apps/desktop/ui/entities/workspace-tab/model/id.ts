@@ -1,6 +1,6 @@
 type WorkspaceTabIdPrefix =
   | 'chat'
-  | 'plan'
+  | 'goal'
   | 'edit'
   | 'diff'
   | 'review-finding'

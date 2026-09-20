@@ -1,4 +1,4 @@
-import type { LoopSchedule, LoopType } from './contracts.js';
+import type { LoopSchedule } from './contracts.js';
 
 export const WEEKDAYS_MASK = 0b001_1111;
 
@@ -9,9 +9,8 @@ export interface LoopTemplate {
   /** One line, shown on the card. */
   blurb: string;
   objective: string;
-  type: LoopType;
-  /** Absent for a Goal template. Time is local to the reader. */
-  schedule?: Omit<LoopSchedule, 'timezone'>;
+  /** Time is local to the reader. */
+  schedule: Omit<LoopSchedule, 'timezone'>;
   maxRunSeconds: number;
 }
 

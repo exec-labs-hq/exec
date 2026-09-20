@@ -1,6 +1,6 @@
 import { Icon } from '@astryxdesign/core/Icon';
 import { isLoopsRoute } from '../../loops/public.js';
-import { isPlansRoute } from '../../plans/public.js';
+import { isPlansRoute } from '../../goals/public.js';
 import {
   LoopGlyph,
   NewGlyph,
@@ -54,7 +54,7 @@ export function SidebarPrimaryActions({
       </button>
       <button className={`${ACTION_ROW} ${isPlansRoute(activePage) ? 'bg-accent text-foreground' : ''}`} onClick={() => onNavigate('plans')}>
         <Icon icon={PlanGlyph} size="sm" color="inherit" />
-        Plans
+        Goals
         {planAttentionCount > 0 && <RailCount count={planAttentionCount} noun="plan" />}
       </button>
       <button className={`${ACTION_ROW} ${isLoopsRoute(activePage) ? 'bg-accent text-foreground' : ''}`} onClick={() => onNavigate('loops')}>

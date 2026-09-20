@@ -1,19 +1,10 @@
 import { useCallback } from 'react';
 
-import { createHarnessSession, closeHarnessSession, sendHarnessText } from '../../../../platform/tauri/harness/sessions.js';
-import { listCurrentHarnessConversations } from '../../../../platform/tauri/harness/conversations.js';
 import { startCreateThreadWorktree } from '../../../../platform/tauri/projects/starts.js';
-import { loadWorkspace } from '../../../../platform/tauri/projects/workspace.js';
 import {
-  execClaimPlanImplementationWorktree,
-  execGetPlanImplementationWorktree,
-  execMaterializePlanImplementationSnapshot,
-  execPlanBaseDrift,
-  execPrepareCurrentTask,
-  execReleaseUnusablePlanImplementationWorktree,
   planMatchesRepository,
   type RemotePlan,
-} from '../../../../features/plans/public.js';
+} from '../../../../features/goals/public.js';
 import { latestRepositoryThread } from '../../../../entities/workspace/model/latest-repository-thread.js';
 import type { useConsoleRootState } from './useConsoleRootState.js';
 import type { useConsoleShellRuntime } from './useConsoleShellRuntime.js';
@@ -55,44 +46,37 @@ export function useConsolePlanAssembly({ root, shell, workspace }: ConsolePlanAs
     },
     openPlan: {
       plans: root.cadence,
+      navigation: {
+        confirmLeave: shell.confirmLeave,
+        navigateAfterLeaveConfirmed: shell.navigateAfterLeaveConfirmed,
+      },
+    },
+    openGoal: {
       workspace: { value: root.workspace, setValue: root.setWorkspace, activeThreadIdRef: workspace.activeThreadIdRef },
       tabs: { current: workspace.workspaceTabsRef, byThread: workspace.workspaceTabsByThreadRef, setCurrent: workspace.setWorkspaceTabs },
       projects: { latestRepositoryThread, startThreadWorktree: startCreateThreadWorktree, runOperation: shell.runOperation },
       navigation: {
         confirmLeave: shell.confirmLeave,
-        navigateAfterLeaveConfirmed: shell.navigateAfterLeaveConfirmed,
         openThreadWorkspace: workspace.openThreadWorkspace,
         setRouteDirect: root.setRouteDirect,
         setRailVisibility: workspace.setWorkspaceRailVisibility,
       },
     },
     implementation: {
-      workspace: { value: root.workspace, setValue: root.setWorkspace },
+      workspace: {
+        value: root.workspace,
+        setValue: root.setWorkspace,
+        activeThreadIdRef: workspace.activeThreadIdRef,
+      },
       tabs: { current: workspace.workspaceTabsRef, byThread: workspace.workspaceTabsByThreadRef, setCurrent: workspace.setWorkspaceTabs },
       projects: {
-        releaseUnusableWorktree: execReleaseUnusablePlanImplementationWorktree,
-        getImplementationWorktree: execGetPlanImplementationWorktree,
-        loadWorkspace,
+        latestRepositoryThread,
         startThreadWorktree: startCreateThreadWorktree,
         runOperation: shell.runOperation,
       },
-      conversations: {
-        listCurrent: listCurrentHarnessConversations,
-        createSession: createHarnessSession,
-        sendFirstRequest: sendHarnessText,
-        closeSession: closeHarnessSession,
-        readyBySession: root.harnessReadyByConversation,
-      },
-      platform: {
-        claimWorktree: execClaimPlanImplementationWorktree,
-        materializeSnapshot: execMaterializePlanImplementationSnapshot,
-        prepareTaskDeclaration: execPrepareCurrentTask,
-        planBaseDrift: execPlanBaseDrift,
-      },
       navigation: {
         openThreadWorkspace: workspace.openThreadWorkspace,
-        setPlanBaseDrift: root.setPlanBaseDrift,
-        setPlanWorkWake: root.setPlanWorkWake,
+        setRouteDirect: root.setRouteDirect,
       },
       feedback: { repositoryFlowBusy: shell.repositoryFlowBusy, setBusy: shell.setRepositoryFlowBusy },
     },

@@ -3,7 +3,7 @@
 use super::*;
 
 pub fn current_revision_dir(root: &Path, slug: &str) -> io::Result<PathBuf> {
-    let base = root.join(".exec").join("plans").join(slug);
+    let base = root.join(".exec").join(GOALS_DIR).join(slug);
     let pointer = fs::read_to_string(base.join("current.json"))?;
     #[derive(Deserialize)]
     struct Pointer {
@@ -76,7 +76,7 @@ pub fn read_current(root: &Path, slug: &str) -> io::Result<(Manifest, Vec<String
 /// Returns `None` rather than guessing when several plans share a worktree and
 /// none identifies itself, because a wrong slug would read another plan's files.
 pub fn resolve_plan_slug(root: &Path, plan_id: &str) -> Option<String> {
-    let entries = fs::read_dir(root.join(".exec").join("plans")).ok()?;
+    let entries = fs::read_dir(root.join(".exec").join(GOALS_DIR)).ok()?;
     let mut candidates = Vec::new();
     for entry in entries.flatten().take(MAX_DOCUMENTS) {
         let Ok(file_type) = entry.file_type() else {
@@ -111,8 +111,8 @@ pub fn scan_active_worktrees(threads: &[Thread]) -> Vec<RecoveredBinding> {
     let mut discovered = Vec::new();
     for thread in threads {
         let root = Path::new(&thread.worktree_path);
-        let plans_dir = root.join(".exec").join("plans");
-        let Ok(entries) = fs::read_dir(plans_dir) else {
+        let goals_dir = root.join(".exec").join(GOALS_DIR);
+        let Ok(entries) = fs::read_dir(goals_dir) else {
             continue;
         };
         for entry in entries.flatten().take(MAX_DOCUMENTS) {

@@ -16,9 +16,9 @@
 //! whichever one sorts second. Including the id makes the order total, so no
 //! row is ever skipped and none is returned twice.
 
-use rusqlite::{Row, params};
+use rusqlite::{params, Row};
 
-use super::super::{Store, db_error};
+use super::super::{db_error, Store};
 use super::types::{InterfaceMode, WorkerLiveness};
 use super::worker_view::derive_liveness_for_row;
 
@@ -163,7 +163,7 @@ impl Store {
         let sql = format!(
             "SELECT {DIGEST_COLUMNS}
              FROM orchestration_workers AS worker
-             JOIN orchestration_runs AS run ON run.id = worker.run_id
+             JOIN runs AS run ON run.id = worker.run_id
              JOIN orchestration_worker_attempts AS attempt
                ON attempt.worker_id = worker.id
               AND attempt.generation = worker.current_generation
@@ -230,27 +230,24 @@ impl Store {
             )
             .map_err(db_error)?;
         let rows = statement
-            .query_map(
-                params![user_id, thread_id, WORKER_DIGEST_PAGE_MAX],
-                |row| {
-                    let queue_id: String = row.get(0)?;
-                    let role_id: String = row.get(1)?;
-                    let created_at_ms: i64 = row.get(4)?;
-                    Ok(WorkerDigest {
-                        worker_id: format!("queued_{queue_id}"),
-                        exec_task_id: row.get(3)?,
-                        role_name: role_id,
-                        title: row.get(2)?,
-                        liveness: WorkerLiveness::Queued,
-                        generation: 0,
-                        holds_write_lease: false,
-                        pending_mail: 0,
-                        queued_for_ms: Some(now_ms.saturating_sub(created_at_ms).max(0)),
-                        updated_at_ms: created_at_ms,
-                        cursor: encode_cursor(created_at_ms, &queue_id),
-                    })
-                },
-            )
+            .query_map(params![user_id, thread_id, WORKER_DIGEST_PAGE_MAX], |row| {
+                let queue_id: String = row.get(0)?;
+                let role_id: String = row.get(1)?;
+                let created_at_ms: i64 = row.get(4)?;
+                Ok(WorkerDigest {
+                    worker_id: format!("queued_{queue_id}"),
+                    exec_task_id: row.get(3)?,
+                    role_name: role_id,
+                    title: row.get(2)?,
+                    liveness: WorkerLiveness::Queued,
+                    generation: 0,
+                    holds_write_lease: false,
+                    pending_mail: 0,
+                    queued_for_ms: Some(now_ms.saturating_sub(created_at_ms).max(0)),
+                    updated_at_ms: created_at_ms,
+                    cursor: encode_cursor(created_at_ms, &queue_id),
+                })
+            })
             .map_err(db_error)?;
         rows.map(|row| row.map_err(db_error)).collect()
     }

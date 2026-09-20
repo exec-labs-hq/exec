@@ -9,15 +9,11 @@
 
 use std::collections::HashMap;
 
-use super::delegation_policy::{
-    ERR_AGENT_DISABLED, ERR_AGENT_NOT_READY, can_start_now,
-};
+use super::delegation_policy::{can_start_now, ERR_AGENT_DISABLED, ERR_AGENT_NOT_READY};
 use super::launch_profile::managed_launch_profile;
 use crate::cloud_api::orchestration::Role;
 use crate::store::Store;
-use crate::terminal_agents::{
-    AgentReadiness, TerminalAgentService, curated_qualified_id,
-};
+use crate::terminal_agents::{curated_qualified_id, AgentReadiness, TerminalAgentService};
 
 /// One role candidate that may take delegated work now.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -84,7 +80,8 @@ pub fn resolve_for_role(
                     agent_id: candidate.harness_id.clone(),
                     interface_mode: "terminal".to_string(),
                     reason: ERR_AGENT_NOT_READY,
-                    detail: "This coding agent is enabled but cannot receive delegated tasks yet.".to_string(),
+                    detail: "This coding agent is enabled but cannot receive delegated tasks yet."
+                        .to_string(),
                 }),
                 Some(item) => {
                     if !item.enabled {
@@ -92,7 +89,9 @@ pub fn resolve_for_role(
                             agent_id: candidate.harness_id.clone(),
                             interface_mode: "terminal".to_string(),
                             reason: ERR_AGENT_DISABLED,
-                            detail: "Enable this coding agent in Settings before delegating work to it.".to_string(),
+                            detail:
+                                "Enable this coding agent in Settings before delegating work to it."
+                                    .to_string(),
                         });
                     } else if !matches!(item.readiness, AgentReadiness::Ready)
                         || !item.accepts_launch_prompt
@@ -123,14 +122,16 @@ pub fn resolve_for_role(
                     agent_id: candidate.harness_id.clone(),
                     interface_mode: "managed".to_string(),
                     reason: ERR_AGENT_DISABLED,
-                    detail: "Enable this coding agent in Settings before delegating work to it.".to_string(),
+                    detail: "Enable this coding agent in Settings before delegating work to it."
+                        .to_string(),
                 });
             } else if managed_launch_profile(&candidate.harness_id).is_none() {
                 out.ineligible.push(IneligibleCandidate {
                     agent_id: candidate.harness_id.clone(),
                     interface_mode: "managed".to_string(),
                     reason: ERR_AGENT_NOT_READY,
-                    detail: "This coding agent is enabled but cannot receive delegated tasks yet.".to_string(),
+                    detail: "This coding agent is enabled but cannot receive delegated tasks yet."
+                        .to_string(),
                 });
             } else {
                 out.eligible.push(EligibleCandidate {
@@ -158,11 +159,7 @@ pub fn select_candidate<'a>(
             if let Some(hit) = eligibility.eligible.iter().find(|c| c.agent_id == wanted) {
                 return Ok(hit);
             }
-            if let Some(known) = eligibility
-                .ineligible
-                .iter()
-                .find(|c| c.agent_id == wanted)
-            {
+            if let Some(known) = eligibility.ineligible.iter().find(|c| c.agent_id == wanted) {
                 return Err(SelectionRefusal {
                     code: known.reason,
                     message: known.detail.clone(),
@@ -257,19 +254,27 @@ mod tests {
             }],
         };
         assert_eq!(
-            select_candidate(&eligibility, Some("pi")).expect("eligible").candidate_position,
+            select_candidate(&eligibility, Some("pi"))
+                .expect("eligible")
+                .candidate_position,
             2
         );
         assert_eq!(
-            select_candidate(&eligibility, Some("codex")).expect_err("disabled").code,
+            select_candidate(&eligibility, Some("codex"))
+                .expect_err("disabled")
+                .code,
             ERR_AGENT_DISABLED
         );
         assert_eq!(
-            select_candidate(&eligibility, Some("ghost")).expect_err("unknown").code,
+            select_candidate(&eligibility, Some("ghost"))
+                .expect_err("unknown")
+                .code,
             ERR_AGENT_NOT_READY
         );
         assert_eq!(
-            select_candidate(&eligibility, None).expect("default").agent_id,
+            select_candidate(&eligibility, None)
+                .expect("default")
+                .agent_id,
             "pi"
         );
         let empty = RoleEligibility::default();

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-import { CadenceProvider } from '../../../features/plans/public.js';
+import { CadenceProvider } from '../../../features/goals/public.js';
 import { useOrganization } from '../../../organization/index.js';
 
 /** Binds the final Plan runtime to the active organization after its gate. */

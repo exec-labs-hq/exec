@@ -10,11 +10,11 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
 
-const editorDirectory = new URL('../ui/features/plans/editor/', import.meta.url);
+const editorDirectory = new URL('../ui/features/goals/editor/', import.meta.url);
 const readEditor = (name: string): string => readFileSync(new URL(name, editorDirectory), 'utf8');
-const composerDirectory = new URL('../ui/features/plans/editor/composer/', import.meta.url);
+const composerDirectory = new URL('../ui/features/goals/editor/composer/', import.meta.url);
 const readComposer = (name: string): string => readFileSync(new URL(name, composerDirectory), 'utf8');
-const brainstormDirectory = new URL('../ui/features/plans/editor/', import.meta.url);
+const brainstormDirectory = new URL('../ui/features/goals/editor/', import.meta.url);
 const readBrainstorm = (name: string): string => readFileSync(new URL(name, brainstormDirectory), 'utf8');
 /**
  * Plan runtime lives in the final feature directory.
@@ -42,9 +42,9 @@ const finalPlanSourcePaths: Record<string, string> = {
 };
 const readPlanSource = (name: string): string =>
   readEditor(finalPlanSourcePaths[name]!);
-const inspectorDirectory = new URL('../ui/features/plans/inspector/', import.meta.url);
+const inspectorDirectory = new URL('../ui/features/goals/inspector/', import.meta.url);
 const readInspector = (name: string): string => readFileSync(new URL(name, inspectorDirectory), 'utf8');
-const commentDirectory = new URL('../ui/features/plans/editor/comments/', import.meta.url);
+const commentDirectory = new URL('../ui/features/goals/editor/comments/', import.meta.url);
 const readComment = (name: string): string => readFileSync(new URL(name, commentDirectory), 'utf8');
 const readCommentCard = (): string => [
   readComment('PlanCommentCard.tsx'),
@@ -119,7 +119,7 @@ const readCode = (name: string): string => stripComments(name === 'PlanEditorPag
   ].includes(name)
     ? readEditor(`components/${name}`)
   : name === 'PlanSkeleton.tsx'
-    ? readFileSync(new URL('../ui/features/plans/screens/PlanSkeleton.tsx', import.meta.url), 'utf8')
+    ? readFileSync(new URL('../ui/features/goals/screens/PlanSkeleton.tsx', import.meta.url), 'utf8')
   : readPlanSource(name));
 const planFiles = Object.keys(finalPlanSourcePaths);
 

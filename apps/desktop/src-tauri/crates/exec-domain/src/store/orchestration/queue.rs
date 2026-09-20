@@ -12,9 +12,9 @@
 //! unstartable, never because time passed: a multi-week plan may legitimately
 //! keep work queued for days.
 
-use rusqlite::{OptionalExtension, TransactionBehavior, params};
+use rusqlite::{params, OptionalExtension, TransactionBehavior};
 
-use super::super::{Store, db_error};
+use super::super::{db_error, Store};
 use super::admission_support::{
     count_active_mutation_workers, count_active_workers, count_active_workers_in_run,
 };
@@ -328,11 +328,12 @@ fn cancel_row_in_transaction(
     role_name_for: &dyn Fn(&str) -> Option<String>,
     now_ms: i64,
 ) -> Result<String, String> {
-    let run_id = super::admission_support::ensure_active_run(
+    let run = super::admission_support::ensure_active_run(
         tx,
         &request.user_id,
         &request.thread_id,
         &request.parent_conversation_id,
+        &request.task,
         now_ms,
     )?;
     let worker_id = format!("worker_{}", uuid::Uuid::new_v4());
@@ -342,7 +343,7 @@ fn cancel_row_in_transaction(
          VALUES(?1,?2,?3,?4,0,'read_only',?5,?6,'failed',1,?7,?8,?8)",
         params![
             worker_id,
-            run_id,
+            run.id,
             request.role_id,
             role_name,
             request.title,

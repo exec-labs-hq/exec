@@ -10,7 +10,6 @@ import {
   ForgetGlyph,
   NewGlyph,
 } from '../../../components/icons/index.js';
-import type { LoopWorkspaceEntry } from '../../loops/model/loop-types.js';
 import type { RunView } from '../../orchestration/model/contracts.js';
 import type { Repository, Thread } from '../../../entities/workspace/model/workspace.js';
 import { SidebarDevWorkspace } from './SidebarDevWorkspace.js';
@@ -23,7 +22,6 @@ export function SidebarRepositoryGroup({
   onNavigate,
   onCreateThread,
   onDeleteRepository,
-  runWorkspaces,
   orchestrationRuns,
   orchestrationAgents,
   onOpenOrchestrationConversation,
@@ -35,7 +33,6 @@ export function SidebarRepositoryGroup({
   onCreateThread: () => void;
   onRemoveThread: (threadId: string) => void;
   onDeleteRepository: () => void;
-  runWorkspaces: Map<string, LoopWorkspaceEntry>;
   orchestrationRuns: Map<string, RunView>;
   orchestrationAgents: Map<string, string[]>;
   onOpenOrchestrationConversation?: (threadId: string, conversationId: string) => void;
@@ -90,7 +87,6 @@ export function SidebarRepositoryGroup({
           activeThreadId={activeThreadId}
           onNavigate={onNavigate}
           onCreateThread={onCreateThread}
-          runWorkspaces={runWorkspaces}
           orchestrationRuns={orchestrationRuns}
           orchestrationAgents={orchestrationAgents}
           onOpenOrchestrationConversation={onOpenOrchestrationConversation}

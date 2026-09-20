@@ -12,10 +12,10 @@ import {
   filterThreads,
   openThreadCount,
   threadAsPrompt,
-} from '../ui/features/plans/editor/comments/model/plan-comments.js';
-import { buildPlanNotes } from '../ui/features/plans/editor/model/plan-notes.js';
-import { createProjectionWriter } from '../ui/features/plans/editor/model/plan-notes-writer.js';
-import type { PlanComment } from '../ui/features/plans/model/plan-types.js';
+} from '../ui/features/goals/editor/comments/model/plan-comments.js';
+import { buildPlanNotes } from '../ui/features/goals/editor/model/plan-notes.js';
+import { createProjectionWriter } from '../ui/features/goals/editor/model/plan-notes-writer.js';
+import type { PlanComment } from '../ui/features/goals/model/plan-types.js';
 
 const base: PlanComment = {
   id: 'comment_1',

@@ -335,6 +335,13 @@ export interface SessionResumeRequest {
   modelId?: string;
   /** Must equal the protocol persisted when this conversation was created. */
   transcriptProtocol?: 'v1' | 'v2';
+  /**
+   * A daemon-lifetime capability for a fresh attachment after host recovery.
+   *
+   * Its presence means the caller requires a new native process so the
+   * recovered parent cannot inherit credentials from before daemon restart.
+   */
+  delegationEnvironment?: WorkerDelegationEnvironment;
 }
 
 /**

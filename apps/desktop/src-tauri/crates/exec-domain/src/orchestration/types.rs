@@ -38,4 +38,38 @@ pub struct StartedWorker {
     pub model_effort: Option<String>,
     pub title: String,
     pub role_name: String,
+    /// The Goal key a parent should announce once after its first delegation.
+    /// Retries and idempotent replays are always `None`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tracking_key: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::StartedWorker;
+
+    fn started(tracking_key: Option<&str>) -> StartedWorker {
+        StartedWorker {
+            worker_id: "worker-1".to_string(),
+            run_id: "run-1".to_string(),
+            thread_id: "thread-1".to_string(),
+            conversation_id: None,
+            pty_id: None,
+            harness_id: "codex".to_string(),
+            model_id: None,
+            model_effort: None,
+            title: "Inspect auth".to_string(),
+            role_name: "Investigator".to_string(),
+            tracking_key: tracking_key.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn tracking_key_is_serialized_only_when_a_goal_was_created() {
+        let created = serde_json::to_value(started(Some("EXE-1"))).unwrap();
+        let existing = serde_json::to_value(started(None)).unwrap();
+
+        assert_eq!(created["trackingKey"], "EXE-1");
+        assert!(existing.get("trackingKey").is_none());
+    }
 }

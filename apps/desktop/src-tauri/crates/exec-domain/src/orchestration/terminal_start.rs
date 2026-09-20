@@ -1,18 +1,19 @@
 use std::sync::Arc;
 
-use crate::SubscriberId;
 use crate::cloud_api::orchestration::Role;
 use crate::execution_context::AppContext;
-use crate::pty::{PtyManager, spawn_supervised_worker};
+use crate::pty::{spawn_supervised_worker, PtyManager};
 use crate::reliability::ServiceError;
-use crate::store::Store;
 use crate::store::orchestration::{
     Admission, AdmissionLimits, AdmissionOutcome, AdmitWorker, InterfaceMode,
 };
+use crate::store::Store;
 use crate::terminal_agents::TerminalAgentService;
+use crate::SubscriberId;
 
+use super::artifacts::materialize_before_work;
 use super::delegation::{WorkerDelegationIssuer, WorkerDelegationRequest};
-use super::delegation_policy::{WORKER_DELEGATION_DEPTH, worker_may_delegate};
+use super::delegation_policy::{worker_may_delegate, WORKER_DELEGATION_DEPTH};
 use super::events::notify_changed_with_sink;
 use super::routes::{role_mutation, terminal_route, worker_opening_message};
 use super::support::{blocking, now_ms, pre_start_failure_code, refusal_error};
@@ -104,6 +105,18 @@ pub async fn start_terminal_worker(
         AdmissionOutcome::Admitted(admission) => admission,
         AdmissionOutcome::Refused(reason) => return Err(refusal_error(reason)),
     };
+    // A route fallback remains the original delegation, so its successful
+    // response retains the first-creation notice exactly once.
+    let tracking_key = admission.tracking_key.clone();
+
+    materialize_before_work(
+        context.events().as_ref(),
+        &store,
+        &user_id,
+        &thread_id,
+        &admission,
+    )
+    .await?;
 
     // The task is delivered on the command line where the vendor documents an
     // interactive prompt form. An agent without one falls through as a pre-start
@@ -224,6 +237,7 @@ pub async fn start_terminal_worker(
                     model_effort: None,
                     title,
                     role_name: role.name.clone(),
+                    tracking_key,
                 });
             }
             Err(error) => {

@@ -1,22 +1,16 @@
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 
-import type { LoopRun, LoopView } from '../model/contracts.js';
+import type { LoopView } from '../model/contracts.js';
 
-/** Confirmation dialogs keep destructive actions explicit without owning their requests. */
+/** Confirmation keeps schedule removal explicit without owning its request. */
 export function LoopActionConfirmations({
   confirmDelete,
-  confirmCancel,
   onClearDelete,
-  onClearCancel,
   onDelete,
-  onCancel,
 }: {
   confirmDelete: LoopView | null;
-  confirmCancel: LoopRun | null;
   onClearDelete: () => void;
-  onClearCancel: () => void;
   onDelete: () => void;
-  onCancel: () => void;
 }): React.JSX.Element {
   return (
     <>
@@ -25,25 +19,12 @@ export function LoopActionConfirmations({
         onOpenChange={(open) => {
           if (!open) onClearDelete();
         }}
-        title="Delete this Loop?"
-        description="Existing Runs and local reports will be kept."
-        actionLabel="Delete Loop"
+        title="Delete this schedule?"
+        description="Existing Goal execution records and reports will be kept."
+        actionLabel="Delete schedule"
         cancelLabel="Keep"
         actionVariant="destructive"
         onAction={onDelete}
-      />
-
-      <AlertDialog
-        isOpen={confirmCancel !== null}
-        onOpenChange={(open) => {
-          if (!open) onClearCancel();
-        }}
-        title="Cancel this Run?"
-        description="Its workspace and report will be kept."
-        actionLabel="Cancel run"
-        cancelLabel="Keep"
-        actionVariant="destructive"
-        onAction={onCancel}
       />
     </>
   );

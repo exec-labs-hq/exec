@@ -21,7 +21,7 @@ export interface WorkspaceTabNavigationPort {
   activateWorkspaceTab: (id: string) => void;
 }
 
-/** Activates tabs only after preserving the active Plan's leave guard. */
+/** Activates tabs only after preserving the active Goal's leave guard. */
 export function useWorkspaceTabNavigation({
   activeWorkspaceTab,
   confirmLeave,
@@ -35,12 +35,12 @@ export function useWorkspaceTabNavigation({
     if (!tab || tab.id === workspaceTabs.activeId) return;
     const activate = (): void => {
       if (tab.kind === 'chat' && tab.threadId) setActiveThreadId(tab.threadId);
-      if (tab.kind === 'plan') {
+      if (tab.kind === 'goal') {
         setWorkspaceRailVisibility((current) => ({ ...current, filesPanelOpen: true }));
       }
       setWorkspaceTabs((current) => activateTab(current, id));
     };
-    if (activeWorkspaceTab?.kind === 'plan') {
+    if (activeWorkspaceTab?.kind === 'goal') {
       void confirmLeave().then((mayLeave) => { if (mayLeave) activate(); });
       return;
     }

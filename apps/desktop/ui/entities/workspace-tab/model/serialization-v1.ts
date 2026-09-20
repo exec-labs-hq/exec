@@ -61,8 +61,13 @@ export function serializeWorkspaceTabs(state: WorkspaceTabsState): string {
             delegation: tab.delegation,
           };
         }
-        case 'plan':
-          return { ...base, planId: tab.planId };
+        case 'goal':
+          return {
+            ...base,
+            goalId: tab.goalId,
+            planId: tab.planId,
+            view: tab.view,
+          };
         case 'edit':
           return {
             ...base,

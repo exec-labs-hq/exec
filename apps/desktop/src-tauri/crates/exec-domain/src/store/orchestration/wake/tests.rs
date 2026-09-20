@@ -1,7 +1,7 @@
 use super::*;
 use crate::orchestration::wake::{
-    MAX_AUTONOMOUS_WAKES, WAKE_COOLDOWN_MS, WAKE_DEBOUNCE_MS, WORKER_STALL_AFTER_MS,
-    WakeDecision, WakeReason, WakeSkip, decide,
+    decide, WakeDecision, WakeReason, WakeSkip, MAX_AUTONOMOUS_WAKES, WAKE_COOLDOWN_MS,
+    WAKE_DEBOUNCE_MS, WORKER_STALL_AFTER_MS,
 };
 use crate::store::Store;
 
@@ -17,7 +17,8 @@ fn fixture() -> Store {
              INSERT INTO repositories(id,user_id,name,origin,path,base_branch,created_at,updated_at) VALUES('repo-1','user-1','E','local','/tmp/x','main',1,1);
              INSERT INTO threads(id,repository_id,user_id,title,last_active,created_at,updated_at,branch,worktree_path) VALUES('thread-1','repo-1','user-1','T',1,1,1,'b','/tmp/x');
              INSERT INTO conversations(id,thread_id,user_id,title,harness_id,title_source,state,created_at,updated_at) VALUES('parent-1','thread-1','user-1','T','codex','generated','idle',1,1);
-             INSERT INTO orchestration_runs(id,user_id,thread_id,parent_conversation_id,state,created_at_ms,updated_at_ms) VALUES('run-1','user-1','thread-1','parent-1','active',1,1);",
+             INSERT INTO goals(id,user_id,organization_id,repository_id,slug,key,title,origin,created_at_ms,updated_at_ms) VALUES('goal-1','user-1','','repo-1','goal-1','EXE-1','T','chat',1,1);
+             INSERT INTO runs(id,goal_id,user_id,organization_id,repository_id,attempt_no,trigger,thread_id,parent_conversation_id,phase,brief_snapshot,max_run_seconds,report_timestamp_ms,created_at_ms,updated_at_ms) VALUES('run-1','goal-1','user-1','','repo-1',1,'chat','thread-1','parent-1','running','Do work.',3600,1,1,1);",
         )
         .unwrap();
     store
@@ -218,7 +219,9 @@ fn the_budget_accumulates_and_never_heals_by_itself() {
     let store = fixture();
     worker(&store, "worker-a", "running");
     for index in 0..MAX_AUTONOMOUS_WAKES {
-        store.record_parent_wake("run-1", 0, 0, NOW + index).unwrap();
+        store
+            .record_parent_wake("run-1", 0, 0, NOW + index)
+            .unwrap();
     }
     let spent = only_candidate(&store, NOW + MAX_AUTONOMOUS_WAKES);
     assert_eq!(spent.inputs.autonomous_wakes, MAX_AUTONOMOUS_WAKES);
@@ -240,7 +243,9 @@ fn pausing_is_recorded_once_and_resuming_clears_the_budget() {
     let store = fixture();
     worker(&store, "worker-a", "running");
     for index in 0..MAX_AUTONOMOUS_WAKES {
-        store.record_parent_wake("run-1", 0, 0, NOW + index).unwrap();
+        store
+            .record_parent_wake("run-1", 0, 0, NOW + index)
+            .unwrap();
     }
 
     assert!(store.pause_parent_wakes("run-1", NOW).unwrap());
@@ -334,7 +339,7 @@ fn a_settled_run_is_not_a_candidate_at_all() {
         .lock_connection()
         .unwrap()
         .execute(
-            "UPDATE orchestration_runs SET state='settled', acknowledged_at_ms=?1 WHERE id='run-1'",
+            "UPDATE runs SET phase='settled', outcome='succeeded', acknowledged_at_ms=?1 WHERE id='run-1'",
             params![NOW],
         )
         .unwrap();

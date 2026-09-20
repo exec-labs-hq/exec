@@ -6,6 +6,8 @@
 //! switch, daemon restart, or explicit revoke ends access immediately.
 
 mod authorization;
+mod authorization_input;
+mod root_authorization;
 mod token;
 
 use std::collections::{HashMap, HashSet};
@@ -70,9 +72,7 @@ impl DelegationAuthority {
         let mut signing_key = [0; 32];
         signing_key[..16].copy_from_slice(Uuid::new_v4().as_bytes());
         signing_key[16..].copy_from_slice(Uuid::new_v4().as_bytes());
-        let cap_path = socket_path
-            .parent()
-            .map(|parent| parent.join("execd.cap"));
+        let cap_path = socket_path.parent().map(|parent| parent.join("execd.cap"));
         Arc::new(Self {
             signing_key,
             grants: Mutex::new(HashMap::new()),
@@ -317,6 +317,9 @@ pub(super) fn unavailable() -> ServiceError {
     ServiceError::new("unavailable", "Exec could not prepare this worker.", true)
 }
 
+#[cfg(test)]
+#[path = "delegation/scheduled_parent_tests.rs"]
+mod scheduled_parent_tests;
 #[cfg(test)]
 #[path = "delegation/tests.rs"]
 mod tests;

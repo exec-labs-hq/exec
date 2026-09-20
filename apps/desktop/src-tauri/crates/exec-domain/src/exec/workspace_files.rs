@@ -107,7 +107,7 @@ pub fn implementation_snapshot_dir(
         root,
         &[
             ".exec",
-            "plans",
+            GOALS_DIR,
             slug,
             "implementation-snapshots",
             plan_revision_id,
@@ -175,7 +175,10 @@ pub fn materialize_implementation_snapshot(
 }
 
 pub fn plan_notes_path(root: &Path, slug: &str) -> PathBuf {
-    root.join(".exec").join("plans").join(slug).join("notes.md")
+    root.join(".exec")
+        .join(GOALS_DIR)
+        .join(slug)
+        .join("notes.md")
 }
 
 /// Project the plan's comment threads onto disk as `notes.md`, or remove the

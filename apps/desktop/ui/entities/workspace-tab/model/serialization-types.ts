@@ -1,4 +1,4 @@
-import type { TerminalLaunch, TerminalWorkerOutcome } from './types.js';
+import type { GoalTabView, TerminalLaunch, TerminalWorkerOutcome } from './types.js';
 import type { WorkspaceTab } from './state.js';
 
 export interface SerializedWorkspaceTab {
@@ -11,7 +11,9 @@ export interface SerializedWorkspaceTab {
   threadId?: string | null;
   harnessId?: string | null;
   selectedModelId?: string | null;
-  planId?: string;
+  goalId?: string | null;
+  planId?: string | null;
+  view?: GoalTabView;
   path?: string;
   language?: string;
   readOnly?: boolean;

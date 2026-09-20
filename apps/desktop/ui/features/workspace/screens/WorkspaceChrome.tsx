@@ -1,10 +1,5 @@
 import type { ReactNode } from 'react';
 
-export interface WorkspaceChromePlanBaseDrift {
-  plannedCommit: string;
-  currentCommit: string;
-}
-
 export interface WorkspaceChromeProps {
   isLive: boolean;
   hasActiveThread: boolean;
@@ -12,7 +7,6 @@ export interface WorkspaceChromeProps {
   renderTabStrip: () => ReactNode;
   renderPlanWorkStrip: () => ReactNode;
   renderOrchestrationStrip: () => ReactNode;
-  planBaseDrift: WorkspaceChromePlanBaseDrift | null;
 }
 
 /**
@@ -27,7 +21,6 @@ export function WorkspaceChrome({
   renderTabStrip,
   renderPlanWorkStrip,
   renderOrchestrationStrip,
-  planBaseDrift,
 }: WorkspaceChromeProps): React.JSX.Element | null {
   if (!isLive || !hasActiveThread || hasWorkspaceSplit) return null;
 
@@ -36,11 +29,6 @@ export function WorkspaceChrome({
       {renderTabStrip()}
       {renderPlanWorkStrip()}
       {renderOrchestrationStrip()}
-      {planBaseDrift && (
-        <p className="shrink-0 border-b border-border px-3 py-1.5 type-caption text-muted-foreground">
-          Base moved since this plan was written ({planBaseDrift.plannedCommit.slice(0, 7)} to {planBaseDrift.currentCommit.slice(0, 7)}).
-        </p>
-      )}
     </>
   );
 }

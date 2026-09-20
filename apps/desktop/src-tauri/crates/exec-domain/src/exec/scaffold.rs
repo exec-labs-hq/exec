@@ -71,7 +71,7 @@ pub fn scaffold_repository(root: &Path) -> Result<bool, ServiceError> {
         "the Exec directory is not a directory inside the worktree",
     )
     .map_err(|_| disk_error())?;
-    fs::create_dir_all(exec_root.join("plans")).map_err(|_| disk_error())?;
+    fs::create_dir_all(exec_root.join(GOALS_DIR)).map_err(|_| disk_error())?;
     let mut changed = false;
     for (path, contents) in [
         (exec_root.join("config.json"), EXEC_CONFIG),

@@ -1,6 +1,5 @@
 import { useUser } from '@clerk/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useLoops } from '../../loops/public.js';
 import { useOrchestration } from '../../orchestration/public.js';
 import { useNotifications } from '../../notifications/public.js';
 import { DEFAULT_PANELS, type SidebarPanels, type SidebarProps } from './model.js';
@@ -15,7 +14,6 @@ export interface SidebarController {
   planAttentionCount: number;
   repositoryMenuAnchor: React.RefObject<HTMLButtonElement | null>;
   repositoryMenuOpen: boolean;
-  runWorkspaces: ReturnType<typeof useLoops>['workspaces'];
   setPaletteOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setPanels: React.Dispatch<React.SetStateAction<SidebarPanels>>;
   setRepositoryMenuOpen: React.Dispatch<React.SetStateAction<boolean>>;
@@ -35,7 +33,6 @@ export function useSidebarController({
   'activeThreadId' | 'onNavigate' | 'onResizeWidth' | 'onStartRepositoryWork' | 'selectedRepositoryId'
 >): SidebarController {
   const { runsByThread: orchestrationRuns, agentsByThread: orchestrationAgents } = useOrchestration();
-  const { workspaces: runWorkspaces } = useLoops();
   const { summary: notifications } = useNotifications();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [repositoryMenuOpen, setRepositoryMenuOpen] = useState(false);
@@ -124,7 +121,6 @@ export function useSidebarController({
     planAttentionCount: notifications.openBySource.plans ?? 0,
     repositoryMenuAnchor,
     repositoryMenuOpen,
-    runWorkspaces,
     setPaletteOpen,
     setPanels,
     setRepositoryMenuOpen,

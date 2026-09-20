@@ -1,4 +1,5 @@
 use super::super::*;
+use crate::store::goals::archive_repository_goals_and_enqueue_in_transaction;
 
 impl Store {
     pub fn load_workspace(&self, user_id: &str) -> Result<WorkspaceStore, String> {
@@ -38,8 +39,15 @@ impl Store {
     /// transaction so a deleted repository cannot reappear through stale threads.
     pub fn soft_delete_repository(&self, user_id: &str, repository_id: &str) -> Result<(), String> {
         let now = chrono::Utc::now().timestamp();
+        let now_ms = chrono::Utc::now().timestamp_millis();
         let mut connection = self.lock_connection()?;
         let transaction = connection.transaction().map_err(db_error)?;
+        archive_repository_goals_and_enqueue_in_transaction(
+            &transaction,
+            user_id,
+            repository_id,
+            now_ms,
+        )?;
         let changed = transaction
             .execute(
                 "UPDATE repositories SET deleted_at=?1,updated_at=?1 WHERE id=?2 AND user_id=?3 AND deleted_at IS NULL",
@@ -78,20 +86,6 @@ impl Store {
             .execute(
                 "UPDATE threads SET deleted_at=?1,updated_at=?1 WHERE repository_id=?2 AND user_id=?3 AND kind='repository' AND deleted_at IS NULL",
                 params![now, repository_id, user_id],
-            )
-            .map_err(db_error)?;
-        transaction
-            .execute(
-                "DELETE FROM plan_worktree_bindings WHERE user_id=?1 AND thread_id IN ( \
-                 SELECT id FROM threads WHERE repository_id=?2 AND user_id=?1 AND kind='repository')",
-                params![user_id, repository_id],
-            )
-            .map_err(db_error)?;
-        transaction
-            .execute(
-                "DELETE FROM plan_implementation_worktrees WHERE user_id=?1 AND thread_id IN ( \
-                 SELECT id FROM threads WHERE repository_id=?2 AND user_id=?1 AND kind='repository')",
-                params![user_id, repository_id],
             )
             .map_err(db_error)?;
         transaction

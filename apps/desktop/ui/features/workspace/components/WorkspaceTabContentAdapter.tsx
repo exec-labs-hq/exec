@@ -5,7 +5,7 @@
  * silently work in the primary pane while drifting in the split pane.
  */
 import type { HarnessConversationSnapshot } from '../../../entities/harness/model/conversation.js';
-import type { PlanWorkTask, RemotePlan } from '../../plans/model/plan-types.js';
+import type { PlanWorkTask, RemotePlan } from '../../goals/model/plan-types.js';
 import { HarnessThreadView } from '../../conversations/transcript/public.js';
 import { LargeFileView } from '../documents/large-file/public.js';
 import { MarkdownDocumentView } from '../documents/markdown/public.js';
@@ -14,11 +14,12 @@ import { OutputView } from '../documents/output/public.js';
 import { DocumentView } from '../documents/reader/public.js';
 import { DiffView } from '../diffs/public.js';
 import { ReviewFindingAnnotation, ReviewFindingView } from '../../reviews/public.js';
-import { PlanEditorPage, type PlanImplementationRequest } from '../../plans/public.js';
+import { GoalTabPage, PlanEditorPage, type PlanImplementationRequest } from '../../goals/public.js';
 import { TerminalView, type TerminalPromptAgent } from '../../terminal/public.js';
 import type {
   DiffWorkspaceTab,
   EditWorkspaceTab,
+  GoalTabView,
   MarkdownWorkspaceTab,
   ReviewFindingContext,
 } from '../../../entities/workspace-tab/model/types.js';
@@ -63,7 +64,8 @@ export interface WorkspaceTabContentAdapterProps {
   planInspectorHost: HTMLElement | null;
   onNavigate: (target: string) => void;
   onBindPlanRepository: (plan: RemotePlan) => Promise<void>;
-  onStartPlanImplementation: (request: PlanImplementationRequest) => Promise<void>;
+  onStartPlanImplementation: (request: PlanImplementationRequest, goalId: string | null) => Promise<void>;
+  onGoalViewChange: (tabId: string, view: GoalTabView) => void;
   /** Terminal agents a plan surface can hand a message to, in catalog order. */
   terminalAgents: readonly TerminalPromptAgent[];
   onSubmitToTerminalAgent: (agent: TerminalPromptAgent, text: string) => Promise<void>;
@@ -98,11 +100,31 @@ export function WorkspaceTabContentAdapter({
   onNavigate,
   onBindPlanRepository,
   onStartPlanImplementation,
+  onGoalViewChange,
   terminalAgents,
   onSubmitToTerminalAgent,
 }: WorkspaceTabContentAdapterProps): React.JSX.Element {
-  if (tab.kind === 'plan') {
-    return <PlanEditorPage key={tab.planId} planId={tab.planId} inspectorHost={planInspectorHost} onNavigate={onNavigate} onBindPlanRepository={onBindPlanRepository} onStartPlanImplementation={onStartPlanImplementation} terminalAgents={terminalAgents} onSubmitToTerminalAgent={onSubmitToTerminalAgent} />;
+  if (tab.kind === 'goal') {
+    return (
+      <GoalTabPage
+        key={tab.goalId}
+        goalId={tab.goalId}
+        initialView={tab.view}
+        onViewChange={(view) => onGoalViewChange(tab.id, view)}
+        renderPlan={(planId) => (
+          <PlanEditorPage
+            key={planId}
+            planId={planId}
+            inspectorHost={planInspectorHost}
+            onNavigate={onNavigate}
+            onBindPlanRepository={onBindPlanRepository}
+            onStartPlanImplementation={(request) => onStartPlanImplementation(request, tab.goalId)}
+            terminalAgents={terminalAgents}
+            onSubmitToTerminalAgent={onSubmitToTerminalAgent}
+          />
+        )}
+      />
+    );
   }
   if (tab.kind === 'chat') {
     if (!tab.sessionId) {

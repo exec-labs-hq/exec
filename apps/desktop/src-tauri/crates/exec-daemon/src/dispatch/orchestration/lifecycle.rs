@@ -24,8 +24,8 @@ pub(super) fn dispatch(
         }
         "orchestration_report_worker" => report_worker(services, context, decode(payload)?),
         "orchestration_ask_parent" => ask_parent(services, context, decode(payload)?),
-        "orchestration_acknowledge_run" => acknowledge_run(services, context, decode(payload)?),
-        "orchestration_resume_wakes" => resume_wakes(services, context, decode(payload)?),
+        "run_acknowledge" => acknowledge_run(services, context, decode(payload)?),
+        "run_resume_wakes" => resume_wakes(services, context, decode(payload)?),
         "orchestration_record_plan_decision" => {
             record_plan_decision(services, context, decode(payload)?)
         }
@@ -172,6 +172,10 @@ fn resume_wakes(
         .map_err(store_error)?;
     if resumed {
         notify_changed_with_sink(services.events.as_ref(), &args.thread_id);
+        // Continue is an explicit approval for another bounded batch. Run a
+        // pass now so a Goal whose parent disappeared starts recovery without
+        // waiting for the next heartbeat.
+        super::wake::pump_wakes(services);
     }
     to_json(&resumed)
 }

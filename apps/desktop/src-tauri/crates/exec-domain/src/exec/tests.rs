@@ -85,7 +85,7 @@ fn ai_review_directory_rejects_symbolic_link_redirection() {
     use std::os::unix::fs::symlink;
 
     let root = temporary_root();
-    let plan = root.join(".exec/plans/release-plan");
+    let plan = root.join(".exec/goals/release-plan");
     let outside = temporary_root();
     fs::create_dir_all(&plan).unwrap();
     fs::create_dir_all(&outside).unwrap();
@@ -152,7 +152,7 @@ fn implementation_snapshot_is_revision_keyed_and_create_only() {
     // the same, even when this worktree was checked out from a branch that
     // already contains the snapshot.
     materialize_implementation_snapshot(&root, "release-plan", "rev_1", "# Plan\n").unwrap();
-    let path = root.join(".exec/plans/release-plan/implementation-snapshots/rev_1/plan.md");
+    let path = root.join(".exec/goals/release-plan/implementation-snapshots/rev_1/plan.md");
     assert_eq!(fs::read_to_string(&path).unwrap(), "# Plan\n");
     let error =
         materialize_implementation_snapshot(&root, "release-plan", "rev_1", "# Different\n")
@@ -161,7 +161,7 @@ fn implementation_snapshot_is_revision_keyed_and_create_only() {
     assert_eq!(fs::read_to_string(&path).unwrap(), "# Plan\n");
     assert_eq!(
         fs::read_to_string(root.join(".exec/.gitignore")).unwrap(),
-        "plans/*/implementation-snapshots/\n"
+        "goals/*/implementation-snapshots/\n"
     );
     assert!(!materialized_plan_path(&root, "release-plan").exists());
 
@@ -180,7 +180,7 @@ fn implementation_snapshot_ignore_preserves_existing_exec_rules() {
 
     assert_eq!(
         fs::read_to_string(exec_root.join(".gitignore")).unwrap(),
-        "reviews/\nplans/*/implementation-snapshots/\n"
+        "reviews/\ngoals/*/implementation-snapshots/\n"
     );
 
     fs::remove_dir_all(root).unwrap();
@@ -256,7 +256,7 @@ fn materialized_plan_read_reports_absence_rather_than_failing() {
 #[test]
 fn current_revision_pointer_cannot_escape_the_plan_directory() {
     let root = temporary_root();
-    let plan_root = root.join(".exec/plans/release-plan");
+    let plan_root = root.join(".exec/goals/release-plan");
     fs::create_dir_all(&plan_root).unwrap();
     fs::write(
         plan_root.join("current.json"),
@@ -282,7 +282,7 @@ fn repository_scaffolding_is_idempotent_and_preserves_user_instructions() {
     assert!(!scaffold_repository(&root).unwrap());
     assert!(root.join(".exec/config.json").exists());
     assert!(root.join(".exec/README.md").exists());
-    assert!(root.join(".exec/plans").is_dir());
+    assert!(root.join(".exec/goals").is_dir());
     let instructions = fs::read_to_string(agents).unwrap();
     assert!(instructions.contains("Keep this paragraph."));
     assert_eq!(instructions.matches(MANAGED_BLOCK_START).count(), 1);
@@ -315,7 +315,7 @@ fn malformed_managed_markers_fail_without_rewriting_user_file() {
 fn a_confirmed_plan_without_a_revision_manifest_still_resolves_its_slug() {
     let root = temporary_root();
     let slug = "change-the-package-name-c5ac71";
-    let plan_dir = root.join(".exec").join("plans").join(slug);
+    let plan_dir = root.join(".exec").join(GOALS_DIR).join(slug);
     fs::create_dir_all(plan_dir.join("reviews")).unwrap();
     fs::write(plan_dir.join("plan.md"), "# Plan\n").unwrap();
 
@@ -336,7 +336,7 @@ fn a_confirmed_plan_without_a_revision_manifest_still_resolves_its_slug() {
 fn slug_resolution_refuses_to_guess_between_two_unidentified_plans() {
     let root = temporary_root();
     for slug in ["first-plan-aaaaaa", "second-plan-bbbbbb"] {
-        let dir = root.join(".exec").join("plans").join(slug);
+        let dir = root.join(".exec").join(GOALS_DIR).join(slug);
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("plan.md"), "# Plan\n").unwrap();
     }
@@ -369,7 +369,7 @@ fn slug_resolution_prefers_an_exact_manifest_match_over_the_only_directory() {
         "tree",
     )
     .unwrap();
-    let other = root.join(".exec").join("plans").join("bare-plan-bbbbbb");
+    let other = root.join(".exec").join(GOALS_DIR).join("bare-plan-bbbbbb");
     fs::create_dir_all(&other).unwrap();
     fs::write(other.join("plan.md"), "# Plan\n").unwrap();
 

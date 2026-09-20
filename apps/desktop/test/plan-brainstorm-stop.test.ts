@@ -78,7 +78,7 @@ async function settleTurn(running: Promise<unknown>): Promise<void> {
 
 // `exports` is the current option name; the installed @types/node still
 // describes the deprecated `namedExports`, hence the cast.
-mock.module('../ui/features/plans/api/disk.js', {
+mock.module('../ui/features/goals/api/disk.js', {
   exports: {
     execReadPlan: async () => {
       events.push(`read:${diskBody === BASELINE ? 'baseline' : 'agent'}`);
@@ -138,9 +138,9 @@ mock.module('../ui/platform/tauri/harness/events.js', {
   },
 } as Parameters<typeof mock.module>[1]);
 
-const { usePlanBrainstorm } = await import('../ui/features/plans/editor/hooks/usePlanBrainstorm.js');
-const { createDraftWriter } = await import('../ui/features/plans/editor/hooks/plan-draft-writer.js');
-const planDisk = await import('../ui/features/plans/api/disk.js');
+const { usePlanBrainstorm } = await import('../ui/features/goals/editor/hooks/usePlanBrainstorm.js');
+const { createDraftWriter } = await import('../ui/features/goals/editor/hooks/plan-draft-writer.js');
+const planDisk = await import('../ui/features/goals/api/disk.js');
 
 type Brainstorm = ReturnType<typeof usePlanBrainstorm>;
 

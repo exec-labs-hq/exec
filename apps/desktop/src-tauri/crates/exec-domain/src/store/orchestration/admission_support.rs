@@ -1,6 +1,7 @@
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{params, Connection, OptionalExtension, Transaction};
 
 use super::super::db_error;
+use super::super::goals::{ensure_chat_run, ChatRunAdmission};
 use super::types::{AdmitWorker, InterfaceMode};
 
 /// Active workers for one person across every run on this machine.
@@ -13,7 +14,7 @@ pub fn count_active_workers(connection: &Connection, user_id: &str) -> Result<i6
             "SELECT COUNT(*)
              FROM orchestration_worker_attempts AS attempt
              JOIN orchestration_workers AS worker ON worker.id = attempt.worker_id
-             JOIN orchestration_runs AS run ON run.id = worker.run_id
+             JOIN runs AS run ON run.id = worker.run_id
              LEFT JOIN conversations AS conversation
                ON conversation.id = attempt.child_conversation_id AND conversation.deleted_at IS NULL
              WHERE run.user_id = ?1
@@ -40,7 +41,7 @@ pub fn count_active_workers_in_run(
             "SELECT COUNT(*)
              FROM orchestration_worker_attempts AS attempt
              JOIN orchestration_workers AS worker ON worker.id = attempt.worker_id
-             JOIN orchestration_runs AS run ON run.id = worker.run_id
+             JOIN runs AS run ON run.id = worker.run_id
              LEFT JOIN conversations AS conversation
                ON conversation.id = attempt.child_conversation_id AND conversation.deleted_at IS NULL
              WHERE run.user_id = ?1
@@ -68,7 +69,7 @@ pub fn count_active_mutation_workers(
             "SELECT COUNT(*)
              FROM orchestration_worker_attempts AS attempt
              JOIN orchestration_workers AS worker ON worker.id = attempt.worker_id
-             JOIN orchestration_runs AS run ON run.id = worker.run_id
+             JOIN runs AS run ON run.id = worker.run_id
              LEFT JOIN conversations AS conversation
                ON conversation.id = attempt.child_conversation_id AND conversation.deleted_at IS NULL
              WHERE run.user_id = ?1
@@ -107,11 +108,28 @@ pub fn worker_has_live_attempt(connection: &Connection, worker_id: &str) -> Resu
     Ok(live.is_some())
 }
 
-pub fn plan_decided(connection: &Connection, run_id: &str) -> Result<bool, String> {
+/// Whether the parent already has a live Run with a confirmed plan decision.
+///
+/// This check runs before first-admission Goal creation. A rejected mutating
+/// delegation must remain only a receipt, never become a durable Goal merely
+/// because it asked to skip the confirmed-revision boundary.
+pub fn parent_plan_decided(
+    connection: &Connection,
+    user_id: &str,
+    thread_id: &str,
+    parent_conversation_id: &str,
+) -> Result<bool, String> {
     let decided: Option<i64> = connection
         .query_row(
-            "SELECT 1 FROM orchestration_plan_decisions WHERE run_id = ?1",
-            params![run_id],
+            "SELECT 1
+             FROM runs AS run
+             JOIN orchestration_plan_decisions AS decision ON decision.run_id = run.id
+             WHERE run.user_id = ?1
+               AND run.thread_id = ?2
+               AND run.parent_conversation_id = ?3
+               AND run.phase <> 'settled'
+             LIMIT 1",
+            params![user_id, thread_id, parent_conversation_id],
             |row| row.get(0),
         )
         .optional()
@@ -120,41 +138,21 @@ pub fn plan_decided(connection: &Connection, run_id: &str) -> Result<bool, Strin
 }
 
 pub fn ensure_active_run(
-    connection: &Connection,
+    transaction: &Transaction<'_>,
     user_id: &str,
     thread_id: &str,
     parent_conversation_id: &str,
+    objective: &str,
     now_ms: i64,
-) -> Result<String, String> {
-    let existing: Option<String> = connection
-        .query_row(
-            "SELECT id FROM orchestration_runs
-             WHERE parent_conversation_id = ?1 AND user_id = ?2 AND state = 'active'",
-            params![parent_conversation_id, user_id],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(db_error)?;
-    if let Some(id) = existing {
-        connection
-            .execute(
-                "UPDATE orchestration_runs SET updated_at_ms = ?2 WHERE id = ?1",
-                params![id, now_ms],
-            )
-            .map_err(db_error)?;
-        return Ok(id);
-    }
-    let id = format!("run_{}", uuid::Uuid::new_v4());
-    connection
-        .execute(
-            "INSERT INTO orchestration_runs(
-               id, user_id, thread_id, parent_conversation_id, state,
-               acknowledged_at_ms, created_at_ms, updated_at_ms
-             ) VALUES(?1, ?2, ?3, ?4, 'active', NULL, ?5, ?5)",
-            params![id, user_id, thread_id, parent_conversation_id, now_ms],
-        )
-        .map_err(db_error)?;
-    Ok(id)
+) -> Result<ChatRunAdmission, String> {
+    ensure_chat_run(
+        transaction,
+        user_id,
+        thread_id,
+        parent_conversation_id,
+        objective,
+        now_ms,
+    )
 }
 
 pub fn insert_attempt(

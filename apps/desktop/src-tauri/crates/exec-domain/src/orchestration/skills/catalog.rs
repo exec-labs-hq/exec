@@ -1,36 +1,66 @@
 /// The hidden file that proves a skill directory is Exec's to manage.
 pub const MANAGED_MARKER: &str = ".exec-managed";
 
-/// One publishable skill: its namespace directory and its plain instructions.
+/// One declared file in a built-in skill directory.
+#[derive(Clone, Copy)]
+pub struct SkillFile {
+    /// A single file name beneath the skill directory.
+    pub path: &'static str,
+    /// The complete UTF-8 file content.
+    pub contents: &'static str,
+}
+
+/// One publishable skill and every file Exec owns within its directory.
 pub struct Skill {
     /// The directory name under each destination's `skills` folder.
     pub name: &'static str,
-    /// The full `SKILL.md` body, including its own front matter.
-    pub body: &'static str,
+    /// Declared files, including the required `SKILL.md` entrypoint.
+    pub files: &'static [SkillFile],
 }
+
+const ORCHESTRATOR_FILES: &[SkillFile] = &[
+    SkillFile {
+        path: "SKILL.md",
+        contents: ORCHESTRATOR_SKILL,
+    },
+    SkillFile {
+        path: "planning.md",
+        contents: super::planning::ORCHESTRATOR_PLANNING,
+    },
+];
+
+const WORKER_FILES: &[SkillFile] = &[SkillFile {
+    path: "SKILL.md",
+    contents: WORKER_SKILL,
+}];
 
 pub fn skills() -> [Skill; 2] {
     [
         Skill {
             name: "exec-orchestrator",
-            body: ORCHESTRATOR_SKILL,
+            files: ORCHESTRATOR_FILES,
         },
         Skill {
             name: "exec-worker",
-            body: WORKER_SKILL,
+            files: WORKER_FILES,
         },
     ]
 }
 
-/// The plain `SKILL.md` body Exec publishes for one skill, for the read-only
-/// viewer in Skills and Roles. This is the canonical source the roles and the
-/// published files both come from, so the viewer shows the same instructions a
-/// compatible agent discovers rather than re-reading a path.
+/// The `SKILL.md` entrypoint shown in Skills and Roles.
 pub fn skill_body(name: &str) -> Option<&'static str> {
+    skill_files(name)?
+        .iter()
+        .find(|file| file.path == "SKILL.md")
+        .map(|file| file.contents)
+}
+
+/// Every declared document, for publishing and CLI contract tests.
+pub fn skill_files(name: &str) -> Option<&'static [SkillFile]> {
     skills()
         .into_iter()
         .find(|skill| skill.name == name)
-        .map(|skill| skill.body)
+        .map(|skill| skill.files)
 }
 
 const ORCHESTRATOR_SKILL: &str = r#"---
@@ -44,6 +74,17 @@ Use this role when work needs a separate Exec coding agent: a different model,
 an independent durable lifecycle, a plan or review handoff, or a worker tab the
 user can inspect. Exec workers share the worktree and return through ordinary
 conversation.
+
+## Goal and Run vocabulary
+
+A Goal is the durable objective and its repository record. A Run is one
+execution of that Goal. A worker belongs to a Run, not directly to the Goal.
+Keep durable progress and decisions attached to the Goal; use a Run's state to
+decide what is active now.
+
+For planning, a revision decision, or a review of Goal work, read
+`planning.md` from this skill directory on demand. Do not load it for ordinary
+delegation or status checks.
 
 ## Commands
 
@@ -65,11 +106,21 @@ If `canStartMutating` is false and `writeLeaseHolder` is set, another worker is
 editing files; start read-only work instead, or wait. Capacity is advice, not a
 reservation: a start can still be refused, and a refusal is never fatal.
 
+## Tell the person when work becomes durable
+
+The first `delegate start` response for a conversation may contain a
+`trackingKey`. It appears only on the response that created the Goal. Keep it
+through the initial starts, then send exactly one ordinary chat line: `Tracking
+this as <trackingKey>. <count> workers started.` Use the actual count. If the
+response is queued, say `Tracking this as <trackingKey>. Work is queued.`
+Never announce a key when the response has no `trackingKey`, including retries
+and duplicate responses.
+
 ## Read with the delta list, not the full snapshot
 
 `execctl delegate list --thread <id> --since <cursor>` returns only what
 changed, and gives you a `cursor` to pass next time. Keep the cursor. Reading
-from the beginning every turn gets slower every day on a long-running plan.
+from the beginning every turn gets slower every day on a long-running Goal.
 
 Each row carries `execTaskId`, `liveness`, `holdsWriteLease`, `queuedForMs`,
 and `pendingMail`. Use `pendingMail` to decide where to look: only read the
@@ -95,7 +146,7 @@ You are woken for exactly four things:
 
 There is no periodic check-in. If you are not woken, nothing has happened.
 Treat a wake as a prompt to run `execctl delegate list --thread <thread-id>`
-and continue the plan. Do not re-delegate work that is already running.
+and continue the Goal. Do not re-delegate work that is already running.
 
 Wakes are paced. Several workers finishing together arrive as one wake, and
 two wakes are never seconds apart. Never build a loop that depends on being
@@ -103,7 +154,7 @@ woken quickly.
 
 ## Autonomous progress pauses for a person
 
-After a fixed number of consecutive machine-started turns, the run pauses and
+After a fixed number of consecutive machine-started turns, the Run pauses and
 waits for the user to press Continue. This is not an error and you cannot
 clear it yourself. When it happens, leave a short, plain summary of what the
 batch accomplished and what you intend to do next, so the person deciding has
@@ -149,15 +200,14 @@ conversation, not as Exec worker tabs.
 
 const WORKER_SKILL: &str = r#"---
 name: exec-worker
-description: How an Exec worker chat should behave when a parent chat delegates work to it.
+description: How an Exec worker contributes to one Run of a Goal.
 ---
 
 # Exec Worker
 
 You are a separate Exec coding-agent conversation started by an Exec
-Orchestrator. Use this role when the assigned work needs its own lifecycle,
-model, or visible worker tab. Stay within the assigned task and return your
-result to the parent in ordinary conversation.
+Orchestrator. You contribute to one Run of a Goal. Stay within the assigned
+task and return your result to the parent in ordinary conversation.
 
 ## Commands
 

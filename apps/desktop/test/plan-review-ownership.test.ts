@@ -20,21 +20,21 @@ const read = (path: string): string =>
   readFileSync(new URL(`../ui/${path}`, import.meta.url), 'utf8');
 
 const agent = [
-  read('features/plans/editor/hooks/usePlanAgent.ts'),
-  read('features/plans/editor/hooks/usePlanAgentProposal.ts'),
-  read('features/plans/editor/hooks/usePlanAgentReviewRefresh.ts'),
-  read('features/plans/editor/hooks/usePlanAgentCatalog.ts'),
+  read('features/goals/editor/hooks/usePlanAgent.ts'),
+  read('features/goals/editor/hooks/usePlanAgentProposal.ts'),
+  read('features/goals/editor/hooks/usePlanAgentReviewRefresh.ts'),
+  read('features/goals/editor/hooks/usePlanAgentCatalog.ts'),
 ].join('\n');
-const planReview = read('features/plans/editor/hooks/usePlanReview.ts');
+const planReview = read('features/goals/editor/hooks/usePlanReview.ts');
 const submission = read('features/reviews/workspace/useWorkspaceReviewSubmission.ts');
 const reviewContracts = read('features/reviews/model/contracts.ts');
 const copy = read('features/reviews/model/review-copy.ts');
-const provider = read('features/plans/provider/CadenceProvider.tsx');
-const reviewGroup = read('features/plans/editor/review/PlanReviewGroup.tsx');
-const reviewGroupState = read('features/plans/editor/review/hooks/usePlanReviewGroupState.ts');
-const reviewGroupModel = read('features/plans/editor/review/model/review-group.ts');
-const reviewFindingRow = read('features/plans/editor/review/components/PlanReviewFindingRow.tsx');
-const reviewSetup = read('features/plans/editor/review/components/PlanReviewSetup.tsx');
+const provider = read('features/goals/provider/CadenceProvider.tsx');
+const reviewGroup = read('features/goals/editor/review/PlanReviewGroup.tsx');
+const reviewGroupState = read('features/goals/editor/review/hooks/usePlanReviewGroupState.ts');
+const reviewGroupModel = read('features/goals/editor/review/model/review-group.ts');
+const reviewFindingRow = read('features/goals/editor/review/components/PlanReviewFindingRow.tsx');
+const reviewSetup = read('features/goals/editor/review/components/PlanReviewSetup.tsx');
 
 test('the plan surface owns no review session, timer, or terminal decision', () => {
   for (const [name, source] of [['usePlanAgent', agent], ['usePlanReview', planReview]] as const) {

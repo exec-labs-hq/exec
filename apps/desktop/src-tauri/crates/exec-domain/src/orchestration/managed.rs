@@ -4,16 +4,17 @@ use uuid::Uuid;
 
 use crate::cloud_api::orchestration::Role;
 use crate::event_sink::EventSink;
-use crate::harness_host::runtime::{HarnessHostRuntime, send_conversation_text};
+use crate::harness_host::runtime::{send_conversation_text, HarnessHostRuntime};
 use crate::reliability::ServiceError;
-use crate::store::Store;
 use crate::store::orchestration::{
     Admission, AdmissionLimits, AdmissionOutcome, AdmitWorker, InterfaceMode,
 };
+use crate::store::Store;
 use crate::tasks::TaskService;
 
+use super::artifacts::materialize_before_work;
 use super::delegation::{WorkerDelegationIssuer, WorkerDelegationRequest};
-use super::delegation_policy::{WORKER_DELEGATION_DEPTH, worker_may_delegate};
+use super::delegation_policy::{worker_may_delegate, WORKER_DELEGATION_DEPTH};
 use super::events::notify_changed_with_sink;
 use super::routes::{managed_route, role_mutation, worker_opening_message};
 use super::support::{blocking, now_ms, pre_start_failure_code, refusal_error};
@@ -108,6 +109,11 @@ pub async fn start_worker(
             return Err(refusal_error(reason));
         }
     };
+    // Keep the one-time Goal key across a candidate fallback. A fallback is
+    // still the original delegation, not a second opportunity to announce it.
+    let tracking_key = admission.tracking_key.clone();
+
+    materialize_before_work(events, &store, &user_id, &thread_id, &admission).await?;
 
     // From here, connect the session and, on failure before it is bound, fall
     // through the remaining candidates as new fenced attempts.
@@ -230,6 +236,7 @@ pub async fn start_worker(
                     model_effort: candidate.model_effort.clone(),
                     title,
                     role_name: role.name.clone(),
+                    tracking_key,
                 });
             }
             Err(error) => {

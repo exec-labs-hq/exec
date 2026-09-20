@@ -11,10 +11,10 @@
 //! newer schema history is rejected rather than guessed at or downgraded.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
-use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 
 const MINIMUM_MIGRATION_SPACE: u64 = 512 * 1024 * 1024;
 const MINIMUM_V4_ESTIMATE: u64 = 64 * 1024 * 1024;
@@ -2249,6 +2249,446 @@ ALTER TABLE orchestration_parent_wakes
   ADD COLUMN paused_at_ms INTEGER;
 "#;
 
+// The V39 reset is intentionally clean-slate: replaced local execution state
+// is not transformed into a new shape. The dynamic drop happens immediately
+// before this DDL, after foreign-key checks are suspended for the transaction.
+const MIGRATION_V39: &str = r#"
+CREATE TABLE goals(
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  organization_id TEXT NOT NULL DEFAULT '',
+  repository_id TEXT NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
+  slug TEXT NOT NULL,
+  key TEXT NOT NULL,
+  title TEXT NOT NULL CHECK(length(title) BETWEEN 1 AND 200),
+  objective TEXT NOT NULL DEFAULT '',
+  origin TEXT NOT NULL CHECK(origin IN ('chat', 'plan', 'schedule')),
+  plan_id TEXT,
+  schedule_json TEXT,
+  schedule_state TEXT CHECK(schedule_state IN ('enabled', 'paused')),
+  schedule_max_run_seconds INTEGER
+    CHECK(schedule_max_run_seconds BETWEEN 60 AND 2592000),
+  next_due_at_ms INTEGER,
+  schedule_cursor_ms INTEGER,
+  priority TEXT NOT NULL DEFAULT 'none'
+    CHECK(priority IN ('none', 'low', 'medium', 'high', 'urgent')),
+  version INTEGER NOT NULL DEFAULT 1 CHECK(version > 0),
+  created_at_ms INTEGER NOT NULL,
+  updated_at_ms INTEGER NOT NULL,
+  archived_at_ms INTEGER,
+  UNIQUE(user_id, repository_id, slug),
+  UNIQUE(repository_id, key),
+  CHECK((schedule_json IS NULL) = (schedule_state IS NULL)),
+  CHECK(schedule_json IS NULL OR schedule_max_run_seconds IS NOT NULL)
+) STRICT;
+
+CREATE TABLE runs(
+  id TEXT PRIMARY KEY,
+  goal_id TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  organization_id TEXT NOT NULL,
+  repository_id TEXT NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
+  attempt_no INTEGER NOT NULL CHECK(attempt_no > 0),
+  trigger TEXT NOT NULL CHECK(trigger IN ('chat', 'plan', 'schedule', 'manual')),
+  activation_key TEXT UNIQUE,
+  scheduled_for_ms INTEGER,
+  thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+  parent_conversation_id TEXT REFERENCES conversations(id) ON DELETE SET NULL,
+  reseat_count INTEGER NOT NULL DEFAULT 0 CHECK(reseat_count >= 0),
+  phase TEXT NOT NULL CHECK(phase IN (
+    'planning', 'preparing', 'running', 'needs_human', 'review', 'settled'
+  )),
+  outcome TEXT CHECK(outcome IN (
+    'succeeded', 'failed', 'stopped', 'time_limit_exceeded'
+  )),
+  brief_snapshot TEXT NOT NULL,
+  plan_revision_id TEXT,
+  max_run_seconds INTEGER NOT NULL CHECK(max_run_seconds BETWEEN 60 AND 2592000),
+  report_timestamp_ms INTEGER NOT NULL,
+  deadline_at_ms INTEGER,
+  started_at_ms INTEGER,
+  ended_at_ms INTEGER,
+  acknowledged_at_ms INTEGER,
+  version INTEGER NOT NULL DEFAULT 1 CHECK(version > 0),
+  created_at_ms INTEGER NOT NULL,
+  updated_at_ms INTEGER NOT NULL,
+  CHECK((phase = 'settled') = (outcome IS NOT NULL)),
+  UNIQUE(goal_id, attempt_no)
+) STRICT;
+
+CREATE TABLE run_jobs(
+  run_id TEXT PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,
+  state TEXT NOT NULL CHECK(state IN ('queued', 'claimed', 'succeeded', 'dead', 'cancelled')),
+  attempt INTEGER NOT NULL DEFAULT 0 CHECK(attempt >= 0),
+  fence INTEGER NOT NULL DEFAULT 0 CHECK(fence >= 0),
+  claimed_by TEXT,
+  lease_until_ms INTEGER,
+  not_before_ms INTEGER NOT NULL DEFAULT 0,
+  last_reason_code TEXT,
+  created_at_ms INTEGER NOT NULL,
+  updated_at_ms INTEGER NOT NULL
+) STRICT;
+
+-- Run report content remains under .exec/goals. This is bounded metadata for
+-- retention and authorized report lookup, not a second report writer.
+CREATE TABLE run_reports(
+  run_id TEXT PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,
+  relative_path TEXT NOT NULL,
+  byte_length INTEGER NOT NULL CHECK(byte_length >= 0),
+  sha256 TEXT NOT NULL CHECK(length(sha256) = 64),
+  written_at_ms INTEGER NOT NULL,
+  commit_sha TEXT
+) STRICT;
+
+-- The scheduler records availability as durable evidence for downtime
+-- classification. It cannot infer this from a monotonic process clock.
+CREATE TABLE goal_schedule_availability(
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  observed_at_ms INTEGER NOT NULL
+) STRICT;
+
+-- Skipped occurrences are durable facts rather than retries. The bounded
+-- history explains a missed schedule without manufacturing another Run.
+CREATE TABLE goal_schedule_decisions(
+  id INTEGER PRIMARY KEY,
+  goal_id TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+  occurrence_ms INTEGER,
+  decided_at_ms INTEGER NOT NULL,
+  decision TEXT NOT NULL CHECK(decision IN ('admitted', 'skipped')),
+  reason_code TEXT NOT NULL,
+  run_id TEXT REFERENCES runs(id) ON DELETE SET NULL
+) STRICT;
+CREATE INDEX goal_schedule_decisions_goal_idx
+  ON goal_schedule_decisions(goal_id, decided_at_ms DESC, id DESC);
+
+-- OS delivery is best effort, while the effect must be recorded exactly once
+-- per Run version so retries cannot create duplicate notifications.
+CREATE TABLE run_notification_effects(
+  run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+  run_version INTEGER NOT NULL CHECK(run_version > 0),
+  state TEXT NOT NULL CHECK(state IN ('pending', 'attempted')),
+  available_at_ms INTEGER NOT NULL,
+  attempted_at_ms INTEGER,
+  PRIMARY KEY(run_id, run_version)
+) STRICT;
+
+CREATE TABLE orchestration_workers(
+  id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+  role_id TEXT NOT NULL,
+  role_name TEXT NOT NULL,
+  planner INTEGER NOT NULL CHECK(planner IN (0, 1)),
+  mutation_capability TEXT NOT NULL CHECK(mutation_capability IN ('read_only', 'mutating')),
+  title TEXT NOT NULL CHECK(length(title) BETWEEN 1 AND 120),
+  task TEXT NOT NULL CHECK(length(task) BETWEEN 1 AND 16384),
+  state TEXT NOT NULL CHECK(state IN ('starting', 'active', 'completed', 'stopped', 'failed')),
+  current_generation INTEGER NOT NULL CHECK(current_generation >= 1),
+  created_at_ms INTEGER NOT NULL,
+  updated_at_ms INTEGER NOT NULL,
+  exec_task_id TEXT CHECK(exec_task_id IS NULL OR length(exec_task_id) BETWEEN 1 AND 128)
+) STRICT;
+CREATE INDEX orchestration_workers_run_idx ON orchestration_workers(run_id);
+CREATE INDEX orchestration_workers_task_idx
+  ON orchestration_workers(exec_task_id) WHERE exec_task_id IS NOT NULL;
+
+CREATE TABLE orchestration_worker_attempts(
+  worker_id TEXT NOT NULL REFERENCES orchestration_workers(id) ON DELETE CASCADE,
+  generation INTEGER NOT NULL CHECK(generation >= 1),
+  candidate_position INTEGER NOT NULL CHECK(candidate_position >= 0),
+  interface_mode TEXT NOT NULL CHECK(interface_mode IN ('managed', 'terminal')),
+  harness_id TEXT NOT NULL,
+  model_id TEXT,
+  child_conversation_id TEXT REFERENCES conversations(id) ON DELETE SET NULL,
+  terminal_slot_id TEXT,
+  state TEXT NOT NULL CHECK(state IN ('admitting', 'running', 'succeeded', 'failed', 'stopped')),
+  failure_code TEXT,
+  activity_state TEXT CHECK(activity_state IS NULL OR activity_state IN
+    ('working', 'waiting_input', 'idle')),
+  activity_at_ms INTEGER,
+  may_have_mutated INTEGER NOT NULL CHECK(may_have_mutated IN (0, 1)),
+  started_at_ms INTEGER,
+  ended_at_ms INTEGER,
+  model_effort TEXT CHECK(length(model_effort) BETWEEN 1 AND 64),
+  PRIMARY KEY(worker_id, generation),
+  CHECK((state IN ('succeeded', 'failed', 'stopped')) = (ended_at_ms IS NOT NULL))
+) STRICT;
+CREATE INDEX orchestration_worker_attempts_conversation_idx
+  ON orchestration_worker_attempts(child_conversation_id)
+  WHERE child_conversation_id IS NOT NULL;
+
+CREATE TABLE orchestration_worker_observations(
+  worker_id TEXT NOT NULL REFERENCES orchestration_workers(id) ON DELETE CASCADE,
+  generation INTEGER NOT NULL CHECK(generation >= 1),
+  sequence INTEGER NOT NULL CHECK(sequence >= 1),
+  observed_at_ms INTEGER NOT NULL,
+  phase TEXT NOT NULL CHECK(phase IN ('admitted', 'working', 'needs_parent', 'settled', 'unknown')),
+  activity_text TEXT CHECK(activity_text IS NULL OR length(activity_text) <= 240),
+  reason_code TEXT CHECK(reason_code IS NULL OR length(reason_code) <= 64),
+  PRIMARY KEY(worker_id, generation, sequence)
+) STRICT;
+
+CREATE TABLE orchestration_plan_decisions(
+  run_id TEXT PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,
+  plan_id TEXT,
+  decision TEXT NOT NULL CHECK(decision IN ('confirmed', 'skipped')),
+  decided_by TEXT NOT NULL CHECK(decided_by IN ('parent', 'user')),
+  decided_at_ms INTEGER NOT NULL,
+  skip_reason TEXT,
+  CHECK(decision <> 'confirmed' OR plan_id IS NOT NULL),
+  CHECK(decision <> 'skipped' OR (skip_reason IS NOT NULL AND length(skip_reason) >= 8))
+) STRICT;
+
+CREATE TABLE orchestration_terminal_runtime_events(
+  worker_id TEXT NOT NULL,
+  generation INTEGER NOT NULL CHECK(generation >= 1),
+  sequence INTEGER NOT NULL CHECK(sequence >= 1),
+  event_id TEXT NOT NULL CHECK(length(event_id) BETWEEN 1 AND 256),
+  turn_id TEXT NOT NULL CHECK(length(turn_id) BETWEEN 1 AND 256),
+  event_type TEXT NOT NULL CHECK(event_type IN (
+    'turn.started', 'content.delta', 'turn.aborted', 'runtime.error'
+  )),
+  event_json TEXT NOT NULL CHECK(length(event_json) BETWEEN 1 AND 1024),
+  created_at_ms INTEGER NOT NULL,
+  PRIMARY KEY(worker_id, generation, sequence),
+  UNIQUE(worker_id, generation, event_id),
+  FOREIGN KEY(worker_id, generation)
+    REFERENCES orchestration_worker_attempts(worker_id, generation) ON DELETE CASCADE
+) STRICT;
+CREATE INDEX orchestration_terminal_runtime_events_worker_turn_idx
+  ON orchestration_terminal_runtime_events(worker_id, generation, turn_id, sequence);
+
+CREATE TABLE orchestration_mailbox(
+  entry_id TEXT PRIMARY KEY,
+  worker_id TEXT NOT NULL REFERENCES orchestration_workers(id) ON DELETE CASCADE,
+  generation INTEGER NOT NULL CHECK(generation >= 1),
+  sequence INTEGER NOT NULL CHECK(sequence >= 1),
+  kind TEXT NOT NULL CHECK(kind IN ('started', 'progress', 'question', 'report', 'terminal')),
+  payload_text TEXT NOT NULL,
+  idempotency_key TEXT NOT NULL CHECK(length(idempotency_key) BETWEEN 1 AND 256),
+  created_at_ms INTEGER NOT NULL,
+  delivered_at_ms INTEGER,
+  acknowledged_at_ms INTEGER,
+  UNIQUE(worker_id, generation, idempotency_key),
+  UNIQUE(worker_id, generation, sequence)
+) STRICT;
+CREATE INDEX orchestration_mailbox_worker_seq_idx
+  ON orchestration_mailbox(worker_id, generation, sequence);
+
+CREATE TABLE orchestration_idempotency(
+  idempotency_key TEXT PRIMARY KEY CHECK(length(idempotency_key) BETWEEN 1 AND 256),
+  worker_id TEXT NOT NULL REFERENCES orchestration_workers(id) ON DELETE CASCADE,
+  created_at_ms INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE orchestration_queued_requests(
+  queue_id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+  parent_conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  role_id TEXT NOT NULL,
+  task TEXT NOT NULL CHECK(length(task) BETWEEN 1 AND 16384),
+  title TEXT NOT NULL,
+  requested_agent_id TEXT,
+  idempotency_key TEXT UNIQUE,
+  created_at_ms INTEGER NOT NULL,
+  exec_task_id TEXT CHECK(exec_task_id IS NULL OR length(exec_task_id) BETWEEN 1 AND 128)
+) STRICT;
+CREATE INDEX orchestration_queued_requests_drain_idx
+  ON orchestration_queued_requests(created_at_ms);
+
+CREATE TABLE orchestration_delegation_receipts(
+  id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role_id TEXT NOT NULL,
+  idempotency_key TEXT,
+  state TEXT NOT NULL CHECK(state IN ('pending', 'queued', 'started', 'refused', 'settled')),
+  worker_id TEXT REFERENCES orchestration_workers(id) ON DELETE SET NULL,
+  queue_id TEXT,
+  failure_code TEXT,
+  failure_message TEXT,
+  created_at_ms INTEGER NOT NULL,
+  updated_at_ms INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX orchestration_delegation_receipts_user_key_idx
+  ON orchestration_delegation_receipts(user_id, idempotency_key)
+  WHERE idempotency_key IS NOT NULL;
+CREATE INDEX orchestration_delegation_receipts_run_idx
+  ON orchestration_delegation_receipts(run_id, created_at_ms, id);
+CREATE INDEX orchestration_delegation_receipts_queue_idx
+  ON orchestration_delegation_receipts(queue_id) WHERE queue_id IS NOT NULL;
+
+CREATE TABLE orchestration_parent_wakes(
+  run_id TEXT PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,
+  last_wake_at_ms INTEGER NOT NULL,
+  pending_mail_at_last_wake INTEGER NOT NULL DEFAULT 0,
+  window_started_at_ms INTEGER NOT NULL,
+  wakes_in_window INTEGER NOT NULL DEFAULT 0,
+  last_skip_reason TEXT,
+  updated_at_ms INTEGER NOT NULL,
+  stalled_workers_at_last_wake INTEGER NOT NULL DEFAULT 0,
+  paused_at_ms INTEGER
+) STRICT;
+
+CREATE TABLE worktree_write_leases(
+  thread_id TEXT PRIMARY KEY REFERENCES threads(id) ON DELETE CASCADE,
+  holder_worker_id TEXT NOT NULL REFERENCES orchestration_workers(id) ON DELETE CASCADE,
+  holder_generation INTEGER NOT NULL CHECK(holder_generation >= 1),
+  holder_kind TEXT NOT NULL CHECK(holder_kind IN ('managed', 'terminal')),
+  fence INTEGER NOT NULL CHECK(fence >= 1),
+  acquired_at_ms INTEGER NOT NULL
+) STRICT;
+"#;
+
+const MIGRATION_V40: &str = r#"
+CREATE UNIQUE INDEX runs_live_per_goal_idx
+  ON runs(goal_id) WHERE phase <> 'settled';
+CREATE UNIQUE INDEX runs_live_parent_idx
+  ON runs(parent_conversation_id)
+  WHERE phase <> 'settled' AND parent_conversation_id IS NOT NULL;
+CREATE INDEX runs_board_idx
+  ON runs(user_id, repository_id, phase, updated_at_ms);
+CREATE INDEX runs_goal_idx ON runs(goal_id, attempt_no DESC);
+PRAGMA optimize;
+"#;
+
+// V41 is evaluated against the live schema in `apply_migration`: a literal
+// drop list would drift as soon as a loop-owned table is renamed or added.
+const MIGRATION_V41: &str = "";
+
+// Goal and Run projections are complete-state messages. This queue is not part
+// of admission: it records work already decided locally and can lag forever
+// without changing whether a Goal or Run exists.
+const MIGRATION_V42: &str = r#"
+-- V39 reset the prior Run family, so Goal snapshots before this migration did
+-- not exist. Backfill the only recoverable snapshot for already-created Runs;
+-- every later admission writes the current Goal version explicitly.
+ALTER TABLE runs ADD COLUMN goal_version INTEGER NOT NULL DEFAULT 1 CHECK(goal_version > 0);
+UPDATE runs
+SET goal_version = (
+  SELECT version FROM goals WHERE goals.id = runs.goal_id
+);
+
+CREATE TABLE goal_projection_outbox(
+  target_kind TEXT NOT NULL CHECK(target_kind IN ('goal', 'run')),
+  target_id TEXT NOT NULL,
+  serial_key TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  organization_id TEXT NOT NULL CHECK(length(organization_id) > 0),
+  goal_id TEXT NOT NULL,
+  payload TEXT NOT NULL CHECK(length(payload) BETWEEN 2 AND 65536),
+  payload_version INTEGER NOT NULL CHECK(payload_version > 0),
+  state TEXT NOT NULL CHECK(state IN ('pending', 'claimed', 'dead')),
+  claimed_by TEXT,
+  lease_until_ms INTEGER,
+  attempt INTEGER NOT NULL DEFAULT 0 CHECK(attempt >= 0),
+  not_before_ms INTEGER NOT NULL,
+  last_reason_code TEXT,
+  created_at_ms INTEGER NOT NULL,
+  updated_at_ms INTEGER NOT NULL,
+  PRIMARY KEY(target_kind, target_id),
+  CHECK((state = 'claimed') = (claimed_by IS NOT NULL AND lease_until_ms IS NOT NULL)),
+  CHECK(state <> 'dead' OR last_reason_code IS NOT NULL)
+) STRICT;
+
+CREATE INDEX goal_projection_outbox_claim_idx
+  ON goal_projection_outbox(user_id, organization_id, state, not_before_ms);
+CREATE INDEX goal_projection_outbox_serial_idx
+  ON goal_projection_outbox(serial_key, state);
+"#;
+
+const V39_VERSION: i64 = 39;
+const V41_VERSION: i64 = 41;
+
+fn apply_migration(
+    transaction: &rusqlite::Transaction<'_>,
+    migration: &Migration,
+) -> Result<(), rusqlite::Error> {
+    match migration.version {
+        V39_VERSION => {
+            for table in v39_drop_table_names(transaction)? {
+                transaction.execute_batch(&format!("DROP TABLE {};", quote_identifier(&table)))?;
+            }
+        }
+        V41_VERSION => {
+            for statement in v41_drop_statements(transaction)? {
+                transaction.execute_batch(&statement)?;
+            }
+        }
+        _ => {}
+    }
+    transaction.execute_batch(migration.sql)
+}
+
+#[cfg(test)]
+#[path = "migrations_v39_tests.rs"]
+mod v39_tests;
+#[cfg(test)]
+#[path = "migrations_v40_tests.rs"]
+mod v40_tests;
+#[cfg(test)]
+#[path = "migrations_v41_tests.rs"]
+mod v41_tests;
+
+/// Compute the reset set from the live V38 schema. The named plan bindings and
+/// in-flight lease are part of the rule; only the orchestration prefix matches
+/// a family of future tables.
+fn v39_drop_table_names(
+    transaction: &rusqlite::Transaction<'_>,
+) -> Result<Vec<String>, rusqlite::Error> {
+    let mut statement = transaction.prepare(
+        r#"SELECT name
+           FROM sqlite_master
+           WHERE type = 'table'
+             AND (
+               (name LIKE 'orchestration\_%' ESCAPE '\'
+                AND name <> 'orchestration_skill_installations')
+               OR name IN (
+                 'legacy_plan_scopes_v18',
+                 'plan_implementation_worktrees',
+                 'plan_worktree_bindings',
+                 'worktree_write_leases'
+               )
+             )
+           ORDER BY name"#,
+    )?;
+    let names = statement
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<Vec<String>, _>>()?;
+    Ok(names)
+}
+
+/// Compute the M3 removal set from the schema being upgraded. This stays a
+/// family rule so V41 removes every loop-owned table without a second list to
+/// maintain.
+fn v41_drop_table_names(
+    transaction: &rusqlite::Transaction<'_>,
+) -> Result<Vec<String>, rusqlite::Error> {
+    let mut statement = transaction.prepare(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'loop%' ORDER BY name",
+    )?;
+    let names = statement
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<Vec<String>, _>>()?;
+    Ok(names)
+}
+
+/// The exact statements V41 will execute. Keeping this representation separate
+/// from execution makes the rule-derived migration auditable and fingerprintable
+/// without replacing the family rule with a hardcoded table list.
+fn v41_drop_statements(
+    transaction: &rusqlite::Transaction<'_>,
+) -> Result<Vec<String>, rusqlite::Error> {
+    Ok(v41_drop_table_names(transaction)?
+        .into_iter()
+        .map(|table| format!("DROP TABLE {};", quote_identifier(&table)))
+        .collect())
+}
+
+fn quote_identifier(value: &str) -> String {
+    format!("\"{}\"", value.replace('"', "\"\""))
+}
+
 struct Migration {
     version: i64,
     sql: &'static str,
@@ -2444,6 +2884,26 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 38,
         sql: MIGRATION_V38,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 39,
+        sql: MIGRATION_V39,
+        suspends_foreign_keys: true,
+    },
+    Migration {
+        version: 40,
+        sql: MIGRATION_V40,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 41,
+        sql: MIGRATION_V41,
+        suspends_foreign_keys: true,
+    },
+    Migration {
+        version: 42,
+        sql: MIGRATION_V42,
         suspends_foreign_keys: false,
     },
 ];
@@ -2686,6 +3146,62 @@ pub fn requires_upgrade(path: &Path) -> Result<bool, MigrationPreflightError> {
     Ok(verify_history(&applied)? < latest_version())
 }
 
+/// Whether opening this database will cross the pre-V39 to V39 boundary.
+///
+/// A database may skip directly from any earlier valid version to V39, so the
+/// backup protects every existing schema history before that destructive step.
+/// The guard remains dormant until V39 lands and ignores new databases.
+pub fn requires_pre_v39_backup(path: &Path) -> Result<bool, MigrationPreflightError> {
+    if latest_version() < 39 || !path.exists() {
+        return Ok(false);
+    }
+    Ok(matches!(schema_version(path)?, Some(version) if version < 39))
+}
+
+/// Read the worktree roots while V38 still owns the `threads` layout.
+pub fn legacy_worktree_paths(path: &Path) -> Result<Vec<PathBuf>, MigrationPreflightError> {
+    let connection = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(MigrationError::Database)?;
+    let mut statement = connection
+        .prepare(
+            "SELECT DISTINCT worktree_path FROM threads WHERE deleted_at IS NULL ORDER BY worktree_path",
+        )
+        .map_err(MigrationError::Database)?;
+    let rows = statement
+        .query_map([], |row| row.get::<_, String>(0))
+        .map_err(MigrationError::Database)?;
+    let paths = rows
+        .map(|row| row.map(PathBuf::from).map_err(MigrationError::Database))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(MigrationPreflightError::Database)?;
+    Ok(paths)
+}
+
+fn schema_version(path: &Path) -> Result<Option<i64>, MigrationPreflightError> {
+    let connection = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(MigrationError::Database)?;
+    let has_ledger: bool = connection
+        .query_row(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_migrations'",
+            [],
+            |_| Ok(true),
+        )
+        .optional()
+        .map_err(MigrationError::Database)?
+        .unwrap_or(false);
+    if !has_ledger {
+        return Ok(None);
+    }
+    let versions = applied_versions(&connection).map_err(MigrationError::Database)?;
+    Ok(Some(verify_history(&versions)?))
+}
+
 fn wal_path(path: &Path) -> PathBuf {
     let mut value = path.as_os_str().to_os_string();
     value.push("-wal");
@@ -2783,7 +3299,16 @@ pub fn run_controlled(
     connection: &Connection,
     control: &MigrationControl,
 ) -> Result<Vec<i64>, MigrationError> {
+    run_controlled_through(connection, control, latest_version())
+}
+
+fn run_controlled_through(
+    connection: &Connection,
+    control: &MigrationControl,
+    target_version: i64,
+) -> Result<Vec<i64>, MigrationError> {
     assert_well_formed();
+    assert!(target_version <= latest_version());
     control.install_interrupt_handler(connection);
     connection.execute_batch(LEDGER_TABLE)?;
 
@@ -2793,7 +3318,7 @@ pub fn run_controlled(
     let mut newly_applied = Vec::new();
     for migration in MIGRATIONS
         .iter()
-        .filter(|migration| migration.version > current)
+        .filter(|migration| migration.version > current && migration.version <= target_version)
     {
         control.phase(MigrationPhase::UpdatingConversations);
         control.check_cancelled()?;
@@ -2810,14 +3335,16 @@ pub fn run_controlled(
         }
         let migration_result = (|| -> Result<(), MigrationError> {
             let transaction = connection.unchecked_transaction()?;
-            transaction.execute_batch(migration.sql)?;
+            apply_migration(&transaction, migration)?;
             control.check_cancelled()?;
             control.phase(MigrationPhase::VerifyingUpdate);
             control.check_cancelled()?;
             validate_transaction(
                 &transaction,
                 migration.version,
-                current == 0 && migration.version == latest_version(),
+                current == 0
+                    && migration.version == target_version
+                    && target_version == latest_version(),
             )?;
             control.check_cancelled()?;
             transaction.execute(
@@ -2842,6 +3369,12 @@ pub fn run_controlled(
         newly_applied.push(migration.version);
     }
     Ok(newly_applied)
+}
+
+#[cfg(test)]
+fn run_through(connection: &Connection, target_version: i64) -> Result<Vec<i64>, MigrationError> {
+    let control = MigrationControl::new(Arc::new(AtomicBool::new(false)), Arc::new(|_| {}));
+    run_controlled_through(connection, &control, target_version)
 }
 
 fn validate_transaction(
@@ -2991,6 +3524,12 @@ mod tests {
         }
     }
 
+    // V41 is defined by the predecessor schema rather than a static SQL body.
+    // Its resolved V40-fixture statements are frozen in `v41_tests`; this
+    // marker prevents the static-SQL loop below from treating an empty hash as
+    // meaningful protection.
+    const V41_RESOLVED_FIXTURE: &str = "resolved-v41-preservation-fixture";
+
     const FROZEN: &[(i64, &str)] = &[
         (1, "bde0fe0b554a3efe"),
         (2, "4f44cf7daa2762d1"),
@@ -3030,6 +3569,10 @@ mod tests {
         (36, "328751e3f022fddc"),
         (37, "e4134f1e939dab15"),
         (38, "e07efa3b57859b05"),
+        (39, "eaf57a8296c32a9e"),
+        (40, "f176c0d75a540b9e"),
+        (41, V41_RESOLVED_FIXTURE),
+        (42, "764c4dc8981130a9"),
     ];
 
     fn fresh() -> Connection {
@@ -3071,7 +3614,7 @@ mod tests {
                     .unwrap();
             }
             let transaction = connection.unchecked_transaction().unwrap();
-            transaction.execute_batch(migration.sql).unwrap();
+            apply_migration(&transaction, migration).unwrap();
             transaction
                 .execute(
                     "INSERT INTO schema_migrations(version, applied_at) VALUES(?1, 0)",
@@ -3686,6 +4229,11 @@ mod tests {
         assert_eq!(FROZEN.len(), MIGRATIONS.len());
         for (migration, (version, expected)) in MIGRATIONS.iter().zip(FROZEN) {
             assert_eq!(migration.version, *version);
+            if *expected == V41_RESOLVED_FIXTURE {
+                assert_eq!(migration.version, V41_VERSION);
+                assert!(migration.sql.is_empty());
+                continue;
+            }
             assert_eq!(
                 fingerprint(migration.sql),
                 *expected,

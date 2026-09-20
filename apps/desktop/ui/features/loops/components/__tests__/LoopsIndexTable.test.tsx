@@ -12,11 +12,10 @@ const here = dirname(fileURLToPath(import.meta.url));
 const read = (path: string): string => readFileSync(resolve(here, path), 'utf8');
 
 const sample: LoopView = {
-  id: 'loop_1', organizationId: 'org_1', projectId: 'project_1', projectName: 'Exec desktop',
-  name: 'Dependency drift', objective: 'Inspect dependency updates.', type: 'scheduled', state: 'enabled',
+  id: 'loop_1', projectId: 'project_1', projectName: 'Exec desktop',
+  name: 'Dependency drift', objective: 'Inspect dependency updates.', state: 'enabled',
   schedule: { localTime: '09:00', weekdays: 0b001_1111, timezone: 'UTC' }, maxRunSeconds: 7200,
-  version: 1, nextDueAtMs: null, createdAtMs: 1, updatedAtMs: 1, latestRun: null,
-  latestDecision: null, syncState: 'synced',
+  version: 1, nextDueAtMs: null,
 };
 
 let host: HTMLDivElement;
@@ -37,13 +36,13 @@ afterEach(async () => {
 test('row remains a labelled keyboard button with one open callback', async () => {
   const onOpenLoop = vi.fn();
   await act(async () => root.render(<LoopsIndexTable loops={[sample]} onOpenLoop={onOpenLoop} />));
-  const row = host.querySelector<HTMLButtonElement>('[aria-label="Dependency drift, Schedule, Active"]');
+  const row = host.querySelector<HTMLButtonElement>('[aria-label="Dependency drift, Active"]');
   expect(row).not.toBeNull();
   await act(async () => row?.click());
   expect(onOpenLoop).toHaveBeenCalledWith('loop_1');
 });
 
-test('final index leaves have no Console or IPC facade dependency', () => {
+test('definition index leaves have no execution or Team projection dependency', () => {
   for (const path of [
     '../../model/loop-index-filters.ts',
     '../../hooks/useLoopsPageController.ts',
@@ -51,12 +50,12 @@ test('final index leaves have no Console or IPC facade dependency', () => {
     '../LoopsStartCards.tsx',
     '../LoopsStartHere.tsx',
     '../LoopsIndexToolbar.tsx',
-    '../LoopsIndexFilters.tsx',
     '../LoopsIndexTable.tsx',
-    '../LoopsSchedulerHealthNote.tsx',
     '../../screens/LoopsPage.tsx',
   ]) {
     const source = read(path);
     expect(source).not.toContain('console/');
   }
+  expect(read('../../screens/LoopsPage.tsx')).not.toContain('TeamLoops');
+  expect(read('../LoopsIndexTable.tsx')).not.toContain('latestRun');
 });

@@ -41,38 +41,15 @@ pub(crate) async fn owned_plan_repository(
 }
 
 pub(crate) async fn owned_plan_implementation_worktree(
-    store: Arc<Store>,
-    user_id: String,
-    plan_id: String,
+    _store: Arc<Store>,
+    _user_id: String,
+    _plan_id: String,
 ) -> Result<PlanExecutionTarget, ServiceError> {
-    tokio::task::spawn_blocking(move || {
-        let binding = store
-            .plan_worktree_binding(&user_id, &plan_id)?
-            .ok_or_else(|| "plan worktree unavailable".to_string())?;
-        let thread = store
-            .thread(&user_id, &binding.thread_id)?
-            .ok_or_else(|| "plan thread unavailable".to_string())?;
-        if thread.kind != ThreadKind::Repository
-            || thread.state != "active"
-            || thread.worktree_path != binding.worktree_path
-            || !Path::new(&thread.worktree_path).is_dir()
-        {
-            return Err("plan thread unavailable".to_string());
-        }
-        Ok(PlanExecutionTarget {
-            scope_id: format!("plan:{}", binding.plan_id),
-            working_directory: binding.worktree_path,
-        })
-    })
-    .await
-    .map_err(|_| ServiceError::internal())?
-    .map_err(|_| {
-        ServiceError::new(
-            "plan_worktree_unavailable",
-            "This plan does not have an active implementation workspace.",
-            true,
-        )
-    })
+    Err(ServiceError::new(
+        "plan_worktree_unavailable",
+        "Plan worktree operations are unavailable.",
+        false,
+    ))
 }
 
 /// The checked-out repository a Markdown document session may run in.

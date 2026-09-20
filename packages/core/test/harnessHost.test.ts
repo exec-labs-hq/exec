@@ -65,8 +65,10 @@ class FakeAdapter implements HarnessAdapter {
   detectCalls = 0;
   createCalls = 0;
   resumeCalls = 0;
+  readonly delegationCapabilities: string[] = [];
   failDetect = false;
   failSend: AdapterError | null = null;
+  failResume: AdapterError | null = null;
   throwOnSend = false;
   private readonly sessions = new Map<string, AdapterSession>();
 
@@ -114,8 +116,12 @@ class FakeAdapter implements HarnessAdapter {
     sessionId: string;
     worktreePath: string;
     modelId?: string;
+    delegationEnvironment?: { capability: string };
   }): Promise<AdapterSessionReady> {
     this.createCalls += 1;
+    if (request.delegationEnvironment) {
+      this.delegationCapabilities.push(request.delegationEnvironment.capability);
+    }
     return this.ready({
       sessionId: request.sessionId,
       nativeSessionId: `native-${request.sessionId}`,
@@ -131,6 +137,7 @@ class FakeAdapter implements HarnessAdapter {
     modelId?: string;
   }): Promise<AdapterSessionReady> {
     this.resumeCalls += 1;
+    if (this.failResume) throw this.failResume;
     return this.ready({
       sessionId: request.sessionId,
       nativeSessionId: request.nativeSessionId,
@@ -944,6 +951,101 @@ test('resume rebinds to the vendor session id the ledger recorded', async () => 
     assert.fail('resume must produce a ready session');
   }
   assert.equal(response.payload.binding.nativeSessionId, 'thread_abc');
+});
+
+test('a missing native session seats a fresh attachment for the durable conversation', async () => {
+  const harness = setup();
+  harness.adapter.failResume = new AdapterError(
+    'unknown_session',
+    'The prior native session is gone.',
+    true,
+  );
+
+  await harness.host.handleLine(
+    line({
+      t: 'request',
+      id: 'resume-after-host-restart',
+      payload: {
+        op: 'session.resume',
+        sessionId: 'conversation-1',
+        threadId: 'thread-1',
+        harnessId: 'fake',
+        worktreePath: '/Users/example/exec/worktrees/repo/wt-1',
+        nativeSessionId: 'native-before-restart',
+      },
+    }),
+  );
+
+  const response = responses(harness).at(-1);
+  if (response?.t !== 'response' || response.payload?.op !== 'session.ready') {
+    assert.fail('a missing native session must seat a fresh attachment');
+  }
+  assert.equal(harness.adapter.resumeCalls, 1);
+  assert.equal(harness.adapter.createCalls, 1);
+  assert.equal(response.payload.binding.sessionId, 'conversation-1');
+  assert.equal(response.payload.binding.nativeSessionId, 'native-conversation-1');
+});
+
+test('recovery delegation seats a fresh attachment instead of reviving stale credentials', async () => {
+  const harness = setup();
+
+  await harness.host.handleLine(
+    line({
+      t: 'request',
+      id: 'resume-with-fresh-delegation',
+      payload: {
+        op: 'session.resume',
+        sessionId: 'conversation-1',
+        threadId: 'thread-1',
+        harnessId: 'fake',
+        worktreePath: '/Users/example/exec/worktrees/repo/wt-1',
+        nativeSessionId: 'native-before-restart',
+        delegationEnvironment: {
+          capability: 'new-daemon-capability',
+          daemonEndpoint: '/tmp/execd.sock',
+        },
+      },
+    }),
+  );
+
+  const response = responses(harness).at(-1);
+  if (response?.t !== 'response' || response.payload?.op !== 'session.ready') {
+    assert.fail('recovery delegation must seat a fresh native attachment');
+  }
+  assert.equal(harness.adapter.resumeCalls, 0);
+  assert.equal(harness.adapter.createCalls, 1);
+  assert.deepEqual(harness.adapter.delegationCapabilities, ['new-daemon-capability']);
+});
+
+test('a genuine resume failure does not create a replacement attachment', async () => {
+  const harness = setup();
+  harness.adapter.failResume = new AdapterError(
+    'native_protocol_error',
+    'The coding agent rejected the resume.',
+    true,
+  );
+
+  await harness.host.handleLine(
+    line({
+      t: 'request',
+      id: 'resume-agent-failure',
+      payload: {
+        op: 'session.resume',
+        sessionId: 'conversation-1',
+        threadId: 'thread-1',
+        harnessId: 'fake',
+        worktreePath: '/Users/example/exec/worktrees/repo/wt-1',
+        nativeSessionId: 'native-before-restart',
+      },
+    }),
+  );
+
+  const response = responses(harness).at(-1);
+  if (response?.t !== 'response') assert.fail('the failed resume must settle');
+  assert.equal(response.ok, false);
+  assert.equal(response.error?.code, 'native_protocol_error');
+  assert.equal(harness.adapter.resumeCalls, 1);
+  assert.equal(harness.adapter.createCalls, 0);
 });
 
 test('a matching duplicate resume reuses the live binding without contacting the adapter', async () => {

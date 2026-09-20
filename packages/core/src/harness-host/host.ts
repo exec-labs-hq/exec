@@ -496,7 +496,33 @@ export class HarnessHost {
         this.requirePlanEnforcement(adapter, request.planPolicy);
         this.requireTranscriptProtocol(adapter, request.transcriptProtocol);
         const generation = this.nextBindingGeneration(request.sessionId);
-        const ready = await adapter.resume({
+        if (request.delegationEnvironment) {
+          // Delegation credentials are daemon-lifetime. A vendor process can
+          // outlive the Host that issued them, so it must not be reused when a
+          // recovered parent needs a freshly issued capability.
+          const recovery = {
+            op: 'session.create' as const,
+            sessionId: request.sessionId,
+            bindingGeneration: generation,
+            threadId: request.threadId,
+            harnessId: request.harnessId,
+            worktreePath: request.worktreePath,
+            planPolicy: request.planPolicy,
+            modelId: request.modelId,
+            transcriptProtocol: request.transcriptProtocol ?? 'v1',
+            delegationEnvironment: request.delegationEnvironment,
+          };
+          const ready = await adapter.create(recovery);
+          return await this.bind(
+            adapter,
+            request.sessionId,
+            request.threadId,
+            generation,
+            ready,
+            identityFromCreate(recovery, ready.session.nativeSessionId),
+          );
+        }
+        const resume = {
           sessionId: request.sessionId,
           bindingGeneration: generation,
           threadId: request.threadId,
@@ -505,14 +531,37 @@ export class HarnessHost {
           nativeSessionId: request.nativeSessionId,
           modelId: request.modelId,
           transcriptProtocol: request.transcriptProtocol ?? 'v1',
-        });
+        };
+        let ready;
+        let identity = identityFromResume(request);
+        try {
+          ready = await adapter.resume(resume);
+        } catch (error) {
+          if (!isMissingNativeSession(error)) throw error;
+          // A Host restart loses process-local sessions but not the durable
+          // conversation. Seat a fresh native attachment on that identity.
+          const recovery = {
+            op: 'session.create' as const,
+            sessionId: request.sessionId,
+            bindingGeneration: generation,
+            threadId: request.threadId,
+            harnessId: request.harnessId,
+            worktreePath: request.worktreePath,
+            planPolicy: request.planPolicy,
+            modelId: request.modelId,
+            transcriptProtocol: request.transcriptProtocol ?? 'v1',
+            delegationEnvironment: undefined,
+          };
+          ready = await adapter.create(recovery);
+          identity = identityFromCreate(recovery, ready.session.nativeSessionId);
+        }
         return await this.bind(
           adapter,
           request.sessionId,
           request.threadId,
           generation,
           ready,
-          identityFromResume(request),
+          identity,
         );
       }
 
@@ -1632,6 +1681,11 @@ function identityFromResume(
     nativeSessionId: request.nativeSessionId,
     transcriptProtocol: request.transcriptProtocol ?? 'v1',
   };
+}
+
+/** A missing vendor session after a Host restart is recoverable, unlike a failed agent. */
+function isMissingNativeSession(error: unknown): error is AdapterError {
+  return error instanceof AdapterError && error.code === 'unknown_session';
 }
 
 function eventOwnsTurn(event: HarnessEvent): boolean {

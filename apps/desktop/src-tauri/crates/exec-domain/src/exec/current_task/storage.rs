@@ -5,14 +5,14 @@ use crate::reliability::ServiceError;
 
 use super::super::{
     digest_hex, disk_error, ensure_ignore_rule, read_bounded, replace_file_atomic,
-    resolve_exec_directory,
+    resolve_exec_directory, GOALS_DIR,
 };
 use super::parser::parse_declaration;
 use super::types::{CURRENT_TASK_FILE, MAX_DECLARATION_BYTES};
 use super::{CurrentTaskDeclaration, CurrentTaskRead, CURRENT_TASK_IGNORE_RULE};
 
 pub fn progress_segments(slug: &str) -> [&str; 4] {
-    [".exec", "plans", slug, "progress"]
+    [".exec", GOALS_DIR, slug, "progress"]
 }
 
 pub fn resolve_current_task_path(root: &Path, slug: &str, create: bool) -> io::Result<PathBuf> {

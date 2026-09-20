@@ -1,10 +1,8 @@
 mod connection;
 pub(super) mod errors;
 mod harnesses;
-mod implementation_worktrees;
 mod model_profiles;
 pub(super) mod open_error;
-mod plan_bindings;
 mod plan_drafts;
 mod realtime_usage;
 mod repository_observation;

@@ -191,7 +191,7 @@ pub(crate) async fn drive_plan_batch(
     for (index, reviewer) in reviewers.into_iter().enumerate() {
         let mut run_context = context.clone();
         run_context.relative_path = format!(
-            ".exec/plans/{}/reviews/{}.json",
+            ".exec/goals/{}/reviews/{}.json",
             run_context.slug, reviewer.run_id
         );
         let coordinator = coordinator.clone();

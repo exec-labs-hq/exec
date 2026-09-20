@@ -517,7 +517,7 @@ fn tree_listings_and_raw_diffs_are_parsed_without_filesystem_io() {
 #[tokio::test]
 async fn plan_propagation_uses_exact_git_blobs_for_all_three_states() {
     let repository = TestRepository::new().await;
-    let relative = Path::new(".exec/plans/release/plan.md");
+    let relative = Path::new(".exec/goals/release/plan.md");
     repository.write("confirmed-plan.md", "# Release\n");
     repository.write(relative.to_str().unwrap(), "# Release\n");
 
@@ -534,7 +534,7 @@ async fn plan_propagation_uses_exact_git_blobs_for_all_three_states() {
     assert!(!observation.shared);
 
     repository
-        .git(&["add", ".exec/plans/release/plan.md"])
+        .git(&["add", ".exec/goals/release/plan.md"])
         .await;
     repository.git(&["commit", "-qm", "confirm plan"]).await;
     let observation = observe_plan_git_propagation(

@@ -16,12 +16,14 @@
 // for the forthcoming recovery flow and remains covered by unit tests.
 #![allow(dead_code)]
 
+mod pre_v39;
 mod recovery;
 mod retention;
 mod scheduling;
 mod store_copy;
 mod validation;
 
+pub use pre_v39::create_pre_v39_backup;
 pub(crate) use recovery::restore_backup_to;
 pub use retention::retire_stale_backups;
 pub use scheduling::{run_scheduled_backup, BackupActivityProbe};

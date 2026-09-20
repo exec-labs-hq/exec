@@ -6,13 +6,22 @@
 //! what makes every branch of the policy testable without a daemon, a
 //! database, or a clock.
 
-use exec_domain::harness_host::runtime::send_conversation_text;
-use exec_domain::orchestration::wake::{
-    WakeDecision, WakeReason, WakeSkip, briefing, decide,
-};
+use exec_domain::harness_host::runtime::send_conversation_text_with_recovery_delegation;
+use exec_domain::orchestration::wake::{briefing, decide, WakeDecision, WakeReason, WakeSkip};
 use exec_domain::store::orchestration::WakeCandidate;
+use exec_domain::VerifiedPrincipal;
 
 use crate::services::Services;
+
+#[path = "wake/reseat.rs"]
+mod reseat;
+
+#[cfg(test)]
+#[path = "wake/reseat_regression_tests.rs"]
+mod reseat_regression_tests;
+#[cfg(test)]
+#[path = "wake/test_support.rs"]
+mod test_support;
 
 /// Active runs examined per pass.
 ///
@@ -44,16 +53,21 @@ pub fn pump_wakes(services: &Services) {
         return;
     };
     for candidate in candidates {
+        let decision = decide(&candidate.inputs);
         // An unanchored run has no measurable elapsed time yet. Start its
         // clock and judge it next pass; deciding now would compare against a
         // synthetic "woken just now" and debounce for ever.
-        if !candidate.anchored {
+        //
+        // A missing parent is different. No amount of elapsed time can make
+        // it able to receive a turn, and a person pressing Continue expects
+        // the scheduler to begin recovery in that same pass.
+        if !candidate.anchored && !matches!(decision, WakeDecision::Wake(WakeReason::ParentGone)) {
             if candidate.inputs.has_outstanding_work {
                 let _ = services.store.anchor_parent_wake(&candidate.run_id, now_ms);
             }
             continue;
         }
-        match decide(&candidate.inputs) {
+        match decision {
             // Reaching the ceiling is not an ordinary skip. It is a state
             // the run stays in, and a person has to see it, so it is
             // recorded as a pause and announced once.
@@ -87,12 +101,7 @@ pub fn pump_wakes(services: &Services) {
 /// one skipped cycle, and the heartbeat picks it up later. Sending first
 /// would mean a crash between the two leaves the wake unrecorded and
 /// immediately repeatable, which is the loop the budget exists to prevent.
-fn wake_parent(
-    services: &Services,
-    candidate: &WakeCandidate,
-    reason: WakeReason,
-    now_ms: i64,
-) {
+fn wake_parent(services: &Services, candidate: &WakeCandidate, reason: WakeReason, now_ms: i64) {
     if services
         .store
         .record_parent_wake(
@@ -106,15 +115,45 @@ fn wake_parent(
         return;
     }
 
-    let text = briefing(&candidate.thread_id, &candidate.counts, reason);
-    let sent = services.runtime.block_on(send_conversation_text(
-        services.harness.clone(),
-        services.tasks.clone(),
-        candidate.user_id.clone(),
+    if reason == WakeReason::ParentGone {
+        reseat::reseat_parent(services, candidate, now_ms);
+        return;
+    }
+
+    // The current daemon owns delegation credentials. Passing this only to the
+    // connection step means an already-live parent keeps its native session,
+    // while a post-crash parent gets a new process with a valid capability.
+    let delegation = match services.delegations.issue_root(
+        VerifiedPrincipal {
+            user_id: candidate.user_id.clone(),
+            organization_id: None,
+            organization_role: None,
+        },
+        candidate.thread_id.clone(),
         candidate.parent_conversation_id.clone(),
-        text,
-        None,
-    ));
+    ) {
+        Ok(delegation) => delegation,
+        Err(error) => {
+            let _ = services.store.record_parent_wake_skip(
+                &candidate.run_id,
+                &format!("delegation_refresh_failed:{}", error.code),
+                now_ms,
+            );
+            return;
+        }
+    };
+    let text = briefing(&candidate.thread_id, &candidate.counts, reason);
+    let sent = services
+        .runtime
+        .block_on(send_conversation_text_with_recovery_delegation(
+            services.harness.clone(),
+            services.tasks.clone(),
+            candidate.user_id.clone(),
+            candidate.parent_conversation_id.clone(),
+            text,
+            None,
+            Some(delegation),
+        ));
     if let Err(error) = sent {
         // The parent could not be given a turn. The wake is already spent, so
         // this cannot spin; the next heartbeat tries again. Recorded so a
@@ -134,4 +173,5 @@ fn wake_parent(
 
 #[cfg(test)]
 #[path = "wake/tests.rs"]
+#[rustfmt::skip]
 mod tests;

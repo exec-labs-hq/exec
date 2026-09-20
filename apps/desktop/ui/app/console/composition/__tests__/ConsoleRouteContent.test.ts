@@ -9,11 +9,11 @@ const composition = read('../ConsoleRouteContent.tsx');
 const routeRegion = read('../ConsoleFeatureRoutes.tsx');
 const loops = read('../../../../features/loops/screens/LoopsRouteScreen.tsx');
 const notifications = read('../../../../features/notifications/screens/NotificationsRouteScreen.tsx');
-const plans = read('../../../../features/plans/screens/PlansRouteScreen.tsx');
+const plans = read('../../../../features/goals/screens/PlansRouteScreen.tsx');
 const memory = read('../../../../features/memory/screens/MemoryRouteScreen.tsx');
 
 test('feature route composition keeps outer sections, mount conditions, and root actions stable', () => {
-  for (const feature of ['loops', 'notifications', 'plans', 'memory']) {
+  for (const feature of ['loops', 'notifications', 'goals', 'memory']) {
     expect(composition).toContain(`features/${feature}/public.js`);
   }
   expect(composition).not.toContain('../../../console/');
@@ -35,7 +35,7 @@ test('feature route composition keeps outer sections, mount conditions, and root
 
   expect(routeRegion).toContain("from './ConsoleRouteContent.js'");
   expect(routeRegion).toContain("from '../../../features/notifications/public.js'");
-  expect(routeRegion).toContain("from '../../../features/plans/public.js'");
+  expect(routeRegion).toContain("from '../../../features/goals/public.js'");
   expect(routeRegion).not.toContain("from '../../../console/");
   expect(routeRegion).toContain('<ConsoleRouteContent');
   expect(routeRegion).toContain('route: conversation.route,');

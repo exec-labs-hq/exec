@@ -1,8 +1,7 @@
-use rusqlite::{OptionalExtension, TransactionBehavior, params};
+use rusqlite::{params, OptionalExtension, TransactionBehavior};
 
-use super::super::{Store, db_error};
-use super::admission_support::record_observation;
-use super::receipts::settle_receipt_for_worker;
+use super::super::goals::enqueue_run_projection_by_id_in_transaction;
+use super::super::{db_error, Store};
 use super::run_read::read_run;
 use super::types::{RunView, WorkerScope};
 
@@ -27,8 +26,9 @@ impl Store {
         let guard = self.lock_connection()?;
         let mut statement = guard
             .prepare(
-                "SELECT thread_id FROM orchestration_runs
-                 WHERE user_id = ?1 AND state = 'active'
+                "SELECT thread_id FROM runs
+                 WHERE user_id = ?1 AND phase <> 'settled'
+                   AND parent_conversation_id IS NOT NULL
                  ORDER BY created_at_ms",
             )
             .map_err(db_error)?;
@@ -56,7 +56,7 @@ impl Store {
         let found: Option<i64> = self
             .lock_connection()?
             .query_row(
-                "SELECT 1 FROM orchestration_runs WHERE id = ?1 AND user_id = ?2",
+                "SELECT 1 FROM runs WHERE id = ?1 AND user_id = ?2",
                 params![run_id, user_id],
                 |row| row.get(0),
             )
@@ -71,14 +71,45 @@ impl Store {
         run_id: &str,
         now_ms: i64,
     ) -> Result<bool, String> {
-        let guard = self.lock_connection()?;
+        let mut connection = self.lock_connection()?;
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(db_error)?;
         // Only when nothing is still running. Acknowledging live work would hide
         // a worker that still needs somebody.
-        let changed = guard
+        let changed = transaction
             .execute(
-                "UPDATE orchestration_runs
-                 SET state = 'settled', acknowledged_at_ms = ?3, updated_at_ms = ?3
-                 WHERE id = ?1 AND user_id = ?2 AND state = 'active'
+                "UPDATE runs
+                 SET phase = 'settled',
+                     outcome = CASE
+                       WHEN EXISTS (
+                         SELECT 1 FROM orchestration_workers AS worker
+                         JOIN orchestration_worker_attempts AS attempt
+                           ON attempt.worker_id = worker.id
+                          AND attempt.generation = worker.current_generation
+                         WHERE worker.run_id = runs.id AND attempt.state = 'failed'
+                       ) THEN 'failed'
+                       WHEN EXISTS (
+                         SELECT 1 FROM orchestration_workers AS worker
+                         JOIN orchestration_worker_attempts AS attempt
+                           ON attempt.worker_id = worker.id
+                          AND attempt.generation = worker.current_generation
+                         WHERE worker.run_id = runs.id AND attempt.state = 'stopped'
+                       ) THEN 'stopped'
+                       WHEN EXISTS (
+                         SELECT 1 FROM orchestration_workers AS worker
+                         JOIN orchestration_worker_attempts AS attempt
+                           ON attempt.worker_id = worker.id
+                          AND attempt.generation = worker.current_generation
+                         WHERE worker.run_id = runs.id AND attempt.state = 'succeeded'
+                       ) THEN 'succeeded'
+                       ELSE 'stopped'
+                     END,
+                     acknowledged_at_ms = ?3,
+                     ended_at_ms = ?3,
+                     version = version + 1,
+                     updated_at_ms = ?3
+                 WHERE id = ?1 AND user_id = ?2 AND phase <> 'settled'
                    AND NOT EXISTS (
                      SELECT 1 FROM orchestration_workers AS worker
                      JOIN orchestration_worker_attempts AS attempt
@@ -88,6 +119,10 @@ impl Store {
                 params![run_id, user_id, now_ms],
             )
             .map_err(db_error)?;
+        if changed > 0 {
+            enqueue_run_projection_by_id_in_transaction(&transaction, user_id, run_id, now_ms)?;
+        }
+        transaction.commit().map_err(db_error)?;
         Ok(changed > 0)
     }
 
@@ -106,7 +141,7 @@ impl Store {
         let guard = self.lock_connection()?;
         let owned: Option<i64> = guard
             .query_row(
-                "SELECT 1 FROM orchestration_runs WHERE id = ?1 AND user_id = ?2",
+                "SELECT 1 FROM runs WHERE id = ?1 AND user_id = ?2",
                 params![run_id, user_id],
                 |row| row.get(0),
             )
@@ -146,7 +181,7 @@ impl Store {
                         attempt.child_conversation_id,
                         attempt.interface_mode, attempt.terminal_slot_id, attempt.state
                  FROM orchestration_workers AS worker
-                 JOIN orchestration_runs AS run ON run.id = worker.run_id
+                 JOIN runs AS run ON run.id = worker.run_id
                  JOIN orchestration_worker_attempts AS attempt
                    ON attempt.worker_id = worker.id
                   AND attempt.generation = worker.current_generation
@@ -169,96 +204,5 @@ impl Store {
             )
             .optional()
             .map_err(db_error)
-    }
-
-    /// Settle everything this process cannot possibly still own.
-    ///
-    /// Run once at startup, before any surface reads orchestration state. A
-    /// worker whose Host process is gone is not running, and saying otherwise
-    /// is how a person is left waiting on an agent that stopped hours ago. The
-    /// worker's tab, transcript, and worktree changes are untouched: the parent
-    /// still has to decide what to do about them.
-    pub fn reconcile_orchestration_on_startup(&self, now_ms: i64) -> Result<usize, String> {
-        let mut guard = self.lock_connection()?;
-        let transaction = guard
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(db_error)?;
-        // The queue itself needs no recovery. Requests wait on capacity and a
-        // cause, never on a clock, so downtime cannot invalidate a backlog and
-        // a restart has nothing to re-anchor. The rows simply resume draining.
-        //
-        // A pending receipt has no admitted worker and cannot resume after a
-        // process restart. Settle it explicitly instead of leaving the parent
-        // with an outcome that will never arrive.
-        transaction
-            .execute(
-                "UPDATE orchestration_delegation_receipts
-                 SET state='refused', failure_code='interrupted_before_start',
-                     failure_message='Exec restarted before this worker could start.',
-                     updated_at_ms=?1
-                 WHERE state='pending'",
-                params![now_ms],
-            )
-            .map_err(db_error)?;
-        let stranded: Vec<(String, i64, String)> = transaction
-            .prepare(
-                "SELECT worker_id, generation, state FROM orchestration_worker_attempts
-                 WHERE state IN ('admitting', 'running')",
-            )
-            .map_err(db_error)?
-            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
-            .map_err(db_error)?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(db_error)?;
-        for (worker_id, generation, state) in &stranded {
-            // An attempt that never bound could not have run at all; one that
-            // was running may have written before the process ended.
-            let reason = if state == "admitting" {
-                "interrupted_before_start"
-            } else {
-                "app_restart"
-            };
-            transaction
-                .execute(
-                    "UPDATE orchestration_worker_attempts
-                     SET state = 'stopped', failure_code = ?3, ended_at_ms = ?4
-                     WHERE worker_id = ?1 AND generation = ?2",
-                    params![worker_id, generation, reason, now_ms],
-                )
-                .map_err(db_error)?;
-            transaction
-                .execute(
-                    "UPDATE orchestration_workers SET state = 'stopped', updated_at_ms = ?2
-                     WHERE id = ?1 AND current_generation = ?3",
-                    params![worker_id, now_ms, generation],
-                )
-                .map_err(db_error)?;
-            record_observation(
-                &transaction,
-                worker_id,
-                *generation,
-                now_ms,
-                "settled",
-                None,
-                Some(reason),
-            )?;
-            settle_receipt_for_worker(&transaction, worker_id, Some(reason), now_ms)?;
-            super::mailbox::mailbox_insert_in_transaction(
-                &transaction,
-                worker_id,
-                *generation,
-                "terminal",
-                &super::mailbox::terminal_receipt_text("stopped", Some(reason)),
-                &super::mailbox::mailbox_key("terminal", worker_id, *generation, "stopped"),
-                now_ms,
-            )?;
-        }
-        // No process holds a lease across a restart. The fence counter is left
-        // where it is, so a replacement can never reuse a stale holder's number.
-        transaction
-            .execute("DELETE FROM worktree_write_leases", [])
-            .map_err(db_error)?;
-        transaction.commit().map_err(db_error)?;
-        Ok(stranded.len())
     }
 }

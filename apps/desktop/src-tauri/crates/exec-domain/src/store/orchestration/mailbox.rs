@@ -1,8 +1,8 @@
-use super::super::{Store, db_error};
+use super::super::{db_error, Store};
 use crate::orchestration::delegation_policy::{
     MAILBOX_RETENTION_AGE_MS, MAILBOX_RETENTION_COUNT, REPORT_MAX_CHARS,
 };
-use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
+use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 pub const MAX_MAILBOX_PAYLOAD_CHARS: usize = REPORT_MAX_CHARS;
 const PRUNE_AGE_MS: i64 = MAILBOX_RETENTION_AGE_MS;
 const MAX_PER_WORKER: i64 = MAILBOX_RETENTION_COUNT as i64;
@@ -386,7 +386,8 @@ mod tests {
              INSERT INTO repositories(id,user_id,name,origin,path,base_branch,created_at,updated_at) VALUES('repo-1','user-1','E','local','/tmp/x','main',1,1);
              INSERT INTO threads(id,repository_id,user_id,title,last_active,created_at,updated_at,branch,worktree_path) VALUES('thread-1','repo-1','user-1','T',1,1,1,'b','/tmp/x');
              INSERT INTO conversations(id,thread_id,user_id,title,harness_id,title_source,created_at,updated_at) VALUES('parent-1','thread-1','user-1','T','codex','generated',1,1);
-             INSERT INTO orchestration_runs(id,user_id,thread_id,parent_conversation_id,state,created_at_ms,updated_at_ms) VALUES('run-1','user-1','thread-1','parent-1','active',1,1);
+             INSERT INTO goals(id,user_id,organization_id,repository_id,slug,key,title,origin,created_at_ms,updated_at_ms) VALUES('goal-1','user-1','','repo-1','goal-1','EXE-1','T','chat',1,1);
+             INSERT INTO runs(id,goal_id,user_id,organization_id,repository_id,attempt_no,trigger,thread_id,parent_conversation_id,phase,brief_snapshot,max_run_seconds,report_timestamp_ms,created_at_ms,updated_at_ms) VALUES('run-1','goal-1','user-1','','repo-1',1,'chat','thread-1','parent-1','running','Do work.',3600,1,1,1);
              INSERT INTO orchestration_workers(id,run_id,role_id,role_name,planner,mutation_capability,title,task,state,current_generation,created_at_ms,updated_at_ms) VALUES('worker-1','run-1','r','Tester',0,'read_only','T','Do work.','active',1,1,1);").unwrap();
         (store, "worker-1".to_string())
     }
@@ -477,23 +478,19 @@ mod tests {
                 .collect::<Vec<_>>(),
         );
         for entry in &first {
-            assert!(
-                store
-                    .mailbox_acknowledge_entry(
-                        &entry.worker_id,
-                        entry.generation,
-                        &entry.entry_id,
-                        NOW + 4
-                    )
-                    .unwrap()
-            );
+            assert!(store
+                .mailbox_acknowledge_entry(
+                    &entry.worker_id,
+                    entry.generation,
+                    &entry.entry_id,
+                    NOW + 4
+                )
+                .unwrap());
         }
-        assert!(
-            store
-                .mailbox_drain_for_run("run-1", NOW + 5)
-                .unwrap()
-                .is_empty()
-        );
+        assert!(store
+            .mailbox_drain_for_run("run-1", NOW + 5)
+            .unwrap()
+            .is_empty());
         assert!(store.mailbox_list(&w, Some(1), false).unwrap().is_empty());
         // Content-addressed keys never collide on length alone.
         assert_ne!(

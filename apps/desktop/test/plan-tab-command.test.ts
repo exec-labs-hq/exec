@@ -3,9 +3,9 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const workspaceCommandsSource = readFileSync(new URL('../ui/app/console/composition/runtime/useConsoleWorkspaceCommands.ts', import.meta.url), 'utf8');
-const publicPortSource = readFileSync(new URL('../ui/features/plans/public.ts', import.meta.url), 'utf8');
+const publicPortSource = readFileSync(new URL('../ui/features/goals/public.ts', import.meta.url), 'utf8');
 const commandSource = readFileSync(
-  new URL('../ui/features/plans/workspace/usePlanTabCommands.ts', import.meta.url),
+  new URL('../ui/features/goals/workspace/usePlanTabCommands.ts', import.meta.url),
   'utf8',
 );
 

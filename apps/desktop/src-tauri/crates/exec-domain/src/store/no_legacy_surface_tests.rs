@@ -1,0 +1,166 @@
+use std::collections::BTreeSet;
+use std::path::Path;
+
+use super::*;
+
+#[path = "no_legacy_surface_support.rs"]
+mod support;
+
+use support::{
+    assert_phrases_are_absent, assert_tokens_are_absent, collect_live_text_files,
+    legacy_module_remains, repository_root,
+};
+
+// V39 recreates worker-supporting tables and its in-flight lease by name.
+// V39 preservation tests own their structural proof; this checks names gone.
+const ABSENT_TABLES: &[&str] = &[
+    "legacy_plan_scopes_v18",
+    "loop_admission_decisions",
+    "loop_availability",
+    "loop_notification_effects",
+    "loop_run_jobs",
+    "loop_run_reports",
+    "loop_runs",
+    "loop_sync_outbox",
+    "loop_workspaces",
+    "loops",
+    "orchestration_runs",
+    "plan_implementation_worktrees",
+    "plan_worktree_bindings",
+];
+
+const REMOVED_OPERATIONS: &[&str] = &[
+    "cloud_loop_get",
+    "cloud_loop_list",
+    "cloud_loop_runs",
+    "exec_acknowledge_loop_attention",
+    "exec_bind_plan_worktree",
+    "exec_claim_plan_implementation_worktree",
+    "exec_create_loop",
+    "exec_delete_loop",
+    "exec_get_loop",
+    "exec_get_plan_implementation_worktree",
+    "exec_list_loop_runs",
+    "exec_list_loop_workspaces",
+    "exec_list_loops",
+    "exec_list_plan_worktree_bindings",
+    "exec_loop_diagnostics",
+    "exec_materialize_plan_implementation_snapshot",
+    "exec_open_loop_run",
+    "exec_read_loop_run_report",
+    "exec_recover_plan_worktree_bindings",
+    "exec_release_unusable_plan_implementation_worktree",
+    "exec_retry_loop_run",
+    "exec_retry_loop_sync",
+    "exec_scan_worktree_plans",
+    "exec_start_loop_run",
+    "exec_stop_loop_run",
+    "exec_update_loop",
+    "orchestration_acknowledge_run",
+    "orchestration_get_delegation_status",
+    "orchestration_list_workers",
+    "orchestration_resume_wakes",
+];
+
+const RETIRED_PHRASES: &[&str] = &[
+    "orchestration run",
+    "loop run",
+    "plan implementation",
+    "goal loop",
+    "scheduled loop",
+    "plan status",
+    "work_item",
+    "effort_id",
+];
+
+const DELETED_PATHS: &[&str] = &[
+    "apps/desktop/src-tauri/crates/exec-daemon/src/dispatch/cloud_loops.rs",
+    "apps/desktop/src-tauri/crates/exec-daemon/src/dispatch/loops",
+    "apps/desktop/src-tauri/crates/exec-daemon/src/dispatch/loops.rs",
+    "apps/desktop/src-tauri/crates/exec-domain/src/loops",
+    "apps/desktop/src-tauri/crates/exec-domain/src/store/loops",
+    "apps/desktop/src-tauri/crates/exec-domain/src/store/root/implementation_worktrees.rs",
+    "apps/desktop/src-tauri/crates/exec-domain/src/store/root/plan_bindings.rs",
+    "apps/desktop/ui/entities/workspace-tab/model/plan-tabs.ts",
+    "apps/desktop/ui/features/loops/components/LoopDetailRunRow.tsx",
+    "apps/desktop/ui/features/loops/components/LoopDetailRunState.tsx",
+    "apps/desktop/ui/features/loops/components/LoopDetailRunsTab.tsx",
+    "apps/desktop/ui/features/loops/model/loop-activity.ts",
+    "apps/desktop/ui/features/loops/model/loop-run-presentation.ts",
+    "apps/desktop/ui/features/loops/model/team-loops.ts",
+    "apps/desktop/ui/features/loops/screens/TeamLoopDetail.tsx",
+    "apps/desktop/ui/features/loops/screens/TeamLoopNotice.tsx",
+    "apps/desktop/ui/features/loops/screens/TeamLoops.tsx",
+    "apps/desktop/ui/features/plans",
+];
+
+const PROTOCOL_ARTIFACTS: &[&str] = &[
+    "packages/core/src/exec-protocol/operations.contract.json",
+    "packages/core/src/exec-protocol/command-inventory.generated.json",
+    "packages/core/src/exec-protocol/operation-manifest.generated.ts",
+    "packages/core/src/exec-protocol/protocol.generated.ts",
+    "packages/core/src/exec-protocol/protocol.schema.json",
+];
+
+const LIVE_TEXT_ROOTS: &[&str] = &[
+    "apps/desktop/src-tauri/crates/exec-daemon/src",
+    "apps/desktop/src-tauri/crates/exec-domain/src",
+    "apps/desktop/ui",
+    "docs",
+    "packages/core/src/exec-protocol",
+];
+
+#[test]
+fn no_legacy_surface_remains() {
+    let repository = repository_root();
+
+    assert_dropped_tables_are_absent();
+    assert_missing_paths(&repository, DELETED_PATHS);
+
+    let protocol_files = PROTOCOL_ARTIFACTS
+        .iter()
+        .map(|path| repository.join(path))
+        .collect::<Vec<_>>();
+    assert_tokens_are_absent(&protocol_files, REMOVED_OPERATIONS, "protocol artifacts");
+
+    let live_files = collect_live_text_files(&repository, LIVE_TEXT_ROOTS);
+    assert_tokens_are_absent(&live_files, REMOVED_OPERATIONS, "live source");
+    assert_phrases_are_absent(&live_files, RETIRED_PHRASES);
+}
+
+fn assert_dropped_tables_are_absent() {
+    let store = Store::open_in_memory().expect("current schema");
+    let connection = store.connection.lock().expect("store connection");
+    let mut statement = connection
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .expect("table listing");
+    let tables = statement
+        .query_map([], |row| row.get::<_, String>(0))
+        .expect("table rows")
+        .map(Result::unwrap)
+        .collect::<BTreeSet<_>>();
+
+    let remaining = ABSENT_TABLES
+        .iter()
+        .filter(|name| tables.contains::<str>(*name))
+        .copied()
+        .collect::<Vec<_>>();
+    assert!(
+        remaining.is_empty(),
+        "dropped tables remain in the current schema: {}",
+        remaining.join(", ")
+    );
+}
+
+fn assert_missing_paths(repository: &Path, paths: &[&str]) {
+    let remaining = paths
+        .iter()
+        .filter(|path| legacy_module_remains(&repository.join(path)))
+        .copied()
+        .collect::<Vec<_>>();
+    assert!(
+        remaining.is_empty(),
+        "deleted legacy modules remain: {}",
+        remaining.join(", ")
+    );
+}

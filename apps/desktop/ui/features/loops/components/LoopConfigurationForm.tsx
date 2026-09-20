@@ -5,7 +5,8 @@ import { draftProblem, type LoopConfigurationProps, type LoopDraft } from '../mo
 import { NARROW_COLUMN, LoopsHeader } from './LoopSurfaceLayout.js';
 import { LoopConfigurationDefinition } from './LoopConfigurationDefinition.js';
 import { LoopConfigurationPolicy } from './LoopConfigurationPolicy.js';
-import { LoopConfigurationTrigger } from './LoopConfigurationTrigger.js';
+import { LoopSchedulePicker } from './LoopSchedulePicker.js';
+import { Panel } from './LoopSurfaceCards.js';
 
 export function LoopConfigurationForm({
   heading,
@@ -31,11 +32,16 @@ export function LoopConfigurationForm({
       <LoopsHeader
         eyebrow={<><button type="button" className="rounded-sm outline-none transition-colors duration-(--duration-fast) hover:text-foreground focus-visible:text-foreground" onClick={onCancel}>Loops</button><span aria-hidden="true" className="text-muted-foreground/50">/</span><span>{heading}</span></>}
         title={heading}
-        subtitle="One objective, one Project, one bounded Run at a time."
+        subtitle="Define what repeats, when it repeats, and where it belongs."
       />
       <div className="space-y-3">
         <LoopConfigurationDefinition draft={draft} editing={editing} projectOptions={projectOptions} onUpdate={update} />
-        <LoopConfigurationTrigger draft={draft} editing={editing} onUpdate={update} />
+        <Panel title="Schedule" hint="When Exec should start this Goal.">
+          <LoopSchedulePicker
+            schedule={draft.schedule}
+            onChange={(schedule) => update({ schedule })}
+          />
+        </Panel>
         <LoopConfigurationPolicy draft={draft} onUpdate={update} />
         {(showProblem && problem) || error ? <p className="text-[11.5px] text-destructive" role="alert">{error ?? problem}</p> : null}
         <div className="flex items-center justify-end gap-2 pt-1">

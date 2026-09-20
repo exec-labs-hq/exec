@@ -121,18 +121,6 @@ impl Store {
         if changed == 0 {
             return Err("unknown archiving thread".into());
         }
-        transaction
-            .execute(
-                "DELETE FROM plan_worktree_bindings WHERE user_id=?1 AND thread_id=?2",
-                params![user_id, thread_id],
-            )
-            .map_err(db_error)?;
-        transaction
-            .execute(
-                "DELETE FROM plan_implementation_worktrees WHERE user_id=?1 AND thread_id=?2",
-                params![user_id, thread_id],
-            )
-            .map_err(db_error)?;
         transaction.commit().map_err(db_error)
     }
 }

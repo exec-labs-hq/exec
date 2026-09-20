@@ -7,6 +7,7 @@ pub fn now_ms() -> i64 {
 pub fn refusal_error(reason: crate::store::orchestration::AdmissionRefusal) -> ServiceError {
     use crate::store::orchestration::AdmissionRefusal::*;
     let (message, retryable) = match reason {
+        GoalRequiresRepository => ("Open a repository to delegate this work.", false),
         DelegationDisabled => (
             "Delegation is turned off. Turn it on in Agent settings.",
             false,

@@ -9,6 +9,7 @@ const NOW: i64 = 1_700_000_000_000;
 fn wakeable() -> WakeInputs {
     WakeInputs {
         parent: ParentAvailability::Ready,
+        parent_gone: false,
         pending_mail: 1,
         pending_mail_at_last_wake: 0,
         oldest_unread_mail_at_ms: Some(NOW - WAKE_DEBOUNCE_MS),
@@ -274,7 +275,11 @@ fn a_briefing_summarises_and_never_carries_worker_output() {
     assert!(text.contains("1 waiting on you"));
     assert!(text.contains("execctl delegate list --thread thread-1"));
     assert!(text.contains("--ack"));
-    assert!(text.len() < 800, "briefing grew too large: {} bytes", text.len());
+    assert!(
+        text.len() < 800,
+        "briefing grew too large: {} bytes",
+        text.len()
+    );
 }
 
 #[test]

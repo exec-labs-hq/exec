@@ -7,12 +7,19 @@ use super::super::support::store_error;
 use crate::dispatch::RequestContext;
 use crate::services::Services;
 
-pub(super) fn queued_response(queue_id: &str) -> Result<serde_json::Value, ServiceError> {
-    to_json(&serde_json::json!({
+pub(super) fn queued_response(
+    queue_id: &str,
+    tracking_key: Option<&str>,
+) -> Result<serde_json::Value, ServiceError> {
+    let mut response = serde_json::json!({
         "status": "queued",
         "queue_id": queue_id,
         "detail": "Queued until a worker slot is available.",
-    }))
+    });
+    if let Some(key) = tracking_key {
+        response["trackingKey"] = serde_json::Value::String(key.to_owned());
+    }
+    to_json(&response)
 }
 
 /// Rebuild the earlier response from durable state for an idempotent replay.
@@ -39,6 +46,7 @@ pub(super) fn duplicate_response(
         model_effort: None,
         title: scope.task.clone(),
         role_name: scope.role_id.clone(),
+        tracking_key: None,
     };
     let mut value = to_json(&started)?;
     value["duplicate"] = serde_json::Value::Bool(true);
@@ -55,7 +63,7 @@ pub(super) fn recorded_response(
     }
     match receipt.state {
         DelegationReceiptState::Queued => {
-            queued_response(receipt.queue_id.as_deref().unwrap_or_default())
+            queued_response(receipt.queue_id.as_deref().unwrap_or_default(), None)
         }
         DelegationReceiptState::Started | DelegationReceiptState::Settled => {
             receipt.worker_id.as_deref().map_or_else(

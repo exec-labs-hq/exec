@@ -93,6 +93,10 @@ pub enum WakeSkip {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WakeReason {
+    /// The parent conversation disappeared while durable Run state remains.
+    /// A scheduler caller must create a replacement conversation and compare-
+    /// and-set the Run onto it before dispatching a turn.
+    ParentGone,
     /// A worker finished, failed, or asked a question.
     Milestone,
     /// A running worker has been silent long enough to need attention.
@@ -109,6 +113,9 @@ pub enum WakeDecision {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WakeInputs {
     pub parent: ParentAvailability,
+    /// A formerly seated parent was deleted or closed. This is separate from
+    /// availability so an unavailable-but-recoverable parent is never reseated.
+    pub parent_gone: bool,
     /// Unacknowledged mailbox entries across the run right now.
     pub pending_mail: i64,
     /// What `pending_mail` was when this parent was last woken.
@@ -139,9 +146,8 @@ impl WakeInputs {
     /// No unread mail means nothing is being gathered, so there is nothing to
     /// wait for and the answer is false rather than true.
     fn burst_is_settled(&self) -> bool {
-        self.oldest_unread_mail_at_ms.is_some_and(|arrived| {
-            self.now_ms.saturating_sub(arrived).max(0) >= WAKE_DEBOUNCE_MS
-        })
+        self.oldest_unread_mail_at_ms
+            .is_some_and(|arrived| self.now_ms.saturating_sub(arrived).max(0) >= WAKE_DEBOUNCE_MS)
     }
 
     fn has_new_mail(&self) -> bool {
@@ -162,17 +168,26 @@ pub fn decide(inputs: &WakeInputs) -> WakeDecision {
     if !inputs.has_outstanding_work {
         return WakeDecision::Skip(WakeSkip::NothingOutstanding);
     }
+
+    // Re-seating is still autonomous progress. The ceiling must apply before
+    // choosing it or repeated conversation loss could run forever.
+    if inputs.autonomous_wakes >= MAX_AUTONOMOUS_WAKES {
+        return WakeDecision::Skip(WakeSkip::AwaitingHuman);
+    }
+
+    // A durable Run can outlive its conversation. This is deliberately ahead
+    // of normal availability and pacing: an unavailable parent must be
+    // replaced, rather than being treated as a parent that might recover.
+    if inputs.parent_gone {
+        return WakeDecision::Wake(WakeReason::ParentGone);
+    }
+
     match inputs.parent {
         ParentAvailability::Busy => return WakeDecision::Skip(WakeSkip::ParentBusy),
         ParentAvailability::Unavailable => {
             return WakeDecision::Skip(WakeSkip::ParentUnavailable);
         }
         ParentAvailability::Ready => {}
-    }
-    // The hard stop. Unlike a rate limit this does not heal with time: only a
-    // person continuing the run clears it.
-    if inputs.autonomous_wakes >= MAX_AUTONOMOUS_WAKES {
-        return WakeDecision::Skip(WakeSkip::AwaitingHuman);
     }
     if inputs.since_last_wake_ms() < WAKE_COOLDOWN_MS {
         return WakeDecision::Skip(WakeSkip::CoolingDown);
@@ -230,12 +245,14 @@ pub fn briefing(thread_id: &str, counts: &WakeCounts, reason: WakeReason) -> Str
         format!("Workers: {}.", parts.join(", "))
     };
     let opening = match reason {
+        WakeReason::ParentGone => "The previous conversation is no longer available.",
         WakeReason::Milestone => "Delegated work reached a milestone.",
-        WakeReason::StalledWorker => {
-            "A delegated worker has gone quiet for longer than expected."
-        }
+        WakeReason::StalledWorker => "A delegated worker has gone quiet for longer than expected.",
     };
     let action = match reason {
+        WakeReason::ParentGone => {
+            "Read the durable Goal files and current worker state, then continue from the last recorded step."
+        }
         WakeReason::Milestone => {
             "Continue the plan, or stop workers you no longer need with \
 `execctl delegate stop --worker <id>`."
@@ -254,4 +271,5 @@ then read any worker showing pendingMail with `execctl delegate status --worker 
 }
 
 #[cfg(test)]
+#[rustfmt::skip]
 mod tests;
