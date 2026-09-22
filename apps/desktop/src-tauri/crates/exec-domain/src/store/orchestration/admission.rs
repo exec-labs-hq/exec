@@ -1,4 +1,4 @@
-use rusqlite::{params, Connection, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 use super::super::{db_error, Store};
 use super::admission_support::{
@@ -8,10 +8,11 @@ use super::admission_support::{
 };
 use super::receipts::mark_receipt_started;
 use super::types::{
-    Admission, AdmissionOutcome, AdmissionRefusal, AdmitWorker, MutationCapability,
-    MACHINE_ACTIVE_WORKERS_CEILING, MAX_TASK_BYTES,
+    machine_active_workers_ceiling, Admission, AdmissionOutcome, AdmissionRefusal, AdmitWorker,
+    MutationCapability, MAX_TASK_BYTES,
 };
 use super::worker_view::truncate_title;
+use super::WorkerRole;
 
 fn task_thread_requires_repository(
     connection: &Connection,
@@ -59,6 +60,32 @@ impl Store {
     /// no filesystem is touched - the caller does that afterwards, and comes
     /// back to bind or to settle.
     pub fn admit_worker(&self, request: &AdmitWorker<'_>) -> Result<AdmissionOutcome, String> {
+        self.admit_worker_with_placement(request, None, WorkerRole::Worker)
+    }
+
+    /// Admit a child below one durable orchestrator node.
+    ///
+    /// The caller supplies the parent that authenticated the request.  The
+    /// store verifies that it belongs to this exact Run and has the persisted
+    /// orchestrator role before the child row is created.
+    pub fn admit_worker_under_parent(
+        &self,
+        request: &AdmitWorker<'_>,
+        parent_worker_id: &str,
+        role: WorkerRole,
+    ) -> Result<AdmissionOutcome, String> {
+        if parent_worker_id.trim().is_empty() {
+            return Err("The delegation parent is invalid.".to_string());
+        }
+        self.admit_worker_with_placement(request, Some(parent_worker_id), role)
+    }
+
+    fn admit_worker_with_placement(
+        &self,
+        request: &AdmitWorker<'_>,
+        parent_worker_id: Option<&str>,
+        role: WorkerRole,
+    ) -> Result<AdmissionOutcome, String> {
         if request.task.trim().is_empty() || request.task.len() > MAX_TASK_BYTES {
             return Err("That task cannot be delegated as one message.".into());
         }
@@ -98,7 +125,7 @@ impl Store {
         // protects the work: it is the user's setting, applied per run so one
         // long migration cannot starve the interactive chats beside it.
         let active_on_machine = count_active_workers(&transaction, request.user_id)?;
-        if active_on_machine >= MACHINE_ACTIVE_WORKERS_CEILING {
+        if active_on_machine >= machine_active_workers_ceiling() {
             return Ok(AdmissionOutcome::Refused(AdmissionRefusal::WorkerLimit));
         }
 
@@ -144,17 +171,61 @@ impl Store {
             request.now_ms,
         )?;
 
+        if let Some(parent_worker_id) = parent_worker_id {
+            let parent: Option<(String, i64, i64)> = transaction
+                .query_row(
+                    "SELECT worker.role,
+                            EXISTS(
+                              SELECT 1 FROM orchestration_worker_attempts AS attempt
+                              WHERE attempt.worker_id=worker.id
+                                AND attempt.generation=worker.current_generation
+                                AND attempt.state IN ('admitting','running')
+                            ),
+                            EXISTS(
+                              SELECT 1
+                              FROM orchestration_stop_operation_targets AS target
+                              JOIN orchestration_stop_operations AS operation
+                                ON operation.operation_id=target.operation_id
+                              WHERE target.worker_id=worker.id
+                                AND target.generation=worker.current_generation
+                                AND operation.state='pending'
+                            )
+                     FROM orchestration_workers AS worker
+                     WHERE worker.id=?1 AND worker.run_id=?2",
+                    params![parent_worker_id, run.id],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )
+                .optional()
+                .map_err(db_error)?;
+            let Some((parent_role, active, stopping)) = parent else {
+                return Err("The delegation parent cannot start workers.".to_string());
+            };
+            if parent_role != WorkerRole::Orchestrator.as_str() {
+                return Err("The delegation parent cannot start workers.".to_string());
+            }
+            if stopping != 0 {
+                return Err(
+                    "The delegation parent is stopping and cannot start workers.".to_string(),
+                );
+            }
+            if active == 0 {
+                return Err("The delegation parent is no longer active.".to_string());
+            }
+        }
+
         let worker_id = format!("worker_{}", uuid::Uuid::new_v4());
         transaction
             .execute(
                 "INSERT INTO orchestration_workers(
-                   id, run_id, role_id, role_name, planner, mutation_capability,
+                   id, run_id, parent_worker_id, role, role_id, role_name, planner, mutation_capability,
                    title, task, state, current_generation, exec_task_id,
                    created_at_ms, updated_at_ms
-                 ) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'starting', 1, ?9, ?10, ?10)",
+                 ) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'starting', 1, ?11, ?12, ?12)",
                 params![
                     worker_id,
                     run.id,
+                    parent_worker_id,
+                    role.as_str(),
                     request.role_id,
                     request.role_name,
                     i64::from(request.planner_capability),

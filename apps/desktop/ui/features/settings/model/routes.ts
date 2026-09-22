@@ -2,6 +2,7 @@
 export const SETTINGS_TAB_IDS = [
   'general',
   'agents',
+  'orchestration',
   'notifications',
   'skills',
   'usage',

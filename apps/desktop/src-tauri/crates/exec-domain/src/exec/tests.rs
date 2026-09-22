@@ -283,6 +283,10 @@ fn repository_scaffolding_is_idempotent_and_preserves_user_instructions() {
     assert!(root.join(".exec/config.json").exists());
     assert!(root.join(".exec/README.md").exists());
     assert!(root.join(".exec/goals").is_dir());
+    assert!(fs::read_to_string(root.join(".exec/.gitignore"))
+        .unwrap()
+        .lines()
+        .any(|line| line == "runs/"));
     let instructions = fs::read_to_string(agents).unwrap();
     assert!(instructions.contains("Keep this paragraph."));
     assert_eq!(instructions.matches(MANAGED_BLOCK_START).count(), 1);

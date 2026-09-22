@@ -65,6 +65,21 @@ async fn resume_harness_session_with_delegation(
     )
     .await?;
 
+    let delegation_environment = match delegation_environment {
+        Some(environment) => Some(
+            super::conversation_create::attach_control_run_identity(
+                &runtime,
+                &user_id,
+                &binding.thread_id,
+                &conversation_id,
+                &binding.title,
+                environment,
+            )
+            .await?,
+        ),
+        None => None,
+    };
+
     let response = runtime
         .clone()
         .request(

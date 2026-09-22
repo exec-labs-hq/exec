@@ -29,7 +29,7 @@ export function HarnessThreadView(props: HarnessThreadViewProps): React.JSX.Elem
       onJumpToLatest={view.jumpToLatest}
       transcriptContent={(
         <>
-          <SubagentTaskCards tasks={view.subagentTasks} />
+          <SubagentTaskCards tasks={view.subagentTasks} harnessId={view.harnessId} />
           <HarnessThreadTimeline
             timeline={view.timeline}
             leadingMarkers={view.leadingMarkers}
@@ -46,10 +46,11 @@ export function HarnessThreadView(props: HarnessThreadViewProps): React.JSX.Elem
             onOpenOutput={view.openOutputBlock}
             onViewChanges={props.onViewChanges}
             onReviewChanges={props.onReviewChanges}
+            workspaceFileLinks={props.workspaceFileLinks}
           />
         </>
       )}
-      liveTailContent={<HarnessThreadLiveTail isAtLatest={view.isAtLatest} tails={view.visibleTails} />}
+      liveTailContent={<HarnessThreadLiveTail isAtLatest={view.isAtLatest} tails={view.visibleTails} workspaceFileLinks={props.workspaceFileLinks} />}
       hasIncompleteOutput={view.persistenceFault}
       isTurnLocalFault={view.persistenceFaultScope === 'turn' || (view.persistenceFault && view.state !== 'failed')}
       onRetryPersistence={props.onReconnect ? () => { void actions.reconnect(); } : undefined}

@@ -1204,10 +1204,15 @@ dependencies = [
 name = "exec-cli"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "chrono",
  "exec-daemon",
  "exec-domain",
+ "serde",
  "serde_json",
+ "sha2",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]
@@ -1227,6 +1232,7 @@ dependencies = [
  "sha2",
  "tokio",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]

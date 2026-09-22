@@ -46,9 +46,12 @@ export function deriveWorktreeStatus(
     return { state: 'attention', label: 'Needs input' };
   }
 
+  if (aggregate === 'stopping') return { state: 'working', label: 'Stopping work' };
+
   if (
     workers.some((worker) => worker.status === 'working') ||
     aggregate === 'working' ||
+    aggregate === 'waiting_for_children' ||
     aggregate === 'preparing' ||
     Boolean(thread?.activity)
   ) {
@@ -69,7 +72,7 @@ export function deriveWorktreeStatus(
 
 function workerStatus(liveness: RunView['workers'][number]['liveness']): PopoverWorkerItem['status'] {
   if (liveness === 'needs_parent') return 'needs_input';
-  if (liveness === 'working' || liveness === 'starting') return 'working';
+  if (liveness === 'working' || liveness === 'starting' || liveness === 'waiting_for_children' || liveness === 'stopping') return 'working';
   return 'idle';
 }
 
@@ -77,10 +80,12 @@ function workerStatusLabel(liveness: RunView['workers'][number]['liveness']): st
   switch (liveness) {
     case 'needs_parent': return 'Needs input';
     case 'working': return 'Working';
+    case 'waiting_for_children': return 'Waiting for workers';
     case 'starting': return 'Starting';
     case 'queued': return 'Queued';
     case 'quiet': return 'Quiet';
     case 'ready': return 'Ready';
+    case 'stopping': return 'Stopping';
     case 'stopped': return 'Stopped';
     case 'failed': return 'Failed';
   }

@@ -50,6 +50,20 @@ export function activateTab(state: WorkspaceTabsState, id: string): WorkspaceTab
   return { ...state, activeId: id };
 }
 
+/**
+ * Reveal a worker tab in the strip and activate it.
+ *
+ * Opening a worker is an ordinary open: the tab becomes visible and persists
+ * alongside the others, rather than replacing whichever worker was shown last.
+ */
+export function revealTab(state: WorkspaceTabsState, id: string): WorkspaceTabsState {
+  if (!state.tabs.some((tab) => tab.id === id)) return state;
+  const tabs = state.tabs.map((tab) =>
+    tab.id === id && tab.revealed !== true ? { ...tab, revealed: true } : tab,
+  );
+  return { ...state, tabs, activeId: id };
+}
+
 export function closeTab(state: WorkspaceTabsState, id: string): WorkspaceTabsState {
   const index = state.tabs.findIndex((tab) => tab.id === id);
   if (index < 0) return state;

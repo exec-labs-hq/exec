@@ -104,8 +104,14 @@ import {
 } from '../../transcriptV2.js';
 import { extractAgentMessageText, reconcileCodexSession } from './reconcile.js';
 import { codexTurnTerminal } from './turnLifecycle.js';
+import { universalToolBlocks } from '../../universalToolProjection.js';
+import {
+  classifyRootTurnStart,
+  isActiveRootTurn,
+} from './executionScope.js';
 import {
   createCodexSubagentTasks,
+  consumeSubagentCapacityDiagnostic,
   registerSubagentActivity,
   registerThreadSpawn,
   routeSubagentNotification,
@@ -114,6 +120,14 @@ import {
 
 export const CODEX_HARNESS_ID = 'codex';
 export const CODEX_ADAPTER_VERSION = 'codex-app-server/1.0.0';
+
+/**
+ * How long a user's cancel waits for Codex to acknowledge `turn/interrupt`
+ * before the host stops the turn on its own authority. Kept well under the
+ * default request deadline: a stop the user pressed must feel immediate, and a
+ * vendor wedged inside a hung native sub-agent will never answer at all.
+ */
+export const CODEX_INTERRUPT_DEADLINE_MS = 4_000;
 
 /** Injected so every unit test runs without a Codex binary or a process. */
 export interface CodexAdapterOptions {
@@ -136,6 +150,8 @@ export interface CodexSession extends AdapterSession {
   readonly channel: JsonRpcChannel;
   /** The turn Codex most recently told us it started. Needed by `turn/interrupt`. */
   activeTurnId: string | null;
+  /** Native start already published for the active turn, if any. */
+  emittedStartTurnId: string | null;
   activeExecTurnId: string | null;
   /** Map of execTurnId -> nativeTurnId for historical turn reconciliation. */
   readonly turnIdMap: Map<string, string>;
@@ -255,6 +271,7 @@ export class CodexAdapter implements HarnessAdapter {
       client: undefined as unknown as JsonRpcClient,
       channel,
       activeTurnId: null,
+      emittedStartTurnId: null,
       activeExecTurnId: null,
       turnIdMap: new Map(),
       pendingApprovals: new Map(),
@@ -485,8 +502,8 @@ export class CodexAdapter implements HarnessAdapter {
    *    the user still cannot act on it, and the next interaction will surface a
    *    genuinely broken session.
    *
-   * A *transport* failure is different and does propagate: losing the connection
-   * means the session is gone, which the UI must know about.
+   * A transport timeout is not a stop confirmation. Keeping the native target
+   * lets the Host retain turn ownership until a real terminal or process exit.
    */
   async interrupt(session: AdapterSession): Promise<void> {
     const bound = this.require(session);
@@ -494,18 +511,29 @@ export class CodexAdapter implements HarnessAdapter {
     if (turnId === null) return;
 
     try {
-      await bound.client.request(CODEX_METHOD.turnInterrupt, {
-        threadId: this.requireThreadId(bound),
-        turnId,
-      });
+      await bound.client.request(
+        CODEX_METHOD.turnInterrupt,
+        {
+          threadId: this.requireThreadId(bound),
+          turnId,
+        },
+        CODEX_INTERRUPT_DEADLINE_MS,
+      );
     } catch (error) {
       if (error instanceof JsonRpcError) {
-        this.log(`interrupt was refused (${error.message}); treating the turn as stopped`);
-      } else {
-        throw this.toAdapterError(error, 'Codex could not stop the current task.');
+        if (error.message.includes('no active turn')) {
+          // Codex has authoritatively confirmed there is no native work left.
+          // The Host receives the successful interrupt result and writes the
+          // one durable interrupted terminal through its own coordinator.
+          bound.activeTurnId = null;
+          bound.emittedStartTurnId = null;
+          bound.activeExecTurnId = null;
+          return;
+        }
+        this.log(`interrupt was refused (${error.message})`);
       }
+      throw this.toAdapterError(error, 'Codex could not confirm that the task stopped.');
     }
-    await this.settleActiveTurn(bound, 'interrupted', CODEX_METHOD.turnInterrupt);
   }
 
   /** Release the child process. Safe to call twice. */
@@ -565,9 +593,17 @@ export class CodexAdapter implements HarnessAdapter {
 
       case CODEX_EVENT.turnStarted: {
         const notification = params as unknown as CodexTurnNotification;
-        const turnId = notification.turn?.id;
-        if (typeof turnId === 'string') {
+        const admission = classifyRootTurnStart(
+          session.nativeSessionId,
+          notification.threadId,
+          notification.turn?.id,
+          session.activeTurnId,
+          session.emittedStartTurnId,
+        );
+        if (admission.kind === 'accepted') {
+          const turnId = admission.turnId;
           session.activeTurnId = turnId;
+          session.emittedStartTurnId = turnId;
           if (session.activeExecTurnId) session.turnIdMap.set(session.activeExecTurnId, turnId);
           const committed = this.emitDurable(session, `turn:${turnId}:started`, {
             kind: 'turn',
@@ -582,19 +618,20 @@ export class CodexAdapter implements HarnessAdapter {
 
       case CODEX_EVENT.turnCompleted: {
         const notification = params as unknown as CodexTurnNotification;
-        const turnId = notification.turn?.id ?? session.activeTurnId;
-        const terminal = codexTurnTerminal(notification.turn?.status, CODEX_EVENT.turnCompleted);
-        let committed: Promise<void> | undefined;
-        if (typeof turnId === 'string') {
-          committed = this.emitDurable(session, `turn:${turnId}:${terminal.status}`, {
-            kind: 'turn',
-            nativeTurnId: turnId,
-            status: terminal.status,
-          }, session.activeExecTurnId ?? undefined, terminal.runtime);
+        const turnId = notification.turn?.id;
+        if (!isActiveRootTurn(session.nativeSessionId, notification.threadId, turnId, session.activeTurnId)) {
+          return;
         }
+        const terminal = codexTurnTerminal(notification.turn?.status, CODEX_EVENT.turnCompleted);
+        const committed = this.emitDurable(session, `turn:${turnId}:${terminal.status}`, {
+          kind: 'turn',
+          nativeTurnId: turnId,
+          status: terminal.status,
+        }, session.activeExecTurnId ?? undefined, terminal.runtime);
         session.activeTurnId = null;
+        session.emittedStartTurnId = null;
         session.activeExecTurnId = null;
-        this.emitCoalesced(session, `phase:${turnId ?? 'unknown'}:idle`, {
+        this.emitCoalesced(session, `phase:${turnId}:idle`, {
           kind: 'phase_changed',
           phase: 'idle',
         });
@@ -800,6 +837,7 @@ export class CodexAdapter implements HarnessAdapter {
     const abandonedExecTurnId = session.activeExecTurnId;
     session.pendingApprovals.clear();
     session.activeTurnId = null;
+    session.emittedStartTurnId = null;
     session.activeExecTurnId = null;
     if (session.closed) return;
     session.closed = true;
@@ -847,6 +885,9 @@ export class CodexAdapter implements HarnessAdapter {
     if (registration) {
       this.emitSubagentTask(session, registration);
       return true;
+    }
+    if (consumeSubagentCapacityDiagnostic(session.subagentTasks)) {
+      this.log('dropped a Codex child because the 64-task routing limit is full');
     }
 
     const route = routeSubagentNotification(session.subagentTasks, rootThreadId, method, params);
@@ -939,28 +980,6 @@ export class CodexAdapter implements HarnessAdapter {
     runtime?: AdapterEvent['runtime'],
   ): Promise<void> {
     return this.transcript.durable(session, this.adapterEvent(session, eventId, event, execTurnId, runtime));
-  }
-
-  /**
-   * Publish the interruption while the native and Exec identities are still
-   * available. Clearing first creates the exact stranded-turn window this
-   * adapter used to have when Codex had already returned to idle.
-   */
-  private async settleActiveTurn(
-    session: CodexSession,
-    nativeStatus: 'interrupted' | 'failed',
-    sourceMethod: string,
-  ): Promise<void> {
-    const turnId = session.activeTurnId;
-    if (turnId === null) return;
-    const terminal = codexTurnTerminal(nativeStatus, sourceMethod);
-    await this.emitDurable(session, `turn:${turnId}:${terminal.status}`, {
-      kind: 'turn',
-      nativeTurnId: turnId,
-      status: terminal.status,
-    }, session.activeExecTurnId ?? undefined, terminal.runtime);
-    session.activeTurnId = null;
-    session.activeExecTurnId = null;
   }
 
   private require(session: AdapterSession): CodexSession {
@@ -1105,27 +1124,40 @@ export function codexSemanticType(type: string): string {
   }
 }
 
+/**
+ * Is this a tool call - MCP, dynamic, or a vendor item type Exec does not know?
+ *
+ * These are the items whose payload shape Exec cannot predict, so they go
+ * through the universal projection rather than a fixed field list.
+ */
+function isToolCallFamily(type: string): boolean {
+  return type === 'mcpToolCall'
+    || type === 'dynamicToolCall'
+    || codexSemanticType(type).startsWith('codex.');
+}
+
 export function codexItemBlocks(
   item: import('./protocol.js').CodexThreadItem,
   revision: number,
   completed: boolean,
 ): PreparedContentBlock[] {
+  // Tool calls - including native sub-agent spawns and any future vendor item
+  // type - carry their arguments and result under keys the typed shape does not
+  // name. Project them universally so nothing is dropped and a new event type
+  // needs no code: whatever the agent sent reaches the reader as input, output,
+  // or details.
+  if (isToolCallFamily(item.type)) {
+    return universalToolBlocks(item as unknown as Record<string, unknown>, revision);
+  }
+
+  // Content item types Exec renders specially. These have well-known shapes, so
+  // they keep their curated presentation on top of the universal base.
   const blocks: PreparedContentBlock[] = [];
   if (item.command !== undefined) {
     blocks.push(prepareJsonBlock('input', 'tool.input.command', item.command, revision, 0, 'Input'));
   }
   if (item.changes !== undefined) {
     blocks.push(prepareJsonBlock('changes', 'file.changes', item.changes, revision, 1, 'Changes'));
-  }
-  if (item.tool !== undefined || item.server !== undefined) {
-    blocks.push(prepareJsonBlock(
-      'tool',
-      'tool.identity',
-      { tool: item.tool ?? null, server: item.server ?? null },
-      revision,
-      2,
-      'Tool',
-    ));
   }
   if (item.query !== undefined) {
     blocks.push(prepareTextBlock('query', 'web.search.query', item.query, revision, 3, 'Query'));

@@ -117,6 +117,8 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'orchestration_start_ephemeral_worker', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_start_terminal_worker', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_start_worker', area: 'orchestration', lane: 'unary' },
+  { name: 'orchestration_stop_preview', area: 'orchestration', lane: 'unary' },
+  { name: 'orchestration_stop_scope', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_stop_worker', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_thread_agents', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_update_settings', area: 'orchestration', lane: 'unary' },
@@ -323,6 +325,8 @@ export type CoreOperationName =
   | 'orchestration_start_ephemeral_worker'
   | 'orchestration_start_terminal_worker'
   | 'orchestration_start_worker'
+  | 'orchestration_stop_preview'
+  | 'orchestration_stop_scope'
   | 'orchestration_stop_worker'
   | 'orchestration_thread_agents'
   | 'orchestration_update_settings'
@@ -519,6 +523,8 @@ export type UnaryOperationName =
   | 'orchestration_start_ephemeral_worker'
   | 'orchestration_start_terminal_worker'
   | 'orchestration_start_worker'
+  | 'orchestration_stop_preview'
+  | 'orchestration_stop_scope'
   | 'orchestration_stop_worker'
   | 'orchestration_thread_agents'
   | 'orchestration_update_settings'

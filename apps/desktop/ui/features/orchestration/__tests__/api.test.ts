@@ -57,6 +57,19 @@ test('orchestration settings API preserves finite commands and the settings payl
   ]);
 });
 
+test('stop preview and stop scope use version-fenced durable lifecycle commands', async () => {
+  mocks.invokeFinite.mockResolvedValue({});
+  const api = await import('../api/workers.js');
+
+  await api.orchestrationStopPreview('worker_1');
+  await api.orchestrationStopScope('worker_1', 'tree-v1');
+
+  expect(mocks.invokeFinite.mock.calls).toEqual([
+    ['orchestration_stop_preview', { worker_id: 'worker_1' }],
+    ['orchestration_stop_scope', { worker_id: 'worker_1', tree_version: 'tree-v1' }],
+  ]);
+});
+
 test('orchestration role catalog API preserves finite commands and wire payloads', async () => {
   mocks.invokeFinite.mockResolvedValue({});
   const api = await import('../api/roles.js');
@@ -142,10 +155,13 @@ test('Worker Roles retains its final orchestration owners while Skills owns its 
   expect(skills).not.toContain('console/');
 });
 
-test('orchestration strip acknowledges completed runs through its feature API', () => {
-  const source = readFileSync('ui/features/orchestration/components/OrchestrationStripHost.tsx', 'utf8');
+test('orchestration context bar uses only feature APIs for its state-changing actions', () => {
+  const source = readFileSync('ui/features/orchestration/components/OrchestrationContextBarHost.tsx', 'utf8');
 
   expect(source).toContain("from '../api/runs.js'");
   expect(source).toContain("from '../model/contracts.js'");
-  expect(source).toContain('orchestrationAcknowledgeRun(parentRun.runId, parentRun.threadId)');
+  expect(source).toContain('orchestrationAcknowledgeRun(run.runId, run.threadId)');
+  expect(source).toContain("from '../runtime/useStopConfirmation.js'");
+  expect(source).toContain('onRequestStop={() => { void stop.requestStop(stopTarget); }}');
+  expect(source).not.toContain('orchestrationStopWorker');
 });

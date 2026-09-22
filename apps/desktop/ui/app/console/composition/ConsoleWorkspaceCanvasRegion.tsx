@@ -2,8 +2,8 @@ import { WorkspaceScreen } from '../../../features/workspace/public.js';
 import { WorkspaceSplitResizeHandle } from '../shell/WorkspaceSplitResizeHandle.js';
 import { EmptyWorkspaceWelcome } from '../shell/EmptyWorkspaceWelcome.js';
 import { ExecErrorBoundary } from '../shell/ExecErrorBoundary.js';
-import { OrchestrationStripHost } from '../../../features/orchestration/public.js';
-import { activateTab } from '../../../entities/workspace-tab/model/state.js';
+import { OrchestrationContextBarHost } from '../../../features/orchestration/public.js';
+import { revealTab } from '../../../entities/workspace-tab/model/state.js';
 import { PlanWorkStrip } from '../../../features/goals/public.js';
 import type { ConsoleCompositionPorts } from './model/ports.js';
 
@@ -38,19 +38,20 @@ export function ConsoleWorkspaceCanvasRegion({ ports }: { ports: ConsoleComposit
               onDismiss={() => conversation.dismissPlanWorkStrip(conversation.planWorkContext!.planId)}
             />
           )}
-          <OrchestrationStripHost
-            activeConversationId={workspace.primaryWorkspaceTab!.kind === 'chat'
-              ? workspace.primaryWorkspaceTab!.sessionId
-              : null}
-            onOpenConversation={(conversationId) => { void conversation.openSavedConversation({ conversationId }); }}
-            onOpenWorker={(worker) => {
-              if (worker.conversationId) {
-                void conversation.openSavedConversation({ conversationId: worker.conversationId });
-                return;
-              }
-              workspace.setWorkspaceTabs((current) => activateTab(current, `worker-tab-${worker.id}`));
-            }}
-          />
+          <OrchestrationContextBarHost
+              activeTab={workspace.primaryWorkspaceTab}
+              activeConversationId={workspace.primaryWorkspaceTab!.kind === 'chat'
+                ? workspace.primaryWorkspaceTab!.sessionId
+                : null}
+              onOpenConversation={(conversationId) => { void conversation.openSavedConversation({ conversationId }); }}
+              onOpenWorker={(worker) => {
+                if (worker.conversationId) {
+                  void conversation.openSavedConversation({ conversationId: worker.conversationId });
+                  return;
+                }
+                workspace.setWorkspaceTabs((current) => revealTab(current, `worker-tab-${worker.id}`));
+              }}
+            />
         </>
       ),
       renderDivider: () => workspace.effectiveLeftWidth === null

@@ -383,11 +383,15 @@ fn start_background_loops(runtime: &tokio::runtime::Runtime, services: &Services
     // timescale and its own work is rate-limited by a debounce and a budget.
     // Sharing one thread would either make the drain sluggish or make this
     // needlessly hot.
+    crate::dispatch::orchestration::file_channel::sweep_orphaned_run_directories(services);
     let wake_services = services.clone();
     std::thread::Builder::new()
         .name("exec-wake-scheduler".to_string())
         .spawn(move || loop {
             std::thread::sleep(WAKE_SCHEDULER_TICK);
+            // File requests become durable mailbox state before wake policy
+            // observes it, so a child report and its parent wake stay ordered.
+            crate::dispatch::orchestration::file_channel::sweep(&wake_services);
             crate::dispatch::orchestration::wake::pump_wakes(&wake_services);
         })
         .expect("wake scheduler thread");

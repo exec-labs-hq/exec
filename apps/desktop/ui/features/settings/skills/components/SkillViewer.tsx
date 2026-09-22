@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
 import { Markdown } from '@astryxdesign/core/Markdown';
 
+import { isExternalHttpUrl } from '../../../../entities/workspace/model/workspace-link.js';
+import { openExternalUrl } from '../../../../platform/tauri/window.js';
 import { orchestrationReadSkill } from '../../../orchestration/public.js';
 import { BackGlyph } from '../../../../components/icons/index.js';
 import { SettingsError } from '../../primitives/public.js';
@@ -10,6 +12,24 @@ import type { SkillViewerTarget } from '../model/skills.js';
 interface SkillViewerProps {
   target: SkillViewerTarget;
   onBack: () => void;
+}
+
+function SkillMarkdownLink({ href, children }: { href: string; children: ReactNode }): React.JSX.Element {
+  if (!isExternalHttpUrl(href)) return <span>{children}</span>;
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="text-primary underline"
+      onClick={(event) => {
+        event.preventDefault();
+        void openExternalUrl(href);
+      }}
+    >
+      {children}
+    </a>
+  );
 }
 
 /** Read-only built-in or authored Skill document viewer. */
@@ -44,7 +64,13 @@ export function SkillViewer({ target, onBack }: SkillViewerProps): React.JSX.Ele
       <div className="mt-5">
         {failed ? <SettingsError message="This skill could not be read." /> : body === null ? (
           <p className="type-caption text-muted-foreground">Loading…</p>
-        ) : <div className="max-w-[640px] text-[13px] leading-relaxed text-foreground"><Markdown>{body}</Markdown></div>}
+        ) : (
+          <div className="max-w-[640px] text-[13px] leading-relaxed text-foreground">
+            <Markdown components={{ link: SkillMarkdownLink }}>
+              {body}
+            </Markdown>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -36,28 +36,12 @@ export function genericContentFallback(block: HarnessContentBlock): GenericConte
   };
 }
 
-const INSPECTABLE_SEMANTIC_TYPES = new Set([
-  'file.change',
-  'file.changes',
-  'source.reference',
-  'image.path',
-  'plan.text',
-  'tool.exit',
-  'tool.identity',
-  'tool.input',
-  'tool.output',
-  'web.search.query',
-]);
-
-/** Exact bounded content for semantics whose presentation contract this build understands. */
+/** Exact bounded content for a block, whatever its semantic type. */
 export function inspectableContent(block: HarnessContentBlock): string | null {
-  const known = INSPECTABLE_SEMANTIC_TYPES.has(block.semanticType)
-    || block.semanticType.startsWith('assistant.')
-    || block.semanticType.startsWith('process.')
-    || block.semanticType.startsWith('tool.')
-    || block.semanticType.startsWith('tool.input.')
-    || block.semanticType.startsWith('tool.output.');
-  if (!known) return null;
+  // Coding agents change their event shapes without notice, so an unrecognized
+  // semantic type is forwarded, not dropped: whatever inline content it carries
+  // is shown. Only a remote artifact returns null, because its bytes are
+  // streamed by the viewer rather than inlined here.
   switch (block.storage.kind) {
     case 'inline_text':
       return block.storage.text;

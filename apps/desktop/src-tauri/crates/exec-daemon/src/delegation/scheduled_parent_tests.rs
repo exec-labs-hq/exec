@@ -13,6 +13,25 @@ fn an_organizationless_goal_parent_can_delegate_a_real_worker() {
         organization_id: None,
         organization_role: None,
     };
+    store
+        .lock_connection()
+        .unwrap()
+        .execute(
+            "INSERT INTO conversations(
+               id,thread_id,user_id,title,harness_id,title_source,state,created_at,updated_at
+             ) VALUES('scheduled-parent','thread-1','user-1','Scheduled parent','codex','generated','ready',1,1)",
+            [],
+        )
+        .unwrap();
+    store
+        .ensure_control_run(exec_domain::store::orchestration::ControlRunRequest {
+            user_id: "user-1",
+            thread_id: "thread-1",
+            conversation_id: "scheduled-parent",
+            objective: "Inspect the repository.",
+            now_ms: 1,
+        })
+        .unwrap();
     let environment = authority
         .issue_root(
             principal.clone(),

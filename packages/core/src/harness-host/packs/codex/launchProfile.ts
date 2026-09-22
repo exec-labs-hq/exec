@@ -8,7 +8,8 @@ import type { WorkerDelegationEnvironment } from '../../adapter.js';
 export const EXEC_MANAGED_DELEGATION_INSTRUCTIONS = [
   'This is an Exec Managed chat.',
   'An Exec worker is a separate Exec coding agent with its own durable conversation, lifecycle, and tab.',
-  'For a separate Exec coding agent, use `execctl delegate start --role <role> --task <task>` and coordinate it with `execctl delegate status` or `execctl delegate message --worker <id> --text <text>`.',
+  'Use Exec delegation commands only when they are available to this session. If a command is blocked, do not retry it. Continue only work that this chat can complete without that command.',
+  'Worker updates are delivered into this conversation as Exec messages. Read those updates directly when they arrive.',
   'Native sub-agents are allowed for short-lived task splitting inside this coding agent. Exec shows their progress inside the parent conversation, not as worker tabs.',
 ].join('\n');
 
@@ -25,10 +26,11 @@ export function workerDelegationInstructions(workerId: string, generation: numbe
   const self = `--worker ${workerId} --generation ${generation}`;
   return [
     'This is an Exec worker chat, delegated by a parent Exec chat.',
-    'Your parent does not read this conversation. It only receives explicit control messages, so finishing without sending one loses your result.',
-    `When you finish, send exactly one report: \`execctl delegate report ${self} --summary "<what you did and how you verified it>"\`.`,
+    'Your parent receives an explicit report when the command works, and Exec captures your final answer when it does not.',
+    `When you finish, send a report when available: \`execctl delegate report ${self} --summary "<what you did and how you verified it>"\`.`,
     `If you are blocked on a decision only the parent can make, ask instead: \`execctl delegate ask ${self} --question "<question>"\`.`,
     'On long work, send a short report at meaningful milestones so the parent does not see you as quiet.',
+    'If an Exec command is blocked, do not retry it. Finish with a clear final answer. Exec captures it when this worker settles.',
     'A message that begins with `[from parent chat]` came from your parent chat, not from the person.',
     'Do not start further Exec workers. Native sub-agents are allowed for short-lived task splitting inside this chat.',
   ].join('\n');

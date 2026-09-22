@@ -6,7 +6,7 @@ export interface WorkspaceChromeProps {
   hasWorkspaceSplit: boolean;
   renderTabStrip: () => ReactNode;
   renderPlanWorkStrip: () => ReactNode;
-  renderOrchestrationStrip: () => ReactNode;
+  renderContextBar: () => ReactNode;
 }
 
 /**
@@ -20,7 +20,7 @@ export function WorkspaceChrome({
   hasWorkspaceSplit,
   renderTabStrip,
   renderPlanWorkStrip,
-  renderOrchestrationStrip,
+  renderContextBar,
 }: WorkspaceChromeProps): React.JSX.Element | null {
   if (!isLive || !hasActiveThread || hasWorkspaceSplit) return null;
 
@@ -28,7 +28,7 @@ export function WorkspaceChrome({
     <>
       {renderTabStrip()}
       {renderPlanWorkStrip()}
-      {renderOrchestrationStrip()}
+      {renderContextBar()}
     </>
   );
 }

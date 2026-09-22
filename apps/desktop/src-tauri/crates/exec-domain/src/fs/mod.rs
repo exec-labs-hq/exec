@@ -29,7 +29,9 @@ pub use types::{
     ContentKind, FileChunk, FileContents, FileEntry, FileEntryKind, FileMetadata, FileMode,
     FileSearchMatch, FileSearchPage,
 };
-pub use workspace::{workspace_directory_path, workspace_entry_path, workspace_worktree};
+pub use workspace::{
+    workspace_directory_path, workspace_entry_path, workspace_file_link_entry, workspace_worktree,
+};
 pub use write::{replace_file_atomically, save_file_atomically, sync_parent_directory};
 
 fn fs_error(message: impl Into<String>) -> ServiceError {

@@ -19,6 +19,7 @@ pub fn count_active_workers(connection: &Connection, user_id: &str) -> Result<i6
                ON conversation.id = attempt.child_conversation_id AND conversation.deleted_at IS NULL
              WHERE run.user_id = ?1
                AND attempt.state IN ('admitting', 'running')
+               AND NOT (worker.parent_worker_id IS NULL AND worker.role = 'orchestrator')
                AND (attempt.child_conversation_id IS NULL OR conversation.state = 'working')",
             params![user_id],
             |row| row.get(0),
@@ -47,6 +48,7 @@ pub fn count_active_workers_in_run(
              WHERE run.user_id = ?1
                AND run.thread_id = ?2
                AND attempt.state IN ('admitting', 'running')
+               AND NOT (worker.parent_worker_id IS NULL AND worker.role = 'orchestrator')
                AND (attempt.child_conversation_id IS NULL OR conversation.state = 'working')",
             params![user_id, thread_id],
             |row| row.get(0),

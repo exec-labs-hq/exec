@@ -33,6 +33,10 @@
       "additionalProperties": false,
       "description": "Code-generation root. Lane A and Lane B share this single schema.",
       "properties": {
+        "file_control_plane": {
+          "$ref": "#/definitions/FileControlPlaneSchema",
+          "description": "Versioned file-envelope types. Not a socket frame."
+        },
         "lane_a": {
           "additionalProperties": false,
           "properties": {
@@ -68,7 +72,246 @@
       },
       "required": [
         "lane_a",
-        "lane_b"
+        "lane_b",
+        "file_control_plane"
+      ],
+      "type": "object"
+    },
+    "FileControlError": {
+      "additionalProperties": false,
+      "description": "A stable, concise denial or execution failure returned through the inbox.",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "type": "object"
+    },
+    "FileControlPlaneSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "event": {
+          "$ref": "#/definitions/FileControlWorkerEvent"
+        },
+        "reply": {
+          "$ref": "#/definitions/FileControlReply"
+        },
+        "request": {
+          "$ref": "#/definitions/FileControlRequest"
+        },
+        "status": {
+          "$ref": "#/definitions/FileControlWorkerStatus"
+        }
+      },
+      "required": [
+        "request",
+        "reply",
+        "status",
+        "event"
+      ],
+      "type": "object"
+    },
+    "FileControlReply": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/FileControlReplySuccess"
+        },
+        {
+          "$ref": "#/definitions/FileControlReplyFailure"
+        }
+      ]
+    },
+    "FileControlReplyFailure": {
+      "additionalProperties": false,
+      "properties": {
+        "error": {
+          "$ref": "#/definitions/FileControlError"
+        },
+        "id": {
+          "type": "string"
+        },
+        "ok": {
+          "const": false,
+          "type": "boolean"
+        },
+        "schema": {
+          "const": "exec.reply/1",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "id",
+        "ok",
+        "error"
+      ],
+      "type": "object"
+    },
+    "FileControlReplySuccess": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true,
+          "type": "boolean"
+        },
+        "result": {
+          "$ref": "#/definitions/ProtocolValue"
+        },
+        "schema": {
+          "const": "exec.reply/1",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "id",
+        "ok",
+        "result"
+      ],
+      "type": "object"
+    },
+    "FileControlRequest": {
+      "additionalProperties": false,
+      "description": "Signed on-disk control-plane request.\n\nThis contract is deliberately adjacent to, but not part of, either socket lane. The file channel carries the same closed unary operation vocabulary after execctl has authenticated its claimed worker identity.",
+      "properties": {
+        "args": {
+          "$ref": "#/definitions/ProtocolValue"
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "generation": {
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        },
+        "nonce": {
+          "type": "string"
+        },
+        "op": {
+          "$ref": "#/definitions/UnaryOperationName"
+        },
+        "run": {
+          "type": "string"
+        },
+        "schema": {
+          "const": "exec.request/1",
+          "type": "string"
+        },
+        "sig": {
+          "description": "Base64url without padding of the request HMAC.",
+          "type": "string"
+        },
+        "worker": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "id",
+        "run",
+        "worker",
+        "generation",
+        "op",
+        "args",
+        "createdAt",
+        "nonce",
+        "sig"
+      ],
+      "type": "object"
+    },
+    "FileControlWorkerEvent": {
+      "additionalProperties": false,
+      "description": "Append-only disposable worker event.",
+      "properties": {
+        "at": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "schema": {
+          "const": "exec.worker.event/1",
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "seq",
+        "kind",
+        "at",
+        "text"
+      ],
+      "type": "object"
+    },
+    "FileControlWorkerState": {
+      "enum": [
+        "starting",
+        "queued",
+        "working",
+        "needs_parent",
+        "quiet",
+        "ready",
+        "stopped",
+        "failed",
+        "unknown"
+      ],
+      "type": "string"
+    },
+    "FileControlWorkerStatus": {
+      "additionalProperties": false,
+      "description": "Disposable worker-door snapshot mirrored into the durable worker view.",
+      "properties": {
+        "detail": {
+          "additionalProperties": {
+            "$ref": "#/definitions/ProtocolValue"
+          },
+          "type": "object"
+        },
+        "generation": {
+          "type": "integer"
+        },
+        "headline": {
+          "type": "string"
+        },
+        "schema": {
+          "const": "exec.worker.status/1",
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/definitions/FileControlWorkerState"
+        },
+        "updatedAt": {
+          "type": "string"
+        },
+        "workerId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "workerId",
+        "generation",
+        "updatedAt",
+        "state",
+        "headline"
       ],
       "type": "object"
     },
@@ -659,6 +902,8 @@
         "orchestration_start_ephemeral_worker",
         "orchestration_start_terminal_worker",
         "orchestration_start_worker",
+        "orchestration_stop_preview",
+        "orchestration_stop_scope",
         "orchestration_stop_worker",
         "orchestration_thread_agents",
         "orchestration_update_settings",
@@ -805,6 +1050,10 @@
   },
   "description": "Code-generation root. Lane A and Lane B share this single schema.",
   "properties": {
+    "file_control_plane": {
+      "$ref": "#/definitions/FileControlPlaneSchema",
+      "description": "Versioned file-envelope types. Not a socket frame."
+    },
     "lane_a": {
       "additionalProperties": false,
       "properties": {
@@ -840,9 +1089,10 @@
   },
   "required": [
     "lane_a",
-    "lane_b"
+    "lane_b",
+    "file_control_plane"
   ],
   "type": "object",
-  "x-protocol-hash": "b4d7bfaae9af7b68997dadd237e5539c2dc7e07eafbf56637464d324c1e54013",
-  "x-protocol-version": 3034038186
+  "x-protocol-hash": "1ecd9f2b74748998bd1a68ee5c58867b69f6e85ed697e14f4ec194a7a2c52dbc",
+  "x-protocol-version": 516792107
 }

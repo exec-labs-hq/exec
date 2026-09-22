@@ -321,6 +321,14 @@ export interface WorkerDelegationEnvironment {
   daemonEndpoint: string;
   /** Directory containing the packaged `execctl` binary, when available. */
   execctlDirectory?: string;
+  /** Absolute worker folder containing the file-control outbox and inbox. */
+  runDir?: string;
+  /** File-control run identity. Present with all other file-control fields. */
+  runId?: string;
+  /** File-control worker identity. Present with all other file-control fields. */
+  workerId?: string;
+  /** File-control attempt generation. Present with all other file-control fields. */
+  generation?: number;
   /**
    * Present only for a delegated worker chat, absent for a chat a person
    * opened. A capability alone cannot tell the two apart, and a worker that is

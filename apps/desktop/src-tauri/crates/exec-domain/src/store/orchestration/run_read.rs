@@ -2,6 +2,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use super::super::db_error;
 use super::receipts::read_receipts_for_run;
+use super::run_lifecycle::project_durable_lifecycle;
 use super::types::{PlanDecisionView, RunView};
 use super::worker_view::{latest_activity, latest_report, worker_from_row};
 
@@ -17,7 +18,10 @@ SELECT worker.id, worker.role_id, worker.role_name, worker.planner, worker.title
        lease.holder_worker_id,
        attempt.activity_state, attempt.activity_at_ms,
        attempt.terminal_slot_id,
-       worker.exec_task_id
+       worker.exec_task_id,
+       worker.parent_worker_id, worker.role,
+       worker.status_state, worker.status_headline,
+       worker.task
 FROM orchestration_workers AS worker
 JOIN orchestration_worker_attempts AS attempt
   ON attempt.worker_id = worker.id AND attempt.generation = worker.current_generation
@@ -28,16 +32,16 @@ LEFT JOIN worktree_write_leases AS lease
 WHERE worker.run_id = ?1
 ORDER BY worker.created_at_ms";
 
-fn read_queued_workers(
+pub(crate) fn read_queued_workers(
     connection: &Connection,
     user_id: &str,
     thread_id: &str,
 ) -> Result<Vec<super::types::WorkerView>, String> {
-    use super::types::{InterfaceMode, MutationCapability, WorkerLiveness, WorkerView};
+    use super::{InterfaceMode, MutationCapability, WorkerLiveness, WorkerRole, WorkerView};
     let mut stmt = connection
         .prepare(
             "SELECT queue_id, role_id, task, title, requested_agent_id, created_at_ms,
-                    exec_task_id
+                    exec_task_id, parent_worker_id, tree_role
              FROM orchestration_queued_requests
              WHERE user_id = ?1 AND thread_id = ?2
              ORDER BY created_at_ms ASC",
@@ -47,13 +51,27 @@ fn read_queued_workers(
         .query_map(params![user_id, thread_id], |row| {
             let queue_id: String = row.get(0)?;
             let role_id: String = row.get(1)?;
-            let _task: String = row.get(2)?;
+            let task: String = row.get(2)?;
             let title: String = row.get(3)?;
             let requested_agent: Option<String> = row.get(4)?;
             let created_at_ms: i64 = row.get(5)?;
             let exec_task_id: Option<String> = row.get(6)?;
+            let parent_worker_id: Option<String> = row.get(7)?;
+            let queued_role: Option<String> = row.get(8)?;
+            let role = match queued_role.as_deref() {
+                Some(value) => WorkerRole::parse(value).ok_or_else(|| {
+                    rusqlite::Error::InvalidColumnType(
+                        8,
+                        "tree_role".to_string(),
+                        rusqlite::types::Type::Text,
+                    )
+                })?,
+                None => WorkerRole::Worker,
+            };
             Ok(WorkerView {
                 id: format!("queued_{queue_id}"),
+                parent_worker_id,
+                role,
                 role_id: role_id.clone(),
                 role_name: role_id.clone(),
                 planner: false,
@@ -71,6 +89,11 @@ fn read_queued_workers(
                 exec_task_id,
                 last_activity: Some("Waiting in queue...".to_string()),
                 latest_report: None,
+                latest_report_source: None,
+                latest_report_revision: None,
+                status_state: None,
+                headline: None,
+                task: Some(task),
                 last_event_at_ms: created_at_ms,
                 started_at_ms: None,
                 ended_at_ms: None,
@@ -141,6 +164,27 @@ pub fn read_run(
             wakes_paused_at_ms: None,
         }));
     };
+    read_run_details(
+        connection,
+        run_id,
+        thread_id.to_string(),
+        parent_conversation_id,
+        created_at_ms,
+        queued,
+        now_ms,
+    )
+    .map(Some)
+}
+
+pub(crate) fn read_run_details(
+    connection: &Connection,
+    run_id: String,
+    thread_id: String,
+    parent_conversation_id: String,
+    created_at_ms: i64,
+    queued: Vec<super::types::WorkerView>,
+    now_ms: i64,
+) -> Result<RunView, String> {
     let parent_title: String = connection
         .query_row(
             "SELECT title FROM conversations WHERE id = ?1",
@@ -159,11 +203,17 @@ pub fn read_run(
         .map_err(db_error)?;
     drop(statement);
 
+    project_durable_lifecycle(connection, &run_id, &mut workers)?;
+
     for worker in &mut workers {
         if let Some(conversation_id) = &worker.conversation_id {
             worker.last_activity = latest_activity(connection, conversation_id)?;
         }
-        worker.latest_report = latest_report(connection, &worker.id, worker.generation)?;
+        if let Some(report) = latest_report(connection, &worker.id, worker.generation)? {
+            worker.latest_report = Some(report.summary);
+            worker.latest_report_source = Some(report.source);
+            worker.latest_report_revision = Some(report.revision);
+        }
     }
     workers.extend(queued);
 
@@ -187,9 +237,9 @@ pub fn read_run(
     let receipts = read_receipts_for_run(connection, &run_id)?;
 
     let run_id_for_wakes = run_id.clone();
-    Ok(Some(RunView {
+    Ok(RunView {
         run_id,
-        thread_id: thread_id.to_string(),
+        thread_id,
         parent_conversation_id,
         parent_title,
         created_at_ms,
@@ -205,5 +255,5 @@ pub fn read_run(
             .optional()
             .map_err(db_error)?
             .flatten(),
-    }))
+    })
 }

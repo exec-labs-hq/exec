@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'vitest';
-import { skillSourcesLabel } from '../model/skills.js';
+import { BUILTIN_SKILLS, skillSourcesLabel } from '../model/skills.js';
+
+describe('BUILTIN_SKILLS', () => {
+  test('does not publish an MCP tool manual before a delivery path is certified', () => {
+    expect(BUILTIN_SKILLS).not.toContainEqual(expect.objectContaining({ name: 'exec-mcp-tools' }));
+  });
+});
 
 describe('skillSourcesLabel', () => {
   test('formats single sources', () => {

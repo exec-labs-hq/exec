@@ -4,7 +4,8 @@
 //! coverage is unchanged.
 
 mod grammar {
-    use crate::commands::delegate::{invalid_role_error, parse, stable_error, DelegateCommand};
+    use crate::commands::delegate::errors::{invalid_role_error, stable_error};
+    use crate::commands::delegate::{parse, DelegateCommand};
 
     fn command(args: &[&str]) -> Result<DelegateCommand, String> {
         parse(args.iter().map(|arg| (*arg).to_owned()))
@@ -37,9 +38,39 @@ mod grammar {
             command(&["delegate", "message", "--worker", "child", "--text", "continue"]),
             Ok(DelegateCommand::Message {
                 worker_id: "child".into(),
-                text: "continue".into()
+                text: "continue".into(),
+                question_id: None,
+                interrupt: false,
             })
         );
+        assert_eq!(
+            command(&[
+                "delegate",
+                "message",
+                "--worker",
+                "child",
+                "--text",
+                "stop, do Y instead",
+                "--interrupt",
+            ]),
+            Ok(DelegateCommand::Message {
+                worker_id: "child".into(),
+                text: "stop, do Y instead".into(),
+                question_id: None,
+                interrupt: true,
+            })
+        );
+        assert!(command(&[
+            "delegate",
+            "message",
+            "--worker",
+            "child",
+            "--text",
+            "x",
+            "--interrupt",
+            "--interrupt",
+        ])
+        .is_err());
         assert!(command(&["delegate", "report"]).is_err());
         assert!(
             command(&["delegate", "start", "--role", "r", "--role", "r", "--task", "t"]).is_err()
@@ -63,6 +94,8 @@ mod grammar {
             DelegateCommand::Message {
                 worker_id: "worker-1".into(),
                 text: "continue".into(),
+                question_id: None,
+                interrupt: false,
             }
             .payload(),
             serde_json::json!({ "worker_id": "worker-1", "text": "continue" }),
@@ -280,10 +313,12 @@ mod grammar {
                 "done",
             ]),
             Ok(DelegateCommand::Report {
-                worker_id: "child-1".into(),
-                generation: 3,
+                worker_id: Some("child-1".into()),
+                generation: Some(3),
                 summary: "done".into(),
                 artifact: None,
+                request_id: None,
+                kind: None,
             })
         );
         assert_eq!(
@@ -300,18 +335,22 @@ mod grammar {
                 "file:patch",
             ]),
             Ok(DelegateCommand::Report {
-                worker_id: "child-1".into(),
-                generation: 3,
+                worker_id: Some("child-1".into()),
+                generation: Some(3),
                 summary: "done".into(),
                 artifact: Some("file:patch".into()),
+                request_id: None,
+                kind: None,
             })
         );
         assert_eq!(
             DelegateCommand::Report {
-                worker_id: "child-1".into(),
-                generation: 3,
+                worker_id: Some("child-1".into()),
+                generation: Some(3),
                 summary: "done".into(),
                 artifact: None,
+                request_id: None,
+                kind: None,
             }
             .operation(),
             "orchestration_report_worker"
@@ -328,25 +367,28 @@ mod grammar {
                 "which approach?",
             ]),
             Ok(DelegateCommand::Ask {
-                worker_id: "child-1".into(),
-                generation: 2,
+                worker_id: Some("child-1".into()),
+                generation: Some(2),
                 question: "which approach?".into(),
+                request_id: None,
             })
         );
         assert_eq!(
             DelegateCommand::Ask {
-                worker_id: "child-1".into(),
-                generation: 2,
+                worker_id: Some("child-1".into()),
+                generation: Some(2),
                 question: "q".into(),
+                request_id: None,
             }
             .operation(),
             "orchestration_ask_parent"
         );
         assert_eq!(
             DelegateCommand::Ask {
-                worker_id: "child-1".into(),
-                generation: 2,
+                worker_id: Some("child-1".into()),
+                generation: Some(2),
                 question: "q".into(),
+                request_id: None,
             }
             .payload(),
             serde_json::json!({
@@ -368,6 +410,62 @@ mod grammar {
         ])
         .is_err());
         assert!(command(&["delegate", "ask", "--worker", "w", "--generation", "1"]).is_err());
+    }
+
+    #[test]
+    fn preserves_report_and_question_idempotency_fields() {
+        assert_eq!(
+            command(&[
+                "delegate",
+                "report",
+                "--worker",
+                "child-1",
+                "--generation",
+                "3",
+                "--summary",
+                "done",
+                "--request-id",
+                "report-1",
+                "--kind",
+                "final",
+            ]),
+            Ok(DelegateCommand::Report {
+                worker_id: Some("child-1".into()),
+                generation: Some(3),
+                summary: "done".into(),
+                artifact: None,
+                request_id: Some("report-1".into()),
+                kind: Some("final".into()),
+            })
+        );
+        assert_eq!(
+            DelegateCommand::Message {
+                worker_id: "child-1".into(),
+                text: "yes".into(),
+                question_id: Some("question-1".into()),
+                interrupt: false,
+            }
+            .payload(),
+            serde_json::json!({
+                "worker_id": "child-1",
+                "text": "yes",
+                "question_id": "question-1",
+            }),
+        );
+        assert_eq!(
+            DelegateCommand::Message {
+                worker_id: "child-1".into(),
+                text: "stop, do Y instead".into(),
+                question_id: None,
+                interrupt: true,
+            }
+            .payload(),
+            serde_json::json!({
+                "worker_id": "child-1",
+                "text": "stop, do Y instead",
+                "interrupt": true,
+            }),
+        );
     }
 
     #[test]
@@ -417,7 +515,6 @@ mod grammar {
 /// cannot parse, and the failure surfaces as "the orchestrator is broken"
 /// rather than as a rename. Parsing every documented line here turns that into
 /// a build failure.
-
 mod skill_contract {
     use crate::commands::delegate::parse;
 
@@ -523,7 +620,8 @@ mod skill_contract {
         // A worker that never reports is invisible: the parent is not running.
         assert!(body.contains("delegate report"));
         assert!(body.contains("delegate ask"));
-        assert!(body.contains("--generation"));
+        assert!(body.contains("generation from the execution context automatically"));
+        assert!(!body.contains("--generation"));
         assert!(body.contains("quiet"));
     }
 }

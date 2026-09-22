@@ -1,80 +1,135 @@
+import { useEffect, useRef, useState } from 'react';
+import { Icon } from '@astryxdesign/core/Icon';
+import { ChevronRightGlyph } from '../../../../components/icons/index.js';
 import type { HarnessModelEffort } from '../../../../../../../packages/core/src/harness-host/protocol.js';
+import { modelEffortLabel } from '../model/model-effort.js';
+import { EffortMeter } from './EffortMeter.js';
 
-import { modelEffortLabel, nextModelEffort, stepModelEffort } from '../model/model-effort.js';
-
-const MIN_BAR = 4;
-const MAX_BAR = 10;
-
-function barHeight(index: number, count: number): number {
-  if (count <= 1) return MAX_BAR;
-  return Math.round(MIN_BAR + ((MAX_BAR - MIN_BAR) * index) / (count - 1));
+export interface ModelEffortSelectorProps {
+  efforts: readonly HarnessModelEffort[];
+  effort: string | null;
+  onEffortChange: (effort: string) => void;
+  modelName?: string;
+  defaultEffort?: string | null;
+  placement?: 'top' | 'bottom';
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  onOpenModels?: () => void;
+  ariaLabel?: string;
 }
 
-/** Model effort is a compact ordered slider, not a second menu. */
+export function computeStepPercent(index: number, count: number): number {
+  if (count <= 1) return 0;
+  return (index / (count - 1)) * 100;
+}
+
 export function ModelEffortSelector({
   efforts,
   effort,
   onEffortChange,
-  ariaLabel = 'Model effort',
-}: {
-  efforts: readonly HarnessModelEffort[];
-  effort: string | null;
-  onEffortChange: (effort: string) => void;
-  ariaLabel?: string;
-}): React.JSX.Element | null {
-  if (efforts.length < 2 || !effort) return null;
+  modelName = 'Model',
+  placement = 'top',
+  open: controlledOpen,
+  onOpenChange,
+  onOpenModels,
+  ariaLabel,
+}: ModelEffortSelectorProps): React.JSX.Element | null {
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const isOpen = controlledOpen ?? uncontrolledOpen;
+  const setOpen = onOpenChange ?? setUncontrolledOpen;
 
-  const index = efforts.findIndex((rung) => rung.id === effort);
-  const label = modelEffortLabel(effort);
-  const described = efforts[index]?.description;
-  const step = (direction: 1 | -1): void => {
-    const next = stepModelEffort(efforts, effort, direction);
-    if (next && next !== effort) onEffortChange(next);
-  };
+  const containerRef = useRef<HTMLDivElement | null>(null);
 
-  return (
-    <button
-      type="button"
-      role="slider"
-      aria-label={ariaLabel}
-      aria-valuemin={1}
-      aria-valuemax={efforts.length}
-      aria-valuenow={index + 1}
-      aria-valuetext={label}
-      title={described ? `Effort: ${label} - ${described}` : `Effort: ${label}`}
-      onClick={() => {
-        const next = nextModelEffort(efforts, effort);
-        if (next) onEffortChange(next);
-      }}
-      onKeyDown={(event) => {
-        if (event.key === 'ArrowUp' || event.key === 'ArrowRight') {
-          event.preventDefault();
-          step(1);
+  if (efforts.length === 0) return null;
+
+  const activeIndex = Math.max(0, efforts.findIndex((r) => r.id === effort));
+  const currentRung = efforts[activeIndex] ?? efforts[0];
+  const count = efforts.length;
+  const label = currentRung ? modelEffortLabel(currentRung.id) : 'Effort';
+
+  const isUltra = count > 1 && activeIndex === count - 1;
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setOpen(false);
+      }
+    };
+    const handlePointerDownOutside = (e: MouseEvent) => {
+      const target = e.target as Node | null;
+      if (containerRef.current && !containerRef.current.contains(target)) {
+        if (target instanceof Element && target.closest('[aria-haspopup]')) {
           return;
         }
-        if (event.key === 'ArrowDown' || event.key === 'ArrowLeft') {
-          event.preventDefault();
-          step(-1);
-        }
-      }}
-      className="flex h-6 shrink-0 items-center gap-1 rounded-sm px-1.5 text-[11px] leading-none text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
+        setOpen(false);
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('mousedown', handlePointerDownOutside);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('mousedown', handlePointerDownOutside);
+    };
+  }, [isOpen, setOpen]);
+
+  const selectStepByIndex = (index: number) => {
+    const clamped = Math.max(0, Math.min(count - 1, index));
+    const target = efforts[clamped];
+    if (target && target.id !== effort) {
+      onEffortChange(target.id);
+    }
+  };
+
+  if (!isOpen) return null;
+
+  const positionClass = placement === 'bottom'
+    ? 'top-[calc(100%+8px)] left-0'
+    : 'bottom-[calc(100%+8px)] left-0';
+
+  return (
+    <div
+      ref={containerRef}
+      role="dialog"
+      aria-label={ariaLabel ?? 'Reasoning effort'}
+      className={
+        `absolute ${positionClass} z-50 w-[248px] rounded-card border border-border-strong bg-card p-3 shadow-floating outline-none select-none`
+      }
     >
-      <span aria-hidden="true" className="flex h-[10px] -translate-y-[0.5px] items-end gap-[2px]">
-        {efforts.map((rung, rungIndex) => {
-          const lit = rungIndex <= index;
-          return (
-            <span
-              key={`${rung.id}:${effort}`}
-              style={{
-                height: `${barHeight(rungIndex, efforts.length)}px`,
-                animationDelay: lit ? `${rungIndex * 26}ms` : '0ms',
-              }}
-              className={'w-[2px] rounded-pill transition-colors duration-(--duration-medium) ' + (lit ? 'effort-bar-rise bg-foreground' : 'bg-border-strong')}
-            />
-          );
-        })}
-      </span>
-      <span key={effort} className="effort-label-in">{label}</span>
-    </button>
+      {/* Popover Header: Clicking switches to Model Selector */}
+      <button
+        type="button"
+        onClick={onOpenModels}
+        className="group flex w-full items-center justify-between rounded-sm px-1 py-1 text-left type-caption outline-none transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:bg-muted"
+        title="Choose model"
+      >
+        <div className="flex min-w-0 items-center gap-1.5 truncate">
+          <span className="truncate font-semibold text-foreground">{modelName}</span>
+          <span
+            key={currentRung?.id ?? label}
+            className={
+              'effort-label-in truncate '
+              + (isUltra ? 'font-medium text-[#4e5cd9] dark:text-primary' : 'text-muted-foreground')
+            }
+          >
+            {label}
+          </span>
+        </div>
+        <span className="shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5">
+          <Icon icon={ChevronRightGlyph} size="xsm" color="inherit" />
+        </span>
+      </button>
+
+      {/* Ascending bar meter: raising the effort reads as a level rising. */}
+      <div className="mt-2.5 px-1.5">
+        <EffortMeter
+          efforts={efforts}
+          activeIndex={activeIndex}
+          onSelect={selectStepByIndex}
+          label={ariaLabel ?? `Reasoning effort for ${modelName}`}
+        />
+      </div>
+    </div>
   );
 }

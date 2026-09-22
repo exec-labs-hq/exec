@@ -43,7 +43,7 @@ function worker(overrides: Partial<WorkerView>): WorkerView {
     failureCode: null,
     holdsWriteLease: true,
     ...overrides,
-  };
+  } as WorkerView;
 }
 
 function run(workers: WorkerView[], receipts?: DelegationReceiptView[]): RunView {

@@ -9,9 +9,8 @@ import {
   SettingsHeader,
   SettingsRow,
   SettingsStatus,
-  SettingsTokenList,
 } from '../../primitives/public.js';
-import { capabilitySummary, readinessLabel, readinessTone, versionLine } from '../model/catalog.js';
+import { readinessLabel, readinessTone, versionLine } from '../model/catalog.js';
 import type { ManagedAgentSettings } from '../hooks/useManagedAgentSettings.js';
 import { ManagedAgentConfiguration } from './ManagedAgentConfiguration.js';
 
@@ -59,9 +58,6 @@ export function ManagedAgentSettingsDetail({ agent, state }: ManagedAgentSetting
           <SettingsRow title="Compatibility mode" description={`Exec exposes only the controls it can safely support. Native settings and unsupported controls remain with ${agent.displayName}.`} />
         </SettingsGroup>
       )}
-      <SettingsGroup title="Supported in Exec" labelledBy="agent-capabilities-heading">
-        <SettingsTokenList items={capabilitySummary(agent)} />
-      </SettingsGroup>
     </>
   );
 }

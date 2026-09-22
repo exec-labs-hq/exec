@@ -3,6 +3,7 @@
 use super::*;
 use crate::harness_host::protocol::{WorkerDelegationEnvironment, WorkerDelegationIdentity};
 use crate::orchestration::delegation::WorkerDelegationEnvironment as DomainDelegationEnvironment;
+use crate::store::orchestration::ControlRunRequest;
 
 /// Carry the delegation values across the Harness Host seam unchanged.
 ///
@@ -15,11 +16,79 @@ pub(crate) fn delegation_for_host(
         capability: environment.capability,
         daemon_endpoint: environment.daemon_endpoint,
         execctl_directory: environment.execctl_directory,
+        run_dir: environment.run_dir,
+        run_id: environment.run_id,
+        worker_id: environment.worker_id,
+        generation: environment.generation,
         worker: environment.worker.map(|worker| WorkerDelegationIdentity {
             worker_id: worker.worker_id,
             generation: worker.generation,
         }),
     }
+}
+
+/// Bind a daemon-issued root capability to the durable control root.
+///
+/// Child identities are already allocated at admission and pass through
+/// unchanged. A root has no child `worker` metadata, so session create and
+/// resume allocate or recover its stable run row here before a process sees
+/// the capability.
+pub(crate) async fn attach_control_run_identity(
+    runtime: &Arc<HarnessHostRuntime>,
+    user_id: &str,
+    thread_id: &str,
+    conversation_id: &str,
+    objective: &str,
+    mut environment: DomainDelegationEnvironment,
+) -> Result<DomainDelegationEnvironment, ServiceError> {
+    if environment.worker.is_some() {
+        return Ok(environment);
+    }
+    let supplied = [
+        environment.run_dir.is_some(),
+        environment.run_id.is_some(),
+        environment.worker_id.is_some(),
+        environment.generation.is_some(),
+    ];
+    // A daemon wake may already have recovered this root's exact durable
+    // identity. It is complete as a tuple and therefore safe to pass through;
+    // only a partial tuple could mix a capability with another worker's path.
+    if supplied.iter().all(|present| *present) {
+        return Ok(environment);
+    }
+    if supplied.iter().any(|present| *present) {
+        return Err(ServiceError::new(
+            "delegation_unavailable",
+            "This coding conversation cannot receive its control access.",
+            false,
+        ));
+    }
+    let store = runtime.store.clone();
+    let user_id = user_id.to_string();
+    let thread_id = thread_id.to_string();
+    let conversation_id = conversation_id.to_string();
+    let objective = objective.to_string();
+    let (control, run_dir) = run_ledger(move || {
+        let control = store
+            .ensure_control_run(ControlRunRequest {
+                user_id: &user_id,
+                thread_id: &thread_id,
+                conversation_id: &conversation_id,
+                objective: &objective,
+                now_ms: chrono::Utc::now().timestamp_millis(),
+            })
+            .map_err(LedgerError::Database)?;
+        let run_dir = store
+            .prepare_file_channel_worker_directory(&user_id, &control.run_id, &control.worker_id)
+            .map_err(LedgerError::Database)?;
+        Ok((control, run_dir))
+    })
+    .await?;
+    environment.run_dir = Some(run_dir);
+    environment.run_id = Some(control.run_id);
+    environment.worker_id = Some(control.worker_id);
+    environment.generation = Some(control.generation);
+    Ok(environment)
 }
 
 /// Create a managed worker conversation with a caller-owned durable identity.
@@ -73,6 +142,21 @@ pub async fn create_thread_conversation_with_id(
         })
     })
     .await?;
+
+    let delegation_environment = match delegation_environment {
+        Some(environment) => Some(
+            attach_control_run_identity(
+                &runtime,
+                &user_id,
+                &thread_id,
+                &conversation_id,
+                &title,
+                environment,
+            )
+            .await?,
+        ),
+        None => None,
+    };
 
     let response = runtime
         .clone()

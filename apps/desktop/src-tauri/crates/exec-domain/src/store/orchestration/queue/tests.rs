@@ -34,6 +34,8 @@ fn request<'a>(key: Option<&'a str>, now: i64) -> QueueEnqueue<'a> {
         idempotency_key: key,
         exec_task_id: None,
         delegation_receipt_id: None,
+        parent_worker_id: None,
+        tree_role: None,
         now_ms: now,
     }
 }
@@ -178,6 +180,53 @@ fn a_queued_request_carries_its_plan_task_through_to_the_worker() {
         )
         .unwrap();
     assert_eq!(linked.as_deref(), Some("01-schema"));
+}
+
+#[test]
+fn a_queued_child_retains_its_direct_parent_and_role() {
+    let store = fixture();
+    let root = store
+        .ensure_control_run(super::super::ControlRunRequest {
+            user_id: "user-1",
+            thread_id: "thread-1",
+            conversation_id: "parent-1",
+            objective: "Coordinate the review.",
+            now_ms: NOW,
+        })
+        .unwrap();
+    let mut queued = request(Some("tree-queued"), NOW + 1);
+    queued.parent_worker_id = Some(&root.worker_id);
+    queued.tree_role = Some(WorkerRole::Orchestrator);
+    store.queue_enqueue(&queued).unwrap();
+
+    let due = store.queue_due(1).unwrap();
+    assert_eq!(
+        due[0].parent_worker_id.as_deref(),
+        Some(root.worker_id.as_str())
+    );
+    assert_eq!(due[0].tree_role, Some(WorkerRole::Orchestrator));
+
+    let run = store
+        .thread_orchestration("user-1", "thread-1", NOW + 2)
+        .unwrap()
+        .unwrap();
+    let queued_view = run
+        .workers
+        .iter()
+        .find(|worker| worker.id.starts_with("queued_"))
+        .unwrap();
+    assert_eq!(
+        queued_view.parent_worker_id.as_deref(),
+        Some(root.worker_id.as_str())
+    );
+    assert_eq!(queued_view.role, WorkerRole::Orchestrator);
+
+    let malformed = QueueEnqueue {
+        tree_role: Some(WorkerRole::Worker),
+        parent_worker_id: None,
+        ..request(None, NOW + 3)
+    };
+    assert!(store.queue_enqueue(&malformed).is_err());
 }
 
 #[test]

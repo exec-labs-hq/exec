@@ -195,6 +195,87 @@ export type StreamServerFrame =
   | StreamEvent
   | StreamTerminal;
 
+/**
+ * Signed on-disk control-plane request.
+ *
+ * This contract is deliberately adjacent to, but not part of, either socket
+ * lane. The file channel carries the same closed unary operation vocabulary
+ * after execctl has authenticated its claimed worker identity.
+ */
+export interface FileControlRequest {
+  schema: 'exec.request/1';
+  id: string;
+  run: string;
+  worker: string;
+  generation: number;
+  op: UnaryOperationName;
+  args: ProtocolValue;
+  createdAt: string;
+  nonce: string;
+  /** Base64url without padding of the request HMAC. */
+  sig: string;
+}
+
+export interface FileControlReplySuccess {
+  schema: 'exec.reply/1';
+  id: string;
+  ok: true;
+  result: ProtocolValue;
+}
+
+export interface FileControlReplyFailure {
+  schema: 'exec.reply/1';
+  id: string;
+  ok: false;
+  error: FileControlError;
+}
+
+export type FileControlReply = FileControlReplySuccess | FileControlReplyFailure;
+
+/** A stable, concise denial or execution failure returned through the inbox. */
+export interface FileControlError {
+  code: string;
+  message: string;
+}
+
+export type FileControlWorkerState =
+  | 'starting'
+  | 'queued'
+  | 'working'
+  | 'needs_parent'
+  | 'quiet'
+  | 'ready'
+  | 'stopped'
+  | 'failed'
+  | 'unknown';
+
+/** Disposable worker-door snapshot mirrored into the durable worker view. */
+export interface FileControlWorkerStatus {
+  schema: 'exec.worker.status/1';
+  workerId: string;
+  generation: number;
+  updatedAt: string;
+  state: FileControlWorkerState;
+  headline: string;
+  detail?: { readonly [key: string]: ProtocolValue };
+}
+
+/** Append-only disposable worker event. */
+export interface FileControlWorkerEvent {
+  schema: 'exec.worker.event/1';
+  seq: number;
+  kind: string;
+  at: string;
+  text: string;
+}
+
+export interface FileControlPlaneSchema {
+  request: FileControlRequest;
+  reply: FileControlReply;
+  status: FileControlWorkerStatus;
+  event: FileControlWorkerEvent;
+}
+
 /** Code-generation root. Lane A and Lane B share this single schema. */
 export interface ExecProtocolSchema {
   lane_a: {
@@ -205,4 +286,6 @@ export interface ExecProtocolSchema {
     client_to_server: StreamClientFrame;
     server_to_client: StreamServerFrame;
   };
+  /** Versioned file-envelope types. Not a socket frame. */
+  file_control_plane: FileControlPlaneSchema;
 }

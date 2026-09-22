@@ -106,9 +106,13 @@ export function mapItemToActivity(item: CodexThreadItem): MappedActivity | null 
       return { label: 'Compacted its context' };
 
     default:
-      // A new item type from a newer Codex. Naming it plainly is more honest than
-      // dropping it silently or pretending to understand it.
-      return { label: `Performed ${humanise(item.type)}` };
+      // A new item type from a newer Codex. If it names a tool it is a tool
+      // call (a native sub-agent spawn is the live example), so read it like
+      // one rather than as an opaque "performed ...". Naming it plainly is more
+      // honest than dropping it or pretending to understand it.
+      return item.tool
+        ? { label: `Called ${item.tool}` }
+        : { label: `Performed ${humanise(item.type)}` };
   }
 }
 

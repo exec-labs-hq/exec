@@ -20,7 +20,10 @@ test('final transcript primitives retain interaction guards', () => {
   assert.match(elapsed, /return \(\) => window\.clearInterval\(interval\)/);
   assert.match(activity, /aria-expanded=\{expanded\}/);
   assert.match(activity, /onClick=\{\(\) => setExpanded\(\(current\) => !current\)\}/);
-  assert.match(assistant, /event\.preventDefault\(\);[\s\S]*?onOpenLink\?\.\(href\);[\s\S]*?return false;/);
+  assert.match(assistant, /import \{ openExternalUrl \} from '.+window\.js';/);
+  assert.match(assistant, /classifyWorkspaceLink\(href\)/);
+  assert.match(assistant, /void openExternalUrl\(target\.href\);/);
+  assert.match(assistant, /workspaceFileLinks\.openWorkspaceFile\(file\)/);
   assert.match(approval, /if \(!hasChoice \|\| submitting\) return;/);
   assert.match(approval, /finally \{[\s\S]*?setSubmitting\(false\);/);
   assert.match(approval, /role=\{choiceMode === 'single' \? 'radio' : 'checkbox'\}/);

@@ -320,6 +320,155 @@ fn subagent_task_admission_never_evicts_a_live_task() {
 }
 
 #[test]
+fn settling_a_turn_atomically_terminalizes_each_open_subagent_task() {
+    // A parent can finish while a provider leaves children at any non-terminal
+    // task state. The one durable settlement transaction must prevent a
+    // restored snapshot from ever showing a task still in progress.
+    for (terminal_state, expected_task_status) in [
+        (TurnTerminalState::Completed, "completed"),
+        (TurnTerminalState::Failed, "failed"),
+        (TurnTerminalState::Interrupted, "interrupted"),
+        (TurnTerminalState::Cancelled, "interrupted"),
+    ] {
+        let store = store_with_open_turn();
+        for (index, status) in [(0, "working"), (1, "waiting"), (2, "idle")] {
+            let task_id = format!("child-{index}");
+            let started = subagent_task_event(
+                &format!("{task_id}-started"),
+                2 + index * 2,
+                "task.started",
+                "working",
+                &task_id,
+            );
+            assert!(store
+                .append_harness_subagent_task(
+                    "codex-1",
+                    started.runtime.as_ref().unwrap(),
+                    502 + index * 2,
+                )
+                .unwrap());
+
+            if status != "working" {
+                let updated = subagent_task_event(
+                    &format!("{task_id}-updated"),
+                    3 + index * 2,
+                    "task.updated",
+                    status,
+                    &task_id,
+                );
+                assert!(store
+                    .append_harness_subagent_task(
+                        "codex-1",
+                        updated.runtime.as_ref().unwrap(),
+                        503 + index * 2,
+                    )
+                    .unwrap());
+            }
+        }
+
+        store
+            .settle_turn(TurnSettlement {
+                turn_id: "turn-1",
+                terminal_source_key: "parent-terminal",
+                terminal_state,
+                now: 600,
+            })
+            .unwrap();
+
+        type PersistedSubagentTask = (String, String, i64, Option<i64>);
+
+        let connection = store.connection.lock().unwrap();
+        let (parent_terminal_state, tasks): (String, Vec<PersistedSubagentTask>) = {
+            let parent_terminal_state = connection
+                .query_row(
+                    "SELECT terminal_state FROM conversation_turns WHERE id='turn-1'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            let mut statement = connection
+                .prepare(
+                    "SELECT task_id,status,updated_at,completed_at \
+                     FROM harness_subagent_tasks WHERE spawn_turn_id='turn-1' \
+                     ORDER BY task_id",
+                )
+                .unwrap();
+            let tasks = statement
+                .query_map([], |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                })
+                .unwrap()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap();
+            (parent_terminal_state, tasks)
+        };
+        assert_eq!(
+            parent_terminal_state,
+            terminal_state.as_str(),
+            "the parent terminal row is committed with its child-task sweep",
+        );
+        assert_eq!(
+            tasks,
+            vec![
+                (
+                    "child-0".into(),
+                    expected_task_status.into(),
+                    600,
+                    Some(600),
+                ),
+                (
+                    "child-1".into(),
+                    expected_task_status.into(),
+                    600,
+                    Some(600),
+                ),
+                (
+                    "child-2".into(),
+                    expected_task_status.into(),
+                    600,
+                    Some(600),
+                ),
+            ],
+            "a {terminal_state:?} parent must leave no child task open",
+        );
+    }
+}
+
+#[test]
+fn a_late_unseen_subagent_start_is_ignored_after_parent_settlement() {
+    let store = store_with_open_turn();
+    store
+        .settle_turn(TurnSettlement {
+            turn_id: "turn-1",
+            terminal_source_key: "parent-terminal",
+            terminal_state: TurnTerminalState::Completed,
+            now: 600,
+        })
+        .unwrap();
+
+    let late_start = subagent_task_event(
+        "late-child-started",
+        2,
+        "task.started",
+        "working",
+        "child-arrived-after-parent",
+    );
+    assert!(
+        !store
+            .append_harness_subagent_task("codex-1", late_start.runtime.as_ref().unwrap(), 601)
+            .unwrap(),
+        "a task first observed after its parent settled cannot create a new spinner",
+    );
+    assert!(
+        store
+            .conversation_subagent_tasks("user-1", "codex-1")
+            .unwrap()
+            .is_empty(),
+        "the late task must not be materialized in a restored snapshot",
+    );
+}
+
+#[test]
 fn quarantining_a_binding_atomically_marks_its_open_turn_incomplete() {
     let store = store_with_open_turn();
 
@@ -2165,6 +2314,99 @@ fn settle_completed(store: &Store) {
         .unwrap();
 }
 
+/// Append one still-running activity item (e.g. a native sub-agent tool call
+/// that the vendor never reports finishing) into the open turn.
+fn append_working_activity(store: &Store, item: &str, semantic_type: &str) {
+    let envelope = HarnessEventEnvelope {
+        at: 300,
+        binding_generation: Some(1),
+        event: HarnessEvent::ItemUpsertEvent(ItemUpsertEvent {
+            blocks: vec![HarnessContentBlockV1 {
+                block_key: "tool".into(),
+                complete: false,
+                content_model_version: 1,
+                label: Some("Tool".into()),
+                media_type: None,
+                metadata: None,
+                ordinal: 0,
+                relation: None,
+                revision: 0,
+                semantic_type: "tool.identity".into(),
+                storage: HarnessContentBlockStorageV1::InlineJson {
+                    value: serde_json::json!({ "tool": "spawnAgent", "server": null }),
+                },
+            }],
+            canonical_key: format!("turn/turn-1/item/{item}"),
+            kind: "item_upsert".into(),
+            native_item_id: Some(item.to_string()),
+            native_status: Some("inProgress".into()),
+            normalized_status: ItemUpsertEventNormalizedStatus::Working,
+            parent_canonical_key: None,
+            recovered: None,
+            revision: 0,
+            semantic_type: semantic_type.to_string(),
+            title: Some("Performed collab agent tool call".into()),
+        }),
+        event_id: format!("upsert:{item}:0"),
+        exec_turn_id: Some("turn-1".into()),
+        runtime: None,
+        sequence: 2,
+        session_id: Some("codex-1".into()),
+    };
+    store
+        .append_harness_event("codex-1", &envelope, 300)
+        .unwrap();
+}
+
+fn item_status(store: &Store, semantic_type: &str) -> (Option<String>, Option<String>) {
+    let connection = store.connection.lock().unwrap();
+    connection
+        .query_row(
+            "SELECT normalized_status, json_extract(payload_json, '$.status') \
+             FROM conversation_items WHERE conversation_id='codex-1' AND semantic_type=?1",
+            [semantic_type],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap()
+}
+
+#[test]
+fn settling_a_turn_forces_every_working_item_to_a_terminal_status() {
+    // A hung native sub-agent tool call leaves an activity item stuck at
+    // "working". When the turn ends for any reason the transcript must never
+    // keep spinning: the item inherits a terminal status that matches how the
+    // turn ended, in both the column and the payload the UI reads.
+    for (terminal, expected) in [
+        (TurnTerminalState::Failed, "failed"),
+        (TurnTerminalState::Cancelled, "cancelled"),
+        (TurnTerminalState::Interrupted, "cancelled"),
+        (TurnTerminalState::Completed, "succeeded"),
+    ] {
+        let store = store_with_open_turn();
+        append_working_activity(&store, "item-spawn-1", "codex.collabAgentToolCall");
+        assert_eq!(
+            item_status(&store, "codex.collabAgentToolCall"),
+            (Some("working".into()), Some("working".into())),
+            "precondition: the item starts working",
+        );
+
+        store
+            .settle_turn(TurnSettlement {
+                turn_id: "turn-1",
+                terminal_source_key: "terminal-1",
+                terminal_state: terminal,
+                now: 500,
+            })
+            .unwrap();
+
+        assert_eq!(
+            item_status(&store, "codex.collabAgentToolCall"),
+            (Some(expected.into()), Some(expected.into())),
+            "a {terminal:?} turn must leave no working item behind",
+        );
+    }
+}
+
 #[test]
 fn terminal_output_contracts_derive_empty_dispositions() {
     for (contract, expected) in [
@@ -2423,12 +2665,10 @@ fn native_reconciliation_succeeded_settles_terminal_state_and_lifecycle() {
         "reconciled turn must have terminal_state populated as completed"
     );
     assert_eq!(
-        lifecycle,
-        "settled",
+        lifecycle, "settled",
         "reconciled turn with no open ingests must settle rather than hang in finalizing"
     );
 }
-
 
 // --- conversation browsing projection ----------------------------------------
 //

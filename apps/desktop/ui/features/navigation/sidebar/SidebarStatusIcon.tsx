@@ -21,13 +21,13 @@ export function SidebarStatusIcon({ status }: SidebarStatusIconProps): React.JSX
       case 'working':
         return (
           <svg
-            className="size-3 animate-spin text-muted-foreground"
+            className="size-3 animate-spin text-icon-muted"
             viewBox="0 0 16 16"
             fill="none"
             shapeRendering="geometricPrecision"
             aria-hidden="true"
           >
-            <circle cx="8" cy="8" r="5.75" stroke="currentColor" strokeWidth="1.75" strokeOpacity="0.2" />
+            <circle cx="8" cy="8" r="5.75" stroke="currentColor" strokeWidth="1.75" strokeOpacity="0.35" />
             <path
               d="M13.75 8a5.75 5.75 0 0 0-5.75-5.75"
               stroke="currentColor"
@@ -53,7 +53,7 @@ export function SidebarStatusIcon({ status }: SidebarStatusIconProps): React.JSX
       case 'parked':
         return (
           <svg
-            className="size-3 shrink-0 text-muted-foreground"
+            className="size-3 shrink-0 text-icon-muted"
             viewBox="0 0 16 16"
             fill="none"
             shapeRendering="geometricPrecision"
@@ -65,7 +65,7 @@ export function SidebarStatusIcon({ status }: SidebarStatusIconProps): React.JSX
       case 'queued':
         return (
           <svg
-            className="size-3 shrink-0 text-muted-foreground"
+            className="size-3 shrink-0 text-icon-muted"
             viewBox="0 0 16 16"
             fill="none"
             shapeRendering="geometricPrecision"
@@ -79,7 +79,7 @@ export function SidebarStatusIcon({ status }: SidebarStatusIconProps): React.JSX
       default:
         return (
           <svg
-            className="size-3 shrink-0 text-muted-foreground"
+            className="size-3 shrink-0 text-icon-muted"
             viewBox="0 0 16 16"
             fill="none"
             shapeRendering="geometricPrecision"

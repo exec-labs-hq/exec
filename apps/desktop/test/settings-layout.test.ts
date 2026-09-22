@@ -24,6 +24,7 @@ const agentsDetail = read('../ui/features/settings/agents/components/ManagedAgen
 const agentsConfiguration = read('../ui/features/settings/agents/components/ManagedAgentConfiguration.tsx');
 const terminalAgentsPage = read('../ui/features/settings/agents/components/TerminalAgentSettings.tsx');
 const skillsPage = read('../ui/features/settings/skills/SkillsSettingsPage.tsx');
+const orchestrationPage = read('../ui/features/settings/orchestration/OrchestrationSettingsPage.tsx');
 const agentsSource = [agentsPage, agentsController, agentsList].join('\n');
 const agentsViewSource = [agentsList, agentsDetail, agentsConfiguration].join('\n');
 const privacyPage = read('../ui/features/settings/components/PrivacyDataSettingsPage.tsx');
@@ -71,6 +72,7 @@ test('every settings route still resolves to exactly one section', () => {
     ['voice', 'voice'],
     ['perms', 'permissions'],
     ['skills', 'skills'],
+    ['settings:orchestration', 'orchestration'],
     ['settings:privacy', 'privacy'],
   ]) {
     assert.match(settingsRoutes, new RegExp(`'${route}'`), `route ${route} must stay mapped`);
@@ -145,12 +147,22 @@ test('the two agent experiences use the approved product names', () => {
   assert.doesNotMatch(agentsViewSource, /title="Chat agents"/);
 });
 
-test('worker roles live with agents and skills remain their own settings destination', () => {
+test('orchestration owns delegation and worker roles while Skills remains its own settings destination', () => {
+  assert.match(settingsNavigation, /id: 'orchestration', label: 'Orchestration'/);
+  assert.match(settingsSections, /case 'orchestration': return <OrchestrationSettingsPage \/>;/);
+  assert.match(orchestrationPage, /<OrchestrationSettingsGroup \/>/);
+  assert.match(orchestrationPage, /<WorkerRolesSettingsGroup \/>/);
+  assert.doesNotMatch(agentsPage, /<OrchestrationSettingsGroup \/>|<WorkerRolesSettingsGroup \/>/);
   assert.match(settingsNavigation, /id: 'skills', label: 'Skills'/);
   assert.doesNotMatch(settingsNavigation, /label: 'Skills & Workers'/);
   assert.match(settingsSections, /case 'skills': return <SkillsSettingsPage \/>;/);
-  assert.match(agentsPage, /<WorkerRolesSettingsGroup \/>/);
   assert.match(skillsPage, /title="Skills"/);
+});
+
+test('MCP configuration is not advertised before a certified delivery path exists', () => {
+  assert.doesNotMatch(settingsNavigation, /id: 'mcp', label: 'MCP servers'/);
+  assert.doesNotMatch(settingsSections, /case 'mcp':/);
+  assert.doesNotMatch(settingsRoutes, /'mcp'/);
 });
 
 test('terminal agents are visually separated from the managed catalog', () => {

@@ -59,6 +59,10 @@ export function useWorkspaceTabContentRenderer({
           ...output,
           conversationId,
         }))}
+        workspaceFileLinks={{
+          openWorkspaceFile: workspaceCommands.openWorkspaceFile,
+          resolveWorkspaceFileLink: workspaceCommands.resolveWorkspaceFileLink,
+        }}
         onConversationStateChange={(conversationId, state) => {
           root.setHarnessConversationStates((current) => current[conversationId] === state
             ? current

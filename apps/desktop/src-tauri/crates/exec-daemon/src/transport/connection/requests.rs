@@ -226,6 +226,50 @@ fn unary_response(
     }
 }
 
+/// Dispatch one file-channel operation through the same delegated admission
+/// boundary used by the authenticated local connection.
+///
+/// The file channel authenticates its signed envelope before calling this
+/// helper.  This function deliberately owns only the existing delegated
+/// authorization and operation dispatch, so a file request cannot drift from
+/// the socket path's role, scope, and payload rules.
+pub(crate) fn dispatch_verified_delegated_file(
+    services: &Services,
+    actor: &crate::delegation::DelegatedActor,
+    name: &str,
+    payload: serde_json::Value,
+) -> Result<serde_json::Value, ServiceError> {
+    let principal = services
+        .session
+        .principal()
+        .unwrap_or_else(|| actor.principal.clone());
+    let AuthorizedDelegation {
+        payload,
+        filter_status_to_worker,
+    } = services.delegations.authorize(
+        actor,
+        &principal,
+        services.store.as_ref(),
+        name,
+        payload,
+        services.now_ms(),
+    )?;
+    let context = RequestContext {
+        principal,
+        // File-channel operations have no renderer-owned connection.  The
+        // worker and request id remain in the durable request receipt; this
+        // subscriber id is only a bounded event-routing fallback.
+        subscriber_id: format!("file-worker:{}", actor.worker_id),
+        delegated_actor: Some(actor.clone()),
+    };
+    let result = dispatch_unary(services, &context, name, payload)?;
+    Ok(if filter_status_to_worker {
+        super::status_for_worker(result, &actor.worker_id)
+    } else {
+        result
+    })
+}
+
 fn dispatch(
     services: &Services,
     principal: exec_domain::VerifiedPrincipal,

@@ -1,0 +1,53 @@
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+
+import { SettingsNavigation } from '../SettingsNavigation.js';
+
+vi.mock('../../../notifications/public.js', () => ({
+  useNotifications: () => ({ summary: { unread: 0 } }),
+}));
+
+let host: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+});
+
+test('places Orchestration directly after Agents and supports the full keyboard tab contract', async () => {
+  const onTabChange = vi.fn();
+  await act(async () => root.render(<SettingsNavigation activeTab="agents" onTabChange={onTabChange} />));
+
+  const tabs = Array.from(host.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+  const names = tabs.map((tab) => tab.textContent);
+  const agentsIndex = names.indexOf('Agents');
+  const orchestrationIndex = names.indexOf('Orchestration');
+  const orchestration = tabs[orchestrationIndex];
+
+  expect(orchestrationIndex).toBe(agentsIndex + 1);
+  expect(orchestration?.id).toBe('settings-tab-orchestration');
+  expect(orchestration?.getAttribute('aria-selected')).toBe('false');
+
+  const tablist = host.querySelector<HTMLElement>('[role="tablist"]');
+  await act(async () => tablist?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })));
+  expect(onTabChange).toHaveBeenLastCalledWith('orchestration');
+  expect(document.activeElement).toBe(orchestration);
+
+  await act(async () => root.render(<SettingsNavigation activeTab="orchestration" onTabChange={onTabChange} />));
+  expect(orchestration?.getAttribute('aria-selected')).toBe('true');
+  expect(tabs[agentsIndex]?.getAttribute('aria-selected')).toBe('false');
+
+  await act(async () => tablist?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true })));
+  await act(async () => tablist?.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true })));
+  expect(onTabChange).toHaveBeenNthCalledWith(2, 'general');
+  expect(onTabChange).toHaveBeenNthCalledWith(3, 'privacy');
+});

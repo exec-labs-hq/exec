@@ -8,39 +8,26 @@
 
 import type { HarnessRuntimeEventDraft } from '../../runtimeEvent.js';
 import type { JsonObject } from '../../transport/jsonRpc.js';
+import {
+  isSuppressedSubagentTask,
+  registerSubagentTask,
+  type CodexSubagentTask,
+  type CodexSubagentTasks,
+} from './subagentTaskRegistry.js';
+
+export {
+  consumeSubagentCapacityDiagnostic,
+  createCodexSubagentTasks,
+} from './subagentTaskRegistry.js';
+export type { CodexSubagentTask, CodexSubagentTasks } from './subagentTaskRegistry.js';
 
 const MAX_TASK_ID_LENGTH = 256;
 const MAX_TASK_LABEL_LENGTH = 120;
-/**
- * Keep the in-memory child registry aligned with the bounded native snapshot.
- * A new child may replace only a terminal task; working, waiting, and idle
- * tasks are never evicted to make room for another child.
- */
-const MAX_SUBAGENT_TASKS_PER_CONVERSATION = 64;
-const MAX_SUPPRESSED_SUBAGENT_TASKS = 64;
-
-export interface CodexSubagentTask {
-  readonly taskId: string;
-  readonly spawnTurnId: string | undefined;
-  label: string;
-  role: string | undefined;
-  terminal: boolean;
-}
-
-export interface CodexSubagentTasks {
-  readonly children: Map<string, CodexSubagentTask>;
-  /** Bounded tombstones keep refused or evicted child traffic out of the parent timeline. */
-  readonly suppressed: Set<string>;
-}
 
 export type CodexSubagentNotification =
   | { readonly kind: 'task'; readonly task: HarnessRuntimeEventDraft }
   | { readonly kind: 'drop' }
   | { readonly kind: 'parent' };
-
-export function createCodexSubagentTasks(): CodexSubagentTasks {
-  return { children: new Map(), suppressed: new Set() };
-}
 
 /** Registers only a child that has Codex's explicit `subAgent.thread_spawn` source. */
 export function registerThreadSpawn(
@@ -49,13 +36,21 @@ export function registerThreadSpawn(
   params: JsonObject,
   spawnTurnId: string | null,
 ): HarnessRuntimeEventDraft | null {
+  if (spawnTurnId === null) return null;
   const thread = record(params.thread);
   const taskId = identifier(thread?.id);
   const source = record(thread?.source);
   const subAgent = record(source?.subAgent);
   const spawn = record(subAgent?.thread_spawn);
   const parentThreadId = identifier(spawn?.parent_thread_id);
-  if (!thread || !spawn || !taskId || taskId === rootThreadId || taskId === parentThreadId) return null;
+  if (
+    !thread
+    || !spawn
+    || !taskId
+    || rootThreadId === null
+    || parentThreadId !== rootThreadId
+    || taskId === rootThreadId
+  ) return null;
 
   return register(tasks, taskId, {
     label: displayText(spawn.agent_nickname) ?? displayText(spawn.agent_role) ?? 'Sub-agent',
@@ -71,6 +66,7 @@ export function registerSubagentActivity(
   params: JsonObject,
   spawnTurnId: string | null,
 ): HarnessRuntimeEventDraft | null {
+  if (spawnTurnId === null) return null;
   const item = record(params.item);
   if (item?.type !== 'subAgentActivity') return null;
   const taskId = identifier(item.agentThreadId);
@@ -78,8 +74,9 @@ export function registerSubagentActivity(
   const parentThreadId = identifier(params.threadId);
   if (
     !taskId
+    || rootThreadId === null
+    || parentThreadId !== rootThreadId
     || taskId === rootThreadId
-    || taskId === parentThreadId
     || isRootAgentPath(agentPath)
   ) return null;
 
@@ -102,9 +99,11 @@ export function routeSubagentNotification(
 ): CodexSubagentNotification {
   const threadId = notificationThreadId(method, params);
   if (!threadId || threadId === rootThreadId) return { kind: 'parent' };
-  if (tasks.suppressed.has(threadId)) return { kind: 'drop' };
+  if (isSuppressedSubagentTask(tasks, threadId)) return { kind: 'drop' };
   const child = tasks.children.get(threadId);
-  if (!child) return { kind: 'parent' };
+  // A foreign id is not parent traffic. It has no proven relation to this
+  // session, so dropping it is the only safe option.
+  if (!child) return { kind: 'drop' };
   if (child.terminal) return { kind: 'drop' };
   if (child.spawnTurnId === undefined) {
     if (method === 'thread/closed' || (method === 'error' && params.willRetry !== true)) {
@@ -163,36 +162,13 @@ function register(
   taskId: string,
   incoming: Pick<CodexSubagentTask, 'label' | 'role' | 'spawnTurnId'>,
 ): HarnessRuntimeEventDraft | null {
-  const existing = tasks.children.get(taskId);
-  if (tasks.suppressed.has(taskId)) return null;
-  if (!existing) {
-    if (tasks.children.size >= MAX_SUBAGENT_TASKS_PER_CONVERSATION) {
-      const terminalTask = [...tasks.children.values()].find((task) => task.terminal);
-      if (!terminalTask) {
-        suppress(tasks, taskId);
-        return null;
-      }
-      tasks.children.delete(terminalTask.taskId);
-      suppress(tasks, terminalTask.taskId);
-    }
-    const child: CodexSubagentTask = { ...incoming, taskId, terminal: false };
-    tasks.children.set(taskId, child);
-    return taskEvent(child, 'task.started', 'working');
-  }
-  if (existing.terminal) return null;
-  existing.label = existing.label === 'Sub-agent' ? incoming.label : existing.label;
-  existing.role ??= incoming.role;
-  return taskEvent(existing, 'task.updated', existing.terminal ? 'completed' : 'working');
-}
-
-function suppress(tasks: CodexSubagentTasks, taskId: string): void {
-  tasks.suppressed.delete(taskId);
-  tasks.suppressed.add(taskId);
-  while (tasks.suppressed.size > MAX_SUPPRESSED_SUBAGENT_TASKS) {
-    const oldest = tasks.suppressed.values().next().value;
-    if (oldest === undefined) return;
-    tasks.suppressed.delete(oldest);
-  }
+  const registration = registerSubagentTask(tasks, taskId, incoming);
+  if (!registration) return null;
+  return taskEvent(
+    registration.task,
+    registration.created ? 'task.started' : 'task.updated',
+    'working',
+  );
 }
 
 function taskNotification(

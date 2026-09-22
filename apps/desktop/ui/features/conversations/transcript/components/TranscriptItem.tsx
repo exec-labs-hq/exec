@@ -3,6 +3,7 @@ import type { JSX } from 'react';
 import type { HarnessContentBlock } from '../../../../entities/harness/model/content.js';
 import type { HarnessLedgerItem } from '../../../../entities/harness/model/ledger.js';
 import type { PendingHarnessDecision, SettledHarnessDecision } from '../model/harness-decisions.js';
+import type { WorkspaceFileLinkPort } from '../model/thread-primitives.js';
 import { harnessErrorMessage, parseHarnessActivity } from '../model/harness-transcript/public.js';
 import { parseMessageAttachments } from '../../composer/attachments/model/attachment-format.js';
 import { ArtifactOutputBlock } from './ArtifactOutputBlock.js';
@@ -27,6 +28,7 @@ interface TranscriptItemProps {
   ) => Promise<void>;
   onRespond: (nativeRequestId: string, response: Record<string, unknown>) => Promise<void>;
   onOpenOutput?: (block: HarnessContentBlock, title: string) => void;
+  workspaceFileLinks?: WorkspaceFileLinkPort;
 }
 
 /** Renders one durable ledger item without owning transcript state or native actions. */
@@ -37,6 +39,7 @@ export function TranscriptItem({
   onOpenAttachment,
   onRespond,
   onOpenOutput,
+  workspaceFileLinks,
 }: TranscriptItemProps): JSX.Element | null {
   if (item.kind === 'user_message' || item.kind === 'command') {
     const parsed = parseMessageAttachments(item.textContent);
@@ -76,7 +79,7 @@ export function TranscriptItem({
         {item.recovered && (
           <span className="type-hint normal-case tracking-normal text-muted-foreground">Recovered</span>
         )}
-        <ThreadAssistantMessage content={item.textContent ?? ''} />
+        <ThreadAssistantMessage content={item.textContent ?? ''} workspaceFileLinks={workspaceFileLinks} />
         <GenericContentBlocks item={item} ArtifactBlock={ArtifactOutputBlock} />
       </div>
     );

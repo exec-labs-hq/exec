@@ -11,6 +11,16 @@ pub struct WorkerDelegationEnvironment {
     pub capability: String,
     pub daemon_endpoint: String,
     pub execctl_directory: Option<String>,
+    /// Absolute, daemon-authorized folder for this worker's file controls.
+    /// All four file-channel values are present together or absent together.
+    pub run_dir: Option<String>,
+    /// Durable control-run identity.
+    pub run_id: Option<String>,
+    /// Durable file-channel actor identity. This is populated for the control
+    /// root as well as children, while `worker` remains child-chat metadata.
+    pub worker_id: Option<String>,
+    /// Attempt fence associated with [`Self::worker_id`].
+    pub generation: Option<i64>,
     /// `Some` for a delegated worker, `None` for a chat a person opened.
     ///
     /// The capability proves a chat may talk to execd. It does not say which
@@ -33,6 +43,10 @@ pub struct WorkerDelegationRequest {
     pub worker_id: String,
     pub generation: i64,
     pub run_id: String,
+    /// Absolute, store-authorized worker directory prepared before capability
+    /// issuance. The issuer copies it into `EXEC_RUN_DIR`; it never derives a
+    /// path from request-controlled identifiers.
+    pub run_dir: String,
     pub thread_id: String,
     pub parent_conversation_id: String,
     pub conversation_id: Option<String>,

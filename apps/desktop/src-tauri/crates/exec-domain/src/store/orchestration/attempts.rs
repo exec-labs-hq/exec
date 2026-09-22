@@ -2,8 +2,19 @@ use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 
 use super::super::{db_error, Store};
 use super::admission_support::record_observation;
+use super::delivery::record_terminal_outcome;
+use super::fallback::capture_managed_fallback_in_transaction;
+use super::file_channel::create_terminal_descendant_stop_operation;
 use super::mailbox::{mailbox_insert_in_transaction, mailbox_key, terminal_receipt_text};
 use super::receipts::settle_receipt_for_worker;
+
+/// A worker attempt that was durably settled because its parent or child
+/// conversation was cancelled.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SettledConversationWorker {
+    pub worker_id: String,
+    pub generation: i64,
+}
 
 impl Store {
     /// Bind an admitted attempt to the session that will do the work.
@@ -172,6 +183,61 @@ impl Store {
         transaction.commit().map_err(db_error)?;
         Ok(changed)
     }
+
+    /// Settle every active worker owned by a cancelled conversation.
+    ///
+    /// A conversation can be either the child worker itself or the direct
+    /// parent of a group of workers. The transaction makes UI liveness and
+    /// write-lease release authoritative before vendor-session teardown starts.
+    pub fn settle_active_workers_for_conversation(
+        &self,
+        user_id: &str,
+        conversation_id: &str,
+        now_ms: i64,
+    ) -> Result<Vec<SettledConversationWorker>, String> {
+        let mut guard = self.lock_connection()?;
+        let transaction = guard
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(db_error)?;
+        let attempts = transaction
+            .prepare(
+                "SELECT DISTINCT worker.id,attempt.generation
+                 FROM orchestration_workers AS worker
+                 JOIN runs AS run ON run.id=worker.run_id
+                 JOIN orchestration_worker_attempts AS attempt
+                   ON attempt.worker_id=worker.id
+                  AND attempt.generation=worker.current_generation
+                 WHERE run.user_id=?1
+                   AND attempt.state IN ('admitting','running')
+                   AND (
+                     attempt.child_conversation_id=?2
+                     OR run.parent_conversation_id=?2
+                   )
+                 ORDER BY worker.id",
+            )
+            .map_err(db_error)?
+            .query_map(params![user_id, conversation_id], |row| {
+                Ok(SettledConversationWorker {
+                    worker_id: row.get(0)?,
+                    generation: row.get(1)?,
+                })
+            })
+            .map_err(db_error)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(db_error)?;
+        for attempt in &attempts {
+            settle_worker_attempt_in_transaction(
+                &transaction,
+                &attempt.worker_id,
+                attempt.generation,
+                "stopped",
+                Some("user_stopped"),
+                now_ms,
+            )?;
+        }
+        transaction.commit().map_err(db_error)?;
+        Ok(attempts)
+    }
 }
 
 pub(super) fn settle_worker_attempt_in_transaction(
@@ -195,16 +261,17 @@ pub(super) fn settle_worker_attempt_in_transaction(
     if changed == 0 {
         return Ok(false);
     }
-    let worker_state = match state {
-        "succeeded" => "completed",
-        "stopped" => "stopped",
-        _ => "failed",
+    let (worker_state, status_state) = match state {
+        "succeeded" => ("completed", "ready"),
+        "stopped" => ("stopped", "stopped"),
+        _ => ("failed", "failed"),
     };
     transaction
         .execute(
-            "UPDATE orchestration_workers SET state = ?2, updated_at_ms = ?3
+            "UPDATE orchestration_workers
+             SET state = ?2, status_state = ?5, status_updated_at_ms = ?3, updated_at_ms = ?3
              WHERE id = ?1 AND current_generation = ?4",
-            params![worker_id, worker_state, now_ms, generation],
+            params![worker_id, worker_state, now_ms, generation, status_state],
         )
         .map_err(db_error)?;
     transaction
@@ -214,6 +281,13 @@ pub(super) fn settle_worker_attempt_in_transaction(
             params![worker_id, generation],
         )
         .map_err(db_error)?;
+    // A timed-out parent question means the worker intentionally stopped at an
+    // unresolved decision. Its last assistant message may be that question or
+    // an incomplete thought, never a result to capture for the parent.
+    if failure_code != Some("parent_question_timeout") {
+        capture_managed_fallback_in_transaction(transaction, worker_id, generation, now_ms)?;
+    }
+    record_terminal_outcome(transaction, worker_id, generation, failure_code, now_ms)?;
     // The terminal receipt is written in the same transaction as the
     // settlement, so every attempt carries exactly one durable terminal
     // outcome even if the process dies immediately afterwards.
@@ -236,5 +310,16 @@ pub(super) fn settle_worker_attempt_in_transaction(
         failure_code,
     )?;
     settle_receipt_for_worker(transaction, worker_id, failure_code, now_ms)?;
+    // A coordinator is itself a durable parent.  If it becomes terminal while
+    // descendants still have live attempts, make their cancellation durable in
+    // this same commit.  The daemon performs bounded runtime teardown from the
+    // resulting operation, including after a restart.
+    create_terminal_descendant_stop_operation(
+        transaction,
+        worker_id,
+        generation,
+        failure_code,
+        now_ms,
+    )?;
     Ok(true)
 }

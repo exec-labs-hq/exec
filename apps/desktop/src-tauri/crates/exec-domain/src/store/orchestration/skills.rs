@@ -30,6 +30,24 @@ impl Store {
         Ok(())
     }
 
+    /// Forget a built-in skill that Exec previously installed and has since
+    /// withdrawn. This record is machine state, so leaving it behind would
+    /// falsely advertise a skill that is no longer present on disk.
+    pub fn remove_skill_installation(
+        &self,
+        destination: &str,
+        skill_name: &str,
+    ) -> Result<(), String> {
+        self.lock_connection()?
+            .execute(
+                "DELETE FROM orchestration_skill_installations
+                 WHERE destination=?1 AND skill_name=?2",
+                params![destination, skill_name],
+            )
+            .map_err(db_error)?;
+        Ok(())
+    }
+
     pub fn skill_installations(&self) -> Result<Vec<SkillInstallation>, String> {
         let guard = self.lock_connection()?;
         let mut statement = guard

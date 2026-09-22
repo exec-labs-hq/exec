@@ -49,6 +49,10 @@ impl Store {
             conversation_id,
             Some(transition.spawn_turn_id),
         )?;
+        if turn_is_terminal(&transaction, transition.spawn_turn_id)? {
+            transaction.commit()?;
+            return Ok(false);
+        }
 
         let existing: Option<(String, String)> = transaction
             .query_row(
@@ -114,6 +118,26 @@ impl Store {
         let guard = self.lock_connection().map_err(LedgerError::Database)?;
         conversation_subagent_tasks_from_connection(&guard, user_id, conversation_id)
     }
+}
+
+/// Settle every unfinished child of one parent turn in the parent's transaction.
+pub(crate) fn sweep_open_subagent_tasks_to_terminal(
+    transaction: &Transaction<'_>,
+    spawn_turn_id: &str,
+    terminal_state: TurnTerminalState,
+    now: i64,
+) -> Result<(), LedgerError> {
+    let status = match terminal_state {
+        TurnTerminalState::Completed => "completed",
+        TurnTerminalState::Failed => "failed",
+        TurnTerminalState::Interrupted | TurnTerminalState::Cancelled => "interrupted",
+    };
+    transaction.execute(
+        "UPDATE harness_subagent_tasks SET status=?1,updated_at=?2,completed_at=?2 \
+         WHERE spawn_turn_id=?3 AND status IN ('working','waiting','idle')",
+        params![status, now, spawn_turn_id],
+    )?;
+    Ok(())
 }
 
 /// Makes room for one newly discovered child without ever hiding a live one.

@@ -181,8 +181,61 @@ pub fn settle_turn_in_transaction(
                     settlement.turn_id
                 ],
             )?;
+            sweep_working_items_to_terminal(
+                transaction,
+                settlement.turn_id,
+                settlement.terminal_state,
+            )?;
+            super::subagent_tasks::sweep_open_subagent_tasks_to_terminal(
+                transaction,
+                settlement.turn_id,
+                settlement.terminal_state,
+                settlement.now,
+            )?;
         }
     }
     recompute_output_disposition(transaction, settlement.turn_id)?;
+    Ok(())
+}
+
+/// The item status that an unfinished activity inherits when its turn ends.
+///
+/// An interrupted turn cut the item off, so it reads as cancelled rather than
+/// failed; a completed turn's stragglers are treated as succeeded. This never
+/// invents success for a turn that failed, which is what makes a hung native
+/// sub-agent surface honestly instead of spinning forever.
+fn terminal_item_status(state: TurnTerminalState) -> &'static str {
+    match state {
+        TurnTerminalState::Completed => "succeeded",
+        TurnTerminalState::Failed => "failed",
+        TurnTerminalState::Interrupted | TurnTerminalState::Cancelled => "cancelled",
+    }
+}
+
+/// Guarantee that no activity item outlives its turn as "working".
+///
+/// Called exactly once, when a turn first transitions to terminal. A vendor can
+/// leave a tool call (e.g. `spawnAgent`) reported as `inProgress` even on its
+/// completion frame, which would otherwise strand the transcript on a spinner
+/// that nothing can ever clear. Both the durable column and the payload the UI
+/// renders from are updated, so every reader - live transcript, worker view,
+/// exports, and a fresh read after restart - agrees the work has stopped.
+fn sweep_working_items_to_terminal(
+    transaction: &Transaction<'_>,
+    turn_id: &str,
+    terminal_state: TurnTerminalState,
+) -> Result<(), LedgerError> {
+    let status = terminal_item_status(terminal_state);
+    transaction.execute(
+        "UPDATE conversation_items \
+           SET normalized_status=?1, \
+               payload_json=CASE \
+                 WHEN payload_json IS NOT NULL AND json_valid(payload_json) \
+                 THEN json_set(payload_json, '$.status', ?1) \
+                 ELSE payload_json END, \
+               entity_version=entity_version+1 \
+         WHERE turn_id=?2 AND normalized_status='working' AND deleted_at IS NULL",
+        params![status, turn_id],
+    )?;
     Ok(())
 }

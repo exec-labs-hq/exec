@@ -21,12 +21,20 @@ function deserializeWorkerOutcome(value: unknown): TerminalWorkerOutcome | undef
   }
   if (candidate.failureCode !== null && typeof candidate.failureCode !== 'string') return undefined;
   if (candidate.report !== null && typeof candidate.report !== 'string') return undefined;
-  return { liveness, failureCode: candidate.failureCode ?? null, report: candidate.report ?? null };
+  if (candidate.reportSource !== undefined && candidate.reportSource !== null && candidate.reportSource !== 'explicit' && candidate.reportSource !== 'fallback') return undefined;
+  if (candidate.reportRevision !== undefined && candidate.reportRevision !== null && (!Number.isInteger(candidate.reportRevision) || candidate.reportRevision < 1)) return undefined;
+  return {
+    liveness,
+    failureCode: candidate.failureCode ?? null,
+    report: candidate.report ?? null,
+    ...(candidate.reportSource ? { reportSource: candidate.reportSource } : {}),
+    ...(candidate.reportRevision ? { reportRevision: candidate.reportRevision } : {}),
+  };
 }
 
 function isTerminalWorkerLiveness(value: unknown): value is TerminalWorkerOutcome['liveness'] {
   return typeof value === 'string'
-    && ['queued', 'starting', 'working', 'needs_parent', 'quiet', 'ready', 'stopped', 'failed'].includes(value);
+    && ['queued', 'starting', 'working', 'waiting_for_children', 'needs_parent', 'quiet', 'ready', 'stopping', 'stopped', 'failed'].includes(value);
 }
 
 function isGoalTabView(value: unknown): value is GoalTabView {

@@ -20,7 +20,7 @@ pub mod wake;
 
 pub use managed::start_worker;
 pub use retry::retry_worker;
-pub use stop::stop_worker;
+pub use stop::{stop_worker, stop_workers_for_conversation};
 pub use terminal_start::start_terminal_worker;
 
 #[cfg(test)]

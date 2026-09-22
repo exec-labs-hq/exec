@@ -56,9 +56,9 @@ export function HarnessIcon({ harnessId, label, size = 'sm' }: HarnessIconProps)
       <span
         aria-label={label || undefined}
         aria-hidden={label ? undefined : true}
-        className={`${dimension} flex shrink-0 items-center justify-center text-muted-foreground`}
+        className={`${dimension} flex shrink-0 items-center justify-center text-icon-muted`}
       >
-        <Icon icon={HarnessGlyph} size={size === 'lg' ? 'md' : size === 'md' ? 'sm' : 'xsm'} color="inherit" />
+        <Icon icon={HarnessGlyph} size={size === 'lg' ? 'md' : 'sm'} color="inherit" />
       </span>
     );
   }

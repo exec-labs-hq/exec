@@ -30,10 +30,12 @@ import {
   Trash2,
   User,
   Users,
+  Workflow,
 } from 'lucide-react';
 
 
 export const AgentSettingsGlyph: IconType = Terminal;
+export const OrchestrationGlyph: IconType = Workflow;
 
 export const SkillsGlyph: IconType = Sparkles;
 export const SettingsGlyph: IconType = Settings;

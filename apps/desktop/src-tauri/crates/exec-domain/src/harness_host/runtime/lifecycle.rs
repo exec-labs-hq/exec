@@ -238,8 +238,11 @@ impl HarnessHostRuntime {
         if *recovered {
             return Ok(());
         }
-        let recovered_conversations = self.artifacts
-            .recover_interrupted(&self.store, false, chrono::Utc::now().timestamp())?;
+        let recovered_conversations = self.artifacts.recover_interrupted(
+            &self.store,
+            false,
+            chrono::Utc::now().timestamp(),
+        )?;
         for conversation_id in recovered_conversations {
             crate::event_sink::emit(
                 self.events.as_ref(),

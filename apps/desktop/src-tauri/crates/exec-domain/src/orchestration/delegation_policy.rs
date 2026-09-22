@@ -11,12 +11,13 @@ pub const TASK_MAX_CHARS: usize = 16384;
 pub const MAILBOX_RETENTION_COUNT: usize = 100;
 /// Max age of a retained mailbox message (48h in ms).
 pub const MAILBOX_RETENTION_AGE_MS: i64 = 48 * 60 * 60 * 1000;
-/// Max delegation depth for the initial release: parent (depth 0) may spawn
-/// workers (depth 1), and depth-1 workers must not delegate further.
-pub const MAX_DELEGATION_DEPTH: i64 = 1;
-/// Depth assigned to every directly launched worker in the initial release.
-/// Kept as a named constant so the launch sites cannot drift from the policy.
-pub const WORKER_DELEGATION_DEPTH: i64 = 1;
+/// Max delegation depth: the control root is depth 0 and every step down the
+/// durable parent chain adds one, so leaves may sit as deep as this value
+/// (root -> sub-orchestrator -> sub-sub-orchestrator -> leaf). A worker already
+/// at this depth is refused a further level. This is the single authoritative
+/// cap; the daemon enforces it by walking the durable parent chain when a
+/// worker actually tries to delegate, never by a per-capability guess.
+pub const MAX_DELEGATION_DEPTH: i64 = 3;
 /// Age at which a queued delegation is reported as stale (24h in ms).
 ///
 /// This is a reporting threshold, never an execution rule. A queued request
@@ -51,20 +52,17 @@ pub fn can_start_now(eligible: bool, capacity_ok: bool) -> bool {
     eligible && capacity_ok
 }
 
-/// Whether a worker at `depth` may itself delegate.
+/// The single decision every spawn path uses to decide whether a freshly
+/// admitted child carries further-delegation rights.
 ///
-/// Returns false at max depth by construction: `depth < max_depth`.
-pub fn may_delegate_for_depth(depth: i64, max_depth: i64) -> bool {
-    depth < max_depth
-}
-
-/// Whether a newly minted worker capability carries further-delegation rights.
-///
-/// This is the sole structural depth cap: the existing planner grant is
-/// AND-ed with `depth < MAX_DELEGATION_DEPTH`, so a max-depth worker gets
-/// `may_delegate = false` by construction, even when the role is a planner.
-pub fn worker_may_delegate(planner_capability: bool, depth: i64) -> bool {
-    planner_capability && may_delegate_for_depth(depth, MAX_DELEGATION_DEPTH)
+/// The authoritative depth cap is enforced when a worker actually tries to
+/// delegate: the daemon walks the durable parent chain and refuses at
+/// `MAX_DELEGATION_DEPTH`. The minted bit therefore only needs to say whether
+/// the role is an orchestrator at all - a planner role may coordinate, a leaf
+/// role never can - so the same capability can drive the tree at any depth
+/// below the cap without a per-spawn depth guess that can drift.
+pub fn production_may_delegate(planner_capability: bool) -> bool {
+    planner_capability
 }
 
 #[cfg(test)]
@@ -80,24 +78,17 @@ mod tests {
     }
 
     #[test]
-    fn max_depth_denies_further_delegation() {
-        assert!(may_delegate_for_depth(0, 1));
-        assert!(!may_delegate_for_depth(1, 1));
-        assert!(!may_delegate_for_depth(2, 1));
+    fn only_orchestrator_roles_carry_delegation_rights() {
+        // A planner (orchestrator-capable) child carries the bit; a leaf never
+        // does. The depth cap itself is enforced authoritatively by the daemon
+        // walking the durable parent chain, not by this minted bit.
+        assert!(production_may_delegate(true));
+        assert!(!production_may_delegate(false));
     }
 
     #[test]
-    fn depth_1_worker_gets_no_further_delegation() {
-        // Initial release: every directly launched worker is depth 1 =
-        // MAX_DELEGATION_DEPTH, so its minted capability is false by
-        // construction, even for planner roles.
-        assert_eq!(WORKER_DELEGATION_DEPTH, MAX_DELEGATION_DEPTH);
-        assert!(!worker_may_delegate(true, WORKER_DELEGATION_DEPTH));
-        assert!(!worker_may_delegate(true, 1));
-        assert!(!worker_may_delegate(false, 1));
-        // A depth-0 parent with the planner grant may still delegate once.
-        assert!(worker_may_delegate(true, 0));
-        assert!(!worker_may_delegate(false, 0));
+    fn depth_cap_allows_a_recursive_tree() {
+        assert_eq!(MAX_DELEGATION_DEPTH, 3);
     }
 
     #[test]

@@ -6,8 +6,9 @@ export interface WorkerSettledCardProps {
   readonly title: string;
   readonly liveness?: string;
   readonly failureCode?: string | null;
-  /** Worker-authored bounded handoff, available after PTY output is gone. */
+  /** Bounded worker handoff or captured final message, available after PTY output is gone. */
   readonly report?: string | null;
+  readonly reportSource?: 'explicit' | 'fallback' | null;
   readonly onClose?: () => void;
   readonly canRestart?: boolean;
   readonly onRestart?: () => void;
@@ -24,6 +25,7 @@ export function WorkerSettledCard({
   liveness,
   failureCode,
   report,
+  reportSource,
   onClose,
   canRestart = false,
   onRestart,
@@ -84,7 +86,9 @@ export function WorkerSettledCard({
         </p>
         {report ? (
           <div className="w-full rounded-sm border border-border bg-muted/40 p-3 text-left">
-            <p className="mb-1 text-[10.5px] font-medium text-foreground">Latest report</p>
+            <p className="mb-1 text-[10.5px] font-medium text-foreground">
+              {reportSource === 'fallback' ? 'Captured final message' : 'Latest report'}
+            </p>
             <p className="max-h-40 overflow-y-auto whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground">
               {report}
             </p>

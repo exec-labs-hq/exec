@@ -91,10 +91,15 @@ fn send_worker_message(
 ) -> Result<AuthorizedDelegation, ServiceError> {
     let worker_id = required_string(&payload, "worker_id")?;
     let text = required_string(&payload, "text")?;
-    exact_object(&payload, &["worker_id", "text"])?;
+    let question_id = optional_string(&payload, "question_id")?;
+    exact_object_allow(&payload, &["worker_id", "text", "question_id"])?;
     controls_worker(authority, store, actor, &worker_id)
         .then_some(AuthorizedDelegation {
-            payload: serde_json::json!({ "worker_id": worker_id, "text": text }),
+            payload: serde_json::json!({
+                "worker_id": worker_id,
+                "text": text,
+                "question_id": question_id,
+            }),
             filter_status_to_worker: false,
         })
         .ok_or_else(denied)
@@ -108,7 +113,7 @@ fn controls_worker(
     actor: &DelegatedActor,
     worker_id: &str,
 ) -> bool {
-    if authority.is_child(actor, worker_id) {
+    if authority.controls_direct_child(store, actor, worker_id) {
         return true;
     }
     let parent_id = actor

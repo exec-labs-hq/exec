@@ -49,7 +49,13 @@ export function TerminalView({
   const isWorker = launch.kind === 'worker';
   const worker = isWorker && launch.workerId ? run?.workers.find((w) => w.id === launch.workerId) : null;
   const workerState = worker
-    ? { liveness: worker.liveness, failureCode: worker.failureCode, report: worker.latestReport }
+    ? {
+        liveness: worker.liveness,
+        failureCode: worker.failureCode,
+        report: worker.latestReport,
+        reportSource: worker.latestReportSource ?? null,
+        reportRevision: worker.latestReportRevision ?? null,
+      }
     : workerOutcome;
   const isWorkerSettled = isWorker && (workerState?.liveness === 'stopped' || workerState?.liveness === 'failed' || workerState?.liveness === 'ready');
   const isQueuedWorker = isWorker && (!launch.ptyId || workerState?.liveness === 'queued');
@@ -97,6 +103,7 @@ export function TerminalView({
         liveness={workerState?.liveness}
         failureCode={workerState?.failureCode ?? (session?.lastFailure === 'terminal_closed' ? 'terminated_by_signal' : session?.lastFailure)}
         report={workerState?.report}
+        reportSource={workerState?.reportSource}
         onClose={onClose}
         canRestart={false}
       />

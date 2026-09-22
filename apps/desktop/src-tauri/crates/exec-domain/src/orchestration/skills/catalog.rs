@@ -56,6 +56,21 @@ pub fn skills() -> [Skill; 3] {
     ]
 }
 
+/// The built-in protocol every delegated worker must receive when no
+/// organization skill is configured.
+///
+/// Without this, a worker in personal mode is launched with only its role
+/// prose and the task, never the `execctl delegate report` protocol, so it
+/// answers in its own chat and never reports back - the parent then waits
+/// forever. An orchestrator additionally needs the delegation guidance.
+pub fn builtin_protocol_body(role: crate::store::orchestration::WorkerRole) -> &'static str {
+    let name = match role {
+        crate::store::orchestration::WorkerRole::Orchestrator => "exec-orchestrator",
+        crate::store::orchestration::WorkerRole::Worker => "exec-worker",
+    };
+    skill_body(name).unwrap_or("")
+}
+
 /// The `SKILL.md` entrypoint shown in Skills and Roles.
 pub fn skill_body(name: &str) -> Option<&'static str> {
     skill_files(name)?
@@ -77,6 +92,15 @@ pub fn review_skill() -> Skill {
     Skill {
         name: "exec-review",
         files: REVIEW_FILES,
+    }
+}
+
+/// The built-in reporting protocol installed into a delegated worker's
+/// worktree when that worktree is safe for Exec to manage.
+pub fn worker_skill() -> Skill {
+    Skill {
+        name: "exec-worker",
+        files: WORKER_FILES,
     }
 }
 
@@ -106,17 +130,27 @@ delegation or status checks.
 ## Commands
 
 ```
-execctl delegate catalog --thread <thread-id>
+execctl delegate catalog
 execctl delegate start --role <role> --task <task> [--title <t>] [--agent <id>] [--idempotency-key <k>]
-execctl delegate list --thread <thread-id> [--since <cursor>] [--limit <n>]
+execctl delegate list [--since <cursor>] [--limit <n>]
 execctl delegate status --worker <id> [--ack <entry-id,...>]
 execctl delegate message --worker <id> --text <text>
 execctl delegate stop --worker <id>
 ```
 
+These commands are available only when this chat was given an Exec control
+path. A sandboxed parent may be unable to run them. If a command is blocked,
+do not retry it. Read the durable worker updates supplied in this conversation
+and continue only work this chat can complete. Starting or controlling another
+worker still requires an unsandboxed parent until a certified tool delivery
+path is available.
+
 ## Before you delegate, read the catalog
 
-`execctl delegate catalog --thread <thread-id>` returns the roles you may use
+Thread identity is bound to your execution context automatically. Never provide
+`--thread`.
+
+`execctl delegate catalog` returns the roles you may use
 and a `capacity` block: `canStartReadOnly`, `canStartMutating`, `queueDepth`,
 `activeWorkersInRun`, and `writeLeaseHolder`. Check it before starting work.
 If `canStartMutating` is false and `writeLeaseHolder` is set, another worker is
@@ -135,7 +169,7 @@ and duplicate responses.
 
 ## Read with the delta list, not the full snapshot
 
-`execctl delegate list --thread <id> --since <cursor>` returns only what
+`execctl delegate list --since <cursor>` returns only what
 changed, and gives you a `cursor` to pass next time. Keep the cursor. Reading
 from the beginning every turn gets slower every day on a long-running Goal.
 
@@ -151,8 +185,11 @@ without reading loses the result, and never acknowledging keeps the run awake.
 ## You will be woken, but only for something real
 
 When something actionable happens while you are idle, Exec starts a new turn
-for you with a short briefing: counts, and the command to read the detail. It
-never includes the reports themselves.
+for you with a short briefing: counts, and the worker updates themselves,
+already included in the turn. You do not need a command to see them. For the
+full current picture at any time, read the status files at
+`.exec/runs/<run-id>/workers/*/status.json`. They may be repeated after an
+interrupted delivery, so do not act twice on the same completed work.
 
 You are woken for exactly four things:
 
@@ -162,12 +199,29 @@ You are woken for exactly four things:
 - a worker went quiet for long enough to be worth checking.
 
 There is no periodic check-in. If you are not woken, nothing has happened.
-Treat a wake as a prompt to run `execctl delegate list --thread <thread-id>`
-and continue the Goal. Do not re-delegate work that is already running.
+When commands are available, use the delta list to inspect more detail. When
+they are blocked, do not retry them. Do not re-delegate work that is already
+running.
 
 Wakes are paced. Several workers finishing together arrive as one wake, and
 two wakes are never seconds apart. Never build a loop that depends on being
 woken quickly.
+
+## After you start work, end your turn
+
+This is a hard rule, not advice.
+
+Once you have started your workers (and, if there is a `trackingKey`, said your
+one tracking line), STOP. End the turn. Do not call `delegate list` or
+`delegate status` again in the same turn to "check" on work that has had no
+time to run. Polling in a loop does nothing but burn turns: a worker that just
+started has no result yet, and nudging it with `delegate message` cannot make
+it finish. The worker reports through its own channel, and Exec wakes you when
+there is something real to see.
+
+The only reasons to act again in the same turn are: a `delegate start` was
+refused (handle the refusal), or you still have more distinct workers to start
+for this request. Waiting for a result is never one of them.
 
 ## Autonomous progress pauses for a person
 
@@ -183,16 +237,35 @@ Every `list` row carries `liveness` and, for waiting work, `queuedForMs`:
 
 - `working` - progressing normally.
 - `quiet` - no output for a while. Not dead. Check it before acting.
-- `needs_parent` - blocked on you. Answer it with `delegate message`.
+- `needs_parent` - blocked on you. Answer it with `delegate message` when the
+  command is available. Otherwise the user must resolve it in Exec Console.
+- `failed` - the coding agent stopped on its own (crashed, signed out, hit a
+  usage limit). Read its report: Exec hands you the agent's own last words
+  verbatim, so the report says why. Decide whether to retry or tell the user.
 - `queued` with a large `queuedForMs` - waiting for a slot, for days if
   necessary. Queued work never expires on its own.
 
 If a worker is `quiet` for longer than its task should plausibly take, do not
-leave it running. Ask it for a status with
-`execctl delegate message --worker <id> --text "status?"`, and if it still does
-not respond, stop it with `execctl delegate stop --worker <id>` and decide
-whether to retry with a narrower task. A stopped worker leaves its changes in
-the worktree; review them before starting a replacement.
+leave it running. When controls are available, ask it for status and stop it
+if it stays silent. When controls are blocked, ask the user to review it in
+Exec Console. A stopped worker leaves its changes in the worktree; review
+them before starting a replacement.
+
+If a worker is working but on the wrong path, you do not have to wait for it or
+throw it away. Redirect it in place:
+
+    execctl delegate message --worker <id> --text <direction> --interrupt
+
+The `--interrupt` flag cuts the worker's current turn before your message lands,
+so a looping or misguided worker changes course now instead of finishing the
+wrong work first. Without the flag, your message waits until the worker is idle.
+Use it to steer, not to micromanage: a worker making real progress needs no
+interruption.
+
+When a worker fails, its report carries the coding agent's own error text; do
+not rewrite or guess at it - relay what it says when you tell the user.
+
+Stopping or redirecting a worker is part of your job, not a failure of it.
 
 Stopping work you no longer need is part of your job. Workers hold slots, and a
 forgotten worker blocks the next one.
@@ -207,6 +280,61 @@ worktree is shared, and the write lease will refuse a second writer.
 If a task is large enough that several workers would need to edit at once,
 split it into smaller sequential tasks instead. Planning around conflicts is
 cheaper than resolving them.
+
+## Limits you must respect
+
+These are enforced by Exec. Plan within them instead of fighting them.
+
+- Delegation depth is at most 3. You are level 1; a sub-orchestrator you start
+  is level 2; its sub-orchestrator is level 3. A start refused with
+  `depth_exceeded` means finish the work with ordinary workers here.
+- One file-changing worker at a time per run. The write lease refuses a second
+  writer. Read-only work can run in parallel; mutating work is sequential.
+- Concurrent active workers per machine are capped (roughly four per CPU core,
+  bounded to a floor and ceiling). Over the cap, new work is `queued`, not
+  refused, and starts as earlier workers settle. Queuing is normal, not a hang.
+
+## When to delegate vs when to sub-orchestrate
+
+- One bounded piece of work with a clear result -> a worker.
+- Several independent read-only investigations -> several workers, then you
+  consolidate their reports.
+- A whole area that itself needs to be split and coordinated -> one
+  sub-orchestrator, given the AREA, which returns a single rolled-up report.
+
+Prefer the smallest structure that fits. Do not start a sub-orchestrator for
+work a single worker can finish; the extra level only adds a summary layer.
+
+## Reading live worker status without a command
+
+Your workers' live status is on disk, one small file per worker:
+
+    .exec/runs/<run-id>/workers/<worker-id>/status.json
+
+Read these files any time you want the current picture. They are always
+current and never blocked, even when a command would be. Each file has a
+`state` and a one-line `headline`. Read them; never write them. Writing into
+another node's folder is never correct.
+
+Use the files for the picture, and use `execctl` to act (start, message,
+stop). Do not hand-write any file under `.exec/runs/`; that is Exec's to write.
+
+## Splitting a large area into sub-orchestrators
+
+If an area is too large for one set of workers, start a worker whose role is
+`orchestrator`. It becomes a sub-orchestrator: it gets its own worktree and may
+start its own workers, exactly as you do.
+
+    execctl delegate start --role orchestrator --task <area-task>
+
+Give a sub-orchestrator an AREA, not a single edit. It will split that area
+into its own workers and report one summary back to you when the area is done.
+You will hear one rolled-up report per sub-orchestrator, not the chatter of its
+workers. That is the point: each level summarizes for the level above it.
+
+Delegation has a maximum depth. If a start is refused with `depth_exceeded`,
+you are too deep; do the remaining work with ordinary workers instead of
+another sub-orchestrator.
 
 ## Native sub-agents are different
 
@@ -229,25 +357,61 @@ task and return your result to the parent in ordinary conversation.
 ## Commands
 
 ```
-execctl delegate report --worker <self> --generation <n> --summary <text> [--artifact <ref>]
-execctl delegate ask --worker <self> --generation <n> --question <text>
-execctl delegate status --worker <self>
+execctl delegate report --summary <text> [--artifact <ref>]
+execctl delegate ask --question <text>
+execctl delegate status
 execctl delegate stop-self
 ```
 
-## Report explicitly, or nobody hears you
+## You own exactly one folder
 
-Your parent is a conversation, not a watcher. It does not read your terminal
-and it is usually not running at all while you work. The only thing that
-reaches it is an explicit control message.
+You have one folder, and it is yours alone:
 
-When you finish, send one `report` with a bounded summary of what you changed
-and how you verified it. When you are blocked on a decision only the parent can
-make, send one `ask`. Both wake the parent if it is idle.
+    .exec/runs/<run-id>/workers/<your-id>/
 
-Always pass your current `--generation`. A report for an older attempt is
-rejected on purpose, so that a retried worker cannot overwrite the record of
-the attempt before it.
+Write only inside it. Never read from or write into another worker's folder;
+you share a worktree, but each worker's folder has exactly one writer, and that
+is what keeps many workers safe at once.
+
+You do not write these files by hand. `execctl` writes them for you when you
+run its commands. Update your status when you start, at milestones, when you
+block, and when you finish.
+
+## Report through execctl, or nobody hears you
+
+Your parent is a conversation, not a watcher. The only thing that reaches it is
+an explicit control message, and `execctl` is how you send one.
+
+When you finish, run one `report` with a bounded summary of what you changed
+and how you verified it. When you are blocked on a decision only your parent can
+make, run one `ask`. Both wake your parent if it is idle. Exec detects your
+worker identity and generation from the execution context automatically.
+
+Writing the answer in your chat is NOT reporting. Your chat and your report are
+two separate channels: your parent reads the report channel, never your chat.
+If you only write a nice final message and never run `report`, your parent sees
+nothing, keeps waiting, and the whole Run stalls. Finishing means running
+`report`. Do it before you consider the task done.
+
+If an `execctl` command is ever refused because it is blocked in this
+environment, do not retry it in a loop. Finish with a clear final answer in
+ordinary conversation. Exec captures your final message when you settle, so your
+result is never lost even if a command could not be sent.
+
+## If you are a sub-orchestrator
+
+If your task is to OWN an area rather than make one change, you were started
+with the orchestrator role and you may start your own workers with
+the start command. Split your area into workers, read their status at
+`.exec/runs/<run-id>/workers/*/status.json`, and when the area is done send ONE
+`report` to your parent that summarizes the whole area. Do not forward your
+workers' individual reports upward; summarize them.
+
+The same limits apply to you as to any orchestrator: delegation depth is at
+most 3, so if your own `start` is refused with `depth_exceeded` you are the
+deepest level and must do the rest with your own hands; only one file-changing
+worker runs at a time; and over the machine's concurrency cap new workers
+queue rather than fail.
 
 ## If your work is taking a long time
 
@@ -262,6 +426,9 @@ from a hung process.
   whether to continue or narrow the scope. Do not silently expand it.
 - If you are asked to stop, stop. Leave your changes in the worktree and
   report what state you left them in.
+- If your parent interrupts you with a new direction mid-task, that direction
+  wins. Drop the previous approach and follow it; do not finish the old work
+  first.
 
 Your parent may stop you if you go quiet for too long. A milestone report is
 what prevents that.

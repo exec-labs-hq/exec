@@ -153,6 +153,45 @@ impl EventObserver for RuntimeEventObserver {
             if let (Some(runtime), true) = (subagent_runtime, persisted) {
                 self.record_background_liveness(conversation_id, runtime);
             }
+            // Close the delegation loop for a managed worker on every turn
+            // boundary, so the parent is never left waiting with no account:
+            //
+            //  - a completed turn (worker went idle) delivers its final message
+            //    as a fallback report if it did not report explicitly;
+            //  - a session error delivers the coding agent's own error text,
+            //    verbatim, so a crashed or exhausted agent still reports why.
+            //
+            // Both are no-ops for any conversation that is not a live managed
+            // worker, and for one that already delivered an explicit report.
+            match &envelope.event {
+                protocol::HarnessEvent::TurnEvent(turn)
+                    if turn.status == protocol::TurnEventStatus::Completed =>
+                {
+                    if let Err(error) = self
+                        .store
+                        .capture_managed_worker_fallback_for_conversation(
+                            conversation_id,
+                            chrono::Utc::now().timestamp_millis(),
+                        )
+                    {
+                        eprintln!(
+                            "[harness-host] worker fallback capture failed for {conversation_id}: {error}"
+                        );
+                    }
+                }
+                protocol::HarnessEvent::SessionErrorEvent(event) => {
+                    if let Err(error) = self.store.capture_worker_failure_for_conversation(
+                        conversation_id,
+                        &event.failure.message,
+                        chrono::Utc::now().timestamp_millis(),
+                    ) {
+                        eprintln!(
+                            "[harness-host] worker failure capture failed for {conversation_id}: {error}"
+                        );
+                    }
+                }
+                _ => {}
+            }
         }
         crate::event_sink::emit(
             self.events.as_ref(),
@@ -291,9 +330,7 @@ impl EventObserver for RuntimeEventObserver {
                 let Ok(_guard) = recovery_gate.lock() else {
                     return;
                 };
-                match artifacts
-                    .recover_interrupted(&store, false, chrono::Utc::now().timestamp())
-                {
+                match artifacts.recover_interrupted(&store, false, chrono::Utc::now().timestamp()) {
                     Ok(recovered) => {
                         for conversation_id in recovered {
                             crate::event_sink::emit(

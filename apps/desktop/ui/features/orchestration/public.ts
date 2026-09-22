@@ -1,16 +1,26 @@
 export { useDelegatedWorkerTabs } from './workspace/useDelegatedWorkerTabs.js';
-export { OrchestrationStripHost } from './components/OrchestrationStripHost.js';
 export { ActivityCard } from './components/ActivityCard.js';
+export { workingCount } from './model/contracts.js';
+export { OrchestrationContextBar } from './components/OrchestrationContextBar.js';
+export { OrchestrationContextBarHost } from './components/OrchestrationContextBarHost.js';
+export { ContextDetailModal } from './components/ContextDetailModal.js';
+export { StopConfirmationDialog } from './components/StopConfirmationDialog.js';
+export { OrchestrationTreePanel } from './components/OrchestrationTreePanel.js';
+export { TreeRow } from './components/TreeRow.js';
+export { WorkerDelegationPopover } from './components/WorkerDelegationPopover.js';
 export { WorkerTabBadge } from './components/WorkerTabBadge.js';
-export type { OrchestrationStripHostProps } from './components/OrchestrationStripHost.js';
+export { WorkerTabParentLink } from './components/WorkerTabParentLink.js';
+export type { OrchestrationContextBarHostProps } from './components/OrchestrationContextBarHost.js';
 export {
   OrchestrationProvider,
   useDelegatingConversationIds,
   useOrchestration,
   useRunForParent,
   useThreadRun,
+  useWorkerParentLinks,
   useWorkerForConversation,
 } from './runtime/useOrchestration.js';
+export type { WorkerParentLink } from './runtime/useOrchestration.js';
 export {
   orchestrationBuiltinRoles,
   orchestrationDeleteRole,
@@ -33,17 +43,33 @@ export {
 export type {
   DiscoveredSkill,
   OrchestrationSettings,
+  OrchestrationWorkerRole,
   Role,
   RoleCandidate,
   RoleInput,
   RunView,
+  WorkerLiveness,
+  StopOperationStart,
+  StopPreview,
+  StopScope,
+  StopTargetKind,
   WorkerView,
   Skill,
   SkillInput,
   SkillInstallation,
 } from './model/contracts.js';
 export {
+  orchestrationRunTree,
+  orchestrationTreeContext,
+  type OrchestrationRunTree,
+  type OrchestrationTreeContext,
+  type OrchestrationTreeNode,
+} from './model/tree.js';
+export {
   orchestrationListWorkers,
+  orchestrationStopPreview,
+  orchestrationStopScope,
+  orchestrationStopWorker,
   WORKER_DIGEST_START,
   type WorkerDigest,
   type WorkerDigestPage,

@@ -66,6 +66,14 @@ export interface WorkerDelegationEnvironment {
   readonly capability: string;
   readonly daemonEndpoint: string;
   readonly execctlDirectory?: string;
+  /** Absolute worker folder containing the outbox and inbox for file control. */
+  readonly runDir?: string;
+  /** File-control run identity. Present with all other file-control fields. */
+  readonly runId?: string;
+  /** File-control worker identity. Present with all other file-control fields. */
+  readonly workerId?: string;
+  /** File-control attempt generation. Present with all other file-control fields. */
+  readonly generation?: number;
   /**
    * Present only for a delegated worker chat, absent for a chat a person
    * opened. A pack needs the difference: a worker is told how to report back,

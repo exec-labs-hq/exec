@@ -48,8 +48,16 @@ pub fn discover_all_skills(roots: &[PathBuf]) -> Vec<DiscoveredSkill> {
                 "Orchestrator",
                 "How a chat delegates and coordinates worker chats.",
             ),
-            "exec-worker" => ("exec-worker", "Worker", "How a delegated worker chat behaves."),
-            "exec-review" | "review" => ("review", "Review", "How an agent reviews a worktree or plan."),
+            "exec-worker" => (
+                "exec-worker",
+                "Worker",
+                "How a delegated worker chat behaves.",
+            ),
+            "exec-review" | "review" => (
+                "review",
+                "Review",
+                "How an agent reviews a worktree or plan.",
+            ),
             other => (other, other, "Built-in Exec skill."),
         };
         map.insert(
@@ -88,12 +96,7 @@ pub fn discover_all_skills(roots: &[PathBuf]) -> Vec<DiscoveredSkill> {
     for root in roots {
         for (source_label, parent_folder) in [("agents", ".agents"), ("claude", ".claude")] {
             let skills_dir = root.join(parent_folder).join("skills");
-            scan_skills_directory(
-                &skills_dir,
-                source_label,
-                &catalog_descriptions,
-                &mut map,
-            );
+            scan_skills_directory(&skills_dir, source_label, &catalog_descriptions, &mut map);
         }
     }
 
@@ -133,7 +136,10 @@ fn scan_skills_directory(
         }
         let path = entry.path();
         let is_dir = path.is_dir()
-            || path.symlink_metadata().map(|m| m.file_type().is_symlink()).unwrap_or(false);
+            || path
+                .symlink_metadata()
+                .map(|m| m.file_type().is_symlink())
+                .unwrap_or(false);
         if !is_dir {
             continue;
         }
@@ -281,7 +287,11 @@ pub fn find_skill_body(roots: &[PathBuf], name: &str) -> Option<String> {
     for root in roots {
         for parent_folder in [".agents", ".claude"] {
             for &candidate in lookup_names {
-                let path = root.join(parent_folder).join("skills").join(candidate).join("SKILL.md");
+                let path = root
+                    .join(parent_folder)
+                    .join("skills")
+                    .join(candidate)
+                    .join("SKILL.md");
                 if path.is_file() {
                     if let Ok(content) = fs::read_to_string(&path) {
                         return Some(content);

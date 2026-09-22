@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "command_count": 239,
-  "core_command_count": 203,
-  "shell_command_count": 36,
+  "command_count": 242,
+  "core_command_count": 205,
+  "shell_command_count": 37,
   "commands": [
     {
       "name": "agent_session_catalog_page",
@@ -815,6 +815,18 @@
       "area": "orchestration"
     },
     {
+      "name": "orchestration_stop_preview",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
+      "name": "orchestration_stop_scope",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
       "name": "orchestration_stop_worker",
       "scope": "core",
       "lane": "unary",
@@ -1101,6 +1113,12 @@
       "scope": "shell",
       "lane": "shell",
       "area": "shell"
+    },
+    {
+      "name": "resolve_workspace_file_link",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "filesystem"
     },
     {
       "name": "restart_core_service",

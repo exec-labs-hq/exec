@@ -12,6 +12,7 @@ use std::sync::{Mutex, OnceLock};
 
 use exec_domain::orchestration::delegation_policy::TASK_MAX_CHARS;
 use exec_domain::orchestration::eligibility::{resolve_for_role, select_candidate};
+use exec_domain::orchestration::types::WorkerTreePlacement;
 use exec_domain::reliability::ServiceError;
 use exec_domain::store::orchestration::{AdmissionRefusal, DelegationReceiptRequest, QueueEnqueue};
 use serde::Deserialize;
@@ -41,6 +42,8 @@ pub(super) struct DelegatedStartArgs {
     /// The plan task this worker executes, when the start came from a plan.
     /// Absent for an unplanned, conversational delegation.
     exec_task_id: Option<String>,
+    #[serde(skip)]
+    tree_placement: Option<WorkerTreePlacement>,
 }
 
 fn in_flight_keys() -> &'static Mutex<HashSet<String>> {
@@ -216,6 +219,9 @@ pub(super) fn start_delegated_worker(
         }
     };
     let title = args.title.clone().filter(|title| !title.trim().is_empty());
+    let tree_placement =
+        super::workers::tree_placement(services, context, role.planner_capability)?;
+    let queue_placement = tree_placement.clone();
     let launch = DelegatedStartArgs {
         parent_conversation_id: args.parent_conversation_id.clone(),
         thread_id: args.thread_id.clone(),
@@ -225,6 +231,7 @@ pub(super) fn start_delegated_worker(
         requested_agent_id: args.requested_agent_id.clone(),
         idempotency_key: key.clone(),
         exec_task_id: args.exec_task_id.clone(),
+        tree_placement,
     };
 
     match start_delegated_worker_inner(
@@ -279,6 +286,10 @@ pub(super) fn start_delegated_worker(
                     idempotency_key: key.as_deref(),
                     exec_task_id: args.exec_task_id.as_deref(),
                     delegation_receipt_id: Some(&receipt.id),
+                    parent_worker_id: queue_placement
+                        .as_ref()
+                        .map(|placement| placement.parent_worker_id.as_str()),
+                    tree_role: queue_placement.as_ref().map(|placement| placement.role),
                     now_ms: services.now_ms(),
                 })
                 .map_err(store_error)?;

@@ -47,11 +47,15 @@
   --secondary: #0c0c0d;
   --secondary-foreground: var(--foreground);
   --muted: rgb(255 255 255 / 5%);
-  --muted-foreground: rgb(237 237 237 / 46%);
+  --muted-foreground: rgb(237 237 237 / 68%);
   --accent: rgb(255 255 255 / 9%);
   --accent-foreground: var(--foreground);
   --destructive: #e5484d;
   --destructive-foreground: #ffffff;
+
+  --icon-foreground: #ffffff;
+  --icon-muted: color-mix(in srgb, var(--foreground) 78%, transparent);
+  --icon-subtle: color-mix(in srgb, var(--foreground) 55%, transparent);
 
   --border: rgb(255 255 255 / 7%);
   --border-strong: rgb(255 255 255 / 12%);
@@ -212,12 +216,16 @@
   --primary-foreground: #ffffff;
   --secondary: #f4f2ec;
   --muted: rgb(0 0 0 / 5%);
-  --muted-foreground: rgb(27 25 23 / 55%);
+  --muted-foreground: rgb(27 25 23 / 68%);
   --accent: rgb(0 0 0 / 8%);
   --border: rgb(0 0 0 / 8%);
   --border-strong: rgb(0 0 0 / 14%);
   --sidebar: #f4f2ec;
   --success-foreground: #ffffff;
+
+  --icon-foreground: #18181b;
+  --icon-muted: color-mix(in srgb, var(--foreground) 78%, transparent);
+  --icon-subtle: color-mix(in srgb, var(--foreground) 55%, transparent);
 
   --control: #ffffff;
   --control-foreground: #525252;
@@ -303,6 +311,9 @@
   --color-overlay-muted-foreground: var(--overlay-muted-foreground);
   --color-overlay-background: var(--overlay-background);
   --color-overlay-border: var(--overlay-border);
+  --color-icon-foreground: var(--icon-foreground);
+  --color-icon-muted: var(--icon-muted);
+  --color-icon-subtle: var(--icon-subtle);
   --color-kanban-micro-foreground: var(--kanban-micro-foreground);
   --color-chart-claude: var(--chart-harness-claude);
   --color-chart-codex: var(--chart-harness-codex);
@@ -388,9 +399,21 @@
   --color-text-disabled: color-mix(in srgb, var(--muted-foreground) 62%, transparent);
   --color-text-accent: var(--primary);
   --color-icon-primary: var(--foreground);
-  --color-icon-secondary: var(--muted-foreground);
-  --color-icon-disabled: color-mix(in srgb, var(--muted-foreground) 62%, transparent);
+  --color-icon-secondary: var(--icon-muted);
+  --color-icon-disabled: var(--icon-subtle);
   --color-icon-accent: var(--primary);
+
+  /* Vivid semantic and accent icon colors (Dark mode default) */
+  --color-icon-blue: #60a5fa;
+  --color-icon-green: #34d399;
+  --color-icon-red: #f87171;
+  --color-icon-orange: #fb923c;
+  --color-icon-yellow: #facc15;
+  --color-icon-purple: #c084fc;
+  --color-icon-cyan: #38bdf8;
+  --color-icon-teal: #2dd4bf;
+  --color-icon-pink: #f472b6;
+  --color-icon-gray: color-mix(in srgb, var(--foreground) 70%, transparent);
 
   --color-success: var(--success);
   --color-success-muted: color-mix(in srgb, var(--success) 18%, transparent);
@@ -420,6 +443,23 @@
   --shadow-low: var(--panel-shadow);
   --shadow-med: var(--panel-shadow);
   --shadow-high: var(--panel-shadow);
+}
+
+:root[data-theme='light'] [data-astryx-theme='neutral'],
+[data-theme='light'] [data-astryx-theme='neutral'],
+[data-theme='light'][data-astryx-theme='neutral'] {
+  --color-icon-secondary: var(--icon-muted);
+  --color-icon-disabled: var(--icon-subtle);
+  --color-icon-blue: #2563eb;
+  --color-icon-green: #16a34a;
+  --color-icon-red: #dc2626;
+  --color-icon-orange: #ea580c;
+  --color-icon-yellow: #ca8a04;
+  --color-icon-purple: #9333ea;
+  --color-icon-cyan: #0284c7;
+  --color-icon-teal: #0d9488;
+  --color-icon-pink: #db2777;
+  --color-icon-gray: color-mix(in srgb, var(--foreground) 70%, transparent);
 }
 
 /* Astryx tooltips inherit its body text by default, which is too large for a
@@ -489,7 +529,6 @@
   font-size: var(--type-hint-size);
   text-transform: uppercase;
   letter-spacing: var(--type-hint-tracking);
-  opacity: 0.6;
 }
 
 /** The text a person is composing, in the workspace prompt or a plan. */
@@ -823,6 +862,67 @@
 .exec-doc img {
   max-width: 100%;
   border-radius: var(--radius-sm);
+}
+
+/* --- High-clarity icon rendering & optical calibration ----------------------
+   Icons in dark and light modes require proper vector precision, crisp stroke
+   weight, and optical luminance to prevent washed out, dull lines. */
+
+/* Render SVGs with high-precision geometric rasterization */
+svg {
+  shape-rendering: geometricPrecision;
+}
+
+/* Lucide vector stroke calibration:
+   Default Lucide stroke-width is 2 on a 24x24 viewBox (8.33%).
+   At small display sizes (12px - 16px), 8.33% results in 1.0px - 1.33px
+   lines that antialias into blurry, faint haze on standard and Retina displays.
+   A calibrated stroke-width of 2.15 restores solid visual weight,
+   making icons look sharp, crisp, and high-definition without feeling bulky. */
+svg.lucide,
+svg[class*="lucide"] {
+  stroke-width: 2.15;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Micro icons (12px-14px) need slightly extra stroke compensation */
+.size-3 svg.lucide,
+.size-3.5 svg.lucide,
+[data-astryx-size='xsm'] svg.lucide,
+svg.size-3,
+svg.size-3\.5 {
+  stroke-width: 2.25;
+}
+
+/* High-clarity image icons (harnesses, file types) */
+img[src*="/harness-assets/"],
+img[src*="/material-icons/"] {
+  image-rendering: -webkit-optimize-contrast;
+}
+
+/* Optical compensation for vector icon strokes inside muted containers:
+   Because vector strokes occupy only 10-15% of an icon's bounding box,
+   inheriting raw muted text color makes icons appear far dimmer than
+   the text next to them. We give icons a healthy optical lift so they
+   feel crisp, balanced, and vibrant. */
+.text-muted-foreground svg.lucide,
+.text-muted-foreground svg,
+button.text-muted-foreground svg,
+[role='button'].text-muted-foreground svg,
+a.text-muted-foreground svg {
+  color: color-mix(in srgb, currentColor 80%, var(--foreground));
+}
+
+/* Interactive icon buttons pop cleanly to 100% foreground on hover/focus */
+button:hover svg.lucide,
+button:hover > svg,
+.group:hover svg.lucide,
+.group:hover > svg,
+[role='button']:hover svg.lucide,
+a:hover svg.lucide,
+a:hover > svg {
+  color: var(--foreground);
 }
 
 /* --- accessibility --------------------------------------------------------- */

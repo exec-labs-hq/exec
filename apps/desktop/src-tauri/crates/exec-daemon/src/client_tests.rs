@@ -211,6 +211,86 @@ fn the_client_reports_an_unauthorized_channel() {
 }
 
 #[test]
+fn a_user_stop_scope_returns_durable_stopping_before_the_scheduler_settles_the_target() {
+    let root = scratch_root();
+    let daemon = crate::boot::boot(&root).expect("boot");
+    let socket_path = daemon.socket_path.clone();
+    let token = daemon.token.value().to_owned();
+    let services = daemon.services.clone();
+    let (worker_id, _) = seed_delegated_worker(services.store.as_ref());
+
+    let shutdown = Shutdown::new();
+    let serve_shutdown = shutdown.clone();
+    let server = thread::spawn(move || {
+        crate::transport::local::serve(daemon, serve_shutdown).expect("serve");
+    });
+
+    wait_for_socket(&socket_path);
+    let client = connect(&socket_path, &token, principal()).expect("user connects");
+    let preview = client
+        .call(
+            "orchestration_stop_preview",
+            serde_json::json!({ "worker_id": worker_id.clone() }),
+            "stop-preview",
+            5000,
+        )
+        .expect("preview succeeds");
+    assert_eq!(preview["scope"], "worker");
+    let tree_version = preview["treeVersion"]
+        .as_str()
+        .expect("preview tree version")
+        .to_owned();
+    let started = client
+        .call(
+            "orchestration_stop_scope",
+            serde_json::json!({ "worker_id": worker_id.clone(), "tree_version": tree_version }),
+            "stop-scope",
+            5000,
+        )
+        .expect("stop begins");
+    assert_eq!(started["created"], true);
+    assert_eq!(started["operation"]["scope"], "worker");
+    assert_eq!(
+        services
+            .store
+            .worker_scope("user-1", &worker_id)
+            .expect("scope lookup")
+            .expect("worker scope")
+            .attempt_state,
+        "running"
+    );
+    assert_eq!(
+        services
+            .store
+            .pending_stop_operations()
+            .expect("pending operations")
+            .len(),
+        1,
+        "the accepted command remains observable until the daemon scheduler executes it"
+    );
+
+    crate::dispatch::orchestration::wake::pump_wakes(&services);
+    assert_eq!(
+        services
+            .store
+            .worker_scope("user-1", &worker_id)
+            .expect("scope lookup")
+            .expect("worker scope")
+            .attempt_state,
+        "stopped"
+    );
+    assert!(services
+        .store
+        .pending_stop_operations()
+        .expect("pending operations")
+        .is_empty());
+
+    drop(client);
+    shutdown.request();
+    server.join().expect("server drains and returns");
+}
+
+#[test]
 fn a_delegated_client_can_inspect_only_its_own_worker() {
     let root = scratch_root();
     let daemon = crate::boot::boot(&root).expect("boot");
@@ -226,6 +306,7 @@ fn a_delegated_client_can_inspect_only_its_own_worker() {
             worker_id: worker_id.clone(),
             generation: 1,
             run_id,
+            run_dir: "/tmp/exec-run-1".to_owned(),
             thread_id: "thread-1".to_owned(),
             parent_conversation_id: "parent-1".to_owned(),
             conversation_id: Some("worker-1".to_owned()),
@@ -261,6 +342,21 @@ fn a_delegated_client_can_inspect_only_its_own_worker() {
         )
         .expect_err("a worker id in a payload cannot choose the stop target");
     assert_eq!(error_code(&forged), "unauthorized");
+    for (operation, payload) in [
+        (
+            "orchestration_stop_preview",
+            serde_json::json!({ "worker_id": worker_id.clone() }),
+        ),
+        (
+            "orchestration_stop_scope",
+            serde_json::json!({ "worker_id": worker_id.clone(), "tree_version": "forged" }),
+        ),
+    ] {
+        let refusal = worker
+            .call(operation, payload, operation, 5000)
+            .expect_err("a delegated worker cannot issue a broad stop command");
+        assert_eq!(error_code(&refusal), "unauthorized");
+    }
 
     drop(worker);
     drop(shell);

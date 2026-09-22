@@ -13,8 +13,8 @@ export function WorkspaceSplitResizeHandle({ width, bounds, onRequestWidth }: Wo
   const synchronizing = useRef(false);
   const split = useResizable({
     defaultSize: width,
-    minSizePx: bounds.min,
-    maxSizePx: bounds.max,
+    minSize: bounds.min,
+    maxSize: bounds.max,
     onSizeChange: (requested) => { if (!synchronizing.current) onRequestWidth(requested); },
   });
   useEffect(() => {

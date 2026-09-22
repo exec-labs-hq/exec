@@ -1,4 +1,4 @@
-/** The orchestration controls under Agent settings. */
+/** The delegation controls for managed chats. */
 import { useEffect, useState } from 'react';
 
 import {
@@ -56,7 +56,7 @@ export function OrchestrationSettingsGroup(): React.JSX.Element {
   };
 
   return (
-    <SettingsGroup title="Orchestration" labelledBy="orchestration-heading">
+    <SettingsGroup title="Delegation" labelledBy="delegation-heading">
       {error && <div className="px-3.5 py-3"><SettingsError message={error} /></div>}
       <SettingsRow
         title="Let a chat delegate work"

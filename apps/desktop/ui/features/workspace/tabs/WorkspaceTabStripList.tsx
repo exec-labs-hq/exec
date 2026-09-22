@@ -22,7 +22,7 @@ interface WorkspaceTabStripListProps {
   onOpenContextMenu: (tab: WorkspaceTab, event: MouseEvent) => void;
   onClose: (id: string) => void;
   /** Per-tab chrome owned by another feature, such as the worker badge. */
-  renderTabAccessory?: (tab: WorkspaceTab) => React.ReactNode;
+  renderTabAccessory?: (tab: WorkspaceTab, active: boolean) => React.ReactNode;
 }
 
 /** The tablist remains purely visual while strip actions stay in its controller. */
@@ -48,14 +48,13 @@ export function WorkspaceTabStripList({
       className="flex min-w-0 flex-1 items-stretch overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       {tabs.map((tab, index) => {
-        const accessory = renderTabAccessory?.(tab) ?? null;
         const active = tab.id === activeId;
+        const accessory = renderTabAccessory?.(tab, active) ?? null;
         const editing = tab.id === editingTabId;
         const agentOwned = tab.id === agentOwnedTabId;
-        const working = workingTabIds.has(tab.id);
-        // A delegated worker tab rests as a faint agent-toned line even when
-        // inactive, so the family reads at a glance without a label.
-        const delegated = (tab.kind === 'chat' || tab.kind === 'terminal') && tab.delegation !== undefined;
+        const isAgentTab = tab.kind === 'chat' || tab.kind === 'terminal';
+        const working = isAgentTab && workingTabIds.has(tab.id);
+        const delegated = isAgentTab && tab.delegation !== undefined;
         const hasErrors = (tab.kind === 'edit' || tab.kind === 'diff') && tab.hasErrors;
         const contextLabel = tab.kind === 'diff'
           ? tab.reviewFinding ? 'Reviewed snapshot' : 'Working Tree'
@@ -88,8 +87,9 @@ export function WorkspaceTabStripList({
               if (node) tabContainerRefs.current.set(tab.id, node);
               else tabContainerRefs.current.delete(tab.id);
             }}
+            data-active={active ? 'true' : undefined}
             className={
-              'group/tab relative flex min-w-[112px] shrink-0 select-none items-stretch ' +
+              'group/tab relative flex shrink-0 select-none items-stretch ' +
               (accessory ? 'max-w-[248px] ' : 'max-w-[204px] ') +
               (hasErrors ? 'text-destructive' : active ? 'text-foreground' : 'text-muted-foreground')
             }
@@ -108,8 +108,7 @@ export function WorkspaceTabStripList({
               onKeyDown={(event) => onKeyDown(event, index)}
               onContextMenu={(event) => onOpenContextMenu(tab, event)}
               className={
-                'flex min-w-0 flex-1 select-none items-center py-0 pl-2 text-left outline-none ' +
-                (accessory ? 'pr-16 ' : 'pr-8 ') +
+                'flex min-w-0 flex-1 select-none items-center py-0 pl-2 pr-1 text-left outline-none ' +
                 'hover:text-foreground focus:outline-none focus-visible:outline-none ' +
                 (editing ? 'pointer-events-none opacity-0' : '')
               }
@@ -130,26 +129,29 @@ export function WorkspaceTabStripList({
                 {visibleContextLabel && <span className="shrink-0 text-muted-foreground">[{visibleContextLabel}]</span>}
               </span>
             </button>
-            {!editing && accessory}
             {!editing && (
-              <Tooltip content="Close tab" hasHoverIndication={false}>
-                <button
-                  type="button"
-                  aria-label={`Close ${tab.title}`}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onClose(tab.id);
-                  }}
-                  className={
-                    'absolute right-1 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground ' +
-                    'opacity-0 outline-none transition-[opacity,color,background] duration-(--duration-fast) ' +
-                    'group-hover/tab:opacity-100 group-focus-within/tab:opacity-100 hover:bg-accent ' +
-                    'hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none'
-                  }
-                >
-                  <Icon icon={EndGlyph} size="xsm" color="inherit" />
-                </button>
-              </Tooltip>
+              <span className="flex shrink-0 items-center gap-0.5 pr-1">
+                {accessory}
+                <Tooltip content="Close tab" hasHoverIndication={false}>
+                  <button
+                    type="button"
+                    aria-label={`Close ${tab.title}`}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onClose(tab.id);
+                    }}
+                    className={
+                      'flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground outline-none ' +
+                      'transition-[opacity,color,background] duration-(--duration-fast) ' +
+                      'group-hover/tab:opacity-100 group-focus-within/tab:opacity-100 group-data-[active=true]/tab:opacity-100 hover:bg-accent ' +
+                      'hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none ' +
+                      (active ? 'opacity-100' : 'opacity-0')
+                    }
+                  >
+                    <Icon icon={EndGlyph} size="xsm" color="inherit" />
+                  </button>
+                </Tooltip>
+              </span>
             )}
             <TabUnderline active={active} delegated={delegated} working={working} />
           </div>
@@ -160,15 +162,11 @@ export function WorkspaceTabStripList({
 }
 
 /**
- * The tab's bottom edge, the one surface that says what a tab is and whether it
- * is alive. Colour is identity, motion is liveness:
- *   working  -> a travelling agent-toned beam over a faint static base (which
- *               also carries the state on colour when motion is reduced);
- *   active   -> a solid foreground line (unchanged from before);
- *   worker   -> a faint agent-toned resting line, no label needed;
- *   plain    -> nothing but the strip's own hairline.
- * Motion outranks active colour outranks worker colour, so a working tab always
- * shows it is alive whatever else is true of it.
+ * The tab's bottom edge indicates active focus or background agent activity.
+ * - working: a travelling primary beam over a static base, indicating live progress.
+ * - active: a solid foreground line indicating selection.
+ * - delegated: a faint agent-toned resting line.
+ * Other states and non-working tabs render nothing (relying on strip baseline).
  */
 function TabUnderline({
   active,

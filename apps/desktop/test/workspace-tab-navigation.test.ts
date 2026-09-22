@@ -42,7 +42,7 @@ test('the final strip preserves keyboard navigation, menus, and split actions', 
 test('a tab bottom edge carries worker identity and a working spinner without a label', () => {
   // The renderer feeds only genuinely working chat conversations into the set.
   assert.match(stripRenderer, /state === 'working' \|\| state === 'creating'/);
-  assert.match(stripRenderer, /workingTabIds=\{workingChatTabIds\(tabs, root\.harnessConversationStates\)\}/);
+  assert.match(stripRenderer, /workingTabIds=\{resolveWorkingTabIds\(tabs, root\.harnessConversationStates/);
   // Motion outranks active colour outranks the delegated resting line.
   assert.match(list, /if \(working\) \{[\s\S]*?tab-work-sweep/);
   assert.match(list, /if \(active\) \{[\s\S]*?bg-foreground/);

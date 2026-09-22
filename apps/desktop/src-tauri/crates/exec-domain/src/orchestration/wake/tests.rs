@@ -261,7 +261,7 @@ fn a_stall_is_not_delayed_by_the_mail_debounce() {
 // -- briefings ---------------------------------------------------------------
 
 #[test]
-fn a_briefing_summarises_and_never_carries_worker_output() {
+fn a_briefing_summarises_without_requiring_parent_shell_commands() {
     let counts = WakeCounts {
         settled: 2,
         needs_parent: 1,
@@ -270,11 +270,11 @@ fn a_briefing_summarises_and_never_carries_worker_output() {
         pending_mail: 3,
         stalled: 0,
     };
-    let text = briefing("thread-1", &counts, WakeReason::Milestone);
+    let text = briefing(&counts, WakeReason::Milestone);
     assert!(text.contains("2 finished"));
     assert!(text.contains("1 waiting on you"));
-    assert!(text.contains("execctl delegate list --thread thread-1"));
-    assert!(text.contains("--ack"));
+    assert!(text.contains("Review the worker updates below"));
+    assert!(!text.contains("execctl delegate"));
     assert!(
         text.len() < 800,
         "briefing grew too large: {} bytes",
@@ -283,19 +283,18 @@ fn a_briefing_summarises_and_never_carries_worker_output() {
 }
 
 #[test]
-fn a_stall_briefing_tells_the_orchestrator_to_check_then_stop() {
+fn a_stall_briefing_sends_the_parent_to_exec_console() {
     let counts = WakeCounts {
         working: 1,
         stalled: 1,
         ..WakeCounts::default()
     };
-    let text = briefing("t", &counts, WakeReason::StalledWorker);
+    let text = briefing(&counts, WakeReason::StalledWorker);
     assert!(text.contains("gone quiet"));
-    assert!(text.contains("delegate message"));
-    assert!(text.contains("delegate stop --worker"));
+    assert!(text.contains("Exec Console"));
     assert_ne!(
         text,
-        briefing("t", &counts, WakeReason::Milestone),
+        briefing(&counts, WakeReason::Milestone),
         "a stall must not read like an ordinary milestone"
     );
 }

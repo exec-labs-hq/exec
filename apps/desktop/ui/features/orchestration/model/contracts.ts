@@ -11,13 +11,25 @@ export type WorkerLiveness =
   | 'queued'
   | 'starting'
   | 'working'
+  | 'waiting_for_children'
   | 'needs_parent'
   | 'quiet'
   | 'ready'
+  | 'stopping'
   | 'stopped'
   | 'failed';
+export type WorkerReportSource = 'explicit' | 'fallback';
+export type StopScope = 'worker' | 'branch' | 'run';
+export type StopTargetKind = 'leaf_worker' | 'sub_orchestrator' | 'root_orchestrator';
+/** Durable control-plane responsibility, distinct from a configured agent role. */
+export type OrchestrationWorkerRole = 'orchestrator' | 'worker';
 export interface WorkerView {
   id: string;
+  /** Direct durable parent. Null only for the one run root. */
+  parentWorkerId: string | null;
+  role: OrchestrationWorkerRole;
+  /** Status-mirror detail supplied by the daemon, never parsed from chat. */
+  headline: string | null;
   roleId: string;
   roleName: string;
   planner: boolean;
@@ -33,14 +45,42 @@ export interface WorkerView {
   terminalSlotId?: string | null;
   /** The plan task this worker executes, when it was started from a plan. */
   execTaskId?: string | null;
+  /** Assigned task prompt or instruction for this worker. */
+  task?: string | null;
   lastActivity: string | null;
   latestReport: string | null;
+  /** Distinguishes an explicit worker report from a captured final message. */
+  latestReportSource?: WorkerReportSource | null;
+  latestReportRevision?: number | null;
   lastEventAtMs: number;
   startedAtMs: number | null;
   endedAtMs: number | null;
   mayHaveMutated: boolean;
   failureCode: string | null;
   holdsWriteLease: boolean;
+}
+
+/** Daemon-calculated scope shown before a person confirms a destructive stop. */
+export interface StopPreview {
+  runId: string;
+  workerId: string;
+  targetKind: StopTargetKind;
+  scope: StopScope;
+  activeTargetCount: number;
+  activeDescendantCount: number;
+  mayHavePartialChanges: boolean;
+  treeVersion: string;
+}
+
+/** Durable stop intent accepted by the daemon before bounded teardown begins. */
+export interface StopOperationStart {
+  operation: {
+    operationId: string;
+    scope: StopScope;
+    state: 'pending' | 'completed';
+    targetCount: number;
+  };
+  created: boolean;
 }
 export interface PlanDecisionView {
   planId: string | null;
@@ -166,7 +206,10 @@ export type RunAggregate =
   | 'preparing'
   | 'needs_parent'
   | 'working'
+  | 'waiting_for_children'
+  | 'stopping'
   | 'ready'
+  | 'failed'
   | 'stopped';
 
 /**
@@ -189,16 +232,19 @@ export function isAwaitingHuman(run: RunView): boolean {
 }
 
 export function runAggregate(run: RunView): RunAggregate {
+  if (run.workers.some((worker) => worker.liveness === 'stopping')) return 'stopping';
   if (run.workers.some((worker) => worker.liveness === 'needs_parent')) return 'needs_parent';
+  if (run.workers.some((worker) => worker.liveness === 'waiting_for_children')) return 'waiting_for_children';
   if (run.workers.some((worker) => isWorking(worker.liveness))) return 'working';
   if (run.workers.some((worker) => worker.liveness === 'starting')) return 'preparing';
   if (run.workers.some((worker) => worker.liveness === 'ready')) return 'ready';
   if (run.receipts?.some((receipt) => receipt.state === 'pending' || receipt.state === 'queued')) return 'preparing';
+  if (run.workers.some((worker) => worker.liveness === 'failed')) return 'failed';
   return 'stopped';
 }
 
 function isWorking(liveness: WorkerLiveness): boolean {
-  return liveness === 'working' || liveness === 'quiet';
+  return liveness === 'working' || liveness === 'quiet' || liveness === 'waiting_for_children';
 }
 
 export function workingCount(run: RunView): number {
@@ -218,12 +264,16 @@ export function livenessLabel(worker: WorkerView): string {
       return 'Starting';
     case 'working':
       return 'Working';
+    case 'waiting_for_children':
+      return 'Waiting for workers';
     case 'quiet':
       return 'No recent update';
     case 'needs_parent':
       return 'Needs review';
     case 'ready':
       return 'Ready to review';
+    case 'stopping':
+      return 'Stopping';
     case 'stopped':
     case 'failed':
       return 'Stopped';
@@ -285,13 +335,17 @@ export function parentStatusSentence(run: RunView, nowMs: number): string {
   if (total === 0 && latestReceipt) return delegationReceiptSentence(latestReceipt);
   const working = workingCount(run);
   const needing = run.workers.filter((worker) => worker.liveness === 'needs_parent');
+  const stopping = run.workers.filter((worker) => worker.liveness === 'stopping');
+  const waiting = run.workers.filter((worker) => worker.liveness === 'waiting_for_children');
   const stopped = run.workers.filter((worker) => worker.liveness === 'stopped' || worker.liveness === 'failed');
   const ready = run.workers.filter((worker) => worker.liveness === 'ready');
   const parts = [`${total} ${total === 1 ? 'worker' : 'workers'}`];
   const longest = run.workers
     .filter((worker) => worker.liveness === 'working')
     .sort((a, b) => (a.startedAtMs ?? nowMs) - (b.startedAtMs ?? nowMs))[0];
-  if (needing[0]) parts.push(`${needing[0].roleName} needs review`);
+  if (stopping[0]) parts.push('Stopping affected work');
+  else if (needing[0]) parts.push(`${needing[0].roleName} needs review`);
+  else if (waiting[0]) parts.push(`${waiting[0].roleName} waiting for workers`);
   else if (working > 0 && longest) {
     const elapsed = elapsedLabel(longest.startedAtMs, nowMs);
     parts.push(`${longest.roleName} working${elapsed ? ` ${elapsed}` : ''}${longest.lastActivity ? ` · ${longest.lastActivity}` : ''}`);

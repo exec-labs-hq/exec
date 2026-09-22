@@ -12,9 +12,9 @@ use crate::tasks::TaskService;
 
 use super::artifacts::materialize_before_work;
 use super::delegation::{WorkerDelegationIssuer, WorkerDelegationRequest};
-use super::delegation_policy::{worker_may_delegate, WORKER_DELEGATION_DEPTH};
+use super::delegation_policy::production_may_delegate;
 use super::events::notify_changed_with_sink;
-use super::routes::worker_opening_message;
+use super::routes::{effective_skill_body, worker_opening_message};
 use super::support::{blocking, now_ms, pre_start_failure_code, refusal_error, worker_unavailable};
 use super::types::StartedWorker;
 
@@ -83,7 +83,15 @@ pub async fn retry_worker(
         AdmissionOutcome::Refused(reason) => return Err(refusal_error(reason)),
     };
 
-    materialize_before_work(events, &store, &user_id, &scope.thread_id, &admission).await?;
+    let uses_builtin_worker_skill = scope.role == crate::store::orchestration::WorkerRole::Worker
+        && skill_body
+            .as_deref()
+            .is_none_or(|body| body.trim().is_empty());
+    let effective_skill = effective_skill_body(skill_body.as_deref(), scope.role);
+    let materialized =
+        materialize_before_work(events, &store, &user_id, &scope.thread_id, &admission).await?;
+    let run_dir = materialized.run_dir;
+    let worker_skill_on_disk = materialized.worker_skill_published && uses_builtin_worker_skill;
 
     let conversation_id = Uuid::new_v4().to_string();
     let delegation = match delegation_issuer
@@ -94,10 +102,11 @@ pub async fn retry_worker(
                 worker_id: worker_id.clone(),
                 generation: admission.generation,
                 run_id: scope.run_id.clone(),
+                run_dir: run_dir.clone(),
                 thread_id: scope.thread_id.clone(),
                 parent_conversation_id: scope.parent_conversation_id.clone(),
                 conversation_id: Some(conversation_id.clone()),
-                may_delegate: worker_may_delegate(role.planner_capability, WORKER_DELEGATION_DEPTH),
+                may_delegate: production_may_delegate(role.planner_capability),
             })
         })
         .transpose()
@@ -178,7 +187,11 @@ pub async fn retry_worker(
         tasks.clone(),
         user_id.clone(),
         conversation_id.clone(),
-        worker_opening_message(&role.instructions, skill_body.as_deref(), &scope.task),
+        worker_opening_message(
+            &role.instructions,
+            (!worker_skill_on_disk).then_some(effective_skill.as_str()),
+            &scope.task,
+        ),
         candidate.model_effort.clone(),
     )
     .await

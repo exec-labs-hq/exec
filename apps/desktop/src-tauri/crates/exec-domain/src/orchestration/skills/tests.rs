@@ -4,7 +4,7 @@ use crate::store::Store;
 
 use super::catalog::{skills, Skill, SkillFile, MANAGED_MARKER};
 use super::files::{publish_one, Outcome};
-use super::{publish_first_use, publish_review_skill, repair};
+use super::{publish_first_use, publish_review_skill, publish_worker_skill, repair};
 
 const TEST_FILES_V1: &[SkillFile] = &[
     SkillFile {
@@ -77,6 +77,48 @@ fn a_missing_parent_is_simply_not_published_to() {
     publish_first_use(&store, home.path(), 1);
     assert!(store.skill_installations().unwrap().is_empty());
     assert!(!home.path().join(".claude").exists());
+}
+
+#[test]
+fn a_retired_mcp_skill_is_withdrawn_only_from_exec_managed_directories() {
+    let home = tempdir();
+    std::fs::create_dir_all(home.path().join(".agents/skills/exec-mcp-tools")).unwrap();
+    let retired = home.path().join(".agents/skills/exec-mcp-tools");
+    std::fs::write(
+        retired.join("SKILL.md"),
+        "---\nname: exec-mcp-tools\n---\n\n# Exec MCP Tools\n",
+    )
+    .unwrap();
+    let store = store();
+    store
+        .record_skill_installation("agents", "exec-mcp-tools", "installed", None, 1)
+        .unwrap();
+
+    publish_first_use(&store, home.path(), 2);
+
+    assert!(!retired.exists());
+    assert!(store
+        .skill_installations()
+        .unwrap()
+        .iter()
+        .all(|entry| entry.skill_name != "exec-mcp-tools"));
+}
+
+#[test]
+fn a_retired_mcp_skill_without_exec_installation_is_left_untouched() {
+    let home = tempdir();
+    let retired = home.path().join(".agents/skills/exec-mcp-tools");
+    std::fs::create_dir_all(&retired).unwrap();
+    std::fs::write(
+        retired.join("SKILL.md"),
+        "---\nname: exec-mcp-tools\n---\n\n# User-owned MCP notes\n",
+    )
+    .unwrap();
+    let store = store();
+
+    publish_first_use(&store, home.path(), 2);
+
+    assert!(retired.exists());
 }
 
 #[test]
@@ -278,6 +320,42 @@ fn review_skill_is_published_into_the_reviewed_worktree_only() {
         assert!(body.contains(".exec/reviews/<review-run-id>.md"));
         assert!(body.contains("[ ]"));
     }
+}
+
+#[test]
+fn worker_skill_is_published_once_into_the_worker_worktree() {
+    let worktree = tempdir();
+
+    assert!(publish_worker_skill(worktree.path()));
+    assert!(publish_worker_skill(worktree.path()));
+
+    let skill = worktree.path().join(".agents/skills/exec-worker/SKILL.md");
+    assert!(std::fs::read_to_string(skill)
+        .unwrap()
+        .contains("execctl delegate report --summary"));
+    assert!(!worktree.path().join(".claude/skills/exec-worker").exists());
+}
+
+#[test]
+fn worker_skill_uses_bare_status_for_the_capability_bound_worker() {
+    let body = super::catalog::worker_skill().files[0].contents;
+
+    assert!(body.contains("execctl delegate status\n"));
+    assert!(!body.contains("execctl delegate status --worker <self>"));
+}
+
+#[test]
+fn worker_skill_conflict_preserves_the_inline_protocol_fallback() {
+    let worktree = tempdir();
+    let directory = worktree.path().join(".agents/skills/exec-worker");
+    std::fs::create_dir_all(&directory).unwrap();
+    std::fs::write(directory.join("SKILL.md"), "my worker skill").unwrap();
+
+    assert!(!publish_worker_skill(worktree.path()));
+    assert_eq!(
+        std::fs::read_to_string(directory.join("SKILL.md")).unwrap(),
+        "my worker skill"
+    );
 }
 
 #[test]

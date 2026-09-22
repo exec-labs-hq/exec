@@ -1,12 +1,18 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { Icon } from '@astryxdesign/core/Icon';
 import { ChevronDownGlyph } from '../../../../components/icons/index.js';
 import type { HarnessModel } from '../../../../../../../packages/core/src/harness-host/protocol.js';
-import { ModelEffortSelector, defaultModelEffort, useRememberedHarnessModels } from '../../../conversations/public.js';
+import {
+  ModelEffortSelector,
+  ModelPickerMenu,
+  defaultModelEffort,
+  modelEffortLabel,
+  useRememberedHarnessModels,
+} from '../../../conversations/public.js';
 import { orchestrationKnownModels, orchestrationWorkerModels } from '../../../orchestration/public.js';
 
-/** One compact model picker. Reasoning effort remains owned by the composer. */
+/** Unified compact model and effort selector for settings worker roles. */
 export function ModelSelect({
   harnessId,
   value,
@@ -25,6 +31,10 @@ export function ModelSelect({
   const rememberedModels = useRememberedHarnessModels(terminalOnly ? null : harnessId);
   const [liveModels, setLiveModels] = useState<HarnessModel[]>([]);
   const [knownModels, setKnownModels] = useState<HarnessModel[]>([]);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [view, setView] = useState<'effort' | 'models'>('effort');
+  const triggerRef = useRef<HTMLDivElement | null>(null);
+
   useEffect(() => {
     let live = true;
     if (terminalOnly) {
@@ -50,6 +60,18 @@ export function ModelSelect({
       live = false;
     };
   }, [harnessId, terminalOnly]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const handleDocumentClick = (event: MouseEvent) => {
+      if (triggerRef.current && !triggerRef.current.contains(event.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleDocumentClick);
+    return () => document.removeEventListener('mousedown', handleDocumentClick);
+  }, [menuOpen]);
+
   const models = liveModels.length > 0
     ? liveModels
     : rememberedModels.length > 0
@@ -57,30 +79,89 @@ export function ModelSelect({
       : knownModels;
   const hasValue = value != null && value.length > 0;
   const selected = terminalOnly ? null : models.find((model) => model.id === value) ?? null;
+  const hasEfforts = Boolean(selected?.efforts && selected.efforts.length > 0);
   const effectiveEffort = selected?.efforts?.some((rung) => rung.id === effort)
     ? effort ?? null
     : defaultModelEffort(selected);
+
   useEffect(() => {
     if (terminalOnly || !value || !selected || effectiveEffort === (effort ?? null)) return;
     onChange({ modelId: value, modelEffort: effectiveEffort });
   }, [effort, effectiveEffort, onChange, selected, terminalOnly, value]);
+
+  const displayName = selected?.displayName ?? (hasValue ? value : 'Default model');
+  const currentEffortRung = selected?.efforts?.find((r) => r.id === effectiveEffort);
+  const currentEffortLabel = hasEfforts && currentEffortRung ? modelEffortLabel(currentEffortRung.id) : null;
+
+  const modelsForMenu = [
+    { id: '', displayName: 'Default model', isDefault: true },
+    ...models.map((m) => ({ id: m.id, displayName: m.displayName, isDefault: m.isDefault })),
+  ];
+
   return (
     <div className="flex min-w-0 items-center rounded-sm border border-border bg-card pr-1 focus-within:border-border-strong">
-      <div className="relative min-w-0 flex-1">
-        <select
+      <div ref={triggerRef} className="relative min-w-0 flex-1">
+        <button
+          type="button"
           aria-label={`Model for agent ${index + 1}`}
-          value={terminalOnly ? '' : value ?? ''}
+          aria-haspopup="dialog"
+          aria-expanded={menuOpen}
           disabled={terminalOnly}
-          onChange={(event) => onChange({ modelId: event.target.value || null, modelEffort: null })}
-          className="h-7 w-full min-w-0 appearance-none truncate bg-transparent px-2 pr-6 type-caption text-foreground outline-none disabled:cursor-default disabled:opacity-100"
+          onClick={() => {
+            if (menuOpen) {
+              setMenuOpen(false);
+            } else {
+              setView(hasEfforts ? 'effort' : 'models');
+              setMenuOpen(true);
+            }
+          }}
+          className="flex h-7 w-full min-w-0 appearance-none items-center justify-between truncate rounded-sm bg-transparent px-2 pr-1.5 type-caption text-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted/40 disabled:cursor-default disabled:opacity-100"
         >
-          <option value="">Default model</option>
-          {models.map((model) => <option key={model.id} value={model.id}>{model.displayName}</option>)}
-          {hasValue && !selected && <option value={value}>{value}</option>}
-        </select>
-        <span aria-hidden="true" className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground"><Icon icon={ChevronDownGlyph} size="xsm" color="inherit" /></span>
+          <div className="flex min-w-0 items-center gap-1.5 truncate">
+            <span className="truncate font-medium">{displayName}</span>
+            {currentEffortLabel && (
+              <span className="truncate text-muted-foreground">{currentEffortLabel}</span>
+            )}
+          </div>
+          <span aria-hidden="true" className="ml-1 shrink-0 text-muted-foreground">
+            <Icon icon={ChevronDownGlyph} size="xsm" color="inherit" />
+          </span>
+        </button>
+        {menuOpen && !terminalOnly && (
+          view === 'effort' && hasEfforts ? (
+            <ModelEffortSelector
+              efforts={selected?.efforts ?? []}
+              effort={effectiveEffort}
+              ariaLabel={`Model effort for agent ${index + 1}`}
+              onEffortChange={(modelEffort) => onChange({ modelId: value, modelEffort })}
+              modelName={displayName}
+              defaultEffort={defaultModelEffort(selected)}
+              open={true}
+              onOpenChange={(open) => { if (!open) setMenuOpen(false); }}
+              onOpenModels={() => setView('models')}
+              placement="bottom"
+            />
+          ) : (
+            <ModelPickerMenu
+              effectiveModelId={value ?? ''}
+              modelsForMenu={modelsForMenu}
+              modelsLoadFailed={false}
+              modelsLoading={false}
+              onModelChange={(modelId) => {
+                onChange({ modelId: modelId || null, modelEffort: null });
+                if (hasEfforts) {
+                  setView('effort');
+                } else {
+                  setMenuOpen(false);
+                }
+              }}
+              onPickerChange={() => setMenuOpen(false)}
+              onBack={hasEfforts ? () => setView('effort') : undefined}
+              placement="bottom"
+            />
+          )
+        )}
       </div>
-      {!terminalOnly && <ModelEffortSelector efforts={selected?.efforts ?? []} effort={effectiveEffort} ariaLabel={`Model effort for agent ${index + 1}`} onEffortChange={(modelEffort) => onChange({ modelId: value, modelEffort })} />}
     </div>
   );
 }

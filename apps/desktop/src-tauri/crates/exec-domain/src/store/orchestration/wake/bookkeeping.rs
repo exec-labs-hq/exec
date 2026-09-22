@@ -43,6 +43,31 @@ impl Store {
         tx.commit().map_err(db_error)
     }
 
+    /// Keep a bounded parent delivery eligible for its next page.
+    ///
+    /// A wake records the full unread count before its turn is sent.  Once a
+    /// turn accepts only one bounded page, storing the remaining count would
+    /// make the scheduler believe there is no new mail and strand the rest.
+    /// Recording one less than the remaining count keeps exactly one future
+    /// wake eligible after the cooldown, without allowing a tight wake loop.
+    pub fn retain_parent_wake_page(
+        &self,
+        run_id: &str,
+        remaining_mail: i64,
+        now_ms: i64,
+    ) -> Result<(), String> {
+        let observed_mail = remaining_mail.saturating_sub(1).max(0);
+        self.lock_connection()?
+            .execute(
+                "UPDATE orchestration_parent_wakes
+                 SET pending_mail_at_last_wake=?2,updated_at_ms=?3
+                 WHERE run_id=?1",
+                params![run_id, observed_mail, now_ms],
+            )
+            .map_err(db_error)?;
+        Ok(())
+    }
+
     /// Mark a run as paused until a person continues it, retaining the first pause time.
     pub fn pause_parent_wakes(&self, run_id: &str, now_ms: i64) -> Result<bool, String> {
         let changed = self

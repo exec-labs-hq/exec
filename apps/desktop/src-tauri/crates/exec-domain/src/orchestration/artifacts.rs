@@ -6,7 +6,13 @@ use crate::store::orchestration::Admission;
 use crate::store::Store;
 
 use super::events::notify_changed_with_sink;
+use super::skills::publish_worker_skill;
 use super::support::{blocking, now_ms};
+
+pub(super) struct MaterializedWorkerDirectory {
+    pub run_dir: String,
+    pub worker_skill_published: bool,
+}
 
 /// Ensure the durable Goal Run record exists before a newly admitted worker
 /// gets a conversation or process that could change the worktree.
@@ -16,17 +22,31 @@ pub(super) async fn materialize_before_work(
     user_id: &str,
     thread_id: &str,
     admission: &Admission,
-) -> Result<(), ServiceError> {
+) -> Result<MaterializedWorkerDirectory, ServiceError> {
     let materialize_store = store.clone();
     let materialize_user = user_id.to_string();
     let materialize_run = admission.run_id.clone();
-    if blocking(move || {
-        materialize_store.materialize_run_artifacts(&materialize_user, &materialize_run)
+    let materialize_worker = admission.worker_id.clone();
+    let directory = blocking(move || {
+        materialize_store.materialize_run_artifacts(&materialize_user, &materialize_run)?;
+        let worker = materialize_store
+            .live_file_channel_worker(&materialize_run, &materialize_worker)?
+            .ok_or_else(|| "The file control worker is unavailable.".to_owned())?;
+        let worker_skill_published =
+            publish_worker_skill(std::path::Path::new(&worker.worktree_path));
+        let run_dir = materialize_store.prepare_file_channel_worker_directory(
+            &materialize_user,
+            &materialize_run,
+            &materialize_worker,
+        )?;
+        Ok::<_, String>(MaterializedWorkerDirectory {
+            run_dir,
+            worker_skill_published,
+        })
     })
-    .await
-    .is_ok()
-    {
-        return Ok(());
+    .await;
+    if let Ok(directory) = directory {
+        return Ok(directory);
     }
 
     let settle_store = store.clone();

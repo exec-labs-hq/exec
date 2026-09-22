@@ -7,6 +7,7 @@ import {
   AgentSettingsGlyph,
   LockGlyph,
   NotificationGlyph,
+  OrchestrationGlyph,
   SettingsGlyph,
   ShieldGlyph,
   ToolGlyph,
@@ -18,6 +19,7 @@ import type { SettingsTab } from '../model/routes.js';
 const TABS: ReadonlyArray<{ id: SettingsTab; label: string; icon: IconType }> = [
   { id: 'general', label: 'General', icon: SettingsGlyph },
   { id: 'agents', label: 'Agents', icon: AgentSettingsGlyph },
+  { id: 'orchestration', label: 'Orchestration', icon: OrchestrationGlyph },
   { id: 'notifications', label: 'Notifications', icon: NotificationGlyph },
   { id: 'skills', label: 'Skills', icon: ToolGlyph },
   { id: 'usage', label: 'Usage', icon: UsageGlyph },

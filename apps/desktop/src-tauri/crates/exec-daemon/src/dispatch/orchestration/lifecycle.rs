@@ -1,14 +1,17 @@
 //! Worker recovery, stop, messaging, and parent-controlled run decisions.
 
 use exec_domain::cloud_api::orchestration as cloud;
-use exec_domain::harness_host::runtime::send_conversation_text;
 use exec_domain::orchestration::{self, events::notify_changed_with_sink};
 use exec_domain::reliability::ServiceError;
+use exec_domain::store::orchestration::{StopOperation, STOP_PLAN_STALE};
 use serde::{Deserialize, Serialize};
 
 use super::support::{active_org, limits_from, resolve_role, skill_body_for, store_error};
 use crate::dispatch::RequestContext;
 use crate::services::Services;
+
+#[path = "lifecycle/delivery.rs"]
+mod delivery;
 
 pub(super) fn dispatch(
     services: &Services,
@@ -18,12 +21,16 @@ pub(super) fn dispatch(
 ) -> Result<serde_json::Value, ServiceError> {
     match name {
         "orchestration_retry_worker" => retry_worker(services, context, decode(payload)?),
+        "orchestration_stop_preview" => stop_preview(services, context, decode(payload)?),
+        "orchestration_stop_scope" => stop_scope(services, context, decode(payload)?),
         "orchestration_stop_worker" => stop_worker(services, context, decode(payload)?),
         "orchestration_send_worker_message" => {
-            send_worker_message(services, context, decode(payload)?)
+            delivery::send_worker_message(services, context, decode(payload)?)
         }
-        "orchestration_report_worker" => report_worker(services, context, decode(payload)?),
-        "orchestration_ask_parent" => ask_parent(services, context, decode(payload)?),
+        "orchestration_report_worker" => {
+            delivery::report_worker(services, context, decode(payload)?)
+        }
+        "orchestration_ask_parent" => delivery::ask_parent(services, context, decode(payload)?),
         "run_acknowledge" => acknowledge_run(services, context, decode(payload)?),
         "run_resume_wakes" => resume_wakes(services, context, decode(payload)?),
         "orchestration_record_plan_decision" => {
@@ -97,37 +104,121 @@ fn stop_worker(
             .revoke_worker(&worker_id, scope.generation);
     }
     super::delegation::pump_queue(services, context);
+    pump_stop_operations(services);
     to_json(&())
 }
 
-fn send_worker_message(
+fn stop_preview(
     services: &Services,
     context: &RequestContext,
-    args: SendMessageArgs,
+    args: WorkerArgs,
 ) -> Result<serde_json::Value, ServiceError> {
-    let user_id = context.principal.user_id.clone();
-    let scope = services
+    let preview = services
         .store
-        .worker_scope(&user_id, &args.worker_id)
-        .map_err(store_error)?
-        .ok_or_else(worker_unavailable)?;
-    let conversation_id = scope.conversation_id.ok_or_else(|| {
+        .stop_preview(&context.principal.user_id, &args.worker_id)
+        .map_err(store_error)?;
+    to_json(&preview)
+}
+
+fn stop_scope(
+    services: &Services,
+    context: &RequestContext,
+    args: StopScopeArgs,
+) -> Result<serde_json::Value, ServiceError> {
+    let started = services
+        .store
+        .begin_stop_operation(
+            &context.principal.user_id,
+            &args.worker_id,
+            &args.tree_version,
+            services.now_ms(),
+        )
+        .map_err(stop_start_error)?;
+    // The accepted intent is the durable user-visible boundary.  Return it
+    // before the bounded executor runs so every reader can project `stopping`
+    // from the operation rather than jumping optimistically from working to
+    // stopped.  The daemon-owned wake scheduler pumps this operation even if
+    // the requester disconnects or the process restarts.
+    notify_changed_with_sink(services.events.as_ref(), &started.operation.thread_id);
+    to_json(&started)
+}
+
+/// Complete accepted stop operations in durable target order.
+///
+/// The operation exists before this loop begins.  That makes an interrupt or
+/// daemon restart a retry, rather than a lost cancellation.  It is deliberately
+/// serial: shared worktree teardown is safer and easier to audit one worker at
+/// a time than through a burst of concurrent interrupts.
+pub(crate) fn pump_stop_operations(services: &Services) {
+    let operations = match services.store.pending_stop_operations() {
+        Ok(operations) => operations,
+        Err(_) => {
+            eprintln!("[execd] durable stop operation sweep failed");
+            return;
+        }
+    };
+    for operation in operations {
+        execute_stop_operation(services, &operation);
+    }
+}
+
+fn execute_stop_operation(services: &Services, operation: &StopOperation) {
+    for target in &operation.targets {
+        let scope = match services
+            .store
+            .worker_scope(&operation.user_id, &target.worker_id)
+        {
+            Ok(Some(scope)) => scope,
+            Ok(None) => continue,
+            Err(_) => {
+                eprintln!("[execd] durable stop target lookup failed");
+                continue;
+            }
+        };
+        if scope.generation != target.generation
+            || !matches!(scope.attempt_state.as_str(), "admitting" | "running")
+        {
+            continue;
+        }
+        // Revoke before the bounded runtime close so a worker cannot issue a
+        // later durable command during the cancellation grace period.
+        services
+            .delegations
+            .revoke_worker(&target.worker_id, target.generation);
+        if let Err(error) = services.runtime.block_on(orchestration::stop_worker(
+            services.events.as_ref(),
+            services.harness.clone(),
+            services.store.clone(),
+            services.ptys.clone(),
+            operation.user_id.clone(),
+            target.worker_id.clone(),
+        )) {
+            eprintln!(
+                "[execd] durable stop target teardown failed: {}",
+                error.code
+            );
+        }
+    }
+    match services
+        .store
+        .complete_stop_operation(&operation.operation_id, services.now_ms())
+    {
+        Ok(true) => notify_changed_with_sink(services.events.as_ref(), &operation.thread_id),
+        Ok(false) => {}
+        Err(_) => eprintln!("[execd] durable stop operation completion failed"),
+    }
+}
+
+fn stop_start_error(error: String) -> ServiceError {
+    if error == STOP_PLAN_STALE {
         ServiceError::new(
-            "worker_not_ready",
-            "This worker cannot receive a message right now.",
+            STOP_PLAN_STALE,
+            "The work changed. Review the current affected work before stopping.",
             true,
         )
-    })?;
-    services.runtime.block_on(send_conversation_text(
-        services.harness.clone(),
-        services.tasks.clone(),
-        user_id,
-        conversation_id,
-        attributed_parent_message(&args.text),
-        None,
-    ))?;
-    notify_changed_with_sink(services.events.as_ref(), &scope.thread_id);
-    to_json(&())
+    } else {
+        store_error(error)
+    }
 }
 
 fn acknowledge_run(
@@ -219,93 +310,6 @@ fn worker_unavailable() -> ServiceError {
     ServiceError::new("worker_unavailable", "That worker is unavailable.", false)
 }
 
-/// Mark a parent's message so the worker never mistakes it for the person.
-///
-/// The message is delivered on the same channel a human types into. Without
-/// attribution, a worker cannot tell an orchestrating chat from its user, and
-/// neither can anyone reading the transcript afterwards.
-fn attributed_parent_message(text: &str) -> String {
-    format!("{PARENT_MESSAGE_PREFIX}\n\n{}", text.trim())
-}
-
-const PARENT_MESSAGE_PREFIX: &str = "[from parent chat]";
-
-fn report_worker(
-    services: &Services,
-    context: &RequestContext,
-    args: ReportArgs,
-) -> Result<serde_json::Value, ServiceError> {
-    let scope = services
-        .store
-        .worker_scope(&context.principal.user_id, &args.worker_id)
-        .map_err(store_error)?
-        .ok_or_else(worker_unavailable)?;
-    if scope.generation != args.generation {
-        return Err(ServiceError::new(
-            "stale_generation",
-            "That report is for an older attempt and was ignored.",
-            false,
-        ));
-    }
-    let key = exec_domain::store::orchestration::mailbox_key(
-        "report",
-        &args.worker_id,
-        args.generation,
-        &args.summary,
-    );
-    let sequence = services
-        .store
-        .mailbox_append(
-            &args.worker_id,
-            args.generation,
-            "report",
-            &args.summary,
-            &key,
-            services.now_ms(),
-        )
-        .map_err(store_error)?;
-    notify_changed_with_sink(services.events.as_ref(), &scope.thread_id);
-    to_json(&serde_json::json!({ "sequence": sequence }))
-}
-
-fn ask_parent(
-    services: &Services,
-    context: &RequestContext,
-    args: AskArgs,
-) -> Result<serde_json::Value, ServiceError> {
-    let scope = services
-        .store
-        .worker_scope(&context.principal.user_id, &args.worker_id)
-        .map_err(store_error)?
-        .ok_or_else(worker_unavailable)?;
-    if scope.generation != args.generation {
-        return Err(ServiceError::new(
-            "stale_generation",
-            "That question is for an older attempt and was ignored.",
-            false,
-        ));
-    }
-    let key = exec_domain::store::orchestration::mailbox_key(
-        "ask",
-        &args.worker_id,
-        args.generation,
-        &args.question,
-    );
-    let sequence = services
-        .store
-        .mailbox_append(
-            &args.worker_id,
-            args.generation,
-            "question",
-            &args.question,
-            &key,
-            services.now_ms(),
-        )
-        .map_err(store_error)?;
-    notify_changed_with_sink(services.events.as_ref(), &scope.thread_id);
-    to_json(&serde_json::json!({ "sequence": sequence }))
-}
-
 fn role_unavailable() -> ServiceError {
     ServiceError::new("role_unavailable", "That role is unavailable.", false)
 }
@@ -341,27 +345,9 @@ struct WorkerArgs {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
-struct SendMessageArgs {
+struct StopScopeArgs {
     worker_id: String,
-    text: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
-struct ReportArgs {
-    worker_id: String,
-    generation: i64,
-    summary: String,
-    #[allow(dead_code)]
-    artifact: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
-struct AskArgs {
-    worker_id: String,
-    generation: i64,
-    question: String,
+    tree_version: String,
 }
 
 #[derive(Deserialize)]
@@ -384,14 +370,7 @@ struct PlanDecisionArgs {
 
 #[cfg(test)]
 mod tests {
-    use super::{attributed_parent_message, is_decision_author, is_plan_decision};
-
-    #[test]
-    fn a_parent_message_is_attributed_to_the_parent_not_the_person() {
-        let delivered = attributed_parent_message("  status?  ");
-
-        assert_eq!(delivered, "[from parent chat]\n\nstatus?");
-    }
+    use super::{is_decision_author, is_plan_decision};
 
     #[test]
     fn accepts_only_the_durable_plan_decision_values() {

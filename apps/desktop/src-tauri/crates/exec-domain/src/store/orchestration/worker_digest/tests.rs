@@ -211,6 +211,8 @@ fn a_queued_request_appears_with_its_wait_time() {
             idempotency_key: None,
             exec_task_id: Some("02-auth"),
             delegation_receipt_id: None,
+            parent_worker_id: None,
+            tree_role: None,
             now_ms: NOW,
         })
         .unwrap();

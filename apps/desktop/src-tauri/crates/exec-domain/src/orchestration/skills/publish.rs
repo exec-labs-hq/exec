@@ -3,11 +3,13 @@ use std::path::{Path, PathBuf};
 
 use crate::store::Store;
 
-use super::catalog::{review_skill, skills, MANAGED_MARKER};
+use super::catalog::{review_skill, skills, worker_skill, MANAGED_MARKER};
 use super::files::{
     destinations, is_managed_directory, publish_one, sanitize_slug, skill_fingerprint,
     write_atomic, write_skill, write_user_skill, Outcome,
 };
+
+const WITHDRAWN_BUILTIN_SKILLS: &[&str] = &["exec-mcp-tools"];
 
 /// Publish every skill into every eligible destination, recording what happened.
 ///
@@ -18,6 +20,7 @@ pub fn publish_first_use(store: &Store, home: &Path, now_ms: i64) {
     let existing_installations = store.skill_installations().unwrap_or_default();
 
     for (label, root) in destinations(home) {
+        withdraw_retired_skills(store, &existing_installations, &label, &root);
         for skill in skills() {
             let directory = root.join(skill.name);
             let fingerprint = skill_fingerprint(&skill);
@@ -40,9 +43,8 @@ pub fn publish_first_use(store: &Store, home: &Path, now_ms: i64) {
                         Outcome::Installed => ("installed", Some(fingerprint.as_str())),
                         _ => ("unavailable", Some("The file could not be written.")),
                     };
-                    let _ = store.record_skill_installation(
-                        &label, skill.name, state, detail, now_ms,
-                    );
+                    let _ =
+                        store.record_skill_installation(&label, skill.name, state, detail, now_ms);
                     continue;
                 }
             }
@@ -59,6 +61,36 @@ pub fn publish_first_use(store: &Store, home: &Path, now_ms: i64) {
                 Outcome::Unavailable => ("unavailable", Some("The file could not be written.")),
             };
             let _ = store.record_skill_installation(&label, skill.name, state, detail, now_ms);
+        }
+    }
+}
+
+/// Remove only an Exec-owned retired built-in skill.
+///
+/// A future MCP delivery path will publish its skill only after certification.
+/// Until then, retaining a manual for tools that are absent in every session
+/// causes agents to hunt for an unavailable control path.
+fn withdraw_retired_skills(
+    store: &Store,
+    installations: &[crate::store::orchestration::SkillInstallation],
+    destination: &str,
+    root: &Path,
+) {
+    for skill_name in WITHDRAWN_BUILTIN_SKILLS {
+        let directory = root.join(skill_name);
+        let was_installed_by_exec = installations.iter().any(|entry| {
+            entry.destination == destination
+                && entry.skill_name == *skill_name
+                && entry.state == "installed"
+        });
+        if was_installed_by_exec
+            && is_managed_directory(&directory)
+            && std::fs::remove_dir_all(&directory).is_err()
+        {
+            continue;
+        }
+        if was_installed_by_exec && !directory.exists() {
+            let _ = store.remove_skill_installation(destination, skill_name);
         }
     }
 }
@@ -152,7 +184,23 @@ pub fn publish_review_skill(worktree: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Create the two parent directories without traversing a user-controlled link.
+/// Install the canonical worker reporting skill in one worktree.
+///
+/// A conflict or an unsafe parent is deliberately a soft failure. The worker
+/// launcher retains the inline protocol in that case, so a user-owned skill
+/// can never suppress the reporting instructions or block the worker.
+pub fn publish_worker_skill(worktree: &Path) -> bool {
+    let directory = worktree.join(".agents/skills/exec-worker");
+    if ensure_worktree_skill_parent(&directory).is_err() {
+        return false;
+    }
+    matches!(
+        publish_one(&directory, &worker_skill()),
+        Outcome::Installed | Outcome::AlreadyManaged
+    )
+}
+
+/// Create the skill parents without traversing a user-controlled link.
 ///
 /// The leaf writer protects its own directory, but Review is the one publisher
 /// that creates paths inside a user repository. Check each parent explicitly so

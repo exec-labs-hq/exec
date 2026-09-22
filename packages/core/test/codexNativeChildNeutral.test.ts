@@ -16,6 +16,7 @@ import {
   CODEX_READY_TIMEOUT_MS,
 } from '../src/harness-host/packs/codex/launchProfile.js';
 import {
+  consumeSubagentCapacityDiagnostic,
   createCodexSubagentTasks,
   registerThreadSpawn,
   routeSubagentNotification,
@@ -53,7 +54,7 @@ test('child announced outside an Exec turn never settles the parent turn', () =>
     });
     assert.equal(route.kind, 'drop', `${method} for an anchorless child must neutralize to drop`);
   }
-  assert.equal(tasks.children.get('child-outside-turn')?.terminal, true);
+  assert.equal(tasks.children.size, 0, 'an anchorless child must not consume routing capacity');
 });
 
 test('unknown vendor spawnAgent method is ignored, never a transcript failure', () => {
@@ -63,9 +64,9 @@ test('unknown vendor spawnAgent method is ignored, never a transcript failure', 
   const routed = routeSubagentNotification(tasks, ROOT, 'spawnAgent', { threadId: 'child-spawn' });
   assert.equal(routed.kind, 'task');
   if (routed.kind === 'task') assert.match(routed.task.type, /^task\./);
-  // Unknown thread falls through to parent (neutral), never an error turn.
+  // An unknown thread is neither child nor parent traffic.
   const neutral = routeSubagentNotification(tasks, ROOT, 'spawnAgent', { threadId: 'ghost' });
-  assert.equal(neutral.kind, 'parent');
+  assert.equal(neutral.kind, 'drop');
   // The collab-style tool call renders as benign activity, never failed.
   const activity = mapItemToActivity({ type: 'dynamicToolCall', tool: 'spawnAgent' } as never);
   assert.ok(activity?.label.includes('spawnAgent'));
@@ -73,6 +74,33 @@ test('unknown vendor spawnAgent method is ignored, never a transcript failure', 
   assert.equal(mapItemStatus(undefined, true), 'succeeded');
   // Diagnostics logging must not throw or settle anything.
   assert.doesNotThrow(() => noteUnknownVendorEvent('codex', 'vendor_notification', 'spawnAgent'));
+});
+
+test('capacity tombstones expire and capacity diagnostics are rate limited', () => {
+  let now = 0;
+  const tasks = createCodexSubagentTasks(() => now);
+  for (let index = 0; index < 64; index += 1) {
+    assert.ok(registerThreadSpawn(tasks, ROOT, childSpawn(`child-${index}`), 'exec-turn-t0'));
+  }
+  routeSubagentNotification(tasks, ROOT, 'thread/closed', { threadId: 'child-0' });
+  assert.ok(registerThreadSpawn(tasks, ROOT, childSpawn('child-64'), 'exec-turn-t0'));
+  assert.equal(registerThreadSpawn(tasks, ROOT, childSpawn('child-0'), 'exec-turn-t0'), null);
+
+  assert.equal(registerThreadSpawn(tasks, ROOT, childSpawn('child-65'), 'exec-turn-t0'), null);
+  assert.equal(consumeSubagentCapacityDiagnostic(tasks), true);
+  assert.equal(registerThreadSpawn(tasks, ROOT, childSpawn('child-66'), 'exec-turn-t0'), null);
+  assert.equal(consumeSubagentCapacityDiagnostic(tasks), false);
+
+  now += 1_000;
+  assert.equal(registerThreadSpawn(tasks, ROOT, childSpawn('child-67'), 'exec-turn-t0'), null);
+  assert.equal(consumeSubagentCapacityDiagnostic(tasks), true);
+
+  now += 15 * 60 * 1_000;
+  routeSubagentNotification(tasks, ROOT, 'thread/closed', { threadId: 'child-1' });
+  assert.ok(
+    registerThreadSpawn(tasks, ROOT, childSpawn('child-0'), 'exec-turn-t0'),
+    'the expired tombstone must not reject a valid later child identity',
+  );
 });
 
 test('T0 fixture shape: spawnAgent call then 3m44s of silence', () => {

@@ -111,6 +111,16 @@ FROM runs AS run
 LEFT JOIN conversations AS parent ON parent.id = run.parent_conversation_id
 LEFT JOIN orchestration_parent_wakes AS wake ON wake.run_id = run.id
 WHERE run.phase <> 'settled' AND run.parent_conversation_id IS NOT NULL
+  -- File-control runs have a durable root worker and are scheduled through
+  -- their direct-parent mailbox. Keeping them out of this legacy run-wide
+  -- projection prevents a root from receiving grandchildren's raw updates.
+  AND NOT EXISTS(
+    SELECT 1
+    FROM orchestration_workers AS control_root
+    WHERE control_root.run_id = run.id
+      AND control_root.parent_worker_id IS NULL
+      AND control_root.role = 'orchestrator'
+  )
 ORDER BY run.created_at_ms
 LIMIT ?3";
 

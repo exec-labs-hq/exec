@@ -36,7 +36,13 @@ export interface WorkspaceTabStripProps {
    * Optional per-tab chrome the strip itself knows nothing about, such as the
    * delegated-worker badge a parent chat carries. Returning null is normal.
    */
-  renderTabAccessory?: (tab: WorkspaceTab) => React.ReactNode;
+  renderTabAccessory?: (tab: WorkspaceTab, active: boolean) => React.ReactNode;
+  /**
+   * Optional chrome pinned to the trailing edge of the strip, just before the
+   * create control, such as the live worker-activity chip. Returning null is
+   * normal and keeps the row clean.
+   */
+  renderTrailingAccessory?: () => React.ReactNode;
 }
 
 /** A shared empty set, so the default prop is referentially stable per render. */
@@ -63,9 +69,10 @@ export function WorkspaceTabStrip({
   workingTabIds = EMPTY_WORKING_TAB_IDS,
   allowNewChat = true,
   renderTabAccessory,
+  renderTrailingAccessory,
 }: WorkspaceTabStripProps): React.JSX.Element {
-  // Worker tabs stay open and addressable, but they belong behind their
-  // parent's badge rather than in the person's own tab row.
+  // All workspace tabs are visible in the single view panel so they can be
+  // seen, switched to, and closed directly without hidden background tabs.
   const tabs = stripVisibleTabs(allTabs, activeId);
   const tabRefs = useRef(new Map<string, HTMLButtonElement>());
   const tabContainerRefs = useRef(new Map<string, HTMLDivElement>());
@@ -169,6 +176,7 @@ export function WorkspaceTabStrip({
         onClose={closeWorkspaceTab}
         renderTabAccessory={renderTabAccessory}
       />
+      {renderTrailingAccessory?.()}
       {editingTab && <WorkspaceTabTitleEditor anchor={() => tabContainerRefs.current.get(editingTab.id) ?? null} title={editingTitle} originalTitle={editingTab.title} onTitleChange={setEditingTitle} onCommit={finishRename} onCancel={cancelRename} />}
       <WorkspaceTabStripMenus
         tabs={tabs}

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 
 import type { HarnessSubagentTask } from '../../../../entities/harness/model/ledger.js';
+import { HarnessIcon } from '../../../agents/HarnessIcon.js';
 
 type Status = HarnessSubagentTask['status'];
 
@@ -33,7 +34,14 @@ function formatElapsed(startedAt: number, endAt: number): string {
   return hours > 0 ? `${hours}:${mm}:${ss}` : `${mm}:${ss}`;
 }
 
-export function SubagentTaskCards({ tasks }: { tasks: readonly HarnessSubagentTask[] }): React.JSX.Element | null {
+export function SubagentTaskCards({
+  tasks,
+  harnessId,
+}: {
+  tasks: readonly HarnessSubagentTask[];
+  /** The parent's coding agent, whose icon each sub-agent inherits. */
+  harnessId?: string | null;
+}): React.JSX.Element | null {
   const [openId, setOpenId] = useState<string | null>(null);
   if (tasks.length === 0) return null;
 
@@ -64,10 +72,15 @@ export function SubagentTaskCards({ tasks }: { tasks: readonly HarnessSubagentTa
                 onClick={() => setOpenId(open ? null : task.id)}
                 className="grid w-full min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 px-3 py-2 text-left transition-colors duration-(--duration-fast) hover:bg-muted/40"
               >
-                <span
-                  aria-hidden="true"
-                  className={`size-1.5 shrink-0 rounded-pill ${status.dot} ${status.live ? 'animate-pulse' : ''}`}
-                />
+                <span className="flex shrink-0 items-center gap-1.5">
+                  {harnessId && (
+                    <HarnessIcon harnessId={harnessId} label={harnessId} size="sm" />
+                  )}
+                  <span
+                    aria-hidden="true"
+                    className={`size-1.5 shrink-0 rounded-pill ${status.dot} ${status.live ? 'animate-pulse' : ''}`}
+                  />
+                </span>
                 <span className="flex min-w-0 items-baseline gap-x-2">
                   <span className="max-w-full shrink-0 truncate type-caption font-medium text-foreground" title={task.label}>{task.label}</span>
                   {hasRole && (

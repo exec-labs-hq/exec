@@ -257,12 +257,15 @@ fn a_terminal_worker_retains_its_latest_explicit_report_after_its_pty_exits() {
         panic!("a terminal worker must be admitted");
     };
     store
-        .mailbox_append(
-            &admission.worker_id,
-            1,
-            "report",
-            "The dependency graph has no cycles.",
-            "report-1",
+        .record_worker_report(
+            ReportInput {
+                worker_id: &admission.worker_id,
+                generation: 1,
+                request_id: "report-1",
+                summary: "The dependency graph has no cycles.",
+                kind: ReportKind::Final,
+                artifacts_json: "[]",
+            },
             NOW,
         )
         .unwrap();
@@ -605,8 +608,9 @@ fn the_worker_limit_is_enforced_from_the_passed_policy() {
 #[test]
 fn an_out_of_range_limit_is_clamped_not_trusted() {
     let (store, user, thread, parent) = fixture();
-    // A caller that somehow asks for 999 cannot widen the ceiling.
-    for _ in 0..MAX_ACTIVE_WORKERS_CEILING {
+    // A caller that somehow asks for 999 cannot widen the real ceiling, which
+    // is bounded by what this machine can carry.
+    for _ in 0..machine_active_workers_ceiling() {
         assert!(matches!(
             admit(
                 &store,

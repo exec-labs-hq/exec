@@ -1,3 +1,12 @@
+/// Durable placement assigned to a start that originated at a control node.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkerTreePlacement {
+    /// The durable direct parent that authenticated this delegated start.
+    pub parent_worker_id: String,
+    /// The durable authority class assigned to the new node.
+    pub role: crate::store::orchestration::WorkerRole,
+}
+
 /// Everything about *what* to start, separated from the service handles that
 /// say *how*.
 ///
@@ -18,6 +27,9 @@ pub struct WorkerStartRequest {
     /// Where in the role's ordered candidate route to begin.
     pub from_position: i64,
     pub delegation_receipt_id: Option<String>,
+    /// Present only for a file-control start. The Store verifies that this is
+    /// an orchestrator in the same Run before creating the child row.
+    pub tree_placement: Option<WorkerTreePlacement>,
 }
 
 /// The outcome the renderer needs to open the right background tab.

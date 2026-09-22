@@ -15,6 +15,7 @@ test('browser preview retains workspace entry values without native calls', asyn
   const entries = await import('../entries.js');
 
   const directory = await entries.readDirectory('/mock/exec');
+  await expect(entries.resolveWorkspaceFileLink('thread_1', 'src/main.ts')).resolves.toBeNull();
   await expect(entries.createWorkspaceEntry('thread_1', '/repo/', 'new.ts', 'file')).resolves.toEqual({
     name: 'new.ts',
     path: '/repo/new.ts',
@@ -41,6 +42,7 @@ test('native workspace entry calls preserve snake_case wire payloads', async () 
   const entries = await import('../entries.js');
 
   await entries.readDirectory('/repo');
+  await entries.resolveWorkspaceFileLink('thread_1', 'src/main.ts');
   await entries.createWorkspaceEntry('thread_1', '/repo', 'new.ts', 'file');
   await entries.renameWorkspaceEntry('thread_1', '/repo/old.ts', 'new.ts');
   await entries.copyWorkspaceEntry('thread_1', '/repo/new.ts');
@@ -49,6 +51,7 @@ test('native workspace entry calls preserve snake_case wire payloads', async () 
 
   expect(mocks.invokeFinite.mock.calls).toEqual([
     ['read_dir', { path: '/repo' }],
+    ['resolve_workspace_file_link', { thread_id: 'thread_1', relative_path: 'src/main.ts' }],
     ['create_workspace_entry', {
       thread_id: 'thread_1',
       parent_path: '/repo',

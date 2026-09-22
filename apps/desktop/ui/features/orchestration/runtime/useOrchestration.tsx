@@ -9,13 +9,17 @@ import {
 } from 'react';
 import { orchestrationListActive, orchestrationThreadAgents } from '../api.js';
 import type { RunView, WorkerView } from '../model/contracts.js';
+import { orchestrationRunTree } from '../model/tree.js';
 import { on } from '../../../platform/tauri/events.js';
 
 export interface OrchestrationContextValue {
+  runs?: RunView[];
   runsByThread: Map<string, RunView>;
   agentsByThread: Map<string, string[]>;
   nowMs: number;
   refresh: () => Promise<void>;
+  dismissContextBar: (key: string) => void;
+  isContextBarDismissed: (key: string) => boolean;
 }
 
 const OrchestrationContext = createContext<OrchestrationContextValue | null>(null);
@@ -29,17 +33,36 @@ const CLOCK_INTERVAL_MS = 30_000;
 
 /** Shares authoritative delegation state between the Console's active surfaces. */
 export function OrchestrationProvider({ children }: { children: React.ReactNode }): React.JSX.Element {
+  const [runs, setRuns] = useState<RunView[]>([]);
   const [runsByThread, setRunsByThread] = useState<Map<string, RunView>>(new Map());
   const [agentsByThread, setAgentsByThread] = useState<Map<string, string[]>>(new Map());
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [dismissedBarKeys, setDismissedBarKeys] = useState<Set<string>>(new Set());
   const generation = useRef(0);
+
+  const dismissContextBar = useCallback((key: string) => {
+    setDismissedBarKeys((prev) => new Set(prev).add(key));
+  }, []);
+
+  const isContextBarDismissed = useCallback(
+    (key: string): boolean => dismissedBarKeys.has(key),
+    [dismissedBarKeys],
+  );
 
   const refresh = useCallback(async () => {
     const current = ++generation.current;
     try {
-      const [runs, agents] = await Promise.all([orchestrationListActive(), orchestrationThreadAgents()]);
+      const [fetchedRuns, agents] = await Promise.all([orchestrationListActive(), orchestrationThreadAgents()]);
       if (current !== generation.current) return;
-      setRunsByThread(new Map(runs.map((run) => [run.threadId, run])));
+      setRuns(fetchedRuns);
+      const byThread = new Map<string, RunView>();
+      for (const run of fetchedRuns) {
+        const existing = byThread.get(run.threadId);
+        if (!existing || (run.workers.length > 0 && existing.workers.length === 0)) {
+          byThread.set(run.threadId, run);
+        }
+      }
+      setRunsByThread(byThread);
       setAgentsByThread(new Map(agents.map((entry) => [entry.threadId, entry.harnessIds])));
     } catch {
       // A failed refresh should keep the last snapshot.
@@ -58,8 +81,8 @@ export function OrchestrationProvider({ children }: { children: React.ReactNode 
   }, []);
 
   const value = useMemo(
-    () => ({ runsByThread, agentsByThread, nowMs, refresh }),
-    [runsByThread, agentsByThread, nowMs, refresh],
+    () => ({ runs, runsByThread, agentsByThread, nowMs, refresh, dismissContextBar, isContextBarDismissed }),
+    [runs, runsByThread, agentsByThread, nowMs, refresh, dismissContextBar, isContextBarDismissed],
   );
   return <OrchestrationContext.Provider value={value}>{children}</OrchestrationContext.Provider>;
 }
@@ -77,17 +100,20 @@ export function useThreadRun(threadId: string | null): RunView | null {
 }
 
 export function useWorkerForConversation(
-  conversationId: string | null,
+  conversationOrWorkerId: string | null,
 ): { run: RunView; worker: WorkerView } | null {
-  const { runsByThread } = useOrchestration();
+  const { runs = [], runsByThread } = useOrchestration();
+  const allRuns = runs.length > 0 ? runs : Array.from(runsByThread.values());
   return useMemo(() => {
-    if (!conversationId) return null;
-    for (const run of runsByThread.values()) {
-      const worker = run.workers.find((candidate) => candidate.conversationId === conversationId);
+    if (!conversationOrWorkerId) return null;
+    for (const run of allRuns) {
+      const worker = run.workers.find(
+        (candidate) => candidate.conversationId === conversationOrWorkerId || candidate.id === conversationOrWorkerId,
+      );
       if (worker) return { run, worker };
     }
     return null;
-  }, [runsByThread, conversationId]);
+  }, [allRuns, conversationOrWorkerId]);
 }
 
 /**
@@ -97,23 +123,93 @@ export function useWorkerForConversation(
  * so an ordinary chat never reserves room for a badge it will not draw.
  */
 export function useDelegatingConversationIds(): ReadonlySet<string> {
-  const { runsByThread } = useOrchestration();
+  const { runs = [], runsByThread } = useOrchestration();
+  const allRuns = runs.length > 0 ? runs : Array.from(runsByThread.values());
   return useMemo(() => {
     const parents = new Set<string>();
-    for (const run of runsByThread.values()) {
-      if (run.workers.length > 0) parents.add(run.parentConversationId);
+    for (const run of allRuns) {
+      const tree = orchestrationRunTree(run);
+      if (tree) {
+        for (const node of tree.nodesByWorkerId.values()) {
+          if (node.role !== 'orchestrator' || node.children.length === 0) continue;
+          const conversationId = node.parentWorkerId === null
+            ? run.parentConversationId
+            : node.worker.conversationId;
+          if (conversationId) parents.add(conversationId);
+        }
+      } else if (run.workers.some((w) => w.role === 'worker')) {
+        if (run.parentConversationId) parents.add(run.parentConversationId);
+      }
     }
     return parents;
-  }, [runsByThread]);
+  }, [allRuns]);
+}
+
+export interface WorkerParentLink {
+  parent: WorkerView;
+  parentConversationId: string | null;
+  run: RunView;
+}
+
+/**
+ * Direct parent targets for visible worker tabs.
+ *
+ * This hook connects visible worker tabs to their durable parent orchestrators.
+ */
+export function useWorkerParentLinks(): ReadonlyMap<string, WorkerParentLink> {
+  const { runs = [], runsByThread } = useOrchestration();
+  const allRuns = runs.length > 0 ? runs : Array.from(runsByThread.values());
+  return useMemo(() => {
+    const links = new Map<string, WorkerParentLink>();
+    for (const run of allRuns) {
+      const tree = orchestrationRunTree(run);
+      if (!tree) {
+        const rootWorker = run.workers.find((w) => w.role === 'orchestrator' || w.parentWorkerId === null);
+        if (rootWorker) {
+          for (const worker of run.workers) {
+            if (worker.id === rootWorker.id) continue;
+            const link: WorkerParentLink = {
+              parent: rootWorker,
+              parentConversationId: run.parentConversationId,
+              run,
+            };
+            links.set(worker.id, link);
+            if (worker.conversationId) links.set(worker.conversationId, link);
+            links.set(worker.title, link);
+          }
+        }
+        continue;
+      }
+      for (const node of tree.nodesByWorkerId.values()) {
+        if (node.parentWorkerId === null) continue;
+        const parent = tree.nodesByWorkerId.get(node.parentWorkerId);
+        if (!parent) continue;
+        const link: WorkerParentLink = {
+          parent: parent.worker,
+          parentConversationId: parent.parentWorkerId === null
+            ? run.parentConversationId
+            : parent.worker.conversationId,
+          run,
+        };
+        links.set(node.worker.id, link);
+        if (node.worker.conversationId) {
+          links.set(node.worker.conversationId, link);
+        }
+        links.set(node.worker.title, link);
+      }
+    }
+    return links;
+  }, [allRuns]);
 }
 
 export function useRunForParent(conversationId: string | null): RunView | null {
-  const { runsByThread } = useOrchestration();
+  const { runs = [], runsByThread } = useOrchestration();
+  const allRuns = runs.length > 0 ? runs : Array.from(runsByThread.values());
   return useMemo(() => {
     if (!conversationId) return null;
-    for (const run of runsByThread.values()) {
+    for (const run of allRuns) {
       if (run.parentConversationId === conversationId) return run;
     }
     return null;
-  }, [runsByThread, conversationId]);
+  }, [allRuns, conversationId]);
 }

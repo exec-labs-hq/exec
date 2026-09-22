@@ -13,7 +13,7 @@ mod support;
 use support::{scratch_root, seed_worker, wait_for_socket};
 
 #[test]
-fn execctl_stops_its_own_live_worker_over_the_real_daemon_socket() {
+fn execctl_self_aliases_reach_its_live_worker_over_the_real_daemon_socket() {
     let root = scratch_root();
     let daemon = exec_daemon::boot::boot(&root).expect("boot");
     let socket_path = daemon.socket_path.clone();
@@ -41,6 +41,7 @@ fn execctl_stops_its_own_live_worker_over_the_real_daemon_socket() {
             worker_id: worker_id.clone(),
             generation: 1,
             run_id,
+            run_dir: root.to_string_lossy().into_owned(),
             thread_id: "thread-1".to_owned(),
             parent_conversation_id: "parent-1".to_owned(),
             conversation_id: None,
@@ -65,11 +66,30 @@ fn execctl_stops_its_own_live_worker_over_the_real_daemon_socket() {
         },
     )
     .expect("shell connects");
-    let output = Command::new(env!("CARGO_BIN_EXE_execctl"))
-        .args(["delegate", "stop-self"])
+    let daemon_endpoint = environment.daemon_endpoint;
+    let capability = environment.capability;
+    let status = Command::new(env!("CARGO_BIN_EXE_execctl"))
+        .args(["delegate", "status", "--worker", "self"])
         .env_clear()
-        .env("EXEC_DAEMON_ENDPOINT", environment.daemon_endpoint)
-        .env("EXEC_DELEGATION_CAP", environment.capability)
+        .env("EXEC_DAEMON_ENDPOINT", &daemon_endpoint)
+        .env("EXEC_DELEGATION_CAP", &capability)
+        .output()
+        .expect("execctl runs");
+    assert!(
+        status.status.success(),
+        "execctl status failed: {:?}; stdout: {}; stderr: {}",
+        status.status,
+        String::from_utf8_lossy(&status.stdout),
+        String::from_utf8_lossy(&status.stderr),
+    );
+    let status: serde_json::Value = serde_json::from_slice(&status.stdout).expect("status is JSON");
+    assert_eq!(status["worker_id"], worker_id);
+
+    let output = Command::new(env!("CARGO_BIN_EXE_execctl"))
+        .args(["delegate", "stop", "--worker", "self"])
+        .env_clear()
+        .env("EXEC_DAEMON_ENDPOINT", daemon_endpoint)
+        .env("EXEC_DELEGATION_CAP", capability)
         .output()
         .expect("execctl runs");
     assert!(

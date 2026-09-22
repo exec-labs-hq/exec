@@ -23,18 +23,18 @@ export function WorkspaceTabStripIcon({
   if (tab.kind === 'chat') {
     return tab.harnessId
       ? <HarnessIcon harnessId={tab.harnessId} label="" />
-      : <Icon icon={HarnessGlyph} size="xsm" color="inherit" />;
+      : <Icon icon={HarnessGlyph} size="sm" color="inherit" />;
   }
   if (tab.kind === 'terminal') {
     return tab.launch.kind === 'agent' || tab.launch.kind === 'agent-session'
       ? <HarnessIcon harnessId={tab.launch.icon} label="" />
-      : <Icon icon={ToolGlyph} size="xsm" color="inherit" />;
+      : <Icon icon={ToolGlyph} size="sm" color="inherit" />;
   }
-  if (tab.kind === 'goal') return <Icon icon={PlanGlyph} size="xsm" color="inherit" />;
-  if (tab.kind === 'review-finding') return <Icon icon={ReviewGlyph} size="xsm" color="inherit" />;
+  if (tab.kind === 'goal') return <Icon icon={PlanGlyph} size="sm" color="inherit" />;
+  if (tab.kind === 'review-finding') return <Icon icon={ReviewGlyph} size="sm" color="inherit" />;
   const fileName = tabFileName(tab);
   if (manifest && fileName) {
     return <img alt="" aria-hidden="true" className="size-4 shrink-0 object-contain" src={iconUrl(fileIconName(manifest, fileName))} />;
   }
-  return <Icon icon={FileGlyph} size="xsm" color="inherit" />;
+  return <Icon icon={FileGlyph} size="sm" color="inherit" />;
 }

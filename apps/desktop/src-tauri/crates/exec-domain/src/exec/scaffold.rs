@@ -1,5 +1,6 @@
 //! Idempotent creation of the user-visible Exec workspace contract.
 
+use super::file_channel::FILE_CHANNEL_IGNORE_RULE;
 use super::*;
 
 /// Add or refresh Exec's bounded managed block without modifying surrounding
@@ -83,6 +84,7 @@ pub fn scaffold_repository(root: &Path) -> Result<bool, ServiceError> {
         }
     }
     for rule in [
+        FILE_CHANNEL_IGNORE_RULE,
         IMPLEMENTATION_SNAPSHOT_IGNORE_RULE,
         current_task::CURRENT_TASK_IGNORE_RULE,
     ] {

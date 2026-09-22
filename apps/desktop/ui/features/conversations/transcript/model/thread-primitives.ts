@@ -1,3 +1,5 @@
+import type { FileNode } from '../../../../entities/workspace/model/files.js';
+
 export type ThreadActivityStatus = 'working' | 'completed' | 'waiting' | 'failed' | 'needs_attention';
 
 export interface ThreadActivityEntry {
@@ -18,7 +20,13 @@ export interface ThreadActivityTraceProps {
 export interface ThreadAssistantMessageProps {
   content: string;
   streaming?: boolean;
-  onOpenLink?: (href: string) => void;
+  workspaceFileLinks?: WorkspaceFileLinkPort;
+}
+
+/** Resolves and opens transcript file links through the active workspace only. */
+export interface WorkspaceFileLinkPort {
+  resolveWorkspaceFileLink: (relativePath: string) => Promise<FileNode | null>;
+  openWorkspaceFile: (file: FileNode) => void;
 }
 
 export interface ThreadApprovalChoice {

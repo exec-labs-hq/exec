@@ -65,7 +65,7 @@ pub enum PtyLaunch {
     Agent {
         program: PathBuf,
         args: Vec<String>,
-        delegation: Option<WorkerDelegationEnvironment>,
+        delegation: Option<Box<WorkerDelegationEnvironment>>,
     },
 }
 
@@ -89,7 +89,7 @@ impl PtyLaunch {
         Self::Agent {
             program,
             args,
-            delegation: Some(delegation),
+            delegation: Some(Box::new(delegation)),
         }
     }
 
@@ -114,6 +114,17 @@ impl PtyLaunch {
                 if let Some(delegation) = delegation {
                     cmd.env("EXEC_DELEGATION_CAP", delegation.capability);
                     cmd.env("EXEC_DAEMON_ENDPOINT", delegation.daemon_endpoint);
+                    if let (Some(run_dir), Some(run_id), Some(worker_id), Some(generation)) = (
+                        delegation.run_dir,
+                        delegation.run_id,
+                        delegation.worker_id,
+                        delegation.generation,
+                    ) {
+                        cmd.env("EXEC_RUN_DIR", run_dir);
+                        cmd.env("EXEC_RUN_ID", run_id);
+                        cmd.env("EXEC_WORKER_ID", worker_id);
+                        cmd.env("EXEC_WORKER_GENERATION", generation.to_string());
+                    }
                     if let Some(directory) = delegation.execctl_directory {
                         let child_path = environment.child_path();
                         let joined = std::env::join_paths(

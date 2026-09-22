@@ -6,6 +6,18 @@ import { getMockFiles } from './preview.js';
 export const readDirectory = (path: string): Promise<FileNode[]> =>
   isBrowserPreview ? getMockFiles() : invokeFinite<FileNode[]>('read_dir', { path });
 
+/** Resolve a Markdown file reference inside one active worktree, never from a machine path. */
+export const resolveWorkspaceFileLink = (
+  threadId: string,
+  relativePath: string,
+): Promise<FileNode | null> =>
+  isBrowserPreview
+    ? Promise.resolve(null)
+    : invokeFinite<FileNode | null>('resolve_workspace_file_link', {
+      thread_id: threadId,
+      relative_path: relativePath,
+    });
+
 /** Create exactly one item beneath the supplied active-worktree folder. */
 export const createWorkspaceEntry = (
   threadId: string,

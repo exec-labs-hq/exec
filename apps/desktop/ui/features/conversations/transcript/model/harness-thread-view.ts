@@ -1,6 +1,7 @@
 import type { HarnessConversationSnapshot } from '../../../../entities/harness/model/conversation.js';
 import type { TranscriptOutput } from '../hooks/useTranscriptActions.js';
 import type { TranscriptTask } from './task-markers.js';
+import type { WorkspaceFileLinkPort } from './thread-primitives.js';
 
 /** Public input contract for the canonical durable Harness transcript. */
 export interface HarnessThreadViewProps {
@@ -20,4 +21,5 @@ export interface HarnessThreadViewProps {
   onReviewChanges?: () => void;
   onSnapshotLoaded?: (snapshot: HarnessConversationSnapshot) => void;
   onOpenOutput?: (input: TranscriptOutput) => void;
+  workspaceFileLinks?: WorkspaceFileLinkPort;
 }

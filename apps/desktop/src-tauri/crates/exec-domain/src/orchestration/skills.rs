@@ -14,6 +14,8 @@ mod discovery_tests;
 #[cfg(test)]
 mod tests;
 
-pub use catalog::{skill_body, skill_files, SkillFile};
+pub use catalog::{builtin_protocol_body, skill_body, skill_files, SkillFile};
 pub use discovery::{discover_all_skills, find_skill_body, DiscoveredSkill};
-pub use publish::{publish_first_use, publish_review_skill, publish_user_skill, repair};
+pub use publish::{
+    publish_first_use, publish_review_skill, publish_user_skill, publish_worker_skill, repair,
+};

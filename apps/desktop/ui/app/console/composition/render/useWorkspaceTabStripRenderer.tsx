@@ -1,7 +1,17 @@
 import { WorkspaceTabStrip } from '../../../../features/workspace/public.js';
 import { trackConversationGoal } from '../../../../features/goals/public.js';
-import { useDelegatingConversationIds, WorkerTabBadge } from '../../../../features/orchestration/public.js';
-import { activateTab, toggleTabPinned, type WorkspaceTab } from '../../../../entities/workspace-tab/model/state.js';
+import {
+  useRunForParent,
+  useThreadRun,
+  useWorkerForConversation,
+  useWorkerParentLinks,
+  WorkerTabBadge,
+  WorkerTabParentLink,
+  type RunView,
+  type WorkerView,
+} from '../../../../features/orchestration/public.js';
+import { revealTab, toggleTabPinned, type WorkspaceTab } from '../../../../entities/workspace-tab/model/state.js';
+import { openTerminalTab } from '../../../../entities/workspace-tab/model/terminal-tabs.js';
 import type { useConsoleDocumentRuntime } from '../runtime/useConsoleDocumentRuntime.js';
 import type { useConsoleConversationCore } from '../runtime/useConsoleConversationCore.js';
 import type { useConsoleWorkspaceCommands } from '../runtime/useConsoleWorkspaceCommands.js';
@@ -18,13 +28,47 @@ interface WorkspaceTabStripRendererInput {
   root: ReturnType<typeof useConsoleRootState>;
 }
 
-/** A chat tab counts as working while its native session runs a turn. */
-function workingChatTabIds(tabs: WorkspaceTab[], states: Readonly<Record<string, string>>): ReadonlySet<string> {
+/** Chat and terminal tabs count as working while their native session or worker runs. */
+function resolveWorkingTabIds(
+  tabs: WorkspaceTab[],
+  states: Readonly<Record<string, string>>,
+  currentRun: RunView | null,
+  runsByThread: ReadonlyMap<string, RunView>,
+): ReadonlySet<string> {
   const working = new Set<string>();
   for (const tab of tabs) {
-    if (tab.kind === 'chat' && tab.sessionId !== null) {
-      const state = states[tab.sessionId];
-      if (state === 'working' || state === 'creating') working.add(tab.id);
+    if (tab.kind === 'chat') {
+      if (tab.sessionId !== null) {
+        const state = states[tab.sessionId];
+        if (state === 'working' || state === 'creating') {
+          working.add(tab.id);
+          continue;
+        }
+      }
+      const workerId = tab.delegation?.workerId;
+      if (workerId) {
+        const run = currentRun ?? (tab.threadId ? runsByThread.get(tab.threadId) ?? null : null);
+        const worker = run?.workers.find((w) => w.id === workerId);
+        if (worker && (worker.liveness === 'working' || worker.liveness === 'starting' || worker.liveness === 'quiet')) {
+          working.add(tab.id);
+        }
+      }
+    } else if (tab.kind === 'terminal') {
+      const liveness = tab.workerOutcome?.liveness;
+      if (liveness === 'working' || liveness === 'starting' || liveness === 'quiet') {
+        working.add(tab.id);
+        continue;
+      }
+      const workerId = tab.delegation?.workerId ?? (tab.launch.kind === 'worker' ? tab.launch.workerId : null);
+      const run = currentRun ?? (tab.threadId ? runsByThread.get(tab.threadId) ?? null : null);
+      if (run && (workerId || tab.slotId)) {
+        const worker = run.workers.find(
+          (w) => (workerId && w.id === workerId) || (w.terminalSlotId && w.terminalSlotId === tab.slotId),
+        );
+        if (worker && (worker.liveness === 'working' || worker.liveness === 'starting' || worker.liveness === 'quiet')) {
+          working.add(tab.id);
+        }
+      }
     }
   }
   return working;
@@ -32,14 +76,59 @@ function workingChatTabIds(tabs: WorkspaceTab[], states: Readonly<Record<string,
 
 /** Produces the shared primary/split tab-strip renderer. */
 export function useWorkspaceTabStripRenderer({ conversation, document, terminal, workspace, workspaceCommands, root }: WorkspaceTabStripRendererInput) {
-  // Only a chat that really has workers gets badge chrome, so an ordinary tab
-  // keeps its ordinary width.
-  const delegatingConversationIds = useDelegatingConversationIds();
+  const workerParentLinks = useWorkerParentLinks();
+  const activeRun = useThreadRun(workspace.activeThread?.id ?? null);
+  const activeConversationId = workspace.activeWorkspaceTab?.kind === 'chat'
+    ? workspace.activeWorkspaceTab.sessionId
+    : null;
+  const parentRun = useRunForParent(activeConversationId);
+  const asWorker = useWorkerForConversation(activeConversationId);
+  const currentRun = activeRun ?? parentRun ?? asWorker?.run ?? null;
+
+  const openWorker = (worker: WorkerView): void => {
+    if (worker.conversationId) {
+      void conversation.openSavedConversation({ conversationId: worker.conversationId });
+      return;
+    }
+    const tabId = `worker-tab-${worker.id}`;
+    workspace.setWorkspaceTabs((current) => {
+      if (current.tabs.some((t) => t.id === tabId)) {
+        return revealTab(current, tabId);
+      }
+      return openTerminalTab(
+        current,
+        {
+          slotId: worker.terminalSlotId ?? `queued-${worker.id}`,
+          title: worker.liveness === 'queued' ? `${worker.title} (Queued)` : worker.title,
+          threadId: workspace.activeThread?.id ?? '',
+          cwd: '',
+          launch: {
+            kind: 'worker',
+            workerId: worker.id,
+            roleId: worker.roleId,
+            roleName: worker.roleName,
+            ptyId: worker.terminalSlotId ?? null,
+            title: worker.title,
+          },
+          workerOutcome: {
+            liveness: worker.liveness,
+            failureCode: worker.failureCode,
+            report: worker.latestReport,
+            reportSource: worker.latestReportSource ?? null,
+            reportRevision: worker.latestReportRevision ?? null,
+          },
+          delegation: { workerId: worker.id, roleName: worker.roleName },
+        },
+        { activate: true, tabId },
+      );
+    });
+  };
+
   return (tabs: WorkspaceTab[], activeId: string, allowNewChat = true): React.JSX.Element => (
     <WorkspaceTabStrip
       tabs={tabs}
       activeId={activeId}
-      workingTabIds={workingChatTabIds(tabs, root.harnessConversationStates)}
+      workingTabIds={resolveWorkingTabIds(tabs, root.harnessConversationStates, currentRun, root.orchestrationRunsByThread)}
       onActivate={conversation.activateWorkspaceTab}
       onClose={document.closeWorkspaceTab}
       onNewTerminal={terminal.createTerminalTab}
@@ -55,20 +144,44 @@ export function useWorkspaceTabStripRenderer({ conversation, document, terminal,
       onTrackConversation={async (conversationId) => { await trackConversationGoal(conversationId); }}
       agentOwnedTabId={document.documentAgent.state.run?.tabId ?? null}
       allowNewChat={allowNewChat}
-      renderTabAccessory={(tab) => tab.kind === 'chat' && tab.sessionId !== null && delegatingConversationIds.has(tab.sessionId) ? (
-        <WorkerTabBadge
-          conversationId={tab.sessionId}
-          onOpenWorker={(worker) => {
-            // A managed worker is reached through its conversation; a terminal
-            // or still-queued worker only has the tab admission created for it.
-            if (worker.conversationId) {
-              void conversation.openSavedConversation({ conversationId: worker.conversationId });
-              return;
-            }
-            workspace.setWorkspaceTabs((current) => activateTab(current, `worker-tab-${worker.id}`));
-          }}
-        />
-      ) : null}
+      renderTrailingAccessory={() =>
+        currentRun ? (
+          <WorkerTabBadge
+            run={currentRun}
+            onOpenWorker={openWorker}
+          />
+        ) : null
+      }
+      renderTabAccessory={(tab, active) => {
+        let workerId: string | null = null;
+        if (tab.kind === 'chat') {
+          workerId = tab.delegation?.workerId ?? tab.sessionId ?? null;
+        } else if (tab.kind === 'terminal') {
+          workerId = tab.delegation?.workerId
+            ?? (tab.launch.kind === 'worker' ? tab.launch.workerId : null)
+            ?? (tab.id.startsWith('worker-tab-') ? tab.id.slice('worker-tab-'.length) : null)
+            ?? null;
+        }
+        const parentLink = (workerId ? workerParentLinks.get(workerId) : null)
+          ?? (tab.kind === 'chat' && tab.sessionId ? workerParentLinks.get(tab.sessionId) : null)
+          ?? workerParentLinks.get(tab.id)
+          ?? workerParentLinks.get(tab.title)
+          ?? null;
+        if (!parentLink) return null;
+        return (
+          <WorkerTabParentLink
+            parentTitle={parentLink.parent.title}
+            active={active}
+            onOpenParent={() => {
+              if (parentLink.parentConversationId) {
+                void conversation.openSavedConversation({ conversationId: parentLink.parentConversationId });
+                return;
+              }
+              workspace.setWorkspaceTabs((current) => revealTab(current, `worker-tab-${parentLink.parent.id}`));
+            }}
+          />
+        );
+      }}
     />
   );
 }

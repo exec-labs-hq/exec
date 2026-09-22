@@ -135,7 +135,35 @@ export function buildHarnessTranscript(
     if (isVisibleStandalone(item)) turn.rows.push({ kind: 'item', item });
   }
 
+  // A turn that has ended must never render an activity that is still spinning.
+  // A vendor can strand a tool call (e.g. a hung native sub-agent) as working
+  // even on its own completion frame, so we derive the item's terminal state
+  // from the turn's, rather than trusting the last per-item status alone. The
+  // durable store enforces the same invariant; this keeps the live view honest
+  // without waiting for a refetch.
+  for (const turn of turns.values()) {
+    const settled = terminalActivityStatus(turn.status);
+    if (!settled) continue;
+    for (const row of turn.rows) {
+      if (row.kind !== 'activity_run') continue;
+      row.activities = row.activities.map((activity) =>
+        activity.status === 'working' ? { ...activity, status: settled } : activity,
+      );
+    }
+  }
+
   return entries;
+}
+
+/** The activity status a still-working row inherits once its turn has ended. */
+function terminalActivityStatus(status?: HarnessTurnStatus): ThreadActivityStatus | null {
+  switch (status) {
+    case 'completed': return 'completed';
+    case 'interrupted':
+    case 'failed':
+    case 'cancelled': return 'failed';
+    default: return null;
+  }
 }
 
 /** A stable key for one transcript entry, whichever shape it has. */

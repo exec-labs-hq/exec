@@ -2375,9 +2375,25 @@
           "description": "Directory containing the packaged `execctl` binary, when available.",
           "type": "string"
         },
+        "generation": {
+          "description": "File-control attempt generation. Present with all other file-control fields.",
+          "type": "integer"
+        },
+        "runDir": {
+          "description": "Absolute worker folder containing the file-control outbox and inbox.",
+          "type": "string"
+        },
+        "runId": {
+          "description": "File-control run identity. Present with all other file-control fields.",
+          "type": "string"
+        },
         "worker": {
           "$ref": "#/definitions/WorkerDelegationIdentity",
           "description": "Present only for a delegated worker chat, absent for a chat a person opened. A capability alone cannot tell the two apart, and a worker that is addressed as an orchestrator never learns how to return its result."
+        },
+        "workerId": {
+          "description": "File-control worker identity. Present with all other file-control fields.",
+          "type": "string"
         }
       },
       "required": [
@@ -2419,6 +2435,6 @@
     "harnessHostToHost"
   ],
   "type": "object",
-  "x-protocol-hash": "6b33b850bddb0894275264d89e62ead11d5755b003827d673256368f54e7b0f5",
-  "x-protocol-version": 1798551632
+  "x-protocol-hash": "8226d91311fbc1a7ffd97bab93074f5484ab5b7f4966ec0aa71b233d97a38e1d",
+  "x-protocol-version": 2183584019
 }

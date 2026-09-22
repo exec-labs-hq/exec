@@ -76,10 +76,13 @@ export function ActivityCard({
 
 function cardStatus(run: RunView): string {
   switch (runAggregate(run)) {
+    case 'stopping': return 'Stopping affected work';
     case 'needs_parent': return 'A worker needs your decision';
     case 'working': return 'Working';
+    case 'waiting_for_children': return 'Waiting for workers';
     case 'preparing': return 'Preparing workers';
     case 'ready': return 'Ready to review';
+    case 'failed': return 'A worker stopped unexpectedly';
     case 'stopped': return 'Worker stopped';
   }
 }
@@ -96,10 +99,13 @@ function workerTone(worker: WorkerView): string {
 
 function dotTone(aggregate: ReturnType<typeof runAggregate>): string {
   switch (aggregate) {
+    case 'stopping': return 'bg-warning';
     case 'needs_parent': return 'bg-warning';
     case 'stopped': return 'bg-danger';
+    case 'failed': return 'bg-danger';
     case 'ready': return 'bg-success';
     case 'working':
+    case 'waiting_for_children':
     case 'preparing': return 'bg-primary';
   }
 }

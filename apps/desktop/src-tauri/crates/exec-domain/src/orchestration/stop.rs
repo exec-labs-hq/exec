@@ -38,6 +38,11 @@ pub async fn stop_worker(
     let settle_worker = worker_id.clone();
     let generation = scope.generation;
     blocking(move || {
+        // A person can end a worker that is stuck after an uncertain parent
+        // answer.  Resolve its active question first so it cannot remain in
+        // `answering` until the twenty-four-hour timeout after the attempt is
+        // already terminal.
+        settle_store.cancel_worker_question(&settle_worker, generation, now_ms())?;
         settle_store.settle_worker_attempt(
             &settle_worker,
             generation,
@@ -66,4 +71,50 @@ pub async fn stop_worker(
     }
     notify_changed_with_sink(events, &scope.thread_id);
     Ok(())
+}
+
+/// Settle every active worker attached to a cancelled conversation.
+///
+/// The database transition happens before session teardown, so a slow or
+/// failed vendor interrupt cannot leave the Console claiming that cancelled
+/// work is still running. Teardown remains best-effort after that durable
+/// boundary because it cannot make a stopped attempt live again.
+pub async fn stop_workers_for_conversation(
+    events: &dyn EventSink,
+    runtime: Arc<HarnessHostRuntime>,
+    store: Arc<Store>,
+    manager: Arc<PtyManager>,
+    user_id: String,
+    conversation_id: String,
+) -> Result<Vec<crate::store::orchestration::SettledConversationWorker>, ServiceError> {
+    let settle_store = store.clone();
+    let settle_user = user_id.clone();
+    let settle_conversation = conversation_id;
+    let settled = blocking(move || {
+        settle_store.settle_active_workers_for_conversation(
+            &settle_user,
+            &settle_conversation,
+            now_ms(),
+        )
+    })
+    .await?;
+
+    for worker in &settled {
+        if let Err(error) = stop_worker(
+            events,
+            runtime.clone(),
+            store.clone(),
+            manager.clone(),
+            user_id.clone(),
+            worker.worker_id.clone(),
+        )
+        .await
+        {
+            eprintln!(
+                "[orchestration] cancelled worker teardown failed for {}: {error:?}",
+                worker.worker_id
+            );
+        }
+    }
+    Ok(settled)
 }

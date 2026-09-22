@@ -5,6 +5,7 @@ import { openEditTab, updateEditTab } from '../../../entities/workspace-tab/mode
 import { openMarkdownTab } from '../../../entities/workspace-tab/model/markdown-tabs.js';
 import { activateTab, type WorkspaceTabsState } from '../../../entities/workspace-tab/model/state.js';
 import { getFileMetadata, readWorkspaceFile } from '../../../platform/tauri/files/content.js';
+import { resolveWorkspaceFileLink as resolveWorkspaceFileLinkEntry } from '../../../platform/tauri/files/entries.js';
 import { errorMessage } from '../../../platform/tauri/operations.js';
 
 type WorkspaceSplitSide = 'left' | 'right';
@@ -35,6 +36,7 @@ export function useOpenWorkspaceFile({
   workspaceTabs,
 }: UseOpenWorkspaceFileOptions): {
   openWorkspaceFile: (file: FileNode, options?: { split?: WorkspaceSplitSide }) => void;
+  resolveWorkspaceFileLink: (relativePath: string) => Promise<FileNode | null>;
 } {
   const openWorkspaceFile = useCallback((file: FileNode, options: { split?: WorkspaceSplitSide } = {}): void => {
     // Always assign, so an earlier request that never produced a tab cannot
@@ -123,5 +125,12 @@ export function useOpenWorkspaceFile({
     workspaceTabs,
   ]);
 
-  return { openWorkspaceFile };
+  const resolveWorkspaceFileLink = useCallback(async (relativePath: string): Promise<FileNode | null> => {
+    const threadId = activeThread?.id;
+    if (!threadId) return null;
+    const file = await resolveWorkspaceFileLinkEntry(threadId, relativePath);
+    return activeThreadIdRef.current === threadId ? file : null;
+  }, [activeThread?.id, activeThreadIdRef]);
+
+  return { openWorkspaceFile, resolveWorkspaceFileLink };
 }

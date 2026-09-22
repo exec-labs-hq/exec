@@ -14,6 +14,7 @@ interface ComposerInputProps {
   hasTerminalDestination: boolean;
   harnessName: string | null;
   inputRef: RefObject<HTMLTextAreaElement | null>;
+  isStopping: boolean;
   isWorking: boolean;
   layout: 'home' | 'docked';
   onEnterVoice?: () => void;
@@ -43,6 +44,7 @@ export function ComposerInput({
   hasTerminalDestination,
   harnessName,
   inputRef,
+  isStopping,
   isWorking,
   layout,
   onEnterVoice,
@@ -93,8 +95,8 @@ export function ComposerInput({
                 </Tooltip>
               )}
               {isWorking && activeConversationId && !hasTerminalDestination ? (
-                <button type="button" onClick={() => void onInterrupt(activeConversationId)} className="flex h-8 items-center justify-center rounded-sm bg-muted px-2 type-button text-foreground transition-[opacity,transform] duration-(--duration-fast) hover:bg-accent active:scale-95" aria-label="Cancel running task">
-                  Cancel
+                <button type="button" disabled={isStopping} onClick={() => void onInterrupt(activeConversationId)} className="flex h-8 items-center justify-center rounded-sm bg-muted px-2 type-button text-foreground transition-[opacity,transform] duration-(--duration-fast) hover:bg-accent active:scale-95 disabled:cursor-not-allowed disabled:opacity-70" aria-label={isStopping ? 'Stopping task' : 'Cancel running task'}>
+                  {isStopping ? 'Stopping' : 'Cancel'}
                 </button>
               ) : (
                 <Tooltip content={submitting || preparing ? 'Sending task' : 'Send task'} hasHoverIndication={false}>

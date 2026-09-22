@@ -13,6 +13,7 @@ export type {
   ThreadApprovalChoice,
   ThreadApprovalRequestProps,
   ThreadAssistantMessageProps,
+  WorkspaceFileLinkPort,
   ThreadCodeArtifactProps,
   ThreadQuestionRequestProps,
 } from './model/thread-primitives.js';

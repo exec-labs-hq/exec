@@ -466,6 +466,8 @@ test('workspace tab serialization stores metadata only and restores tab structur
         liveness: 'ready',
         failureCode: null,
         report: 'The audit is complete.',
+        reportSource: 'fallback',
+        reportRevision: 2,
       },
     },
     {
@@ -526,6 +528,8 @@ test('workspace tab serialization stores metadata only and restores tab structur
     liveness: 'ready',
     failureCode: null,
     report: 'The audit is complete.',
+    reportSource: 'fallback',
+    reportRevision: 2,
   });
 
   const restoredEdit = restored.tabs.find((t) => t.id === 'edit-tab-1');
@@ -538,6 +542,43 @@ test('workspace tab serialization stores metadata only and restores tab structur
   assert.equal(restoredGoal.goalId, 'goal-xyz');
   assert.equal(restoredGoal.planId, 'plan-xyz');
   assert.equal(restoredGoal.view, 'runs');
+});
+
+test('legacy terminal worker outcomes restore without a report source or revision', () => {
+  const restored = deserializeWorkspaceTabs(JSON.stringify({
+    version: 1,
+    activeId: 'worker-terminal',
+    tabs: [{
+      id: 'worker-terminal',
+      kind: 'terminal',
+      title: 'Investigator',
+      slotId: 'worker-slot',
+      threadId: 'thread-1',
+      cwd: '/repo',
+      launch: {
+        kind: 'worker',
+        roleId: 'investigator',
+        roleName: 'Investigator',
+        ptyId: null,
+      },
+      workerOutcome: {
+        liveness: 'ready',
+        failureCode: null,
+        report: 'The audit is complete.',
+      },
+    }],
+  }));
+
+  assert.ok(restored);
+  const tab = restored.tabs[0];
+  assert.ok(tab && tab.kind === 'terminal');
+  if (tab?.kind === 'terminal') {
+    assert.deepEqual(tab.workerOutcome, {
+      liveness: 'ready',
+      failureCode: null,
+      report: 'The audit is complete.',
+    });
+  }
 });
 
 test('loadStoredWorkspaceTabs and saveStoredWorkspaceTabs persist to memory storage', () => {

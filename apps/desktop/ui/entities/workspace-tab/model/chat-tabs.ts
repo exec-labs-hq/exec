@@ -1,5 +1,5 @@
 import { createWorkspaceTabId } from './id.js';
-import { activateTab } from './state.js';
+import { activateTab, revealTab } from './state.js';
 import type { ChatWorkspaceTab } from './types.js';
 import type { ChatTabDismissal, WorkspaceTabsState } from './state.js';
 
@@ -120,7 +120,14 @@ export function openStoredChatTab(
   const existing = state.tabs.find(
     (tab) => tab.kind === 'chat' && tab.sessionId === conversation.id,
   );
-  if (existing) return options.activate === false ? state : activateTab(state, existing.id);
+  // Opening an existing worker tab reveals it, so a second worker joins the
+  // strip instead of replacing the first.
+  if (existing) {
+    if (options.activate === false) return state;
+    const delegated = existing.kind === 'chat' && existing.delegation !== undefined;
+    return delegated ? revealTab(state, existing.id) : activateTab(state, existing.id);
+  }
+  const revealed = options.activate !== false && conversation.delegation !== undefined;
   const tab: ChatWorkspaceTab = {
     id: conversation.id,
     kind: 'chat',
@@ -130,6 +137,7 @@ export function openStoredChatTab(
     harnessId: conversation.harnessId,
     selectedModelId: conversation.selectedModelId,
     ...(conversation.delegation ? { delegation: conversation.delegation } : {}),
+    ...(revealed ? { revealed: true } : {}),
   };
   return { tabs: [...state.tabs, tab], activeId: options.activate === false ? state.activeId : tab.id };
 }

@@ -3,6 +3,7 @@ import { useEffect, useState, type JSX } from 'react';
 import type { HarnessContentBlock } from '../../../../entities/harness/model/content.js';
 import type { HarnessLedgerItem } from '../../../../entities/harness/model/ledger.js';
 import type { PendingHarnessDecision, SettledHarnessDecision } from '../model/harness-decisions.js';
+import type { WorkspaceFileLinkPort } from '../model/thread-primitives.js';
 import {
   formatTurnOutcome,
   turnOutcome,
@@ -39,6 +40,7 @@ interface TranscriptTurnProps {
   onOpenOutput?: (block: HarnessContentBlock, title: string) => void;
   onViewChanges?: () => void;
   onReviewChanges?: () => void;
+  workspaceFileLinks?: WorkspaceFileLinkPort;
 }
 
 /** Renders one projected conversation turn without owning transcript state or lifecycle. */
@@ -57,6 +59,7 @@ export function TranscriptTurn({
   onOpenOutput,
   onViewChanges,
   onReviewChanges,
+  workspaceFileLinks,
 }: TranscriptTurnProps): JSX.Element {
   const [finalizingTimedOut, setFinalizingTimedOut] = useState(false);
   const lifecycle = turn.projection?.lifecycleState;
@@ -97,6 +100,7 @@ export function TranscriptTurn({
       settled={settledByItemId.get(item.id)}
       onOpenAttachment={onOpenAttachment}
       onRespond={onRespond}
+      workspaceFileLinks={workspaceFileLinks}
       {...(onOpenOutput ? { onOpenOutput } : {})}
     />
   );

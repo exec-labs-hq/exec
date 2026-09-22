@@ -39,11 +39,27 @@ describe('WorkerSettledCard', () => {
         title: 'Inspect hooks architecture',
         liveness: 'ready',
         report: 'The hooks directory has one submission hook and one consumer.',
+        reportSource: 'explicit',
       }),
     );
 
     expect(html).toContain('Latest report');
     expect(html).toContain('The hooks directory has one submission hook and one consumer.');
+  });
+
+  it('labels a captured fallback message separately from an explicit report', () => {
+    const html = renderToStaticMarkup(
+      createElement(WorkerSettledCard, {
+        displayName: 'Investigator',
+        title: 'Inspect hooks architecture',
+        liveness: 'ready',
+        report: 'The worker ended before filing an explicit report.',
+        reportSource: 'fallback',
+      }),
+    );
+
+    expect(html).toContain('Captured final message');
+    expect(html).not.toContain('Latest report');
   });
 
   it('renders close button when onClose is provided', () => {

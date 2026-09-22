@@ -6,7 +6,7 @@
  */
 import type { HarnessConversationSnapshot } from '../../../entities/harness/model/conversation.js';
 import type { PlanWorkTask, RemotePlan } from '../../goals/model/plan-types.js';
-import { HarnessThreadView } from '../../conversations/transcript/public.js';
+import { HarnessThreadView, type WorkspaceFileLinkPort } from '../../conversations/transcript/public.js';
 import { LargeFileView } from '../documents/large-file/public.js';
 import { MarkdownDocumentView } from '../documents/markdown/public.js';
 import { CodeEditor } from '../documents/code/public.js';
@@ -44,6 +44,7 @@ export interface WorkspaceTabContentAdapterProps {
   onReconnect: (conversationId: string) => Promise<void>;
   onStartNewChat: (harnessId: string, modelId: string | null) => void;
   onOpenOutput: (conversationId: string, output: WorkspaceOutputOpen) => void;
+  workspaceFileLinks?: WorkspaceFileLinkPort;
   onConversationStateChange: (conversationId: string, state: string) => void;
   onSnapshotLoaded?: (conversationId: string, snapshot: HarnessConversationSnapshot) => void;
   onViewChanges: () => void;
@@ -83,6 +84,7 @@ export function WorkspaceTabContentAdapter({
   onReconnect,
   onStartNewChat,
   onOpenOutput,
+  workspaceFileLinks,
   onConversationStateChange,
   onViewChanges,
   onReviewChanges,
@@ -150,6 +152,7 @@ export function WorkspaceTabContentAdapter({
         onReconnect={() => onReconnect(tab.sessionId!)}
         onStartNewChat={() => { if (tab.harnessId) onStartNewChat(tab.harnessId, tab.selectedModelId); }}
         onOpenOutput={(output) => onOpenOutput(tab.sessionId!, output)}
+        workspaceFileLinks={workspaceFileLinks}
         onStateChange={(state) => onConversationStateChange(tab.sessionId!, state)}
         onSnapshotLoaded={(snapshot) => onSnapshotLoaded?.(tab.sessionId!, snapshot)}
       />

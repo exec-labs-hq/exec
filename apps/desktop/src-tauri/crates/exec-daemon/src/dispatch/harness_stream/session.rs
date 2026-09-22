@@ -5,6 +5,7 @@ use exec_domain::harness_host::runtime::operations::{
     session_send::{self, SessionSendContext, SessionSendInput},
 };
 use exec_domain::harness_host::runtime::PastedTextAttachmentInput;
+use exec_domain::orchestration;
 use exec_domain::reliability::ServiceError;
 use exec_domain::VerifiedPrincipal;
 use serde::Deserialize;
@@ -63,15 +64,32 @@ pub(super) fn dispatch(
         }
         "harness_session_interrupt" => {
             let args: ConversationArgs = decode(payload)?;
-            to_json(
-                &services
+            let conversation_id = args.conversation_id;
+            let interrupt =
+                services
                     .runtime
                     .block_on(session_lifecycle::harness_session_interrupt(
                         runtime,
+                        user_id.clone(),
+                        conversation_id.clone(),
+                    ));
+            let settled =
+                services
+                    .runtime
+                    .block_on(orchestration::stop_workers_for_conversation(
+                        services.events.as_ref(),
+                        services.harness.clone(),
+                        services.store.clone(),
+                        services.ptys.clone(),
                         user_id,
-                        args.conversation_id,
-                    ))?,
-            )
+                        conversation_id,
+                    ))?;
+            for worker in settled {
+                services
+                    .delegations
+                    .revoke_worker(&worker.worker_id, worker.generation);
+            }
+            to_json(&interrupt?)
         }
         "harness_session_close" => {
             let args: ConversationArgs = decode(payload)?;

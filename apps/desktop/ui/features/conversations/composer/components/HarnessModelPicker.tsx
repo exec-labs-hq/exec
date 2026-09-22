@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
 
 import { LoadingIndicator } from '../../../../components/LoadingIndicator.js';
@@ -5,6 +6,7 @@ import { ChevronDownGlyph } from '../../../../components/icons/index.js';
 import { HarnessIcon } from '../../../agents/public.js';
 import { useRememberedHarnessModels } from '../runtime/harness-model-cache.js';
 import { useModelEffort } from '../runtime/useModelEffort.js';
+import { defaultModelEffort, modelEffortLabel } from '../model/model-effort.js';
 import { type HarnessModelPickerProps, agentButtonLabel } from '../model/harness-model-picker.js';
 import { ModelEffortSelector } from './ModelEffortSelector.js';
 import { HarnessPickerMenu, ModelPickerMenu } from './HarnessModelPickerMenus.js';
@@ -28,6 +30,7 @@ export function HarnessModelPicker({
   onRetryModels,
   onOpenAgentSettings,
 }: HarnessModelPickerProps): React.JSX.Element {
+  const [modelSubview, setModelSubview] = useState<'effort' | 'models'>('effort');
   const harness = terminalAgent ? null : inventory.find((item) => item.harnessId === harnessId) ?? null;
   const remembered = useRememberedHarnessModels(harnessId);
   const models = liveModels.length > 0 ? liveModels : remembered;
@@ -52,6 +55,8 @@ export function HarnessModelPicker({
   const { efforts, effort, setEffort } = useModelEffort(
     modelSelectionAvailable ? selectedModel : null,
   );
+  const currentEffortRung = efforts.find((r) => r.id === effort) ?? efforts[0];
+  const currentEffortLabel = efforts.length > 0 && currentEffortRung ? modelEffortLabel(currentEffortRung.id) : null;
 
   return (
     <>
@@ -99,31 +104,66 @@ export function HarnessModelPicker({
         <div className="relative">
           <button
             type="button"
-            onClick={() => onPickerChange(picker === 'model' ? null : 'model')}
-            className="flex h-6 max-w-[132px] items-center gap-1 rounded-sm px-1.5 text-[12px] text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
-            aria-haspopup="listbox"
+            onClick={() => {
+              if (picker === 'model') {
+                onPickerChange(null);
+              } else {
+                setModelSubview(efforts.length > 0 ? 'effort' : 'models');
+                onPickerChange('model');
+              }
+            }}
+            className={
+              'flex h-6 max-w-[220px] items-center gap-1 rounded-sm px-1.5 type-caption transition-colors duration-(--duration-fast) ' +
+              (picker === 'model'
+                ? 'bg-muted text-foreground'
+                : 'text-foreground hover:bg-muted')
+            }
+            aria-haspopup="dialog"
             aria-expanded={picker === 'model'}
-            aria-label={`Selected model: ${selectedModelLabel}`}
+            aria-label={`Selected model: ${selectedModelLabel}${currentEffortLabel ? `, effort: ${currentEffortLabel}` : ''}`}
           >
-            {modelButtonLoading
-              ? <LoadingIndicator size="sm" label="Loading models" labelClassName="truncate" />
-              : <span className="truncate">{selectedModelLabel}</span>}
-            <Icon icon={ChevronDownGlyph} size="xsm" color="secondary" />
+            {modelButtonLoading ? (
+              <LoadingIndicator size="sm" label="Loading models" labelClassName="truncate" />
+            ) : (
+              <>
+                <span className="truncate font-medium text-foreground">{selectedModelLabel}</span>
+                {currentEffortLabel && (
+                  <span className="truncate text-muted-foreground">{currentEffortLabel}</span>
+                )}
+                <Icon icon={ChevronDownGlyph} size="xsm" color="secondary" />
+              </>
+            )}
           </button>
           {picker === 'model' && (
-            <ModelPickerMenu
-              effectiveModelId={effectiveModelId}
-              modelsForMenu={modelsForMenu}
-              modelsLoadFailed={modelsLoadFailed}
-              modelsLoading={modelsLoading}
-              onModelChange={onModelChange}
-              onPickerChange={onPickerChange}
-              onRetryModels={onRetryModels}
-            />
+            modelSubview === 'effort' && efforts.length > 0 ? (
+              <ModelEffortSelector
+                efforts={efforts}
+                effort={effort}
+                onEffortChange={setEffort}
+                modelName={selectedModelLabel}
+                defaultEffort={defaultModelEffort(selectedModel)}
+                open={true}
+                onOpenChange={(open) => { if (!open) onPickerChange(null); }}
+                onOpenModels={() => setModelSubview('models')}
+              />
+            ) : (
+              <ModelPickerMenu
+                effectiveModelId={effectiveModelId}
+                modelsForMenu={modelsForMenu}
+                modelsLoadFailed={modelsLoadFailed}
+                modelsLoading={modelsLoading}
+                onModelChange={(newModelId) => {
+                  onModelChange(newModelId);
+                  if (efforts.length > 0) setModelSubview('effort');
+                }}
+                onPickerChange={onPickerChange}
+                onRetryModels={onRetryModels}
+                onBack={efforts.length > 0 ? () => setModelSubview('effort') : undefined}
+              />
+            )
           )}
         </div>
       )}
-      <ModelEffortSelector efforts={efforts} effort={effort} onEffortChange={setEffort} />
       {!terminalAgent && harness?.tier === 'B' && (
         <span className="type-hint normal-case tracking-normal text-muted-foreground" title="Compatibility mode: this agent has a reduced native integration.">
           Compatibility mode

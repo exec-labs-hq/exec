@@ -113,7 +113,7 @@ export function useConsoleWorkspaceCommands({ conversation, plans, root, shell, 
     setWorkspaceTabs: workspace.setWorkspaceTabs,
     workspaceTabsRef: workspace.workspaceTabsRef,
   });
-  const { openWorkspaceFile } = useOpenWorkspaceFile({
+  const { openWorkspaceFile, resolveWorkspaceFileLink } = useOpenWorkspaceFile({
     activeThread: workspace.activeThread,
     activeThreadIdRef: workspace.activeThreadIdRef,
     setPendingWorkspaceSplitFile: workspace.setPendingWorkspaceSplitFile,
@@ -178,6 +178,7 @@ export function useConsoleWorkspaceCommands({ conversation, plans, root, shell, 
     openUnsavedWorkspaceChange,
     openWorkspaceDiff,
     openWorkspaceFile,
+    resolveWorkspaceFileLink,
     openWorkspaceReviewFinding,
     startNewHarnessChat,
   };

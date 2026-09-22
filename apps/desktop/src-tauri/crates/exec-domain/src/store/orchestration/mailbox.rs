@@ -81,6 +81,9 @@ pub(super) fn terminal_receipt_text(state: &str, failure_code: Option<&str>) -> 
         (_, Some("expired")) => "This task did not start before its deadline.".to_string(),
         (_, Some("agent_disabled")) => "This coding agent is disabled in Settings.".to_string(),
         (_, Some("invalid_role")) => "That worker role is no longer available.".to_string(),
+        (_, Some("parent_question_timeout")) => {
+            "The parent did not answer the worker's question in time.".to_string()
+        }
         ("stopped", _) => "Worker stopped.".to_string(),
         _ => "Worker failed.".to_string(),
     }
@@ -183,6 +186,19 @@ impl Store {
             .map_err(db_error)?;
         rows.map(|row| row.map_err(db_error)).collect()
     }
+
+    /// Number of entries a parent has not yet acknowledged for this run.
+    pub fn mailbox_unacknowledged_count_for_run(&self, run_id: &str) -> Result<i64, String> {
+        self.lock_connection()?
+            .query_row(
+                "SELECT COUNT(*) FROM orchestration_mailbox AS box
+                 JOIN orchestration_workers AS worker ON worker.id=box.worker_id
+                 WHERE worker.run_id=?1 AND box.acknowledged_at_ms IS NULL",
+                params![run_id],
+                |row| row.get(0),
+            )
+            .map_err(db_error)
+    }
     /// Read every unacknowledged entry of one run for parent delivery.
     ///
     /// This is deliberately at-least-once. A transaction cannot atomically
@@ -194,6 +210,22 @@ impl Store {
         run_id: &str,
         now_ms: i64,
     ) -> Result<Vec<MailboxEntry>, String> {
+        self.mailbox_drain_for_parent(run_id, i64::MAX, now_ms)
+    }
+
+    /// Read a bounded page of unacknowledged run mail for a parent turn.
+    ///
+    /// A parent turn has a strict context budget.  Limiting at the storage
+    /// boundary prevents a large historical run from turning one scheduler
+    /// tick into an unbounded SQLite read or an oversized model prompt.  The
+    /// caller acknowledges only the returned entries after the turn was
+    /// accepted, so later pages remain durably available.
+    pub fn mailbox_drain_for_parent(
+        &self,
+        run_id: &str,
+        limit: i64,
+        now_ms: i64,
+    ) -> Result<Vec<MailboxEntry>, String> {
         let mut guard = self.lock_connection()?;
         let tx = guard
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -203,10 +235,11 @@ impl Store {
                 "SELECT box.entry_id,box.worker_id,box.generation,box.sequence,box.kind,box.payload_text,box.created_at_ms,box.delivered_at_ms,box.acknowledged_at_ms
                  FROM orchestration_mailbox AS box JOIN orchestration_workers AS worker ON worker.id=box.worker_id
                  WHERE worker.run_id=?1 AND box.acknowledged_at_ms IS NULL
-                 ORDER BY box.worker_id,box.generation,box.sequence",
+                 ORDER BY box.created_at_ms,box.worker_id,box.generation,box.sequence
+                 LIMIT ?2",
             )
             .map_err(db_error)?
-            .query_map(params![run_id], read_entry)
+            .query_map(params![run_id, limit.max(1)], read_entry)
             .map_err(db_error)?
             .map(|row| row.map_err(db_error))
             .collect::<Result<Vec<_>, _>>()?;

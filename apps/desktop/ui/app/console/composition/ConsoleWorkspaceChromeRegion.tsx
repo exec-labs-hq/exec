@@ -1,7 +1,7 @@
 import { WorkspaceChrome } from '../../../features/workspace/public.js';
 import { PlanWorkStrip } from '../../../features/goals/public.js';
-import { OrchestrationStripHost } from '../../../features/orchestration/public.js';
-import { activateTab } from '../../../entities/workspace-tab/model/state.js';
+import { OrchestrationContextBarHost } from '../../../features/orchestration/public.js';
+import { revealTab } from '../../../entities/workspace-tab/model/state.js';
 import type { ConsoleCompositionPorts } from './model/ports.js';
 
 export function ConsoleWorkspaceChromeRegion({ ports }: { ports: ConsoleCompositionPorts }): React.JSX.Element {
@@ -16,15 +16,16 @@ export function ConsoleWorkspaceChromeRegion({ ports }: { ports: ConsoleComposit
         workspace.workspaceTabs.tabs,
         workspace.workspaceTabs.activeId,
       )}
-      renderPlanWorkStrip={() => planWorkContext && !conversation.isPlanWorkStripDismissed(planWorkContext.planId) && (
+      renderPlanWorkStrip={() => (planWorkContext && !conversation.isPlanWorkStripDismissed(planWorkContext.planId)) ? (
         <PlanWorkStrip
           context={planWorkContext}
           onOpenPlan={(planId) => { void plans.openPlanInWorkspace(planId); }}
           onDismiss={() => conversation.dismissPlanWorkStrip(planWorkContext.planId)}
         />
-      )}
-      renderOrchestrationStrip={() => (
-        <OrchestrationStripHost
+      ) : null}
+      renderContextBar={() => (
+        <OrchestrationContextBarHost
+          activeTab={workspace.activeWorkspaceTab}
           activeConversationId={workspace.activeWorkspaceTab?.kind === 'chat'
             ? workspace.activeWorkspaceTab.sessionId
             : null}
@@ -34,7 +35,7 @@ export function ConsoleWorkspaceChromeRegion({ ports }: { ports: ConsoleComposit
               void conversation.openSavedConversation({ conversationId: worker.conversationId });
               return;
             }
-            workspace.setWorkspaceTabs((current) => activateTab(current, `worker-tab-${worker.id}`));
+            workspace.setWorkspaceTabs((current) => revealTab(current, `worker-tab-${worker.id}`));
           }}
         />
       )}

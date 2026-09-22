@@ -13,6 +13,7 @@ pub mod capabilities;
 pub mod client;
 pub mod delegation;
 pub mod dispatch;
+pub mod file_signing;
 pub mod lock;
 pub mod operations;
 pub mod protocol_io;

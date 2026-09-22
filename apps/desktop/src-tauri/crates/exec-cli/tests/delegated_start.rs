@@ -12,7 +12,7 @@ use exec_daemon::supervise::Shutdown;
 use exec_daemon::wire::{WireCredential, WirePrincipal};
 use exec_domain::cloud_api::CloudApiClient;
 use exec_domain::orchestration::delegation::WorkerDelegationRequest;
-use exec_domain::store::orchestration::InterfaceMode;
+use exec_domain::store::orchestration::{ControlRunRequest, InterfaceMode};
 use exec_domain::VerifiedPrincipal;
 
 mod support;
@@ -58,15 +58,37 @@ fn start_settings_server() -> (String, thread::JoinHandle<()>) {
                 }
                 Err(_) => return,
             };
-            let mut request = [0_u8; 1024];
-            let Ok(bytes) = stream.read(&mut request) else {
-                continue;
-            };
-            if bytes == 0 {
+            // Read the whole request header before routing. A single
+            // non-blocking read could return a partial line (or WouldBlock)
+            // under load and misroute the path to "{}", which used to make
+            // this test flaky with a spurious no_eligible_agent. Blocking with
+            // a bounded timeout and reading until the header terminator is
+            // deterministic regardless of how the request is segmented.
+            stream.set_nonblocking(false).ok();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .ok();
+            let mut buffer = Vec::new();
+            let mut chunk = [0_u8; 1024];
+            loop {
+                match stream.read(&mut chunk) {
+                    Ok(0) => break,
+                    Ok(read) => {
+                        buffer.extend_from_slice(&chunk[..read]);
+                        if buffer.windows(4).any(|window| window == b"\r\n\r\n")
+                            || buffer.len() > 16 * 1024
+                        {
+                            break;
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
+            if buffer.is_empty() {
                 continue;
             }
-            let request =
-                std::str::from_utf8(&request[..bytes]).expect("settings request is utf-8");
+            let request = String::from_utf8_lossy(&buffer);
+            let request = request.as_ref();
             let body = if request.contains("/orchestration/settings ") {
                 served_settings = true;
                 r#"{"maxActiveWorkers":4,"maxActiveMutationWorkers":1,"openTabsInBackground":true,"delegationEnabled":true}"#
@@ -127,7 +149,7 @@ fn execctl_starts_a_managed_worker_from_its_planner_capability() {
     let socket_path = daemon.socket_path.clone();
     let token = daemon.token.value().to_owned();
     let services = daemon.services.clone();
-    let (worker_id, run_id) = seed_worker(
+    let _legacy_worker = seed_worker(
         services.store.as_ref(),
         InterfaceMode::Managed,
         "planner",
@@ -136,6 +158,20 @@ fn execctl_starts_a_managed_worker_from_its_planner_capability() {
         Some("parent-1"),
     );
     set_thread_worktree(services.store.as_ref(), &root.join("worktree"));
+    let control = services
+        .store
+        .ensure_control_run(ControlRunRequest {
+            user_id: "user-1",
+            thread_id: "thread-1",
+            conversation_id: "parent-1",
+            objective: "Coordinate the managed reviewer.",
+            now_ms: 2,
+        })
+        .expect("allocate durable control root");
+    let run_dir = services
+        .store
+        .prepare_file_channel_worker_directory("user-1", &control.run_id, &control.worker_id)
+        .expect("prepare durable control root directory");
     // The production Harness Host runs unchanged. Its external vendor is the
     // deterministic Pi RPC fixture, so this transport test remains hermetic.
     // The reviewer route is pinned by the cloud stub to codex then pi, and the
@@ -166,9 +202,10 @@ fn execctl_starts_a_managed_worker_from_its_planner_capability() {
     let environment = issuer
         .issue(WorkerDelegationRequest {
             user_id: "user-1".to_owned(),
-            worker_id,
-            generation: 1,
-            run_id,
+            worker_id: control.worker_id,
+            generation: control.generation,
+            run_id: control.run_id,
+            run_dir,
             thread_id: "thread-1".to_owned(),
             parent_conversation_id: "parent-1".to_owned(),
             conversation_id: Some("parent-1".to_owned()),

@@ -11,6 +11,7 @@ import { useComposerPresentationState } from './useComposerPresentationState.js'
 import { useComposerSubmission } from './useComposerSubmission.js';
 import { useComposerSubmissionState } from './useComposerSubmissionState.js';
 import { useComposerTarget } from './useComposerTarget.js';
+import { useInterruptIntent } from './useInterruptIntent.js';
 /** Composes the existing Composer state owners and exposes ready-to-render leaf props. */
 export function useHarnessComposerController(props: HarnessComposerProps) {
   const layout = props.layout ?? 'docked';
@@ -27,6 +28,11 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
     onInitialTextApplied: props.onInitialTextApplied,
   });
   const { sendError, setSendError, setSubmitting, submitting } = useComposerSubmissionState();
+  const interrupt = useInterruptIntent({
+    activeConversationId: props.activeConversationId,
+    isWorking: props.isWorking,
+    onInterrupt: props.onInterrupt,
+  });
   const presentation = useComposerPresentationState({ focusRequest: props.focusRequest, isWorking: props.isWorking, text });
   const clearCommandsRef = useRef<() => void>(() => {});
   const target = useComposerTarget({
@@ -179,10 +185,11 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
       hasTerminalDestination: target.terminalDestination !== null,
       harnessName: target.harness?.displayName ?? null,
       inputRef: presentation.inputRef,
+      isStopping: interrupt.isStopping,
       isWorking: props.isWorking,
       layout,
       onEnterVoice: props.onEnterVoice,
-      onInterrupt: props.onInterrupt,
+      onInterrupt: interrupt.requestInterrupt,
       onKeyDown: handleInputKeyDown,
       onPaste: attachmentInput.handlePaste,
       onTextChange: attachmentInput.handleTextChange,
@@ -239,11 +246,16 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
       layout,
       onConfirmSwitch: target.confirmSwitch,
       onContinueThisChat: target.continueThisChat,
-      onDismissError: () => setSendError(null),
+      onDismissError: () => {
+        setSendError(null);
+        interrupt.clearFailure();
+      },
       onKeepThisChat: target.keepThisChat,
       onRetry: sendComposer,
       pendingSwitch: target.pendingSwitch,
-      sendError,
+      sendError: interrupt.failure
+        ? { message: interrupt.failure, text: '', title: 'Could not stop the task' }
+        : sendError,
     },
   };
 }

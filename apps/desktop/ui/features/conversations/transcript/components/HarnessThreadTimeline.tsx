@@ -3,6 +3,7 @@ import type { HarnessLedgerItem } from '../../../../entities/harness/model/ledge
 import type { TranscriptAttachment } from '../hooks/useTranscriptActions.js';
 import type { WorktreeCompletionSummary } from '../model/completion-summary.js';
 import type { PendingHarnessDecision, SettledHarnessDecision } from '../model/harness-decisions.js';
+import type { WorkspaceFileLinkPort } from '../model/thread-primitives.js';
 import {
   transcriptEntryKey,
   type HarnessTranscriptEntry,
@@ -30,6 +31,7 @@ interface HarnessThreadTimelineProps {
   onOpenOutput?: (block: HarnessContentBlock, title: string) => void;
   onViewChanges?: () => void;
   onReviewChanges?: () => void;
+  workspaceFileLinks?: WorkspaceFileLinkPort;
 }
 
 export function HarnessThreadTimeline({
@@ -48,6 +50,7 @@ export function HarnessThreadTimeline({
   onOpenOutput,
   onViewChanges,
   onReviewChanges,
+  workspaceFileLinks,
 }: HarnessThreadTimelineProps): React.JSX.Element {
   return (
     <>
@@ -63,6 +66,7 @@ export function HarnessThreadTimeline({
               settled={settledByItemId.get(entry.item.id)}
               onOpenAttachment={onOpenAttachment}
               onRespond={onRespond}
+              workspaceFileLinks={workspaceFileLinks}
               {...(onOpenOutput ? { onOpenOutput } : {})}
             />
           );
@@ -89,6 +93,7 @@ export function HarnessThreadTimeline({
             settledByItemId={settledByItemId}
             onOpenAttachment={onOpenAttachment}
             onRespond={onRespond}
+            workspaceFileLinks={workspaceFileLinks}
             {...(onOpenOutput ? { onOpenOutput } : {})}
             onViewChanges={onViewChanges}
             onReviewChanges={onReviewChanges}
@@ -102,16 +107,18 @@ export function HarnessThreadTimeline({
 export function HarnessThreadLiveTail({
   isAtLatest,
   tails,
+  workspaceFileLinks,
 }: {
   isAtLatest: boolean;
   tails: readonly TurnDeltaTail[];
+  workspaceFileLinks?: WorkspaceFileLinkPort;
 }): React.JSX.Element | null {
   if (!isAtLatest || tails.length === 0) return null;
   return (
     <>
       {tails.map((tail) => (
         <div key={tail.itemId} className="mx-auto flex w-full min-w-0 flex-col gap-1.5">
-          <ThreadAssistantMessage content={tail.text} streaming />
+          <ThreadAssistantMessage content={tail.text} streaming workspaceFileLinks={workspaceFileLinks} />
         </div>
       ))}
     </>

@@ -4,6 +4,7 @@ import { Button } from '@astryxdesign/core/Button';
 interface ComposerStatusError {
   message: string;
   text: string;
+  title?: string;
 }
 
 interface ComposerStatusSwitch {
@@ -47,7 +48,7 @@ export function ComposerStatusStrip({
         <div className="mb-2 w-full min-w-0">
           <Banner
             status="error"
-            title="Couldn&rsquo;t send that message"
+            title={sendError.title ?? "Couldn’t send that message"}
             description={sendError.message}
             container="card"
             isDismissable

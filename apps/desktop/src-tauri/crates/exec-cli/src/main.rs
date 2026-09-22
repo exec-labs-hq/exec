@@ -2,6 +2,8 @@
 
 mod client;
 mod commands;
+mod delegation_crypto;
+mod file_transport;
 mod identity;
 
 fn main() {

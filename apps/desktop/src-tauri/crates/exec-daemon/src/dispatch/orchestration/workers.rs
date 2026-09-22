@@ -1,9 +1,9 @@
 //! Admission of managed, terminal, and one-off workers.
 
 use exec_domain::cloud_api::orchestration::{self as cloud, Role};
-use exec_domain::orchestration::types::{StartedWorker, WorkerStartRequest};
+use exec_domain::orchestration::types::{StartedWorker, WorkerStartRequest, WorkerTreePlacement};
 use exec_domain::reliability::ServiceError;
-use exec_domain::store::orchestration::AdmissionLimits;
+use exec_domain::store::orchestration::{AdmissionLimits, WorkerRole};
 use exec_domain::SubscriberId;
 use serde::{Deserialize, Serialize};
 
@@ -45,6 +45,10 @@ pub(super) fn start_worker(
     args: StartWorkerArgs,
 ) -> Result<StartedWorker, ServiceError> {
     let configured = configured_worker(services, context, &args.role_id, &args.task, args.title)?;
+    let tree_placement = match args.tree_placement {
+        Some(placement) => Some(placement),
+        None => tree_placement(services, context, configured.role.planner_capability)?,
+    };
     services
         .runtime
         .block_on(exec_domain::orchestration::start_worker(
@@ -69,6 +73,7 @@ pub(super) fn start_worker(
                 exec_task_id: args.exec_task_id,
                 from_position: args.candidate_position.unwrap_or(0),
                 delegation_receipt_id: args.delegation_receipt_id,
+                tree_placement,
             },
         ))
 }
@@ -79,6 +84,24 @@ pub(super) fn start_terminal_worker(
     args: StartWorkerArgs,
 ) -> Result<StartedWorker, ServiceError> {
     let configured = configured_worker(services, context, &args.role_id, &args.task, args.title)?;
+    let tree_placement = match args.tree_placement {
+        Some(placement) => Some(placement),
+        None => tree_placement(services, context, configured.role.planner_capability)?,
+    };
+    if tree_placement
+        .as_ref()
+        .is_some_and(|placement| placement.role == WorkerRole::Orchestrator)
+    {
+        // A recursive parent needs a managed conversation for its direct
+        // children to wake. A terminal process has no such conversation, so
+        // admitting it as an orchestrator would create a mailbox no parent
+        // turn can ever receive.
+        return Err(ServiceError::new(
+            "orchestrator_requires_managed",
+            "An orchestration role requires a managed coding agent.",
+            false,
+        ));
+    }
     let owner = SubscriberId::from_authorized_host_id("*".to_string());
     services
         .runtime
@@ -105,6 +128,7 @@ pub(super) fn start_terminal_worker(
                 exec_task_id: args.exec_task_id,
                 from_position: args.candidate_position.unwrap_or(0),
                 delegation_receipt_id: args.delegation_receipt_id,
+                tree_placement,
             },
         ))
 }
@@ -160,8 +184,54 @@ fn start_ephemeral_worker(
                 exec_task_id: None,
                 from_position: 0,
                 delegation_receipt_id: None,
+                tree_placement: None,
             },
         ))
+}
+
+/// Converts an authenticated delegated actor into the durable direct-parent
+/// fact that admission verifies in its own transaction. Normal desktop starts
+/// remain outside the tree and retain their existing `None` placement.
+pub(super) fn tree_placement(
+    services: &Services,
+    context: &RequestContext,
+    child_is_orchestrator: bool,
+) -> Result<Option<WorkerTreePlacement>, ServiceError> {
+    let Some(actor) = context.delegated_actor.as_ref() else {
+        return Ok(None);
+    };
+    let parent_worker_id = if actor.root {
+        let conversation_id = actor
+            .conversation_id
+            .as_deref()
+            .unwrap_or(&actor.parent_conversation_id);
+        services
+            .store
+            .control_run_for_conversation(
+                &actor.principal.user_id,
+                &actor.thread_id,
+                conversation_id,
+            )
+            .map_err(super::support::store_error)?
+            .map(|control| control.worker_id)
+            .ok_or_else(|| {
+                ServiceError::new(
+                    "unauthorized",
+                    "This worker is not allowed to do that.",
+                    false,
+                )
+            })?
+    } else {
+        actor.worker_id.clone()
+    };
+    Ok(Some(WorkerTreePlacement {
+        parent_worker_id,
+        role: if child_is_orchestrator {
+            WorkerRole::Orchestrator
+        } else {
+            WorkerRole::Worker
+        },
+    }))
 }
 
 fn configured_worker(
@@ -269,6 +339,9 @@ pub(super) struct StartWorkerArgs {
     pub(super) exec_task_id: Option<String>,
     #[serde(skip)]
     pub(super) delegation_receipt_id: Option<String>,
+    /// Durable placement only supplied by the verified delegation pipeline.
+    #[serde(skip)]
+    pub(super) tree_placement: Option<WorkerTreePlacement>,
 }
 
 #[derive(Deserialize)]

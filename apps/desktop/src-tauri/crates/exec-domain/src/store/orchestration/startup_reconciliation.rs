@@ -3,8 +3,7 @@
 use rusqlite::{params, TransactionBehavior};
 
 use super::super::{db_error, Store};
-use super::admission_support::record_observation;
-use super::receipts::settle_receipt_for_worker;
+use super::attempts::settle_worker_attempt_in_transaction;
 
 impl Store {
     /// Settle durable records whose live owner disappeared with the daemon.
@@ -44,38 +43,12 @@ impl Store {
             } else {
                 "app_restart"
             };
-            transaction
-                .execute(
-                    "UPDATE orchestration_worker_attempts
-                     SET state = 'stopped', failure_code = ?3, ended_at_ms = ?4
-                     WHERE worker_id = ?1 AND generation = ?2",
-                    params![worker_id, generation, reason, now_ms],
-                )
-                .map_err(db_error)?;
-            transaction
-                .execute(
-                    "UPDATE orchestration_workers SET state = 'stopped', updated_at_ms = ?2
-                     WHERE id = ?1 AND current_generation = ?3",
-                    params![worker_id, now_ms, generation],
-                )
-                .map_err(db_error)?;
-            record_observation(
+            settle_worker_attempt_in_transaction(
                 &transaction,
                 worker_id,
                 *generation,
-                now_ms,
-                "settled",
-                None,
+                "stopped",
                 Some(reason),
-            )?;
-            settle_receipt_for_worker(&transaction, worker_id, Some(reason), now_ms)?;
-            super::mailbox::mailbox_insert_in_transaction(
-                &transaction,
-                worker_id,
-                *generation,
-                "terminal",
-                &super::mailbox::terminal_receipt_text("stopped", Some(reason)),
-                &super::mailbox::mailbox_key("terminal", worker_id, *generation, "stopped"),
                 now_ms,
             )?;
         }

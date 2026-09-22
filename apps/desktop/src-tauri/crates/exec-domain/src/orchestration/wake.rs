@@ -221,11 +221,13 @@ pub struct WakeCounts {
 
 /// The message that starts the parent's turn.
 ///
-/// Deliberately a summary and a command, never the reports themselves.
-/// Injecting worker output here would grow the parent's context on every
-/// wake, and a month-long run would drown in its own history long before it
-/// finished. The parent pulls what it needs and keeps only what matters.
-pub fn briefing(thread_id: &str, counts: &WakeCounts, reason: WakeReason) -> String {
+/// A bounded durable update follows this summary when there is mail to show.
+///
+/// A sandboxed parent cannot rely on shell commands to inspect workers.
+/// The daemon therefore supplies the actual worker update in the parent turn.
+/// The short summary here prevents a repeated delivery from growing the
+/// conversation without bound.
+pub fn briefing(counts: &WakeCounts, reason: WakeReason) -> String {
     let mut parts = Vec::new();
     if counts.settled > 0 {
         parts.push(format!("{} finished", counts.settled));
@@ -254,19 +256,14 @@ pub fn briefing(thread_id: &str, counts: &WakeCounts, reason: WakeReason) -> Str
             "Read the durable Goal files and current worker state, then continue from the last recorded step."
         }
         WakeReason::Milestone => {
-            "Continue the plan, or stop workers you no longer need with \
-`execctl delegate stop --worker <id>`."
+            "Review the worker updates below and continue the plan where you can."
         }
         WakeReason::StalledWorker => {
-            "Check the quiet worker with `execctl delegate message --worker <id> --text \"status?\"`. \
-If it stays silent, stop it with `execctl delegate stop --worker <id>` and review its changes \
-before retrying."
+            "Review the quiet worker in Exec Console before retrying or stopping it."
         }
     };
     format!(
-        "{opening}\n{summary}\n\nReview with `execctl delegate list --thread {thread_id}`, \
-then read any worker showing pendingMail with `execctl delegate status --worker <id> --ack <entry-id,...>`. \
-{action} If nothing needs you, say so briefly and take no action."
+        "{opening}\n{summary}\n\n{action} If nothing needs you, say so briefly and take no action."
     )
 }
 

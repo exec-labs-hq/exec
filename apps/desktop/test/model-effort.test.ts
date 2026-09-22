@@ -17,6 +17,7 @@ const read = (path: string): string => readFileSync(new URL(path, import.meta.ur
 const pickerSource = read('../ui/features/conversations/composer/components/HarnessModelPicker.tsx');
 const pickerModelSource = read('../ui/features/conversations/composer/model/harness-model-picker.ts');
 const selectorSource = read('../ui/features/conversations/composer/components/ModelEffortSelector.tsx');
+const meterSource = read('../ui/features/conversations/composer/components/EffortMeter.tsx');
 const storeSource = read('../ui/features/conversations/composer/runtime/useModelEffort.ts');
 const composerSource = read('../ui/features/conversations/composer/components/HarnessComposer.tsx');
 const composerSelectorRowSource = read('../ui/features/conversations/composer/components/ComposerSelectorRow.tsx');
@@ -102,22 +103,27 @@ test('effort is remembered per model and never carried onto a model that lacks t
   assert.equal(resolveModelEffort(chosen, PLAIN).effort, null);
 });
 
-test('the meter draws any ladder length and keeps bars and label on one line', () => {
-  // A fixed table of bar heights is what dropped a model's sixth rung.
-  assert.match(selectorSource, /function barHeight\(index: number, count: number\): number/);
-  assert.match(selectorSource, /MIN_BAR \+ \(\(MAX_BAR - MIN_BAR\) \* index\) \/ \(count - 1\)/);
-  // Bars and label are centred on each other, with the label's line box
-  // collapsed so nothing is centred against invisible leading, and the meter
-  // nudged to the text's optical centre rather than its box centre.
-  assert.match(selectorSource, /className="flex h-6 shrink-0 items-center gap-1 rounded-sm px-1\.5 text-\[11px\] leading-none/);
-  assert.match(selectorSource, /className="flex h-\[10px\] -translate-y-\[0\.5px\] items-end gap-\[2px\]">/);
-  assert.match(selectorSource, /lit \? 'effort-bar-rise bg-foreground' : 'bg-border-strong'/);
-  // Remounted on every change, because a CSS animation cannot be retriggered on
-  // a node that never left.
-  assert.match(selectorSource, /key=\{`\$\{rung\.id\}:\$\{effort\}`\}/);
-  assert.match(selectorSource, /animationDelay: lit \? `\$\{rungIndex \* 26\}ms` : '0ms',/);
-  assert.match(selectorSource, /role="slider"/);
-  assert.match(selectorSource, /aria-valuetext=\{label\}/);
+test('the effort selector draws one thick pill slider with a drifting halftone fill', () => {
+  // The generic Astryx Slider is gone: this is a bespoke thick pill whose fill
+  // carries the Perplexity-style dot texture and whose handle snaps to a rung.
+  assert.doesNotMatch(selectorSource, /@astryxdesign\/core\/Slider/);
+  assert.match(selectorSource, /import \{ EffortMeter \} from '\.\/EffortMeter\.js'/);
+  assert.match(selectorSource, /<EffortMeter/);
+  assert.match(selectorSource, /onSelect=\{selectStepByIndex\}/);
+  assert.match(selectorSource, /onOpenModels/);
+  assert.match(selectorSource, /rounded-card/);
+  assert.match(selectorSource, /shadow-floating/);
+  // One slider, snapping to the reported ladder, with the spent-effort fill and
+  // its drifting dot halftone both keyed off the shared motion classes.
+  assert.match(meterSource, /role="slider"/);
+  assert.match(meterSource, /indexFromPointer/);
+  assert.match(meterSource, /effort-fill/);
+  assert.match(meterSource, /effort-dots/);
+  // Each step up jolts: a sheen sweep and a handle pop, gated to raises only.
+  assert.match(meterSource, /const increasing = clamped > prevIndexRef\.current;/);
+  assert.match(meterSource, /increasing && \(/);
+  assert.match(meterSource, /effort-surge/);
+  assert.match(meterSource, /increasing \? 'effort-handle-pop'/);
 });
 
 test('every prompt box shows one effort for one model, with no per-composer copy', () => {

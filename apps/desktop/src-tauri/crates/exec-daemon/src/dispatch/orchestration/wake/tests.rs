@@ -7,8 +7,81 @@
 
 use exec_domain::orchestration::wake::{MAX_AUTONOMOUS_WAKES, WAKE_COOLDOWN_MS, WAKE_DEBOUNCE_MS};
 
-use super::pump_wakes;
-use super::test_support::{anchor, advance, paused_at, services_with_active_run, set_attempt_running, wake_row};
+use super::test_support::{
+    advance, anchor, paused_at, services_with_active_run, set_attempt_running, wake_row,
+};
+use super::{bounded_text, direct_parent_ready, pump_wakes, render_parent_update_from_delivery};
+use exec_domain::store::orchestration::{
+    DeliveryStatus, DirectParentWakeCandidate, MailboxEntry, ReportKind, ResultSource,
+};
+
+fn direct_candidate() -> DirectParentWakeCandidate {
+    DirectParentWakeCandidate {
+        run_id: "run-1".to_string(),
+        parent_worker_id: "orchestrator-1".to_string(),
+        generation: 1,
+        user_id: "user-1".to_string(),
+        thread_id: "thread-1".to_string(),
+        conversation_id: Some("conversation-1".to_string()),
+        conversation_state: Some("ready".to_string()),
+        pending_mail: 1,
+        oldest_mail_at_ms: 1,
+        last_wake_at_ms: None,
+        pending_mail_at_last_wake: None,
+    }
+}
+
+#[test]
+fn a_direct_parent_wakes_only_when_its_own_mail_is_settled_and_it_is_idle() {
+    let mut candidate = direct_candidate();
+    assert!(direct_parent_ready(&candidate, WAKE_DEBOUNCE_MS + 1));
+
+    // A parent whose conversation cannot receive a turn is never eligible.
+    candidate.conversation_state = Some("working".to_string());
+    assert!(!direct_parent_ready(&candidate, WAKE_DEBOUNCE_MS + 1));
+
+    // A parent that was woken must respect the cooldown before it is woken
+    // again. Cooldown paces retries; it is not the authority on eligibility.
+    candidate.conversation_state = Some("ready".to_string());
+    candidate.last_wake_at_ms = Some(1);
+    candidate.pending_mail_at_last_wake = Some(1);
+    assert!(!direct_parent_ready(&candidate, WAKE_DEBOUNCE_MS + 1));
+
+    // Once the cooldown has elapsed and unacknowledged mail remains, the
+    // parent is eligible again regardless of how the count compares to the
+    // previous wake.
+    assert!(direct_parent_ready(
+        &candidate,
+        WAKE_COOLDOWN_MS + WAKE_DEBOUNCE_MS + 1
+    ));
+}
+
+#[test]
+fn equal_count_replacement_still_wakes_the_direct_parent() {
+    // Regression for the ABA wake-loss defect. The candidate query only ever
+    // returns *unacknowledged* mail, each row acknowledged by its immutable
+    // entry_id once the parent consumes it. So a parent that acknowledged two
+    // start notices and then received two different final reports has the same
+    // unread count as at its previous wake, yet it has genuinely new work.
+    //
+    // Eligibility must therefore be driven by the presence of unconsumed
+    // events (event identity), never by comparing the current unread count to
+    // the count recorded at the last wake. Before the fix, the count guard
+    // (pending_mail > pending_mail_at_last_wake) left this parent asleep.
+    let mut candidate = direct_candidate();
+    candidate.conversation_state = Some("ready".to_string());
+    candidate.last_wake_at_ms = Some(1);
+    // The previous wake briefed two start notices; the parent then
+    // acknowledged them, and two new reports have arrived since.
+    candidate.pending_mail = 2;
+    candidate.pending_mail_at_last_wake = Some(2);
+    // Fresh mail resets the debounce clock; the oldest new entry is recent.
+    candidate.oldest_mail_at_ms = 1;
+    assert!(
+        direct_parent_ready(&candidate, WAKE_COOLDOWN_MS + WAKE_DEBOUNCE_MS + 1),
+        "an equal unread count of new events must still resume the parent"
+    );
+}
 
 #[test]
 fn a_run_with_nothing_outstanding_is_never_woken() {
@@ -60,7 +133,8 @@ fn unread_mail_spends_a_wake_even_when_the_turn_cannot_be_delivered() {
     assert_eq!(spent, 1, "the wake must be spent before the turn is tried");
     assert_eq!(pending_at_wake, 1, "the briefed mail count must be stored");
     assert!(
-        skip.as_deref().is_some_and(|r| r.starts_with("send_failed:")),
+        skip.as_deref()
+            .is_some_and(|r| r.starts_with("send_failed:")),
         "a failed delivery must be explained, got {skip:?}"
     );
 }
@@ -223,4 +297,38 @@ fn acknowledging_everything_returns_the_run_to_silence() {
     let (_, _, spent, skip) = wake_row(&services).expect("wake row");
     assert_eq!(spent, 1, "an acknowledged run must stop costing wakes");
     assert_eq!(skip.as_deref(), Some("nothing_outstanding"));
+}
+
+#[test]
+fn a_parent_turn_carries_the_durable_report_without_a_shell_read() {
+    let entry = MailboxEntry {
+        entry_id: "entry-1".to_string(),
+        worker_id: "worker-a".to_string(),
+        generation: 1,
+        sequence: 1,
+        kind: "report".to_string(),
+        payload_text: "short mailbox notice".to_string(),
+        created_at_ms: 1,
+        delivered_at_ms: None,
+        acknowledged_at_ms: None,
+    };
+    let delivery = DeliveryStatus {
+        result_source: ResultSource::Fallback,
+        current_report_id: Some("report-1".to_string()),
+        current_report_revision: Some(2),
+        current_report_kind: Some(ReportKind::Final),
+        current_report_summary: Some("The complete captured final answer.".to_string()),
+    };
+
+    assert_eq!(
+        render_parent_update_from_delivery(&entry, Some(&delivery)),
+        "Captured final answer from worker-a: The complete captured final answer.",
+    );
+}
+
+#[test]
+fn a_parent_update_has_a_fixed_context_bound() {
+    let rendered = bounded_text(&"x".repeat(1_500));
+    assert!(rendered.ends_with(" [truncated]"));
+    assert_eq!(rendered.chars().count(), 1_200);
 }

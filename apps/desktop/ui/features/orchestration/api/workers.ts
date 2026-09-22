@@ -1,4 +1,4 @@
-import type { WorkerLiveness } from '../model/contracts.js';
+import type { StopOperationStart, StopPreview, WorkerLiveness } from '../model/contracts.js';
 import { invokeFinite } from '../../../platform/tauri/client.js';
 
 /**
@@ -47,4 +47,22 @@ export const orchestrationListWorkers = (
     thread_id: threadId,
     since,
     ...(limit === undefined ? {} : { limit }),
+  });
+
+/** End a worker, including a parent question whose answer delivery is uncertain. */
+export const orchestrationStopWorker = (workerId: string): Promise<void> =>
+  invokeFinite('orchestration_stop_worker', { worker_id: workerId });
+
+/** Read the daemon-calculated scope before rendering a destructive confirmation. */
+export const orchestrationStopPreview = (workerId: string): Promise<StopPreview> =>
+  invokeFinite('orchestration_stop_preview', { worker_id: workerId });
+
+/** Accept one version-fenced stop intent. The scheduler performs bounded teardown. */
+export const orchestrationStopScope = (
+  workerId: string,
+  treeVersion: string,
+): Promise<StopOperationStart> =>
+  invokeFinite('orchestration_stop_scope', {
+    worker_id: workerId,
+    tree_version: treeVersion,
   });

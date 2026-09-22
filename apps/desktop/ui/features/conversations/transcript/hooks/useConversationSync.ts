@@ -29,7 +29,6 @@ import {
 } from '../model/stream.js';
 import { snapshotForConversationCache } from '../model/snapshot.js';
 
-const DELTA_COMMIT_MS = 16;
 
 interface ConversationSyncOptions {
   conversationId: string;
@@ -53,6 +52,9 @@ export function useConversationSync({
   const [turns, setTurns] = useState<HarnessLedgerTurn[]>(() => seed?.turns ?? []);
   const [subagentTasks, setSubagentTasks] = useState<HarnessSubagentTask[]>(() => seed?.tasks ?? []);
   const [state, setState] = useState(() => seed?.binding.state ?? (conversationId ? 'idle' : 'creating'));
+  // The parent's coding agent. Stable for the conversation, and the icon a
+  // native sub-agent inherits since it runs inside this same agent.
+  const [harnessId, setHarnessId] = useState<string | null>(() => seed?.binding.harnessId ?? null);
   const [initialLoading, setInitialLoading] = useState(() => !seed && Boolean(conversationId));
   const [error, setError] = useState<string | null>(null);
   const [deltaTails, setDeltaTails] = useState<TurnDeltaTail[]>([]);
@@ -107,6 +109,7 @@ export function useConversationSync({
           setItems(snapshot.items);
           setTurns(snapshot.turns);
           setSubagentTasks(snapshot.tasks ?? []);
+          setHarnessId(snapshot.binding.harnessId);
           lastSequence.current = lastHarnessLedgerSequence(snapshot.items, 0);
           setState(snapshot.binding.state);
           notifyStateChange(snapshot.binding.state);
@@ -182,9 +185,13 @@ export function useConversationSync({
         (fragment) => newestAssistantSequence(itemsRef.current, fragment.execTurnId),
       ));
     };
+    // Coalesce every token that arrives within a frame into a single commit,
+    // aligned to paint. The live-tail scroll also runs on the animation frame,
+    // so the text growth and the follow-scroll happen together - one smooth
+    // step per frame instead of two competing timer- and frame-driven updates.
     const scheduleDeltaCommit = (): void => {
       if (deltaCommitHandle !== null) return;
-      deltaCommitHandle = window.setTimeout(commitDeltas, DELTA_COMMIT_MS);
+      deltaCommitHandle = window.requestAnimationFrame(commitDeltas);
     };
     let unlisten: (() => void) | undefined;
     let unlistenResynchronise: (() => void) | undefined;
@@ -225,7 +232,7 @@ export function useConversationSync({
     });
     return () => {
       cancelled = true;
-      if (deltaCommitHandle !== null) window.clearTimeout(deltaCommitHandle);
+      if (deltaCommitHandle !== null) window.cancelAnimationFrame(deltaCommitHandle);
       pendingDeltasRef.current = [];
       unlisten?.();
       unlistenResynchronise?.();
@@ -266,6 +273,7 @@ export function useConversationSync({
     setTurns,
     subagentTasks,
     setSubagentTasks,
+    harnessId,
     state,
     setState,
     initialLoading,

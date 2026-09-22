@@ -16,7 +16,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import { CodexAdapter, CODEX_ADAPTER_VERSION } from '../src/harness-host/packs/codex/index.js';
+import {
+  CodexAdapter,
+  CODEX_ADAPTER_VERSION,
+  CODEX_INTERRUPT_DEADLINE_MS,
+} from '../src/harness-host/packs/codex/index.js';
+import { codexItemBlocks } from '../src/harness-host/packs/codex/adapter.js';
+import type { CodexThreadItem } from '../src/harness-host/packs/codex/protocol.js';
 import {
   AdapterError,
   type AdapterEvent,
@@ -275,11 +281,33 @@ test('a delegated worker session is told how to report, not how to delegate', as
   );
   assert.match(instructions, /execctl delegate ask --worker worker_abc --generation 2/);
   assert.match(instructions, /\[from parent chat\]/);
+  assert.match(instructions, /If an Exec command is blocked, do not retry it/);
   assert.doesNotMatch(
     instructions,
     /execctl delegate start/,
     'a worker must not be handed the orchestrator instructions',
   );
+});
+
+test('a managed parent does not promise a blocked shell control path', async () => {
+  const harness = setup();
+  await harness.adapter.create({
+    sessionId: 'delegation-policy-3',
+    bindingGeneration: 1,
+    threadId: 'thread-1',
+    worktreePath: WORKTREE,
+    delegationEnvironment: {
+      capability: 'capability-for-test-only',
+      daemonEndpoint: '/tmp/execd.sock',
+      execctlDirectory: '/tmp/exec-bin',
+    },
+  });
+
+  const start = harness.channel.requestsFor('thread/start')[0];
+  const instructions = String((start?.params as Record<string, unknown> | undefined)?.developerInstructions);
+
+  assert.match(instructions, /If a command is blocked, do not retry it/);
+  assert.match(instructions, /Worker updates are delivered into this conversation/);
 });
 
 test('Codex keeps a routine unmapped notification out of the transcript', async () => {
@@ -1084,6 +1112,59 @@ test('closing a session denies every approval Codex is still blocked on', async 
   assert.equal(denials.length, 2, 'every blocked request must be released');
 });
 
+// --- native sub-agent / unknown tool call rendering --------------------------
+
+/**
+ * The live drop: a `spawnAgent` call arrived as a vendor item type Exec did not
+ * know (`collabAgentToolCall`), so only its bare identity survived and its task
+ * and result were thrown away. An unknown tool call must forward whatever the
+ * vendor carried, so a sub-agent's input and output are visible rather than a
+ * lone spinner. We do not name vendor keys - we keep everything unrecognized.
+ */
+test('an unknown tool call surfaces its arguments as input and its result as output', () => {
+  const item = {
+    id: 'item-spawn-1',
+    type: 'collabAgentToolCall',
+    tool: 'spawnAgent',
+    server: null,
+    status: 'completed',
+    input: { task: 'check the UI' },
+    result: 'the UI renders workers inline',
+    somethingNew: { unforeseen: true },
+  } as unknown as CodexThreadItem;
+
+  const blocks = codexItemBlocks(item, 1, true).map((prepared) => prepared.block);
+  const bySemantic = (semantic: string) =>
+    blocks.find((block) => block.semanticType === semantic)?.storage as
+      | { kind: string; value?: unknown; text?: string }
+      | undefined;
+
+  assert.ok(bySemantic('tool.identity'), 'the tool identity is shown');
+  assert.deepEqual(bySemantic('tool.input')?.value, { task: 'check the UI' });
+  assert.equal(bySemantic('tool.output')?.text, 'the UI renders workers inline');
+  // A field Exec has never seen is still forwarded, never dropped.
+  assert.deepEqual(bySemantic('tool.details')?.value, { somethingNew: { unforeseen: true } });
+});
+
+/** A known item type (a plain command) never grows a speculative details block. */
+test('a known command item is not given an extra details block', () => {
+  const item = {
+    id: 'cmd-1',
+    type: 'commandExecution',
+    command: 'ls',
+    status: 'completed',
+    aggregatedOutput: 'a.ts\nb.ts',
+    exitCode: 0,
+  } as unknown as CodexThreadItem;
+
+  const blocks = codexItemBlocks(item, 1, true).map((prepared) => prepared.block);
+  assert.equal(
+    blocks.find((block) => block.semanticType === 'tool.details'),
+    undefined,
+    'known items carry no unrecognized payload',
+  );
+});
+
 // --- interrupt and teardown --------------------------------------------------
 
 test('interrupt targets the turn Codex said it started', async () => {
@@ -1114,6 +1195,62 @@ test('interrupt with nothing running succeeds quietly', async () => {
 });
 
 /**
+ * A transport timeout is not proof that Codex stopped. Keep the native target
+ * until Codex confirms a terminal outcome, otherwise a late completion races a
+ * newly admitted turn and can be written to the wrong transcript.
+ */
+test('an interrupt timeout retains the native turn until its confirmed terminal arrives', async (t) => {
+  const harness = setup();
+  const ready = await open(harness);
+  await harness.adapter.send(ready.session, 'delegate carefully', { execTurnId: 'exec-parent-turn' });
+  harness.channel.replay(
+    JSON.stringify({
+      method: 'turn/started',
+      params: { threadId: THREAD_ID, turn: { id: 'turn-1' } },
+    }),
+  );
+  const before = harness.events.length;
+  harness.channel.autoReply = false; // the vendor never answers turn/interrupt
+
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const pending = harness.adapter.interrupt(ready.session);
+  t.mock.timers.tick(CODEX_INTERRUPT_DEADLINE_MS + 1);
+
+  await assert.rejects(
+    pending,
+    (error: unknown) => error instanceof AdapterError && error.code === 'timeout',
+    'the Host must decide how to recover an unacknowledged cancellation',
+  );
+
+  const timedOutTerminal = harness.events.slice(before).find(
+    (entry) => entry.event.kind === 'turn'
+  );
+  assert.equal(timedOutTerminal, undefined, 'vendor silence is not a terminal result');
+
+  // Retaining the target is observable: a retry still targets the same native
+  // turn instead of silently becoming a no-op or targeting a future turn.
+  harness.channel.autoReply = true;
+  await harness.adapter.interrupt(ready.session);
+  const retries = harness.channel.requestsFor('turn/interrupt');
+  assert.deepEqual(retries.map((request) => request.params), [
+    { threadId: THREAD_ID, turnId: 'turn-1' },
+    { threadId: THREAD_ID, turnId: 'turn-1' },
+  ]);
+
+  harness.channel.replay(JSON.stringify({
+    method: 'turn/completed',
+    params: { threadId: THREAD_ID, turn: { id: 'turn-1', status: 'interrupted' } },
+  }));
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.deepEqual(
+    harness.events.slice(before).filter((entry) => entry.event.kind === 'turn').map((entry) => entry.event),
+    [{ kind: 'turn', nativeTurnId: 'turn-1', status: 'interrupted' }],
+    'only a confirmed vendor terminal may settle the turn',
+  );
+});
+
+/**
  * Observed against codex-cli 0.145.0: the turn finished between the user pressing
  * stop and the interrupt landing, and Codex answered `no active turn to
  * interrupt`. Reporting that as a failure tells the user their stop did not work
@@ -1141,10 +1278,10 @@ test('an interrupt Codex refuses because the turn already ended is not an error'
 /**
  * Regression for the live stranded-turn shape: after handing work to a child,
  * Codex can report the parent turn already idle when Exec sends its stop. The
- * app-server has no `turn/aborted` notification, so the adapter must publish
- * the durable interruption before it releases its local turn identity.
+ * app-server has no `turn/aborted` notification. The adapter must not invent
+ * one: the Host retains ownership until a confirmed terminal or process exit.
  */
-test('a child-handoff idle interrupt publishes the durable aborted turn before clearing local state', async () => {
+test('a child-handoff idle interrupt leaves settlement to the Host', async () => {
   const events: Recorded[] = [];
   const harness = setup(undefined, recordingV2Sink(events));
   const ready = await harness.adapter.create({
@@ -1173,14 +1310,7 @@ test('a child-handoff idle interrupt publishes the durable aborted turn before c
 
   await harness.adapter.interrupt(ready.session);
 
-  assert.deepEqual(events.map((entry) => entry.event), [{
-    kind: 'turn', nativeTurnId: 'turn-parent', status: 'interrupted',
-  }]);
-  assert.deepEqual(events[0]?.runtime, {
-    type: 'turn.aborted',
-    payload: { status: 'interrupted' },
-    raw: { source: 'adapter_event', method: 'turn/interrupt' },
-  });
+  assert.deepEqual(events, [], 'a vendor acknowledgement alone is not a durable terminal fact');
 });
 
 /** Losing the connection is different: the session is gone and the UI must know. */
@@ -1215,6 +1345,96 @@ test('a completed turn clears the interrupt target', async () => {
   assert.equal(harness.channel.sent.length, before);
 });
 
+/**
+ * A thread that was never registered by a root-scoped child signal is neither
+ * parent nor child traffic. Letting it reach the parent handlers can overwrite
+ * the only native turn id used for interruption.
+ */
+test('an unregistered foreign thread cannot mutate or settle the root turn', async () => {
+  const harness = setup();
+  const ready = await open(harness);
+  await harness.adapter.send(ready.session, 'keep ownership', { execTurnId: 'exec-parent-turn' });
+  harness.channel.replay(JSON.stringify({
+    method: 'turn/started',
+    params: { threadId: THREAD_ID, turn: { id: 'turn-1' } },
+  }));
+  await new Promise((resolve) => setImmediate(resolve));
+  harness.events.length = 0;
+
+  harness.channel.replay(JSON.stringify({
+    method: 'turn/started',
+    params: { threadId: 'foreign-thread', turn: { id: 'foreign-turn' } },
+  }));
+  harness.channel.replay(JSON.stringify({
+    method: 'turn/completed',
+    params: { threadId: 'foreign-thread', turn: { id: 'foreign-turn', status: 'completed' } },
+  }));
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.deepEqual(harness.events, [], 'foreign lifecycle frames must be quarantined');
+
+  await harness.adapter.interrupt(ready.session);
+  assert.deepEqual(
+    harness.channel.requestsFor('turn/interrupt').at(-1)?.params,
+    { threadId: THREAD_ID, turnId: 'turn-1' },
+    'the root keeps its own native interruption target',
+  );
+});
+
+test('a root terminal without a matching root start is quarantined', async () => {
+  const harness = setup();
+  await open(harness);
+  harness.events.length = 0;
+
+  harness.channel.replay(JSON.stringify({
+    method: 'turn/completed',
+    params: { threadId: THREAD_ID, turn: { id: 'late-turn', status: 'completed' } },
+  }));
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.deepEqual(
+    harness.events,
+    [],
+    'a delayed terminal must not settle a future Exec turn before its own native start is known',
+  );
+});
+
+/**
+ * Codex can report `turn/started` both through the start response and a
+ * notification. The exact duplicate is harmless, but another native id for the
+ * same active root turn is not evidence of a second root turn.
+ */
+test('a duplicate root start is ignored and a mismatched native turn is quarantined', async () => {
+  const harness = setup();
+  const ready = await open(harness);
+  await harness.adapter.send(ready.session, 'keep one root turn', { execTurnId: 'exec-parent-turn' });
+  harness.channel.replay(JSON.stringify({
+    method: 'turn/started',
+    params: { threadId: THREAD_ID, turn: { id: 'turn-1' } },
+  }));
+  await new Promise((resolve) => setImmediate(resolve));
+  harness.events.length = 0;
+
+  harness.channel.replay(JSON.stringify({
+    method: 'turn/started',
+    params: { threadId: THREAD_ID, turn: { id: 'turn-1' } },
+  }));
+  harness.channel.replay(JSON.stringify({
+    method: 'turn/started',
+    params: { threadId: THREAD_ID, turn: { id: 'unexpected-native-turn' } },
+  }));
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.deepEqual(harness.events, [], 'duplicate and mismatched starts must not create root events');
+
+  await harness.adapter.interrupt(ready.session);
+  assert.deepEqual(
+    harness.channel.requestsFor('turn/interrupt').at(-1)?.params,
+    { threadId: THREAD_ID, turnId: 'turn-1' },
+    'a mismatched start must not replace the active native turn',
+  );
+});
+
 test('turn status maps onto the ledger terminal states', async () => {
   for (const [codexStatus, expected, runtimeType] of [
     ['completed', 'completed', 'turn.completed'],
@@ -1224,6 +1444,10 @@ test('turn status maps onto the ledger terminal states', async () => {
   ] as const) {
     const harness = setup();
     await open(harness);
+    harness.channel.replay(JSON.stringify({
+      method: 'turn/started',
+      params: { threadId: THREAD_ID, turn: { id: 't1' } },
+    }));
     harness.events.length = 0;
 
     harness.channel.replay(

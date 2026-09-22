@@ -9,8 +9,10 @@
 mod configuration;
 #[path = "orchestration/delegation.rs"]
 pub(crate) mod delegation;
+#[path = "orchestration/file_channel.rs"]
+pub(crate) mod file_channel;
 #[path = "orchestration/lifecycle.rs"]
-mod lifecycle;
+pub(crate) mod lifecycle;
 #[path = "orchestration/reads.rs"]
 mod reads;
 #[path = "orchestration/skills.rs"]
@@ -61,6 +63,8 @@ pub(super) fn supports(name: &str) -> bool {
             | "orchestration_start_ephemeral_worker"
             | "orchestration_start_terminal_worker"
             | "orchestration_start_worker"
+            | "orchestration_stop_preview"
+            | "orchestration_stop_scope"
             | "orchestration_stop_worker"
             | "orchestration_thread_agents"
             | "orchestration_update_settings"
@@ -103,6 +107,8 @@ pub(super) fn dispatch(
             workers::dispatch(services, context, name, payload)
         }
         "orchestration_retry_worker"
+        | "orchestration_stop_preview"
+        | "orchestration_stop_scope"
         | "orchestration_stop_worker"
         | "orchestration_send_worker_message"
         | "orchestration_report_worker"
@@ -149,6 +155,8 @@ mod tests {
             "orchestration_start_ephemeral_worker",
             "orchestration_start_terminal_worker",
             "orchestration_start_worker",
+            "orchestration_stop_preview",
+            "orchestration_stop_scope",
             "orchestration_stop_worker",
             "orchestration_thread_agents",
             "orchestration_update_settings",

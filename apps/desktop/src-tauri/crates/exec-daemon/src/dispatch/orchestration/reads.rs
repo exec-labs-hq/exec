@@ -9,6 +9,8 @@ use crate::services::Services;
 
 #[path = "reads/delta.rs"]
 mod delta;
+#[path = "reads/status.rs"]
+mod status;
 
 pub(super) fn dispatch(
     services: &Services,
@@ -239,10 +241,29 @@ fn delegation_status(
                 })
             })
             .collect::<Vec<_>>();
+        // The mailbox is an at-least-once notice stream with a smaller payload
+        // limit than a report. Return the durable current report separately so
+        // a notice cannot truncate or replace the parent's actual result.
+        let delivery = services
+            .store
+            .worker_delivery_status(&worker_id, scope.generation)
+            .map_err(store_error)?;
+        let active_question = services
+            .store
+            .active_worker_question(&worker_id, scope.generation)
+            .map_err(store_error)?;
         return to_json(&serde_json::json!({
             "worker_id": worker_id,
             "state": scope.attempt_state,
             "generation": scope.generation,
+            "result_source": delivery.result_source,
+            "current_report": {
+                "report_id": delivery.current_report_id,
+                "revision": delivery.current_report_revision,
+                "kind": delivery.current_report_kind,
+                "summary": delivery.current_report_summary,
+            },
+            "active_question": active_question.map(status::active_question),
             "mailbox": mailbox,
         }));
     }

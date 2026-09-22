@@ -102,7 +102,7 @@ impl Store {
                     envelope.exec_turn_id.as_deref(),
                 )?,
             ),
-            HarnessEvent::SessionErrorEvent(_) => {
+            HarnessEvent::SessionErrorEvent(event) => {
                 set_conversation_state_in_transaction(
                     &transaction,
                     &user_id,
@@ -112,7 +112,11 @@ impl Store {
                 )?;
                 (
                     ItemKind::Error,
-                    None,
+                    // Keep the coding agent's own words. This is the durable
+                    // record of why a turn failed, and it is what a worker's
+                    // parent is later handed verbatim - dropping it here would
+                    // erase the only honest account of the failure.
+                    Some(event.failure.message.as_str()),
                     ContentOrigin::SystemGenerated,
                     exact_turn_id_in_transaction(
                         &transaction,

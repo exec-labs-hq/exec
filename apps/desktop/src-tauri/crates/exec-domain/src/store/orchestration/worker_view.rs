@@ -4,6 +4,7 @@ use super::super::db_error;
 use super::types::{
     InterfaceMode, MutationCapability, WorkerLiveness, WorkerView, MAX_TITLE_BYTES, QUIET_AFTER_MS,
 };
+use super::WorkerRole;
 
 pub fn worker_from_row(row: &Row<'_>, now_ms: i64) -> rusqlite::Result<WorkerView> {
     let worker_updated_at_ms: i64 = row.get(8)?;
@@ -12,6 +13,21 @@ pub fn worker_from_row(row: &Row<'_>, now_ms: i64) -> rusqlite::Result<WorkerVie
     let conversation_state: Option<String> = row.get(19)?;
     let activity_state: Option<String> = row.get(22)?;
     let activity_at_ms: Option<i64> = row.get(23)?;
+    let role: String = row.get(27)?;
+    let role = WorkerRole::parse(&role).ok_or_else(|| {
+        rusqlite::Error::InvalidColumnType(27, "role".to_string(), rusqlite::types::Type::Text)
+    })?;
+    let status_state: Option<String> = row.get(28)?;
+    let status_state = match status_state.as_deref() {
+        Some(value) => Some(WorkerLiveness::parse(value).ok_or_else(|| {
+            rusqlite::Error::InvalidColumnType(
+                28,
+                "status_state".to_string(),
+                rusqlite::types::Type::Text,
+            )
+        })?),
+        None => None,
+    };
     // The ledger stores seconds. Converting here, once, is why nothing
     // downstream has to remember which unit it is holding.
     let conversation_updated_at_ms: Option<i64> =
@@ -25,6 +41,8 @@ pub fn worker_from_row(row: &Row<'_>, now_ms: i64) -> rusqlite::Result<WorkerVie
 
     Ok(WorkerView {
         id: row.get(0)?,
+        parent_worker_id: row.get(26)?,
+        role,
         role_id: row.get(1)?,
         role_name: row.get(2)?,
         planner: row.get::<_, i64>(3)? != 0,
@@ -48,9 +66,14 @@ pub fn worker_from_row(row: &Row<'_>, now_ms: i64) -> rusqlite::Result<WorkerVie
         exec_task_id: row.get(25)?,
         last_activity: None,
         latest_report: None,
+        latest_report_source: None,
+        latest_report_revision: None,
+        status_state,
+        headline: row.get(29)?,
+        task: row.get(30)?,
         last_event_at_ms,
-        started_at_ms: row.get(16)?,
-        ended_at_ms: row.get(17)?,
+        started_at_ms: row.get(17)?,
+        ended_at_ms: row.get(18)?,
         may_have_mutated: row.get::<_, i64>(16)? != 0,
         failure_code: row.get(15)?,
         holds_write_lease: row.get::<_, Option<String>>(21)?.is_some(),
@@ -169,18 +192,31 @@ pub fn latest_activity(
 /// Terminal bytes are intentionally not persisted. The report is the explicit,
 /// structured handoff a worker chose to retain, and therefore remains safe to
 /// render after the PTY and xterm renderer have exited.
+pub struct LatestReport {
+    pub summary: String,
+    pub source: String,
+    pub revision: i64,
+}
+
 pub fn latest_report(
     connection: &Connection,
     worker_id: &str,
     generation: i64,
-) -> Result<Option<String>, String> {
+) -> Result<Option<LatestReport>, String> {
     connection
         .query_row(
-            "SELECT payload_text FROM orchestration_mailbox
-             WHERE worker_id = ?1 AND generation = ?2 AND kind = 'report'
-             ORDER BY sequence DESC LIMIT 1",
+            "SELECT summary,source,revision FROM orchestration_worker_reports
+             WHERE worker_id = ?1
+             ORDER BY (generation = ?2) DESC, (state = 'current') DESC, revision DESC, created_at_ms DESC
+             LIMIT 1",
             params![worker_id, generation],
-            |row| row.get(0),
+            |row| {
+                Ok(LatestReport {
+                    summary: row.get(0)?,
+                    source: row.get(1)?,
+                    revision: row.get(2)?,
+                })
+            },
         )
         .optional()
         .map_err(db_error)

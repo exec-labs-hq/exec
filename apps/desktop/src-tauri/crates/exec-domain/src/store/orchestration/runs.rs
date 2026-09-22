@@ -4,6 +4,7 @@ use super::super::goals::enqueue_run_projection_by_id_in_transaction;
 use super::super::{db_error, Store};
 use super::run_read::read_run;
 use super::types::{RunView, WorkerScope};
+use super::WorkerRole;
 
 impl Store {
     /// Everything the parent, the card, and the strip read, for one worktree.
@@ -17,7 +18,7 @@ impl Store {
         read_run(&guard, user_id, thread_id, now_ms)
     }
 
-    /// Every worktree with something worth showing, keyed by thread id.
+    /// Every active or non-settled run with parent conversation.
     pub fn active_orchestrations(
         &self,
         user_id: &str,
@@ -26,23 +27,38 @@ impl Store {
         let guard = self.lock_connection()?;
         let mut statement = guard
             .prepare(
-                "SELECT thread_id FROM runs
+                "SELECT id, thread_id, parent_conversation_id, created_at_ms FROM runs
                  WHERE user_id = ?1 AND phase <> 'settled'
                    AND parent_conversation_id IS NOT NULL
-                 ORDER BY created_at_ms",
+                 ORDER BY created_at_ms ASC",
             )
             .map_err(db_error)?;
-        let threads = statement
-            .query_map(params![user_id], |row| row.get::<_, String>(0))
+        let run_rows = statement
+            .query_map(params![user_id], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, i64>(3)?,
+                ))
+            })
             .map_err(db_error)?
             .collect::<Result<Vec<_>, _>>()
             .map_err(db_error)?;
         drop(statement);
-        let mut runs = Vec::with_capacity(threads.len());
-        for thread_id in threads {
-            if let Some(run) = read_run(&guard, user_id, &thread_id, now_ms)? {
-                runs.push(run);
-            }
+        let mut runs = Vec::with_capacity(run_rows.len());
+        for (run_id, thread_id, parent_conversation_id, created_at_ms) in run_rows {
+            let queued = super::run_read::read_queued_workers(&guard, user_id, &thread_id)?;
+            let run = super::run_read::read_run_details(
+                &guard,
+                run_id,
+                thread_id,
+                parent_conversation_id,
+                created_at_ms,
+                queued,
+                now_ms,
+            )?;
+            runs.push(run);
         }
         Ok(runs)
     }
@@ -115,6 +131,7 @@ impl Store {
                      JOIN orchestration_worker_attempts AS attempt
                        ON attempt.worker_id = worker.id
                      WHERE worker.run_id = ?1 AND attempt.state IN ('admitting', 'running')
+                       AND NOT (worker.parent_worker_id IS NULL AND worker.role = 'orchestrator')
                    )",
                 params![run_id, user_id, now_ms],
             )
@@ -177,9 +194,10 @@ impl Store {
         guard
             .query_row(
                 "SELECT worker.run_id, run.thread_id, run.parent_conversation_id,
-                        worker.role_id, worker.current_generation, worker.task,
+                         worker.role_id, worker.current_generation, worker.task,
                         attempt.child_conversation_id,
-                        attempt.interface_mode, attempt.terminal_slot_id, attempt.state
+                        attempt.interface_mode, attempt.terminal_slot_id, attempt.state,
+                        worker.parent_worker_id, worker.role
                  FROM orchestration_workers AS worker
                  JOIN runs AS run ON run.id = worker.run_id
                  JOIN orchestration_worker_attempts AS attempt
@@ -188,6 +206,14 @@ impl Store {
                  WHERE worker.id = ?1 AND run.user_id = ?2",
                 params![worker_id, user_id],
                 |row| {
+                    let role: String = row.get(11)?;
+                    let role = WorkerRole::parse(&role).ok_or_else(|| {
+                        rusqlite::Error::InvalidColumnType(
+                            11,
+                            "role".to_string(),
+                            rusqlite::types::Type::Text,
+                        )
+                    })?;
                     Ok(WorkerScope {
                         run_id: row.get(0)?,
                         thread_id: row.get(1)?,
@@ -199,6 +225,8 @@ impl Store {
                         interface_mode: row.get(7)?,
                         terminal_slot_id: row.get(8)?,
                         attempt_state: row.get(9)?,
+                        parent_worker_id: row.get(10)?,
+                        role,
                     })
                 },
             )

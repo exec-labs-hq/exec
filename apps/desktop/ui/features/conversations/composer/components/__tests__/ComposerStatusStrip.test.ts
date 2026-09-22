@@ -9,7 +9,7 @@ const strip = read('../ComposerStatusStrip.tsx');
 const composer = read('../HarnessComposer.tsx');
 
 test('the final status strip preserves error recovery and switch choices', () => {
-  expect(strip).toContain('title="Couldn&rsquo;t send that message"');
+  expect(strip).toContain('title={sendError.title ?? "Couldn’t send that message"}');
   expect(strip).toContain('onDismiss={onDismissError}');
   expect(strip).toContain('onClick={() => void onRetry(sendError.text)}');
   expect(strip).toContain('Start a new chat with {pendingSwitch.label}?');

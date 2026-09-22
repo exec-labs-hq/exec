@@ -7,6 +7,7 @@ mod requests;
 mod serve;
 
 pub(crate) use model::{AuthenticatedConnection, ConnectionAccess, ConnectionIo, PrincipalSource};
+pub(crate) use requests::dispatch_verified_delegated_file;
 pub(crate) use serve::{drain, serve_authenticated};
 
 pub(crate) use serve::SubscriptionState;

@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use super::file_channel::WorkerRole;
+
 /// Upper bound on the per-run worker setting.
 ///
 /// This is a defensive clamp against a corrupt or hostile configuration
@@ -16,6 +18,14 @@ pub const MAX_ACTIVE_WORKERS_CEILING: i64 = 64;
 /// errs.
 pub const MAX_ACTIVE_MUTATION_WORKERS_CEILING: i64 = 2;
 
+/// Lower and upper guard rails for the machine ceiling.
+///
+/// The floor keeps even a tiny host able to run a useful delegation tree. The
+/// cap stops a very large host from fanning out to a worker count that would
+/// exhaust memory or bury the user, no matter how many cores it reports.
+const MACHINE_ACTIVE_WORKERS_FLOOR: i64 = 8;
+const MACHINE_ACTIVE_WORKERS_CAP: i64 = 48;
+
 /// Hard ceiling on concurrently active workers for one person, across every
 /// run on the machine.
 ///
@@ -23,7 +33,24 @@ pub const MAX_ACTIVE_MUTATION_WORKERS_CEILING: i64 = 2;
 /// answers "how much can this computer actually survive", and no per-run
 /// setting may exceed it. Without it, N concurrent runs each honouring their
 /// own limit could still spawn an unbounded number of agent processes.
-pub const MACHINE_ACTIVE_WORKERS_CEILING: i64 = 64;
+///
+/// This also caps the whole delegation tree: a control root, its
+/// sub-orchestrators, and every leaf are all workers of one person, so a tree
+/// with more than this many *concurrently active* nodes cannot fully expand at
+/// once. That is intended - deeper or wider work proceeds as earlier workers
+/// settle and free capacity - and it is a queuing bound, never a hang.
+///
+/// The value is derived from the host rather than fixed: each active worker is
+/// a full agent process that bursts CPU and holds real memory, so the safe
+/// number scales with the machine. Agents are I/O-bound (mostly waiting on the
+/// model), so `cores * 4` is the usual heuristic, clamped to the guard rails
+/// above so it is never uselessly small nor dangerously large.
+pub fn machine_active_workers_ceiling() -> i64 {
+    let cores = std::thread::available_parallelism()
+        .map(|count| count.get() as i64)
+        .unwrap_or(2);
+    (cores * 4).clamp(MACHINE_ACTIVE_WORKERS_FLOOR, MACHINE_ACTIVE_WORKERS_CAP)
+}
 
 /// How long a worker may be silent before Exec says it is checking on it.
 ///
@@ -115,11 +142,48 @@ pub enum WorkerLiveness {
     Starting,
     Queued,
     Working,
+    /// The coordinator has no active turn while direct child work remains.
+    WaitingForChildren,
     NeedsParent,
     Quiet,
     Ready,
+    /// Durable cancellation intent exists for this still-live attempt.
+    Stopping,
     Stopped,
     Failed,
+}
+
+impl WorkerLiveness {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Starting => "starting",
+            Self::Queued => "queued",
+            Self::Working => "working",
+            Self::WaitingForChildren => "waiting_for_children",
+            Self::NeedsParent => "needs_parent",
+            Self::Quiet => "quiet",
+            Self::Ready => "ready",
+            Self::Stopping => "stopping",
+            Self::Stopped => "stopped",
+            Self::Failed => "failed",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "starting" => Some(Self::Starting),
+            "queued" => Some(Self::Queued),
+            "working" => Some(Self::Working),
+            "waiting_for_children" => Some(Self::WaitingForChildren),
+            "needs_parent" => Some(Self::NeedsParent),
+            "quiet" => Some(Self::Quiet),
+            "ready" => Some(Self::Ready),
+            "stopping" => Some(Self::Stopping),
+            "stopped" => Some(Self::Stopped),
+            "failed" => Some(Self::Failed),
+            _ => None,
+        }
+    }
 }
 
 /// The parent-facing outcome of one delegation request.
@@ -177,6 +241,11 @@ pub struct DelegationReceiptCreate {
 #[serde(rename_all = "camelCase")]
 pub struct WorkerView {
     pub id: String,
+    /// Direct durable parent.  The tree is never inferred from titles or
+    /// process ancestry, so the Console can render it after a daemon restart.
+    pub parent_worker_id: Option<String>,
+    /// The authority class granted at admission time.
+    pub role: WorkerRole,
     pub role_id: String,
     pub role_name: String,
     pub planner: bool,
@@ -196,6 +265,17 @@ pub struct WorkerView {
     pub last_activity: Option<String>,
     /// Bounded worker-authored report retained after a terminal PTY exits.
     pub latest_report: Option<String>,
+    /// Whether the retained report came from the worker or was captured from
+    /// its final managed-chat message.
+    pub latest_report_source: Option<String>,
+    /// Monotonic report revision for a parent that polls the full run view.
+    pub latest_report_revision: Option<i64>,
+    /// Fresh daemon-authored status mirrored from the worker folder.
+    pub status_state: Option<WorkerLiveness>,
+    /// Bounded companion to [`Self::status_state`].
+    pub headline: Option<String>,
+    /// Assigned task prompt or instruction for this worker.
+    pub task: Option<String>,
     pub last_event_at_ms: i64,
     pub started_at_ms: Option<i64>,
     pub ended_at_ms: Option<i64>,
@@ -315,6 +395,8 @@ pub struct WorkerScope {
     pub thread_id: String,
     pub parent_conversation_id: String,
     pub role_id: String,
+    pub parent_worker_id: Option<String>,
+    pub role: WorkerRole,
     pub generation: i64,
     pub task: String,
     pub conversation_id: Option<String>,

@@ -48,10 +48,28 @@ fn conversation_state(store: &Store, conversation_id: &str) -> String {
 #[test]
 fn startup_recovery_makes_crash_remnant_parents_wakeable() {
     let store = fixture();
+    store
+        .lock_connection()
+        .unwrap()
+        .execute(
+            "UPDATE orchestration_workers SET status_state='working' WHERE id='worker-1'",
+            [],
+        )
+        .unwrap();
 
     assert_eq!(store.reconcile_orchestration_on_startup(NOW).unwrap(), 1);
     assert_eq!(conversation_state(&store, "parent-1"), "idle");
     assert_eq!(conversation_state(&store, "chat-1"), "idle");
+    let status: String = store
+        .lock_connection()
+        .unwrap()
+        .query_row(
+            "SELECT status_state FROM orchestration_workers WHERE id='worker-1'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(status, "stopped");
 
     // The first scheduler pass anchors the recovered run. Once its normal
     // pacing window elapses, the restart receipt wakes the resumed parent.

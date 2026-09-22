@@ -25,6 +25,7 @@ pub(super) async fn register_path(
     .map_err(|_| db_error())?
     .map_err(|_| db_error())?
     {
+        prepare_file_control_files(canonical.clone()).await?;
         return Ok(existing);
     }
 
@@ -86,6 +87,7 @@ pub(super) async fn build_and_persist_repository(
     )
     .await
     .map_err(|failure| failure.error)?;
+    prepare_file_control_files(canonical.to_path_buf()).await?;
     let now = chrono::Utc::now().timestamp();
     let repository = Repository {
         id: uuid::Uuid::new_v4().to_string(),
@@ -112,4 +114,36 @@ pub(super) async fn build_and_persist_repository(
         .map_err(|_| db_error())?
         .map_err(|_| db_error())?;
     Ok(repository)
+}
+
+async fn prepare_file_control_files(root: PathBuf) -> Result<(), ServiceError> {
+    tokio::task::spawn_blocking(move || {
+        crate::exec::file_channel::ensure_file_control_ignore_rule(&root)
+    })
+    .await
+    .map_err(|_| ServiceError::internal())?
+    .map(|_| ())
+    .map_err(|_| io_error("Exec could not prepare the repository files."))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn registration_bootstrap_preserves_existing_exec_ignore_entries() {
+        let root = std::env::temp_dir().join(format!("exec-registration-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(root.join(".exec")).unwrap();
+        std::fs::write(root.join(".exec/.gitignore"), "user-owned/\n").unwrap();
+
+        prepare_file_control_files(root.clone())
+            .await
+            .expect("registration bootstrap");
+
+        assert_eq!(
+            std::fs::read_to_string(root.join(".exec/.gitignore")).unwrap(),
+            "user-owned/\nruns/\n"
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }

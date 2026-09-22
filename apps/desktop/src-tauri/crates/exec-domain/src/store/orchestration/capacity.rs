@@ -14,7 +14,7 @@ use super::super::{db_error, Store};
 use super::admission_support::{
     count_active_mutation_workers, count_active_workers, count_active_workers_in_run,
 };
-use super::types::{AdmissionLimits, MACHINE_ACTIVE_WORKERS_CEILING};
+use super::types::{machine_active_workers_ceiling, AdmissionLimits};
 
 /// A point-in-time view of delegation capacity for one run.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -73,7 +73,8 @@ impl Store {
             .map_err(db_error)
             .ok();
 
-        let room_on_machine = active_workers_on_machine < MACHINE_ACTIVE_WORKERS_CEILING;
+        let machine_ceiling = machine_active_workers_ceiling();
+        let room_on_machine = active_workers_on_machine < machine_ceiling;
         let room_in_run = active_workers_in_run < limits.max_active_workers;
         let can_start_read_only = limits.delegation_enabled && room_on_machine && room_in_run;
         let can_start_mutating = can_start_read_only
@@ -87,7 +88,7 @@ impl Store {
             active_mutation_workers_in_run,
             max_active_mutation_workers_in_run: limits.max_active_mutation_workers,
             active_workers_on_machine,
-            max_active_workers_on_machine: MACHINE_ACTIVE_WORKERS_CEILING,
+            max_active_workers_on_machine: machine_ceiling,
             queue_depth,
             write_lease_holder,
             can_start_read_only,
@@ -165,6 +166,8 @@ mod tests {
                     idempotency_key: Some(key),
                     exec_task_id: None,
                     delegation_receipt_id: None,
+                    parent_worker_id: None,
+                    tree_role: None,
                     now_ms: NOW,
                 })
                 .unwrap();

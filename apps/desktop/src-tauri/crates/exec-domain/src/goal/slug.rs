@@ -206,7 +206,10 @@ mod tests {
                 "leading {leading} produced {}",
                 title.chars().count()
             );
-            assert!(!title.ends_with(' '), "leading {leading} ended with a space");
+            assert!(
+                !title.ends_with(' '),
+                "leading {leading} ended with a space"
+            );
         }
     }
 

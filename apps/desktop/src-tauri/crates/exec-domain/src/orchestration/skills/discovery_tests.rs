@@ -25,6 +25,9 @@ fn discovery_includes_built_ins_when_no_roots_given() {
     assert!(skills.iter().any(|s| s.name == "exec-orchestrator"));
     assert!(skills.iter().any(|s| s.name == "exec-worker"));
     assert!(skills.iter().any(|s| s.name == "review"));
+
+    assert!(skills.iter().all(|skill| skill.name != "exec-mcp-tools"));
+    assert!(find_skill_body(&[], "exec-mcp-tools").is_none());
 }
 
 #[test]
@@ -43,10 +46,16 @@ fn discovery_scans_both_agents_and_claude_folders() {
     fs::write(claude_skill.join("SKILL.md"), "# Custom Task\n").unwrap();
 
     let skills = discover_all_skills(std::slice::from_ref(&root.path));
-    let custom = skills.iter().find(|s| s.name == "custom-task").expect("skill found");
+    let custom = skills
+        .iter()
+        .find(|s| s.name == "custom-task")
+        .expect("skill found");
 
     assert_eq!(custom.description, "Custom automation task.");
-    assert_eq!(custom.sources, vec!["agents".to_string(), "claude".to_string()]);
+    assert_eq!(
+        custom.sources,
+        vec!["agents".to_string(), "claude".to_string()]
+    );
     assert_eq!(custom.scope, "workspace");
 
     let body = find_skill_body(std::slice::from_ref(&root.path), "custom-task");

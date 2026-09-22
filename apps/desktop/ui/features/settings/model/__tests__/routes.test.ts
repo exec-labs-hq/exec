@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
-import { Terminal } from 'lucide-react';
+import { Terminal, Workflow } from 'lucide-react';
 
-import { AgentSettingsGlyph } from '../../../../components/icons/index.js';
+import { AgentSettingsGlyph, OrchestrationGlyph } from '../../../../components/icons/index.js';
 import { routeForSettingsTab, settingsTabForRoute } from '../routes.js';
 
 test('Settings routes retain their legacy aliases and safe fallback', () => {
@@ -10,6 +10,8 @@ test('Settings routes retain their legacy aliases and safe fallback', () => {
   expect(settingsTabForRoute('voice')).toBe('voice');
   expect(settingsTabForRoute('perms')).toBe('permissions');
   expect(settingsTabForRoute('settings:privacy')).toBe('privacy');
+  expect(settingsTabForRoute('settings:mcp')).toBe('general');
+  expect(settingsTabForRoute('settings:orchestration')).toBe('orchestration');
   expect(settingsTabForRoute('settings:retired')).toBe('general');
 });
 
@@ -19,9 +21,11 @@ test('Settings tabs retain their navigation route forms', () => {
   expect(routeForSettingsTab('permissions')).toBe('perms');
   expect(routeForSettingsTab('notifications')).toBe('settings:notifications');
   expect(routeForSettingsTab('skills')).toBe('settings:skills');
+  expect(routeForSettingsTab('orchestration')).toBe('settings:orchestration');
 });
 
-test('Agents settings tab uses Terminal glyph', () => {
+test('Agents and Orchestration settings use distinct role-specific glyphs', () => {
   expect(AgentSettingsGlyph).toBe(Terminal);
+  expect(OrchestrationGlyph).toBe(Workflow);
+  expect(OrchestrationGlyph).not.toBe(AgentSettingsGlyph);
 });
-

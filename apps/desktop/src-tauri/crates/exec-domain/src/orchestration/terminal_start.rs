@@ -5,7 +5,7 @@ use crate::execution_context::AppContext;
 use crate::pty::{spawn_supervised_worker, PtyManager};
 use crate::reliability::ServiceError;
 use crate::store::orchestration::{
-    Admission, AdmissionLimits, AdmissionOutcome, AdmitWorker, InterfaceMode,
+    Admission, AdmissionLimits, AdmissionOutcome, AdmitWorker, InterfaceMode, WorkerRole,
 };
 use crate::store::Store;
 use crate::terminal_agents::TerminalAgentService;
@@ -13,9 +13,9 @@ use crate::SubscriberId;
 
 use super::artifacts::materialize_before_work;
 use super::delegation::{WorkerDelegationIssuer, WorkerDelegationRequest};
-use super::delegation_policy::{worker_may_delegate, WORKER_DELEGATION_DEPTH};
+use super::delegation_policy::production_may_delegate;
 use super::events::notify_changed_with_sink;
-use super::routes::{role_mutation, terminal_route, worker_opening_message};
+use super::routes::{effective_skill_body, role_mutation, terminal_route, worker_opening_message};
 use super::support::{blocking, now_ms, pre_start_failure_code, refusal_error};
 use super::terminal::launch_prompt;
 use super::types::{StartedWorker, WorkerStartRequest};
@@ -51,7 +51,17 @@ pub async fn start_terminal_worker(
         exec_task_id,
         from_position,
         delegation_receipt_id,
+        tree_placement,
     } = request;
+    let tree_role = tree_placement
+        .as_ref()
+        .map(|placement| placement.role)
+        .unwrap_or(WorkerRole::Worker);
+    let uses_builtin_worker_skill = tree_role == WorkerRole::Worker
+        && skill_body
+            .as_deref()
+            .is_none_or(|body| body.trim().is_empty());
+    let effective_skill = effective_skill_body(skill_body.as_deref(), tree_role);
     let route = terminal_route(&role, from_position);
     if route.is_empty() {
         return Err(ServiceError::new(
@@ -78,7 +88,7 @@ pub async fn start_terminal_worker(
         let exec_task_id = exec_task_id.clone();
         let delegation_receipt_id = delegation_receipt_id.clone();
         blocking(move || {
-            admit_store.admit_worker(&AdmitWorker {
+            let request = AdmitWorker {
                 user_id: &user_id,
                 thread_id: &thread_id,
                 parent_conversation_id: &parent_conversation_id,
@@ -97,7 +107,15 @@ pub async fn start_terminal_worker(
                 delegation_receipt_id: delegation_receipt_id.as_deref(),
                 limits,
                 now_ms: now_ms(),
-            })
+            };
+            match tree_placement {
+                Some(placement) => admit_store.admit_worker_under_parent(
+                    &request,
+                    &placement.parent_worker_id,
+                    placement.role,
+                ),
+                None => admit_store.admit_worker(&request),
+            }
         })
         .await?
     };
@@ -109,7 +127,7 @@ pub async fn start_terminal_worker(
     // response retains the first-creation notice exactly once.
     let tracking_key = admission.tracking_key.clone();
 
-    materialize_before_work(
+    let materialized = materialize_before_work(
         context.events().as_ref(),
         &store,
         &user_id,
@@ -117,13 +135,15 @@ pub async fn start_terminal_worker(
         &admission,
     )
     .await?;
+    let run_dir = materialized.run_dir;
+    let worker_skill_on_disk = materialized.worker_skill_published && uses_builtin_worker_skill;
 
     // The task is delivered on the command line where the vendor documents an
     // interactive prompt form. An agent without one falls through as a pre-start
     // failure rather than launching without its task.
     let prompt = launch_prompt(&worker_opening_message(
         &role.instructions,
-        skill_body.as_deref(),
+        (!worker_skill_on_disk).then_some(effective_skill.as_str()),
         &task,
     ));
 
@@ -142,13 +162,11 @@ pub async fn start_terminal_worker(
                     worker_id: admission.worker_id.clone(),
                     generation,
                     run_id: admission.run_id.clone(),
+                    run_dir: run_dir.clone(),
                     thread_id: thread_id.clone(),
                     parent_conversation_id: parent_conversation_id.clone(),
                     conversation_id: None,
-                    may_delegate: worker_may_delegate(
-                        role.planner_capability,
-                        WORKER_DELEGATION_DEPTH,
-                    ),
+                    may_delegate: production_may_delegate(role.planner_capability),
                 })
             })
             .transpose()

@@ -7,16 +7,16 @@ use crate::event_sink::EventSink;
 use crate::harness_host::runtime::{send_conversation_text, HarnessHostRuntime};
 use crate::reliability::ServiceError;
 use crate::store::orchestration::{
-    Admission, AdmissionLimits, AdmissionOutcome, AdmitWorker, InterfaceMode,
+    Admission, AdmissionLimits, AdmissionOutcome, AdmitWorker, InterfaceMode, WorkerRole,
 };
 use crate::store::Store;
 use crate::tasks::TaskService;
 
 use super::artifacts::materialize_before_work;
 use super::delegation::{WorkerDelegationIssuer, WorkerDelegationRequest};
-use super::delegation_policy::{worker_may_delegate, WORKER_DELEGATION_DEPTH};
+use super::delegation_policy::production_may_delegate;
 use super::events::notify_changed_with_sink;
-use super::routes::{managed_route, role_mutation, worker_opening_message};
+use super::routes::{effective_skill_body, managed_route, role_mutation, worker_opening_message};
 use super::support::{blocking, now_ms, pre_start_failure_code, refusal_error};
 use super::types::{StartedWorker, WorkerStartRequest};
 
@@ -48,7 +48,19 @@ pub async fn start_worker(
         exec_task_id,
         from_position,
         delegation_receipt_id,
+        tree_placement,
     } = request;
+    // Resolve the protocol the worker will receive before the admit closure
+    // consumes the tree placement. A worker without this never reports back.
+    let tree_role = tree_placement
+        .as_ref()
+        .map(|placement| placement.role)
+        .unwrap_or(WorkerRole::Worker);
+    let uses_builtin_worker_skill = tree_role == WorkerRole::Worker
+        && skill_body
+            .as_deref()
+            .is_none_or(|body| body.trim().is_empty());
+    let effective_skill = effective_skill_body(skill_body.as_deref(), tree_role);
     let route = managed_route(&role, from_position);
     if route.is_empty() {
         return Err(ServiceError::new(
@@ -80,7 +92,7 @@ pub async fn start_worker(
         let exec_task_id = exec_task_id.clone();
         let delegation_receipt_id = delegation_receipt_id.clone();
         blocking(move || {
-            admit_store.admit_worker(&AdmitWorker {
+            let request = AdmitWorker {
                 user_id: &user_id,
                 thread_id: &thread_id,
                 parent_conversation_id: &parent_conversation_id,
@@ -99,7 +111,15 @@ pub async fn start_worker(
                 delegation_receipt_id: delegation_receipt_id.as_deref(),
                 limits,
                 now_ms: now_ms(),
-            })
+            };
+            match tree_placement {
+                Some(placement) => admit_store.admit_worker_under_parent(
+                    &request,
+                    &placement.parent_worker_id,
+                    placement.role,
+                ),
+                None => admit_store.admit_worker(&request),
+            }
         })
         .await?
     };
@@ -113,7 +133,10 @@ pub async fn start_worker(
     // still the original delegation, not a second opportunity to announce it.
     let tracking_key = admission.tracking_key.clone();
 
-    materialize_before_work(events, &store, &user_id, &thread_id, &admission).await?;
+    let materialized =
+        materialize_before_work(events, &store, &user_id, &thread_id, &admission).await?;
+    let run_dir = materialized.run_dir;
+    let worker_skill_on_disk = materialized.worker_skill_published && uses_builtin_worker_skill;
 
     // From here, connect the session and, on failure before it is bound, fall
     // through the remaining candidates as new fenced attempts.
@@ -131,13 +154,11 @@ pub async fn start_worker(
                     worker_id: admission.worker_id.clone(),
                     generation: admission.generation,
                     run_id: admission.run_id.clone(),
+                    run_dir: run_dir.clone(),
                     thread_id: thread_id.clone(),
                     parent_conversation_id: parent_conversation_id.clone(),
                     conversation_id: Some(conversation_id.clone()),
-                    may_delegate: worker_may_delegate(
-                        role.planner_capability,
-                        WORKER_DELEGATION_DEPTH,
-                    ),
+                    may_delegate: production_may_delegate(role.planner_capability),
                 })
             })
             .transpose()
@@ -200,7 +221,11 @@ pub async fn start_worker(
                     tasks.clone(),
                     user_id.clone(),
                     conversation_id.clone(),
-                    worker_opening_message(&role.instructions, skill_body.as_deref(), &task),
+                    worker_opening_message(
+                        &role.instructions,
+                        (!worker_skill_on_disk).then_some(effective_skill.as_str()),
+                        &task,
+                    ),
                     candidate.model_effort.clone(),
                 )
                 .await

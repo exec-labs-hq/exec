@@ -1,4 +1,5 @@
 use exec_daemon::client::DaemonClientError;
+use std::time::Duration;
 
 use crate::commands::DelegateCommand;
 use crate::identity::DelegatedIdentity;
@@ -23,13 +24,30 @@ fn format_call_error(error: DaemonClientError) -> String {
 
 /// Performs one daemon call. Execd authorizes and shapes every payload again.
 pub fn execute(identity: &DelegatedIdentity, command: DelegateCommand) -> Result<String, String> {
+    if matches!(&command, DelegateCommand::Whoami) {
+        return serde_json::to_string_pretty(&serde_json::json!({
+            "worker_id": identity.worker_id,
+            "generation": identity.generation,
+            "run_id": identity.run_id,
+            "run_dir": identity.run_dir,
+            "transport": if identity.uses_file_transport() { "file" } else { "socket" },
+        }))
+        .map_err(|error| error.to_string());
+    }
+    if identity.uses_file_transport() {
+        return crate::file_transport::execute(
+            identity,
+            command,
+            Duration::from_millis(DEADLINE_MS as u64),
+        );
+    }
     let client =
-        exec_daemon::client::connect_delegated(&identity.socket_path, &identity.capability)
+        exec_daemon::client::connect_delegated(&identity.socket_path, identity.capability())
             .map_err(|error| error.to_string())?;
     let result = client
         .call(
             command.operation(),
-            command.payload(),
+            command.payload_with_identity(identity)?,
             &uuid::Uuid::new_v4().to_string(),
             DEADLINE_MS,
         )

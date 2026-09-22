@@ -27,9 +27,9 @@ test('the derived command inventory matches the authored operations contract', a
     }>;
   };
 
-  assert.equal(inventory.command_count, 239);
+  assert.equal(inventory.command_count, 240);
   assert.equal(inventory.core_command_count, 203);
-  assert.equal(inventory.shell_command_count, 36);
+  assert.equal(inventory.shell_command_count, 37);
   assert.equal(new Set(inventory.commands.map((command) => command.name)).size, inventory.command_count);
   assert.equal(inventory.commands.filter((command) => command.scope === 'core').length, 203);
   assert.equal(inventory.commands.filter((command) => command.lane === 'stream').length, 22);
@@ -109,4 +109,27 @@ test('execd generated bindings have one schema identity and reject a mismatch', 
     }),
     /generated Rust version must match the schema/u,
   );
+});
+
+test('the generated protocol keeps file control envelopes outside socket lanes', async () => {
+  const schema = JSON.parse(await readFile(schemaUrl, 'utf8')) as {
+    properties: Record<string, unknown>;
+    definitions: Record<string, {
+      properties?: Record<string, { const?: string | boolean; type?: string }>;
+      required?: string[];
+    }>;
+  };
+  const request = schema.definitions.FileControlRequest;
+  const replySuccess = schema.definitions.FileControlReplySuccess;
+  const replyFailure = schema.definitions.FileControlReplyFailure;
+
+  assert.ok(schema.properties.file_control_plane);
+  assert.deepEqual(request.required, [
+    'schema', 'id', 'run', 'worker', 'generation', 'op', 'args', 'createdAt', 'nonce', 'sig',
+  ]);
+  assert.equal(request.properties?.schema?.const, 'exec.request/1');
+  assert.equal(replySuccess.properties?.schema?.const, 'exec.reply/1');
+  assert.equal(replySuccess.properties?.ok?.const, true);
+  assert.equal(replyFailure.properties?.ok?.const, false);
+  assert.equal(schema.definitions.FileControlWorkerStatus.properties?.workerId?.type, 'string');
 });

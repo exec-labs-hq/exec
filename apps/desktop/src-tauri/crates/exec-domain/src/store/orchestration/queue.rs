@@ -20,7 +20,8 @@ use super::admission_support::{
 };
 use super::mailbox::{mailbox_insert_in_transaction, mailbox_key};
 use super::receipts::{mark_receipt_queued, settle_receipt_for_queue};
-use super::types::{AdmissionLimits, MACHINE_ACTIVE_WORKERS_CEILING};
+use super::types::{machine_active_workers_ceiling, AdmissionLimits};
+use super::WorkerRole;
 
 /// One waiting start request. The run does not exist yet: admission creates
 /// it at drain, so a queued request can never strand a half-admitted worker.
@@ -37,6 +38,10 @@ pub struct QueuedRequest {
     pub idempotency_key: Option<String>,
     /// The plan task this request executes, when it came from a plan.
     pub exec_task_id: Option<String>,
+    /// Durable direct-parent placement retained across capacity queueing.
+    pub parent_worker_id: Option<String>,
+    /// Present exactly when [`Self::parent_worker_id`] is present.
+    pub tree_role: Option<WorkerRole>,
     pub created_at_ms: i64,
 }
 
@@ -65,6 +70,9 @@ pub struct QueueEnqueue<'a> {
     pub idempotency_key: Option<&'a str>,
     pub exec_task_id: Option<&'a str>,
     pub delegation_receipt_id: Option<&'a str>,
+    /// File-control starts retain their direct durable parent while queued.
+    pub parent_worker_id: Option<&'a str>,
+    pub tree_role: Option<WorkerRole>,
     pub now_ms: i64,
 }
 
@@ -80,11 +88,24 @@ fn read_queued(row: &rusqlite::Row<'_>) -> rusqlite::Result<QueuedRequest> {
         requested_agent_id: row.get(7)?,
         idempotency_key: row.get(8)?,
         exec_task_id: row.get(9)?,
-        created_at_ms: row.get(10)?,
+        parent_worker_id: row.get(10)?,
+        tree_role: row
+            .get::<_, Option<String>>(11)?
+            .map(|value| {
+                WorkerRole::parse(&value).ok_or_else(|| {
+                    rusqlite::Error::InvalidColumnType(
+                        11,
+                        "tree_role".to_string(),
+                        rusqlite::types::Type::Text,
+                    )
+                })
+            })
+            .transpose()?,
+        created_at_ms: row.get(12)?,
     })
 }
 
-const QUEUED_COLS: &str = "queue_id,user_id,thread_id,parent_conversation_id,role_id,task,title,requested_agent_id,idempotency_key,exec_task_id,created_at_ms";
+const QUEUED_COLS: &str = "queue_id,user_id,thread_id,parent_conversation_id,role_id,task,title,requested_agent_id,idempotency_key,exec_task_id,parent_worker_id,tree_role,created_at_ms";
 
 impl Store {
     /// The worker a start key already created, if any.
@@ -145,7 +166,7 @@ impl Store {
     ) -> Result<bool, String> {
         let limits = limits.clamped();
         let guard = self.lock_connection()?;
-        if count_active_workers(&guard, user_id)? >= MACHINE_ACTIVE_WORKERS_CEILING {
+        if count_active_workers(&guard, user_id)? >= machine_active_workers_ceiling() {
             return Ok(false);
         }
         if count_active_workers_in_run(&guard, user_id, thread_id)? >= limits.max_active_workers {
@@ -165,7 +186,12 @@ impl Store {
     /// The row waits until capacity frees or a cause cancels it. A repeated
     /// key returns the waiting row instead of queueing twice.
     pub fn queue_enqueue(&self, request: &QueueEnqueue<'_>) -> Result<String, String> {
-        if request.task.trim().is_empty() {
+        if request.task.trim().is_empty()
+            || request.parent_worker_id.is_some() != request.tree_role.is_some()
+            || request
+                .parent_worker_id
+                .is_some_and(|parent| parent.trim().is_empty())
+        {
             return Err("That task cannot be delegated as one message.".into());
         }
         let mut guard = self.lock_connection()?;
@@ -188,8 +214,8 @@ impl Store {
         }
         let queue_id = format!("queue_{}", uuid::Uuid::new_v4());
         tx.execute(
-            "INSERT INTO orchestration_queued_requests(queue_id,user_id,thread_id,parent_conversation_id,role_id,task,title,requested_agent_id,idempotency_key,exec_task_id,created_at_ms)
-             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+            "INSERT INTO orchestration_queued_requests(queue_id,user_id,thread_id,parent_conversation_id,role_id,task,title,requested_agent_id,idempotency_key,exec_task_id,parent_worker_id,tree_role,created_at_ms)
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
             params![
                 queue_id,
                 request.user_id,
@@ -201,6 +227,8 @@ impl Store {
                 request.requested_agent_id,
                 request.idempotency_key.filter(|key| !key.is_empty()),
                 request.exec_task_id,
+                request.parent_worker_id,
+                request.tree_role.map(WorkerRole::as_str),
                 request.now_ms,
             ],
         )
@@ -339,11 +367,13 @@ fn cancel_row_in_transaction(
     let worker_id = format!("worker_{}", uuid::Uuid::new_v4());
     let role_name = role_name_for(&request.role_id).unwrap_or_else(|| "Worker".to_string());
     tx.execute(
-        "INSERT INTO orchestration_workers(id,run_id,role_id,role_name,planner,mutation_capability,title,task,state,current_generation,exec_task_id,created_at_ms,updated_at_ms)
-         VALUES(?1,?2,?3,?4,0,'read_only',?5,?6,'failed',1,?7,?8,?8)",
+        "INSERT INTO orchestration_workers(id,run_id,parent_worker_id,role,role_id,role_name,planner,mutation_capability,title,task,state,current_generation,exec_task_id,created_at_ms,updated_at_ms)
+         VALUES(?1,?2,?3,?4,?5,?6,0,'read_only',?7,?8,'failed',1,?9,?10,?10)",
         params![
             worker_id,
             run.id,
+            request.parent_worker_id,
+            request.tree_role.unwrap_or(WorkerRole::Worker).as_str(),
             request.role_id,
             role_name,
             request.title,

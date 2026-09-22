@@ -23,7 +23,8 @@ test('the final input preserves prompt placeholders and Home or Docked gutters',
 test('the final input preserves Voice, Cancel, and Send control behavior', () => {
   expect(input).toContain('<Tooltip content="Switch to voice" hasHoverIndication={false}>');
   expect(input).toContain('isWorking && activeConversationId && !hasTerminalDestination');
-  expect(input).toContain('aria-label="Cancel running task"');
+  expect(input).toContain("aria-label={isStopping ? 'Stopping task' : 'Cancel running task'}");
+  expect(input).toContain('disabled={isStopping}');
   expect(input).toContain("submitting || preparing ? 'Sending task' : 'Send task'");
   expect(input).toContain('disabled={disabled || !hasPrompt}');
   expect(input).toContain('<LoadingIndicator label="Sending task" visuallyHidden />');

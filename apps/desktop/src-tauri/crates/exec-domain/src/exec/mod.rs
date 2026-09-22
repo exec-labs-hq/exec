@@ -18,6 +18,7 @@
 //!   repository roots, so a plan can never write outside a real worktree.
 
 pub mod current_task;
+pub mod file_channel;
 pub mod goal;
 
 use std::collections::HashMap;

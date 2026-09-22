@@ -2597,6 +2597,405 @@ CREATE INDEX goal_projection_outbox_serial_idx
   ON goal_projection_outbox(serial_key, state);
 "#;
 
+// Worker result delivery is deliberately separate from the parent mailbox.
+// Mail is an at-least-once notification stream. A worker result needs a
+// durable current revision so an early progress update cannot become the
+// permanent parent-facing answer.
+const MIGRATION_V43: &str = r#"
+CREATE TABLE orchestration_worker_reports(
+  report_id TEXT PRIMARY KEY,
+  worker_id TEXT NOT NULL REFERENCES orchestration_workers(id) ON DELETE CASCADE,
+  generation INTEGER NOT NULL CHECK(generation >= 1),
+  revision INTEGER NOT NULL CHECK(revision >= 1),
+  state TEXT NOT NULL CHECK(state IN ('current', 'superseded')),
+  source TEXT NOT NULL CHECK(source IN ('explicit', 'fallback')),
+  kind TEXT NOT NULL CHECK(kind IN ('progress', 'final')),
+  summary TEXT NOT NULL CHECK(length(summary) BETWEEN 1 AND 6000),
+  artifacts_json TEXT NOT NULL DEFAULT '[]',
+  request_id TEXT NOT NULL CHECK(length(request_id) BETWEEN 1 AND 256),
+  input_digest TEXT NOT NULL CHECK(length(input_digest) = 64),
+  created_at_ms INTEGER NOT NULL,
+  UNIQUE(worker_id, generation, revision),
+  UNIQUE(worker_id, generation, request_id),
+  FOREIGN KEY(worker_id, generation)
+    REFERENCES orchestration_worker_attempts(worker_id, generation) ON DELETE CASCADE
+) STRICT;
+CREATE UNIQUE INDEX orchestration_worker_reports_current_idx
+  ON orchestration_worker_reports(worker_id, generation) WHERE state='current';
+CREATE INDEX orchestration_worker_reports_current_read_idx
+  ON orchestration_worker_reports(worker_id, generation, state, revision DESC);
+
+CREATE TABLE orchestration_worker_delivery_outcomes(
+  worker_id TEXT NOT NULL REFERENCES orchestration_workers(id) ON DELETE CASCADE,
+  generation INTEGER NOT NULL CHECK(generation >= 1),
+  result_source TEXT NOT NULL CHECK(result_source IN ('explicit', 'fallback', 'terminal_receipt', 'none')),
+  current_report_id TEXT REFERENCES orchestration_worker_reports(report_id) ON DELETE SET NULL,
+  current_report_revision INTEGER,
+  grant_outcome TEXT NOT NULL CHECK(grant_outcome IN ('never_connected', 'connected_unused', 'used')),
+  reason TEXT,
+  updated_at_ms INTEGER NOT NULL,
+  PRIMARY KEY(worker_id, generation),
+  FOREIGN KEY(worker_id, generation)
+    REFERENCES orchestration_worker_attempts(worker_id, generation) ON DELETE CASCADE
+) STRICT;
+
+CREATE TABLE orchestration_worker_questions(
+  question_id TEXT PRIMARY KEY,
+  worker_id TEXT NOT NULL REFERENCES orchestration_workers(id) ON DELETE CASCADE,
+  generation INTEGER NOT NULL CHECK(generation >= 1),
+  request_id TEXT NOT NULL CHECK(length(request_id) BETWEEN 1 AND 256),
+  input_digest TEXT NOT NULL CHECK(length(input_digest) = 64),
+  question TEXT NOT NULL CHECK(length(question) BETWEEN 1 AND 2000),
+  state TEXT NOT NULL CHECK(state IN ('pending', 'answering', 'answered', 'expired')),
+  created_at_ms INTEGER NOT NULL,
+  expires_at_ms INTEGER NOT NULL,
+  answered_at_ms INTEGER,
+  UNIQUE(worker_id, generation, request_id),
+  FOREIGN KEY(worker_id, generation)
+    REFERENCES orchestration_worker_attempts(worker_id, generation) ON DELETE CASCADE
+) STRICT;
+CREATE UNIQUE INDEX orchestration_worker_questions_active_idx
+  ON orchestration_worker_questions(worker_id, generation)
+  WHERE state IN ('pending', 'answering');
+CREATE INDEX orchestration_worker_questions_expiry_idx
+  ON orchestration_worker_questions(state, expires_at_ms);
+"#;
+
+// A question answer is persisted before it is dispatched to the managed
+// conversation. This lets a caller retry the same answer after a transient
+// send failure without replacing the pending question or accepting a different
+// answer under the same question identity.
+const MIGRATION_V44: &str = r#"
+ALTER TABLE orchestration_worker_questions ADD COLUMN answer_text TEXT;
+ALTER TABLE orchestration_worker_questions ADD COLUMN answer_digest TEXT;
+"#;
+
+// Local MCP configuration remains executable-only metadata. Secret values stay
+// in the daemon-owned Keychain namespace and never appear in these tables.
+const MIGRATION_V45: &str = r#"
+CREATE TABLE mcp_integrations(
+  integration_id TEXT PRIMARY KEY CHECK(length(integration_id) BETWEEN 1 AND 128),
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  transport TEXT NOT NULL CHECK(transport='stdio'),
+  display_name TEXT NOT NULL CHECK(length(display_name) BETWEEN 1 AND 120),
+  display_name_key TEXT NOT NULL CHECK(length(display_name_key) BETWEEN 1 AND 480),
+  executable_path TEXT NOT NULL CHECK(length(executable_path) BETWEEN 1 AND 4096),
+  arguments_json TEXT NOT NULL CHECK(length(arguments_json) <= 65536),
+  delivery_json TEXT NOT NULL CHECK(length(delivery_json) <= 1024),
+  enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),
+  revision INTEGER NOT NULL CHECK(revision >= 1),
+  created_at_ms INTEGER NOT NULL,
+  updated_at_ms INTEGER NOT NULL,
+  deleted_at_ms INTEGER,
+  UNIQUE(integration_id,user_id)
+) STRICT;
+CREATE UNIQUE INDEX mcp_integrations_live_name_idx
+  ON mcp_integrations(user_id,display_name_key) WHERE deleted_at_ms IS NULL;
+CREATE INDEX mcp_integrations_live_page_idx
+  ON mcp_integrations(user_id,updated_at_ms DESC,integration_id DESC)
+  WHERE deleted_at_ms IS NULL;
+CREATE INDEX mcp_integrations_live_search_idx
+  ON mcp_integrations(user_id,display_name_key,integration_id)
+  WHERE deleted_at_ms IS NULL;
+
+CREATE TABLE mcp_integration_secret_metadata(
+  secret_ref_id TEXT PRIMARY KEY CHECK(length(secret_ref_id) BETWEEN 1 AND 256),
+  integration_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  environment_name TEXT NOT NULL CHECK(length(environment_name) BETWEEN 1 AND 128),
+  configured INTEGER NOT NULL CHECK(configured IN (0,1)),
+  pending_cleanup INTEGER NOT NULL CHECK(pending_cleanup IN (0,1)),
+  created_at_ms INTEGER NOT NULL,
+  updated_at_ms INTEGER NOT NULL,
+  CHECK(NOT(configured=1 AND pending_cleanup=1)),
+  FOREIGN KEY(integration_id,user_id)
+    REFERENCES mcp_integrations(integration_id,user_id) ON DELETE CASCADE
+) STRICT;
+CREATE INDEX mcp_integration_secret_active_idx
+  ON mcp_integration_secret_metadata(integration_id,configured,pending_cleanup);
+CREATE INDEX mcp_integration_secret_cleanup_idx
+  ON mcp_integration_secret_metadata(user_id,pending_cleanup,updated_at_ms,secret_ref_id);
+
+CREATE TABLE mcp_integration_test_results(
+  integration_id TEXT PRIMARY KEY REFERENCES mcp_integrations(integration_id) ON DELETE CASCADE,
+  outcome TEXT NOT NULL CHECK(outcome IN ('passed','failed')),
+  message TEXT CHECK(message IS NULL OR length(message) <= 512),
+  tested_at_ms INTEGER NOT NULL,
+  duration_ms INTEGER NOT NULL CHECK(duration_ms >= 0)
+) STRICT;
+
+CREATE TABLE mcp_delivery_settings(
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),
+  revision INTEGER NOT NULL CHECK(revision >= 1),
+  updated_at_ms INTEGER NOT NULL
+) STRICT;
+CREATE TABLE mcp_delivery_audit(
+  audit_id TEXT PRIMARY KEY CHECK(length(audit_id) BETWEEN 1 AND 128),
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  actor_id TEXT NOT NULL CHECK(length(actor_id) BETWEEN 1 AND 256),
+  previous_enabled INTEGER NOT NULL CHECK(previous_enabled IN (0,1)),
+  enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),
+  occurred_at_ms INTEGER NOT NULL
+) STRICT;
+CREATE INDEX mcp_delivery_audit_page_idx
+  ON mcp_delivery_audit(user_id,occurred_at_ms DESC,audit_id DESC);
+"#;
+
+// Global cleanup is daemon-owned background work, so this index starts with
+// the predicate instead of an owner id. V45 remains immutable for deployed
+// databases; this additive migration keeps each cleanup batch bounded.
+const MIGRATION_V46: &str = r#"
+CREATE INDEX mcp_integration_secret_cleanup_global_idx
+  ON mcp_integration_secret_metadata(updated_at_ms,secret_ref_id)
+  WHERE pending_cleanup=1;
+"#;
+
+// Keychain and SQLite cannot share a transaction. Record every prospective
+// Keychain value before writing it so a crash or a failed registry save leaves
+// a durable cleanup obligation. A claimed row is deliberately not usable by a
+// registry save, preventing a late cleanup from deleting an active value.
+const MIGRATION_V47: &str = r#"
+CREATE TABLE mcp_secret_write_intents(
+  secret_ref_id TEXT PRIMARY KEY CHECK(length(secret_ref_id) BETWEEN 1 AND 256),
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  state TEXT NOT NULL CHECK(state IN ('staged','claimed')),
+  cleanup_after_ms INTEGER NOT NULL,
+  cleanup_claim_id TEXT,
+  cleanup_claimed_at_ms INTEGER,
+  created_at_ms INTEGER NOT NULL,
+  updated_at_ms INTEGER NOT NULL,
+  CHECK(
+    (state='staged' AND cleanup_claim_id IS NULL AND cleanup_claimed_at_ms IS NULL)
+    OR
+    (state='claimed' AND cleanup_claim_id IS NOT NULL AND cleanup_claimed_at_ms IS NOT NULL)
+  )
+) STRICT;
+CREATE INDEX mcp_secret_write_intents_due_idx
+  ON mcp_secret_write_intents(state,cleanup_after_ms,secret_ref_id);
+CREATE INDEX mcp_secret_write_intents_claim_idx
+  ON mcp_secret_write_intents(state,cleanup_claimed_at_ms,secret_ref_id)
+  WHERE state='claimed';
+"#;
+
+// Preserve worker reports written before V43 moved parent-facing results out
+// of the mailbox. The latest report stays current and earlier reports remain
+// durable history, so an upgrade never makes an existing settled card blank.
+// This migration is deliberately additive: V43-V47 stay frozen for databases
+// that have already recorded them.
+const MIGRATION_V48: &str = r#"
+INSERT INTO orchestration_worker_reports(
+  report_id,worker_id,generation,revision,state,source,kind,summary,
+  artifacts_json,request_id,input_digest,created_at_ms
+)
+SELECT
+  'legacy_mailbox_' || box.entry_id,
+  box.worker_id,
+  box.generation,
+  box.sequence,
+  CASE WHEN EXISTS(
+    SELECT 1 FROM orchestration_mailbox AS later
+    WHERE later.worker_id=box.worker_id
+      AND later.generation=box.generation
+      AND later.kind='report'
+      AND later.sequence>box.sequence
+  ) THEN 'superseded' ELSE 'current' END,
+  'explicit',
+  'final',
+  CASE WHEN length(trim(box.payload_text))=0
+       THEN 'Worker reported no details.'
+       ELSE substr(box.payload_text,1,6000) END,
+  '[]',
+  'legacy_mailbox:' || box.entry_id,
+  lower(hex(zeroblob(32))),
+  box.created_at_ms
+FROM orchestration_mailbox AS box
+WHERE box.kind='report';
+
+INSERT INTO orchestration_worker_delivery_outcomes(
+  worker_id,generation,result_source,current_report_id,current_report_revision,
+  grant_outcome,reason,updated_at_ms
+)
+SELECT
+  report.worker_id,
+  report.generation,
+  'explicit',
+  report.report_id,
+  report.revision,
+  'never_connected',
+  NULL,
+  report.created_at_ms
+FROM orchestration_worker_reports AS report
+WHERE report.state='current';
+
+"#;
+
+// A parent can explicitly end a worker whose answer delivery outcome became
+// unknown after a crash.  `cancelled` is intentionally distinct from
+// `expired`: the former records a person's decision, while the latter records
+// that the configured answer deadline elapsed.  SQLite cannot widen a CHECK
+// constraint in place, so rebuild this small, keyed table without altering
+// question identity or answer data.
+const MIGRATION_V49: &str = r#"
+CREATE TABLE orchestration_worker_questions_v49(
+  question_id TEXT PRIMARY KEY,
+  worker_id TEXT NOT NULL REFERENCES orchestration_workers(id) ON DELETE CASCADE,
+  generation INTEGER NOT NULL CHECK(generation >= 1),
+  request_id TEXT NOT NULL CHECK(length(request_id) BETWEEN 1 AND 256),
+  input_digest TEXT NOT NULL CHECK(length(input_digest) = 64),
+  question TEXT NOT NULL CHECK(length(question) BETWEEN 1 AND 2000),
+  state TEXT NOT NULL CHECK(state IN ('pending', 'answering', 'answered', 'expired', 'cancelled')),
+  created_at_ms INTEGER NOT NULL,
+  expires_at_ms INTEGER NOT NULL,
+  answered_at_ms INTEGER,
+  answer_text TEXT,
+  answer_digest TEXT,
+  UNIQUE(worker_id, generation, request_id),
+  FOREIGN KEY(worker_id, generation)
+    REFERENCES orchestration_worker_attempts(worker_id, generation) ON DELETE CASCADE
+) STRICT;
+
+INSERT INTO orchestration_worker_questions_v49(
+  question_id,worker_id,generation,request_id,input_digest,question,state,
+  created_at_ms,expires_at_ms,answered_at_ms,answer_text,answer_digest
+)
+SELECT question_id,worker_id,generation,request_id,input_digest,question,state,
+       created_at_ms,expires_at_ms,answered_at_ms,answer_text,answer_digest
+FROM orchestration_worker_questions;
+
+DROP TABLE orchestration_worker_questions;
+ALTER TABLE orchestration_worker_questions_v49 RENAME TO orchestration_worker_questions;
+CREATE UNIQUE INDEX orchestration_worker_questions_active_idx
+  ON orchestration_worker_questions(worker_id, generation)
+  WHERE state IN ('pending', 'answering');
+CREATE INDEX orchestration_worker_questions_expiry_idx
+  ON orchestration_worker_questions(state, expires_at_ms);
+"#;
+
+// `grant_outcome` described an MCP delivery path that was never connected to
+// a production call site.  Keeping a metric that can only say
+// `never_connected` is worse than no metric because it looks like evidence.
+// Rebuild this compact outcome table without that unusable field.
+const MIGRATION_V50: &str = r#"
+CREATE TABLE orchestration_worker_delivery_outcomes_v50(
+  worker_id TEXT NOT NULL REFERENCES orchestration_workers(id) ON DELETE CASCADE,
+  generation INTEGER NOT NULL CHECK(generation >= 1),
+  result_source TEXT NOT NULL CHECK(result_source IN ('explicit', 'fallback', 'terminal_receipt', 'none')),
+  current_report_id TEXT REFERENCES orchestration_worker_reports(report_id) ON DELETE SET NULL,
+  current_report_revision INTEGER,
+  reason TEXT,
+  updated_at_ms INTEGER NOT NULL,
+  PRIMARY KEY(worker_id, generation),
+  FOREIGN KEY(worker_id, generation)
+    REFERENCES orchestration_worker_attempts(worker_id, generation) ON DELETE CASCADE
+) STRICT;
+
+INSERT INTO orchestration_worker_delivery_outcomes_v50(
+  worker_id,generation,result_source,current_report_id,current_report_revision,reason,updated_at_ms
+)
+SELECT worker_id,generation,result_source,current_report_id,current_report_revision,reason,updated_at_ms
+FROM orchestration_worker_delivery_outcomes;
+
+DROP TABLE orchestration_worker_delivery_outcomes;
+ALTER TABLE orchestration_worker_delivery_outcomes_v50
+  RENAME TO orchestration_worker_delivery_outcomes;
+"#;
+
+// The file control plane needs a durable tree rather than an in-memory
+// approximation.  The nullable parent is reserved for the one control root
+// allocated for a conversation.  Existing flat workers remain valid legacy
+// rows: their role defaults to `worker` and they have no invented parent.
+//
+// Request receipts deliberately store the complete daemon reply.  The daemon
+// checks this table before dispatching an outbox request, so a repeated file
+// receives the original answer instead of applying its effect twice.
+const MIGRATION_V51: &str = r#"
+ALTER TABLE orchestration_workers
+  ADD COLUMN parent_worker_id TEXT REFERENCES orchestration_workers(id) ON DELETE RESTRICT;
+ALTER TABLE orchestration_workers
+  ADD COLUMN role TEXT NOT NULL DEFAULT 'worker'
+    CHECK(role IN ('orchestrator', 'worker'));
+ALTER TABLE orchestration_workers
+  ADD COLUMN status_state TEXT
+    CHECK(status_state IS NULL OR status_state IN (
+      'starting','queued','working','needs_parent','quiet','ready','stopped','failed'
+    ));
+ALTER TABLE orchestration_workers
+  ADD COLUMN status_headline TEXT
+    CHECK(status_headline IS NULL OR length(status_headline) BETWEEN 1 AND 240);
+ALTER TABLE orchestration_workers
+  ADD COLUMN status_updated_at_ms INTEGER;
+ALTER TABLE orchestration_queued_requests
+  ADD COLUMN parent_worker_id TEXT REFERENCES orchestration_workers(id) ON DELETE RESTRICT;
+ALTER TABLE orchestration_queued_requests
+  ADD COLUMN tree_role TEXT
+    CHECK(tree_role IS NULL OR tree_role IN ('orchestrator', 'worker'));
+
+CREATE INDEX orchestration_workers_run_parent_idx
+  ON orchestration_workers(run_id, parent_worker_id, created_at_ms);
+CREATE INDEX orchestration_queued_requests_parent_idx
+  ON orchestration_queued_requests(parent_worker_id, created_at_ms)
+  WHERE parent_worker_id IS NOT NULL;
+CREATE UNIQUE INDEX orchestration_workers_one_control_root_idx
+  ON orchestration_workers(run_id)
+  WHERE parent_worker_id IS NULL AND role='orchestrator';
+
+CREATE TABLE orchestration_processed_requests(
+  run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+  worker_id TEXT NOT NULL REFERENCES orchestration_workers(id) ON DELETE CASCADE,
+  request_id TEXT NOT NULL CHECK(length(request_id) BETWEEN 1 AND 256),
+  reply_json TEXT NOT NULL CHECK(length(reply_json) BETWEEN 1 AND 65536),
+  created_at_ms INTEGER NOT NULL,
+  PRIMARY KEY(run_id, worker_id, request_id)
+) STRICT;
+
+-- Wakes for child mailboxes are scoped by the direct parent.  The original
+-- run-level wake table remains the compatibility path for flat historical
+-- runs; recursive dispatch uses this table exclusively.
+CREATE TABLE orchestration_parent_worker_wakes(
+  run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+  parent_worker_id TEXT NOT NULL REFERENCES orchestration_workers(id) ON DELETE CASCADE,
+  last_wake_at_ms INTEGER NOT NULL,
+  pending_mail_at_last_wake INTEGER NOT NULL DEFAULT 0,
+  updated_at_ms INTEGER NOT NULL,
+  PRIMARY KEY(run_id, parent_worker_id)
+) STRICT;
+"#;
+
+// Stops must survive a process exit.  The header is the user-visible command;
+// its immutable target rows are the exact attempts that were active when the
+// command was accepted.  A partial unique index makes repeated delivery of one
+// stop request idempotent without preventing a later, fresh attempt.
+const MIGRATION_V52: &str = r#"
+CREATE TABLE orchestration_stop_operations(
+  operation_id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+  target_worker_id TEXT NOT NULL REFERENCES orchestration_workers(id) ON DELETE CASCADE,
+  target_generation INTEGER NOT NULL CHECK(target_generation >= 1),
+  scope TEXT NOT NULL CHECK(scope IN ('worker','branch','run')),
+  cause TEXT NOT NULL CHECK(cause IN ('user_stopped','coordinator_terminal')),
+  state TEXT NOT NULL CHECK(state IN ('pending','completed')),
+  target_count INTEGER NOT NULL CHECK(target_count >= 1),
+  created_at_ms INTEGER NOT NULL,
+  completed_at_ms INTEGER
+) STRICT;
+
+CREATE UNIQUE INDEX orchestration_stop_operations_pending_target_idx
+  ON orchestration_stop_operations(run_id,target_worker_id,target_generation)
+  WHERE state='pending';
+
+CREATE TABLE orchestration_stop_operation_targets(
+  operation_id TEXT NOT NULL REFERENCES orchestration_stop_operations(operation_id) ON DELETE CASCADE,
+  worker_id TEXT NOT NULL REFERENCES orchestration_workers(id) ON DELETE CASCADE,
+  generation INTEGER NOT NULL CHECK(generation >= 1),
+  may_have_mutated INTEGER NOT NULL CHECK(may_have_mutated IN (0,1)),
+  PRIMARY KEY(operation_id,worker_id,generation)
+) STRICT;
+
+CREATE INDEX orchestration_stop_operation_targets_worker_idx
+  ON orchestration_stop_operation_targets(worker_id,generation);
+"#;
+
 const V39_VERSION: i64 = 39;
 const V41_VERSION: i64 = 41;
 
@@ -2904,6 +3303,56 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 42,
         sql: MIGRATION_V42,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 43,
+        sql: MIGRATION_V43,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 44,
+        sql: MIGRATION_V44,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 45,
+        sql: MIGRATION_V45,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 46,
+        sql: MIGRATION_V46,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 47,
+        sql: MIGRATION_V47,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 48,
+        sql: MIGRATION_V48,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 49,
+        sql: MIGRATION_V49,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 50,
+        sql: MIGRATION_V50,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 51,
+        sql: MIGRATION_V51,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 52,
+        sql: MIGRATION_V52,
         suspends_foreign_keys: false,
     },
 ];
@@ -3573,6 +4022,16 @@ mod tests {
         (40, "f176c0d75a540b9e"),
         (41, V41_RESOLVED_FIXTURE),
         (42, "764c4dc8981130a9"),
+        (43, "d04dd588f3e64d84"),
+        (44, "e8e12551f4c9fb7c"),
+        (45, "2ae161dbe2f70fad"),
+        (46, "94f1dffd07ed935e"),
+        (47, "ef9ca8849c4e476d"),
+        (48, "9b4825886ecb5eec"),
+        (49, "f16131a155fc2d98"),
+        (50, "5967032f8dfb9b7d"),
+        (51, "4f388d022dbc1e75"),
+        (52, "a095a8ad6cb4fd66"),
     ];
 
     fn fresh() -> Connection {
@@ -3581,6 +4040,56 @@ mod tests {
             .pragma_update(None, "foreign_keys", "ON")
             .unwrap();
         connection
+    }
+
+    #[test]
+    fn v48_backfills_legacy_mailbox_reports_without_hiding_the_latest_result() {
+        let connection = fresh();
+        run_through(&connection, 47).unwrap();
+        connection
+            .execute_batch(
+                "INSERT INTO users(id,email,updated_at,last_seen_at) VALUES('user-1','a@e.com',1,1);
+                 INSERT INTO repositories(id,user_id,name,origin,path,base_branch,created_at,updated_at) VALUES('repo-1','user-1','Exec','local','/tmp/x','main',1,1);
+                 INSERT INTO threads(id,repository_id,user_id,title,last_active,created_at,updated_at,branch,worktree_path) VALUES('thread-1','repo-1','user-1','Exec',1,1,1,'main','/tmp/x');
+                 INSERT INTO conversations(id,thread_id,user_id,title,harness_id,title_source,created_at,updated_at) VALUES('parent-1','thread-1','user-1','Exec','codex','generated',1,1);
+                 INSERT INTO goals(id,user_id,organization_id,repository_id,slug,key,title,origin,created_at_ms,updated_at_ms) VALUES('goal-1','user-1','','repo-1','goal-1','EXE-1','Exec','chat',1,1);
+                 INSERT INTO runs(id,goal_id,user_id,organization_id,repository_id,attempt_no,trigger,thread_id,parent_conversation_id,phase,brief_snapshot,max_run_seconds,report_timestamp_ms,created_at_ms,updated_at_ms) VALUES('run-1','goal-1','user-1','','repo-1',1,'chat','thread-1','parent-1','running','Do work.',3600,1,1,1);
+                 INSERT INTO orchestration_workers(id,run_id,role_id,role_name,planner,mutation_capability,title,task,state,current_generation,created_at_ms,updated_at_ms) VALUES('worker-1','run-1','reviewer','Reviewer',0,'read_only','Review','Review this.', 'active',1,1,1);
+                 INSERT INTO orchestration_worker_attempts(worker_id,generation,candidate_position,interface_mode,harness_id,state,may_have_mutated,started_at_ms,ended_at_ms) VALUES('worker-1',1,0,'managed','codex','succeeded',0,1,1);
+                 INSERT INTO orchestration_mailbox(entry_id,worker_id,generation,sequence,kind,payload_text,idempotency_key,created_at_ms) VALUES
+                   ('mail-1','worker-1',1,1,'report','Early progress','legacy-1',1),
+                   ('mail-2','worker-1',1,2,'report','Final result','legacy-2',2);",
+            )
+            .unwrap();
+
+        run_through(&connection, 48).unwrap();
+
+        let reports: Vec<(String, String, i64)> = connection
+            .prepare(
+                "SELECT summary,state,revision FROM orchestration_worker_reports
+                 WHERE worker_id='worker-1' ORDER BY revision",
+            )
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            reports,
+            vec![
+                ("Early progress".to_string(), "superseded".to_string(), 1),
+                ("Final result".to_string(), "current".to_string(), 2),
+            ]
+        );
+        let current: String = connection
+            .query_row(
+                "SELECT current_report_id FROM orchestration_worker_delivery_outcomes
+                 WHERE worker_id='worker-1' AND generation=1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(current, "legacy_mailbox_mail-2");
     }
 
     #[test]

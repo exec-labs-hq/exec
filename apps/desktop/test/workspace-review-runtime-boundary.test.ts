@@ -15,7 +15,6 @@ const controller = read('../ui/features/workspace/right-panel/useWorkspaceRightP
 
 test('saved-worktree review lifecycle has one final owner', () => {
   assert.match(publicPort, /useWorkspaceReview.*workspace\/useWorkspaceReview/);
-  assert.match(controller, /useWorkspaceReview.*reviews\/public\.js/);
   for (const source of [hook, data, selection, catalog, preferences, submission, findings]) {
     assert.ok(source.split('\n').length < 200);
     assert.doesNotMatch(source, /console\//);

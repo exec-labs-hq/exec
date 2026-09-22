@@ -441,6 +441,7 @@ fn main() {
             doc::open_document,
             doc::close_document,
             fs::commands::dialog::pick_folder,
+            fs::commands::links::resolve_workspace_file_link,
             fs::commands::open::reveal_path,
             fs::commands::open::reveal_workspace_entry,
             fs::commands::open::open_path_external,

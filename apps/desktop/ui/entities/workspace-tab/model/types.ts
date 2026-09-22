@@ -12,6 +12,15 @@ interface WorkspaceTabBase<Kind extends string> {
   pinned?: boolean;
   /** Original unpinned position, used only while a tab is pinned. */
   unpinnedIndex?: number;
+  /**
+   * A delegated worker tab the person has explicitly opened.
+   *
+   * Worker tabs open in the background so a delegation does not flood the strip,
+   * and stay tucked behind their parent's badge until opened. Once the person
+   * opens one, it becomes an ordinary, persistent tab: revealed worker tabs
+   * coexist in the strip instead of replacing one another.
+   */
+  revealed?: boolean;
 }
 
 /** Pure tab-state helpers. The invariant is simple: one active tab always
@@ -133,9 +142,11 @@ export type TerminalLaunch =
 
 /** Durable, bounded facts needed to reopen a settled delegated terminal. */
 export interface TerminalWorkerOutcome {
-  liveness: 'queued' | 'starting' | 'working' | 'needs_parent' | 'quiet' | 'ready' | 'stopped' | 'failed';
+  liveness: 'queued' | 'starting' | 'working' | 'waiting_for_children' | 'needs_parent' | 'quiet' | 'ready' | 'stopping' | 'stopped' | 'failed';
   failureCode: string | null;
   report: string | null;
+  reportSource?: 'explicit' | 'fallback' | null;
+  reportRevision?: number | null;
 }
 
 export interface TerminalWorkspaceTab extends WorkspaceTabBase<'terminal'> {

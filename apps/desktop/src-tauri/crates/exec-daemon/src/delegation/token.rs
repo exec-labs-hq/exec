@@ -1,9 +1,9 @@
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use super::{unavailable, DelegatedActor, DelegationAuthority, MAX_CAPABILITY_BYTES};
+use crate::file_signing::hmac_sha256;
 
 #[derive(Deserialize, Eq, PartialEq, Serialize)]
 pub(super) struct Claims {
@@ -77,19 +77,7 @@ pub(super) fn same_claims(actor: &DelegatedActor, claims: &Claims) -> bool {
     Claims::from(actor) == *claims
 }
 
-fn hmac_sha256(key: &[u8; 32], message: &[u8]) -> [u8; 32] {
-    let mut inner_key = [0x36_u8; 64];
-    let mut outer_key = [0x5c_u8; 64];
-    for (index, byte) in key.iter().enumerate() {
-        inner_key[index] ^= byte;
-        outer_key[index] ^= byte;
-    }
-    let inner = Sha256::digest([inner_key.as_slice(), message].concat());
-    let outer = Sha256::digest([outer_key.as_slice(), inner.as_slice()].concat());
-    outer.into()
-}
-
-fn constant_time_equal(left: &[u8], right: &[u8]) -> bool {
+pub(super) fn constant_time_equal(left: &[u8], right: &[u8]) -> bool {
     // The HMAC output length is fixed and public. Rejecting a differently
     // sized input first prevents zero-padding from becoming an equivalent
     // signature; the fixed-length byte comparison remains timing independent.
