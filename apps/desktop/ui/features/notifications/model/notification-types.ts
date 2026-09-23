@@ -70,7 +70,7 @@ const CATALOG: Record<string, KindPresentation> = {
     sourceLabel: 'Goal',
     tone: 'error',
     headline: (notification) =>
-      reasonText(notification.reasonCode) ?? 'This Run could not start',
+      reasonText(notification.reasonCode) ?? 'Run stopped with an error',
     action: () => ({
       label: 'Open Goals',
       route: 'plans',
@@ -177,7 +177,7 @@ export function sourceTitle(source: string): string {
 
 function reasonText(reason: string | null): string | null {
   switch (reason) {
-    case 'failed': return 'This Run could not finish';
+    case 'failed': return 'Run stopped with an error';
     case 'time_limit_exceeded': return 'Reached its time limit';
     case 'stopped': return 'Stopped before it finished';
     default: return null;

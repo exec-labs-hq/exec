@@ -27,7 +27,7 @@ function teamItem(id: string, ownerUserId: string): TeamGoalBoardItem {
       key: `EXE-${id}`, title: id, objective: 'Team objective.', origin: 'schedule', planId: null,
       priority: 'none', version: 1, createdAtMs: 1, updatedAtMs: 2, archivedAtMs: null,
     },
-    latestRun: null, lane: 'planning', repository: null, schedule: null, ownerDisplayName: ownerUserId, plan: null,
+    latestRun: null, lane: 'scheduled', repository: null, schedule: null, ownerDisplayName: ownerUserId, plan: null,
   };
 }
 

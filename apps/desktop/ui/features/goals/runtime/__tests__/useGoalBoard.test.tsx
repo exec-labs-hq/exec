@@ -71,7 +71,7 @@ afterEach(async () => {
 
 test('loads the next keyset page instead of silently omitting Goals after the bounded first page', async () => {
   mocks.goalBoardList
-    .mockResolvedValueOnce({ items: [item('goal_1', 'planning')], nextCursor: 'v1:2:goal_1' })
+    .mockResolvedValueOnce({ items: [item('goal_1', 'scheduled')], nextCursor: 'v1:2:goal_1' })
     .mockResolvedValueOnce({ items: [item('goal_2', 'running')], nextCursor: null });
 
   await render();
@@ -85,7 +85,7 @@ test('loads the next keyset page instead of silently omitting Goals after the bo
 
 test('refreshes from identifier-only Run changes, announces lane changes, and retains the last snapshot on failure', async () => {
   mocks.goalBoardList
-    .mockResolvedValueOnce({ items: [item('goal_1', 'planning')], nextCursor: null })
+    .mockResolvedValueOnce({ items: [item('goal_1', 'scheduled')], nextCursor: null })
     .mockResolvedValueOnce({ items: [item('goal_1', 'running')], nextCursor: null })
     .mockRejectedValueOnce(new Error('offline'));
 

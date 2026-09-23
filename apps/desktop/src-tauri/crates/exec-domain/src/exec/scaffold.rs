@@ -48,17 +48,15 @@ pub fn scaffold_repository(root: &Path) -> Result<bool, ServiceError> {
     // Validate all managed documents before creating anything. A malformed
     // marker must be a clean no-op, not a partially scaffolded repository.
     let mut managed_updates = Vec::new();
-    for filename in ["AGENTS.md", "CLAUDE.md"] {
-        let path = root.join(filename);
-        let existing = match fs::read_to_string(&path) {
-            Ok(contents) => Some(contents),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-            Err(_) => return Err(disk_error()),
-        };
-        let (rendered, did_change) = managed_document(existing.as_deref())?;
-        if did_change {
-            managed_updates.push((path, rendered));
-        }
+    let path = root.join("AGENTS.md");
+    let existing = match fs::read_to_string(&path) {
+        Ok(contents) => Some(contents),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(_) => return Err(disk_error()),
+    };
+    let (rendered, did_change) = managed_document(existing.as_deref())?;
+    if did_change {
+        managed_updates.push((path, rendered));
     }
 
     // Only now, with every document validated, may anything appear on disk.

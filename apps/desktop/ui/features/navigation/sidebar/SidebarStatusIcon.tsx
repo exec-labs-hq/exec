@@ -22,17 +22,17 @@ export function SidebarStatusIcon({ status }: SidebarStatusIconProps): React.JSX
       case 'working':
         return (
           <svg
-            className="size-3 animate-spin text-icon-muted"
+            className="size-3.5 animate-spin text-icon-muted"
             viewBox="0 0 16 16"
             fill="none"
             shapeRendering="geometricPrecision"
             aria-hidden="true"
           >
-            <circle cx="8" cy="8" r="5.75" stroke="currentColor" strokeWidth="1.75" strokeOpacity="0.35" />
+            <circle cx="8" cy="8" r="5.75" stroke="currentColor" strokeWidth="2" strokeOpacity="0.35" />
             <path
               d="M13.75 8a5.75 5.75 0 0 0-5.75-5.75"
               stroke="currentColor"
-              strokeWidth="1.75"
+              strokeWidth="2"
               strokeLinecap="round"
             />
           </svg>
@@ -40,53 +40,60 @@ export function SidebarStatusIcon({ status }: SidebarStatusIconProps): React.JSX
       case 'attention':
         return (
           <svg
-            className="size-3 shrink-0 text-warning"
+            className="size-3.5 shrink-0 text-warning"
             viewBox="0 0 16 16"
             fill="none"
             shapeRendering="geometricPrecision"
             aria-hidden="true"
           >
-            <circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="1.5" />
-            <path d="M8 4.75v3.75" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-            <circle cx="8" cy="11.25" r="0.75" fill="currentColor" />
+            <circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="2" />
+            <path d="M8 4.75v3.75" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+            <circle cx="8" cy="11.25" r="1" fill="currentColor" />
           </svg>
         );
       case 'parked':
         return (
           <svg
-            className="size-3 shrink-0 text-icon-muted"
+            className="size-3.5 shrink-0 text-icon-muted"
             viewBox="0 0 16 16"
             fill="none"
             shapeRendering="geometricPrecision"
             aria-hidden="true"
           >
-            <path d="M6 4.75v6.5M10 4.75v6.5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
+            <path d="M5.75 4.75v6.5M10.25 4.75v6.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
           </svg>
         );
       case 'queued':
         return (
           <svg
-            className="size-3 shrink-0 text-icon-muted"
+            className="size-3.5 shrink-0 text-icon-muted"
             viewBox="0 0 16 16"
             fill="none"
             shapeRendering="geometricPrecision"
             aria-hidden="true"
           >
-            <circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="1.5" />
-            <path d="M8 4.75V8l2.25 1.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+            <circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="2" />
+            <path d="M8 4.75V8l2.25 1.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         );
       case 'ready':
       default:
         return (
           <svg
-            className="size-3 shrink-0 text-icon-muted"
+            className="size-3.5 shrink-0 text-icon-muted"
             viewBox="0 0 16 16"
             fill="none"
             shapeRendering="geometricPrecision"
             aria-hidden="true"
           >
-            <path d="M4 8.25l2.75 2.75 5.25-6" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+            <circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="1.75" />
+            <path
+              d="M5.25 8.25l2 2 3.75-4"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
           </svg>
         );
     }

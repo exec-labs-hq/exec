@@ -21,7 +21,7 @@ export function PlanListRepositoryGroup({
 }): React.JSX.Element {
   return (
     <section className="pt-5">
-      <h2 className="sticky top-0 z-10 border-b border-border bg-background/95 pb-2 text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground backdrop-blur-xl">
+      <h2 className="sticky top-0 z-10 border-b border-border bg-background/95 pb-2 text-[11.5px] font-medium text-muted-foreground backdrop-blur-xl">
         {repository}
       </h2>
       <div>

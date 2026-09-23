@@ -52,6 +52,7 @@ packages/core/
 - Target file length is **< 300 lines**.
 - Adapter packs (under `src/harness-host/packs/`) must be isolated, self-contained, and stay **< 250 lines**.
 - Avoid expanding `host.ts` into a god-object; extract protocol handlers, session trackers, and lifecycle supervisors.
+- Memory daemon cancellation uses `Control::Cancel` frame, not immediate `SIGKILL`.
 
 ## Protocol Schema Synchronization
 

@@ -1,11 +1,10 @@
-/** Shared page geometry for every Loops destination. */
-export const COLUMN = 'mx-auto w-full max-w-[920px] px-6';
-export const NARROW_COLUMN = 'mx-auto w-full max-w-[680px] px-6';
+export const COLUMN = 'mx-auto w-full max-w-[920px] px-8';
+export const NARROW_COLUMN = 'mx-auto w-full max-w-[880px] px-8';
 
 export function LoopsScreen({ children }: { children: React.ReactNode }): React.JSX.Element {
   return (
     <div className="h-full min-h-0 overflow-auto bg-background">
-      <div className="flex min-h-full flex-col pb-12 pt-7">{children}</div>
+      <div className="flex min-h-full flex-col pb-14 pt-10">{children}</div>
     </div>
   );
 }

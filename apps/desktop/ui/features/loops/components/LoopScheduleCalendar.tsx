@@ -38,7 +38,7 @@ export function LoopScheduleCalendar({
           <div
             key={index}
             aria-hidden="true"
-            className="pb-1.5 text-center text-[10px] uppercase tracking-[0.06em] text-muted-foreground"
+            className="pb-1.5 text-center text-[11px] font-medium text-muted-foreground"
           >
             {weekdayLabel(index)}
           </div>

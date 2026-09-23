@@ -7,10 +7,10 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GoalLane {
-    Planning,
+    #[serde(rename = "scheduled", alias = "planning")]
+    Scheduled,
     NeedsYou,
     Running,
-    Review,
     Done,
 }
 
@@ -46,14 +46,14 @@ pub struct RunState {
 /// Derive the board lane from the latest Run, without creating any write path.
 pub fn lane(latest: Option<&RunState>) -> GoalLane {
     let Some(latest) = latest else {
-        return GoalLane::Planning;
+        return GoalLane::Scheduled;
     };
 
     match latest.phase {
-        RunPhase::Planning | RunPhase::Preparing => GoalLane::Planning,
+        RunPhase::Planning | RunPhase::Preparing => GoalLane::Scheduled,
         RunPhase::NeedsHuman => GoalLane::NeedsYou,
         RunPhase::Running => GoalLane::Running,
-        RunPhase::Review => GoalLane::Review,
+        RunPhase::Review => GoalLane::NeedsYou,
         RunPhase::Settled if latest.outcome == Some(RunOutcome::Succeeded) => GoalLane::Done,
         RunPhase::Settled => GoalLane::NeedsYou,
     }
@@ -72,8 +72,8 @@ mod tests {
     ];
 
     #[test]
-    fn no_run_is_planning() {
-        assert_eq!(lane(None), GoalLane::Planning);
+    fn no_run_is_scheduled() {
+        assert_eq!(lane(None), GoalLane::Scheduled);
     }
 
     #[test]
@@ -89,10 +89,10 @@ mod tests {
             for outcome in OUTCOMES {
                 let current = RunState { phase, outcome };
                 let expected = match phase {
-                    RunPhase::Planning | RunPhase::Preparing => GoalLane::Planning,
+                    RunPhase::Planning | RunPhase::Preparing => GoalLane::Scheduled,
                     RunPhase::NeedsHuman => GoalLane::NeedsYou,
                     RunPhase::Running => GoalLane::Running,
-                    RunPhase::Review => GoalLane::Review,
+                    RunPhase::Review => GoalLane::NeedsYou,
                     RunPhase::Settled if outcome == Some(RunOutcome::Succeeded) => GoalLane::Done,
                     RunPhase::Settled => GoalLane::NeedsYou,
                 };

@@ -17,26 +17,23 @@ export function LoopsIndexToolbar({
   query: string;
   onQueryChange: (query: string) => void;
   onSelectProject: (projectId: string | null) => void;
-}): React.JSX.Element {
+}): React.JSX.Element | null {
+  if (loopsCount === 0) return null;
   return (
-    <Toolbar>
-      <div className="ml-auto flex items-center gap-2">
-        {loopsCount > 0 && <>
-          <SearchField label="Search schedules" placeholder="Search" value={query} onChange={onQueryChange} />
-          {projects.length > 1 && (
-            <div className="quiet-selector w-[160px]">
-              <Selector
-                label="Filter by Project"
-                isLabelHidden
-                size="sm"
-                value={projectId ?? 'all'}
-                onChange={(value) => onSelectProject(value === 'all' ? null : value)}
-                options={[{ value: 'all', label: 'All Projects' }, ...projects]}
-              />
-            </div>
-          )}
-        </>}
-      </div>
-    </Toolbar>
+    <div className="mb-2.5 mt-4 flex items-center justify-end gap-2.5">
+      <SearchField label="Search loops" placeholder="Search loops" value={query} onChange={onQueryChange} className="w-[260px]" />
+      {projects.length > 1 && (
+        <div className="quiet-selector w-[160px]">
+          <Selector
+            label="Filter by Project"
+            isLabelHidden
+            size="sm"
+            value={projectId ?? 'all'}
+            onChange={(value) => onSelectProject(value === 'all' ? null : value)}
+            options={[{ value: 'all', label: 'All Projects' }, ...projects]}
+          />
+        </div>
+      )}
+    </div>
   );
 }

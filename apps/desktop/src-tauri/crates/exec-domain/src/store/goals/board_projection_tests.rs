@@ -126,4 +126,5 @@ fn one_scheduled_goal_with_thirty_runs_projects_one_latest_card() {
     assert_eq!(card.schedule.as_ref().unwrap().cadence_label, "daily");
     assert_eq!(card.local_workers.as_ref().unwrap().working, 2);
     assert_eq!(card.local_workers.as_ref().unwrap().queued, 1);
+    assert_eq!(card.harness_id.as_deref(), Some("codex"));
 }

@@ -53,9 +53,9 @@ afterEach(async () => {
   vi.clearAllMocks();
 });
 
-test('renders Runs by default with the selected Run journal and worker rows', async () => {
+test('renders Activity by default with the selected Run journal and worker rows', async () => {
   await act(async () => root.render(<GoalTabPage goalId="goal_1" />));
-  expect(host.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('Runs');
+  expect(host.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('Activity');
   expect(host.textContent).toContain('Run 2');
   expect(host.textContent).toContain('Read the specification.');
   expect(host.textContent).toContain('OAuth endpoint');
@@ -72,13 +72,11 @@ test('mounts PlanEditorPage only through the supplied Plan boundary', async () =
   expect(host.querySelector('[data-plan-editor]')?.textContent).toBe('Current Plan editor');
 });
 
-test('opens Changes with the selected Run context', async () => {
-  const renderChanges = vi.fn(() => <div data-changes>Existing Changes surface</div>);
-  await act(async () => root.render(<GoalTabPage goalId="goal_1" renderChanges={renderChanges} />));
-  const changes = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((button) => button.textContent === 'Changes');
-  await act(async () => changes?.click());
-  expect(renderChanges).toHaveBeenCalledWith(expect.objectContaining({ goal: expect.objectContaining({ id: 'goal_1' }), run: expect.objectContaining({ id: 'run_2' }) }));
-  expect(host.querySelector('[data-changes]')?.textContent).toBe('Existing Changes surface');
+test('does not render redundant Changes tab and preserves clean Activity and Plan navigation', async () => {
+  await act(async () => root.render(<GoalTabPage goalId="goal_1" />));
+  const tabs = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].map((t) => t.textContent);
+  expect(tabs).toEqual(['Activity', 'Plan']);
+  expect(tabs).not.toContain('Changes');
 });
 
 test('notifies the workspace when a person selects a different view', async () => {

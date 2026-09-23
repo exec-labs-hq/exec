@@ -106,6 +106,22 @@ Operational skills follow the open Agent Skills specification (catalog: [`.agent
 - **Desktop WebKit Debugging:** [`.agents/skills/webview-ui-debugging/SKILL.md`](.agents/skills/webview-ui-debugging/SKILL.md)
 - **Visual UI Preview QA:** [`.agents/skills/workspace-ui-preview/SKILL.md`](.agents/skills/workspace-ui-preview/SKILL.md)
 
+## Specialist Subagents & Review Roles (`.claude/agents/`)
+
+Delegate specialized reviews to specialist subagents when performing multi-file operations:
+- `/architect`: Validate trust boundaries, modularity (<300L), and layer separation.
+- `/tauri-reviewer`: Check Tauri IPC watchdogs (45s timeout), Rust panic safety, and memory concurrency.
+- `/go-reviewer`: Check Go API gateway auth, context propagation, and SQL queries.
+- `/integration-reviewer`: Audit blast radius against `docs/agent-context/dependency-map.md`.
+
+## macOS Native Environment
+
+Prepend to your shell environment when building or testing native Rust crates on macOS:
+```bash
+export PATH="$HOME/.cargo/bin:$PATH"
+export LIBRARY_PATH="/Library/Developer/CommandLineTools/usr/lib/clang/21/lib/darwin:$LIBRARY_PATH"
+```
+
 ## Master Verification Gates
 
 Run the automated monorepo gate runner:
@@ -117,6 +133,10 @@ bash scripts/agents/agent-verify
 Or run the verification commands for the affected subsystems individually before marking any task `Done`:
 
 ```bash
+# macOS Native Environment (required for Rust crates)
+export PATH="$HOME/.cargo/bin:$PATH"
+export LIBRARY_PATH="/Library/Developer/CommandLineTools/usr/lib/clang/21/lib/darwin:$LIBRARY_PATH"
+
 # Core TypeScript
 npm --prefix packages/core run typecheck && npm --prefix packages/core test
 

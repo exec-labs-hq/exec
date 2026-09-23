@@ -8,7 +8,23 @@ use crate::goal::{lane, RunState};
 pub(super) const BOARD_COLUMNS: &str = "
   repository.name,COALESCE(thread.branch,repository.base_branch),goal.schedule_json,
   CASE WHEN run.id IS NULL THEN NULL ELSE COALESCE(worker_counts.working,0) END,
-  CASE WHEN run.id IS NULL THEN NULL ELSE COALESCE(queue_counts.queued,0) END";
+  CASE WHEN run.id IS NULL THEN NULL ELSE COALESCE(queue_counts.queued,0) END,
+  COALESCE(
+    (SELECT attempt.harness_id
+     FROM orchestration_workers AS ow
+     JOIN orchestration_worker_attempts AS attempt
+       ON attempt.worker_id = ow.id
+      AND attempt.generation = ow.current_generation
+     WHERE ow.run_id = run.id
+     ORDER BY ow.created_at_ms DESC LIMIT 1),
+    (SELECT conv.harness_id
+     FROM conversations AS conv
+     WHERE conv.id = COALESCE(run.parent_conversation_id, thread.last_active_conversation_id)),
+    (SELECT conv2.harness_id
+     FROM conversations AS conv2
+     WHERE conv2.thread_id = thread.id
+     ORDER BY conv2.updated_at DESC LIMIT 1)
+  )";
 
 const BOARD_OFFSET: usize = GOAL_COLUMN_COUNT + RUN_COLUMN_COUNT;
 
@@ -56,5 +72,6 @@ pub(super) fn goal_card_from_row(row: &Row<'_>) -> rusqlite::Result<GoalCard> {
         },
         schedule: schedule_card(row.get(BOARD_OFFSET + 2)?, BOARD_OFFSET + 2)?,
         local_workers: local_workers.transpose()?,
+        harness_id: row.get(BOARD_OFFSET + 5)?,
     })
 }

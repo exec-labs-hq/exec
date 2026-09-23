@@ -27,8 +27,8 @@ export function LoopsPage(props: LoopsPageProps): React.JSX.Element {
       <LoopsScreen>
         <div className={`${COLUMN} flex min-h-full flex-1 flex-col`}>
           <LoopsHeader
-            title="Schedules"
-            subtitle="Recurring Goal definitions for work Exec should start on a schedule."
+            title="Loop"
+            subtitle="Recurring Goal definitions for work Exec should start on a loop."
           />
           <LoopsGridSkeleton />
         </div>
@@ -40,16 +40,8 @@ export function LoopsPage(props: LoopsPageProps): React.JSX.Element {
     <LoopsScreen>
       <div className={`${COLUMN} flex min-h-full flex-1 flex-col`}>
         <LoopsHeader
-          title="Schedules"
-          subtitle="Recurring Goal definitions for work Exec should start on a schedule."
-        />
-        <LoopsIndexToolbar
-          loopsCount={controller.loops.length}
-          projectId={props.projectId}
-          projects={controller.projects}
-          query={controller.query}
-          onQueryChange={controller.setQuery}
-          onSelectProject={props.onSelectProject}
+          title="Loop"
+          subtitle="Recurring Goal definitions for work Exec should start on a loop."
         />
         {controller.loops.length === 0 ? (
           <LoopsStartHere
@@ -64,6 +56,14 @@ export function LoopsPage(props: LoopsPageProps): React.JSX.Element {
               onCreateLoop={props.onCreateLoop}
               onDescribeLoop={props.onDescribeLoop}
               onOpenTemplates={props.onOpenTemplates}
+            />
+            <LoopsIndexToolbar
+              loopsCount={controller.loops.length}
+              projectId={props.projectId}
+              projects={controller.projects}
+              query={controller.query}
+              onQueryChange={controller.setQuery}
+              onSelectProject={props.onSelectProject}
             />
             <LoopsIndexTable loops={controller.visible} onOpenLoop={props.onOpenLoop} />
           </>

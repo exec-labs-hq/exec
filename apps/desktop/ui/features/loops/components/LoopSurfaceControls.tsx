@@ -49,14 +49,15 @@ export function Divider(): React.JSX.Element {
   return <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border" />;
 }
 
-export function SearchField({ value, onChange, placeholder, label }: {
+export function SearchField({ value, onChange, placeholder, label, className = 'w-[240px]' }: {
   value: string;
   onChange: (value: string) => void;
   placeholder: string;
   label: string;
+  className?: string;
 }): React.JSX.Element {
   return (
-    <label className="relative flex h-7 w-[180px] items-center rounded-sm border border-border bg-background px-2.5 transition-colors duration-(--duration-fast) focus-within:border-border-strong">
+    <label className={`relative flex h-7 items-center rounded-sm border border-border bg-background px-2.5 transition-colors duration-(--duration-fast) focus-within:border-border-strong ${className}`}>
       <span className="pointer-events-none mr-2 flex shrink-0 text-muted-foreground">
         <Icon icon={SearchGlyph} size="xsm" color="inherit" />
       </span>

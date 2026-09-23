@@ -1,7 +1,7 @@
 {
   "model": "claude-opus-4-5",
   "context_files": [
-    "CLAUDE.md"
+    "AGENTS.md"
   ],
   "ignore_patterns": [
     "**/node_modules/**",

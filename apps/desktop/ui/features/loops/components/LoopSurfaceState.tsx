@@ -1,6 +1,6 @@
-import { StatusDot, type StatusDotVariant } from '@astryxdesign/core/StatusDot';
+import type { StatusDotVariant } from '@astryxdesign/core/StatusDot';
 
-export const SECTION_LABEL = 'text-[10px] uppercase tracking-[0.06em] text-muted-foreground';
+export const SECTION_LABEL = 'text-[11.5px] font-medium text-muted-foreground';
 
 export function StatePill({
   variant,
@@ -11,21 +11,34 @@ export function StatePill({
   label: string;
   quiet?: boolean;
 }): React.JSX.Element {
+  const color =
+    variant === 'success'
+      ? 'text-success'
+      : variant === 'warning'
+        ? 'text-warning'
+        : variant === 'error'
+          ? 'text-destructive'
+          : 'text-muted-foreground';
+
   return (
-    <span className={`inline-flex min-w-0 shrink-0 items-center gap-1.5 rounded-sm text-[11px] ${quiet ? 'text-muted-foreground' : 'bg-muted px-1.5 py-0.5 text-foreground'}`}>
-      <span aria-hidden="true" className="inline-flex">
-        <StatusDot variant={variant} label={label} />
-      </span>
+    <span
+      className={`inline-flex min-w-0 shrink-0 items-center rounded-sm text-[11px] font-medium ${
+        quiet ? color : `bg-muted/70 px-2 py-0.5 ${color}`
+      }`}
+    >
       <span className="truncate">{label}</span>
     </span>
   );
 }
 
 export function Dot(): React.JSX.Element {
-  return <span className="px-1 text-muted-foreground/50">·</span>;
+  return <span className="px-1 text-muted-foreground/30 font-normal">/</span>;
 }
 
-export function SectionHeading({ title, children }: {
+export function SectionHeading({
+  title,
+  children,
+}: {
   title: string;
   children?: React.ReactNode;
 }): React.JSX.Element {
@@ -37,7 +50,10 @@ export function SectionHeading({ title, children }: {
   );
 }
 
-export function Fact({ label, children }: {
+export function Fact({
+  label,
+  children,
+}: {
   label: string;
   children: React.ReactNode;
 }): React.JSX.Element {

@@ -22,7 +22,7 @@ function boardItem(overrides: Partial<GoalBoardItem> = {}): GoalBoardItem {
       title: 'Check dependency drift', objective: 'Review dependencies.', origin: 'schedule', planId: null,
       priority: 'none', version: 1, createdAtMs: 1, updatedAtMs: 2, archivedAtMs: null,
     },
-    latestRun: null, lane: 'planning', repository: null, schedule: null, localWorkers: null,
+    latestRun: null, lane: 'scheduled', repository: null, schedule: null, localWorkers: null,
     ...overrides,
   };
 }
@@ -58,9 +58,9 @@ test('makes more Goals and lane changes available to both sighted and assistive-
   expect(mocks.loadMore).toHaveBeenCalledOnce();
 });
 
-test('opens the complete Goal item and preserves a Review intent', async () => {
-  const reviewItem = boardItem({
-    lane: 'review',
+test('opens the in-place Goal Inspector on card click and allows opening in workspace', async () => {
+  const needsYouItem = boardItem({
+    lane: 'needs_you',
     latestRun: {
       id: 'run_1', goalId: 'goal_1', threadId: 'thread_1', attemptNo: 1,
       reseatCount: 0, phase: 'review', outcome: null, briefSnapshot: 'Review OAuth changes.',
@@ -68,7 +68,7 @@ test('opens the complete Goal item and preserves a Review intent', async () => {
   });
   const onOpenGoal = vi.fn();
   mocks.useGoalBoard.mockReturnValue({
-    items: [reviewItem], status: 'ready', hasMore: false, loadingMore: false,
+    items: [needsYouItem], status: 'ready', hasMore: false, loadingMore: false,
     laneAnnouncement: '', refresh: vi.fn(), loadMore: mocks.loadMore,
   });
 
@@ -76,11 +76,23 @@ test('opens the complete Goal item and preserves a Review intent', async () => {
     root.render(<GoalBoard repositoryId="repo_1" onOpenGoal={onOpenGoal} />);
   });
 
+  // Clicking the card opens the inspector in-place
   const card = host.querySelector<HTMLButtonElement>('button[aria-label^="Open goal"]');
   await act(async () => card?.click());
-  expect(onOpenGoal).toHaveBeenLastCalledWith(reviewItem);
 
-  const review = host.querySelector<HTMLButtonElement>('[aria-label="Review EXE-21"]');
-  await act(async () => review?.click());
-  expect(onOpenGoal).toHaveBeenLastCalledWith(reviewItem, 'changes');
+  const inspector = host.querySelector('[role="dialog"]');
+  expect(inspector).not.toBeNull();
+  expect(inspector?.textContent).toContain('Check dependency drift');
+  expect(inspector?.textContent).toContain('EXE-21');
+
+  // Clicking "Open in Workspace →" directs to the workspace
+  const openButton = [...host.querySelectorAll('button')].find((entry) => entry.textContent?.includes('Open in Workspace'));
+  expect(openButton).toBeDefined();
+  await act(async () => openButton?.click());
+  expect(onOpenGoal).toHaveBeenLastCalledWith(needsYouItem);
+
+  // Closing inspector removes the inspector
+  const closeButton = host.querySelector<HTMLButtonElement>('button[aria-label="Close inspector"]');
+  await act(async () => closeButton?.click());
+  expect(host.querySelector('[role="dialog"]')).toBeNull();
 });

@@ -28,7 +28,7 @@ export function NotificationsPage({ onOpen, embedded = false }: { onOpen: (view:
     </Toolbar></div>
     {error && <p role="alert" className="mb-3 mt-4 rounded-card border border-border bg-card/40 px-3.5 py-2.5 text-[12.5px] text-muted-foreground">{error}</p>}
     {loading && rows.length === 0 ? <div className="mt-4" aria-busy="true"><NotificationListSkeleton count={5} /></div> : rows.length === 0 ? <p className="mt-4 rounded-card border border-border bg-card/40 px-4 py-10 text-center text-[12.5px] text-muted-foreground">Nothing needs your attention.</p> : <div className="mt-4 flex flex-col gap-4">
-      {groupByDay(rows).map(([band, items]) => <section key={band} aria-label={band}><h2 className="mb-1.5 text-[11px] uppercase tracking-[0.05em] text-muted-foreground">{band}</h2><ul className={`overflow-hidden rounded-card border border-border ${embedded ? 'bg-card/60 divide-y divide-border' : ''}`}>{items.map((view) => <NotificationRow key={view.id} view={view} onOpen={onOpen} onDismiss={dismiss} />)}</ul></section>)}
+      {groupByDay(rows).map(([band, items]) => <section key={band} aria-label={band}><h2 className="mb-1.5 text-[11.5px] font-medium text-muted-foreground">{band}</h2><ul className={`overflow-hidden rounded-card border border-border ${embedded ? 'bg-card/60 divide-y divide-border' : ''}`}>{items.map((view) => <NotificationRow key={view.id} view={view} onOpen={onOpen} onDismiss={dismiss} />)}</ul></section>)}
       {hasMore && <button type="button" className="mx-auto rounded-sm px-2 py-1 text-[12px] text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:text-foreground focus-visible:text-foreground" onClick={loadMore}>Show older</button>}
     </div>}
   </div>;

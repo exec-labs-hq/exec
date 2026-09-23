@@ -21,7 +21,7 @@ export function StartCard({
       className={`group flex min-h-[126px] flex-col rounded-card border p-3.5 text-left shadow-inset-hairline outline-none transition-[background-color,border-color,box-shadow,transform] duration-(--duration-medium) ease-emphasized hover:-translate-y-0.5 hover:shadow-panel focus-visible:border-primary ${accent ? 'border-primary/30 bg-primary/[0.07] hover:border-primary/50 hover:bg-primary/10' : 'border-border bg-card/40 hover:border-border-strong hover:bg-card'}`}
       onClick={onSelect}
     >
-      <span className="flex w-full items-start justify-between gap-3">
+      <span className="flex w-full items-center justify-between gap-3">
         <span className={`flex h-7 w-7 items-center justify-center rounded-sm transition-colors duration-(--duration-fast) ${accent ? 'bg-primary/15 text-primary group-hover:bg-primary/20' : 'bg-muted text-muted-foreground group-hover:bg-accent group-hover:text-foreground'}`}>
           <Icon icon={glyph} size="xsm" color="inherit" />
         </span>

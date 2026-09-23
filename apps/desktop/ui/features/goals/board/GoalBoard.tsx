@@ -1,17 +1,19 @@
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useOrganizationMembers } from '../runtime/useOrganizationMembers.js';
 import {
   GOAL_BOARD_COLUMNS,
   GOAL_BOARD_COLUMN_WIDTH,
   groupGoalsForBoard,
+  type DisplayGoalBoardItem,
   type GoalBoardRun,
   type LocalGoalBoardItem,
 } from '../model/goal-board.js';
 import { useGoalBoard, type GoalBoardScope } from '../runtime/useGoalBoard.js';
 import { useGoalBoardKeyboard } from './hooks/useGoalBoardKeyboard.js';
+import { GoalBoardInspector } from './GoalBoardInspector.js';
 import { GoalBoardLane } from './GoalBoardLane.js';
 
 export type GoalBoardInitialView = 'runs' | 'changes';
@@ -46,12 +48,16 @@ export function GoalBoard({
   } = useGoalBoard(repositoryId, { scope, organizationId, currentUserId });
   const membersByUserId = useOrganizationMembers(scope === 'team' ? organizationId : null);
   const { boardRef, onBoardKeyDown } = useGoalBoardKeyboard();
+  const [inspectedGoal, setInspectedGoal] = useState<DisplayGoalBoardItem | null>(null);
   const displayItems = useMemo(() => items.map((item) => {
     if (item.isLocal !== false) return item;
     const name = membersByUserId[item.goal.userId]?.display_name.trim();
     return name ? { ...item, ownerDisplayName: name } : item;
   }), [items, membersByUserId]);
   const goalsByLane = useMemo(() => groupGoalsForBoard(displayItems), [displayItems]);
+  const handleOpenGoal = useCallback((item: LocalGoalBoardItem) => {
+    setInspectedGoal(item);
+  }, []);
   const continueRun = useCallback(async (run: GoalBoardRun): Promise<void> => {
     if (!onContinueRun) return;
     try {
@@ -79,8 +85,22 @@ export function GoalBoard({
     <div className="cadence-kanban flex min-h-0 flex-1 flex-col bg-background">
       <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">{laneAnnouncement}</p>
       {status === 'error' && <Banner status="error" title="Couldn't refresh goals." description="Showing the last known goals." container="section" endContent={<Button label="Try again" variant="secondary" size="sm" onClick={() => void refresh()} />} />}
-      <div ref={boardRef} role="region" tabIndex={0} aria-label={`${scope === 'team' ? 'Team' : 'My'} Goal board`} onKeyDown={onBoardKeyDown} className="kanban-scroller flex min-h-0 flex-1 gap-3 overflow-x-auto overflow-y-hidden px-4 pt-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70">
-        {GOAL_BOARD_COLUMNS.map((meta) => <GoalBoardLane key={meta.id} meta={meta} items={goalsByLane[meta.id]} onOpen={onOpenGoal} onContinueRun={onContinueRun ? (run) => void continueRun(run) : undefined} onOpenPlan={onOpenPlan} />)}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <div ref={boardRef} role="region" tabIndex={0} aria-label={`${scope === 'team' ? 'Team' : 'My'} Goal board`} onKeyDown={onBoardKeyDown} className="kanban-scroller flex min-h-0 flex-1 gap-3 overflow-x-auto overflow-y-hidden px-4 pt-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70">
+          {GOAL_BOARD_COLUMNS.map((meta) => <GoalBoardLane key={meta.id} meta={meta} items={goalsByLane[meta.id]} onOpen={handleOpenGoal} onContinueRun={onContinueRun ? (run) => void continueRun(run) : undefined} onOpenPlan={onOpenPlan} />)}
+        </div>
+        {inspectedGoal && (
+          <GoalBoardInspector
+            item={inspectedGoal}
+            onClose={() => setInspectedGoal(null)}
+            onOpenInWorkspace={() => {
+              if (inspectedGoal.isLocal !== false) {
+                onOpenGoal(inspectedGoal);
+              }
+            }}
+            onContinueRun={onContinueRun ? (run) => void continueRun(run) : undefined}
+          />
+        )}
       </div>
       {hasMore && (
         <div className="flex shrink-0 justify-center border-t border-border px-4 py-2">

@@ -55,7 +55,7 @@ fn board_derives_its_lane_from_the_latest_run_and_excludes_archived_goals() {
     let store = fixture();
     create_goal(&store, "goal-1");
     let initial = store.goal_board("user-1", "repository-1").unwrap();
-    assert_eq!(initial[0].lane, GoalLane::Planning);
+    assert_eq!(initial[0].lane, GoalLane::Scheduled);
 
     store
         .create_run(&NewRun {

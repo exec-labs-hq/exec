@@ -39,7 +39,7 @@ export default tseslint.config(
     },
   },
 
-  // The seams stay strictly typed: no `any` may cross src/protocol (CLAUDE.md).
+  // The seams stay strictly typed: no `any` may cross src/protocol (AGENTS.md).
   {
     files: ['src/protocol/**'],
     rules: { '@typescript-eslint/no-explicit-any': 'error' },

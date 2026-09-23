@@ -1,4 +1,4 @@
-export type GoalLane = 'planning' | 'needs_you' | 'running' | 'review' | 'done';
+export type GoalLane = 'scheduled' | 'running' | 'needs_you' | 'done';
 export type GoalOrigin = 'chat' | 'plan' | 'schedule';
 export type GoalPriority = 'none' | 'low' | 'medium' | 'high' | 'urgent';
 export type RunPhase = 'planning' | 'preparing' | 'running' | 'needs_human' | 'review' | 'settled';
@@ -57,6 +57,7 @@ interface GoalBoardItemBase {
   lane: GoalLane;
   repository: { name: string; branch: string | null } | null;
   schedule: { cadenceLabel: string } | null;
+  harnessId?: string | null;
 }
 
 export interface LocalGoalBoardItem extends GoalBoardItemBase {
@@ -92,20 +93,29 @@ export interface GoalBoardColumn {
 }
 
 export const GOAL_BOARD_COLUMNS: readonly GoalBoardColumn[] = [
-  { id: 'planning', title: 'Planning', empty: 'Nothing being planned.' },
-  { id: 'needs_you', title: 'Needs you', empty: 'Nothing needs you.' },
+  { id: 'scheduled', title: 'Scheduled', empty: 'Nothing scheduled.' },
   { id: 'running', title: 'Running', empty: 'Nothing running.' },
-  { id: 'review', title: 'Review', empty: 'Nothing to review.' },
-  { id: 'done', title: 'Done', empty: 'Nothing finished yet.' },
+  { id: 'needs_you', title: 'Needs you', empty: 'Nothing needs you.' },
+  { id: 'done', title: 'Completed', empty: 'Nothing completed yet.' },
 ];
 
-export const GOAL_BOARD_COLUMN_WIDTH = 300;
+export const GOAL_BOARD_COLUMN_WIDTH = 316;
+
+export function normalizeLane(raw: string): GoalLane {
+  if (raw === 'planning') return 'scheduled';
+  if (raw === 'review') return 'needs_you';
+  if (raw === 'scheduled' || raw === 'running' || raw === 'needs_you' || raw === 'done') return raw;
+  return 'scheduled';
+}
 
 export function groupGoalsForBoard(items: readonly DisplayGoalBoardItem[]): Record<GoalLane, DisplayGoalBoardItem[]> {
   const grouped: Record<GoalLane, DisplayGoalBoardItem[]> = {
-    planning: [], needs_you: [], running: [], review: [], done: [],
+    scheduled: [], running: [], needs_you: [], done: [],
   };
-  for (const item of items) grouped[item.lane].push(item);
+  for (const item of items) {
+    const laneKey = normalizeLane(item.lane);
+    grouped[laneKey].push({ ...item, lane: laneKey });
+  }
   for (const rows of Object.values(grouped)) {
     rows.sort((left, right) => right.goal.updatedAtMs - left.goal.updatedAtMs || right.goal.id.localeCompare(left.goal.id));
   }
@@ -126,10 +136,11 @@ function decodeItem(value: unknown): LocalGoalBoardItem {
   return {
     goal: decodeGoal(item.goal),
     latestRun: item.latestRun === null || item.latestRun === undefined ? null : decodeRun(item.latestRun),
-    lane: enumValue(item.lane, ['planning', 'needs_you', 'running', 'review', 'done'], 'lane'),
+    lane: normalizeLane(stringValue(item.lane, 'lane')),
     repository: decodeRepository(item.repository),
     schedule: decodeSchedule(item.schedule),
     localWorkers: decodeWorkers(item.localWorkers),
+    harnessId: nullableString(item.harnessId, 'harnessId'),
   };
 }
 

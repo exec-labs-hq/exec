@@ -15,7 +15,7 @@ function item(overrides: Partial<GoalBoardItem> = {}): GoalBoardItem {
       priority: 'none', version: 1, createdAtMs: 1, updatedAtMs: Date.now(), archivedAtMs: null,
     },
     latestRun: null,
-    lane: 'planning',
+    lane: 'scheduled',
     repository: { name: 'Exec Console', branch: 'feat/oauth' },
     schedule: null,
     localWorkers: null,
@@ -42,6 +42,7 @@ async function render(value: GoalBoardItem, onContinueRun = vi.fn(), onOpen = vi
 function staticMarkup(): string {
   const card = host.querySelector<HTMLElement>('[data-goal-card]')?.cloneNode(true) as HTMLElement;
   card.querySelector('[data-goal-live-line]')?.remove();
+  card.querySelector('[data-goal-status]')?.remove();
   card.querySelector('[data-goal-summary]')!.textContent = '';
   card.removeAttribute('aria-label');
   card.querySelectorAll('[aria-label]').forEach((node) => node.removeAttribute('aria-label'));
@@ -80,25 +81,59 @@ test('renders the locally-authoritative priority without a cloud mutation path',
   expect(host.querySelector('[aria-label="Priority: high"]')).not.toBeNull();
 });
 
-test('D2 renders exactly one fixed-height live line when a Run exists', async () => {
+test('D2 renders live status and run metadata when a Run exists', async () => {
   await render(pausedGoal());
   const lines = host.querySelectorAll('[data-goal-live-line]');
   expect(lines).toHaveLength(1);
-  expect(lines[0]?.className).toContain('h-5');
-  expect(lines[0]?.className).toContain('-mb-2.5');
   expect(lines[0]?.textContent).toContain('Paused - needs you');
   expect(lines[0]?.textContent).toContain('run 2');
 });
 
-test('D5 puts Continue after the card target and keeps it as an independent action', async () => {
+test('D5 puts Unblock after the card target and keeps it as an independent action', async () => {
   const onContinueRun = vi.fn();
   const onOpen = vi.fn();
   await render(pausedGoal(), onContinueRun, onOpen);
   const buttons = host.querySelectorAll<HTMLButtonElement>('button');
   expect(buttons[0]?.getAttribute('aria-label')).toContain('Open goal');
-  expect(buttons[1]?.textContent).toBe('Continue');
+  expect(buttons[1]?.textContent).toBe('Unblock');
   expect(buttons[1]?.closest('[aria-hidden="true"]')).toBeNull();
   await act(async () => buttons[1]?.click());
   expect(onContinueRun).toHaveBeenCalledWith(pausedGoal().latestRun);
   expect(onOpen).not.toHaveBeenCalled();
 });
+
+test('does not duplicate coding agent icon in live line for single worker run', async () => {
+  const runningItem = item({
+    lane: 'running',
+    latestRun: {
+      id: 'run_1', goalId: 'goal_1', threadId: 'thread_1', attemptNo: 1, phase: 'running',
+      reseatCount: 0, outcome: null, briefSnapshot: 'Working on code.',
+    },
+    localWorkers: { working: 1, queued: 0 },
+    harnessId: 'codex',
+  });
+  await render(runningItem);
+  const liveLine = host.querySelector('[data-goal-live-line]');
+  expect(liveLine).not.toBeNull();
+  expect(host.querySelector('[data-goal-worker-icon]')).toBeNull();
+  expect(host.querySelector('[data-goal-worker-cluster]')).toBeNull();
+  expect(liveLine?.textContent).toContain('1 active worker');
+});
+
+test('renders worker delegation cluster on the left when delegating to multiple workers', async () => {
+  const delegatingItem = item({
+    lane: 'running',
+    latestRun: {
+      id: 'run_1', goalId: 'goal_1', threadId: 'thread_1', attemptNo: 1, phase: 'running',
+      reseatCount: 0, outcome: null, briefSnapshot: 'Delegated benchmark run.',
+    },
+    localWorkers: { working: 3, queued: 0 },
+    harnessId: 'codex',
+  });
+  await render(delegatingItem);
+  const liveLine = host.querySelector('[data-goal-live-line]');
+  expect(liveLine).not.toBeNull();
+  expect(host.querySelector('[data-goal-worker-cluster]')).not.toBeNull();
+  expect(liveLine?.textContent).toContain('3 active workers');
+});
+

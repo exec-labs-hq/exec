@@ -1,3 +1,4 @@
+import type { WorktreeStatus } from '../../../navigation/sidebar/SidebarStatusIcon.js';
 import type { DisplayGoalBoardItem, GoalLane } from '../../model/goal-board.js';
 
 export interface GoalLiveLine {
@@ -15,6 +16,15 @@ export function goalOriginLabel(item: DisplayGoalBoardItem): string {
   return 'schedule';
 }
 
+export function goalOriginBadgeText(item: DisplayGoalBoardItem): string {
+  if (item.goal.origin === 'chat') return 'Chat';
+  if (item.goal.origin === 'plan') return 'Plan';
+  const cadence = item.schedule?.cadenceLabel.trim().toLowerCase() ?? '';
+  if (cadence.startsWith('daily')) return 'Daily';
+  if (cadence.startsWith('weekly')) return 'Weekly';
+  return 'Scheduled';
+}
+
 export function goalLiveLine(item: DisplayGoalBoardItem): GoalLiveLine | null {
   const run = item.latestRun;
   if (!run) return null;
@@ -30,13 +40,13 @@ export function goalLiveLine(item: DisplayGoalBoardItem): GoalLiveLine | null {
     return { primary: 'Paused - needs you', secondary: null, action: item.isLocal === false ? null : 'continue', tone: 'warning' };
   }
   if (run.phase === 'review') {
-    return { primary: 'Ready for review', secondary: null, action: item.isLocal === false ? null : 'review', tone: 'success' };
+    return { primary: 'Needs approval', secondary: null, action: item.isLocal === false ? null : 'continue', tone: 'warning' };
   }
   if (run.phase === 'running') {
     const workers = item.isLocal === false ? null : item.localWorkers;
-    if (workers) {
+    if (workers && workers.working > 0) {
       return {
-        primary: `${workers.working} working`,
+        primary: workers.working === 1 ? '1 active worker' : `${workers.working} active workers`,
         secondary: workers.queued > 0 ? `${workers.queued} queued` : null,
         action: null,
         tone: 'accent',
@@ -45,17 +55,16 @@ export function goalLiveLine(item: DisplayGoalBoardItem): GoalLiveLine | null {
     return { primary: 'Running', secondary: null, action: null, tone: 'accent' };
   }
   if (run.phase === 'settled') {
-    if (run.outcome === 'succeeded') return { primary: 'Finished', secondary: null, action: null, tone: 'success' };
+    if (run.outcome === 'succeeded') return { primary: 'Completed', secondary: null, action: null, tone: 'success' };
     return { primary: `Run ${run.attemptNo} failed`, secondary: null, action: null, tone: 'error' };
   }
-  return { primary: 'Planning', secondary: null, action: null, tone: 'neutral' };
+  return { primary: 'Scheduled', secondary: null, action: null, tone: 'neutral' };
 }
 
 export function goalLaneTone(lane: GoalLane): GoalLiveLine['tone'] {
   switch (lane) {
     case 'needs_you': return 'warning';
     case 'running': return 'accent';
-    case 'review':
     case 'done': return 'success';
     default: return 'neutral';
   }
@@ -69,4 +78,33 @@ export function relativeGoalAge(updatedAtMs: number, nowMs = Date.now()): string
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${hours}h`;
   return `${Math.floor(hours / 24)}d`;
+}
+
+export function deriveGoalStatus(item: DisplayGoalBoardItem): WorktreeStatus {
+  const run = item.latestRun;
+  if (run) {
+    if (run.phase === 'needs_human' || run.phase === 'review' || run.outcome === 'failed' || run.outcome === 'time_limit_exceeded') {
+      return { state: 'attention', label: 'Needs attention' };
+    }
+    if (run.phase === 'running' || run.phase === 'preparing' || run.phase === 'planning') {
+      return { state: 'working', label: 'Working' };
+    }
+    if (run.outcome === 'stopped') {
+      return { state: 'parked', label: 'Stopped' };
+    }
+    if (run.phase === 'settled' && run.outcome === 'succeeded') {
+      return { state: 'ready', label: 'Completed' };
+    }
+  }
+  switch (item.lane) {
+    case 'running':
+      return { state: 'working', label: 'Working' };
+    case 'needs_you':
+      return { state: 'attention', label: 'Needs attention' };
+    case 'done':
+      return { state: 'ready', label: 'Completed' };
+    case 'scheduled':
+    default:
+      return { state: 'queued', label: 'Scheduled' };
+  }
 }

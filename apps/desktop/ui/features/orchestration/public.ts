@@ -14,6 +14,7 @@ export type { OrchestrationContextBarHostProps } from './components/Orchestratio
 export {
   OrchestrationProvider,
   useDelegatingConversationIds,
+  useOptionalOrchestration,
   useOrchestration,
   useRunForParent,
   useThreadRun,

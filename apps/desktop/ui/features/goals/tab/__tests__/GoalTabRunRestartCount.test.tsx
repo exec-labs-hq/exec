@@ -50,7 +50,7 @@ test('surfaces a nonzero restart count inside the existing board live line', asy
     root.render(<GoalBoardCard item={boardItem()} laneTitle="Needs you" onOpen={() => undefined} onReview={() => undefined} />);
   });
 
-  expect(host.querySelector('[data-goal-live-line]')?.className).toContain('h-5');
+  expect(host.querySelector('[data-goal-live-line]')).not.toBeNull();
   expect(host.querySelector('[data-goal-run-restarts]')?.textContent).toBe('restarted 2 times');
 });
 

@@ -83,11 +83,10 @@ function decodeSchedule(value: unknown): { cadenceLabel: string } {
 }
 
 function laneFor(phase: RunPhase | null, outcome: RunOutcome | null): GoalLane {
-  if (phase === 'needs_human') return 'needs_you';
-  if (phase === 'review') return 'review';
+  if (phase === 'needs_human' || phase === 'review') return 'needs_you';
   if (phase === 'running' || phase === 'preparing') return 'running';
   if (phase === 'settled') return outcome === 'succeeded' ? 'done' : 'needs_you';
-  return 'planning';
+  return 'scheduled';
 }
 
 function record(value: unknown, label: string): RecordValue {

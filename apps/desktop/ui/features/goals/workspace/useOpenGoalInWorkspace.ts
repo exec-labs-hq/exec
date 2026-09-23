@@ -47,11 +47,17 @@ export function useOpenGoalInWorkspace(ports: OpenGoalInWorkspacePorts) {
     );
     if (!repository) throw new Error('Open this Goal\'s repository in Exec, then try again.');
 
-    let thread = ports.projects.latestRepositoryThread(
-      ports.workspace.value.threads,
-      repository.id,
-      ports.workspace.activeThreadIdRef.current,
-    );
+    const targetThreadId = item.latestRun?.threadId;
+    let thread = targetThreadId
+      ? ports.workspace.value.threads.find((candidate) => candidate.id === targetThreadId) ?? null
+      : null;
+    if (!thread) {
+      thread = ports.projects.latestRepositoryThread(
+        ports.workspace.value.threads,
+        repository.id,
+        ports.workspace.activeThreadIdRef.current,
+      );
+    }
     if (!thread) {
       thread = await ports.projects.runOperation(
         await ports.projects.startThreadWorktree(repository.id, item.goal.title),

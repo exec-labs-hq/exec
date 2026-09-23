@@ -93,6 +93,10 @@ export function useOrchestration(): OrchestrationContextValue {
   return value;
 }
 
+export function useOptionalOrchestration(): OrchestrationContextValue | null {
+  return useContext(OrchestrationContext);
+}
+
 export function useThreadRun(threadId: string | null): RunView | null {
   const { runsByThread } = useOrchestration();
   if (!threadId) return null;

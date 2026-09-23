@@ -46,6 +46,7 @@ packages/engine/
 - Never block audio processing callbacks.
 - Never allocate memory, perform file IO, or acquire contended locks inside OS audio render callbacks.
 - Never let a Rust panic reach an FFI boundary (`extern "C"`). Always use `catch_unwind`.
+- Supervise process groups via `TrackedChildGroup` RAII guards.
 - Follow [`docs/architecture/reliability.md`](../../docs/architecture/reliability.md) for process group teardown and graceful cancellation.
 
 ## Modularity & File Size

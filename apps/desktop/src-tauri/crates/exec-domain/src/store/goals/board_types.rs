@@ -39,4 +39,5 @@ pub struct GoalCard {
     pub repository: GoalBoardRepository,
     pub schedule: Option<GoalScheduleCard>,
     pub local_workers: Option<LocalWorkerAggregate>,
+    pub harness_id: Option<String>,
 }

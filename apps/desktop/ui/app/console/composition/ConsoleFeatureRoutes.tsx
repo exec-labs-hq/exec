@@ -52,7 +52,12 @@ export function ConsoleFeatureRoutes({ ports }: { ports: ConsoleCompositionPorts
               });
             }}
             onContinueGoalRun={async ({ id, threadId }) => {
-              await runResumeWakes(id, threadId);
+              try {
+                await runResumeWakes(id, threadId);
+              } catch (error) {
+                shell.setRepositoryFlowError(errorMessage(error));
+              }
+              shell.navigate(`thread:${threadId}`);
             }}
             onGoalBoardError={(error) => shell.setRepositoryFlowError(errorMessage(error))}
           />
