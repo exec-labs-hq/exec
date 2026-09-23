@@ -27,7 +27,7 @@ export function WorkerStatusGlyph({ worker }: { worker: WorkerView }): React.JSX
 function workerStatusWord(liveness: WorkerView['liveness']): string {
   switch (liveness) {
     case 'ready':
-      return 'Ready';
+      return 'Done';
     case 'working':
       return 'Working';
     case 'waiting_for_children':

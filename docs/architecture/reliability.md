@@ -23,18 +23,16 @@ Every rule here was validated by a fail-then-pass regression test.
 
 ## F2 - Cooperative Cancellation (not SIGKILL)
 
-**The problem:** The memory daemon was cancelled by SIGKILL to the whole process. This left no chance for clean state flush, WAL checkpoint, or graceful protocol termination.
+**The problem:** Killing a child daemon with immediate SIGKILL leaves no chance for clean state flush or graceful protocol termination.
 
 **The contract:**
 
 - Send a cooperative cancel request to the child process first.
 - Wait up to `cancelGraceMs` for an acknowledgement.
 - Only escalate to SIGKILL if the child does not acknowledge within the grace period.
-- The `execm` daemon supports an out-of-band `Control::Cancel` frame. Send it, do not kill.
-- In `packages/core/src/memory/execmClient.ts`, the cancel sequence is: send cancel frame → wait `cancelGraceMs` → kill only if no ack.
 
 **Queue semantics:**
-- A bounded work queue (`WORK_QUEUE_CAPACITY = 64`) prevents unbounded backpressure.
+- A bounded work queue prevents unbounded backpressure.
 - Out-of-band control frames bypass the work queue so a cancel arrives even when the queue is full.
 - The daemon handles in-flight, queued, duplicate, and shutdown cancellation states via a `Control` state machine.
 

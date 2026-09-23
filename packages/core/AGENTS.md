@@ -6,7 +6,7 @@ Local instructions for agents working within `packages/core/`.
 
 - `packages/core/` houses the TypeScript brain:
   - **Harness Host:** Vendor coding harness adapters (Claude Code, Codex, Pi, OpenCode), NDJSON transport, slash command dispatching, and model discovery.
-  - **Voice Input Host:** Microphone capture coordination, realtime streaming, final transcription delivery, and memory daemon integration.
+  - **Voice Input Host:** Microphone capture coordination, realtime streaming, and final transcription delivery.
 - This package never accesses Tauri APIs or executes direct SQLite queries. Persistence is mediated by host protocols and IPC events.
 
 ## Directory Hierarchy & Folder Map
@@ -28,7 +28,6 @@ packages/core/
 │   │   └── accessToken.ts    # Ephemeral token minting
 │   ├── exec-protocol/        # JSON schemas and code-generated TypeScript interfaces
 │   ├── audio/                # Client bridge to exec-audiod engine (engineClient.ts)
-│   ├── memory/               # Client bridge to execm engine (MemoryClient.ts)
 │   └── diagnostics/          # Crash recording and telemetry types
 ├── test/                     # Unit & integration test suites (tsx --test test/*.test.ts)
 └── scripts/                  # Code generation scripts (gen-protocol.mjs)

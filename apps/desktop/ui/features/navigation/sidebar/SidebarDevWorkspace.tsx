@@ -4,7 +4,7 @@ import { getGitStatus } from '../../../platform/tauri/git/workspace.js';
 import type { ChangeEntry } from '../../../entities/workspace/model/files.js';
 import type { RunView } from '../../orchestration/model/contracts.js';
 import type { Repository, Thread } from '../../../entities/workspace/model/workspace.js';
-import { deriveWorktreeStatus, workerItems } from './model/worktree-activity.js';
+import { deriveWorktreeStatus, formatDiffCount, workerItems } from './model/worktree-activity.js';
 import { SidebarHarnessCluster } from './SidebarHarnessCluster.js';
 import { SidebarAgentPopover } from './SidebarAgentPopover.js';
 import { SidebarStatusIcon, type WorktreeStatusState } from './SidebarStatusIcon.js';
@@ -18,6 +18,7 @@ export interface SidebarDevWorkspaceProps {
   orchestrationRuns: Map<string, RunView>;
   orchestrationAgents: Map<string, string[]>;
   onOpenOrchestrationConversation?: (threadId: string, conversationId: string) => void;
+  initialGitDiff?: { additions: number; deletions: number } | null;
 }
 
 /**
@@ -30,9 +31,11 @@ export function SidebarDevWorkspace({
   activeThreadId,
   onNavigate,
   orchestrationRuns,
+  orchestrationAgents,
   onOpenOrchestrationConversation,
+  initialGitDiff,
 }: SidebarDevWorkspaceProps): React.JSX.Element {
-  const [gitDiff, setGitDiff] = useState<{ additions: number; deletions: number } | null>(null);
+  const [gitDiff, setGitDiff] = useState<{ additions: number; deletions: number } | null>(initialGitDiff ?? null);
   const [agentPopoverOpen, setAgentPopoverOpen] = useState(false);
   const [popoverAnchorRect, setPopoverAnchorRect] = useState<DOMRect | null>(null);
   const clusterBtnRef = useRef<HTMLDivElement>(null);
@@ -47,6 +50,10 @@ export function SidebarDevWorkspace({
   const targetWorktreePath = activeThread?.worktreePath || repository.path;
 
   useEffect(() => {
+    if (initialGitDiff !== undefined) {
+      setGitDiff(initialGitDiff);
+      return;
+    }
     let cancelled = false;
     getGitStatus(targetWorktreePath)
       .then((files: ChangeEntry[]) => {
@@ -62,9 +69,10 @@ export function SidebarDevWorkspace({
     return () => {
       cancelled = true;
     };
-  }, [targetWorktreePath]);
+  }, [targetWorktreePath, initialGitDiff]);
 
-  const workers = workerItems(activeRun);
+  const threadAgents = orchestrationAgents.get(currentThreadId) ?? [];
+  const workers = workerItems(activeRun, threadAgents);
   const activeHarnessIds = workers.map((worker) => worker.harnessId);
   const status = deriveWorktreeStatus(activeRun, activeThread, workers);
 
@@ -78,6 +86,7 @@ export function SidebarDevWorkspace({
 
   return (
     <div className="mt-0.5 space-y-0.5 pl-1.5 pr-1">
+      {/* Fixed design by @abd (design owner). Please check with him before changing layout, alignment, or icons. */}
       {/* Active Worktree Card (Scaled subordinate to the project row) */}
       <div
         className="group relative cursor-pointer rounded-sm border border-border/50 bg-card px-2 py-1.5 transition-[border-color,background-color] duration-(--duration-fast) hover:border-border hover:bg-accent/20"
@@ -85,11 +94,9 @@ export function SidebarDevWorkspace({
           if (activeThread) onNavigate(`thread:${activeThread.id}`);
         }}
       >
-        {/* Top Line: Worktree Glyph, Name & Real Git Diff Statistics */}
+        {/* Top Line: Worktree Glyph, Name & Top-Right Status Indicator */}
         <div className="flex items-center justify-between gap-2">
-          <div
-            className="flex min-w-0 items-center gap-1.5"
-          >
+          <div className="flex min-w-0 items-center gap-1.5">
             {activeThread ? (
               <GitBranch className="size-3 shrink-0 text-muted-foreground group-hover:text-foreground" />
             ) : (
@@ -100,22 +107,15 @@ export function SidebarDevWorkspace({
             </span>
           </div>
 
-          {/* Real Monospace Diff Stats (only shown when non-zero) */}
-          {gitDiff && (gitDiff.additions > 0 || gitDiff.deletions > 0) && (
-            <div className="flex shrink-0 items-center gap-1 text-[10px]">
-              {gitDiff.additions > 0 && (
-                <span className="font-mono text-success">+{gitDiff.additions}</span>
-              )}
-              {gitDiff.deletions > 0 && (
-                <span className="font-mono text-destructive">-{gitDiff.deletions}</span>
-              )}
-            </div>
-          )}
+          {/* Top Right Live Status Indicator (Ultra-smooth vector icon + Tooltip) */}
+          <div className="flex shrink-0 items-center">
+            <SidebarStatusIcon status={status} />
+          </div>
         </div>
 
-        {/* Lower Row: Compacted Harness Opener & Live Status Indicator (Icon only + Tooltip) */}
+        {/* Lower Row: All-Session Harness Opener (Left) & Git Diff Stats (Right) */}
         <div className="mt-1 flex items-center justify-between border-t border-border/30 pt-1">
-          {/* The opener exists only when there is something real to open. */}
+          {/* Left: Harness cluster or empty indicator */}
           {workers.length > 0 ? (
             <div ref={clusterBtnRef}>
               <SidebarHarnessCluster
@@ -126,11 +126,23 @@ export function SidebarDevWorkspace({
               />
             </div>
           ) : (
-            <span className="text-[10.5px] text-muted-foreground">No delegated workers</span>
+            <span className="text-[10.5px] text-muted-foreground">No active sessions</span>
           )}
 
-          {/* Bottom Right Status Indicator (Ultra-smooth vector icon + Tooltip) */}
-          <SidebarStatusIcon status={status} />
+          {/* Bottom Right: Real Monospace Diff Stats (formatted with 'k' notation for large diffs) */}
+          {gitDiff && (gitDiff.additions > 0 || gitDiff.deletions > 0) && (
+            <div
+              className="flex shrink-0 items-center gap-1 text-[10px]"
+              title={`+${gitDiff.additions.toLocaleString()} -${gitDiff.deletions.toLocaleString()} lines`}
+            >
+              {gitDiff.additions > 0 && (
+                <span className="font-mono text-success">+{formatDiffCount(gitDiff.additions)}</span>
+              )}
+              {gitDiff.deletions > 0 && (
+                <span className="font-mono text-destructive">-{formatDiffCount(gitDiff.deletions)}</span>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -153,6 +165,7 @@ export function SidebarDevWorkspace({
           key={thread.id}
           thread={thread}
           run={orchestrationRuns.get(thread.id)}
+          threadAgents={orchestrationAgents.get(thread.id) ?? []}
           onNavigate={onNavigate}
         />
       ))}
@@ -162,7 +175,7 @@ export function SidebarDevWorkspace({
 
 function statusDotTone(state: WorktreeStatusState): string {
   switch (state) {
-    case 'attention': return 'bg-destructive';
+    case 'attention': return 'bg-warning';
     case 'working': return 'bg-primary';
     case 'queued': return 'bg-muted-foreground';
     case 'parked': return 'bg-muted-foreground';
@@ -177,13 +190,15 @@ function statusDotTone(state: WorktreeStatusState): string {
 function SecondaryWorktreeRow({
   thread,
   run,
+  threadAgents = [],
   onNavigate,
 }: {
   thread: Thread;
   run: RunView | undefined;
+  threadAgents?: string[];
   onNavigate: (target: string) => void;
 }): React.JSX.Element {
-  const workers = workerItems(run);
+  const workers = workerItems(run, threadAgents);
   const status = deriveWorktreeStatus(run, thread, workers);
   return (
     <button

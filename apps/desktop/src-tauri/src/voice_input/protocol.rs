@@ -16,9 +16,6 @@ include!(concat!(
 ));
 include!("protocol_version.generated.rs");
 
-fn record(value: serde_json::Value) -> StringUnknownRecord {
-    StringUnknownRecord(value.as_object().cloned().unwrap_or_default())
-}
 
 pub mod host {
     use super::*;
@@ -70,12 +67,6 @@ pub mod host {
         RetryVoiceMessage,
         "retry_voice"
     );
-    empty!(
-        memory_get_stats,
-        MemoryGetStatsMessage,
-        MemoryGetStatsMessage,
-        "memory_get_stats"
-    );
     empty!(shutdown, ShutdownMessage, ShutdownMessage, "shutdown");
 
     pub fn hello(v: u32) -> HostToVoiceInput {
@@ -124,80 +115,11 @@ pub mod host {
             muted,
         })
     }
-
-    pub fn memory_search(query: String, kind: Option<String>) -> HostToVoiceInput {
-        HostToVoiceInput::MemorySearchMessage(MemorySearchMessage {
-            t: "memory_search".into(),
-            query,
-            kind,
-        })
-    }
-
-    pub fn memory_get(id: String) -> HostToVoiceInput {
-        HostToVoiceInput::MemoryGetMessage(MemoryGetMessage {
-            t: "memory_get".into(),
-            id,
-        })
-    }
-
-    pub fn memory_list(
-        filters: Option<serde_json::Value>,
-        limit: Option<u32>,
-        cursor: Option<String>,
-    ) -> HostToVoiceInput {
-        HostToVoiceInput::MemoryListMessage(MemoryListMessage {
-            t: "memory_list".into(),
-            filters: filters.map(record),
-            limit: limit.map(i64::from),
-            cursor,
-        })
-    }
-
-    pub fn memory_create(
-        node: serde_json::Value,
-        edges: Vec<serde_json::Value>,
-    ) -> HostToVoiceInput {
-        HostToVoiceInput::MemoryCreateMessage(MemoryCreateMessage {
-            t: "memory_create".into(),
-            node: record(node),
-            edges: edges.into_iter().map(record).collect(),
-        })
-    }
-
-    pub fn memory_update(id: String, patch: serde_json::Value) -> HostToVoiceInput {
-        HostToVoiceInput::MemoryUpdateMessage(MemoryUpdateMessage {
-            t: "memory_update".into(),
-            id,
-            patch: record(patch),
-        })
-    }
-
-    pub fn memory_delete(id: String) -> HostToVoiceInput {
-        HostToVoiceInput::MemoryDeleteMessage(MemoryDeleteMessage {
-            t: "memory_delete".into(),
-            id,
-        })
-    }
-
-    pub fn memory_pin(id: String, pinned: bool) -> HostToVoiceInput {
-        HostToVoiceInput::MemoryPinMessage(MemoryPinMessage {
-            t: "memory_pin".into(),
-            id,
-            pinned,
-        })
-    }
-
-    pub fn memory_forget(id: String) -> HostToVoiceInput {
-        HostToVoiceInput::MemoryForgetMessage(MemoryForgetMessage {
-            t: "memory_forget".into(),
-            id,
-        })
-    }
 }
 
 impl HostToVoiceInput {
     /// Safe diagnostic label.  Never log full frames because they may carry a
-    /// short-lived auth token or a private memory query.
+    /// short-lived auth token or confidential audio prompt.
     pub fn safe_label(&self) -> &'static str {
         match self {
             Self::AuthSessionMessage(_) => "auth_session",
@@ -236,7 +158,6 @@ pub fn decode_voice_input_line(line: &str) -> Result<VoiceInputToHost, serde_jso
             decode!(RealtimeTranscriptMessage, RealtimeTranscriptMessage)
         }
         Some("realtime_usage") => decode!(RealtimeUsageMessage, RealtimeUsageMessage),
-        Some("memory_event") => decode!(MemoryEventMessage, MemoryEventMessage),
         Some("fatal") => decode!(FatalMessage, FatalMessage),
         Some("auth_token_required") => decode!(AuthTokenRequiredMessage, AuthTokenRequiredMessage),
         _ => Err(serde_json::Error::io(std::io::Error::new(

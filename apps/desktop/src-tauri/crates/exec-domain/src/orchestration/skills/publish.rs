@@ -67,9 +67,9 @@ pub fn publish_first_use(store: &Store, home: &Path, now_ms: i64) {
 
 /// Remove only an Exec-owned retired built-in skill.
 ///
-/// A future MCP delivery path will publish its skill only after certification.
-/// Until then, retaining a manual for tools that are absent in every session
-/// causes agents to hunt for an unavailable control path.
+/// Built-in MCP tool delivery is not supported in Exec; users configure MCP
+/// tools directly in their native agent environments. Retaining a manual for tools
+/// that are absent causes agents to hunt for an unavailable control path.
 fn withdraw_retired_skills(
     store: &Store,
     installations: &[crate::store::orchestration::SkillInstallation],

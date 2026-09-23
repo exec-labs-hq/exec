@@ -126,7 +126,7 @@ export function treeLivenessLabel(liveness: WorkerLiveness): string {
     case 'working': return 'working';
     case 'waiting_for_children': return 'waiting for workers';
     case 'quiet': return 'quiet';
-    case 'ready': return 'ready';
+    case 'ready': return 'done';
     case 'queued': return 'queued';
     case 'stopping': return 'stopping';
     case 'stopped':

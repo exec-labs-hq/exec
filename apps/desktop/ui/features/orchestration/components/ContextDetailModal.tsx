@@ -259,7 +259,7 @@ function livenessTokenProps(liveness: WorkerView['liveness']): {
   color: 'green' | 'blue' | 'yellow' | 'red' | 'cyan' | 'gray' | 'default';
 } {
   const map: Record<WorkerView['liveness'], { label: string; color: 'green' | 'blue' | 'yellow' | 'red' | 'cyan' | 'gray' }> = {
-    ready: { label: 'Ready', color: 'green' },
+    ready: { label: 'Done', color: 'green' },
     working: { label: 'Working', color: 'blue' },
     waiting_for_children: { label: 'Waiting', color: 'blue' },
     needs_parent: { label: 'Review', color: 'yellow' },

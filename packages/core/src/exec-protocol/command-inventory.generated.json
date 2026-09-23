@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "command_count": 242,
-  "core_command_count": 205,
+  "command_count": 233,
+  "core_command_count": 196,
   "shell_command_count": 37,
   "commands": [
     {
@@ -585,60 +585,6 @@
       "scope": "shell",
       "lane": "shell",
       "area": "shell"
-    },
-    {
-      "name": "memory_create",
-      "scope": "core",
-      "lane": "unary",
-      "area": "memory"
-    },
-    {
-      "name": "memory_delete",
-      "scope": "core",
-      "lane": "unary",
-      "area": "memory"
-    },
-    {
-      "name": "memory_forget",
-      "scope": "core",
-      "lane": "unary",
-      "area": "memory"
-    },
-    {
-      "name": "memory_get",
-      "scope": "core",
-      "lane": "unary",
-      "area": "memory"
-    },
-    {
-      "name": "memory_get_stats",
-      "scope": "core",
-      "lane": "unary",
-      "area": "memory"
-    },
-    {
-      "name": "memory_list",
-      "scope": "core",
-      "lane": "unary",
-      "area": "memory"
-    },
-    {
-      "name": "memory_pin",
-      "scope": "core",
-      "lane": "unary",
-      "area": "memory"
-    },
-    {
-      "name": "memory_search",
-      "scope": "core",
-      "lane": "unary",
-      "area": "memory"
-    },
-    {
-      "name": "memory_update",
-      "scope": "core",
-      "lane": "unary",
-      "area": "memory"
     },
     {
       "name": "open_document",

@@ -867,15 +867,6 @@
         "harness_transcript_integrity",
         "load_tasks",
         "load_workspace",
-        "memory_create",
-        "memory_delete",
-        "memory_forget",
-        "memory_get",
-        "memory_get_stats",
-        "memory_list",
-        "memory_pin",
-        "memory_search",
-        "memory_update",
         "orchestration_ask_parent",
         "orchestration_builtin_roles",
         "orchestration_delegation_catalog",
@@ -1093,6 +1084,6 @@
     "file_control_plane"
   ],
   "type": "object",
-  "x-protocol-hash": "1ecd9f2b74748998bd1a68ee5c58867b69f6e85ed697e14f4ec194a7a2c52dbc",
-  "x-protocol-version": 516792107
+  "x-protocol-hash": "e81c7548d5546ba141cda8ecf06f114d84cf62ed2b0aa5c00a58e40558d39205",
+  "x-protocol-version": 3894179144
 }

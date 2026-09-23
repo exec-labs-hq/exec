@@ -3,7 +3,7 @@
  *
  * This is the retained microphone process after the Exec-authored coding
  * runtime was retired.  It owns only audio capture, realtime transcription,
- * microphone privacy, and Memory Hub's local maintenance API.
+ * and microphone privacy.
  *
  * A final transcript is emitted to the desktop.  The desktop sends that exact
  * text through the already selected Harness Host session.  This process never
@@ -16,14 +16,11 @@
 
 import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
-import { join } from 'node:path';
 import { ensureModels } from '../audio/models.js';
 import { EngineClient } from '../audio/engineClient.js';
-import { applyEnv, CONFIG_DIR, loadConfig, type VoxConfig } from '../config.js';
+import { applyEnv, loadConfig, type VoxConfig } from '../config.js';
 import { loadRepoDotenv } from '../env.js';
 import { configureProcessDiagnostics, DiagnosticRecorder } from '../diagnostics/recorder.js';
-import { ExecmClient } from '../memory/execmClient.js';
-import { VoiceInputMemoryService } from './memoryService.js';
 import {
   VOICE_INPUT_PROTOCOL_VERSION,
   encodeVoiceInputMessage,
@@ -53,7 +50,6 @@ interface Runtime {
   engine: EngineClient;
   substrate: EngineSubstrate;
   credentials: RealtimeCredentials;
-  memory: VoiceInputMemoryService;
   engineOk: boolean;
   noiseReduction: NoiseReduction;
 }
@@ -196,33 +192,6 @@ function dispatch(active: Runtime, message: HostToVoiceInput): void {
       return;
     case 'retry_voice':
       if (voiceBinding) void bindConversation(active, voiceBinding.conversationId);
-      return;
-    case 'memory_search':
-      void active.memory.search(message.query, message.kind);
-      return;
-    case 'memory_get':
-      void active.memory.get(message.id);
-      return;
-    case 'memory_list':
-      void active.memory.list(message.filters, message.limit, message.cursor);
-      return;
-    case 'memory_create':
-      void active.memory.create(message.node, message.edges);
-      return;
-    case 'memory_update':
-      void active.memory.update(message.id, message.patch);
-      return;
-    case 'memory_delete':
-      void active.memory.delete(message.id);
-      return;
-    case 'memory_pin':
-      void active.memory.setPinned(message.id, message.pinned);
-      return;
-    case 'memory_forget':
-      void active.memory.forget(message.id);
-      return;
-    case 'memory_get_stats':
-      void active.memory.getStats();
       return;
     case 'shutdown':
       void shutdown(active);
@@ -393,20 +362,6 @@ async function boot(): Promise<Runtime> {
     send({ t: 'level', v: frameRms(pcm) });
   });
 
-  let execm: ExecmClient | undefined;
-  if (cfg.memoryEnabled) {
-    const candidate = new ExecmClient({
-      dataDir: join(CONFIG_DIR, 'memory'),
-      devPlaintext: cfg.memoryDevPlaintext,
-    });
-    try {
-      await candidate.start();
-      execm = candidate;
-    } catch (error) {
-      diag(`memory engine unavailable (${errorMessage(error)})`);
-    }
-  }
-
   let engineOk = true;
   try {
     await engine.start();
@@ -414,18 +369,6 @@ async function boot(): Promise<Runtime> {
     engineOk = false;
     diag(`audio engine unavailable (${errorMessage(error)})`);
   }
-
-  const memory = new VoiceInputMemoryService({
-    sessionId: () => voiceBinding?.conversationId ?? 'voice-input',
-    execm,
-    emit: (kind, payload) => send({
-      t: 'memory_event',
-      conversation_id: voiceBinding?.conversationId ?? 'voice-input',
-      kind,
-      payload,
-    }),
-    diag,
-  });
 
   const active: Runtime = {
     cfg,
@@ -435,7 +378,6 @@ async function boot(): Promise<Runtime> {
       baseURL: process.env.EXEC_API_BASE_URL ?? 'http://127.0.0.1:8080',
       tokens: accessToken,
     }),
-    memory,
     engineOk,
     noiseReduction,
   };

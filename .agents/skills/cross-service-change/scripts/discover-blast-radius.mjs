@@ -17,7 +17,6 @@ const maps = [
   { pattern: /apps\/desktop\/ui/, name: 'apps/desktop (React UI)', contracts: ['docs/contracts/ipc.md', 'docs/contracts/events.md'] },
   { pattern: /services\/api/, name: 'services/api (Go Gateway)', contracts: ['docs/contracts/api.md'] },
   { pattern: /packages\/engine/, name: 'packages/engine (exec-audiod)', contracts: ['docs/contracts/ipc.md'] },
-  { pattern: /packages\/memory/, name: 'packages/memory (execm)', contracts: ['docs/contracts/ipc.md'] },
 ];
 
 let changedFiles = [];

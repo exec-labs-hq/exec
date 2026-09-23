@@ -27,7 +27,6 @@ React renders the state supplied by those hosts and never receives provider secr
 ```text
 packages/core/     TypeScript Harness Host and Voice Input Host
 packages/engine/   exec-audiod Rust audio engine
-packages/memory/   execm Rust local-memory engine
 apps/desktop/      Tauri desktop app, React UI, Rust host, local SQLite ledger
 services/api/      authentication and hosted services
 planning/          local product and implementation workspace

@@ -118,7 +118,7 @@ pub(super) fn send_worker_message(
         user_id,
         conversation_id,
         attributed_parent_message(&args.text),
-        None,
+        scope.model_effort,
     ))?;
     if let Some(question_id) = args.question_id.as_deref() {
         if !services

@@ -38,7 +38,7 @@ Work the way a senior staff engineer at a place like Anthropic, OpenAI, or Googl
   - Bound all queues, retries, and cancellation grace periods.
   - See [`docs/architecture/reliability.md`](docs/architecture/reliability.md).
 - **Naming Authority:**
-  - Product name is **Exec**, surface is **Exec Console**, audio engine is **exec-audiod**, memory engine is **execm**.
+  - Product name is **Exec**, surface is **Exec Console**, audio engine is **exec-audiod**.
   - See [`docs/architecture/naming.md`](docs/architecture/naming.md).
 
 ## Service Directory Structure & Where to Create Files
@@ -66,10 +66,7 @@ Every service has an unambiguous file placement contract. Never guess file locat
 ### 3. Native Audio Engine (`packages/engine/`)
 - `execd/src/`: Low-latency Rust audio engine (`exec-audiod`), AEC (`aec.rs`), VAD (`detect/`), full-duplex pipeline (`duplex.rs`), circular buffers (`ring.rs`), stdio IPC (`protocol.rs`).
 
-### 4. Native Memory Engine (`packages/memory/`)
-- `execm/src/`: Embedded Rust memory engine (`execm`), WAL storage (`store.rs`), vector embeddings (`vector.rs`), code/text index (`index.rs`), cancellation state machine (`cancel.rs`).
-
-### 5. API Gateway (`services/api/`)
+### 4. API Gateway (`services/api/`)
 - `cmd/api/`: Cloud API entry point.
 - `cmd/migrate/`: CLI database migration runner.
 - `internal/http/`: Router setup, Clerk auth middleware, CORS.
@@ -83,7 +80,7 @@ Do not dump entire folders into your prompt. Read only the document relevant to 
 
 | If your task touches... | Read this first |
 |---|---|
-| **Subsystem local context** | Local `AGENTS.md` (`apps/desktop/`, `packages/core/`, `packages/engine/`, `packages/memory/`, `services/api/`) |
+| **Subsystem local context** | Local `AGENTS.md` (`apps/desktop/`, `packages/core/`, `packages/engine/`, `services/api/`) |
 | **System topology & blast radius** | [`docs/agent-context/service-map.md`](docs/agent-context/service-map.md) & [`dependency-map.md`](docs/agent-context/dependency-map.md) |
 | **Desktop architecture & folders** | [`docs/architecture/desktop.md`](docs/architecture/desktop.md) and [`apps/desktop/AGENTS.md`](apps/desktop/AGENTS.md) |
 | **System boundaries & IPC** | [`docs/architecture/system.md`](docs/architecture/system.md) and [`docs/contracts/ipc.md`](docs/contracts/ipc.md) |
@@ -129,9 +126,8 @@ npm --prefix apps/desktop run typecheck && npm --prefix apps/desktop run test:ui
 # Desktop Rust Shell
 cd apps/desktop/src-tauri && cargo test && cargo clippy --all-targets -- -D warnings
 
-# Rust Engines (Audio & Memory)
+# Rust Engines (Audio)
 cd packages/engine && cargo test
-cd packages/memory && cargo test
 
 # Go API Gateway
 cd services/api && go vet ./... && go test ./...

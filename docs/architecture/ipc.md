@@ -11,7 +11,7 @@ React 19 (WebKit WKWebView)
        ▼
 Tauri v2 Host (src-tauri)
        │
-       ├─ stdio / JSON-RPC / NDJSON ──► Background Daemons (execd, execm)
+       ├─ stdio / JSON-RPC / NDJSON ──► Background Daemons (execd)
        ├─ Unix Domain Socket / HTTP ──► Go API Gateway (services/api)
        └─ Process Pipes ──────────────► Coding Harness Hosts
 ```

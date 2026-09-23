@@ -2,8 +2,8 @@
  * Local configuration retained after the Harness Host cutover.
  *
  * Harness credentials, models, slash commands, and coding policies belong to
- * their individual harnesses.  This file contains only local audio and Memory
- * Hub preferences used by the desktop-owned Voice Input Host.
+ * their individual harnesses. This file contains only local audio preferences
+ * used by the desktop-owned Voice Input Host.
  */
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -12,8 +12,6 @@ import { join } from 'node:path';
 
 export interface VoxConfig {
   cwd: string;
-  memoryEnabled: boolean;
-  memoryDevPlaintext: boolean;
   voiceHost: 'gpt';
   realtimeModel: string;
   realtimeVoice: string;
@@ -29,8 +27,6 @@ export const CONFIG_DIR = join(homedir(), '.exec');
 export const CONFIG_PATH = join(CONFIG_DIR, 'config.json');
 
 const PERSISTED_KEYS = [
-  'memoryEnabled',
-  'memoryDevPlaintext',
   'voiceHost',
   'realtimeModel',
   'realtimeVoice',
@@ -45,8 +41,6 @@ const PERSISTED_KEYS = [
 export function defaultConfig(): VoxConfig {
   return {
     cwd: '.',
-    memoryEnabled: false,
-    memoryDevPlaintext: false,
     voiceHost: 'gpt',
     realtimeModel: 'gpt-realtime',
     realtimeVoice: 'ash',

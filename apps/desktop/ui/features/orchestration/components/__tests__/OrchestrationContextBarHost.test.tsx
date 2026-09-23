@@ -86,7 +86,7 @@ describe('OrchestrationContextBarHost', () => {
     );
 
     expect(html).toContain('Objective for leaf-1');
-    expect(html).toContain('Working');
+    expect(html).not.toContain('Working');
     expect(html).toContain('Open parent Worker root');
     expect(html).toContain('Dismiss');
   });
@@ -114,7 +114,8 @@ describe('OrchestrationContextBarHost', () => {
       ),
     );
 
-    expect(html).toContain('1 Delegated');
+    expect(html).toContain('Objective for root');
+    expect(html).not.toContain('1 Delegated');
     expect(html).toContain('Dismiss');
   });
 

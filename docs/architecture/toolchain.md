@@ -40,8 +40,7 @@ npm --prefix packages/core run test           # node:test suite
 npm --prefix packages/core run protocol       # regenerate protocol files
 npm --prefix packages/core run protocol:check # verify generated files are current
 npm --prefix packages/core run engine:build   # build exec-audiod
-npm --prefix packages/core run memory:build   # build execm
-npm --prefix packages/core run verify         # typecheck + lint + test + engine:test + memory:test
+npm --prefix packages/core run verify         # typecheck + lint + test + engine:test
 ```
 
 ### apps/desktop
@@ -61,8 +60,6 @@ make dev              # Full foreground stack with labeled API and Desktop diagn
 make dev-smoke        # Bounded API startup verification
 make exec             # Terminal CLI
 make engine           # Build exec-audiod release binary
-make memory-engine    # Build execm release binary
-make memory-engine-test # Run execm Rust unit + protocol-smoke tests
 make test             # Core TS tests
 make typecheck        # Core + desktop typecheck
 make build            # Core + desktop build
@@ -110,7 +107,6 @@ Two separate Cargo workspaces - they do NOT share a root Cargo.toml:
 
 ```
 packages/engine/Cargo.toml    workspace root for exec-audiod
-packages/memory/Cargo.toml    workspace root for execm
 apps/desktop/src-tauri/       Cargo workspace for the Tauri shell (Cargo.toml inside)
 ```
 
@@ -120,10 +116,6 @@ Commands must target the right workspace:
 # exec-audiod engine
 cargo test --manifest-path packages/engine/Cargo.toml
 cargo build --release --manifest-path packages/engine/Cargo.toml
-
-# execm memory
-cargo test --manifest-path packages/memory/Cargo.toml
-cargo build --release --manifest-path packages/memory/Cargo.toml
 
 # Desktop shell (run from within src-tauri)
 cd apps/desktop/src-tauri && cargo test
@@ -138,7 +130,6 @@ Packages find each other by fixed relative paths. No npm deps between them.
 | Desktop shell | Walks up from cwd/executable, looks for `packages/core/package.json` named `"exec-core"`. Override: `EXEC_TS_ROOT`. |
 | exec-core | Finds `exec-audiod` at `../engine/target/{release,debug}/exec-audiod` relative to itself. Override: `EXEC_ENGINE_PATH`. |
 | Desktop shell | Sets `EXEC_ENGINE_PATH` for the core sidecar it spawns, pointing at release `exec-audiod`. |
-| exec-core | Finds `execm` at `../memory/target/{release,debug}/execm` relative to itself. Override: `EXEC_MEMORY_ENGINE_PATH`. |
 | Tauri packaging | Reads `src-tauri/binaries/{execd,execctl}-{aarch64-apple-darwin,x86_64-apple-darwin}` and places each binary beside the signed app executable. |
 | Desktop shell | In a release build, starts only the signed bundled `execd` beside the app executable. Debug builds may use the workspace binary or `EXEC_DAEMON_BINARY`. |
 | execd | Finds bundled `execctl` beside its own executable and prepends that directory to the environment of delegated workers. |
@@ -192,7 +183,6 @@ Use a local HTTPS tunnel when testing webhooks against a local API.
 | Variable | Purpose |
 |---|---|
 | `EXEC_ENGINE_PATH` | Explicit exec-audiod binary path |
-| `EXEC_MEMORY_ENGINE_PATH` | Explicit execm binary path |
 | `EXEC_TS_ROOT` | Explicit exec-core package root |
 | `EXEC_LOCK_MODE` | Start in hands-free mode |
 | `EXEC_SILERO_VAD_CONFIDENCE` | VAD tuning |
@@ -207,7 +197,6 @@ Use a local HTTPS tunnel when testing webhooks against a local API.
 | Variable | Purpose |
 |---|---|
 | `EXEC_TEST_DATABASE_URL` | Integration test database URL |
-| `VOXM_TEST_INDEX_STEP_DELAY_MS` | Slow memory indexer for deterministic cancel tests |
 | `VITE_DESKTOP_PERMISSION_BYPASS=1` | Skip TCC permission checks in Vite dev |
 
 ## Generated Files

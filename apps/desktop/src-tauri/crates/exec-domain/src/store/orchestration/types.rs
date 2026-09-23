@@ -411,4 +411,6 @@ pub struct WorkerScope {
     /// The authoritative attempt state. Capability validation consults this on
     /// every request, so a settled worker cannot retain command access.
     pub attempt_state: String,
+    /// The model reasoning effort configured for this attempt, if any.
+    pub model_effort: Option<String>,
 }

@@ -5,7 +5,7 @@
 //! parameters, and the exact error mapping its desktop command adapter used, so
 //! moving an operation behind the wire never changes what a caller sees. An
 //! unknown name is a typed `unsupported_operation`, never a panic or a silent
-//! success. Memory and voice are parked and are never routed here.
+//! success. Voice operations are shell in-process and are never routed here.
 
 mod agent_sessions;
 mod cloud;

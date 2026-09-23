@@ -6,7 +6,6 @@ describe('parseConsoleRoute', () => {
   it.each([
     ['home', { kind: 'home', key: 'home' }],
     ['live', { kind: 'live', key: 'live' }],
-    ['memory', { kind: 'memory', key: 'memory' }],
     ['profile', { kind: 'profile' }],
     ['new', { kind: 'new-work' }],
     ['settings', { kind: 'settings', key: 'settings' }],

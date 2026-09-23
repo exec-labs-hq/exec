@@ -271,7 +271,7 @@ export function livenessLabel(worker: WorkerView): string {
     case 'needs_parent':
       return 'Needs review';
     case 'ready':
-      return 'Ready to review';
+      return 'Done';
     case 'stopping':
       return 'Stopping';
     case 'stopped':

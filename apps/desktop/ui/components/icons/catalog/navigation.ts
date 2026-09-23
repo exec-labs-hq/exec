@@ -3,7 +3,6 @@ import {
   ArrowLeft,
   ArrowRight,
   Bell,
-  BookOpen,
   ChartNoAxesCombined,
   ChevronDown,
   ChevronLeft,
@@ -46,7 +45,6 @@ export const DarkModeGlyph: IconType = Moon;
 export const ProfileGlyph: IconType = User;
 export const TeamGlyph: IconType = Users;
 export const CollapseGlyph: IconType = Minimize2;
-export const MemoryGlyph: IconType = BookOpen;
 export const SearchGlyph: IconType = Search;
 export const DatabaseGlyph: IconType = Database;
 export const ShieldGlyph: IconType = ShieldCheck;

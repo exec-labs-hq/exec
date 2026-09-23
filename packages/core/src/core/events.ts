@@ -22,12 +22,7 @@ export type EventType =
   | 'turn_start'
   | 'turn_end'
   | 'permission_request'
-  | 'error'
-  | 'memory_result'
-  | 'memory_item'
-  | 'memory_list'
-  | 'memory_stats'
-  | 'memory_changed';
+  | 'error';
 
 /** `intent` = the brain *wants* to act. `confirmed` = the actuator did it. */
 export type Phase = 'intent' | 'confirmed';

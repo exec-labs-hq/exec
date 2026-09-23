@@ -82,15 +82,6 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'harness_transcript_integrity', area: 'harness', lane: 'unary' },
   { name: 'load_tasks', area: 'tasks', lane: 'unary' },
   { name: 'load_workspace', area: 'store', lane: 'unary' },
-  { name: 'memory_create', area: 'memory', lane: 'unary' },
-  { name: 'memory_delete', area: 'memory', lane: 'unary' },
-  { name: 'memory_forget', area: 'memory', lane: 'unary' },
-  { name: 'memory_get', area: 'memory', lane: 'unary' },
-  { name: 'memory_get_stats', area: 'memory', lane: 'unary' },
-  { name: 'memory_list', area: 'memory', lane: 'unary' },
-  { name: 'memory_pin', area: 'memory', lane: 'unary' },
-  { name: 'memory_search', area: 'memory', lane: 'unary' },
-  { name: 'memory_update', area: 'memory', lane: 'unary' },
   { name: 'orchestration_ask_parent', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_builtin_roles', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_delegation_catalog', area: 'orchestration', lane: 'unary' },
@@ -290,15 +281,6 @@ export type CoreOperationName =
   | 'harness_transcript_integrity'
   | 'load_tasks'
   | 'load_workspace'
-  | 'memory_create'
-  | 'memory_delete'
-  | 'memory_forget'
-  | 'memory_get'
-  | 'memory_get_stats'
-  | 'memory_list'
-  | 'memory_pin'
-  | 'memory_search'
-  | 'memory_update'
   | 'orchestration_ask_parent'
   | 'orchestration_builtin_roles'
   | 'orchestration_delegation_catalog'
@@ -488,15 +470,6 @@ export type UnaryOperationName =
   | 'harness_transcript_integrity'
   | 'load_tasks'
   | 'load_workspace'
-  | 'memory_create'
-  | 'memory_delete'
-  | 'memory_forget'
-  | 'memory_get'
-  | 'memory_get_stats'
-  | 'memory_list'
-  | 'memory_pin'
-  | 'memory_search'
-  | 'memory_update'
   | 'orchestration_ask_parent'
   | 'orchestration_builtin_roles'
   | 'orchestration_delegation_catalog'

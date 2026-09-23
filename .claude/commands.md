@@ -18,33 +18,30 @@ export PATH="$HOME/.cargo/bin:$PATH"
 export LIBRARY_PATH="/Library/Developer/CommandLineTools/usr/lib/clang/21/lib/darwin:$LIBRARY_PATH"
 cd apps/desktop/src-tauri && cargo fmt && cargo test && cargo clippy --all-targets -- -D warnings
 
-# 2. Memory Rust
-cd packages/memory && cargo fmt && cargo test && cargo clippy -- -D warnings
-
-# 3. Engine Rust
+# 2. Engine Rust
 cd packages/engine && cargo fmt && cargo test && cargo clippy -- -D warnings
 
-# 4. Core TypeScript
+# 3. Core TypeScript
 npm --prefix packages/core run typecheck
 npm --prefix packages/core run lint
 npm --prefix packages/core run protocol:check
 npm --prefix packages/core test
 
-# 5. Desktop TypeScript
+# 4. Desktop TypeScript
 npm --prefix apps/desktop run typecheck
 npm --prefix apps/desktop test
 npm --prefix apps/desktop run build
 
-# 6. Go API
+# 5. Go API
 cd services/api && go vet ./... && go test ./...
 
-# 7. Reliability audit
+# 6. Reliability audit
 node scripts/ci/check-reliability.mjs
 
-# 8. Cross-layer fault harness
+# 7. Cross-layer fault harness
 node scripts/ci/reliability-faults.mjs
 
-# 9. Diff check
+# 8. Diff check
 git diff --check
 ```
 
@@ -62,9 +59,6 @@ make exec
 
 # Build execd audio engine
 make engine
-
-# Build + test execm memory engine
-make memory-engine-test
 
 # Open local database
 make sqlite-db

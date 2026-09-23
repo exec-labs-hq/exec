@@ -1,14 +1,10 @@
 import { useRef, useState } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
-import { Token, type TokenColor } from '@astryxdesign/core/Token';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
 
 import { RunGlyph, StopGlyph } from '../../../components/icons/index.js';
 import { elapsedLabel, isAwaitingHuman, type WorkerView } from '../model/contracts.js';
-import {
-  rollupLiveness,
-  type OrchestrationTreeContext,
-} from '../model/tree.js';
+import { type OrchestrationTreeContext } from '../model/tree.js';
 import { contextBarSentences } from './context-bar-copy.js';
 import { ContextDetailModal } from './ContextDetailModal.js';
 
@@ -27,7 +23,7 @@ export interface OrchestrationContextBarProps {
  * Modern, sleek orchestration context strip directly below the workspace tabs.
  * Left: Concise ~5-word description (hover reveals full structured modal).
  * Center: Expansive breathing space.
- * Right: Parent link, Astryx status token, and actions/timer.
+ * Right: Parent link and actions/timer.
  */
 export function OrchestrationContextBar({
   context,
@@ -44,7 +40,6 @@ export function OrchestrationContextBar({
   const closeTimer = useRef<number | null>(null);
 
   const isLeaf = context.shape === 'leaf';
-  const aggregate = isLeaf ? context.node.worker.liveness : rollupLiveness(context.node);
   const paused = !isLeaf && isAwaitingHuman(context.run);
   const { display: displaySentence, full: fullSentence } = contextBarSentences(context);
 
@@ -53,10 +48,6 @@ export function OrchestrationContextBar({
   const runElapsed = !isLeaf && context.run.createdAtMs ? elapsedLabel(context.run.createdAtMs, nowMs) : null;
   const showStop = Boolean(onRequestStop && canRequestStop(context.node.worker.liveness));
   const stopActionLabel = showStop ? stopLabel(context) : null;
-
-  const statusProps = isLeaf
-    ? workerTokenProps(context.node.worker.liveness)
-    : orchestratorTokenProps(context.children.length, aggregate, paused);
 
   const handleMouseEnter = (): void => {
     if (closeTimer.current !== null) {
@@ -112,7 +103,7 @@ export function OrchestrationContextBar({
         />
       </div>
 
-      {/* Right side: Up-arrow parent button (workers), Astryx Status Token, and Action/Timer */}
+      {/* Right side: Up-arrow parent button (workers) and Action/Timer */}
       <div className="flex shrink-0 items-center gap-2">
         {context.parent && onOpenParent && (
           <Tooltip content={`Open parent: ${context.parent.worker.title}`} hasHoverIndication={false}>
@@ -126,13 +117,6 @@ export function OrchestrationContextBar({
             </button>
           </Tooltip>
         )}
-
-        <Token
-          size="sm"
-          color={statusProps.color}
-          label={statusProps.label}
-          className="shrink-0 font-medium"
-        />
 
         <ContextAction
           isLeaf={isLeaf}
@@ -221,32 +205,6 @@ function accessibleSentence(context: OrchestrationTreeContext, sentence: string)
   return `${parent}${sentence}.`;
 }
 
-function workerTokenProps(liveness: WorkerView['liveness']): { label: string; color: TokenColor } {
-  const map: Record<WorkerView['liveness'], { label: string; color: TokenColor }> = {
-    ready: { label: 'Ready', color: 'green' },
-    working: { label: 'Working', color: 'blue' },
-    waiting_for_children: { label: 'Waiting', color: 'blue' },
-    needs_parent: { label: 'Review', color: 'yellow' },
-    starting: { label: 'Starting', color: 'cyan' },
-    queued: { label: 'Queued', color: 'gray' },
-    quiet: { label: 'Idle', color: 'gray' },
-    stopping: { label: 'Stopping', color: 'yellow' },
-    stopped: { label: 'Stopped', color: 'gray' },
-    failed: { label: 'Failed', color: 'red' },
-  };
-  return map[liveness] ?? { label: 'Unknown', color: 'gray' };
-}
-
-function orchestratorTokenProps(count: number, aggregate: WorkerView['liveness'], paused: boolean): { label: string; color: TokenColor } {
-  if (paused) return { label: 'Paused', color: 'yellow' };
-  if (aggregate === 'stopping') return { label: 'Stopping', color: 'yellow' };
-  if (aggregate === 'waiting_for_children') return { label: 'Waiting', color: 'blue' };
-  const color: TokenColor = aggregate === 'needs_parent' ? 'yellow'
-    : (aggregate === 'working' || aggregate === 'starting') ? 'blue'
-    : aggregate === 'failed' ? 'red'
-    : aggregate === 'ready' ? 'green' : 'default';
-  return { label: `${count} Delegated`, color };
-}
 
 function canRequestStop(liveness: WorkerView['liveness']): boolean {
   return liveness === 'starting'

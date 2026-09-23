@@ -19,7 +19,6 @@ const sourceRoots = [
   'apps/desktop/ui',
   'packages/core/src',
   'packages/engine/execd/src',
-  'packages/memory/execm/src',
   'services/api',
   'scripts',
 ];

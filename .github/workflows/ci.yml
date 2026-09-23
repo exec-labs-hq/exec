@@ -1,12 +1,12 @@
 # CI - the quality rails from docs/PLAN.md §6, enforced on every push/PR.
-# CI mirrors the repository gates for core, desktop, API, engine, and memory.
+# CI mirrors the repository gates for core, desktop, API, and engine.
 # The engine job provisions the perception ONNX models into ~/.exec/models
 # (cached) so the model-dependent detector tests run instead of skipping.
 # Cross-compile release artifacts are a Phase 7 concern and intentionally not
 # part of CI yet (see docs/PLAN.md).
 #
 # Monorepo note: the TS core lives in packages/core (its own package-lock.json)
-# and the Rust engine in packages/engine, memory in packages/memory - so npm
+# and the Rust engine in packages/engine - so npm
 # steps set working-directory and cargo steps pass --manifest-path.
 # See docs/ARCHITECTURE.md.
 name: ci
@@ -186,24 +186,6 @@ jobs:
       - run: cargo fmt --check --manifest-path packages/engine/Cargo.toml
       - run: cargo clippy --all-targets --manifest-path packages/engine/Cargo.toml -- -D warnings
       - run: cargo test --manifest-path packages/engine/Cargo.toml
-
-  memory:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            packages/memory/target
-          key: cargo-memory-${{ runner.os }}-${{ hashFiles('packages/memory/execm/Cargo.toml', 'packages/memory/Cargo.toml') }}
-      - run: cargo fmt --check --manifest-path packages/memory/Cargo.toml
-      - run: cargo clippy --all-targets --manifest-path packages/memory/Cargo.toml -- -D warnings
-      - run: cargo test --manifest-path packages/memory/Cargo.toml
 
   runtime-diagnostics:
     runs-on: ubuntu-latest

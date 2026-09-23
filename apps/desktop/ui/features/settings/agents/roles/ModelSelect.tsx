@@ -80,18 +80,24 @@ export function ModelSelect({
   const hasValue = value != null && value.length > 0;
   const selected = terminalOnly ? null : models.find((model) => model.id === value) ?? null;
   const hasEfforts = Boolean(selected?.efforts && selected.efforts.length > 0);
-  const effectiveEffort = selected?.efforts?.some((rung) => rung.id === effort)
-    ? effort ?? null
-    : defaultModelEffort(selected);
+  const effectiveEffort = hasEfforts
+    ? (selected?.efforts?.some((rung) => rung.id === effort)
+      ? effort ?? null
+      : defaultModelEffort(selected))
+    : (effort ?? null);
 
   useEffect(() => {
-    if (terminalOnly || !value || !selected || effectiveEffort === (effort ?? null)) return;
+    // Only sanitize or auto-default when the model actually reported an efforts ladder.
+    // Preserves configured effort while models or catalogs are loading asynchronously.
+    if (terminalOnly || !value || !selected || !hasEfforts || effectiveEffort === (effort ?? null)) return;
     onChange({ modelId: value, modelEffort: effectiveEffort });
-  }, [effort, effectiveEffort, onChange, selected, terminalOnly, value]);
+  }, [effort, effectiveEffort, hasEfforts, onChange, selected, terminalOnly, value]);
 
   const displayName = selected?.displayName ?? (hasValue ? value : 'Default model');
   const currentEffortRung = selected?.efforts?.find((r) => r.id === effectiveEffort);
-  const currentEffortLabel = hasEfforts && currentEffortRung ? modelEffortLabel(currentEffortRung.id) : null;
+  const currentEffortLabel = effectiveEffort
+    ? (currentEffortRung ? modelEffortLabel(currentEffortRung.id) : modelEffortLabel(effectiveEffort))
+    : null;
 
   const modelsForMenu = [
     { id: '', displayName: 'Default model', isDefault: true },
@@ -148,8 +154,15 @@ export function ModelSelect({
               modelsLoadFailed={false}
               modelsLoading={false}
               onModelChange={(modelId) => {
-                onChange({ modelId: modelId || null, modelEffort: null });
-                if (hasEfforts) {
+                const nextModel = models.find((m) => m.id === modelId) ?? null;
+                const nextHasEfforts = Boolean(nextModel?.efforts && nextModel.efforts.length > 0);
+                const nextEffort = nextHasEfforts
+                  ? (nextModel?.efforts?.some((rung) => rung.id === effort)
+                    ? (effort ?? null)
+                    : defaultModelEffort(nextModel))
+                  : null;
+                onChange({ modelId: modelId || null, modelEffort: nextEffort });
+                if (nextHasEfforts) {
                   setView('effort');
                 } else {
                   setMenuOpen(false);

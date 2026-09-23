@@ -157,7 +157,7 @@ fn the_client_round_trips_calls_and_events() {
 
     // An unsupported operation returns a typed operation failure, not a hang.
     let refusal = client
-        .call("memory_search", serde_json::Value::Null, "k2", 5000)
+        .call("set_voice_muted", serde_json::Value::Null, "k2", 5000)
         .expect_err("unsupported operation is refused");
     assert_eq!(error_code(&refusal), "unsupported_operation");
 

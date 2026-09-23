@@ -69,7 +69,7 @@ describe('OrchestrationContextBar', () => {
 
     expect(html).toContain('h-8');
     expect(html).toContain('root headline');
-    expect(html).toContain('2 Delegated');
+    expect(html).not.toContain('2 Delegated');
   });
 
   it('shows both the parent chip and its own direct-child summary for a sub-orchestrator', () => {
@@ -81,7 +81,7 @@ describe('OrchestrationContextBar', () => {
 
     expect(html).toContain('aria-label="Open parent root"');
     expect(html).toContain('invoicing headline');
-    expect(html).toContain('1 Delegated');
+    expect(html).not.toContain('1 Delegated');
   });
 
   it('shows a leaf worker as upward context and offers a preview-first worker stop', () => {

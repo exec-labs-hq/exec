@@ -701,3 +701,40 @@ fn a_plan_decision_unblocks_an_implementer() {
         AdmissionOutcome::Admitted(_)
     ));
 }
+
+#[test]
+fn worker_scope_exposes_model_effort_from_active_attempt() {
+    let (store, user, thread, parent) = fixture();
+    let outcome = store
+        .admit_worker(&AdmitWorker {
+            user_id: &user,
+            thread_id: &thread,
+            parent_conversation_id: &parent,
+            role_id: "role_test",
+            role_name: "Tester",
+            mutation_capability: MutationCapability::ReadOnly,
+            planner_capability: false,
+            candidate_position: 0,
+            interface_mode: InterfaceMode::Managed,
+            harness_id: "claude_code",
+            model_id: Some("claude-3-7-sonnet"),
+            model_effort: Some("low"),
+            title: "Tester with effort",
+            task: "Verify effort",
+            exec_task_id: None,
+            delegation_receipt_id: None,
+            limits: limits(4, 1),
+            now_ms: NOW,
+        })
+        .unwrap();
+    let AdmissionOutcome::Admitted(admission) = outcome else {
+        panic!("worker must be admitted");
+    };
+
+    let scope = store
+        .worker_scope(&user, &admission.worker_id)
+        .unwrap()
+        .expect("worker scope must exist");
+
+    assert_eq!(scope.model_effort.as_deref(), Some("low"));
+}

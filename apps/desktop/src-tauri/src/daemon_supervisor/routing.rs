@@ -11,9 +11,8 @@ use super::DaemonSupervisor;
 use crate::auth::AuthService;
 
 pub(crate) fn handles_core_unary(name: &str) -> bool {
-    !name.starts_with("memory_")
-        && serde_json::from_value::<UnaryOperationName>(serde_json::Value::String(name.to_owned()))
-            .is_ok()
+    serde_json::from_value::<UnaryOperationName>(serde_json::Value::String(name.to_owned()))
+        .is_ok()
 }
 
 pub(crate) fn route_core_invoke(invoke: Invoke<Wry>) -> bool {
@@ -162,14 +161,13 @@ mod tests {
     use super::{bundled_daemon_path, handles_core_unary};
 
     #[test]
-    fn routes_core_unary_operations_but_keeps_memory_local() {
+    fn routes_core_unary_operations() {
         assert!(handles_core_unary("orchestration_list_active"));
         assert!(handles_core_unary("harness_artifact_open_local"));
         // Harness configuration and sign-in are daemon-owned core operations; the
         // desktop no longer registers them, so the router must claim them.
         assert!(handles_core_unary("harness_open_configuration"));
         assert!(handles_core_unary("harness_start_sign_in"));
-        assert!(!handles_core_unary("memory_search"));
         assert!(!handles_core_unary("pick_folder"));
         assert!(!handles_core_unary("harness_session_create"));
     }

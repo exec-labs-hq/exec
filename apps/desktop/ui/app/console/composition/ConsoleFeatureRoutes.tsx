@@ -59,11 +59,10 @@ export function ConsoleFeatureRoutes({ ports }: { ports: ConsoleCompositionPorts
         ),
         renderArchivedPlan: (planId) => <ArchivedPlanPage planId={planId} />,
       }}
-      memory={{
+      placeholder={{
         visible: !(routeState.isHome || routeState.isLive || routeState.isSettingsRoute || route === 'notifications'
           || !!routeState.cadenceRoute || !!conversation.route),
-        memoryActive: route === 'memory',
-        renderPlaceholder: () => routeState.pageSpec ? <PlaceholderPage spec={routeState.pageSpec} /> : null,
+        render: () => routeState.pageSpec ? <PlaceholderPage spec={routeState.pageSpec} /> : null,
       }}
     />
   );

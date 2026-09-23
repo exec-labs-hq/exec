@@ -81,7 +81,7 @@ function cardStatus(run: RunView): string {
     case 'working': return 'Working';
     case 'waiting_for_children': return 'Waiting for workers';
     case 'preparing': return 'Preparing workers';
-    case 'ready': return 'Ready to review';
+    case 'ready': return 'Done';
     case 'failed': return 'A worker stopped unexpectedly';
     case 'stopped': return 'Worker stopped';
   }

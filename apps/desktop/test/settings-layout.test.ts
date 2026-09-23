@@ -32,8 +32,6 @@ const privacyController = read('../ui/features/settings/components/usePrivacyDat
 const privacySource = [privacyPage, privacyController].join('\n');
 const permissionsPage = read('../ui/features/settings/components/PermissionsSettingsPage.tsx');
 const orchestrationGroup = read('../ui/features/settings/orchestration/OrchestrationSettingsGroup.tsx');
-const teamLoopsSection = read('../ui/features/settings/general/components/TeamLoopsSection.tsx');
-const loopsPublic = read('../ui/features/loops/public.ts');
 const generalPage = read('../ui/features/settings/general/GeneralSettingsPage.tsx');
 const generalAccount = read('../ui/features/settings/general/components/AccountSettingsGroup.tsx');
 const generalWorkspace = read('../ui/features/settings/general/components/WorkspaceGeneralSection.tsx');
@@ -54,7 +52,6 @@ const consoleRouteContent = read('../ui/app/console/composition/ConsoleRouteCont
 const consoleFeatureRoutes = read('../ui/app/console/composition/ConsoleFeatureRoutes.tsx');
 const consoleOverlayRegion = read('../ui/app/console/composition/ConsoleOverlayRegion.tsx');
 const consoleShellRegion = read('../ui/app/console/composition/ConsoleShellRegion.tsx');
-const memoryRouteScreen = read('../ui/features/memory/screens/MemoryRouteScreen.tsx');
 const consoleNavigation = read('../ui/app/console/navigation/useConsoleNavigation.ts');
 const consoleTitleBar = read('../ui/app/console/shell/ConsoleTitleBar.tsx');
 
@@ -72,12 +69,12 @@ test('every settings route still resolves to exactly one section', () => {
     ['voice', 'voice'],
     ['perms', 'permissions'],
     ['skills', 'skills'],
-    ['settings:orchestration', 'orchestration'],
-    ['settings:privacy', 'privacy'],
   ]) {
     assert.match(settingsRoutes, new RegExp(`'${route}'`), `route ${route} must stay mapped`);
     assert.match(settingsRoutes, new RegExp(`'${tab}'`), `tab ${tab} must stay reachable`);
   }
+  assert.match(settingsRoutes, /'orchestration'/, 'tab orchestration must stay reachable');
+  assert.match(settingsRoutes, /'privacy'/, 'tab privacy must stay reachable');
 });
 
 test('settings is a full-window page, not a pane inside the workspace', () => {
@@ -85,7 +82,7 @@ test('settings is a full-window page, not a pane inside the workspace', () => {
   // tab bar would frame a surface they have nothing to do with.
   assert.doesNotMatch(consoleRouteContent, /<SettingsPage/);
   assert.match(consoleFeatureRoutes, /visible: !\(routeState\.isHome \|\| routeState\.isLive \|\| routeState\.isSettingsRoute/);
-  assert.match(memoryRouteScreen, /hidden=\{!visible\}/);
+  assert.match(consoleRouteContent, /hidden=\{!placeholder\?\.visible\}/);
   assert.match(consoleOverlayRegion, /<SettingsOverlay[\s\S]*?visible=\{routeState\.isSettingsRoute && !coreUnavailable\}/);
   assert.match(settingsPage, /className="fixed inset-0 z-\[70\] pt-9"/);
   assert.match(settingsPage, /if \(!visible\) return null/);
@@ -159,7 +156,7 @@ test('orchestration owns delegation and worker roles while Skills remains its ow
   assert.match(skillsPage, /title="Skills"/);
 });
 
-test('MCP configuration is not advertised before a certified delivery path exists', () => {
+test('MCP configuration is not advertised in settings', () => {
   assert.doesNotMatch(settingsNavigation, /id: 'mcp', label: 'MCP servers'/);
   assert.doesNotMatch(settingsSections, /case 'mcp':/);
   assert.doesNotMatch(settingsRoutes, /'mcp'/);
@@ -260,15 +257,13 @@ test('Retry re-reads permission state and never turns an unknown state into a pe
   assert.match(permissionsPage, /void setup\(grant\.id\);/);
 });
 
-test('Settings consumes final Notifications, Permissions, Orchestration, and Loops ports', () => {
+test('Settings consumes final Notifications, Permissions, and Orchestration ports', () => {
   assert.match(settingsSections, /from '..\/..\/notifications\/public\.js';/);
   assert.match(settingsNavigation, /from '..\/..\/notifications\/public\.js';/);
   assert.match(orchestrationGroup, /from '..\/..\/orchestration\/public\.js';/);
   assert.match(orchestrationGroup, /from '..\/primitives\/public\.js';/);
-  assert.match(teamLoopsSection, /from '..\/..\/..\/loops\/public\.js';/);
-  assert.match(loopsPublic, /runStatusMeta/);
   assert.doesNotMatch(
-    [settingsSections, settingsNavigation, permissionsPage, orchestrationGroup, teamLoopsSection].join('\n'),
+    [settingsSections, settingsNavigation, permissionsPage, orchestrationGroup].join('\n'),
     /console\/(?:notifications|settings|orchestration|loops)/,
   );
 });

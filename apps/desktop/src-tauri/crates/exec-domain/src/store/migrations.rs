@@ -2996,6 +2996,17 @@ CREATE INDEX orchestration_stop_operation_targets_worker_idx
   ON orchestration_stop_operation_targets(worker_id,generation);
 "#;
 
+// Built-in MCP delivery and storage are permanently retired. Users configure
+// MCP tools natively in their agent CLI or environment. Drop the dead MCP tables.
+const MIGRATION_V53: &str = r#"
+DROP TABLE IF EXISTS mcp_secret_write_intents;
+DROP TABLE IF EXISTS mcp_delivery_audit;
+DROP TABLE IF EXISTS mcp_delivery_settings;
+DROP TABLE IF EXISTS mcp_integration_test_results;
+DROP TABLE IF EXISTS mcp_integration_secret_metadata;
+DROP TABLE IF EXISTS mcp_integrations;
+"#;
+
 const V39_VERSION: i64 = 39;
 const V41_VERSION: i64 = 41;
 
@@ -3353,6 +3364,11 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 52,
         sql: MIGRATION_V52,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 53,
+        sql: MIGRATION_V53,
         suspends_foreign_keys: false,
     },
 ];
@@ -4032,6 +4048,7 @@ mod tests {
         (50, "5967032f8dfb9b7d"),
         (51, "4f388d022dbc1e75"),
         (52, "a095a8ad6cb4fd66"),
+        (53, "823d1568066ca34b"),
     ];
 
     fn fresh() -> Connection {
@@ -4589,6 +4606,12 @@ mod tests {
             "legacy_conversation_item_map",
             "work_scope_metadata",
             "work_context_items",
+            "mcp_integrations",
+            "mcp_integration_secret_metadata",
+            "mcp_integration_test_results",
+            "mcp_delivery_settings",
+            "mcp_delivery_audit",
+            "mcp_secret_write_intents",
         ] {
             assert!(
                 !tables.contains(&obsolete.to_string()),
@@ -5133,6 +5156,28 @@ mod tests {
             elapsed.as_secs_f64()
         );
         drop(connection);
+    }
+
+    #[test]
+    fn v53_drops_dead_mcp_tables() {
+        let connection = fresh();
+        run_through(&connection, 52).unwrap();
+        let tables_before = table_names(&connection);
+        assert!(tables_before.contains(&"mcp_integrations".to_string()));
+        assert!(tables_before.contains(&"mcp_integration_secret_metadata".to_string()));
+        assert!(tables_before.contains(&"mcp_integration_test_results".to_string()));
+        assert!(tables_before.contains(&"mcp_delivery_settings".to_string()));
+        assert!(tables_before.contains(&"mcp_delivery_audit".to_string()));
+        assert!(tables_before.contains(&"mcp_secret_write_intents".to_string()));
+
+        run_through(&connection, 53).unwrap();
+        let tables_after = table_names(&connection);
+        assert!(!tables_after.contains(&"mcp_integrations".to_string()));
+        assert!(!tables_after.contains(&"mcp_integration_secret_metadata".to_string()));
+        assert!(!tables_after.contains(&"mcp_integration_test_results".to_string()));
+        assert!(!tables_after.contains(&"mcp_delivery_settings".to_string()));
+        assert!(!tables_after.contains(&"mcp_delivery_audit".to_string()));
+        assert!(!tables_after.contains(&"mcp_secret_write_intents".to_string()));
     }
 
     #[test]

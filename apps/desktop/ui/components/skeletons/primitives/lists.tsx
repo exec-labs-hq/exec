@@ -2,25 +2,6 @@ import React from 'react';
 
 import { SkeletonCircle, SkeletonLine } from './atoms.js';
 
-export function MemoryListSkeleton({ count = 4 }: { count?: number }): React.JSX.Element {
-  return (
-    <div className="flex flex-col gap-2" role="status">
-      <p className="sr-only">Searching local memory</p>
-      <div aria-hidden="true" className="flex flex-col gap-2">
-        {Array.from({ length: count }).map((_, i) => (
-          <div key={i} className="flex flex-col gap-2 rounded-card border border-border bg-card/60 p-3 shadow-inset-hairline">
-            <div className="flex items-center gap-2">
-              <SkeletonLine width={55} height={16} radius="rounded" index={i * 3} />
-              <SkeletonLine width={70} height={11} radius={1} index={i * 3 + 1} />
-            </div>
-            <SkeletonLine width={i % 2 === 0 ? '85%' : '70%'} height={14} radius={1} index={i * 3 + 2} />
-            <SkeletonLine width="50%" height={11} radius={1} index={i * 3 + 3} />
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 export function NotificationListSkeleton({
   count = 4,

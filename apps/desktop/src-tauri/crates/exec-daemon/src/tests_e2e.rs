@@ -111,7 +111,7 @@ fn the_local_transport_serves_the_m6_gate_end_to_end() {
             "version": EXEC_PROTOCOL_VERSION,
             "deadline_ms": 5000,
             "idempotency_key": "k2",
-            "operation": { "name": "memory_search", "payload": null },
+            "operation": { "name": "unsupported_probe", "payload": null },
         }),
     )
     .unwrap();

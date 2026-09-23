@@ -44,30 +44,14 @@ const LEGACY_ROOTS = [
 /**
  * Individual files that are on the legacy coding path even though their parent
  * directory is retained.
- *
- * The plan's "coding prompt assembly and memory injection | Remove" line has no
- * directory of its own: the code lives beside the memory-engine client and the
- * prompt loader, both of which outlive the coding loop. Tracking it per file is
- * what keeps T10 from either missing it or over-deleting.
  */
-const LEGACY_FILES = [
-  {
-    path: 'memory/contextBuilder.ts',
-    reason: 'Injects memory into an Exec-authored coding prompt. The exact user text goes to the harness instead.',
-  },
-];
+const LEGACY_FILES = [];
 
 /**
  * Roots that must survive the cutover, asserted so a future cleanup cannot quietly
  * take them.
- *
- * `packages/memory` (execm) is an independent product surface with its own UI
- * and IPC commands. It is not part of the retired coding loop.
  */
 const PROTECTED_PATHS = [
-  { path: 'packages/memory', reason: 'execm memory engine: independent product surface, never part of the coding loop.' },
-  { path: 'packages/core/src/memory/execmClient.ts', reason: 'Client for execm. Serves the Memory Hub, not the coding loop.' },
-  { path: 'packages/core/src/memory/MemoryClient.ts', reason: 'Client for execm. Serves the Memory Hub, not the coding loop.' },
   { path: 'packages/core/src/audio', reason: 'Audio capture. Final transcript becomes exact task text.' },
   { path: 'packages/core/src/voice', reason: 'Voice runtime. Retained by the plan-overlap decision.' },
   { path: 'packages/core/src/reliability', reason: 'Shared platform reliability code.' },
@@ -247,7 +231,7 @@ function collectIpcSurface() {
       /#\[tauri::command[^\]]*\]\s*(?:pub\s+)?(?:async\s+)?fn\s+(\w+)/g,
     )) {
       commands.add(match[1]);
-      // A command that reaches the Voice Input Host is an audio or memory
+      // A command that reaches the Voice Input Host is an audio
       // operation, never a coding turn.
       const body = functionBody(source, match.index + match[0].length);
       if (/BridgeSlot|slot\.get\(|VoiceInputBridge|voice_input::/.test(body)) {

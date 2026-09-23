@@ -7,7 +7,7 @@
  * prompts, commands, paths, and credentials.
  */
 
-export type DiagnosticRuntime = 'desktop' | 'core' | 'engine' | 'memory' | 'api';
+export type DiagnosticRuntime = 'desktop' | 'core' | 'engine' | 'api';
 export type DiagnosticSeverity = 'debug' | 'info' | 'warn' | 'error' | 'fatal';
 
 export interface DiagnosticBuild {

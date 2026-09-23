@@ -147,12 +147,6 @@ export interface MergeView {
   userActionRequired: boolean;
 }
 
-/** Memory activity summary for UI/protocol surfaces. */
-export interface MemoryActivityView {
-  lastWrite: string | null;
-  lastRead: string | null;
-  usedNotes: number;
-}
 
 /** A finalized line in the scrollable transcript (rendered once via <Static>). */
 export type TranscriptKind = 'you' | 'exec' | 'tool' | 'result' | 'error' | 'system';
@@ -193,8 +187,6 @@ export interface Snapshot {
   sessionWorkspace: SessionWorkspaceView | null;
   /** Optional merge/recovery state. */
   merge: MergeView;
-  /** Optional memory read/write summary. */
-  memoryActivity: MemoryActivityView;
   permission: PermissionView | null;
   error: string | null;
 }

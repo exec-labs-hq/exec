@@ -6,4 +6,4 @@ export { AgentSessionsSkeleton } from './agent-sessions.js';
 export { ThreadTranscriptSkeleton } from './transcript.js';
 export { PickerMenuSkeleton } from './picker.js';
 export { SettingsGroupSkeleton, SettingsRowSkeleton } from './settings.js';
-export { MemoryListSkeleton, NotificationListSkeleton } from './lists.js';
+export { NotificationListSkeleton } from './lists.js';

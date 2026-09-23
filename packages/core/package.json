@@ -20,9 +20,7 @@
     "exec-protocol:check": "node ../../scripts/protocol/generate-execd-inventory.mjs --check && node ../../scripts/protocol/check-execd-protocol-contract.mjs",
     "engine:build": "PATH=\"$HOME/.cargo/bin:$PATH\" cargo build --release --manifest-path ../engine/Cargo.toml",
     "engine:test": "PATH=\"$HOME/.cargo/bin:$PATH\" cargo test --manifest-path ../engine/Cargo.toml",
-    "memory:build": "PATH=\"$HOME/.cargo/bin:$PATH\" cargo build --release --manifest-path ../memory/Cargo.toml",
-    "memory:test": "PATH=\"$HOME/.cargo/bin:$PATH\" cargo test --manifest-path ../memory/Cargo.toml",
-    "verify": "npm run typecheck && npm run lint && npm test && npm run engine:test && npm run memory:test"
+    "verify": "npm run typecheck && npm run lint && npm test && npm run engine:test"
   },
   "engines": {
     "node": ">=20"

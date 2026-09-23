@@ -19,7 +19,6 @@ type LoopsRouteKey = 'loops' | 'loop-new' | 'loop-templates' | `loops:project:${
 export type ConsoleRoute =
   | { kind: 'home'; key: 'home' }
   | { kind: 'live'; key: 'live' }
-  | { kind: 'memory'; key: 'memory' }
   | { kind: 'profile' }
   | { kind: 'new-work' }
   | { kind: 'thread'; threadId: string }
@@ -51,7 +50,6 @@ const HOME_ROUTE: ConsoleRoute = { kind: 'home', key: 'home' };
 const STATIC_ROUTES = new Map<string, ConsoleRoute>([
   ['home', HOME_ROUTE],
   ['live', { kind: 'live', key: 'live' }],
-  ['memory', { kind: 'memory', key: 'memory' }],
   ['profile', { kind: 'profile' }],
   ['new', { kind: 'new-work' }],
   ['settings', { kind: 'settings', key: 'settings' }],

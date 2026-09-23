@@ -35,11 +35,11 @@ function makeWorker(liveness: WorkerView['liveness']): WorkerView {
 }
 
 describe('WorkerStatusGlyph', () => {
-  it('renders green Astryx Token with Ready label for ready state', () => {
+  it('renders green Astryx Token with Done label for ready state', () => {
     const html = renderToStaticMarkup(createElement(WorkerStatusGlyph, { worker: makeWorker('ready') }));
     expect(html).toContain('astryx-token');
     expect(html).toContain('green');
-    expect(html).toContain('Ready');
+    expect(html).toContain('Done');
   });
 
   it('renders blue Astryx Token with Working label for working state', () => {

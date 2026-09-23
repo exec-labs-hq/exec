@@ -97,45 +97,6 @@ pub struct ConsoleNavigate {
     pub page: String,
 }
 
-/// `memory:result` — console search results returned by execm (T14).
-pub const EV_MEMORY_RESULT: &str = "memory:result";
-/// `memory:item` — full memory node returned by get/create/update/pin.
-pub const EV_MEMORY_ITEM: &str = "memory:item";
-/// `memory:list` — full memory node page for Exec Console management.
-pub const EV_MEMORY_LIST: &str = "memory:list";
-/// `memory:stats` — execm resource counters (T15 telemetry).
-pub const EV_MEMORY_STATS: &str = "memory:stats";
-/// `memory:changed` — the memory engine wrote new data that the Exec Console's Memory
-/// page should reflect (node count, kind breakdown, last-write timestamp).
-/// Emitted by Voice Input Host whenever a memory write, forget, or import is
-/// acknowledged by `execm`. The Exec Console page uses this to refresh without polling.
-pub const EV_MEMORY_CHANGED: &str = "memory:changed";
-
-/// Payload for `memory:changed`. Declared for documentation; Voice Input Host
-/// emits the raw JSON payload directly.
-#[allow(dead_code)]
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MemoryChangedPayload {
-    /// Total node count as reported by the last `stats` call.
-    pub node_count: u32,
-}
-
-/// One compact memory hit for the Exec Console's list view. Field names must mirror
-/// `packages/core/src/memory/types.ts#MemorySearchHit`. Declared for
-/// documentation; the bridge emits raw JSON payloads from Voice Input Host.
-#[allow(dead_code)]
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MemoryHitPayload {
-    pub id: String,
-    pub kind: String,
-    pub text: String,
-    pub summary: Option<String>,
-    pub score: f64,
-    pub entities: Vec<String>,
-    pub tags: Vec<String>,
-    pub provenance: std::collections::HashMap<String, String>,
-}
-
 // --- emit helper ---------------------------------------------------------------
 
 /// Broadcast one event to every window. The single choke point for core → UI

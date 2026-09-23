@@ -244,28 +244,6 @@ await openExecConsole('perms');
 The function is exported from `apps/desktop/ui/shared/ipc.ts` as `openExecConsole`.
 The underlying Tauri command is `open_exec_console`.
 
-## Pattern: Cooperative Memory Cancel
-
-**Problem:** Cancelling the execm daemon with SIGKILL leaves WAL unflushed.
-
-**Solution:** Send an out-of-band cancel frame and wait for acknowledgement.
-
-```ts
-// In execmClient.ts - the cancel sequence:
-// 1. Send Control::Cancel frame (bypasses work queue)
-// 2. Wait cancelGraceMs for acknowledgement
-// 3. Only kill if no ack received within grace period
-await client.cancel('session-id');
-```
-
-The execm daemon handles:
-- In-flight cancel: finish current item, then acknowledge.
-- Queued cancel: drain queue, acknowledge.
-- Duplicate cancel: acknowledge immediately.
-- Shutdown cancel: reject if already shutting down.
-
-Source: `packages/memory/execm/src/cancel.rs`, `packages/memory/execm/src/daemon.rs`
-
 ## Pattern: Protocol Version Sync
 
 When the sidecar protocol schema changes, four files must stay in sync:

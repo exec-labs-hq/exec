@@ -3,7 +3,7 @@
 #
 # `make dev` runs one foreground supervisor. The API and desktop keep their
 # process ownership boundaries, while Docker remains the owner of Postgres.
-# The TypeScript hosts, exec-audiod, and execm remain children of the desktop process
+# The TypeScript hosts and exec-audiod remain children of the desktop process
 # because their stdin/stdout are protocol pipes owned by the Rust desktop host.
 set -euo pipefail
 

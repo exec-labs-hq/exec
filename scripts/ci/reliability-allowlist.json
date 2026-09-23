@@ -28,12 +28,6 @@
     },
     {
       "rule": "node-child-process-boundary",
-      "file": "packages/core/src/memory/execmClient.ts",
-      "fingerprint": "import { spawn as nodeSpawn } from 'node:child_process';",
-      "reason": "Reviewed NDJSON memory process owner with finite request/long-operation deadlines, stdin backpressure, progress, cooperative cancellation escalating to a bounded process-termination backstop only when the daemon does not acknowledge, bounded handshake/close, and lifecycle fault tests."
-    },
-    {
-      "rule": "node-child-process-boundary",
       "file": "packages/core/src/reliability/processSupervisor.ts",
       "fingerprint": "import { spawn, type ChildProcessWithoutNullStreams, type SpawnOptionsWithoutStdio } from 'node:child_process';",
       "reason": "Single reviewed process boundary: isolated groups, bounded output, inactivity/hard deadlines, TERM-KILL-reap, cancellation, and descendant fault tests."
@@ -52,9 +46,9 @@
     },
     {
       "rule": "node-child-process-boundary",
-      "file": "scripts/benchmarks/realtime-eval.mjs",
-      "fingerprint": "import { spawnSync } from 'node:child_process';",
-      "reason": "Deterministic CI eval harness runs fixed cargo/node test commands with explicit argv, bounded output, and a default 120s timeout per subprocess."
+      "file": "scripts/agents/check-line-counts.mjs",
+      "fingerprint": "import { execSync } from 'node:child_process';",
+      "reason": "Developer verification script invokes git status to inspect working tree line counts."
     },
     {
       "rule": "direct-process-wait",
@@ -145,12 +139,6 @@
       "file": "packages/core/src/harness-host/transport/opencode.ts",
       "fingerprint": "import { spawn, type ChildProcess } from 'node:child_process';",
       "reason": "OpenCode transport starts a loopback-only server in the validated worktree with an allowlisted environment, per-launch credentials, no detachment, bounded startup, bounded HTTP requests, and finite close handling."
-    },
-    {
-      "rule": "node-child-process-boundary",
-      "file": "scripts/benchmarks/transcript-soak.mjs",
-      "fingerprint": "import { execFileSync } from 'node:child_process';",
-      "reason": "Operator-only soak telemetry samples fixed absolute ps and lsof commands for one validated numeric PID. Both probes have finite timeouts, bounded captured output, no shell, no mutation, and optional failures that do not interrupt database sampling. Boundary reviewed 2026-08-11."
     },
     {
       "rule": "node-child-process-boundary",

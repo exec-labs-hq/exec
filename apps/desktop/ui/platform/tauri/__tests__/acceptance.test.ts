@@ -17,9 +17,9 @@ test('browser preview preserves generic command labels and payloads', async () =
   const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
   const { invokeAcceptedCommand } = await import('../acceptance.js');
 
-  await invokeAcceptedCommand('memory_search', { query: 'release status' });
+  await invokeAcceptedCommand('set_voice_muted', { muted: true });
 
-  expect(debug).toHaveBeenCalledWith('[ui-dev] memory_search', { query: 'release status' });
+  expect(debug).toHaveBeenCalledWith('[ui-dev] set_voice_muted', { muted: true });
   expect(mocks.invokeFinite).not.toHaveBeenCalled();
 });
 
@@ -28,11 +28,11 @@ test('accepted and coalesced finite commands both complete', async () => {
   mocks.invokeFinite.mockResolvedValueOnce('accepted').mockResolvedValueOnce('coalesced');
   const { invokeAcceptedCommand } = await import('../acceptance.js');
 
-  await expect(invokeAcceptedCommand('memory_get', { id: 'memory_1' })).resolves.toBeUndefined();
-  await expect(invokeAcceptedCommand('memory_get_stats')).resolves.toBeUndefined();
+  await expect(invokeAcceptedCommand('set_voice_muted', { muted: true })).resolves.toBeUndefined();
+  await expect(invokeAcceptedCommand('release_voice_input')).resolves.toBeUndefined();
   expect(mocks.invokeFinite.mock.calls).toEqual([
-    ['memory_get', { id: 'memory_1' }],
-    ['memory_get_stats', undefined],
+    ['set_voice_muted', { muted: true }],
+    ['release_voice_input', undefined],
   ]);
 });
 
@@ -41,7 +41,7 @@ test('an explicit rejection preserves the existing terminal error', async () => 
   mocks.invokeFinite.mockResolvedValue('rejected');
   const { invokeAcceptedCommand } = await import('../acceptance.js');
 
-  await expect(invokeAcceptedCommand('memory_delete', { id: 'memory_1' })).rejects.toThrow(
+  await expect(invokeAcceptedCommand('bind_voice_conversation', { conversationId: 'conv_1' })).rejects.toThrow(
     'Exec couldn’t complete that action. Try again.',
   );
 });

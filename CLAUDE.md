@@ -27,7 +27,6 @@ Claude Code imports the entire `@AGENTS.md` contract above. When creating new fi
 - **UI Platform Clients:** `apps/desktop/ui/platform/tauri/` (always `invokeFinite` 45s watchdog)
 - **Harness & Voice Host:** `packages/core/src/harness-host/` or `voice-input/` (<250L)
 - **Native Audio Engine:** `packages/engine/execd/src/` (<250L, never allocate in render callbacks)
-- **Native Memory Engine:** `packages/memory/execm/src/` (<250L, cooperative `Control::Cancel`)
 - **Go Cloud API:** `services/api/internal/<domain>/` (<250L handler/service/repo)
 
 ### macOS Native Environment

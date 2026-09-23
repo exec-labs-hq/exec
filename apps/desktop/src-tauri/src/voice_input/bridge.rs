@@ -2,7 +2,7 @@
 //!
 //! This bridge deliberately has no coding-session, tool, worker, provider, or
 //! approval API.  Harness Host owns those responsibilities.  Voice Input Host
-//! owns only audio capture, final user transcripts, and local-memory requests.
+//! owns only audio capture and final user transcripts.
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -314,52 +314,6 @@ impl VoiceInputBridge {
         self.shared.write_priority(&host::retry_voice())
     }
 
-    pub async fn memory_search(&self, query: String, kind: Option<String>) -> WriteAcceptance {
-        self.shared.write_normal(&host::memory_search(query, kind))
-    }
-
-    pub async fn memory_get(&self, id: String) -> WriteAcceptance {
-        self.shared.write_normal(&host::memory_get(id))
-    }
-
-    pub async fn memory_list(
-        &self,
-        filters: Option<serde_json::Value>,
-        limit: Option<u32>,
-        cursor: Option<String>,
-    ) -> WriteAcceptance {
-        self.shared
-            .write_normal(&host::memory_list(filters, limit, cursor))
-    }
-
-    pub async fn memory_create(
-        &self,
-        node: serde_json::Value,
-        edges: Vec<serde_json::Value>,
-    ) -> WriteAcceptance {
-        self.shared.write_normal(&host::memory_create(node, edges))
-    }
-
-    pub async fn memory_update(&self, id: String, patch: serde_json::Value) -> WriteAcceptance {
-        self.shared.write_normal(&host::memory_update(id, patch))
-    }
-
-    pub async fn memory_delete(&self, id: String) -> WriteAcceptance {
-        self.shared.write_normal(&host::memory_delete(id))
-    }
-
-    pub async fn memory_pin(&self, id: String, pinned: bool) -> WriteAcceptance {
-        self.shared.write_normal(&host::memory_pin(id, pinned))
-    }
-
-    pub async fn memory_forget(&self, id: String) -> WriteAcceptance {
-        self.shared.write_normal(&host::memory_forget(id))
-    }
-
-    pub async fn memory_get_stats(&self) -> WriteAcceptance {
-        self.shared.write_normal(&host::memory_get_stats())
-    }
-
     pub fn shutdown(&self) {
         {
             let mut inner = self.shared.inner.lock().unwrap();
@@ -640,7 +594,6 @@ fn reader_main(
                     eprintln!("[voice-input] realtime usage persistence failed: {error}");
                 }
             }
-            VoiceInputToHost::MemoryEventMessage(message) => emit_memory_event(shared, message),
         }
     }
     if !shared.inner.lock().unwrap().shutting_down && !state.saw_fatal && ready_tx.is_none() {
@@ -690,21 +643,6 @@ fn apply_snapshot(shared: &Arc<Shared>, message: VoiceSnapshotMessage, reader: &
         } else {
             message.conversation_id
         },
-    );
-}
-
-fn emit_memory_event(shared: &Arc<Shared>, message: MemoryEventMessage) {
-    let event = match message.kind {
-        VoiceMemoryEventKind::MemoryResult => crate::ipc::EV_MEMORY_RESULT,
-        VoiceMemoryEventKind::MemoryItem => crate::ipc::EV_MEMORY_ITEM,
-        VoiceMemoryEventKind::MemoryList => crate::ipc::EV_MEMORY_LIST,
-        VoiceMemoryEventKind::MemoryStats => crate::ipc::EV_MEMORY_STATS,
-        VoiceMemoryEventKind::MemoryChanged => crate::ipc::EV_MEMORY_CHANGED,
-    };
-    emit_all(
-        &shared.app,
-        event,
-        serde_json::to_value(message.payload).unwrap_or_default(),
     );
 }
 

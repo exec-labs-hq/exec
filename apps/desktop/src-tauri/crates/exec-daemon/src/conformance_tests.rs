@@ -45,9 +45,7 @@ struct InventoryCommand {
 const EXPECTED_PENDING_UNARY: usize = 0;
 
 /// Core areas parked for a future revamp; the daemon must never serve these.
-/// Voice is intentionally absent: its operations are shell scoped, so the
-/// non-core safety rule already excludes them without a parked-area entry.
-const PARKED_AREAS: &[&str] = &["memory"];
+const PARKED_AREAS: &[&str] = &[];
 
 fn inventory_path() -> PathBuf {
     // The repo layout path contract is fixed (see AGENTS.md), so a manifest

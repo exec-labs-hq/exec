@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "updatedAt": "2026-09-16T14:58:31.933Z",
+  "updatedAt": "2026-09-23T12:58:18.789Z",
   "services": [
     {
       "id": "desktop-ui",
@@ -27,12 +27,6 @@
       "runtime": "rust"
     },
     {
-      "id": "memory",
-      "path": "packages/memory",
-      "layer": "vector-storage",
-      "runtime": "rust"
-    },
-    {
       "id": "api",
       "path": "services/api",
       "layer": "gateway",
@@ -54,11 +48,6 @@
       "from": "desktop-host",
       "to": "engine",
       "type": "named-pipe-ndjson"
-    },
-    {
-      "from": "desktop-host",
-      "to": "memory",
-      "type": "local-socket"
     },
     {
       "from": "desktop-ui",

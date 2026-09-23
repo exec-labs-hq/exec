@@ -613,7 +613,6 @@
         "desktop",
         "core",
         "engine",
-        "memory",
         "api"
       ],
       "type": "string"
@@ -1152,6 +1151,6 @@
       "type": "object"
     }
   },
-  "x-protocol-hash": "37ffc01e34ca5dc46ee297e916f035c208139e8855787ae4ad642aeb61257bae",
-  "x-protocol-version": 939507742
+  "x-protocol-hash": "832cb267255537357edb51543cd49a8a467eb2ad0391f39d183a5f68ac5eeec2",
+  "x-protocol-version": 2200744551
 }

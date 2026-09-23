@@ -2,7 +2,7 @@
  * Voice Input Host protocol.
  *
  * This NDJSON contract is intentionally limited to microphone capture,
- * realtime transcription, local memory maintenance, and process lifecycle.
+ * realtime transcription, and process lifecycle.
  * Coding tasks never cross this boundary.  Final user transcripts are
  * delivered by the desktop to the selected Harness Host conversation.
  */
@@ -75,56 +75,6 @@ export interface RetryVoiceMessage {
   t: 'retry_voice';
 }
 
-export interface MemorySearchMessage {
-  t: 'memory_search';
-  query: string;
-  kind?: string;
-}
-
-export interface MemoryGetMessage {
-  t: 'memory_get';
-  id: string;
-}
-
-export interface MemoryListMessage {
-  t: 'memory_list';
-  filters?: Record<string, unknown>;
-  limit?: number;
-  cursor?: string;
-}
-
-export interface MemoryCreateMessage {
-  t: 'memory_create';
-  node: Record<string, unknown>;
-  edges?: Record<string, unknown>[];
-}
-
-export interface MemoryUpdateMessage {
-  t: 'memory_update';
-  id: string;
-  patch: Record<string, unknown>;
-}
-
-export interface MemoryDeleteMessage {
-  t: 'memory_delete';
-  id: string;
-}
-
-export interface MemoryPinMessage {
-  t: 'memory_pin';
-  id: string;
-  pinned: boolean;
-}
-
-export interface MemoryForgetMessage {
-  t: 'memory_forget';
-  id: string;
-}
-
-export interface MemoryGetStatsMessage {
-  t: 'memory_get_stats';
-}
-
 export interface ShutdownMessage {
   t: 'shutdown';
 }
@@ -144,15 +94,6 @@ export type HostToVoiceInput =
   | BargeInMessage
   | SetVoiceMutedMessage
   | RetryVoiceMessage
-  | MemorySearchMessage
-  | MemoryGetMessage
-  | MemoryListMessage
-  | MemoryCreateMessage
-  | MemoryUpdateMessage
-  | MemoryDeleteMessage
-  | MemoryPinMessage
-  | MemoryForgetMessage
-  | MemoryGetStatsMessage
   | ShutdownMessage;
 
 export type VoiceInputState = 'idle' | 'listening' | 'locked' | 'error';
@@ -222,20 +163,6 @@ export interface RealtimeUsageMessage {
   created_at: number;
 }
 
-export type VoiceMemoryEventKind =
-  | 'memory_result'
-  | 'memory_item'
-  | 'memory_list'
-  | 'memory_stats'
-  | 'memory_changed';
-
-export interface MemoryEventMessage {
-  t: 'memory_event';
-  conversation_id: string;
-  kind: VoiceMemoryEventKind;
-  payload: Record<string, unknown>;
-}
-
 export interface FatalMessage {
   t: 'fatal';
   message: string;
@@ -255,7 +182,6 @@ export type VoiceInputToHost =
   | RealtimeSessionEndedMessage
   | RealtimeTranscriptMessage
   | RealtimeUsageMessage
-  | MemoryEventMessage
   | FatalMessage
   | AuthTokenRequiredMessage;
 
@@ -282,18 +208,6 @@ function optionalString(value: unknown): string | undefined | null {
 
 function integer(value: unknown): number | null {
   return typeof value === 'number' && Number.isSafeInteger(value) ? value : null;
-}
-
-function optionalInteger(value: unknown): number | undefined | null {
-  return value === undefined ? undefined : integer(value);
-}
-
-function optionalRecord(value: unknown): UnknownRecord | undefined | null {
-  return value === undefined ? undefined : isRecord(value) ? value : null;
-}
-
-function requiredRecord(value: unknown): UnknownRecord | null {
-  return isRecord(value) ? value : null;
 }
 
 function emptyMessage(t: string, value: UnknownRecord): { t: string } | null {
@@ -348,49 +262,6 @@ export function parseHostToVoiceInput(value: unknown): HostToVoiceInput | null {
     case 'barge_in': return emptyMessage('barge_in', value) as BargeInMessage | null;
     case 'set_voice_muted': return typeof value.muted === 'boolean' ? { t: 'set_voice_muted', muted: value.muted } : null;
     case 'retry_voice': return emptyMessage('retry_voice', value) as RetryVoiceMessage | null;
-    case 'memory_search': {
-      const query = string(value.query);
-      const kind = optionalString(value.kind);
-      return query === null || kind === null ? null : { t: 'memory_search', query, ...(kind === undefined ? {} : { kind }) };
-    }
-    case 'memory_get': {
-      const id = string(value.id);
-      return id === null ? null : { t: 'memory_get', id };
-    }
-    case 'memory_list': {
-      const filters = optionalRecord(value.filters);
-      const limit = optionalInteger(value.limit);
-      const cursor = optionalString(value.cursor);
-      return filters === null || limit === null || cursor === null
-        ? null
-        : { t: 'memory_list', ...(filters === undefined ? {} : { filters }), ...(limit === undefined ? {} : { limit }), ...(cursor === undefined ? {} : { cursor }) };
-    }
-    case 'memory_create': {
-      const node = requiredRecord(value.node);
-      const edges = value.edges;
-      const validEdges = edges === undefined || (Array.isArray(edges) && edges.every(isRecord));
-      return node === null || !validEdges
-        ? null
-        : { t: 'memory_create', node, ...(edges === undefined ? {} : { edges: edges as UnknownRecord[] }) };
-    }
-    case 'memory_update': {
-      const id = string(value.id);
-      const patch = requiredRecord(value.patch);
-      return id === null || patch === null ? null : { t: 'memory_update', id, patch };
-    }
-    case 'memory_delete': {
-      const id = string(value.id);
-      return id === null ? null : { t: 'memory_delete', id };
-    }
-    case 'memory_pin': {
-      const id = string(value.id);
-      return id === null || typeof value.pinned !== 'boolean' ? null : { t: 'memory_pin', id, pinned: value.pinned };
-    }
-    case 'memory_forget': {
-      const id = string(value.id);
-      return id === null ? null : { t: 'memory_forget', id };
-    }
-    case 'memory_get_stats': return emptyMessage('memory_get_stats', value) as MemoryGetStatsMessage | null;
     case 'shutdown': return emptyMessage('shutdown', value) as ShutdownMessage | null;
     default: return null;
   }

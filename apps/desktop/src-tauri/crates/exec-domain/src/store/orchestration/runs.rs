@@ -197,7 +197,8 @@ impl Store {
                          worker.role_id, worker.current_generation, worker.task,
                         attempt.child_conversation_id,
                         attempt.interface_mode, attempt.terminal_slot_id, attempt.state,
-                        worker.parent_worker_id, worker.role
+                        worker.parent_worker_id, worker.role,
+                        attempt.model_effort
                  FROM orchestration_workers AS worker
                  JOIN runs AS run ON run.id = worker.run_id
                  JOIN orchestration_worker_attempts AS attempt
@@ -227,6 +228,7 @@ impl Store {
                         attempt_state: row.get(9)?,
                         parent_worker_id: row.get(10)?,
                         role,
+                        model_effort: row.get(12)?,
                     })
                 },
             )

@@ -13,7 +13,6 @@ DESKTOP := $(ROOT)/apps/desktop
 TAURI := $(DESKTOP)/src-tauri
 DESKTOP_RELEASE_DIR := $(DESKTOP)/release
 ENGINE := $(ROOT)/packages/engine
-MEMORY := $(ROOT)/packages/memory
 RUNTIME_DIAGNOSTICS := $(ROOT)/packages/runtime-diagnostics
 API := $(ROOT)/services/api
 COMPOSE_ENV_FILE := $(ROOT)/.env
@@ -30,7 +29,7 @@ export LIBRARY_PATH := $(if $(MACOS_CLANG_RUNTIME),$(MACOS_CLANG_RUNTIME)$(if $(
         sqlite-db sqlite-db-path sqlite-db-snapshot sqlite-db-check \
         transcript-scale transcript-soak \
         infra infra-check stop \
-        engine engine-prereqs engine-test memory-engine memory-engine-test \
+        engine engine-prereqs engine-test \
         typecheck lint test build build-core build-desktop desktop-sidecars desktop-bundle-inputs desktop-app desktop-dmg protocol protocol-check \
         verify reliability-check reliability-faults auth-release-check fatal-deps fatal-package-proof \
         fatal-package-proof-test test-scripts \
@@ -56,11 +55,9 @@ help:
 	@echo "  make ui            Browser overlay-only harness."
 	@echo "  make voice-input-smoke  Verify the narrow Voice Input Host handshake."
 	@echo "  make engine        Check native tools, then build exec-audiod release binary."
-	@echo "  make memory-engine       Build execm (local memory engine) release binary."
 	@echo "  make fatal-package-proof APP=/path/to/Exec.app  Verify packaged fatal evidence."
 	@echo "  make fatal-package-proof-test  Test the packaged fatal-evidence verifier."
 	@echo "  make test-scripts  Run all root script test suites."
-	@echo "  make memory-engine-test  Run execm's Rust unit + protocol-smoke tests."
 	@echo "  make typecheck     Type-check core and desktop."
 	@echo "  make protocol      Regenerate the TypeScript/Rust host protocol contracts."
 	@echo "  make test          Run core TS tests."
@@ -216,12 +213,6 @@ engine-prereqs:
 engine-test:
 	npm --prefix $(CORE) run engine:test
 
-memory-engine:
-	npm --prefix $(CORE) run memory:build
-
-memory-engine-test:
-	npm --prefix $(CORE) run memory:test
-
 typecheck:
 	npm --prefix $(CORE) run typecheck
 	npm --prefix $(DESKTOP) run typecheck
@@ -351,14 +342,14 @@ gates-go: env-check infra-check
 	cd "$(API)" && go vet ./... \
 	&& EXEC_TEST_DATABASE_URL="$$DATABASE_URL" EXEC_TEST_MIGRATION_DATABASE_URL="$$migration_url" go test -count=1 ./...
 
-gates: reliability-check auth-release-check harness-check protocol-check gates-rust gates-ts gates-go memory-engine-test build
+gates: reliability-check auth-release-check harness-check protocol-check gates-rust gates-ts gates-go build
 	@echo "All gates green."
 
 # Rust crates that produce a target/ directory. Keep this list in sync when
 # adding a new crate, otherwise its artifacts grow unnoticed. The old clean
 # target only covered src-tauri, which is how engine/ and memory/ silently
 # accumulated gigabytes of dead build output.
-RUST_CRATES := $(TAURI) $(ENGINE) $(MEMORY) $(RUNTIME_DIAGNOSTICS)
+RUST_CRATES := $(TAURI) $(ENGINE) $(RUNTIME_DIAGNOSTICS)
 
 # Remove regenerable build output only.
 #

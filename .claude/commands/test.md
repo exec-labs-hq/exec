@@ -16,7 +16,6 @@ cd apps/desktop/src-tauri && cargo test
 
 # Rust engines
 cd packages/engine && cargo test
-cd packages/memory && cargo test
 
 # Go API
 cd services/api && go test ./...

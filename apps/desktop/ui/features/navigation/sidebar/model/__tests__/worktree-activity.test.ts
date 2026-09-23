@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { RunView, WorkerLiveness, WorkerView } from '../../../../orchestration/model/contracts.js';
-import { deriveWorktreeStatus, workerItems } from '../worktree-activity.js';
+import { deriveWorktreeStatus, formatDiffCount, workerItems } from '../worktree-activity.js';
 
 function worker(id: string, liveness: WorkerLiveness): WorkerView {
   return {
@@ -64,11 +64,35 @@ describe('workerItems', () => {
       conversationId: 'conversation-worker-1',
     });
   });
+
+  it('maps thread coding agents when no run exists', () => {
+    const items = workerItems(undefined, ['claude_code', 'codex']);
+    expect(items).toEqual([
+      {
+        id: 'agent-claude_code',
+        harnessId: 'claude_code',
+        roleName: 'Claude Code',
+        title: 'Chat session',
+        status: 'idle',
+        statusLabel: 'Done',
+        conversationId: null,
+      },
+      {
+        id: 'agent-codex',
+        harnessId: 'codex',
+        roleName: 'Codex',
+        title: 'Chat session',
+        status: 'idle',
+        statusLabel: 'Done',
+        conversationId: null,
+      },
+    ]);
+  });
 });
 
 describe('deriveWorktreeStatus', () => {
   it('is ready, not parked, when there is no delegated work at all', () => {
-    expect(deriveWorktreeStatus(undefined, null, [])).toEqual({ state: 'ready', label: 'Ready' });
+    expect(deriveWorktreeStatus(undefined, null, [])).toEqual({ state: 'ready', label: 'Done' });
   });
 
   it('asks for attention when a worker needs the parent', () => {
@@ -97,5 +121,28 @@ describe('deriveWorktreeStatus', () => {
     const active = run([worker('worker-1', 'ready'), worker('worker-2', 'stopped')]);
 
     expect(deriveWorktreeStatus(active, null, workerItems(active)).state).toBe('parked');
+  });
+});
+
+describe('formatDiffCount', () => {
+  it('formats small line numbers verbatim', () => {
+    expect(formatDiffCount(0)).toBe('0');
+    expect(formatDiffCount(1)).toBe('1');
+    expect(formatDiffCount(42)).toBe('42');
+    expect(formatDiffCount(999)).toBe('999');
+  });
+
+  it('formats thousands with k notation', () => {
+    expect(formatDiffCount(1000)).toBe('1k');
+    expect(formatDiffCount(1200)).toBe('1.2k');
+    expect(formatDiffCount(2000)).toBe('2k');
+    expect(formatDiffCount(10000)).toBe('10k');
+    expect(formatDiffCount(52000)).toBe('52k');
+    expect(formatDiffCount(100000)).toBe('100k');
+  });
+
+  it('formats millions with m notation', () => {
+    expect(formatDiffCount(1000000)).toBe('1m');
+    expect(formatDiffCount(1500000)).toBe('1.5m');
   });
 });

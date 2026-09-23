@@ -12,6 +12,7 @@ interface SidebarStatusIconProps {
 }
 
 /**
+ * Fixed design by @abd (design owner). Please check with him before changing.
  * Renders an ultra-smooth, subpixel-precise vector icon for the status indicator.
  * Avoids scaled 24x24 rasters/strokes that look pixelated or jitter when rotated.
  */
@@ -39,7 +40,7 @@ export function SidebarStatusIcon({ status }: SidebarStatusIconProps): React.JSX
       case 'attention':
         return (
           <svg
-            className="size-3 shrink-0 text-destructive"
+            className="size-3 shrink-0 text-warning"
             viewBox="0 0 16 16"
             fill="none"
             shapeRendering="geometricPrecision"

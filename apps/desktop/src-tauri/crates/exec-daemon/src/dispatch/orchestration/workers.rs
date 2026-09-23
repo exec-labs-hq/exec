@@ -160,7 +160,7 @@ fn start_ephemeral_worker(
             interface_mode: "managed".to_owned(),
             harness_id: args.harness_id,
             model_id: args.model_id,
-            model_effort: None,
+            model_effort: args.model_effort,
         }],
     };
     services
@@ -353,6 +353,8 @@ struct StartEphemeralArgs {
     instructions: String,
     harness_id: String,
     model_id: Option<String>,
+    #[serde(default)]
+    model_effort: Option<String>,
     task: String,
 }
 
@@ -365,5 +367,33 @@ mod tests {
         assert_eq!(ephemeral_name("  "), "Worker");
         assert_eq!(ephemeral_name("  Investigate  "), "Investigate");
         assert_eq!(ephemeral_name(&"x".repeat(61)), "x".repeat(60));
+    }
+
+    #[test]
+    fn deserializes_ephemeral_worker_with_model_effort() {
+        let json = serde_json::json!({
+            "parent_conversation_id": "c1",
+            "thread_id": "t1",
+            "name": "Tester",
+            "instructions": "inst",
+            "harness_id": "claude_code",
+            "model_id": "claude-3-7-sonnet",
+            "model_effort": "low",
+            "task": "do work",
+        });
+        let args: super::StartEphemeralArgs = serde_json::from_value(json).unwrap();
+        assert_eq!(args.model_effort.as_deref(), Some("low"));
+
+        let legacy_json = serde_json::json!({
+            "parent_conversation_id": "c1",
+            "thread_id": "t1",
+            "name": "Tester",
+            "instructions": "inst",
+            "harness_id": "claude_code",
+            "model_id": "claude-3-7-sonnet",
+            "task": "do work",
+        });
+        let legacy_args: super::StartEphemeralArgs = serde_json::from_value(legacy_json).unwrap();
+        assert_eq!(legacy_args.model_effort, None);
     }
 }

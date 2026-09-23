@@ -11,7 +11,6 @@ Inconsistent naming breaks user trust and makes grep useless.
 | Main window/surface | `Exec Console` | Vox Hub, Hub, The Hub |
 | Audio engine binary | `exec-audiod` | voxd, Vox Daemon, execd |
 | Future execution daemon binary | `execd` | exec-audiod |
-| Memory engine binary | `execm` | voxm, Vox Memory |
 | Core TS package | `exec-core` | voxy, vox-core |
 | Future CLI binary | `execctl` | exec, vox |
 
@@ -20,7 +19,6 @@ Inconsistent naming breaks user trust and makes grep useless.
 | Location | Name |
 |---|---|
 | `packages/engine/execd/Cargo.toml` | `name = "exec-audiod"` |
-| `packages/memory/execm/Cargo.toml` | `name = "execm"` |
 | `apps/desktop/src-tauri/crates/exec-daemon/Cargo.toml` | `name = "exec-daemon"`, binary `execd` |
 | `apps/desktop/src-tauri/crates/exec-cli/Cargo.toml` | `name = "exec-cli"`, binary `execctl` |
 | `packages/core/package.json` | `"name": "exec-core"` |
@@ -66,8 +64,6 @@ Events use kebab-case with a namespace prefix:
 | `state:changed` | Rust → TS | Sidecar session state |
 | `auth:changed` | Rust → TS | Auth state |
 | `perms:changed` | Rust → TS | TCC permission state |
-| `memory:result` | Rust → TS | execm search results |
-| `memory:stats` | Rust → TS | execm resource counters |
 | `audio:level` | Rust → TS | Mic level for waveform |
 
 ## Wire Protocol Values
@@ -93,7 +89,6 @@ Public Vite variables use `VITE_*` and must never contain secrets.
 |---|---|
 | `EXEC_API_BASE_URL` | API base URL |
 | `EXEC_ENGINE_PATH` | Explicit exec-audiod path |
-| `EXEC_MEMORY_ENGINE_PATH` | Explicit execm path |
 | `EXEC_TS_ROOT` | Explicit exec-core package root |
 | `EXEC_ACCESS_TOKEN` | Dev-only access token |
 | `VITE_CLERK_PUBLISHABLE_KEY` | Public Clerk browser configuration |

@@ -23,7 +23,7 @@ export function workerStateMeta(liveness: GoalTabWorkerLiveness): { label: strin
     case 'working': return { label: 'Working', tone: 'accent' };
     case 'needs_parent': return { label: 'Needs review', tone: 'warning' };
     case 'quiet': return { label: 'No recent update', tone: 'neutral' };
-    case 'ready': return { label: 'Ready to review', tone: 'success' };
+    case 'ready': return { label: 'Done', tone: 'success' };
     case 'stopped': return { label: 'Stopped', tone: 'neutral' };
     case 'failed': return { label: 'Stopped', tone: 'error' };
   }

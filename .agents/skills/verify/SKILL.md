@@ -22,5 +22,4 @@ Execute the relevant subsystem verification gates individually:
 2. **Core TypeScript:** `npm --prefix packages/core run typecheck && npm --prefix packages/core test`
 3. **Desktop Rust:** `cd apps/desktop/src-tauri && cargo test && cargo clippy --all-targets -- -D warnings`
 4. **Engine Rust:** `cd packages/engine && cargo test`
-5. **Memory Rust:** `cd packages/memory && cargo test`
-6. **Go API:** `cd services/api && go vet ./... && go test ./...`
+5. **Go API:** `cd services/api && go vet ./... && go test ./...`

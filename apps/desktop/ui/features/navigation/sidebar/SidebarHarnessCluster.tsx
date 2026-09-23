@@ -10,8 +10,9 @@ export interface SidebarHarnessClusterProps {
 }
 
 /**
+ * Fixed design by @abd (design owner). Please check with him before changing.
  * Sleek, ultra-compact harness opener button matching Astryx tokens.
- * Displays only the tightly compacted overlapping harness vendor icons and a micro chevron.
+ * Displays up to 4 clearly spaced harness vendor icons and a micro chevron.
  */
 export function SidebarHarnessCluster({
   harnessIds,
@@ -21,7 +22,8 @@ export function SidebarHarnessCluster({
 }: SidebarHarnessClusterProps): React.JSX.Element | null {
   // Placeholder vendor icons would claim agents that do not exist.
   if (harnessIds.length === 0) return null;
-  const uniqueHarnesses = [...new Set(harnessIds)].slice(0, 3);
+  // Up to 4 unique harness icons in the card cluster; the popover reveals all sessions.
+  const uniqueHarnesses = [...new Set(harnessIds)].slice(0, 4);
 
   return (
     <button
@@ -29,20 +31,19 @@ export function SidebarHarnessCluster({
       onClick={onClick}
       aria-haspopup="dialog"
       aria-expanded={isOpen}
-      aria-label={`${totalAgents} delegated ${totalAgents === 1 ? 'worker' : 'workers'}. Show workers.`}
+      aria-label={`${totalAgents} active ${totalAgents === 1 ? 'session' : 'sessions'}. Show sessions.`}
       className={`group/cluster flex h-5 items-center gap-1 rounded-sm border px-1.25 text-[10.5px] transition-colors duration-(--duration-fast) outline-none ${
         isOpen
           ? 'border-border-strong bg-accent text-foreground'
           : 'border-border/50 bg-muted/30 text-muted-foreground hover:border-border hover:bg-accent/30 hover:text-foreground'
       }`}
     >
-      {/* Compacted overlapping harness icons */}
-      <div className="flex items-center -space-x-1.5">
+      {/* Spaced harness vendor icons so each engine is distinct and recognizable */}
+      <div className="flex items-center gap-1">
         {uniqueHarnesses.map((harnessId, index) => (
           <div
             key={`${harnessId}-${index}`}
-            className="flex size-3 shrink-0 items-center justify-center"
-            style={{ zIndex: 10 - index }}
+            className="flex size-3.5 shrink-0 items-center justify-center"
           >
             <HarnessIcon harnessId={harnessId} label={harnessId} size="sm" />
           </div>

@@ -203,33 +203,6 @@
           "$ref": "#/definitions/RetryVoiceMessage"
         },
         {
-          "$ref": "#/definitions/MemorySearchMessage"
-        },
-        {
-          "$ref": "#/definitions/MemoryGetMessage"
-        },
-        {
-          "$ref": "#/definitions/MemoryListMessage"
-        },
-        {
-          "$ref": "#/definitions/MemoryCreateMessage"
-        },
-        {
-          "$ref": "#/definitions/MemoryUpdateMessage"
-        },
-        {
-          "$ref": "#/definitions/MemoryDeleteMessage"
-        },
-        {
-          "$ref": "#/definitions/MemoryPinMessage"
-        },
-        {
-          "$ref": "#/definitions/MemoryForgetMessage"
-        },
-        {
-          "$ref": "#/definitions/MemoryGetStatsMessage"
-        },
-        {
           "$ref": "#/definitions/ShutdownMessage"
         }
       ]
@@ -248,202 +221,6 @@
       "required": [
         "t",
         "v"
-      ],
-      "type": "object"
-    },
-    "MemoryCreateMessage": {
-      "additionalProperties": false,
-      "properties": {
-        "edges": {
-          "items": {
-            "$ref": "#/definitions/StringUnknownRecord"
-          },
-          "type": "array"
-        },
-        "node": {
-          "$ref": "#/definitions/StringUnknownRecord"
-        },
-        "t": {
-          "const": "memory_create",
-          "type": "string"
-        }
-      },
-      "required": [
-        "t",
-        "node"
-      ],
-      "type": "object"
-    },
-    "MemoryDeleteMessage": {
-      "additionalProperties": false,
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "t": {
-          "const": "memory_delete",
-          "type": "string"
-        }
-      },
-      "required": [
-        "t",
-        "id"
-      ],
-      "type": "object"
-    },
-    "MemoryEventMessage": {
-      "additionalProperties": false,
-      "properties": {
-        "conversation_id": {
-          "type": "string"
-        },
-        "kind": {
-          "$ref": "#/definitions/VoiceMemoryEventKind"
-        },
-        "payload": {
-          "$ref": "#/definitions/StringUnknownRecord"
-        },
-        "t": {
-          "const": "memory_event",
-          "type": "string"
-        }
-      },
-      "required": [
-        "t",
-        "conversation_id",
-        "kind",
-        "payload"
-      ],
-      "type": "object"
-    },
-    "MemoryForgetMessage": {
-      "additionalProperties": false,
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "t": {
-          "const": "memory_forget",
-          "type": "string"
-        }
-      },
-      "required": [
-        "t",
-        "id"
-      ],
-      "type": "object"
-    },
-    "MemoryGetMessage": {
-      "additionalProperties": false,
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "t": {
-          "const": "memory_get",
-          "type": "string"
-        }
-      },
-      "required": [
-        "t",
-        "id"
-      ],
-      "type": "object"
-    },
-    "MemoryGetStatsMessage": {
-      "additionalProperties": false,
-      "properties": {
-        "t": {
-          "const": "memory_get_stats",
-          "type": "string"
-        }
-      },
-      "required": [
-        "t"
-      ],
-      "type": "object"
-    },
-    "MemoryListMessage": {
-      "additionalProperties": false,
-      "properties": {
-        "cursor": {
-          "type": "string"
-        },
-        "filters": {
-          "$ref": "#/definitions/StringUnknownRecord"
-        },
-        "limit": {
-          "type": "integer"
-        },
-        "t": {
-          "const": "memory_list",
-          "type": "string"
-        }
-      },
-      "required": [
-        "t"
-      ],
-      "type": "object"
-    },
-    "MemoryPinMessage": {
-      "additionalProperties": false,
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "pinned": {
-          "type": "boolean"
-        },
-        "t": {
-          "const": "memory_pin",
-          "type": "string"
-        }
-      },
-      "required": [
-        "t",
-        "id",
-        "pinned"
-      ],
-      "type": "object"
-    },
-    "MemorySearchMessage": {
-      "additionalProperties": false,
-      "properties": {
-        "kind": {
-          "type": "string"
-        },
-        "query": {
-          "type": "string"
-        },
-        "t": {
-          "const": "memory_search",
-          "type": "string"
-        }
-      },
-      "required": [
-        "t",
-        "query"
-      ],
-      "type": "object"
-    },
-    "MemoryUpdateMessage": {
-      "additionalProperties": false,
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "patch": {
-          "$ref": "#/definitions/StringUnknownRecord"
-        },
-        "t": {
-          "const": "memory_update",
-          "type": "string"
-        }
-      },
-      "required": [
-        "t",
-        "id",
-        "patch"
       ],
       "type": "object"
     },
@@ -718,10 +495,6 @@
       ],
       "type": "object"
     },
-    "StringUnknownRecord": {
-      "additionalProperties": {},
-      "type": "object"
-    },
     "ToggleCaptureMessage": {
       "additionalProperties": false,
       "properties": {
@@ -802,25 +575,12 @@
           "$ref": "#/definitions/RealtimeUsageMessage"
         },
         {
-          "$ref": "#/definitions/MemoryEventMessage"
-        },
-        {
           "$ref": "#/definitions/FatalMessage"
         },
         {
           "$ref": "#/definitions/AuthTokenRequiredMessage"
         }
       ]
-    },
-    "VoiceMemoryEventKind": {
-      "enum": [
-        "memory_result",
-        "memory_item",
-        "memory_list",
-        "memory_stats",
-        "memory_changed"
-      ],
-      "type": "string"
     },
     "VoiceSnapshotMessage": {
       "additionalProperties": false,
@@ -864,6 +624,6 @@
     "voice_input_to_host"
   ],
   "type": "object",
-  "x-protocol-hash": "f904628ba8a4dab8434698f01d5f752d38e44cc98fa312542d00c14940f643c0",
-  "x-protocol-version": 4177814155
+  "x-protocol-hash": "05fb9eb6e96b0b99b4b2bc51625c80a86a1974306d74a1580a656018f86f14a2",
+  "x-protocol-version": 100376246
 }

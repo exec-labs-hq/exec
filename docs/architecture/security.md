@@ -100,7 +100,7 @@ Only ownership-grade domain verification may mark an organization as the verifie
 
 No durable organization, membership, invitation, role, domain, or organization-setting record may be stored in SQLite.
 Local storage may carry `organization_id` only as ownership metadata on outbox rows that must still reach the cloud.
-Local repositories, threads, transcripts, and memory stay keyed by user and are unaffected by switching Workspaces.
+Local repositories, threads, and transcripts stay keyed by user and are unaffected by switching Workspaces.
 
 React never calls the Go API directly.
 
@@ -137,9 +137,3 @@ See `apps/desktop/src-tauri/src/fs.rs`.
 No path outside a registered root may be read or written by the app.
 
 Atomic saves must preserve destination file permissions.
-
-## 9. Memory Encryption
-
-The `execm` memory daemon supports encryption at rest for local memory storage.
-The `VOXM_TEST_NO_ENCRYPT=1` environment variable disables encryption in tests only.
-Never disable encryption in production.

@@ -58,7 +58,7 @@ ui/
 | `ui/app/providers/` | Universal application providers. | `TauriClerkProvider.tsx`, `ClerkSessionBridge.tsx`. |
 | `ui/auth/` | Standalone sign-in window entrypoint (`auth.html`). | `main.tsx`, `index.html`, `ProviderButton.tsx`. |
 | `ui/organization/` | Workspace organization context and role access gating. | `OrganizationProvider.tsx`, `OrganizationGate.tsx`, `types.ts`, `index.ts`. |
-| `ui/platform/tauri/` | Typed domain clients wrapping Tauri IPC via `invokeFinite`. | Submodules: `projects/`, `terminal/`, `harness/`, `files/`, `git/`, and root domain clients (`auth.ts`, `voice.ts`, `memory.ts`, `window.ts`, `client.ts`). |
+| `ui/platform/tauri/` | Typed domain clients wrapping Tauri IPC via `invokeFinite`. | Submodules: `projects/`, `terminal/`, `harness/`, `files/`, `git/`, and root domain clients (`auth.ts`, `voice.ts`, `window.ts`, `client.ts`). |
 | `ui/platform/clerk/` | Desktop Clerk authentication bridges and session transport. | `clerk-desktop-bridge.ts`, `clerk-native-session.ts`, `clerk-oauth.ts`, `clerk-fapi-transport.ts`. |
 | `ui/entities/` | Cross-cutting domain entity models shared across multiple features. | `workspace-tab/` (tab models & serialization), `workspace/` (state, documents, files), `agent-session/` (contracts), `harness/` (ledger, inventory). |
 | `ui/components/` | Shared, domain-agnostic UI presentation primitives. | `ExecWordmark.tsx`, `LoadingIndicator.tsx`, `AppTheme.tsx`, `Modal.tsx`, `ModeToggle.tsx`. |
@@ -72,7 +72,7 @@ ui/
 
 ### 2.2 `ui/features/` — Domain Feature Modules
 
-Each of the 19 feature folders follows a strict internal modular pattern:
+Each of the 18 feature folders follows a strict internal modular pattern:
 
 ```text
 ui/features/<feature-name>/
@@ -92,20 +92,19 @@ ui/features/<feature-name>/
 3. **`conversations/`**: Chat transcript, streaming markdown bubbles, composer (`ComposerInput`, `ComposerAttachments`, `ComposerCommandPalette`), and prompt targets.
 4. **`home/`**: Main dashboard screen, recent worktrees, stats, and quick-start actions.
 5. **`loops/`**: Autonomous loop executions, background task triggers, and run status cards.
-6. **`memory/`**: Long-term memory query interface, memory search, and entity cards.
-7. **`navigation/`**: Left navigation sidebar, command palette (`⌘K`), and quick switcher.
-8. **`notifications/`**: System notification panel, alert feed, and status indicators.
-9. **`orchestration/`**: Multi-agent delegation, team assignment, and runtime progress trackers.
-10. **`organizations/`**: Org switcher, team membership, invitations, and role management.
-11. **`plans/`**: Plan board (kanban lanes), plan inspector, editor, checklists, and worktrees.
-12. **`projects/`**: Project folder picker, workspace initializer, and project deletion safeguards.
-13. **`reviews/`**: Code review workspace, findings list, Monaco diff decorations, and reviewer picker.
-14. **`settings/`**: Application settings (general, terminal, agents, skills, appearance, orchestration).
-15. **`tasks/`**: Harness tasks breakdown, task execution status, and completion summaries.
-16. **`terminal/`**: Integrated PTY terminal pane, xterm.js instance, terminal tabs, shell manager.
-17. **`usage/`**: Token usage breakdown, cost estimator, and usage summary modal.
-18. **`voice/`**: Push-to-talk voice button, waveform visualizer, audio feedback sounds, voice states.
-19. **`workspace/`**: Core workspace layout, file tree, file search, tab manager, document viewers (markdown, code, diff, pdf), changes rail, and split viewports.
+6. **`navigation/`**: Left navigation sidebar, command palette (`⌘K`), and quick switcher.
+7. **`notifications/`**: System notification panel, alert feed, and status indicators.
+8. **`orchestration/`**: Multi-agent delegation, team assignment, and runtime progress trackers.
+9. **`organizations/`**: Org switcher, team membership, invitations, and role management.
+10. **`plans/`**: Plan board (kanban lanes), plan inspector, editor, checklists, and worktrees.
+11. **`projects/`**: Project folder picker, workspace initializer, and project deletion safeguards.
+12. **`reviews/`**: Code review workspace, findings list, Monaco diff decorations, and reviewer picker.
+13. **`settings/`**: Application settings (general, terminal, agents, skills, appearance, orchestration).
+14. **`tasks/`**: Harness tasks breakdown, task execution status, and completion summaries.
+15. **`terminal/`**: Integrated PTY terminal pane, xterm.js instance, terminal tabs, shell manager.
+16. **`usage/`**: Token usage breakdown, cost estimator, and usage summary modal.
+17. **`voice/`**: Push-to-talk voice button, waveform visualizer, audio feedback sounds, voice states.
+18. **`workspace/`**: Core workspace layout, file tree, file search, tab manager, document viewers (markdown, code, diff, pdf), changes rail, and split viewports.
 
 ---
 

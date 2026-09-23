@@ -10,7 +10,6 @@ A task is Done only when ALL of these pass:
 [ ] Desktop Rust: cargo fmt (no changes)
 [ ] Desktop Rust: cargo test (all pass, zero regressions from baseline)
 [ ] Desktop Rust: cargo clippy --all-targets -- -D warnings (zero errors)
-[ ] Memory Rust:  cargo fmt, cargo test, cargo clippy -- -D warnings
 [ ] Engine Rust:  cargo fmt, cargo test, cargo clippy -- -D warnings
 [ ] Core TS:      npm --prefix packages/core run typecheck (zero errors)
 [ ] Core TS:      npm --prefix packages/core run lint (zero warnings)
@@ -75,7 +74,6 @@ Before starting any fix or feature, establish the baseline test counts.
 ```sh
 # Establish baseline
 cd apps/desktop/src-tauri && cargo test 2>&1 | tail -3
-cd packages/memory && cargo test 2>&1 | grep 'test result'
 cd packages/core && npm test 2>&1 | grep -E 'pass|fail'
 ```
 
@@ -110,7 +108,7 @@ For TypeScript regression tests (Node test runner):
 ```ts
 test('descriptive failure scenario name', async () => {
     // Arrange
-    const client = new ExecmClient({ ... spawnFn: fakeSpawn });
+    const client = new ServiceClient({ ... spawnFn: fakeSpawn });
     
     // Act
     await client.start();
@@ -158,13 +156,12 @@ Any other raw value appearing in the audit output is a violation to fix.
 
 The fault harness (`scripts/reliability-faults.mjs`) runs targeted tests across all layers:
 - Orchestrator supervision (3 tests)
-- Core process/audio/memory/provider faults (41 tests)
+- Core process/audio/provider faults (41 tests)
 - Desktop finite IPC watchdog (6 tests)
 - Desktop operation/transport/file faults (58 Rust tests)
 - Audio realtime saturation policy
 - Audio bounded speech buffer
 - Audio stale playback cancellation
-- Memory daemon/protocol faults (38 + 7 tests)
 - API transport/stream faults
 
 The harness must exit 0 before any reliability or process-management change is marked Done.
@@ -196,7 +193,6 @@ A healthy startup shows:
 - Tests that write to the filesystem must use `temp_dir()` with a unique suffix.
 - Tests that spawn child processes must terminate them within the test.
 - Tests that use real time (elapsed, timeouts) must use small values and deterministic mocks.
-- `VOXM_TEST_INDEX_STEP_DELAY_MS` is available to make the memory indexer deterministic in tests.
 
 ## Browser Test Cleanup
 

@@ -20,12 +20,6 @@ test('Voice Input Host accepts only its narrow command contract', () => {
       realtime_model: 'gpt-realtime',
     },
   );
-  assert.deepEqual(
-    parseHostToVoiceInput({ t: 'memory_create', node: { text: 'Remember this' } }),
-    { t: 'memory_create', node: { text: 'Remember this' } },
-  );
-  assert.equal(parseHostToVoiceInput({ t: 'memory_create' }), null);
-  assert.equal(parseHostToVoiceInput({ t: 'memory_update', id: 'memory-1' }), null);
 });
 
 test('Voice Input Host rejects retired coding commands', () => {

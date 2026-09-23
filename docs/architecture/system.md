@@ -1,6 +1,6 @@
 # Exec Architecture & System Boundaries
 
-Exec is an AI-first native desktop execution environment designed for developers. It bridges external coding harnesses, a low-latency native audio engine, an embedding memory system, and an authenticated API gateway.
+Exec is an AI-first native desktop execution environment designed for developers. It bridges external coding harnesses, a low-latency native audio engine, and an authenticated API gateway.
 
 ---
 
@@ -24,13 +24,7 @@ Exec is an AI-first native desktop execution environment designed for developers
 │  exec-audiod  │     │   Harness     │     │   exec-api    │
 │ (Rust Engine) │     │    Host       │     │ (Go Gateway)  │
 │ Audio & AEC   │     │ (Node / Core) │     │ Postgres & DB │
-└───────────────┘     └───────┬───────┘     └───────────────┘
-                              │
-                      ┌───────▼───────┐
-                      │     execm     │
-                      │(Memory Engine)│
-                      │  FastEmbed    │
-                      └───────────────┘
+└───────────────┘     └───────────────┘     └───────────────┘
 ```
 
 ---
@@ -56,11 +50,7 @@ Exec is an AI-first native desktop execution environment designed for developers
 - **Technology:** Rust, CoreAudio / CPAL, speexdsp-resampler, WebRTC AEC.
 - **Role:** Real-time audio capture, acoustic echo cancellation, voice activity detection, and streaming input to realtime voice models.
 
-### 4. Memory Subsystem: `execm` (`packages/memory`)
-- **Technology:** Rust, SQLite vector extensions, local embeddings (`fastembed`).
-- **Role:** Contextual code memory, session embeddings, and local semantic search over workspace projects.
-
-### 5. API Gateway: `services/api`
+### 4. API Gateway: `services/api`
 - **Technology:** Go 1.22+, PostgreSQL with `pgvector`, Clerk authentication.
 - **Role:** Cloud sync, multi-tenant organization workspaces, shared plan execution, and subscription metering.
 

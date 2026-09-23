@@ -19,9 +19,8 @@ npm --prefix apps/desktop run typecheck && npm --prefix apps/desktop run test:ui
 # Desktop Rust shell
 cd apps/desktop/src-tauri && cargo test && cargo clippy --all-targets -- -D warnings
 
-# Rust Engines (Audio & Memory)
+# Rust Engines (Audio)
 cd packages/engine && cargo test
-cd packages/memory && cargo test
 
 # Go API Gateway
 cd services/api && go vet ./... && go test ./...

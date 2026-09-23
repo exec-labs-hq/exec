@@ -89,17 +89,17 @@ ui/
 
 ### 2.2 Feature Modules (`apps/desktop/ui/features/`)
 
-All 19 feature folders adhere to a strict internal structure:
+All 18 feature folders adhere to a strict internal structure:
 - `public.ts`: Mandatory external barrel export (public API boundary). External modules MUST ONLY import through `public.ts`.
 - `model/`: Pure domain logic, types, contracts, state reducers (NO UI/React imports).
 - `api/` (or `api.ts`): Typed calls using `platform/tauri` clients.
 - `runtime/` or `hooks/`: Custom React hooks (`use<Feature>State.ts`, `use<Feature>Runtime.ts`).
 - `components/`: View presentation subcomponents (<200 lines each).
-- `screens/`: Top-level page route screens (e.g., `PlansPage.tsx`, `MemoryPage.tsx`).
+- `screens/`: Top-level page route screens (e.g., `PlansPage.tsx`).
 - `workspace/`: Embedded workspace panels, rails, or strips (if applicable).
 - `__tests__/`: Collocated Vitest unit tests (`*.test.ts`, `*.test.tsx`).
 
-Feature list: `agent-sessions`, `agents`, `conversations`, `home`, `loops`, `memory`, `navigation`, `notifications`, `orchestration`, `organizations`, `plans`, `projects`, `reviews`, `settings`, `tasks`, `terminal`, `usage`, `voice`, `workspace`.
+Feature list: `agent-sessions`, `agents`, `conversations`, `home`, `loops`, `navigation`, `notifications`, `orchestration`, `organizations`, `plans`, `projects`, `reviews`, `settings`, `tasks`, `terminal`, `usage`, `voice`, `workspace`.
 
 ### 2.3 Privileged Rust Host (`apps/desktop/src-tauri/`)
 

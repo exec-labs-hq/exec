@@ -13,7 +13,7 @@ const DELIVERIES = new Set(['durable-state', 'owner-stream', 'lossy-telemetry'])
 const EVENT_SCOPES = new Set(['principal', 'owner']);
 
 /** The area a parked operation belongs to; the daemon must never serve it. */
-export const PARKED_AREAS = new Set(['memory']);
+export const PARKED_AREAS = new Set();
 
 async function readJson(path) {
   return JSON.parse(await readFile(path, 'utf8'));

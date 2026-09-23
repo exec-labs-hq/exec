@@ -139,7 +139,7 @@ test('skeleton primitives preserve their public contract in the components layer
     'SkeletonLine', 'SkeletonCircle', 'SkeletonParagraph', 'PlanBoardSkeleton',
     'PlanListSkeleton', 'PlanChecklistSkeleton', 'LoopsGridSkeleton', 'AgentSessionsSkeleton',
     'ThreadTranscriptSkeleton', 'PickerMenuSkeleton', 'SettingsGroupSkeleton',
-    'SettingsRowSkeleton', 'MemoryListSkeleton', 'NotificationListSkeleton',
+    'SettingsRowSkeleton', 'NotificationListSkeleton',
   ]) {
     assert.match(publicPort, new RegExp(name), `public skeleton port must retain ${name}`);
   }

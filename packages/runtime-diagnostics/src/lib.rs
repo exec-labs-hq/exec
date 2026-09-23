@@ -50,14 +50,12 @@ pub struct RuntimeRecorder {
 #[derive(Clone, Copy)]
 pub enum RuntimeKind {
     Engine,
-    Memory,
 }
 
 impl RuntimeKind {
     fn resource_fields(self) -> (&'static str, &'static str) {
         match self {
             Self::Engine => ("exec.engine", "engine"),
-            Self::Memory => ("exec.memory", "memory"),
         }
     }
 }

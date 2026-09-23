@@ -20,7 +20,6 @@ invokeFinite<T>(commandName: string, payload?: Record<string, unknown>): Promise
 | **Git** | `git_*` | `src-tauri/src/git/` | `ui/platform/tauri/git/` |
 | **Auth** | `auth_*` | `src-tauri/src/auth/` | `ui/platform/tauri/auth.ts` |
 | **Voice** | `voice_*` | `src-tauri/src/voice_input/` | `ui/platform/tauri/voice.ts` |
-| **Memory** | `memory_*` | `src-tauri/src/memory/` | `ui/platform/tauri/memory.ts` |
 
 ### Modification Rule
 When altering an IPC signature:

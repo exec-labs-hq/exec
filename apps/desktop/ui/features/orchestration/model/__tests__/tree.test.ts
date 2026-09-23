@@ -76,7 +76,7 @@ describe('orchestrationRunTree', () => {
     ]));
 
     expect(tree?.root.children.map((node) => node.worker.id)).toEqual(['invoicing', 'payments']);
-    expect(directChildrenSummary(tree?.root.children ?? [])).toBe('2 areas · invoicing working · payments ready');
+    expect(directChildrenSummary(tree?.root.children ?? [])).toBe('2 areas · invoicing working · payments done');
     expect(rollupLiveness(tree!.root)).toBe('needs_parent');
   });
 
