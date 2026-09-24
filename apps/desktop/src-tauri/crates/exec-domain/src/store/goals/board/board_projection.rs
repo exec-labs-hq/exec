@@ -17,6 +17,10 @@ pub(super) const BOARD_COLUMNS: &str = "
       AND attempt.generation = ow.current_generation
      WHERE ow.run_id = run.id
      ORDER BY ow.created_at_ms DESC LIMIT 1),
+    (SELECT tr.harness_id
+     FROM terminal_runs AS tr
+     WHERE tr.run_id = run.id
+     LIMIT 1),
     (SELECT conv.harness_id
      FROM conversations AS conv
      WHERE conv.id = COALESCE(run.parent_conversation_id, thread.last_active_conversation_id)),

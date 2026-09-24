@@ -176,7 +176,7 @@ pub(crate) fn ensure_chat_goal(
 
     let title = title_from_objective(objective)
         .ok_or_else(|| "Goal objective is not valid.".to_string())?;
-    let slug = allocate_conversation_slug(transaction, user_id, repository_id, objective)?;
+    let slug = allocate_goal_slug(transaction, user_id, repository_id, objective)?;
     let prefix = KeyPrefix::parse(KEY_PREFIX).map_err(|error| error.to_string())?;
     let key =
         next_goal_key(transaction, repository_id, &prefix).map_err(|error| error.to_string())?;
@@ -208,7 +208,10 @@ pub(crate) fn ensure_chat_goal(
     })
 }
 
-fn allocate_conversation_slug(
+/// Allocate a repository-unique slug from an objective, retrying with numeric
+/// suffixes until one is free. Shared by conversational and terminal goals so a
+/// slug collision can never abort admission.
+pub(crate) fn allocate_goal_slug(
     transaction: &Transaction<'_>,
     user_id: &str,
     repository_id: &str,

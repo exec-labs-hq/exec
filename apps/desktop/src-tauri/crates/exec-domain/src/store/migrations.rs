@@ -3007,6 +3007,26 @@ DROP TABLE IF EXISTS mcp_integration_secret_metadata;
 DROP TABLE IF EXISTS mcp_integrations;
 "#;
 
+// An interactive terminal agent is a first-class board actor, but it is not a
+// managed orchestration worker: no delegation budget, no write lease, no
+// mailbox. It needs only a durable mapping from its Run to the terminal slot
+// that hosts it and the harness that resolved its icon and idle marker. This
+// table is that mapping and nothing more; the Goal and Run stay in the same
+// canonical tables every other board card is projected from.
+const MIGRATION_V54: &str = r#"
+CREATE TABLE terminal_runs(
+  run_id TEXT PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,
+  thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+  terminal_slot_id TEXT NOT NULL,
+  harness_id TEXT NOT NULL,
+  created_at_ms INTEGER NOT NULL,
+  updated_at_ms INTEGER NOT NULL
+) STRICT;
+
+CREATE INDEX terminal_runs_slot_idx
+  ON terminal_runs(thread_id, terminal_slot_id);
+"#;
+
 const V39_VERSION: i64 = 39;
 const V41_VERSION: i64 = 41;
 
@@ -3369,6 +3389,11 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 53,
         sql: MIGRATION_V53,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 54,
+        sql: MIGRATION_V54,
         suspends_foreign_keys: false,
     },
 ];
@@ -4049,6 +4074,7 @@ mod tests {
         (51, "4f388d022dbc1e75"),
         (52, "a095a8ad6cb4fd66"),
         (53, "823d1568066ca34b"),
+        (54, "7f8a3bdaff713e51"),
     ];
 
     fn fresh() -> Connection {

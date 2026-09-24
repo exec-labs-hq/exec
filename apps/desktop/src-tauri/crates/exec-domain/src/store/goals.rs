@@ -33,6 +33,7 @@ mod schedule_definition_types;
 mod schedule_listing;
 mod schedule_mutations;
 mod schedule_runtime_types;
+mod terminal_admission;
 mod terminal_reports;
 mod types;
 
@@ -53,6 +54,7 @@ pub use projections::{
 pub use run_admission_types::{GoalRunAdmission, GoalRunSkipReason};
 pub use schedule_definition_types::GoalScheduleDefinition;
 pub use schedule_runtime_types::{ClaimedRunJob, OpenRunCondition, RunNotice};
+pub use terminal_admission::TerminalRunAdmission;
 pub use terminal_reports::TerminalRunReport;
 pub use types::{
     CreateGoal, CreateScheduledGoal, GoalBoardPage, GoalCard, GoalCursor, GoalDetail, GoalOrigin,

@@ -137,12 +137,7 @@ fn emit_schedule_changed(events: &dyn EventSink) {
 
 /// The payload is an identifier only, so listeners still re-read current state.
 fn emit_run_changed(events: &dyn EventSink, run_id: &str) {
-    emit(
-        events,
-        EventScope::Everyone,
-        "exec://goal-run-changed",
-        serde_json::json!({ "runId": run_id }),
-    );
+    crate::orchestration::events::notify_goal_run_changed(events, run_id);
 }
 
 fn now_ms() -> i64 {

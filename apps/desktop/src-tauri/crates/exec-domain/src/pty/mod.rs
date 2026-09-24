@@ -21,6 +21,7 @@ mod manager;
 pub mod operations;
 mod process;
 mod spawn;
+mod terminal_agent_observer;
 mod validation;
 mod worker;
 
@@ -38,6 +39,7 @@ use validation::validate_thread_worktree;
 pub use launch::PtyLaunch;
 pub use manager::PtyManager;
 pub use spawn::{spawn_pty, PtyObserver};
+pub use terminal_agent_observer::TerminalAgentObserver;
 pub use worker::spawn_supervised_worker;
 
 pub const DEFAULT_COLS: u16 = 80;

@@ -1,6 +1,7 @@
 //! Terminal-agent and resumed-session creation.
 
 use super::super::*;
+use crate::orchestration::events::notify_goal_run_changed;
 use crate::store::Store;
 use crate::terminal_agents::TerminalAgentService;
 
@@ -22,6 +23,34 @@ pub async fn create_agent(
     tokio::task::spawn_blocking(move || {
         let cwd = validate_thread_worktree(&user_id, &thread_id, None, &store)?;
         let launch = agents.resolve_launch(&store, &user_id, &agent_id, prompt.as_deref())?;
+
+        // Admit the board Run before the process is live, so the observer's first
+        // transition lands on an existing Run. A launch prompt is the objective;
+        // without one there is nothing durable to name, so the session runs off
+        // the board. Board admission is best-effort: a projection write must
+        // never block a person from launching their agent.
+        if let Some(objective) = prompt.as_deref().map(str::trim).filter(|o| !o.is_empty()) {
+            if let Ok(Some(admission)) = store.admit_terminal_run(
+                &user_id,
+                &thread_id,
+                &id,
+                &agent_id,
+                objective,
+                context.clock().now_millis(),
+            ) {
+                notify_goal_run_changed(context.events().as_ref(), &admission.run_id);
+            }
+        }
+
+        let observer = TerminalAgentObserver::new(
+            store.clone(),
+            context.events(),
+            user_id.clone(),
+            thread_id.clone(),
+            id.clone(),
+            agent_id.clone(),
+        );
+
         spawn_pty(
             &context,
             owner,
@@ -33,7 +62,7 @@ pub async fn create_agent(
             rows,
             PtyLaunch::agent(launch.program, launch.args),
             &manager,
-            None,
+            Some(Box::new(observer)),
         )
     })
     .await
