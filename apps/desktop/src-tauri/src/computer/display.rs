@@ -30,6 +30,27 @@ pub struct DisplayGeometry {
     pub height: f64,
 }
 
+impl DisplayGeometry {
+    /// macOS configures a new display asynchronously; until then it has no size.
+    pub fn is_ready(&self) -> bool {
+        self.width > 0.0 && self.height > 0.0
+    }
+
+    /// This geometry with the bounds macOS reports now, when it reports any.
+    fn with_live_bounds(self, live: Option<(f64, f64, f64, f64)>) -> Self {
+        match live {
+            Some((x, y, width, height)) if self.is_virtual && width > 0.0 && height > 0.0 => Self {
+                offset_x: x,
+                offset_y: y,
+                width,
+                height,
+                ..self
+            },
+            _ => self,
+        }
+    }
+}
+
 impl Default for DisplayGeometry {
     fn default() -> Self {
         Self {
@@ -93,7 +114,6 @@ impl Drop for RawVirtualDisplay {
 
 pub struct ComputerDisplayManager {
     #[cfg(target_os = "macos")]
-    #[allow(dead_code)]
     virtual_display: Mutex<Option<RawVirtualDisplay>>,
     geometry: Mutex<DisplayGeometry>,
 }
@@ -105,45 +125,104 @@ impl Default for ComputerDisplayManager {
 }
 
 impl ComputerDisplayManager {
+    /// Start without an agent display; `acquire` creates it when a session opens.
     pub fn new() -> Self {
-        let (virtual_disp, geom) = Self::init_display();
         Self {
             #[cfg(target_os = "macos")]
-            virtual_display: Mutex::new(virtual_disp),
-            geometry: Mutex::new(geom),
+            virtual_display: Mutex::new(None),
+            geometry: Mutex::new(Self::fallback_geometry()),
         }
     }
 
+    /// The agent display as macOS places it now.
+    ///
+    /// Bounds are read at creation before macOS has configured the display,
+    /// and the person can rearrange displays at any time, so the stored value
+    /// is refreshed on every read. The lock is held across the refresh so a
+    /// concurrent `release` can never be overwritten with a stale display.
     pub fn geometry(&self) -> DisplayGeometry {
-        *self.geometry.lock().unwrap()
+        let Ok(mut current) = self.geometry.lock() else {
+            return DisplayGeometry::default();
+        };
+        *current = current.with_live_bounds(Self::live_bounds(current.display_id));
+        *current
     }
 
     #[cfg(target_os = "macos")]
-    fn init_display() -> (Option<RawVirtualDisplay>, DisplayGeometry) {
-        if let Some((disp_ptr, geom)) = Self::try_create_virtual_display() {
-            eprintln!(
-                "[computer-use] Created isolated virtual display ID={} at offset=({}, {}) size={}x{}",
-                geom.display_id, geom.offset_x, geom.offset_y, geom.width, geom.height
-            );
-            return (Some(RawVirtualDisplay(disp_ptr)), geom);
-        }
+    fn live_bounds(display_id: u32) -> Option<(f64, f64, f64, f64)> {
+        let bounds = unsafe { CGDisplayBounds(display_id) };
+        Some((bounds.origin.x, bounds.origin.y, bounds.size.width, bounds.size.height))
+    }
 
+    #[cfg(not(target_os = "macos"))]
+    fn live_bounds(_display_id: u32) -> Option<(f64, f64, f64, f64)> {
+        None
+    }
+
+    fn set_geometry(&self, geom: DisplayGeometry) {
+        if let Ok(mut current) = self.geometry.lock() {
+            *current = geom;
+        }
+    }
+
+    /// Create the agent display if it does not exist yet. Main thread only.
+    ///
+    /// When macOS cannot create one, the geometry stays on the main display.
+    #[cfg(target_os = "macos")]
+    pub fn acquire(&self) -> DisplayGeometry {
+        if let Ok(mut display) = self.virtual_display.lock() {
+            if display.is_none() {
+                if let Some((disp_ptr, geom)) = Self::try_create_virtual_display() {
+                    eprintln!(
+                        "[computer-use] Created isolated virtual display ID={} at offset=({}, {}) size={}x{}",
+                        geom.display_id, geom.offset_x, geom.offset_y, geom.width, geom.height
+                    );
+                    *display = Some(RawVirtualDisplay(disp_ptr));
+                    self.set_geometry(geom);
+                }
+            }
+        }
+        self.geometry()
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub fn acquire(&self) -> DisplayGeometry {
+        self.geometry()
+    }
+
+    /// Remove the agent display. Main thread only.
+    ///
+    /// macOS moves every window that was on it to the remaining displays, so
+    /// nothing the agent opened is stranded on a screen the person cannot see.
+    #[cfg(target_os = "macos")]
+    pub fn release(&self) {
+        let released = self.virtual_display.lock().ok().and_then(|mut display| display.take());
+        if released.is_some() {
+            self.set_geometry(Self::fallback_geometry());
+            eprintln!("[computer-use] Removed isolated virtual display");
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub fn release(&self) {}
+
+    #[cfg(target_os = "macos")]
+    fn fallback_geometry() -> DisplayGeometry {
         let main_id = unsafe { CGMainDisplayID() };
         let bounds = unsafe { CGDisplayBounds(main_id) };
-        let geom = DisplayGeometry {
+        DisplayGeometry {
             display_id: main_id,
             is_virtual: false,
             offset_x: bounds.origin.x,
             offset_y: bounds.origin.y,
             width: bounds.size.width,
             height: bounds.size.height,
-        };
-        (None, geom)
+        }
     }
 
     #[cfg(not(target_os = "macos"))]
-    fn init_display() -> (Option<()>, DisplayGeometry) {
-        (None, DisplayGeometry::default())
+    fn fallback_geometry() -> DisplayGeometry {
+        DisplayGeometry::default()
     }
 
     #[cfg(target_os = "macos")]
@@ -223,9 +302,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn display_manager_initializes_cleanly() {
+    fn a_display_created_before_macos_configured_it_takes_the_live_bounds() {
+        let stored = DisplayGeometry {
+            display_id: 68,
+            is_virtual: true,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            width: 0.0,
+            height: 0.0,
+        };
+        assert!(!stored.is_ready());
+        let live = stored.with_live_bounds(Some((1512.0, 0.0, 1920.0, 1080.0)));
+        assert!(live.is_ready());
+        assert_eq!((live.offset_x, live.offset_y, live.width, live.height), (1512.0, 0.0, 1920.0, 1080.0));
+        assert_eq!(live.display_id, 68);
+    }
+
+    #[test]
+    fn a_display_that_has_not_appeared_yet_keeps_its_stored_bounds() {
+        let stored = DisplayGeometry { is_virtual: true, ..DisplayGeometry::default() };
+        assert_eq!(stored.with_live_bounds(Some((0.0, 0.0, 0.0, 0.0))), stored);
+        let main = DisplayGeometry::default();
+        assert_eq!(main.with_live_bounds(Some((5.0, 5.0, 10.0, 10.0))), main, "only the agent display is refreshed");
+    }
+
+    #[test]
+    fn no_agent_display_exists_until_a_session_asks_for_one() {
         let mgr = ComputerDisplayManager::new();
         let geom = mgr.geometry();
+        assert!(!geom.is_virtual);
         assert!(geom.width > 0.0);
         assert!(geom.height > 0.0);
         assert!(geom.display_id > 0);

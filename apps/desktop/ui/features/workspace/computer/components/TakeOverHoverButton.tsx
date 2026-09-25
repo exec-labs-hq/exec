@@ -1,4 +1,8 @@
 import React from 'react';
+import { Button } from '@astryxdesign/core/Button';
+import { Icon } from '@astryxdesign/core/Icon';
+
+import { TakeOverGlyph, UndoGlyph } from '../../../../components/icons/index.js';
 
 interface TakeOverHoverButtonProps {
   onTakeOver: () => void;
@@ -6,6 +10,7 @@ interface TakeOverHoverButtonProps {
   takenOver?: boolean;
 }
 
+/** One floating control: take over on hover, or hand control back while taken over. */
 export function TakeOverHoverButton({
   onTakeOver,
   onReturnToSandbox,
@@ -13,61 +18,31 @@ export function TakeOverHoverButton({
 }: TakeOverHoverButtonProps): React.JSX.Element {
   return (
     <div
-      className={`absolute top-3.5 right-3.5 z-20 transition-all duration-(--duration-fast) ${
+      className={`absolute top-3 right-3 z-20 transition-opacity duration-(--duration-fast) ${
         takenOver
-          ? 'opacity-100 pointer-events-auto'
-          : 'opacity-0 group-hover:opacity-100 pointer-events-none group-hover:pointer-events-auto'
+          ? 'opacity-100'
+          : 'pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100'
       }`}
     >
       {takenOver ? (
-        <button
-          type="button"
+        <Button
+          label="Return to sandbox"
+          variant="secondary"
+          size="sm"
+          elevation="med"
+          icon={<Icon icon={UndoGlyph} size="xsm" color="inherit" />}
           onClick={onReturnToSandbox}
-          className="flex items-center gap-2 rounded-card border border-primary/50 bg-primary/15 px-3 py-1.5 text-[12px] font-medium text-primary backdrop-blur-md shadow-floating transition-all duration-(--duration-fast) hover:bg-primary/25 hover:border-primary active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          aria-label="Return application to sandbox display"
-        >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="size-3.5 shrink-0"
-            aria-hidden="true"
-          >
-            <path d="m15 18-6-6 6-6" />
-          </svg>
-          <span>Return to Sandbox</span>
-        </button>
+        />
       ) : (
-        <button
-          type="button"
+        <Button
+          label="Take over"
+          variant="secondary"
+          size="sm"
+          elevation="med"
+          icon={<Icon icon={TakeOverGlyph} size="xsm" color="inherit" />}
           onClick={onTakeOver}
-          className="flex items-center gap-2 rounded-card border border-border/80 bg-card/90 px-3 py-1.5 text-[12px] font-medium text-foreground backdrop-blur-md shadow-floating transition-all duration-(--duration-fast) hover:bg-card hover:border-primary/50 hover:text-primary active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          aria-label="Take over control of computer"
-        >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="size-3.5 shrink-0 text-primary"
-            aria-hidden="true"
-          >
-            <path d="M18 11V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v0" />
-            <path d="M14 10V4a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v2" />
-            <path d="M10 10.5V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v8" />
-            <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" />
-          </svg>
-          <span>Take Over</span>
-        </button>
+        />
       )}
     </div>
   );
 }
-

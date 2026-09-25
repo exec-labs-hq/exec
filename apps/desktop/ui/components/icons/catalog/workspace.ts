@@ -19,6 +19,7 @@ import {
   FolderPlus,
   GitBranch,
   Github,
+  Hand,
   GitPullRequestCreate,
   AppWindow,
   Download,
@@ -108,6 +109,7 @@ export const FileGlyph: IconType = FileCode;
 export const DocumentGlyph: IconType = FileText;
 export const BrowserGlyph: IconType = AppWindow;
 export const ComputerGlyph: IconType = Monitor;
+export const TakeOverGlyph: IconType = Hand;
 export const ImageFileGlyph: IconType = Image;
 export const FastForwardGlyph: IconType = FastForward;
 export const ImportGlyph: IconType = Download;

@@ -5,12 +5,15 @@
 
 mod catalog;
 mod computer_use;
+mod computer_use_driver;
 mod discovery;
 mod files;
 mod planning;
 mod planning_driver;
 mod publish;
 
+#[cfg(all(test, unix))]
+mod computer_use_tests;
 #[cfg(test)]
 mod discovery_tests;
 #[cfg(test)]

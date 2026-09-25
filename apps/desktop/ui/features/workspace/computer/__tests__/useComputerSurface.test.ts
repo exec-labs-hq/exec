@@ -32,6 +32,10 @@ describe('useComputerSurface invariants', () => {
     expect(source).toContain('new Image()');
   });
 
+  it('streams only from the endpoint Exec provides, never a guessed port', () => {
+    expect(source).not.toMatch(/127\.0\.0\.1:\d+/);
+  });
+
   it('normalizes cursor coordinates to percentage bounds', () => {
     expect(source).toContain('displayMetrics.displayWidth');
     expect(source).toContain('displayMetrics.displayHeight');

@@ -59,6 +59,39 @@ impl ComputerState {
     pub fn display_geometry(&self) -> DisplayGeometry {
         self.display_manager.geometry()
     }
+
+    /// Create the agent display if needed. Main thread only.
+    pub fn acquire_display(&self) -> DisplayGeometry {
+        self.display_manager.acquire()
+    }
+
+    /// Remove the agent display. Main thread only.
+    pub fn release_display(&self) {
+        self.display_manager.release();
+    }
+
+    /// A session exists from `/computer/open` until the person closes the mirror.
+    pub fn is_active(&self) -> bool {
+        self.target_app().is_some()
+    }
+
+    /// End the session so no further agent input or frame is served.
+    pub fn end_session(&self) {
+        self.reset();
+        self.set_target_app(None);
+        self.set_controller(None);
+    }
+
+    /// Why agent input must be refused right now, if it must.
+    pub fn input_refusal(&self) -> Option<&'static str> {
+        if self.is_taken_over() {
+            Some("The person took over control.")
+        } else if !self.is_active() {
+            Some("Computer use is not active. The person closed it.")
+        } else {
+            None
+        }
+    }
 }
 
 #[cfg(test)]
@@ -83,6 +116,25 @@ mod tests {
         assert_eq!(state.target_app(), Some("Google Chrome".into()));
         state.set_target_app(None);
         assert_eq!(state.target_app(), None);
+    }
+
+    #[test]
+    fn agent_input_is_refused_outside_an_open_session() {
+        let state = ComputerState::default();
+        assert!(state.input_refusal().is_some(), "no session was opened");
+
+        state.set_target_app(Some("Calculator".into()));
+        state.set_controller(Some("Codex".into()));
+        assert_eq!(state.input_refusal(), None);
+
+        state.take_over();
+        assert_eq!(state.input_refusal(), Some("The person took over control."));
+
+        state.end_session();
+        assert!(!state.is_active());
+        assert!(!state.is_taken_over());
+        assert_eq!(state.controller(), None);
+        assert!(state.input_refusal().is_some(), "the person closed the mirror");
     }
 
     #[test]

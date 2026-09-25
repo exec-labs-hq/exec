@@ -32,7 +32,7 @@ export function WorkspaceTabStripIcon({
   }
   if (tab.kind === 'goal') return <Icon icon={TargetGlyph} size="sm" color="inherit" />;
   if (tab.kind === 'browser') return <Icon icon={BrowserGlyph} size="sm" color="inherit" />;
-  if (tab.kind === 'computer') return <Icon icon={ComputerGlyph} size="sm" color="inherit" />;
+  if (tab.kind === 'computer') return <Icon icon={ComputerGlyph} size="xsm" color="inherit" />;
   if (tab.kind === 'review-finding') return <Icon icon={ReviewGlyph} size="sm" color="inherit" />;
   const fileName = tabFileName(tab);
   if (manifest && fileName) {

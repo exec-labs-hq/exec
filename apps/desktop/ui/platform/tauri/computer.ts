@@ -63,6 +63,12 @@ export function computerTakeOver(): Promise<void> {
   return invokeFinite('computer_take_over');
 }
 
+/** End the agent session: refuse further input and remove the agent display. */
+export function computerClose(): Promise<void> {
+  if (isBrowserPreview) return Promise.resolve();
+  return invokeFinite('computer_close');
+}
+
 /** Return the application to the isolated virtual display sandbox. */
 export function computerReturnToSandbox(): Promise<void> {
   if (isBrowserPreview) return Promise.resolve();

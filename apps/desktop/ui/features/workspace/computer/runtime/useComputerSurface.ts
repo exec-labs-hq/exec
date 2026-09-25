@@ -22,11 +22,12 @@ export interface ComputerSurface {
   containerRef: React.RefObject<HTMLDivElement | null>;
   containerSize: { width: number; height: number };
   cursor: ComputerCursorState;
+  display: ComputerDisplayMetrics;
   takenOver: boolean;
   takeOver: () => void;
   returnToSandbox: () => void;
   targetApp?: string;
-  streamUrl: string;
+  streamUrl: string | null;
   currentFrameUrl: string | null;
 }
 
@@ -40,18 +41,19 @@ export function useComputerSurface({
   const [displayMetrics] = useState<ComputerDisplayMetrics>(DEFAULT_DISPLAY_METRICS);
   const [takenOver, setTakenOver] = useState(false);
   const [cursor, setCursor] = useState<ComputerCursorState>({
-    x: 50,
-    y: 50,
+    x: 0,
+    y: 0,
     active: false,
     agentName: initialAgentName || 'Agent',
   });
   const [currentFrameUrl, setCurrentFrameUrl] = useState<string | null>(null);
   const loadingFrameRef = useRef(false);
 
-  const streamUrl = initialStreamUrl || 'http://127.0.0.1:62995/computer/stream';
+  // Exec supplies the live endpoint with every open request; never guess one.
+  const streamUrl = initialStreamUrl || null;
 
   const refreshFrame = useCallback(() => {
-    if (loadingFrameRef.current) return;
+    if (!streamUrl || loadingFrameRef.current) return;
     const base = streamUrl.replace(/\/stream$/, '/frame');
     const nextUrl = `${base}?t=${Date.now()}`;
     loadingFrameRef.current = true;
@@ -129,26 +131,19 @@ export function useComputerSurface({
       refreshFrame();
 
       setCursor((current) => {
-        let xPct = current.x;
-        let yPct = current.y;
-
-        if (typeof action.x === 'number') {
-          xPct = action.x > 100
-            ? Math.min(100, Math.max(0, (action.x / displayMetrics.displayWidth) * 100))
-            : action.x;
-        }
-
-        if (typeof action.y === 'number') {
-          yPct = action.y > 100
-            ? Math.min(100, Math.max(0, (action.y / displayMetrics.displayHeight) * 100))
-            : action.y;
-        }
+        // The driver reports display points; clamp them onto the display.
+        const x = typeof action.x === 'number'
+          ? Math.min(displayMetrics.displayWidth, Math.max(0, action.x))
+          : current.x;
+        const y = typeof action.y === 'number'
+          ? Math.min(displayMetrics.displayHeight, Math.max(0, action.y))
+          : current.y;
 
         const resolvedAgent = action.agentName || current.agentName;
 
         return {
-          x: xPct,
-          y: yPct,
+          x,
+          y,
           active: true,
           action: action.type,
           text: action.text,
@@ -183,6 +178,7 @@ export function useComputerSurface({
     containerRef,
     containerSize,
     cursor,
+    display: displayMetrics,
     takenOver,
     takeOver,
     returnToSandbox,

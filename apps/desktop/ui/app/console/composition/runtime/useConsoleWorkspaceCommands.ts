@@ -6,6 +6,7 @@ import { useDelegatedWorkerTabs } from '../../../../features/orchestration/publi
 import { useOpenReviewFinding, useReviewFindingComposerAction } from '../../../../features/reviews/public.js';
 import {
   useBrowserTabCommands,
+  useComputerTabCommands,
   useMarkdownTabCommands,
   useOpenUnsavedWorkspaceChange,
   useOpenWorkspaceDiff,
@@ -69,6 +70,14 @@ export function useConsoleWorkspaceCommands({ conversation, root, shell, termina
     setWorkspaceTabs: workspace.setWorkspaceTabs,
     workspaceTabsRef: workspace.workspaceTabsRef,
     shownSplitTabId: workspace.workspaceSplit?.tabId ?? null,
+  });
+  useComputerTabCommands({
+    activeThreadId: workspace.activeThreadId,
+    setRouteDirect: root.setRouteDirect,
+    setWorkspaceRailVisibility: workspace.setWorkspaceRailVisibility,
+    setWorkspaceSplit: workspace.setWorkspaceSplit,
+    setWorkspaceTabs: workspace.setWorkspaceTabs,
+    workspaceTabsRef: workspace.workspaceTabsRef,
   });
   const { createMarkdownTab } = useMarkdownTabCommands({
     activeThread: workspace.activeThread,

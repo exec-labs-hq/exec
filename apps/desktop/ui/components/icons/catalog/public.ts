@@ -13,7 +13,7 @@ export {
   FastGlyph, FeedbackGlyph, FileGlyph, FolderGlyph, FolderOpenGlyph, GitHubGlyph, GoalTriggerGlyph,
   HarnessGlyph, ImageFileGlyph, ImportGlyph, KeyboardGlyph, KeyGlyph, LockGlyph, LoopGlyph, MicGlyph, ModelGlyph,
   MoreGlyph, MuteGlyph, NewGlyph, PlanGlyph, ReasoningGlyph, RecentsGlyph, RecoveryGlyph, RefreshGlyph,
-  RepositoriesGlyph, RepoGlyph, RunGlyph, ScaffoldGlyph, ScheduleTriggerGlyph, TargetGlyph,
+  RepositoriesGlyph, RepoGlyph, RunGlyph, ScaffoldGlyph, ScheduleTriggerGlyph, TakeOverGlyph, TargetGlyph,
   TaskConversationGlyph, TasksGlyph, TemplateGlyph, TextModeGlyph, ThreadsGlyph, ToolGlyph,
   VoiceModeGlyph, WorkGlyph, WorkspaceGlyph,
 } from './workspace.js';

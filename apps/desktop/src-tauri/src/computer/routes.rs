@@ -7,13 +7,17 @@ use tiny_http::{Header, Request, Response, StatusCode};
 
 use super::capture;
 use super::state::ComputerState;
+use super::{lifecycle, window};
 
 const MAX_BODY_BYTES: u64 = 1_048_576;
 
 /// Handle incoming HTTP request if it matches `/computer/*`.
 /// Returns `Ok(())` if handled, or `Err(request)` if not matched.
+///
+/// Routes that launch apps or drive input require the endpoint's bearer, so a
+/// web page that reaches this loopback port cannot trigger them.
 #[allow(clippy::result_large_err)]
-pub fn handle_request(request: Request, app: &AppHandle) -> Result<(), Request> {
+pub fn handle_request(request: Request, app: &AppHandle, authorized: bool) -> Result<(), Request> {
     let url = request.url().to_owned();
     let path = url.split('?').next().unwrap_or(&url);
 
@@ -24,6 +28,10 @@ pub fn handle_request(request: Request, app: &AppHandle) -> Result<(), Request> 
         }
         ("GET" | "HEAD", "/computer/status") => {
             handle_status(request, app);
+            Ok(())
+        }
+        ("POST", "/computer/action" | "/computer/open") if !authorized => {
+            respond_json(request, 401, &serde_json::json!({ "status": "unauthorized", "error": "Unauthorized." }));
             Ok(())
         }
         ("POST", "/computer/action") => {
@@ -38,9 +46,14 @@ pub fn handle_request(request: Request, app: &AppHandle) -> Result<(), Request> 
     }
 }
 
+/// Serve a frame only while a session is open. Outside one the geometry falls
+/// back to the person's main display, which must never be captured.
 fn handle_stream(request: Request, app: &AppHandle) {
-    let geom = app.try_state::<ComputerState>().map(|s| s.display_geometry());
-    if let Some(jpeg) = capture::capture_desktop_jpeg(geom) {
+    let geom = app
+        .try_state::<ComputerState>()
+        .filter(|state| state.is_active())
+        .map(|state| state.display_geometry());
+    if let Some(jpeg) = geom.and_then(|geom| capture::capture_desktop_jpeg(Some(geom))) {
         let mut response = Response::from_data(jpeg).with_status_code(StatusCode(200));
         if let Ok(content_type) = Header::from_bytes(&b"Content-Type"[..], &b"image/jpeg"[..]) {
             response.add_header(content_type);
@@ -84,18 +97,11 @@ fn handle_status(request: Request, app: &AppHandle) {
 }
 
 fn handle_action(mut request: Request, app: &AppHandle) {
-    let taken_over = app.try_state::<ComputerState>()
-        .map(|s| s.is_taken_over())
-        .unwrap_or(false);
-
-    if taken_over {
-        let mut response = Response::from_string(
-            "{\"status\":\"taken_over\",\"error\":\"User has taken over manual control\"}"
-        ).with_status_code(StatusCode(409));
-        if let Ok(content_type) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
-            response.add_header(content_type);
-        }
-        let _ = request.respond(response);
+    let refusal = app
+        .try_state::<ComputerState>()
+        .map_or(Some("Computer use is not available."), |state| state.input_refusal());
+    if let Some(reason) = refusal {
+        respond_json(request, 409, &serde_json::json!({ "status": "taken_over", "error": reason }));
         return;
     }
 
@@ -116,6 +122,10 @@ fn handle_action(mut request: Request, app: &AppHandle) {
     let _ = request.respond(response);
 }
 
+/// Launch the target app, show the mirror, then move the app onto the agent display.
+///
+/// The response reports `placed` so the agent never sends input to a window
+/// that is still on the person's own screen.
 fn handle_open(mut request: Request, app: &AppHandle) {
     let mut body = Vec::new();
     let _ = request.as_reader().take(MAX_BODY_BYTES + 1).read_to_end(&mut body);
@@ -129,18 +139,32 @@ fn handle_open(mut request: Request, app: &AppHandle) {
         })
         .unwrap_or((None, None));
 
-    let geom = if let Some(state) = app.try_state::<ComputerState>() {
-        state.reset();
-        state.set_target_app(target_app.clone());
-        state.set_controller(agent_name.clone());
-        state.display_geometry()
-    } else {
-        super::display::DisplayGeometry::default()
+    let Some(target_app) = target_app.filter(|name| super::is_safe_app_name(name)) else {
+        let body = serde_json::json!({ "status": "invalid", "error": "targetApp must be an application name." });
+        respond_json(request, 400, &body);
+        return;
     };
+    if !window::launch(&target_app) {
+        let body = serde_json::json!({ "status": "unavailable", "error": format!("{target_app} could not be opened.") });
+        respond_json(request, 422, &body);
+        return;
+    }
 
-    let _ = super::broadcast_open(app, target_app, agent_name, None);
+    let (Some(state), Some(geom)) = (app.try_state::<ComputerState>(), lifecycle::acquire_display(app)) else {
+        let body = serde_json::json!({ "status": "unavailable", "error": "The agent display is not ready. Try again." });
+        respond_json(request, 503, &body);
+        return;
+    };
+    state.reset();
+    state.set_target_app(Some(target_app.clone()));
+    state.set_controller(agent_name.clone());
+
+    let _ = super::broadcast_open(app, Some(target_app.clone()), agent_name, None);
+    let (x, y) = window::sandbox_origin(&geom);
+    let placed = window::place_when_ready(&target_app, x, y);
     let json = serde_json::json!({
         "status": "opened",
+        "placed": placed,
         "displayId": geom.display_id,
         "isVirtual": geom.is_virtual,
         "offsetX": geom.offset_x,
@@ -148,7 +172,11 @@ fn handle_open(mut request: Request, app: &AppHandle) {
         "width": geom.width,
         "height": geom.height
     });
-    let mut response = Response::from_string(json.to_string()).with_status_code(StatusCode(200));
+    respond_json(request, 200, &json);
+}
+
+fn respond_json(request: Request, status: u16, body: &Value) {
+    let mut response = Response::from_string(body.to_string()).with_status_code(StatusCode(status));
     if let Ok(content_type) = Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
         response.add_header(content_type);
     }

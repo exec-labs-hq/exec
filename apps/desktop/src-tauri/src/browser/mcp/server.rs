@@ -137,12 +137,13 @@ fn reserve_connection(active: &AtomicUsize) -> Result<(), ()> {
 }
 
 fn process_request(mut request: Request, app: &AppHandle, state: &BrowserMcpState) {
-    match crate::computer::routes::handle_request(request, app) {
+    let authorized = auth::authorized(&request, state);
+    match crate::computer::routes::handle_request(request, app, authorized) {
         Ok(()) => return,
         Err(unhandled) => request = unhandled,
     }
 
-    if !auth::authorized(&request, state) {
+    if !authorized {
         let _ = respond_error(request, StatusCode(401), -32001, "Unauthorized.", true);
         return;
     }

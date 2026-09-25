@@ -1,4 +1,7 @@
-import React, { useState } from 'react';
+import React from 'react';
+import { Icon } from '@astryxdesign/core/Icon';
+
+import { TakeOverGlyph } from '../../../components/icons/index.js';
 import type { ComputerWorkspaceTab } from '../../../entities/workspace-tab/model/types.js';
 import { ComputerCursorOverlay } from './components/ComputerCursorOverlay.js';
 import { TakeOverHoverButton } from './components/TakeOverHoverButton.js';
@@ -21,7 +24,8 @@ export function ComputerView({ tab }: ComputerViewProps): React.JSX.Element {
     targetApp: tab.targetApp,
     initialAgentName: tab.agentName,
   });
-  const [streamError, setStreamError] = useState(false);
+  // Only frames that already loaded are shown, so a missed frame never blanks the mirror.
+  const frameUrl = surface.currentFrameUrl;
 
   return (
     <div
@@ -29,12 +33,11 @@ export function ComputerView({ tab }: ComputerViewProps): React.JSX.Element {
       className="group relative flex size-full min-h-0 min-w-0 items-center justify-center overflow-hidden bg-background select-none"
     >
       {/* Live macOS Desktop Mirror */}
-      {!streamError ? (
+      {frameUrl ? (
         <img
-          src={surface.currentFrameUrl || surface.streamUrl}
+          src={frameUrl}
           alt="Computer Screen Mirror"
-          className="size-full object-contain"
-          onError={() => setStreamError(true)}
+          className={`size-full object-contain transition-opacity duration-(--duration-medium) ${surface.takenOver ? 'opacity-40' : ''}`}
         />
       ) : (
         <div className="flex size-full flex-col items-center justify-center p-6 text-center">
@@ -51,14 +54,16 @@ export function ComputerView({ tab }: ComputerViewProps): React.JSX.Element {
           cursor={surface.cursor}
           containerWidth={surface.containerSize.width}
           containerHeight={surface.containerSize.height}
+          display={surface.display}
         />
       )}
 
       {/* Manual Control Active Banner */}
       {surface.takenOver && (
-        <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 rounded-full border border-border/80 bg-card/95 px-3.5 py-1.5 text-[11px] font-medium text-foreground shadow-floating backdrop-blur-md">
-          <span className="size-2 rounded-full bg-primary animate-pulse" />
-          <span>Manual control active - window is on your screen</span>
+        <div className="absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-pill border border-border bg-card/90 py-1.5 pr-3 pl-2.5 text-[12px] leading-4 whitespace-nowrap shadow-floating backdrop-blur-md">
+          <Icon icon={TakeOverGlyph} size="xsm" color="inherit" />
+          <span className="font-medium text-foreground">You have control</span>
+          <span className="text-muted-foreground">{surface.targetApp ? `${surface.targetApp} is on your screen` : 'The app is on your screen'}</span>
         </div>
       )}
 

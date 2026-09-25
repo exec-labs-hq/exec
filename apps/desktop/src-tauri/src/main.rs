@@ -481,6 +481,7 @@ fn main() {
             browser::mcp::browser_mcp_open_ack,
             computer::computer_take_over,
             computer::computer_return_to_sandbox,
+            computer::computer_close,
         ]);
 
     builder

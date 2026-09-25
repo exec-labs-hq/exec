@@ -2,8 +2,10 @@
 
 pub mod capture;
 pub mod display;
+pub mod lifecycle;
 pub mod routes;
 pub mod state;
+pub mod window;
 
 #[allow(unused_imports)]
 pub use display::{ComputerDisplayManager, DisplayGeometry};
@@ -20,6 +22,19 @@ fn is_safe_app_name(name: &str) -> bool {
         && name
             .chars()
             .all(|c| c.is_alphanumeric() || c.is_whitespace() || c == '.' || c == '-' || c == '_')
+}
+
+/// Tauri command invoked when the person closes the Computer Use tab.
+///
+/// Ends the session first, so agent input and frames are refused from this
+/// point on, then removes the agent display. macOS moves the app's windows back
+/// to the person's screens. The app keeps running: it may hold their work.
+#[tauri::command]
+pub fn computer_close(app: AppHandle, state: State<'_, ComputerState>) -> Result<(), String> {
+    state.end_session();
+    lifecycle::release_display(&app)?;
+    eprintln!("[computer-use] Session closed by the person.");
+    Ok(())
 }
 
 /// Tauri command invoked when the human clicks "Take Over" in the Console UI.
@@ -68,22 +83,10 @@ pub fn computer_return_to_sandbox(
     state: State<'_, ComputerState>,
 ) -> Result<(), String> {
     let target_app = state.target_app();
-    let geom = state.display_geometry();
-    let ox = geom.offset_x as i32 + 50;
-    let oy = geom.offset_y as i32 + 50;
+    let (ox, oy) = window::sandbox_origin(&state.display_geometry());
 
     if let Some(ref app_name) = target_app {
-        if is_safe_app_name(app_name) {
-            let script = format!(
-                "tell application \"System Events\" to tell process \"{app_name}\"\n\
-                 if exists (window 1) then set position of window 1 to {{{ox}, {oy}}}\n\
-                 end tell"
-            );
-            let _ = std::process::Command::new("/usr/bin/osascript")
-                .arg("-e")
-                .arg(script)
-                .output();
-        }
+        window::move_front_window(app_name, ox, oy);
     }
 
     let _ = std::process::Command::new("/usr/bin/osascript")

@@ -3,6 +3,7 @@ import { useCallback } from 'react';
 import { chatTabDismissal } from '../../../entities/workspace-tab/model/chat-tabs.js';
 import type { WorkspaceTabsState } from '../../../entities/workspace-tab/model/state.js';
 import { browserClose } from '../../../platform/tauri/browser.js';
+import { computerClose } from '../../../platform/tauri/computer.js';
 import { releaseVoiceInput, unbindVoiceConversation } from '../../../platform/tauri/voice.js';
 
 interface UseWorkspaceTabDismissalOptions {
@@ -28,6 +29,11 @@ export function useWorkspaceTabDismissal({ workspaceTabs }: UseWorkspaceTabDismi
     for (const tab of tabs) {
       if (tab.kind === 'browser') {
         void browserClose(tab.webviewLabel).catch(() => {});
+        continue;
+      }
+      if (tab.kind === 'computer') {
+        // The mirror is the only surface for the agent session; closing it ends the session.
+        void computerClose().catch(() => {});
         continue;
       }
       if (tab.kind !== 'chat' || !tab.sessionId) continue;
