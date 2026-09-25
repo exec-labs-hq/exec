@@ -1,5 +1,4 @@
 import type {
-  PlanReviewStartRequest,
   ReviewChanged,
   ReviewOperationStatus,
   ReviewerSelection,
@@ -14,23 +13,6 @@ import { isBrowserPreview } from '../../platform/tauri/runtime.js';
 /** Authorize the selected worktree and install its transient Review skill. */
 export const reviewPrepareWorktree = (threadId: string): Promise<void> =>
   isBrowserPreview ? Promise.resolve() : invokeFinite('review_prepare_worktree', { thread_id: threadId });
-
-/**
- * Admit one Plan review. This resolves when native durably owns the admission,
- * before provider work starts, so it acknowledges admission rather than a result.
- */
-export const reviewStartPlanBatch = (
-  request: PlanReviewStartRequest,
-): Promise<{ operationId: string }> => invokeFinite('review_start_plan_batch', {
-  operation_id: request.operationId,
-  batch_id: request.batchId,
-  organization_id: request.organizationId,
-  plan_id: request.planId,
-  slug: request.slug,
-  worktree_path: request.worktreePath,
-  plan_revision_id: request.planRevisionId,
-  reviewers: request.reviewers,
-});
 
 /** Admit one workspace review against the worktree this thread owns. */
 export const reviewStartWorkspaceBatch = (request: {

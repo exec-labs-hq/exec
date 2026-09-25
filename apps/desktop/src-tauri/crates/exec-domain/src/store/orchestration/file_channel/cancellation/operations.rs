@@ -5,7 +5,7 @@ use super::recovery::escalate_stop_to_root;
 use super::tree::{active_targets, scope_for, scope_rows, target_meta, tree_version};
 use super::{
     StopOperation, StopOperationCause, StopOperationStart, StopPreview, StopScope, StopTarget,
-    STOP_PLAN_STALE,
+    STOP_OPERATION_STALE,
 };
 use crate::store::{db_error, Store};
 
@@ -217,7 +217,7 @@ impl Store {
         let scope = scope_for(target.target_kind);
         let rows = scope_rows(&transaction, &target.run_id, &target.worker_id, scope)?;
         if tree_version(scope, &rows) != expected_tree_version {
-            return Err(STOP_PLAN_STALE.to_string());
+            return Err(STOP_OPERATION_STALE.to_string());
         }
         let targets = active_targets(&rows);
         if targets.is_empty() {

@@ -11,7 +11,7 @@ import { useConsoleConversationCore } from './runtime/useConsoleConversationCore
 import { useConsoleConversationLifecycle } from './runtime/useConsoleConversationLifecycle.js';
 import { useConsoleDocumentRuntime } from './runtime/useConsoleDocumentRuntime.js';
 import { useConsoleHomeFlows } from './runtime/useConsoleHomeFlows.js';
-import { useConsolePlanAssembly } from './runtime/useConsolePlanAssembly.js';
+import { useConsoleGoalAssembly } from './runtime/useConsoleGoalAssembly.js';
 import { useConsoleReviewLauncher } from './runtime/useConsoleReviewLauncher.js';
 import type { useConsoleRootState } from './runtime/useConsoleRootState.js';
 import type { useConsoleShellRuntime } from './runtime/useConsoleShellRuntime.js';
@@ -42,14 +42,13 @@ export function ConsoleRuntimeFeatures({ root, shell, workspace }: ConsoleRuntim
     terminal: { openTerminalAgentTab: terminal.openTerminalAgentTab },
     workspace: { setValue: root.setWorkspace },
   });
-  const planAssembly = useConsolePlanAssembly({ root, shell, workspace });
+  const goals = useConsoleGoalAssembly({ root, shell, workspace });
   const conversation = useConsoleConversationCore({ root, shell, workspace });
   const lifecycle = useConsoleConversationLifecycle({ conversation, root, shell, workspace });
   const composer = useConsoleComposerRuntime({ conversation, root, shell, workspace });
   const review = useConsoleReviewLauncher({ composer, root, terminal, workspace });
   const workspaceCommands = useConsoleWorkspaceCommands({
     conversation,
-    plans: planAssembly.plans,
     root,
     shell,
     terminal,
@@ -68,8 +67,6 @@ export function ConsoleRuntimeFeatures({ root, shell, workspace }: ConsoleRuntim
     composer,
     conversation,
     document,
-    onBindPlanRepository: planAssembly.bindPlanRepositoryForPlan,
-    plans: planAssembly.plans,
     root,
     review,
     shell,
@@ -87,15 +84,13 @@ export function ConsoleRuntimeFeatures({ root, shell, workspace }: ConsoleRuntim
   const renderLiveTaskChat = useLiveTaskChatRenderer({ conversation, review, root, workspace });
   const { handleTitleBarDoubleClick, handleTitleBarMouseDown } = useTitleBarInteractions();
   const ports: ConsoleCompositionPorts = {
-    binding: { bindPlanRepositoryForPlan: planAssembly.bindPlanRepositoryForPlan },
     composer,
     conversation,
     document,
     home,
     lifecycle,
-    plans: planAssembly.plans,
+    goals,
     render: { renderLiveTaskChat, renderWorkspaceTabContent, renderWorkspaceTabStrip },
-    repository: { startRepositoryWork: planAssembly.startRepositoryWork },
     review,
     root,
     shell,

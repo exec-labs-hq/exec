@@ -11,8 +11,7 @@ use super::DaemonSupervisor;
 use crate::auth::AuthService;
 
 pub(crate) fn handles_core_unary(name: &str) -> bool {
-    serde_json::from_value::<UnaryOperationName>(serde_json::Value::String(name.to_owned()))
-        .is_ok()
+    serde_json::from_value::<UnaryOperationName>(serde_json::Value::String(name.to_owned())).is_ok()
 }
 
 pub(crate) fn route_core_invoke(invoke: Invoke<Wry>) -> bool {
@@ -87,8 +86,21 @@ pub(super) fn daemon_binary() -> Result<PathBuf, ServiceError> {
     debug_daemon_binary()
 }
 
+/// Resolve the packaged stdio MCP adapter beside the daemon selected for this
+/// launch. Absence is non-fatal because managed harnesses use HTTP directly.
+pub(super) fn browser_mcp_bridge_directory(daemon: &Path) -> Option<PathBuf> {
+    let bridge = bundled_browser_mcp_path(daemon);
+    valid_binary(bridge)
+        .ok()
+        .and_then(|path| path.parent().map(Path::to_path_buf))
+}
+
 fn bundled_daemon_path(executable: &Path) -> PathBuf {
     executable.with_file_name("execd")
+}
+
+fn bundled_browser_mcp_path(daemon: &Path) -> PathBuf {
+    daemon.with_file_name("exec-browser-mcp")
 }
 
 #[cfg(debug_assertions)]
@@ -158,7 +170,7 @@ pub(super) fn root_error() -> ServiceError {
 mod tests {
     use std::path::Path;
 
-    use super::{bundled_daemon_path, handles_core_unary};
+    use super::{bundled_browser_mcp_path, bundled_daemon_path, handles_core_unary};
 
     #[test]
     fn routes_core_unary_operations() {
@@ -177,6 +189,14 @@ mod tests {
         assert_eq!(
             bundled_daemon_path(Path::new("/Applications/Exec.app/Contents/MacOS/Exec")),
             Path::new("/Applications/Exec.app/Contents/MacOS/execd")
+        );
+    }
+
+    #[test]
+    fn the_browser_stdio_adapter_is_a_sibling_of_the_daemon() {
+        assert_eq!(
+            bundled_browser_mcp_path(Path::new("/Applications/Exec.app/Contents/MacOS/execd")),
+            Path::new("/Applications/Exec.app/Contents/MacOS/exec-browser-mcp")
         );
     }
 }

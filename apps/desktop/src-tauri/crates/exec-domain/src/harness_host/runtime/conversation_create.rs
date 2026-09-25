@@ -3,6 +3,7 @@
 use super::*;
 use crate::harness_host::protocol::{WorkerDelegationEnvironment, WorkerDelegationIdentity};
 use crate::orchestration::delegation::WorkerDelegationEnvironment as DomainDelegationEnvironment;
+use crate::orchestration::skills::publish_planning_skill;
 use crate::store::orchestration::ControlRunRequest;
 
 /// Carry the delegation values across the Harness Host seam unchanged.
@@ -18,6 +19,7 @@ pub(crate) fn delegation_for_host(
         execctl_directory: environment.execctl_directory,
         run_dir: environment.run_dir,
         run_id: environment.run_id,
+        planning_directory: environment.planning_directory,
         worker_id: environment.worker_id,
         generation: environment.generation,
         worker: environment.worker.map(|worker| WorkerDelegationIdentity {
@@ -39,6 +41,7 @@ pub(crate) async fn attach_control_run_identity(
     thread_id: &str,
     conversation_id: &str,
     objective: &str,
+    planning_request: Option<&str>,
     mut environment: DomainDelegationEnvironment,
 ) -> Result<DomainDelegationEnvironment, ServiceError> {
     if environment.worker.is_some() {
@@ -54,6 +57,24 @@ pub(crate) async fn attach_control_run_identity(
     // identity. It is complete as a tuple and therefore safe to pass through;
     // only a partial tuple could mix a capability with another worker's path.
     if supplied.iter().all(|present| *present) {
+        if environment.planning_directory.is_none() {
+            let store = runtime.store.clone();
+            let user_id = user_id.to_string();
+            let run_id = environment.run_id.clone().ok_or_else(|| {
+                ServiceError::new(
+                    "delegation_unavailable",
+                    "This coding conversation cannot receive its control access.",
+                    false,
+                )
+            })?;
+            environment.planning_directory = run_ledger(move || {
+                store
+                    .run_planning_directory(&user_id, &run_id)
+                    .map(|artifacts| artifacts.map(|artifacts| artifacts.directory))
+                    .map_err(LedgerError::Database)
+            })
+            .await?;
+        }
         return Ok(environment);
     }
     if supplied.iter().any(|present| *present) {
@@ -68,24 +89,45 @@ pub(crate) async fn attach_control_run_identity(
     let thread_id = thread_id.to_string();
     let conversation_id = conversation_id.to_string();
     let objective = objective.to_string();
-    let (control, run_dir) = run_ledger(move || {
+    let planning_request = planning_request.map(str::to_owned);
+    let (control, run_dir, planning_directory) = run_ledger(move || {
+        let control_objective = planning_request.as_deref().unwrap_or(&objective);
         let control = store
             .ensure_control_run(ControlRunRequest {
                 user_id: &user_id,
                 thread_id: &thread_id,
                 conversation_id: &conversation_id,
-                objective: &objective,
+                objective: control_objective,
                 now_ms: chrono::Utc::now().timestamp_millis(),
             })
             .map_err(LedgerError::Database)?;
+        let planning = match planning_request.as_deref() {
+            Some(request) => Some(
+                store
+                    .provision_run_planning(&user_id, &control.run_id, request)
+                    .map_err(LedgerError::Database)?,
+            ),
+            None => store
+                .run_planning_directory(&user_id, &control.run_id)
+                .map_err(LedgerError::Database)?,
+        };
+        if let Some(artifacts) = &planning {
+            publish_planning_skill(std::path::Path::new(&artifacts.worktree_path))
+                .map_err(|_| LedgerError::Database("Planning skill is unavailable.".to_string()))?;
+        }
         let run_dir = store
             .prepare_file_channel_worker_directory(&user_id, &control.run_id, &control.worker_id)
             .map_err(LedgerError::Database)?;
-        Ok((control, run_dir))
+        Ok((
+            control,
+            run_dir,
+            planning.map(|artifacts| artifacts.directory),
+        ))
     })
     .await?;
     environment.run_dir = Some(run_dir);
     environment.run_id = Some(control.run_id);
+    environment.planning_directory = planning_directory;
     environment.worker_id = Some(control.worker_id);
     environment.generation = Some(control.generation);
     Ok(environment)
@@ -107,6 +149,7 @@ pub async fn create_thread_conversation_with_id(
     title: String,
     conversation_id: String,
     delegation_environment: Option<DomainDelegationEnvironment>,
+    planning_request: Option<String>,
 ) -> Result<SessionReadyResult, ServiceError> {
     validate_harness_selection(&harness_id, model_id.as_deref())?;
     let _admission = runtime.admit_thread_execution(&user_id, &thread_id).await;
@@ -117,6 +160,15 @@ pub async fn create_thread_conversation_with_id(
         thread_id.clone(),
     )
     .await?;
+    if planning_request.is_some() {
+        publish_planning_skill(std::path::Path::new(&scope.working_directory)).map_err(|_| {
+            ServiceError::new(
+                "planning_unavailable",
+                "This plan could not be prepared. Please try again.",
+                true,
+            )
+        })?;
+    }
     let now = chrono::Utc::now().timestamp();
 
     let binding_store = runtime.store.clone();
@@ -144,17 +196,43 @@ pub async fn create_thread_conversation_with_id(
     .await?;
 
     let delegation_environment = match delegation_environment {
-        Some(environment) => Some(
-            attach_control_run_identity(
-                &runtime,
-                &user_id,
-                &thread_id,
-                &conversation_id,
-                &title,
-                environment,
-            )
-            .await?,
-        ),
+        Some(environment) => match attach_control_run_identity(
+            &runtime,
+            &user_id,
+            &thread_id,
+            &conversation_id,
+            &title,
+            planning_request.as_deref(),
+            environment,
+        )
+        .await
+        {
+            Ok(environment) => Some(environment),
+            Err(error) => {
+                let cleanup_store = runtime.store.clone();
+                let cleanup_user_id = user_id.clone();
+                let cleanup_thread_id = thread_id.clone();
+                let cleanup_conversation_id = conversation_id.clone();
+                let _ = run_ledger(move || {
+                    cleanup_store
+                        .abort_control_run_for_conversation(
+                            &cleanup_user_id,
+                            &cleanup_thread_id,
+                            &cleanup_conversation_id,
+                            chrono::Utc::now().timestamp_millis(),
+                        )
+                        .map_err(LedgerError::Database)
+                })
+                .await;
+                mark_conversation_failed(
+                    runtime.store.clone(),
+                    user_id.clone(),
+                    conversation_id.clone(),
+                )
+                .await;
+                return Err(error);
+            }
+        },
         None => None,
     };
 
@@ -166,7 +244,6 @@ pub async fn create_thread_conversation_with_id(
                 harness_id: HarnessId(harness_id),
                 model_id,
                 op: "session.create".into(),
-                plan_policy: None,
                 session_id: conversation_id.clone(),
                 thread_id,
                 worktree_path: scope.working_directory,

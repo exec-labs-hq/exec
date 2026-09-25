@@ -112,7 +112,7 @@ test("the light homepage Send control keeps its accent icon legible and elevatio
   assert.match(lightTheme, /--control-shadow: (?:0 3px 10px rgb\(27 25 23 \/ 14%\)|none);/);
 });
 
-test("the Home mode selector is visible before repository selection and Plan asks for a repository", () => {
+test("the Home mode selector is visible before repository selection and Plan mode uses the selected agent", () => {
   assert.match(controllerSource, /const captureMode = props\.onCapture !== undefined && selectedRepositoryId !== null;/);
   assert.doesNotMatch(controllerSource, /if \(captureMode\) return;\s*let cancelled = false;/);
   assert.doesNotMatch(composerSource, /\{!captureMode && \(/);
@@ -122,7 +122,7 @@ test("the Home mode selector is visible before repository selection and Plan ask
   assert.match(homeRegionSource, /<HomeComposer[\s\S]*?selectedRepositoryId=\{root\.homeDraft\.homeRepositoryId\}[\s\S]*?focusRequest=\{root\.homeDraft\.homeComposerFocusRequest\}/);
   assert.match(homeEntryFlowSource, /const selectedRepositoryId = options\.some\(\(repository\) => repository\.id === selectedRepositoryIdInput\)/);
   assert.match(homeComposerSource, /<TaskComposer[\s\S]*?scopeId=\{scopeId\}[\s\S]*?layout="home"[\s\S]*?reuseActiveConversation=\{false\}[\s\S]*?homeEntry=\{homeEntry\}/);
-  assert.match(homeEntryFlowSource, /const onCapture = useCallback<TaskComposerHomeEntry\['onCapture'\]>\([\s\S]*onStartPlanFlow\(selectedRepositoryId, displayText\);[\s\S]*onStartFreeFlow\(/);
+  assert.match(homeEntryFlowSource, /if \(workMode === 'plan'\) \{[\s\S]*planningModePrompt\(text\)[\s\S]*onStartFreeFlow\(/);
   assert.match(homeEntryFlowSource, /if \(repositoryId !== selectedRepositoryId && !homeTerminalAgent\) setHomeWorkMode\('plan'\);/);
   assert.match(taskComposerSource, /const capturesRepositoryWork = homeEntry\?\.selectedRepositoryId != null;/);
   assert.match(taskComposerSource, /\(!scopeId && !capturesRepositoryWork\) \|\| storageStalled/);

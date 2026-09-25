@@ -60,7 +60,7 @@ pub use file_channel::{
     ControlRun, ControlRunRequest, DirectParentWakeCandidate, FileChannelWorker,
     FileChannelWorktree, ParentMailboxWake, ProcessedRequestWrite, SettledFileChannelRun,
     StopOperation, StopOperationCause, StopOperationStart, StopPreview, StopScope, StopTarget,
-    StopTargetKind, WorkerRole, WorkerStatusMirror, STOP_PLAN_STALE,
+    StopTargetKind, WorkerRole, WorkerStatusMirror, STOP_OPERATION_STALE,
 };
 pub use mailbox::{mailbox_key, MailboxEntry, MailboxKind, MAX_MAILBOX_PAYLOAD_CHARS};
 pub use questions::{
@@ -73,12 +73,13 @@ pub use runtime_events::TerminalRuntimeEvent;
 pub use types::{
     machine_active_workers_ceiling, Admission, AdmissionLimits, AdmissionOutcome, AdmissionRefusal,
     AdmitWorker, DelegationReceiptCreate, DelegationReceiptRequest, WorkerScope,
-    MAX_ACTIVE_MUTATION_WORKERS_CEILING, MAX_ACTIVE_WORKERS_CEILING, QUIET_AFTER_MS,
+    MAX_ACTIVE_MUTATION_WORKERS_CEILING, MAX_ACTIVE_WORKERS_CEILING, MAX_TASK_BYTES,
+    QUIET_AFTER_MS,
 };
 #[allow(unused_imports)]
 pub use types::{
-    DelegationReceiptState, DelegationReceiptView, InterfaceMode, MutationCapability,
-    PlanDecisionView, RunView, SkillInstallation, WorkerLiveness, WorkerView,
+    DelegationReceiptState, DelegationReceiptView, InterfaceMode, MutationCapability, RunView,
+    SkillInstallation, WorkerLiveness, WorkerView,
 };
 pub use wake::{ReseatProfile, WakeCandidate};
 pub use worker_digest::{

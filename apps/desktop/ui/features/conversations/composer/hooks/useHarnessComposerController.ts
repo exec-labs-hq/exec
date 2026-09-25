@@ -201,7 +201,7 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
       text,
     },
     notice: presentation.homeNotice === 'free-flow'
-      ? 'Plan is recommended to make your work more effective.'
+      ? 'Free-flow starts work immediately. Plan mode asks your selected agent for a short plan first.'
       : presentation.homeNotice
         ? `Choose a repository for ${target.terminalAgent?.name ?? 'this agent'} to work in.`
         : null,

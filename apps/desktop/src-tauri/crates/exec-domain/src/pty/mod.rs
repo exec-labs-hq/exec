@@ -15,6 +15,11 @@ use crate::common::login_env::login_environment;
 use crate::reliability::ServiceError;
 use crate::{AppContext, EventScope, EventSink, SubscriberId};
 
+mod browser_mcp;
+mod browser_mcp_config;
+#[cfg(test)]
+mod browser_mcp_config_tests;
+mod browser_mcp_fs;
 mod events;
 mod launch;
 mod manager;

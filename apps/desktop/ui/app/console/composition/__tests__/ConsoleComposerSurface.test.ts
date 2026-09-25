@@ -8,10 +8,10 @@ const read = (path: string): string => readFileSync(resolve(here, path), 'utf8')
 const source = read('../ConsoleComposerSurface.tsx');
 const composerRegion = read('../ConsoleComposerRegion.tsx');
 
-test('the composition adapter preserves task, document, voice, plan, conversation precedence', () => {
+test('the composition adapter preserves task, document, voice, Goal, and conversation precedence', () => {
   expect(source).toContain('taskOrNoThread={hasTaskConversation || !hasActiveThread}');
   expect(source).toContain('hasDocument={document !== null}');
-  expect(source).toContain('suppressConversation={isPlanActive}');
+  expect(source).toContain('suppressConversation={isGoalActive}');
   expect(source).toContain('<TaskComposer');
   expect(source).toContain('scopeId={task.scopeId}');
   expect(source).toContain('reuseActiveConversation={hasTaskConversation}');

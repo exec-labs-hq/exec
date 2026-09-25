@@ -11,7 +11,6 @@ const attachmentModule = await import('../ui/features/conversations/composer/att
 const chips = read('../ui/features/conversations/composer/attachments/components/PromptAttachmentChips.tsx');
 const harnessComposer = read('../ui/features/conversations/composer/components/HarnessComposer.tsx');
 const composerAttachments = read('../ui/features/conversations/composer/components/ComposerAttachments.tsx');
-const planComposer = read('../ui/features/goals/editor/composer/components/PlanComposerInput.tsx');
 const attachmentPublic = read('../ui/features/conversations/composer/attachments/public.ts');
 
 function tsxFiles(dir: string): string[] {
@@ -44,9 +43,9 @@ test('no Icon carries a className, which would erase its size class', () => {
   assert.deepEqual(offenders, []);
 });
 
-test('both composers render the one shared attachment chip row', () => {
+test('the harness composer renders the shared attachment chip row', () => {
   assert.match(harnessComposer, /<ComposerAttachments\b/);
-  for (const source of [composerAttachments, planComposer]) {
+  for (const source of [composerAttachments]) {
     assert.match(source, /<PromptAttachmentChips\b/);
     // No hand-rolled chip markup may return alongside the shared row.
     assert.doesNotMatch(source, /aria-label="Attached files"/);
@@ -55,7 +54,6 @@ test('both composers render the one shared attachment chip row', () => {
 
 test('final attachment consumers use the Composer port', () => {
   assert.match(attachmentPublic, /from '\.\/components\/PromptAttachmentChips\.js';/);
-  assert.ok(planComposer.includes("from '../../../../conversations/composer/attachments/public.js';"));
 });
 
 test('a chip stays small enough to read as a note on the message, not a file row', () => {

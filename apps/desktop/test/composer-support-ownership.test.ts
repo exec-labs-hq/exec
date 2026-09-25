@@ -36,7 +36,6 @@ test('Composer support consumers use narrow final ports', () => {
   for (const path of [
     'features/reviews/composer/useReviewFindingComposerAction.ts',
     'features/voice/runtime/useVoiceTranscriptDelivery.ts',
-    'features/goals/editor/composer/PlanComposer.tsx',
     'features/workspace/documents/markdown/composer/MarkdownDocumentComposer.tsx',
   ]) {
     const source = read(path);
@@ -44,6 +43,5 @@ test('Composer support consumers use narrow final ports', () => {
   }
   assert.match(read('features/reviews/composer/useReviewFindingComposerAction.ts'), /conversations\/composer\/context\/public/);
   assert.match(read('features/voice/runtime/useVoiceTranscriptDelivery.ts'), /conversations\/(?:composer\/context\/public|session-target-public)/);
-  assert.match(read('features/goals/editor/composer/PlanComposer.tsx'), /conversations\/composer\/expandable\/public/);
   assert.match(read('features/workspace/documents/markdown/composer/MarkdownDocumentComposer.tsx'), /conversations\/composer\/expandable\/public/);
 });

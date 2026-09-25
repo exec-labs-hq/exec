@@ -45,7 +45,6 @@ pub async fn start_worker(
         parent_conversation_id,
         task,
         title,
-        exec_task_id,
         from_position,
         delegation_receipt_id,
         tree_placement,
@@ -71,8 +70,8 @@ pub async fn start_worker(
     }
 
     // Admit the first candidate. The worker and its first attempt are created
-    // here, inside one transaction, with capacity, the mutation limit, the plan
-    // decision, and the write lease all decided together.
+    // here, inside one transaction, with capacity, the mutation limit, and the
+    // write lease all decided together.
     let first = &route[0];
     let admit_store = store.clone();
     let admit = {
@@ -89,7 +88,6 @@ pub async fn start_worker(
         let candidate_position = first.position;
         let task = task.clone();
         let title = title.clone();
-        let exec_task_id = exec_task_id.clone();
         let delegation_receipt_id = delegation_receipt_id.clone();
         blocking(move || {
             let request = AdmitWorker {
@@ -107,7 +105,6 @@ pub async fn start_worker(
                 model_effort: model_effort.as_deref(),
                 title: &title,
                 task: &task,
-                exec_task_id: exec_task_id.as_deref(),
                 delegation_receipt_id: delegation_receipt_id.as_deref(),
                 limits,
                 now_ms: now_ms(),
@@ -192,6 +189,7 @@ pub async fn start_worker(
             title.clone(),
             conversation_id,
             delegation,
+            None,
         )
         .await;
 

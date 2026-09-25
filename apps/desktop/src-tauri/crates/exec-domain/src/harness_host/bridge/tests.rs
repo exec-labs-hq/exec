@@ -1146,7 +1146,6 @@ async fn the_real_host_process_handshakes_answers_and_shuts_down() {
                 harness_id: protocol::HarnessId("not_a_harness".into()),
                 worktree_path: core_root.to_string_lossy().into_owned(),
                 model_id: None,
-                plan_policy: None,
                 transcript_protocol: None,
                 delegation_environment: None,
             },

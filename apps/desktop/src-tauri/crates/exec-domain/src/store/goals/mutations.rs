@@ -6,7 +6,6 @@ use super::{enqueue_goal_projection_in_transaction, GoalPatch, GoalRecord};
 
 const MAX_TITLE_BYTES: usize = 200;
 const MAX_OBJECTIVE_BYTES: usize = 16 * 1024;
-const MAX_PLAN_ID_BYTES: usize = 256;
 
 fn mutable_goal(
     transaction: &Transaction<'_>,
@@ -117,37 +116,4 @@ impl Store {
         Ok(goal)
     }
 
-    /// Attach a locally-known plan id without depending on a cloud projection.
-    pub fn attach_goal_plan(
-        &self,
-        user_id: &str,
-        goal_id: &str,
-        expected_version: i64,
-        plan_id: &str,
-        now_ms: i64,
-    ) -> Result<GoalRecord, String> {
-        if plan_id.is_empty() || plan_id.len() > MAX_PLAN_ID_BYTES {
-            return Err("Plan identity is not valid.".to_string());
-        }
-        let mut connection = self.lock_connection()?;
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(db_error)?;
-        mutable_goal(&transaction, user_id, goal_id, expected_version)?;
-        let changed = transaction
-            .execute(
-                "UPDATE goals
-                 SET plan_id=?3,version=version+1,updated_at_ms=?4
-                 WHERE id=?1 AND user_id=?2 AND version=?5 AND archived_at_ms IS NULL",
-                params![goal_id, user_id, plan_id, now_ms, expected_version],
-            )
-            .map_err(db_error)?;
-        if changed != 1 {
-            return Err("This Goal changed since you loaded it. Reload and try again.".to_string());
-        }
-        let goal = updated_goal(&transaction, user_id, goal_id)?;
-        enqueue_goal_projection_in_transaction(&transaction, &goal, now_ms)?;
-        transaction.commit().map_err(db_error)?;
-        Ok(goal)
-    }
 }

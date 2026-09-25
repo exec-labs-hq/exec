@@ -6,6 +6,7 @@ import { GeneralSettingsPage } from '../general/public.js';
 import { PermissionsSettingsPage } from './PermissionsSettingsPage.js';
 import { SettingsEmpty, SettingsGroup, SettingsHeader } from '../primitives/public.js';
 import { PrivacyDataSettingsPage } from './PrivacyDataSettingsPage.js';
+import { BrowserSettingsPage } from '../browser/public.js';
 import { UsageSettingsPage } from './UsageSettingsPage.js';
 import type { IconType } from '@astryxdesign/core/Icon';
 
@@ -52,10 +53,12 @@ function PlaceholderSettingsTab({
 /** Maps the selected Settings route to the existing section roots. */
 export function SettingsSectionContent({
   activeTab,
+  route,
   usage,
   onOpenNotification,
 }: {
   activeTab: SettingsTab;
+  route?: string;
   usage: SettingsUsageView;
   onOpenNotification: (view: NotificationView) => void;
 }): React.JSX.Element {
@@ -65,6 +68,19 @@ export function SettingsSectionContent({
     case 'skills': return <SkillsSettingsPage />;
     case 'usage': return <UsageSettingsPage {...usage} />;
     case 'permissions': return <PermissionsSettingsPage />;
+    case 'browser':
+      return (
+        <BrowserSettingsPage
+          autoOpenImport={Boolean(
+            route && (
+              route.endsWith(':import') ||
+              route.includes(':import') ||
+              route.includes('action=import') ||
+              route.includes('import=true')
+            ),
+          )}
+        />
+      );
     case 'privacy': return <PrivacyDataSettingsPage />;
     case 'notifications': return <NotificationsPage onOpen={onOpenNotification} embedded />;
     case 'voice':

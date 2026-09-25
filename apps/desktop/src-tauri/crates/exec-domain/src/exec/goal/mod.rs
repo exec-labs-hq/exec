@@ -9,7 +9,7 @@ mod brief;
 pub(crate) mod identity;
 mod layout;
 pub(crate) mod materialize;
-mod migrate;
+pub(crate) mod planning;
 pub(crate) mod reconstruct;
 pub mod report;
 pub mod reseat;

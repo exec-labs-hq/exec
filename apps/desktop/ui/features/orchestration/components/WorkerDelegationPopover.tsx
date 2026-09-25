@@ -80,7 +80,7 @@ export function WorkerDelegationPopover({
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
       style={{ top: `${top}px`, left: `${left}px` }}
-      className={`fixed z-50 flex w-[280px] flex-col gap-0.5 rounded-card border border-border bg-popover p-1.5 text-popover-foreground shadow-floating animate-in fade-in zoom-in-95 duration-100 ${className}`}
+      className={`fixed z-50 flex w-[280px] flex-col gap-0.5 rounded-card border border-border bg-popover p-1.5 text-popover-foreground shadow-floating animate-in fade-in zoom-in-95 duration-(--duration-fast) ${className}`}
     >
       <div className="flex items-center justify-between border-b border-border/50 px-2 py-1 text-[11px] font-medium text-muted-foreground">
         <span>Delegated workers</span>

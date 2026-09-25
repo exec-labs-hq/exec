@@ -23,7 +23,6 @@ import (
 	"github.com/exec/api/internal/observability"
 	"github.com/exec/api/internal/orchestration"
 	"github.com/exec/api/internal/organizations"
-	"github.com/exec/api/internal/plans"
 	"github.com/exec/api/internal/realtime"
 	"github.com/exec/api/internal/usage"
 	"github.com/exec/api/internal/users"
@@ -94,10 +93,6 @@ func main() {
 		httpDeps.OrganizationUsage = &handlers.OrganizationUsage{
 			Repository: usageRepo, Organizations: organizationService,
 		}
-		// Cadence plans reuse the organization service as the membership source of
-		// truth for reviewer validation.
-		planRepo := plans.NewRepository(dbHandles.Pool)
-		httpDeps.Plans = &handlers.Plans{Service: plans.NewService(planRepo, organizationService)}
 		// Loops need no membership gateway: reads are gated by the organization
 		// capability plus Project visibility, and writes by Loop ownership.
 		httpDeps.Loops = &handlers.Loops{Service: loops.NewService(loops.NewRepository(dbHandles.Pool))}

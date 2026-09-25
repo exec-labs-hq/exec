@@ -29,7 +29,7 @@ interface OpenGoalInWorkspacePorts {
   };
 }
 
-/** Opens one durable Goal in a repository workspace without any Plan binding. */
+/** Opens one durable Goal in a repository workspace without a feature-specific binding. */
 export function useOpenGoalInWorkspace(ports: OpenGoalInWorkspacePorts) {
   const openGoalInWorkspace = useCallback(async (
     item: GoalBoardItem,

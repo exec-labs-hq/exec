@@ -58,7 +58,6 @@ fn admission_request<'a>() -> AdmitWorker<'a> {
         model_effort: None,
         title: "Review durable state",
         task: "Review durable state.",
-        exec_task_id: None,
         delegation_receipt_id: None,
         limits: AdmissionLimits {
             // High enough that the per-run bound never masks the machine
@@ -106,7 +105,10 @@ pub(super) fn admit_under(
 
 /// Prepare a worker's outbox/inbox folder and issue its per-worker signing
 /// capability, so the stress test can produce authentic signed requests.
-pub(super) fn prepare_and_authorize(daemon: &Daemon, worker: &FileChannelWorker) -> (PathBuf, String) {
+pub(super) fn prepare_and_authorize(
+    daemon: &Daemon,
+    worker: &FileChannelWorker,
+) -> (PathBuf, String) {
     let directory = prepare_directory(daemon, worker);
     let environment = daemon
         .services

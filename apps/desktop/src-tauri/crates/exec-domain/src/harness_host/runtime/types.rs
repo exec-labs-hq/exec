@@ -7,45 +7,7 @@ use super::{HarnessRequestDiagnostics, HarnessSecrets, WorkerCapabilityRevoker};
 // Capability lifetime is bounded to 30s. The token remains single-use, path-scoped, and byte-bound.
 // A bounded TTL ensures interrupted or crashed tasks are promptly recovered.
 pub const ARTIFACT_GRANT_TTL_SECONDS: i64 = 30;
-pub const MAX_ACTIVE_PLAN_SESSIONS: usize = 16;
-
-pub fn plan_tool_policy() -> PlanToolPolicy {
-    PlanToolPolicy {
-        write_tools: vec![
-            "write".into(),
-            "edit".into(),
-            "delete".into(),
-            "move".into(),
-            "rename".into(),
-            "patch".into(),
-            "apply_patch".into(),
-            "notebookedit".into(),
-        ],
-        shell_allowlist: vec![
-            "rg".into(),
-            "grep".into(),
-            "ls".into(),
-            "find".into(),
-            "cat".into(),
-            "head".into(),
-            "tail".into(),
-            "wc".into(),
-            "file".into(),
-            "tree".into(),
-            "git".into(),
-        ],
-        git_subcommand_allowlist: vec![
-            "log".into(),
-            "show".into(),
-            "diff".into(),
-            "status".into(),
-            "ls-files".into(),
-            "rev-parse".into(),
-            "cat-file".into(),
-            "blame".into(),
-        ],
-    }
-}
+pub const MAX_ACTIVE_SCOPED_SESSIONS: usize = 16;
 
 /// Renderer event carrying a validated, sequence-checked visible harness event.
 pub const HARNESS_EVENT: &str = "harness:event";
@@ -152,28 +114,21 @@ pub struct ConversationAttachmentKey {
 /// What a short-lived session is being used for.
 ///
 /// Ownership alone cannot tell these apart, because both carry an opaque owner
-/// id, and they have different admission rules: any number of plan and review
-/// sessions may run together, while a document turn is deliberately a singleton
-/// so that exactly one agent can be writing a person's open document.
+/// id, and they have different admission rules: review sessions may run
+/// together, while a document turn is deliberately a singleton so that exactly
+/// one agent can be writing a person's open document.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScopedSessionKind {
-    Plan,
+    WorkspaceReview,
     Document,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PlanSessionOwnership {
+pub struct ScopedSessionOwnership {
     pub user_id: String,
-    pub plan_id: String,
+    pub owner_id: String,
     pub harness_id: String,
     pub kind: ScopedSessionKind,
-    pub repository_audit: Option<RepositoryAudit>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RepositoryAudit {
-    pub path: PathBuf,
-    pub fingerprint: String,
 }
 
 /// One lazily-started host process for this desktop lifetime.
@@ -200,7 +155,7 @@ pub struct HarnessHostRuntime {
     pub diagnostic_channel: String,
     pub admission_gates: Mutex<HashMap<ThreadAdmissionKey, Weak<RwLock<()>>>>,
     pub attachment_gates: Mutex<HashMap<ConversationAttachmentKey, Weak<AsyncMutex<()>>>>,
-    pub plan_sessions: Arc<Mutex<HashMap<String, PlanSessionOwnership>>>,
+    pub scoped_sessions: Arc<Mutex<HashMap<String, ScopedSessionOwnership>>>,
     pub review_watchers: Arc<Mutex<HashMap<String, UnboundedSender<ReviewSessionSignal>>>>,
     /// Review sessions that have been closed, newest last.
     ///

@@ -87,19 +87,8 @@ fn reconciling_one_source_leaves_every_other_row_alone() {
             NOW,
         )
         .unwrap();
-    let mut plan = write("plans.blocked", "plan-1");
-    plan.subject_kind = "plan".into();
-    plan.group_key = Some("plan:plan-1".into());
-    store
-        .reconcile_notifications("user-1", "org-1", "plans", &[plan], NOW)
-        .unwrap();
-
-    store
-        .reconcile_notifications("user-1", "org-1", "plans", &[], NOW + 1)
-        .unwrap();
     let summary = store.notification_summary("user-1", "org-1").unwrap();
     assert_eq!(summary.open_by_source.get("goals"), Some(&1));
-    assert_eq!(summary.open_by_source.get("plans"), None);
 
     // A kind that belongs to another source cannot be written through this
     // source, or the next reconcile of that source would delete it.
@@ -107,7 +96,7 @@ fn reconciling_one_source_leaves_every_other_row_alone() {
         .reconcile_notifications(
             "user-1",
             "org-1",
-            "plans",
+            "another-source",
             &[write("goals.run.blocked", "run-9")],
             NOW,
         )

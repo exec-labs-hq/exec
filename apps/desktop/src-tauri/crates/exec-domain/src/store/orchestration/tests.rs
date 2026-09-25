@@ -70,7 +70,6 @@ fn admit(
             model_effort: None,
             title: "Find the callers",
             task: "Find every caller of the auth helper.",
-            exec_task_id: None,
             delegation_receipt_id: None,
             limits,
             now_ms: NOW,
@@ -122,7 +121,6 @@ fn worker_projection_preserves_the_selected_model_effort() {
             model_effort: Some("medium"),
             title: "Inspect",
             task: "Inspect the change.",
-            exec_task_id: None,
             delegation_receipt_id: None,
             limits: limits(4, 1),
             now_ms: NOW,
@@ -192,7 +190,6 @@ fn a_terminal_worker_derives_its_phase_from_its_activity_fact() {
             model_effort: None,
             title: "Investigate",
             task: "Investigate the failing test.",
-            exec_task_id: None,
             delegation_receipt_id: None,
             limits: limits(4, 1),
             now_ms: NOW,
@@ -284,7 +281,7 @@ fn a_terminal_worker_retains_its_latest_explicit_report_after_its_pty_exits() {
 }
 
 #[test]
-fn a_mutating_worker_needs_a_plan_decision_first() {
+fn a_mutating_worker_is_admitted_without_plan_decision_state() {
     let (store, user, thread, parent) = fixture();
     let outcome = admit(
         &store,
@@ -295,13 +292,12 @@ fn a_mutating_worker_needs_a_plan_decision_first() {
         false,
         limits(4, 1),
     );
-    let AdmissionOutcome::Refused(reason) = outcome else {
-        panic!("a broad implementation must not start unplanned");
+    let AdmissionOutcome::Admitted(admission) = outcome else {
+        panic!("a mutating worker must be admitted");
     };
-    assert_eq!(reason, AdmissionRefusal::PlanDecisionRequired);
+    assert_eq!(admission.lease_fence, Some(1));
 
-    // A Planner may run without one: producing the plan is its whole job.
-    let AdmissionOutcome::Admitted(planner_admission) = admit(
+    let AdmissionOutcome::Refused(AdmissionRefusal::MutationLimit) = admit(
         &store,
         &user,
         &thread,
@@ -310,9 +306,8 @@ fn a_mutating_worker_needs_a_plan_decision_first() {
         true,
         limits(4, 1),
     ) else {
-        panic!("a Planner must be admitted");
+        panic!("the existing generic mutation limit must still protect the worktree");
     };
-    assert_eq!(planner_admission.lease_fence, Some(1));
 }
 
 #[test]
@@ -661,48 +656,6 @@ fn delegation_can_be_turned_off_entirely() {
 }
 
 #[test]
-fn a_plan_decision_unblocks_an_implementer() {
-    let (store, user, thread, parent) = fixture();
-    let AdmissionOutcome::Admitted(first) = admit(
-        &store,
-        &user,
-        &thread,
-        &parent,
-        MutationCapability::Mutating,
-        true,
-        limits(4, 1),
-    ) else {
-        panic!("admitted");
-    };
-    store
-        .settle_worker_attempt(&first.worker_id, 1, "succeeded", None, NOW)
-        .unwrap();
-    store
-        .record_plan_decision(
-            &user,
-            &first.run_id,
-            Some("plan-1"),
-            "confirmed",
-            "parent",
-            None,
-            NOW,
-        )
-        .unwrap();
-    assert!(matches!(
-        admit(
-            &store,
-            &user,
-            &thread,
-            &parent,
-            MutationCapability::Mutating,
-            false,
-            limits(4, 1),
-        ),
-        AdmissionOutcome::Admitted(_)
-    ));
-}
-
-#[test]
 fn worker_scope_exposes_model_effort_from_active_attempt() {
     let (store, user, thread, parent) = fixture();
     let outcome = store
@@ -721,7 +674,6 @@ fn worker_scope_exposes_model_effort_from_active_attempt() {
             model_effort: Some("low"),
             title: "Tester with effort",
             task: "Verify effort",
-            exec_task_id: None,
             delegation_receipt_id: None,
             limits: limits(4, 1),
             now_ms: NOW,

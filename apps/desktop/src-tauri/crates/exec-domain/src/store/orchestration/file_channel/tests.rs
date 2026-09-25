@@ -50,7 +50,6 @@ fn child_request<'a>(parent_conversation_id: &'a str) -> AdmitWorker<'a> {
         model_effort: None,
         title: "Inspect the durable model",
         task: "Inspect the durable model.",
-        exec_task_id: None,
         delegation_receipt_id: None,
         limits: limits(),
         now_ms: NOW,

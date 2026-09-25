@@ -7,18 +7,6 @@ export interface ReviewerSelection {
   modelId: string;
 }
 
-/** One durable admission request for a Plan revision review. */
-export interface PlanReviewStartRequest {
-  operationId: string;
-  batchId: string;
-  organizationId: string;
-  planId: string;
-  slug: string;
-  worktreePath: string;
-  planRevisionId: string;
-  reviewers: ReviewerSelection[];
-}
-
 /** The durable answer to a review-admission request. */
 export interface ReviewOperationStatus {
   operationId: string;
@@ -80,7 +68,7 @@ export type WorkspaceReviewFindingView =
 
 /** Identifier-only invalidation notice. Review content is read separately. */
 export interface ReviewChanged {
-  scope: 'plan' | 'workspace';
+  scope: 'workspace';
   scopeId: string;
   batchId: string;
   runId: string | null;

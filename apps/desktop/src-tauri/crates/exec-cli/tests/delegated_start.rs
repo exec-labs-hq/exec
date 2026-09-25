@@ -65,9 +65,7 @@ fn start_settings_server() -> (String, thread::JoinHandle<()>) {
             // a bounded timeout and reading until the header terminator is
             // deterministic regardless of how the request is segmented.
             stream.set_nonblocking(false).ok();
-            stream
-                .set_read_timeout(Some(Duration::from_secs(2)))
-                .ok();
+            stream.set_read_timeout(Some(Duration::from_secs(2))).ok();
             let mut buffer = Vec::new();
             let mut chunk = [0_u8; 1024];
             loop {

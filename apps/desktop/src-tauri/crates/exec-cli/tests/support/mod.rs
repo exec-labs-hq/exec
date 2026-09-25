@@ -64,7 +64,6 @@ pub fn seed_worker(
             model_effort: None,
             title: "Inspect",
             task: "Inspect the change.",
-            exec_task_id: None,
             delegation_receipt_id: None,
             limits: AdmissionLimits {
                 max_active_workers: 4,

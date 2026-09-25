@@ -4,23 +4,6 @@ use serde::Serialize;
 
 use crate::reliability::ServiceError;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PlanGitPropagationState {
-    NotCommitted,
-    CommittedNotShared,
-    Shared,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PlanGitPropagationObservation {
-    pub confirmed_blob: String,
-    pub observed_head_commit: Option<String>,
-    pub committed_here: bool,
-    pub shared: bool,
-    pub state: PlanGitPropagationState,
-}
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChangeEntry {

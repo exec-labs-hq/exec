@@ -1,6 +1,9 @@
 package organizations
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestMemberNeverReceivesAdministrativeCapabilities(t *testing.T) {
 	forbidden := []Capability{
@@ -35,6 +38,16 @@ func TestMemberFloorIsGrantedToBothRoles(t *testing.T) {
 		for _, capability := range memberCapabilities {
 			if !HasCapability(string(role), capability) {
 				t.Fatalf("%s must hold %s", role, capability)
+			}
+		}
+	}
+}
+
+func TestCapabilitiesExcludeRetiredPlanProduct(t *testing.T) {
+	for _, role := range []Role{RoleMember, RoleAdmin} {
+		for _, capability := range CapabilityStrings(CapabilitiesFor(string(role))) {
+			if strings.HasPrefix(capability, "plans.") {
+				t.Fatalf("%s received retired Plan capability %q", role, capability)
 			}
 		}
 	}

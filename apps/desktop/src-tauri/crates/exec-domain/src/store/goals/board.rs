@@ -13,8 +13,8 @@ mod board_projection_tests;
 pub(super) const GOAL_COLUMNS: &str = "
   goal.id,goal.user_id,goal.organization_id,goal.repository_id,goal.slug,goal.key,
   goal.title,goal.objective,goal.origin,goal.version,goal.created_at_ms,
-  goal.updated_at_ms,goal.archived_at_ms,goal.plan_id,goal.priority";
-pub(super) const GOAL_COLUMN_COUNT: usize = 15;
+  goal.updated_at_ms,goal.archived_at_ms,goal.priority";
+pub(super) const GOAL_COLUMN_COUNT: usize = 14;
 pub(super) const GOAL_PAGE_LIMIT: i64 = 200;
 const CURSOR_PREFIX: &str = "v1";
 const CURSOR_ID_LIMIT: usize = 128;
@@ -52,9 +52,9 @@ pub(super) fn row_to_goal(row: &Row<'_>, offset: usize) -> rusqlite::Result<Goal
     let key = parse_key(&key_text).map_err(|error| invalid_value(offset + 5, error))?;
     let origin =
         GoalOrigin::parse(&origin_text).map_err(|error| invalid_value(offset + 8, error))?;
-    let priority_text: String = row.get(offset + 14)?;
+    let priority_text: String = row.get(offset + 13)?;
     let priority =
-        GoalPriority::parse(&priority_text).map_err(|error| invalid_value(offset + 14, error))?;
+        GoalPriority::parse(&priority_text).map_err(|error| invalid_value(offset + 13, error))?;
     Ok(GoalRecord {
         id: row.get(offset)?,
         user_id: row.get(offset + 1)?,
@@ -65,7 +65,6 @@ pub(super) fn row_to_goal(row: &Row<'_>, offset: usize) -> rusqlite::Result<Goal
         title: row.get(offset + 6)?,
         objective: row.get(offset + 7)?,
         origin,
-        plan_id: row.get(offset + 13)?,
         priority,
         version: row.get(offset + 9)?,
         created_at_ms: row.get(offset + 10)?,

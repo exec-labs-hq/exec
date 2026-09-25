@@ -23,8 +23,8 @@ fn claim(store: &Store, user: &str, operation: &str, hash: &str) -> AdmissionCla
             operation,
             "batch_1",
             user,
-            ReviewScope::Plan,
-            "plan_1",
+            ReviewScope::Workspace,
+            "thread_1",
             hash,
         )
         .expect("claim")
@@ -104,7 +104,7 @@ fn an_unanswered_admission_survives_for_reconciliation() {
     let pending = store.unsettled_review_admissions(&user).expect("unsettled");
     assert_eq!(pending.len(), 1);
     assert_eq!(pending[0].operation_id, "op_live");
-    assert_eq!(pending[0].scope, ReviewScope::Plan);
+    assert_eq!(pending[0].scope, ReviewScope::Workspace);
 }
 
 #[test]
@@ -114,15 +114,11 @@ fn only_runs_from_an_earlier_process_epoch_are_stale() {
         run_id: "run_old".into(),
         batch_id: "batch_1".into(),
         user_id: user.clone(),
-        scope: ReviewScope::Plan,
-        scope_id: "plan_1".into(),
+        scope: ReviewScope::Workspace,
+        scope_id: "thread_1".into(),
         reviewer_order: 0,
         output_path_relative: "run_old.json".into(),
         process_epoch: "epoch-1".into(),
-        remote_admission_started: true,
-        domain_admitted: true,
-        stop_requested: false,
-        settlement: None,
     };
     store.record_review_run(&record).expect("old run");
     record.run_id = "run_current".into();
@@ -228,8 +224,8 @@ fn workspace_admission_commits_domain_rows_and_recovery_rows_together() {
     );
     let runs = store.journaled_runs_for_user(&user).expect("journal");
     assert_eq!(runs.len(), 1);
-    assert!(runs[0].domain_admitted);
-    assert!(runs[0].remote_admission_started);
+    assert_eq!(runs[0].scope, ReviewScope::Workspace);
+    assert_eq!(runs[0].scope_id, thread);
     assert_eq!(
         store
             .workspace_review_batches(&user, &thread)
@@ -274,68 +270,6 @@ fn answered_workspace_admission_cannot_leave_an_unjournaled_domain_batch() {
         .journaled_runs_for_user(&user)
         .expect("journal")
         .is_empty());
-}
-
-#[test]
-fn plan_intent_remembers_the_exact_replay_and_a_pre_admission_stop() {
-    let (store, user) = store_with_user();
-    store
-        .claim_review_admission(
-            "op_plan",
-            "batch_plan",
-            &user,
-            ReviewScope::Plan,
-            "plan_1",
-            "request-hash",
-        )
-        .expect("claim");
-    let records = ["run_a", "run_b"]
-        .iter()
-        .enumerate()
-        .map(|(order, run_id)| RunRecord {
-            run_id: (*run_id).into(),
-            batch_id: "batch_plan".into(),
-            user_id: user.clone(),
-            scope: ReviewScope::Plan,
-            scope_id: "plan_1".into(),
-            reviewer_order: order as i64,
-            output_path_relative: format!("{run_id}.json"),
-            process_epoch: "epoch-1".into(),
-            remote_admission_started: false,
-            domain_admitted: false,
-            stop_requested: false,
-            settlement: Some(PlanSettlementIdentity {
-                organization_id: "org_1".into(),
-                plan_revision_id: "revision_1".into(),
-                harness_id: "codex".into(),
-                model_id: "gpt-5".into(),
-            }),
-        })
-        .collect::<Vec<_>>();
-    store
-        .record_plan_review_admission_runs(&records)
-        .expect("intent");
-    assert!(store
-        .begin_plan_remote_admission("op_plan", &user, "batch_plan")
-        .expect("mark submitted"));
-    assert!(store
-        .request_stop_for_unconfirmed_plan_run(&user, "run_b")
-        .expect("stop"));
-    assert!(store
-        .confirm_plan_review_admission("op_plan", &user, "batch_plan", records.len())
-        .expect("confirm"));
-
-    let journaled = store.journaled_runs_for_user(&user).expect("journal");
-    assert!(journaled
-        .iter()
-        .all(|record| { record.remote_admission_started && record.domain_admitted }));
-    assert!(
-        journaled
-            .iter()
-            .find(|record| record.run_id == "run_b")
-            .expect("stopped record")
-            .stop_requested
-    );
 }
 
 #[test]
@@ -648,47 +582,6 @@ fn two_reviewers_may_choose_the_same_comment_id() {
 }
 
 #[test]
-fn a_journaled_run_carries_what_a_later_settlement_needs() {
-    let (store, user) = store_with_user();
-    let identity = PlanSettlementIdentity {
-        organization_id: "org_1".into(),
-        plan_revision_id: "rev_1".into(),
-        harness_id: "codex".into(),
-        model_id: "gpt-5".into(),
-    };
-    store
-        .record_review_run(&RunRecord {
-            run_id: "run_1".into(),
-            batch_id: "batch_1".into(),
-            user_id: user.clone(),
-            scope: ReviewScope::Plan,
-            scope_id: "plan_1".into(),
-            reviewer_order: 0,
-            output_path_relative: "run_1.json".into(),
-            process_epoch: "epoch-1".into(),
-            remote_admission_started: true,
-            domain_admitted: true,
-            stop_requested: false,
-            settlement: Some(identity.clone()),
-        })
-        .expect("journal");
-
-    // Stop on a queued run, and recovery after a restart, both settle from
-    // outside the task that started the run. Without these four
-    // identifiers there is nothing to settle with.
-    let journaled = store.journaled_runs_for_user(&user).expect("read");
-    assert_eq!(journaled.len(), 1);
-    assert_eq!(journaled[0].settlement.as_ref(), Some(&identity));
-    assert!(
-        store
-            .journaled_runs_for_user("user_someone_else")
-            .expect("read")
-            .is_empty(),
-        "another account must not be able to settle these runs"
-    );
-}
-
-#[test]
 fn consent_is_per_provider_and_expires_with_its_version() {
     let (store, user) = store_with_user();
 
@@ -728,20 +621,11 @@ fn a_pending_delivery_is_remembered_across_a_restart() {
             run_id: "run_1".into(),
             batch_id: "batch_1".into(),
             user_id: user.clone(),
-            scope: ReviewScope::Plan,
-            scope_id: "plan_1".into(),
+            scope: ReviewScope::Workspace,
+            scope_id: "thread_1".into(),
             reviewer_order: 0,
             output_path_relative: "run_1.json".into(),
             process_epoch: "epoch-1".into(),
-            remote_admission_started: true,
-            domain_admitted: true,
-            stop_requested: false,
-            settlement: Some(PlanSettlementIdentity {
-                organization_id: "org_1".into(),
-                plan_revision_id: "rev_1".into(),
-                harness_id: "codex".into(),
-                model_id: "gpt-5".into(),
-            }),
         })
         .expect("run");
     store

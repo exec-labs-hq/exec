@@ -32,6 +32,13 @@ import { newEventEpoch } from '../../eventEpoch.js';
 import { noteUnknownVendorEvent } from '../../unknownVendorEvent.js';
 import type { HarnessRuntimeEventDraft } from '../../runtimeEvent.js';
 import { delegationEnvironmentForChild } from '../../transport/delegationEnvironment.js';
+import {
+  browserMcpChildEnvironment,
+  browserMcpEndpointFromEnv,
+  browserPromptPreamble,
+  browserToolDeveloperInstructions,
+  codexBrowserMcpArgs,
+} from '../../mcp/browserMcpServers.js';
 import type {
   AdapterEvent,
   AdapterEventSink,
@@ -90,7 +97,6 @@ export {
   CODEX_PROMPT_DELIVERY,
   CODEX_READY_TIMEOUT_MS,
 };
-import { evaluateShellCommand } from '../../planPolicy.js';
 import { codexConfigurationTargets, detectCodex, type CodexDetection } from './settings.js';
 import {
   inlinePreparedBlocks,
@@ -163,13 +169,13 @@ export interface CodexSession extends AdapterSession {
   readonly transcriptProtocol: 'v1' | 'v2';
   /** Unique per opened session, so counter-numbered ids never repeat across runs. */
   readonly eventEpoch: string;
+  steered: boolean;
 }
 
 export class CodexAdapter implements HarnessAdapter {
   readonly harnessId = CODEX_HARNESS_ID;
   readonly adapterVersion = CODEX_ADAPTER_VERSION;
   readonly supportedTranscriptProtocols = ['v1', 'v2'] as const;
-  readonly planEnforcement = 'approval_gate_and_native' as const;
 
   private readonly sessions = new Map<string, CodexSession>();
   /**
@@ -279,7 +285,7 @@ export class CodexAdapter implements HarnessAdapter {
       closed: false,
       transcriptProtocol: request.transcriptProtocol ?? 'v1',
       eventEpoch: newEventEpoch(),
-      planPolicy: request.planPolicy,
+      steered: false,
     };
     const client = new JsonRpcClient({
       channel,
@@ -328,12 +334,16 @@ export class CodexAdapter implements HarnessAdapter {
 
   private openChannel(request: CreateSessionRequest): JsonRpcChannel {
     if (this.options.channelFactory) return this.options.channelFactory(request);
+    const browserMcp = browserMcpEndpointFromEnv();
     return new ChildProcessChannel({
       command: this.options.executablePath ?? 'codex',
-      args: [...CODEX_APP_SERVER_ARGS],
+      args: [...CODEX_APP_SERVER_ARGS, ...codexBrowserMcpArgs(browserMcp)],
       // The validated worktree, and nowhere else.
       cwd: request.worktreePath,
-      env: delegationEnvironmentForChild(request.delegationEnvironment, globalThis.process.env.PATH),
+      env: {
+        ...delegationEnvironmentForChild(request.delegationEnvironment, globalThis.process.env.PATH),
+        ...browserMcpChildEnvironment(browserMcp),
+      },
       logTag: CODEX_HARNESS_ID,
       spawnFn: this.options.spawnFn,
     });
@@ -344,11 +354,15 @@ export class CodexAdapter implements HarnessAdapter {
     request: CreateSessionRequest,
     resumeThreadId: string | null,
   ): Promise<CodexThreadResult> {
-    const developerInstructions = managedDelegationInstructions(request.delegationEnvironment);
+    const developerInstructions = [
+      managedDelegationInstructions(request.delegationEnvironment),
+      browserToolDeveloperInstructions(),
+    ]
+      .filter((part): part is string => Boolean(part))
+      .join('\n\n');
     const params: JsonObject = {
       cwd: request.worktreePath,
       ...(developerInstructions ? { developerInstructions } : {}),
-      ...(request.planPolicy ? { sandbox: 'read-only', approvalPolicy: 'untrusted' } : {}),
     };
     if (request.modelId) params.model = request.modelId;
 
@@ -426,10 +440,12 @@ export class CodexAdapter implements HarnessAdapter {
     const bound = this.require(session);
     bound.activeExecTurnId = context?.execTurnId ?? null;
     try {
+      const text = browserPromptPreamble(exactText, browserMcpEndpointFromEnv(), bound.steered);
+      bound.steered = true;
       const result = (await bound.client.request(CODEX_METHOD.turnStart, {
         threadId: this.requireThreadId(bound),
         // Byte for byte. No prompt assembly, no memory injection, no rewriting.
-        input: [{ type: 'text', text: exactText }],
+        input: [{ type: 'text', text }],
         // The vendor's own value, returned to it unchanged. Source:
         // `TurnStartParams.json` -> `effort`, "Override the reasoning effort for
         // this turn and subsequent turns". Omitted entirely when nothing was
@@ -789,20 +805,6 @@ export class CodexAdapter implements HarnessAdapter {
       return;
     }
 
-    if (session.planPolicy) {
-      if (request.method === CODEX_APPROVAL.fileChange) {
-        session.client.respond(request.id, { decision: CODEX_DECISION.decline });
-        return;
-      }
-      const command = readFullCommand(request.params);
-      const decision = command
-        ? evaluateShellCommand(command, session.planPolicy, session.worktreePath)
-        : { outcome: 'deny' as const, reason: 'Planning cannot run an unreadable command.' };
-      session.client.respond(request.id, {
-        decision: decision.outcome === 'allow' ? CODEX_DECISION.accept : CODEX_DECISION.decline,
-      });
-      return;
-    }
 
     const nativeRequestId = `approval-${String(request.id)}`;
     session.pendingApprovals.set(nativeRequestId, { requestId: request.id, method: request.method });

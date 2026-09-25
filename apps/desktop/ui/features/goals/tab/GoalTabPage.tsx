@@ -1,33 +1,27 @@
-import type { ReactNode } from 'react';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { useEffect, useState } from 'react';
-import type { GoalBoardGoal } from '../model/goal-board.js';
-import type { GoalTabRun, GoalTabView } from '../model/goal-tab.js';
+import type { GoalTabView } from '../model/goal-tab.js';
 import { useGoalTab } from '../runtime/useGoalTab.js';
-import { GoalTabPlan } from './GoalTabPlan.js';
 import { GoalTabRuns } from './GoalTabRuns.js';
 
 export function GoalTabPage({
   goalId,
   initialView = 'runs',
   onViewChange,
-  renderPlan,
-  renderChanges,
 }: {
   goalId: string;
   initialView?: GoalTabView;
   onViewChange?: (view: GoalTabView) => void;
-  renderPlan?: (planId: string) => ReactNode;
-  renderChanges?: (context: { goal: GoalBoardGoal; run: GoalTabRun | null }) => ReactNode;
 }): React.JSX.Element {
   const { detail, status, error, loadingMoreRuns, refresh, loadMoreRuns } = useGoalTab(goalId);
-  const [view, setView] = useState<GoalTabView>(initialView);
+  const resolvedInitialView = initialView === 'plan' ? 'runs' : initialView;
+  const [view, setView] = useState<GoalTabView>(resolvedInitialView);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const selectedRun = detail?.runs.items.find((run) => run.id === selectedRunId) ?? detail?.runs.items[0] ?? null;
 
   useEffect(() => {
-    setView(initialView);
+    setView(initialView === 'plan' ? 'runs' : initialView);
     setSelectedRunId(null);
   }, [goalId, initialView]);
 
@@ -66,7 +60,6 @@ export function GoalTabPage({
           )}
           <nav className="mt-3.5 flex items-center gap-6" role="tablist" aria-label="Goal views">
             <GoalTabButton label="Activity" selected={view === 'runs'} onSelect={() => selectView('runs')} />
-            <GoalTabButton label="Plan" selected={view === 'plan'} onSelect={() => selectView('plan')} />
           </nav>
         </div>
       </header>
@@ -81,9 +74,7 @@ export function GoalTabPage({
           />
         </div>
       )}
-      {view === 'plan'
-        ? <div className="min-h-0 flex-1"><GoalTabPlan planId={detail.goal.planId} renderPlan={renderPlan} /></div>
-        : <div className="min-h-0 flex-1 overflow-auto px-6 py-6">
+      <div className="min-h-0 flex-1 overflow-auto px-6 py-6">
           <GoalTabRuns
             runs={detail.runs.items}
             selectedRun={selectedRun}
@@ -92,7 +83,7 @@ export function GoalTabPage({
             onSelectRun={setSelectedRunId}
             onLoadMore={() => void loadMoreRuns()}
           />
-        </div>}
+      </div>
     </main>
   );
 }

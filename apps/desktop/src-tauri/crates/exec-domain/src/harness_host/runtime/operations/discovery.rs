@@ -34,7 +34,6 @@ pub async fn harness_models(
             HarnessRequest::ModelsListRequest(ModelsListRequest {
                 harness_id: HarnessId(harness_id),
                 op: "models.list".into(),
-                plan_policy: None,
                 thread_id,
                 worktree_path: scope.working_directory,
             }),
@@ -55,48 +54,5 @@ pub async fn harness_models(
             "The coding agent did not return its models.",
             true,
         )),
-    }
-}
-
-pub async fn plan_harness_models(
-    runtime: Arc<HarnessHostRuntime>,
-    user_id: String,
-    plan_id: String,
-    repository_id: String,
-    harness_id: String,
-) -> Result<ModelsListResult, ServiceError> {
-    validate_harness_selection(&harness_id, None)?;
-    let runtime = runtime.clone();
-    let scope = owned_plan_repository(
-        runtime.store.clone(),
-        user_id.clone(),
-        plan_id,
-        repository_id,
-    )
-    .await?;
-    let response = runtime
-        .clone()
-        .request(
-            user_id.clone(),
-            HarnessRequest::ModelsListRequest(ModelsListRequest {
-                harness_id: HarnessId(harness_id),
-                op: "models.list".into(),
-                plan_policy: Some(plan_tool_policy()),
-                thread_id: scope.scope_id,
-                worktree_path: scope.working_directory,
-            }),
-        )
-        .await?;
-    match response {
-        HarnessResponse::ModelsListResult(result) => {
-            remember_display_labels(
-                &runtime,
-                &user_id,
-                &[(result.harness_id.0.clone(), None, result.models.clone())],
-            )
-            .await;
-            Ok(result)
-        }
-        _ => Err(unexpected_response()),
     }
 }

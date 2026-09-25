@@ -48,7 +48,6 @@ pub(super) fn supports(name: &str) -> bool {
             | "orchestration_list_skills"
             | "orchestration_publish_skill"
             | "orchestration_read_skill"
-            | "orchestration_record_plan_decision"
             | "orchestration_report_worker"
             | "run_acknowledge"
             | "run_delegation_status"
@@ -114,8 +113,7 @@ pub(super) fn dispatch(
         | "orchestration_report_worker"
         | "orchestration_ask_parent"
         | "run_acknowledge"
-        | "run_resume_wakes"
-        | "orchestration_record_plan_decision" => {
+        | "run_resume_wakes" => {
             lifecycle::dispatch(services, context, name, payload)
         }
         other => Err(super::support::unsupported(other)),
@@ -144,7 +142,6 @@ mod tests {
             "orchestration_list_skills",
             "orchestration_publish_skill",
             "orchestration_read_skill",
-            "orchestration_record_plan_decision",
             "orchestration_report_worker",
             "orchestration_retry_worker",
             "orchestration_save_role",

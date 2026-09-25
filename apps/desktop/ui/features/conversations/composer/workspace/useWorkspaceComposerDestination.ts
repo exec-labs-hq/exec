@@ -19,6 +19,7 @@ import {
   visiblePromptDocuments,
 } from '../model/prompt-destination.js';
 import {
+  isComposerEligibleTabKind,
   resolveWorkspaceComposerOwner,
   workspaceComposerDockInsets,
   type WorkspaceComposerDockInsets,
@@ -83,9 +84,9 @@ export function useWorkspaceComposerDestination(
       : [state.primaryWorkspaceTab, state.splitWorkspaceTab]
     : state.activeWorkspaceTab ? [state.activeWorkspaceTab] : [];
   const visibleWorkspaceDocuments = visiblePromptDocuments(centreWorkspaceTabs);
-  const composerFocusCandidate = state.activeWorkspaceTab?.kind !== 'terminal'
+  const composerFocusCandidate = isComposerEligibleTabKind(state.activeWorkspaceTab?.kind)
     ? state.activeWorkspaceTab
-    : centreWorkspaceTabs.find((tab) => tab?.kind !== 'terminal') ?? null;
+    : centreWorkspaceTabs.find((tab) => isComposerEligibleTabKind(tab?.kind)) ?? null;
   const promptDocument = resolvePromptDocument({
     pinnedTabId: state.pinnedDocumentTabId,
     documents: visibleWorkspaceDocuments,
@@ -111,12 +112,12 @@ export function useWorkspaceComposerDestination(
     ? { left: 0, right: 0 }
     : state.activeWorkspaceTab === null
       ? { left: 0, right: 0 }
-    : workspaceComposerDockInsets(
-      composerOwnerTab?.id ?? null,
-      state.hasWorkspaceSplit ? state.physicalLeftWorkspaceTab?.id ?? null : null,
-      state.splitContainerWidth,
-      state.hasWorkspaceSplit ? state.splitLeftWidth : null,
-    );
+      : workspaceComposerDockInsets(
+        composerOwnerTab?.id ?? null,
+        state.hasWorkspaceSplit ? state.physicalLeftWorkspaceTab?.id ?? null : null,
+        state.splitContainerWidth,
+        state.hasWorkspaceSplit ? state.splitLeftWidth : null,
+      );
   const { composerDockRef, composerClearance } = useComposerClearance(
     state.isLive && composerDockInsets !== null,
   );

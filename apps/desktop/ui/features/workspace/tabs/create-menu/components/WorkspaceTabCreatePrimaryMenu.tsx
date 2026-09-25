@@ -1,9 +1,9 @@
 import { Icon } from '@astryxdesign/core/Icon';
 import {
   AgentGlyph,
+  BrowserGlyph,
   ChevronRightGlyph,
   DocumentGlyph,
-  PlanGlyph,
   ToolGlyph,
 } from '../../../../../components/icons/index.js';
 import { WorkspaceMenuDivider, WorkspaceMenuRow, WorkspacePopoverMenu } from '../../../components/WorkspacePopoverMenu.js';
@@ -11,15 +11,15 @@ import type { WorkspaceTabCreateMenuProps, WorkspaceTabCreateMenuTarget } from '
 import { useWorkspaceTabCreateMenu } from '../hooks/useWorkspaceTabCreateMenu.js';
 
 type CreateMenuController = ReturnType<typeof useWorkspaceTabCreateMenu>;
-type CreateActions = Pick<WorkspaceTabCreateMenuProps, 'onDismiss' | 'onNewMarkdown' | 'onNewPlan' | 'onNewTerminal' | 'trigger'>;
+type CreateActions = Pick<WorkspaceTabCreateMenuProps, 'onDismiss' | 'onNewBrowser' | 'onNewMarkdown' | 'onNewTerminal' | 'trigger'>;
 
 /** The compact primary menu keeps every creation action in one keyboardable list. */
 export function WorkspaceTabCreatePrimaryMenu({
   target,
   controller,
   onDismiss,
+  onNewBrowser,
   onNewMarkdown,
-  onNewPlan,
   onNewTerminal,
   trigger,
 }: CreateActions & { target: WorkspaceTabCreateMenuTarget; controller: CreateMenuController }): React.JSX.Element {
@@ -32,8 +32,8 @@ export function WorkspaceTabCreatePrimaryMenu({
       onDismiss={onDismiss}
       additionalSafeNodes={() => [controller.submenuRef.current]}
     >
-      <WorkspaceMenuRow label="New plan" icon={PlanGlyph} onClick={() => controller.invoke(onNewPlan)} onMouseEnter={controller.closeSubmenuImmediately} />
       <WorkspaceMenuRow label="New markdown" icon={DocumentGlyph} onClick={() => controller.invoke(onNewMarkdown)} onMouseEnter={controller.closeSubmenuImmediately} />
+      <WorkspaceMenuRow label="New browser" icon={BrowserGlyph} onClick={() => controller.invoke(onNewBrowser)} onMouseEnter={controller.closeSubmenuImmediately} />
       {controller.canUseTerminals && (
         <WorkspaceMenuRow label="New terminal" icon={ToolGlyph} onClick={() => controller.invoke(onNewTerminal)} onMouseEnter={controller.closeSubmenuImmediately} />
       )}

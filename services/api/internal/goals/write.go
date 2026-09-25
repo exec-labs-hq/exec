@@ -25,11 +25,11 @@ func (r *Repository) insertGoal(ctx context.Context, q Querier, organizationID, 
 	localTime, weekdays, timezone, state, maxRunSeconds := scheduleValues(p)
 	_, err := q.Exec(ctx, `INSERT INTO goals (
 		id, organization_id, cloud_repository_id, owner_user_id, goal_key, slug, title, objective,
-		origin, plan_id, priority, schedule_local_time, schedule_weekdays, schedule_timezone,
+		origin, priority, schedule_local_time, schedule_weekdays, schedule_timezone,
 		schedule_state, schedule_max_run_seconds, version, deleted_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
 		p.ID, organizationID, repositoryID, ownerUserID, p.Key, p.Slug, p.Title, p.Objective,
-		string(p.Origin), nullIfEmpty(p.PlanID), string(p.Priority), localTime, weekdays, timezone,
+		string(p.Origin), string(p.Priority), localTime, weekdays, timezone,
 		state, maxRunSeconds, p.Version, deletedAt(p.Deleted))
 	if uniqueViolation(err) {
 		return ErrIDTaken
@@ -39,10 +39,10 @@ func (r *Repository) insertGoal(ctx context.Context, q Querier, organizationID, 
 
 func (r *Repository) updateGoal(ctx context.Context, q Querier, p GoalProjection) error {
 	localTime, weekdays, timezone, state, maxRunSeconds := scheduleValues(p)
-	_, err := q.Exec(ctx, `UPDATE goals SET title=$2, objective=$3, plan_id=$4, priority=$5,
-		schedule_local_time=$6, schedule_weekdays=$7, schedule_timezone=$8, schedule_state=$9,
-		schedule_max_run_seconds=$10, version=$11, deleted_at=$12, updated_at=now()
-		WHERE id=$1`, p.ID, p.Title, p.Objective, nullIfEmpty(p.PlanID), string(p.Priority),
+	_, err := q.Exec(ctx, `UPDATE goals SET title=$2, objective=$3, priority=$4,
+		schedule_local_time=$5, schedule_weekdays=$6, schedule_timezone=$7, schedule_state=$8,
+		schedule_max_run_seconds=$9, version=$10, deleted_at=$11, updated_at=now()
+		WHERE id=$1`, p.ID, p.Title, p.Objective, string(p.Priority),
 		localTime, weekdays, timezone, state, maxRunSeconds, p.Version, deletedAt(p.Deleted))
 	return err
 }
@@ -70,13 +70,6 @@ func (r *Repository) updateRun(ctx context.Context, q Querier, p RunProjection) 
 func (r *Repository) touchGoal(ctx context.Context, q Querier, goalID string) error {
 	_, err := q.Exec(ctx, `UPDATE goals SET updated_at=now() WHERE id=$1`, goalID)
 	return err
-}
-
-func nullIfEmpty(value *string) *string {
-	if value == nil || *value == "" {
-		return nil
-	}
-	return value
 }
 
 func nullOutcome(value *Outcome) *string {

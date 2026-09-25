@@ -13,9 +13,7 @@ use super::{engine_unavailable, terminal_error, DaemonSupervisor};
 pub(crate) fn handles_harness_stream(name: &str) -> bool {
     serde_json::from_value::<StreamOperationName>(serde_json::Value::String(name.to_owned()))
         .is_ok()
-        && (name.starts_with("harness_session_")
-            || name.starts_with("plan_harness_session_")
-            || name.starts_with("document_harness_session_"))
+        && (name.starts_with("harness_session_") || name.starts_with("document_harness_session_"))
 }
 
 pub(crate) fn route_harness_stream_invoke(invoke: Invoke<Wry>) -> bool {
@@ -76,8 +74,8 @@ mod tests {
     #[test]
     fn routes_only_generated_harness_stream_operations() {
         assert!(handles_harness_stream("harness_session_create"));
-        assert!(handles_harness_stream("plan_harness_session_send"));
         assert!(handles_harness_stream("document_harness_session_close"));
+        assert!(!handles_harness_stream("plan_harness_session_send"));
         assert!(!handles_harness_stream("harness_inventory"));
         assert!(!handles_harness_stream("pty_create"));
     }

@@ -18,14 +18,12 @@ export function GoalBoardCard({
   onOpen,
   onContinueRun,
   onReview,
-  onOpenPlan,
 }: {
   item: DisplayGoalBoardItem;
   laneTitle: string;
   onOpen?: () => void;
   onContinueRun?: (run: GoalBoardRun) => void;
   onReview?: () => void;
-  onOpenPlan?: (planId: string) => void;
 }): React.JSX.Element {
   const live = goalLiveLine(item);
   const run = item.latestRun;
@@ -70,7 +68,7 @@ export function GoalBoardCard({
       role="group"
       aria-label={ariaLabel}
       data-goal-card={item.goal.id}
-      className="group relative flex h-[158px] min-h-[158px] max-h-[158px] w-full flex-col justify-between overflow-hidden rounded-card border border-border/70 bg-card p-3.5 transition-all duration-150 hover:border-border-strong hover:bg-card/80 hover:shadow-xs"
+      className="group relative flex h-[158px] min-h-[158px] max-h-[158px] w-full flex-col justify-between overflow-hidden rounded-card border border-border/70 bg-card p-3.5 transition-all duration-(--duration-fast) hover:border-border-strong hover:bg-card/80 hover:shadow-xs"
     >
       {onOpen && (
         <button
@@ -115,20 +113,6 @@ export function GoalBoardCard({
             {summary || '\u00A0'}
           </p>
 
-          {/* Team Plan Link */}
-          {teamCard && item.plan && (
-            <a
-              data-goal-plan-link
-              href={`#archived-plan:${item.plan.id}`}
-              onClick={(event) => {
-                event.preventDefault();
-                onOpenPlan?.(item.plan!.id);
-              }}
-              className="pointer-events-auto w-fit max-w-full truncate text-[12px] text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
-            >
-              {item.plan.title}
-            </a>
-          )}
         </div>
 
         {/* Bottom Section: Live status & Footer */}
@@ -179,7 +163,7 @@ export function GoalBoardCard({
               {/* Hover Action Overlay for cards needing intervention */}
               {hasAction && (
                 <div
-                  className="absolute inset-x-0 bottom-0 z-20 flex flex-col gap-1.5 rounded-b-card rounded-t-none border-t border-border/80 bg-card p-3 shadow-floating transition-all duration-200 ease-out translate-y-3 opacity-0 pointer-events-none group-hover:translate-y-0 group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:translate-y-0 group-focus-within:opacity-100 group-focus-within:pointer-events-auto"
+                  className="absolute inset-x-0 bottom-0 z-20 flex flex-col gap-1.5 rounded-b-card rounded-t-none border-t border-border/80 bg-card p-3 shadow-floating transition-all duration-(--duration-medium) ease-out translate-y-3 opacity-0 pointer-events-none group-hover:translate-y-0 group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:translate-y-0 group-focus-within:opacity-100 group-focus-within:pointer-events-auto"
                 >
                   <div className="flex items-center justify-between text-[11.5px]">
                     <span className="truncate font-medium text-warning">

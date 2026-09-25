@@ -3,7 +3,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use super::super::db_error;
 use super::receipts::read_receipts_for_run;
 use super::run_lifecycle::project_durable_lifecycle;
-use super::types::{PlanDecisionView, RunView};
+use super::types::RunView;
 use super::worker_view::{latest_activity, latest_report, worker_from_row};
 
 /// One row per worker, joined against the ledger the worker actually writes to.
@@ -18,7 +18,6 @@ SELECT worker.id, worker.role_id, worker.role_name, worker.planner, worker.title
        lease.holder_worker_id,
        attempt.activity_state, attempt.activity_at_ms,
        attempt.terminal_slot_id,
-       worker.exec_task_id,
        worker.parent_worker_id, worker.role,
        worker.status_state, worker.status_headline,
        worker.task
@@ -41,7 +40,7 @@ pub(crate) fn read_queued_workers(
     let mut stmt = connection
         .prepare(
             "SELECT queue_id, role_id, task, title, requested_agent_id, created_at_ms,
-                    exec_task_id, parent_worker_id, tree_role
+                    parent_worker_id, tree_role
              FROM orchestration_queued_requests
              WHERE user_id = ?1 AND thread_id = ?2
              ORDER BY created_at_ms ASC",
@@ -55,13 +54,12 @@ pub(crate) fn read_queued_workers(
             let title: String = row.get(3)?;
             let requested_agent: Option<String> = row.get(4)?;
             let created_at_ms: i64 = row.get(5)?;
-            let exec_task_id: Option<String> = row.get(6)?;
-            let parent_worker_id: Option<String> = row.get(7)?;
-            let queued_role: Option<String> = row.get(8)?;
+            let parent_worker_id: Option<String> = row.get(6)?;
+            let queued_role: Option<String> = row.get(7)?;
             let role = match queued_role.as_deref() {
                 Some(value) => WorkerRole::parse(value).ok_or_else(|| {
                     rusqlite::Error::InvalidColumnType(
-                        8,
+                        7,
                         "tree_role".to_string(),
                         rusqlite::types::Type::Text,
                     )
@@ -86,7 +84,6 @@ pub(crate) fn read_queued_workers(
                 model_effort: None,
                 conversation_id: None,
                 terminal_slot_id: None,
-                exec_task_id,
                 last_activity: Some("Waiting in queue...".to_string()),
                 latest_report: None,
                 latest_report_source: None,
@@ -156,7 +153,6 @@ pub fn read_run(
             parent_conversation_id: parent_conv_id,
             parent_title,
             created_at_ms: first_created,
-            plan_decision: None,
             workers: queued,
             receipts: Vec::new(),
             // A run that exists only as queued requests has no wake state
@@ -217,23 +213,6 @@ pub(crate) fn read_run_details(
     }
     workers.extend(queued);
 
-    let plan_decision = connection
-        .query_row(
-            "SELECT plan_id, decision, decided_by, decided_at_ms, skip_reason
-             FROM orchestration_plan_decisions WHERE run_id = ?1",
-            params![run_id],
-            |row| {
-                Ok(PlanDecisionView {
-                    plan_id: row.get(0)?,
-                    decision: row.get(1)?,
-                    decided_by: row.get(2)?,
-                    decided_at_ms: row.get(3)?,
-                    skip_reason: row.get(4)?,
-                })
-            },
-        )
-        .optional()
-        .map_err(db_error)?;
     let receipts = read_receipts_for_run(connection, &run_id)?;
 
     let run_id_for_wakes = run_id.clone();
@@ -243,7 +222,6 @@ pub(crate) fn read_run_details(
         parent_conversation_id,
         parent_title,
         created_at_ms,
-        plan_decision,
         workers,
         receipts,
         wakes_paused_at_ms: connection

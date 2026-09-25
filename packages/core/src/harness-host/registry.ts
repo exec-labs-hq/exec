@@ -45,6 +45,7 @@ export type PackStage = 'stable' | 'development';
 export interface PackRegistration {
   readonly harnessId: string;
   readonly stage: PackStage;
+  readonly browserControl?: 'supported' | 'unsupported';
   /** Official vendor-owned installation or getting-started page. */
   readonly installationUrl: string;
   /** Built lazily so an unselected pack costs nothing at boot. */
@@ -97,6 +98,7 @@ export const PACK_REGISTRATIONS: readonly PackRegistration[] = [
   {
     harnessId: CLAUDE_CODE_HARNESS_ID,
     stage: 'stable',
+    browserControl: 'supported',
     installationUrl: 'https://docs.anthropic.com/en/docs/claude-code/getting-started',
     create: (emit, options, emitV2, content) => new ClaudeCodeAdapter({
       emit,
@@ -109,6 +111,7 @@ export const PACK_REGISTRATIONS: readonly PackRegistration[] = [
   {
     harnessId: CODEX_HARNESS_ID,
     stage: 'stable',
+    browserControl: 'supported',
     installationUrl: 'https://help.openai.com/en/articles/11096431',
     create: (emit, options, emitV2, content) => new CodexAdapter({
       emit,
@@ -120,6 +123,7 @@ export const PACK_REGISTRATIONS: readonly PackRegistration[] = [
   {
     harnessId: PI_HARNESS_ID,
     stage: 'stable',
+    browserControl: 'unsupported',
     installationUrl: 'https://pi.dev/docs/latest/quickstart',
     create: (emit, options, emitV2, content) => new PiAdapter({
       emit,
@@ -136,6 +140,7 @@ export const PACK_REGISTRATIONS: readonly PackRegistration[] = [
     // 2026-09-07-chat-and-terminal-agents. The pack stays compiled so saved
     // conversations keep rendering, but it is never offered as a chat choice.
     stage: 'development',
+    browserControl: 'supported',
     installationUrl: 'https://antigravity.google/docs/cli-getting-started',
     create: (emit, options, emitV2, content) => new AntigravityCliAdapter({
       emit,
@@ -152,6 +157,7 @@ export const PACK_REGISTRATIONS: readonly PackRegistration[] = [
     // 2026-09-07-chat-and-terminal-agents. The pack stays compiled so saved
     // conversations keep rendering, but it is never offered as a chat choice.
     stage: 'development',
+    browserControl: 'supported',
     installationUrl: 'https://commandcode.ai/docs/quickstart',
     create: (emit, options, emitV2, content) => new CommandCodeAdapter({
       emit,
@@ -168,6 +174,7 @@ export const PACK_REGISTRATIONS: readonly PackRegistration[] = [
     // 2026-09-07-chat-and-terminal-agents. The pack stays compiled so saved
     // conversations keep rendering, but it is never offered as a chat choice.
     stage: 'development',
+    browserControl: 'supported',
     installationUrl: 'https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli',
     create: (emit, options, emitV2, content) => new CopilotAdapter({
       emit,
@@ -184,6 +191,7 @@ export const PACK_REGISTRATIONS: readonly PackRegistration[] = [
     // 2026-09-07-chat-and-terminal-agents. The pack stays compiled so saved
     // conversations keep rendering, but it is never offered as a chat choice.
     stage: 'development',
+    browserControl: 'supported',
     installationUrl: 'https://x.ai/news/grok-build-cli',
     create: (emit, options, emitV2, content) => new GrokBuildAdapter({
       emit,
@@ -200,6 +208,7 @@ export const PACK_REGISTRATIONS: readonly PackRegistration[] = [
     // 2026-09-07-chat-and-terminal-agents. The pack stays compiled so saved
     // conversations keep rendering, but it is never offered as a chat choice.
     stage: 'development',
+    browserControl: 'supported',
     installationUrl: 'https://www.kimi.com/help/kimi-code/cli-getting-started',
     create: (emit, options, emitV2, content) => new KimiCodeAdapter({
       emit,
@@ -212,6 +221,7 @@ export const PACK_REGISTRATIONS: readonly PackRegistration[] = [
     // OpenCode uses its separate bounded loopback HTTP/SSE transport.
     harnessId: OPENCODE_HARNESS_ID,
     stage: 'stable',
+    browserControl: 'supported',
     installationUrl: 'https://opencode.ai/v2/docs',
     create: (emit, options, emitV2, content) => new OpenCodeAdapter({
       emit,

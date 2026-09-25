@@ -25,11 +25,6 @@ pub async fn run(store: Arc<Store>, visible: VisibleRoots, private: PrivateRoots
     {
         eprintln!("[storage] reconciliation deferred: {error}");
     }
-    if let Err(error) =
-        worktree_lifecycle::cleanup_legacy_plan_scopes(store.clone(), visible.clone()).await
-    {
-        eprintln!("[storage] legacy plan cleanup deferred: {error}");
-    }
     if let Err(error) = worktrees::migrate_worktree_paths(store, visible).await {
         eprintln!("[storage] worktree path migration deferred: {error}");
     }

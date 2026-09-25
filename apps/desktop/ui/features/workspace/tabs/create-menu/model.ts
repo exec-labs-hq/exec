@@ -9,7 +9,7 @@ export interface WorkspaceTabCreateMenuProps {
   onDismiss: () => void;
   onNewTerminal: () => void;
   onNewMarkdown: () => void;
-  onNewPlan: () => void;
+  onNewBrowser: () => void;
   onNewHarnessChat: (harnessId: string, modelId: string | null) => void;
   onNewTerminalAgent: (agentId: string, agentName: string, icon: string) => void;
   onManageAgents: () => void;

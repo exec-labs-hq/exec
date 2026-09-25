@@ -19,14 +19,14 @@ const documentRenderers = [
 test('Workspace tab rendering is feature-owned', () => {
   assert.match(workspacePublic, /WorkspaceTabContentAdapter/);
   assert.match(renderer, /WorkspaceTabContentAdapter[\s\S]*from '\.\.\/\.\.\/\.\.\/\.\.\/features\/workspace\/public\.js'/);
-  assert.match(renderer, /<WorkspaceTabContentAdapter[\s\S]*?snapshots=\{root\.restoredConversationSnapshots\}[\s\S]*?terminalAgents=\{conversation\.promptTerminalAgents\}/);
+  assert.match(renderer, /<WorkspaceTabContentAdapter[\s\S]*?snapshots=\{root\.restoredConversationSnapshots\}/);
 });
 
 test('every workspace tab kind retains its existing child and callback boundaries', () => {
-  for (const kind of ['goal', 'chat', 'markdown', 'edit', 'review-finding', 'output', 'terminal']) {
+  for (const kind of ['goal', 'chat', 'markdown', 'edit', 'review-finding', 'output', 'browser', 'computer', 'terminal']) {
     assert.match(adapter, new RegExp(`tab\\.kind === '${kind}'`), `${kind} tab branch must remain`);
   }
-  assert.match(adapter, /<PlanEditorPage[\s\S]*?onStartPlanImplementation=\{\(request\) => onStartPlanImplementation\(request, tab\.goalId\)\}/);
+  assert.doesNotMatch(adapter, /PlanEditorPage|onStartPlanImplementation/);
   assert.match(adapter, /<HarnessThreadView[\s\S]*?onReconnect=\{\(\) => onReconnect\(tab\.sessionId!\)\}[\s\S]*?onSnapshotLoaded=/);
   assert.match(adapter, /<MarkdownDocumentView[\s\S]*?onChange=\{\(content\) => onMarkdownChange\(tab, content\)\}/);
   assert.match(adapter, /<CodeEditor[\s\S]*?onDiagnosticsChange=\{\(hasErrors\) => onEditDiagnosticsChange\(tab, hasErrors\)\}/);
@@ -35,7 +35,7 @@ test('every workspace tab kind retains its existing child and callback boundarie
   assert.doesNotMatch(adapter, /console\//);
   assert.match(adapter, /TerminalView.*terminal\/public\.js/);
   assert.match(adapter, /ReviewFindingAnnotation.*reviews\/public\.js/);
-  assert.match(adapter, /PlanEditorPage.*goals\/public\.js/);
+  assert.match(adapter, /GoalTabPage.*goals\/public\.js/);
 });
 
 test('terminal and review tab leaves are final-owned', () => {

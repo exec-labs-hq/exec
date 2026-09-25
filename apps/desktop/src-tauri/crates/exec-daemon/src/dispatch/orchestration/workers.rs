@@ -70,7 +70,6 @@ pub(super) fn start_worker(
                 parent_conversation_id: args.parent_conversation_id,
                 task: args.task,
                 title: configured.title,
-                exec_task_id: args.exec_task_id,
                 from_position: args.candidate_position.unwrap_or(0),
                 delegation_receipt_id: args.delegation_receipt_id,
                 tree_placement,
@@ -125,7 +124,6 @@ pub(super) fn start_terminal_worker(
                 parent_conversation_id: args.parent_conversation_id,
                 task: args.task,
                 title: configured.title,
-                exec_task_id: args.exec_task_id,
                 from_position: args.candidate_position.unwrap_or(0),
                 delegation_receipt_id: args.delegation_receipt_id,
                 tree_placement,
@@ -180,8 +178,6 @@ fn start_ephemeral_worker(
                 parent_conversation_id: args.parent_conversation_id,
                 task: args.task,
                 title,
-                // An ad-hoc worker is started outside any plan by definition.
-                exec_task_id: None,
                 from_position: 0,
                 delegation_receipt_id: None,
                 tree_placement: None,
@@ -334,9 +330,6 @@ pub(super) struct StartWorkerArgs {
     pub(super) task: String,
     pub(super) title: Option<String>,
     pub(super) candidate_position: Option<i64>,
-    /// The plan task this worker executes. Absent for an unplanned start.
-    #[serde(default)]
-    pub(super) exec_task_id: Option<String>,
     #[serde(skip)]
     pub(super) delegation_receipt_id: Option<String>,
     /// Durable placement only supplied by the verified delegation pipeline.

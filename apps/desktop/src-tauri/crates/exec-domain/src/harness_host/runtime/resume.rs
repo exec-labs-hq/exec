@@ -12,9 +12,35 @@ pub async fn resume_harness_session_serialized(
     user_id: String,
     conversation_id: String,
 ) -> Result<SessionReadyResult, ServiceError> {
+    resume_harness_session_serialized_with_delegation(
+        runtime,
+        tasks,
+        user_id,
+        conversation_id,
+        None,
+    )
+    .await
+}
+
+/// Resume under the per-conversation attachment gate while replacing a
+/// daemon-lifetime root capability when one was issued for this attachment.
+pub async fn resume_harness_session_serialized_with_delegation(
+    runtime: Arc<HarnessHostRuntime>,
+    tasks: Arc<TaskService>,
+    user_id: String,
+    conversation_id: String,
+    delegation_environment: Option<crate::orchestration::delegation::WorkerDelegationEnvironment>,
+) -> Result<SessionReadyResult, ServiceError> {
     let gate = runtime.attachment_gate(&user_id, &conversation_id);
     let _preparing = gate.lock().await;
-    resume_harness_session(runtime, tasks, user_id, conversation_id).await
+    resume_harness_session_with_delegation(
+        runtime,
+        tasks,
+        user_id,
+        conversation_id,
+        delegation_environment,
+    )
+    .await
 }
 
 /// Restore the native attachment for one durable conversation.
@@ -73,6 +99,7 @@ async fn resume_harness_session_with_delegation(
                 &binding.thread_id,
                 &conversation_id,
                 &binding.title,
+                None,
                 environment,
             )
             .await?,
@@ -89,7 +116,6 @@ async fn resume_harness_session_with_delegation(
                 model_id: binding.selected_model_id.clone(),
                 native_session_id,
                 op: "session.resume".into(),
-                plan_policy: None,
                 session_id: conversation_id.clone(),
                 thread_id: binding.thread_id,
                 worktree_path: scope.working_directory,

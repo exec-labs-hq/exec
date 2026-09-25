@@ -17,16 +17,3 @@ export const getHarnessModels = (threadId: string, harnessId: string): Promise<M
       thread_id: threadId,
       harness_id: harnessId,
     });
-
-export const getPlanHarnessModels = (
-  planId: string,
-  repositoryId: string,
-  harnessId: string,
-): Promise<ModelsListResult> =>
-  isBrowserPreview
-    ? Promise.resolve({ op: 'models.list', harnessId, models: [] })
-    : invokeHarness<ModelsListResult>('plan_harness_models', {
-      plan_id: planId,
-      repository_id: repositoryId,
-      harness_id: harnessId,
-    });

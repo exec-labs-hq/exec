@@ -18,24 +18,12 @@ const workspaceRightPanelFilesSource = readFileSync(
   new URL('../ui/features/workspace/right-panel/WorkspaceRightPanelFiles.tsx', import.meta.url),
   'utf8',
 );
-const workspaceRightPanelPlansSource = readFileSync(
-  new URL('../ui/features/workspace/right-panel/WorkspaceRightPanelPlans.tsx', import.meta.url),
-  'utf8',
-);
 const workspaceRailDestinationsSource = readFileSync(
   new URL('../ui/features/workspace/rail/WorkspaceRailDestinations.tsx', import.meta.url),
   'utf8',
 );
 const workspaceRailShellSource = readFileSync(
   new URL('../ui/features/workspace/rail/WorkspaceRailShell.tsx', import.meta.url),
-  'utf8',
-);
-const workspaceRailPlanBranchSource = readFileSync(
-  new URL('../ui/features/workspace/rail/WorkspaceRailPlanBranch.tsx', import.meta.url),
-  'utf8',
-);
-const workspaceRailChangesBranchSource = readFileSync(
-  new URL('../ui/features/workspace/rail/WorkspaceRailChangesBranch.tsx', import.meta.url),
   'utf8',
 );
 const agentSessionsSource = readFileSync(
@@ -55,24 +43,8 @@ const agentSessionRowSource = readFileSync(
   'utf8',
 );
 const consoleRightPanelRegionSource = readFileSync(new URL('../ui/app/console/composition/ConsoleRightPanelRegion.tsx', import.meta.url), 'utf8');
-const planPanelSource = readFileSync(
-  new URL('../ui/features/goals/inspector/PlanPanel.tsx', import.meta.url),
-  'utf8',
-);
 const reviewFindingContextSource = readFileSync(
   new URL('../ui/features/reviews/model/review-finding-context.ts', import.meta.url),
-  'utf8',
-);
-const planInspectorRailSource = readFileSync(
-  new URL('../ui/features/goals/inspector/PlanInspectorRail.tsx', import.meta.url),
-  'utf8',
-);
-const planEditorPageSource = readFileSync(
-  new URL('../ui/features/goals/editor/PlanEditorPage.tsx', import.meta.url),
-  'utf8',
-);
-const planEditorInspectorSource = readFileSync(
-  new URL('../ui/features/goals/editor/components/PlanEditorInspector.tsx', import.meta.url),
   'utf8',
 );
 const openWorkspaceFileSource = readFileSync(
@@ -151,12 +123,8 @@ const iconsSource = readFileSync(
 test('the right panel consolidates file-name search into Files', () => {
   const renderedTabs = [...workspaceRailDestinationsSource.matchAll(/<TabBtn id="([^"]+)"/g)]
     .map((match) => match[1]);
-  // The Plan destination is additive and scoped to the repository, not to the
-  // worktree. A plan belongs to a codebase, so gating the tab on this worktree
-  // having started one hid the repository's plans in every other workspace.
-  assert.deepEqual(renderedTabs, ['all', 'changes', 'sessions', 'plan']);
-  assert.match(workspaceRightPanelHostSource, /<WorkspaceRailDestinations[\s\S]*?hasRepository=\{!!props\.repository\}/);
-  assert.match(workspaceRailDestinationsSource, /\{hasRepository && <TabBtn id="plan"/);
+  assert.deepEqual(renderedTabs, ['all', 'changes', 'sessions']);
+  assert.match(workspaceRightPanelHostSource, /<WorkspaceRailDestinations[\s\S]*?reviewCommentCount=\{0\}/);
   assert.doesNotMatch(workspaceRailDestinationsSource, /id="search"/);
   assert.match(workspaceRightPanelControllerSource, /useWorkspaceFileSearch\(\{ enabled: tab === 'all', filesVersion, rootPath \}\)/);
   assert.match(workspacePublicSource, /useWorkspaceFileSearch.*files\/useWorkspaceFileSearch/);
@@ -184,44 +152,27 @@ test('the right panel consolidates file-name search into Files', () => {
   assert.doesNotMatch(workspaceRightPanelHostSource, /\| 'review'|id="review"|CheckGlyph/);
 });
 
-test('the final Workspace rail owns its shell, destination header, and Plan/Review branch frames', () => {
+test('the final Workspace rail owns its shell, destination header, and Changes branch frame', () => {
   assert.match(consoleRightPanelRegionSource, /WorkspaceRightPanelHost as RightPanel/);
   assert.match(workspacePublicSource, /WorkspaceRightPanelHost.*right-panel\/WorkspaceRightPanelHost/);
   assert.match(workspaceRightPanelHostSource, /<WorkspaceRailShell[\s\S]*?<WorkspaceRailBranches/);
-  assert.match(workspaceRightPanelHostSource, /<WorkspaceRightPanelPlans[\s\S]*?onPlanInspectorHostChange=\{props\.onPlanInspectorHostChange\}/);
-  assert.match(workspaceRightPanelChangesSource, /<WorkspaceRailChangesBranch[\s\S]*?showingReview=\{changesView === 'ai_review'\}/);
+  assert.doesNotMatch(workspaceRightPanelHostSource, /WorkspaceRightPanelPlans|PlanInspector/);
+  assert.match(workspaceRightPanelChangesSource, /onOpenReviewPath=\{\(\) => onRequestReview\(\)\}/);
+  assert.match(workspaceRightPanelChangesSource, /<WorkspaceChangesActionBar onReview=\{onRequestReview\} \/>/);
   assert.match(workspaceRailShellSource, /Math\.min\(640, Math\.max\(260, window\.innerWidth - moveEvent\.clientX\)\)/);
   assert.match(workspaceRailShellSource, /root\.dataset\.resizing = 'true';[\s\S]*?delete root\.dataset\.resizing;/);
   assert.match(workspaceRailShellSource, /window\.removeEventListener\('pointermove', onMove\);[\s\S]*?document\.body\.style\.cursor = ''/);
-  assert.match(workspaceRailPlanBranchSource, /aria-label="All plans"/);
-  assert.match(workspaceRailPlanBranchSource, /ref=\{onInspectorHostChange\}/);
-  assert.match(workspaceRailChangesBranchSource, /showingReview \? <div className="min-h-0 flex-1 overflow-y-auto">\{review\}<\/div> : files/);
 });
 
 test('the final Workspace rail reaches only final presentation owners', () => {
   for (const source of [
     workspaceRightPanelFilesSource,
     workspaceRightPanelChangesSource,
-    workspaceRightPanelPlansSource,
     workspaceRightPanelControllerSource,
   ]) assert.doesNotMatch(source, /console\//);
   assert.match(workspaceRightPanelChangesSource, /reviewFindingGroupContext[\s\S]*features\/reviews\/public/);
   assert.doesNotMatch(reviewFindingContextSource, /console\/|shared\/ipc/);
   assert.match(reviewFindingContextSource, /These are reviewers' opinions, not verified defects/);
-});
-
-test('the final Plan inspector leaves the mounted Canvas rail portal and host handoff intact', () => {
-  assert.match(planPanelSource, /<PlanInspectorRail[\s\S]*?ingestPlanProgress=\{execIngest\}/);
-  assert.doesNotMatch(planInspectorRailSource, /createPortal|inspectorHost|from ['"]\.\/PlanRail\.js['"]/, 'the list inspector does not own the Canvas rail portal');
-  assert.match(workspaceRightPanelPlansSource, /<WorkspaceRailPlanBranch[\s\S]*?onInspectorHostChange=\{onPlanInspectorHostChange\}/);
-  assert.match(workspaceRightPanelPlansSource, /<PlanPanel repository=\{repository\}/);
-  assert.match(planEditorPageSource, /const inspector = <PlanEditorInspector controller=\{controller\} \/>;/);
-  assert.match(planEditorInspectorSource, /<PlanRail/);
-  assert.match(planEditorPageSource, /\{props\.inspectorHost \? createPortal\(inspector, props\.inspectorHost\) : null\}/);
-  assert.ok(
-    planEditorPageSource.indexOf('<PlanEditorCanvas') < planEditorPageSource.indexOf('{props.inspectorHost ? createPortal(inspector, props.inspectorHost) : null}'),
-    'the Canvas remains mounted in the center before its inspector rail is handed to the workspace host',
-  );
 });
 
 test('the history destination uses the shared history glyph', () => {

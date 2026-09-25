@@ -9,38 +9,6 @@ use crate::store::Store;
 
 use super::RECONCILE_BUDGET;
 
-pub(super) fn import_plan_draft(
-    store: &Store,
-    user_id: &str,
-    plan_id: &str,
-    root: &Path,
-) -> Result<(), String> {
-    if store.plan_draft(user_id, plan_id)?.is_some() {
-        return Ok(());
-    }
-    let goals = root.join(".exec").join("goals");
-    let Ok(entries) = fs::read_dir(goals) else {
-        return Ok(());
-    };
-    let candidates = entries
-        .flatten()
-        .map(|entry| entry.path().join("plan.md"))
-        .filter(|path| path.is_file())
-        .collect::<Vec<_>>();
-    if candidates.len() != 1 {
-        return Ok(());
-    }
-    let body = fs::read_to_string(&candidates[0]).map_err(|error| error.to_string())?;
-    if body.len() > 65_536 {
-        return Err("legacy plan draft exceeds the supported size".into());
-    }
-    let digest: String = Sha256::digest(body.as_bytes())
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    store.save_plan_draft(user_id, plan_id, &body, &digest, None)
-}
-
 pub(super) fn relocate_artifacts(
     store: &Store,
     visible: &VisibleRoots,

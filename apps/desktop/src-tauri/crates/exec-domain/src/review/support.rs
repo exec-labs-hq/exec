@@ -85,40 +85,6 @@ pub fn request_hash(batch_id: &str, revision: &str, reviewers: &[ReviewerSelecti
     format!("{:x}", hasher.finalize())
 }
 
-/// The prompt one plan reviewer receives.
-///
-/// It states the reviewer's own allotment rather than the batch ceiling, so
-/// three reviewers cannot each believe they may return 200 comments. The
-/// instructions are guidance, not a sandbox: the enforced guarantees are the
-/// validator, the comment allotment, and the fact that nothing here is applied
-/// without a person saying so.
-pub fn plan_review_prompt(
-    slug: &str,
-    revision: &str,
-    digest: &str,
-    relative_path: &str,
-    harness_id: &str,
-    model_id: &str,
-    comment_limit: usize,
-) -> String {
-    [
-        "Review the active confirmed Exec plan as a senior software architect.".to_string(),
-        "Focus on correctness, system design, scalability, reliability, security, maintainability, and testability.".to_string(),
-        "This is comments-only. Do not edit plan.md, any revision file, source code, or task progress.".to_string(),
-        format!("Read the immutable revision {revision} under .exec/goals/{slug}/revisions/."),
-        format!("Write exactly one JSON document to {relative_path}."),
-        "Write to a sibling temporary file first, fsync if supported, then rename it into place.".to_string(),
-        format!(
-            "The JSON must be: {{\"schemaVersion\":1,\"planRevisionId\":\"{revision}\",\"planDigest\":\"{digest}\",\"harnessId\":\"{harness_id}\",\"modelId\":\"{model_id}\",\"verdict\":\"approved|changes_requested\",\"comments\":[{{\"id\":\"stable-id\",\"section\":\"heading\",\"selection\":\"exact text\",\"severity\":\"low|med|high\",\"body\":\"actionable comment\"}}],\"suggestedFixes\":[{{\"commentId\":\"stable-id\",\"note\":\"brief direction\"}}]}}."
-        ),
-        format!("Return no more than {comment_limit} comments. Keep each body under 4096 bytes and each selection under 2048 bytes."),
-        // A wall of prose cannot be triaged in a 300px rail. The shape asked
-        // for here is what the surface renders as separate blocks.
-        BODY_FORMAT_RULE.to_string(),
-    ]
-    .join("\n")
-}
-
 /// How every reviewer is asked to shape one comment body.
 ///
 /// Three short parts, in a fixed order, separated by blank lines. The surface

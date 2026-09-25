@@ -40,12 +40,6 @@ const (
 	CapabilityDomainsManage       Capability = "domains.manage"
 	CapabilityUsageReadSelf       Capability = "usage.read_self"
 	CapabilityUsageReadAll        Capability = "usage.read_all"
-	// Cadence plans. These are coarse org-role gates: any active member may read
-	// and create/edit plans. Per-plan ownership (only the owner may edit,
-	// confirm, or ingest a specific plan) is enforced server-side in the plans
-	// service against the authenticated user, never by role alone.
-	CapabilityPlansRead  Capability = "plans.read"
-	CapabilityPlansWrite Capability = "plans.write"
 	// Loops. Reading is an ordinary member capability, so a team can see what
 	// their organization automates. Writing is narrower than it looks: the
 	// capability admits the request, and the loops service then requires the
@@ -60,7 +54,7 @@ const (
 	CapabilityGoalsWrite Capability = "goals.write"
 	// Orchestration configuration - delegation settings, roles, and authored
 	// skills - is shared team state, so reading and writing it are both ordinary
-	// member capabilities, exactly like plans and loops. A role a teammate
+	// member capabilities, like loops. A role a teammate
 	// defines is the team's, not one admin's.
 	CapabilityOrchestrationRead  Capability = "orchestration.read"
 	CapabilityOrchestrationWrite Capability = "orchestration.write"
@@ -71,8 +65,6 @@ var memberCapabilities = []Capability{
 	CapabilityOrganizationRead,
 	CapabilityMembersRead,
 	CapabilityUsageReadSelf,
-	CapabilityPlansRead,
-	CapabilityPlansWrite,
 	CapabilityLoopsRead,
 	CapabilityLoopsWrite,
 	CapabilityGoalsRead,

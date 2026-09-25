@@ -110,7 +110,7 @@ export function ModelEffortSelector({
             key={currentRung?.id ?? label}
             className={
               'effort-label-in truncate '
-              + (isUltra ? 'font-medium text-[#4e5cd9] dark:text-primary' : 'text-muted-foreground')
+              + (isUltra ? 'font-medium text-primary' : 'text-muted-foreground')
             }
           >
             {label}

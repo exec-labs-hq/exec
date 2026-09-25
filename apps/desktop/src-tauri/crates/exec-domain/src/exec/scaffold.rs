@@ -81,13 +81,7 @@ pub fn scaffold_repository(root: &Path) -> Result<bool, ServiceError> {
             changed = true;
         }
     }
-    for rule in [
-        FILE_CHANNEL_IGNORE_RULE,
-        IMPLEMENTATION_SNAPSHOT_IGNORE_RULE,
-        current_task::CURRENT_TASK_IGNORE_RULE,
-    ] {
-        changed |= ensure_ignore_rule(root, rule).map_err(|_| disk_error())?;
-    }
+    changed |= ensure_ignore_rule(root, FILE_CHANNEL_IGNORE_RULE).map_err(|_| disk_error())?;
     for (path, rendered) in managed_updates {
         replace_file_atomic(&path, rendered.as_bytes()).map_err(|_| disk_error())?;
         changed = true;

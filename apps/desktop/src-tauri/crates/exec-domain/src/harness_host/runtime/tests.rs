@@ -300,7 +300,7 @@ async fn execution_scope_rejects_foreign_and_forged_task_scopes() {
 }
 
 #[test]
-fn plan_session_registry_enforces_plan_and_user_ownership() {
+fn scoped_session_registry_enforces_owner_and_user_ownership() {
     let temporary = TemporaryDirectory::new();
     let runtime = HarnessHostRuntime::new(
         Arc::new(Store::open_in_memory().unwrap()),
@@ -308,31 +308,30 @@ fn plan_session_registry_enforces_plan_and_user_ownership() {
         None,
         "test".into(),
     );
-    runtime.plan_sessions.lock().unwrap().insert(
+    runtime.scoped_sessions.lock().unwrap().insert(
         "session-1".into(),
-        PlanSessionOwnership {
+        ScopedSessionOwnership {
             user_id: "user-1".into(),
-            plan_id: "plan-1".into(),
+            owner_id: "thread-1".into(),
             harness_id: "codex".into(),
-            kind: ScopedSessionKind::Plan,
-            repository_audit: None,
+            kind: ScopedSessionKind::Document,
         },
     );
 
     assert!(runtime
-        .require_plan_session("user-1", "plan-1", "session-1")
+        .require_scoped_session("user-1", "thread-1", "session-1")
         .is_ok());
     assert!(runtime
-        .require_plan_session("user-2", "plan-1", "session-1")
+        .require_scoped_session("user-2", "thread-1", "session-1")
         .is_err());
     assert!(runtime
-        .require_plan_session("user-1", "plan-2", "session-1")
+        .require_scoped_session("user-1", "thread-2", "session-1")
         .is_err());
     assert!(!runtime
-        .require_plan_session_if_present("user-1", "plan-1", "already-closed")
+        .require_scoped_session_if_present("user-1", "thread-1", "already-closed")
         .unwrap());
-    runtime.remove_plan_session("session-1");
+    runtime.remove_scoped_session("session-1");
     assert!(runtime
-        .require_plan_session("user-1", "plan-1", "session-1")
+        .require_scoped_session("user-1", "thread-1", "session-1")
         .is_err());
 }

@@ -54,6 +54,7 @@ export function packagePaths(app, mainExecutable) {
       path.join(macos, mainExecutable),
       path.join(macos, 'execd'),
       path.join(macos, 'execctl'),
+      path.join(macos, 'exec-browser-mcp'),
       path.join(harness, 'node'),
     ],
     harnessEntrypoint: path.join(harness, 'core', 'dist', 'harness-host', 'main.js'),

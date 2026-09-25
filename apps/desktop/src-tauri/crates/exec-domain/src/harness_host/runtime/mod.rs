@@ -53,21 +53,22 @@ pub use events::{
     classify_session_persistence_fault, is_fatal_session_persistence_fault,
     is_session_persistence_fault, is_turn_local_persistence_fault, SessionFaultScope,
 };
-pub use plan_control::{close_plan_session, interrupt_plan_session, send_plan_session_text};
-pub use plan_open::{open_plan_session, open_scoped_session};
+pub use plan_control::{close_scoped_session, interrupt_scoped_session, send_scoped_session_text};
+pub use plan_open::open_scoped_session;
 pub use reconciliation::{schedule_native_reconciliation, text_with_pasted_attachment_paths};
 pub use resume::{
     ensure_harness_session_connected, ensure_harness_session_connected_with_delegation,
     resume_harness_session, resume_harness_session_serialized,
+    resume_harness_session_serialized_with_delegation,
 };
 pub use support::HARNESS_TIMEOUT_CODE;
 pub use types::{
-    plan_tool_policy, ConversationAttachmentKey, HarnessArtifactRange, HarnessContentBlockPage,
+    ConversationAttachmentKey, HarnessArtifactRange, HarnessContentBlockPage,
     HarnessConversationSnapshot, HarnessHostRuntime, HarnessPersistenceFailure,
     HarnessStorageHealth, HarnessThreadRestore, PastedTextArtifact, PastedTextAttachmentInput,
-    PlanSessionOwnership, RepositoryAudit, ReviewSessionSignal, RuntimeState, ScopedSessionKind,
+    ReviewSessionSignal, RuntimeState, ScopedSessionKind, ScopedSessionOwnership,
     ThreadAdmissionKey, ARTIFACT_GRANT_TTL_SECONDS, HARNESS_EVENT, HARNESS_PERSISTENCE_FAILURE,
-    HARNESS_RESYNCHRONISE, HARNESS_STORAGE_HEALTH, MAX_ACTIVE_PLAN_SESSIONS,
+    HARNESS_RESYNCHRONISE, HARNESS_STORAGE_HEALTH, MAX_ACTIVE_SCOPED_SESSIONS,
     MAX_PASTED_TEXT_ATTACHMENTS, RETIRED_REVIEW_SESSIONS,
 };
 

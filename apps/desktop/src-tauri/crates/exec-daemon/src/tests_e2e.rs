@@ -47,6 +47,30 @@ fn read_next(reader: &mut BufReader<UnixStream>) -> serde_json::Value {
 }
 
 #[test]
+fn daemon_boot_publishes_the_complete_planning_skill_to_a_fresh_compatible_home() {
+    let root = scratch_root();
+    let home = root.join("home");
+    std::fs::create_dir_all(home.join(".codex")).expect("create compatible agent home");
+    let config = crate::boot::DaemonBootConfig::new(root.join("data"), home.clone());
+
+    let daemon = crate::boot::boot_with_config(&config).expect("boot");
+
+    let skill = home.join(".codex/skills/exec-planning");
+    assert!(std::fs::read_to_string(skill.join("SKILL.md"))
+        .expect("planning skill entrypoint")
+        .contains("# Exec Planning"));
+    assert!(std::fs::read_to_string(skill.join("artifact-contract.md"))
+        .expect("planning artifact contract")
+        .contains(".exec/goals/<goal-slug>/runs/<run-id>/"));
+    assert!(std::fs::read_to_string(skill.join("planning-driver.py"))
+        .expect("planning skill driver")
+        .contains("EXEC_PLANNING_DIR"));
+
+    drop(daemon);
+    std::fs::remove_dir_all(root).expect("remove isolated daemon data");
+}
+
+#[test]
 fn the_local_transport_serves_the_m6_gate_end_to_end() {
     let root = scratch_root();
     let daemon = crate::boot::boot(&root).expect("boot");
@@ -102,16 +126,16 @@ fn the_local_transport_serves_the_m6_gate_end_to_end() {
     );
     assert!(response.get("error").is_none());
 
-    // 3. An unsupported operation is refused with a typed terminal error.
+    // 3. A protocol mismatch is refused with a typed terminal error.
     write_frame(
         &mut writer,
         &serde_json::json!({
             "t": "request",
             "correlation_id": "c2",
-            "version": EXEC_PROTOCOL_VERSION,
+            "version": EXEC_PROTOCOL_VERSION - 1,
             "deadline_ms": 5000,
             "idempotency_key": "k2",
-            "operation": { "name": "unsupported_probe", "payload": null },
+            "operation": { "name": "orchestration_list_active", "payload": null },
         }),
     )
     .unwrap();

@@ -13,7 +13,7 @@ type SettingsRouteKey =
   | 'notifications'
   | `settings:${string}`;
 
-type PlansRouteKey = 'plans' | 'kanban' | 'artifacts';
+type GoalsRouteKey = 'goals' | 'plans' | 'kanban' | 'artifacts';
 type LoopsRouteKey = 'loops' | 'loop-new' | 'loop-templates' | `loops:project:${string}` | `loop:${string}`;
 
 export type ConsoleRoute =
@@ -24,19 +24,15 @@ export type ConsoleRoute =
   | { kind: 'thread'; threadId: string }
   | { kind: 'session'; sessionId: string }
   | { kind: 'settings'; key: SettingsRouteKey }
-  | { kind: 'plans'; key: PlansRouteKey }
-  | { kind: 'archived-plan'; key: `archived-plan:${string}`; planId: string }
+  | { kind: 'goals'; key: GoalsRouteKey }
   | { kind: 'loops'; key: LoopsRouteKey };
 
-/** The Plans shape consumed by the route composition boundary. */
-export type ConsolePlansRoute =
-  | { kind: 'plans'; view: 'list' | 'board' }
-  | { kind: 'archived-plan'; planId: string }
-  | null;
+/** The generic Goal board surface consumed by the route composition boundary. */
+export type ConsoleGoalsRoute = { kind: 'goals' } | null;
 
 /** Render-safe route projections owned by Console navigation. */
 export interface ConsoleRouteSelection<PageSpec> {
-  cadenceRoute: ConsolePlansRoute;
+  goalsRoute: ConsoleGoalsRoute;
   isHome: boolean;
   isLive: boolean;
   isSettingsRoute: boolean;
@@ -58,9 +54,11 @@ const STATIC_ROUTES = new Map<string, ConsoleRoute>([
   ['voice', { kind: 'settings', key: 'voice' }],
   ['perms', { kind: 'settings', key: 'perms' }],
   ['notifications', { kind: 'settings', key: 'notifications' }],
-  ['plans', { kind: 'plans', key: 'plans' }],
-  ['kanban', { kind: 'plans', key: 'kanban' }],
-  ['artifacts', { kind: 'plans', key: 'artifacts' }],
+  ['goals', { kind: 'goals', key: 'goals' }],
+  // Keep previous Goal entry points usable while dropping their Plan views.
+  ['plans', { kind: 'goals', key: 'plans' }],
+  ['kanban', { kind: 'goals', key: 'kanban' }],
+  ['artifacts', { kind: 'goals', key: 'artifacts' }],
   ['loops', { kind: 'loops', key: 'loops' }],
   ['loop-new', { kind: 'loops', key: 'loop-new' }],
   ['loop-templates', { kind: 'loops', key: 'loop-templates' }],
@@ -87,10 +85,6 @@ export function parseConsoleRoute(value: unknown): ConsoleRoute {
   }
   if (value.startsWith('settings:')) {
     return { kind: 'settings', key: value as `settings:${string}` };
-  }
-  if (value.startsWith('archived-plan:')) {
-    const planId = value.slice('archived-plan:'.length);
-    return planId ? { kind: 'archived-plan', key: value as `archived-plan:${string}`, planId } : HOME_ROUTE;
   }
   if (value.startsWith('loops:project:')) {
     const projectId = value.slice('loops:project:'.length);
@@ -119,11 +113,7 @@ export function selectConsoleRoute<PageSpec>(
   pages: Readonly<Record<string, PageSpec>>,
 ): ConsoleRouteSelection<PageSpec> {
   const parsed = parseConsoleRoute(route);
-  const cadenceRoute: ConsolePlansRoute = parsed.kind === 'plans'
-    ? { kind: 'plans', view: parsed.key === 'artifacts' ? 'list' : 'board' }
-    : parsed.kind === 'archived-plan'
-      ? { kind: 'archived-plan', planId: parsed.planId }
-      : null;
+  const goalsRoute: ConsoleGoalsRoute = parsed.kind === 'goals' ? { kind: 'goals' } : null;
   const isSettingsRoute = route === 'settings'
     || route === 'skills'
     || route === 'voice'
@@ -132,7 +122,7 @@ export function selectConsoleRoute<PageSpec>(
     || route.startsWith('settings:');
 
   return {
-    cadenceRoute,
+    goalsRoute,
     isHome: route === 'home',
     isLive: route === 'live',
     isSettingsRoute,

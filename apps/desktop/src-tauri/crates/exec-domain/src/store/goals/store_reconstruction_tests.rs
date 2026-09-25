@@ -79,7 +79,6 @@ fn admit(store: &Store, parent_conversation_id: &str, task: &str) -> Admission {
             model_effort: None,
             title: "Durability worker",
             task,
-            exec_task_id: None,
             delegation_receipt_id: None,
             limits: AdmissionLimits {
                 max_active_workers: 4,

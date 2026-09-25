@@ -19,7 +19,7 @@ test('browser preview preserves empty notification snapshots and write acknowled
   await expect(api.notificationSummary()).resolves.toEqual({ unread: 0, openBySource: {} });
   await expect(api.notificationsMarkRead()).resolves.toBeUndefined();
   await expect(api.notificationDismiss('notification_1')).resolves.toBeUndefined();
-  await expect(api.notificationsReconcile('plans', [])).resolves.toBeUndefined();
+  await expect(api.notificationsReconcile('goals', [])).resolves.toBeUndefined();
   expect(mocks.invokeFinite).not.toHaveBeenCalled();
 });
 
@@ -28,10 +28,10 @@ test('native Notifications API preserves commands, cursor nullability, and condi
   mocks.invokeFinite.mockResolvedValue({});
   const api = await import('../api.js');
   const open = {
-    kind: 'plans.blocked',
-    subjectId: 'plan_1',
-    subjectKind: 'plan',
-    groupKey: 'plan:plan_1',
+    kind: 'goals.run.blocked',
+    subjectId: 'goal_1',
+    subjectKind: 'goal',
+    groupKey: 'goal:goal_1',
     projectId: null,
     reasonCode: null,
     params: { label: 'Desktop UI' },
@@ -41,27 +41,27 @@ test('native Notifications API preserves commands, cursor nullability, and condi
 
   await api.notificationList({ kind: 'all' });
   await api.notificationList(
-    { kind: 'source', source: 'plans' },
+    { kind: 'source', source: 'goals' },
     { occurredAtMs: 24, id: 'notification_1' },
   );
   await api.notificationSummary();
   await api.notificationsMarkRead();
   await api.notificationsMarkRead(['notification_1']);
   await api.notificationDismiss('notification_1');
-  await api.notificationsReconcile('plans', [open]);
+  await api.notificationsReconcile('goals', [open]);
 
   expect(mocks.invokeFinite.mock.calls).toEqual([
     ['exec_list_notifications', {
       filter: 'all', source: null, after_occurred_at_ms: null, after_id: null,
     }],
     ['exec_list_notifications', {
-      filter: 'source', source: 'plans', after_occurred_at_ms: 24, after_id: 'notification_1',
+      filter: 'source', source: 'goals', after_occurred_at_ms: 24, after_id: 'notification_1',
     }],
     ['exec_notification_summary'],
     ['exec_mark_notifications_read', { ids: [] }],
     ['exec_mark_notifications_read', { ids: ['notification_1'] }],
     ['exec_dismiss_notification', { id: 'notification_1' }],
-    ['exec_reconcile_notifications', { source: 'plans', open: [open] }],
+    ['exec_reconcile_notifications', { source: 'goals', open: [open] }],
   ]);
 });
 

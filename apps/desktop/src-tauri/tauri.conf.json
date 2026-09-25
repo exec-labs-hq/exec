@@ -68,7 +68,8 @@
     "active": false,
     "externalBin": [
       "binaries/execd",
-      "binaries/execctl"
+      "binaries/execctl",
+      "binaries/exec-browser-mcp"
     ],
     "resources": {
       "resources/exec-harness": "exec-harness"

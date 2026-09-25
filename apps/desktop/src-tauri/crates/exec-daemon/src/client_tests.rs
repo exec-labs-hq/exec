@@ -100,7 +100,6 @@ fn seed_delegated_worker(store: &exec_domain::store::Store) -> (String, String) 
             model_effort: None,
             title: "Inspect",
             task: "Inspect the change.",
-            exec_task_id: None,
             delegation_receipt_id: None,
             limits: AdmissionLimits {
                 max_active_workers: 4,
@@ -155,17 +154,13 @@ fn the_client_round_trips_calls_and_events() {
         .expect("supported call succeeds");
     assert!(result.is_array(), "an empty store returns an array");
 
-    // An unsupported operation returns a typed operation failure, not a hang.
+    // A removed operation fails client-side validation and never reaches the
+    // wire. The raw-frame suite separately proves that a daemon rejects an
+    // unknown operation with its typed protocol failure.
     let refusal = client
         .call("set_voice_muted", serde_json::Value::Null, "k2", 5000)
-        .expect_err("unsupported operation is refused");
-    assert_eq!(error_code(&refusal), "unsupported_operation");
-
-    // A typo never reaches the wire; it fails fast at the call site.
-    let unknown = client
-        .call("not_a_real_operation", serde_json::Value::Null, "k3", 5000)
-        .expect_err("an unknown name is rejected locally");
-    assert!(matches!(unknown, DaemonClientError::Transport(_)));
+        .expect_err("removed operation is rejected locally");
+    assert!(matches!(refusal, DaemonClientError::Transport(_)));
 
     // Owner-scoped events stream to this connection through the client reader.
     let event_stream = client.take_events().expect("event receiver is available");

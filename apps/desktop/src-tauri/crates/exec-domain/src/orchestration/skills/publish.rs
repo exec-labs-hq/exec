@@ -3,7 +3,9 @@ use std::path::{Path, PathBuf};
 
 use crate::store::Store;
 
-use super::catalog::{review_skill, skills, worker_skill, MANAGED_MARKER};
+use super::catalog::{
+    computer_use_skill, planning_skill, review_skill, skills, worker_skill, MANAGED_MARKER,
+};
 use super::files::{
     destinations, is_managed_directory, publish_one, sanitize_slug, skill_fingerprint,
     write_atomic, write_skill, write_user_skill, Outcome,
@@ -184,18 +186,48 @@ pub fn publish_review_skill(worktree: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Install the run-planning skill in a verified worktree before a Plan-mode
+/// root starts. Unlike the worker protocol this must be available: the prompt
+/// only advertises durable planning artifacts when their canonical driver was
+/// published successfully.
+pub fn publish_planning_skill(worktree: &Path) -> io::Result<()> {
+    let directory = worktree.join(".agents/skills/exec-planning");
+    ensure_worktree_skill_parent(&directory)?;
+    match publish_one(&directory, &planning_skill()) {
+        Outcome::Installed | Outcome::AlreadyManaged => Ok(()),
+        Outcome::Conflict => Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "planning skill conflicts",
+        )),
+        Outcome::Unavailable => Err(io::Error::other("planning skill is unavailable")),
+    }
+}
+
 /// Install the canonical worker reporting skill in one worktree.
 ///
 /// A conflict or an unsafe parent is deliberately a soft failure. The worker
 /// launcher retains the inline protocol in that case, so a user-owned skill
 /// can never suppress the reporting instructions or block the worker.
 pub fn publish_worker_skill(worktree: &Path) -> bool {
+    let _ = publish_computer_use_skill(worktree);
     let directory = worktree.join(".agents/skills/exec-worker");
     if ensure_worktree_skill_parent(&directory).is_err() {
         return false;
     }
     matches!(
         publish_one(&directory, &worker_skill()),
+        Outcome::Installed | Outcome::AlreadyManaged
+    )
+}
+
+/// Install the canonical computer use skill in one worktree.
+pub fn publish_computer_use_skill(worktree: &Path) -> bool {
+    let directory = worktree.join(".agents/skills/exec-computer-use");
+    if ensure_worktree_skill_parent(&directory).is_err() {
+        return false;
+    }
+    matches!(
+        publish_one(&directory, &computer_use_skill()),
         Outcome::Installed | Outcome::AlreadyManaged
     )
 }

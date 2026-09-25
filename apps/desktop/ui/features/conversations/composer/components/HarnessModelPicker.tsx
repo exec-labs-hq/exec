@@ -71,7 +71,7 @@ export function HarnessModelPicker({
             }
             onPickerChange(picker === 'harness' ? null : 'harness');
           }}
-          className="flex h-6 max-w-[144px] items-center gap-1 rounded-sm px-1.5 type-caption text-foreground transition-colors duration-(--duration-fast) hover:bg-muted"
+          className="flex h-6 min-w-0 max-w-[144px] shrink items-center gap-1 rounded-sm px-1.5 type-caption text-foreground transition-colors duration-(--duration-fast) hover:bg-muted"
           aria-haspopup="listbox"
           aria-expanded={picker === 'harness'}
           aria-label={selectedAgentLabel ? `Selected agent: ${selectedAgentLabel}` : 'Choose coding agent'}
@@ -113,7 +113,7 @@ export function HarnessModelPicker({
               }
             }}
             className={
-              'flex h-6 max-w-[220px] items-center gap-1 rounded-sm px-1.5 type-caption transition-colors duration-(--duration-fast) ' +
+              'flex h-6 min-w-0 max-w-[220px] shrink items-center gap-1 rounded-sm px-1.5 type-caption transition-colors duration-(--duration-fast) ' +
               (picker === 'model'
                 ? 'bg-muted text-foreground'
                 : 'text-foreground hover:bg-muted')
@@ -128,7 +128,7 @@ export function HarnessModelPicker({
               <>
                 <span className="truncate font-medium text-foreground">{selectedModelLabel}</span>
                 {currentEffortLabel && (
-                  <span className="truncate text-muted-foreground">{currentEffortLabel}</span>
+                  <span className="hidden sm:inline truncate text-muted-foreground">{currentEffortLabel}</span>
                 )}
                 <Icon icon={ChevronDownGlyph} size="xsm" color="secondary" />
               </>
@@ -165,7 +165,7 @@ export function HarnessModelPicker({
         </div>
       )}
       {!terminalAgent && harness?.tier === 'B' && (
-        <span className="type-hint normal-case tracking-normal text-muted-foreground" title="Compatibility mode: this agent has a reduced native integration.">
+        <span className="hidden md:inline-block max-w-[120px] truncate type-hint normal-case tracking-normal text-muted-foreground" title="Compatibility mode: this agent has a reduced native integration.">
           Compatibility mode
         </span>
       )}

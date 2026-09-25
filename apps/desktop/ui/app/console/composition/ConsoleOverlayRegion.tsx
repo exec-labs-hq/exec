@@ -15,6 +15,7 @@ export function ConsoleOverlayRegion({ ports }: { ports: ConsoleCompositionPorts
       <SettingsOverlay
         visible={routeState.isSettingsRoute && !coreUnavailable}
         activeTab={settingsTabForRoute(route)}
+        route={route}
         onTabChange={(tab) => root.setRouteDirect(routeForSettingsTab(tab))}
         usage={{
           period: usage.period,

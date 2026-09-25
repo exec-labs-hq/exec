@@ -59,10 +59,11 @@ test('Home reports its agent selection so Free flow can start work directly', ()
   assert.match(homeEntryFlowSource, /homeAgent\.harnessId \? \{ harnessId: homeAgent\.harnessId, modelId: homeAgent\.modelId \} : null/);
 });
 
-test('Home defaults to Plan and starts either work mode without a choice page', () => {
+test('Home defaults to Plan mode, which starts one run-bound planning conversation', () => {
   assert.match(homeDraftSource, /export function useHomeDraft/);
   assert.match(homeDraftSource, /useState<HomeWorkMode>\('plan'\)/);
-  assert.match(homeEntryFlowSource, /const onCapture = useCallback<TaskComposerHomeEntry\['onCapture'\]>\([\s\S]*if \(workMode === 'plan'\) \{[\s\S]*onStartPlanFlow\(selectedRepositoryId, displayText\);[\s\S]*onStartFreeFlow\(/);
+  assert.match(homeEntryFlowSource, /if \(workMode === 'plan'\) \{[\s\S]*composeGoalObjective\(text, pastedText\)[\s\S]*planningModePrompt\(composed\.objective\)[\s\S]*onStartFreeFlow\(/);
+  assert.match(homeEntryFlowSource, /planningModePrompt\(composed\.objective\)[\s\S]*displayText,[\s\S]*composed\.objective,/);
   assert.match(navigationSource, /if \(parsed\.kind === 'new-work'\) \{\s*goHomeForNewWork\(\);/);
   assert.doesNotMatch(homeFlowsSource, /goNewWork|cadenceIntent/);
   assert.match(composerContractsSource, /export type HomeWorkMode = 'plan' \| 'free-flow'(?: \| 'loop')?;/);
@@ -82,7 +83,10 @@ test('Free flow with a carried agent sends the outcome before opening the worksp
   const freeFlow = homeFlowsSource.slice(homeFlowsSource.indexOf('const startFreeFlow'));
   // The session is created against the new thread id. ensureHarnessSession
   // reads the active worktree from render state that has not applied yet.
-  assert.match(freeFlow, /createHarnessSession\(thread\.id, agent\.harnessId, agent\.modelId\)/);
+  assert.match(
+    freeFlow,
+    /createHarnessSession\(\s*thread\.id,\s*agent\.harnessId,\s*agent\.modelId,\s*planningIntent,/,
+  );
   assert.doesNotMatch(freeFlow, /ensureHarnessSession/);
   const sendAt = freeFlow.indexOf('sendHarnessText(ready.binding.sessionId, outcome');
   const openAt = freeFlow.indexOf('openThreadWorkspace(thread.id, true, {');

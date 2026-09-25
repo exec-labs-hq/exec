@@ -2,6 +2,10 @@ import { describe, expect, test } from 'vitest';
 import { BUILTIN_SKILLS, skillSourcesLabel } from '../model/skills.js';
 
 describe('BUILTIN_SKILLS', () => {
+  test('surfaces the built-in planning skill', () => {
+    expect(BUILTIN_SKILLS).toContainEqual(expect.objectContaining({ name: 'exec-planning' }));
+  });
+
   test('does not publish an MCP tool manual', () => {
     expect(BUILTIN_SKILLS).not.toContainEqual(expect.objectContaining({ name: 'exec-mcp-tools' }));
   });

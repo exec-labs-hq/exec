@@ -41,25 +41,6 @@ pub(super) fn models(
     )
 }
 
-pub(super) fn plan_models(
-    services: &Services,
-    user_id: String,
-    payload: serde_json::Value,
-) -> Result<serde_json::Value, ServiceError> {
-    let args: PlanModelsArgs = decode(payload)?;
-    to_json(
-        &services
-            .runtime
-            .block_on(operations::discovery::plan_harness_models(
-                services.harness.clone(),
-                user_id,
-                args.plan_id,
-                args.repository_id,
-                args.harness_id,
-            ))?,
-    )
-}
-
 pub(super) fn transcript_integrity(
     services: &Services,
     user_id: String,
@@ -84,13 +65,5 @@ struct InventoryArgs {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 struct ModelsArgs {
     thread_id: String,
-    harness_id: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
-struct PlanModelsArgs {
-    plan_id: String,
-    repository_id: String,
     harness_id: String,
 }

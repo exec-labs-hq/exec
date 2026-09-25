@@ -39,9 +39,6 @@ pub(super) struct DelegatedStartArgs {
     title: Option<String>,
     requested_agent_id: Option<String>,
     idempotency_key: Option<String>,
-    /// The plan task this worker executes, when the start came from a plan.
-    /// Absent for an unplanned, conversational delegation.
-    exec_task_id: Option<String>,
     #[serde(skip)]
     tree_placement: Option<WorkerTreePlacement>,
 }
@@ -230,7 +227,6 @@ pub(super) fn start_delegated_worker(
         title,
         requested_agent_id: args.requested_agent_id.clone(),
         idempotency_key: key.clone(),
-        exec_task_id: args.exec_task_id.clone(),
         tree_placement,
     };
 
@@ -284,7 +280,6 @@ pub(super) fn start_delegated_worker(
                     title: &queued_title,
                     requested_agent_id: args.requested_agent_id.as_deref(),
                     idempotency_key: key.as_deref(),
-                    exec_task_id: args.exec_task_id.as_deref(),
                     delegation_receipt_id: Some(&receipt.id),
                     parent_worker_id: queue_placement
                         .as_ref()

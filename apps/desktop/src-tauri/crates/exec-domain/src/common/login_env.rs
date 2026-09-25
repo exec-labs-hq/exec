@@ -77,6 +77,14 @@ const EXCLUDED_VARIABLES: &[&str] = &["_", "PWD", "OLDPWD", "SHLVL"];
 /// not to whatever the capture shell happened to be attached to.
 const TERMINAL_OWNED_VARIABLES: &[&str] = &["TERM", "COLORTERM", "TERM_PROGRAM", "PROMPT_EOL_MARK"];
 
+/// App-run credentials belong only to the explicitly verified child route.
+/// They must not enter a login shell or its process-wide environment snapshot.
+const BROWSER_MCP_VARIABLES: &[&str] = &[
+    "EXEC_BROWSER_MCP_URL",
+    "EXEC_BROWSER_MCP_TOKEN",
+    "EXEC_BROWSER_MCP_BRIDGE_DIR",
+];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoginEnvSource {
     /// Captured from the person's login shell.
@@ -232,6 +240,9 @@ fn capture_from_login_shell() -> Option<BTreeMap<String, String>> {
 
     let mut command = Command::new(&shell);
     command.args(CAPTURE_ARGS);
+    for name in BROWSER_MCP_VARIABLES {
+        command.env_remove(name);
+    }
     // Start somewhere that certainly exists. A profile that inspects `$PWD`
     // must not see a directory that was deleted since Exec launched.
     command.current_dir(std::path::Path::new("/"));
@@ -274,7 +285,7 @@ fn parse_env_records(bytes: &[u8]) -> BTreeMap<String, String> {
         if !is_valid_variable_name(name) {
             continue;
         }
-        if EXCLUDED_VARIABLES.contains(&name) {
+        if EXCLUDED_VARIABLES.contains(&name) || BROWSER_MCP_VARIABLES.contains(&name) {
             continue;
         }
         if value.len() > MAX_VALUE_BYTES {
@@ -380,6 +391,14 @@ mod tests {
     #[test]
     fn drops_shell_bookkeeping_and_malformed_names() {
         let raw = b"PWD=/tmp\0SHLVL=2\0not a name=x\0A=1\0";
+        let parsed = parse_env_records(raw);
+        assert_eq!(parsed.keys().collect::<Vec<_>>(), vec!["A"]);
+    }
+
+    #[test]
+    fn never_caches_browser_mcp_credentials() {
+        let raw =
+            b"EXEC_BROWSER_MCP_URL=http://127.0.0.1:1/mcp\0EXEC_BROWSER_MCP_TOKEN=token\0A=1\0";
         let parsed = parse_env_records(raw);
         assert_eq!(parsed.keys().collect::<Vec<_>>(), vec!["A"]);
     }

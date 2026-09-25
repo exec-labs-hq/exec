@@ -46,6 +46,9 @@ function setup() {
     detectFn: async () => ({ installed: true, version: '1.2.3' }),
     runBatch: async (request) => {
       requests.push(request);
+      if (request.args[0] === 'mcp') {
+        return result();
+      }
       return run.promise;
     },
   });
@@ -85,7 +88,6 @@ test('Command Code runs exact user text in explicit safe plan mode and maps the 
   ]);
   assert.equal((harness.events[2]?.event as { text: string }).text, 'Plan complete');
 });
-
 test('Command Code prevents concurrent tasks and cancels its owned process on interrupt', async () => {
   const harness = setup();
   const ready = await harness.adapter.create({
@@ -153,4 +155,53 @@ test('Command Code does not claim persistent sessions, models, commands, or nati
     }),
     /cannot resume/,
   );
+});
+
+test('Command Code attaches project-scoped browser MCP, steers prompt, and cleans up on close when endpoint is live', async () => {
+  const previousUrl = process.env.EXEC_BROWSER_MCP_URL;
+  const previousToken = process.env.EXEC_BROWSER_MCP_TOKEN;
+  process.env.EXEC_BROWSER_MCP_URL = 'http://127.0.0.1:8888/mcp';
+  process.env.EXEC_BROWSER_MCP_TOKEN = 'cmd-secret-tok';
+  try {
+    const harness = setup();
+    const ready = await harness.adapter.create({
+      sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
+    });
+    // On create, mcp add was invoked
+    assert.equal(harness.requests.length, 1);
+    const addRequest = harness.requests[0];
+    assert.ok(addRequest);
+    assert.equal(addRequest.command, 'cmd');
+    assert.deepEqual(addRequest.args, [
+      'mcp', 'add', '-t', 'http', '-H', 'Authorization: Bearer cmd-secret-tok',
+      '-s', 'project', 'exec-browser', 'http://127.0.0.1:8888/mcp',
+    ]);
+    assert.equal(addRequest.cwd, '/tmp/exec-worktree');
+
+    // Now send a task
+    await harness.adapter.send(ready.session, 'Review auth');
+    assert.equal(harness.requests.length, 2);
+    const taskRequest = harness.requests[1];
+    assert.ok(taskRequest);
+    assert.equal(taskRequest.command, 'cmd');
+    assert.match(taskRequest.args[taskRequest.args.length - 1] ?? '', /## Exec built-in browser/);
+    assert.match(taskRequest.args[taskRequest.args.length - 1] ?? '', /---\n\nReview auth/);
+    assert.equal(taskRequest.env?.EXEC_BROWSER_MCP_URL, 'http://127.0.0.1:8888/mcp');
+    assert.equal(taskRequest.env?.EXEC_BROWSER_MCP_TOKEN, 'cmd-secret-tok');
+    harness.run.resolve(result({ stdout: 'Done' }));
+
+    // Now close session
+    await harness.adapter.close(ready.session);
+    assert.equal(harness.requests.length, 3);
+    const removeRequest = harness.requests[2];
+    assert.ok(removeRequest);
+    assert.deepEqual(removeRequest.args, [
+      'mcp', 'remove', '-s', 'project', 'exec-browser',
+    ]);
+  } finally {
+    if (previousUrl !== undefined) process.env.EXEC_BROWSER_MCP_URL = previousUrl;
+    else delete process.env.EXEC_BROWSER_MCP_URL;
+    if (previousToken !== undefined) process.env.EXEC_BROWSER_MCP_TOKEN = previousToken;
+    else delete process.env.EXEC_BROWSER_MCP_TOKEN;
+  }
 });

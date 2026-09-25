@@ -37,7 +37,6 @@ pub(super) fn supports(name: &str) -> bool {
             | "harness_thread_current_conversations"
             | "harness_thread_restore"
             | "harness_transcript_integrity"
-            | "plan_harness_models"
     )
 }
 
@@ -52,7 +51,6 @@ pub(super) fn dispatch(
         "harness_artifact_read_range" => artifacts::read_range(services, user_id, payload),
         "harness_inventory" => discovery::inventory(services, user_id, payload),
         "harness_models" => discovery::models(services, user_id, payload),
-        "plan_harness_models" => discovery::plan_models(services, user_id, payload),
         "harness_transcript_integrity" => discovery::transcript_integrity(services, user_id),
         "harness_thread_conversation_page" => conversations::page(services, user_id, payload),
         "harness_conversation_rename" => conversations::rename(services, user_id, payload),

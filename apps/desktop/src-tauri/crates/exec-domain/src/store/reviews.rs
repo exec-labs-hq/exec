@@ -1,7 +1,7 @@
 //! The review coordinator's recovery journal.
 //!
 //! This module is deliberately small and deliberately not authoritative. The
-//! plans service owns plan review batches, runs, and comments. What lives here
+//! workspace review owns local batches, runs, and comments. What lives here
 //! is only what a native process needs in order to finish, or clean up after,
 //! work that its own process epoch started:
 //!
@@ -17,7 +17,6 @@
 mod admissions;
 mod cleanup;
 mod consent;
-mod plan_journal;
 mod rows;
 mod run_journal;
 #[cfg(test)]
@@ -37,7 +36,7 @@ use types::RETAINED_BATCHES_PER_WORKTREE;
 
 #[allow(unused_imports)]
 pub use types::{
-    AdmissionClaim, AdmissionPhase, AdmissionRecord, PlanSettlementIdentity, ReviewScope,
+    AdmissionClaim, AdmissionPhase, AdmissionRecord, ReviewScope,
     RunRecord, WorkspaceCleanupRecord, WorkspaceReviewAdmission, WorkspaceReviewBatch,
     WorkspaceReviewComment, WorkspaceReviewCommentInput, WorkspaceReviewRun,
 };

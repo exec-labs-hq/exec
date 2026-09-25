@@ -129,7 +129,6 @@ fn every_frame_round_trips_through_the_wire_format() {
                 harness_id: HarnessId("codex".into()),
                 worktree_path: "/Users/example/exec/worktrees/repo/wt-1".into(),
                 model_id: Some("gpt-5-codex".into()),
-                plan_policy: None,
                 transcript_protocol: None,
                 delegation_environment: None,
             }),

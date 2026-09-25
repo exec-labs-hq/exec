@@ -12,7 +12,7 @@
 //!
 //! An **event** happened: a Run finished, fifty Goals were due while Exec was
 //! away. It is immutable and it is read once. An **alert** is true right now: a
-//! Run is blocked, a plan is blocked. It has a lifetime, and it has to end by
+//! Run is blocked. It has a lifetime, and it has to end by
 //! itself when the condition ends - including when somebody else ends it on
 //! another computer. Confusing the two is how an inbox fills with things that
 //! stopped being true.
@@ -21,7 +21,7 @@
 //!
 //! Some facts are ours: a Run settles here, in a transaction, and the
 //! notification is written from the same durable record. Others live elsewhere
-//! and converge: a plan blocked by a teammate reaches this computer whenever the
+//! and converge: a shared source reaches this computer whenever the
 //! index is next read. The second kind is handled by reconciliation - a producer
 //! states every condition currently open for its source, and anything of that
 //! source not in the list is resolved.
@@ -124,28 +124,6 @@ pub const KINDS: &[KindSpec] = &[
         source: "goals",
         shape: Shape::Event,
         severity: Severity::Info,
-        interrupt: Interrupt::Silent,
-    },
-    // --- Plans ---------------------------------------------------------------
-    KindSpec {
-        kind: "plans.blocked",
-        source: "plans",
-        shape: Shape::Alert,
-        severity: Severity::Action,
-        interrupt: Interrupt::Banner,
-    },
-    KindSpec {
-        kind: "plans.review_waiting",
-        source: "plans",
-        shape: Shape::Alert,
-        severity: Severity::Action,
-        interrupt: Interrupt::Banner,
-    },
-    KindSpec {
-        kind: "plans.task.needs_attention",
-        source: "plans",
-        shape: Shape::Alert,
-        severity: Severity::Action,
         interrupt: Interrupt::Silent,
     },
 ];

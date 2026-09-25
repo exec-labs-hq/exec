@@ -33,7 +33,7 @@ export function HomePage({
     { title: 'Open Project', detail: 'Local folder', icon: FolderGlyph, action: onOpenRepository, primary: false },
   ];
   return (
-    <div className="mx-auto flex min-h-full w-full max-w-[720px] flex-col justify-center px-6 py-10 sm:px-10">
+    <div className="mx-auto flex min-h-full w-full max-w-[720px] min-w-0 min-w-[min(100%,480px)] flex-col justify-center px-6 py-10 sm:px-10">
       <ExecBrandHeader className="mb-6" onOpenProfile={onOpenProfile} />
 
       <div className="mb-7">

@@ -55,12 +55,15 @@ fn a_delegated_agent_receives_the_packaged_execctl_before_login_path_entries() {
             execctl_directory: Some("/Applications/Exec.app/Contents/MacOS".into()),
             run_dir: Some("/tmp/worktree/.exec/runs/run-1/workers/worker-1".into()),
             run_id: Some("run-1".into()),
+            planning_directory: Some(
+                "/tmp/worktree/.exec/goals/oauth-device-flow/runs/run-1/planning".into(),
+            ),
             worker_id: Some("worker-1".into()),
             generation: Some(2),
             worker: None,
         },
     );
-    let command = launch.into_command(PathBuf::from("/tmp"));
+    let (command, _teardown) = launch.into_command(PathBuf::from("/tmp")).unwrap();
     let paths: Vec<_> = std::env::split_paths(command.get_env("PATH").unwrap()).collect();
 
     assert_eq!(
@@ -80,11 +83,18 @@ fn a_delegated_agent_receives_the_packaged_execctl_before_login_path_entries() {
         Some("/tmp/worktree/.exec/runs/run-1/workers/worker-1".as_ref())
     );
     assert_eq!(command.get_env("EXEC_RUN_ID"), Some("run-1".as_ref()));
+    assert_eq!(
+        command.get_env("EXEC_PLANNING_DIR"),
+        Some("/tmp/worktree/.exec/goals/oauth-device-flow/runs/run-1/planning".as_ref())
+    );
     assert_eq!(command.get_env("EXEC_WORKER_ID"), Some("worker-1".as_ref()));
     assert_eq!(
         command.get_env("EXEC_WORKER_GENERATION"),
         Some("2".as_ref())
     );
+    assert_eq!(command.get_env("EXEC_BROWSER_MCP_URL"), None);
+    assert_eq!(command.get_env("EXEC_BROWSER_MCP_TOKEN"), None);
+    assert_eq!(command.get_env("EXEC_BROWSER_MCP_BRIDGE_DIR"), None);
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -112,6 +122,7 @@ fn reader_eof_terminates_a_child_that_closed_its_terminal_handles() {
         owner: SubscriberId::from_authorized_host_id("test-window".to_owned()),
         user_id: "test-user".into(),
         thread_id: "test-thread".into(),
+        _browser_teardown: None,
     };
 
     let started = Instant::now();

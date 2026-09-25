@@ -149,28 +149,16 @@ func TestRunProjectionIsMonotonicAndOwnerOnly(t *testing.T) {
 	}
 }
 
-func TestGoalSummaryProjectsPlanReferenceAndProgress(t *testing.T) {
+func TestGoalSummaryProjectsRunProgress(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	service := NewService(NewRepository(pool))
 	owner, teammate := seedUser(t, pool), seedUser(t, pool)
 	organizationID := seedOrganization(t, pool)
-	goalID, planID, runID := "goal_g"+suffix(), "plan_g"+suffix(), "run_g"+suffix()
+	goalID, runID := "goal_g"+suffix(), "run_g"+suffix()
 	remote := "https://github.com/acme/" + suffix()
 	input := projection(goalID, 1, remote)
-	input.PlanID = &planID
 	if _, err := service.PutGoal(ctx, organizationID, owner, input); err != nil {
-		t.Fatal(err)
-	}
-
-	var repositoryID string
-	if err := pool.QueryRow(ctx, `SELECT cloud_repository_id FROM goals WHERE id=$1`, goalID).Scan(&repositoryID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(ctx, `INSERT INTO plans(
-		id,organization_id,cloud_repository_id,owner_user_id,title,slug,status,branch
-	) VALUES($1,$2,$3,$4,'Release checklist','release-checklist','planning','main')`,
-		planID, organizationID, repositoryID, owner); err != nil {
 		t.Fatal(err)
 	}
 	progress := "Review the release checklist."
@@ -184,9 +172,6 @@ func TestGoalSummaryProjectsPlanReferenceAndProgress(t *testing.T) {
 	summary, err := service.GetGoal(ctx, organizationID, teammate, goalID)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if summary.Plan == nil || summary.Plan.ID != planID || summary.Plan.Title != "Release checklist" {
-		t.Fatalf("Plan reference = %+v, want linked title", summary.Plan)
 	}
 	if summary.LatestRun == nil || summary.LatestRun.ProgressSummary == nil || *summary.LatestRun.ProgressSummary != progress {
 		t.Fatalf("Run progress = %+v, want %q", summary.LatestRun, progress)

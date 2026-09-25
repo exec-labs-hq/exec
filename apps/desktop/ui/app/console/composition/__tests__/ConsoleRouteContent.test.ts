@@ -9,7 +9,7 @@ const composition = read('../ConsoleRouteContent.tsx');
 const routeRegion = read('../ConsoleFeatureRoutes.tsx');
 const loops = read('../../../../features/loops/screens/LoopsRouteScreen.tsx');
 const notifications = read('../../../../features/notifications/screens/NotificationsRouteScreen.tsx');
-const plans = read('../../../../features/goals/screens/PlansRouteScreen.tsx');
+const goals = read('../../../../features/goals/screens/GoalsRouteScreen.tsx');
 
 test('feature route composition keeps outer sections, mount conditions, and root actions stable', () => {
   for (const feature of ['loops', 'notifications', 'goals']) {
@@ -18,15 +18,14 @@ test('feature route composition keeps outer sections, mount conditions, and root
   expect(composition).not.toContain('../../../console/');
   expect(composition).toContain('<LoopsRouteScreen {...loops} />');
   expect(composition).toContain('<NotificationsRouteScreen {...notifications} />');
-  expect(composition).toContain('<PlansRouteScreen {...plans} />');
+  expect(composition).toContain('<GoalsRouteScreen {...goals} />');
 
   expect(loops).toContain('hidden={!route}');
   expect(loops).toContain('{route ? <LoopsRoot route={route} {...props} /> : null}');
   expect(notifications).toContain('hidden={!active}');
   expect(notifications).toContain('{active ? renderPage() : null}');
-  expect(plans).toContain('hidden={!route}');
-  expect(plans).toContain("route?.kind === 'plans'");
-  expect(plans).toContain("route?.kind === 'archived-plan'");
+  expect(goals).toContain('hidden={!active}');
+  expect(goals).toContain('{active ? renderGoals() : null}');
 
   expect(routeRegion).toContain("from './ConsoleRouteContent.js'");
   expect(routeRegion).toContain("from '../../../features/notifications/public.js'");
@@ -35,7 +34,7 @@ test('feature route composition keeps outer sections, mount conditions, and root
   expect(routeRegion).toContain('<ConsoleRouteContent');
   expect(routeRegion).toContain('route: conversation.route,');
   expect(routeRegion).toContain("active: route === 'notifications',");
-  expect(routeRegion).toContain('route: routeState.cadenceRoute,');
-  expect(routeRegion).toContain('void plans.openPlanInWorkspace(planId).catch((error: unknown) => {');
+  expect(routeRegion).toContain('active: routeState.goalsRoute !== null,');
+  expect(routeRegion).toContain('void goals.openGoalInWorkspace(item, initialView).catch((error: unknown) => {');
   expect(routeRegion).toContain('shell.setRepositoryFlowError(errorMessage(error));');
 });

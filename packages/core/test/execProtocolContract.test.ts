@@ -27,13 +27,13 @@ test('the derived command inventory matches the authored operations contract', a
     }>;
   };
 
-  assert.equal(inventory.command_count, 233);
-  assert.equal(inventory.core_command_count, 196);
+  assert.equal(inventory.command_count, 204);
+  assert.equal(inventory.core_command_count, 167);
   assert.equal(inventory.shell_command_count, 37);
   assert.equal(new Set(inventory.commands.map((command) => command.name)).size, inventory.command_count);
-  assert.equal(inventory.commands.filter((command) => command.scope === 'core').length, 196);
-  assert.equal(inventory.commands.filter((command) => command.lane === 'stream').length, 22);
-  assert.equal(inventory.commands.filter((command) => command.area === 'harness').length, 34);
+  assert.equal(inventory.commands.filter((command) => command.scope === 'core').length, 167);
+  assert.equal(inventory.commands.filter((command) => command.lane === 'stream').length, 18);
+  assert.equal(inventory.commands.filter((command) => command.area === 'harness').length, 29);
   assert.deepEqual(
     new Set(CORE_OPERATION_MANIFEST.map((operation) => operation.name)),
     new Set(inventory.commands.filter((command) => command.scope === 'core').map((command) => command.name)),
@@ -89,8 +89,8 @@ test('execd generated bindings have one schema identity and reject a mismatch', 
   assert.equal(schema.definitions.StreamEvent.properties.name.$ref, '#/definitions/CoreEventName');
   assert.ok(schema.definitions.StreamSnapshot, 'durable state requires a snapshot frame');
   assert.ok(schema.definitions.StreamSubscribed.properties.snapshot_required);
-  assert.equal(schema.definitions.UnaryOperationName.enum.length, 174);
-  assert.equal(schema.definitions.StreamOperationName.enum.length, 22);
+  assert.equal(schema.definitions.UnaryOperationName.enum.length, 149);
+  assert.equal(schema.definitions.StreamOperationName.enum.length, 18);
   const missingIdempotencyKey = structuredClone(schema);
   delete missingIdempotencyKey.definitions.UnaryRequest.properties.idempotency_key;
   assert.throws(

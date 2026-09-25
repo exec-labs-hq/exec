@@ -1,7 +1,7 @@
 import { Icon } from '@astryxdesign/core/Icon';
 
 import type { WorkspaceTab } from '../../../entities/workspace-tab/model/state.js';
-import { FileGlyph, HarnessGlyph, PlanGlyph, ReviewGlyph, ToolGlyph } from '../../../components/icons/index.js';
+import { BrowserGlyph, ComputerGlyph, FileGlyph, HarnessGlyph, ReviewGlyph, TargetGlyph, ToolGlyph } from '../../../components/icons/index.js';
 import { HarnessIcon } from '../../agents/public.js';
 import { fileIconName, iconUrl, type IconManifest } from '../files/model/material-icons.js';
 
@@ -30,7 +30,9 @@ export function WorkspaceTabStripIcon({
       ? <HarnessIcon harnessId={tab.launch.icon} label="" />
       : <Icon icon={ToolGlyph} size="sm" color="inherit" />;
   }
-  if (tab.kind === 'goal') return <Icon icon={PlanGlyph} size="sm" color="inherit" />;
+  if (tab.kind === 'goal') return <Icon icon={TargetGlyph} size="sm" color="inherit" />;
+  if (tab.kind === 'browser') return <Icon icon={BrowserGlyph} size="sm" color="inherit" />;
+  if (tab.kind === 'computer') return <Icon icon={ComputerGlyph} size="sm" color="inherit" />;
   if (tab.kind === 'review-finding') return <Icon icon={ReviewGlyph} size="sm" color="inherit" />;
   const fileName = tabFileName(tab);
   if (manifest && fileName) {

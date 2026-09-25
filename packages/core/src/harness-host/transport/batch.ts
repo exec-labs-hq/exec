@@ -14,6 +14,7 @@ export interface BatchProcessRequest {
   readonly command: string;
   readonly args: readonly string[];
   readonly cwd: string;
+  readonly env?: Readonly<Record<string, string>>;
   readonly signal: AbortSignal;
   readonly policy: ProcessPolicy;
   readonly onStdout?: (chunk: Uint8Array) => Promise<void>;
@@ -33,7 +34,7 @@ export const runBatchProcess: BatchProcessRunner = async (request) => runProcess
   program: request.command,
   args: request.args,
   cwd: request.cwd,
-  env: allowlistedEnvironment(),
+  env: { ...allowlistedEnvironment(), ...(request.env ?? {}) },
   signal: request.signal,
   policy: request.policy,
   onStdout: request.onStdout,

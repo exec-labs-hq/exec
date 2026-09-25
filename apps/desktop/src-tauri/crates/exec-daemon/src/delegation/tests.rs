@@ -56,7 +56,6 @@ fn active_store_and_actor(authority: &DelegationAuthority) -> (Store, DelegatedA
             model_effort: None,
             title: "Inspect",
             task: "Inspect the change.",
-            exec_task_id: None,
             delegation_receipt_id: None,
             limits: AdmissionLimits {
                 max_active_workers: 4,
@@ -138,7 +137,6 @@ fn a_spawned_orchestrator_delegates_up_to_the_depth_cap() {
                     model_effort: None,
                     title: "Coordinate",
                     task: "Coordinate a slice of work.",
-                    exec_task_id: None,
                     delegation_receipt_id: None,
                     limits: AdmissionLimits {
                         max_active_workers: 16,

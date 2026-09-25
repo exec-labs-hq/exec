@@ -34,7 +34,6 @@ import { CODEX_ITEM_TYPE, type CodexThreadItem } from './protocol.js';
  * | `nativeReconciliation` | `session_file` | Rollout logs in `~/.codex/sessions` are read by thread id to replay lost turn output idempotently. |
  */
 export const CODEX_CAPABILITIES: HarnessCapabilities = {
-  planEnforcement: 'approval_gate_and_native',
   authentication: 'both',
   modelSelection: 'new_session',
   commandDiscovery: 'none',

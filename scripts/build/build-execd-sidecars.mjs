@@ -11,7 +11,7 @@ export const MACOS_TARGETS = Object.freeze([
   'x86_64-apple-darwin',
 ]);
 
-export const SIDECAR_NAMES = Object.freeze(['execd', 'execctl']);
+export const SIDECAR_NAMES = Object.freeze(['execd', 'execctl', 'exec-browser-mcp']);
 
 const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
 export const repositoryRoot = path.resolve(scriptDirectory, '../..');
@@ -117,6 +117,8 @@ export async function buildAndStage(targets, {
       '--bin', 'execd',
       '--package', 'exec-cli',
       '--bin', 'execctl',
+      '--package', 'exec-browser-mcp',
+      '--bin', 'exec-browser-mcp',
     ], { cwd: root });
   }
   const plan = stagePlan(selectedTargets, root);

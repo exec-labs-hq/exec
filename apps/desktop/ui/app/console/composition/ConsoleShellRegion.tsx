@@ -57,7 +57,10 @@ export function ConsoleShellRegion({ onTitleBarDoubleClick, onTitleBarMouseDown,
         onResizeWidth: workspace.setSidebarWidth,
         onNavigate: shell.navigate,
         onRepositoryAction: shell.handleRepositoryAction,
-        onStartRepositoryWork: ports.repository.startRepositoryWork,
+        onStartRepositoryWork: (repositoryId) => {
+          root.homeDraft.prepareRepositoryWork(repositoryId);
+          shell.navigate('home');
+        },
         onRemoveThread: (threadId) => void document.archiveThread(threadId),
         onDeleteRepository: root.setRepositoryDeleteTargetId,
         taskState: taskRuntimeState.taskState,

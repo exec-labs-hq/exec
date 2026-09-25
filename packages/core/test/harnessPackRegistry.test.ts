@@ -133,6 +133,11 @@ test('the real registry exposes every released harness pack by default', () => {
     );
   }
 
+  assert.equal(pi.browserControl, 'unsupported', 'Pi does not support browser control');
+  for (const pack of [codex, claude, opencode, antigravity, commandCode, copilot, grokBuild, kimi]) {
+    assert.equal(pack.browserControl, 'supported', `${pack.harnessId} must support browser control`);
+  }
+
   assert.deepEqual(
     ids(selectPacks(PACK_REGISTRATIONS, undefined).enabled),
     ['claude_code', 'codex', 'pi', 'opencode'],

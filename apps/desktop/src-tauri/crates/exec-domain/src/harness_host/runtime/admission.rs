@@ -3,8 +3,8 @@
 use super::*;
 
 impl HarnessHostRuntime {
-    pub fn has_active_plan_sessions(&self) -> bool {
-        self.plan_sessions
+    pub fn has_active_scoped_sessions(&self) -> bool {
+        self.scoped_sessions
             .lock()
             .map(|sessions| !sessions.is_empty())
             .unwrap_or(true)
@@ -22,7 +22,7 @@ impl HarnessHostRuntime {
 
     /// Start watching one review session's turn outcome.
     ///
-    /// Registered before Host admission, like the plan-session entry itself, so
+    /// Registered before Host admission, like the scoped-session entry itself, so
     /// an event emitted during adapter startup is already routed rather than
     /// dropped as belonging to nobody.
     pub(crate) fn watch_review_session(
@@ -40,7 +40,7 @@ impl HarnessHostRuntime {
     /// Stop watching one review session, and remember that it was one.
     ///
     /// Only a session this runtime actually watched is retired, so an ordinary
-    /// plan session closing here does not quietly acquire review semantics.
+    /// scoped session closing here does not quietly acquire review semantics.
     pub(crate) fn unwatch_review_session(&self, session_id: &str) {
         let watched = self
             .review_watchers
@@ -120,88 +120,59 @@ impl HarnessHostRuntime {
         gate
     }
 
-    pub(crate) fn require_plan_session(
+    pub(crate) fn require_scoped_session(
         &self,
         user_id: &str,
-        plan_id: &str,
+        owner_id: &str,
         session_id: &str,
-    ) -> Result<PlanSessionOwnership, ServiceError> {
-        self.plan_sessions
+    ) -> Result<ScopedSessionOwnership, ServiceError> {
+        self.scoped_sessions
             .lock()
             .map_err(|_| ServiceError::internal())?
             .get(session_id)
-            .filter(|owner| owner.user_id == user_id && owner.plan_id == plan_id)
+            .filter(|owner| owner.user_id == user_id && owner.owner_id == owner_id)
             .cloned()
             .ok_or_else(|| {
                 ServiceError::new(
-                    "plan_session_unavailable",
-                    "This plan request is no longer available.",
+                    "scoped_session_unavailable",
+                    "This scoped session is no longer available.",
                     false,
                 )
             })
     }
 
-    pub(crate) fn require_plan_session_if_present(
+    pub(crate) fn require_scoped_session_if_present(
         &self,
         user_id: &str,
-        plan_id: &str,
+        owner_id: &str,
         session_id: &str,
     ) -> Result<bool, ServiceError> {
         let sessions = self
-            .plan_sessions
+            .scoped_sessions
             .lock()
             .map_err(|_| ServiceError::internal())?;
         let Some(owner) = sessions.get(session_id) else {
             return Ok(false);
         };
-        if owner.user_id != user_id || owner.plan_id != plan_id {
+        if owner.user_id != user_id || owner.owner_id != owner_id {
             return Err(ServiceError::new(
-                "plan_session_unavailable",
-                "This plan request is no longer available.",
+                "scoped_session_unavailable",
+                "This scoped session is no longer available.",
                 false,
             ));
         }
         Ok(true)
     }
 
-    pub(crate) fn remove_plan_session(&self, session_id: &str) {
-        if let Ok(mut sessions) = self.plan_sessions.lock() {
+    pub(crate) fn remove_scoped_session(&self, session_id: &str) {
+        if let Ok(mut sessions) = self.scoped_sessions.lock() {
             sessions.remove(session_id);
-        }
-    }
-
-    pub(crate) async fn audit_plan_session(&self, session_id: &str) {
-        let ownership = self
-            .plan_sessions
-            .lock()
-            .ok()
-            .and_then(|sessions| sessions.get(session_id).cloned());
-        let Some(PlanSessionOwnership {
-            harness_id,
-            repository_audit: Some(before),
-            ..
-        }) = ownership
-        else {
-            return;
-        };
-        match crate::git::repository_fingerprint(&before.path).await {
-            Ok(after) if after == before.fingerprint => {}
-            Ok(_) => {
-                eprintln!(
-                    "[plan-policy] repository fingerprint changed during a {harness_id} plan session; source attribution is unknown"
-                );
-            }
-            Err(_) => {
-                eprintln!(
-                    "[plan-policy] repository fingerprint could not be verified after session {session_id}"
-                );
-            }
         }
     }
 }
 
 impl crate::store::backup::BackupActivityProbe for HarnessHostRuntime {
     fn backup_is_safe(&self) -> bool {
-        !self.has_active_plan_sessions() && !self.has_active_turns()
+        !self.has_active_scoped_sessions() && !self.has_active_turns()
     }
 }

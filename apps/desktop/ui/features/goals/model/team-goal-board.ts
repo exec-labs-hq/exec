@@ -70,11 +70,6 @@ function decodeRun(value: unknown): TeamGoalBoardRun {
   };
 }
 
-function decodePlan(value: unknown): TeamGoalBoardPlan {
-  const plan = record(value, 'goal.plan');
-  return { id: stringValue(plan.id, 'goal.plan.id'), title: stringValue(plan.title, 'goal.plan.title') };
-}
-
 function decodeSchedule(value: unknown): { cadenceLabel: string } {
   const schedule = record(value, 'goal.schedule');
   const time = stringValue(schedule.localTime, 'goal.schedule.localTime');
@@ -121,4 +116,8 @@ function enumValue<T extends string>(value: unknown, values: readonly T[], label
 
 function nullableEnum<T extends string>(value: unknown, values: readonly T[], label: string): T | null {
   return value === null || value === undefined ? null : enumValue(value, values, label);
+}
+function decodePlan(value: unknown): TeamGoalBoardPlan {
+  const plan = record(value, 'goal.plan');
+  return { id: stringValue(plan.id, 'goal.plan.id'), title: stringValue(plan.title, 'goal.plan.title') };
 }

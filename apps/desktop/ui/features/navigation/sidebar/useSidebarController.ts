@@ -11,7 +11,6 @@ export interface SidebarController {
   orchestrationRuns: ReturnType<typeof useOrchestration>['runsByThread'];
   paletteOpen: boolean;
   panels: SidebarPanels;
-  planAttentionCount: number;
   repositoryMenuAnchor: React.RefObject<HTMLButtonElement | null>;
   repositoryMenuOpen: boolean;
   setPaletteOpen: React.Dispatch<React.SetStateAction<boolean>>;
@@ -98,7 +97,10 @@ export function useSidebarController({
     const root = document.getElementById('root');
     if (root) root.dataset.resizing = 'true';
     const onMove = (moveEvent: PointerEvent): void => {
-      onResizeWidth(Math.min(420, Math.max(220, moveEvent.clientX - left)));
+      const rightWidth = root ? parseFloat(getComputedStyle(root).getPropertyValue('--col-right')) || 0 : 0;
+      const maxAvailable = Math.max(220, window.innerWidth - rightWidth - 540);
+      const clampedMax = Math.min(420, maxAvailable);
+      onResizeWidth(Math.min(clampedMax, Math.max(220, moveEvent.clientX - left)));
     };
     const stop = (): void => {
       window.removeEventListener('pointermove', onMove);
@@ -118,7 +120,6 @@ export function useSidebarController({
     orchestrationRuns,
     paletteOpen,
     panels,
-    planAttentionCount: notifications.openBySource.plans ?? 0,
     repositoryMenuAnchor,
     repositoryMenuOpen,
     setPaletteOpen,

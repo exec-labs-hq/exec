@@ -7,7 +7,6 @@ vi.mock('../../../platform/tauri/runtime.js', () => ({ isBrowserPreview: false }
 
 import {
   GOAL_TAB_RUN_PAGE_LIMIT,
-  createPlanGoal,
   goalRunStart,
   goalTabGet,
   goalTabListRuns,
@@ -50,21 +49,7 @@ test('journal reads never send a renderer-controlled page size and worker reads 
   expect(mocks.invokeFinite).toHaveBeenLastCalledWith('run_list_workers', { thread_id: 'thread_1', since: '0:' });
 });
 
-test('creates a repository-backed Plan Goal and starts a Run without a lane', async () => {
-  const attachedGoal = { ...goal, origin: 'plan', planId: 'plan_1', version: 2 };
-  mocks.invokeFinite.mockResolvedValueOnce({ ...goal, origin: 'plan' });
-  mocks.invokeFinite.mockResolvedValueOnce(attachedGoal);
-
-  await expect(createPlanGoal({
-    repositoryId: 'repo_1', slug: 'add-oauth', title: 'Add OAuth', objective: 'Implement OAuth.', planId: 'plan_1',
-  })).resolves.toMatchObject({ id: 'goal_1', planId: 'plan_1' });
-  expect(mocks.invokeFinite.mock.calls.slice(-2)).toEqual([
-    ['goal_create', {
-      repository_id: 'repo_1', slug: 'add-oauth', title: 'Add OAuth', objective: 'Implement OAuth.', origin: 'plan',
-    }],
-    ['goal_attach_plan', { goal_id: 'goal_1', plan_id: 'plan_1', expected_version: 1 }],
-  ]);
-
+test('starts a Run without a lane', async () => {
   mocks.invokeFinite.mockResolvedValueOnce({ runId: 'run_2', admitted: true, reasonCode: null });
   await expect(goalRunStart('goal_1', 'request_1')).resolves.toEqual({ runId: 'run_2', admitted: true, reasonCode: null });
   expect(mocks.invokeFinite).toHaveBeenLastCalledWith('run_start', { goal_id: 'goal_1', request_id: 'request_1' });

@@ -3,8 +3,7 @@ use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use super::super::{db_error, Store};
 use super::admission_support::{
     acquire_lease, count_active_mutation_workers, count_active_workers,
-    count_active_workers_in_run, ensure_active_run, insert_attempt, lease_held,
-    parent_plan_decided, record_observation,
+    count_active_workers_in_run, ensure_active_run, insert_attempt, lease_held, record_observation,
 };
 use super::receipts::mark_receipt_started;
 use super::types::{
@@ -56,7 +55,7 @@ impl Store {
     ///
     /// Everything this decides is decided here, together, inside one immediate
     /// transaction: the delegation switch, the worker limit, the mutation
-    /// limit, the plan decision, and the write lease. No process is started and
+    /// limit, and the write lease. No process is started and
     /// no filesystem is touched - the caller does that afterwards, and comes
     /// back to bind or to settle.
     pub fn admit_worker(&self, request: &AdmitWorker<'_>) -> Result<AdmissionOutcome, String> {
@@ -146,22 +145,6 @@ impl Store {
             }
         }
 
-        // This policy must run before Goal creation. A rejected implementation
-        // request is not durable work and therefore cannot create a board card.
-        if mutating
-            && !request.planner_capability
-            && !parent_plan_decided(
-                &transaction,
-                request.user_id,
-                request.thread_id,
-                request.parent_conversation_id,
-            )?
-        {
-            return Ok(AdmissionOutcome::Refused(
-                AdmissionRefusal::PlanDecisionRequired,
-            ));
-        }
-
         let run = ensure_active_run(
             &transaction,
             request.user_id,
@@ -218,9 +201,9 @@ impl Store {
             .execute(
                 "INSERT INTO orchestration_workers(
                    id, run_id, parent_worker_id, role, role_id, role_name, planner, mutation_capability,
-                   title, task, state, current_generation, exec_task_id,
+                   title, task, state, current_generation,
                    created_at_ms, updated_at_ms
-                 ) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'starting', 1, ?11, ?12, ?12)",
+                 ) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'starting', 1, ?11, ?11)",
                 params![
                     worker_id,
                     run.id,
@@ -232,7 +215,6 @@ impl Store {
                     request.mutation_capability.as_str(),
                     title,
                     request.task,
-                    request.exec_task_id,
                     request.now_ms,
                 ],
             )

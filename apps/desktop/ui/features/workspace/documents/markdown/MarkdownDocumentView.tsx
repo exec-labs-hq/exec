@@ -1,7 +1,5 @@
 /**
- * A blank Markdown document uses the same direct-writing canvas as a Plan.
- *
- * Unlike a Plan, it has no agent-owned checklist or durable plan protocol.
+ * A blank Markdown document uses the workspace direct-writing canvas.
  * The file exists in the active worktree before this canvas appears.
  *
  * The document has one writer at a time. While an agent turn owns it the canvas

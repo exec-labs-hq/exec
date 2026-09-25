@@ -16,6 +16,9 @@ pub struct WorkerDelegationEnvironment {
     pub run_dir: Option<String>,
     /// Durable control-run identity.
     pub run_id: Option<String>,
+    /// Absolute native-provisioned planning directory for a Plan-mode root.
+    /// It is independent of the transient file-channel directory above.
+    pub planning_directory: Option<String>,
     /// Durable file-channel actor identity. This is populated for the control
     /// root as well as children, while `worker` remains child-chat metadata.
     pub worker_id: Option<String>,

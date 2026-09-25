@@ -40,9 +40,7 @@ pub(super) async fn release_workspace_batch_if_idle(
 /// Removing it after a failed deletion would turn a leaked export, or a ref left
 /// in a person's repository, into something nothing remembers.
 pub(super) async fn retire_run(coordinator: &Arc<ReviewCoordinator>, record: &RunRecord) {
-    let cleaned = match record.scope {
-        ReviewScope::Plan => true,
-        ReviewScope::Workspace => {
+    let cleaned = {
             if coordinator.batch_has_live_runs(&record.batch_id) {
                 false
             } else {
@@ -80,14 +78,10 @@ pub(super) async fn retire_run(coordinator: &Arc<ReviewCoordinator>, record: &Ru
                     _ => false,
                 }
             }
-        }
     };
     if cleaned {
-        let _ = match record.scope {
-            ReviewScope::Plan => coordinator.store.forget_review_run(&record.run_id),
-            ReviewScope::Workspace => coordinator
-                .store
-                .forget_workspace_review_run_journals(&record.user_id, &record.batch_id),
-        };
+        let _ = coordinator
+            .store
+            .forget_workspace_review_run_journals(&record.user_id, &record.batch_id);
     }
 }

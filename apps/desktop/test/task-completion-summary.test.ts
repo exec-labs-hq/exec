@@ -43,16 +43,8 @@ const workspaceRailControlsSource = readFileSync(
   new URL('../ui/features/workspace/layout/useWorkspaceRailControls.ts', import.meta.url),
   'utf8',
 );
-const workspaceRailModelSource = readFileSync(
-  new URL('../ui/features/workspace/rail/model.ts', import.meta.url),
-  'utf8',
-);
 const workspaceRailBranchesSource = readFileSync(
   new URL('../ui/features/workspace/rail/WorkspaceRailBranches.tsx', import.meta.url),
-  'utf8',
-);
-const workspaceRailChangesBranchSource = readFileSync(
-  new URL('../ui/features/workspace/rail/WorkspaceRailChangesBranch.tsx', import.meta.url),
   'utf8',
 );
 const workspaceChangesActionBarSource = readFileSync(
@@ -109,33 +101,23 @@ test('Git Changes keeps one sharp, icon-labelled primary action fixed below the 
   assert.match(workspaceChangesActionBarSource, /<Button\s+label="Create a PR"\s+icon=\{<Icon icon=\{CreatePullRequestGlyph\} size="xsm" color="inherit" \/>\}\s+size="sm"\s+variant="primary"\s+className="w-full rounded-compact-control"\s+\/>/);
   // Review shares that bar, above the pull request it precedes, as the same
   // shape of control rather than a second kind of button.
-  assert.match(workspaceChangesActionBarSource, /<Button\s+label=\{reviewLabel\}[\s\S]{0,240}variant="secondary"[\s\S]{0,160}className="w-full rounded-compact-control"/);
+  assert.match(workspaceChangesActionBarSource, /<Button\s+label="Review"[\s\S]{0,240}variant="secondary"[\s\S]{0,160}className="w-full rounded-compact-control"/);
   // The action stays outside the scroller, so it is reachable without reaching
-  // the bottom of a long change list - in either Changes view.
-  assert.match(workspaceRightPanelChangesSource, /<WorkspaceRailChangesBranch[\s\S]*?actions=\{<WorkspaceChangesActionBar/);
-  assert.match(workspaceRailChangesBranchSource, /<div className="flex min-h-0 flex-1 flex-col">/);
-  assert.match(workspaceRailChangesBranchSource, /\{actions\}/);
+  // the bottom of a long change list.
+  assert.match(workspaceRightPanelChangesSource, /<div className="flex min-h-0 flex-1 flex-col">/);
+  assert.match(workspaceRightPanelChangesSource, /<WorkspaceChangesActionBar onReview=\{onRequestReview\} \/>/);
   assert.doesNotMatch(workspaceChangesActionBarSource, /Create a PR"[^\n]*onClick/);
 });
 
-test('Changes owns both of its views without adding a sixth top-level destination', () => {
-  assert.match(workspaceRailModelSource, /export type WorkspaceRailChangesView = 'files' \| 'ai_review'/);
+test('Changes keeps review as an action without adding a top-level destination', () => {
   assert.match(
-    workspaceRailModelSource,
-    /export type WorkspaceRailTab = 'all' \| 'changes' \| 'sessions' \| 'plan'/,
-    'the review view is a submode of Changes, never a tab of its own',
+    workspaceRailBranchesSource,
+    /if \(tab === 'changes'\) return changes;/,
+    'Changes remains a dedicated generic workspace destination',
   );
-  // Reached from one Review action in the Changes action bar, which is itself
-  // rendered only while Changes is open, and pressed while the review is on
-  // screen.
-  assert.match(workspaceRailBranchesSource, /if \(tab === 'changes'\) return changes;/);
-  assert.match(workspaceRightPanelChangesSource, /reviewPressed=\{changesView === 'ai_review'\}/);
-  assert.doesNotMatch(workspaceRightPanelChangesSource, /SegmentedControl/, 'the switch is replaced by the Review action');
-  // The completion card can also land straight on the review.
-  assert.match(workspaceRightPanelControllerSource, /setTab\('changes'\);[\s\S]{0,220}setChangesView\('ai_review'\)/);
-  // A completion card asking for the file list must not land on review
-  // comments for an earlier version of the work.
-  assert.match(workspaceRightPanelControllerSource, /setTab\('changes'\);[\s\S]{0,220}setChangesView\('files'\)/);
+  assert.match(workspaceRightPanelChangesSource, /onOpenReviewPath=\{\(\) => onRequestReview\(\)\}/);
+  assert.match(workspaceRightPanelChangesSource, /<WorkspaceChangesActionBar onReview=\{onRequestReview\} \/>/);
+  assert.doesNotMatch(workspaceRightPanelChangesSource, /SegmentedControl/, 'review remains an action rather than a local view switch');
 });
 
 test('workspace review has one home and never a competing button beside the file list', () => {
@@ -143,8 +125,8 @@ test('workspace review has one home and never a competing button beside the file
   // Exactly one Review control exists, and the panel never grows a second one
   // that looks the same and does something else.
   assert.equal(workspaceRightPanelChangesSource.match(/<WorkspaceChangesActionBar\b/g)?.length, 1);
-  assert.equal(workspaceChangesActionBarSource.match(/function workspaceReviewActionLabel/g)?.length, 1);
-  assert.equal(workspaceRightPanelChangesSource.match(/startWorkspaceReview\(workspaceReview\)/g)?.length, 1);
+  assert.equal(workspaceChangesActionBarSource.match(/label="Review"/g)?.length, 1);
+  assert.match(workspaceChangesActionBarSource, /onClick=\{onReview\}/);
   assert.doesNotMatch(reviewRailSource, /Review again/, 'running a review belongs to the toolbar control');
 });
 

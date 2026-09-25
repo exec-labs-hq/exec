@@ -22,14 +22,14 @@ services/api/
 │   ├── db/                   # Postgres pgx connection pool and transaction helpers
 │   ├── clerkorg/             # Clerk organization and member synchronization
 │   ├── clerkwebhooks/        # Clerk webhook signature verification and routing
-│   ├── plans/                # Plan domain (handlers, service, database repository)
+│   ├── goals/                # Goal and Run projection domain
 │   ├── loops/                # Loop domain (execution lifecycle, streaming)
 │   ├── orchestration/        # Cross-agent workflow scheduling & states
 │   ├── usage/                # Token usage recording and quota aggregation
 │   ├── realtime/             # Realtime WebSocket channels & relays
 │   └── users/                # User profile and account state
 ├── migrations/               # Numbered forward/backward SQL migrations
-│   ├── 000001_users.sql ... 000013_orchestration.sql
+│   ├── 000001_users.sql ... 000018_retire_plans.sql
 │   └── roundtrip_test.go     # Migration up/down integrity verification
 └── go.mod                    # Go module definition
 ```
@@ -37,11 +37,11 @@ services/api/
 ## Where to Create New Files
 
 1. **New API Endpoint / Cloud Capability:**
-   - Place in `internal/<domain>/` (e.g. `internal/plans/`).
+   - Place in `internal/<domain>/` (e.g. `internal/goals/`).
    - Keep files single-responsibility: `handler.go` (HTTP), `service.go` (business logic), `repository.go` (SQL).
    - Each file must stay **< 250 lines**.
 2. **Database Schema Changes:**
-   - Add next numbered migration in `migrations/`: `000014_<feature>.up.sql` and `000014_<feature>.down.sql`.
+   - Add the next numbered migration in `migrations/` using the established goose Up/Down format.
    - Verify with `make migrate` and `go test ./migrations/...`.
 3. **HTTP Middleware:**
    - Place in `internal/http/`.

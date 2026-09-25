@@ -89,8 +89,12 @@ export function useWorkspaceSplit({ actions, state }: UseWorkspaceSplitOptions):
   }, [containerWidth, setLeftRatio]);
 
   useEffect(() => {
-    if (split && (!selection.splitWorkspaceTab || selection.primaryWorkspaceTabs.length === 0)) {
+    if (!split) return;
+    if (!selection.splitWorkspaceTab || selection.primaryWorkspaceTabs.length === 0) {
       setSplit(null);
+    } else if (selection.splitWorkspaceTab.id !== split.tabId) {
+      // A grouped pane fell back to another tab; record it so state and view agree.
+      setSplit({ ...split, tabId: selection.splitWorkspaceTab.id });
     }
   }, [selection.primaryWorkspaceTabs.length, selection.splitWorkspaceTab, setSplit, split]);
 

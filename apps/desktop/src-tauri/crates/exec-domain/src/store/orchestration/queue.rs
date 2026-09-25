@@ -6,10 +6,10 @@
 //! already created.
 //!
 //! The queue has no length limit and no expiry clock. Both were removed
-//! deliberately. How much work a plan needs is a property of the plan, not a
+//! deliberately. How much work needs is a property of the request, not a
 //! resource the queue should ration - only concurrency is rationed, at
 //! admission. And a request stops waiting because something made it
-//! unstartable, never because time passed: a multi-week plan may legitimately
+//! unstartable, never because time passed: a long-running request may legitimately
 //! keep work queued for days.
 
 use rusqlite::{params, OptionalExtension, TransactionBehavior};
@@ -36,8 +36,6 @@ pub struct QueuedRequest {
     pub title: String,
     pub requested_agent_id: Option<String>,
     pub idempotency_key: Option<String>,
-    /// The plan task this request executes, when it came from a plan.
-    pub exec_task_id: Option<String>,
     /// Durable direct-parent placement retained across capacity queueing.
     pub parent_worker_id: Option<String>,
     /// Present exactly when [`Self::parent_worker_id`] is present.
@@ -68,7 +66,6 @@ pub struct QueueEnqueue<'a> {
     pub title: &'a str,
     pub requested_agent_id: Option<&'a str>,
     pub idempotency_key: Option<&'a str>,
-    pub exec_task_id: Option<&'a str>,
     pub delegation_receipt_id: Option<&'a str>,
     /// File-control starts retain their direct durable parent while queued.
     pub parent_worker_id: Option<&'a str>,
@@ -87,25 +84,24 @@ fn read_queued(row: &rusqlite::Row<'_>) -> rusqlite::Result<QueuedRequest> {
         title: row.get(6)?,
         requested_agent_id: row.get(7)?,
         idempotency_key: row.get(8)?,
-        exec_task_id: row.get(9)?,
-        parent_worker_id: row.get(10)?,
+        parent_worker_id: row.get(9)?,
         tree_role: row
-            .get::<_, Option<String>>(11)?
+            .get::<_, Option<String>>(10)?
             .map(|value| {
                 WorkerRole::parse(&value).ok_or_else(|| {
                     rusqlite::Error::InvalidColumnType(
-                        11,
+                        10,
                         "tree_role".to_string(),
                         rusqlite::types::Type::Text,
                     )
                 })
             })
             .transpose()?,
-        created_at_ms: row.get(12)?,
+        created_at_ms: row.get(11)?,
     })
 }
 
-const QUEUED_COLS: &str = "queue_id,user_id,thread_id,parent_conversation_id,role_id,task,title,requested_agent_id,idempotency_key,exec_task_id,parent_worker_id,tree_role,created_at_ms";
+const QUEUED_COLS: &str = "queue_id,user_id,thread_id,parent_conversation_id,role_id,task,title,requested_agent_id,idempotency_key,parent_worker_id,tree_role,created_at_ms";
 
 impl Store {
     /// The worker a start key already created, if any.
@@ -214,8 +210,8 @@ impl Store {
         }
         let queue_id = format!("queue_{}", uuid::Uuid::new_v4());
         tx.execute(
-            "INSERT INTO orchestration_queued_requests(queue_id,user_id,thread_id,parent_conversation_id,role_id,task,title,requested_agent_id,idempotency_key,exec_task_id,parent_worker_id,tree_role,created_at_ms)
-             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+            "INSERT INTO orchestration_queued_requests(queue_id,user_id,thread_id,parent_conversation_id,role_id,task,title,requested_agent_id,idempotency_key,parent_worker_id,tree_role,created_at_ms)
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
             params![
                 queue_id,
                 request.user_id,
@@ -226,7 +222,6 @@ impl Store {
                 request.title,
                 request.requested_agent_id,
                 request.idempotency_key.filter(|key| !key.is_empty()),
-                request.exec_task_id,
                 request.parent_worker_id,
                 request.tree_role.map(WorkerRole::as_str),
                 request.now_ms,
@@ -367,8 +362,8 @@ fn cancel_row_in_transaction(
     let worker_id = format!("worker_{}", uuid::Uuid::new_v4());
     let role_name = role_name_for(&request.role_id).unwrap_or_else(|| "Worker".to_string());
     tx.execute(
-        "INSERT INTO orchestration_workers(id,run_id,parent_worker_id,role,role_id,role_name,planner,mutation_capability,title,task,state,current_generation,exec_task_id,created_at_ms,updated_at_ms)
-         VALUES(?1,?2,?3,?4,?5,?6,0,'read_only',?7,?8,'failed',1,?9,?10,?10)",
+        "INSERT INTO orchestration_workers(id,run_id,parent_worker_id,role,role_id,role_name,planner,mutation_capability,title,task,state,current_generation,created_at_ms,updated_at_ms)
+         VALUES(?1,?2,?3,?4,?5,?6,0,'read_only',?7,?8,'failed',1,?9,?9)",
         params![
             worker_id,
             run.id,
@@ -378,7 +373,6 @@ fn cancel_row_in_transaction(
             role_name,
             request.title,
             request.task,
-            request.exec_task_id,
             now_ms
         ],
     )

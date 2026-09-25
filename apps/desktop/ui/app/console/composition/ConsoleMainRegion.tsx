@@ -10,7 +10,7 @@ import type { ConsoleCompositionPorts } from './model/ports.js';
 /** The center column stays mounted while route overlays select their surface. */
 export function ConsoleMainRegion({ ports }: { ports: ConsoleCompositionPorts }): React.JSX.Element {
   return (
-    <main id="content" className="relative flex min-h-0 flex-col bg-background">
+    <main id="content" className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background min-w-[min(100%,540px)]">
       <SystemStatusBanners
         storageHealth={ports.root.storageHealth}
         audioHealth={ports.root.health.audio}

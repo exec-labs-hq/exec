@@ -4,11 +4,10 @@ import { EmptyWorkspaceWelcome } from '../shell/EmptyWorkspaceWelcome.js';
 import { ExecErrorBoundary } from '../shell/ExecErrorBoundary.js';
 import { OrchestrationContextBarHost } from '../../../features/orchestration/public.js';
 import { revealTab } from '../../../entities/workspace-tab/model/state.js';
-import { PlanWorkStrip } from '../../../features/goals/public.js';
 import type { ConsoleCompositionPorts } from './model/ports.js';
 
 export function ConsoleWorkspaceCanvasRegion({ ports }: { ports: ConsoleCompositionPorts }): React.JSX.Element {
-  const { conversation, plans, root, workspace } = ports;
+  const { conversation, root, workspace } = ports;
   const split = workspace.hasWorkspaceSplit && workspace.workspaceSplit && workspace.splitWorkspaceTab && workspace.primaryWorkspaceTab
     ? {
       side: workspace.workspaceSplit.side,
@@ -26,19 +25,16 @@ export function ConsoleWorkspaceCanvasRegion({ ports }: { ports: ConsoleComposit
       },
       secondary: {
         id: workspace.splitWorkspaceTab.id,
-        renderTabStrip: () => ports.render.renderWorkspaceTabStrip([workspace.splitWorkspaceTab!], workspace.splitWorkspaceTab!.id, false),
+        renderTabStrip: () => ports.render.renderWorkspaceTabStrip(
+          workspace.splitWorkspaceTabs,
+          workspace.splitWorkspaceTab!.id,
+          false,
+          (id) => workspace.setWorkspaceSplit((current) => (current ? { ...current, tabId: id } : current)),
+        ),
         renderContent: () => ports.render.renderWorkspaceTabContent(workspace.splitWorkspaceTab!),
       },
       renderPrimaryChrome: () => (
-        <>
-          {conversation.planWorkContext && !conversation.isPlanWorkStripDismissed(conversation.planWorkContext.planId) && (
-            <PlanWorkStrip
-              context={conversation.planWorkContext}
-              onOpenPlan={(planId) => { void plans.openPlanInWorkspace(planId); }}
-              onDismiss={() => conversation.dismissPlanWorkStrip(conversation.planWorkContext!.planId)}
-            />
-          )}
-          <OrchestrationContextBarHost
+        <OrchestrationContextBarHost
               activeTab={workspace.primaryWorkspaceTab}
               activeConversationId={workspace.primaryWorkspaceTab!.kind === 'chat'
                 ? workspace.primaryWorkspaceTab!.sessionId
@@ -51,8 +47,7 @@ export function ConsoleWorkspaceCanvasRegion({ ports }: { ports: ConsoleComposit
                 }
                 workspace.setWorkspaceTabs((current) => revealTab(current, `worker-tab-${worker.id}`));
               }}
-            />
-        </>
+        />
       ),
       renderDivider: () => workspace.effectiveLeftWidth === null
         ? <div aria-hidden="true" className="bg-border" />

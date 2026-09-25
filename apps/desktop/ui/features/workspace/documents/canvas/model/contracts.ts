@@ -1,7 +1,7 @@
 /**
  * Public contracts for the shared Markdown canvas.
  *
- * Both Plan and workspace Markdown documents use this surface. The document
+ * Workspace Markdown documents use this surface. The document
  * remains the source of truth; these types describe only its editor binding.
  */
 import type {

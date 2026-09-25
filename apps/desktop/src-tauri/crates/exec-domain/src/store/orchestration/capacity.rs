@@ -164,7 +164,6 @@ mod tests {
                     title: "Inspect",
                     requested_agent_id: None,
                     idempotency_key: Some(key),
-                    exec_task_id: None,
                     delegation_receipt_id: None,
                     parent_worker_id: None,
                     tree_role: None,

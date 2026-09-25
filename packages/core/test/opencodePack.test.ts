@@ -145,7 +145,6 @@ test('OpenCode maps its server session, native model, commands, streamed text, t
   );
   assert.equal((harness.events[6]?.event as { text: string }).text, 'Done');
 });
-
 test('OpenCode V2 commits its bounded REST snapshot before completing the exact Exec turn', async () => {
   const harness = setup(true);
   const execTurnId = 'exec-turn-1';
@@ -313,4 +312,41 @@ test('OpenCode detection does not inspect credentials and exposes only safe sett
   assert.equal(item.readiness, 'ready');
   assert.deepEqual(item.configuration.map((target) => target.id), ['executable_path', 'config_file']);
   assert.equal(item.capabilities.modelSelection, 'new_session');
+});
+
+test('OpenCode steers browser tool on first prompt only when browser MCP is active', async () => {
+  const previousUrl = process.env.EXEC_BROWSER_MCP_URL;
+  const previousToken = process.env.EXEC_BROWSER_MCP_TOKEN;
+  try {
+    process.env.EXEC_BROWSER_MCP_URL = 'http://127.0.0.1:44444/mcp';
+    process.env.EXEC_BROWSER_MCP_TOKEN = 'test-token';
+    const harness = setup();
+    const ready = await harness.adapter.create({
+      sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
+    });
+    harness.adapter.bound?.(ready.session);
+
+    await harness.adapter.send(ready.session, 'First prompt');
+    assert.equal(harness.prompts.length, 1);
+    const firstText = (harness.prompts[0]?.body.parts[0] as { text: string }).text;
+    assert.match(firstText, /exec-browser/);
+    assert.match(firstText, /First prompt$/);
+
+    // Complete the first turn so a second turn can start
+    harness.emitEvent()({ type: 'session.idle', properties: { sessionID: 'opencode-native-1' } });
+
+    // Second prompt must not include preamble
+    await harness.adapter.send(ready.session, 'Second prompt');
+    assert.equal(harness.prompts.length, 2);
+    const secondText = (harness.prompts[1]?.body.parts[0] as { text: string }).text;
+    assert.equal(secondText, 'Second prompt');
+    assert.doesNotMatch(secondText, /exec-browser/);
+
+    await harness.adapter.close(ready.session);
+  } finally {
+    if (previousUrl !== undefined) process.env.EXEC_BROWSER_MCP_URL = previousUrl;
+    else delete process.env.EXEC_BROWSER_MCP_URL;
+    if (previousToken !== undefined) process.env.EXEC_BROWSER_MCP_TOKEN = previousToken;
+    else delete process.env.EXEC_BROWSER_MCP_TOKEN;
+  }
 });

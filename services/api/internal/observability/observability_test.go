@@ -26,7 +26,7 @@ func TestDebugCompletionLogContainsOnlyAllowlistedMetadata(t *testing.T) {
 	recorder.RecordCompletion(
 		"request_123",
 		"00-0123456789abcdef0123456789abcdef-0011223344556677-01",
-		"/v1/organizations/{organization_id}/plans",
+		"/v1/organizations/{organization_id}/goals",
 		http.MethodPost,
 		http.StatusCreated,
 		42_000_000,
@@ -37,7 +37,7 @@ func TestDebugCompletionLogContainsOnlyAllowlistedMetadata(t *testing.T) {
 	line := output.String()
 	for _, expected := range []string{
 		`level=DEBUG`, `msg="http request completed"`, `method=POST`,
-		`route=/v1/organizations/{organization_id}/plans`, `status=201`, `duration_ms=42`,
+		`route=/v1/organizations/{organization_id}/goals`, `status=201`, `duration_ms=42`,
 	} {
 		if !strings.Contains(line, expected) {
 			t.Fatalf("debug completion log missing %q: %s", expected, line)

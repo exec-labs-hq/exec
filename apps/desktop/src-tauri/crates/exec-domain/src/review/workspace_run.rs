@@ -26,15 +26,14 @@ pub(super) async fn drive_workspace_run(
         run_directory.to_string_lossy().into_owned(),
         reviewer.harness_id.clone(),
         (reviewer.model_id != "default").then(|| reviewer.model_id.clone()),
-        ScopedSessionKind::Plan,
-        false,
+        ScopedSessionKind::WorkspaceReview,
         Some(&mut watcher),
     )
     .await;
     let session_id = match session {
         Ok(ready) => ready.binding.session_id,
         Err(error) => {
-            let reason = if error.code == "plan_session_capacity" {
+            let reason = if error.code == "scoped_session_capacity" {
                 ReviewReason::CapacityUnavailable
             } else {
                 ReviewReason::HarnessUnavailable
@@ -54,7 +53,7 @@ pub(super) async fn drive_workspace_run(
         // It keeps that outcome: late admission must not resurrect it. The
         // batch's export still has to go once nobody is reading it.
         let _ =
-            close_plan_session(coordinator.runtime.clone(), &context.user_id, &session_id).await;
+            close_scoped_session(coordinator.runtime.clone(), &context.user_id, &session_id).await;
         coordinator.forget(&reviewer.run_id);
         let _ = coordinator.store.forget_review_run(&reviewer.run_id);
         release_workspace_batch_if_idle(coordinator.clone(), context.clone()).await;
@@ -82,7 +81,7 @@ pub(super) async fn drive_workspace_run(
     );
 
     let prompt = workspace_review_prompt(&context.tree_oid, &reviewer, comment_limit);
-    let sent = send_plan_session_text(
+    let sent = send_scoped_session_text(
         coordinator.runtime.clone(),
         context.user_id.clone(),
         &context.batch_id,
@@ -100,12 +99,12 @@ pub(super) async fn drive_workspace_run(
         outcome,
         Err(ReviewReason::Stopped) | Err(ReviewReason::TimedOut)
     ) {
-        interrupt_plan_session(coordinator.runtime.clone(), &context.user_id, &session_id).await;
+        interrupt_scoped_session(coordinator.runtime.clone(), &context.user_id, &session_id).await;
     }
     // Close before reading. Until the session is proven closed the agent may
     // still be writing the very file we are about to validate.
     let closed =
-        close_plan_session(coordinator.runtime.clone(), &context.user_id, &session_id).await;
+        close_scoped_session(coordinator.runtime.clone(), &context.user_id, &session_id).await;
 
     let result = match (outcome, closed) {
         (_, Err(_)) => Err(ReviewReason::SessionLost),

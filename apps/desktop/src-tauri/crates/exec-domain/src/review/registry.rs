@@ -5,7 +5,6 @@ use super::*;
 pub struct ReviewCoordinator {
     pub(super) store: Arc<Store>,
     pub(super) runtime: Arc<HarnessHostRuntime>,
-    pub(super) cloud: Arc<dyn CloudGateway>,
     pub(super) events: Arc<dyn EventSink>,
     pub(super) private_roots: PrivateRoots,
     /// Nothing from an earlier epoch is live, which is the entire liveness test
@@ -30,7 +29,6 @@ impl ReviewCoordinator {
         Self {
             store,
             runtime,
-            cloud: capabilities.cloud,
             events: capabilities.events,
             private_roots: capabilities.private_roots,
             process_epoch: uuid::Uuid::new_v4().to_string(),

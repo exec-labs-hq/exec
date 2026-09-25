@@ -21,6 +21,7 @@ test('package verification uses only the signed bundle locations', () => {
     '/Applications/Exec.app/Contents/MacOS/app-native',
     '/Applications/Exec.app/Contents/MacOS/execd',
     '/Applications/Exec.app/Contents/MacOS/execctl',
+    '/Applications/Exec.app/Contents/MacOS/exec-browser-mcp',
     '/Applications/Exec.app/Contents/Resources/exec-harness/node',
   ]);
   assert.equal(

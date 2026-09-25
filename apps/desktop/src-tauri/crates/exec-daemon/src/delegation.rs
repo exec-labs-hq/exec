@@ -185,6 +185,7 @@ impl DelegationAuthority {
                             execctl_directory: self.execctl_directory.clone(),
                             run_dir: None,
                             run_id: None,
+                            planning_directory: None,
                             worker_id: None,
                             generation: None,
                             worker: None,
@@ -234,6 +235,7 @@ impl DelegationAuthority {
                 execctl_directory: self.execctl_directory.clone(),
                 run_dir: Some(request.run_dir),
                 run_id: Some(actor.run_id),
+                planning_directory: None,
                 worker_id: Some(actor.worker_id.clone()),
                 generation: Some(actor.generation),
                 worker: Some(WorkerDelegationIdentity {
@@ -302,6 +304,7 @@ impl DelegationAuthority {
             // the control run has been durably allocated.
             run_dir: None,
             run_id: None,
+            planning_directory: None,
             worker_id: None,
             generation: None,
             // The root chat is the top of the delegation tree: it has a parent
@@ -387,6 +390,7 @@ impl DelegationAuthority {
             execctl_directory: self.execctl_directory.clone(),
             run_dir: Some(request.run_dir),
             run_id: Some(actor.run_id.clone()),
+            planning_directory: None,
             worker_id: Some(actor.worker_id.clone()),
             generation: Some(actor.generation),
             worker: Some(WorkerDelegationIdentity {
@@ -535,7 +539,11 @@ impl DelegationAuthority {
     /// request's key with the proof's own identity, and compare in constant
     /// time. The lookup key and the proof identity differ only for a root,
     /// whose capability is filed under its chat.
-    fn file_capability_matches(&self, capability_key: &FileActorKey, proof: &FileEnvelopeProof<'_>) -> bool {
+    fn file_capability_matches(
+        &self,
+        capability_key: &FileActorKey,
+        proof: &FileEnvelopeProof<'_>,
+    ) -> bool {
         let Some(capability) = self
             .file_capabilities
             .lock()

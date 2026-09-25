@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 
 import { chatTabDismissal } from '../../../entities/workspace-tab/model/chat-tabs.js';
 import type { WorkspaceTabsState } from '../../../entities/workspace-tab/model/state.js';
+import { browserClose } from '../../../platform/tauri/browser.js';
 import { releaseVoiceInput, unbindVoiceConversation } from '../../../platform/tauri/voice.js';
 
 interface UseWorkspaceTabDismissalOptions {
@@ -25,6 +26,10 @@ export function useWorkspaceTabDismissal({ workspaceTabs }: UseWorkspaceTabDismi
     }
     if (idSet.has(workspaceTabs.activeId)) void releaseVoiceInput();
     for (const tab of tabs) {
+      if (tab.kind === 'browser') {
+        void browserClose(tab.webviewLabel).catch(() => {});
+        continue;
+      }
       if (tab.kind !== 'chat' || !tab.sessionId) continue;
       const dismissal = chatTabDismissal(tab);
       if (dismissal.unbindVoice) void unbindVoiceConversation(tab.sessionId);

@@ -9,6 +9,11 @@
 import * as acp from '@agentclientprotocol/sdk';
 
 import { AdapterError } from '../../adapter.js';
+import {
+  browserMcpEndpointFromEnv,
+  browserMcpServers,
+  browserPromptPreamble,
+} from '../../mcp/browserMcpServers.js';
 import { newEventEpoch } from '../../eventEpoch.js';
 import { noteUnknownVendorEvent } from '../../unknownVendorEvent.js';
 import type {
@@ -69,6 +74,7 @@ interface CopilotSession extends AdapterSession {
   /** Unique per opened session, so counter-numbered ids never repeat across runs. */
   readonly eventEpoch: string;
   prompting: boolean;
+  steered: boolean;
   closed: boolean;
   readonly transcriptProtocol: 'v1' | 'v2';
 }
@@ -165,6 +171,7 @@ export class CopilotAdapter implements HarnessAdapter {
       eventCounter: 0,
       eventEpoch: newEventEpoch(),
       prompting: false,
+      steered: false,
       closed: false,
       transcriptProtocol: request.transcriptProtocol ?? 'v1',
     };
@@ -177,10 +184,10 @@ export class CopilotAdapter implements HarnessAdapter {
       const connection = await this.openConnection(request, callbacks);
       session.connection = connection;
       if (nativeSessionId === null) {
-        const result = await connection.client.newSession({ cwd: request.worktreePath, mcpServers: [] });
+        const result = await connection.client.newSession({ cwd: request.worktreePath, mcpServers: browserMcpServers() });
         session.nativeSessionId = result.sessionId;
       } else {
-        const result = await connection.client.resumeSession({ sessionId: nativeSessionId, cwd: request.worktreePath, mcpServers: [] });
+        const result = await connection.client.resumeSession({ sessionId: nativeSessionId, cwd: request.worktreePath, mcpServers: browserMcpServers() });
         if (!result) throw new AcpTransportError('GitHub Copilot did not reopen this conversation.');
       }
       if (!session.nativeSessionId) throw new AcpTransportError('GitHub Copilot did not create a conversation.');
@@ -310,9 +317,11 @@ export class CopilotAdapter implements HarnessAdapter {
       throw error;
     }
     this.emit(session, this.nextEventId(session, 'phase-working'), { kind: 'phase_changed', phase: 'working' });
+    const text = browserPromptPreamble(exactText, browserMcpEndpointFromEnv(), session.steered);
+    session.steered = true;
     void session.connection.client.prompt({
       sessionId: session.nativeSessionId,
-      prompt: [{ type: 'text', text: exactText }],
+      prompt: [{ type: 'text', text }],
     })
       .then((result) => this.finishPrompt(session, result.stopReason))
       .catch((error: unknown) => this.failPrompt(session, error))

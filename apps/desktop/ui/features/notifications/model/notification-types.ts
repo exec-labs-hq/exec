@@ -39,10 +39,9 @@ interface KindPresentation {
 }
 
 interface NotificationParams {
-  /** The subject's own name: a Goal's name, a plan's title. */
+  /** The subject's own name. */
   label?: string;
   goalId?: string;
-  planId?: string;
   [key: string]: unknown;
 }
 
@@ -63,7 +62,7 @@ const CATALOG: Record<string, KindPresentation> = {
     headline: (notification) => reasonText(notification.reasonCode) ?? 'Needs a look',
     action: () => ({
       label: 'Open Goals',
-      route: 'plans',
+      route: 'goals',
     }),
   },
   'goals.run.failed': {
@@ -73,7 +72,7 @@ const CATALOG: Record<string, KindPresentation> = {
       reasonText(notification.reasonCode) ?? 'Run stopped with an error',
     action: () => ({
       label: 'Open Goals',
-      route: 'plans',
+      route: 'goals',
     }),
   },
   'goals.run.time_limit': {
@@ -82,7 +81,7 @@ const CATALOG: Record<string, KindPresentation> = {
     headline: () => 'Reached its time limit',
     action: () => ({
       label: 'Open Goals',
-      route: 'plans',
+      route: 'goals',
     }),
   },
   'goals.run.ready': {
@@ -91,29 +90,8 @@ const CATALOG: Record<string, KindPresentation> = {
     headline: () => 'Finished - report ready',
     action: () => ({
       label: 'Open Goals',
-      route: 'plans',
+      route: 'goals',
     }),
-  },
-  'plans.blocked': {
-    sourceLabel: 'Plan',
-    tone: 'warning',
-    headline: (notification) => reasonText(notification.reasonCode) ?? 'Blocked',
-    action: () => ({ label: 'Open board', route: 'plans' }),
-  },
-  'plans.review_waiting': {
-    sourceLabel: 'Plan',
-    tone: 'accent',
-    headline: () => 'Waiting on a review',
-    action: () => ({ label: 'Open board', route: 'plans' }),
-  },
-  'plans.task.needs_attention': {
-    sourceLabel: 'Plan',
-    tone: 'accent',
-    headline: (notification) =>
-      notification.itemCount === 1
-        ? 'One task needs attention before review'
-        : `${notification.itemCount} tasks need attention before review`,
-    action: () => ({ label: 'Open board', route: 'plans' }),
   },
 };
 

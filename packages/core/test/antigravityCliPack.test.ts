@@ -81,7 +81,6 @@ test('Antigravity sends exact task text through documented one-shot mode without
   ]);
   assert.equal((harness.events[2]?.event as { text: string }).text, 'Review complete');
 });
-
 test('Antigravity owns one bounded task and safely cancels it', async () => {
   const harness = setup();
   const ready = await harness.adapter.create({
@@ -128,4 +127,32 @@ test('Antigravity does not invent resumes, models, commands, or structured appro
     }),
     /cannot resume/,
   );
+});
+
+test('Antigravity prepends browser steering instructions and attaches child environment when endpoint is live', async () => {
+  const previousUrl = process.env.EXEC_BROWSER_MCP_URL;
+  const previousToken = process.env.EXEC_BROWSER_MCP_TOKEN;
+  process.env.EXEC_BROWSER_MCP_URL = 'http://127.0.0.1:8888/mcp';
+  process.env.EXEC_BROWSER_MCP_TOKEN = 'secret-tok';
+  try {
+    const harness = setup();
+    const ready = await harness.adapter.create({
+      sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
+    });
+    await harness.adapter.send(ready.session, 'Test browser task');
+    const request = harness.requests[0];
+    assert.ok(request);
+    assert.equal(request.command, 'agy');
+    assert.equal(request.args[0], '-p');
+    assert.match(request.args[1] ?? '', /## Exec built-in browser/);
+    assert.match(request.args[1] ?? '', /---\n\nTest browser task/);
+    assert.equal(request.env?.EXEC_BROWSER_MCP_URL, 'http://127.0.0.1:8888/mcp');
+    assert.equal(request.env?.EXEC_BROWSER_MCP_TOKEN, 'secret-tok');
+    harness.run.resolve(result({ stdout: 'Done' }));
+  } finally {
+    if (previousUrl !== undefined) process.env.EXEC_BROWSER_MCP_URL = previousUrl;
+    else delete process.env.EXEC_BROWSER_MCP_URL;
+    if (previousToken !== undefined) process.env.EXEC_BROWSER_MCP_TOKEN = previousToken;
+    else delete process.env.EXEC_BROWSER_MCP_TOKEN;
+  }
 });

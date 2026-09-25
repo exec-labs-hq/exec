@@ -26,7 +26,6 @@ export function GoalBoard({
   onOpenGoal,
   onContinueRun,
   onError,
-  onOpenPlan,
 }: {
   repositoryId: string | null;
   scope?: GoalBoardScope;
@@ -35,7 +34,6 @@ export function GoalBoard({
   onOpenGoal: (item: LocalGoalBoardItem, initialView?: GoalBoardInitialView) => void;
   onContinueRun?: (run: { id: string; threadId: string }) => Promise<void>;
   onError?: (error: unknown) => void;
-  onOpenPlan?: (planId: string) => void;
 }): React.JSX.Element {
   const {
     items,
@@ -87,7 +85,7 @@ export function GoalBoard({
       {status === 'error' && <Banner status="error" title="Couldn't refresh goals." description="Showing the last known goals." container="section" endContent={<Button label="Try again" variant="secondary" size="sm" onClick={() => void refresh()} />} />}
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <div ref={boardRef} role="region" tabIndex={0} aria-label={`${scope === 'team' ? 'Team' : 'My'} Goal board`} onKeyDown={onBoardKeyDown} className="kanban-scroller flex min-h-0 flex-1 gap-3 overflow-x-auto overflow-y-hidden px-4 pt-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70">
-          {GOAL_BOARD_COLUMNS.map((meta) => <GoalBoardLane key={meta.id} meta={meta} items={goalsByLane[meta.id]} onOpen={handleOpenGoal} onContinueRun={onContinueRun ? (run) => void continueRun(run) : undefined} onOpenPlan={onOpenPlan} />)}
+          {GOAL_BOARD_COLUMNS.map((meta) => <GoalBoardLane key={meta.id} meta={meta} items={goalsByLane[meta.id]} onOpen={handleOpenGoal} onContinueRun={onContinueRun ? (run) => void continueRun(run) : undefined} />)}
         </div>
         {inspectedGoal && (
           <GoalBoardInspector

@@ -2,7 +2,6 @@ import { invokeFinite } from '../../../platform/tauri/client.js';
 import { isBrowserPreview } from '../../../platform/tauri/runtime.js';
 import {
   decodeGoalTabDetail,
-  decodeGoalTabGoal,
   decodeGoalTabJournalPage,
   decodeGoalTabRunPage,
   decodeGoalTabWorkerPage,
@@ -18,28 +17,6 @@ export interface GoalStartResult {
   runId: string | null;
   admitted: boolean;
   reasonCode: 'already_running' | 'no_active_repository_thread' | null;
-}
-
-export async function createPlanGoal(input: {
-  repositoryId: string;
-  slug: string;
-  title: string;
-  objective: string;
-  planId: string;
-}): Promise<GoalTabDetail['goal']> {
-  if (isBrowserPreview) return unavailable();
-  const created = decodeGoalTabGoal(await invokeFinite<unknown>('goal_create', {
-    repository_id: input.repositoryId,
-    slug: input.slug,
-    title: input.title,
-    objective: input.objective,
-    origin: 'plan',
-  }));
-  return decodeGoalTabGoal(await invokeFinite<unknown>('goal_attach_plan', {
-    goal_id: created.id,
-    plan_id: input.planId,
-    expected_version: created.version,
-  }));
 }
 
 export async function goalRunStart(goalId: string, requestId: string): Promise<GoalStartResult> {

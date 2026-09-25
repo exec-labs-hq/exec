@@ -106,7 +106,10 @@ fn stress_a_wide_and_deep_tree_delivers_every_report_exactly_once() {
     let mut replies = 0_usize;
     for (index, request_id) in &request_ids {
         let leaf = &leaves[*index];
-        let reply = leaf.directory.join("inbox").join(format!("{request_id}.json"));
+        let reply = leaf
+            .directory
+            .join("inbox")
+            .join(format!("{request_id}.json"));
         assert!(reply.exists(), "missing reply for {request_id}");
         assert!(!leaf
             .directory

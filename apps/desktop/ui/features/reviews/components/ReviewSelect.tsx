@@ -21,7 +21,7 @@ function placeMenu(trigger: DOMRect, align: 'start' | 'end'): MenuBox {
 
 export interface ReviewSelectOption { value: string; label: string; }
 
-/** Review-owned listbox avoids an otherwise illegal dependency on the Plans control. */
+/** Review-owned listbox keeps reviewer selection within the Review feature. */
 export function ReviewSelect({ label, value, options, placeholder, isDisabled = false, align = 'start', onChange }: {
   label: string; value: string; options: ReviewSelectOption[]; placeholder: string; isDisabled?: boolean; align?: 'start' | 'end'; onChange: (value: string) => void;
 }): React.JSX.Element {

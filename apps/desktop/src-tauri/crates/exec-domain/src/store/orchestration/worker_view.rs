@@ -13,15 +13,15 @@ pub fn worker_from_row(row: &Row<'_>, now_ms: i64) -> rusqlite::Result<WorkerVie
     let conversation_state: Option<String> = row.get(19)?;
     let activity_state: Option<String> = row.get(22)?;
     let activity_at_ms: Option<i64> = row.get(23)?;
-    let role: String = row.get(27)?;
+    let role: String = row.get(26)?;
     let role = WorkerRole::parse(&role).ok_or_else(|| {
-        rusqlite::Error::InvalidColumnType(27, "role".to_string(), rusqlite::types::Type::Text)
+        rusqlite::Error::InvalidColumnType(26, "role".to_string(), rusqlite::types::Type::Text)
     })?;
-    let status_state: Option<String> = row.get(28)?;
+    let status_state: Option<String> = row.get(27)?;
     let status_state = match status_state.as_deref() {
         Some(value) => Some(WorkerLiveness::parse(value).ok_or_else(|| {
             rusqlite::Error::InvalidColumnType(
-                28,
+                27,
                 "status_state".to_string(),
                 rusqlite::types::Type::Text,
             )
@@ -41,7 +41,7 @@ pub fn worker_from_row(row: &Row<'_>, now_ms: i64) -> rusqlite::Result<WorkerVie
 
     Ok(WorkerView {
         id: row.get(0)?,
-        parent_worker_id: row.get(26)?,
+        parent_worker_id: row.get(25)?,
         role,
         role_id: row.get(1)?,
         role_name: row.get(2)?,
@@ -63,14 +63,13 @@ pub fn worker_from_row(row: &Row<'_>, now_ms: i64) -> rusqlite::Result<WorkerVie
         model_effort: row.get(12)?,
         conversation_id: row.get(13)?,
         terminal_slot_id: row.get(24)?,
-        exec_task_id: row.get(25)?,
         last_activity: None,
         latest_report: None,
         latest_report_source: None,
         latest_report_revision: None,
         status_state,
-        headline: row.get(29)?,
-        task: row.get(30)?,
+        headline: row.get(28)?,
+        task: row.get(29)?,
         last_event_at_ms,
         started_at_ms: row.get(17)?,
         ended_at_ms: row.get(18)?,

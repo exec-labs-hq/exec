@@ -68,6 +68,7 @@ pub(super) fn reseat_parent(services: &Services, candidate: &WakeCandidate, now_
             profile.goal_title.clone(),
             conversation_id.clone(),
             Some(delegation),
+            None,
         ));
     if let Err(error) = created {
         record_failure(

@@ -61,7 +61,7 @@ export function WorkspaceComposerDock({
     >
       <div
         className={
-          'pointer-events-auto flex w-full min-w-0 flex-col items-center ' +
+          'pointer-events-auto mx-auto flex w-full min-w-0 min-w-[min(100%,480px)] flex-col items-center ' +
           // Keep the prompt at a comfortable typing width instead of
           // letting it stretch across a bare center column. The cap steps
           // down as the side rails close: both rails open keeps the roomy

@@ -24,7 +24,6 @@ pub async fn document_harness_session_create(
         harness_id,
         model_id,
         ScopedSessionKind::Document,
-        false,
         None,
     )
     .await
@@ -52,7 +51,7 @@ pub async fn document_harness_session_send(
         ));
     }
     let runtime = runtime.clone();
-    send_plan_session_text(runtime, user_id, &thread_id, &session_id, text).await?;
+    send_scoped_session_text(runtime, user_id, &thread_id, &session_id, text).await?;
     Ok(AcknowledgedResult {
         op: "acknowledged".into(),
         session_id: Some(session_id),
@@ -66,9 +65,9 @@ pub async fn document_harness_session_close(
     session_id: String,
 ) -> Result<AcknowledgedResult, ServiceError> {
     let runtime = runtime.clone();
-    let exists = runtime.require_plan_session_if_present(&user_id, &thread_id, &session_id)?;
+    let exists = runtime.require_scoped_session_if_present(&user_id, &thread_id, &session_id)?;
     if exists {
-        close_plan_session(runtime, &user_id, &session_id).await?;
+        close_scoped_session(runtime, &user_id, &session_id).await?;
     }
     Ok(AcknowledgedResult {
         op: "acknowledged".into(),

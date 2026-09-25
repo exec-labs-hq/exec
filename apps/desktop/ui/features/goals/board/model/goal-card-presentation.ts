@@ -9,6 +9,7 @@ export interface GoalLiveLine {
 }
 
 export function goalOriginLabel(item: DisplayGoalBoardItem): string {
+  if (item.goal.origin === 'plan') return 'imported';
   if (item.goal.origin !== 'schedule') return item.goal.origin;
   const cadence = item.schedule?.cadenceLabel.trim().toLowerCase() ?? '';
   if (cadence.startsWith('daily')) return 'daily';
@@ -18,7 +19,7 @@ export function goalOriginLabel(item: DisplayGoalBoardItem): string {
 
 export function goalOriginBadgeText(item: DisplayGoalBoardItem): string {
   if (item.goal.origin === 'chat') return 'Chat';
-  if (item.goal.origin === 'plan') return 'Plan';
+  if (item.goal.origin === 'plan') return 'Imported';
   const cadence = item.schedule?.cadenceLabel.trim().toLowerCase() ?? '';
   if (cadence.startsWith('daily')) return 'Daily';
   if (cadence.startsWith('weekly')) return 'Weekly';

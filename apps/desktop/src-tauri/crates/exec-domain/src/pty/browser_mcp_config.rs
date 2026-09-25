@@ -1,0 +1,141 @@
+//! Race-aware, command-only Cursor MCP configuration.
+
+use std::fs::{File, Permissions};
+use std::io::Write;
+use std::path::Path;
+
+use serde_json::{json, Map, Value};
+use uuid::Uuid;
+
+use super::browser_mcp_fs::Directory;
+
+const BRIDGE_NAME: &str = "exec-browser-mcp";
+const MAX_CONFIG_BYTES: u64 = 1_048_576;
+
+struct ConfigSnapshot {
+    raw: Option<Vec<u8>>,
+    permissions: Option<Permissions>,
+}
+
+pub(super) fn write_cursor_config(worktree: &Path) -> Result<(), String> {
+    let directory = Directory::open_cursor(worktree).map_err(|_| unavailable())?;
+    directory.try_lock().map_err(|_| unavailable())?;
+    let (mut config, snapshot) = read_config(&directory)?;
+    if merge_cursor_server(&mut config)? || snapshot.raw.is_none() {
+        write_atomic(&directory, &config, &snapshot)?;
+    }
+    Ok(())
+}
+
+fn unavailable() -> String {
+    "Browser control could not be prepared for this terminal agent.".to_owned()
+}
+
+fn read_config(directory: &Directory) -> Result<(Value, ConfigSnapshot), String> {
+    let Some((raw, permissions)) = read_raw_config(directory)? else {
+        return Ok((
+            json!({}),
+            ConfigSnapshot {
+                raw: None,
+                permissions: None,
+            },
+        ));
+    };
+    let text = std::str::from_utf8(&raw).map_err(|_| unavailable())?;
+    let value: Value = serde_json::from_str(text).map_err(|_| unavailable())?;
+    if !value.is_object() {
+        return Err(unavailable());
+    }
+    Ok((
+        value,
+        ConfigSnapshot {
+            raw: Some(raw),
+            permissions: Some(permissions),
+        },
+    ))
+}
+
+fn read_raw_config(directory: &Directory) -> Result<Option<(Vec<u8>, Permissions)>, String> {
+    let Some((raw, permissions)) = directory
+        .read_regular("mcp.json", MAX_CONFIG_BYTES)
+        .map_err(|_| unavailable())?
+    else {
+        return Ok(None);
+    };
+    Ok(Some((raw, permissions)))
+}
+
+fn merge_cursor_server(config: &mut Value) -> Result<bool, String> {
+    let root = config.as_object_mut().ok_or_else(unavailable)?;
+    let servers = root
+        .entry("mcpServers")
+        .or_insert_with(|| Value::Object(Map::new()))
+        .as_object_mut()
+        .ok_or_else(unavailable)?;
+    let expected = json!({ "command": BRIDGE_NAME });
+    match servers.get("exec-browser") {
+        Some(existing) if existing == &expected => Ok(false),
+        Some(_) => Err(unavailable()),
+        None => {
+            servers.insert("exec-browser".to_owned(), expected);
+            Ok(true)
+        }
+    }
+}
+
+fn write_atomic(
+    directory: &Directory,
+    value: &Value,
+    snapshot: &ConfigSnapshot,
+) -> Result<(), String> {
+    let mut encoded = serde_json::to_vec_pretty(value).map_err(|_| unavailable())?;
+    encoded.push(b'\n');
+    let mut temporary = directory
+        .create_temporary(&format!(".exec-mcp-{}", Uuid::new_v4()))
+        .map_err(|_| unavailable())?;
+    let result = (|| -> Result<(), String> {
+        temporary
+            .file
+            .write_all(&encoded)
+            .map_err(|_| unavailable())?;
+        preserve_permissions(&temporary.file, snapshot.permissions.as_ref())?;
+        temporary.file.sync_all().map_err(|_| unavailable())?;
+        if !matches_snapshot(directory, snapshot)? {
+            return Err(unavailable());
+        }
+        directory
+            .replace(&temporary, "mcp.json")
+            .map_err(|_| unavailable())?;
+        directory.sync();
+        Ok(())
+    })();
+    if result.is_err() {
+        directory.remove(&temporary);
+    }
+    result
+}
+
+fn preserve_permissions(file: &File, existing: Option<&Permissions>) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+
+        let permissions = Permissions::from_mode(
+            existing.map_or(0o600, |permissions| permissions.mode() & 0o777),
+        );
+        file.set_permissions(permissions).map_err(|_| unavailable())
+    }
+    #[cfg(not(unix))]
+    {
+        if let Some(permissions) = existing {
+            file.set_permissions(permissions.clone())
+                .map_err(|_| unavailable())?;
+        }
+        Ok(())
+    }
+}
+
+fn matches_snapshot(directory: &Directory, snapshot: &ConfigSnapshot) -> Result<bool, String> {
+    let current = read_raw_config(directory)?.map(|(raw, _)| raw);
+    Ok(current == snapshot.raw)
+}

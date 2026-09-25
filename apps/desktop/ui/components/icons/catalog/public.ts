@@ -8,10 +8,10 @@ export {
 } from './navigation.js';
 export {
   AddRepositoryGlyph, AgentGlyph, ArchiveGlyph, AttachGlyph, BrowserGlyph, CheckGlyph,
-  CodeGlyph, CollapseComposerGlyph, ContextGlyph, ConversationsGlyph, CreatePullRequestGlyph,
+  CodeGlyph, CollapseComposerGlyph, ComputerGlyph, ContextGlyph, ConversationsGlyph, CreatePullRequestGlyph,
   DescribeGlyph, DocumentGlyph, EndGlyph, EventTriggerGlyph, ExpandComposerGlyph, FastForwardGlyph,
-  FastGlyph, FileGlyph, FolderGlyph, FolderOpenGlyph, GitHubGlyph, GoalTriggerGlyph,
-  HarnessGlyph, ImageFileGlyph, KeyboardGlyph, LockGlyph, LoopGlyph, MicGlyph, ModelGlyph,
+  FastGlyph, FeedbackGlyph, FileGlyph, FolderGlyph, FolderOpenGlyph, GitHubGlyph, GoalTriggerGlyph,
+  HarnessGlyph, ImageFileGlyph, ImportGlyph, KeyboardGlyph, KeyGlyph, LockGlyph, LoopGlyph, MicGlyph, ModelGlyph,
   MoreGlyph, MuteGlyph, NewGlyph, PlanGlyph, ReasoningGlyph, RecentsGlyph, RecoveryGlyph, RefreshGlyph,
   RepositoriesGlyph, RepoGlyph, RunGlyph, ScaffoldGlyph, ScheduleTriggerGlyph, TargetGlyph,
   TaskConversationGlyph, TasksGlyph, TemplateGlyph, TextModeGlyph, ThreadsGlyph, ToolGlyph,

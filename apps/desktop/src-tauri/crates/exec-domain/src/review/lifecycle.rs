@@ -23,16 +23,6 @@ pub async fn stop_runs(
         return;
     };
     for record in journaled.into_iter().filter(|record| selects(record)) {
-        if record.scope == ReviewScope::Plan && !record.domain_admitted {
-            // A plan request may already be across the service boundary even
-            // though its response has not committed locally. Keep the Stop on
-            // the intent so its idempotent replay settles it instead of
-            // allowing a delayed response to start a reviewer.
-            let _ = coordinator
-                .store
-                .request_stop_for_unconfirmed_plan_run(user_id, &record.run_id);
-            continue;
-        }
         // Ask the live task first: it owns closing the session, and a run that
         // can stop cleanly should.
         coordinator.signal_stop(&record.run_id, Some(user_id));
@@ -54,66 +44,25 @@ pub(super) async fn settle_unowned_run(
     record: &RunRecord,
     reason: ReviewReason,
 ) {
-    if record.scope == ReviewScope::Plan && !record.domain_admitted {
-        // A pre-admission intent is not a service run. Sending it through the
-        // legacy ingest route would create a one-run compatibility batch and
-        // violate the submitted batch's immutable reviewer set.
-        return;
-    }
     // Three outcomes, not two. The run reached a terminal state here, it was
     // already terminal, or the owning store could not be reached - and only the
     // last one is a reason to keep the journal row alive for another attempt.
-    let answered = match record.scope {
-        ReviewScope::Workspace => coordinator
-            .store
-            .settle_workspace_review_run(
-                &record.run_id,
-                reason.run_state(),
-                Some(reason.as_str()),
-                &[],
-            )
-            .is_ok(),
-        ReviewScope::Plan => {
-            let Some(identity) = record.settlement.as_ref() else {
-                // A row written before settlement identity existed cannot be
-                // delivered from here. The service's own sweep remains the
-                // backstop, so the journal row is kept rather than dropped.
-                return;
-            };
-            match ingest_ai_review(
-                coordinator.cloud.as_ref(),
-                &identity.organization_id,
-                &record.scope_id,
-                &record.run_id,
-                &identity.plan_revision_id,
-                &identity.harness_id,
-                &identity.model_id,
-                reason.run_state(),
-                reason.as_str(),
-                "",
-                &[],
-                &format!("{}-{}", record.run_id, reason.as_str()),
-            )
-            .await
-            {
-                Ok(_) => true,
-                // A refusal that will refuse again - the run already settled, or
-                // the plan is gone - is an answer. Retrying it forever would
-                // keep a row that describes nothing.
-                Err(error) => !error.retryable,
-            }
-        }
-    };
+    let answered = coordinator
+        .store
+        .settle_workspace_review_run(
+            &record.run_id,
+            reason.run_state(),
+            Some(reason.as_str()),
+            &[],
+        )
+        .is_ok();
     if answered {
         retire_run(coordinator, record).await;
     }
     emit_review(
         coordinator.events.as_ref(),
         ReviewChanged {
-            scope: match record.scope {
-                ReviewScope::Plan => "plan",
-                ReviewScope::Workspace => "workspace",
-            },
+            scope: "workspace",
             scope_id: record.scope_id.clone(),
             batch_id: record.batch_id.clone(),
             run_id: Some(record.run_id.clone()),

@@ -3027,6 +3027,240 @@ CREATE INDEX terminal_runs_slot_idx
   ON terminal_runs(thread_id, terminal_slot_id);
 "#;
 
+// Retire the standalone Plan product while preserving the generic Goal, Run,
+// board, and delegation model. SQLite cannot drop constrained columns in place,
+// so these copies keep every generic record and its lifecycle values while
+// deliberately omitting the Plan-owned attachment and task-link fields.
+const MIGRATION_V55: &str = r#"
+CREATE TABLE goals_v55(
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  organization_id TEXT NOT NULL DEFAULT '',
+  repository_id TEXT NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
+  slug TEXT NOT NULL,
+  key TEXT NOT NULL,
+  title TEXT NOT NULL CHECK(length(title) BETWEEN 1 AND 200),
+  objective TEXT NOT NULL DEFAULT '',
+  origin TEXT NOT NULL CHECK(origin IN ('chat', 'plan', 'schedule')),
+  schedule_json TEXT,
+  schedule_state TEXT CHECK(schedule_state IN ('enabled', 'paused')),
+  schedule_max_run_seconds INTEGER
+    CHECK(schedule_max_run_seconds BETWEEN 60 AND 2592000),
+  next_due_at_ms INTEGER,
+  schedule_cursor_ms INTEGER,
+  priority TEXT NOT NULL DEFAULT 'none'
+    CHECK(priority IN ('none', 'low', 'medium', 'high', 'urgent')),
+  version INTEGER NOT NULL DEFAULT 1 CHECK(version > 0),
+  created_at_ms INTEGER NOT NULL,
+  updated_at_ms INTEGER NOT NULL,
+  archived_at_ms INTEGER,
+  UNIQUE(user_id, repository_id, slug),
+  UNIQUE(repository_id, key),
+  CHECK((schedule_json IS NULL) = (schedule_state IS NULL)),
+  CHECK(schedule_json IS NULL OR schedule_max_run_seconds IS NOT NULL)
+) STRICT;
+INSERT INTO goals_v55(
+  id,user_id,organization_id,repository_id,slug,key,title,objective,origin,
+  schedule_json,schedule_state,schedule_max_run_seconds,next_due_at_ms,
+  schedule_cursor_ms,priority,version,created_at_ms,updated_at_ms,archived_at_ms
+)
+SELECT
+  id,user_id,organization_id,repository_id,slug,key,title,objective,origin,
+  schedule_json,schedule_state,schedule_max_run_seconds,next_due_at_ms,
+  schedule_cursor_ms,priority,version,created_at_ms,updated_at_ms,archived_at_ms
+FROM goals;
+DROP TABLE goals;
+ALTER TABLE goals_v55 RENAME TO goals;
+
+CREATE TABLE runs_v55(
+  id TEXT PRIMARY KEY,
+  goal_id TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  organization_id TEXT NOT NULL,
+  repository_id TEXT NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
+  attempt_no INTEGER NOT NULL CHECK(attempt_no > 0),
+  trigger TEXT NOT NULL CHECK(trigger IN ('chat', 'plan', 'schedule', 'manual')),
+  activation_key TEXT UNIQUE,
+  scheduled_for_ms INTEGER,
+  thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+  parent_conversation_id TEXT REFERENCES conversations(id) ON DELETE SET NULL,
+  reseat_count INTEGER NOT NULL DEFAULT 0 CHECK(reseat_count >= 0),
+  phase TEXT NOT NULL CHECK(phase IN (
+    'planning', 'preparing', 'running', 'needs_human', 'review', 'settled'
+  )),
+  outcome TEXT CHECK(outcome IN (
+    'succeeded', 'failed', 'stopped', 'time_limit_exceeded'
+  )),
+  brief_snapshot TEXT NOT NULL,
+  max_run_seconds INTEGER NOT NULL CHECK(max_run_seconds BETWEEN 60 AND 2592000),
+  report_timestamp_ms INTEGER NOT NULL,
+  deadline_at_ms INTEGER,
+  started_at_ms INTEGER,
+  ended_at_ms INTEGER,
+  acknowledged_at_ms INTEGER,
+  version INTEGER NOT NULL DEFAULT 1 CHECK(version > 0),
+  created_at_ms INTEGER NOT NULL,
+  updated_at_ms INTEGER NOT NULL,
+  goal_version INTEGER NOT NULL DEFAULT 1 CHECK(goal_version > 0),
+  CHECK((phase = 'settled') = (outcome IS NOT NULL)),
+  UNIQUE(goal_id, attempt_no)
+) STRICT;
+INSERT INTO runs_v55(
+  id,goal_id,user_id,organization_id,repository_id,attempt_no,trigger,
+  activation_key,scheduled_for_ms,thread_id,parent_conversation_id,reseat_count,
+  phase,outcome,brief_snapshot,max_run_seconds,report_timestamp_ms,deadline_at_ms,
+  started_at_ms,ended_at_ms,acknowledged_at_ms,version,created_at_ms,updated_at_ms,goal_version
+)
+SELECT
+  id,goal_id,user_id,organization_id,repository_id,attempt_no,trigger,
+  activation_key,scheduled_for_ms,thread_id,parent_conversation_id,reseat_count,
+  phase,outcome,brief_snapshot,max_run_seconds,report_timestamp_ms,deadline_at_ms,
+  started_at_ms,ended_at_ms,acknowledged_at_ms,version,created_at_ms,updated_at_ms,goal_version
+FROM runs;
+DROP TABLE runs;
+ALTER TABLE runs_v55 RENAME TO runs;
+CREATE UNIQUE INDEX runs_live_per_goal_idx ON runs(goal_id) WHERE phase <> 'settled';
+CREATE UNIQUE INDEX runs_live_parent_idx ON runs(parent_conversation_id)
+  WHERE phase <> 'settled' AND parent_conversation_id IS NOT NULL;
+CREATE INDEX runs_board_idx ON runs(user_id, repository_id, phase, updated_at_ms);
+CREATE INDEX runs_goal_idx ON runs(goal_id, attempt_no DESC);
+
+CREATE TABLE orchestration_workers_v55(
+  id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+  role_id TEXT NOT NULL,
+  role_name TEXT NOT NULL,
+  planner INTEGER NOT NULL CHECK(planner IN (0, 1)),
+  mutation_capability TEXT NOT NULL CHECK(mutation_capability IN ('read_only', 'mutating')),
+  title TEXT NOT NULL CHECK(length(title) BETWEEN 1 AND 120),
+  task TEXT NOT NULL CHECK(length(task) BETWEEN 1 AND 16384),
+  state TEXT NOT NULL CHECK(state IN ('starting', 'active', 'completed', 'stopped', 'failed')),
+  current_generation INTEGER NOT NULL CHECK(current_generation >= 1),
+  created_at_ms INTEGER NOT NULL,
+  updated_at_ms INTEGER NOT NULL,
+  parent_worker_id TEXT REFERENCES orchestration_workers_v55(id) ON DELETE RESTRICT,
+  role TEXT NOT NULL DEFAULT 'worker' CHECK(role IN ('orchestrator', 'worker')),
+  status_state TEXT CHECK(status_state IS NULL OR status_state IN (
+    'starting','queued','working','needs_parent','quiet','ready','stopped','failed'
+  )),
+  status_headline TEXT CHECK(status_headline IS NULL OR length(status_headline) BETWEEN 1 AND 240),
+  status_updated_at_ms INTEGER
+) STRICT;
+INSERT INTO orchestration_workers_v55(
+  id,run_id,role_id,role_name,planner,mutation_capability,title,task,state,
+  current_generation,created_at_ms,updated_at_ms,parent_worker_id,role,status_state,
+  status_headline,status_updated_at_ms
+)
+SELECT
+  id,run_id,role_id,role_name,planner,mutation_capability,title,task,state,
+  current_generation,created_at_ms,updated_at_ms,parent_worker_id,role,status_state,
+  status_headline,status_updated_at_ms
+FROM orchestration_workers;
+DROP TABLE orchestration_workers;
+ALTER TABLE orchestration_workers_v55 RENAME TO orchestration_workers;
+CREATE INDEX orchestration_workers_run_idx ON orchestration_workers(run_id);
+CREATE INDEX orchestration_workers_run_parent_idx
+  ON orchestration_workers(run_id, parent_worker_id, created_at_ms);
+CREATE UNIQUE INDEX orchestration_workers_one_control_root_idx
+  ON orchestration_workers(run_id) WHERE parent_worker_id IS NULL AND role='orchestrator';
+
+CREATE TABLE orchestration_queued_requests_v55(
+  queue_id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+  parent_conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  role_id TEXT NOT NULL,
+  task TEXT NOT NULL CHECK(length(task) BETWEEN 1 AND 16384),
+  title TEXT NOT NULL,
+  requested_agent_id TEXT,
+  idempotency_key TEXT UNIQUE,
+  created_at_ms INTEGER NOT NULL,
+  parent_worker_id TEXT REFERENCES orchestration_workers(id) ON DELETE RESTRICT,
+  tree_role TEXT CHECK(tree_role IS NULL OR tree_role IN ('orchestrator', 'worker'))
+) STRICT;
+INSERT INTO orchestration_queued_requests_v55(
+  queue_id,user_id,thread_id,parent_conversation_id,role_id,task,title,
+  requested_agent_id,idempotency_key,created_at_ms,parent_worker_id,tree_role
+)
+SELECT
+  queue_id,user_id,thread_id,parent_conversation_id,role_id,task,title,
+  requested_agent_id,idempotency_key,created_at_ms,parent_worker_id,tree_role
+FROM orchestration_queued_requests;
+DROP TABLE orchestration_queued_requests;
+ALTER TABLE orchestration_queued_requests_v55 RENAME TO orchestration_queued_requests;
+CREATE INDEX orchestration_queued_requests_drain_idx
+  ON orchestration_queued_requests(created_at_ms);
+CREATE INDEX orchestration_queued_requests_parent_idx
+  ON orchestration_queued_requests(parent_worker_id, created_at_ms)
+  WHERE parent_worker_id IS NOT NULL;
+
+CREATE TABLE review_batch_operations_v55(
+  operation_id TEXT PRIMARY KEY,
+  requested_batch_id TEXT NOT NULL CHECK(length(requested_batch_id) > 0),
+  user_id TEXT NOT NULL REFERENCES users(id),
+  scope TEXT NOT NULL CHECK(scope = 'workspace'),
+  scope_id TEXT NOT NULL CHECK(length(scope_id) > 0),
+  request_hash TEXT NOT NULL CHECK(length(request_hash) > 0),
+  phase TEXT NOT NULL CHECK(phase IN ('requested', 'preparing', 'admitted', 'failed')),
+  reason_code TEXT,
+  created_at INTEGER NOT NULL,
+  completed_at INTEGER,
+  CHECK((phase IN ('admitted', 'failed')) = (completed_at IS NOT NULL)),
+  CHECK((reason_code IS NOT NULL) <= (phase = 'failed'))
+) STRICT;
+INSERT INTO review_batch_operations_v55(
+  operation_id,requested_batch_id,user_id,scope,scope_id,request_hash,phase,
+  reason_code,created_at,completed_at
+)
+SELECT
+  operation_id,requested_batch_id,user_id,scope,scope_id,request_hash,phase,
+  reason_code,created_at,completed_at
+FROM review_batch_operations
+WHERE scope='workspace';
+DROP TABLE review_batch_operations;
+ALTER TABLE review_batch_operations_v55 RENAME TO review_batch_operations;
+CREATE INDEX review_batch_operations_user_idx
+  ON review_batch_operations(user_id, phase, created_at);
+CREATE INDEX review_batch_operations_batch_idx
+  ON review_batch_operations(requested_batch_id);
+CREATE UNIQUE INDEX review_batch_operations_requested_batch_unique
+  ON review_batch_operations(requested_batch_id);
+
+CREATE TABLE review_run_operations_v55(
+  run_id TEXT PRIMARY KEY,
+  batch_id TEXT NOT NULL CHECK(length(batch_id) > 0),
+  user_id TEXT NOT NULL REFERENCES users(id),
+  scope TEXT NOT NULL CHECK(scope = 'workspace'),
+  scope_id TEXT NOT NULL CHECK(length(scope_id) > 0),
+  reviewer_order INTEGER NOT NULL CHECK(reviewer_order BETWEEN 0 AND 2),
+  output_path_relative TEXT NOT NULL CHECK(length(output_path_relative) > 0),
+  process_epoch TEXT NOT NULL CHECK(length(process_epoch) > 0),
+  terminal_delivery_pending INTEGER NOT NULL DEFAULT 0 CHECK(terminal_delivery_pending IN (0, 1)),
+  created_at INTEGER NOT NULL
+) STRICT;
+INSERT INTO review_run_operations_v55(
+  run_id,batch_id,user_id,scope,scope_id,reviewer_order,output_path_relative,
+  process_epoch,terminal_delivery_pending,created_at
+)
+SELECT
+  run_id,batch_id,user_id,scope,scope_id,reviewer_order,output_path_relative,
+  process_epoch,terminal_delivery_pending,created_at
+FROM review_run_operations
+WHERE scope='workspace';
+DROP TABLE review_run_operations;
+ALTER TABLE review_run_operations_v55 RENAME TO review_run_operations;
+CREATE INDEX review_run_operations_batch_idx ON review_run_operations(batch_id);
+CREATE INDEX review_run_operations_epoch_idx
+  ON review_run_operations(user_id, process_epoch);
+
+DROP TABLE IF EXISTS orchestration_plan_decisions;
+DROP TABLE IF EXISTS local_plan_revisions;
+DROP TABLE IF EXISTS plan_drafts;
+DROP TABLE IF EXISTS plan_implementation_worktrees;
+DROP TABLE IF EXISTS plan_worktree_bindings;
+DROP TABLE IF EXISTS legacy_plan_scopes_v18;
+"#;
+
 const V39_VERSION: i64 = 39;
 const V41_VERSION: i64 = 41;
 
@@ -3395,6 +3629,11 @@ const MIGRATIONS: &[Migration] = &[
         version: 54,
         sql: MIGRATION_V54,
         suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 55,
+        sql: MIGRATION_V55,
+        suspends_foreign_keys: true,
     },
 ];
 
@@ -4075,6 +4314,7 @@ mod tests {
         (52, "a095a8ad6cb4fd66"),
         (53, "823d1568066ca34b"),
         (54, "7f8a3bdaff713e51"),
+        (55, "8dd69ba585825271"),
     ];
 
     fn fresh() -> Connection {
@@ -5204,6 +5444,129 @@ mod tests {
         assert!(!tables_after.contains(&"mcp_delivery_settings".to_string()));
         assert!(!tables_after.contains(&"mcp_delivery_audit".to_string()));
         assert!(!tables_after.contains(&"mcp_secret_write_intents".to_string()));
+    }
+
+    #[test]
+    fn v55_retires_plan_storage_without_erasing_generic_goal_run_state() {
+        let connection = fresh();
+        run_through(&connection, 54).unwrap();
+        connection
+            .execute_batch(
+                r#"
+                INSERT INTO users(id,email,updated_at,last_seen_at)
+                  VALUES('user-1','person@example.test',1,1);
+                INSERT INTO repositories(
+                  id,user_id,name,origin,path,base_branch,created_at,updated_at
+                ) VALUES('repository-1','user-1','Exec','local','/tmp/exec','main',1,1);
+                INSERT INTO threads(
+                  id,repository_id,user_id,title,last_active,created_at,updated_at,branch,worktree_path
+                ) VALUES('thread-1','repository-1','user-1','Thread',1,1,1,'main','/tmp/thread');
+                INSERT INTO conversations(
+                  id,thread_id,user_id,title,harness_id,title_source,created_at,updated_at
+                ) VALUES('conversation-1','thread-1','user-1','Thread','codex','generated',1,1);
+                INSERT INTO goals(
+                  id,user_id,organization_id,repository_id,slug,key,title,objective,origin,plan_id,
+                  priority,created_at_ms,updated_at_ms
+                ) VALUES(
+                  'goal-1','user-1','','repository-1','goal-1','EXE-1','Keep this Goal',
+                  'Preserve generic Goal state.','plan','plan-1','none',1,1
+                );
+                INSERT INTO runs(
+                  id,goal_id,user_id,organization_id,repository_id,attempt_no,trigger,thread_id,
+                  parent_conversation_id,phase,brief_snapshot,plan_revision_id,max_run_seconds,
+                  report_timestamp_ms,created_at_ms,updated_at_ms,goal_version
+                ) VALUES(
+                  'run-1','goal-1','user-1','','repository-1',1,'plan','thread-1',
+                  'conversation-1','planning','Keep the generic planning phase.','revision-1',60,1,1,1,1
+                );
+                INSERT INTO orchestration_workers(
+                  id,run_id,role_id,role_name,planner,mutation_capability,title,task,state,
+                  current_generation,exec_task_id,created_at_ms,updated_at_ms
+                ) VALUES(
+                  'worker-1','run-1','worker','Worker',0,'read_only','Work','Do work.',
+                  'active',1,'task-1',1,1
+                );
+                INSERT INTO orchestration_queued_requests(
+                  queue_id,user_id,thread_id,parent_conversation_id,role_id,task,title,
+                  exec_task_id,created_at_ms
+                ) VALUES('queue-1','user-1','thread-1','conversation-1','worker','Do work.','Work','task-1',1);
+                INSERT INTO orchestration_plan_decisions(
+                  run_id,plan_id,decision,decided_by,decided_at_ms
+                ) VALUES('run-1','plan-1','confirmed','user',1);
+                INSERT INTO plan_drafts(user_id,plan_id,body,digest,updated_at)
+                  VALUES('user-1','plan-1','draft','digest',1);
+                INSERT INTO local_plan_revisions(
+                  user_id,plan_id,revision_id,aggregate_digest,tree_hash,documents_json,
+                  sub_plans_json,working_tree_dirty,created_at
+                ) VALUES('user-1','plan-1','revision-1','digest','tree','[]','[]',0,1);
+                INSERT INTO review_batch_operations(
+                  operation_id,requested_batch_id,user_id,scope,scope_id,request_hash,phase,created_at
+                ) VALUES
+                  ('plan-operation','plan-batch','user-1','plan','plan-1','hash-plan','requested',1),
+                  ('workspace-operation','workspace-batch','user-1','workspace','thread-1','hash-workspace','requested',1);
+                INSERT INTO review_run_operations(
+                  run_id,batch_id,user_id,scope,scope_id,reviewer_order,output_path_relative,
+                  process_epoch,created_at
+                ) VALUES
+                  ('plan-review','plan-batch','user-1','plan','plan-1',0,'result.json','epoch',1),
+                  ('workspace-review','workspace-batch','user-1','workspace','thread-1',0,'result.json','epoch',1);
+                "#,
+            )
+            .unwrap();
+
+        run_through(&connection, 55).unwrap();
+
+        let retained: (String, String, String) = connection
+            .query_row(
+                "SELECT goal.origin,run.trigger,run.phase
+                 FROM goals AS goal JOIN runs AS run ON run.goal_id=goal.id
+                 WHERE goal.id='goal-1'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(retained, ("plan".into(), "plan".into(), "planning".into()));
+
+        for (table, column) in [
+            ("goals", "plan_id"),
+            ("runs", "plan_revision_id"),
+            ("orchestration_workers", "exec_task_id"),
+            ("orchestration_queued_requests", "exec_task_id"),
+        ] {
+            let query = format!("SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name=?1");
+            let count: i64 = connection.query_row(&query, [column], |row| row.get(0)).unwrap();
+            assert_eq!(count, 0, "{table}.{column} must be retired");
+        }
+        for table in [
+            "orchestration_plan_decisions",
+            "plan_drafts",
+            "local_plan_revisions",
+        ] {
+            let count: i64 = connection
+                .query_row(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?1",
+                    [table],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(count, 0, "{table} must be retired");
+        }
+        let workspace_batches: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM review_batch_operations WHERE scope='workspace'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let plan_batches: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM review_batch_operations WHERE scope='plan'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(workspace_batches, 1);
+        assert_eq!(plan_batches, 0);
     }
 
     #[test]

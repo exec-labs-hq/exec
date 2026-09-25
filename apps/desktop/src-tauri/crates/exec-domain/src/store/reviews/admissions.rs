@@ -120,28 +120,6 @@ impl Store {
             .map_err(db_error)
     }
 
-    /// Read the one plan admission that owns an exact locally journaled batch.
-    /// Batch identifiers are generated per submission, and retaining the scope
-    /// predicate keeps a workspace batch with a coincidental id out of service
-    /// recovery.
-    pub fn plan_review_admission_for_batch(
-        &self,
-        user_id: &str,
-        batch_id: &str,
-    ) -> Result<Option<AdmissionRecord>, String> {
-        self.lock_connection()?
-            .query_row(
-                "SELECT operation_id,requested_batch_id,scope,scope_id,phase,reason_code \
-                 FROM review_batch_operations \
-                 WHERE user_id=?1 AND requested_batch_id=?2 AND scope='plan' \
-                 ORDER BY created_at DESC LIMIT 1",
-                params![user_id, batch_id],
-                admission_from_row,
-            )
-            .optional()
-            .map_err(db_error)
-    }
-
     /// Every admission this user left unanswered, oldest first.
     ///
     /// Reconciliation processes these once per process epoch. Ordering is

@@ -1,6 +1,5 @@
 import type { ComponentProps } from 'react';
 
-import { ActivePlanWorkProvider } from '../../../features/goals/public.js';
 import type { ConsoleTitleBar } from '../shell/ConsoleTitleBar.js';
 import { ConsoleMainRegion } from './ConsoleMainRegion.js';
 import { ConsoleRightPanelRegion } from './ConsoleRightPanelRegion.js';
@@ -15,15 +14,13 @@ interface ConsoleAppLayoutProps {
 
 /** Final Console layout composition. State stays in the supplied feature ports. */
 export function ConsoleAppLayout({ onTitleBarDoubleClick, onTitleBarMouseDown, ports }: ConsoleAppLayoutProps): React.JSX.Element {
-  return (
-    <ActivePlanWorkProvider value={ports.conversation.planWorkContext}>
-      <ConsoleShellRegion
-        ports={ports}
-        onTitleBarDoubleClick={onTitleBarDoubleClick}
-        onTitleBarMouseDown={onTitleBarMouseDown}
-      />
-      <ConsoleMainRegion ports={ports} />
-      <ConsoleRightPanelRegion ports={ports} />
-    </ActivePlanWorkProvider>
-  );
+  return <>
+    <ConsoleShellRegion
+      ports={ports}
+      onTitleBarDoubleClick={onTitleBarDoubleClick}
+      onTitleBarMouseDown={onTitleBarMouseDown}
+    />
+    <ConsoleMainRegion ports={ports} />
+    <ConsoleRightPanelRegion ports={ports} />
+  </>;
 }

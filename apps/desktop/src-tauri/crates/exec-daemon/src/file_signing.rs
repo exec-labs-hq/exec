@@ -121,8 +121,9 @@ fn canonical_json(value: &Value, output: &mut String) {
         Value::Null => output.push_str("null"),
         Value::Bool(value) => output.push_str(if *value { "true" } else { "false" }),
         Value::Number(value) => output.push_str(&value.to_string()),
-        Value::String(value) => output
-            .push_str(&serde_json::to_string(value).expect("serializing a JSON string cannot fail")),
+        Value::String(value) => output.push_str(
+            &serde_json::to_string(value).expect("serializing a JSON string cannot fail"),
+        ),
         Value::Array(values) => {
             output.push('[');
             for (index, value) in values.iter().enumerate() {

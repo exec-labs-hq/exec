@@ -142,7 +142,6 @@ test('Kimi Code ACP maps native session state, commands, streaming text, and app
   );
   assert.equal((harness.events[6]?.event as { text: string }).text, 'Done');
 });
-
 test('Kimi Code V2 preserves exact ACP message and tool payloads under stable keys', async () => {
   const harness = setup();
   const ready = await harness.adapter.create({
@@ -273,4 +272,42 @@ test('Kimi Code detection never reads credentials and exposes only safe settings
   assert.equal(item.readiness, 'ready');
   assert.deepEqual(item.configuration.map((target) => target.id), ['executable_path', 'config_file']);
   assert.equal(item.capabilities.modelSelection, 'new_session');
+});
+
+test('Kimi Code steers browser tool on first prompt only when browser MCP is active', async () => {
+  const previousUrl = process.env.EXEC_BROWSER_MCP_URL;
+  const previousToken = process.env.EXEC_BROWSER_MCP_TOKEN;
+  try {
+    process.env.EXEC_BROWSER_MCP_URL = 'http://127.0.0.1:44444/mcp';
+    process.env.EXEC_BROWSER_MCP_TOKEN = 'test-token';
+    const harness = setup();
+    const ready = await harness.adapter.create({
+      sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
+    });
+    harness.adapter.bound(ready.session);
+
+    await harness.adapter.send(ready.session, 'First prompt');
+    assert.equal(harness.prompts.length, 1);
+    const firstText = (harness.prompts[0]?.prompt[0] as acp.TextContent).text;
+    assert.match(firstText, /exec-browser/);
+    assert.match(firstText, /First prompt$/);
+
+    // Resolve first turn
+    harness.turn.resolve({ stopReason: 'end_turn' });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    // Second prompt
+    await harness.adapter.send(ready.session, 'Second prompt');
+    assert.equal(harness.prompts.length, 2);
+    const secondText = (harness.prompts[1]?.prompt[0] as acp.TextContent).text;
+    assert.equal(secondText, 'Second prompt');
+    assert.doesNotMatch(secondText, /exec-browser/);
+
+    await harness.adapter.close(ready.session);
+  } finally {
+    if (previousUrl !== undefined) process.env.EXEC_BROWSER_MCP_URL = previousUrl;
+    else delete process.env.EXEC_BROWSER_MCP_URL;
+    if (previousToken !== undefined) process.env.EXEC_BROWSER_MCP_TOKEN = previousToken;
+    else delete process.env.EXEC_BROWSER_MCP_TOKEN;
+  }
 });

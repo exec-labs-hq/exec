@@ -1,24 +1,22 @@
 import { Icon } from '@astryxdesign/core/Icon';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
 
-import { FolderGlyph, RepoGlyph, ToolGlyph, WorkGlyph } from '../../../components/icons/index.js';
+import { FolderGlyph, RepoGlyph, ToolGlyph } from '../../../components/icons/index.js';
 import { workspaceReviewCommentCountLabel, type WorkspaceRailTab } from './model.js';
 
 interface WorkspaceRailDestinationsProps {
   activeTab: WorkspaceRailTab;
-  hasRepository: boolean;
   reviewCommentCount: number;
   onSelect: (tab: WorkspaceRailTab) => void;
 }
 
 /** Fixed destinations for one workspace right rail. */
-export function WorkspaceRailDestinations({ activeTab, hasRepository, reviewCommentCount, onSelect }: WorkspaceRailDestinationsProps): React.JSX.Element {
+export function WorkspaceRailDestinations({ activeTab, reviewCommentCount, onSelect }: WorkspaceRailDestinationsProps): React.JSX.Element {
   return (
     <header className="flex items-center gap-1.5 px-3 py-2">
       <TabBtn id="all" label="All files" activeTab={activeTab} onSelect={onSelect} />
       <TabBtn id="changes" label="Changes" badge={reviewCommentCount} activeTab={activeTab} onSelect={onSelect} />
       <TabBtn id="sessions" label="Agent sessions" activeTab={activeTab} onSelect={onSelect} />
-      {hasRepository && <TabBtn id="plan" label="Plan" activeTab={activeTab} onSelect={onSelect} />}
     </header>
   );
 }
@@ -26,7 +24,6 @@ export function WorkspaceRailDestinations({ activeTab, hasRepository, reviewComm
 function tabIcon(id: WorkspaceRailTab) {
   if (id === 'all') return FolderGlyph;
   if (id === 'changes') return RepoGlyph;
-  if (id === 'plan') return WorkGlyph;
   return ToolGlyph;
 }
 

@@ -20,24 +20,10 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'document_harness_session_create', area: 'harness', lane: 'stream' },
   { name: 'document_harness_session_send', area: 'harness', lane: 'stream' },
   { name: 'exec_dismiss_notification', area: 'notifications', lane: 'unary' },
-  { name: 'exec_ingest', area: 'exec', lane: 'unary' },
-  { name: 'exec_ingest_ai_review', area: 'exec', lane: 'unary' },
   { name: 'exec_list_notifications', area: 'notifications', lane: 'unary' },
   { name: 'exec_mark_notifications_read', area: 'notifications', lane: 'unary' },
   { name: 'exec_notification_summary', area: 'notifications', lane: 'unary' },
-  { name: 'exec_plan_content_drift', area: 'exec', lane: 'unary' },
-  { name: 'exec_plan_git_propagation', area: 'exec', lane: 'unary' },
-  { name: 'exec_prepare_ai_review', area: 'exec', lane: 'unary' },
-  { name: 'exec_prepare_current_task', area: 'exec', lane: 'unary' },
-  { name: 'exec_publish', area: 'exec', lane: 'unary' },
-  { name: 'exec_read_ai_proposal', area: 'exec', lane: 'unary' },
-  { name: 'exec_read_current_task', area: 'exec', lane: 'unary' },
-  { name: 'exec_read_plan', area: 'exec', lane: 'unary' },
   { name: 'exec_reconcile_notifications', area: 'notifications', lane: 'unary' },
-  { name: 'exec_reindex', area: 'exec', lane: 'unary' },
-  { name: 'exec_scaffold_repo', area: 'exec', lane: 'unary' },
-  { name: 'exec_write_plan', area: 'exec', lane: 'unary' },
-  { name: 'exec_write_plan_notes', area: 'exec', lane: 'unary' },
   { name: 'get_file_metadata', area: 'filesystem', lane: 'unary' },
   { name: 'get_operation', area: 'operation', lane: 'unary' },
   { name: 'get_repository_defaults', area: 'workspace_paths', lane: 'unary' },
@@ -46,7 +32,6 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'git_review_status', area: 'git', lane: 'unary' },
   { name: 'git_status', area: 'git', lane: 'unary' },
   { name: 'goal_archive', area: 'goals', lane: 'unary' },
-  { name: 'goal_attach_plan', area: 'goals', lane: 'unary' },
   { name: 'goal_board_list', area: 'goals', lane: 'unary' },
   { name: 'goal_create', area: 'goals', lane: 'unary' },
   { name: 'goal_get', area: 'goals', lane: 'unary' },
@@ -97,7 +82,6 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'orchestration_list_skills', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_publish_skill', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_read_skill', area: 'orchestration', lane: 'unary' },
-  { name: 'orchestration_record_plan_decision', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_report_worker', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_retry_worker', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_save_role', area: 'orchestration', lane: 'unary' },
@@ -128,18 +112,6 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'organization_mutation_get', area: 'cloud', lane: 'unary' },
   { name: 'organization_update', area: 'cloud', lane: 'unary' },
   { name: 'organization_usage_get', area: 'cloud', lane: 'unary' },
-  { name: 'plan_add_comment', area: 'cloud', lane: 'unary' },
-  { name: 'plan_create', area: 'cloud', lane: 'unary' },
-  { name: 'plan_get', area: 'cloud', lane: 'unary' },
-  { name: 'plan_harness_models', area: 'harness', lane: 'unary' },
-  { name: 'plan_harness_session_close', area: 'harness', lane: 'stream' },
-  { name: 'plan_harness_session_create', area: 'harness', lane: 'stream' },
-  { name: 'plan_harness_session_interrupt', area: 'harness', lane: 'stream' },
-  { name: 'plan_harness_session_send', area: 'harness', lane: 'stream' },
-  { name: 'plan_list', area: 'cloud', lane: 'unary' },
-  { name: 'plan_set_comment_state', area: 'cloud', lane: 'unary' },
-  { name: 'plan_set_priority', area: 'cloud', lane: 'unary' },
-  { name: 'plan_start_ai_review', area: 'cloud', lane: 'unary' },
   { name: 'pty_close', area: 'pty', lane: 'stream' },
   { name: 'pty_close_thread', area: 'pty', lane: 'stream' },
   { name: 'pty_create', area: 'pty', lane: 'stream' },
@@ -163,7 +135,6 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'review_reconcile', area: 'review', lane: 'unary' },
   { name: 'review_revoke_provider_consent', area: 'review', lane: 'unary' },
   { name: 'review_secret_shaped_paths', area: 'review', lane: 'unary' },
-  { name: 'review_start_plan_batch', area: 'review', lane: 'unary' },
   { name: 'review_start_workspace_batch', area: 'review', lane: 'unary' },
   { name: 'review_stop_batch', area: 'review', lane: 'unary' },
   { name: 'review_stop_run', area: 'review', lane: 'unary' },
@@ -219,24 +190,10 @@ export type CoreOperationName =
   | 'document_harness_session_create'
   | 'document_harness_session_send'
   | 'exec_dismiss_notification'
-  | 'exec_ingest'
-  | 'exec_ingest_ai_review'
   | 'exec_list_notifications'
   | 'exec_mark_notifications_read'
   | 'exec_notification_summary'
-  | 'exec_plan_content_drift'
-  | 'exec_plan_git_propagation'
-  | 'exec_prepare_ai_review'
-  | 'exec_prepare_current_task'
-  | 'exec_publish'
-  | 'exec_read_ai_proposal'
-  | 'exec_read_current_task'
-  | 'exec_read_plan'
   | 'exec_reconcile_notifications'
-  | 'exec_reindex'
-  | 'exec_scaffold_repo'
-  | 'exec_write_plan'
-  | 'exec_write_plan_notes'
   | 'get_file_metadata'
   | 'get_operation'
   | 'get_repository_defaults'
@@ -245,7 +202,6 @@ export type CoreOperationName =
   | 'git_review_status'
   | 'git_status'
   | 'goal_archive'
-  | 'goal_attach_plan'
   | 'goal_board_list'
   | 'goal_create'
   | 'goal_get'
@@ -296,7 +252,6 @@ export type CoreOperationName =
   | 'orchestration_list_skills'
   | 'orchestration_publish_skill'
   | 'orchestration_read_skill'
-  | 'orchestration_record_plan_decision'
   | 'orchestration_report_worker'
   | 'orchestration_retry_worker'
   | 'orchestration_save_role'
@@ -327,18 +282,6 @@ export type CoreOperationName =
   | 'organization_mutation_get'
   | 'organization_update'
   | 'organization_usage_get'
-  | 'plan_add_comment'
-  | 'plan_create'
-  | 'plan_get'
-  | 'plan_harness_models'
-  | 'plan_harness_session_close'
-  | 'plan_harness_session_create'
-  | 'plan_harness_session_interrupt'
-  | 'plan_harness_session_send'
-  | 'plan_list'
-  | 'plan_set_comment_state'
-  | 'plan_set_priority'
-  | 'plan_start_ai_review'
   | 'pty_close'
   | 'pty_close_thread'
   | 'pty_create'
@@ -362,7 +305,6 @@ export type CoreOperationName =
   | 'review_reconcile'
   | 'review_revoke_provider_consent'
   | 'review_secret_shaped_paths'
-  | 'review_start_plan_batch'
   | 'review_start_workspace_batch'
   | 'review_stop_batch'
   | 'review_stop_run'
@@ -415,24 +357,10 @@ export type UnaryOperationName =
   | 'create_workspace_entry'
   | 'delete_repository'
   | 'exec_dismiss_notification'
-  | 'exec_ingest'
-  | 'exec_ingest_ai_review'
   | 'exec_list_notifications'
   | 'exec_mark_notifications_read'
   | 'exec_notification_summary'
-  | 'exec_plan_content_drift'
-  | 'exec_plan_git_propagation'
-  | 'exec_prepare_ai_review'
-  | 'exec_prepare_current_task'
-  | 'exec_publish'
-  | 'exec_read_ai_proposal'
-  | 'exec_read_current_task'
-  | 'exec_read_plan'
   | 'exec_reconcile_notifications'
-  | 'exec_reindex'
-  | 'exec_scaffold_repo'
-  | 'exec_write_plan'
-  | 'exec_write_plan_notes'
   | 'get_file_metadata'
   | 'get_operation'
   | 'get_repository_defaults'
@@ -441,7 +369,6 @@ export type UnaryOperationName =
   | 'git_review_status'
   | 'git_status'
   | 'goal_archive'
-  | 'goal_attach_plan'
   | 'goal_board_list'
   | 'goal_create'
   | 'goal_get'
@@ -485,7 +412,6 @@ export type UnaryOperationName =
   | 'orchestration_list_skills'
   | 'orchestration_publish_skill'
   | 'orchestration_read_skill'
-  | 'orchestration_record_plan_decision'
   | 'orchestration_report_worker'
   | 'orchestration_retry_worker'
   | 'orchestration_save_role'
@@ -516,14 +442,6 @@ export type UnaryOperationName =
   | 'organization_mutation_get'
   | 'organization_update'
   | 'organization_usage_get'
-  | 'plan_add_comment'
-  | 'plan_create'
-  | 'plan_get'
-  | 'plan_harness_models'
-  | 'plan_list'
-  | 'plan_set_comment_state'
-  | 'plan_set_priority'
-  | 'plan_start_ai_review'
   | 'read_dir'
   | 'read_file'
   | 'read_file_range'
@@ -539,7 +457,6 @@ export type UnaryOperationName =
   | 'review_reconcile'
   | 'review_revoke_provider_consent'
   | 'review_secret_shaped_paths'
-  | 'review_start_plan_batch'
   | 'review_start_workspace_batch'
   | 'review_stop_batch'
   | 'review_stop_run'
@@ -585,10 +502,6 @@ export type StreamOperationName =
   | 'harness_session_respond'
   | 'harness_session_resume'
   | 'harness_session_send'
-  | 'plan_harness_session_close'
-  | 'plan_harness_session_create'
-  | 'plan_harness_session_interrupt'
-  | 'plan_harness_session_send'
   | 'pty_close'
   | 'pty_close_thread'
   | 'pty_create'

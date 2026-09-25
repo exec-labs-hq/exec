@@ -1,0 +1,149 @@
+//! Freeze a browser tab's page into a still image while app UI sits above it.
+//!
+//! The page is a native WebKit view layered over the Console's own webview, so
+//! no web menu or dialog can ever draw or receive clicks above it. While one is
+//! open, the UI shows a snapshot of the page in a plain element and the native
+//! view steps aside (`browser_set_frozen`). The menu is then ordinary web UI
+//! over ordinary web content. Closing it brings the live page straight back.
+
+use std::sync::Mutex;
+use std::time::Duration;
+
+use base64::Engine;
+use tauri::{AppHandle, Window};
+use tokio::sync::oneshot;
+
+use super::webview::{hosts, tab_webview};
+
+/// A snapshot is a few frames of work; anything slower is treated as failed.
+const SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Capture the page as a JPEG data URL, sized to the view in device pixels.
+#[tauri::command]
+pub async fn browser_snapshot(
+    app: AppHandle,
+    window: Window,
+    label: String,
+) -> Result<String, String> {
+    let webview = tab_webview(&app, &label)?;
+    if !hosts(&window, &webview) {
+        return Err("That browser tab is in another window.".to_owned());
+    }
+    let (sender, receiver) = oneshot::channel::<Option<Vec<u8>>>();
+    capture(&webview, sender)?;
+    let bytes = tokio::time::timeout(SNAPSHOT_TIMEOUT, receiver)
+        .await
+        .map_err(|_| "The page snapshot timed out.".to_owned())?
+        .map_err(|_| "The page snapshot was dropped.".to_owned())?
+        .ok_or_else(|| "The page could not be captured.".to_owned())?;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+    Ok(format!("data:image/jpeg;base64,{encoded}"))
+}
+
+/// Hide or restore the native page without changing which tab is active, so
+/// agent browser control keeps targeting it while a menu is open.
+#[tauri::command]
+pub fn browser_set_frozen(
+    app: AppHandle,
+    window: Window,
+    label: String,
+    frozen: bool,
+) -> Result<(), String> {
+    let webview = tab_webview(&app, &label)?;
+    if !hosts(&window, &webview) {
+        return Ok(());
+    }
+    if frozen {
+        webview.hide()
+    } else {
+        webview.show()
+    }
+    .map_err(|error| error.to_string())
+}
+
+#[cfg(target_os = "macos")]
+fn capture(
+    webview: &tauri::Webview,
+    sender: oneshot::Sender<Option<Vec<u8>>>,
+) -> Result<(), String> {
+    use block2::RcBlock;
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+
+    // NSBitmapImageFileType.JPEG
+    const JPEG: usize = 3;
+
+    let sender = Mutex::new(Some(sender));
+    webview
+        .with_webview(move |platform_webview| {
+            let view = platform_webview.inner() as *mut AnyObject;
+            let send = move |bytes: Option<Vec<u8>>| {
+                if let Some(sender) = sender.lock().ok().and_then(|mut slot| slot.take()) {
+                    let _ = sender.send(bytes);
+                }
+            };
+            if view.is_null() {
+                send(None);
+                return;
+            }
+            let completion = RcBlock::new(move |image: *mut AnyObject, _error: *mut AnyObject| {
+                // Never let a panic cross the WebKit callback boundary.
+                let bytes = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
+                    if image.is_null() {
+                        return None;
+                    }
+                    let tiff: *mut AnyObject = msg_send![image, TIFFRepresentation];
+                    if tiff.is_null() {
+                        return None;
+                    }
+                    let rep: *mut AnyObject =
+                        msg_send![class!(NSBitmapImageRep), imageRepWithData: tiff];
+                    if rep.is_null() {
+                        return None;
+                    }
+                    let factor: *mut AnyObject =
+                        msg_send![class!(NSNumber), numberWithDouble: 0.9f64];
+                    let key: *mut AnyObject = msg_send![
+                        class!(NSString),
+                        stringWithUTF8String: c"NSImageCompressionFactor".as_ptr()
+                    ];
+                    let properties: *mut AnyObject =
+                        msg_send![class!(NSDictionary), dictionaryWithObject: factor, forKey: key];
+                    let data: *mut AnyObject =
+                        msg_send![rep, representationUsingType: JPEG, properties: properties];
+                    if data.is_null() {
+                        return None;
+                    }
+                    let length: usize = msg_send![data, length];
+                    let mut bytes = vec![0u8; length];
+                    let () = msg_send![
+                        data,
+                        getBytes: bytes.as_mut_ptr().cast::<std::ffi::c_void>(),
+                        length: length
+                    ];
+                    Some(bytes)
+                }))
+                .ok()
+                .flatten();
+                send(bytes);
+            });
+            unsafe {
+                let nil: *mut AnyObject = std::ptr::null_mut();
+                let () = msg_send![
+                    &*view,
+                    takeSnapshotWithConfiguration: nil,
+                    completionHandler: &*completion
+                ];
+            }
+        })
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn capture(
+    _webview: &tauri::Webview,
+    sender: oneshot::Sender<Option<Vec<u8>>>,
+) -> Result<(), String> {
+    let _ = sender.send(None);
+    Ok(())
+}

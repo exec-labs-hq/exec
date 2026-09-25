@@ -6,7 +6,6 @@
 pub mod goals;
 pub mod orchestration;
 pub mod organizations;
-pub mod plans;
 
 mod client;
 mod errors;

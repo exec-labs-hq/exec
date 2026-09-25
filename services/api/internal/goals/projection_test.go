@@ -17,7 +17,7 @@ func TestTeammatePayloadHasNoLocalFields(t *testing.T) {
 		Trigger: TriggerChat, Phase: PhaseRunning, Version: 5, ProgressSummary: &unsafeSummary,
 	}, "org_1", now, now)
 	payload, err := json.Marshal(Goal{
-		ID: "goal_1", Plan: &PlanReference{ID: "plan_1", Title: "Review rollout"}, LatestRun: &run,
+		ID: "goal_1", LatestRun: &run,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -42,9 +42,11 @@ func TestTeammatePayloadHasNoLocalFields(t *testing.T) {
 	if summary, ok := latestRun["progressSummary"].(string); !ok || summary == "" {
 		t.Fatalf("safe run projection lost progress summary: %v", response)
 	}
-	plan, ok := response["plan"].(map[string]any)
-	if !ok || plan["id"] != "plan_1" || plan["title"] != "Review rollout" {
-		t.Fatalf("safe Goal projection lost Plan reference: %v", response)
+	if _, exists := response["plan"]; exists {
+		t.Fatalf("Goal projection must not expose a retired Plan reference: %v", response)
+	}
+	if _, exists := response["planId"]; exists {
+		t.Fatalf("Goal projection must not expose a retired Plan identifier: %v", response)
 	}
 
 	emptyPayload, err := json.Marshal(Goal{LatestRun: &RunSummary{}})
@@ -54,9 +56,6 @@ func TestTeammatePayloadHasNoLocalFields(t *testing.T) {
 	var emptyResponse map[string]any
 	if err := json.Unmarshal(emptyPayload, &emptyResponse); err != nil {
 		t.Fatal(err)
-	}
-	if plan, exists := emptyResponse["plan"]; !exists || plan != nil {
-		t.Fatalf("missing Plan must project as null: %v", emptyResponse)
 	}
 	emptyRun, ok := emptyResponse["latestRun"].(map[string]any)
 	if !ok || emptyRun["progressSummary"] != nil {

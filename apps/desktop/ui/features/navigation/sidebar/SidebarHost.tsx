@@ -18,7 +18,6 @@ export function SidebarHost(props: SidebarProps): React.JSX.Element {
           attentionCount={controller.attentionCount}
           onNavigate={props.onNavigate}
           onOpenSearch={() => controller.setPaletteOpen(true)}
-          planAttentionCount={controller.planAttentionCount}
           searchOpen={controller.paletteOpen}
         />
         <div className="-mx-3 mt-2 flex min-h-0 flex-1 flex-col gap-2 overflow-hidden border-t border-border px-3 pt-2">

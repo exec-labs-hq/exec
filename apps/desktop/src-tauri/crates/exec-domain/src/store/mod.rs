@@ -23,10 +23,9 @@ pub use root::open_error::StoreOpenError;
 pub use root::usage_types::{
     ModelProfile, NewRealtimeSession, NewUsageEvent, PendingUsageEvent, UsageBatch,
 };
-pub(crate) use root::workspace_types::{LegacyPlanScope, ManagedWorktreePath, RelocatableArtifact};
+pub(crate) use root::workspace_types::{ManagedWorktreePath, RelocatableArtifact};
 pub use root::workspace_types::{
-    LocalPlanRevision, PlanDraft, Repository, StoredTerminalAgent, Thread, ThreadKind,
-    WorkspaceStore,
+    Repository, StoredTerminalAgent, Thread, ThreadKind, WorkspaceStore,
 };
 pub use root::PublicUser;
 

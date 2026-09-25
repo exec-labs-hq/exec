@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 pub(crate) use recovery::create_terminal_descendant_stop_operation;
 
 /// Stable error returned when a confirmation was based on an old tree view.
-pub const STOP_PLAN_STALE: &str = "stop_plan_stale";
+pub const STOP_OPERATION_STALE: &str = "stop_operation_stale";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

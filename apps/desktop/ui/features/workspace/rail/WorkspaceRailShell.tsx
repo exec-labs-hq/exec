@@ -14,7 +14,10 @@ export function WorkspaceRailShell({ onResizeWidth, header, children }: Workspac
     const root = document.getElementById('root');
     if (root) root.dataset.resizing = 'true';
     const onMove = (moveEvent: PointerEvent): void => {
-      onResizeWidth(Math.min(640, Math.max(260, window.innerWidth - moveEvent.clientX)));
+      const sideWidth = root ? parseFloat(getComputedStyle(root).getPropertyValue('--col-side')) || 260 : 260;
+      const maxAvailable = Math.max(260, window.innerWidth - sideWidth - 540);
+      const clampedMax = Math.min(640, maxAvailable);
+      onResizeWidth(Math.min(clampedMax, Math.max(260, window.innerWidth - moveEvent.clientX)));
     };
     const stop = (): void => {
       window.removeEventListener('pointermove', onMove);

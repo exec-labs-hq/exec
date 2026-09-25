@@ -5,7 +5,6 @@
  * silently work in the primary pane while drifting in the split pane.
  */
 import type { HarnessConversationSnapshot } from '../../../entities/harness/model/conversation.js';
-import type { PlanWorkTask, RemotePlan } from '../../goals/model/plan-types.js';
 import { HarnessThreadView, type WorkspaceFileLinkPort } from '../../conversations/transcript/public.js';
 import { LargeFileView } from '../documents/large-file/public.js';
 import { MarkdownDocumentView } from '../documents/markdown/public.js';
@@ -14,8 +13,10 @@ import { OutputView } from '../documents/output/public.js';
 import { DocumentView } from '../documents/reader/public.js';
 import { DiffView } from '../diffs/public.js';
 import { ReviewFindingAnnotation, ReviewFindingView } from '../../reviews/public.js';
-import { GoalTabPage, PlanEditorPage, type PlanImplementationRequest } from '../../goals/public.js';
+import { GoalTabPage } from '../../goals/public.js';
 import { TerminalView, type TerminalPromptAgent } from '../../terminal/public.js';
+import { BrowserView } from '../browser/public.js';
+import { ComputerView } from '../computer/public.js';
 import type {
   DiffWorkspaceTab,
   EditWorkspaceTab,
@@ -38,7 +39,6 @@ export interface WorkspaceTabContentAdapterProps {
   tab: WorkspaceTab;
   worktreePath: string | null;
   bottomInset: number;
-  currentTask: PlanWorkTask | null;
   snapshots: Record<string, HarnessConversationSnapshot>;
   resumeState: 'resuming' | 'failed' | undefined;
   onReconnect: (conversationId: string) => Promise<void>;
@@ -62,23 +62,15 @@ export interface WorkspaceTabContentAdapterProps {
   onFixReviewFinding: (finding: ReviewFindingContext) => void;
   /** Close a terminal tab. The right-rail strip it used to minimise into is gone. */
   onCloseTerminal: (tabId: string) => void;
-  planInspectorHost: HTMLElement | null;
   onNavigate: (target: string) => void;
-  onBindPlanRepository: (plan: RemotePlan) => Promise<void>;
-  onStartPlanImplementation: (request: PlanImplementationRequest, goalId: string | null) => Promise<void>;
-  onRequestPlanReview: () => void;
-  onRequestPlanCommentReview: (context: string) => void;
   onGoalViewChange: (tabId: string, view: GoalTabView) => void;
-  /** Terminal agents a plan surface can hand a message to, in catalog order. */
-  terminalAgents: readonly TerminalPromptAgent[];
-  onSubmitToTerminalAgent: (agent: TerminalPromptAgent, text: string) => Promise<void>;
+  onBrowserPageChange?: (tabId: string, page: { url: string; title: string }) => void;
 }
 
 export function WorkspaceTabContentAdapter({
   tab,
   worktreePath,
   bottomInset,
-  currentTask,
   snapshots,
   resumeState,
   onReconnect,
@@ -100,15 +92,9 @@ export function WorkspaceTabContentAdapter({
   onFixReviewFinding,
   onCloseTerminal,
   onSnapshotLoaded,
-  planInspectorHost,
   onNavigate,
-  onBindPlanRepository,
-  onStartPlanImplementation,
-  onRequestPlanReview,
-  onRequestPlanCommentReview,
   onGoalViewChange,
-  terminalAgents,
-  onSubmitToTerminalAgent,
+  onBrowserPageChange,
 }: WorkspaceTabContentAdapterProps): React.JSX.Element {
   if (tab.kind === 'goal') {
     return (
@@ -117,20 +103,6 @@ export function WorkspaceTabContentAdapter({
         goalId={tab.goalId}
         initialView={tab.view}
         onViewChange={(view) => onGoalViewChange(tab.id, view)}
-        renderPlan={(planId) => (
-          <PlanEditorPage
-            key={planId}
-            planId={planId}
-            inspectorHost={planInspectorHost}
-            onNavigate={onNavigate}
-            onBindPlanRepository={onBindPlanRepository}
-            onStartPlanImplementation={(request) => onStartPlanImplementation(request, tab.goalId)}
-            onRequestPlanReview={onRequestPlanReview}
-            onRequestPlanCommentReview={onRequestPlanCommentReview}
-            terminalAgents={terminalAgents}
-            onSubmitToTerminalAgent={onSubmitToTerminalAgent}
-          />
-        )}
       />
     );
   }
@@ -146,7 +118,6 @@ export function WorkspaceTabContentAdapter({
         resumeState={resumeState}
         worktreePath={worktreePath}
         bottomInset={bottomInset}
-        currentTask={currentTask}
         onViewChanges={onViewChanges}
         onReviewChanges={onReviewChanges}
         onReconnect={() => onReconnect(tab.sessionId!)}
@@ -179,6 +150,18 @@ export function WorkspaceTabContentAdapter({
   }
   if (tab.kind === 'review-finding') return <ReviewFindingView tab={tab} onFix={() => onFixReviewFinding(tab.finding)} bottomInset={bottomInset} />;
   if (tab.kind === 'output') return <OutputView tab={tab} bottomInset={bottomInset} />;
+  if (tab.kind === 'browser') {
+    return (
+      <BrowserView
+        key={tab.id}
+        tab={tab}
+        onOpenSettings={() => onNavigate('settings:browser')}
+        onNewProfile={() => onNavigate('settings:browser:import')}
+        onPageChange={(page) => onBrowserPageChange?.(tab.id, page)}
+      />
+    );
+  }
+  if (tab.kind === 'computer') return <ComputerView key={tab.id} tab={tab} />;
   if (tab.kind === 'terminal') {
     return <TerminalView key={tab.id} slotId={tab.slotId} title={tab.title} threadId={tab.threadId} cwd={tab.cwd} launch={tab.launch} workerOutcome={tab.workerOutcome} onClose={() => onCloseTerminal(tab.id)} />;
   }

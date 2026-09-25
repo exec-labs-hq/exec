@@ -45,7 +45,7 @@ test('workspace split selection preserves empty, side, and bounded geometry rule
   assert.equal(workspaceSplitRatioForLeftWidth(300, 150, bounds), 150 / 299);
 });
 
-test('a Goal tab keeps its optional Plan identity separate from its Goal identity', () => {
+test('a Goal tab retains a legacy Plan identity without changing workspace layout', () => {
   const goalTab: WorkspaceTabsState = {
     tabs: [{
       id: 'goal',
@@ -57,7 +57,9 @@ test('a Goal tab keeps its optional Plan identity separate from its Goal identit
     }],
     activeId: 'goal',
   };
-  assert.equal(selectWorkspaceLayout(goalTab, null).activePlanId, 'plan-auth');
+  const active = selectWorkspaceLayout(goalTab, null).activeWorkspaceTab;
+  assert.equal(active?.kind, 'goal');
+  assert.equal(active?.planId, 'plan-auth');
 });
 
 test('workspace split runtime owns derivation, observer cleanup, and split reconciliation', () => {

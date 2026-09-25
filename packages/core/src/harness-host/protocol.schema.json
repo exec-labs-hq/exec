@@ -504,10 +504,6 @@
           "description": "Whether a session survives a process restart and can be resumed.",
           "type": "boolean"
         },
-        "planEnforcement": {
-          "$ref": "#/definitions/PlanEnforcement",
-          "description": "Absent is deliberately equivalent to `none`."
-        },
         "pluginsOrExtensions": {
           "description": "Whether the harness exposes plugins, extensions, or MCP configuration.",
           "type": "boolean"
@@ -1783,9 +1779,6 @@
           "const": "models.list",
           "type": "string"
         },
-        "planPolicy": {
-          "$ref": "#/definitions/PlanToolPolicy"
-        },
         "threadId": {
           "type": "string"
         },
@@ -1841,45 +1834,6 @@
       "required": [
         "kind",
         "phase"
-      ],
-      "type": "object"
-    },
-    "PlanEnforcement": {
-      "description": "How a pack prevents a plan session from changing the repository it reads.",
-      "enum": [
-        "approval_gate",
-        "approval_gate_and_native",
-        "none"
-      ],
-      "type": "string"
-    },
-    "PlanToolPolicy": {
-      "additionalProperties": false,
-      "description": "Deny-by-default tool contract attached only to in-place plan sessions.",
-      "properties": {
-        "gitSubcommandAllowlist": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "shellAllowlist": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "writeTools": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "writeTools",
-        "shellAllowlist",
-        "gitSubcommandAllowlist"
       ],
       "type": "object"
     },
@@ -1947,9 +1901,6 @@
         "op": {
           "const": "session.create",
           "type": "string"
-        },
-        "planPolicy": {
-          "$ref": "#/definitions/PlanToolPolicy"
         },
         "sessionId": {
           "type": "string"
@@ -2182,9 +2133,6 @@
           "const": "session.resume",
           "type": "string"
         },
-        "planPolicy": {
-          "$ref": "#/definitions/PlanToolPolicy"
-        },
         "sessionId": {
           "type": "string"
         },
@@ -2379,6 +2327,10 @@
           "description": "File-control attempt generation. Present with all other file-control fields.",
           "type": "integer"
         },
+        "planningDirectory": {
+          "description": "Absolute native-authorized plan directory for a Plan-mode root only.",
+          "type": "string"
+        },
         "runDir": {
           "description": "Absolute worker folder containing the file-control outbox and inbox.",
           "type": "string"
@@ -2435,6 +2387,6 @@
     "harnessHostToHost"
   ],
   "type": "object",
-  "x-protocol-hash": "8226d91311fbc1a7ffd97bab93074f5484ab5b7f4966ec0aa71b233d97a38e1d",
-  "x-protocol-version": 2183584019
+  "x-protocol-hash": "9e2cd0c8ec1975c7739e3579229cdb4d5a071747bd97d98e8fc70b18e8872ae9",
+  "x-protocol-version": 2653737160
 }

@@ -31,19 +31,14 @@ afterEach(async () => {
   host.remove();
 });
 
-test('T-25 renders a teammate progress summary and Plan link without local controls', async () => {
-  const onOpenPlan = vi.fn();
+test('T-25 renders a teammate progress summary without local controls', async () => {
   await act(async () => {
-    root.render(<GoalBoardCard item={teamGoal} laneTitle="Running" onOpenPlan={onOpenPlan} />);
+    root.render(<GoalBoardCard item={teamGoal} laneTitle="Running" />);
   });
 
   expect(host.textContent).toContain("Running on Ada's machine");
   expect(host.querySelector('[data-goal-progress]')?.textContent).toBe('Review the rollout checks.');
-  const plan = host.querySelector<HTMLAnchorElement>('[data-goal-plan-link]');
-  expect(plan?.textContent).toContain('Release checklist');
-  expect(plan?.getAttribute('href')).toBe('#archived-plan:plan_1');
-  await act(async () => plan?.click());
-  expect(onOpenPlan).toHaveBeenCalledWith('plan_1');
+  expect(host.querySelector('[data-goal-plan-link]')).toBeNull();
   expect(host.querySelector('[data-goal-owner]')?.textContent).toBe('Ada');
   expect(host.querySelector('[aria-label^="Open goal"]')).toBeNull();
   expect(host.querySelector('[aria-label^="Continue"]')).toBeNull();

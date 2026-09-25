@@ -1,4 +1,4 @@
-export type ReviewScope = 'worktree' | 'plan' | 'plan-comment';
+export type ReviewScope = 'worktree';
 
 export interface ReviewRequest {
   scope: ReviewScope;
@@ -14,22 +14,12 @@ const REVIEW_INSTRUCTION =
 
 /** The durable instruction every new review session receives. */
 export function reviewPrompt(request: ReviewRequest): string {
-  const context = request.context?.trim();
-  const scope = request.scope === 'plan'
-    ? 'Review the current plan in this worktree.'
-    : request.scope === 'plan-comment'
-      ? 'Review this plan comment thread.'
-      : null;
   return [
     REVIEW_INSTRUCTION,
     'Use your review skill.',
-    scope,
-    context || null,
-  ].filter((line): line is string => line !== null).join('\n\n');
+  ].join('\n\n');
 }
 
 export function reviewModalTitle(scope: ReviewScope): string {
-  if (scope === 'plan') return 'Review plan';
-  if (scope === 'plan-comment') return 'Send comment for review';
   return 'Review changes';
 }

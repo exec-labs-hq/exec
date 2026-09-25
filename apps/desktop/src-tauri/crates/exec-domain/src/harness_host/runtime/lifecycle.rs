@@ -43,7 +43,7 @@ impl HarnessHostRuntime {
             diagnostic_channel,
             admission_gates: Mutex::new(HashMap::new()),
             attachment_gates: Mutex::new(HashMap::new()),
-            plan_sessions: Arc::new(Mutex::new(HashMap::new())),
+            scoped_sessions: Arc::new(Mutex::new(HashMap::new())),
             review_watchers: Arc::new(Mutex::new(HashMap::new())),
             retired_review_sessions: Arc::new(Mutex::new(VecDeque::new())),
             background_liveness: Arc::new(BackgroundLiveness::default()),
@@ -72,7 +72,7 @@ impl HarnessHostRuntime {
                     };
                     drop(state);
                     stale.shutdown();
-                    if let Ok(mut sessions) = self.plan_sessions.lock() {
+                    if let Ok(mut sessions) = self.scoped_sessions.lock() {
                         sessions.clear();
                     }
                     self.background_liveness.clear();
@@ -108,6 +108,11 @@ impl HarnessHostRuntime {
             if let Ok(Some(api_key)) = self.secrets.harness_api_key(user_id, "claude_code") {
                 sensitive_environment.insert("EXEC_HARNESS_CLAUDE_API_KEY".into(), api_key);
             }
+            for name in ["EXEC_BROWSER_MCP_URL", "EXEC_BROWSER_MCP_TOKEN"] {
+                if let Ok(value) = std::env::var(name) {
+                    sensitive_environment.insert(name.to_owned(), value);
+                }
+            }
             let observer: Arc<dyn EventObserver> = Arc::new(RuntimeEventObserver {
                 store: self.store.clone(),
                 artifacts: self.artifacts.clone(),
@@ -117,7 +122,7 @@ impl HarnessHostRuntime {
                 diagnostics: self.diagnostics.clone(),
                 events: self.events.clone(),
                 user_id: user_id.to_owned(),
-                plan_sessions: self.plan_sessions.clone(),
+                scoped_sessions: self.scoped_sessions.clone(),
                 review_watchers: self.review_watchers.clone(),
                 retired_review_sessions: self.retired_review_sessions.clone(),
                 background_liveness: self.background_liveness.clone(),
@@ -269,7 +274,7 @@ impl HarnessHostRuntime {
         if let Some(bridge) = bridge {
             bridge.shutdown();
         }
-        if let Ok(mut sessions) = self.plan_sessions.lock() {
+        if let Ok(mut sessions) = self.scoped_sessions.lock() {
             sessions.clear();
         }
         self.background_liveness.clear();

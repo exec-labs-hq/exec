@@ -91,8 +91,6 @@ type Goal struct {
 	Title             string         `json:"title"`
 	Objective         string         `json:"objective"`
 	Origin            Origin         `json:"origin"`
-	PlanID            *string        `json:"planId,omitempty"`
-	Plan              *PlanReference `json:"plan"`
 	Priority          Priority       `json:"priority"`
 	Schedule          *Schedule      `json:"schedule,omitempty"`
 	ScheduleState     *ScheduleState `json:"scheduleState,omitempty"`
@@ -105,13 +103,6 @@ type Goal struct {
 	CanonicalRemote  string      `json:"canonicalRemote"`
 	RepositoryOrigin string      `json:"repositoryOrigin"`
 	LatestRun        *RunSummary `json:"latestRun,omitempty"`
-}
-
-// PlanReference links a Goal to the existing organization Plan record. It is
-// deliberately only identity and title, never a copied document or activity.
-type PlanReference struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
 }
 
 // RunSummary is the safe team view of an execution attempt. The absence of
@@ -143,7 +134,6 @@ type GoalProjection struct {
 	Title         string
 	Objective     string
 	Origin        Origin
-	PlanID        *string
 	Priority      Priority
 	Schedule      *Schedule
 	ScheduleState *ScheduleState

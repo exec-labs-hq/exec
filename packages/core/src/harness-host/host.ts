@@ -422,7 +422,6 @@ export class HarnessHost {
 
       case 'models.list': {
         const adapter = this.requireAdapter(request.harnessId);
-        this.requirePlanEnforcement(adapter, request.planPolicy);
         const inventory = await adapter.detect({});
         if (inventory.readiness !== 'ready') {
           throw inventoryFailure(inventory);
@@ -443,7 +442,6 @@ export class HarnessHost {
           bindingGeneration: 0,
           threadId: request.threadId,
           worktreePath: request.worktreePath,
-          planPolicy: request.planPolicy,
           transcriptProtocol: 'v1',
         });
         try {
@@ -458,7 +456,6 @@ export class HarnessHost {
         this.requireNoLiveBindingForCreate(request);
         this.requireSessionCapacity();
         const adapter = this.requireAdapter(request.harnessId);
-        this.requirePlanEnforcement(adapter, request.planPolicy);
         this.requireTranscriptProtocol(adapter, request.transcriptProtocol);
         const generation = this.nextBindingGeneration(request.sessionId);
         const ready = await adapter.create({
@@ -466,7 +463,6 @@ export class HarnessHost {
           bindingGeneration: generation,
           threadId: request.threadId,
           worktreePath: request.worktreePath,
-          planPolicy: request.planPolicy,
           modelId: request.modelId,
           transcriptProtocol: request.transcriptProtocol ?? 'v1',
           delegationEnvironment: request.delegationEnvironment,
@@ -493,7 +489,6 @@ export class HarnessHost {
 
         this.requireSessionCapacity();
         const adapter = this.requireAdapter(request.harnessId);
-        this.requirePlanEnforcement(adapter, request.planPolicy);
         this.requireTranscriptProtocol(adapter, request.transcriptProtocol);
         const generation = this.nextBindingGeneration(request.sessionId);
         if (request.delegationEnvironment) {
@@ -507,7 +502,6 @@ export class HarnessHost {
             threadId: request.threadId,
             harnessId: request.harnessId,
             worktreePath: request.worktreePath,
-            planPolicy: request.planPolicy,
             modelId: request.modelId,
             transcriptProtocol: request.transcriptProtocol ?? 'v1',
             delegationEnvironment: request.delegationEnvironment,
@@ -527,7 +521,6 @@ export class HarnessHost {
           bindingGeneration: generation,
           threadId: request.threadId,
           worktreePath: request.worktreePath,
-          planPolicy: request.planPolicy,
           nativeSessionId: request.nativeSessionId,
           modelId: request.modelId,
           transcriptProtocol: request.transcriptProtocol ?? 'v1',
@@ -547,7 +540,6 @@ export class HarnessHost {
             threadId: request.threadId,
             harnessId: request.harnessId,
             worktreePath: request.worktreePath,
-            planPolicy: request.planPolicy,
             modelId: request.modelId,
             transcriptProtocol: request.transcriptProtocol ?? 'v1',
             delegationEnvironment: undefined,
@@ -1066,18 +1058,6 @@ export class HarnessHost {
       throw new AdapterError(
         'unsupported_capability',
         'This coding agent does not support that saved conversation format.',
-      );
-    }
-  }
-
-  private requirePlanEnforcement(
-    adapter: HarnessAdapter,
-    planPolicy: import('./protocol.js').PlanToolPolicy | undefined,
-  ): void {
-    if (planPolicy !== undefined && (adapter.planEnforcement ?? 'none') === 'none') {
-      throw new AdapterError(
-        'unsupported_capability',
-        'This agent cannot plan against your project yet. Choose a different agent.',
       );
     }
   }

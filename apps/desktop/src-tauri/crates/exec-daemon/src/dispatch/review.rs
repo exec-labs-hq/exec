@@ -7,7 +7,7 @@
 use exec_domain::orchestration::skills::publish_review_skill;
 use exec_domain::reliability::ServiceError;
 use exec_domain::review::{
-    self, PlanReviewStartRequest, ReviewerSelection, WorkspaceReviewStartRequest,
+    self, ReviewerSelection, WorkspaceReviewStartRequest,
 };
 use serde::Deserialize;
 
@@ -27,7 +27,6 @@ pub(super) fn supports(name: &str) -> bool {
             | "review_reconcile"
             | "review_revoke_provider_consent"
             | "review_secret_shaped_paths"
-            | "review_start_plan_batch"
             | "review_start_workspace_batch"
             | "review_stop_batch"
             | "review_stop_run"
@@ -131,23 +130,6 @@ pub(super) fn dispatch(
                 .block_on(review::reconcile(coordinator, user_id));
             to_json(&())
         }
-        "review_start_plan_batch" => {
-            let args: StartPlanArgs = decode(payload)?;
-            to_json(&services.runtime.block_on(review::start_plan_review(
-                coordinator,
-                PlanReviewStartRequest {
-                    operation_id: args.operation_id,
-                    batch_id: args.batch_id,
-                    organization_id: args.organization_id,
-                    plan_id: args.plan_id,
-                    slug: args.slug,
-                    worktree_path: args.worktree_path,
-                    plan_revision_id: args.plan_revision_id,
-                    reviewers: args.reviewers,
-                    user_id,
-                },
-            ))?)
-        }
         "review_start_workspace_batch" => {
             let args: StartWorkspaceArgs = decode(payload)?;
             to_json(&services.runtime.block_on(review::start_workspace_review(
@@ -246,19 +228,6 @@ struct RunArgs {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
-struct StartPlanArgs {
-    operation_id: String,
-    batch_id: String,
-    organization_id: String,
-    plan_id: String,
-    slug: String,
-    worktree_path: String,
-    plan_revision_id: String,
-    reviewers: Vec<ReviewerSelection>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
 struct StartWorkspaceArgs {
     operation_id: String,
     batch_id: String,
@@ -283,7 +252,6 @@ mod tests {
             "review_reconcile",
             "review_revoke_provider_consent",
             "review_secret_shaped_paths",
-            "review_start_plan_batch",
             "review_start_workspace_batch",
             "review_stop_batch",
             "review_stop_run",

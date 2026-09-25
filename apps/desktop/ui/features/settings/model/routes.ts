@@ -3,6 +3,7 @@ export const SETTINGS_TAB_IDS = [
   'general',
   'agents',
   'orchestration',
+  'browser',
   'notifications',
   'skills',
   'usage',
@@ -15,17 +16,22 @@ export type SettingsTab = typeof SETTINGS_TAB_IDS[number];
 
 export function settingsTabForRoute(route: string): SettingsTab {
   if (route.startsWith('settings:')) {
-    const tab = route.slice('settings:'.length);
+    const rawTab = route.slice('settings:'.length);
+    const tab = rawTab.split(/[:?]/)[0];
+    if (tab === 'browser-control' || tab === 'browser') return 'browser';
     return SETTINGS_TAB_IDS.includes(tab as SettingsTab) ? tab as SettingsTab : 'general';
   }
 
-  switch (route) {
+  const normalized = route.split(/[:?]/)[0];
+  switch (normalized) {
     case 'workspace': return 'general';
     case 'notifications': return 'notifications';
     case 'voice': return 'voice';
     case 'perms': return 'permissions';
     case 'skills': return 'skills';
     case 'settings': return 'general';
+    case 'browser': return 'browser';
+    case 'browser-control': return 'browser';
     default: return 'general';
   }
 }

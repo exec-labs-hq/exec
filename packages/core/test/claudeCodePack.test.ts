@@ -215,23 +215,6 @@ test('Claude Agent marks an unexpected SDK stream end as a terminal binding exit
   await assertUnexpectedBindingExitSettlesTurn(harness.events, 'claude_code', 'stream_error');
 });
 
-test('plan sessions ignore user and repository Claude settings', async () => {
-  const harness = setup();
-  const ready = await harness.adapter.create({
-    sessionId: 'plan-conversation',
-    threadId: 'plan-thread',
-    worktreePath: WORKTREE,
-    planPolicy: {
-      writeTools: [],
-      shellAllowlist: [],
-      gitSubcommandAllowlist: [],
-    },
-  });
-
-  assert.deepEqual(harness.sdkOptions?.settingSources, []);
-  await harness.adapter.close(ready.session);
-});
-
 test('Claude Agent restores only the exact persisted native session', async () => {
   const harness = setup();
   const ready = await harness.adapter.resume({
@@ -635,6 +618,48 @@ test('Claude detection does not inspect credentials and reports a missing comman
       (reason: unknown) => reason as AdapterError,
     );
   assert.equal(error.code, 'unknown_session');
+});
+
+test('Claude Agent appends browser instructions to systemPrompt preset when browser MCP is active', async () => {
+  const previousUrl = process.env.EXEC_BROWSER_MCP_URL;
+  const previousToken = process.env.EXEC_BROWSER_MCP_TOKEN;
+  try {
+    process.env.EXEC_BROWSER_MCP_URL = 'http://127.0.0.1:44444/mcp';
+    process.env.EXEC_BROWSER_MCP_TOKEN = 'test-token';
+    const harness = setup();
+    const ready = await open(harness);
+    const systemPrompt = harness.sdkOptions?.systemPrompt as { type: string; preset: string; append?: string } | undefined;
+    assert.equal(systemPrompt?.type, 'preset');
+    assert.equal(systemPrompt?.preset, 'claude_code');
+    assert.match(systemPrompt?.append ?? '', /exec-browser/);
+    await harness.adapter.close(ready.session);
+  } finally {
+    if (previousUrl !== undefined) process.env.EXEC_BROWSER_MCP_URL = previousUrl;
+    else delete process.env.EXEC_BROWSER_MCP_URL;
+    if (previousToken !== undefined) process.env.EXEC_BROWSER_MCP_TOKEN = previousToken;
+    else delete process.env.EXEC_BROWSER_MCP_TOKEN;
+  }
+});
+
+test('Claude Agent omits append from systemPrompt preset when browser MCP is inactive', async () => {
+  const previousUrl = process.env.EXEC_BROWSER_MCP_URL;
+  const previousToken = process.env.EXEC_BROWSER_MCP_TOKEN;
+  try {
+    delete process.env.EXEC_BROWSER_MCP_URL;
+    delete process.env.EXEC_BROWSER_MCP_TOKEN;
+    const harness = setup();
+    const ready = await open(harness);
+    const systemPrompt = harness.sdkOptions?.systemPrompt as { type: string; preset: string; append?: string } | undefined;
+    assert.equal(systemPrompt?.type, 'preset');
+    assert.equal(systemPrompt?.preset, 'claude_code');
+    assert.equal(systemPrompt?.append, undefined);
+    await harness.adapter.close(ready.session);
+  } finally {
+    if (previousUrl !== undefined) process.env.EXEC_BROWSER_MCP_URL = previousUrl;
+    else delete process.env.EXEC_BROWSER_MCP_URL;
+    if (previousToken !== undefined) process.env.EXEC_BROWSER_MCP_TOKEN = previousToken;
+    else delete process.env.EXEC_BROWSER_MCP_TOKEN;
+  }
 });
 
 function message(value: Record<string, unknown>): SDKMessage {

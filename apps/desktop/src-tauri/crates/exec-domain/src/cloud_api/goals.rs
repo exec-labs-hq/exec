@@ -11,8 +11,8 @@ use goals_types::GoalPageEnvelope;
 mod goals_types;
 
 pub use goals_types::{
-    CloudGoal, CloudGoalPlan, CloudGoalRun, CloudGoalSchedule, GoalListRequest, GoalOrigin,
-    GoalPriority, GoalRunOutcome, GoalRunPhase, GoalRunTrigger, GoalScheduleState,
+    CloudGoal, CloudGoalRun, CloudGoalSchedule, GoalListRequest, GoalOrigin, GoalPriority,
+    GoalRunOutcome, GoalRunPhase, GoalRunTrigger, GoalScheduleState,
 };
 
 const MAX_IDENTIFIER_BYTES: usize = 128;

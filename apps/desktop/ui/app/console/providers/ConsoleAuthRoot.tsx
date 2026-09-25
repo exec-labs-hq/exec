@@ -8,7 +8,6 @@ import { OrganizationGate, OrganizationProvider } from '../../../organization/in
 import { ClerkSessionBridge } from '../../providers/ClerkSessionBridge.js';
 import { TauriClerkProvider } from '../../providers/TauriClerkProvider.js';
 import { ReloadOnAuthSessionChange } from './ReloadOnAuthSessionChange.js';
-import { OrganizationCadenceProvider } from './OrganizationCadenceProvider.js';
 
 /** Gates the Console application composition behind the native Clerk session. */
 export function ConsoleAuthRoot({ children }: { children: ReactNode }): React.JSX.Element {
@@ -32,23 +31,21 @@ export function ConsoleAuthRoot({ children }: { children: ReactNode }): React.JS
         <Show when="signed-in">
           <OrganizationProvider>
             <OrganizationGate>
-              <OrganizationCadenceProvider>
-                {/* Loops are local, so this provider sits inside the signed-in
-                    gate but needs nothing from the cloud: the attention count in
-                    Home and the sidebar comes from this Mac. */}
-                <LoopsProvider>
-                  {/* Delegation is local too, and shares the same authoritative
-                      snapshot the sidebar card and strips read. */}
-                  <OrchestrationProvider>
-                    {/* The inbox sits inside both, because it shows what either
-                        of them produced and reconciles the cloud sources the
-                        window owns. */}
-                    <NotificationProvider>
-                      {children}
-                    </NotificationProvider>
-                  </OrchestrationProvider>
-                </LoopsProvider>
-              </OrganizationCadenceProvider>
+              {/* Loops are local, so this provider sits inside the signed-in
+                  gate but needs nothing from the cloud: the attention count in
+                  Home and the sidebar comes from this Mac. */}
+              <LoopsProvider>
+                {/* Delegation is local too, and shares the same authoritative
+                    snapshot the sidebar card and strips read. */}
+                <OrchestrationProvider>
+                  {/* The inbox sits inside both, because it shows what either
+                      of them produced and reconciles the cloud sources the
+                      window owns. */}
+                  <NotificationProvider>
+                    {children}
+                  </NotificationProvider>
+                </OrchestrationProvider>
+              </LoopsProvider>
             </OrganizationGate>
           </OrganizationProvider>
         </Show>

@@ -1,16 +1,16 @@
-//! Plan-session send, interruption, and closure.
+//! Scoped-session send, interruption, and closure.
 
 use super::*;
 
-/// Send one bounded prompt into an already-open plan-scoped session.
-pub async fn send_plan_session_text(
+/// Send one bounded prompt into an already-open scoped session.
+pub async fn send_scoped_session_text(
     runtime: Arc<HarnessHostRuntime>,
     user_id: String,
-    plan_id: &str,
+    owner_id: &str,
     session_id: &str,
     text: String,
 ) -> Result<(), ServiceError> {
-    runtime.require_plan_session(&user_id, plan_id, session_id)?;
+    runtime.require_scoped_session(&user_id, owner_id, session_id)?;
     match runtime
         .request(
             user_id,
@@ -19,8 +19,6 @@ pub async fn send_plan_session_text(
                 op: "session.send".into(),
                 session_id: session_id.to_owned(),
                 text,
-                // A plan turn is authored by the surface, not composed by a
-                // person at an effort control, so it keeps the thread's effort.
                 effort: None,
             }),
         )
@@ -36,7 +34,7 @@ pub async fn send_plan_session_text(
 /// Best effort by design: an adapter that cannot be interrupted is still closed
 /// immediately afterwards, and closing is what actually proves the agent can no
 /// longer write.
-pub async fn interrupt_plan_session(
+pub async fn interrupt_scoped_session(
     runtime: Arc<HarnessHostRuntime>,
     user_id: &str,
     session_id: &str,
@@ -68,7 +66,7 @@ pub async fn interrupt_plan_session(
 /// its capacity slot until it succeeds. That is the correct direction to be
 /// wrong in: a leaked slot is visible and bounded, while a falsely closed agent
 /// is neither.
-pub async fn close_plan_session(
+pub async fn close_scoped_session(
     runtime: Arc<HarnessHostRuntime>,
     user_id: &str,
     session_id: &str,
@@ -85,8 +83,7 @@ pub async fn close_plan_session(
     match outcome {
         Ok(Some(Err(error))) | Err(error) => Err(error),
         Ok(Some(Ok(HarnessResponse::AcknowledgedResult(_))) | None) => {
-            runtime.audit_plan_session(session_id).await;
-            runtime.remove_plan_session(session_id);
+            runtime.remove_scoped_session(session_id);
             runtime.unwatch_review_session(session_id);
             runtime.forget_session(session_id);
             Ok(())

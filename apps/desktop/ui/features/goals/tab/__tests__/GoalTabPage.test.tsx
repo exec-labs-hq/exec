@@ -63,26 +63,17 @@ test('renders Activity by default with the selected Run journal and worker rows'
   expect(mocks.useGoalRunWorkers).toHaveBeenCalledWith('thread_1');
 });
 
-test('mounts PlanEditorPage only through the supplied Plan boundary', async () => {
-  const renderPlan = vi.fn(() => <div data-plan-editor>Current Plan editor</div>);
-  await act(async () => root.render(<GoalTabPage goalId="goal_1" renderPlan={renderPlan} />));
-  const plan = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((button) => button.textContent === 'Plan');
-  await act(async () => plan?.click());
-  expect(renderPlan).toHaveBeenCalledWith('plan_1');
-  expect(host.querySelector('[data-plan-editor]')?.textContent).toBe('Current Plan editor');
-});
-
-test('does not render redundant Changes tab and preserves clean Activity and Plan navigation', async () => {
+test('does not render Plan or redundant Changes tabs', async () => {
   await act(async () => root.render(<GoalTabPage goalId="goal_1" />));
   const tabs = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].map((t) => t.textContent);
-  expect(tabs).toEqual(['Activity', 'Plan']);
+  expect(tabs).toEqual(['Activity']);
+  expect(tabs).not.toContain('Plan');
   expect(tabs).not.toContain('Changes');
 });
 
-test('notifies the workspace when a person selects a different view', async () => {
+test('migrates a stale Plan view to Activity', async () => {
   const onViewChange = vi.fn();
-  await act(async () => root.render(<GoalTabPage goalId="goal_1" onViewChange={onViewChange} />));
-  const plan = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((button) => button.textContent === 'Plan');
-  await act(async () => plan?.click());
-  expect(onViewChange).toHaveBeenCalledWith('plan');
+  await act(async () => root.render(<GoalTabPage goalId="goal_1" initialView="plan" onViewChange={onViewChange} />));
+  expect(host.querySelector('[role="tab"]')?.getAttribute('aria-selected')).toBe('true');
+  expect(onViewChange).not.toHaveBeenCalled();
 });

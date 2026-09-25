@@ -56,7 +56,7 @@ function RunGlyph({ state }: { state: string }): React.JSX.Element {
   return <span className="grid place-items-center text-warning"><Icon icon={PriorityUrgentGlyph} size="xsm" color="inherit" /></span>;
 }
 
-/** Review progress rows shared by the saved-worktree and Plan review rails. */
+/** Review progress rows shared by saved-worktree review surfaces. */
 export function ReviewProgress({ runs, headline, onStop }: {
   runs: readonly ReviewRunView[];
   headline?: string;

@@ -13,13 +13,26 @@ export interface WorkspaceComposerDockInsets {
   right: number;
 }
 
-/** Selects the visible non-terminal pane that owns the one composer. */
+export const INELIGIBLE_WORKSPACE_COMPOSER_KINDS = new Set([
+  'terminal',
+  'browser',
+  'computer',
+  'output',
+]);
+
+export function isComposerEligibleTabKind(kind: string | undefined | null): boolean {
+  return typeof kind === 'string' && !INELIGIBLE_WORKSPACE_COMPOSER_KINDS.has(kind);
+}
+
+/** Selects the visible pane that owns the one composer. */
 export function resolveWorkspaceComposerOwner<T extends ComposerEligibleTab>(
   visibleTabs: readonly (T | null)[],
   activeTab: T | null,
   preferredTab: T | null,
 ): T | null {
-  const eligible = visibleTabs.filter((tab): tab is T => tab !== null && tab.kind !== 'terminal');
+  const eligible = visibleTabs.filter(
+    (tab): tab is T => tab !== null && isComposerEligibleTabKind(tab.kind),
+  );
   if (preferredTab && eligible.some((tab) => tab.id === preferredTab.id)) return preferredTab;
   if (activeTab && eligible.some((tab) => tab.id === activeTab.id)) return activeTab;
   return eligible[0] ?? null;

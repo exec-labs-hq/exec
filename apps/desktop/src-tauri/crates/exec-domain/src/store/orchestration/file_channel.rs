@@ -13,7 +13,7 @@ mod workers;
 pub(crate) use cancellation::create_terminal_descendant_stop_operation;
 pub use cancellation::{
     StopOperation, StopOperationCause, StopOperationStart, StopPreview, StopScope, StopTarget,
-    StopTargetKind, STOP_PLAN_STALE,
+    StopTargetKind, STOP_OPERATION_STALE,
 };
 pub use control_run::{ControlRun, ControlRunRequest};
 pub use parent_mailbox::{DirectParentWakeCandidate, ParentMailboxWake};

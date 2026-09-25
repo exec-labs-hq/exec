@@ -21,7 +21,6 @@ pub fn refusal_error(reason: crate::store::orchestration::AdmissionRefusal) -> S
             "Another worker is already changing files in this worktree.",
             true,
         ),
-        PlanDecisionRequired => ("Confirm a plan before starting an implementer.", false),
     };
     ServiceError::new(reason.code(), message, retryable)
 }

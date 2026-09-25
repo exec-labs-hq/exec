@@ -22,8 +22,6 @@ pub struct WorkerStartRequest {
     pub parent_conversation_id: String,
     pub task: String,
     pub title: String,
-    /// The plan task this worker executes, when the start came from a plan.
-    pub exec_task_id: Option<String>,
     /// Where in the role's ordered candidate route to begin.
     pub from_position: i64,
     pub delegation_receipt_id: Option<String>,

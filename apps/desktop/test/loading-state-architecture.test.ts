@@ -33,9 +33,6 @@ test('ordinary waits use the shared loading indicator while richer loading surfa
     'features/workspace/documents/large-file/LargeFileView.tsx',
     'features/reviews/workspace/WorkspaceReviewFindingCard.tsx',
     'features/settings/primitives/components/SettingsButton.tsx',
-    'features/goals/editor/composer/components/PlanComposerSelectorRow.tsx',
-    'features/goals/editor/components/PlanHeader.tsx',
-    'features/goals/editor/review/components/PlanReviewSetup.tsx',
     'features/reviews/components/ReviewProgress.tsx',
     'organization/OrganizationGate.tsx',
     'auth/main.tsx',
@@ -43,14 +40,10 @@ test('ordinary waits use the shared loading indicator while richer loading surfa
     assert.match(read(path), /LoadingIndicator/, `${path} must use the shared loading contract`);
   }
 
-  assert.match(read('features/goals/board/PlanBoard.tsx'), /PlanBoardSkeleton/);
-  assert.match(read('features/goals/list/PlanList.tsx'), /PlanListSkeleton/);
-
   assert.match(read('features/settings/general/GeneralSettingsPage.tsx'), /SettingsRowSkeleton/);
   assert.match(read('features/settings/agents/components/ManagedAgentSettingsList.tsx'), /SettingsRowSkeleton/);
   assert.match(read('features/settings/components/PrivacyDataSettingsPage.tsx'), /SettingsRowSkeleton/);
 
-  assert.match(read('features/goals/screens/PlanSkeleton.tsx'), /Loading plan/);
   assert.match(read('features/conversations/transcript/components/ThreadLoadingIndicator.tsx'), /ThreadLoadingIndicator/);
 });
 
@@ -126,7 +119,6 @@ test('skeleton primitives preserve their public contract in the components layer
   const publicPort = read('components/skeletons/primitives/public.ts');
   const atoms = read('components/skeletons/primitives/atoms.tsx');
   const surfaces = [
-    read('components/skeletons/primitives/plans.tsx'),
     read('components/skeletons/primitives/loops.tsx'),
     read('components/skeletons/primitives/agent-sessions.tsx'),
     read('components/skeletons/primitives/transcript.tsx'),
@@ -136,8 +128,7 @@ test('skeleton primitives preserve their public contract in the components layer
   ];
 
   for (const name of [
-    'SkeletonLine', 'SkeletonCircle', 'SkeletonParagraph', 'PlanBoardSkeleton',
-    'PlanListSkeleton', 'PlanChecklistSkeleton', 'LoopsGridSkeleton', 'AgentSessionsSkeleton',
+    'SkeletonLine', 'SkeletonCircle', 'SkeletonParagraph', 'LoopsGridSkeleton', 'AgentSessionsSkeleton',
     'ThreadTranscriptSkeleton', 'PickerMenuSkeleton', 'SettingsGroupSkeleton',
     'SettingsRowSkeleton', 'NotificationListSkeleton',
   ]) {
@@ -150,7 +141,7 @@ test('skeleton primitives preserve their public contract in the components layer
     assert.match(source, /aria-hidden="true"/);
     assert.doesNotMatch(source, /useState|useEffect|shared\/ipc|console\//);
   }
-  assert.match(surfaces[5]!, /count = 2/);
-  assert.match(surfaces[5]!, /hasAvatar = false/);
-  assert.match(surfaces[6]!, /dense \? 'py-2' : 'py-2.5'/);
+  assert.match(surfaces[4]!, /count = 2/);
+  assert.match(surfaces[4]!, /hasAvatar = false/);
+  assert.match(surfaces[5]!, /dense \? 'py-2' : 'py-2.5'/);
 });

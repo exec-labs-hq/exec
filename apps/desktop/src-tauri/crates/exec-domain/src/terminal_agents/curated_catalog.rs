@@ -196,20 +196,6 @@ pub static CURATED_TERMINAL_AGENTS: &[CuratedTerminalAgent] = &[
         resume: None,
         prompt: None,
     },
-    CuratedTerminalAgent {
-        id: "mistral_vibe",
-        display_name: "Mistral Vibe",
-        description: "Mistral's coding CLI in its own terminal.",
-        executable_key: "mistral_vibe",
-        program_candidates: &["vibe"],
-        launch_args: &[],
-        probe_args: &["--version"],
-        installation_url: "https://docs.mistral.ai/vibe/code/cli/work-with-cli",
-        platforms: &[Platform::MacOs, Platform::Linux],
-        order: 110,
-        resume: None,
-        prompt: None,
-    },
 ];
 
 /// The argv tokens that carry one initial prompt for this agent.

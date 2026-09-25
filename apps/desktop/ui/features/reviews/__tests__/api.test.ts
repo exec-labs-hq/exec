@@ -32,7 +32,7 @@ test('browser preview preserves workspace review snapshots and no-op change list
   expect(mocks.on).not.toHaveBeenCalled();
 });
 
-test('native Plan and Workspace Review APIs preserve finite commands and exact wire payloads', async () => {
+test('native Workspace Review APIs preserve finite commands and exact wire payloads', async () => {
   Reflect.set(window, '__TAURI_INTERNALS__', {});
   mocks.invokeFinite.mockResolvedValue(undefined);
   const unlisten = vi.fn();
@@ -41,16 +41,6 @@ test('native Plan and Workspace Review APIs preserve finite commands and exact w
   const api = await import('../api.js');
   const reviewers = [{ runId: 'run_1', harnessId: 'codex', modelId: 'gpt-5' }];
 
-  await api.reviewStartPlanBatch({
-    operationId: 'plan_operation_1',
-    batchId: 'plan_batch_1',
-    organizationId: 'organization_1',
-    planId: 'plan_1',
-    slug: 'desktop-ui',
-    worktreePath: '/tmp/desktop-ui',
-    planRevisionId: 'plan_revision_1',
-    reviewers,
-  });
   await api.reviewStartWorkspaceBatch({
     operationId: 'operation_1',
     batchId: 'batch_1',
@@ -73,16 +63,6 @@ test('native Plan and Workspace Review APIs preserve finite commands and exact w
   await expect(api.onReviewChanged(listener)).resolves.toBe(unlisten);
 
   expect(mocks.invokeFinite.mock.calls).toEqual([
-    ['review_start_plan_batch', {
-      operation_id: 'plan_operation_1',
-      batch_id: 'plan_batch_1',
-      organization_id: 'organization_1',
-      plan_id: 'plan_1',
-      slug: 'desktop-ui',
-      worktree_path: '/tmp/desktop-ui',
-      plan_revision_id: 'plan_revision_1',
-      reviewers,
-    }],
     ['review_start_workspace_batch', {
       operation_id: 'operation_1', batch_id: 'batch_1', thread_id: 'thread_1', reviewers,
       secrets_acknowledged: true,
@@ -110,9 +90,6 @@ test('review hooks use the final API and typed event seam without legacy IPC', (
   expect(workspaceReviewData).toContain('platform/tauri/events.js');
   expect(workspaceReviewData).toContain("on('review:changed'");
   expect(workspaceReviewData).toContain('void unlisten.then((stop) => stop()).catch(() => undefined)');
-  const planReview = readFileSync('ui/features/goals/editor/hooks/usePlanReview.ts', 'utf8');
   const reviewsPublic = readFileSync('ui/features/reviews/public.ts', 'utf8');
-  expect(planReview).toContain('reviews/public.js');
-  expect(reviewsPublic).toContain('reviewStartPlanBatch');
-  expect(planReview).toContain('platform/tauri/harness/catalog.js');
+  expect(reviewsPublic).not.toContain('reviewStartPlanBatch');
 });

@@ -140,6 +140,7 @@ pub async fn retry_worker(
         role.name.clone(),
         conversation_id,
         delegation,
+        None,
     )
     .await;
     let ready = match created {

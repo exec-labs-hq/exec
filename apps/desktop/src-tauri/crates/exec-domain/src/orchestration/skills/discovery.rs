@@ -58,6 +58,11 @@ pub fn discover_all_skills(roots: &[PathBuf]) -> Vec<DiscoveredSkill> {
                 "Review",
                 "How an agent reviews a worktree or plan.",
             ),
+            "exec-planning" => (
+                "exec-planning",
+                "Planning",
+                "Create concise, evidence-based run-local implementation plans.",
+            ),
             other => (other, other, "Built-in Exec skill."),
         };
         map.insert(

@@ -124,16 +124,22 @@ export function useWorkspaceTabStripRenderer({ conversation, document, terminal,
     });
   };
 
-  return (tabs: WorkspaceTab[], activeId: string, allowNewChat = true): React.JSX.Element => (
+  // `onActivate` lets the split pane switch its own tab without moving the main pane.
+  return (
+    tabs: WorkspaceTab[],
+    activeId: string,
+    allowNewChat = true,
+    onActivate: (id: string) => void = conversation.activateWorkspaceTab,
+  ): React.JSX.Element => (
     <WorkspaceTabStrip
       tabs={tabs}
       activeId={activeId}
       workingTabIds={resolveWorkingTabIds(tabs, root.harnessConversationStates, currentRun, root.orchestrationRunsByThread)}
-      onActivate={conversation.activateWorkspaceTab}
+      onActivate={onActivate}
       onClose={document.closeWorkspaceTab}
       onNewTerminal={terminal.createTerminalTab}
       onNewMarkdown={() => void workspaceCommands.createMarkdownTab()}
-      onNewPlan={workspaceCommands.createPlanTab}
+      onNewBrowser={workspaceCommands.createBrowserTab}
       onNewHarnessChat={workspaceCommands.startNewHarnessChat}
       onNewTerminalAgent={terminal.createTerminalAgentTab}
       onManageAgents={workspaceCommands.openAgentSettings}

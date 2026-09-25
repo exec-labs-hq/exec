@@ -33,7 +33,8 @@ test('native session lifecycle preserves attachment and command payloads', async
   const attachments = [{ text: 'long pasted content' }];
   const response = { choice: 'allow' };
 
-  await api.createHarnessSession('thread_1', 'codex');
+  await api.createHarnessSession('thread_1', 'codex', null, 'Add OAuth device flow.');
+  await api.createHarnessSession('thread_2', 'pi');
   await api.resumeHarnessSession('conversation_1');
   await api.sendHarnessText('conversation_1', 'Hello', attachments, 'Shown', 'ticket_1', 'high');
   await api.interruptHarnessSession('conversation_1');
@@ -42,7 +43,17 @@ test('native session lifecycle preserves attachment and command payloads', async
   await api.respondToHarnessRequest('conversation_1', 'request_1', response);
 
   expect(mocks.invokeHarness.mock.calls).toEqual([
-    ['harness_session_create', { thread_id: 'thread_1', harness_id: 'codex', model_id: null }],
+    ['harness_session_create', {
+      thread_id: 'thread_1',
+      harness_id: 'codex',
+      model_id: null,
+      planning_intent: 'Add OAuth device flow.',
+    }],
+    ['harness_session_create', {
+      thread_id: 'thread_2',
+      harness_id: 'pi',
+      model_id: null,
+    }],
     ['harness_session_resume', { conversation_id: 'conversation_1' }],
     ['harness_session_send', {
       conversation_id: 'conversation_1',

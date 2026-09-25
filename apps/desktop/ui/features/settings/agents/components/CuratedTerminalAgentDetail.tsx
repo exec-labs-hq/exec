@@ -11,6 +11,7 @@ import {
   SettingsInput,
   SettingsRow,
 } from '../../primitives/public.js';
+import { TerminalBrowserControlStatus } from './BrowserControlStatus.js';
 
 interface CuratedTerminalAgentDetailProps {
   agent: TerminalAgentCatalogItem;
@@ -60,6 +61,7 @@ export function CuratedTerminalAgentDetail({ agent, onChanged }: CuratedTerminal
         <SettingsRow title="Starts as" hint={agent.terminal.startsAs} />
         <SettingsRow title="Working directory" hint="Active repository" />
       </SettingsGroup>
+      <TerminalBrowserControlStatus harnessId={agent.id} />
       <SettingsGroup title="Setup" labelledBy="terminal-agent-setup-heading">
         {agent.installationUrl && (
           <SettingsRow

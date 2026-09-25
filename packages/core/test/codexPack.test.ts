@@ -502,6 +502,34 @@ test('the user text reaches turn/start byte for byte', async () => {
   assert.deepEqual(params.input, [{ type: 'text', text: exact }]);
 });
 
+test('browser MCP steering preamble is prepended on the first turn when browser MCP is active', async () => {
+  const harness = setup();
+  const ready = await open(harness);
+
+  const prevUrl = process.env.EXEC_BROWSER_MCP_URL;
+  const prevToken = process.env.EXEC_BROWSER_MCP_TOKEN;
+  process.env.EXEC_BROWSER_MCP_URL = 'http://127.0.0.1:53758/mcp';
+  process.env.EXEC_BROWSER_MCP_TOKEN = 'secret-test-token';
+
+  try {
+    await harness.adapter.send(ready.session, 'open https://example.com');
+    await harness.adapter.send(ready.session, 'read title');
+
+    const turns = harness.channel.requestsFor('turn/start');
+    const firstInput = (turns[0]?.params as { input: Array<{ text: string }> }).input[0].text;
+    const secondInput = (turns[1]?.params as { input: Array<{ text: string }> }).input[0].text;
+
+    assert.ok(firstInput.includes('## Exec built-in browser'));
+    assert.ok(firstInput.endsWith('open https://example.com'));
+    assert.equal(secondInput, 'read title');
+  } finally {
+    if (prevUrl !== undefined) process.env.EXEC_BROWSER_MCP_URL = prevUrl;
+    else delete process.env.EXEC_BROWSER_MCP_URL;
+    if (prevToken !== undefined) process.env.EXEC_BROWSER_MCP_TOKEN = prevToken;
+    else delete process.env.EXEC_BROWSER_MCP_TOKEN;
+  }
+});
+
 /**
  * A chosen effort has to reach the vendor, or the control is decoration.
  *
@@ -960,33 +988,6 @@ test("a Codex error notification keeps Codex own words", async () => {
 });
 
 // --- approvals ---------------------------------------------------------------
-
-test('plan approval evaluates the complete command before display truncation', async () => {
-  const harness = setup();
-  await harness.adapter.create({
-    sessionId: 'plan-conversation',
-    threadId: 'plan-thread',
-    worktreePath: WORKTREE,
-    planPolicy: {
-      writeTools: [],
-      shellAllowlist: ['rg'],
-      gitSubcommandAllowlist: [],
-    },
-  });
-  const paddedCommand = `rg ${'a'.repeat(420)} ; cat .env`;
-
-  harness.channel.replay(
-    JSON.stringify({
-      id: 42,
-      method: 'item/commandExecution/requestApproval',
-      params: { command: paddedCommand },
-    }),
-  );
-
-  const reply = harness.channel.sent.at(-1) as { id: number; result: { decision: string } };
-  assert.equal(reply.id, 42);
-  assert.deepEqual(reply.result, { decision: 'decline' });
-});
 
 test('a blocking approval request becomes an approval card', async () => {
   const harness = setup();

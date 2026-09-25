@@ -33,7 +33,6 @@ pub(super) fn supports(name: &str) -> bool {
     matches!(
         name,
         "goal_archive"
-            | "goal_attach_plan"
             | "goal_board_list"
             | "goal_create"
             | "goal_get"
@@ -66,7 +65,7 @@ pub(super) fn dispatch(
         "goal_board_list" | "goal_get" | "run_get" | "run_list" => {
             queries::dispatch(services, context, name, payload)
         }
-        "goal_archive" | "goal_attach_plan" | "goal_create" | "goal_update" => {
+        "goal_archive" | "goal_create" | "goal_update" => {
             mutations::dispatch(services, context, name, payload)
         }
         "goal_set_schedule" => schedules::dispatch(services, context, payload),
@@ -93,7 +92,6 @@ mod tests {
     fn exposes_the_complete_goal_unary_inventory() {
         let expected = [
             "goal_archive",
-            "goal_attach_plan",
             "goal_board_list",
             "goal_create",
             "goal_get",

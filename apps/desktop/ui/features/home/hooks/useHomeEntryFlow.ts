@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 
 import { composeGoalObjective } from '../model/goal-objective.js';
+import { planningModePrompt } from '../model/planning-mode-prompt.js';
 import type { TaskComposerHomeEntry } from '../../tasks/components/TaskComposer.js';
 import type { TerminalPromptAgent } from '../../terminal/public.js';
 import type { HomeWorkMode } from '../../conversations/composer/model/contracts.js';
@@ -30,19 +31,19 @@ export interface UseHomeEntryFlowOptions {
   setHomeWorkMode: (workMode: HomeWorkMode) => void;
   onStartTerminalAgentFlow: (repositoryId: string, agent: TerminalPromptAgent, prompt: string) => void;
   onStartLoop: (draft: HomeLoopDraft) => void;
-  onStartPlanFlow: (repositoryId: string, prompt: string) => void;
   onStartFreeFlow: (
     repositoryId: string,
     prompt: string,
     agent: { harnessId: string; modelId: string | null } | null,
     pastedText: Parameters<TaskComposerHomeEntry['onCapture']>[2],
     displayText: string,
+    planningIntent?: string,
   ) => void;
 }
 
 /**
  * Owns Home's composer choices while the Console retains the actions that
- * create worktrees, terminals, plans, and Loop routes.
+ * create worktrees, terminals, normal agent conversations, and Loop routes.
  */
 export function useHomeEntryFlow({
   repositories,
@@ -58,7 +59,6 @@ export function useHomeEntryFlow({
   setHomeWorkMode,
   onStartTerminalAgentFlow,
   onStartLoop,
-  onStartPlanFlow,
   onStartFreeFlow,
 }: UseHomeEntryFlowOptions): TaskComposerHomeEntry {
   const options = repositories.map((repository) => ({ id: repository.id, name: repository.name }));
@@ -115,7 +115,15 @@ export function useHomeEntryFlow({
       return;
     }
     if (workMode === 'plan') {
-      void onStartPlanFlow(selectedRepositoryId, displayText);
+      const composed = composeGoalObjective(text, pastedText);
+      void onStartFreeFlow(
+        selectedRepositoryId,
+        planningModePrompt(composed.objective),
+        homeAgent.harnessId ? { harnessId: homeAgent.harnessId, modelId: homeAgent.modelId } : null,
+        pastedText,
+        displayText,
+        composed.objective,
+      );
       return;
     }
     void onStartFreeFlow(
@@ -130,7 +138,6 @@ export function useHomeEntryFlow({
     homeTerminalAgent,
     onStartFreeFlow,
     onStartLoop,
-    onStartPlanFlow,
     onStartTerminalAgentFlow,
     selectedRepositoryId,
   ]);

@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use super::*;
 
@@ -51,9 +51,6 @@ fn parses_status_and_numstat_without_filesystem_io() {
 fn validates_refs_and_relative_paths() {
     assert!(safe_git_ref("main").is_ok());
     assert!(safe_git_ref("--evil").is_err());
-    assert!(safe_branch_name("release/2026.08").is_ok());
-    assert!(safe_branch_name("main^{commit}").is_err());
-    assert!(safe_branch_name("topic..main").is_err());
     assert!(safe_relative_path("src/main.rs").is_ok());
     assert!(safe_relative_path("../secret").is_err());
     assert!(safe_relative_path("/tmp/secret").is_err());
@@ -512,57 +509,4 @@ fn tree_listings_and_raw_diffs_are_parsed_without_filesystem_io() {
         Some("old name.txt")
     );
     assert_eq!(range.changes[1].additions, 1);
-}
-
-#[tokio::test]
-async fn plan_propagation_uses_exact_git_blobs_for_all_three_states() {
-    let repository = TestRepository::new().await;
-    let relative = Path::new(".exec/goals/release/plan.md");
-    repository.write("confirmed-plan.md", "# Release\n");
-    repository.write(relative.to_str().unwrap(), "# Release\n");
-
-    let observation = observe_plan_git_propagation(
-        &repository.0,
-        &repository.0.join("confirmed-plan.md"),
-        relative,
-        "main",
-    )
-    .await
-    .unwrap();
-    assert_eq!(observation.state, PlanGitPropagationState::NotCommitted);
-    assert!(!observation.committed_here);
-    assert!(!observation.shared);
-
-    repository
-        .git(&["add", ".exec/goals/release/plan.md"])
-        .await;
-    repository.git(&["commit", "-qm", "confirm plan"]).await;
-    let observation = observe_plan_git_propagation(
-        &repository.0,
-        &repository.0.join("confirmed-plan.md"),
-        relative,
-        "main",
-    )
-    .await
-    .unwrap();
-    assert_eq!(
-        observation.state,
-        PlanGitPropagationState::CommittedNotShared
-    );
-    assert!(observation.committed_here);
-    assert!(!observation.shared);
-
-    repository
-        .git(&["update-ref", "refs/remotes/origin/main", "HEAD"])
-        .await;
-    let observation = observe_plan_git_propagation(
-        &repository.0,
-        &repository.0.join("confirmed-plan.md"),
-        relative,
-        "main",
-    )
-    .await
-    .unwrap();
-    assert_eq!(observation.state, PlanGitPropagationState::Shared);
-    assert!(observation.shared);
 }

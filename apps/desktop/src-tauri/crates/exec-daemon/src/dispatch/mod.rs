@@ -9,7 +9,6 @@
 
 mod agent_sessions;
 mod cloud;
-mod exec;
 mod filesystem;
 mod filesystem_effects;
 mod git;
@@ -63,7 +62,6 @@ type AreaDispatch = fn(
 const AREAS: &[(AreaSupports, AreaDispatch)] = &[
     (agent_sessions::supports, agent_sessions::dispatch),
     (cloud::supports, cloud::dispatch),
-    (exec::supports, exec::dispatch),
     (orchestration::supports, orchestration::dispatch),
     (store::supports, store::dispatch),
     (notifications::supports, notifications::dispatch),

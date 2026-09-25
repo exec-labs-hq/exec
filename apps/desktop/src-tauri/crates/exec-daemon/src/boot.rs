@@ -191,7 +191,6 @@ pub fn boot_with_config(config: &DaemonBootConfig) -> Result<Daemon, Box<dyn std
         store.clone(),
         harness.clone(),
         ReviewCapabilities {
-            cloud: cloud.clone(),
             events: events.clone() as Arc<dyn EventSink>,
             private_roots: private.clone(),
         },

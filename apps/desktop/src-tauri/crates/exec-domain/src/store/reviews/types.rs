@@ -7,20 +7,15 @@ use serde::Serialize;
 /// letting a busy worktree accumulate review rows forever.
 pub const RETAINED_BATCHES_PER_WORKTREE: usize = 10;
 
-/// Which domain a review belongs to. The coordinator is one owner for both, so
-/// the journal has to say which durable store settles a given row.
+/// Workspace review is the only durable review scope.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReviewScope {
-    Plan,
     Workspace,
 }
 
 impl ReviewScope {
     pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Plan => "plan",
-            Self::Workspace => "workspace",
-        }
+        "workspace"
     }
 }
 
@@ -87,32 +82,6 @@ pub struct RunRecord {
     pub reviewer_order: i64,
     pub output_path_relative: String,
     pub process_epoch: String,
-    /// A plan request has crossed the native-to-service boundary. Until this
-    /// commits, restart knows no request was sent and must not manufacture one.
-    pub remote_admission_started: bool,
-    /// The owning domain confirmed this exact run. Only confirmed plan runs may
-    /// be settled through the service; workspace runs commit this with their
-    /// local batch in one transaction.
-    pub domain_admitted: bool,
-    /// Stop can arrive while a plan request is in flight. Retaining it makes
-    /// the eventual idempotent replay settle the run instead of starting it.
-    pub stop_requested: bool,
-    /// Everything a settlement needs from outside the task that started the run.
-    ///
-    /// Stop on a queued run, and recovery after a restart, both have to reach
-    /// the owning domain without the context the driving task held. These are
-    /// bounded identifiers, never content: a workspace run leaves them empty
-    /// because SQLite settles it locally.
-    pub settlement: Option<PlanSettlementIdentity>,
-}
-
-/// The identifiers the plans service needs to settle one run.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PlanSettlementIdentity {
-    pub organization_id: String,
-    pub plan_revision_id: String,
-    pub harness_id: String,
-    pub model_id: String,
 }
 
 /// A cleanup obligation created before workspace capture can allocate a source

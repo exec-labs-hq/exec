@@ -13,15 +13,13 @@ import (
 )
 
 const goalSelect = `g.id, g.organization_id, g.cloud_repository_id, g.owner_user_id,
-	g.goal_key, g.slug, g.title, g.objective, g.origin, g.plan_id, g.priority,
+	g.goal_key, g.slug, g.title, g.objective, g.origin, g.priority,
 	g.schedule_local_time, g.schedule_weekdays, g.schedule_timezone, g.schedule_state, g.schedule_max_run_seconds,
 	g.version, g.created_at, g.updated_at,
-	COALESCE(cr.display_name, ''), COALESCE(cr.canonical_remote, ''), COALESCE(cr.origin, 'remote'),
-	p.id, p.title`
+	COALESCE(cr.display_name, ''), COALESCE(cr.canonical_remote, ''), COALESCE(cr.origin, 'remote')`
 
 const goalFrom = ` FROM goals g JOIN cloud_repositories cr
-	ON cr.id = g.cloud_repository_id AND cr.organization_id = g.organization_id
-	LEFT JOIN plans p ON p.id = g.plan_id AND p.organization_id = g.organization_id AND p.deleted_at IS NULL`
+	ON cr.id = g.cloud_repository_id AND cr.organization_id = g.organization_id`
 
 var latestRunJoin = ` LEFT JOIN LATERAL (SELECT ` + runColumns("r") + ` FROM goal_runs r
 	WHERE r.goal_id = g.id ORDER BY r.attempt_no DESC, r.id DESC LIMIT 1) latest ON true`
@@ -29,27 +27,21 @@ var latestRunJoin = ` LEFT JOIN LATERAL (SELECT ` + runColumns("r") + ` FROM goa
 type goalRow struct {
 	goal                               Goal
 	origin, priority                   string
-	planID                             *string
-	planReferenceID, planTitle         *string
 	localTime, timezone, scheduleState *string
 	weekdays, maxRunSeconds            *int
 }
 
 func (r *goalRow) targets() []any {
 	return []any{&r.goal.ID, &r.goal.OrganizationID, &r.goal.CloudRepositoryID, &r.goal.OwnerUserID,
-		&r.goal.Key, &r.goal.Slug, &r.goal.Title, &r.goal.Objective, &r.origin, &r.planID, &r.priority,
+		&r.goal.Key, &r.goal.Slug, &r.goal.Title, &r.goal.Objective, &r.origin, &r.priority,
 		&r.localTime, &r.weekdays, &r.timezone, &r.scheduleState, &r.maxRunSeconds,
 		&r.goal.Version, &r.goal.CreatedAt, &r.goal.UpdatedAt,
-		&r.goal.RepositoryName, &r.goal.CanonicalRemote, &r.goal.RepositoryOrigin,
-		&r.planReferenceID, &r.planTitle}
+		&r.goal.RepositoryName, &r.goal.CanonicalRemote, &r.goal.RepositoryOrigin}
 }
 
 func (r *goalRow) value() Goal {
 	goal := r.goal
-	goal.Origin, goal.Priority, goal.PlanID = Origin(r.origin), Priority(r.priority), r.planID
-	if r.planReferenceID != nil && r.planTitle != nil {
-		goal.Plan = &PlanReference{ID: *r.planReferenceID, Title: *r.planTitle}
-	}
+	goal.Origin, goal.Priority = Origin(r.origin), Priority(r.priority)
 	if r.localTime != nil && r.weekdays != nil && r.timezone != nil && r.scheduleState != nil && r.maxRunSeconds != nil {
 		state := ScheduleState(*r.scheduleState)
 		goal.Schedule = &Schedule{LocalTime: *r.localTime, Weekdays: *r.weekdays, Timezone: *r.timezone}

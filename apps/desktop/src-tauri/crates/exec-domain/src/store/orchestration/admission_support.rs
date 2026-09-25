@@ -110,35 +110,6 @@ pub fn worker_has_live_attempt(connection: &Connection, worker_id: &str) -> Resu
     Ok(live.is_some())
 }
 
-/// Whether the parent already has a live Run with a confirmed plan decision.
-///
-/// This check runs before first-admission Goal creation. A rejected mutating
-/// delegation must remain only a receipt, never become a durable Goal merely
-/// because it asked to skip the confirmed-revision boundary.
-pub fn parent_plan_decided(
-    connection: &Connection,
-    user_id: &str,
-    thread_id: &str,
-    parent_conversation_id: &str,
-) -> Result<bool, String> {
-    let decided: Option<i64> = connection
-        .query_row(
-            "SELECT 1
-             FROM runs AS run
-             JOIN orchestration_plan_decisions AS decision ON decision.run_id = run.id
-             WHERE run.user_id = ?1
-               AND run.thread_id = ?2
-               AND run.parent_conversation_id = ?3
-               AND run.phase <> 'settled'
-             LIMIT 1",
-            params![user_id, thread_id, parent_conversation_id],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(db_error)?;
-    Ok(decided.is_some())
-}
-
 pub fn ensure_active_run(
     transaction: &Transaction<'_>,
     user_id: &str,

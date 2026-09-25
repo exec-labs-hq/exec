@@ -259,9 +259,6 @@ pub struct WorkerView {
     pub model_effort: Option<String>,
     pub conversation_id: Option<String>,
     pub terminal_slot_id: Option<String>,
-    /// The plan task this worker executes. `None` when it was started outside
-    /// a plan, which stays a valid way to delegate.
-    pub exec_task_id: Option<String>,
     pub last_activity: Option<String>,
     /// Bounded worker-authored report retained after a terminal PTY exits.
     pub latest_report: Option<String>,
@@ -292,22 +289,11 @@ pub struct RunView {
     pub parent_conversation_id: String,
     pub parent_title: String,
     pub created_at_ms: i64,
-    pub plan_decision: Option<PlanDecisionView>,
     pub workers: Vec<WorkerView>,
     pub receipts: Vec<DelegationReceiptView>,
     /// Set when autonomous progress has stopped and is waiting for a person
     /// to approve continuing. `None` while the run is progressing normally.
     pub wakes_paused_at_ms: Option<i64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PlanDecisionView {
-    pub plan_id: Option<String>,
-    pub decision: String,
-    pub decided_by: String,
-    pub decided_at_ms: i64,
-    pub skip_reason: Option<String>,
 }
 
 /// Everything the caller must supply to admit one worker. The role facts are a
@@ -329,8 +315,6 @@ pub struct AdmitWorker<'a> {
     pub model_effort: Option<&'a str>,
     pub title: &'a str,
     pub task: &'a str,
-    /// The plan task this worker executes, when the start came from a plan.
-    pub exec_task_id: Option<&'a str>,
     /// A parent receipt already recorded by the unified delegated-start path.
     pub delegation_receipt_id: Option<&'a str>,
     pub limits: AdmissionLimits,
@@ -355,7 +339,6 @@ pub enum AdmissionRefusal {
     WorkerLimit,
     MutationLimit,
     WriteLeaseHeld,
-    PlanDecisionRequired,
 }
 
 impl AdmissionRefusal {
@@ -366,7 +349,6 @@ impl AdmissionRefusal {
             Self::WorkerLimit => "worker_limit_reached",
             Self::MutationLimit => "mutation_worker_limit_reached",
             Self::WriteLeaseHeld => "write_lease_held",
-            Self::PlanDecisionRequired => "plan_decision_required",
         }
     }
 }

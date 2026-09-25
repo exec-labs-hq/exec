@@ -6,7 +6,6 @@ pub mod credentials;
 pub mod diagnostics;
 pub mod discovery;
 pub mod document;
-pub mod plan;
 pub mod session_interaction;
 pub mod session_lifecycle;
 mod session_prepare;

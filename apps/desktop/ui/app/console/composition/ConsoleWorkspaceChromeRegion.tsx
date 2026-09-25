@@ -1,12 +1,10 @@
 import { WorkspaceChrome } from '../../../features/workspace/public.js';
-import { PlanWorkStrip } from '../../../features/goals/public.js';
 import { OrchestrationContextBarHost } from '../../../features/orchestration/public.js';
 import { revealTab } from '../../../entities/workspace-tab/model/state.js';
 import type { ConsoleCompositionPorts } from './model/ports.js';
 
 export function ConsoleWorkspaceChromeRegion({ ports }: { ports: ConsoleCompositionPorts }): React.JSX.Element {
-  const { conversation, plans, root, workspace } = ports;
-  const planWorkContext = conversation.planWorkContext;
+  const { conversation, root, workspace } = ports;
   return (
     <WorkspaceChrome
       isLive={root.routeState.isLive}
@@ -16,13 +14,6 @@ export function ConsoleWorkspaceChromeRegion({ ports }: { ports: ConsoleComposit
         workspace.workspaceTabs.tabs,
         workspace.workspaceTabs.activeId,
       )}
-      renderPlanWorkStrip={() => (planWorkContext && !conversation.isPlanWorkStripDismissed(planWorkContext.planId)) ? (
-        <PlanWorkStrip
-          context={planWorkContext}
-          onOpenPlan={(planId) => { void plans.openPlanInWorkspace(planId); }}
-          onDismiss={() => conversation.dismissPlanWorkStrip(planWorkContext.planId)}
-        />
-      ) : null}
       renderContextBar={() => (
         <OrchestrationContextBarHost
           activeTab={workspace.activeWorkspaceTab}

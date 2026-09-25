@@ -42,9 +42,7 @@ impl Store {
         let mut statement = connection
             .prepare(
                 "SELECT run_id,batch_id,user_id,scope,scope_id,reviewer_order, \
-                   output_path_relative,process_epoch, \
-                   organization_id,plan_revision_id,harness_id,model_id, \
-                   remote_admission_started,domain_admitted,stop_requested \
+                   output_path_relative,process_epoch \
                  FROM review_run_operations WHERE user_id=?1 \
                  ORDER BY created_at, run_id",
             )
@@ -66,9 +64,7 @@ impl Store {
         let mut statement = connection
             .prepare(
                 "SELECT run_id,batch_id,user_id,scope,scope_id,reviewer_order, \
-                   output_path_relative,process_epoch, \
-                   organization_id,plan_revision_id,harness_id,model_id, \
-                   remote_admission_started,domain_admitted,stop_requested \
+                   output_path_relative,process_epoch \
                  FROM review_run_operations \
                  WHERE user_id=?1 AND process_epoch<>?2 \
                  ORDER BY created_at, run_id",

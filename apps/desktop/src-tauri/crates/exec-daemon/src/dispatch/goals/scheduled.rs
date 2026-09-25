@@ -90,6 +90,7 @@ impl ParentSessionHost for DaemonParentSessionHost<'_> {
                 title.to_string(),
                 conversation_id.clone(),
                 Some(delegation),
+                None,
             )) {
             Ok(ready) => Ok(ready.binding.session_id),
             Err(error) => {

@@ -4,8 +4,6 @@
 mod cloud_goals;
 #[path = "organizations.rs"]
 mod organizations;
-#[path = "plans.rs"]
-mod plans;
 
 use exec_domain::reliability::ServiceError;
 
@@ -13,7 +11,7 @@ use crate::dispatch::RequestContext;
 use crate::services::Services;
 
 pub(super) fn supports(name: &str) -> bool {
-    cloud_goals::supports(name) || organizations::supports(name) || plans::supports(name)
+    cloud_goals::supports(name) || organizations::supports(name)
 }
 
 pub(super) fn dispatch(
@@ -26,8 +24,6 @@ pub(super) fn dispatch(
         cloud_goals::dispatch(services, context, name, payload)
     } else if organizations::supports(name) {
         organizations::dispatch(services, context, name, payload)
-    } else if plans::supports(name) {
-        plans::dispatch(services, context, name, payload)
     } else {
         Err(super::support::unsupported(name))
     }

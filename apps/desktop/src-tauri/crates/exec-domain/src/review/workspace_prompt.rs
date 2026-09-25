@@ -133,6 +133,7 @@ pub(super) fn workspace_review_prompt(
 /// A missing value falls back to the same deterministic split the service and
 /// the workspace domain compute, which is never larger than what the service
 /// assigned and therefore cannot cause an over-quota ingest.
+#[cfg(test)]
 pub(super) fn comment_limits(
     detail: &serde_json::Value,
     reviewers: &[ReviewerSelection],

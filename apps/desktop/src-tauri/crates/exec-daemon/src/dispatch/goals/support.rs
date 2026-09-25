@@ -52,8 +52,7 @@ pub(super) fn mutation_error(error: String) -> ServiceError {
         "Goal identity is not valid."
         | "Goal title is not valid."
         | "Goal objective is not valid."
-        | "Goal update has no changes."
-        | "Plan identity is not valid." => invalid_request(&error),
+        | "Goal update has no changes." => invalid_request(&error),
         _ => storage_error(error),
     }
 }

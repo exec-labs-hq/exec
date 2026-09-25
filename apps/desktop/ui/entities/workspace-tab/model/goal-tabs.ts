@@ -9,7 +9,7 @@ function updateGoalTab(
 ): WorkspaceTabsState {
   const title = input.title.trim() || tab.title;
   const planId = input.planId;
-  const view = input.view ?? tab.view;
+  const view = (input.view ?? tab.view) === 'plan' ? 'runs' : (input.view ?? tab.view);
   const unchanged = title === tab.title && planId === tab.planId && view === tab.view;
   return {
     tabs: unchanged
@@ -35,7 +35,7 @@ export function openGoalTab(
     goalId: input.goalId,
     planId: input.planId,
     title: input.title.trim() || 'Untitled goal',
-    view: input.view ?? 'runs',
+    view: input.view === 'plan' ? 'runs' : (input.view ?? 'runs'),
   };
   return { tabs: [...state.tabs, tab], activeId: tab.id };
 }
@@ -49,9 +49,10 @@ export function setGoalTabView(
   const tab = state.tabs.find(
     (candidate): candidate is GoalWorkspaceTab => candidate.id === tabId && candidate.kind === 'goal',
   );
-  if (!tab || tab.view === view) return state;
+  const resolvedView = view === 'plan' ? 'runs' : view;
+  if (!tab || tab.view === resolvedView) return state;
   return {
     ...state,
-    tabs: state.tabs.map((candidate) => candidate.id === tabId ? { ...candidate, view } : candidate),
+    tabs: state.tabs.map((candidate) => candidate.id === tabId ? { ...candidate, view: resolvedView } : candidate),
   };
 }

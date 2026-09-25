@@ -9,8 +9,8 @@ use exec_protocol::TerminalErrorCode;
 use tauri::Emitter;
 
 use super::{
-    current_principal, daemon_binary, effects, engine_unavailable, incompatible_engine,
-    DaemonSupervisor, NativeCredentials, CONNECT_RETRY, CONNECT_TIMEOUT,
+    browser_mcp_bridge_directory, current_principal, daemon_binary, effects, engine_unavailable,
+    incompatible_engine, DaemonSupervisor, NativeCredentials, CONNECT_RETRY, CONNECT_TIMEOUT,
 };
 
 const INCOMPATIBLE_PEER_GRACE: Duration = Duration::from_secs(3);
@@ -139,7 +139,9 @@ impl DaemonSupervisor {
             return Ok(());
         }
         let binary = daemon_binary()?;
-        let child = Command::new(binary)
+        let browser_mcp_bridge_directory = browser_mcp_bridge_directory(&binary);
+        let mut command = Command::new(binary);
+        command
             .arg("--data-root")
             .arg(&self.data_root)
             .arg("--home-root")
@@ -150,9 +152,20 @@ impl DaemonSupervisor {
             .arg("--exit-with-parent")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|_| engine_unavailable())?;
+            .stderr(Stdio::null());
+        if let Some((url, token)) = &self.browser_mcp_environment {
+            command.env("EXEC_BROWSER_MCP_URL", url);
+            command.env("EXEC_BROWSER_MCP_TOKEN", token);
+        } else {
+            command.env_remove("EXEC_BROWSER_MCP_URL");
+            command.env_remove("EXEC_BROWSER_MCP_TOKEN");
+        }
+        if let Some(directory) = browser_mcp_bridge_directory {
+            command.env("EXEC_BROWSER_MCP_BRIDGE_DIR", directory);
+        } else {
+            command.env_remove("EXEC_BROWSER_MCP_BRIDGE_DIR");
+        }
+        let child = command.spawn().map_err(|_| engine_unavailable())?;
         *self.child.lock().map_err(|_| engine_unavailable())? = Some(child);
         Ok(())
     }

@@ -12,7 +12,7 @@ pub(crate) struct RuntimeEventObserver {
     pub(super) artifact_recovery_gate: Arc<Mutex<()>>,
     pub(super) user_id: String,
     pub(super) diagnostics: Arc<TranscriptDiagnosticCounters>,
-    pub(super) plan_sessions: Arc<Mutex<HashMap<String, PlanSessionOwnership>>>,
+    pub(super) scoped_sessions: Arc<Mutex<HashMap<String, ScopedSessionOwnership>>>,
     pub(super) review_watchers: Arc<Mutex<HashMap<String, UnboundedSender<ReviewSessionSignal>>>>,
     pub(super) retired_review_sessions: Arc<Mutex<VecDeque<String>>>,
     pub(super) background_liveness: Arc<BackgroundLiveness>,
@@ -82,14 +82,14 @@ impl EventObserver for RuntimeEventObserver {
         }
         if let Some(conversation_id) = envelope.session_id.as_deref() {
             let sessions = self
-                .plan_sessions
+                .scoped_sessions
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let is_plan_session = sessions
+            let is_scoped_session = sessions
                 .get(conversation_id)
                 .is_some_and(|owner| owner.user_id == self.user_id);
             drop(sessions);
-            if is_plan_session {
+            if is_scoped_session {
                 crate::event_sink::emit(
                     self.events.as_ref(),
                     EventScope::Everyone,
@@ -167,13 +167,10 @@ impl EventObserver for RuntimeEventObserver {
                 protocol::HarnessEvent::TurnEvent(turn)
                     if turn.status == protocol::TurnEventStatus::Completed =>
                 {
-                    if let Err(error) = self
-                        .store
-                        .capture_managed_worker_fallback_for_conversation(
-                            conversation_id,
-                            chrono::Utc::now().timestamp_millis(),
-                        )
-                    {
+                    if let Err(error) = self.store.capture_managed_worker_fallback_for_conversation(
+                        conversation_id,
+                        chrono::Utc::now().timestamp_millis(),
+                    ) {
                         eprintln!(
                             "[harness-host] worker fallback capture failed for {conversation_id}: {error}"
                         );

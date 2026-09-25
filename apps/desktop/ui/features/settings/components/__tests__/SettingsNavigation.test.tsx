@@ -31,10 +31,14 @@ test('places Orchestration directly after Agents and supports the full keyboard 
   const names = tabs.map((tab) => tab.textContent);
   const agentsIndex = names.indexOf('Agents');
   const orchestrationIndex = names.indexOf('Orchestration');
+  const browserControlIndex = names.indexOf('Browser Control');
   const orchestration = tabs[orchestrationIndex];
+  const browserControl = tabs[browserControlIndex];
 
   expect(orchestrationIndex).toBe(agentsIndex + 1);
+  expect(browserControlIndex).toBe(orchestrationIndex + 1);
   expect(orchestration?.id).toBe('settings-tab-orchestration');
+  expect(browserControl?.id).toBe('settings-tab-browser');
   expect(orchestration?.getAttribute('aria-selected')).toBe('false');
 
   const tablist = host.querySelector<HTMLElement>('[role="tablist"]');

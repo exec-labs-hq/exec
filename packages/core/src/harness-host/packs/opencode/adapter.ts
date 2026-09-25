@@ -35,6 +35,12 @@ import {
   type OpenCodeModelCatalog,
 } from '../../transport/opencode.js';
 import { delegationEnvironmentForChild } from '../../transport/delegationEnvironment.js';
+import {
+  browserMcpChildEnvironment,
+  browserMcpEndpointFromEnv,
+  browserPromptPreamble,
+  openCodeBrowserMcpConfig,
+} from '../../mcp/browserMcpServers.js';
 import { TranscriptEmitter, type ArtifactContentClient } from '../../transcriptV2.js';
 import { OPENCODE_CAPABILITIES } from './capabilities.js';
 import { OPENCODE_ADAPTER_VERSION, OPENCODE_HARNESS_ID } from './protocol.js';
@@ -70,6 +76,7 @@ interface OpenCodeSession extends AdapterSession {
   /** Unique per opened session, so counter-numbered ids never repeat across runs. */
   readonly eventEpoch: string;
   prompting: boolean;
+  steered: boolean;
   closed: boolean;
 }
 
@@ -148,6 +155,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
       eventCounter: 0,
       eventEpoch: newEventEpoch(),
       prompting: false,
+      steered: false,
       closed: false,
     };
     try {
@@ -204,9 +212,11 @@ export class OpenCodeAdapter implements HarnessAdapter {
   ): Promise<void> {
     const bound = this.require(session);
     await this.startTurn(bound, context, async (connection, nativeSessionId, execTurnId) => {
+      const text = browserPromptPreamble(exactText, browserMcpEndpointFromEnv(), bound.steered);
+      bound.steered = true;
       await connection.prompt(nativeSessionId, {
         ...(execTurnId ? { messageID: openCodeMessageId(execTurnId) } : {}),
-        parts: [{ type: 'text', text: exactText }],
+        parts: [{ type: 'text', text }],
         ...(toOpenCodeModel(bound.modelId) ? { model: toOpenCodeModel(bound.modelId) } : {}),
         // The variant name the model itself advertised, handed straight back.
         ...(context?.effort ? { variant: context.effort } : {}),
@@ -286,10 +296,16 @@ export class OpenCodeAdapter implements HarnessAdapter {
 
   private async openConnection(request: CreateSessionRequest, onClosed: () => void): Promise<OpenCodeConnection> {
     if (this.options.connectionFactory) return this.options.connectionFactory(request, onClosed);
+    const browserMcp = browserMcpEndpointFromEnv();
+    const config = openCodeBrowserMcpConfig(browserMcp, globalThis.process.env.OPENCODE_CONFIG_CONTENT);
     return OpenCodeServer.start({
       command: this.options.executablePath ?? 'opencode',
       cwd: request.worktreePath,
-      env: delegationEnvironmentForChild(request.delegationEnvironment, globalThis.process.env.PATH),
+      env: {
+        ...delegationEnvironmentForChild(request.delegationEnvironment, globalThis.process.env.PATH),
+        ...browserMcpChildEnvironment(browserMcp),
+        ...(config ? { OPENCODE_CONFIG_CONTENT: config } : {}),
+      },
       logTag: OPENCODE_HARNESS_ID,
       onClosed,
     });

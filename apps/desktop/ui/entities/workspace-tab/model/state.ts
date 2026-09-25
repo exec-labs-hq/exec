@@ -1,5 +1,7 @@
 import type {
+  BrowserWorkspaceTab,
   ChatWorkspaceTab,
+  ComputerWorkspaceTab,
   DiffWorkspaceTab,
   EditWorkspaceTab,
   GoalWorkspaceTab,
@@ -17,7 +19,9 @@ export type WorkspaceTab =
   | ReviewFindingWorkspaceTab
   | TerminalWorkspaceTab
   | MarkdownWorkspaceTab
-  | OutputWorkspaceTab;
+  | OutputWorkspaceTab
+  | BrowserWorkspaceTab
+  | ComputerWorkspaceTab;
 
 export interface WorkspaceTabsState {
   tabs: WorkspaceTab[];

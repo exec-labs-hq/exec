@@ -162,12 +162,12 @@ export function EffortMeter({
                 >
                   <div
                     className={
-                      'h-1.5 w-1.5 rounded-full transition-all duration-500 '
+                      'h-1.5 w-1.5 rounded-full transition-all duration-(--duration-medium) '
                       + (isCurrent
                         ? 'opacity-0'
                         : isPassed
-                          ? 'scale-100 bg-white/60 shadow-[0_0_2px_rgba(255,255,255,0.6)]'
-                          : 'scale-75 bg-black/15 shadow-[0_0.5px_0_rgba(255,255,255,0.8)] dark:bg-white/20 dark:shadow-none')
+                          ? 'scale-100 bg-white/60 shadow-inset-hairline'
+                          : 'scale-75 bg-black/15 shadow-none dark:bg-white/20')
                     }
                   />
                 </div>
@@ -230,7 +230,7 @@ export function EffortMeter({
             {/* Precision tactile core pip indicating charged capacity */}
             <div
               className={
-                'h-1.5 w-1.5 rounded-full transition-all duration-500 '
+                'h-1.5 w-1.5 rounded-full transition-all duration-(--duration-medium) '
                 + (isUltra
                   ? 'scale-125 bg-primary'
                   : surgeTier === 'standard'
@@ -242,10 +242,10 @@ export function EffortMeter({
         </div>
       </div>
       <div className="mt-1.5 flex items-center justify-between type-hint normal-case tracking-normal text-muted-foreground">
-        <span className={`truncate transition-colors duration-300 ${clamped === 0 ? 'font-medium text-foreground' : ''}`}>
+        <span className={`truncate transition-colors duration-(--duration-medium) ${clamped === 0 ? 'font-medium text-foreground' : ''}`}>
           {minLabel}
         </span>
-        <span className={`truncate transition-colors duration-300 ${isUltra ? 'font-medium text-[#4e5cd9] dark:text-primary' : clamped === count - 1 ? 'font-medium text-foreground' : ''}`}>
+        <span className={`truncate transition-colors duration-(--duration-medium) ${isUltra ? 'font-medium text-primary' : clamped === count - 1 ? 'font-medium text-foreground' : ''}`}>
           {maxLabel}
         </span>
       </div>

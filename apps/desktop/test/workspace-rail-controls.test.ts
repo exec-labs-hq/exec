@@ -13,7 +13,7 @@ const controlsSource = readFileSync(
   'utf8',
 );
 
-test('workspace rail controls keep split rails exclusive and requests ordered', () => {
+test('workspace rail controls keep split rails exclusive and Git requests ordered', () => {
   const bothOpen = { sidebarOpen: true, filesPanelOpen: true };
   assert.deepEqual(
     nextWorkspaceRailVisibility(bothOpen, 'left', true, true),
@@ -37,9 +37,6 @@ test('workspace rail controls keep split rails exclusive and requests ordered', 
 
   const gitAt = controlsSource.indexOf("showSidePanel('right', true)");
   const gitRequestAt = controlsSource.indexOf('setGitChangesRequest((request) => request + 1)');
-  const reviewAt = controlsSource.lastIndexOf("showSidePanel('right', true)");
-  const reviewRequestAt = controlsSource.indexOf('setReviewRequest((request) => request + 1)');
   assert.ok(gitAt >= 0 && gitAt < gitRequestAt);
-  assert.ok(reviewAt >= 0 && reviewAt < reviewRequestAt);
   assert.doesNotMatch(controlsSource, /console\/|shared\/ipc/);
 });

@@ -108,7 +108,6 @@ fn drain_one(
         title: Some(request.title.clone()),
         requested_agent_id: request.requested_agent_id.clone(),
         idempotency_key: request.idempotency_key.clone(),
-        exec_task_id: request.exec_task_id.clone(),
         tree_placement: match (&request.parent_worker_id, request.tree_role) {
             (Some(parent_worker_id), Some(role)) => {
                 Some(exec_domain::orchestration::types::WorkerTreePlacement {
@@ -168,7 +167,6 @@ pub(super) fn start_delegated_worker_inner(
         task: args.task,
         title: args.title,
         candidate_position: Some(selected.candidate_position),
-        exec_task_id: args.exec_task_id,
         delegation_receipt_id,
         tree_placement: args.tree_placement,
     };

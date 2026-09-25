@@ -11,6 +11,11 @@ pub fn destinations(home: &Path) -> Vec<(String, PathBuf)> {
     for (label, parent) in [
         ("agents", home.join(".agents")),
         ("claude", home.join(".claude")),
+        ("codex", home.join(".codex")),
+        (
+            "gemini",
+            home.join(".gemini").join("antigravity-cli").join("builtin"),
+        ),
     ] {
         if parent.is_dir() {
             roots.push((label.to_string(), parent.join("skills")));

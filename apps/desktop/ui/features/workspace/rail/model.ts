@@ -1,5 +1,5 @@
 /** The fixed destinations in the right workspace rail. */
-export type WorkspaceRailTab = 'all' | 'changes' | 'sessions' | 'plan';
+export type WorkspaceRailTab = 'all' | 'changes' | 'sessions';
 
 /** Review is a Changes submode, never a separate rail destination. */
 export type WorkspaceRailChangesView = 'files' | 'ai_review';

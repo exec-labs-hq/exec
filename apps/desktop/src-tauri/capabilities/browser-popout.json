@@ -1,0 +1,12 @@
+{
+  "identifier": "browser-popout",
+  "description": "A built-in browser tab moved to its own window: live tab state events, title-bar drag, and maximize.",
+  "windows": ["browser-popout-*"],
+  "permissions": [
+    "core:default",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-start-dragging",
+    "core:window:allow-toggle-maximize"
+  ]
+}

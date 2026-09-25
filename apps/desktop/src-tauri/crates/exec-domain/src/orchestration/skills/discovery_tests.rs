@@ -25,6 +25,11 @@ fn discovery_includes_built_ins_when_no_roots_given() {
     assert!(skills.iter().any(|s| s.name == "exec-orchestrator"));
     assert!(skills.iter().any(|s| s.name == "exec-worker"));
     assert!(skills.iter().any(|s| s.name == "review"));
+    assert!(skills.iter().any(|s| {
+        s.name == "exec-planning"
+            && s.label == "Planning"
+            && s.description == "Create concise, evidence-based run-local implementation plans."
+    }));
 
     assert!(skills.iter().all(|skill| skill.name != "exec-mcp-tools"));
     assert!(find_skill_body(&[], "exec-mcp-tools").is_none());

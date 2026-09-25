@@ -31,7 +31,6 @@ type putGoalRequest struct {
 	Title            string            `json:"title"`
 	Objective        string            `json:"objective"`
 	Origin           string            `json:"origin"`
-	PlanID           *string           `json:"planId"`
 	Priority         string            `json:"priority"`
 	Schedule         *goalScheduleBody `json:"schedule"`
 	ScheduleState    *string           `json:"scheduleState"`
@@ -102,7 +101,7 @@ func (h *Goals) Put(w http.ResponseWriter, r *http.Request) {
 		ID:      chi.URLParam(r, "goal_id"),
 		Project: cloudrepos.Identity{CanonicalRemote: body.CanonicalRemote, Origin: body.RepositoryOrigin, DisplayName: body.ProjectName},
 		Key:     body.Key, Slug: body.Slug, Title: body.Title, Objective: body.Objective,
-		Origin: goals.Origin(body.Origin), PlanID: body.PlanID, Priority: goals.Priority(body.Priority),
+		Origin: goals.Origin(body.Origin), Priority: goals.Priority(body.Priority),
 		Version: body.Version, Deleted: body.Deleted,
 	}
 	if body.Schedule != nil {

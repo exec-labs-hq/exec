@@ -84,7 +84,7 @@ export function useStopConfirmation(refresh: () => Promise<void>) {
       await refresh();
     } catch (error) {
       const failure = error as StopFailure;
-      if (failure.code === 'stop_plan_stale') {
+      if (failure.code === 'stop_operation_stale') {
         await refreshStalePreview(current);
       } else {
         setDialog({

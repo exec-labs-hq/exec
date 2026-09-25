@@ -1,6 +1,6 @@
 import { WorkspaceTabContentAdapter } from '../../../../features/workspace/public.js';
-import type { RemotePlan } from '../../../../features/goals/public.js';
 import { writeWorkspaceFile } from '../../../../platform/tauri/files/content.js';
+import { updateBrowserTabPage } from '../../../../entities/workspace-tab/model/browser-tabs.js';
 import { updateDiffTab } from '../../../../entities/workspace-tab/model/diff-tabs.js';
 import { updateEditTab } from '../../../../entities/workspace-tab/model/file-tabs.js';
 import { updateMarkdownTab } from '../../../../entities/workspace-tab/model/markdown-tabs.js';
@@ -10,7 +10,6 @@ import type { WorkspaceTab } from '../../../../entities/workspace-tab/model/stat
 import type { useConsoleComposerRuntime } from '../runtime/useConsoleComposerRuntime.js';
 import type { useConsoleConversationCore } from '../runtime/useConsoleConversationCore.js';
 import type { useConsoleDocumentRuntime } from '../runtime/useConsoleDocumentRuntime.js';
-import type { useConsolePlanFlows } from '../runtime/useConsolePlanFlows.js';
 import type { useConsoleRootState } from '../runtime/useConsoleRootState.js';
 import type { useConsoleReviewLauncher } from '../runtime/useConsoleReviewLauncher.js';
 import type { useConsoleShellRuntime } from '../runtime/useConsoleShellRuntime.js';
@@ -21,8 +20,6 @@ interface WorkspaceTabContentRendererInput {
   composer: ReturnType<typeof useConsoleComposerRuntime>;
   conversation: ReturnType<typeof useConsoleConversationCore>;
   document: ReturnType<typeof useConsoleDocumentRuntime>;
-  onBindPlanRepository: (plan: RemotePlan) => Promise<void>;
-  plans: ReturnType<typeof useConsolePlanFlows>;
   root: ReturnType<typeof useConsoleRootState>;
   review: ReturnType<typeof useConsoleReviewLauncher>;
   shell: ReturnType<typeof useConsoleShellRuntime>;
@@ -35,8 +32,6 @@ export function useWorkspaceTabContentRenderer({
   composer,
   conversation,
   document,
-  onBindPlanRepository,
-  plans,
   root,
   review,
   shell,
@@ -50,7 +45,6 @@ export function useWorkspaceTabContentRenderer({
         tab={tab}
         worktreePath={workspace.activeThread?.worktreePath ?? null}
         bottomInset={composerOwnsTab ? conversation.composerClearance.height + conversation.composerClearance.gap : 0}
-        currentTask={conversation.planWorkContext?.currentTask ?? null}
         snapshots={root.restoredConversationSnapshots}
         resumeState={tab.kind === 'chat' && tab.sessionId ? root.conversationResumeStates[tab.sessionId] : undefined}
         onReconnect={async (conversationId) => { await conversation.resumeManagedConversation(conversationId); }}
@@ -114,18 +108,12 @@ export function useWorkspaceTabContentRenderer({
         }}
         onFixReviewFinding={workspaceCommands.fixReviewFindingWithAI}
         onCloseTerminal={document.closeWorkspaceTab}
-        planInspectorHost={workspace.planInspectorHost}
         onNavigate={shell.navigate}
-        onBindPlanRepository={onBindPlanRepository}
-        onStartPlanImplementation={plans.startPlanImplementation}
-        onRequestPlanReview={review.openPlanReview}
-        onRequestPlanCommentReview={review.openPlanCommentReview}
+        onBrowserPageChange={(tabId, page) => workspace.setWorkspaceTabs((current) => updateBrowserTabPage(current, tabId, page))}
         onGoalViewChange={(tabId, view) => {
           workspace.setWorkspaceTabs((current) => setGoalTabView(current, tabId, view));
           if (view === 'changes') workspace.showGitChanges();
         }}
-        terminalAgents={conversation.promptTerminalAgents}
-        onSubmitToTerminalAgent={workspaceCommands.submitTerminalAgentPrompt}
       />
     );
   };

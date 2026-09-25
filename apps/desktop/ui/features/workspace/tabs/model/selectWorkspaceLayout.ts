@@ -1,8 +1,15 @@
 import type { WorkspaceTab, WorkspaceTabsState } from '../../../../entities/workspace-tab/model/state.js';
 
 export interface WorkspaceSplit {
+  /** The tab shown in the split pane. */
   tabId: string;
   side: 'left' | 'right';
+  /**
+   * Set when the pane holds a group of tabs rather than one: with 'browser',
+   * every browser tab lives in the split pane's strip, like a browser window
+   * beside the work, and closing the shown one falls back to another.
+   */
+  group?: 'browser';
 }
 
 export interface WorkspaceSplitBounds {
@@ -27,6 +34,10 @@ export const WORKSPACE_SPLIT_LAYOUTS = {
   terminal: { defaultLeftRatio: 0.5, status: 'planned' },
   markdown: { defaultLeftRatio: 0.5, status: 'implemented' },
   output: { defaultLeftRatio: 0.5, status: 'planned' },
+  // The browser opens on the right and owns ~60%; the left pane keeps ~40%.
+  browser: { defaultLeftRatio: 0.4, status: 'implemented' },
+  // Computer use mirror opens on the right and owns 60%; the left pane keeps 40%.
+  computer: { defaultLeftRatio: 0.4, status: 'implemented' },
 } as const satisfies Record<WorkspaceSplitContentKind, WorkspaceSplitLayout>;
 
 export const DEFAULT_WORKSPACE_SPLIT_LEFT_RATIO = 0.5;
@@ -34,7 +45,6 @@ export const WORKSPACE_SPLIT_PANE_MIN_WIDTH = 240;
 export const WORKSPACE_SPLIT_HANDLE_WIDTH = 1;
 
 export interface WorkspaceLayoutSelection {
-  activePlanId: string | null;
   activeWorkspaceTab: WorkspaceTab | null;
   hasActiveWorkspaceTab: boolean;
   hasWorkspaceSplit: boolean;
@@ -42,6 +52,8 @@ export interface WorkspaceLayoutSelection {
   primaryWorkspaceTab: WorkspaceTab | null;
   primaryWorkspaceTabs: WorkspaceTab[];
   splitWorkspaceTab: WorkspaceTab | null;
+  /** Every tab in the split pane's strip (one, or the whole browser group). */
+  splitWorkspaceTabs: WorkspaceTab[];
   workspaceSplitDefaultRatio: number;
 }
 
@@ -57,11 +69,18 @@ export function selectWorkspaceLayout(
   const activeWorkspaceTab = !hasActiveWorkspaceTab
     ? null
     : workspaceTabs.tabs.find((tab) => tab.id === workspaceTabs.activeId) ?? workspaceTabs.tabs[0] ?? null;
-  const splitWorkspaceTab = workspaceSplit
+  const shownSplitTab = workspaceSplit
     ? workspaceTabs.tabs.find((tab) => tab.id === workspaceSplit.tabId) ?? null
     : null;
-  const primaryWorkspaceTabs = splitWorkspaceTab
-    ? workspaceTabs.tabs.filter((tab) => tab.id !== splitWorkspaceTab.id)
+  const browserGroup = workspaceSplit !== null
+    && (shownSplitTab?.kind === 'browser' || (shownSplitTab === null && workspaceSplit.group === 'browser'));
+  const splitWorkspaceTabs = browserGroup
+    ? workspaceTabs.tabs.filter((tab) => tab.kind === 'browser')
+    : shownSplitTab ? [shownSplitTab] : [];
+  // The shown tab closed: the neighbour the person saw last takes its place.
+  const splitWorkspaceTab = shownSplitTab ?? splitWorkspaceTabs[splitWorkspaceTabs.length - 1] ?? null;
+  const primaryWorkspaceTabs = splitWorkspaceTabs.length > 0
+    ? workspaceTabs.tabs.filter((tab) => !splitWorkspaceTabs.includes(tab))
     : workspaceTabs.tabs;
   const primaryWorkspaceTab = !hasActiveWorkspaceTab
     ? null
@@ -72,7 +91,6 @@ export function selectWorkspaceLayout(
     : primaryWorkspaceTab;
 
   return {
-    activePlanId: activeWorkspaceTab?.kind === 'goal' ? activeWorkspaceTab.planId : null,
     activeWorkspaceTab,
     hasActiveWorkspaceTab,
     hasWorkspaceSplit,
@@ -80,9 +98,17 @@ export function selectWorkspaceLayout(
     primaryWorkspaceTab,
     primaryWorkspaceTabs,
     splitWorkspaceTab,
-    workspaceSplitDefaultRatio: physicalLeftWorkspaceTab
-      ? workspaceSplitLayoutFor(physicalLeftWorkspaceTab).defaultLeftRatio
-      : DEFAULT_WORKSPACE_SPLIT_LEFT_RATIO,
+    splitWorkspaceTabs,
+    // A browser or computer mirror split pins the ratio so the right pane owns
+    // its layout (60% for browser or computer) regardless of what tab
+    // sits in the left pane; other splits let the left pane's own kind decide.
+    workspaceSplitDefaultRatio: splitWorkspaceTab?.kind === 'computer'
+      ? WORKSPACE_SPLIT_LAYOUTS.computer.defaultLeftRatio
+      : splitWorkspaceTab?.kind === 'browser'
+        ? WORKSPACE_SPLIT_LAYOUTS.browser.defaultLeftRatio
+        : physicalLeftWorkspaceTab
+          ? workspaceSplitLayoutFor(physicalLeftWorkspaceTab).defaultLeftRatio
+          : DEFAULT_WORKSPACE_SPLIT_LEFT_RATIO,
   };
 }
 

@@ -10,7 +10,7 @@ import { loadIconManifest, type IconManifest } from '../files/model/material-ico
 import type { RightPanelProps } from './model.js';
 
 type UseWorkspaceRightPanelControllerOptions = Pick<RightPanelProps,
-  'activePlanId' | 'filesVersion' | 'getWorkspaceEntryStatus' | 'gitChangesRequest' | 'onOpenFile'
+  'filesVersion' | 'getWorkspaceEntryStatus' | 'gitChangesRequest' | 'onOpenFile'
   | 'onOpenTerminal' | 'onWorkspaceEntryRenamed' | 'onWorkspaceEntryTrashed' | 'onWorkspaceFilesChanged'
   | 'rootPath' | 'thread' | 'changesVersion'
 >;
@@ -22,17 +22,14 @@ export interface WorkspaceRightPanelController {
   fileSearch: WorkspaceFileSearch;
   gitChanges: WorkspaceGitChanges;
   sectionCollapsed: boolean;
-  setPlanView: (view: 'inspector' | 'list') => void;
   tab: WorkspaceRailTab;
   toggleChangeFolder: (folder: string) => void;
   toggleSection: () => void;
-  planView: 'inspector' | 'list';
   selectRailDestination: (id: WorkspaceRailTab) => void;
 }
 
 /** Coordinates right-rail destinations and one-shot requests without owning a global workspace store. */
 export function useWorkspaceRightPanelController({
-  activePlanId,
   changesVersion,
   filesVersion,
   getWorkspaceEntryStatus,
@@ -46,18 +43,12 @@ export function useWorkspaceRightPanelController({
   thread,
 }: UseWorkspaceRightPanelControllerOptions): WorkspaceRightPanelController {
   const [tab, setTab] = useState<WorkspaceRailTab>('all');
-  const [planView, setPlanView] = useState<'inspector' | 'list'>('list');
   const [collapsedSections, setCollapsedSections] = useState<Record<WorkspaceRailTab, boolean>>({
-    all: false, changes: false, sessions: false, plan: false,
+    all: false, changes: false, sessions: false,
   });
   const [collapsedChangeFolders, setCollapsedChangeFolders] = useState<Record<string, boolean>>({});
   const handledGitChangesRequest = useRef(0);
 
-  useEffect(() => {
-    if (!activePlanId) { setPlanView('list'); return; }
-    setTab('plan');
-    setPlanView('inspector');
-  }, [activePlanId]);
   const fileSearch = useWorkspaceFileSearch({ enabled: tab === 'all', filesVersion, rootPath });
   const fileTree = useWorkspaceFileTree<IconManifest>({ filesVersion, loadIconManifest, rootPath });
   useEffect(() => {
@@ -86,7 +77,7 @@ export function useWorkspaceRightPanelController({
 
   return {
     collapsedChangeFolders, entryActions, fileSearch, fileTree, gitChanges,
-    sectionCollapsed: collapsedSections[tab], setPlanView, tab,
-    toggleChangeFolder, toggleSection, planView, selectRailDestination,
+    sectionCollapsed: collapsedSections[tab], tab,
+    toggleChangeFolder, toggleSection, selectRailDestination,
   };
 }

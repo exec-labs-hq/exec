@@ -22,7 +22,7 @@ export interface SidebarDevWorkspaceProps {
 }
 
 /**
- * Multi-worktree management following native Exec card standards (from PlanBoardCard).
+ * Multi-worktree management following native Exec card standards.
  * Slightly tightened, sleek card proportioned strictly subordinate to the project row.
  */
 export function SidebarDevWorkspace({

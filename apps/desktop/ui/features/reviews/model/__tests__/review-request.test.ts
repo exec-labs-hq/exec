@@ -9,9 +9,4 @@ describe('reviewPrompt', () => {
     );
   });
 
-  test('carries plan-comment context into the isolated review chat', () => {
-    expect(reviewPrompt({ scope: 'plan-comment', context: 'Thread: tighten rollback criteria.' })).toContain(
-      'Review this plan comment thread.\n\nThread: tighten rollback criteria.',
-    );
-  });
 });

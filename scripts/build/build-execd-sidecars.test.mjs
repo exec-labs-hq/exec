@@ -35,8 +35,12 @@ test('every staged input has Tauri target-suffixed external-binary name', () => 
   }
 });
 
-test('Tauri declares exactly the two M10 executable inputs', async () => {
+test('Tauri declares every staged executable input', async () => {
   const pathname = path.join(repositoryRoot, 'apps', 'desktop', 'src-tauri', 'tauri.conf.json');
   const config = JSON.parse(await readFile(pathname, 'utf8'));
-  assert.deepEqual(config.bundle.externalBin, ['binaries/execd', 'binaries/execctl']);
+  assert.deepEqual(config.bundle.externalBin, [
+    'binaries/execd',
+    'binaries/execctl',
+    'binaries/exec-browser-mcp',
+  ]);
 });

@@ -48,7 +48,6 @@ pub async fn start_terminal_worker(
         parent_conversation_id,
         task,
         title,
-        exec_task_id,
         from_position,
         delegation_receipt_id,
         tree_placement,
@@ -85,7 +84,6 @@ pub async fn start_terminal_worker(
         let candidate_position = first.position;
         let task = task.clone();
         let title = title.clone();
-        let exec_task_id = exec_task_id.clone();
         let delegation_receipt_id = delegation_receipt_id.clone();
         blocking(move || {
             let request = AdmitWorker {
@@ -103,7 +101,6 @@ pub async fn start_terminal_worker(
                 model_effort: None,
                 title: &title,
                 task: &task,
-                exec_task_id: exec_task_id.as_deref(),
                 delegation_receipt_id: delegation_receipt_id.as_deref(),
                 limits,
                 now_ms: now_ms(),

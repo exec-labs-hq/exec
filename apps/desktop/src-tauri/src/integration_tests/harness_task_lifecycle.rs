@@ -220,7 +220,6 @@ async fn multi_iteration_native_task_commits_once_without_quarantining_the_bindi
             harness_id: HarnessId("pi".into()),
             model_id: None,
             op: "session.create".into(),
-            plan_policy: None,
             session_id: CONVERSATION_ID.into(),
             thread_id: "thread-1".into(),
             worktree_path: worktree.path().to_string_lossy().into_owned(),
@@ -297,7 +296,6 @@ async fn multi_iteration_native_task_commits_once_without_quarantining_the_bindi
                 .clone()
                 .expect("the created Pi binding must have a durable native session"),
             op: "session.resume".into(),
-            plan_policy: None,
             session_id: CONVERSATION_ID.into(),
             thread_id: "thread-1".into(),
             worktree_path: worktree.path().to_string_lossy().into_owned(),

@@ -205,6 +205,43 @@ export type SavedMarkdownWorkspaceTab = MarkdownWorkspaceTab & {
  * no path and must never reach that code. Its identity is the content block it
  * came from, which is also what keeps repeat clicks from stacking up tabs.
  */
+/**
+ * A first-party browser surface opened in the workspace.
+ *
+ * The tab holds only durable identity: a stable `webviewLabel` that Rust binds
+ * one native child webview to, and the last-known `url` shown in the address
+ * bar. Everything else a browser knows - title, loading, whether back/forward
+ * are available - is live surface state that arrives over events and is never
+ * persisted or inferred from the title. A browser tab is intentionally
+ * ephemeral (excluded from serialization), so its `webviewLabel` is minted once
+ * per open and never resurrected across a restart.
+ */
+export interface BrowserWorkspaceTab extends WorkspaceTabBase<'browser'> {
+  /** The native child webview bound to this tab. Stable for the tab's life. */
+  webviewLabel: string;
+  /** Last-known address shown in the URL bar. Live state comes from events. */
+  url: string;
+  /** Present only while native MCP waits for this webview to be created. */
+  mcpOpenRequestId?: string;
+  /** True while the page lives in its own window; the tab keeps its place. */
+  detached?: boolean;
+}
+
+/**
+ * A live computer screen mirror surface opened in the workspace.
+ *
+ * Ephemeral (excluded from serialization): connects to the local macOS screen
+ * stream and renders agent cursor actions in real-time.
+ */
+export interface ComputerWorkspaceTab extends WorkspaceTabBase<'computer'> {
+  /** Target application being operated, if scoped. */
+  targetApp?: string;
+  /** Agent or entity currently operating the computer. */
+  agentName?: string;
+  /** Optional stream endpoint override. */
+  streamUrl?: string;
+}
+
 export interface OutputWorkspaceTab extends WorkspaceTabBase<'output'> {
   /** Stable identity of the source block: one tab per block, forever. */
   blockId: string;

@@ -25,7 +25,6 @@ const composerSubmissionSource = read('../ui/features/conversations/composer/hoo
 const composerSelectionSource = read('../ui/features/conversations/composer/model/selection.ts');
 const composerTargetSource = read('../ui/features/conversations/composer/hooks/useComposerTarget.ts');
 const composerTargetActionsSource = read('../ui/features/conversations/composer/hooks/composer-target-actions.ts');
-const planComposerSource = read('../ui/features/goals/editor/composer/components/PlanComposerSelectorRow.tsx');
 const workspaceSubmitSource = read('../ui/features/conversations/workspace/useSubmitHarnessText.ts');
 const destinationSource = read('../ui/features/conversations/composer/model/prompt-destination.ts');
 const destinationHookSource = read('../ui/features/conversations/composer/hooks/usePromptDestination.ts');
@@ -126,10 +125,8 @@ test('the effort selector draws one thick pill slider with a drifting halftone f
   assert.match(meterSource, /increasing \? 'effort-handle-pop'/);
 });
 
-test('every prompt box shows one effort for one model, with no per-composer copy', () => {
+test('the harness composer shows one effort for one model, with no per-composer copy', () => {
   assert.match(composerSelectorRowSource, /<HarnessModelPicker/);
-  assert.match(planComposerSource, /<HarnessModelPicker/);
-  assert.doesNotMatch(planComposerSource, /ModelEffortSelector/);
   assert.match(pickerSource, /useModelEffort\(\s*modelSelectionAvailable \? selectedModel : null,\s*\);/);
   assert.match(storeSource, /window\.localStorage\.setItem\(STORAGE_KEY/);
   assert.match(storeSource, /useSyncExternalStore\(subscribe/);

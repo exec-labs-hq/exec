@@ -13,10 +13,16 @@ export const createHarnessSession = (
   threadId: string,
   harnessId: string,
   modelId?: string | null,
+  planningIntent?: string,
 ): Promise<SessionReadyResult> =>
   isBrowserPreview
     ? unavailable()
-    : invokeHarness('harness_session_create', { thread_id: threadId, harness_id: harnessId, model_id: modelId ?? null });
+    : invokeHarness('harness_session_create', {
+      thread_id: threadId,
+      harness_id: harnessId,
+      model_id: modelId ?? null,
+      ...(planningIntent === undefined ? {} : { planning_intent: planningIntent }),
+    });
 
 export const resumeHarnessSession = (conversationId: string): Promise<SessionReadyResult> =>
   isBrowserPreview

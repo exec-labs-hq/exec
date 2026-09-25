@@ -63,8 +63,8 @@ test('the saved-worktree rail is final, fenced, and reached through its public p
   assert.match(rail, /Open a task worktree to review saved changes\./);
   assert.match(railContent, /displayed\.id !== review\.current\?\.id/);
   assert.match(railContent, /onSendToComposer\(shown\)/);
-  assert.match(workspaceChanges, /savedChangedPaths = useMemo\(\(\) => changes\.map/);
-  assert.match(workspaceChanges, /findings\.map\(reviewFindingGroupContext\)/);
+  assert.match(workspaceChanges, /onOpenReviewPath=\{\(\) => onRequestReview\(\)\}/);
+  assert.match(workspaceChanges, /<WorkspaceChangesActionBar onReview=\{onRequestReview\} \/>/);
   assert.doesNotMatch(workspaceChanges, /console\//);
   assert.match(reviewPublicPort, /ReviewFindingAnnotation.*components\/ReviewFindingAnnotation/);
   assert.match(reviewPublicPort, /ReviewFindingView.*components\/ReviewFindingView/);

@@ -2,19 +2,6 @@
 
 use super::*;
 
-/// One immutable plan-review admission request.
-pub struct PlanReviewStartRequest {
-    pub operation_id: String,
-    pub batch_id: String,
-    pub organization_id: String,
-    pub plan_id: String,
-    pub slug: String,
-    pub worktree_path: String,
-    pub plan_revision_id: String,
-    pub reviewers: Vec<ReviewerSelection>,
-    pub user_id: String,
-}
-
 /// One immutable workspace-review admission request.
 pub struct WorkspaceReviewStartRequest {
     pub operation_id: String,
@@ -23,77 +10,6 @@ pub struct WorkspaceReviewStartRequest {
     pub reviewers: Vec<ReviewerSelection>,
     pub secrets_acknowledged: bool,
     pub user_id: String,
-}
-
-/// Claim a plan review before background preparation and provider admission.
-///
-/// The request contains only caller-owned values. The plan root is resolved
-/// from the registered, owned worktree before a durable admission is written.
-pub async fn start_plan_review(
-    coordinator: Arc<ReviewCoordinator>,
-    request: PlanReviewStartRequest,
-) -> Result<ReviewAdmissionAccepted, ServiceError> {
-    if !bounded_id(&request.operation_id)
-        || !bounded_id(&request.batch_id)
-        || !bounded_id(&request.plan_id)
-        || !bounded_id(&request.plan_revision_id)
-    {
-        return Err(invalid_request());
-    }
-    validate_reviewers(&request.reviewers)?;
-
-    let root = exec::registered_plan_root(
-        &request.slug,
-        &request.reviewers[0].run_id,
-        request.worktree_path,
-        coordinator.store.clone(),
-        request.user_id.clone(),
-    )
-    .await?;
-    let hash = request_hash(
-        &request.batch_id,
-        &request.plan_revision_id,
-        &request.reviewers,
-    );
-    match coordinator.store.claim_review_admission(
-        &request.operation_id,
-        &request.batch_id,
-        &request.user_id,
-        ReviewScope::Plan,
-        &request.plan_id,
-        &hash,
-    ) {
-        Ok(AdmissionClaim::Claimed) => {}
-        Ok(AdmissionClaim::Replay(_)) => {
-            return Ok(ReviewAdmissionAccepted {
-                operation_id: request.operation_id,
-            });
-        }
-        Ok(AdmissionClaim::Conflict) => return Err(invalid_request()),
-        Err(_) => return Err(ServiceError::internal()),
-    }
-
-    let accepted = ReviewAdmissionAccepted {
-        operation_id: request.operation_id.clone(),
-    };
-    let context = PlanRunContext {
-        organization_id: request.organization_id,
-        plan_id: request.plan_id,
-        slug: request.slug,
-        root,
-        relative_path: String::new(),
-        plan_revision_id: request.plan_revision_id,
-        plan_digest: String::new(),
-        user_id: request.user_id,
-    };
-    tokio::spawn(drive_plan_batch(
-        coordinator,
-        request.operation_id,
-        request.batch_id,
-        context,
-        request.reviewers,
-    ));
-    Ok(accepted)
 }
 
 /// Claim a workspace review before capture or any provider session is started.

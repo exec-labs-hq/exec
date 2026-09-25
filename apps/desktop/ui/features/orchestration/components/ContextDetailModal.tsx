@@ -77,7 +77,7 @@ export function ContextDetailModal({
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
       style={{ top: `${top}px`, left: `${left}px` }}
-      className="fixed z-50 flex w-[420px] flex-col gap-2.5 rounded-card border border-border bg-popover p-3 text-popover-foreground shadow-floating animate-in fade-in zoom-in-95 duration-100"
+      className="fixed z-50 flex w-[420px] flex-col gap-2.5 rounded-card border border-border bg-popover p-3 text-popover-foreground shadow-floating animate-in fade-in zoom-in-95 duration-(--duration-fast)"
     >
       {context.shape === 'leaf' ? (
         <WorkerDetailContent context={context} worker={context.node.worker} onOpenParent={onOpenParent} />

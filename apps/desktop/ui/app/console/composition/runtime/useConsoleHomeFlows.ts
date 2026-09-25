@@ -54,6 +54,7 @@ export function useConsoleHomeFlows({
     agent: { harnessId: string; modelId: string | null } | null,
     pastedText: readonly PromptPastedTextAttachment[] = [],
     displayText: string = prompt,
+    planningIntent?: string,
   ): Promise<void> => {
     const outcome = prompt.trim();
     const displayOutcome = displayText.trim();
@@ -68,7 +69,12 @@ export function useConsoleHomeFlows({
         navigation.openThreadWorkspace(thread.id, true);
         return;
       }
-      const ready = await createHarnessSession(thread.id, agent.harnessId, agent.modelId);
+      const ready = await createHarnessSession(
+        thread.id,
+        agent.harnessId,
+        agent.modelId,
+        planningIntent,
+      );
       readyByConversation.current[ready.binding.sessionId] = ready;
       await sendHarnessText(ready.binding.sessionId, outcome, pastedText, displayOutcome);
       navigation.openThreadWorkspace(thread.id, true, {

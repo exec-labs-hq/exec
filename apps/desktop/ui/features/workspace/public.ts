@@ -1,4 +1,6 @@
 export { useMarkdownTabCommands } from './documents/useMarkdownTabCommands.js';
+export { useBrowserTabCommands } from './browser/public.js';
+export { useComputerTabCommands } from './computer/public.js';
 export {
   MarkdownDocumentComposer,
   type MarkdownDocumentComposerProps,
@@ -27,7 +29,6 @@ export { useWorkspaceEntryActions } from './files/useWorkspaceEntryActions.js';
 export { WorkspaceRailBranches } from './rail/WorkspaceRailBranches.js';
 export { WorkspaceRailChangesBranch } from './rail/WorkspaceRailChangesBranch.js';
 export { WorkspaceRailDestinations } from './rail/WorkspaceRailDestinations.js';
-export { WorkspaceRailPlanBranch } from './rail/WorkspaceRailPlanBranch.js';
 export { WorkspaceRailShell } from './rail/WorkspaceRailShell.js';
 export type { WorkspaceRailChangesView, WorkspaceRailTab } from './rail/model.js';
 export {

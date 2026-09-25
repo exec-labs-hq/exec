@@ -8,7 +8,7 @@ import type { ConsoleCompositionPorts } from './model/ports.js';
 
 /** Keeps the live right rail mounted while its grid column animates. */
 export function ConsoleRightPanelRegion({ ports }: { ports: ConsoleCompositionPorts }): React.JSX.Element | null {
-  const { conversation, document, plans, review, root, shell, workspace, workspaceCommands } = ports;
+  const { conversation, document, review, root, shell, workspace, workspaceCommands } = ports;
   const activeThread = workspace.activeThread;
   if (!root.routeState.isLive || !activeThread) return null;
   return (
@@ -58,10 +58,6 @@ export function ConsoleRightPanelRegion({ ports }: { ports: ConsoleCompositionPo
         onResumeAgentSession={workspaceCommands.resumeAgentSession}
         onContinueAgentSession={workspaceCommands.continueAgentSession}
         onManageAgents={workspaceCommands.openAgentSettings}
-        onOpenPlan={(planId) => { void plans.openPlanInWorkspace(planId); }}
-        activePlanId={workspace.activePlanId}
-        onPlanInspectorHostChange={workspace.setPlanInspectorHost}
-        planWork={conversation.planWorkContext}
         onAttachReviewContext={conversation.onAttachReviewContext}
         onOpenReviewSettings={() => shell.navigate('settings:agents')}
       />

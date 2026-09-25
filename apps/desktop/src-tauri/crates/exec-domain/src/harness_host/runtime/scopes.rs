@@ -6,52 +6,6 @@ pub(crate) struct ExecutionScope {
     pub(super) working_directory: String,
 }
 
-pub(crate) struct PlanExecutionTarget {
-    pub(super) scope_id: String,
-    pub(super) working_directory: String,
-}
-
-pub(crate) async fn owned_plan_repository(
-    store: Arc<Store>,
-    user_id: String,
-    plan_id: String,
-    repository_id: String,
-) -> Result<PlanExecutionTarget, ServiceError> {
-    tokio::task::spawn_blocking(move || {
-        let repository = store
-            .repository(&user_id, &repository_id)?
-            .ok_or_else(|| "repository unavailable".to_string())?;
-        if !Path::new(&repository.path).is_dir() {
-            return Err("repository unavailable".to_string());
-        }
-        Ok(PlanExecutionTarget {
-            scope_id: format!("plan:{plan_id}"),
-            working_directory: repository.path,
-        })
-    })
-    .await
-    .map_err(|_| ServiceError::internal())?
-    .map_err(|_| {
-        ServiceError::new(
-            "plan_repository_unavailable",
-            "Open this plan's repository in Exec, then try again.",
-            true,
-        )
-    })
-}
-
-pub(crate) async fn owned_plan_implementation_worktree(
-    _store: Arc<Store>,
-    _user_id: String,
-    _plan_id: String,
-) -> Result<PlanExecutionTarget, ServiceError> {
-    Err(ServiceError::new(
-        "plan_worktree_unavailable",
-        "Plan worktree operations are unavailable.",
-        false,
-    ))
-}
-
 /// The checked-out repository a Markdown document session may run in.
 ///
 /// Only an active repository worktree qualifies, which is the same rule the

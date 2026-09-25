@@ -50,7 +50,6 @@ fn request<'a>(
         model_effort: None,
         title: "Worker label must not name the Goal",
         task,
-        exec_task_id: None,
         delegation_receipt_id: None,
         limits: AdmissionLimits {
             max_active_workers: 4,
@@ -208,7 +207,7 @@ fn receipt_carries_the_one_time_tracking_key_to_worker_start() {
 }
 
 #[test]
-fn chat_born_goal_cannot_skip_review() {
+fn chat_born_goal_admits_a_mutating_worker_without_plan_state() {
     let store = fixture();
     let outcome = store
         .admit_worker(&request(
@@ -229,11 +228,8 @@ fn chat_born_goal_cannot_skip_review() {
         )
         .unwrap();
 
-    assert!(matches!(
-        outcome,
-        AdmissionOutcome::Refused(AdmissionRefusal::PlanDecisionRequired)
-    ));
-    assert_eq!(persisted, (0, 0, 0));
+    assert!(matches!(outcome, AdmissionOutcome::Admitted(_)));
+    assert_eq!(persisted, (1, 1, 1));
 }
 
 #[test]

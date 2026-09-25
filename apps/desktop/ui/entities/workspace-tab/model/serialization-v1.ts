@@ -12,6 +12,10 @@ import type { SerializedWorkspaceTab, SerializedWorkspaceTabsState } from './ser
  */
 function isPersistableWorkspaceTab(tab: WorkspaceTab): boolean {
   if (tab.kind === 'chat') return tab.sessionId !== null || tab.pinned === true;
+  // A browser tab or computer mirror tab owns a live OS webview / stream,
+  // not restorable state. Persisting it would resurrect a dead canvas with no
+  // stream behind it, so it is dropped and reopened when the agent/person drives it.
+  if (tab.kind === 'browser' || tab.kind === 'computer') return false;
   return true;
 }
 
@@ -66,7 +70,9 @@ export function serializeWorkspaceTabs(state: WorkspaceTabsState): string {
             ...base,
             goalId: tab.goalId,
             planId: tab.planId,
-            view: tab.view,
+            // Never persist the removed Plan subview again. A pre-retirement tab
+            // stays a Goal tab and returns to its ordinary Activity view.
+            view: tab.view === 'plan' ? 'runs' : tab.view,
           };
         case 'edit':
           return {

@@ -52,5 +52,23 @@ test('opening an existing Goal honors an explicit view and view changes persist 
 
   const tab = state.tabs[0];
   assert.ok(tab?.kind === 'goal');
-  assert.equal(tab.view, 'plan');
+  assert.equal(tab.view, 'runs');
+});
+
+test('a persisted Goal Plan view migrates to the Activity view', () => {
+  const restored = deserializeWorkspaceTabs(JSON.stringify({
+    version: 1,
+    activeId: 'goal-tab-1',
+    tabs: [{
+      id: 'goal-tab-1',
+      kind: 'goal',
+      title: 'Migration Goal',
+      goalId: 'goal-xyz',
+      planId: 'plan-xyz',
+      view: 'plan',
+    }],
+  }));
+
+  assert.equal(restored?.tabs[0]?.kind, 'goal');
+  assert.equal(restored?.tabs[0]?.kind === 'goal' ? restored.tabs[0].view : null, 'runs');
 });

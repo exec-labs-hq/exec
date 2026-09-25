@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
-import { Terminal, Workflow } from 'lucide-react';
+import { AppWindow, Terminal, Workflow } from 'lucide-react';
 
-import { AgentSettingsGlyph, OrchestrationGlyph } from '../../../../components/icons/index.js';
+import { AgentSettingsGlyph, BrowserGlyph, OrchestrationGlyph } from '../../../../components/icons/index.js';
 import { routeForSettingsTab, settingsTabForRoute } from '../routes.js';
 
 test('Settings routes retain their legacy aliases and safe fallback', () => {
@@ -12,6 +12,10 @@ test('Settings routes retain their legacy aliases and safe fallback', () => {
   expect(settingsTabForRoute('settings:privacy')).toBe('privacy');
   expect(settingsTabForRoute('settings:mcp')).toBe('general');
   expect(settingsTabForRoute('settings:orchestration')).toBe('orchestration');
+  expect(settingsTabForRoute('settings:browser')).toBe('browser');
+  expect(settingsTabForRoute('settings:browser:import')).toBe('browser');
+  expect(settingsTabForRoute('settings:browser-control')).toBe('browser');
+  expect(settingsTabForRoute('settings:browser-control:import')).toBe('browser');
   expect(settingsTabForRoute('settings:retired')).toBe('general');
 });
 
@@ -22,10 +26,14 @@ test('Settings tabs retain their navigation route forms', () => {
   expect(routeForSettingsTab('notifications')).toBe('settings:notifications');
   expect(routeForSettingsTab('skills')).toBe('settings:skills');
   expect(routeForSettingsTab('orchestration')).toBe('settings:orchestration');
+  expect(routeForSettingsTab('browser')).toBe('settings:browser');
 });
 
-test('Agents and Orchestration settings use distinct role-specific glyphs', () => {
+test('Agents, Orchestration, and Browser settings use distinct role-specific glyphs', () => {
   expect(AgentSettingsGlyph).toBe(Terminal);
   expect(OrchestrationGlyph).toBe(Workflow);
+  expect(BrowserGlyph).toBe(AppWindow);
   expect(OrchestrationGlyph).not.toBe(AgentSettingsGlyph);
+  expect(BrowserGlyph).not.toBe(OrchestrationGlyph);
+  expect(BrowserGlyph).not.toBe(AgentSettingsGlyph);
 });

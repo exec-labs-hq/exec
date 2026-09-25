@@ -1,6 +1,7 @@
 use crate::store::orchestration::{
     AdmissionLimits, AdmissionOutcome, AdmitWorker, InterfaceMode, MutationCapability,
-    StopOperationCause, StopScope, StopTargetKind, WorkerLiveness, WorkerRole, STOP_PLAN_STALE,
+    StopOperationCause, StopScope, StopTargetKind, WorkerLiveness, WorkerRole,
+    STOP_OPERATION_STALE,
 };
 use crate::store::Store;
 
@@ -51,7 +52,6 @@ fn request<'a>(parent_conversation_id: &'a str) -> AdmitWorker<'a> {
         model_effort: None,
         title: "Inspect the durable model",
         task: "Inspect the durable model.",
-        exec_task_id: None,
         delegation_receipt_id: None,
         limits: limits(),
         now_ms: NOW,
@@ -100,7 +100,7 @@ fn branch_preview_is_versioned_and_excludes_siblings() {
         store
             .begin_stop_operation("user-1", &branch, "a stale tree version", NOW + 1)
             .unwrap_err(),
-        STOP_PLAN_STALE
+        STOP_OPERATION_STALE
     );
 
     let started = store

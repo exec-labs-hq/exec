@@ -4,7 +4,6 @@ import { WorkspaceRailShell } from '../rail/WorkspaceRailShell.js';
 import { WorkspaceRightPanelChanges } from './WorkspaceRightPanelChanges.js';
 import { WorkspaceRightPanelEntryOverlays } from './WorkspaceRightPanelEntryOverlays.js';
 import { WorkspaceRightPanelFiles } from './WorkspaceRightPanelFiles.js';
-import { WorkspaceRightPanelPlans } from './WorkspaceRightPanelPlans.js';
 import { WorkspaceRightPanelSessions } from './WorkspaceRightPanelSessions.js';
 import type { RightPanelProps } from './model.js';
 import { useWorkspaceRightPanelController } from './useWorkspaceRightPanelController.js';
@@ -21,13 +20,10 @@ export function WorkspaceRightPanelHost(props: RightPanelProps): React.JSX.Eleme
   const controller = useWorkspaceRightPanelController(props);
   const rootLabel = workspaceRootLabel(props.rootPath, props.repository?.name);
   return <WorkspaceRailShell onResizeWidth={props.onResizeWidth} header={
-    <WorkspaceRailDestinations activeTab={controller.tab} hasRepository={!!props.repository}
+    <WorkspaceRailDestinations activeTab={controller.tab}
       reviewCommentCount={0} onSelect={controller.selectRailDestination} />
   }>
     <WorkspaceRailBranches tab={controller.tab}
-      plan={<WorkspaceRightPanelPlans repository={props.repository} thread={props.thread} activePlanId={props.activePlanId}
-        onOpenPlan={props.onOpenPlan} onPlanInspectorHostChange={props.onPlanInspectorHostChange}
-        planWork={props.planWork} planView={controller.planView} setPlanView={controller.setPlanView} />}
       sessions={<WorkspaceRightPanelSessions repository={props.repository} thread={props.thread}
         activeConversationId={props.activeConversationId} onNewConversation={props.onNewConversation}
         onResumeAgentSession={props.onResumeAgentSession} onContinueAgentSession={props.onContinueAgentSession}

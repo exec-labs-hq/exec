@@ -41,7 +41,7 @@ pub fn spawn_pty(
     })?;
 
     let spawn_failure = launch.spawn_failure();
-    let cmd = launch.into_command(cwd);
+    let (cmd, browser_teardown) = launch.into_command(cwd)?;
     let child = pair.slave.spawn_command(cmd).map_err(|_| spawn_failure)?;
     let writer = Arc::new(Mutex::new(pair.master.take_writer().map_err(|_| {
         pty_error(
@@ -78,6 +78,7 @@ pub fn spawn_pty(
                 owner: owner.clone(),
                 user_id,
                 thread_id: thread_id.clone(),
+                _browser_teardown: browser_teardown,
             },
         );
     }

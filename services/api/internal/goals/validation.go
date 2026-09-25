@@ -40,10 +40,6 @@ func (p GoalProjection) Normalized() GoalProjection {
 	p.Title = strings.TrimSpace(p.Title)
 	p.Objective = strings.TrimSpace(p.Objective)
 	p.Project = p.Project.Normalize()
-	if p.PlanID != nil {
-		value := strings.TrimSpace(*p.PlanID)
-		p.PlanID = &value
-	}
 	if p.Schedule != nil {
 		schedule := *p.Schedule
 		schedule.Timezone = strings.TrimSpace(schedule.Timezone)
@@ -63,9 +59,6 @@ func (p GoalProjection) Validate() error {
 		return ErrValidation
 	}
 	if p.Priority != PriorityNone && p.Priority != PriorityLow && p.Priority != PriorityMedium && p.Priority != PriorityHigh && p.Priority != PriorityUrgent {
-		return ErrValidation
-	}
-	if p.PlanID != nil && *p.PlanID != "" && !identifierPattern.MatchString(*p.PlanID) {
 		return ErrValidation
 	}
 	if p.Schedule == nil {

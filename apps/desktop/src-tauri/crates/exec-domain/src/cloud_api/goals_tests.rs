@@ -60,7 +60,6 @@ const GOAL_PAGE: &str = r#"
     "title": "Reduce flaky tests",
     "objective": "Find and fix the flakiest test.",
     "origin": "schedule",
-    "plan": {"id": "plan_1", "title": "Release checklist"},
     "priority": "high",
     "schedule": {"localTime": "09:00", "weekdays": 31, "timezone": "UTC"},
     "scheduleState": "enabled",

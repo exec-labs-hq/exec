@@ -37,8 +37,8 @@ func writeError(w http.ResponseWriter, r *http.Request, status int, code, msg st
 }
 
 // defaultRequestBytes bounds an ordinary request body. Endpoints that legitimately
-// carry more, because the domain allows a long objective or a whole plan
-// aggregate, pass their own bound to decodeJSONLimit.
+// carry more, because the domain allows a long objective, pass their own bound
+// to decodeJSONLimit.
 const defaultRequestBytes = 16 << 10
 
 // errRequestTooLarge distinguishes "more than this endpoint can carry" from "not

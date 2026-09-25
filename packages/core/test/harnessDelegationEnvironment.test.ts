@@ -12,6 +12,7 @@ test('maps only the daemon-issued worker variables into a child environment', ()
       execctlDirectory: '/Applications/Exec.app/Contents/MacOS',
       runDir: '/workspace/.exec/runs/run-1/workers/worker-1',
       runId: 'run-1',
+      planningDirectory: '/workspace/.exec/goals/add-oauth/runs/run-1/planning',
       workerId: 'worker-1',
       generation: 2,
     }, '/usr/bin:/bin'),
@@ -20,6 +21,7 @@ test('maps only the daemon-issued worker variables into a child environment', ()
       EXEC_DAEMON_ENDPOINT: '/private/tmp/execd.sock',
       EXEC_RUN_DIR: '/workspace/.exec/runs/run-1/workers/worker-1',
       EXEC_RUN_ID: 'run-1',
+      EXEC_PLANNING_DIR: '/workspace/.exec/goals/add-oauth/runs/run-1/planning',
       EXEC_WORKER_ID: 'worker-1',
       EXEC_WORKER_GENERATION: '2',
       PATH: ['/Applications/Exec.app/Contents/MacOS', '/usr/bin:/bin'].join(delimiter),
@@ -54,5 +56,47 @@ test('refuses malformed or relative worker launch values', () => {
     runId: 'run-1',
     workerId: 'worker-1',
     generation: 0,
+  }, '/usr/bin'));
+  assert.throws(() => delegationEnvironmentForChild({
+    capability: 'cap',
+    daemonEndpoint: '/private/tmp/execd.sock',
+    planningDirectory: 'relative',
+  }, '/usr/bin'));
+  assert.throws(() => delegationEnvironmentForChild({
+    capability: 'cap',
+    daemonEndpoint: '/private/tmp/execd.sock',
+    runDir: '/workspace/.exec/runs/run-1/workers/worker-1',
+    runId: 'run-1',
+    workerId: 'worker-1',
+    generation: 1,
+    worker: { workerId: 'worker-1', generation: 1 },
+    planningDirectory: '/workspace/.exec/goals/add-oauth/runs/run-1/planning',
+  }, '/usr/bin'));
+  assert.throws(() => delegationEnvironmentForChild({
+    capability: 'cap',
+    daemonEndpoint: '/private/tmp/execd.sock',
+    runDir: '/workspace/.exec/runs/run-1/workers/root',
+    runId: 'run-1',
+    workerId: 'root',
+    generation: 1,
+    planningDirectory: '/workspace/.exec/goals/add-oauth/runs/other-run/planning',
+  }, '/usr/bin'));
+  assert.throws(() => delegationEnvironmentForChild({
+    capability: 'cap',
+    daemonEndpoint: '/private/tmp/execd.sock',
+    runDir: '/workspace/.exec/runs/run-1/workers/root',
+    runId: 'run-1',
+    workerId: 'root',
+    generation: 1,
+    planningDirectory: '/workspace/elsewhere/planning',
+  }, '/usr/bin'));
+  assert.throws(() => delegationEnvironmentForChild({
+    capability: 'cap',
+    daemonEndpoint: '/private/tmp/execd.sock',
+    runDir: '/workspace/.exec/runs/run-1/workers/root',
+    runId: 'run-1',
+    workerId: 'root',
+    generation: 1,
+    planningDirectory: '/workspace/.exec/goals/add-oauth/runs/run-1/../planning',
   }, '/usr/bin'));
 });

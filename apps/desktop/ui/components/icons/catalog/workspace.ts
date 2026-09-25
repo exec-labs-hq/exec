@@ -20,10 +20,12 @@ import {
   GitBranch,
   Github,
   GitPullRequestCreate,
-  Globe2,
+  AppWindow,
+  Download,
   History,
   Image,
   Keyboard,
+  KeyRound,
   LayoutGrid,
   Lightbulb,
   ListTodo,
@@ -31,9 +33,11 @@ import {
   Map,
   Maximize2,
   MessageSquare,
+  MessageSquarePlus,
   Mic,
   MicOff,
   Minimize2,
+  Monitor,
   MoreHorizontal,
   Orbit,
   Paperclip,
@@ -89,6 +93,7 @@ export const FastGlyph: IconType = Zap;
 export const TargetGlyph: IconType = Target;
 export const KeyboardGlyph: IconType = Keyboard;
 export const LockGlyph: IconType = Lock;
+export const KeyGlyph: IconType = KeyRound;
 export const MuteGlyph: IconType = MicOff;
 export const EndGlyph: IconType = X;
 export const MoreGlyph: IconType = MoreHorizontal;
@@ -101,6 +106,9 @@ export const FolderGlyph: IconType = Folder;
 export const FolderOpenGlyph: IconType = FolderOpen;
 export const FileGlyph: IconType = FileCode;
 export const DocumentGlyph: IconType = FileText;
-export const BrowserGlyph: IconType = Globe2;
+export const BrowserGlyph: IconType = AppWindow;
+export const ComputerGlyph: IconType = Monitor;
 export const ImageFileGlyph: IconType = Image;
 export const FastForwardGlyph: IconType = FastForward;
+export const ImportGlyph: IconType = Download;
+export const FeedbackGlyph: IconType = MessageSquarePlus;

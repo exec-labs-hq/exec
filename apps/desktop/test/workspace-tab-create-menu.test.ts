@@ -17,7 +17,7 @@ test('the workspace tab create menu consolidates coding agents under a single ca
   assert.match(icons, /export const AgentGlyph: IconType = Sparkles;/);
 
   // Primary menu must present clean creation options and a single Agents button with AgentGlyph
-  assert.match(primaryMenu, /label="New plan"/);
+  assert.doesNotMatch(primaryMenu, /label="New plan"/);
   assert.match(primaryMenu, /label="New markdown"/);
   assert.match(primaryMenu, /label="Agents"/);
   assert.match(primaryMenu, /icon=\{AgentGlyph\}/);

@@ -7,7 +7,6 @@ const picker = read('features/conversations/composer/components/HarnessModelPick
 const menus = read('features/conversations/composer/components/HarnessModelPickerMenus.tsx');
 const composerPort = read('features/conversations/composer/public.ts');
 const conversationSelector = read('features/conversations/composer/components/ComposerSelectorRow.tsx');
-const planSelector = read('features/goals/editor/composer/components/PlanComposerSelectorRow.tsx');
 const documentHeader = read('features/workspace/documents/markdown/composer/components/DocumentComposerHeader.tsx');
 
 test('the model picker has final Composer ownership', () => {
@@ -17,9 +16,8 @@ test('the model picker has final Composer ownership', () => {
   for (const source of [picker, menus]) assert.doesNotMatch(source, /console\//);
 });
 
-test('all prompt surfaces consume the final selector while retaining selection behavior', () => {
+test('remaining prompt surfaces consume the final selector while retaining selection behavior', () => {
   assert.match(conversationSelector, /from '.\/HarnessModelPicker\.js';/);
-  assert.match(planSelector, /from '..\/..\/..\/..\/conversations\/composer\/public\.js';/);
   assert.match(documentHeader, /from '..\/..\/..\/..\/..\/conversations\/composer\/public\.js';/);
   assert.match(picker, /native_default_only/);
   assert.match(menus, /Retry models/);

@@ -204,9 +204,11 @@ fn ensure_terminal_run(
         now_ms,
     )?;
     let goal_version: i64 = transaction
-        .query_row("SELECT version FROM goals WHERE id = ?1", [&goal_id], |row| {
-            row.get(0)
-        })
+        .query_row(
+            "SELECT version FROM goals WHERE id = ?1",
+            [&goal_id],
+            |row| row.get(0),
+        )
         .map_err(db_error)?;
     let attempt_no: i64 = transaction
         .query_row(
@@ -289,8 +291,8 @@ fn ensure_terminal_goal(
         return Ok(goal_id);
     }
 
-    let title =
-        title_from_objective(objective).ok_or_else(|| "Goal objective is not valid.".to_string())?;
+    let title = title_from_objective(objective)
+        .ok_or_else(|| "Goal objective is not valid.".to_string())?;
     let slug = allocate_goal_slug(transaction, user_id, repository_id, objective)?;
     let prefix = KeyPrefix::parse(KEY_PREFIX).map_err(|error| error.to_string())?;
     let key =

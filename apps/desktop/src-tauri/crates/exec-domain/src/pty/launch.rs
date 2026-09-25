@@ -94,15 +94,28 @@ impl PtyLaunch {
     }
 
     /// Build the command line. Program plus literal argv, never a shell string.
-    pub(crate) fn into_command(self, cwd: PathBuf) -> CommandBuilder {
-        let mut cmd = match self {
-            Self::Shell => CommandBuilder::new(preferred_shell()),
+    pub(crate) fn into_command(
+        self,
+        cwd: PathBuf,
+    ) -> Result<
+        (
+            CommandBuilder,
+            Option<super::browser_mcp::BrowserMcpTeardown>,
+        ),
+        ServiceError,
+    > {
+        let (mut cmd, teardown) = match self {
+            Self::Shell => {
+                let mut cmd = CommandBuilder::new(preferred_shell());
+                remove_browser_mcp_environment(&mut cmd);
+                (cmd, None)
+            }
             Self::Agent {
                 program,
                 args,
                 delegation,
             } => {
-                let mut cmd = CommandBuilder::new(program);
+                let mut cmd = CommandBuilder::new(&program);
                 for arg in args {
                     cmd.arg(arg);
                 }
@@ -110,7 +123,11 @@ impl PtyLaunch {
                 for (name, value) in environment.child_variables() {
                     cmd.env(name, value);
                 }
-                cmd.env("PATH", environment.child_path());
+                // The login-shell snapshot is process-derived and can include
+                // execd's bearer. Strip it after the snapshot, then add it
+                // back only for verified terminal agent routes below.
+                remove_browser_mcp_environment(&mut cmd);
+                let mut child_path = environment.child_path();
                 if let Some(delegation) = delegation {
                     cmd.env("EXEC_DELEGATION_CAP", delegation.capability);
                     cmd.env("EXEC_DAEMON_ENDPOINT", delegation.daemon_endpoint);
@@ -125,17 +142,41 @@ impl PtyLaunch {
                         cmd.env("EXEC_WORKER_ID", worker_id);
                         cmd.env("EXEC_WORKER_GENERATION", generation.to_string());
                     }
+                    if let Some(directory) = delegation.planning_directory {
+                        cmd.env("EXEC_PLANNING_DIR", directory);
+                    }
                     if let Some(directory) = delegation.execctl_directory {
-                        let child_path = environment.child_path();
-                        let joined = std::env::join_paths(
+                        child_path = std::env::join_paths(
                             std::iter::once(PathBuf::from(directory))
                                 .chain(std::env::split_paths(&child_path)),
                         )
                         .unwrap_or(child_path);
-                        cmd.env("PATH", joined);
                     }
                 }
-                cmd
+                let teardown = if let Some(mut browser_mcp) =
+                    super::browser_mcp::TerminalBrowserMcp::prepare(&program, &cwd).map_err(
+                        |_| {
+                            pty_error(
+                                "browser_control_unavailable",
+                                "Browser control could not be prepared for this terminal agent.",
+                                false,
+                            )
+                        },
+                    )? {
+                    let teardown = browser_mcp.take_teardown();
+                    browser_mcp.apply(&mut cmd, child_path).map_err(|_| {
+                        pty_error(
+                            "browser_control_unavailable",
+                            "Browser control could not be prepared for this terminal agent.",
+                            false,
+                        )
+                    })?;
+                    teardown
+                } else {
+                    cmd.env("PATH", child_path);
+                    None
+                };
+                (cmd, teardown)
             }
         };
         cmd.cwd(cwd);
@@ -145,7 +186,7 @@ impl PtyLaunch {
             cmd.env("COLORTERM", "truecolor");
             cmd.env("PROMPT_EOL_MARK", "");
         }
-        cmd
+        Ok((cmd, teardown))
     }
 
     pub(crate) fn spawn_failure(&self) -> ServiceError {
@@ -161,5 +202,18 @@ impl PtyLaunch {
                 true,
             ),
         }
+    }
+}
+
+/// `CommandBuilder` starts with the daemon process environment. Browser access
+/// is intentionally opt-in per terminal route, never inherited by a shell or
+/// an unsupported terminal agent.
+fn remove_browser_mcp_environment(command: &mut CommandBuilder) {
+    for name in [
+        "EXEC_BROWSER_MCP_URL",
+        "EXEC_BROWSER_MCP_TOKEN",
+        "EXEC_BROWSER_MCP_BRIDGE_DIR",
+    ] {
+        command.env_remove(name);
     }
 }

@@ -45,7 +45,6 @@ fn admit_for(
         model_effort: None,
         title: "Find the callers",
         task: "Find every caller of the auth helper.",
-        exec_task_id: None,
         delegation_receipt_id: None,
         limits: AdmissionLimits {
             max_active_workers: 4,

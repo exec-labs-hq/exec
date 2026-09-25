@@ -69,27 +69,14 @@ fn versioned_goal_mutations_reject_stale_or_empty_edits() {
 }
 
 #[test]
-fn attaching_a_plan_is_local_and_archiving_preserves_the_record() {
+fn archiving_preserves_the_record() {
     let store = fixture();
     let created = create_goal(&store, "one", 10);
-    let attached = store
-        .attach_goal_plan(
-            "user-1",
-            "one",
-            created.version,
-            "cloud-plan-not-present-locally",
-            11,
-        )
-        .unwrap();
-    assert_eq!(
-        attached.plan_id.as_deref(),
-        Some("cloud-plan-not-present-locally")
-    );
     let archived = store
-        .archive_goal("user-1", "one", attached.version, 12)
+        .archive_goal("user-1", "one", created.version, 12)
         .unwrap();
     assert_eq!(archived.archived_at_ms, Some(12));
-    assert_eq!(archived.version, attached.version + 1);
+    assert_eq!(archived.version, created.version + 1);
     assert!(store.goal("user-1", "one").unwrap().is_some());
     assert!(store
         .goal_board_page("user-1", "repository-1", None, 1)
@@ -177,9 +164,6 @@ fn malformed_cursors_and_other_owners_are_not_accepted() {
         .goal_runs_page("user-1", &created.id, Some("v1:0:"), 1)
         .is_err());
     assert!(store.goal("user-2", &created.id).unwrap().is_none());
-    assert!(store
-        .attach_goal_plan("user-2", &created.id, created.version, "plan-1", 11)
-        .is_err());
 }
 
 #[test]

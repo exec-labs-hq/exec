@@ -58,7 +58,7 @@ export function ConsoleComposerRegion({ ports }: { ports: ConsoleCompositionPort
         onOpenWork: () => shell.navigate('new'),
         onEscape: () => undefined,
       }}
-      isPlanActive={workspace.activeWorkspaceTab?.kind === 'goal'}
+      isGoalActive={workspace.activeWorkspaceTab?.kind === 'goal'}
       conversation={{
         activeHarnessId: composerOwnerTab?.kind === 'chat' ? composerOwnerTab.harnessId : null,
         activeModelId: composerOwnerTab?.kind === 'chat' ? composerOwnerTab.selectedModelId : null,

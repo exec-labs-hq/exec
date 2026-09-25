@@ -98,7 +98,6 @@ pub struct GoalRecord {
     pub title: String,
     pub objective: String,
     pub origin: GoalOrigin,
-    pub plan_id: Option<String>,
     pub priority: GoalPriority,
     pub version: i64,
     pub created_at_ms: i64,

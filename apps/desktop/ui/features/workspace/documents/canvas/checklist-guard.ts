@@ -3,7 +3,7 @@
  *
  * A canonical task has the durable `exec:task` id that the coding agent and
  * progress ingest use to settle its status. Letting a person edit that source
- * in the Plan Canvas would create a second task writer, so only an explicitly
+ * in a workspace document would create a second task writer, so only an explicitly
  * annotated harness update may change one.
  */
 import {

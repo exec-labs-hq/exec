@@ -7,13 +7,11 @@ export function GoalBoardLane({
   items,
   onOpen,
   onContinueRun,
-  onOpenPlan,
 }: {
   meta: GoalBoardColumn;
   items: readonly DisplayGoalBoardItem[];
   onOpen: (item: LocalGoalBoardItem, initialView?: 'runs' | 'changes') => void;
   onContinueRun?: (run: GoalBoardRun) => void;
-  onOpenPlan?: (planId: string) => void;
 }): React.JSX.Element {
   return (
     <section
@@ -39,7 +37,6 @@ export function GoalBoardLane({
               onOpen={item.isLocal === false ? undefined : () => onOpen(item)}
               onContinueRun={item.isLocal === false ? undefined : onContinueRun}
               onReview={item.isLocal === false ? undefined : () => onOpen(item)}
-              onOpenPlan={item.isLocal === false ? onOpenPlan : undefined}
             />
           ))}</div>}
       </div>

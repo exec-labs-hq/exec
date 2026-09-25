@@ -1,0 +1,188 @@
+import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+
+import { invokeFinite } from './client.js';
+import { isBrowserPreview } from './runtime.js';
+
+export interface BrowserRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface BrowserSurfaceState {
+  url: string;
+  title: string;
+  loading: boolean;
+  canGoBack: boolean;
+  canGoForward: boolean;
+}
+
+export interface BrowserImportRequest {
+  profilePath: string;
+  cookies: boolean;
+  passwords: boolean;
+  history: boolean;
+}
+
+export interface BrowserImportResult {
+  cookiesImported: number;
+  passwordsImported: number;
+  historyImported: number;
+}
+
+export interface BrowserImportProfile {
+  id: string;
+  name: string;
+  email: string | null;
+  /** A `data:` URL of the account picture, when the browser has one. */
+  picture: string | null;
+  path: string;
+  cookieCount: number;
+}
+
+export interface BrowserImportSource {
+  id: string;
+  name: string;
+  available: boolean;
+  reason: string | null;
+  profiles: BrowserImportProfile[];
+}
+
+export interface BrowserMcpStatus {
+  available: boolean;
+  terminalCursorAvailable: boolean;
+}
+
+/** Create the tab's webview in the calling window, or re-place it if it lives here. */
+export function browserCreate(label: string, url: string, rect: BrowserRect): Promise<void> {
+  if (isBrowserPreview) return Promise.resolve();
+  return invokeFinite('browser_create', { label, url, rect });
+}
+
+export function browserNavigate(label: string, url: string): Promise<void> {
+  if (isBrowserPreview) return Promise.resolve();
+  return invokeFinite('browser_navigate', { label, url });
+}
+
+export function browserBack(label: string): Promise<void> {
+  if (isBrowserPreview) return Promise.resolve();
+  return invokeFinite('browser_back', { label });
+}
+
+export function browserForward(label: string): Promise<void> {
+  if (isBrowserPreview) return Promise.resolve();
+  return invokeFinite('browser_forward', { label });
+}
+
+export function browserReload(label: string): Promise<void> {
+  if (isBrowserPreview) return Promise.resolve();
+  return invokeFinite('browser_reload', { label });
+}
+
+export function browserSetBounds(label: string, rect: BrowserRect): Promise<void> {
+  if (isBrowserPreview) return Promise.resolve();
+  return invokeFinite('browser_set_bounds', { label, rect });
+}
+
+export function browserSetVisible(label: string, visible: boolean): Promise<void> {
+  if (isBrowserPreview) return Promise.resolve();
+  return invokeFinite('browser_set_visible', { label, visible });
+}
+
+/** Capture the page as an image data URL, for showing while app UI covers it. */
+export function browserSnapshot(label: string): Promise<string> {
+  if (isBrowserPreview) return Promise.resolve('');
+  return invokeFinite('browser_snapshot', { label });
+}
+
+/** Hide (frozen) or restore the native page without changing the active tab. */
+export function browserSetFrozen(label: string, frozen: boolean): Promise<void> {
+  if (isBrowserPreview) return Promise.resolve();
+  return invokeFinite('browser_set_frozen', { label, frozen });
+}
+
+export function browserClose(label: string): Promise<void> {
+  if (isBrowserPreview) return Promise.resolve();
+  return invokeFinite('browser_close', { label });
+}
+
+export function browserMcpOpenAck(requestId: string, label: string): Promise<void> {
+  if (isBrowserPreview) return Promise.resolve();
+  return invokeFinite('browser_mcp_open_ack', { requestId, label });
+}
+
+/** Read only endpoint state used for truthful browser-control status. */
+export function browserMcpStatus(): Promise<BrowserMcpStatus> {
+  if (isBrowserPreview) return Promise.resolve({ available: false, terminalCursorAvailable: false });
+  return invokeFinite('browser_mcp_status');
+}
+
+export function onBrowserOpenRequest(handler: (requestId: string) => void): Promise<UnlistenFn> {
+  if (isBrowserPreview) return Promise.resolve(() => {});
+  return listen<{ requestId?: unknown }>('browser://open-request', (event) => {
+    if (typeof event.payload.requestId === 'string' && event.payload.requestId !== '') {
+      handler(event.payload.requestId);
+    }
+  });
+}
+
+export function onBrowserState(
+  label: string,
+  handler: (state: BrowserSurfaceState) => void,
+): Promise<UnlistenFn> {
+  if (isBrowserPreview) return Promise.resolve(() => {});
+  return listen<BrowserSurfaceState>(`browser://${label}/state`, (event) => handler(event.payload));
+}
+
+export function browserImportSources(): Promise<BrowserImportSource[]> {
+  if (isBrowserPreview) return Promise.resolve([]);
+  return invokeFinite('browser_import_sources');
+}
+
+export function browserImport(request: BrowserImportRequest): Promise<BrowserImportResult> {
+  if (isBrowserPreview) return Promise.resolve({ cookiesImported: 0, passwordsImported: 0, historyImported: 0 });
+  return invokeFinite('browser_import', { request });
+}
+
+export function browserClearData(): Promise<void> {
+  if (isBrowserPreview) return Promise.resolve();
+  return invokeFinite('browser_clear_data');
+}
+
+export function browserEval(label: string, script: string): Promise<string> {
+  if (isBrowserPreview) return Promise.resolve('ok');
+  return invokeFinite('browser_eval', { label, script });
+}
+
+export function browserOpenDevTools(label: string): Promise<void> {
+  if (isBrowserPreview) return Promise.resolve();
+  return invokeFinite('browser_open_devtools', { label });
+}
+
+/** Move the tab's page, unchanged, into its own window. */
+export function browserDetach(label: string): Promise<void> {
+  if (isBrowserPreview) return Promise.resolve();
+  return invokeFinite('browser_detach', { label });
+}
+
+/** Move a popped-out page back into its workspace pane and close its window. */
+export function browserReattach(label: string): Promise<void> {
+  if (isBrowserPreview) return Promise.resolve();
+  return invokeFinite('browser_reattach', { label });
+}
+
+/** Subscribe to a tab's page leaving for (`detached`) or returning from its own window. */
+export function onBrowserWindowChange(
+  handler: (label: string, detached: boolean) => void,
+): Promise<UnlistenFn> {
+  if (isBrowserPreview) return Promise.resolve(() => {});
+  const subscribe = (event: string, detached: boolean): Promise<UnlistenFn> =>
+    listen<{ label?: unknown }>(event, ({ payload }) => {
+      if (typeof payload?.label === 'string' && payload.label !== '') handler(payload.label, detached);
+    });
+  return Promise.all([
+    subscribe('browser://detached', true),
+    subscribe('browser://reattach', false),
+  ]).then((stops) => () => stops.forEach((stop) => stop()));
+}

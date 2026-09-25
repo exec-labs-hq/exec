@@ -3,7 +3,6 @@ import type { IconType } from '@astryxdesign/core/Icon';
 
 import {
   HarnessGlyph,
-  PlanGlyph,
   RepoGlyph,
   ToolGlyph,
 } from '../../../components/icons/index.js';
@@ -29,10 +28,10 @@ const HINTS: readonly WelcomeHint[] = [
     badge: 'Tabs',
   },
   {
-    icon: PlanGlyph,
-    title: 'Plan longer work',
-    detail: 'Turn a large change into a plan and run it step by step.',
-    badge: 'Plans',
+    icon: HarnessGlyph,
+    title: 'Use Plan mode',
+    detail: 'Ask your selected coding agent for a short implementation plan before you start.',
+    badge: 'Planning',
   },
 ];
 

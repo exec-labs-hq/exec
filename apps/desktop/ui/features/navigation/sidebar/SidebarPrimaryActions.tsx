@@ -1,10 +1,10 @@
 import { Icon } from '@astryxdesign/core/Icon';
 import { isLoopsRoute } from '../../loops/public.js';
-import { isPlansRoute } from '../../goals/public.js';
+import { isGoalsRoute } from '../../goals/public.js';
 import {
   LoopGlyph,
   NewGlyph,
-  PlanGlyph,
+  TargetGlyph,
   SearchRowGlyph,
 } from '../../../components/icons/index.js';
 import { ACTION_ROW } from './model.js';
@@ -27,14 +27,12 @@ export function SidebarPrimaryActions({
   attentionCount,
   onNavigate,
   onOpenSearch,
-  planAttentionCount,
   searchOpen,
 }: {
   activePage: string;
   attentionCount: number;
   onNavigate: (target: string) => void;
   onOpenSearch: () => void;
-  planAttentionCount: number;
   searchOpen: boolean;
 }): React.JSX.Element {
   return (
@@ -52,10 +50,9 @@ export function SidebarPrimaryActions({
         <Icon icon={SearchRowGlyph} size="sm" color="inherit" />
         Search
       </button>
-      <button className={`${ACTION_ROW} ${isPlansRoute(activePage) ? 'bg-accent text-foreground' : ''}`} onClick={() => onNavigate('plans')}>
-        <Icon icon={PlanGlyph} size="sm" color="inherit" />
+      <button className={`${ACTION_ROW} ${isGoalsRoute(activePage) ? 'bg-accent text-foreground' : ''}`} onClick={() => onNavigate('goals')}>
+        <Icon icon={TargetGlyph} size="sm" color="inherit" />
         Goals
-        {planAttentionCount > 0 && <RailCount count={planAttentionCount} noun="plan" />}
       </button>
       <button className={`${ACTION_ROW} ${isLoopsRoute(activePage) ? 'bg-accent text-foreground' : ''}`} onClick={() => onNavigate('loops')}>
         <Icon icon={LoopGlyph} size="sm" color="inherit" />

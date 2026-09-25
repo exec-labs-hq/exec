@@ -90,24 +90,15 @@ pub fn replace_file_atomic(path: &Path, contents: &[u8]) -> io::Result<()> {
     result
 }
 
-/// Atomically point `current.json` at a revision: write a temp file, fsync it,
-/// rename over the pointer (atomic for a regular file), then fsync the dir.
-pub fn write_pointer_atomic(base: &Path, plan_revision_id: &str) -> io::Result<()> {
-    let payload = serde_json::json!({ "planRevisionId": plan_revision_id }).to_string();
-    let tmp = base.join("current.json.tmp");
-    let final_path = base.join("current.json");
-    {
-        let mut file = File::create(&tmp)?;
-        file.write_all(payload.as_bytes())?;
-        file.sync_all()?;
+pub fn read_bounded(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
+    let metadata = fs::metadata(path)?;
+    if metadata.len() > limit {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "file is too large"));
     }
-    fs::rename(&tmp, &final_path)?;
-    fsync_dir(base)
-}
-
-pub fn materialized_plan_path(root: &Path, slug: &str) -> PathBuf {
-    root.join(".exec")
-        .join(GOALS_DIR)
-        .join(slug)
-        .join("plan.md")
+    let mut bytes = Vec::with_capacity(metadata.len() as usize);
+    File::open(path)?.take(limit + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "file is too large"));
+    }
+    Ok(bytes)
 }

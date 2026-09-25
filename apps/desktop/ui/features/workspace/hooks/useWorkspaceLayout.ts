@@ -22,11 +22,9 @@ export interface UseWorkspaceLayoutOptions {
 export interface WorkspaceLayoutRuntime extends WorkspaceSplitRuntime {
   gitChangesRequest: number;
   pendingWorkspaceSplitFile: PendingWorkspaceSplitFile | null;
-  planInspectorHost: HTMLDivElement | null;
   rightPanel: boolean;
   rightWidth: number;
   setPendingWorkspaceSplitFile: Setter<PendingWorkspaceSplitFile | null>;
-  setPlanInspectorHost: Setter<HTMLDivElement | null>;
   setRightWidth: Setter<number>;
   setSidebarWidth: Setter<number>;
   setWorkspaceRailVisibility: Setter<WorkspaceRailVisibility>;
@@ -59,7 +57,6 @@ export function useWorkspaceLayout({
   const [gitChangesRequest, setGitChangesRequest] = useState(0);
   const [rightWidth, setRightWidth] = useState(300);
   const [sidebarWidth, setSidebarWidth] = useState(260);
-  const [planInspectorHost, setPlanInspectorHost] = useState<HTMLDivElement | null>(null);
 
   const split = useWorkspaceSplit({
     actions: {
@@ -90,11 +87,9 @@ export function useWorkspaceLayout({
     ...split,
     gitChangesRequest,
     pendingWorkspaceSplitFile,
-    planInspectorHost,
     rightPanel,
     rightWidth,
     setPendingWorkspaceSplitFile,
-    setPlanInspectorHost,
     setRightWidth,
     setSidebarWidth,
     setWorkspaceRailVisibility,

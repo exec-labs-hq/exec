@@ -25,7 +25,7 @@ export interface UsePromptDestinationOptions {
 /**
  * Builds the one workspace-owned destination value shared by both Composer
  * surfaces. Its navigation dependency is a narrow tab-navigation port so
- * choosing an off-screen target cannot bypass the Plan leave guard.
+ * choosing an off-screen target cannot bypass workspace navigation guards.
  */
 export function usePromptDestination({
   activeThreadId,

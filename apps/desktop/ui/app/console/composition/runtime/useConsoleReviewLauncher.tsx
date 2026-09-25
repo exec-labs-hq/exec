@@ -76,8 +76,6 @@ export function useConsoleReviewLauncher({
   }, [composer, request, root, terminal, workspace.activeThread]);
 
   return {
-    openPlanCommentReview: (context: string): void => openReview({ scope: 'plan-comment', context }),
-    openPlanReview: (): void => openReview({ scope: 'plan' }),
     openWorktreeReview: (): void => openReview({ scope: 'worktree' }),
     modal: <ReviewRequestModal
       open={request !== null}

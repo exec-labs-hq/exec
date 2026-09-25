@@ -128,7 +128,7 @@ export function ComposerSelectorRow({
         onOpenAgentSettings={onOpenAgentSettings}
       />
       {(destination || contextItems.length > 0) && (
-        <div className="ml-auto flex min-w-0 items-center gap-1">
+        <div className="ml-auto flex min-w-0 shrink-0 items-center gap-1 flex-wrap sm:flex-nowrap">
           {destination && (
             <PromptDestinationPicker
               options={destination}
@@ -150,7 +150,7 @@ export function ComposerSelectorRow({
           value={homeWorkMode}
           items={workModes}
           onChange={onWorkModeChange}
-          className="ml-auto w-[90px]"
+          className="ml-auto shrink-0 w-[90px]"
         />
       )}
     </div>

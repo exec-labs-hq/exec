@@ -4,7 +4,6 @@
 //! These finite requests return only the domain operation's terminal value.
 
 mod document;
-mod plan;
 mod session;
 
 use exec_domain::reliability::ServiceError;
@@ -26,10 +25,6 @@ pub(crate) fn supports(name: &str) -> bool {
             | "harness_session_respond"
             | "harness_session_resume"
             | "harness_session_send"
-            | "plan_harness_session_close"
-            | "plan_harness_session_create"
-            | "plan_harness_session_interrupt"
-            | "plan_harness_session_send"
     )
 }
 
@@ -53,10 +48,6 @@ pub(crate) fn dispatch_stream(
         | "harness_session_send" => {
             session::dispatch(services, context.principal.clone(), name, payload)
         }
-        "plan_harness_session_close"
-        | "plan_harness_session_create"
-        | "plan_harness_session_interrupt"
-        | "plan_harness_session_send" => plan::dispatch(services, user_id, name, payload),
         other => Err(unsupported(other)),
     }
 }
@@ -78,10 +69,6 @@ mod tests {
             "harness_session_respond",
             "harness_session_resume",
             "harness_session_send",
-            "plan_harness_session_close",
-            "plan_harness_session_create",
-            "plan_harness_session_interrupt",
-            "plan_harness_session_send",
         ];
         assert!(names.iter().all(|name| supports(name)));
         assert!(!supports("harness_inventory"));

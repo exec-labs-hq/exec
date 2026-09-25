@@ -25,7 +25,6 @@ export function ConsoleHomeRegion({ ports }: { ports: ConsoleCompositionPorts })
             setHomeWorkMode={root.homeDraft.setHomeWorkMode}
             onStartTerminalAgentFlow={home.startTerminalAgentFlow}
             onStartLoop={composer.startHomeLoop}
-            onStartPlanFlow={ports.plans.startPlanFlow}
             onStartFreeFlow={home.startFreeFlow}
           />
         )}

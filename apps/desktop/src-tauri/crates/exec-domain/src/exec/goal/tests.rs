@@ -6,7 +6,6 @@ use std::path::PathBuf;
 
 use super::brief::{read_brief, write_brief, GoalBrief};
 use super::layout::goal_dir;
-use super::migrate::{migrate_legacy_layout, LoopGoalMetadata};
 use super::reconstruct::reconstruct;
 use super::run_dir::{append_journal, scaffold_run, write_state, RunState};
 
@@ -136,37 +135,5 @@ fn reconstruct_from_disk_round_trip() {
     assert_eq!(reconstructed[0].slug, "stabilize-tests");
     assert_eq!(reconstructed[0].brief, brief());
     assert_eq!(reconstructed[0].runs[0].state, next);
-    let _ = fs::remove_dir_all(root);
-}
-
-#[test]
-fn legacy_layout_migrates_once_without_a_split_tree() {
-    let root = temporary_root("migration");
-    let plan = root.join(".exec/plans/release");
-    fs::create_dir_all(&plan).unwrap();
-    fs::write(
-        plan.join("plan.md"),
-        "# Release\n\nShip the verified build.\n\n## Notes\n",
-    )
-    .unwrap();
-    let loop_run = root.join(".exec/loops/nightly/runs/r_01");
-    fs::create_dir_all(&loop_run).unwrap();
-    fs::write(
-        loop_run.join("state.json"),
-        "{\"phase\":\"queued\",\"taskWorkers\":{}}",
-    )
-    .unwrap();
-    let metadata = [LoopGoalMetadata {
-        loop_id: "nightly".into(),
-        brief: brief(),
-    }];
-    assert!(migrate_legacy_layout(&root, &metadata).unwrap().changed);
-    assert!(!root.join(".exec/plans").exists());
-    assert!(!root.join(".exec/.goals-migrate").exists());
-    assert!(root.join(".exec/goals/release/brief.md").exists());
-    assert!(root
-        .join(".exec/goals/nightly/runs/r_01/state.json")
-        .exists());
-    assert!(!migrate_legacy_layout(&root, &metadata).unwrap().changed);
     let _ = fs::remove_dir_all(root);
 }

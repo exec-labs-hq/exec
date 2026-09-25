@@ -40,7 +40,6 @@ export type {
   UseComposerRuntimeOptions,
 } from './composer/hooks/useComposerRuntime.js';
 export {
-  planTurnScope,
   runAgentTurn,
   startAgentTurn,
   UNCONTROLLED_COPY,

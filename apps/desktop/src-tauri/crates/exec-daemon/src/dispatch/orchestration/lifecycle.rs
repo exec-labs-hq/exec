@@ -3,7 +3,7 @@
 use exec_domain::cloud_api::orchestration as cloud;
 use exec_domain::orchestration::{self, events::notify_changed_with_sink};
 use exec_domain::reliability::ServiceError;
-use exec_domain::store::orchestration::{StopOperation, STOP_PLAN_STALE};
+use exec_domain::store::orchestration::{StopOperation, STOP_OPERATION_STALE};
 use serde::{Deserialize, Serialize};
 
 use super::support::{active_org, limits_from, resolve_role, skill_body_for, store_error};
@@ -33,9 +33,6 @@ pub(super) fn dispatch(
         "orchestration_ask_parent" => delivery::ask_parent(services, context, decode(payload)?),
         "run_acknowledge" => acknowledge_run(services, context, decode(payload)?),
         "run_resume_wakes" => resume_wakes(services, context, decode(payload)?),
-        "orchestration_record_plan_decision" => {
-            record_plan_decision(services, context, decode(payload)?)
-        }
         other => Err(super::super::support::unsupported(other)),
     }
 }
@@ -210,9 +207,9 @@ fn execute_stop_operation(services: &Services, operation: &StopOperation) {
 }
 
 fn stop_start_error(error: String) -> ServiceError {
-    if error == STOP_PLAN_STALE {
+    if error == STOP_OPERATION_STALE {
         ServiceError::new(
-            STOP_PLAN_STALE,
+            STOP_OPERATION_STALE,
             "The work changed. Review the current affected work before stopping.",
             true,
         )
@@ -271,55 +268,12 @@ fn resume_wakes(
     to_json(&resumed)
 }
 
-fn record_plan_decision(
-    services: &Services,
-    context: &RequestContext,
-    args: PlanDecisionArgs,
-) -> Result<serde_json::Value, ServiceError> {
-    if !is_plan_decision(&args.decision) {
-        return Err(ServiceError::new(
-            "invalid_request",
-            "That is not a plan decision.",
-            false,
-        ));
-    }
-    if !is_decision_author(&args.decided_by) {
-        return Err(ServiceError::new(
-            "invalid_request",
-            "That is not a valid decision author.",
-            false,
-        ));
-    }
-    services
-        .store
-        .record_plan_decision(
-            &context.principal.user_id,
-            &args.run_id,
-            args.plan_id.as_deref(),
-            &args.decision,
-            &args.decided_by,
-            args.skip_reason.as_deref(),
-            services.now_ms(),
-        )
-        .map_err(store_error)?;
-    notify_changed_with_sink(services.events.as_ref(), &args.thread_id);
-    to_json(&())
-}
-
 fn worker_unavailable() -> ServiceError {
     ServiceError::new("worker_unavailable", "That worker is unavailable.", false)
 }
 
 fn role_unavailable() -> ServiceError {
     ServiceError::new("role_unavailable", "That role is unavailable.", false)
-}
-
-fn is_plan_decision(value: &str) -> bool {
-    matches!(value, "confirmed" | "skipped")
-}
-
-fn is_decision_author(value: &str) -> bool {
-    matches!(value, "parent" | "user")
 }
 
 fn decode<T: for<'de> Deserialize<'de>>(payload: serde_json::Value) -> Result<T, ServiceError> {
@@ -357,28 +311,6 @@ struct AcknowledgeArgs {
     thread_id: String,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
-struct PlanDecisionArgs {
-    run_id: String,
-    thread_id: String,
-    plan_id: Option<String>,
-    decision: String,
-    decided_by: String,
-    skip_reason: Option<String>,
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{is_decision_author, is_plan_decision};
-
-    #[test]
-    fn accepts_only_the_durable_plan_decision_values() {
-        assert!(is_plan_decision("confirmed"));
-        assert!(is_plan_decision("skipped"));
-        assert!(!is_plan_decision("approved"));
-        assert!(is_decision_author("parent"));
-        assert!(is_decision_author("user"));
-        assert!(!is_decision_author("worker"));
-    }
 }

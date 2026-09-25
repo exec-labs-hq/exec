@@ -166,16 +166,3 @@ pub struct WorkspaceRunContext {
     pub changed_paths: Arc<HashSet<String>>,
     pub paths: ReviewBatchPaths,
 }
-
-/// Everything a plan run needs to execute, resolved once during admission.
-#[derive(Clone)]
-pub struct PlanRunContext {
-    pub organization_id: String,
-    pub plan_id: String,
-    pub slug: String,
-    pub root: PathBuf,
-    pub relative_path: String,
-    pub plan_revision_id: String,
-    pub plan_digest: String,
-    pub user_id: String,
-}

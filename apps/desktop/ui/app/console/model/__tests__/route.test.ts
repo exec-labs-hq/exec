@@ -15,10 +15,10 @@ describe('parseConsoleRoute', () => {
     ['voice', { kind: 'settings', key: 'voice' }],
     ['perms', { kind: 'settings', key: 'perms' }],
     ['notifications', { kind: 'settings', key: 'notifications' }],
-    ['plans', { kind: 'plans', key: 'plans' }],
-    ['kanban', { kind: 'plans', key: 'kanban' }],
-    ['artifacts', { kind: 'plans', key: 'artifacts' }],
-    ['archived-plan:plan_1', { kind: 'archived-plan', key: 'archived-plan:plan_1', planId: 'plan_1' }],
+    ['goals', { kind: 'goals', key: 'goals' }],
+    ['plans', { kind: 'goals', key: 'plans' }],
+    ['kanban', { kind: 'goals', key: 'kanban' }],
+    ['artifacts', { kind: 'goals', key: 'artifacts' }],
     ['loops', { kind: 'loops', key: 'loops' }],
     ['loop-new', { kind: 'loops', key: 'loop-new' }],
     ['loop-templates', { kind: 'loops', key: 'loop-templates' }],
@@ -36,22 +36,19 @@ describe('parseConsoleRoute', () => {
     },
   );
 
-  it('keeps route flags, Plan aliases, and unknown placeholders render-safe', () => {
+  it('keeps route flags, Goal aliases, and unknown placeholders render-safe', () => {
     const pages = { profile: { title: 'Profile' } };
 
     expect(selectConsoleRoute('plans', pages)).toMatchObject({
-      cadenceRoute: { kind: 'plans', view: 'board' },
+      goalsRoute: { kind: 'goals' },
       isHome: false,
       isLive: false,
       isSettingsRoute: false,
       isSettingsUsageRoute: false,
       pageSpec: undefined,
     });
-    expect(selectConsoleRoute('artifacts', pages).cadenceRoute).toEqual({ kind: 'plans', view: 'list' });
-    expect(selectConsoleRoute('archived-plan:plan_1', pages).cadenceRoute).toEqual({
-      kind: 'archived-plan',
-      planId: 'plan_1',
-    });
+    expect(selectConsoleRoute('artifacts', pages).goalsRoute).toEqual({ kind: 'goals' });
+    expect(selectConsoleRoute('archived-plan:plan_1', pages).goalsRoute).toBeNull();
     expect(selectConsoleRoute('settings:usage', pages)).toMatchObject({
       isSettingsRoute: true,
       isSettingsUsageRoute: true,

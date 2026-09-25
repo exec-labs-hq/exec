@@ -16,7 +16,6 @@ include!(concat!(
 ));
 include!("protocol_version.generated.rs");
 
-
 pub mod host {
     use super::*;
 

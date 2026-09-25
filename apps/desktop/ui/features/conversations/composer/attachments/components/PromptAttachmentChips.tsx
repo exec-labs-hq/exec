@@ -19,7 +19,7 @@ export interface PromptAttachmentChipsProps {
   className?: string;
 }
 
-/** Shared accessible attachment chip row for workspace and Plan composers. */
+/** Shared accessible attachment chip row for workspace composers. */
 export function PromptAttachmentChips({
   attachments,
   onRemove,

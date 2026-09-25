@@ -32,7 +32,6 @@ fn request<'a>(key: Option<&'a str>, now: i64) -> QueueEnqueue<'a> {
         title: "Inspect",
         requested_agent_id: None,
         idempotency_key: key,
-        exec_task_id: None,
         delegation_receipt_id: None,
         parent_worker_id: None,
         tree_role: None,
@@ -147,39 +146,6 @@ fn cancelling_one_row_leaves_other_threads_untouched() {
     let remaining = store.queue_due(10).unwrap();
     assert_eq!(remaining.len(), 1);
     assert_eq!(remaining[0].queue_id, keep);
-}
-
-#[test]
-fn a_queued_request_carries_its_plan_task_through_to_the_worker() {
-    let store = fixture();
-    let mut enqueue_request = request(Some("task-linked"), NOW);
-    enqueue_request.exec_task_id = Some("01-schema");
-    store.queue_enqueue(&enqueue_request).unwrap();
-
-    let rows = store.queue_due(10).unwrap();
-    assert_eq!(rows[0].exec_task_id.as_deref(), Some("01-schema"));
-
-    // The link must survive cancellation, or the board loses the row that
-    // explains why a plan task never progressed.
-    let cancelled = store
-        .cancel_queued_requests_for_thread(
-            "user-1",
-            "thread-1",
-            "run_stopped",
-            &|_| Some("Reviewer".to_string()),
-            NOW + 1,
-        )
-        .unwrap();
-    let linked: Option<String> = store
-        .lock_connection()
-        .unwrap()
-        .query_row(
-            "SELECT exec_task_id FROM orchestration_workers WHERE id = ?1",
-            params![cancelled[0]],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert_eq!(linked.as_deref(), Some("01-schema"));
 }
 
 #[test]

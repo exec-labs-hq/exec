@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "command_count": 233,
-  "core_command_count": 196,
+  "command_count": 204,
+  "core_command_count": 167,
   "shell_command_count": 37,
   "commands": [
     {
@@ -185,18 +185,6 @@
       "area": "notifications"
     },
     {
-      "name": "exec_ingest",
-      "scope": "core",
-      "lane": "unary",
-      "area": "exec"
-    },
-    {
-      "name": "exec_ingest_ai_review",
-      "scope": "core",
-      "lane": "unary",
-      "area": "exec"
-    },
-    {
       "name": "exec_list_notifications",
       "scope": "core",
       "lane": "unary",
@@ -215,82 +203,10 @@
       "area": "notifications"
     },
     {
-      "name": "exec_plan_content_drift",
-      "scope": "core",
-      "lane": "unary",
-      "area": "exec"
-    },
-    {
-      "name": "exec_plan_git_propagation",
-      "scope": "core",
-      "lane": "unary",
-      "area": "exec"
-    },
-    {
-      "name": "exec_prepare_ai_review",
-      "scope": "core",
-      "lane": "unary",
-      "area": "exec"
-    },
-    {
-      "name": "exec_prepare_current_task",
-      "scope": "core",
-      "lane": "unary",
-      "area": "exec"
-    },
-    {
-      "name": "exec_publish",
-      "scope": "core",
-      "lane": "unary",
-      "area": "exec"
-    },
-    {
-      "name": "exec_read_ai_proposal",
-      "scope": "core",
-      "lane": "unary",
-      "area": "exec"
-    },
-    {
-      "name": "exec_read_current_task",
-      "scope": "core",
-      "lane": "unary",
-      "area": "exec"
-    },
-    {
-      "name": "exec_read_plan",
-      "scope": "core",
-      "lane": "unary",
-      "area": "exec"
-    },
-    {
       "name": "exec_reconcile_notifications",
       "scope": "core",
       "lane": "unary",
       "area": "notifications"
-    },
-    {
-      "name": "exec_reindex",
-      "scope": "core",
-      "lane": "unary",
-      "area": "exec"
-    },
-    {
-      "name": "exec_scaffold_repo",
-      "scope": "core",
-      "lane": "unary",
-      "area": "exec"
-    },
-    {
-      "name": "exec_write_plan",
-      "scope": "core",
-      "lane": "unary",
-      "area": "exec"
-    },
-    {
-      "name": "exec_write_plan_notes",
-      "scope": "core",
-      "lane": "unary",
-      "area": "exec"
     },
     {
       "name": "expand_session",
@@ -360,12 +276,6 @@
     },
     {
       "name": "goal_archive",
-      "scope": "core",
-      "lane": "unary",
-      "area": "goals"
-    },
-    {
-      "name": "goal_attach_plan",
       "scope": "core",
       "lane": "unary",
       "area": "goals"
@@ -695,12 +605,6 @@
       "area": "orchestration"
     },
     {
-      "name": "orchestration_record_plan_decision",
-      "scope": "core",
-      "lane": "unary",
-      "area": "orchestration"
-    },
-    {
       "name": "orchestration_report_worker",
       "scope": "core",
       "lane": "unary",
@@ -893,78 +797,6 @@
       "area": "shell"
     },
     {
-      "name": "plan_add_comment",
-      "scope": "core",
-      "lane": "unary",
-      "area": "cloud"
-    },
-    {
-      "name": "plan_create",
-      "scope": "core",
-      "lane": "unary",
-      "area": "cloud"
-    },
-    {
-      "name": "plan_get",
-      "scope": "core",
-      "lane": "unary",
-      "area": "cloud"
-    },
-    {
-      "name": "plan_harness_models",
-      "scope": "core",
-      "lane": "unary",
-      "area": "harness"
-    },
-    {
-      "name": "plan_harness_session_close",
-      "scope": "core",
-      "lane": "stream",
-      "area": "harness"
-    },
-    {
-      "name": "plan_harness_session_create",
-      "scope": "core",
-      "lane": "stream",
-      "area": "harness"
-    },
-    {
-      "name": "plan_harness_session_interrupt",
-      "scope": "core",
-      "lane": "stream",
-      "area": "harness"
-    },
-    {
-      "name": "plan_harness_session_send",
-      "scope": "core",
-      "lane": "stream",
-      "area": "harness"
-    },
-    {
-      "name": "plan_list",
-      "scope": "core",
-      "lane": "unary",
-      "area": "cloud"
-    },
-    {
-      "name": "plan_set_comment_state",
-      "scope": "core",
-      "lane": "unary",
-      "area": "cloud"
-    },
-    {
-      "name": "plan_set_priority",
-      "scope": "core",
-      "lane": "unary",
-      "area": "cloud"
-    },
-    {
-      "name": "plan_start_ai_review",
-      "scope": "core",
-      "lane": "unary",
-      "area": "cloud"
-    },
-    {
       "name": "pty_close",
       "scope": "core",
       "lane": "stream",
@@ -1152,12 +984,6 @@
     },
     {
       "name": "review_secret_shaped_paths",
-      "scope": "core",
-      "lane": "unary",
-      "area": "review"
-    },
-    {
-      "name": "review_start_plan_batch",
       "scope": "core",
       "lane": "unary",
       "area": "review"

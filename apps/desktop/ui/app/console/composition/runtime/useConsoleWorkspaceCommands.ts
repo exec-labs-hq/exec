@@ -4,8 +4,8 @@ import {
 } from '../../../../features/conversations/public.js';
 import { useDelegatedWorkerTabs } from '../../../../features/orchestration/public.js';
 import { useOpenReviewFinding, useReviewFindingComposerAction } from '../../../../features/reviews/public.js';
-import { planMatchesRepository, usePlanTabCommands } from '../../../../features/goals/public.js';
 import {
+  useBrowserTabCommands,
   useMarkdownTabCommands,
   useOpenUnsavedWorkspaceChange,
   useOpenWorkspaceDiff,
@@ -24,17 +24,13 @@ import {
   useTerminalPromptDelivery,
   type useTerminalTabCommands,
 } from '../../../../features/terminal/public.js';
-import { latestRepositoryThread } from '../../../../entities/workspace/model/latest-repository-thread.js';
-import { UNTITLED_PLAN_TITLE } from '../../../../features/goals/public.js';
 import type { useConsoleConversationCore } from './useConsoleConversationCore.js';
-import type { useConsolePlanFlows } from './useConsolePlanFlows.js';
 import type { useConsoleRootState } from './useConsoleRootState.js';
 import type { useConsoleShellRuntime } from './useConsoleShellRuntime.js';
 import type { useConsoleWorkspaceRuntime } from './useConsoleWorkspaceRuntime.js';
 
 interface ConsoleWorkspaceCommandsInput {
   conversation: ReturnType<typeof useConsoleConversationCore>;
-  plans: ReturnType<typeof useConsolePlanFlows>;
   root: ReturnType<typeof useConsoleRootState>;
   shell: ReturnType<typeof useConsoleShellRuntime>;
   terminal: ReturnType<typeof useTerminalTabCommands>;
@@ -42,7 +38,7 @@ interface ConsoleWorkspaceCommandsInput {
 }
 
 /** Composes final workspace, terminal, review, and recovery command ports. */
-export function useConsoleWorkspaceCommands({ conversation, plans, root, shell, terminal, workspace }: ConsoleWorkspaceCommandsInput) {
+export function useConsoleWorkspaceCommands({ conversation, root, shell, terminal, workspace }: ConsoleWorkspaceCommandsInput) {
   const terminalDelivery = useTerminalPromptDelivery({
     activeThread: workspace.activeThread,
     navigate: shell.navigate,
@@ -65,25 +61,19 @@ export function useConsoleWorkspaceCommands({ conversation, plans, root, shell, 
     workspaceTabsByThreadRef: workspace.workspaceTabsByThreadRef,
     workspaceThreads: root.workspace.threads,
   });
+  const { createBrowserTab } = useBrowserTabCommands({
+    activeThreadId: workspace.activeThreadId,
+    setRouteDirect: root.setRouteDirect,
+    setWorkspaceRailVisibility: workspace.setWorkspaceRailVisibility,
+    setWorkspaceSplit: workspace.setWorkspaceSplit,
+    setWorkspaceTabs: workspace.setWorkspaceTabs,
+    workspaceTabsRef: workspace.workspaceTabsRef,
+    shownSplitTabId: workspace.workspaceSplit?.tabId ?? null,
+  });
   const { createMarkdownTab } = useMarkdownTabCommands({
     activeThread: workspace.activeThread,
     setRouteDirect: root.setRouteDirect,
     setWorkspaceTabs: workspace.setWorkspaceTabs,
-  });
-  const { createPlanTab } = usePlanTabCommands({
-    activeRepository: workspace.activeRepository,
-    activeThreadIdRef: workspace.activeThreadIdRef,
-    confirmLeave: shell.confirmLeave,
-    currentUserId: root.currentUser?.id,
-    latestRepositoryThread,
-    openPlanInWorkspace: plans.openPlanInWorkspace,
-    planMatchesRepository,
-    plans: root.cadence.plans,
-    repositoryFlowBusy: shell.repositoryFlowBusy,
-    setRepositoryFlowError: shell.setRepositoryFlowError,
-    startPlanFlow: plans.startPlanFlow,
-    untitledPlanTitle: UNTITLED_PLAN_TITLE,
-    workspaceThreads: root.workspace.threads,
   });
   const { openThreadConversation } = useThreadConversationNavigation({
     activeThreadId: workspace.activeThreadId,
@@ -169,8 +159,8 @@ export function useConsoleWorkspaceCommands({ conversation, plans, root, shell, 
   return {
     ...agentSessions,
     ...terminalDelivery,
+    createBrowserTab,
     createMarkdownTab,
-    createPlanTab,
     dismissWorkspaceTabs,
     fixReviewFindingWithAI,
     moveWorkspaceTabToSplit,

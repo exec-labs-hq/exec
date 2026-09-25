@@ -6,11 +6,13 @@ import {
   workspaceComposerDockInsets,
 } from '../ui/features/conversations/composer/workspace/model/workspace-composer-layout.js';
 
-type Tab = { id: string; kind: 'chat' | 'terminal' | 'edit' | 'markdown' };
+type Tab = { id: string; kind: 'chat' | 'terminal' | 'edit' | 'markdown' | 'browser' | 'computer' | 'output' };
 
 const chat: Tab = { id: 'chat', kind: 'chat' };
 const terminal: Tab = { id: 'terminal', kind: 'terminal' };
 const document: Tab = { id: 'document', kind: 'edit' };
+const browser: Tab = { id: 'browser', kind: 'browser' };
+const computer: Tab = { id: 'computer', kind: 'computer' };
 
 // A terminal is a surface a person types into directly. It never carries the
 // prompt box, however it was started: a prompt aimed at a Terminal agent is
@@ -19,6 +21,15 @@ test('a terminal can never own the workspace composer', () => {
   assert.equal(resolveWorkspaceComposerOwner([terminal], terminal, null), null);
   assert.equal(resolveWorkspaceComposerOwner([chat, terminal], terminal, null), chat);
   assert.equal(resolveWorkspaceComposerOwner([terminal, document], terminal, null), document);
+});
+
+// A browser tab is an interactive browser viewport that never carries the prompt dock.
+test('a browser tab can never own the workspace composer', () => {
+  assert.equal(resolveWorkspaceComposerOwner([browser], browser, null), null);
+  assert.equal(resolveWorkspaceComposerOwner([chat, browser], browser, null), chat);
+  assert.equal(resolveWorkspaceComposerOwner([browser, chat], browser, null), chat);
+  assert.equal(resolveWorkspaceComposerOwner([terminal, browser], terminal, null), null);
+  assert.equal(resolveWorkspaceComposerOwner([browser, computer], browser, null), null);
 });
 
 test('an explicit visible document wins without creating a second composer', () => {

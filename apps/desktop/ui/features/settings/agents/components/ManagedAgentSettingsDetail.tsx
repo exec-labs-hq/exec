@@ -13,6 +13,7 @@ import {
 import { readinessLabel, readinessTone, versionLine } from '../model/catalog.js';
 import type { ManagedAgentSettings } from '../hooks/useManagedAgentSettings.js';
 import { ManagedAgentConfiguration } from './ManagedAgentConfiguration.js';
+import { ManagedBrowserControlStatus } from './BrowserControlStatus.js';
 
 interface ManagedAgentSettingsDetailProps {
   agent: HarnessInventoryItem;
@@ -53,6 +54,7 @@ export function ManagedAgentSettingsDetail({ agent, state }: ManagedAgentSetting
       {state.error && <SettingsError message={state.error} />}
       {agent.readinessDetail && <p className="mt-3 type-hint normal-case tracking-normal text-muted-foreground">{agent.readinessDetail}</p>}
       <ManagedAgentConfiguration agent={agent} state={state} />
+      <ManagedBrowserControlStatus harnessId={agent.harnessId} />
       {agent.tier === 'B' && (
         <SettingsGroup title="Compatibility" labelledBy="agent-compatibility-heading">
           <SettingsRow title="Compatibility mode" description={`Exec exposes only the controls it can safely support. Native settings and unsupported controls remain with ${agent.displayName}.`} />

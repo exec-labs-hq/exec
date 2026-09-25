@@ -192,27 +192,10 @@ fn an_empty_organization_id_keeps_goal_and_run_projections_local_only() {
 }
 
 #[test]
-fn goal_plan_id_survives_run_admission_and_run_payload_stays_redacted() {
+fn run_payload_stays_redacted() {
     let store = fixture();
-    let (goal_id, _) = create_goal(&store, "goal-redacted", "org_1", GoalOrigin::Chat);
-    let goal = store.goal("user-1", &goal_id).unwrap().unwrap();
-    store
-        .attach_goal_plan("user-1", &goal_id, goal.version, "plan_1", 15)
-        .unwrap();
+    let (goal_id, goal_version) = create_goal(&store, "goal-redacted", "org_1", GoalOrigin::Chat);
     let run = admitted_manual_run(&store, &goal_id);
-    let goal_payload: String = store
-        .lock_connection()
-        .unwrap()
-        .query_row(
-            "SELECT payload FROM goal_projection_outbox WHERE target_kind='goal' AND target_id=?1",
-            [&goal_id],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&goal_payload).unwrap()["planId"],
-        "plan_1"
-    );
     let payload: String = store
         .lock_connection()
         .unwrap()
@@ -238,7 +221,7 @@ fn goal_plan_id_survives_run_admission_and_run_payload_stays_redacted() {
         );
     }
     assert_eq!(value["trigger"], serde_json::json!(RunTrigger::Manual));
-    assert_eq!(value["goalVersion"], 2);
+    assert_eq!(value["goalVersion"], goal_version);
     assert_eq!(
         value["progressSummary"],
         "Keep the team projection current."

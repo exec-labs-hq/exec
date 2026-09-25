@@ -42,6 +42,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod auth;
+// Native child-webview surface behind the built-in Browser tab.
+mod browser;
+// Computer Use mirror surface, screen capture, and telemetry.
+mod computer;
 mod cloud_api;
 mod context;
 mod daemon_supervisor;
@@ -380,6 +384,11 @@ fn main() {
 
     let builder = tauri::Builder::default()
         .manage(document_registry)
+        // Per-tab navigation state for the built-in browser, shared by every
+        // browser_* command. See src/browser/mod.rs.
+        .manage(browser::BrowserState::default())
+        .manage(Arc::new(browser::mcp::BrowserMcpState::default()))
+        .manage(computer::ComputerState::default())
         // Serves document bytes from an open descriptor, addressed only by an
         // opaque capability. See src/doc/protocol.rs.
         .register_uri_scheme_protocol(doc::protocol::SCHEME, move |_app, request| {
@@ -436,6 +445,42 @@ fn main() {
             fs::commands::open::reveal_path,
             fs::commands::open::reveal_workspace_entry,
             fs::commands::open::open_path_external,
+            browser::browser_create,
+            browser::browser_navigate,
+            browser::browser_back,
+            browser::browser_forward,
+            browser::browser_reload,
+            browser::browser_set_bounds,
+            browser::browser_set_visible,
+            browser::browser_snapshot,
+            browser::browser_set_frozen,
+            browser::browser_close,
+            browser::browser_eval,
+            browser::browser_open_devtools,
+            browser::browser_detach,
+            browser::browser_reattach,
+            browser::browser_clear_data,
+            browser::browser_history_list,
+            browser::browser_history_suggest,
+            browser::browser_history_delete,
+            browser::browser_history_clear,
+            browser::browser_history_icons,
+            browser::browser_passwords_list,
+            browser::browser_passwords_for_tab,
+            browser::browser_password_fill,
+            browser::browser_password_answer,
+            browser::browser_password_delete,
+            browser::browser_import_sources,
+            browser::browser_import,
+            browser::browser_profiles,
+            browser::browser_profile_switch,
+            browser::browser_profile_create,
+            browser::browser_profile_sync,
+            browser::browser_profile_delete,
+            browser::mcp::browser_mcp_status,
+            browser::mcp::browser_mcp_open_ack,
+            computer::computer_take_over,
+            computer::computer_return_to_sandbox,
         ]);
 
     builder
@@ -451,6 +496,15 @@ fn main() {
             }
         })
         .on_window_event(handle_window_event)
+        // A Console UI load (launch or Reload) starts with no browser tabs, so
+        // any native browser pages left from the previous load have no owner.
+        .on_page_load(|webview, payload| {
+            if webview.label() == "console"
+                && matches!(payload.event(), tauri::webview::PageLoadEvent::Started)
+            {
+                browser::release_all_tabs(webview.app_handle());
+            }
+        })
         .setup(move |app| {
             app.manage(fatal_recorder.clone());
             app.manage(sentinel_context_for_setup.clone());
@@ -482,6 +536,9 @@ fn main() {
                         // Blocks ≤2 s (bridge shutdown grace) — exit path only.
                         bridge.shutdown();
                     }
+                }
+                if let Some(state) = app_handle.try_state::<Arc<browser::mcp::BrowserMcpState>>() {
+                    browser::mcp::shutdown(&state);
                 }
                 sentinel_context.publish("desktop.shutdown");
                 if sentinel_context.shutdown() {
@@ -656,6 +713,20 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // data-root lock, migrations, Store, durable services, and background work.
     let data_root = app.path().app_data_dir()?;
     app.manage(instance_lock::InstanceLock::acquire(&data_root)?);
+    // Browser profiles: history, saved passwords, sign-ins. Opened after the
+    // instance lock so only one Exec ever writes their files; never fails setup.
+    app.manage(browser::BrowserProfile::open(&data_root));
+    browser::resume_removals(app.handle().clone());
+
+    // The browser endpoint must be live before execd starts so its URL and
+    // app-run token can cross the existing app -> daemon -> harness seams.
+    let browser_mcp_state = app
+        .state::<Arc<browser::mcp::BrowserMcpState>>()
+        .inner()
+        .clone();
+    if let Err(error) = browser::mcp::start(app.handle(), browser_mcp_state.clone()) {
+        eprintln!("[browser-mcp] browser tools are unavailable: {error}");
+    }
 
     // Clerk remains in the desktop because it owns the webview session. The
     // client presents its public principal to execd and answers short-lived
@@ -664,9 +735,12 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     if !app.manage(auth_service.clone()) {
         return Err("authentication state was already initialized".into());
     }
-    let supervisor =
-        daemon_supervisor::DaemonSupervisor::new(app.handle().clone(), auth_service)
-            .map_err(|_| std::io::Error::other("Exec could not prepare its local engine."))?;
+    let supervisor = daemon_supervisor::DaemonSupervisor::new(
+        app.handle().clone(),
+        auth_service,
+        browser::mcp::child_environment(&browser_mcp_state),
+    )
+    .map_err(|_| std::io::Error::other("Exec could not prepare its local engine."))?;
     app.manage(supervisor.clone());
     supervisor.start_in_background();
 
@@ -1373,6 +1447,19 @@ fn handle_window_event(window: &tauri::Window, event: &WindowEvent) {
     match event {
         WindowEvent::CloseRequested { api, .. } => {
             api.prevent_close();
+            // A browser popout's ✕ means "put this page back": its webview returns
+            // to its workspace pane and the popout is destroyed. The move blocks on
+            // main-thread round trips, so it runs off this callback.
+            if let Some(label) = browser::popout_tab_label(window.label()) {
+                let app = window.app_handle().clone();
+                let label = label.to_owned();
+                tauri::async_runtime::spawn_blocking(move || {
+                    if let Err(error) = browser::return_to_console(&app, &label) {
+                        eprintln!("[browser] could not return popout {label}: {error}");
+                    }
+                });
+                return;
+            }
             // Exec Console ✕ asks the user before it does anything. The window
             // stays open while the renderer shows the quit confirmation (Astryx
             // AlertDialog): "Quit" invokes quit_exec -> app.exit(0) -> the single

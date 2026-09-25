@@ -102,7 +102,9 @@ export function deserializeWorkspaceTabs(raw: string): WorkspaceTabsState | null
             unpinnedIndex: item.unpinnedIndex,
             goalId: item.goalId,
             planId: item.planId,
-            view: item.view,
+            // A persisted Plan subview has no screen after Plan retirement.
+            // Keep the Goal tab and its identity, but open the durable Activity view.
+            view: item.view === 'plan' ? 'runs' : item.view,
           });
           break;
         case 'edit':

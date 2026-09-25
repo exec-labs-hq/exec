@@ -9,6 +9,7 @@ export interface SettingsOverlayProps {
   /** Keeps the full-window surface unmounted outside Settings routes. */
   visible?: boolean;
   activeTab: SettingsTab;
+  route?: string;
   onTabChange: (tab: SettingsTab) => void;
   usage: SettingsUsageView;
   onClose?: () => void;
@@ -20,6 +21,7 @@ export interface SettingsOverlayProps {
 export function SettingsOverlay({
   visible = true,
   activeTab,
+  route,
   onTabChange,
   usage,
   onClose,
@@ -62,7 +64,7 @@ export function SettingsOverlay({
               aria-labelledby={`settings-tab-${activeTab}`}
               className="mx-auto w-full max-w-[880px] px-8 pb-10 pt-5"
             >
-              <SettingsSectionContent activeTab={activeTab} usage={usage} onOpenNotification={handleOpenNotification} />
+              <SettingsSectionContent activeTab={activeTab} route={route} usage={usage} onOpenNotification={handleOpenNotification} />
             </div>
           </div>
         </div>

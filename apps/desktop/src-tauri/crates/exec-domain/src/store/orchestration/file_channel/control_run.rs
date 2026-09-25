@@ -151,4 +151,49 @@ impl Store {
             .optional()
             .map_err(db_error)
     }
+
+    /// Compensate a root allocated for a conversation that failed before its
+    /// native harness session started. No external process can own this root
+    /// yet, so its worker and Run can become terminal together.
+    pub fn abort_control_run_for_conversation(
+        &self,
+        user_id: &str,
+        thread_id: &str,
+        conversation_id: &str,
+        now_ms: i64,
+    ) -> Result<(), String> {
+        let control = self
+            .lock_connection()?
+            .query_row(
+                "SELECT run.id,run.version,worker.id,worker.current_generation
+                 FROM runs AS run
+                 JOIN orchestration_workers AS worker ON worker.run_id=run.id
+                 WHERE run.user_id=?1 AND run.thread_id=?2
+                   AND run.parent_conversation_id=?3 AND run.phase<>'settled'
+                   AND worker.parent_worker_id IS NULL AND worker.role='orchestrator'",
+                params![user_id, thread_id, conversation_id],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, i64>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, i64>(3)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(db_error)?;
+        let Some((run_id, version, worker_id, generation)) = control else {
+            return Ok(());
+        };
+        let _ = self.settle_worker_attempt(
+            &worker_id,
+            generation,
+            "failed",
+            Some("planning_setup_failed"),
+            now_ms,
+        )?;
+        self.stop_goal_run(user_id, &run_id, version, now_ms)?;
+        Ok(())
+    }
 }

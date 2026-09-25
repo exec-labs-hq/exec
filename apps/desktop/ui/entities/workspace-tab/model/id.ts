@@ -6,7 +6,9 @@ type WorkspaceTabIdPrefix =
   | 'review-finding'
   | 'terminal'
   | 'markdown'
-  | 'output';
+  | 'output'
+  | 'browser'
+  | 'computer';
 
 let fallbackId = 0;
 

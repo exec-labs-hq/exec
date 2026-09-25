@@ -10,7 +10,6 @@ import { useTaskState } from '../../../../features/tasks/public.js';
 import { useHomeDraft } from '../../../../features/home/public.js';
 import { useServiceHealth } from '../../../../components/hooks/index.js';
 import { useThemeMode } from '../../../../components/AppTheme.js';
-import { useCadence } from '../../../../features/goals/public.js';
 import { useOrchestration } from '../../../../features/orchestration/public.js';
 import { getInitialWorkspace } from '../../model/workspace.js';
 import { PAGES } from '../../model/pages.js';
@@ -24,13 +23,11 @@ export function useConsoleRootState() {
   const [route, setRouteDirect] = useState('home');
   const routeState = selectConsoleRoute(route, PAGES);
   const usage = useUsageReport({ isSettingsUsageRoute: routeState.isSettingsUsageRoute });
-  const cadence = useCadence();
   const [workspace, setWorkspace] = useState(getInitialWorkspace);
   const [repositoryDeleteTargetId, setRepositoryDeleteTargetId] = useState<string | null>(null);
   const [changesVersion, setChangesVersion] = useState(0);
   const [filesVersion, setFilesVersion] = useState(0);
   const { runsByThread: orchestrationRunsByThread } = useOrchestration();
-  const [planWorkWake, setPlanWorkWake] = useState(0);
   const [restoredConversationSnapshots, setRestoredConversationSnapshots] = useState<Record<string, HarnessConversationSnapshot>>({});
   const [harnessConversationStates, setHarnessConversationStates] = useState<Record<string, string>>({});
   const [conversationResumeStates, setConversationResumeStates] = useState<Record<string, 'resuming' | 'failed'>>({});
@@ -58,7 +55,6 @@ export function useConsoleRootState() {
   const taskRuntimeState = useTaskState();
 
   return {
-    cadence,
     cancelPendingManagedWarm,
     changesVersion,
     conversationResumeStates,
@@ -78,7 +74,6 @@ export function useConsoleRootState() {
     pendingHarnessResumeByConversation,
     pendingManagedWarmConversationId,
     pendingWorkerConversationRef,
-    planWorkWake,
     refresh,
     repositoryDeleteTargetId,
     restartedCore: restartCore,
@@ -92,7 +87,6 @@ export function useConsoleRootState() {
     setConversationSyncFailed,
     setFilesVersion,
     setHarnessConversationStates,
-    setPlanWorkWake,
     setRepositoryDeleteTargetId,
     setRestoredConversationSnapshots,
     setRouteDirect,

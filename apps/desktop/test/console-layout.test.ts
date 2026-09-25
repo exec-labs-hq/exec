@@ -87,7 +87,7 @@ test("two side panels never share a split workspace", () => {
   assert.match(workspaceRuntimeSource, /from '\.\.\/\.\.\/\.\.\/\.\.\/features\/workspace\/public\.js'/);
   assert.match(workspaceRuntimeSource, /const layout = useWorkspaceLayout\(\{[\s\S]*?hasActiveThread: activeThread !== null,[\s\S]*?isLive: root\.routeState\.isLive,[\s\S]*?workspaceTabs: tabs\.workspaceTabs,/);
   assert.match(workspaceLayoutSource, /selectWorkspaceRailVisibility\(workspaceRailVisibility\)/);
-  assert.match(workspaceLayoutSource, /useWorkspaceRailControls\(\{[\s\S]*?hasActiveThread,[\s\S]*?hasWorkspaceSplit: split\.hasWorkspaceSplit,[\s\S]*?isLive,[\s\S]*?setGitChangesRequest,[\s\S]*?setReviewRequest,[\s\S]*?setWorkspaceRailVisibility,[\s\S]*?visibility: workspaceRailVisibility,/);
+  assert.match(workspaceLayoutSource, /useWorkspaceRailControls\(\{[\s\S]*?hasActiveThread,[\s\S]*?hasWorkspaceSplit: split\.hasWorkspaceSplit,[\s\S]*?isLive,[\s\S]*?setGitChangesRequest,[\s\S]*?setWorkspaceRailVisibility,[\s\S]*?visibility: workspaceRailVisibility,/);
   assert.match(workspaceRailControlsSource, /nextWorkspaceRailVisibility\(current, side, open, hasWorkspaceSplit\)/);
   assert.match(workspaceRailSelectorsSource, /filesPanelOpen: hasWorkspaceSplit && open \? false : current\.filesPanelOpen/);
   assert.match(workspaceRailSelectorsSource, /sidebarOpen: hasWorkspaceSplit && open \? false : current\.sidebarOpen/);

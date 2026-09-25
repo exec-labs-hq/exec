@@ -25,8 +25,6 @@ import type {
   HarnessId,
   HarnessInventoryItem,
   HarnessModel,
-  PlanEnforcement,
-  PlanToolPolicy,
 } from './protocol.js';
 import type { HarnessRuntimeEventDraft } from './runtimeEvent.js';
 
@@ -41,7 +39,6 @@ export interface AdapterSession {
   /** The only directory this session may work in. */
   readonly worktreePath: string;
   readonly modelId: string | null;
-  readonly planPolicy?: PlanToolPolicy;
   readonly transcriptProtocol?: 'v1' | 'v2';
 }
 
@@ -55,7 +52,6 @@ export interface CreateSessionRequest {
   readonly bindingGeneration: number;
   readonly threadId: string;
   readonly worktreePath: string;
-  readonly planPolicy?: PlanToolPolicy;
   readonly modelId?: string;
   readonly transcriptProtocol?: 'v1' | 'v2';
   /** Fixed daemon-issued process controls. Never an arbitrary environment map. */
@@ -70,6 +66,8 @@ export interface WorkerDelegationEnvironment {
   readonly runDir?: string;
   /** File-control run identity. Present with all other file-control fields. */
   readonly runId?: string;
+  /** Absolute native-authorized plan directory for a Plan-mode root only. */
+  readonly planningDirectory?: string;
   /** File-control worker identity. Present with all other file-control fields. */
   readonly workerId?: string;
   /** File-control attempt generation. Present with all other file-control fields. */
@@ -172,9 +170,6 @@ export interface HarnessAdapter {
   /** Build identity of this adapter, recorded on every binding for pinning. */
   readonly adapterVersion: string;
   readonly supportedTranscriptProtocols?: readonly ('v1' | 'v2')[];
-  /** Absent means this adapter must never receive an in-place plan path. */
-  readonly planEnforcement?: PlanEnforcement;
-
   /** Is it installed, signed in, and version-compatible? Never throws. */
   detect(request: DetectRequest): Promise<HarnessInventoryItem>;
 

@@ -51,9 +51,8 @@ fn insert_workspace_review(
                 .execute(
                     "INSERT INTO review_run_operations( \
                        run_id,batch_id,user_id,scope,scope_id,reviewer_order, \
-                       output_path_relative,process_epoch,terminal_delivery_pending,created_at, \
-                       remote_admission_started,domain_admitted,stop_requested \
-                     ) VALUES(?1,?2,?3,'workspace',?4,?5,?6,?7,0,?8,1,1,0)",
+                       output_path_relative,process_epoch,terminal_delivery_pending,created_at \
+                     ) VALUES(?1,?2,?3,'workspace',?4,?5,?6,?7,0,?8)",
                     params![
                         run_id,
                         admission.batch_id,

@@ -18,7 +18,6 @@ type Dependencies struct {
 	Realtime          *handlers.Realtime
 	Organizations     *handlers.Organizations
 	OrganizationUsage *handlers.OrganizationUsage
-	Plans             *handlers.Plans
 	Loops             *handlers.Loops
 	Goals             *handlers.Goals
 	Orchestration     *handlers.Orchestration
@@ -62,9 +61,6 @@ func NewRouter(o ...Dependencies) nethttp.Handler {
 		}
 		if d.Organizations != nil {
 			mountOrganizations(p, d.Organizations, d.OrganizationUsage, d.OrganizationMemberships)
-		}
-		if d.Plans != nil {
-			mountPlans(p, d.Plans)
 		}
 		if d.Loops != nil {
 			mountLoops(p, d.Loops)
@@ -147,27 +143,6 @@ func mountOrganizations(r chi.Router, h *handlers.Organizations, usage *handlers
 			// the caller unless they also hold usage.read_all.
 			scoped.With(capability(organizations.CapabilityUsageReadSelf)).Get("/usage", usage.Get)
 		}
-	})
-}
-
-// mountPlans registers the org-scoped cadence plan routes. Reads require an
-// active member (plans.read); writes require plans.write, with per-plan
-// ownership enforced inside the service. Authorization is server-owned here, not
-// derived from anything the client rendered.
-func mountPlans(r chi.Router, h *handlers.Plans) {
-	r.Route("/v1/organizations/{organization_id}/plans", func(scoped chi.Router) {
-		scoped.Use(authmw.RequireActiveOrganization)
-		scoped.With(capability(organizations.CapabilityPlansRead)).Get("/", h.List)
-		scoped.With(capability(organizations.CapabilityPlansWrite)).Post("/", h.Create)
-		scoped.With(capability(organizations.CapabilityPlansRead)).Get("/{plan_id}", h.Get)
-		scoped.With(capability(organizations.CapabilityPlansWrite)).Post("/{plan_id}/confirm", h.Confirm)
-		scoped.With(capability(organizations.CapabilityPlansWrite)).Post("/{plan_id}/observe", h.Observe)
-		scoped.With(capability(organizations.CapabilityPlansWrite)).Post("/{plan_id}/comments", h.AddComment)
-		scoped.With(capability(organizations.CapabilityPlansWrite)).Patch("/{plan_id}/comments/{comment_id}", h.UpdateCommentState)
-		scoped.With(capability(organizations.CapabilityPlansWrite)).Post("/{plan_id}/ai-review-batches", h.StartAIReviewBatch)
-		scoped.With(capability(organizations.CapabilityPlansWrite)).Post("/{plan_id}/ai-reviews/{run_id}/start", h.MarkAIReviewRunRunning)
-		scoped.With(capability(organizations.CapabilityPlansWrite)).Post("/{plan_id}/ai-reviews", h.IngestAIReview)
-		scoped.With(capability(organizations.CapabilityPlansWrite)).Patch("/{plan_id}/priority", h.UpdatePriority)
 	})
 }
 

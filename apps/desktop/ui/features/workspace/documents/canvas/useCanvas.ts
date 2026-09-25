@@ -14,7 +14,7 @@ export type {
   UseCanvasOptions,
 } from './model/contracts.js';
 
-/** Shared CodeMirror binding for Plan and Markdown documents. */
+/** Shared CodeMirror binding for workspace Markdown documents. */
 export function useCanvas(options: UseCanvasOptions): CanvasBinding {
   const refs = useCanvasRefs(options);
   const structure = useCanvasStructure(refs, options.onActiveHeadingChange);

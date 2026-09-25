@@ -26,8 +26,6 @@ pub struct CloudGoal {
     pub title: String,
     pub objective: String,
     pub origin: GoalOrigin,
-    pub plan_id: Option<String>,
-    pub plan: Option<CloudGoalPlan>,
     pub priority: GoalPriority,
     pub schedule: Option<CloudGoalSchedule>,
     pub schedule_state: Option<GoalScheduleState>,
@@ -39,14 +37,6 @@ pub struct CloudGoal {
     pub canonical_remote: String,
     pub repository_origin: String,
     pub latest_run: Option<CloudGoalRun>,
-}
-
-/// Identity and title of the existing cloud Plan linked to a Goal.
-#[derive(Debug, Clone, Deserialize, Serialize, Eq, PartialEq)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct CloudGoalPlan {
-    pub id: String,
-    pub title: String,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, Eq, PartialEq)]

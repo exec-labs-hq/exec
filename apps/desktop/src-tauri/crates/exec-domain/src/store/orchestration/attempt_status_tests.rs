@@ -26,7 +26,6 @@ fn settling_a_worker_synchronizes_state_and_status_state() {
             model_effort: None,
             title: "Inspect",
             task: "Inspect the change.",
-            exec_task_id: None,
             delegation_receipt_id: None,
             limits: AdmissionLimits {
                 max_active_workers: 4,
@@ -92,7 +91,6 @@ fn cancelling_a_parent_conversation_settles_its_active_workers() {
             model_effort: None,
             title: "Inspect",
             task: "Inspect the change.",
-            exec_task_id: None,
             delegation_receipt_id: None,
             limits: AdmissionLimits {
                 max_active_workers: 4,

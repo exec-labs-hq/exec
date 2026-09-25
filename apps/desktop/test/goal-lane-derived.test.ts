@@ -24,39 +24,58 @@ const contract = JSON.parse(
 const goalDispatch = read('../src-tauri/crates/exec-daemon/src/dispatch/goals.rs');
 const queryDispatch = read('../src-tauri/crates/exec-daemon/src/dispatch/goals/queries.rs');
 const mutationDispatch = read('../src-tauri/crates/exec-daemon/src/dispatch/goals/mutations.rs');
+const scheduleListDispatch = read('../src-tauri/crates/exec-daemon/src/dispatch/goals/schedule_list.rs');
+const schedulesDispatch = read('../src-tauri/crates/exec-daemon/src/dispatch/goals/schedules.rs');
+const trackingDispatch = read('../src-tauri/crates/exec-daemon/src/dispatch/goals/tracking.rs');
 const goalTypes = read('../src-tauri/crates/exec-domain/src/store/goals/types.rs');
 
 const DIRECT_GOAL_OPERATIONS = [
   'goal_archive',
-  'goal_attach_plan',
   'goal_board_list',
   'goal_create',
   'goal_get',
+  'goal_schedule_list',
+  'goal_set_schedule',
+  'goal_track_conversation',
   'goal_update',
 ] as const;
 
-const operationInputs: Record<(typeof DIRECT_GOAL_OPERATIONS)[number], readonly [string, string]> = {
+type GoalDispatchModule = 'mutations' | 'queries' | 'schedule_list' | 'schedules' | 'tracking';
+
+const operationInputs: Record<(typeof DIRECT_GOAL_OPERATIONS)[number], readonly [GoalDispatchModule, string]> = {
   goal_archive: ['mutations', 'GoalArchiveArgs'],
-  goal_attach_plan: ['mutations', 'GoalAttachPlanArgs'],
   goal_board_list: ['queries', 'GoalBoardArgs'],
   goal_create: ['mutations', 'GoalCreateArgs'],
   goal_get: ['queries', 'GoalGetArgs'],
+  goal_schedule_list: ['schedule_list', 'GoalScheduleListArgs'],
+  goal_set_schedule: ['schedules', 'GoalSetScheduleArgs'],
+  goal_track_conversation: ['tracking', 'GoalTrackConversationArgs'],
   goal_update: ['mutations', 'GoalUpdateArgs'],
 };
 
-function rustStruct(source: string, name: string): string {
+const dispatchSource: Record<GoalDispatchModule, string> = {
+  mutations: mutationDispatch,
+  queries: queryDispatch,
+  schedule_list: scheduleListDispatch,
+  schedules: schedulesDispatch,
+  tracking: trackingDispatch,
+};
+
+function rustType(source: string, name: string): string {
   const structStart = source.indexOf(`struct ${name}`);
-  assert.notEqual(structStart, -1, `missing ${name}`);
-  const bodyStart = source.indexOf('{', structStart);
+  const enumStart = source.indexOf(`enum ${name}`);
+  const typeStart = structStart >= 0 ? structStart : enumStart;
+  assert.notEqual(typeStart, -1, `missing ${name}`);
+  const bodyStart = source.indexOf('{', typeStart);
   assert.notEqual(bodyStart, -1, `missing body for ${name}`);
-  const attributesStart = source.lastIndexOf('#[derive', structStart);
+  const attributesStart = source.lastIndexOf('#[derive', typeStart);
   const structEnd = source.indexOf('\n}', bodyStart);
   assert.notEqual(structEnd, -1, `unterminated ${name}`);
   return source.slice(attributesStart, structEnd + 2);
 }
 
-function dispatchesTo(name: string, handler: string): void {
-  const route = new RegExp(`"${name}"[\\s\\S]{0,240}?=>\\s*\\{\\s*${handler}::dispatch`);
+function dispatchesTo(name: string, handler: GoalDispatchModule): void {
+  const route = new RegExp(`"${name}"[\\s\\S]{0,240}?=>\\s*(?:\\{\\s*)?${handler}::dispatch`);
   assert.match(goalDispatch, route, `${name} must stay behind ${handler} request validation`);
 }
 
@@ -76,15 +95,15 @@ test('Goal lane is derived: supported Goal operations have no lane input or stor
 
   for (const [operation, [handler, argsType]] of Object.entries(operationInputs)) {
     dispatchesTo(operation, handler);
-    const source = handler === 'queries' ? queryDispatch : mutationDispatch;
-    const args = rustStruct(source, argsType);
-    assert.match(args, /#\[serde\(rename_all = "snake_case", deny_unknown_fields\)\]/);
+    const source = dispatchSource[handler];
+    const args = rustType(source, argsType);
+    assert.match(args, /#\[serde\([^\n]*deny_unknown_fields[^\n]*\)\]/);
     assert.doesNotMatch(args, /\blane\s*:/, `${operation} must not accept a lane input`);
   }
 
   for (const type of ['CreateGoal', 'GoalPatch']) {
     assert.doesNotMatch(
-      rustStruct(goalTypes, type),
+      rustType(goalTypes, type),
       /\blane\s*:/,
       `${type} must not provide a Goal lane write path`,
     );

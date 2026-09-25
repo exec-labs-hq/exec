@@ -20,7 +20,6 @@ pub(super) fn dispatch(
         "goal_create" => create(services, context, decode(payload)?),
         "goal_update" => update(services, context, decode(payload)?),
         "goal_archive" => archive(services, context, decode(payload)?),
-        "goal_attach_plan" => attach_plan(services, context, decode(payload)?),
         other => Err(unsupported(other)),
     }
 }
@@ -99,24 +98,6 @@ fn archive(
     to_json(&goal)
 }
 
-fn attach_plan(
-    services: &Services,
-    context: &RequestContext,
-    args: GoalAttachPlanArgs,
-) -> Result<serde_json::Value, ServiceError> {
-    let goal = services
-        .store
-        .attach_goal_plan(
-            &context.principal.user_id,
-            &args.goal_id,
-            args.expected_version,
-            &args.plan_id,
-            services.now_ms(),
-        )
-        .map_err(mutation_error)?;
-    to_json(&goal)
-}
-
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 struct GoalCreateArgs {
@@ -144,19 +125,11 @@ struct GoalArchiveArgs {
     expected_version: i64,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
-struct GoalAttachPlanArgs {
-    goal_id: String,
-    plan_id: String,
-    expected_version: i64,
-}
-
 #[cfg(test)]
 mod tests {
     use serde::de::DeserializeOwned;
 
-    use super::{GoalArchiveArgs, GoalAttachPlanArgs, GoalCreateArgs, GoalUpdateArgs};
+    use super::{GoalArchiveArgs, GoalCreateArgs, GoalUpdateArgs};
 
     fn rejects_unknown<T: DeserializeOwned>(value: serde_json::Value) {
         assert!(serde_json::from_value::<T>(value).is_err());
@@ -169,7 +142,7 @@ mod tests {
             "slug": "reduce-failures",
             "title": "Reduce failures",
             "objective": "Make the suite reliable.",
-            "origin": "plan"
+            "origin": "chat"
         }))
         .is_ok());
         rejects_unknown::<GoalCreateArgs>(serde_json::json!({
@@ -181,10 +154,6 @@ mod tests {
         }));
         rejects_unknown::<GoalArchiveArgs>(serde_json::json!({
             "goal_id": "goal-1", "expected_version": 1, "force": true
-        }));
-        rejects_unknown::<GoalAttachPlanArgs>(serde_json::json!({
-            "goal_id": "goal-1", "plan_id": "plan-1", "expected_version": 1,
-            "organization_id": "not-accepted"
         }));
     }
 }

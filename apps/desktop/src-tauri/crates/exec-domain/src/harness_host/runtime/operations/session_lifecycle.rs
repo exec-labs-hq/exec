@@ -20,6 +20,7 @@ pub async fn harness_session_create(
     model_id: Option<String>,
     conversation_id: String,
     delegation_environment: Option<crate::orchestration::delegation::WorkerDelegationEnvironment>,
+    planning_request: Option<String>,
 ) -> Result<SessionReadyResult, ServiceError> {
     create_thread_conversation_with_id(
         runtime.clone(),
@@ -31,6 +32,7 @@ pub async fn harness_session_create(
         "New chat".to_string(),
         conversation_id,
         delegation_environment,
+        planning_request,
     )
     .await
 }
@@ -40,9 +42,16 @@ pub async fn harness_session_resume(
     tasks: Arc<TaskService>,
     user_id: String,
     conversation_id: String,
+    delegation_environment: Option<crate::orchestration::delegation::WorkerDelegationEnvironment>,
 ) -> Result<SessionReadyResult, ServiceError> {
-    resume_harness_session_serialized(runtime.clone(), tasks.clone(), user_id, conversation_id)
-        .await
+    resume_harness_session_serialized_with_delegation(
+        runtime.clone(),
+        tasks.clone(),
+        user_id,
+        conversation_id,
+        delegation_environment,
+    )
+    .await
 }
 
 pub async fn harness_session_interrupt(

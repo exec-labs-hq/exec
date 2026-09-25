@@ -1,50 +1,6 @@
 use std::ffi::OsString;
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
-
-use crate::paths::VisibleRoots;
-use crate::store::Store;
-
-use super::artifacts::import_plan_draft;
-use super::roots::remove_empty_children;
-
-pub(super) async fn cleanup_legacy_plan_scopes(
-    store: Arc<Store>,
-    visible: VisibleRoots,
-) -> Result<(), String> {
-    let query_store = store.clone();
-    let scopes = tokio::task::spawn_blocking(move || query_store.legacy_plan_scopes())
-        .await
-        .map_err(|_| "legacy plan query stopped".to_string())??;
-    let legacy_root = visible.root.join("plan-scopes");
-    for scope in scopes {
-        let candidate = PathBuf::from(&scope.worktree_path);
-        if !candidate.starts_with(&legacy_root) || candidate == legacy_root {
-            return Err("legacy plan scope escaped its managed root".into());
-        }
-        if candidate.exists() {
-            let import_store = store.clone();
-            let user_id = scope.user_id.clone();
-            let plan_id = scope.plan_id.clone();
-            let import_root = candidate.clone();
-            tokio::task::spawn_blocking(move || {
-                import_plan_draft(&import_store, &user_id, &plan_id, &import_root)
-            })
-            .await
-            .map_err(|_| "legacy plan import stopped".to_string())??;
-        }
-        remove_worktree(&scope.repository_path, &candidate, &legacy_root).await?;
-    }
-    tokio::task::spawn_blocking(move || store.finish_legacy_plan_scope_cleanup())
-        .await
-        .map_err(|_| "legacy plan cleanup update stopped".to_string())??;
-    remove_empty_children(&legacy_root)?;
-    if legacy_root.exists() {
-        fs::remove_dir(&legacy_root).map_err(|error| error.to_string())?;
-    }
-    Ok(())
-}
+use std::path::Path;
 
 pub(super) async fn move_worktree(repository: &str, from: &Path, to: &Path) -> Result<(), String> {
     let spec =

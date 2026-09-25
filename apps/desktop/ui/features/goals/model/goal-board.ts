@@ -47,11 +47,6 @@ export interface TeamGoalBoardRun {
   outcome: RunOutcome | null;
 }
 
-export interface TeamGoalBoardPlan {
-  id: string;
-  title: string;
-}
-
 interface GoalBoardItemBase {
   goal: GoalBoardGoal;
   lane: GoalLane;
@@ -233,4 +228,8 @@ function enumValue<T extends string>(value: unknown, values: readonly T[], label
 
 function nullableEnum<T extends string>(value: unknown, values: readonly T[], label: string): T | null {
   return value === null || value === undefined ? null : enumValue(value, values, label);
+}
+export interface TeamGoalBoardPlan {
+  id: string;
+  title: string;
 }

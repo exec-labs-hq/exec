@@ -24,16 +24,26 @@ pub(super) fn dispatch(
     match name {
         "harness_session_create" => {
             let args: CreateArgs = decode(payload)?;
+            let planning_request = validate_planning_request(args.planning_intent)?;
             // The chat a person opens is the top of the delegation tree. Mint its
             // root capability here, bound to a server-owned conversation id, so
             // its coding agent can start and coordinate workers through the same
             // execctl door every worker uses. A minting hiccup must never keep a
-            // chat from opening, so a failure degrades to a chat without it.
+            // chat from opening, so a normal chat degrades to one without it.
+            // Plan mode is different: it promises a native-owned artifact
+            // directory and must refuse creation when that contract is absent.
             let conversation_id = uuid::Uuid::new_v4().to_string();
             let delegation = services
                 .delegations
                 .issue_root(principal, args.thread_id.clone(), conversation_id.clone())
                 .ok();
+            if planning_request.is_some() && delegation.is_none() {
+                return Err(ServiceError::new(
+                    "planning_unavailable",
+                    "This plan could not be prepared. Please try again.",
+                    true,
+                ));
+            }
             to_json(
                 &services
                     .runtime
@@ -46,11 +56,50 @@ pub(super) fn dispatch(
                         args.model_id,
                         conversation_id,
                         delegation,
+                        planning_request,
                     ))?,
             )
         }
         "harness_session_resume" => {
             let args: ConversationArgs = decode(payload)?;
+            let binding = services
+                .store
+                .active_conversation_binding(&user_id, &args.conversation_id)
+                .map_err(|_| {
+                    ServiceError::new(
+                        "harness_session_unavailable",
+                        "This coding conversation cannot be resumed.",
+                        false,
+                    )
+                })?
+                .ok_or_else(|| {
+                    ServiceError::new(
+                        "harness_session_unavailable",
+                        "This coding conversation cannot be resumed.",
+                        false,
+                    )
+                })?;
+            let planning_required = services
+                .store
+                .conversation_has_run_planning(&user_id, &args.conversation_id)
+                .map_err(|_| {
+                    ServiceError::new(
+                        "planning_unavailable",
+                        "This plan could not be prepared. Please try again.",
+                        true,
+                    )
+                })?;
+            let delegation = services
+                .delegations
+                .issue_root(principal, binding.thread_id, args.conversation_id.clone())
+                .ok();
+            if planning_required && delegation.is_none() {
+                return Err(ServiceError::new(
+                    "planning_unavailable",
+                    "This plan could not be prepared. Please try again.",
+                    true,
+                ));
+            }
             to_json(
                 &services
                     .runtime
@@ -59,6 +108,7 @@ pub(super) fn dispatch(
                         services.tasks.clone(),
                         user_id,
                         args.conversation_id,
+                        delegation,
                     ))?,
             )
         }
@@ -163,6 +213,23 @@ struct CreateArgs {
     thread_id: String,
     harness_id: String,
     model_id: Option<String>,
+    planning_intent: Option<String>,
+}
+
+fn validate_planning_request(request: Option<String>) -> Result<Option<String>, ServiceError> {
+    let Some(request) = request else {
+        return Ok(None);
+    };
+    if request.trim().is_empty()
+        || request.len() > exec_domain::store::orchestration::MAX_TASK_BYTES
+    {
+        return Err(ServiceError::new(
+            "invalid_request",
+            "The planning request must contain up to 16 KiB of text.",
+            false,
+        ));
+    }
+    Ok(Some(request))
 }
 
 #[derive(Deserialize)]
@@ -197,4 +264,19 @@ struct RespondArgs {
     conversation_id: String,
     native_request_id: String,
     response: serde_json::Value,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_planning_request;
+
+    #[test]
+    fn planning_request_requires_meaningful_bounded_text() {
+        assert!(validate_planning_request(None).unwrap().is_none());
+        assert!(validate_planning_request(Some("Plan OAuth".to_string()))
+            .unwrap()
+            .is_some());
+        assert!(validate_planning_request(Some("  ".to_string())).is_err());
+        assert!(validate_planning_request(Some("x".repeat(16 * 1024 + 1))).is_err());
+    }
 }

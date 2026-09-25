@@ -26,13 +26,13 @@ fn fixture() -> Store {
 
 /// Insert one worker with a fixed `updated_at_ms`, so ordering and cursor
 /// behavior can be exercised deterministically.
-fn worker(store: &Store, id: &str, run: &str, task: Option<&str>, updated_at_ms: i64) {
+fn worker(store: &Store, id: &str, run: &str, updated_at_ms: i64) {
     let guard = store.lock_connection().unwrap();
     guard
         .execute(
-            "INSERT INTO orchestration_workers(id,run_id,role_id,role_name,planner,mutation_capability,title,task,state,current_generation,exec_task_id,created_at_ms,updated_at_ms)
-             VALUES(?1,?2,'builtin_reviewer','Reviewer',0,'read_only',?3,'Do work.','active',1,?4,?5,?5)",
-            rusqlite::params![id, run, format!("title-{id}"), task, updated_at_ms],
+            "INSERT INTO orchestration_workers(id,run_id,role_id,role_name,planner,mutation_capability,title,task,state,current_generation,created_at_ms,updated_at_ms)
+             VALUES(?1,?2,'builtin_reviewer','Reviewer',0,'read_only',?3,'Do work.','active',1,?4,?4)",
+            rusqlite::params![id, run, format!("title-{id}"), updated_at_ms],
         )
         .unwrap();
     guard
@@ -62,8 +62,8 @@ fn an_empty_run_returns_the_cursor_it_was_given() {
 #[test]
 fn only_workers_changed_after_the_cursor_come_back() {
     let store = fixture();
-    worker(&store, "worker-a", "run-1", None, NOW);
-    worker(&store, "worker-b", "run-1", None, NOW + 10);
+    worker(&store, "worker-a", "run-1", NOW);
+    worker(&store, "worker-b", "run-1", NOW + 10);
 
     let first = digests(&store, WORKER_DIGEST_START);
     assert_eq!(first.workers.len(), 2);
@@ -75,7 +75,7 @@ fn only_workers_changed_after_the_cursor_come_back() {
     assert_eq!(second.cursor, first.cursor);
 
     // A later change reappears, and only that one.
-    worker(&store, "worker-c", "run-1", None, NOW + 20);
+    worker(&store, "worker-c", "run-1", NOW + 20);
     let third = digests(&store, &first.cursor);
     assert_eq!(third.workers.len(), 1);
     assert_eq!(third.workers[0].worker_id, "worker-c");
@@ -87,9 +87,9 @@ fn workers_sharing_one_millisecond_are_never_skipped() {
     // cursor, reading `> NOW` after seeing the first of these would silently
     // drop the other two forever.
     let store = fixture();
-    worker(&store, "worker-a", "run-1", None, NOW);
-    worker(&store, "worker-b", "run-1", None, NOW);
-    worker(&store, "worker-c", "run-1", None, NOW);
+    worker(&store, "worker-a", "run-1", NOW);
+    worker(&store, "worker-b", "run-1", NOW);
+    worker(&store, "worker-c", "run-1", NOW);
 
     let mut seen = Vec::new();
     let mut cursor = WORKER_DIGEST_START.to_string();
@@ -111,13 +111,7 @@ fn workers_sharing_one_millisecond_are_never_skipped() {
 fn a_page_is_bounded_and_reports_more() {
     let store = fixture();
     for index in 0..5 {
-        worker(
-            &store,
-            &format!("worker-{index}"),
-            "run-1",
-            None,
-            NOW + index,
-        );
+        worker(&store, &format!("worker-{index}"), "run-1", NOW + index);
     }
     let page = store
         .worker_digests_since("user-1", "thread-1", WORKER_DIGEST_START, 2, NOW)
@@ -136,13 +130,7 @@ fn a_page_is_bounded_and_reports_more() {
 fn a_caller_cannot_request_an_unbounded_page() {
     let store = fixture();
     for index in 0..3 {
-        worker(
-            &store,
-            &format!("worker-{index}"),
-            "run-1",
-            None,
-            NOW + index,
-        );
+        worker(&store, &format!("worker-{index}"), "run-1", NOW + index);
     }
     // Far above the ceiling, and negative, both clamp into range instead of
     // letting a caller hold the connection for an arbitrary scan.
@@ -157,25 +145,17 @@ fn a_caller_cannot_request_an_unbounded_page() {
 #[test]
 fn another_thread_is_never_visible() {
     let store = fixture();
-    worker(&store, "mine", "run-1", None, NOW);
-    worker(&store, "theirs", "run-2", None, NOW);
+    worker(&store, "mine", "run-1", NOW);
+    worker(&store, "theirs", "run-2", NOW);
     let page = digests(&store, WORKER_DIGEST_START);
     assert_eq!(page.workers.len(), 1);
     assert_eq!(page.workers[0].worker_id, "mine");
 }
 
 #[test]
-fn the_plan_task_link_is_carried_through() {
-    let store = fixture();
-    worker(&store, "worker-a", "run-1", Some("01-schema"), NOW);
-    let page = digests(&store, WORKER_DIGEST_START);
-    assert_eq!(page.workers[0].exec_task_id.as_deref(), Some("01-schema"));
-}
-
-#[test]
 fn pending_mail_counts_only_unacknowledged_current_generation_entries() {
     let store = fixture();
-    worker(&store, "worker-a", "run-1", None, NOW);
+    worker(&store, "worker-a", "run-1", NOW);
     store
         .mailbox_append("worker-a", 1, "report", "All done.", "key-1", NOW)
         .unwrap();
@@ -209,7 +189,6 @@ fn a_queued_request_appears_with_its_wait_time() {
             title: "Inspect",
             requested_agent_id: None,
             idempotency_key: None,
-            exec_task_id: Some("02-auth"),
             delegation_receipt_id: None,
             parent_worker_id: None,
             tree_role: None,
@@ -224,7 +203,6 @@ fn a_queued_request_appears_with_its_wait_time() {
     assert_eq!(page.workers.len(), 1);
     let queued = &page.workers[0];
     assert_eq!(queued.liveness, WorkerLiveness::Queued);
-    assert_eq!(queued.exec_task_id.as_deref(), Some("02-auth"));
     assert_eq!(queued.queued_for_ms, Some(a_week));
     // A week-old request is still listed as waiting work, not as a failure.
     assert_eq!(queued.pending_mail, 0);
@@ -233,7 +211,7 @@ fn a_queued_request_appears_with_its_wait_time() {
 #[test]
 fn a_corrupt_cursor_rereads_from_the_start_instead_of_failing() {
     let store = fixture();
-    worker(&store, "worker-a", "run-1", None, NOW);
+    worker(&store, "worker-a", "run-1", NOW);
     for bad in ["", "not-a-cursor", "abc:def", ":::"] {
         let page = store
             .worker_digests_since("user-1", "thread-1", bad, 50, NOW)

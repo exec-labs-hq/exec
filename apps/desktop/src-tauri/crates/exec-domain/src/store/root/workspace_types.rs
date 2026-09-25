@@ -55,28 +55,6 @@ pub struct Thread {
     pub archived_at: Option<i64>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct PlanDraft {
-    pub plan_id: String,
-    pub body: String,
-    pub digest: String,
-    pub updated_at: i64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LocalPlanRevision {
-    pub revision_id: String,
-    pub aggregate_digest: String,
-    pub tree_hash: String,
-    pub documents_json: String,
-    pub sub_plans_json: String,
-    pub base_branch: Option<String>,
-    pub base_commit: Option<String>,
-    pub planned_against_commit: Option<String>,
-    pub working_tree_dirty: bool,
-}
-
 #[derive(Debug, Clone)]
 pub struct RelocatableArtifact {
     pub id: String,
@@ -86,14 +64,6 @@ pub struct RelocatableArtifact {
     pub media_type: String,
     pub label: Option<String>,
     pub created_at: i64,
-}
-
-#[derive(Debug, Clone)]
-pub struct LegacyPlanScope {
-    pub user_id: String,
-    pub plan_id: String,
-    pub worktree_path: String,
-    pub repository_path: String,
 }
 
 #[derive(Debug, Clone)]

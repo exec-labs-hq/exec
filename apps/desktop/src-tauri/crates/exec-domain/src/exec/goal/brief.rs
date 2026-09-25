@@ -66,34 +66,6 @@ pub(crate) fn read_brief_in_dir(directory: &Path) -> io::Result<GoalBrief> {
     parse_brief(body)
 }
 
-pub(crate) fn brief_from_plan_document(document: &str) -> io::Result<GoalBrief> {
-    let mut lines = document.lines();
-    let title = lines
-        .find_map(|line| line.strip_prefix("# "))
-        .filter(|title| !title.trim().is_empty())
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "plan has no title"))?;
-    let mut paragraph = Vec::new();
-    let mut started = false;
-    for line in lines {
-        if !started {
-            if line.is_empty() || line.starts_with('#') {
-                continue;
-            }
-            started = true;
-        }
-        if line.is_empty() {
-            break;
-        }
-        paragraph.push(line);
-    }
-    let brief = GoalBrief {
-        title: title.to_string(),
-        objective: paragraph.join("\n"),
-    };
-    brief.validate()?;
-    Ok(brief)
-}
-
 fn parse_brief(body: &str) -> io::Result<GoalBrief> {
     let body = body.strip_prefix(&format!("{MARKER}\n# ")).ok_or_else(|| {
         io::Error::new(io::ErrorKind::InvalidData, "Goal brief marker is missing")

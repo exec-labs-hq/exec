@@ -59,7 +59,7 @@ test('Sidebar external actions use final feature ports', () => {
   assert.match(sidebarHost, /from '..\/command-palette\/ExecCommandPalette\.js';/);
   assert.match(repositoryPanel, /from '..\/..\/projects\/public\.js';/);
   assert.match(repositoryGroup, /from '..\/..\/orchestration\/public\.js';/);
-  assert.match(read('../ui/features/navigation/sidebar/SidebarPrimaryActions.tsx'), /from '..\/..\/plans\/public\.js';/);
+  assert.match(read('../ui/features/navigation/sidebar/SidebarPrimaryActions.tsx'), /TargetGlyph/);
   assert.match(threadLeaf, /from '..\/..\/loops\/public\.js';/);
   assert.doesNotMatch(
     [sidebarHost, repositoryPanel, repositoryGroup, threadLeaf, read('../ui/features/navigation/sidebar/SidebarPrimaryActions.tsx')].join('\n'),
@@ -71,7 +71,7 @@ test('Sidebar external actions use final feature ports', () => {
   assert.match(activityCard, /A worker needs your decision/);
   assert.match(activityCard, /onOpenWorker\(worker\)/);
   assert.match(commandPalette, /label="Search commands"/);
-  assert.match(commandPalette, /target: 'plans'/);
+  assert.match(commandPalette, /target: 'goals'/);
   assert.doesNotMatch([repositoryMenu, activityCard, commandPalette].join('\n'), /console\//);
 });
 
@@ -120,7 +120,7 @@ test("the unified home composer restores its Project picker with the shared prom
   assert.match(rootStateSource, /useHomeDraft/);
   assert.match(homeDraftSource, /useState<string \| null>\(null\)/);
   assert.match(homeEntryFlow, /const selectedRepositoryId = options\.some\(\(repository\) => repository\.id === selectedRepositoryIdInput\)/);
-  // Changing repository returns to Plan, unless a Terminal agent has already
+  // Changing repository returns to the default Plan mode, unless a Terminal agent has already
   // answered how the work happens: that answer must survive choosing where.
   assert.match(homeEntryFlow, /if \(repositoryId !== selectedRepositoryId && !homeTerminalAgent\) setHomeWorkMode\('plan'\);\s*setHomeRepositoryId\(repositoryId\);/);
 });
@@ -134,7 +134,6 @@ test("a repository plus returns to Home without creating a worktree and focuses 
     new URL("../ui/features/conversations/composer/hooks/useComposerPresentationState.ts", import.meta.url),
     "utf8",
   );
-  const planAssemblySource = readFileSync(new URL("../ui/app/console/composition/runtime/useConsolePlanAssembly.ts", import.meta.url), "utf8");
   const shellRegionSource = readFileSync(new URL('../ui/app/console/composition/ConsoleShellRegion.tsx', import.meta.url), 'utf8');
   const homeRegionSource = readFileSync(new URL('../ui/app/console/composition/ConsoleHomeRegion.tsx', import.meta.url), 'utf8');
   const homeDraftSource = readFileSync(
@@ -145,8 +144,7 @@ test("a repository plus returns to Home without creating a worktree and focuses 
   assert.match(sidebarSource, /onStartRepositoryWork: \(repositoryId: string\) => void;/);
   assert.match(sidebarSource, /startRepositoryWork\(repository\.id\)/);
   assert.match(homeDraftSource, /const prepareRepositoryWork = useCallback\(\(repositoryId: string\): void => \{[\s\S]*setHomeRepositoryId\(repositoryId\);[\s\S]*setHomeWorkMode\('plan'\);[\s\S]*setHomeComposerFocusRequest\(\(request\) => request \+ 1\);/);
-  assert.match(planAssemblySource, /const startRepositoryWork = useCallback\(\(repositoryId: string\): void => \{[\s\S]*root\.homeDraft\.prepareRepositoryWork\(repositoryId\);[\s\S]*shell\.navigate\('home'\);/);
-  assert.match(shellRegionSource, /onStartRepositoryWork: ports\.repository\.startRepositoryWork,/);
+  assert.match(shellRegionSource, /onStartRepositoryWork: \(repositoryId\) => \{[\s\S]*root\.homeDraft\.prepareRepositoryWork\(repositoryId\);[\s\S]*shell\.navigate\('home'\);/);
   assert.match(homeRegionSource, /focusRequest=\{root\.homeDraft\.homeComposerFocusRequest\}/);
   assert.match(composerPresentationSource, /setFocusCallout\(true\);[\s\S]*inputRef\.current\?\.focus\(\);/);
   assert.match(composerPresentationSource, /onCollapse: \(\) => setFocusCallout\(false\)/);

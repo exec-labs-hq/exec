@@ -11,7 +11,7 @@ const commandSource = readFileSync(
 
 test('Workspace file opening preserves split intent, metadata branching, and Markdown request fencing', () => {
   assert.match(workspaceCommandsSource, /useOpenWorkspaceFile/);
-  assert.match(workspaceCommandsSource, /const \{ openWorkspaceFile \} = useOpenWorkspaceFile\(\{[\s\S]*?activeThread: workspace\.activeThread,[\s\S]*?activeThreadIdRef: workspace\.activeThreadIdRef,[\s\S]*?setPendingWorkspaceSplitFile: workspace\.setPendingWorkspaceSplitFile,[\s\S]*?setRepositoryFlowError: shell\.setRepositoryFlowError,[\s\S]*?setRouteDirect: root\.setRouteDirect,[\s\S]*?setWorkspaceTabs: workspace\.setWorkspaceTabs,[\s\S]*?workspaceTabs: workspace\.workspaceTabs,/);
+  assert.match(workspaceCommandsSource, /const \{ openWorkspaceFile, resolveWorkspaceFileLink \} = useOpenWorkspaceFile\(\{[\s\S]*?activeThread: workspace\.activeThread,[\s\S]*?activeThreadIdRef: workspace\.activeThreadIdRef,[\s\S]*?setPendingWorkspaceSplitFile: workspace\.setPendingWorkspaceSplitFile,[\s\S]*?setRepositoryFlowError: shell\.setRepositoryFlowError,[\s\S]*?setRouteDirect: root\.setRouteDirect,[\s\S]*?setWorkspaceTabs: workspace\.setWorkspaceTabs,[\s\S]*?workspaceTabs: workspace\.workspaceTabs,/);
   assert.match(publicPortSource, /useOpenWorkspaceFile/);
   assert.match(commandSource, /from '\.\.\/\.\.\/\.\.\/platform\/tauri\/files\/content\.js';/);
   assert.doesNotMatch(commandSource, /shared\/ipc/);

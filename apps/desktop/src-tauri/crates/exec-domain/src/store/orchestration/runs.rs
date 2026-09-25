@@ -143,47 +143,6 @@ impl Store {
         Ok(changed > 0)
     }
 
-    /// Record that a plan was confirmed, or that this work does not need one.
-    #[allow(clippy::too_many_arguments)]
-    pub fn record_plan_decision(
-        &self,
-        user_id: &str,
-        run_id: &str,
-        plan_id: Option<&str>,
-        decision: &str,
-        decided_by: &str,
-        skip_reason: Option<&str>,
-        now_ms: i64,
-    ) -> Result<(), String> {
-        let guard = self.lock_connection()?;
-        let owned: Option<i64> = guard
-            .query_row(
-                "SELECT 1 FROM runs WHERE id = ?1 AND user_id = ?2",
-                params![run_id, user_id],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(db_error)?;
-        if owned.is_none() {
-            return Err("That work is unavailable.".into());
-        }
-        guard
-            .execute(
-                "INSERT INTO orchestration_plan_decisions(
-                   run_id, plan_id, decision, decided_by, decided_at_ms, skip_reason
-                 ) VALUES(?1, ?2, ?3, ?4, ?5, ?6)
-                 ON CONFLICT(run_id) DO UPDATE SET
-                   plan_id = excluded.plan_id,
-                   decision = excluded.decision,
-                   decided_by = excluded.decided_by,
-                   decided_at_ms = excluded.decided_at_ms,
-                   skip_reason = excluded.skip_reason",
-                params![run_id, plan_id, decision, decided_by, now_ms, skip_reason],
-            )
-            .map_err(db_error)?;
-        Ok(())
-    }
-
     /// Where a worker lives, for the guards every command runs before acting.
     pub fn worker_scope(
         &self,

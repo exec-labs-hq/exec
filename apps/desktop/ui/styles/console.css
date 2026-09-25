@@ -54,7 +54,7 @@ body {
    Hairline column separators come from each column's own border, not fills. */
 #root {
   display: grid;
-  grid-template-columns: var(--col-side, 260px) minmax(0, 1fr) var(--col-right, 300px);
+  grid-template-columns: var(--col-side, 260px) minmax(min(100%, var(--main-pane-min, 540px)), 1fr) var(--col-right, 300px);
   height: 100%;
   box-sizing: border-box;
   background: var(--background);
@@ -84,13 +84,18 @@ body {
    so it follows the newly available width without viewport math. */
 @media (max-width: 900px) {
   #root {
-    grid-template-columns: var(--col-side, 260px) minmax(0, 1fr) 0;
+    grid-template-columns: var(--col-side, 260px) minmax(min(100%, var(--main-pane-min, 540px)), 1fr) 0;
   }
 
   #root > main + aside,
   #root > [data-astryx-theme] > main + aside {
     display: none;
   }
+}
+
+#root > main,
+#root > [data-astryx-theme] > main {
+  min-width: min(100%, var(--main-pane-min, 540px));
 }
 
 /* The three columns all clear the drag strip. The window-nav overlay

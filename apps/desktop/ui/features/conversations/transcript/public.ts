@@ -28,5 +28,4 @@ export type {
   TurnTermination,
 } from './model/agent-turn.js';
 export { startAgentTurn, runAgentTurn } from './runtime/agent-turn.js';
-export { planTurnScope } from './runtime/plan-turn-scope.js';
 export { decodeBase64Text, formatByteCount } from './model/tool-presentation.js';

@@ -35,10 +35,6 @@ pub const WORKER_DIGEST_PAGE_MAX: i64 = 100;
 #[serde(rename_all = "camelCase")]
 pub struct WorkerDigest {
     pub worker_id: String,
-    /// The plan task this worker executes, when it came from a plan. This is
-    /// what lets an orchestrator reason about its plan instead of about
-    /// opaque worker ids it would otherwise have to remember.
-    pub exec_task_id: Option<String>,
     pub role_name: String,
     pub title: String,
     pub liveness: WorkerLiveness,
@@ -89,7 +85,7 @@ fn decode_cursor(cursor: &str) -> (i64, String) {
 
 /// Columns the digest reads, in the order [`read_digest`] expects.
 const DIGEST_COLUMNS: &str = "
-    worker.id, worker.exec_task_id, worker.role_name, worker.title,
+    worker.id, worker.role_name, worker.title,
     worker.current_generation, worker.updated_at_ms,
     attempt.interface_mode, attempt.state,
     conversation.state, conversation.updated_at,
@@ -102,15 +98,15 @@ const DIGEST_COLUMNS: &str = "
 
 fn read_digest(row: &Row<'_>, now_ms: i64) -> rusqlite::Result<WorkerDigest> {
     let worker_id: String = row.get(0)?;
-    let updated_at_ms: i64 = row.get(5)?;
-    let interface_mode = InterfaceMode::parse(&row.get::<_, String>(6)?);
-    let attempt_state: String = row.get(7)?;
-    let conversation_state: Option<String> = row.get(8)?;
+    let updated_at_ms: i64 = row.get(4)?;
+    let interface_mode = InterfaceMode::parse(&row.get::<_, String>(5)?);
+    let attempt_state: String = row.get(6)?;
+    let conversation_state: Option<String> = row.get(7)?;
     // The ledger stores conversation times in seconds.
     let conversation_updated_at_ms: Option<i64> =
-        row.get::<_, Option<i64>>(9)?.map(|seconds| seconds * 1000);
-    let activity_state: Option<String> = row.get(10)?;
-    let activity_at_ms: Option<i64> = row.get(11)?;
+        row.get::<_, Option<i64>>(8)?.map(|seconds| seconds * 1000);
+    let activity_state: Option<String> = row.get(9)?;
+    let activity_at_ms: Option<i64> = row.get(10)?;
     let last_event_at_ms = conversation_updated_at_ms
         .or(activity_at_ms)
         .unwrap_or(updated_at_ms)
@@ -119,9 +115,8 @@ fn read_digest(row: &Row<'_>, now_ms: i64) -> rusqlite::Result<WorkerDigest> {
     Ok(WorkerDigest {
         cursor: encode_cursor(updated_at_ms, &worker_id),
         worker_id,
-        exec_task_id: row.get(1)?,
-        role_name: row.get(2)?,
-        title: row.get(3)?,
+        role_name: row.get(1)?,
+        title: row.get(2)?,
         // Derived by the same function the full view uses. Two ways to decide
         // a worker's status is one way too many.
         liveness: derive_liveness_for_row(
@@ -132,9 +127,9 @@ fn read_digest(row: &Row<'_>, now_ms: i64) -> rusqlite::Result<WorkerDigest> {
             last_event_at_ms,
             now_ms,
         ),
-        generation: row.get(4)?,
-        holds_write_lease: row.get::<_, Option<String>>(12)?.is_some(),
-        pending_mail: row.get(13)?,
+        generation: row.get(3)?,
+        holds_write_lease: row.get::<_, Option<String>>(11)?.is_some(),
+        pending_mail: row.get(12)?,
         queued_for_ms: None,
         updated_at_ms,
     })
@@ -222,7 +217,7 @@ impl Store {
     ) -> Result<Vec<WorkerDigest>, String> {
         let mut statement = guard
             .prepare(
-                "SELECT queue_id, role_id, title, exec_task_id, created_at_ms
+                "SELECT queue_id, role_id, title, created_at_ms
                  FROM orchestration_queued_requests
                  WHERE user_id = ?1 AND thread_id = ?2
                  ORDER BY created_at_ms ASC
@@ -233,10 +228,9 @@ impl Store {
             .query_map(params![user_id, thread_id, WORKER_DIGEST_PAGE_MAX], |row| {
                 let queue_id: String = row.get(0)?;
                 let role_id: String = row.get(1)?;
-                let created_at_ms: i64 = row.get(4)?;
+                let created_at_ms: i64 = row.get(3)?;
                 Ok(WorkerDigest {
                     worker_id: format!("queued_{queue_id}"),
-                    exec_task_id: row.get(3)?,
                     role_name: role_id,
                     title: row.get(2)?,
                     liveness: WorkerLiveness::Queued,

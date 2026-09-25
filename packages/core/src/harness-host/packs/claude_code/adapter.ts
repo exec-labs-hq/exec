@@ -48,8 +48,12 @@ import type {
   HarnessModel,
 } from '../../protocol.js';
 import { allowlistedEnvironment, type SpawnFn } from '../../transport/childProcessChannel.js';
+import {
+  browserMcpChildEnvironment,
+  browserToolDeveloperInstructions,
+  claudeBrowserMcpServers,
+} from '../../mcp/browserMcpServers.js';
 import { CLAUDE_CODE_CAPABILITIES } from './capabilities.js';
-import { evaluatePlanToolCall } from '../../planPolicy.js';
 import {
   CLAUDE_CODE_ADAPTER_VERSION,
   CLAUDE_CODE_HARNESS_ID,
@@ -122,7 +126,6 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
   readonly harnessId = CLAUDE_CODE_HARNESS_ID;
   readonly adapterVersion = CLAUDE_CODE_ADAPTER_VERSION;
   readonly supportedTranscriptProtocols = ['v1', 'v2'] as const;
-  readonly planEnforcement = 'approval_gate' as const;
 
   private readonly sessions = new Map<string, ClaudeCodeSession>();
 
@@ -222,7 +225,6 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       nativeSessionReady,
       closed: false,
       transcriptProtocol: request.transcriptProtocol ?? 'v1',
-      planPolicy: request.planPolicy,
     };
     sessionRef.current = session;
 
@@ -270,6 +272,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     executablePath: string,
     canUseTool: CanUseTool,
   ): Options {
+    const instructions = browserToolDeveloperInstructions();
     return {
       cwd: request.worktreePath,
       ...(request.modelId ? { model: request.modelId } : {}),
@@ -277,12 +280,14 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       persistSession: true,
       includePartialMessages: true,
       permissionMode: 'default',
-      settingSources: request.planPolicy ? [] : undefined,
       canUseTool,
       pathToClaudeCodeExecutable: executablePath,
-      // Preserve Claude Code's own coding behavior. Exec does not append a
-      // product prompt, memory, or orchestration instructions.
-      systemPrompt: { type: 'preset', preset: 'claude_code' },
+      // Preserve Claude Code's own coding behavior. When browser MCP is active,
+      // append browser tool instructions to the preset.
+      systemPrompt: instructions
+        ? { type: 'preset', preset: 'claude_code', append: instructions }
+        : { type: 'preset', preset: 'claude_code' },
+      mcpServers: claudeBrowserMcpServers(),
       // The SDK otherwise inherits the entire desktop environment. Keeping an
       // explicit base prevents unrelated desktop secrets from crossing into a
       // vendor child. T7 will inject a selected API key from the OS keychain.
@@ -301,7 +306,10 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
 
   /** The API key reaches only Claude Code's child, never a sibling harness. */
   private sdkEnvironment(): Record<string, string> {
-    const environment = allowlistedEnvironment();
+    const environment = {
+      ...allowlistedEnvironment(),
+      ...browserMcpChildEnvironment(),
+    };
     if (this.options.apiKey) environment.ANTHROPIC_API_KEY = this.options.apiKey;
     return environment;
   }
@@ -668,23 +676,10 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
   private onPermissionRequest(
     session: ClaudeCodeSession,
     toolName: string,
-    toolInput: Record<string, unknown>,
+    _toolInput: Record<string, unknown>,
     permission: Parameters<CanUseTool>[2],
   ): Promise<PermissionResult> {
     if (session.closed) return Promise.resolve(denyPermission('Claude Code session is closed.'));
-    if (session.planPolicy) {
-      const decision = evaluatePlanToolCall(
-        toolName,
-        toolInput,
-        session.planPolicy,
-        session.worktreePath,
-      );
-      return Promise.resolve(
-        decision.outcome === 'allow'
-          ? { behavior: 'allow', decisionClassification: 'user_temporary' }
-          : denyPermission(decision.reason),
-      );
-    }
     const nativeRequestId = `approval:${permission.requestId}`;
     return new Promise<PermissionResult>((resolve) => {
       const abort = () => {
