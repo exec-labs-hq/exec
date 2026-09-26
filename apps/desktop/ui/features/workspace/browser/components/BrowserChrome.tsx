@@ -6,7 +6,6 @@ import {
   BackGlyph,
   BrowserGlyph,
   CodeGlyph,
-  FeedbackGlyph,
   ForwardGlyph,
   LockGlyph,
   MoreGlyph,
@@ -174,7 +173,7 @@ export function BrowserChrome({
       {/* Action Tools */}
       <div className="flex items-center gap-0.5">
         {/* Grab Page Element */}
-        <Tooltip content="Grab page element (inspect and copy to clipboard)" hasHoverIndication={false}>
+        <Tooltip content="Grab page element" hasHoverIndication={false}>
           <button
             type="button"
             onClick={onToggleInspector}
@@ -187,18 +186,6 @@ export function BrowserChrome({
             aria-pressed={inspectorActive}
           >
             <Icon icon={TargetGlyph} size="xsm" color="inherit" />
-          </button>
-        </Tooltip>
-
-        {/* Feedback / Comment */}
-        <Tooltip content="Add page element feedback" hasHoverIndication={false}>
-          <button
-            type="button"
-            onClick={onToggleInspector}
-            className="flex size-6 shrink-0 items-center justify-center rounded-sm text-icon-secondary transition-colors hover:bg-muted hover:text-foreground"
-            aria-label="Add feedback"
-          >
-            <Icon icon={FeedbackGlyph} size="xsm" color="inherit" />
           </button>
         </Tooltip>
 
