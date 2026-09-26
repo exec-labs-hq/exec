@@ -54,7 +54,7 @@ export const IMPORT_DATA_KINDS: readonly ImportDataKind[] = [
   {
     id: 'cookies',
     label: 'Cookies',
-    description: 'Signs the built-in browser into the sites you are already using.',
+    description: 'Signs the built-in browser into the sites you are already using. Google keeps its sign-in with each browser, so sign in to Google here once.',
   },
   {
     id: 'passwords',

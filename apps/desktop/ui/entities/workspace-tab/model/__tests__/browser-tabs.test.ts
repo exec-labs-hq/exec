@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import {
   NEW_BROWSER_TAB_TITLE,
-  NEW_BROWSER_TAB_URL,
   browserWebviewLabel,
   newBrowserTab,
   openBrowserTab,
@@ -21,8 +20,7 @@ test('opening a browser tab adds one active browser tab on the start page', () =
   assert.equal(state.activeId, tab.id);
   assert.equal(tab.title, NEW_BROWSER_TAB_TITLE);
   assert.ok(tab.kind === 'browser');
-  assert.equal(tab.url, NEW_BROWSER_TAB_URL);
-  assert.equal(NEW_BROWSER_TAB_URL, 'https://www.google.com');
+  assert.equal(tab.url, '', 'no page is loaded until the person goes somewhere');
   assert.equal(tab.webviewLabel, browserWebviewLabel(tab.id));
 });
 

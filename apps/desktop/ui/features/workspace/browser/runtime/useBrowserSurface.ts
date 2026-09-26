@@ -27,6 +27,8 @@ export interface BrowserSurface {
   forward: () => void;
   reload: () => void;
   freeze: BrowserFreeze;
+  /** Whether the tab has a page. A new tab has none: it shows the start page. */
+  opened: boolean;
 }
 
 /** Read a rounded logical rect from the placeholder hole the chrome renders. */
@@ -52,6 +54,9 @@ function rectOf(element: HTMLDivElement | null): BrowserRect | null {
  * navigation state the webview reports. Every native call is best-effort - a
  * dropped bounds update self-heals on the next frame, so a transient failure
  * never leaves the webview stranded.
+ *
+ * A new tab (no address, no agent request) has no webview: it shows the start
+ * page, and its webview is created at the first address it navigates to.
  */
 export function useBrowserSurface(
   label: string,
@@ -60,32 +65,45 @@ export function useBrowserSurface(
 ): BrowserSurface {
   const holeRef = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<BrowserSurfaceState>(() => initialBrowserSurfaceState(initialUrl));
+  // The address the webview is created at; null while the tab has no page.
+  const [openUrl, setOpenUrl] = useState<string | null>(
+    () => ((initialUrl || openRequestId) ? initialUrl : null),
+  );
+  // An agent's request needs a page to drive, so it opens one right away.
+  if (openRequestId && openUrl === null) setOpenUrl(initialUrl);
+  const opened = openUrl !== null;
   // The page is a native layer above all web content; while a menu or dialog
   // covers it, the page area shows a still image of itself instead.
   const freeze = useBrowserFreeze(label, holeRef);
 
-  // Create on mount, destroy on unmount. Keyed only by label: the same tab
-  // keeps the same webview across re-renders, and a new tab gets a new one.
+  // Create once the tab has a page, hide on unmount. Keyed by label: the same
+  // tab keeps the same webview across re-renders, and a new tab gets a new one.
   useEffect(() => {
+    if (openUrl === null) return;
     const rawRect = rectOf(holeRef.current);
     const rect = (rawRect && rawRect.width > 0 && rawRect.height > 0)
       ? rawRect
       : { x: 300, y: 100, width: 800, height: 600 };
-    void browserCreate(label, initialUrl, rect).then(() => {
+    void browserCreate(label, openUrl, rect).then(() => {
       if (openRequestId) {
         void browserMcpOpenAck(openRequestId, label).catch(() => {});
       }
       void browserSetVisible(label, true).catch(() => {});
     }).catch((err) => {
       console.error('[browser] browserCreate failed:', err);
+      // A first address that cannot open leaves the start page up to try again.
+      if (!initialUrl && !openRequestId) {
+        setOpenUrl(null);
+        setState((current) => ({ ...current, loading: false }));
+      }
     });
     return () => {
       void browserSetVisible(label, false).catch(() => {});
     };
-    // initialUrl is the seed for a brand-new webview; later addresses arrive via
+    // openUrl is the seed for a brand-new webview; later addresses arrive via
     // navigate(), so re-running on url changes would wrongly recreate the tab.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [label]);
+  }, [label, opened]);
 
   // Acknowledge any incoming MCP open requests targeting this mounted tab.
   useEffect(() => {
@@ -99,7 +117,7 @@ export function useBrowserSurface(
   // window resize, and split-handle drags; scroll is coalesced to a frame.
   useEffect(() => {
     const hole = holeRef.current;
-    if (!hole) return;
+    if (!hole || !opened) return;
     let frame = 0;
     const sync = (): void => {
       const rect = rectOf(hole);
@@ -123,7 +141,7 @@ export function useBrowserSurface(
       window.removeEventListener('resize', schedule);
       window.removeEventListener('scroll', schedule, { capture: true });
     };
-  }, [label]);
+  }, [label, opened]);
 
   // Mirror live navigation state. Subscription may resolve after mount, so an
   // unmount before then is honoured by unlistening as soon as it arrives.
@@ -144,20 +162,21 @@ export function useBrowserSurface(
     const trimmed = url.trim();
     if (!trimmed) return;
     setState((current) => ({ ...current, loading: true }));
-    void browserNavigate(label, trimmed);
-  }, [label]);
+    if (opened) void browserNavigate(label, trimmed);
+    else setOpenUrl(trimmed);
+  }, [label, opened]);
 
   const back = useCallback((): void => {
-    void browserBack(label);
-  }, [label]);
+    if (opened) void browserBack(label);
+  }, [label, opened]);
 
   const forward = useCallback((): void => {
-    void browserForward(label);
-  }, [label]);
+    if (opened) void browserForward(label);
+  }, [label, opened]);
 
   const reload = useCallback((): void => {
-    void browserReload(label);
-  }, [label]);
+    if (opened) void browserReload(label);
+  }, [label, opened]);
 
-  return { holeRef, state, navigate, back, forward, reload, freeze };
+  return { holeRef, state, navigate, back, forward, reload, freeze, opened };
 }

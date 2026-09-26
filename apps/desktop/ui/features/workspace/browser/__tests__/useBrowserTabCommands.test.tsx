@@ -106,7 +106,7 @@ test('every New browser opens its own tab in the right split, keeping the left p
   const browsers = seen.tabs!.tabs.filter((tab): tab is BrowserWorkspaceTab => tab.kind === 'browser');
   expect(browsers.map((tab) => tab.webviewLabel)).toEqual(['browser-1', first, second]);
   expect(new Set([first, second, 'browser-1']).size).toBe(3);
-  expect(browsers[2]!.url).toBe('https://www.google.com');
+  expect(browsers[2]!.url).toBe('');
   expect(seen.split).toEqual({ tabId: browsers[2]!.id, side: 'right', group: 'browser' });
   expect(seen.tabs!.activeId).toBe(chat.id);
 });

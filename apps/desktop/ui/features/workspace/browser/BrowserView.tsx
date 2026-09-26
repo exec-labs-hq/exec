@@ -4,6 +4,7 @@ import type { BrowserWorkspaceTab } from '../../../entities/workspace-tab/model/
 import { BrowserChrome } from './components/BrowserChrome.js';
 import { BrowserDetachedPane } from './components/BrowserDetachedPane.js';
 import { BrowserInspectorBar } from './components/BrowserInspectorBar.js';
+import { BrowserStartPage } from './components/BrowserStartPage.js';
 import { PasswordButton } from './components/PasswordButton.js';
 import { buildInspectorScript } from './model/inspector-script.js';
 import { VIEWPORT_PRESETS, type ViewportPreset } from './model/types.js';
@@ -83,7 +84,9 @@ function AttachedBrowserView({
     }
   }, [surface.state.url, surface.state.title]);
 
+  // Grabbing elements, the console, and a window of its own all need a page.
   const toggleInspector = useCallback((): void => {
+    if (!surface.opened) return;
     setInspectorActive((active) => {
       const next = !active;
       if (next) {
@@ -96,7 +99,7 @@ function AttachedBrowserView({
       }
       return next;
     });
-  }, [tab.webviewLabel]);
+  }, [surface.opened, tab.webviewLabel]);
 
   const cancelInspector = useCallback((): void => {
     setInspectorActive(false);
@@ -107,10 +110,11 @@ function AttachedBrowserView({
   }, [tab.webviewLabel]);
 
   const openDevTools = useCallback((): void => {
+    if (!surface.opened) return;
     void browserOpenDevTools(tab.webviewLabel).catch((err) => {
       console.error('[browser] failed to open native devtools console:', err);
     });
-  }, [tab.webviewLabel]);
+  }, [surface.opened, tab.webviewLabel]);
 
   const moveBrowserToSeparateWindow = useCallback((): void => {
     void browserDetach(tab.webviewLabel).catch((err) => {
@@ -133,7 +137,7 @@ function AttachedBrowserView({
         inspectorActive={inspectorActive}
         onToggleInspector={toggleInspector}
         onOpenDevTools={openDevTools}
-        onOpenWindow={isStandalone ? undefined : moveBrowserToSeparateWindow}
+        onOpenWindow={isStandalone || !surface.opened ? undefined : moveBrowserToSeparateWindow}
         onOpenSettings={() => onOpenSettings?.()}
         onNewProfile={onNewProfile ? () => onNewProfile() : onOpenSettings ? () => onOpenSettings() : undefined}
         viewportPreset={viewportPreset}
@@ -175,6 +179,7 @@ function AttachedBrowserView({
             }`}
           >
             <div ref={surface.holeRef} className="relative h-full w-full">
+              {!surface.opened && <BrowserStartPage profile={profiles.active} />}
               {surface.freeze.snapshot && (
                 <img
                   src={surface.freeze.snapshot}

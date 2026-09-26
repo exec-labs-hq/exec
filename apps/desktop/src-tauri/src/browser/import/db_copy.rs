@@ -177,6 +177,35 @@ mod tests {
     }
 
     #[test]
+    fn a_live_database_is_read_whole_and_left_byte_identical() {
+        let dir = temp_dir();
+        let db = dir.join("Cookies");
+        // A running Chrome: its writer stays open, so the newest row is still
+        // only in the write-ahead log.
+        let writer = Connection::open(&db).unwrap();
+        writer
+            .execute_batch(
+                "PRAGMA journal_mode = WAL; CREATE TABLE t (v TEXT);
+                 INSERT INTO t VALUES ('live');",
+            )
+            .unwrap();
+        let source: Vec<PathBuf> = ["", "-wal", "-shm"]
+            .into_iter()
+            .map(|suffix| with_suffix(&db, suffix))
+            .collect();
+        let before: Vec<Vec<u8>> = source.iter().map(|path| fs::read(path).unwrap()).collect();
+
+        let copy = DbCopy::open(&db).unwrap();
+
+        assert_eq!(rows(&copy), ["live"]);
+        drop(copy);
+        let after: Vec<Vec<u8>> = source.iter().map(|path| fs::read(path).unwrap()).collect();
+        assert!(before == after, "the source files are never changed");
+        drop(writer);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn every_copied_file_is_deleted_when_the_copy_is_dropped() {
         let dir = temp_dir();
         let db = dir.join("Cookies");

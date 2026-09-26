@@ -176,6 +176,23 @@ body {
   }
 }
 
+/* Browser start page: its lines rise in one after another, once, on the same
+   rise-and-fade. Under reduced motion they are simply there. */
+.browser-start > * {
+  animation: mode-in var(--duration-medium) var(--motion-ease-standard) both;
+}
+.browser-start > :nth-child(2) {
+  animation-delay: 60ms;
+}
+.browser-start > :nth-child(3) {
+  animation-delay: 120ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  .browser-start > * {
+    animation: none;
+  }
+}
+
 /* --- workspace tab: living underline ------------------------------------------------
    A tab's 1px bottom edge carries two facts and nothing else: colour is
    identity (a delegated worker rests as a faint agent-toned line) and motion is

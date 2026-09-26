@@ -5,9 +5,6 @@ import type { BrowserWorkspaceTab } from './types.js';
 /** The label a fresh, un-navigated browser tab carries in the strip. */
 export const NEW_BROWSER_TAB_TITLE = 'New tab';
 
-/** Where a browser tab the person opens themselves starts, instead of a blank page. */
-export const NEW_BROWSER_TAB_URL = 'https://www.google.com';
-
 /**
  * The native webview label bound to a browser tab.
  *
@@ -25,10 +22,10 @@ export function browserWebviewLabel(tabId: string): string {
  * Minting the tab is separate from placing it so a caller can learn the new
  * tab's id before committing it to state - the browser opens as a right split,
  * and the split has to target the tab by id outside the state updater, which
- * must stay pure. A tab the person opens starts on NEW_BROWSER_TAB_URL, like a
- * new tab everywhere else. A tab an agent opens (it carries an MCP request)
- * stays blank until the agent navigates it, so the agent never reads a page it
- * did not ask for.
+ * must stay pure. A tab starts with no address: one the person opens shows the
+ * start page until they go somewhere, and one an agent opens (it carries an MCP
+ * request) stays blank until the agent navigates it, so the agent never reads a
+ * page it did not ask for.
  */
 export function newBrowserTab(mcpOpenRequestId?: string, initialUrl?: string): BrowserWorkspaceTab {
   const id = createWorkspaceTabId('browser');
@@ -37,7 +34,7 @@ export function newBrowserTab(mcpOpenRequestId?: string, initialUrl?: string): B
     kind: 'browser',
     title: initialUrl || NEW_BROWSER_TAB_TITLE,
     webviewLabel: browserWebviewLabel(id),
-    url: initialUrl || (mcpOpenRequestId ? '' : NEW_BROWSER_TAB_URL),
+    url: initialUrl || '',
     ...(mcpOpenRequestId ? { mcpOpenRequestId } : {}),
   };
 }
