@@ -90,7 +90,9 @@ dependencies = [
  "exec-daemon",
  "exec-domain",
  "exec-fatal-record",
+ "exec-mcp-protocol",
  "exec-protocol",
+ "foreign-types",
  "keyring",
  "libc",
  "objc2",
@@ -115,7 +117,6 @@ dependencies = [
  "tauri-plugin-global-shortcut",
  "tauri-plugin-notification",
  "tauri-plugin-opener",
- "tiny_http",
  "tokio",
  "typify",
  "unicode-segmentation",
@@ -124,12 +125,6 @@ dependencies = [
  "windows-sys 0.59.0",
  "zeroize",
 ]
-
-[[package]]
-name = "ascii"
-version = "1.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d92bec98840b8f03a5ff5413de5293bfcd8bf96467cf5452609f939ec6f5de16"
 
 [[package]]
 name = "asn1-rs"
@@ -634,12 +629,6 @@ dependencies = [
  "chrono",
  "phf 0.12.1",
 ]
-
-[[package]]
-name = "chunked_transfer"
-version = "1.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6e4de3bc4ea267985becf712dc6d9eed8b04c953b3fcfb339ebc87acd9804901"
 
 [[package]]
 name = "cipher"
@@ -1239,15 +1228,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "exec-browser-mcp"
-version = "0.1.0"
-dependencies = [
- "reqwest 0.12.28",
- "serde_json",
- "url",
-]
-
-[[package]]
 name = "exec-cli"
 version = "0.1.0"
 dependencies = [
@@ -1269,6 +1249,8 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "exec-domain",
+ "exec-mcp-hub",
+ "exec-mcp-protocol",
  "exec-protocol",
  "keyring",
  "libc",
@@ -1308,6 +1290,32 @@ dependencies = [
 
 [[package]]
 name = "exec-fatal-record"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "exec-mcp"
+version = "0.1.0"
+dependencies = [
+ "exec-mcp-hub",
+ "exec-mcp-protocol",
+ "libc",
+ "serde_json",
+]
+
+[[package]]
+name = "exec-mcp-hub"
+version = "0.1.0"
+dependencies = [
+ "exec-mcp-protocol",
+ "serde_json",
+]
+
+[[package]]
+name = "exec-mcp-protocol"
 version = "0.1.0"
 dependencies = [
  "serde",
@@ -1445,7 +1453,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "07bbe89c50d7a535e539b8c17bc0b49bdb77747034daa8087407d655f3f7cc1d"
 dependencies = [
  "futures-core",
- "futures-sink",
 ]
 
 [[package]]
@@ -1960,12 +1967,6 @@ name = "httparse"
 version = "1.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6dbf3de79e51f3d586ab4cb9d5c3e2c14aa28ed23d180cf89b4df0454a69cc87"
-
-[[package]]
-name = "httpdate"
-version = "1.0.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "df3b46402a9d5adb4c86a0cf463f42e19994e3ee891101b1841f30a545cb49a9"
 
 [[package]]
 name = "hyper"
@@ -3553,9 +3554,7 @@ checksum = "eddd3ca559203180a307f12d114c268abf583f59b03cb906fd0b3ff8646c1147"
 dependencies = [
  "base64 0.22.1",
  "bytes",
- "futures-channel",
  "futures-core",
- "futures-util",
  "http",
  "http-body",
  "http-body-util",
@@ -4891,18 +4890,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2c9d3793400a45f954c52e73d068316d76b6f4e36977e3fcebb13a2721e80237"
 dependencies = [
  "crunchy",
-]
-
-[[package]]
-name = "tiny_http"
-version = "0.12.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "389915df6413a2e74fb181895f933386023c71110878cd0825588928e64cdc82"
-dependencies = [
- "ascii",
- "chunked_transfer",
- "httpdate",
- "log",
 ]
 
 [[package]]

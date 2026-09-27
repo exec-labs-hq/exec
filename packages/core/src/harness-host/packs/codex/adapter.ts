@@ -33,12 +33,12 @@ import { noteUnknownVendorEvent } from '../../unknownVendorEvent.js';
 import type { HarnessRuntimeEventDraft } from '../../runtimeEvent.js';
 import { delegationEnvironmentForChild } from '../../transport/delegationEnvironment.js';
 import {
-  browserMcpChildEnvironment,
-  browserMcpEndpointFromEnv,
+  execMcpChildEnvironment,
+  execMcpFromEnv,
   browserPromptPreamble,
   browserToolDeveloperInstructions,
-  codexBrowserMcpArgs,
-} from '../../mcp/browserMcpServers.js';
+  codexMcpArgs,
+} from '../../mcp/execMcpServer.js';
 import type {
   AdapterEvent,
   AdapterEventSink,
@@ -334,15 +334,15 @@ export class CodexAdapter implements HarnessAdapter {
 
   private openChannel(request: CreateSessionRequest): JsonRpcChannel {
     if (this.options.channelFactory) return this.options.channelFactory(request);
-    const browserMcp = browserMcpEndpointFromEnv();
+    const execMcp = execMcpFromEnv();
     return new ChildProcessChannel({
       command: this.options.executablePath ?? 'codex',
-      args: [...CODEX_APP_SERVER_ARGS, ...codexBrowserMcpArgs(browserMcp)],
+      args: [...CODEX_APP_SERVER_ARGS, ...codexMcpArgs(execMcp)],
       // The validated worktree, and nowhere else.
       cwd: request.worktreePath,
       env: {
         ...delegationEnvironmentForChild(request.delegationEnvironment, globalThis.process.env.PATH),
-        ...browserMcpChildEnvironment(browserMcp),
+        ...execMcpChildEnvironment(execMcp),
       },
       logTag: CODEX_HARNESS_ID,
       spawnFn: this.options.spawnFn,
@@ -440,7 +440,7 @@ export class CodexAdapter implements HarnessAdapter {
     const bound = this.require(session);
     bound.activeExecTurnId = context?.execTurnId ?? null;
     try {
-      const text = browserPromptPreamble(exactText, browserMcpEndpointFromEnv(), bound.steered);
+      const text = browserPromptPreamble(exactText, execMcpFromEnv(), bound.steered);
       bound.steered = true;
       const result = (await bound.client.request(CODEX_METHOD.turnStart, {
         threadId: this.requireThreadId(bound),

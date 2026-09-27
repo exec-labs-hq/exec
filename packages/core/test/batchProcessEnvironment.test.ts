@@ -10,8 +10,8 @@ test('runBatchProcess forwards request.env without replacing the allowlisted bas
     args: ['-e', 'process.stdout.write(JSON.stringify(process.env))'],
     cwd: process.cwd(),
     env: {
-      EXEC_BROWSER_MCP_URL: 'http://127.0.0.1:7777/mcp',
-      EXEC_BROWSER_MCP_TOKEN: 'browser-secret-token',
+      EXEC_MCP_SOCKET: '/tmp/exec/mcp.sock',
+      EXEC_HARNESS_CLAUDE_API_KEY: 'harness-secret-key',
     },
     signal: controller.signal,
     policy: {
@@ -26,7 +26,7 @@ test('runBatchProcess forwards request.env without replacing the allowlisted bas
   const result = await runBatchProcess(request);
   assert.equal(result.terminalState, 'succeeded');
   const capturedEnv = JSON.parse(result.stdout) as Record<string, string>;
-  assert.equal(capturedEnv.EXEC_BROWSER_MCP_URL, 'http://127.0.0.1:7777/mcp');
-  assert.equal(capturedEnv.EXEC_BROWSER_MCP_TOKEN, 'browser-secret-token');
+  assert.equal(capturedEnv.EXEC_MCP_SOCKET, '/tmp/exec/mcp.sock');
+  assert.equal(capturedEnv.EXEC_HARNESS_CLAUDE_API_KEY, 'harness-secret-key');
   assert.ok(capturedEnv.PATH);
 });

@@ -129,11 +129,11 @@ test('Antigravity does not invent resumes, models, commands, or structured appro
   );
 });
 
-test('Antigravity prepends browser steering instructions and attaches child environment when endpoint is live', async () => {
-  const previousUrl = process.env.EXEC_BROWSER_MCP_URL;
-  const previousToken = process.env.EXEC_BROWSER_MCP_TOKEN;
-  process.env.EXEC_BROWSER_MCP_URL = 'http://127.0.0.1:8888/mcp';
-  process.env.EXEC_BROWSER_MCP_TOKEN = 'secret-tok';
+test('Antigravity prepends browser steering instructions and gives the child the hub socket when the exec MCP server is attached', async () => {
+  const previousCommand = process.env.EXEC_MCP_COMMAND;
+  const previousSocket = process.env.EXEC_MCP_SOCKET;
+  process.env.EXEC_MCP_COMMAND = '/Applications/Exec.app/Contents/MacOS/exec-mcp';
+  process.env.EXEC_MCP_SOCKET = '/tmp/exec-test/mcp.sock';
   try {
     const harness = setup();
     const ready = await harness.adapter.create({
@@ -146,13 +146,12 @@ test('Antigravity prepends browser steering instructions and attaches child envi
     assert.equal(request.args[0], '-p');
     assert.match(request.args[1] ?? '', /## Exec built-in browser/);
     assert.match(request.args[1] ?? '', /---\n\nTest browser task/);
-    assert.equal(request.env?.EXEC_BROWSER_MCP_URL, 'http://127.0.0.1:8888/mcp');
-    assert.equal(request.env?.EXEC_BROWSER_MCP_TOKEN, 'secret-tok');
+    assert.equal(request.env?.EXEC_MCP_SOCKET, '/tmp/exec-test/mcp.sock');
     harness.run.resolve(result({ stdout: 'Done' }));
   } finally {
-    if (previousUrl !== undefined) process.env.EXEC_BROWSER_MCP_URL = previousUrl;
-    else delete process.env.EXEC_BROWSER_MCP_URL;
-    if (previousToken !== undefined) process.env.EXEC_BROWSER_MCP_TOKEN = previousToken;
-    else delete process.env.EXEC_BROWSER_MCP_TOKEN;
+    if (previousCommand !== undefined) process.env.EXEC_MCP_COMMAND = previousCommand;
+    else delete process.env.EXEC_MCP_COMMAND;
+    if (previousSocket !== undefined) process.env.EXEC_MCP_SOCKET = previousSocket;
+    else delete process.env.EXEC_MCP_SOCKET;
   }
 });

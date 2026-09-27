@@ -11,9 +11,10 @@ use std::thread::{self, JoinHandle};
 use exec_protocol::{TerminalError, UnaryResponse, EXEC_PROTOCOL_VERSION};
 
 use crate::client::pending::{PendingRegistry, StreamPendingRegistry, SubscriptionRegistry};
+use crate::client::tools::ToolRunner;
 use crate::client::{
-    CredentialResponder, CredentialResult, DaemonClient, DaemonClientError, DaemonEvent,
-    SharedReader, SharedWriter, ShellEffectResponder,
+    ConnectionTeardown, CredentialResponder, CredentialResult, DaemonClient, DaemonClientError,
+    DaemonEvent, SharedReader, SharedWriter, ShellEffectResponder, ToolProvider,
 };
 use crate::wire::{
     ClientTransportFrame, ServerTransportFrame, WirePrincipal, WireShellEffectResult,
@@ -29,6 +30,8 @@ pub struct ConnectionOptions {
     pub session_epoch: u64,
     pub credential_responder: Option<Arc<dyn CredentialResponder>>,
     pub shell_effect_responder: Option<Arc<dyn ShellEffectResponder>>,
+    /// Agent tools this native shell offers; published once connected.
+    pub tool_provider: Option<Arc<dyn ToolProvider>>,
 }
 
 impl ConnectionOptions {
@@ -38,6 +41,7 @@ impl ConnectionOptions {
             session_epoch: 0,
             credential_responder: None,
             shell_effect_responder: None,
+            tool_provider: None,
         }
     }
 }
@@ -67,6 +71,7 @@ pub fn connect_delegated(
             session_epoch: 0,
             credential_responder: None,
             shell_effect_responder: None,
+            tool_provider: None,
         },
     )
 }
@@ -126,6 +131,19 @@ pub(crate) fn connect_authenticated<T: serde::Serialize>(
     let subscriptions = Arc::new(SubscriptionRegistry::default());
     let (events_tx, events_rx) = std::sync::mpsc::sync_channel(MAX_CLIENT_EVENTS);
     let session_epoch = Arc::new(AtomicU64::new(options.session_epoch));
+    // Published before the reader starts, so no call can arrive for a
+    // catalog execd has not seen. Only the local native shell offers tools.
+    let teardown = ConnectionTeardown::new(
+        supports_native_session
+            .then(|| options.tool_provider.clone())
+            .flatten(),
+    );
+    let tools = match options.tool_provider.clone() {
+        Some(provider) if supports_native_session => {
+            Some(ToolRunner::publish(provider, writer.clone())?)
+        }
+        _ => None,
+    };
     let reader_handle = spawn_reader(
         reader,
         ReaderContext {
@@ -137,6 +155,8 @@ pub(crate) fn connect_authenticated<T: serde::Serialize>(
             credential_responder: options.credential_responder.clone(),
             shell_effect_responder: options.shell_effect_responder.clone(),
             session_epoch: session_epoch.clone(),
+            tools,
+            teardown: teardown.clone(),
         },
     );
 
@@ -152,6 +172,7 @@ pub(crate) fn connect_authenticated<T: serde::Serialize>(
         supports_native_session,
         _credential_responder: options.credential_responder,
         _shell_effect_responder: options.shell_effect_responder,
+        teardown,
         _reader: reader_handle,
     })
 }
@@ -168,9 +189,11 @@ fn read_auth_ack(reader: &mut SharedReader) -> Result<String, DaemonClientError>
         }
         Ok(
             ServerTransportFrame::CredentialRequest { .. }
-            | ServerTransportFrame::ShellEffectRequest { .. },
+            | ServerTransportFrame::ShellEffectRequest { .. }
+            | ServerTransportFrame::ToolCall { .. }
+            | ServerTransportFrame::ToolSessionEnded { .. },
         ) => Err(DaemonClientError::transport(
-            "the local channel requested credentials before setup completed",
+            "the local channel sent a request before setup completed",
         )),
         Err(_) => Err(DaemonClientError::transport(
             "the local channel returned an unexpected setup reply",
@@ -228,6 +251,8 @@ struct ReaderContext {
     credential_responder: Option<Arc<dyn CredentialResponder>>,
     shell_effect_responder: Option<Arc<dyn ShellEffectResponder>>,
     session_epoch: Arc<AtomicU64>,
+    tools: Option<ToolRunner>,
+    teardown: ConnectionTeardown,
 }
 
 /// The single reader: it settles unary responses by correlation id and forwards
@@ -241,6 +266,7 @@ fn spawn_reader(mut reader: SharedReader, context: ReaderContext) -> JoinHandle<
                 context.pending.clear();
                 context.stream_pending.clear();
                 context.subscriptions.clear();
+                context.teardown.run();
                 return;
             }
             Err(error)
@@ -252,6 +278,7 @@ fn spawn_reader(mut reader: SharedReader, context: ReaderContext) -> JoinHandle<
                 context.pending.clear();
                 context.stream_pending.clear();
                 context.subscriptions.clear();
+                context.teardown.run();
                 return;
             }
         }
@@ -388,6 +415,16 @@ fn route_frame(frame: serde_json::Value, context: &ReaderContext) {
                     },
                 );
             });
+        }
+        Some("tool_call") => {
+            if let Some(tools) = &context.tools {
+                tools.handle(frame);
+            }
+        }
+        Some("tool_session_ended") => {
+            if let Some(tools) = &context.tools {
+                tools.session_ended(frame);
+            }
         }
         // Subscribe acknowledgements and other control frames are not needed by
         // a caller yet; the resume cursor arrives on each event.

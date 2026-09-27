@@ -74,69 +74,62 @@ fn capture(
     const JPEG: usize = 3;
 
     let sender = Mutex::new(Some(sender));
-    webview
-        .with_webview(move |platform_webview| {
-            let view = platform_webview.inner() as *mut AnyObject;
-            let send = move |bytes: Option<Vec<u8>>| {
-                if let Some(sender) = sender.lock().ok().and_then(|mut slot| slot.take()) {
-                    let _ = sender.send(bytes);
+    super::native_view::with_native_view(webview, move |view| {
+        let send = move |bytes: Option<Vec<u8>>| {
+            if let Some(sender) = sender.lock().ok().and_then(|mut slot| slot.take()) {
+                let _ = sender.send(bytes);
+            }
+        };
+        let completion = RcBlock::new(move |image: *mut AnyObject, _error: *mut AnyObject| {
+            // Never let a panic cross the WebKit callback boundary.
+            let bytes = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
+                if image.is_null() {
+                    return None;
                 }
-            };
-            if view.is_null() {
-                send(None);
-                return;
-            }
-            let completion = RcBlock::new(move |image: *mut AnyObject, _error: *mut AnyObject| {
-                // Never let a panic cross the WebKit callback boundary.
-                let bytes = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
-                    if image.is_null() {
-                        return None;
-                    }
-                    let tiff: *mut AnyObject = msg_send![image, TIFFRepresentation];
-                    if tiff.is_null() {
-                        return None;
-                    }
-                    let rep: *mut AnyObject =
-                        msg_send![class!(NSBitmapImageRep), imageRepWithData: tiff];
-                    if rep.is_null() {
-                        return None;
-                    }
-                    let factor: *mut AnyObject =
-                        msg_send![class!(NSNumber), numberWithDouble: 0.9f64];
-                    let key: *mut AnyObject = msg_send![
-                        class!(NSString),
-                        stringWithUTF8String: c"NSImageCompressionFactor".as_ptr()
-                    ];
-                    let properties: *mut AnyObject =
-                        msg_send![class!(NSDictionary), dictionaryWithObject: factor, forKey: key];
-                    let data: *mut AnyObject =
-                        msg_send![rep, representationUsingType: JPEG, properties: properties];
-                    if data.is_null() {
-                        return None;
-                    }
-                    let length: usize = msg_send![data, length];
-                    let mut bytes = vec![0u8; length];
-                    let () = msg_send![
-                        data,
-                        getBytes: bytes.as_mut_ptr().cast::<std::ffi::c_void>(),
-                        length: length
-                    ];
-                    Some(bytes)
-                }))
-                .ok()
-                .flatten();
-                send(bytes);
-            });
-            unsafe {
-                let nil: *mut AnyObject = std::ptr::null_mut();
-                let () = msg_send![
-                    &*view,
-                    takeSnapshotWithConfiguration: nil,
-                    completionHandler: &*completion
+                let tiff: *mut AnyObject = msg_send![image, TIFFRepresentation];
+                if tiff.is_null() {
+                    return None;
+                }
+                let rep: *mut AnyObject =
+                    msg_send![class!(NSBitmapImageRep), imageRepWithData: tiff];
+                if rep.is_null() {
+                    return None;
+                }
+                let factor: *mut AnyObject = msg_send![class!(NSNumber), numberWithDouble: 0.9f64];
+                let key: *mut AnyObject = msg_send![
+                    class!(NSString),
+                    stringWithUTF8String: c"NSImageCompressionFactor".as_ptr()
                 ];
-            }
-        })
-        .map_err(|error| error.to_string())
+                let properties: *mut AnyObject =
+                    msg_send![class!(NSDictionary), dictionaryWithObject: factor, forKey: key];
+                let data: *mut AnyObject =
+                    msg_send![rep, representationUsingType: JPEG, properties: properties];
+                if data.is_null() {
+                    return None;
+                }
+                let length: usize = msg_send![data, length];
+                let mut bytes = vec![0u8; length];
+                let () = msg_send![
+                    data,
+                    getBytes: bytes.as_mut_ptr().cast::<std::ffi::c_void>(),
+                    length: length
+                ];
+                Some(bytes)
+            }))
+            .ok()
+            .flatten();
+            send(bytes);
+        });
+        unsafe {
+            let nil: *mut AnyObject = std::ptr::null_mut();
+            let () = msg_send![
+                view,
+                takeSnapshotWithConfiguration: nil,
+                completionHandler: &*completion
+            ];
+        }
+    })
+    .map_err(|error| error.to_string())
 }
 
 #[cfg(not(target_os = "macos"))]

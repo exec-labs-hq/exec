@@ -45,6 +45,7 @@ Exec is an AI-first native desktop execution environment designed for developers
   - `exec-protocol`: Generated serde schemas for IPC contracts between TypeScript and Rust.
   - `exec-cli`: Local developer CLI (`execctl`).
   - `exec-fatal-record`: High-reliability crash recording and fatal diagnostic reporting.
+  - `exec-mcp-protocol`, `exec-mcp-hub`, `exec-mcp`: Agent tools over MCP (wire contract, execd's hub, and the stdio program every agent launches). See `docs/contracts/mcp.md`.
 
 ### 3. Audio Engine: `exec-audiod` (`packages/engine`)
 - **Technology:** Rust, CoreAudio / CPAL, speexdsp-resampler, WebRTC AEC.

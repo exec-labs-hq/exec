@@ -33,7 +33,7 @@ export LIBRARY_PATH := $(if $(MACOS_CLANG_RUNTIME),$(MACOS_CLANG_RUNTIME)$(if $(
         typecheck lint test build build-core build-desktop desktop-sidecars desktop-bundle-inputs desktop-app desktop-dmg protocol protocol-check \
         verify reliability-check reliability-faults auth-release-check fatal-deps fatal-package-proof \
         fatal-package-proof-test test-scripts \
-        gates gates-rust gates-ts gates-go clean perms
+        gates gates-rust gates-ts gates-go clean prune perms
 
 help:
 	@echo "Exec — root make targets:"
@@ -64,7 +64,7 @@ help:
 	@echo "  make build         Build core and desktop frontend."
 	@echo "  make desktop-app   Build Exec.app for local desktop testing."
 	@echo "  make desktop-dmg   Build Exec.app and an installable DMG."
-	@echo "  make desktop-sidecars  Stage execd and execctl for the host architecture."
+	@echo "  make desktop-sidecars  Stage execd, execctl, and exec-mcp for the host architecture."
 	@echo "  make desktop-bundle-inputs  Stage all generated macOS bundle inputs."
 	@echo "  make verify        Full core verification."
 	@echo "  make reliability-check  Audit reviewed blocking/process/failure boundaries."
@@ -73,6 +73,7 @@ help:
 	@echo "  make harness-map    Print the Harness Host cutover dependency map."
 	@echo "  make gates         Reliability + Rust + TS + desktop build gates."
 	@echo "  make clean         Remove regenerable build output (never source or deps)."
+	@echo "  make prune         Prune incremental cache and bundles (keep precompiled deps)."
 	@echo "  make perms         Open macOS Accessibility settings."
 
 install:
@@ -118,6 +119,7 @@ stop:
 	else \
 		echo "Docker is not running; nothing to stop."; \
 	fi
+	@$(MAKE) -f "$(firstword $(MAKEFILE_LIST))" clean
 
 env-check:
 	@test -f "$(COMPOSE_ENV_FILE)" || { \
@@ -375,6 +377,31 @@ clean:
 		(cd "$$crate" && cargo clean); \
 	done; \
 	for bundle in "$(DESKTOP)/dist" "$(CORE)/dist" "$(DESKTOP_RELEASE_DIR)" "$(TAURI)/binaries" "$(TAURI)/resources/exec-harness" "$(CORE)/traces"; do \
+		if [ -e "$$bundle" ]; then \
+			echo "remove: $$bundle"; \
+			rm -rf "$$bundle"; \
+		fi; \
+	done; \
+	echo ""; \
+	df -h "$(ROOT)" | tail -1 | awk '{print $$4" free ("$$5" used)"}'
+
+# Prune bloated incremental compilation caches and build bundles without
+# deleting precompiled external crate dependencies.
+prune:
+	@set -e; \
+	for crate in $(RUST_CRATES); do \
+		inc="$$crate/target/debug/incremental"; \
+		if [ -d "$$inc" ]; then \
+			echo "prune: $$inc"; \
+			rm -rf "$$inc"; \
+		fi; \
+		inc_rel="$$crate/target/release/incremental"; \
+		if [ -d "$$inc_rel" ]; then \
+			echo "prune: $$inc_rel"; \
+			rm -rf "$$inc_rel"; \
+		fi; \
+	done; \
+	for bundle in "$(DESKTOP)/dist" "$(CORE)/dist" "$(CORE)/traces"; do \
 		if [ -e "$$bundle" ]; then \
 			echo "remove: $$bundle"; \
 			rm -rf "$$bundle"; \

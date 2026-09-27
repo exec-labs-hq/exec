@@ -13,6 +13,9 @@ use super::files::{
 
 const WITHDRAWN_BUILTIN_SKILLS: &[&str] = &["exec-mcp-tools"];
 
+/// Destinations an older Exec published into, as `(label, home-relative parent)`.
+const WITHDRAWN_DESTINATIONS: &[(&str, &str)] = &[("codex", ".codex")];
+
 /// Publish every skill into every eligible destination, recording what happened.
 ///
 /// Idempotent: a directory Exec already manages is left untouched on a later
@@ -20,6 +23,7 @@ const WITHDRAWN_BUILTIN_SKILLS: &[&str] = &["exec-mcp-tools"];
 /// caller must act on; the Skills and Roles page reads the recorded state.
 pub fn publish_first_use(store: &Store, home: &Path, now_ms: i64) {
     let existing_installations = store.skill_installations().unwrap_or_default();
+    withdraw_retired_destinations(store, &existing_installations, home);
 
     for (label, root) in destinations(home) {
         withdraw_retired_skills(store, &existing_installations, &label, &root);
@@ -93,6 +97,36 @@ fn withdraw_retired_skills(
         }
         if was_installed_by_exec && !directory.exists() {
             let _ = store.remove_skill_installation(destination, skill_name);
+        }
+    }
+}
+
+/// Remove the copies Exec left in a destination it no longer publishes to.
+///
+/// Only a directory Exec recorded as installed and still owns is removed; a
+/// person's own directory is kept. The record is dropped either way, except
+/// when removal fails, so a later launch retries it.
+fn withdraw_retired_destinations(
+    store: &Store,
+    installations: &[crate::store::orchestration::SkillInstallation],
+    home: &Path,
+) {
+    for (label, parent) in WITHDRAWN_DESTINATIONS {
+        let root = home.join(parent).join("skills");
+        for entry in installations
+            .iter()
+            .filter(|entry| entry.destination == *label)
+        {
+            let name = Path::new(&entry.skill_name);
+            if name.components().count() != 1 || name.file_name().is_none() {
+                continue;
+            }
+            let directory = root.join(name);
+            let owned = entry.state == "installed" && is_managed_directory(&directory);
+            if owned && std::fs::remove_dir_all(&directory).is_err() {
+                continue;
+            }
+            let _ = store.remove_skill_installation(label, &entry.skill_name);
         }
     }
 }

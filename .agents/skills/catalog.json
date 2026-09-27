@@ -68,11 +68,6 @@
       "name": "workspace-ui-preview",
       "path": ".agents/skills/workspace-ui-preview/SKILL.md",
       "description": "Render local UI components with dummy data for visual QA"
-    },
-    {
-      "name": "exec-computer-use",
-      "path": ".agents/skills/exec-computer-use/SKILL.md",
-      "description": "Operate native macOS desktop GUI applications with edge-to-edge mirror view"
     }
   ]
 }

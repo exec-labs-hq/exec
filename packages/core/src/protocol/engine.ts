@@ -1,5 +1,5 @@
 /**
- * Engine protocol v2 - the TypeScript side of the exec-audiod wire format.
+ * Engine protocol v3 - the TypeScript side of the exec-audiod wire format.
  *
  * Mirror of `engine/execd/src/protocol.rs`; the two files must stay in
  * lockstep and this one is the single source of truth on the TS side.
@@ -12,13 +12,17 @@
  * `[u32 len][u8 type][payload]` where `len = 1 + payload length`.
  * Type 0x01 = UTF-8 JSON control object (both directions, discriminant "t").
  * Type 0x02 = engine→core mic audio: 20 ms of 24 kHz mono s16le (960 bytes).
- * Type 0x03 = core→engine playback audio: `[u32 utterance id][audio bytes]`.
+ * Type 0x03 = core→engine playback audio:
+ * `[u32 utterance id][u64 play generation][audio bytes]`.
  */
 
 // --- protocol constants ----------------------------------------------------
 
 /** Protocol version this module speaks; sent in `hello`, checked in `ready`. */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
+
+/** Maximum playback lifecycles accepted before their terminal result. */
+export const MAX_ACTIVE_PLAYS = 16;
 
 /** Internal exec-audiod AEC/VAD sample rate. Provider uplink frames use 24 kHz. */
 export const SAMPLE_RATE = 16_000;
@@ -48,6 +52,12 @@ export const MAX_MSG_LEN = 16 * 1024 * 1024;
 
 /** Encoding of one utterance's playback audio, declared in `play_begin`. */
 export type PlayFormat = 'pcm16k' | 'pcm24k';
+
+/** A specific use of a caller-provided numeric utterance id. */
+export interface PlayIdentity {
+  id: number;
+  generation: number;
+}
 
 /** Which echo-cancellation backend the engine runs (reported in `ready`). */
 export type AecKind = 'webrtc' | 'speex' | 'none';
@@ -100,8 +110,8 @@ export type CoreToEngineControl =
   | ({ t: 'config' } & EngineConfigPatch)
   | { t: 'flush' }
   | { t: 'shutdown' }
-  | { t: 'play_begin'; id: number; format: PlayFormat }
-  | { t: 'play_end'; id: number };
+  | ({ t: 'play_begin'; format: PlayFormat } & PlayIdentity)
+  | ({ t: 'play_end' } & PlayIdentity);
 
 /**
  * Engine health counters (`metrics` message). Extensible: the engine may
@@ -124,9 +134,11 @@ export interface EngineMetrics {
 /** Every JSON control message the engine may send the core. */
 export type EngineToCoreControl =
   | { t: 'ready'; v: number; aec: AecKind }
-  | { t: 'played'; id: number }
+  | ({ t: 'played' } & PlayIdentity)
   | { t: 'devices'; input: string; output: string }
+  /** A play identity makes the error terminal. Id-less errors stay advisory. */
   | { t: 'error'; message: string }
+  | ({ t: 'error'; message: string } & PlayIdentity)
   | ({ t: 'metrics' } & EngineMetrics)
   | ({ t: 'event'; kind: EngineEventKind; confidence?: number } & EchoMetrics);
 
@@ -157,11 +169,12 @@ export function encodeEngineControl(msg: EngineToCoreControl): Buffer {
   return encodeMessage(MSG_CONTROL, Buffer.from(JSON.stringify(msg), 'utf8'));
 }
 
-/** Encode one playback audio chunk (type 0x03): utterance id + raw bytes. */
-export function encodePlayChunk(id: number, audio: Buffer): Buffer {
-  const payload = Buffer.allocUnsafe(4 + audio.length);
-  payload.writeUInt32LE(id >>> 0, 0);
-  audio.copy(payload, 4);
+/** Encode one playback chunk (type 0x03): identity + raw bytes. */
+export function encodePlayChunk(play: PlayIdentity, audio: Buffer): Buffer {
+  const payload = Buffer.allocUnsafe(12 + audio.length);
+  payload.writeUInt32LE(play.id, 0);
+  payload.writeBigUInt64LE(BigInt(play.generation), 4);
+  audio.copy(payload, 12);
   return encodeMessage(MSG_PLAY_CHUNK, payload);
 }
 
@@ -272,13 +285,15 @@ export function parseEngineControl(value: unknown): EngineToCoreControl | null {
       }
       return null;
     case 'played':
-      return typeof v.id === 'number' ? { t: 'played', id: v.id } : null;
+      return isPlayIdentity(v) ? { t: 'played', ...v } : null;
     case 'devices':
       return typeof v.input === 'string' && typeof v.output === 'string'
         ? { t: 'devices', input: v.input, output: v.output }
         : null;
     case 'error':
-      return typeof v.message === 'string' ? { t: 'error', message: v.message } : null;
+      if (typeof v.message !== 'string') return null;
+      if (v.id === undefined && v.generation === undefined) return { t: 'error', message: v.message };
+      return isPlayIdentity(v) ? { t: 'error', message: v.message, ...v } : null;
     case 'metrics': {
       const metrics: { t: 'metrics' } & EngineMetrics = { t: 'metrics' };
       // Copy only the numeric fields we know; extra fields are future
@@ -341,23 +356,33 @@ export function parseCoreControl(value: unknown): CoreToEngineControl | null {
     case 'shutdown':
       return { t: 'shutdown' };
     case 'play_begin':
-      return (
-        typeof v.id === 'number' &&
-        (v.format === 'pcm16k' || v.format === 'pcm24k')
-      )
-        ? { t: 'play_begin', id: v.id, format: v.format }
+      return isPlayIdentity(v) && (v.format === 'pcm16k' || v.format === 'pcm24k')
+        ? { t: 'play_begin', ...v, format: v.format }
         : null;
     case 'play_end':
-      return typeof v.id === 'number' ? { t: 'play_end', id: v.id } : null;
+      return isPlayIdentity(v) ? { t: 'play_end', ...v } : null;
     default:
       return null;
   }
 }
 
-/** Split a type-0x03 payload into utterance id + audio bytes (fake engines). */
-export function decodePlayChunk(payload: Buffer): { id: number; audio: Buffer } {
-  if (payload.length < 4) {
-    throw new Error('play chunk shorter than its 4-byte utterance id');
-  }
-  return { id: payload.readUInt32LE(0), audio: Buffer.from(payload.subarray(4)) };
+/** Split a type-0x03 payload into playback identity + audio bytes. */
+export function decodePlayChunk(payload: Buffer): PlayIdentity & { audio: Buffer } {
+  if (payload.length < 12) throw new Error('play chunk shorter than its playback identity');
+  return {
+    id: payload.readUInt32LE(0),
+    generation: Number(payload.readBigUInt64LE(4)),
+    audio: Buffer.from(payload.subarray(12)),
+  };
+}
+
+function isPlayIdentity(value: Record<string, unknown>): value is Record<string, unknown> & PlayIdentity {
+  return (
+    typeof value.id === 'number' &&
+    Number.isSafeInteger(value.id) &&
+    value.id >= 0 &&
+    typeof value.generation === 'number' &&
+    Number.isSafeInteger(value.generation) &&
+    value.generation > 0
+  );
 }

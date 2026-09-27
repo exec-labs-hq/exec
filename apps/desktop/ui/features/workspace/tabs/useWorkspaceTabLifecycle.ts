@@ -5,7 +5,7 @@ import { renameHarnessConversation } from '../../../platform/tauri/harness/conve
 
 interface UseWorkspaceTabLifecycleOptions {
   confirmLeave: () => Promise<boolean>;
-  dismissWorkspaceTabs: (ids: readonly string[]) => boolean;
+  dismissWorkspaceTabs: (ids: readonly string[]) => Promise<boolean>;
   documentAgentTabId: string | null;
   invalidateConversationList: () => void;
   setRepositoryFlowError: Dispatch<SetStateAction<string | null>>;
@@ -40,8 +40,15 @@ export function useWorkspaceTabLifecycle({
     }
     const tab = workspaceTabsRef.current.tabs.find((candidate) => candidate.id === id);
     const close = (): void => {
-      if (!dismissWorkspaceTabs([id])) return;
-      setWorkspaceTabs((current) => closeTab(current, id));
+      void dismissWorkspaceTabs([id]).then((dismissed) => {
+        if (dismissed) {
+          setWorkspaceTabs((current) => closeTab(current, id));
+        } else if (tab?.kind === 'browser') {
+          setRepositoryFlowError("The browser tab is still open. Try closing it again.");
+        }
+      }).catch(() => {
+        setRepositoryFlowError("The browser tab couldn't be closed. Try again.");
+      });
     };
     if (tab?.kind === 'goal' && workspaceTabsRef.current.activeId === id) {
       void confirmLeave().then((mayLeave) => { if (mayLeave) close(); });

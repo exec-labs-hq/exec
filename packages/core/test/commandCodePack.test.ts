@@ -157,51 +157,46 @@ test('Command Code does not claim persistent sessions, models, commands, or nati
   );
 });
 
-test('Command Code attaches project-scoped browser MCP, steers prompt, and cleans up on close when endpoint is live', async () => {
-  const previousUrl = process.env.EXEC_BROWSER_MCP_URL;
-  const previousToken = process.env.EXEC_BROWSER_MCP_TOKEN;
-  process.env.EXEC_BROWSER_MCP_URL = 'http://127.0.0.1:8888/mcp';
-  process.env.EXEC_BROWSER_MCP_TOKEN = 'cmd-secret-tok';
+test('Command Code steers the prompt, gives the child the hub socket, and clears a legacy worktree entry once', async () => {
+  const previousCommand = process.env.EXEC_MCP_COMMAND;
+  const previousSocket = process.env.EXEC_MCP_SOCKET;
+  process.env.EXEC_MCP_COMMAND = '/Applications/Exec.app/Contents/MacOS/exec-mcp';
+  process.env.EXEC_MCP_SOCKET = '/tmp/exec-test/mcp.sock';
   try {
     const harness = setup();
     const ready = await harness.adapter.create({
       sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
     });
-    // On create, mcp add was invoked
+    // execd registers Exec's server user-wide; the adapter only removes what
+    // an older Exec wrote into the worktree, with its bearer.
     assert.equal(harness.requests.length, 1);
-    const addRequest = harness.requests[0];
-    assert.ok(addRequest);
-    assert.equal(addRequest.command, 'cmd');
-    assert.deepEqual(addRequest.args, [
-      'mcp', 'add', '-t', 'http', '-H', 'Authorization: Bearer cmd-secret-tok',
-      '-s', 'project', 'exec-browser', 'http://127.0.0.1:8888/mcp',
-    ]);
-    assert.equal(addRequest.cwd, '/tmp/exec-worktree');
+    const cleanup = harness.requests[0];
+    assert.ok(cleanup);
+    assert.equal(cleanup.command, 'cmd');
+    assert.deepEqual(cleanup.args, ['mcp', 'remove', '-s', 'project', 'exec-browser']);
+    assert.equal(cleanup.cwd, '/tmp/exec-worktree');
+    assert.ok(!cleanup.args.join(' ').includes('Bearer'));
 
-    // Now send a task
     await harness.adapter.send(ready.session, 'Review auth');
     assert.equal(harness.requests.length, 2);
     const taskRequest = harness.requests[1];
     assert.ok(taskRequest);
-    assert.equal(taskRequest.command, 'cmd');
     assert.match(taskRequest.args[taskRequest.args.length - 1] ?? '', /## Exec built-in browser/);
     assert.match(taskRequest.args[taskRequest.args.length - 1] ?? '', /---\n\nReview auth/);
-    assert.equal(taskRequest.env?.EXEC_BROWSER_MCP_URL, 'http://127.0.0.1:8888/mcp');
-    assert.equal(taskRequest.env?.EXEC_BROWSER_MCP_TOKEN, 'cmd-secret-tok');
+    assert.equal(taskRequest.env?.EXEC_MCP_SOCKET, '/tmp/exec-test/mcp.sock');
     harness.run.resolve(result({ stdout: 'Done' }));
 
-    // Now close session
     await harness.adapter.close(ready.session);
-    assert.equal(harness.requests.length, 3);
-    const removeRequest = harness.requests[2];
-    assert.ok(removeRequest);
-    assert.deepEqual(removeRequest.args, [
-      'mcp', 'remove', '-s', 'project', 'exec-browser',
-    ]);
+    assert.equal(harness.requests.length, 2, 'closing writes no configuration');
+
+    await harness.adapter.create({
+      sessionId: 'conversation-2', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
+    });
+    assert.equal(harness.requests.length, 2, 'a worktree is cleaned once');
   } finally {
-    if (previousUrl !== undefined) process.env.EXEC_BROWSER_MCP_URL = previousUrl;
-    else delete process.env.EXEC_BROWSER_MCP_URL;
-    if (previousToken !== undefined) process.env.EXEC_BROWSER_MCP_TOKEN = previousToken;
-    else delete process.env.EXEC_BROWSER_MCP_TOKEN;
+    if (previousCommand !== undefined) process.env.EXEC_MCP_COMMAND = previousCommand;
+    else delete process.env.EXEC_MCP_COMMAND;
+    if (previousSocket !== undefined) process.env.EXEC_MCP_SOCKET = previousSocket;
+    else delete process.env.EXEC_MCP_SOCKET;
   }
 });

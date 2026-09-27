@@ -29,11 +29,11 @@
 //! is lock-free rings + atomic counters only.
 
 use crate::aec::{AecBackend, AEC_BLOCK};
-use crate::daemon::Outbox;
 use crate::detect::CaptureFrame;
+use crate::output::Outbox;
 use crate::protocol::{
-    encode_control_out, encode_mic_frame, ControlOut, EchoMetrics, Metrics, FRAME_SAMPLES,
-    SAMPLE_RATE,
+    encode_control_out, encode_mic_frame, ControlOut, EchoMetrics, Metrics, PlayIdentity,
+    FRAME_SAMPLES, SAMPLE_RATE,
 };
 use crate::resample::{downmix_to_mono, i16_to_f32, StreamResampler, UplinkResampler};
 use crate::ring::OutputRing;
@@ -85,6 +85,10 @@ pub struct Counters {
     pub outbound_drops: AtomicU64,
     /// Global run flag; cleared on shutdown so all threads exit their loops.
     pub run: AtomicBool,
+    /// A terminal receipt could not enter its reserved output lane. The main
+    /// thread must return without joining a potentially blocked stdout writer
+    /// so the child closes its pipe and Core rejects live plays immediately.
+    pub terminal_delivery_failed: AtomicBool,
 }
 
 impl Default for Counters {
@@ -104,6 +108,7 @@ impl Counters {
             frames_captured: AtomicU64::new(0),
             outbound_drops: AtomicU64::new(0),
             run: AtomicBool::new(true),
+            terminal_delivery_failed: AtomicBool::new(false),
         }
     }
 }
@@ -162,11 +167,12 @@ pub fn run_output_pump(
     mut dev_prod: HeapProd<f32>,
     mut far_prod: HeapProd<i16>,
     out_tx: Outbox,
+    terminal_lifecycle_tx: SyncSender<PlayIdentity>,
 ) {
     let channels = out_spec.channels;
     let mut resampler = StreamResampler::new(SAMPLE_RATE, out_spec.rate);
-    // (utterance id, device-sample index that must be consumed) in FIFO order.
-    let mut deadlines: VecDeque<(u32, u64)> = VecDeque::new();
+    // (play identity, device-sample index that must be consumed) in FIFO order.
+    let mut deadlines: VecDeque<(PlayIdentity, u64)> = VecDeque::new();
     let mut samples_pushed: u64 = 0;
     let mut last_epoch = counters.flush_epoch.load(Ordering::Relaxed);
     let mut pull16 = vec![0i16; 1600]; // ≤100 ms of 16 k audio per cycle
@@ -184,8 +190,14 @@ pub fn run_output_pump(
         // device has actually consumed has fully left the engine.
         let played = counters.samples_played.load(Ordering::Relaxed);
         while deadlines.front().is_some_and(|(_, d)| *d <= played) {
-            let (id, _) = deadlines.pop_front().unwrap();
-            let _ = out_tx.send(encode_control_out(&ControlOut::Played { id }));
+            let (play, _) = deadlines.pop_front().unwrap();
+            if out_tx
+                .send_terminal(encode_control_out(&ControlOut::Played { play }))
+                .is_ok()
+                && terminal_lifecycle_tx.try_send(play).is_err()
+            {
+                counters.run.store(false, Ordering::Release);
+            }
         }
 
         let epoch = counters.flush_epoch.load(Ordering::Relaxed);
@@ -197,6 +209,15 @@ pub fn run_output_pump(
             // Fresh resampler drops the ≤10 ms of flushed audio inside it.
             resampler = StreamResampler::new(SAMPLE_RATE, out_spec.rate);
             tail_drained = true;
+        }
+
+        // Failed plays already have a terminal error in the dedicated output
+        // lane. Releasing their control-loop lifecycle does not depend on
+        // speaker progress, so do it even when the device ring is stalled.
+        for play in ring.take_retired() {
+            if terminal_lifecycle_tx.try_send(play).is_err() {
+                counters.run.store(false, Ordering::Release);
+            }
         }
 
         // Underrun = device ring empty while audio is queued behind it.
@@ -265,8 +286,8 @@ pub fn run_output_pump(
             // still in carry) has been consumed, the utterance has fully
             // left to the device. ≤10 ms early if audio sits in the
             // resampler tail — inaudible for a completion signal.
-            for id in ring.take_finished() {
-                deadlines.push_back((id, samples_pushed + carry.len() as u64));
+            for play in ring.take_finished() {
+                deadlines.push_back((play, samples_pushed + carry.len() as u64));
             }
         }
 
@@ -687,6 +708,7 @@ fn report_stream_error(err_tx: Outbox) -> impl FnMut(cpal::StreamError) {
     move |e| {
         let _ = err_tx.send(encode_control_out(&ControlOut::Error {
             message: format!("audio stream error: {e}"),
+            play: None,
         }));
     }
 }
@@ -713,14 +735,24 @@ mod tests {
         let counters = Arc::new(Counters::new());
         let ((mut in_prod, in_cons), (dev_prod, mut dev_cons), (far_prod, far_cons)) =
             make_rings(&spec, &spec);
-        let (out_tx, control_rx, realtime_rx) = crate::daemon::Outbox::test(Arc::clone(&counters));
+        let (out_tx, terminal_rx, control_rx, realtime_rx) =
+            crate::output::Outbox::test(Arc::clone(&counters));
+        let (terminal_lifecycle_tx, _terminal_lifecycle_rx) = std::sync::mpsc::sync_channel(16);
 
         let h1 = {
             let (ring, counters, out_tx) =
                 (Arc::clone(&ring), Arc::clone(&counters), out_tx.clone());
             let spec = spec.clone();
             std::thread::spawn(move || {
-                run_output_pump(spec, ring, counters, dev_prod, far_prod, out_tx)
+                run_output_pump(
+                    spec,
+                    ring,
+                    counters,
+                    dev_prod,
+                    far_prod,
+                    out_tx,
+                    terminal_lifecycle_tx,
+                )
             })
         };
         let h2 = {
@@ -782,7 +814,11 @@ mod tests {
         let mut got_played_1 = false;
         let mut got_played_2 = false;
         let mut got_frames = 0;
-        for msg in control_rx.try_iter().chain(realtime_rx.try_iter()) {
+        for msg in terminal_rx
+            .try_iter()
+            .chain(control_rx.try_iter())
+            .chain(realtime_rx.try_iter())
+        {
             match msg[4] {
                 crate::protocol::MSG_FRAME => got_frames += 1,
                 crate::protocol::MSG_CONTROL => {

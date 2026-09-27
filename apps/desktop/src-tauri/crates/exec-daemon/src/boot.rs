@@ -203,6 +203,7 @@ pub fn boot_with_config(config: &DaemonBootConfig) -> Result<Daemon, Box<dyn std
     let goal_schedule_runtime = Arc::new(GoalScheduleRuntime::new());
     let visible = VisibleRoots::from_home(home);
     let background = build_background_runtime();
+    let mcp = exec_mcp_hub::Hub::new();
 
     let services = Services {
         store: store.clone(),
@@ -218,6 +219,8 @@ pub fn boot_with_config(config: &DaemonBootConfig) -> Result<Daemon, Box<dyn std
         session: session.clone(),
         cloud: cloud.clone(),
         delegations,
+        app_tools: crate::mcp::AppTools::new(mcp.clone()),
+        mcp,
         private_roots: private.clone(),
         visible_roots: visible.clone(),
         home_root: home.clone(),

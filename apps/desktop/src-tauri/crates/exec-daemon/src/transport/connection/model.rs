@@ -1,7 +1,9 @@
 //! Connection-neutral state shared by the local and test-remote listeners.
 
 use std::io;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::SyncSender;
+use std::sync::Arc;
 use std::time::Duration;
 
 #[cfg(feature = "remote-test-harness")]
@@ -33,6 +35,8 @@ pub(super) enum OutboundFrame {
 
 pub(super) struct ConnectionControls {
     pub(super) controls: SyncSender<OutboundFrame>,
+    pub(super) session_ends: SyncSender<OutboundFrame>,
+    pub(super) terminal_delivery_failed: Arc<AtomicBool>,
 }
 
 impl SessionControl for ConnectionControls {
@@ -70,6 +74,33 @@ impl SessionControl for ConnectionControls {
                 .try_send(OutboundFrame::Control(frame))
                 .is_ok()
         })
+    }
+}
+
+/// Agent tool calls ride the same bounded control queue as other replies.
+impl crate::mcp::AppChannel for ConnectionControls {
+    fn send(&self, frame: crate::wire::ServerTransportFrame) -> bool {
+        serde_json::to_value(frame).ok().is_some_and(|frame| {
+            self.controls
+                .try_send(OutboundFrame::Control(frame))
+                .is_ok()
+        })
+    }
+
+    fn send_session_ended(&self, session: String) -> bool {
+        let frame =
+            serde_json::to_value(crate::wire::ServerTransportFrame::ToolSessionEnded { session });
+        let sent = frame.ok().is_some_and(|frame| {
+            self.session_ends
+                .try_send(OutboundFrame::Control(frame))
+                .is_ok()
+        });
+        if !sent {
+            // The writer will tear down this connection on its next bounded
+            // poll. The shell then releases every session scoped to it.
+            self.terminal_delivery_failed.store(true, Ordering::Release);
+        }
+        sent
     }
 }
 
@@ -125,6 +156,8 @@ pub(super) struct ConnectionJob {
 /// Immutable inputs used while receiving frames on one authenticated link.
 pub(super) struct FrameContext<'a> {
     pub(super) controls: &'a SyncSender<OutboundFrame>,
+    pub(super) session_ends: &'a SyncSender<OutboundFrame>,
+    pub(super) terminal_delivery_failed: Arc<AtomicBool>,
     pub(super) jobs: &'a SyncSender<ConnectionJob>,
     pub(super) services: &'a Services,
     pub(super) connection_id: &'a str,

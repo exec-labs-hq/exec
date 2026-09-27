@@ -9,6 +9,7 @@
 
 use exec_domain::store::PublicUser;
 use exec_domain::VerifiedPrincipal;
+use exec_mcp_protocol::tool::{ToolDescriptor, WireOutcome};
 use exec_protocol::TerminalError;
 use serde::{Deserialize, Serialize};
 
@@ -88,6 +89,18 @@ pub enum ClientTransportFrame {
         session_epoch: u64,
         result: WireShellEffectResult,
     },
+    /// The native shell's agent tools, sent once per connection. execd lists
+    /// them to agents and routes their calls back here (`crate::mcp`).
+    ToolCatalog {
+        tools: Vec<ToolDescriptor>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        instructions: Option<String>,
+    },
+    /// The outcome of a `ToolCall` execd sent on this connection.
+    ToolResult {
+        call_id: String,
+        outcome: WireOutcome,
+    },
 }
 
 /// An ephemeral bearer lease issued by the trusted native shell.
@@ -144,6 +157,19 @@ pub enum ServerTransportFrame {
         request_id: String,
         session_epoch: u64,
         effect: WireShellEffect,
+    },
+    /// One agent tool call for the native shell to run; answered by `ToolResult`.
+    ToolCall {
+        call_id: String,
+        /// The agent session that made it; see `exec_mcp_hub::ToolCall::session`.
+        session: String,
+        tool: String,
+        arguments: serde_json::Value,
+        timeout_ms: u64,
+    },
+    /// An agent session ended, so the shell may release what it kept for it.
+    ToolSessionEnded {
+        session: String,
     },
 }
 

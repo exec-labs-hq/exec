@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import {
   NEW_BROWSER_TAB_TITLE,
+  agentBrowserTab,
   browserWebviewLabel,
   newBrowserTab,
   openBrowserTab,
@@ -53,17 +54,20 @@ test('a browser tab is never persisted across a restart', () => {
   assert.equal(restored.activeId, '');
 });
 
-test('an MCP open request remains bound to the webview it asked the UI to create', () => {
-  const tab = newBrowserTab('mcp-request-1');
+test('an agent tab binds to the page it opened, and a mismatched label is refused', () => {
+  const tab = agentBrowserTab('browser:0f5a', 'browser-0f5a', 'https://example.com');
 
-  assert.equal(tab.mcpOpenRequestId, 'mcp-request-1');
-  // An agent's tab stays blank until the agent navigates it.
-  assert.equal(tab.url, '');
-  assert.equal(tab.webviewLabel, browserWebviewLabel(tab.id));
+  assert.ok(tab);
+  assert.equal(tab.id, 'browser:0f5a');
+  assert.equal(tab.webviewLabel, 'browser-0f5a');
+  assert.equal(tab.url, 'https://example.com');
+  assert.equal(tab.agentOwned, true);
+  assert.equal(agentBrowserTab('browser:0f5a', 'browser-other', 'https://example.com'), null);
+  assert.equal(agentBrowserTab('chat:0f5a', 'chat-0f5a', 'https://example.com'), null);
 });
 
 test('an explicit address wins over the start page', () => {
-  assert.equal(newBrowserTab(undefined, 'https://example.com').url, 'https://example.com');
+  assert.equal(newBrowserTab('https://example.com').url, 'https://example.com');
 });
 
 test('a tab follows its page title and address, and an unchanged page keeps the same state', () => {

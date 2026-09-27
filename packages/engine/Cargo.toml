@@ -20,3 +20,12 @@ license = "MIT"
 # binary small without the long build times of full LTO.
 [profile.release]
 lto = "thin"
+
+[profile.dev]
+# Keep line numbers for panic and error backtraces without variable dumps
+debug = 1
+split-debuginfo = "unpacked"
+
+# Strip debug info from third-party dependencies to prevent gigabytes of DWARF bloat
+[profile.dev.package."*"]
+debug = 0

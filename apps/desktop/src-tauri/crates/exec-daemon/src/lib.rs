@@ -15,6 +15,7 @@ pub mod delegation;
 pub mod dispatch;
 pub mod file_signing;
 pub mod lock;
+pub mod mcp;
 pub mod operations;
 pub mod protocol_io;
 pub mod services;
@@ -51,6 +52,11 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let daemon = boot::boot_with_config(&config)?;
     eprintln!("[execd] listening at {}", daemon.socket_path.display());
     eprintln!("[execd] token file: {}", daemon.token.path().display());
+    // Command-line agents read only their own configuration; give each one
+    // Exec's MCP server. Only a real daemon does this, never a test boot.
+    if let Some(stub) = exec_domain::mcp_registration::stub_from_environment() {
+        exec_domain::mcp_registration::register_installed(stub);
+    }
 
     let shutdown = supervise::Shutdown::new();
     transport::local::serve(daemon, shutdown)?;

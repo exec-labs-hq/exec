@@ -117,10 +117,46 @@ export async function parseCodexRollout(
   targetNativeSessionId: string,
   targetTurnId?: string,
 ): Promise<{ turnId: string | null; items: Record<string, unknown>[] }> {
+  const items: Record<string, unknown>[] = [];
+  const turnId = await streamCodexRollout(
+    filePath,
+    targetNativeSessionId,
+    targetTurnId,
+    async (item) => { items.push(item); },
+  );
+  return { turnId, items };
+}
+
+/**
+ * Visit only the completed items for one Codex turn. An explicit turn streams
+ * in one pass; finding the latest turn requires a small first pass for its id.
+ */
+export async function streamCodexRollout(
+  filePath: string,
+  targetNativeSessionId: string,
+  targetTurnId: string | undefined,
+  onItem: (item: Record<string, unknown>, turnId: string) => Promise<void>,
+): Promise<string | null> {
+  let resolvedTurnId = targetTurnId ?? null;
+  if (!resolvedTurnId) {
+    await scanCodexRollout(filePath, targetNativeSessionId, (turnId) => {
+      resolvedTurnId = turnId;
+    });
+  }
+  if (!resolvedTurnId) return null;
+  await scanCodexRollout(filePath, targetNativeSessionId, async (turnId, item) => {
+    if (turnId === resolvedTurnId && item) await onItem(item, turnId);
+  });
+  return resolvedTurnId;
+}
+
+async function scanCodexRollout(
+  filePath: string,
+  targetNativeSessionId: string,
+  visit: (turnId: string, item?: Record<string, unknown>) => void | Promise<void>,
+): Promise<void> {
   const fileStream = fs.createReadStream(filePath, { encoding: 'utf-8' });
   const rl = readline.createInterface({ input: fileStream, crlfDelay: Infinity });
-
-  const events: Array<{ turnId: string; item: Record<string, unknown> }> = [];
   try {
     for await (const line of rl) {
       if (!line.trim()) continue;
@@ -139,21 +175,13 @@ export async function parseCodexRollout(
             ? payload.item as Record<string, unknown>
             : undefined;
           if (threadId && threadId !== targetNativeSessionId) continue;
-          if (item && turnId) {
-            events.push({ turnId, item });
-          }
+          if (turnId) await visit(turnId, item);
         }
       }
     }
   } finally {
     rl.close();
   }
-
-  const resolvedTurnId = targetTurnId ?? (events.length > 0 ? events[events.length - 1].turnId : null);
-  const items = resolvedTurnId
-    ? events.filter((e) => e.turnId === resolvedTurnId).map((e) => e.item)
-    : [];
-  return { turnId: resolvedTurnId, items };
 }
 
 export async function reconcileCodexSession(
@@ -189,20 +217,10 @@ export async function reconcileCodexSession(
   }
 
   const targetTurnId = bound.turnIdMap.get(execTurnId) ?? bound.activeTurnId ?? undefined;
-  const { turnId, items } = await parseCodexRollout(
-    rolloutPath,
-    bound.nativeSessionId,
-    targetTurnId,
-  );
-
-  if (!turnId || items.length === 0) {
-    return;
-  }
-
-  for (const rawItem of items) {
+  await streamCodexRollout(rolloutPath, bound.nativeSessionId, targetTurnId, async (rawItem, turnId) => {
     const item = normalizeRolloutItem(rawItem);
     if (item.type === 'userMessage' || item.type === 'reasoning') {
-      continue;
+      return;
     }
 
     if (item.type === 'agentMessage') {
@@ -221,7 +239,7 @@ export async function reconcileCodexSession(
         }));
         await persistPreparedArtifacts(content, session, execTurnId, canonicalKey, prepared);
       }
-      continue;
+      return;
     }
 
     const activity = mapItemToActivity(item);
@@ -240,5 +258,5 @@ export async function reconcileCodexSession(
       }));
       await persistPreparedArtifacts(content, session, execTurnId, canonicalKey, prepared);
     }
-  }
+  });
 }

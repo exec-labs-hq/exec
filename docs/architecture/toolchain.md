@@ -50,7 +50,7 @@ npm --prefix apps/desktop run typecheck       # TypeScript check
 npm --prefix apps/desktop test               # test suite
 npm --prefix apps/desktop run build          # production build
 npm --prefix apps/desktop run dev            # Vite dev server only
-npm --prefix apps/desktop run prepare-execd-sidecars # stage execd and execctl for the host
+npm --prefix apps/desktop run prepare-execd-sidecars # stage execd, execctl, and exec-mcp for the host
 ```
 
 ### Makefile (from repo root)
@@ -63,7 +63,7 @@ make engine           # Build exec-audiod release binary
 make test             # Core TS tests
 make typecheck        # Core + desktop typecheck
 make build            # Core + desktop build
-make desktop-sidecars # Stage execd and execctl for the host architecture
+make desktop-sidecars # Stage execd, execctl, and exec-mcp for the host architecture
 make desktop-bundle-inputs # Stage all generated macOS bundle inputs
 make desktop-app      # Exec.app at apps/desktop/release/ for local desktop QA
 make desktop-dmg      # Exec.app plus an installable local DMG

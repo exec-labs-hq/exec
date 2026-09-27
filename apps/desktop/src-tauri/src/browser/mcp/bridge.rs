@@ -1,5 +1,6 @@
-use std::sync::mpsc;
-use std::time::Duration;
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use tauri::{AppHandle, Manager};
@@ -9,6 +10,38 @@ use super::script;
 use crate::browser::{webview, BrowserState};
 
 const BROWSER_CALL_TIMEOUT: Duration = Duration::from_secs(5);
+/// How often a script is tried again while a new tab shows no page yet.
+const FIRST_PAGE_POLL: Duration = Duration::from_millis(150);
+/// Harmless to run any number of times.
+const READY_PROBE: &str = "true";
+const NOT_LOADED: &str = "The page has not loaded yet. Try again in a moment.";
+
+/// Whether running a script more than once is harmless.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Read,
+    Act,
+}
+
+/// Why one evaluation produced no result.
+#[derive(Debug)]
+enum Failure {
+    /// A new tab holds scripts until its first page commits, then runs them
+    /// without reporting back (wry's `pending_scripts`), so the result never comes.
+    Held,
+    TimedOut,
+    Failed(String),
+}
+
+impl Failure {
+    fn message(self) -> String {
+        match self {
+            Self::Held => NOT_LOADED.to_owned(),
+            Self::TimedOut => "The page did not respond.".to_owned(),
+            Self::Failed(message) => message,
+        }
+    }
+}
 
 /// Navigate one tab on Tauri's main thread and return after WebKit accepts it.
 pub(super) fn navigate(app: &AppHandle, label: &str, url: &str) -> Result<(), String> {
@@ -27,9 +60,53 @@ pub(super) fn navigate(app: &AppHandle, label: &str, url: &str) -> Result<(), St
         .map_err(|_| "The browser did not respond.".to_owned())?
 }
 
-/// Execute a JavaScript snippet with bounded callback response.
-fn eval_script(app: &AppHandle, label: &str, id: &str, script: String) -> Result<Value, String> {
+/// Run a page script and return its result, within `BROWSER_CALL_TIMEOUT`.
+///
+/// A read held by a new tab is simply tried again until the page is ready. An
+/// action first waits for the page with a harmless probe, so it is never held
+/// and run later, unseen, on whatever page then loads. It then runs once.
+fn eval_script(
+    app: &AppHandle,
+    label: &str,
+    id: &str,
+    script: String,
+    kind: Kind,
+) -> Result<Value, String> {
+    let deadline = Instant::now() + BROWSER_CALL_TIMEOUT;
+    let serialized = match kind {
+        Kind::Read => until_ready(deadline, || eval_once(app, label, &script, deadline))?,
+        Kind::Act => {
+            until_ready(deadline, || eval_once(app, label, READY_PROBE, deadline))?;
+            eval_once(app, label, &script, deadline).map_err(Failure::message)?
+        }
+    };
+    parse_result(&serialized, id)
+}
+
+/// Repeat `attempt` while a new tab holds it, until it answers or `deadline`.
+fn until_ready(
+    deadline: Instant,
+    mut attempt: impl FnMut() -> Result<String, Failure>,
+) -> Result<String, String> {
+    loop {
+        match attempt() {
+            Err(Failure::Held) if Instant::now() + FIRST_PAGE_POLL < deadline => {
+                thread::sleep(FIRST_PAGE_POLL);
+            }
+            outcome => return outcome.map_err(Failure::message),
+        }
+    }
+}
+
+/// Evaluate `script` once on the main thread and wait for its callback.
+fn eval_once(
+    app: &AppHandle,
+    label: &str,
+    script: &str,
+    deadline: Instant,
+) -> Result<String, Failure> {
     let label = label.to_owned();
+    let script = script.to_owned();
     let app_for_main = app.clone();
     let (sender, receiver) = mpsc::sync_channel(1);
 
@@ -48,12 +125,17 @@ fn eval_script(app: &AppHandle, label: &str, id: &str, script: String) -> Result
             let _ = sender.send(Err(error));
         }
     })
-    .map_err(|_| "The browser could not be reached.".to_owned())?;
+    .map_err(|_| Failure::Failed("The browser could not be reached.".to_owned()))?;
 
-    let serialized = receiver
-        .recv_timeout(BROWSER_CALL_TIMEOUT)
-        .map_err(|_| "The page did not respond.".to_owned())??;
-    let result = serde_json::from_str::<Value>(&serialized)
+    match receiver.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+        Ok(result) => result.map_err(Failure::Failed),
+        Err(RecvTimeoutError::Timeout) => Err(Failure::TimedOut),
+        Err(RecvTimeoutError::Disconnected) => Err(Failure::Held),
+    }
+}
+
+fn parse_result(serialized: &str, id: &str) -> Result<Value, String> {
+    let result = serde_json::from_str::<Value>(serialized)
         .map_err(|_| "The browser returned an unreadable page result.".to_owned())?;
     if result.get("id").and_then(Value::as_str) != Some(id) {
         return Err("The browser returned a mismatched page result.".to_owned());
@@ -68,14 +150,14 @@ fn eval_script(app: &AppHandle, label: &str, id: &str, script: String) -> Result
 pub(super) fn read(app: &AppHandle, label: &str) -> Result<Value, String> {
     let id = Uuid::new_v4().simple().to_string();
     let script = script::read_expression(&id);
-    eval_script(app, label, &id, script)
+    eval_script(app, label, &id, script, Kind::Read)
 }
 
 /// Take an interactive snapshot of visible elements with numbered references.
 pub(super) fn snapshot(app: &AppHandle, label: &str) -> Result<Value, String> {
     let id = Uuid::new_v4().simple().to_string();
     let script = script::snapshot_expression(&id);
-    eval_script(app, label, &id, script)
+    eval_script(app, label, &id, script, Kind::Read)
 }
 
 /// Click an element in the active tab by ref number, text, or selector.
@@ -88,7 +170,7 @@ pub(super) fn click(
 ) -> Result<Value, String> {
     let id = Uuid::new_v4().simple().to_string();
     let script = script::click_expression(&id, ref_id, text, selector);
-    eval_script(app, label, &id, script)
+    eval_script(app, label, &id, script, Kind::Act)
 }
 
 /// Type text into an input or textarea in the active tab.
@@ -103,7 +185,7 @@ pub(super) fn type_text(
 ) -> Result<Value, String> {
     let id = Uuid::new_v4().simple().to_string();
     let script = script::type_expression(&id, ref_id, selector, text, clear, submit);
-    eval_script(app, label, &id, script)
+    eval_script(app, label, &id, script, Kind::Act)
 }
 
 /// Scroll the active tab in the specified direction.
@@ -115,12 +197,54 @@ pub(super) fn scroll(
 ) -> Result<Value, String> {
     let id = Uuid::new_v4().simple().to_string();
     let script = script::scroll_expression(&id, direction, amount);
-    eval_script(app, label, &id, script)
+    eval_script(app, label, &id, script, Kind::Act)
 }
 
 /// Press a keyboard key in the active tab.
 pub(super) fn press_key(app: &AppHandle, label: &str, key: &str) -> Result<Value, String> {
     let id = Uuid::new_v4().simple().to_string();
     let script = script::press_key_expression(&id, key);
-    eval_script(app, label, &id, script)
+    eval_script(app, label, &id, script, Kind::Act)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::time::{Duration, Instant};
+
+    use super::{until_ready, Failure, NOT_LOADED};
+
+    #[test]
+    fn a_held_script_is_tried_again_until_the_page_answers() {
+        let attempts = Cell::new(0);
+        let result = until_ready(Instant::now() + Duration::from_secs(2), || {
+            attempts.set(attempts.get() + 1);
+            if attempts.get() < 3 {
+                Err(Failure::Held)
+            } else {
+                Ok("{}".to_owned())
+            }
+        });
+        assert_eq!(result.as_deref(), Ok("{}"));
+        assert_eq!(attempts.get(), 3);
+    }
+
+    #[test]
+    fn a_page_that_never_loads_is_reported_within_the_deadline() {
+        let started = Instant::now();
+        let result = until_ready(started + Duration::from_millis(400), || Err(Failure::Held));
+        assert_eq!(result, Err(NOT_LOADED.to_owned()));
+        assert!(started.elapsed() < Duration::from_millis(700));
+    }
+
+    #[test]
+    fn other_failures_are_not_retried() {
+        let attempts = Cell::new(0);
+        let result = until_ready(Instant::now() + Duration::from_secs(2), || {
+            attempts.set(attempts.get() + 1);
+            Err(Failure::TimedOut)
+        });
+        assert_eq!(result, Err("The page did not respond.".to_owned()));
+        assert_eq!(attempts.get(), 1);
+    }
 }

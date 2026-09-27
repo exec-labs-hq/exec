@@ -92,6 +92,7 @@ fn connect_remote_authenticated(
             session_epoch: 0,
             credential_responder: None,
             shell_effect_responder: None,
+            tool_provider: None,
         },
         false,
     )

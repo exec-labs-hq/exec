@@ -180,7 +180,13 @@ fn write_det_outs(
                     },
                 )?;
             }
-            DetectOut::Error(message) => write_line(out, &ControlOut::Error { message })?,
+            DetectOut::Error(message) => write_line(
+                out,
+                &ControlOut::Error {
+                    message,
+                    play: None,
+                },
+            )?,
         }
     }
     Ok(())
@@ -484,7 +490,9 @@ mod tests {
         let counters = Arc::new(Counters::new());
         let ((in_prod, in_cons), (dev_prod, dev_cons), (far_prod, far_cons)) =
             crate::duplex::make_rings(&spec, &spec);
-        let (out_tx, control_rx, realtime_rx) = crate::daemon::Outbox::test(Arc::clone(&counters));
+        let (out_tx, terminal_rx, control_rx, realtime_rx) =
+            crate::output::Outbox::test(Arc::clone(&counters));
+        let (terminal_lifecycle_tx, _terminal_lifecycle_rx) = std::sync::mpsc::sync_channel(16);
 
         let lb = spawn_loopback(Arc::clone(&counters), dev_cons, in_prod);
         let op = {
@@ -492,7 +500,15 @@ mod tests {
                 (Arc::clone(&ring), Arc::clone(&counters), out_tx.clone());
             let spec = spec.clone();
             std::thread::spawn(move || {
-                crate::duplex::run_output_pump(spec, ring, counters, dev_prod, far_prod, out_tx)
+                crate::duplex::run_output_pump(
+                    spec,
+                    ring,
+                    counters,
+                    dev_prod,
+                    far_prod,
+                    out_tx,
+                    terminal_lifecycle_tx,
+                )
             })
         };
         let cp = {
@@ -533,7 +549,7 @@ mod tests {
                 assert_eq!(msg[4], crate::protocol::MSG_FRAME);
                 frames.push(msg[5..].to_vec());
             }
-            match control_rx.try_recv() {
+            match terminal_rx.try_recv().or_else(|_| control_rx.try_recv()) {
                 Ok(msg) => {
                     let v: serde_json::Value = serde_json::from_slice(&msg[5..]).unwrap();
                     if v["t"] == "played" {

@@ -53,6 +53,38 @@ export function harnessRuntimePaths(root = repositoryRoot) {
   };
 }
 
+/**
+ * The engine lives beside Core in the staged resource because both the Node
+ * client and the desktop Voice Input bridge resolve it relative to Core.
+ */
+export function bundledAudioEnginePath(runtimeRoot) {
+  return path.join(runtimeRoot, 'engine', 'target', 'release', 'exec-audiod');
+}
+
+/** Build the matching native engine before publishing the Core runtime. */
+export function audioEngineBuildPlan(root, target) {
+  return {
+    command: 'cargo',
+    args: [
+      'build',
+      '--manifest-path', path.join(root, 'packages', 'engine', 'Cargo.toml'),
+      '--locked',
+      '--release',
+      '--target', target,
+      '--bin', 'exec-audiod',
+    ],
+    source: path.join(
+      root,
+      'packages',
+      'engine',
+      'target',
+      target,
+      'release',
+      'exec-audiod',
+    ),
+  };
+}
+
 async function run(command, args, cwd) {
   return execFile(command, args, { cwd, maxBuffer: 1024 * 1024 });
 }
@@ -64,8 +96,9 @@ async function assertExecutable(pathname) {
   }
 }
 
-async function copyRuntimeFiles(paths, runtimePath) {
+async function copyRuntimeFiles(paths, runtimePath, audioEngine) {
   const coreDestination = path.join(paths.temporary, 'core');
+  const engineDestination = bundledAudioEnginePath(paths.temporary);
   await mkdir(coreDestination, { recursive: true });
   await Promise.all([
     cp(path.join(paths.core, 'package.json'), path.join(coreDestination, 'package.json')),
@@ -75,6 +108,10 @@ async function copyRuntimeFiles(paths, runtimePath) {
   await run('npm', ['ci', '--omit=dev', '--ignore-scripts'], coreDestination);
   await cp(runtimePath, path.join(paths.temporary, 'node'));
   await assertExecutable(path.join(paths.temporary, 'node'));
+  await assertExecutable(audioEngine);
+  await mkdir(path.dirname(engineDestination), { recursive: true });
+  await cp(audioEngine, engineDestination);
+  await assertExecutable(engineDestination);
 }
 
 const delay = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
@@ -132,13 +169,15 @@ export async function stageHarnessRuntime(target, {
 } = {}) {
   assertNativeRuntimeTarget(target);
   const paths = harnessRuntimePaths(root);
+  const audioEngine = audioEngineBuildPlan(root, target);
   const resolvedRuntime = await realpath(runtimePath);
   await assertExecutable(resolvedRuntime);
   await acquireStageLock(paths);
   try {
+    await runCommand(audioEngine.command, audioEngine.args, root);
     await runCommand('npm', ['--prefix', paths.core, 'run', 'build'], root);
     await rm(paths.temporary, REMOVE_OPTIONS);
-    await copyRuntimeFiles(paths, resolvedRuntime);
+    await copyRuntimeFiles(paths, resolvedRuntime, audioEngine.source);
     await replaceRuntimeDirectory(paths);
   } catch (error) {
     await rm(paths.temporary, REMOVE_OPTIONS);
@@ -152,7 +191,7 @@ export async function stageHarnessRuntime(target, {
 async function main() {
   const target = parseTarget(process.argv.slice(2));
   const destination = await stageHarnessRuntime(target);
-  console.log(`Staged Harness Host runtime for ${target}: ${destination}`);
+  console.log(`Staged Core and exec-audiod runtime for ${target}: ${destination}`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

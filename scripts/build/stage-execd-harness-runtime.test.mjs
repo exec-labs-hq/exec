@@ -5,7 +5,9 @@ import path from 'node:path';
 
 import {
   MACOS_TARGETS,
+  audioEngineBuildPlan,
   assertNativeRuntimeTarget,
+  bundledAudioEnginePath,
   harnessRuntimePaths,
   parseTarget,
   repositoryRoot,
@@ -36,6 +38,27 @@ test('the generated runtime is confined to Tauri resources', () => {
   const paths = harnessRuntimePaths('/workspace');
   assert.equal(paths.destination, '/workspace/apps/desktop/src-tauri/resources/exec-harness');
   assert.match(paths.temporary, /^\/workspace\/apps\/desktop\/src-tauri\/resources\/\.exec-harness-\d+\.staging$/);
+});
+
+test('runtime staging rebuilds and embeds the target-matched audio engine', () => {
+  const plan = audioEngineBuildPlan('/workspace', armTarget);
+  assert.equal(plan.command, 'cargo');
+  assert.deepEqual(plan.args, [
+    'build',
+    '--manifest-path', '/workspace/packages/engine/Cargo.toml',
+    '--locked',
+    '--release',
+    '--target', armTarget,
+    '--bin', 'exec-audiod',
+  ]);
+  assert.equal(
+    plan.source,
+    '/workspace/packages/engine/target/aarch64-apple-darwin/release/exec-audiod',
+  );
+  assert.equal(
+    bundledAudioEnginePath('/workspace/apps/desktop/src-tauri/resources/.exec-harness-123.staging'),
+    '/workspace/apps/desktop/src-tauri/resources/.exec-harness-123.staging/engine/target/release/exec-audiod',
+  );
 });
 
 test('Tauri maps the generated runtime to a stable bundle resource path', async () => {

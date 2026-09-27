@@ -233,11 +233,27 @@ run_smoke() {
   echo "[dev] stack smoke passed"
 }
 
+cleanup_foreground() {
+  local exit_status=$?
+  trap - EXIT INT TERM
+  if [[ -f "$ROOT/Makefile" ]]; then
+    if [[ "${CLEAN_ON_EXIT:-0}" == "1" ]]; then
+      echo "[dev] cleaning all build artifacts"
+      make -C "$ROOT" clean
+    else
+      echo "[dev] pruning incremental build cache"
+      make -C "$ROOT" prune
+    fi
+  fi
+  exit "$exit_status"
+}
+
 run_foreground() {
   load_environment
   enable_development_diagnostics
   require_command node
-  exec node "$ROOT/scripts/dev/dev-supervisor.mjs" --api-port "${EXEC_API_PORT:-8080}"
+  trap cleanup_foreground EXIT INT TERM
+  node "$ROOT/scripts/dev/dev-supervisor.mjs" --api-port "${EXEC_API_PORT:-8080}"
 }
 
 case "$MODE" in

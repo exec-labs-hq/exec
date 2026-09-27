@@ -41,43 +41,43 @@ pub(super) async fn release_workspace_batch_if_idle(
 /// in a person's repository, into something nothing remembers.
 pub(super) async fn retire_run(coordinator: &Arc<ReviewCoordinator>, record: &RunRecord) {
     let cleaned = {
-            if coordinator.batch_has_live_runs(&record.batch_id) {
-                false
-            } else {
-                let batch = coordinator
-                    .store
-                    .workspace_review_batch(&record.user_id, &record.batch_id)
-                    .ok()
-                    .flatten();
-                let worktree = {
-                    let store = coordinator.store.clone();
-                    let owner = record.user_id.clone();
-                    let thread = record.scope_id.clone();
-                    tokio::task::spawn_blocking(move || {
-                        store
-                            .thread(&owner, &thread)
-                            .ok()
-                            .flatten()
-                            .map(|thread| thread.worktree_path)
-                    })
+        if coordinator.batch_has_live_runs(&record.batch_id) {
+            false
+        } else {
+            let batch = coordinator
+                .store
+                .workspace_review_batch(&record.user_id, &record.batch_id)
+                .ok()
+                .flatten();
+            let worktree = {
+                let store = coordinator.store.clone();
+                let owner = record.user_id.clone();
+                let thread = record.scope_id.clone();
+                tokio::task::spawn_blocking(move || {
+                    store
+                        .thread(&owner, &thread)
+                        .ok()
+                        .flatten()
+                        .map(|thread| thread.worktree_path)
+                })
+                .await
+                .ok()
+                .flatten()
+            };
+            match (batch, worktree) {
+                (Some(batch), Some(worktree)) if batch.state == "completed" => {
+                    discard_workspace_batch(
+                        coordinator,
+                        Some(Path::new(&worktree)),
+                        &coordinator.private_roots,
+                        &record.batch_id,
+                        Some(&batch.tree_oid),
+                    )
                     .await
-                    .ok()
-                    .flatten()
-                };
-                match (batch, worktree) {
-                    (Some(batch), Some(worktree)) if batch.state == "completed" => {
-                        discard_workspace_batch(
-                            coordinator,
-                            Some(Path::new(&worktree)),
-                            &coordinator.private_roots,
-                            &record.batch_id,
-                            Some(&batch.tree_oid),
-                        )
-                        .await
-                    }
-                    _ => false,
                 }
+                _ => false,
             }
+        }
     };
     if cleaned {
         let _ = coordinator

@@ -7,7 +7,8 @@ use crate::store::Store;
 use super::catalog::{skills, Skill, SkillFile, MANAGED_MARKER};
 use super::files::{publish_one, Outcome};
 use super::{
-    publish_first_use, publish_planning_skill, publish_review_skill, publish_worker_skill, repair,
+    publish_computer_use_skill, publish_first_use, publish_planning_skill, publish_review_skill,
+    publish_worker_skill, repair,
 };
 
 const TEST_FILES_V1: &[SkillFile] = &[
@@ -85,7 +86,7 @@ fn a_first_publish_writes_plain_files_without_marker() {
 
     let cu_dir = home.path().join(".claude/skills/exec-computer-use");
     assert!(cu_dir.join("SKILL.md").exists());
-    assert!(cu_dir.join("driver.py").exists());
+    assert!(!cu_dir.join("driver.py").exists());
 
     let recorded = store.skill_installations().unwrap();
     assert!(recorded
@@ -328,6 +329,46 @@ fn a_symlinked_skill_destination_is_refused_without_following_it() {
         Outcome::Conflict
     ));
     assert!(!target.join("SKILL.md").exists());
+}
+
+#[test]
+fn a_refreshed_computer_use_skill_removes_the_retired_driver_and_nothing_else() {
+    let worktree = tempdir();
+    let directory = worktree.path().join(".agents/skills/exec-computer-use");
+    std::fs::create_dir_all(&directory).unwrap();
+    // A copy an older Exec published: its entrypoint and the driver it named.
+    std::fs::write(
+        directory.join("SKILL.md"),
+        "---\nname: exec-computer-use\n---\nRun driver.py.\n",
+    )
+    .unwrap();
+    std::fs::write(directory.join("driver.py"), "#!/usr/bin/env python3\n").unwrap();
+    std::fs::write(directory.join("notes.md"), "person-owned notes").unwrap();
+
+    assert!(publish_computer_use_skill(worktree.path()));
+
+    let body = std::fs::read_to_string(directory.join("SKILL.md")).unwrap();
+    assert!(body.contains("computer_open") && !body.contains("driver.py"));
+    assert!(
+        !directory.join("driver.py").exists(),
+        "the retired driver is gone"
+    );
+    assert!(directory.join("notes.md").is_file(), "unknown files stay");
+}
+
+#[test]
+fn a_retired_name_that_is_not_a_regular_file_is_left_alone() {
+    let worktree = tempdir();
+    let directory = worktree.path().join(".agents/skills/exec-computer-use");
+    std::fs::create_dir_all(directory.join("driver.py")).unwrap();
+    std::fs::write(
+        directory.join("SKILL.md"),
+        "---\nname: exec-computer-use\n---\n",
+    )
+    .unwrap();
+
+    assert!(publish_computer_use_skill(worktree.path()));
+    assert!(directory.join("driver.py").is_dir());
 }
 
 #[test]

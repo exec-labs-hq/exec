@@ -10,8 +10,6 @@
 //! messages back. Barge-in still works by bumping one shared flush counter that
 //! all workers check.
 
-use std::collections::HashMap;
-use std::io::Write;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 use std::sync::Arc;
@@ -19,52 +17,10 @@ use std::sync::Arc;
 use crate::cli::Mode;
 use crate::decode::PlayJob;
 use crate::duplex::Counters;
-use crate::protocol::{encode_control_out, ControlIn, ControlOut, WireIn, PROTOCOL_VERSION};
+use crate::protocol::{
+    encode_control_out, ControlIn, ControlOut, PlayIdentity, WireIn, PROTOCOL_VERSION,
+};
 use crate::ring::OutputRing;
-
-const CONTROL_OUT_CAPACITY: usize = 64;
-const REALTIME_OUT_CAPACITY: usize = 128;
-
-/// Nonblocking bounded output lanes. Mic frames are explicitly lossy under
-/// backpressure; controls have reserved capacity and are never queued behind
-/// realtime traffic. Sustained loss is reported through engine metrics.
-#[derive(Clone)]
-pub(crate) struct Outbox {
-    control: mpsc::SyncSender<Vec<u8>>,
-    realtime: mpsc::SyncSender<Vec<u8>>,
-    counters: Arc<Counters>,
-}
-
-impl Outbox {
-    #[cfg(test)]
-    pub(crate) fn test(
-        counters: Arc<Counters>,
-    ) -> (Self, mpsc::Receiver<Vec<u8>>, mpsc::Receiver<Vec<u8>>) {
-        let (control, control_rx) = mpsc::sync_channel(CONTROL_OUT_CAPACITY);
-        let (realtime, realtime_rx) = mpsc::sync_channel(REALTIME_OUT_CAPACITY);
-        (
-            Self {
-                control,
-                realtime,
-                counters,
-            },
-            control_rx,
-            realtime_rx,
-        )
-    }
-
-    pub(crate) fn send(&self, message: Vec<u8>) -> Result<(), ()> {
-        let realtime = message.get(4).copied() == Some(crate::protocol::MSG_FRAME);
-        let result = if realtime {
-            self.realtime.try_send(message)
-        } else {
-            self.control.try_send(message)
-        };
-        result.map_err(|_| {
-            self.counters.outbound_drops.fetch_add(1, Ordering::Relaxed);
-        })
-    }
-}
 
 // --- process dispatch -------------------------------------------------------
 
@@ -127,47 +83,7 @@ enum InEvent {
 fn run_engine(loopback: bool) -> i32 {
     let counters = Arc::new(Counters::new());
 
-    // Writer thread: sole owner of stdout. Controls and realtime frames have
-    // independent bounded lanes so frame pressure cannot starve health,
-    // cancellation, or playback receipts.
-    let (control_tx, control_rx) = mpsc::sync_channel::<Vec<u8>>(CONTROL_OUT_CAPACITY);
-    let (realtime_tx, realtime_rx) = mpsc::sync_channel::<Vec<u8>>(REALTIME_OUT_CAPACITY);
-    let out_tx = Outbox {
-        control: control_tx,
-        realtime: realtime_tx,
-        counters: Arc::clone(&counters),
-    };
-    let writer = {
-        let counters = Arc::clone(&counters);
-        std::thread::spawn(move || {
-            let stdout = std::io::stdout();
-            let mut w = stdout.lock();
-            loop {
-                let message = match control_rx.try_recv() {
-                    Ok(message) => Some(message),
-                    Err(mpsc::TryRecvError::Empty) => match realtime_rx
-                        .recv_timeout(std::time::Duration::from_millis(5))
-                    {
-                        Ok(message) => Some(message),
-                        Err(mpsc::RecvTimeoutError::Timeout) => None,
-                        Err(mpsc::RecvTimeoutError::Disconnected) => match control_rx.try_recv() {
-                            Ok(message) => Some(message),
-                            Err(_) => break,
-                        },
-                    },
-                    Err(mpsc::TryRecvError::Disconnected) => match realtime_rx.recv() {
-                        Ok(message) => Some(message),
-                        Err(_) => break,
-                    },
-                };
-                let Some(message) = message else { continue };
-                if w.write_all(&message).and_then(|_| w.flush()).is_err() {
-                    counters.run.store(false, Ordering::Relaxed);
-                    break;
-                }
-            }
-        })
-    };
+    let (out_tx, writer) = crate::output::spawn_writer(Arc::clone(&counters));
 
     // Reader thread: sole owner of stdin. Parses frames and forwards typed
     // events; never blocks the control loop on partial reads.
@@ -200,7 +116,7 @@ fn run_engine(loopback: bool) -> i32 {
         }
     });
 
-    // Handshake: nothing is opened until the core proves it speaks v1.
+    // Handshake: nothing is opened until the core proves it speaks v3.
     loop {
         match in_rx.recv() {
             Ok(InEvent::Msg(WireIn::Control(ControlIn::Hello { v }))) => {
@@ -209,6 +125,7 @@ fn run_engine(loopback: bool) -> i32 {
                         message: format!(
                             "protocol version mismatch: core speaks v{v}, engine speaks v{PROTOCOL_VERSION}"
                         ),
+                        play: None,
                     }));
                     drop(out_tx);
                     let _ = writer.join();
@@ -219,10 +136,14 @@ fn run_engine(loopback: bool) -> i32 {
             Ok(InEvent::Msg(_)) => {
                 let _ = out_tx.send(encode_control_out(&ControlOut::Error {
                     message: "expected hello as first message".into(),
+                    play: None,
                 }));
             }
             Ok(InEvent::Bad(e)) => {
-                let _ = out_tx.send(encode_control_out(&ControlOut::Error { message: e }));
+                let _ = out_tx.send(encode_control_out(&ControlOut::Error {
+                    message: e,
+                    play: None,
+                }));
             }
             Ok(InEvent::Eof) | Err(_) => {
                 drop(out_tx);
@@ -241,6 +162,7 @@ fn run_engine(loopback: bool) -> i32 {
             Err(e) => {
                 let _ = out_tx.send(encode_control_out(&ControlOut::Error {
                     message: format!("audio device discovery failed: {e}"),
+                    play: None,
                 }));
                 drop(out_tx);
                 let _ = writer.join();
@@ -273,6 +195,7 @@ fn run_engine(loopback: bool) -> i32 {
                 Err(e) => {
                     let _ = out_tx.send(encode_control_out(&ControlOut::Error {
                         message: format!("failed to open audio streams: {e}"),
+                        play: None,
                     }));
                     drop(out_tx);
                     let _ = writer.join();
@@ -291,11 +214,15 @@ fn run_engine(loopback: bool) -> i32 {
     }
 
     // Decoder worker for playback PCM chunk pairing and resampling.
-    let (job_tx, job_rx) = mpsc::sync_channel::<PlayJob>(16);
+    let (job_tx, job_rx) = mpsc::sync_channel::<PlayJob>(crate::playback::MAX_ACTIVE_PLAYS);
     let decoder = {
-        let (ring, counters) = (Arc::clone(&ring), Arc::clone(&counters));
-        std::thread::spawn(move || crate::decode::run_decoder(job_rx, ring, counters))
+        let (ring, counters, out_tx) = (Arc::clone(&ring), Arc::clone(&counters), out_tx.clone());
+        std::thread::spawn(move || crate::decode::run_decoder(job_rx, ring, counters, out_tx))
     };
+    // Terminal lifecycles are released only after their receipt is accepted by
+    // the dedicated output lane. Its capacity equals the active-play bound.
+    let (terminal_lifecycle_tx, terminal_lifecycle_rx) =
+        mpsc::sync_channel::<PlayIdentity>(crate::playback::MAX_ACTIVE_PLAYS);
 
     // Ready goes out before the pumps start so the first thing the core
     // sees is the handshake reply, then devices, then frames.
@@ -311,8 +238,17 @@ fn run_engine(loopback: bool) -> i32 {
     let output_pump = {
         let (ring, counters, out_tx) = (Arc::clone(&ring), Arc::clone(&counters), out_tx.clone());
         let out_spec = out_spec.clone();
+        let terminal_lifecycle_tx = terminal_lifecycle_tx.clone();
         std::thread::spawn(move || {
-            crate::duplex::run_output_pump(out_spec, ring, counters, dev_prod, far_prod, out_tx)
+            crate::duplex::run_output_pump(
+                out_spec,
+                ring,
+                counters,
+                dev_prod,
+                far_prod,
+                out_tx,
+                terminal_lifecycle_tx,
+            )
         })
     };
 
@@ -348,21 +284,26 @@ fn run_engine(loopback: bool) -> i32 {
     // --- control loop ------------------------------------------------------
     // Per-utterance chunk pipes: control pushes bytes in, decoder reads out.
     // Dropping a sender is how play_end / flush reach a blocked decoder.
-    let mut chunk_pipes: HashMap<u32, mpsc::SyncSender<Vec<u8>>> = HashMap::new();
+    let mut active_plays = crate::playback::ActivePlays::new();
     // Effective config accumulates here for bookkeeping; the detector
     // thread is what acts on the perception keys (each patch is forwarded).
     let mut config = crate::protocol::ConfigPatch::default();
 
     while counters.run.load(Ordering::Relaxed) {
-        let ev = match in_rx.recv() {
+        while let Ok(play) = terminal_lifecycle_rx.try_recv() {
+            active_plays.complete(play);
+        }
+        let ev = match in_rx.recv_timeout(std::time::Duration::from_millis(5)) {
             Ok(ev) => ev,
-            Err(_) => break, // reader gone (stdin closed abruptly)
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
         };
         match ev {
             InEvent::Msg(WireIn::Control(msg)) => match msg {
                 ControlIn::Hello { .. } => {
                     let _ = out_tx.send(encode_control_out(&ControlOut::Error {
                         message: "unexpected duplicate hello".into(),
+                        play: None,
                     }));
                 }
                 ControlIn::Config(patch) => {
@@ -377,51 +318,52 @@ fn run_engine(loopback: bool) -> i32 {
                     // the chunk pipes so a blocked decoder unblocks.
                     counters.flush_epoch.fetch_add(1, Ordering::Relaxed);
                     ring.flush();
-                    chunk_pipes.clear();
+                    active_plays.clear();
                 }
-                ControlIn::PlayBegin { id, format } => {
-                    if chunk_pipes.contains_key(&id) {
-                        let _ = out_tx.send(encode_control_out(&ControlOut::Error {
-                            message: format!("utterance {id} already active"),
-                        }));
-                        continue;
-                    }
-                    let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(32);
-                    ring.begin(id);
-                    chunk_pipes.insert(id, tx);
-                    let job = PlayJob {
-                        id,
+                ControlIn::PlayBegin { play, format } => {
+                    match crate::playback::admit(
+                        play,
                         format,
-                        chunks: rx,
-                        generation: counters.flush_epoch.load(Ordering::Relaxed),
-                    };
-                    if job_tx.try_send(job).is_err() {
-                        chunk_pipes.remove(&id);
-                        let _ = out_tx.send(encode_control_out(&ControlOut::Error {
-                            message: "playback decoder is busy".into(),
-                        }));
+                        counters.flush_epoch.load(Ordering::Relaxed),
+                        &ring,
+                        &mut active_plays,
+                        &job_tx,
+                    ) {
+                        Err(crate::playback::AdmissionError::Duplicate) => {
+                            let _ = out_tx.send_terminal(encode_control_out(&ControlOut::Error {
+                                message: format!("utterance {} already active", play.id),
+                                play: Some(play),
+                            }));
+                        }
+                        Err(crate::playback::AdmissionError::Busy) => {
+                            let _ = out_tx.send_terminal(encode_control_out(&ControlOut::Error {
+                                message: "playback decoder is busy".into(),
+                                play: Some(play),
+                            }));
+                        }
+                        Ok(()) => {}
                     }
                 }
-                ControlIn::PlayEnd { id } => {
+                ControlIn::PlayEnd { play } => {
                     // Dropping the sender closes the pipe = end of utterance.
-                    chunk_pipes.remove(&id);
+                    crate::playback::end(play, &mut active_plays);
                 }
                 ControlIn::Shutdown => break,
             },
-            InEvent::Msg(WireIn::PlayChunk { id, audio }) => {
+            InEvent::Msg(WireIn::PlayChunk { play, audio }) => {
                 // Unknown id = utterance was flushed while chunks were in
                 // flight; dropping them silently is the correct outcome.
-                if let Some(tx) = chunk_pipes.get(&id) {
-                    if tx.try_send(audio).is_err() {
-                        chunk_pipes.remove(&id);
-                        let _ = out_tx.send(encode_control_out(&ControlOut::Error {
-                            message: format!("utterance {id} exceeded the playback buffer"),
-                        }));
-                    }
+                if let Some(error) =
+                    crate::playback::queue_chunk(play, audio, &ring, &mut active_plays)
+                {
+                    let _ = out_tx.send_terminal(encode_control_out(&error));
                 }
             }
             InEvent::Bad(e) => {
-                let _ = out_tx.send(encode_control_out(&ControlOut::Error { message: e }));
+                let _ = out_tx.send(encode_control_out(&ControlOut::Error {
+                    message: e,
+                    play: None,
+                }));
             }
             InEvent::Eof => break,
         }
@@ -432,7 +374,7 @@ fn run_engine(loopback: bool) -> i32 {
     counters.run.store(false, Ordering::Relaxed);
     // 2. Close job/chunk channels so the decoder finishes its queue and exits.
     drop(job_tx);
-    chunk_pipes.clear();
+    active_plays.clear();
     let _ = output_pump.join();
     // Capture pump exiting drops the detector's frame channel, which is the
     // detector's exit signal; join it after the pump, then drop the config
@@ -448,32 +390,12 @@ fn run_engine(loopback: bool) -> i32 {
     drop(_streams);
     // 4. …then the last out_tx drops, the writer drains its queue and exits.
     drop(out_tx);
-    let _ = writer.join();
+    // A full terminal lane means stdout may already be blocked. Do not join
+    // that writer: returning from `run` terminates the process and closes the
+    // pipe, which lets Core settle every live play by child-death handling.
+    if !counters.terminal_delivery_failed.load(Ordering::Acquire) {
+        let _ = writer.join();
+    }
     // The stdin reader may still be blocked on a read; process exit reaps it.
     0
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn realtime_saturation_is_lossy_and_preserves_control_capacity() {
-        let counters = Arc::new(Counters::new());
-        let (outbox, control_rx, _realtime_rx) = Outbox::test(Arc::clone(&counters));
-        let frame = crate::protocol::encode_mic_frame(&[0_u8; crate::protocol::FRAME_BYTES]);
-        for _ in 0..REALTIME_OUT_CAPACITY {
-            assert!(outbox.send(frame.clone()).is_ok());
-        }
-        assert!(outbox.send(frame).is_err());
-        assert_eq!(counters.outbound_drops.load(Ordering::Relaxed), 1);
-
-        assert!(outbox
-            .send(encode_control_out(&ControlOut::Ready {
-                v: PROTOCOL_VERSION,
-                aec: crate::protocol::AecKind::None,
-            }))
-            .is_ok());
-        assert!(control_rx.try_recv().is_ok());
-    }
 }

@@ -1,4 +1,4 @@
-//! Race-aware, command-only Cursor MCP configuration.
+//! Race-aware, command-only Cursor MCP configuration for Exec's MCP server.
 
 use std::fs::{File, Permissions};
 use std::io::Write;
@@ -9,7 +9,13 @@ use uuid::Uuid;
 
 use super::browser_mcp_fs::Directory;
 
-const BRIDGE_NAME: &str = "exec-browser-mcp";
+use crate::mcp_registration::SERVER_NAME;
+
+/// Cursor resolves the stub by name on the terminal's PATH (`browser_mcp.rs`).
+const STUB_NAME: &str = "exec-mcp";
+/// What an older Exec wrote here, removed when found exactly as written.
+const LEGACY_NAME: &str = "exec-browser";
+const LEGACY_STUB_NAME: &str = "exec-browser-mcp";
 const MAX_CONFIG_BYTES: u64 = 1_048_576;
 
 struct ConfigSnapshot {
@@ -28,7 +34,7 @@ pub(super) fn write_cursor_config(worktree: &Path) -> Result<(), String> {
 }
 
 fn unavailable() -> String {
-    "Browser control could not be prepared for this terminal agent.".to_owned()
+    "The Cursor MCP configuration could not be updated.".to_owned()
 }
 
 fn read_config(directory: &Directory) -> Result<(Value, ConfigSnapshot), String> {
@@ -72,12 +78,15 @@ fn merge_cursor_server(config: &mut Value) -> Result<bool, String> {
         .or_insert_with(|| Value::Object(Map::new()))
         .as_object_mut()
         .ok_or_else(unavailable)?;
-    let expected = json!({ "command": BRIDGE_NAME });
-    match servers.get("exec-browser") {
-        Some(existing) if existing == &expected => Ok(false),
+    let legacy_removed = servers.get(LEGACY_NAME) == Some(&json!({ "command": LEGACY_STUB_NAME }))
+        && servers.remove(LEGACY_NAME).is_some();
+    let expected = json!({ "command": STUB_NAME });
+    match servers.get(SERVER_NAME) {
+        Some(existing) if existing == &expected => Ok(legacy_removed),
+        // Someone else's server with the same name is never overwritten.
         Some(_) => Err(unavailable()),
         None => {
-            servers.insert("exec-browser".to_owned(), expected);
+            servers.insert(SERVER_NAME.to_owned(), expected);
             Ok(true)
         }
     }

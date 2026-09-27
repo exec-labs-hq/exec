@@ -93,12 +93,18 @@ pub fn replace_file_atomic(path: &Path, contents: &[u8]) -> io::Result<()> {
 pub fn read_bounded(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
     let metadata = fs::metadata(path)?;
     if metadata.len() > limit {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "file is too large"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "file is too large",
+        ));
     }
     let mut bytes = Vec::with_capacity(metadata.len() as usize);
     File::open(path)?.take(limit + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > limit {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "file is too large"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "file is too large",
+        ));
     }
     Ok(bytes)
 }

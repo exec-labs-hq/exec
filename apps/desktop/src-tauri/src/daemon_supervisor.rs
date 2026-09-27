@@ -25,18 +25,17 @@ use crate::auth::AuthService;
 
 use credentials::NativeCredentials;
 use routing::{
-    browser_mcp_bridge_directory, current_principal, daemon_binary, engine_unavailable,
-    incompatible_engine, request_key, root_error, terminal_error, INCOMPATIBLE_ENGINE_VERSION,
+    current_principal, daemon_binary, engine_unavailable, exec_mcp_path, incompatible_engine,
+    request_key, root_error, terminal_error, INCOMPATIBLE_ENGINE_VERSION,
 };
 
 pub(crate) use routing::{handles_core_unary, route_core_invoke};
 
-/// Cursor's stdio route is usable only when the daemon and bridge are staged
-/// together. Managed harnesses do not depend on this binary.
-pub(crate) fn browser_mcp_bridge_available() -> bool {
-    routing::daemon_binary()
+/// Agents reach Exec's tools only through `exec-mcp`, staged beside execd.
+pub(crate) fn exec_mcp_available() -> bool {
+    daemon_binary()
         .ok()
-        .and_then(|daemon| routing::browser_mcp_bridge_directory(&daemon))
+        .and_then(|daemon| exec_mcp_path(&daemon))
         .is_some()
 }
 
@@ -117,7 +116,6 @@ pub(crate) struct DaemonSupervisor {
     auth: Arc<AuthService>,
     data_root: PathBuf,
     home_root: PathBuf,
-    browser_mcp_environment: Option<(String, String)>,
     child: Mutex<Option<Child>>,
     client: Mutex<Option<Arc<exec_daemon::client::DaemonClient>>>,
     lifecycle: Mutex<()>,
@@ -127,11 +125,7 @@ pub(crate) struct DaemonSupervisor {
 }
 
 impl DaemonSupervisor {
-    pub(crate) fn new(
-        app: AppHandle,
-        auth: Arc<AuthService>,
-        browser_mcp_environment: Option<(String, String)>,
-    ) -> Result<Arc<Self>, ServiceError> {
+    pub(crate) fn new(app: AppHandle, auth: Arc<AuthService>) -> Result<Arc<Self>, ServiceError> {
         let data_root = app.path().app_data_dir().map_err(|_| root_error())?;
         let home_root = app.path().home_dir().map_err(|_| root_error())?;
         Ok(Arc::new(Self {
@@ -139,7 +133,6 @@ impl DaemonSupervisor {
             auth,
             data_root,
             home_root,
-            browser_mcp_environment,
             child: Mutex::new(None),
             client: Mutex::new(None),
             lifecycle: Mutex::new(()),

@@ -151,7 +151,12 @@ impl ComputerDisplayManager {
     #[cfg(target_os = "macos")]
     fn live_bounds(display_id: u32) -> Option<(f64, f64, f64, f64)> {
         let bounds = unsafe { CGDisplayBounds(display_id) };
-        Some((bounds.origin.x, bounds.origin.y, bounds.size.width, bounds.size.height))
+        Some((
+            bounds.origin.x,
+            bounds.origin.y,
+            bounds.size.width,
+            bounds.size.height,
+        ))
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -196,7 +201,11 @@ impl ComputerDisplayManager {
     /// nothing the agent opened is stranded on a screen the person cannot see.
     #[cfg(target_os = "macos")]
     pub fn release(&self) {
-        let released = self.virtual_display.lock().ok().and_then(|mut display| display.take());
+        let released = self
+            .virtual_display
+            .lock()
+            .ok()
+            .and_then(|mut display| display.take());
         if released.is_some() {
             self.set_geometry(Self::fallback_geometry());
             eprintln!("[computer-use] Removed isolated virtual display");
@@ -314,16 +323,26 @@ mod tests {
         assert!(!stored.is_ready());
         let live = stored.with_live_bounds(Some((1512.0, 0.0, 1920.0, 1080.0)));
         assert!(live.is_ready());
-        assert_eq!((live.offset_x, live.offset_y, live.width, live.height), (1512.0, 0.0, 1920.0, 1080.0));
+        assert_eq!(
+            (live.offset_x, live.offset_y, live.width, live.height),
+            (1512.0, 0.0, 1920.0, 1080.0)
+        );
         assert_eq!(live.display_id, 68);
     }
 
     #[test]
     fn a_display_that_has_not_appeared_yet_keeps_its_stored_bounds() {
-        let stored = DisplayGeometry { is_virtual: true, ..DisplayGeometry::default() };
+        let stored = DisplayGeometry {
+            is_virtual: true,
+            ..DisplayGeometry::default()
+        };
         assert_eq!(stored.with_live_bounds(Some((0.0, 0.0, 0.0, 0.0))), stored);
         let main = DisplayGeometry::default();
-        assert_eq!(main.with_live_bounds(Some((5.0, 5.0, 10.0, 10.0))), main, "only the agent display is refreshed");
+        assert_eq!(
+            main.with_live_bounds(Some((5.0, 5.0, 10.0, 10.0))),
+            main,
+            "only the agent display is refreshed"
+        );
     }
 
     #[test]

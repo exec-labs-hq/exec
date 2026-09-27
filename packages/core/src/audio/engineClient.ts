@@ -16,51 +16,31 @@
  */
 
 import { spawn as nodeSpawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { delimiter, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { processDiagnostics, type ChildLifecycleRecorder } from '../diagnostics/recorder.js';
 import {
   encodeControl,
   encodePlayChunk,
-  decodeEngineMessage,
-  WireFrameDecoder,
   PROTOCOL_VERSION,
   type AecKind,
-  type EchoMetrics,
   type EngineConfigPatch,
   type EngineMetrics,
   type EngineToCoreControl,
   type PlayFormat,
 } from '../protocol/engine.js';
+import { AUDIO_ENGINE_BINARY, DEFAULT_RESPAWN_DELAYS_MS, resolveEngineBinary } from './engineBinary.js';
+import {
+  EngineFlushedError,
+  PlaybackLifecycle,
+} from './enginePlayback.js';
+import { EngineIdleWatchdog } from './engineIdleWatchdog.js';
+import { EngineInbound } from './engineInbound.js';
+import type { EngineChildLike, EngineSpawnFn } from './engineProcess.js';
+import { EngineSubscriptions, type EngineDevices, type EngineEvent } from './engineSubscriptions.js';
+import { EngineWriter } from './engineWriter.js';
 
-// --- injectable process surface ---------------------------------------------
-
-/**
- * The slice of a child process the client actually uses. `ChildProcess`
- * satisfies it structurally; tests inject a fake (no real binary needed).
- */
-export interface EngineChildLike {
-  /** Engine's stdin; protocol bytes are written here. */
-  stdin: {
-    write(data: Buffer): boolean;
-    once?(event: 'drain', listener: () => void): void;
-    removeListener?(event: 'drain', listener: () => void): void;
-  } | null;
-  /** Engine's stdout; protocol bytes arrive here. */
-  stdout: { on(event: 'data', listener: (chunk: Buffer) => void): void } | null;
-  /** Process lifecycle events ('exit' fires once when the engine dies). */
-  on(event: 'exit', listener: (code: number | null, signal: string | null) => void): void;
-  /** Spawn-level failures (binary missing, EACCES…). */
-  on(event: 'error', listener: (err: Error) => void): void;
-  /** Force-terminate the engine. */
-  kill(signal?: NodeJS.Signals): boolean;
-  /** Present on real ChildProcess instances. Fixtures may omit it. */
-  pid?: number;
-}
-
-/** Factory for the engine process — injected in tests, node spawn in prod. */
-export type EngineSpawnFn = (command: string, args: readonly string[]) => EngineChildLike;
+export type { EngineChildLike, EngineSpawnFn } from './engineProcess.js';
+export { EngineFlushedError, EnginePlaybackError, EnginePlaybackTimeoutError } from './enginePlayback.js';
+export type { EngineDevices, EngineEvent } from './engineSubscriptions.js';
 
 // --- options / results --------------------------------------------------------
 
@@ -97,93 +77,9 @@ export interface EngineInfo {
   aec: AecKind;
 }
 
-/** A perception event forwarded from the engine (Phase 5 emits these). */
-export interface EngineEvent {
-  /** speech_start | speech_end | turn_end. */
-  kind: 'speech_start' | 'speech_end' | 'turn_end';
-  /** Detector confidence 0..1 when provided. */
-  confidence?: number;
-  /** Native Rust acoustic metrics, present when live capture has a playback reference. */
-  echo?: EchoMetrics;
-}
-
-/** The audio devices the engine opened. Sent once per engine process, right
- * after `ready` — so it arrives again after every crash respawn. */
-export interface EngineDevices {
-  /** Human-readable capture device name (the microphone). */
-  input: string;
-  /** Human-readable playback device name (the speakers). */
-  output: string;
-}
-
-/**
- * Rejection type for plays killed by barge-in, so callers can tell an
- * intentional flush apart from a crash.
- */
-export class EngineFlushedError extends Error {
-  constructor(id: number) {
-    super(`utterance ${id} flushed`);
-    this.name = 'EngineFlushedError';
-  }
-}
-
-export class EnginePlaybackTimeoutError extends Error {
-  constructor(id: number) {
-    super(`utterance ${id} playback acknowledgement timed out`);
-    this.name = 'EnginePlaybackTimeoutError';
-  }
-}
-
-const DEFAULT_RESPAWN_DELAYS_MS: readonly number[] = [250, 500, 1000, 2000, 5000];
-const AUDIO_ENGINE_BINARY = 'exec-audiod';
-
-// --- binary resolution ---------------------------------------------------------
-
-/**
- * Locate the exec-audiod binary. Order: EXEC_ENGINE_PATH env var, the repo's
- * release build, the repo's debug build, then a PATH lookup — so a dev
- * checkout "just works" after `cargo build` and a packaged install can
- * ship the binary anywhere and point at it.
- */
-function resolveBinary(explicit?: string): { command: string; available: boolean } {
-  if (explicit !== undefined) {
-    return { command: explicit, available: true }; // caller takes responsibility
-  }
-  const env = process.env.EXEC_ENGINE_PATH;
-  if (env !== undefined && env.length > 0) {
-    // An explicit env path is intent: never fall through past it.
-    return { command: env, available: existsSync(env) };
-  }
-  // This file lives at packages/core/src/audio/ (or .../dist/audio/); `../..`
-  // is the core package root. exec-audiod is a SIBLING package at ../engine in the
-  // monorepo layout, so its binaries sit under ../engine/target (see
-  // docs/ARCHITECTURE.md).
-  const root = fileURLToPath(new URL('../..', import.meta.url));
-  const exe = process.platform === 'win32' ? `${AUDIO_ENGINE_BINARY}.exe` : AUDIO_ENGINE_BINARY;
-  for (const rel of [
-    join('..', 'engine', 'target', 'release', exe),
-    join('..', 'engine', 'target', 'debug', exe),
-  ]) {
-    const candidate = join(root, rel);
-    if (existsSync(candidate)) return { command: candidate, available: true };
-  }
-  for (const dir of (process.env.PATH ?? '').split(delimiter)) {
-    if (dir.length > 0 && existsSync(join(dir, exe))) {
-      return { command: join(dir, exe), available: true };
-    }
-  }
-  return { command: exe, available: false };
-}
-
 // --- client -----------------------------------------------------------------
 
 type State = 'idle' | 'starting' | 'running' | 'down' | 'stopped';
-
-interface PendingPlay {
-  resolve: () => void;
-  reject: (err: Error) => void;
-  timer: NodeJS.Timeout | null;
-}
 
 /**
  * Typed client for one exec-audiod process. One instance per session; create,
@@ -199,16 +95,13 @@ export class EngineClient {
   private readonly handshakeTimeoutMs: number;
   private readonly respawnDelaysMs: readonly number[];
   private readonly stopGraceMs: number;
-  private readonly writeTimeoutMs: number;
-  private readonly playedTimeoutMs: number;
-  private readonly maxPendingWriteBytes: number;
   private readonly engineIdleTimeoutMs: number;
-  private engineIdleTimer: NodeJS.Timeout | null = null;
-  private pendingWriteBytes = 0;
-  private writeTail: Promise<void> = Promise.resolve();
+  private readonly playedTimeoutMs: number;
+  private readonly writer: EngineWriter;
+  private readonly idleWatchdog: EngineIdleWatchdog;
+  private readonly inbound: EngineInbound;
 
   private child: EngineChildLike | null = null;
-  private decoder = new WireFrameDecoder();
   private state: State = 'idle';
   /** Set once a handshake succeeded — the gate for crash respawning. */
   private everReady = false;
@@ -220,24 +113,17 @@ export class EngineClient {
     resolve: (info: EngineInfo) => void;
     reject: (err: Error) => void;
   } | null = null;
-  private readonly pendingPlays = new Map<number, PendingPlay>();
+  private readonly playback = new PlaybackLifecycle();
   /** Accumulated config; re-sent after every (re)spawn so crashes are seamless. */
   private effectiveConfig: EngineConfigPatch = {};
   private readonly diagnostics: ChildLifecycleRecorder | undefined;
   private childGeneration = 0;
   private restartCount = 0;
 
-  private readonly frameCbs: Array<(pcm: Buffer) => void> = [];
-  private readonly eventCbs: Array<(ev: EngineEvent) => void> = [];
-  private readonly errorCbs: Array<(err: Error) => void> = [];
-  private readonly devicesCbs: Array<(d: EngineDevices) => void> = [];
-  private readonly metricsCbs: Array<(m: EngineMetrics) => void> = [];
-  private lastOutboundDrops = 0;
-  private outboundDropStreak = 0;
-  private outputDegraded = false;
+  private readonly subscriptions = new EngineSubscriptions();
 
   constructor(opts: EngineClientOptions = {}) {
-    const resolved = resolveBinary(opts.binaryPath);
+    const resolved = resolveEngineBinary(opts.binaryPath);
     this.command = resolved.command;
     this.args = opts.args ?? [];
     this.available = resolved.available;
@@ -250,37 +136,47 @@ export class EngineClient {
     this.handshakeTimeoutMs = opts.handshakeTimeoutMs ?? 5000;
     this.respawnDelaysMs = opts.respawnDelaysMs ?? DEFAULT_RESPAWN_DELAYS_MS;
     this.stopGraceMs = opts.stopGraceMs ?? 1500;
-    this.writeTimeoutMs = opts.writeTimeoutMs ?? 2000;
     this.playedTimeoutMs = opts.playedTimeoutMs ?? 30_000;
-    this.maxPendingWriteBytes = opts.maxPendingWriteBytes ?? 4 * 1024 * 1024;
     this.engineIdleTimeoutMs = opts.engineIdleTimeoutMs ?? 10_000;
     this.diagnostics = opts.diagnostics ?? processDiagnostics();
+    this.writer = new EngineWriter(
+      () => this.child,
+      opts.maxPendingWriteBytes ?? 4 * 1024 * 1024,
+      opts.writeTimeoutMs ?? 2000,
+      (reason) => this.terminateUnhealthyChild(reason),
+    );
+    this.idleWatchdog = new EngineIdleWatchdog(this.engineIdleTimeoutMs, () => {
+      this.terminateUnhealthyChild('audio engine health heartbeat timed out');
+    });
+    this.inbound = new EngineInbound(this.playback, this.subscriptions, (message) =>
+      this.handleReady(message),
+    );
   }
 
   /** Mic frames: one 640-byte Buffer of echo-cancelled PCM every 20 ms. */
-  onFrame(cb: (pcm: Buffer) => void): void {
-    this.frameCbs.push(cb);
+  onFrame(cb: (pcm: Buffer) => void): () => void {
+    return this.subscriptions.onFrame(cb);
   }
 
   /** Perception events (speech_start/speech_end/turn_end — Phase 5). */
-  onEvent(cb: (ev: EngineEvent) => void): void {
-    this.eventCbs.push(cb);
+  onEvent(cb: (ev: EngineEvent) => void): () => void {
+    return this.subscriptions.onEvent(cb);
   }
 
   /** Engine trouble: crashes, respawns, protocol errors. Advisory only —
    * the client already took the corrective action when this fires. */
-  onError(cb: (err: Error) => void): void {
-    this.errorCbs.push(cb);
+  onError(cb: (err: Error) => void): () => void {
+    return this.subscriptions.onError(cb);
   }
 
   /** The devices the engine opened — informational (doctor, status UI). */
-  onDevices(cb: (d: EngineDevices) => void): void {
-    this.devicesCbs.push(cb);
+  onDevices(cb: (d: EngineDevices) => void): () => void {
+    return this.subscriptions.onDevices(cb);
   }
 
   /** Engine health counters — informational (doctor, trace consumers). */
-  onMetrics(cb: (m: EngineMetrics) => void): void {
-    this.metricsCbs.push(cb);
+  onMetrics(cb: (m: EngineMetrics) => void): () => void {
+    return this.subscriptions.onMetrics(cb);
   }
 
   /**
@@ -308,7 +204,7 @@ export class EngineClient {
     // A caller may configure a newly constructed client before start().
     // Keep that patch for spawnAndHandshake(), which writes hello first.
     if (this.state === 'idle' || this.state === 'down' || this.state === 'stopped') return;
-    void this.write(encodeControl({ t: 'config', ...patch })).catch((err: unknown) =>
+    void this.writer.write(encodeControl({ t: 'config', ...patch })).catch((err: unknown) =>
       this.handleWriteFailure(err),
     );
   }
@@ -318,60 +214,46 @@ export class EngineClient {
    * in-flight play() rejects with EngineFlushedError. Safe to call anytime.
    */
   flush(): void {
-    void this.write(encodeControl({ t: 'flush' })).catch((err: unknown) =>
+    void this.writer.write(encodeControl({ t: 'flush' })).catch((err: unknown) =>
       this.handleWriteFailure(err),
     );
-    for (const id of [...this.pendingPlays.keys()]) {
-      this.rejectPlay(id, new EngineFlushedError(id));
-    }
+    this.playback.rejectAll((identity) => new EngineFlushedError(identity.id));
   }
 
   /**
    * Stream one utterance to the speakers. Resolves when the engine reports
    * the final sample reached the device ("played"); rejects on flush
    * (EngineFlushedError), engine crash, or a broken chunk stream.
-   * `id` must be unique per utterance (the epoch/utterance counter).
+   * `id` is caller-defined. Core adds a never-reused generation to fence
+   * late results from a prior use of that numeric id.
    */
   async play(id: number, chunks: AsyncIterable<Buffer>, format: PlayFormat): Promise<void> {
     if (this.state !== 'running') {
       throw new Error(`engine not running (state: ${this.state})`);
     }
-    if (this.pendingPlays.has(id)) {
-      throw new Error(`utterance id ${id} already playing`);
-    }
-    const done = new Promise<void>((resolve, reject) => {
-      this.pendingPlays.set(id, { resolve, reject, timer: null });
-    });
-    // A flush can reject `done` while we are still awaiting the next audio
-    // chunk below; this no-op handler keeps that from being reported as an
-    // unhandled rejection (the caller gets the real rejection from `done`).
-    done.catch(() => undefined);
+    const { identity, done } = this.playback.start(id);
 
     try {
-      await this.write(encodeControl({ t: 'play_begin', id, format }));
+      await this.writer.write(encodeControl({ t: 'play_begin', ...identity, format }));
       for await (const chunk of chunks) {
         // Flushed or crashed mid-utterance: sending more audio is pointless.
-        if (!this.pendingPlays.has(id)) break;
-        if (chunk.length > 0) await this.write(encodePlayChunk(id, chunk));
+        if (!this.playback.isActive(identity)) break;
+        if (chunk.length > 0) await this.writer.write(encodePlayChunk(identity, chunk));
       }
     } catch (err) {
       // The upstream audio stream itself failed. Close the utterance for the engine
       // (it plays what it got) but fail the caller with the stream error.
-      if (this.pendingPlays.delete(id)) {
-        await this.write(encodeControl({ t: 'play_end', id })).catch(() => false);
+      if (this.playback.dropFromStream(identity)) {
+        await this.writer.write(encodeControl({ t: 'play_end', ...identity })).catch(() => false);
         throw err instanceof Error ? err : new Error(String(err));
       }
       // Already rejected by flush/crash - that rejection wins via `done`.
     }
-    if (this.pendingPlays.has(id)) {
-      await this.write(encodeControl({ t: 'play_end', id }));
-      const pending = this.pendingPlays.get(id);
-      if (pending) {
-        pending.timer = setTimeout(() => {
-          this.rejectPlay(id, new EnginePlaybackTimeoutError(id));
-          this.terminateUnhealthyChild('audio playback stopped responding');
-        }, this.playedTimeoutMs);
-      }
+    if (this.playback.isActive(identity)) {
+      await this.writer.write(encodeControl({ t: 'play_end', ...identity }));
+      this.playback.armTimeout(identity, this.playedTimeoutMs, () => {
+        this.terminateUnhealthyChild('audio playback stopped responding');
+      });
     }
     return done;
   }
@@ -382,7 +264,7 @@ export class EngineClient {
    */
   async stop(): Promise<void> {
     this.state = 'stopped';
-    this.clearEngineIdleTimer();
+    this.idleWatchdog.clear();
     if (this.respawnTimer !== null) {
       clearTimeout(this.respawnTimer);
       this.respawnTimer = null;
@@ -390,11 +272,13 @@ export class EngineClient {
     const child = this.child;
     if (!child) return;
     let exitResolved = false;
-    const exited = new Promise<void>((resolve) => child.on('exit', () => {
-      exitResolved = true;
-      resolve();
-    }));
-    await this.write(encodeControl({ t: 'shutdown' })).catch(() => false);
+    const exited = new Promise<void>((resolve) =>
+      child.on('exit', () => {
+        exitResolved = true;
+        resolve();
+      }),
+    );
+    await this.writer.write(encodeControl({ t: 'shutdown' })).catch(() => false);
     const killTimer = setTimeout(() => {
       try {
         child.kill('SIGKILL');
@@ -408,7 +292,11 @@ export class EngineClient {
     ]);
     clearTimeout(killTimer);
     if (!exitResolved) {
-      try { child.kill('SIGKILL'); } catch { /* terminal best effort */ }
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        /* terminal best effort */
+      }
     }
     if (this.child === child) this.child = null;
   }
@@ -429,18 +317,26 @@ export class EngineClient {
       const generation = ++this.childGeneration;
       if (generation > 1) {
         this.restartCount += 1;
-        this.diagnostics?.childRestarted(AUDIO_ENGINE_BINARY, generation, this.restartCount, 'respawn');
+        this.diagnostics?.childRestarted(
+          AUDIO_ENGINE_BINARY,
+          generation,
+          this.restartCount,
+          'respawn',
+        );
       }
       if (typeof child.pid === 'number' && child.pid > 0) {
         this.diagnostics?.childStarted(AUDIO_ENGINE_BINARY, child.pid, generation);
       }
-      this.decoder = new WireFrameDecoder(); // fresh stream, fresh framing
+      this.inbound.reset(); // fresh stream, fresh framing
       child.on('error', (err) => {
         this.handleChildDeath(child, `engine process error: ${err.message}`);
       });
       child.on('exit', (code, signal) => {
         this.diagnostics?.childExited({
-          childName: AUDIO_ENGINE_BINARY, exitCode: code, signal, stderrTail: [],
+          childName: AUDIO_ENGINE_BINARY,
+          exitCode: code,
+          signal,
+          stderrTail: [],
         });
         this.handleChildDeath(child, `engine exited (code ${code}, signal ${signal})`);
       });
@@ -465,23 +361,23 @@ export class EngineClient {
           reject(err);
         },
       };
-      void this.write(encodeControl({ t: 'hello', v: PROTOCOL_VERSION })).catch((err: unknown) =>
-        this.handleWriteFailure(err),
-      );
+      void this.writer
+        .write(encodeControl({ t: 'hello', v: PROTOCOL_VERSION }))
+        .catch((err: unknown) => this.handleWriteFailure(err));
       if (Object.keys(this.effectiveConfig).length > 0) {
-        void this.write(encodeControl({ t: 'config', ...this.effectiveConfig })).catch(
-          (err: unknown) => this.handleWriteFailure(err),
-        );
+        void this.writer
+          .write(encodeControl({ t: 'config', ...this.effectiveConfig }))
+          .catch((err: unknown) => this.handleWriteFailure(err));
       }
     });
   }
 
   private handleData(child: EngineChildLike, chunk: Buffer): void {
     if (child !== this.child) return; // late bytes from a replaced process
-    this.armEngineIdleTimer();
+    this.idleWatchdog.arm(this.state === 'running');
     let frames;
     try {
-      frames = this.decoder.push(chunk);
+      frames = this.inbound.read(chunk);
     } catch (err) {
       // Corrupt framing cannot be resynchronized: treat as a crash so the
       // normal death/respawn path recovers. Death handling must run while
@@ -495,112 +391,44 @@ export class EngineClient {
       }
       return;
     }
-    for (const frame of frames) {
-      const msg = decodeEngineMessage(frame);
-      switch (msg.kind) {
-        case 'frame':
-          for (const cb of this.frameCbs) cb(msg.pcm);
-          break;
-        case 'control':
-          this.handleControl(msg.msg);
-          break;
-        case 'malformed':
-          this.emitError(new Error(`engine sent malformed message: ${msg.detail}`));
-          break;
-      }
-    }
+    for (const frame of frames) this.inbound.handle(frame);
   }
 
-  private handleControl(msg: EngineToCoreControl): void {
-    switch (msg.t) {
-      case 'ready': {
-        if (msg.v !== PROTOCOL_VERSION) {
-          // A version mismatch cannot heal by retrying the same binary.
-          this.fatal = true;
-          const err = new Error(
-            `engine protocol mismatch: engine v${msg.v}, client v${PROTOCOL_VERSION}`,
-          );
-          const w = this.readyWaiter;
-          this.readyWaiter = null;
-          if (this.state !== 'stopped') this.state = 'down';
-          this.killChild();
-          this.emitError(err);
-          w?.reject(err);
-          return;
-        }
-        this.state = 'running';
-        this.everReady = true;
-        this.armEngineIdleTimer();
-        this.respawnAttempt = 0; // healthy again: backoff starts over
-        const w = this.readyWaiter;
-        this.readyWaiter = null;
-        w?.resolve({ aec: msg.aec });
-        break;
-      }
-      case 'played': {
-        const pending = this.pendingPlays.get(msg.id);
-        if (pending) {
-          this.pendingPlays.delete(msg.id);
-          if (pending.timer) clearTimeout(pending.timer);
-          pending.resolve();
-        }
-        break;
-      }
-      case 'error':
-        this.emitError(new Error(`engine: ${msg.message}`));
-        break;
-      case 'event':
-        for (const cb of this.eventCbs)
-          cb({
-            kind: msg.kind,
-            confidence: msg.confidence,
-            echo: {
-              mic_rms: msg.mic_rms,
-              far_rms: msg.far_rms,
-              aec_rms: msg.aec_rms,
-              echo_correlation: msg.echo_correlation,
-            },
-          });
-        break;
-      case 'devices':
-        for (const cb of this.devicesCbs) cb({ input: msg.input, output: msg.output });
-        break;
-      case 'metrics': {
-        // Strip the discriminant so subscribers get pure counters.
-        const { t: _t, ...metrics } = msg;
-        const drops = metrics.outbound_drops;
-        if (drops !== undefined) {
-          if (drops > this.lastOutboundDrops) {
-            this.outboundDropStreak += 1;
-            if (this.outboundDropStreak >= 3 && !this.outputDegraded) {
-              this.outputDegraded = true;
-              this.emitError(new Error('Audio service output is persistently backpressured.'));
-            }
-          } else {
-            this.outboundDropStreak = 0;
-            this.outputDegraded = false;
-          }
-          this.lastOutboundDrops = drops;
-        }
-        for (const cb of this.metricsCbs) cb(metrics);
-        break;
-      }
+  private handleReady(message: Extract<EngineToCoreControl, { t: 'ready' }>): void {
+    if (message.v !== PROTOCOL_VERSION) {
+      // A version mismatch cannot heal by retrying the same binary.
+      this.fatal = true;
+      const err = new Error(
+        `engine protocol mismatch: engine v${message.v}, client v${PROTOCOL_VERSION}`,
+      );
+      const waiter = this.readyWaiter;
+      this.readyWaiter = null;
+      if (this.state !== 'stopped') this.state = 'down';
+      this.killChild();
+      this.emitError(err);
+      waiter?.reject(err);
+      return;
     }
+    this.state = 'running';
+    this.everReady = true;
+    this.idleWatchdog.arm(true);
+    this.respawnAttempt = 0; // healthy again: backoff starts over
+    const waiter = this.readyWaiter;
+    this.readyWaiter = null;
+    waiter?.resolve({ aec: message.aec });
   }
 
   private handleChildDeath(child: EngineChildLike, reason: string): void {
     if (child !== this.child) return; // stale event from an old process
     this.child = null;
-    this.clearEngineIdleTimer();
+    this.idleWatchdog.clear();
     const err = new Error(reason);
     if (this.readyWaiter) {
       const w = this.readyWaiter;
       this.readyWaiter = null;
       w.reject(err);
     }
-    for (const id of [...this.pendingPlays.keys()]) {
-      this.rejectPlay(id, new Error(`utterance ${id} dropped: ${reason}`));
-    }
+    this.playback.rejectAll((identity) => new Error(`utterance ${identity.id} dropped: ${reason}`));
     if (this.state === 'stopped') return; // intentional shutdown, stay quiet
     this.state = 'down';
     this.emitError(err);
@@ -644,74 +472,6 @@ export class EngineClient {
     }
   }
 
-  private write(buf: Buffer): Promise<boolean> {
-    if (this.pendingWriteBytes + buf.length > this.maxPendingWriteBytes) {
-      return Promise.reject(new Error('audio engine input queue is full'));
-    }
-    this.pendingWriteBytes += buf.length;
-    const operation = this.writeTail.then(() => this.writeNow(buf));
-    this.writeTail = operation.then(
-      () => undefined,
-      () => undefined,
-    );
-    return operation.finally(() => {
-      this.pendingWriteBytes -= buf.length;
-    });
-  }
-
-  private writeNow(buf: Buffer): Promise<boolean> {
-    const child = this.child;
-    const stdin = child?.stdin;
-    if (!child || !stdin) return Promise.reject(new Error('audio engine input is unavailable'));
-    try {
-      if (stdin.write(buf)) return Promise.resolve(true);
-    } catch {
-      this.terminateUnhealthyChild('audio engine input failed');
-      return Promise.reject(new Error('audio engine input failed'));
-    }
-    if (!stdin.once) {
-      this.terminateUnhealthyChild('audio engine input is backpressured');
-      return Promise.reject(new Error('audio engine input is backpressured'));
-    }
-    return new Promise<boolean>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        stdin.removeListener?.('drain', onDrain);
-        this.terminateUnhealthyChild('audio engine input stopped accepting data');
-        reject(new Error('audio engine input stopped accepting data'));
-      }, this.writeTimeoutMs);
-      const onDrain = (): void => {
-        clearTimeout(timer);
-        if (child !== this.child) {
-          reject(new Error('audio engine restarted while writing'));
-        } else {
-          resolve(true);
-        }
-      };
-      stdin.once?.('drain', onDrain);
-    });
-  }
-
-  private armEngineIdleTimer(): void {
-    this.clearEngineIdleTimer();
-    if (this.state !== 'running') return;
-    this.engineIdleTimer = setTimeout(() => {
-      this.terminateUnhealthyChild('audio engine health heartbeat timed out');
-    }, this.engineIdleTimeoutMs);
-  }
-
-  private clearEngineIdleTimer(): void {
-    if (this.engineIdleTimer) clearTimeout(this.engineIdleTimer);
-    this.engineIdleTimer = null;
-  }
-
-  private rejectPlay(id: number, error: Error): void {
-    const pending = this.pendingPlays.get(id);
-    if (!pending) return;
-    this.pendingPlays.delete(id);
-    if (pending.timer) clearTimeout(pending.timer);
-    pending.reject(error);
-  }
-
   private handleWriteFailure(reason: unknown): void {
     const message = reason instanceof Error ? reason.message : 'audio engine input failed';
     this.terminateUnhealthyChild(message);
@@ -721,10 +481,14 @@ export class EngineClient {
     const child = this.child;
     if (!child) return;
     this.handleChildDeath(child, reason);
-    try { child.kill('SIGKILL'); } catch { /* child already exited */ }
+    try {
+      child.kill('SIGKILL');
+    } catch {
+      /* child already exited */
+    }
   }
 
   private emitError(err: Error): void {
-    for (const cb of this.errorCbs) cb(err);
+    this.subscriptions.emitError(err);
   }
 }

@@ -1,0 +1,18 @@
+[package]
+name = "exec-mcp"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The stdio MCP server every agent launches; relays to the execd MCP hub"
+
+[[bin]]
+name = "exec-mcp"
+path = "src/main.rs"
+
+[dependencies]
+exec-mcp-protocol = { path = "../exec-mcp-protocol" }
+libc = "0.2"
+serde_json = "1"
+
+[dev-dependencies]
+exec-mcp-hub = { path = "../exec-mcp-hub" }

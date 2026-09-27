@@ -60,7 +60,7 @@ export function HarnessModelPicker({
 
   return (
     <>
-      <div className="relative">
+      <div className="relative min-w-0">
         <button
           type="button"
           onClick={() => {
@@ -101,7 +101,7 @@ export function HarnessModelPicker({
         )}
       </div>
       {modelSelectionAvailable && (
-        <div className="relative">
+        <div className="relative min-w-0">
           <button
             type="button"
             onClick={() => {

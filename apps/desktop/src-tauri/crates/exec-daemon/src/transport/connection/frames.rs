@@ -60,6 +60,10 @@ pub(super) fn handle(
         "shell_effect_response" if context.supports_native_session => {
             handle_shell_effect_response(frame, context.services, context.connection_id)
         }
+        "tool_catalog" if context.supports_native_session => handle_tool_catalog(frame, context),
+        "tool_result" if context.supports_native_session => {
+            handle_tool_result(frame, context.services, context.connection_id)
+        }
         "cancel" => handle_stream_cancel(frame, context.controls, context.stream_requests)?,
         other => eprintln!("[execd] ignoring unknown frame '{other}'"),
     }
@@ -240,6 +244,35 @@ fn handle_shell_effect_response(
         services
             .session
             .accept_shell_effect(connection_id, request_id, session_epoch, result);
+    }
+}
+
+fn handle_tool_catalog(frame: serde_json::Value, context: &FrameContext<'_>) {
+    let Ok(ClientTransportFrame::ToolCatalog {
+        tools,
+        instructions,
+    }) = serde_json::from_value(frame)
+    else {
+        eprintln!("[execd] agent tools: ignored a malformed catalog");
+        return;
+    };
+    let channel = std::sync::Arc::new(crate::transport::connection::model::ConnectionControls {
+        controls: context.controls.clone(),
+        session_ends: context.session_ends.clone(),
+        terminal_delivery_failed: context.terminal_delivery_failed.clone(),
+    });
+    context
+        .services
+        .app_tools
+        .attach(context.connection_id, channel, tools, instructions);
+}
+
+fn handle_tool_result(frame: serde_json::Value, services: &Services, connection_id: &str) {
+    if let Ok(ClientTransportFrame::ToolResult { call_id, outcome }) = serde_json::from_value(frame)
+    {
+        services
+            .app_tools
+            .settle(connection_id, &call_id, outcome.into());
     }
 }
 

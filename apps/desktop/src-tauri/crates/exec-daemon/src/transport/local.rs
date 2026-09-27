@@ -84,6 +84,11 @@ pub fn serve(daemon: Daemon, shutdown: Arc<Shutdown>) -> std::io::Result<()> {
         let _ = std::os::unix::fs::symlink(&socket_path, "/tmp/execd.sock");
     }
     listener.set_nonblocking(true)?;
+    // Agent tools are optional: without them the daemon still serves Exec.
+    let mcp_socket = socket_path.with_file_name(crate::mcp::SOCKET_NAME);
+    let mcp_listener = crate::mcp::spawn(mcp_socket, daemon_services.mcp.clone(), shutdown.clone())
+        .map_err(|error| eprintln!("[execd] agent tools are unavailable: {error}"))
+        .ok();
 
     let services = daemon_services.clone();
     let token = Arc::new(token);
@@ -118,6 +123,9 @@ pub fn serve(daemon: Daemon, shutdown: Arc<Shutdown>) -> std::io::Result<()> {
         }
     }
 
+    if let Some(mcp_listener) = mcp_listener {
+        let _ = mcp_listener.join();
+    }
     crate::transport::connection::drain(&daemon_services, background);
     let _ = std::fs::remove_file(socket_path);
     let _ = std::fs::remove_file("/tmp/execd.sock");

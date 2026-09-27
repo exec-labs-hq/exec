@@ -23,7 +23,7 @@
 
 pub mod silero;
 
-use crate::daemon::Outbox;
+use crate::output::Outbox;
 use crate::protocol::{
     encode_control_out, encode_mic_frame, ConfigPatch, ControlOut, EchoMetrics, EventKind,
 };
@@ -469,7 +469,10 @@ fn send_outs(out_tx: &Outbox, outs: &mut Vec<DetectOut>) -> bool {
                 confidence,
                 echo,
             }),
-            DetectOut::Error(message) => encode_control_out(&ControlOut::Error { message }),
+            DetectOut::Error(message) => encode_control_out(&ControlOut::Error {
+                message,
+                play: None,
+            }),
         };
         if out_tx.send(bytes).is_err() {
             return false;

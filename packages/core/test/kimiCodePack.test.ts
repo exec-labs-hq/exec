@@ -186,6 +186,42 @@ test('Kimi Code V2 preserves exact ACP message and tool payloads under stable ke
   assertExactV2Payload(harness.events, 'exact Kimi output');
 });
 
+test('Kimi Code releases legacy terminal tool labels after emitting their activity', async () => {
+  const harness = setup();
+  const ready = await harness.adapter.create({
+    sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
+  });
+  harness.adapter.bound(ready.session);
+
+  await harness.callbacks().onSessionUpdate({
+    sessionId: 'kimi-native-1',
+    update: {
+      sessionUpdate: 'tool_call', toolCallId: 'completed-tool', title: 'Read config', status: 'completed',
+    },
+  });
+  await harness.callbacks().onSessionUpdate({
+    sessionId: 'kimi-native-1',
+    update: {
+      sessionUpdate: 'tool_call', toolCallId: 'failed-tool', title: 'Write config', status: 'in_progress',
+    },
+  });
+  await harness.callbacks().onSessionUpdate({
+    sessionId: 'kimi-native-1',
+    update: { sessionUpdate: 'tool_call_update', toolCallId: 'failed-tool', status: 'failed' },
+  });
+
+  const activities = harness.events
+    .map((entry) => entry.event)
+    .filter((event): event is Extract<HarnessEvent, { kind: 'activity' }> => event.kind === 'activity');
+  assert.deepEqual(activities.map(({ itemId, label, status }) => ({ itemId, label, status })), [
+    { itemId: 'completed-tool', label: 'Read config', status: 'succeeded' },
+    { itemId: 'failed-tool', label: 'Write config', status: 'started' },
+    { itemId: 'failed-tool', label: 'Write config', status: 'failed' },
+  ]);
+  const labels = (ready.session as unknown as { toolLabels: Map<string, string> }).toolLabels;
+  assert.equal(labels.size, 0);
+});
+
 test('Kimi Code rejects a second active turn and forwards cancellation to ACP', async () => {
   const harness = setup();
   const ready = await harness.adapter.create({
@@ -274,12 +310,12 @@ test('Kimi Code detection never reads credentials and exposes only safe settings
   assert.equal(item.capabilities.modelSelection, 'new_session');
 });
 
-test('Kimi Code steers browser tool on first prompt only when browser MCP is active', async () => {
-  const previousUrl = process.env.EXEC_BROWSER_MCP_URL;
-  const previousToken = process.env.EXEC_BROWSER_MCP_TOKEN;
+test('Kimi Code steers browser tool on first prompt only when the exec MCP server is attached', async () => {
+  const previousCommand = process.env.EXEC_MCP_COMMAND;
+  const previousSocket = process.env.EXEC_MCP_SOCKET;
   try {
-    process.env.EXEC_BROWSER_MCP_URL = 'http://127.0.0.1:44444/mcp';
-    process.env.EXEC_BROWSER_MCP_TOKEN = 'test-token';
+    process.env.EXEC_MCP_COMMAND = '/Applications/Exec.app/Contents/MacOS/exec-mcp';
+    process.env.EXEC_MCP_SOCKET = '/tmp/exec-test/mcp.sock';
     const harness = setup();
     const ready = await harness.adapter.create({
       sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
@@ -289,7 +325,7 @@ test('Kimi Code steers browser tool on first prompt only when browser MCP is act
     await harness.adapter.send(ready.session, 'First prompt');
     assert.equal(harness.prompts.length, 1);
     const firstText = (harness.prompts[0]?.prompt[0] as acp.TextContent).text;
-    assert.match(firstText, /exec-browser/);
+    assert.match(firstText, /Exec built-in browser/);
     assert.match(firstText, /First prompt$/);
 
     // Resolve first turn
@@ -301,13 +337,13 @@ test('Kimi Code steers browser tool on first prompt only when browser MCP is act
     assert.equal(harness.prompts.length, 2);
     const secondText = (harness.prompts[1]?.prompt[0] as acp.TextContent).text;
     assert.equal(secondText, 'Second prompt');
-    assert.doesNotMatch(secondText, /exec-browser/);
+    assert.doesNotMatch(secondText, /Exec built-in browser/);
 
     await harness.adapter.close(ready.session);
   } finally {
-    if (previousUrl !== undefined) process.env.EXEC_BROWSER_MCP_URL = previousUrl;
-    else delete process.env.EXEC_BROWSER_MCP_URL;
-    if (previousToken !== undefined) process.env.EXEC_BROWSER_MCP_TOKEN = previousToken;
-    else delete process.env.EXEC_BROWSER_MCP_TOKEN;
+    if (previousCommand !== undefined) process.env.EXEC_MCP_COMMAND = previousCommand;
+    else delete process.env.EXEC_MCP_COMMAND;
+    if (previousSocket !== undefined) process.env.EXEC_MCP_SOCKET = previousSocket;
+    else delete process.env.EXEC_MCP_SOCKET;
   }
 });

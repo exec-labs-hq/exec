@@ -22,6 +22,7 @@ import {
   CODEX_INTERRUPT_DEADLINE_MS,
 } from '../src/harness-host/packs/codex/index.js';
 import { codexItemBlocks } from '../src/harness-host/packs/codex/adapter.js';
+import { streamCodexRollout } from '../src/harness-host/packs/codex/reconcile.js';
 import type { CodexThreadItem } from '../src/harness-host/packs/codex/protocol.js';
 import {
   AdapterError,
@@ -502,14 +503,14 @@ test('the user text reaches turn/start byte for byte', async () => {
   assert.deepEqual(params.input, [{ type: 'text', text: exact }]);
 });
 
-test('browser MCP steering preamble is prepended on the first turn when browser MCP is active', async () => {
+test('browser MCP steering preamble is prepended on the first turn when the exec MCP server is attached', async () => {
   const harness = setup();
   const ready = await open(harness);
 
-  const prevUrl = process.env.EXEC_BROWSER_MCP_URL;
-  const prevToken = process.env.EXEC_BROWSER_MCP_TOKEN;
-  process.env.EXEC_BROWSER_MCP_URL = 'http://127.0.0.1:53758/mcp';
-  process.env.EXEC_BROWSER_MCP_TOKEN = 'secret-test-token';
+  const prevCommand = process.env.EXEC_MCP_COMMAND;
+  const prevSocket = process.env.EXEC_MCP_SOCKET;
+  process.env.EXEC_MCP_COMMAND = '/Applications/Exec.app/Contents/MacOS/exec-mcp';
+  process.env.EXEC_MCP_SOCKET = '/tmp/exec-test/mcp.sock';
 
   try {
     await harness.adapter.send(ready.session, 'open https://example.com');
@@ -523,10 +524,10 @@ test('browser MCP steering preamble is prepended on the first turn when browser 
     assert.ok(firstInput.endsWith('open https://example.com'));
     assert.equal(secondInput, 'read title');
   } finally {
-    if (prevUrl !== undefined) process.env.EXEC_BROWSER_MCP_URL = prevUrl;
-    else delete process.env.EXEC_BROWSER_MCP_URL;
-    if (prevToken !== undefined) process.env.EXEC_BROWSER_MCP_TOKEN = prevToken;
-    else delete process.env.EXEC_BROWSER_MCP_TOKEN;
+    if (prevCommand !== undefined) process.env.EXEC_MCP_COMMAND = prevCommand;
+    else delete process.env.EXEC_MCP_COMMAND;
+    if (prevSocket !== undefined) process.env.EXEC_MCP_SOCKET = prevSocket;
+    else delete process.env.EXEC_MCP_SOCKET;
   }
 });
 
@@ -1846,5 +1847,43 @@ test('native reconciliation projects completed items as durable recovered upsert
     if (prevCodexHome !== undefined) process.env.CODEX_HOME = prevCodexHome;
     else delete process.env.CODEX_HOME;
     rmSync(tempCodexHome, { recursive: true, force: true });
+  }
+});
+
+test('Codex rollout streaming retains only the target turn while reading a large history', async () => {
+  const directory = join(tmpdir(), `exec-rollout-stream-${Date.now()}`);
+  const rollout = join(directory, 'rollout-stream.jsonl');
+  mkdirSync(directory, { recursive: true });
+  const nativeSessionId = 'native-stream';
+  const lines = [
+    ...Array.from({ length: 2_000 }, (_, index) => JSON.stringify({
+      type: 'event_msg',
+      payload: {
+        type: 'item_completed',
+        thread_id: nativeSessionId,
+        turn_id: `old-turn-${index}`,
+        item: { type: 'AgentMessage', id: `old-item-${index}`, text: 'old' },
+      },
+    })),
+    JSON.stringify({
+      type: 'event_msg',
+      payload: {
+        type: 'item_completed',
+        thread_id: nativeSessionId,
+        turn_id: 'target-turn',
+        item: { type: 'AgentMessage', id: 'target-item', text: 'target' },
+      },
+    }),
+  ];
+  writeFileSync(rollout, `${lines.join('\n')}\n`, 'utf8');
+  const seen: string[] = [];
+  try {
+    const turnId = await streamCodexRollout(rollout, nativeSessionId, 'target-turn', async (item) => {
+      seen.push(String(item.id));
+    });
+    assert.equal(turnId, 'target-turn');
+    assert.deepEqual(seen, ['target-item']);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
   }
 });

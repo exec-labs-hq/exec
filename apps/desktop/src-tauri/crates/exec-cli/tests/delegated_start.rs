@@ -230,6 +230,7 @@ fn execctl_starts_a_managed_worker_from_its_planner_capability() {
             session_epoch: 0,
             credential_responder: Some(Arc::new(TestCredentialResponder)),
             shell_effect_responder: None,
+            tool_provider: None,
         },
     )
     .expect("shell connects");

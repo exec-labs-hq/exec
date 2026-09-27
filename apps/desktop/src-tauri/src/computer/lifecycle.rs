@@ -45,7 +45,9 @@ fn create_on_main_thread(app: &AppHandle) -> Option<DisplayGeometry> {
     let handle = app.clone();
     app.run_on_main_thread(move || {
         let geom = catch_unwind(AssertUnwindSafe(|| {
-            handle.try_state::<ComputerState>().map(|state| state.acquire_display())
+            handle
+                .try_state::<ComputerState>()
+                .map(|state| state.acquire_display())
         }))
         .ok()
         .flatten();

@@ -7,19 +7,26 @@ import type { RealtimeSessionRecord, RolloverReason } from '../src/voice/realtim
 import { VoiceInputSession } from '../src/voice-input/session.js';
 
 function createSubstrate() {
-  let onFrame: ((pcm: Buffer) => void) | undefined;
-  let onSpeechStart: (() => void) | undefined;
+  const frameSubscribers = new Set<(pcm: Buffer) => void>();
+  const speechSubscribers = new Set<() => void>();
   const played: Buffer[] = [];
   const substrate: AudioSubstrate = {
-    onFrame: (callback) => { onFrame = callback; },
-    onSpeechStart: (callback) => { onSpeechStart = callback; },
+    onFrame: (callback) => {
+      frameSubscribers.add(callback);
+      return () => frameSubscribers.delete(callback);
+    },
+    onSpeechStart: (callback) => {
+      speechSubscribers.add(callback);
+      return () => speechSubscribers.delete(callback);
+    },
     play: (pcm) => { played.push(pcm); },
     flush: () => {},
   };
   return {
     substrate,
-    mic: (pcm: Buffer) => onFrame?.(pcm),
-    speechStart: () => onSpeechStart?.(),
+    mic: (pcm: Buffer) => frameSubscribers.forEach((callback) => callback(pcm)),
+    speechStart: () => speechSubscribers.forEach((callback) => callback()),
+    subscriptionCount: () => frameSubscribers.size + speechSubscribers.size,
     played,
   };
 }
@@ -61,4 +68,5 @@ test('Voice Input Session forwards only final user transcripts and owns no codin
 
   await session.stop();
   assert.deepEqual(ended, [{ id: 'voice-session-1', reason: 'shutdown' }]);
+  assert.equal(audio.subscriptionCount(), 0, 'stopping a voice session must release engine subscriptions');
 });

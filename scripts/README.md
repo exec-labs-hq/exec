@@ -24,7 +24,7 @@ scripts/
 │   └── audit-harness-cutover.mjs    # Validates deprecation boundaries and cutover dependencies
 │
 ├── build/                           # Build, packaging, fatal evidence & sidecar tools
-│   ├── build-execd-sidecars.mjs     # Compiles and stages host/universal execd and execctl binaries
+│   ├── build-execd-sidecars.mjs     # Compiles and stages host/universal execd, execctl, and exec-mcp binaries
 │   ├── stage-execd-harness-runtime.mjs # Packages hermetic Node runtime into Tauri app bundle resources
 │   ├── verify-execd-package.mjs     # Smoke tests bundled sidecar binaries in release artifacts
 │   ├── verify-desktop-fatal-evidence.mjs # Validates crash logs and fatal evidence capture
@@ -78,4 +78,5 @@ make auth-release-check
 
 ### 3. Tauri External Binary Staging
 - Sidecars built by `scripts/build/build-execd-sidecars.mjs` are staged with Tauri architecture-suffixed filenames (`execd-aarch64-apple-darwin`, `execctl-aarch64-apple-darwin`).
-- They are placed exclusively in gitignored staging directories (`apps/desktop/src-tauri/binaries/` and `resources/exec-harness/`), which are cleanly purgable via `make clean`.
+- `scripts/build/stage-execd-harness-runtime.mjs` rebuilds `exec-audiod` for the selected target and stages it beside the rebuilt Core runtime at `resources/exec-harness/engine/target/release/exec-audiod`. This keeps the Engine protocol implementation paired with its client.
+- Generated bundle inputs are placed exclusively in gitignored staging directories (`apps/desktop/src-tauri/binaries/` and `resources/exec-harness/`), which are cleanly purgable via `make clean`.

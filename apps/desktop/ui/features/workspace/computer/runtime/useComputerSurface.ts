@@ -54,8 +54,7 @@ export function useComputerSurface({
 
   const refreshFrame = useCallback(() => {
     if (!streamUrl || loadingFrameRef.current) return;
-    const base = streamUrl.replace(/\/stream$/, '/frame');
-    const nextUrl = `${base}?t=${Date.now()}`;
+    const nextUrl = `${streamUrl}?t=${Date.now()}`;
     loadingFrameRef.current = true;
     const img = new Image();
     img.onload = () => {

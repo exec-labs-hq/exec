@@ -52,6 +52,10 @@ pub struct Services {
     /// In-memory grants for supervised coding agents. These are distinct from
     /// the desktop channel token and disappear when execd exits.
     pub delegations: Arc<DelegationAuthority>,
+    /// The one MCP hub agents' tools are routed through (`crate::mcp`).
+    pub mcp: Arc<exec_mcp_hub::Hub>,
+    /// The Exec app's tools, attached by its native connection.
+    pub app_tools: Arc<crate::mcp::AppTools>,
     pub private_roots: PrivateRoots,
     pub visible_roots: VisibleRoots,
     /// The user's home root, used to scope openable configuration paths.

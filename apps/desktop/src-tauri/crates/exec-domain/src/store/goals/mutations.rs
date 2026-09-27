@@ -115,5 +115,4 @@ impl Store {
         transaction.commit().map_err(db_error)?;
         Ok(goal)
     }
-
 }

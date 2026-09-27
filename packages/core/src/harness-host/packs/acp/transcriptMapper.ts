@@ -209,6 +209,9 @@ export class AcpTranscriptMapper {
       artifactsToPersist,
     );
     markArtifactsPersisted(snapshot, artifactsToPersist);
+    if (normalizedStatus === 'succeeded' || normalizedStatus === 'failed') {
+      state.tools.delete(snapshot.toolCallId);
+    }
   }
 
   private transient(session: AcpTranscriptSession, eventId: string, event: HarnessEvent): void {

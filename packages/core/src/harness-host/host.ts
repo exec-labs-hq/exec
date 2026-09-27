@@ -46,6 +46,7 @@ import type {
   HarnessSessionOperationRecorder,
 } from '../diagnostics/recorder.js';
 import { deliveryClassForEvent, type HarnessRateTraceSink } from './rateTrace.js';
+import { BoundedBindingGenerations } from './bindingGenerations.js';
 import {
   abandonedTurnSettlement,
   beginTurnState,
@@ -188,7 +189,7 @@ export interface HarnessHostOptions {
 export class HarnessHost {
   private readonly adapters = new Map<string, HarnessAdapter>();
   private readonly sessions = new Map<string, BoundSession>();
-  private readonly bindingGenerations = new Map<string, number>();
+  private readonly bindingGenerations = new BoundedBindingGenerations();
   /** Next sequence per scope. `null` key is the host scope. */
   private readonly sequences = new Map<string | null, number>();
   private readonly admittedRequestIds = new RequestIdTracker();
@@ -1018,9 +1019,7 @@ export class HarnessHost {
   }
 
   private nextBindingGeneration(sessionId: string): number {
-    const generation = (this.bindingGenerations.get(sessionId) ?? 0) + 1;
-    this.bindingGenerations.set(sessionId, generation);
-    return generation;
+    return this.bindingGenerations.next(sessionId, new Set(this.sessions.keys()));
   }
 
   /**
@@ -1466,6 +1465,7 @@ export class HarnessHost {
       }),
     );
     this.sequences.clear();
+    this.bindingGenerations.clear();
   }
 
   get isShuttingDown(): boolean {

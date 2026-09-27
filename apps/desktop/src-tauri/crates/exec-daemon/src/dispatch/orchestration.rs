@@ -113,9 +113,7 @@ pub(super) fn dispatch(
         | "orchestration_report_worker"
         | "orchestration_ask_parent"
         | "run_acknowledge"
-        | "run_resume_wakes" => {
-            lifecycle::dispatch(services, context, name, payload)
-        }
+        | "run_resume_wakes" => lifecycle::dispatch(services, context, name, payload),
         other => Err(super::support::unsupported(other)),
     }
 }

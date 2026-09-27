@@ -83,6 +83,72 @@ test('a failed durable handler stops the native process before later output is o
   assert.deepEqual(exits, ['Exec could not save the agent response']);
 });
 
+test('an unterminated native protocol record is bounded before it can retain arbitrary memory', async () => {
+  const child = new EventEmitter() as EventEmitter & {
+    stdin: PassThrough;
+    stdout: PassThrough;
+    stderr: PassThrough;
+    kill: (signal?: NodeJS.Signals) => boolean;
+    pid: number;
+  };
+  child.stdin = new PassThrough();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  const signals: Array<NodeJS.Signals | undefined> = [];
+  child.kill = (signal) => {
+    signals.push(signal);
+    return true;
+  };
+  child.pid = 45;
+  const channel = new ChildProcessChannel({
+    command: 'fixture-agent',
+    cwd: '/tmp',
+    logTag: 'fixture',
+    spawnFn: () => child as never,
+  });
+  const exits: string[] = [];
+  channel.onExit((reason) => exits.push(reason));
+
+  child.stdout.write('x'.repeat(1_048_577));
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.deepEqual(signals, ['SIGTERM']);
+  assert.deepEqual(exits, ['Exec could not save the agent response']);
+});
+
+test('an unterminated stderr diagnostic record is bounded and terminates the child', async () => {
+  const child = new EventEmitter() as EventEmitter & {
+    stdin: PassThrough;
+    stdout: PassThrough;
+    stderr: PassThrough;
+    kill: (signal?: NodeJS.Signals) => boolean;
+    pid: number;
+  };
+  child.stdin = new PassThrough();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  const signals: Array<NodeJS.Signals | undefined> = [];
+  child.kill = (signal) => {
+    signals.push(signal);
+    return true;
+  };
+  child.pid = 46;
+  const channel = new ChildProcessChannel({
+    command: 'fixture-agent',
+    cwd: '/tmp',
+    logTag: 'fixture',
+    spawnFn: () => child as never,
+  });
+  const exits: string[] = [];
+  channel.onExit((reason) => exits.push(reason));
+
+  child.stderr.write('x'.repeat(1_048_577));
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.deepEqual(signals, ['SIGTERM']);
+  assert.deepEqual(exits, ['Exec could not save the agent response']);
+});
+
 test('child stderr is redacted before it reaches the transient diagnostic sink', async () => {
   const child = new EventEmitter() as EventEmitter & {
     stdin: PassThrough;

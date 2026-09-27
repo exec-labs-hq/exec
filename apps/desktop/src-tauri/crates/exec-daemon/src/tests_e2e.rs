@@ -50,12 +50,12 @@ fn read_next(reader: &mut BufReader<UnixStream>) -> serde_json::Value {
 fn daemon_boot_publishes_the_complete_planning_skill_to_a_fresh_compatible_home() {
     let root = scratch_root();
     let home = root.join("home");
-    std::fs::create_dir_all(home.join(".codex")).expect("create compatible agent home");
+    std::fs::create_dir_all(home.join(".agents")).expect("create compatible agent home");
     let config = crate::boot::DaemonBootConfig::new(root.join("data"), home.clone());
 
     let daemon = crate::boot::boot_with_config(&config).expect("boot");
 
-    let skill = home.join(".codex/skills/exec-planning");
+    let skill = home.join(".agents/skills/exec-planning");
     assert!(std::fs::read_to_string(skill.join("SKILL.md"))
         .expect("planning skill entrypoint")
         .contains("# Exec Planning"));

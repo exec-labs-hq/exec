@@ -11,11 +11,13 @@ description = "Resident voice-agent — Rust core + Tauri webview faces"
 
 [workspace]
 members = [
-    "crates/exec-browser-mcp",
     "crates/exec-daemon",
     "crates/exec-cli",
     "crates/exec-domain",
     "crates/exec-fatal-record",
+    "crates/exec-mcp",
+    "crates/exec-mcp-hub",
+    "crates/exec-mcp-protocol",
     "crates/exec-protocol",
 ]
 resolver = "2"
@@ -25,6 +27,15 @@ resolver = "2"
 # the separately retained dSYM. Do not ship full debug info in the application.
 debug = "line-tables-only"
 split-debuginfo = "packed"
+
+[profile.dev]
+# Keep line numbers for panic and error backtraces without variable dumps
+debug = 1
+split-debuginfo = "unpacked"
+
+# Strip debug info from third-party dependencies to prevent gigabytes of DWARF bloat
+[profile.dev.package."*"]
+debug = 0
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -52,7 +63,6 @@ tauri-plugin-opener = "2"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tiny_http = "0.12"
 keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync-secret-service"] }
 # Saved browser passwords are wiped from memory as soon as they are used.
 zeroize = "1"
@@ -83,12 +93,18 @@ window-vibrancy = "0.6"
 unicode-segmentation = "1.13"
 exec-fatal-record = { path = "crates/exec-fatal-record" }
 exec-daemon = { path = "crates/exec-daemon" }
+exec-mcp-protocol = { path = "crates/exec-mcp-protocol" }
 exec-domain = { path = "crates/exec-domain" }
 exec-protocol = { path = "crates/exec-protocol" }
 chrono-tz = "0.10.4"
 
 [dev-dependencies]
 exec-domain = { path = "crates/exec-domain", features = ["test-support"] }
+
+# Tests hand an in-memory CGImage to the capture encoder (src/computer/capture.rs).
+# Already in the build through core-graphics.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+foreign-types = "0.5"
 
 # Kill a supervised host's whole process group on shutdown: the `tsx` wrapper
 # spawns the real `node` interpreter as a child, while std's Child::kill only
@@ -107,7 +123,7 @@ core-graphics = "0.24"
 core-foundation = "0.10"
 objc2 = "0.6"
 block2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["NSPasteboard"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSPasteboard", "NSRunningApplication", "NSWorkspace"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSArray", "NSDate", "NSDictionary", "NSError", "NSFileManager", "NSHTTPCookie", "NSString", "NSURL", "NSUUID"] }
 # Built-in browser (src/browser/passwords/page.rs): each tab gets a WebKit
 # configuration carrying the saved-password script in an isolated script world,

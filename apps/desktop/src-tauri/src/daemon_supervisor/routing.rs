@@ -86,21 +86,18 @@ pub(super) fn daemon_binary() -> Result<PathBuf, ServiceError> {
     debug_daemon_binary()
 }
 
-/// Resolve the packaged stdio MCP adapter beside the daemon selected for this
-/// launch. Absence is non-fatal because managed harnesses use HTTP directly.
-pub(super) fn browser_mcp_bridge_directory(daemon: &Path) -> Option<PathBuf> {
-    let bridge = bundled_browser_mcp_path(daemon);
-    valid_binary(bridge)
-        .ok()
-        .and_then(|path| path.parent().map(Path::to_path_buf))
+/// Resolve `exec-mcp`, the stdio MCP server every agent launches, beside the
+/// daemon selected for this launch. Without it agents simply get no Exec tools.
+pub(super) fn exec_mcp_path(daemon: &Path) -> Option<PathBuf> {
+    valid_binary(bundled_exec_mcp_path(daemon)).ok()
 }
 
 fn bundled_daemon_path(executable: &Path) -> PathBuf {
     executable.with_file_name("execd")
 }
 
-fn bundled_browser_mcp_path(daemon: &Path) -> PathBuf {
-    daemon.with_file_name("exec-browser-mcp")
+fn bundled_exec_mcp_path(daemon: &Path) -> PathBuf {
+    daemon.with_file_name("exec-mcp")
 }
 
 #[cfg(debug_assertions)]
@@ -170,7 +167,7 @@ pub(super) fn root_error() -> ServiceError {
 mod tests {
     use std::path::Path;
 
-    use super::{bundled_browser_mcp_path, bundled_daemon_path, handles_core_unary};
+    use super::{bundled_daemon_path, bundled_exec_mcp_path, handles_core_unary};
 
     #[test]
     fn routes_core_unary_operations() {
@@ -193,10 +190,10 @@ mod tests {
     }
 
     #[test]
-    fn the_browser_stdio_adapter_is_a_sibling_of_the_daemon() {
+    fn the_mcp_stub_is_a_sibling_of_the_daemon() {
         assert_eq!(
-            bundled_browser_mcp_path(Path::new("/Applications/Exec.app/Contents/MacOS/execd")),
-            Path::new("/Applications/Exec.app/Contents/MacOS/exec-browser-mcp")
+            bundled_exec_mcp_path(Path::new("/Applications/Exec.app/Contents/MacOS/execd")),
+            Path::new("/Applications/Exec.app/Contents/MacOS/exec-mcp")
         );
     }
 }

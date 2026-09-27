@@ -36,7 +36,7 @@ use types::RETAINED_BATCHES_PER_WORKTREE;
 
 #[allow(unused_imports)]
 pub use types::{
-    AdmissionClaim, AdmissionPhase, AdmissionRecord, ReviewScope,
-    RunRecord, WorkspaceCleanupRecord, WorkspaceReviewAdmission, WorkspaceReviewBatch,
-    WorkspaceReviewComment, WorkspaceReviewCommentInput, WorkspaceReviewRun,
+    AdmissionClaim, AdmissionPhase, AdmissionRecord, ReviewScope, RunRecord,
+    WorkspaceCleanupRecord, WorkspaceReviewAdmission, WorkspaceReviewBatch, WorkspaceReviewComment,
+    WorkspaceReviewCommentInput, WorkspaceReviewRun,
 };

@@ -107,9 +107,10 @@ export function browserClose(label: string): Promise<void> {
   return invokeFinite('browser_close', { label });
 }
 
-export function browserMcpOpenAck(requestId: string, label: string): Promise<void> {
+/** Release a pane's page only while this window still hosts it. */
+export function browserRelease(label: string): Promise<void> {
   if (isBrowserPreview) return Promise.resolve();
-  return invokeFinite('browser_mcp_open_ack', { requestId, label });
+  return invokeFinite('browser_release', { label });
 }
 
 /** Read only endpoint state used for truthful browser-control status. */
@@ -118,11 +119,68 @@ export function browserMcpStatus(): Promise<BrowserMcpStatus> {
   return invokeFinite('browser_mcp_status');
 }
 
-export function onBrowserOpenRequest(handler: (requestId: string) => void): Promise<UnlistenFn> {
+/** A tab an agent opened for its chat: hidden until the person shows it. */
+export interface AgentBrowserTab {
+  tabId: string;
+  label: string;
+  url: string;
+}
+
+/** Terminal outcome of the bounded native close recovery for one browser page. */
+export interface BrowserCloseRetryOutcome {
+  label: string;
+  owner: 'tab-close' | 'page-release' | 'reload' | 'console-reload';
+  state: 'released' | 'failed' | 'retained';
+  attempt: number;
+  error?: string;
+}
+
+/** Authoritative native agent pages, used to reconcile events missed at startup. */
+export function browserAgentTabs(): Promise<AgentBrowserTab[]> {
+  if (isBrowserPreview) return Promise.resolve([]);
+  return invokeFinite('browser_agent_tabs');
+}
+
+/** Listen for tabs agents open. Malformed payloads are ignored. */
+export function onAgentBrowserTabOpened(handler: (tab: AgentBrowserTab) => void): Promise<UnlistenFn> {
   if (isBrowserPreview) return Promise.resolve(() => {});
-  return listen<{ requestId?: unknown }>('browser://open-request', (event) => {
-    if (typeof event.payload.requestId === 'string' && event.payload.requestId !== '') {
-      handler(event.payload.requestId);
+  return listen<Partial<Record<keyof AgentBrowserTab, unknown>>>('browser://agent-tab-opened', (event) => {
+    const { tabId, label, url } = event.payload ?? {};
+    if (typeof tabId === 'string' && typeof label === 'string' && typeof url === 'string') {
+      handler({ tabId, label, url });
+    }
+  });
+}
+
+/** Listen for agent tabs an agent closed; the page is already gone. */
+export function onAgentBrowserTabClosed(handler: (label: string) => void): Promise<UnlistenFn> {
+  if (isBrowserPreview) return Promise.resolve(() => {});
+  return listen<{ label?: unknown }>('browser://agent-tab-closed', (event) => {
+    if (typeof event.payload?.label === 'string') handler(event.payload.label);
+  });
+}
+
+/** Listen for agent pages whose session ended while leaving the page open for the person. */
+export function onAgentBrowserTabReleased(handler: (label: string) => void): Promise<UnlistenFn> {
+  if (isBrowserPreview) return Promise.resolve(() => {});
+  return listen<{ label?: unknown }>('browser://agent-tab-released', (event) => {
+    if (typeof event.payload?.label === 'string') handler(event.payload.label);
+  });
+}
+
+/** Listen for bounded native close recovery. A terminal tab close removes only its matching UI tab. */
+export function onBrowserCloseRetry(handler: (outcome: BrowserCloseRetryOutcome) => void): Promise<UnlistenFn> {
+  if (isBrowserPreview) return Promise.resolve(() => {});
+  return listen<Partial<Record<keyof BrowserCloseRetryOutcome, unknown>>>('browser://close-retry', (event) => {
+    const { attempt, error, label, owner, state } = event.payload ?? {};
+    if (
+      typeof label === 'string'
+      && (owner === 'tab-close' || owner === 'page-release' || owner === 'reload' || owner === 'console-reload')
+      && (state === 'released' || state === 'failed' || state === 'retained')
+      && typeof attempt === 'number'
+      && (error === undefined || typeof error === 'string')
+    ) {
+      handler({ label, owner, state, attempt, ...(typeof error === 'string' ? { error } : {}) });
     }
   });
 }

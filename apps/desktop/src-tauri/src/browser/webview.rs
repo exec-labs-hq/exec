@@ -12,7 +12,9 @@ use tauri::{
 };
 
 use super::inspector::keep_detached;
+use super::opening::rollback_failed_open;
 use super::profile::BrowserProfile;
+use super::retry::clear_release_retry;
 use super::{BrowserState, BrowserSurfaceState, Rect, BROWSER_DATA_STORE_ID};
 
 /// Safari's user agent. WKWebView's default omits the `Version/... Safari/...`
@@ -114,21 +116,13 @@ fn place(webview: &tauri::Webview, rect: Rect) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
-fn set_visible(app: &AppHandle, webview: &tauri::Webview, visible: bool) -> Result<(), String> {
+fn set_visible(webview: &tauri::Webview, visible: bool) -> Result<(), String> {
     if visible {
         webview.show()
     } else {
         webview.hide()
     }
-    .map_err(|error| error.to_string())?;
-    let state = app.state::<BrowserState>();
-    let label = webview.label();
-    if visible {
-        state.set_active(Some(label.to_owned()));
-    } else if state.active_label().as_deref() == Some(label) {
-        state.set_active(None);
-    }
-    Ok(())
+    .map_err(|error| error.to_string())
 }
 
 /// Create the child webview bound to `label` inside the calling window,
@@ -149,7 +143,9 @@ pub fn browser_create(
             return Ok(());
         }
         place(&webview, rect)?;
-        set_visible(&app, &webview, true)?;
+        set_visible(&webview, true)?;
+        state.set_visible(&label, true);
+        clear_release_retry(&state, &label);
         emit_state(&app, &label, false);
         return Ok(());
     }
@@ -162,7 +158,10 @@ pub fn browser_create(
         normalize_url(&url)?,
         LogicalPosition::new(rect.x, rect.y).into(),
         LogicalSize::new(rect.width, rect.height).into(),
-    )
+    )?;
+    state.set_visible(&label, true);
+    clear_release_retry(&state, &label);
+    Ok(())
 }
 
 /// The profile a page opens on now: the one in use.
@@ -261,11 +260,43 @@ fn open_page(
             }
         };
 
-    let webview = window
-        .add_child(builder, position, size)
-        .map_err(|error| error.to_string())?;
+    let webview = match window.add_child(builder, position, size) {
+        Ok(webview) => webview,
+        Err(error) => {
+            rollback_failed_open(state, &label);
+            return Err(error.to_string());
+        }
+    };
     keep_detached(&webview);
-    state.set_active(Some(label));
+    Ok(())
+}
+
+/// The viewport of an agent's tab until the person shows it. Page tools read
+/// layout (visible text, element positions), so it needs a realistic size.
+const AGENT_TAB_SIZE: (f64, f64) = (1280.0, 800.0);
+
+/// Open tab `label` at `url` for an agent, hidden in the Console window until
+/// the person shows it (`browser_create` then places and shows the page).
+/// Main thread only: WebKit creates webviews there.
+pub(crate) fn open_agent_tab(app: &AppHandle, label: &str, url: &str) -> Result<(), String> {
+    let window = app
+        .get_window(super::popout::CONSOLE_WINDOW_LABEL)
+        .ok_or_else(|| "The Exec window is not open.".to_owned())?;
+    let state = app.state::<BrowserState>();
+    let (width, height) = AGENT_TAB_SIZE;
+    open_page(
+        app,
+        &window,
+        &state,
+        label,
+        normalize_url(url)?,
+        LogicalPosition::new(0.0, 0.0).into(),
+        LogicalSize::new(width, height).into(),
+    )?;
+    // Hidden in the same main-thread turn it was added, so it never paints.
+    set_visible(&tab_webview(app, label)?, false)?;
+    state.set_visible(label, false);
+    state.retain_for_agent(label);
     Ok(())
 }
 
@@ -375,7 +406,14 @@ pub fn browser_reload(
     let window = webview.window();
     let position = webview.position().map_err(|error| error.to_string())?;
     let size = webview.size().map_err(|error| error.to_string())?;
-    super::closing::close_page(&app, &state, &label)?;
+    let was_visible = state.is_visible(&label);
+    let agent_owned = state.is_agent_owned(&label);
+    super::closing::close_page_or_schedule(
+        &app,
+        &state,
+        &label,
+        super::retry::CloseRetryOwner::Reload,
+    )?;
     open_page(
         &app,
         &window,
@@ -384,7 +422,15 @@ pub fn browser_reload(
         normalize_url(&url)?,
         position.into(),
         size.into(),
-    )
+    )?;
+    if agent_owned {
+        state.retain_for_agent(&label);
+    }
+    if was_visible {
+        set_visible(&tab_webview(&app, &label)?, true)?;
+        state.set_visible(&label, true);
+    }
+    Ok(())
 }
 
 /// Reposition and resize the webview to match the UI's hole.
@@ -411,11 +457,17 @@ pub fn browser_set_visible(
     label: String,
     visible: bool,
 ) -> Result<(), String> {
+    let state = app.state::<BrowserState>();
     let webview = tab_webview(&app, &label)?;
     if !hosts(&window, &webview) {
         return Ok(());
     }
-    set_visible(&app, &webview, visible)
+    set_visible(&webview, visible)?;
+    state.set_visible(&label, visible);
+    if visible {
+        clear_release_retry(&state, &label);
+    }
+    Ok(())
 }
 
 #[cfg(test)]

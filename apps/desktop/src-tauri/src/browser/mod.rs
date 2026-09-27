@@ -10,7 +10,7 @@
 //!
 //! ```text
 //!   UI hole rect ── browser_set_bounds ────┐
-//!   tab active ──── browser_set_visible ───┤
+//!   tab shown ───── browser_set_visible ───┤
 //!   open menus ──── browser_snapshot ──────┤
 //!   url / nav ───── browser_navigate ──────┼──▶  child WKWebView (this module)
 //!   back/forward ── browser_back/forward ──┤          │
@@ -20,6 +20,7 @@
 //!
 //! A tab's webview lives in exactly one window at a time: the console, or the
 //! tab's own popout (`popout.rs`). Only the hosting window may size or show it.
+//! Agents open their own tabs from Rust (`mcp`), hidden until the person shows one.
 //!
 //! The person's data (history, saved passwords) lives in `profile`, `history`,
 //! and `passwords`. The surface only reports page loads to them and hands each
@@ -33,22 +34,26 @@ mod import;
 mod inspector;
 mod main_thread;
 pub(crate) mod mcp;
+#[cfg(target_os = "macos")]
+mod native_view;
 mod nav_history;
+mod opening;
 mod passwords;
 mod popout;
 mod profile;
+mod reload;
+mod retry;
 mod snapshot;
 mod webview;
 
-use std::collections::HashMap;
-use std::sync::{Condvar, Mutex};
+use std::collections::{HashMap, HashSet};
+use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 
 // Glob re-export so the hidden items `#[tauri::command]` generates alongside
 // each function travel with them; `generate_handler!` resolves those siblings.
 pub use actions::*;
-pub(crate) use closing::release_all_tabs;
 pub use closing::*;
 pub use data::*;
 pub use history::*;
@@ -58,6 +63,7 @@ pub use popout::*;
 pub use profile::commands::*;
 pub(crate) use profile::resume_removals;
 pub use profile::BrowserProfile;
+pub(crate) use reload::release_all_tabs;
 pub use snapshot::*;
 pub use webview::*;
 
@@ -102,41 +108,136 @@ pub struct BrowserSurfaceState {
     pub can_go_forward: bool,
 }
 
+/// A page still owned by a running agent chat. The Console reconciles this
+/// bounded native snapshot after registering its event listeners, so an event
+/// that arrived before the renderer was ready cannot leave a hidden page
+/// without a workspace tab.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentBrowserTabSnapshot {
+    tab_id: String,
+    label: String,
+    url: String,
+}
+
 /// Per-tab navigation state, keyed by the webview label the UI minted. Managed
 /// by Tauri so every `browser_*` command shares one source of truth, and a
 /// closed tab's entry is removed with the webview.
 #[derive(Default)]
 pub struct BrowserState {
     tabs: Mutex<HashMap<String, TabNav>>,
-    active_label: Mutex<Option<String>>,
-    active_changed: Condvar,
+    /// Labels with one bounded native close retry worker in flight and the
+    /// owner that receives its terminal outcome.
+    release_retries: Mutex<HashMap<String, retry::CloseRetryOwner>>,
+    /// Native pages whose agent chat still controls them.
+    agent_tabs: Mutex<HashSet<String>>,
+    /// A page last shown by browser chrome. A session end keeps this page for
+    /// the person and reclaims hidden pages immediately.
+    visible_tabs: Mutex<HashSet<String>>,
 }
 
 impl BrowserState {
-    pub(crate) fn set_active(&self, label: Option<String>) {
-        if let Ok(mut active) = self.active_label.lock() {
-            *active = label;
-            self.active_changed.notify_all();
+    pub(crate) fn set_visible(&self, label: &str, visible: bool) {
+        if let Ok(mut tabs) = self.visible_tabs.lock() {
+            if visible {
+                tabs.insert(label.to_owned());
+            } else {
+                tabs.remove(label);
+            }
         }
     }
 
-    pub(crate) fn active_label(&self) -> Option<String> {
-        self.active_label.lock().ok()?.clone()
+    pub(crate) fn is_visible(&self, label: &str) -> bool {
+        self.visible_tabs
+            .lock()
+            .is_ok_and(|tabs| tabs.contains(label))
     }
 
-    pub(crate) fn wait_for_active_label(&self, label: &str, timeout: std::time::Duration) -> bool {
-        let Ok(active) = self.active_label.lock() else {
-            return false;
-        };
-        if active.as_deref() == Some(label) {
-            return true;
+    pub(crate) fn retain_for_agent(&self, label: &str) {
+        if let Ok(mut tabs) = self.agent_tabs.lock() {
+            tabs.insert(label.to_owned());
         }
-        let Ok((active, _)) = self
-            .active_changed
-            .wait_timeout_while(active, timeout, |active| active.as_deref() != Some(label))
-        else {
-            return false;
-        };
-        active.as_deref() == Some(label)
+    }
+
+    pub(crate) fn is_agent_owned(&self, label: &str) -> bool {
+        self.agent_tabs
+            .lock()
+            .is_ok_and(|tabs| tabs.contains(label))
+    }
+
+    pub(crate) fn release_from_agent(&self, label: &str) {
+        if let Ok(mut tabs) = self.agent_tabs.lock() {
+            tabs.remove(label);
+        }
+    }
+
+    pub(crate) fn forget_lifecycle(&self, label: &str) {
+        self.release_from_agent(label);
+        self.set_visible(label, false);
+    }
+
+    pub(crate) fn agent_tab_snapshots(&self) -> Result<Vec<AgentBrowserTabSnapshot>, String> {
+        let labels: Vec<String> = self
+            .agent_tabs
+            .lock()
+            .map_err(|_| "Browser state is unavailable.")?
+            .iter()
+            .cloned()
+            .collect();
+        let tabs = self
+            .tabs
+            .lock()
+            .map_err(|_| "Browser state is unavailable.")?;
+        let mut snapshots: Vec<AgentBrowserTabSnapshot> = labels
+            .into_iter()
+            .filter_map(|label| {
+                let id = label.strip_prefix("browser-")?;
+                let tab = tabs.get(&label)?;
+                Some(AgentBrowserTabSnapshot {
+                    tab_id: format!("browser:{id}"),
+                    url: tab.current().unwrap_or("about:blank").to_owned(),
+                    label,
+                })
+            })
+            .collect();
+        snapshots.sort_by(|left, right| left.label.cmp(&right.label));
+        Ok(snapshots)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BrowserState, TabNav};
+
+    #[test]
+    fn native_snapshot_includes_only_pages_still_owned_by_agents() {
+        let state = BrowserState::default();
+        let mut page = TabNav::default();
+        page.on_navigated("https://example.test/");
+        state
+            .tabs
+            .lock()
+            .unwrap()
+            .insert("browser-agent-1".to_owned(), page);
+        state.retain_for_agent("browser-agent-1");
+
+        let snapshot = state.agent_tab_snapshots().unwrap();
+
+        assert_eq!(snapshot.len(), 1);
+        assert_eq!(snapshot[0].tab_id, "browser:agent-1");
+        assert_eq!(snapshot[0].url, "https://example.test/");
+        state.release_from_agent("browser-agent-1");
+        assert!(state.agent_tab_snapshots().unwrap().is_empty());
+    }
+
+    #[test]
+    fn visibility_distinguishes_a_person_viewing_the_page_from_a_hidden_page() {
+        let state = BrowserState::default();
+
+        state.set_visible("browser-agent-1", true);
+        assert!(state.is_visible("browser-agent-1"));
+        state.set_visible("browser-agent-1", false);
+
+        assert!(!state.is_visible("browser-agent-1"));
     }
 }

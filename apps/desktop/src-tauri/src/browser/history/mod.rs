@@ -28,8 +28,7 @@ pub(crate) fn record_page_load(
 ) {
     let app = app.clone();
     let profile_id = profile_id.to_owned();
-    let _ = webview.with_webview(move |platform| {
-        let title = page_title(&platform);
+    let record = move |title: String| {
         let Some(profile) = app
             .try_state::<BrowserProfile>()
             .and_then(|profiles| profiles.active_if(&profile_id))
@@ -39,23 +38,15 @@ pub(crate) fn record_page_load(
         if let Some(recorder) = profile.recorder() {
             recorder.record(&url, &title);
         }
+    };
+    #[cfg(target_os = "macos")]
+    let _ = super::native_view::with_native_view(webview, move |view| {
+        // SAFETY: a plain property read on the main thread, where this runs.
+        let title = unsafe { view.title() };
+        record(title.map(|title| title.to_string()).unwrap_or_default());
     });
-}
-
-#[cfg(target_os = "macos")]
-fn page_title(platform: &tauri::webview::PlatformWebview) -> String {
-    let view = platform.inner() as *const objc2_web_kit::WKWebView;
-    // SAFETY: wry hands us its live WKWebView on the main thread, where this
-    // closure runs; the reference does not outlive the closure.
-    unsafe { view.as_ref() }
-        .and_then(|view| unsafe { view.title() })
-        .map(|title| title.to_string())
-        .unwrap_or_default()
-}
-
-#[cfg(not(target_os = "macos"))]
-fn page_title(_platform: &tauri::webview::PlatformWebview) -> String {
-    String::new()
+    #[cfg(not(target_os = "macos"))]
+    let _ = webview.with_webview(move |_| record(String::new()));
 }
 
 /// History, newest first, optionally searched, one page at a time.

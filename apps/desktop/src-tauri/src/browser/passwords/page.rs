@@ -20,7 +20,7 @@ use objc2::{define_class, msg_send, DeclaredClass, MainThreadMarker, MainThreadO
 use objc2_foundation::{NSObjectProtocol, NSString, NSUUID};
 use objc2_web_kit::{
     WKContentWorld, WKScriptMessage, WKScriptMessageHandler, WKUserContentController, WKUserScript,
-    WKUserScriptInjectionTime, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore,
+    WKUserScriptInjectionTime, WKWebViewConfiguration, WKWebsiteDataStore,
 };
 use tauri::AppHandle;
 
@@ -137,6 +137,28 @@ pub(crate) fn tab_configuration(
     }
 }
 
+/// Unregister the sign-in helper before its tab's page closes. WebKit keeps a
+/// content-world message handler, and the controller holding it, alive after
+/// the page is gone unless the handler is removed. A no-op for a tab built
+/// without the helper.
+pub(crate) fn detach(webview: &tauri::Webview) {
+    let _ = crate::browser::native_view::with_native_view(webview, |view| {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        // SAFETY: WebKit calls on the main thread (checked above) with objects we own.
+        unsafe {
+            let world = WKContentWorld::worldWithName(&NSString::from_str(WORLD_NAME), mtm);
+            view.configuration()
+                .userContentController()
+                .removeScriptMessageHandlerForName_contentWorld(
+                    &NSString::from_str(CHANNEL_NAME),
+                    &world,
+                );
+        }
+    });
+}
+
 /// The same store wry picks for `data_store_identifier(identifier)`: that
 /// persistent store on macOS 14+, the default store before that.
 pub(crate) unsafe fn browser_data_store(
@@ -157,29 +179,23 @@ pub(crate) fn fill(
     webview: &tauri::Webview,
     login_json: zeroize::Zeroizing<String>,
 ) -> Result<(), String> {
-    webview
-        .with_webview(move |platform| {
-            let _ = catch_unwind(AssertUnwindSafe(|| {
-                let Some(mtm) = MainThreadMarker::new() else {
-                    return;
-                };
-                let view = platform.inner() as *const WKWebView;
-                // SAFETY: wry's live WKWebView, used on the main thread within this closure.
-                let Some(view) = (unsafe { view.as_ref() }) else {
-                    return;
-                };
-                let source =
-                    zeroize::Zeroizing::new(format!("window.__execFill({})", login_json.as_str()));
-                unsafe {
-                    let world = WKContentWorld::worldWithName(&NSString::from_str(WORLD_NAME), mtm);
-                    view.evaluateJavaScript_inFrame_inContentWorld_completionHandler(
-                        &NSString::from_str(&source),
-                        None,
-                        &world,
-                        None,
-                    );
-                }
-            }));
-        })
-        .map_err(|error| error.to_string())
+    crate::browser::native_view::with_native_view(webview, move |view| {
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            let Some(mtm) = MainThreadMarker::new() else {
+                return;
+            };
+            let source =
+                zeroize::Zeroizing::new(format!("window.__execFill({})", login_json.as_str()));
+            unsafe {
+                let world = WKContentWorld::worldWithName(&NSString::from_str(WORLD_NAME), mtm);
+                view.evaluateJavaScript_inFrame_inContentWorld_completionHandler(
+                    &NSString::from_str(&source),
+                    None,
+                    &world,
+                    None,
+                );
+            }
+        }));
+    })
+    .map_err(|error| error.to_string())
 }

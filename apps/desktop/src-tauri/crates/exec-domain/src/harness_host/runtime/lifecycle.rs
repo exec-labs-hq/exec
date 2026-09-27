@@ -108,7 +108,8 @@ impl HarnessHostRuntime {
             if let Ok(Some(api_key)) = self.secrets.harness_api_key(user_id, "claude_code") {
                 sensitive_environment.insert("EXEC_HARNESS_CLAUDE_API_KEY".into(), api_key);
             }
-            for name in ["EXEC_BROWSER_MCP_URL", "EXEC_BROWSER_MCP_TOKEN"] {
+            // How agents reach Exec's MCP server (`exec-mcp`).
+            for name in ["EXEC_MCP_COMMAND", "EXEC_MCP_SOCKET"] {
                 if let Ok(value) = std::env::var(name) {
                     sensitive_environment.insert(name.to_owned(), value);
                 }

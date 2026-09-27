@@ -6,9 +6,7 @@
 
 use exec_domain::orchestration::skills::publish_review_skill;
 use exec_domain::reliability::ServiceError;
-use exec_domain::review::{
-    self, ReviewerSelection, WorkspaceReviewStartRequest,
-};
+use exec_domain::review::{self, ReviewerSelection, WorkspaceReviewStartRequest};
 use serde::Deserialize;
 
 use super::support::{decode, to_json, unsupported};

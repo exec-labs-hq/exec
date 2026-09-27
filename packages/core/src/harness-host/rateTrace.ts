@@ -1,5 +1,15 @@
-import { closeSync, openSync, writeSync } from 'node:fs';
-import { isAbsolute } from 'node:path';
+import {
+  closeSync,
+  lstatSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+  writeSync,
+} from 'node:fs';
+import { dirname, isAbsolute, join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 
 import type { HarnessEvent } from './protocol.js';
@@ -27,6 +37,48 @@ export interface HarnessRateTraceSink {
 }
 
 const FLUSH_RECORDS = 256;
+const DEFAULT_RATE_TRACE_RETENTION_MS = 7 * 24 * 60 * 60 * 1_000;
+const RATE_TRACE_OWNER_MARKER_SUFFIX = '.exec-harness-rate-owner';
+const RATE_TRACE_OWNER_MARKER_CONTENT = 'exec-harness-rate-owner-v1\n';
+
+function ownershipMarkerPath(tracePath: string): string {
+  return `${tracePath}${RATE_TRACE_OWNER_MARKER_SUFFIX}`;
+}
+
+function hasOwnershipMarker(tracePath: string): boolean {
+  try {
+    const markerPath = ownershipMarkerPath(tracePath);
+    return lstatSync(markerPath).isFile()
+      && readFileSync(markerPath, 'utf8') === RATE_TRACE_OWNER_MARKER_CONTENT;
+  } catch {
+    return false;
+  }
+}
+
+/** Best-effort cleanup for traces explicitly marked as created by this writer. */
+export function pruneExpiredHarnessRateTraces(
+  directory: string,
+  now = Date.now(),
+  retentionMs = DEFAULT_RATE_TRACE_RETENTION_MS,
+): number {
+  let removed = 0;
+  try {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      if (!entry.isFile() || !entry.name.endsWith('.ndjson')) {
+        continue;
+      }
+      const tracePath = join(directory, entry.name);
+      if (!hasOwnershipMarker(tracePath)) continue;
+      if (now - statSync(tracePath).mtimeMs <= retentionMs) continue;
+      unlinkSync(tracePath);
+      unlinkSync(ownershipMarkerPath(tracePath));
+      removed += 1;
+    }
+  } catch {
+    // Trace capture is optional; unsupported or inaccessible filesystems must not block harness startup.
+  }
+  return removed;
+}
 
 export function deliveryClassForEvent(event: HarnessEvent): HarnessDeliveryClass {
   switch (event.kind) {
@@ -63,6 +115,16 @@ export class HarnessRateTraceWriter implements HarnessRateTraceSink {
       throw new Error('rate trace path must be a bounded absolute path');
     }
     this.descriptor = openSync(path, 'wx', 0o600);
+    try {
+      writeFileSync(ownershipMarkerPath(path), RATE_TRACE_OWNER_MARKER_CONTENT, {
+        encoding: 'utf8', flag: 'wx', mode: 0o600,
+      });
+      pruneExpiredHarnessRateTraces(dirname(path));
+    } catch (error) {
+      closeSync(this.descriptor);
+      unlinkSync(path);
+      throw error;
+    }
   }
 
   record(record: Omit<HarnessRateTraceRecord, 'schemaVersion' | 'monotonicUs'>): void {

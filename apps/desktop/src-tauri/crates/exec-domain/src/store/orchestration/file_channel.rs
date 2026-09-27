@@ -25,4 +25,7 @@ pub use workers::{FileChannelWorker, FileChannelWorktree, SettledFileChannelRun,
 #[path = "file_channel/cancellation_tests.rs"]
 mod cancellation_tests;
 #[cfg(test)]
+#[path = "file_channel/control_run_tests.rs"]
+mod control_run_tests;
+#[cfg(test)]
 mod tests;

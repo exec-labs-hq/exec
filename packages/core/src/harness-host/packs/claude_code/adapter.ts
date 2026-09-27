@@ -49,10 +49,10 @@ import type {
 } from '../../protocol.js';
 import { allowlistedEnvironment, type SpawnFn } from '../../transport/childProcessChannel.js';
 import {
-  browserMcpChildEnvironment,
+  execMcpChildEnvironment,
   browserToolDeveloperInstructions,
-  claudeBrowserMcpServers,
-} from '../../mcp/browserMcpServers.js';
+  claudeMcpServers,
+} from '../../mcp/execMcpServer.js';
 import { CLAUDE_CODE_CAPABILITIES } from './capabilities.js';
 import {
   CLAUDE_CODE_ADAPTER_VERSION,
@@ -258,6 +258,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       session.closed = true;
       input.close();
       query.close();
+      session.toolSnapshots.clear();
       this.rejectApprovals(session, 'Claude Code session closed before the decision was made.');
       throw this.toAdapterError(
         error,
@@ -287,7 +288,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       systemPrompt: instructions
         ? { type: 'preset', preset: 'claude_code', append: instructions }
         : { type: 'preset', preset: 'claude_code' },
-      mcpServers: claudeBrowserMcpServers(),
+      mcpServers: claudeMcpServers(),
       // The SDK otherwise inherits the entire desktop environment. Keeping an
       // explicit base prevents unrelated desktop secrets from crossing into a
       // vendor child. T7 will inject a selected API key from the OS keychain.
@@ -308,7 +309,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
   private sdkEnvironment(): Record<string, string> {
     const environment = {
       ...allowlistedEnvironment(),
-      ...browserMcpChildEnvironment(),
+      ...execMcpChildEnvironment(),
     };
     if (this.options.apiKey) environment.ANTHROPIC_API_KEY = this.options.apiKey;
     return environment;
@@ -398,6 +399,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     bound.activeExecTurnId = null;
     this.sessions.delete(bound.sessionId);
     this.rejectApprovals(bound, 'Claude Code session closed before the decision was made.');
+    bound.toolSnapshots.clear();
     bound.input.close();
     bound.query.close();
   }
@@ -587,40 +589,44 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     for (const block of content.map((value) => asObject(value))) {
       if (!block || block.type !== 'tool_result' || typeof block.tool_use_id !== 'string') continue;
       const snapshot = session.toolSnapshots.get(block.tool_use_id);
-      if (session.transcriptProtocol === 'v2') {
-        const prepared = [
-          prepareJsonBlock('input', 'tool.input', snapshot?.input ?? {}, 1, 0, 'Input'),
-          prepareJsonBlock(
-            'output',
-            'tool.output',
-            block.content ?? null,
-            1,
-            1,
-            'Output',
-            storableToolOutputRelation(snapshot?.name),
-          ),
-        ];
-        await this.emitDurable(session, `upsert:tool/${block.tool_use_id}:1`, itemUpsert({
-          canonicalKey: `tool/${block.tool_use_id}`,
-          nativeItemId: block.tool_use_id,
-          revision: 1,
-          semanticType: 'tool.call',
-          title: snapshot?.name ?? 'Claude tool',
-          normalizedStatus: block.is_error === true ? 'failed' : 'succeeded',
-          blocks: inlinePreparedBlocks(`tool/${block.tool_use_id}`, prepared),
-        }));
-        await persistPreparedArtifacts(
-          this.options.content,
-          session,
-          session.activeExecTurnId,
-          `tool/${block.tool_use_id}`,
-          prepared,
-        );
-      } else {
-        await this.emitDurable(session, `tool:${block.tool_use_id}:completed`, {
-          kind: 'activity', itemId: block.tool_use_id, label: 'Claude tool',
-          status: block.is_error === true ? 'failed' : 'succeeded',
-        });
+      try {
+        if (session.transcriptProtocol === 'v2') {
+          const prepared = [
+            prepareJsonBlock('input', 'tool.input', snapshot?.input ?? {}, 1, 0, 'Input'),
+            prepareJsonBlock(
+              'output',
+              'tool.output',
+              block.content ?? null,
+              1,
+              1,
+              'Output',
+              storableToolOutputRelation(snapshot?.name),
+            ),
+          ];
+          await this.emitDurable(session, `upsert:tool/${block.tool_use_id}:1`, itemUpsert({
+            canonicalKey: `tool/${block.tool_use_id}`,
+            nativeItemId: block.tool_use_id,
+            revision: 1,
+            semanticType: 'tool.call',
+            title: snapshot?.name ?? 'Claude tool',
+            normalizedStatus: block.is_error === true ? 'failed' : 'succeeded',
+            blocks: inlinePreparedBlocks(`tool/${block.tool_use_id}`, prepared),
+          }));
+          await persistPreparedArtifacts(
+            this.options.content,
+            session,
+            session.activeExecTurnId,
+            `tool/${block.tool_use_id}`,
+            prepared,
+          );
+        } else {
+          await this.emitDurable(session, `tool:${block.tool_use_id}:completed`, {
+            kind: 'activity', itemId: block.tool_use_id, label: 'Claude tool',
+            status: block.is_error === true ? 'failed' : 'succeeded',
+          });
+        }
+      } finally {
+        session.toolSnapshots.delete(block.tool_use_id);
       }
     }
   }
@@ -714,6 +720,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     this.sessions.delete(session.sessionId);
     session.nativeSessionReady.reject(error);
     this.rejectApprovals(session, 'Claude Code stopped before the decision was made.');
+    session.toolSnapshots.clear();
     this.log(`session ${session.sessionId} ended: ${describe(error)}`);
     this.emit(session, this.nextEventId(session, 'closed'), {
       kind: 'error',

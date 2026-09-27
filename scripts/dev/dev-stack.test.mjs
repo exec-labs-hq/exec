@@ -114,3 +114,33 @@ test('normal mode delegates to the foreground supervisor without tmux', async ()
     await rm(fixture.root, { recursive: true, force: true });
   }
 });
+
+test('dev mode prunes incremental build cache on exit', async () => {
+  const fixture = await createFixture();
+  try {
+    await writeExecutable(path.join(fixture.bin, 'make'), `#!/usr/bin/env bash
+printf 'make %s\\n' "$*"
+`);
+    await writeFile(path.join(fixture.root, 'Makefile'), 'all:\n');
+    const { stdout } = await runFixture(fixture, 'dev');
+    assert.match(stdout, /pruning incremental build cache/);
+    assert.match(stdout, /make -C .* prune/);
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true });
+  }
+});
+
+test('dev mode runs full clean on exit when CLEAN_ON_EXIT=1', async () => {
+  const fixture = await createFixture();
+  try {
+    await writeExecutable(path.join(fixture.bin, 'make'), `#!/usr/bin/env bash
+printf 'make %s\\n' "$*"
+`);
+    await writeFile(path.join(fixture.root, 'Makefile'), 'all:\n');
+    const { stdout } = await runFixture(fixture, 'dev', { CLEAN_ON_EXIT: '1' });
+    assert.match(stdout, /cleaning all build artifacts/);
+    assert.match(stdout, /make -C .* clean/);
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true });
+  }
+});

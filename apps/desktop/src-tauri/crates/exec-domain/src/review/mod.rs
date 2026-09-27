@@ -24,9 +24,9 @@ mod workspace_run;
 mod workspace_settlement;
 mod worktree_release;
 
-use std::sync::Arc;
 use crate::event_sink::{EventSink, NullEventSink};
 use crate::paths::PrivateRoots;
+use std::sync::Arc;
 
 use common::*;
 use lifecycle::*;
@@ -43,9 +43,8 @@ use workspace_settlement::*;
 
 pub use registry::ReviewCoordinator;
 pub use types::{
-    LiveRun, ReviewAdmissionAccepted, ReviewChanged, ReviewOperationStatus,
-    ReviewReason, ReviewerSelection, WorkspaceAdmissionRequest, WorkspaceReviewFindingView,
-    WorkspaceRunContext,
+    LiveRun, ReviewAdmissionAccepted, ReviewChanged, ReviewOperationStatus, ReviewReason,
+    ReviewerSelection, WorkspaceAdmissionRequest, WorkspaceReviewFindingView, WorkspaceRunContext,
 };
 
 pub use account_lifecycle::{

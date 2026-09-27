@@ -102,6 +102,7 @@ test('one ACP mapper preserves exact messages, tool IO, content, diffs, and loca
     );
     const message = upserts.find((event) => event.canonicalKey === 'message/message-1');
     assert.deepEqual(message?.blocks[0]?.storage, { kind: 'inline_text', text: 'Exact response' });
+    assert.equal(state.tools.size, 0, `${descriptor.harnessId} completed tools must not remain in memory`);
   }
 });
 

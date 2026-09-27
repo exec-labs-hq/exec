@@ -8,26 +8,33 @@ import { BrowserView } from '../BrowserView.js';
 const mocks = vi.hoisted(() => ({
   browserCreate: vi.fn().mockResolvedValue(undefined),
   browserDetach: vi.fn().mockResolvedValue(undefined),
+  browserRelease: vi.fn().mockResolvedValue(undefined),
+  browserReload: vi.fn().mockResolvedValue(undefined),
   browserReattach: vi.fn().mockResolvedValue(undefined),
-  browserMcpOpenAck: vi.fn().mockResolvedValue(undefined),
+  browserSetVisible: vi.fn().mockResolvedValue(undefined),
+  closeRetry: null as null | ((outcome: { label: string; owner: string; state: string; attempt: number }) => void),
 }));
 
 vi.mock('../../../../platform/tauri/browser.js', () => ({
   browserCreate: mocks.browserCreate,
   browserDetach: mocks.browserDetach,
+  browserRelease: mocks.browserRelease,
   browserReattach: mocks.browserReattach,
-  browserMcpOpenAck: mocks.browserMcpOpenAck,
-  browserSetVisible: vi.fn().mockResolvedValue(undefined),
+  browserSetVisible: mocks.browserSetVisible,
   browserSetFrozen: vi.fn().mockResolvedValue(undefined),
   browserSnapshot: vi.fn().mockResolvedValue(''),
   browserSetBounds: vi.fn().mockResolvedValue(undefined),
   onBrowserState: vi.fn().mockResolvedValue(() => {}),
+  onBrowserCloseRetry: vi.fn((handler: (outcome: { label: string; owner: string; state: string; attempt: number }) => void) => {
+    mocks.closeRetry = handler;
+    return Promise.resolve(() => {});
+  }),
   browserEval: vi.fn().mockResolvedValue('ok'),
   browserOpenDevTools: vi.fn().mockResolvedValue(undefined),
   browserNavigate: vi.fn().mockResolvedValue(undefined),
   browserBack: vi.fn().mockResolvedValue(undefined),
   browserForward: vi.fn().mockResolvedValue(undefined),
-  browserReload: vi.fn().mockResolvedValue(undefined),
+  browserReload: mocks.browserReload,
 }));
 
 const tab: BrowserWorkspaceTab = {
@@ -47,11 +54,14 @@ beforeEach(() => {
   document.body.append(host);
   root = createRoot(host);
   vi.clearAllMocks();
+  mocks.browserReload.mockResolvedValue(undefined);
+  mocks.closeRetry = null;
 });
 
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
+  vi.restoreAllMocks();
 });
 
 test('moving to a separate window moves the page and keeps the tab', async () => {
@@ -82,13 +92,11 @@ test('a detached tab keeps its pane with a way back, and never binds a webview h
   expect(mocks.browserReattach).toHaveBeenCalledWith('browser-1');
 });
 
-test('a detached tab still acknowledges an agent open request', async () => {
-  await act(async () => {
-    root.render(<BrowserView tab={{ ...tab, detached: true, mcpOpenRequestId: 'a'.repeat(32) }} />);
-  });
-
-  expect(mocks.browserMcpOpenAck).toHaveBeenCalledWith('a'.repeat(32), 'browser-1');
-});
+/** Unmount the pane, then let the task run in which it gives up its page. */
+async function leavePane(): Promise<void> {
+  await act(async () => root.render(<div />));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+}
 
 const newTab: BrowserWorkspaceTab = { ...tab, title: 'New tab', url: '' };
 
@@ -130,15 +138,28 @@ test('a first address that cannot open keeps the start page to try again', async
   expect(host.textContent).toContain('Browse, research, and build');
 });
 
-test('an agent tab opens its page right away, blank', async () => {
+test.each([
+  ['persisted', tab],
+  ['agent', { ...tab, agentOwned: true }],
+] as const)('a failed native child creation resets a %s page so reload recreates it', async (_kind, failedTab) => {
+  mocks.browserCreate.mockRejectedValueOnce(new Error('WebKit could not add the child.'));
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+
   await act(async () => {
-    root.render(<BrowserView tab={{ ...newTab, mcpOpenRequestId: 'a'.repeat(32) }} />);
+    root.render(<BrowserView tab={failedTab} />);
   });
 
-  expect(mocks.browserCreate).toHaveBeenCalledWith('browser-1', '', expect.any(Object));
-  expect(host.textContent).not.toContain('Browse, research, and build');
+  expect(host.textContent).toContain('Browse, research, and build');
+
+  await act(async () => {
+    host.querySelector<HTMLButtonElement>('button[aria-label="Reload"]')?.click();
+  });
+
+  expect(mocks.browserCreate).toHaveBeenCalledTimes(2);
+  expect(mocks.browserCreate).toHaveBeenLastCalledWith(failedTab.webviewLabel, failedTab.url, expect.any(Object));
 });
 
+// An agent's tab arrives with its address, so it mounts this way too.
 test('a tab with an address opens its page right away', async () => {
   await act(async () => {
     root.render(<BrowserView tab={tab} />);
@@ -146,6 +167,124 @@ test('a tab with an address opens its page right away', async () => {
 
   expect(mocks.browserCreate).toHaveBeenCalledWith('browser-1', 'https://example.com', expect.any(Object));
   expect(host.textContent).not.toContain('Browse, research, and build');
+});
+
+test('a released reload retry recreates the mounted browser page', async () => {
+  mocks.browserReload.mockRejectedValueOnce(new Error('WebKit close failed.'));
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  await act(async () => {
+    root.render(<BrowserView tab={tab} />);
+  });
+
+  await act(async () => {
+    host.querySelector<HTMLButtonElement>('button[aria-label="Reload"]')?.click();
+  });
+  await act(async () => {
+    mocks.closeRetry?.({ label: tab.webviewLabel, owner: 'reload', state: 'released', attempt: 2 });
+  });
+
+  expect(mocks.browserCreate).toHaveBeenCalledTimes(2);
+  expect(mocks.browserCreate).toHaveBeenLastCalledWith(tab.webviewLabel, tab.url, expect.any(Object));
+});
+
+test('a failed profile reopen resets the page so reload recreates the missing label', async () => {
+  mocks.browserReload.mockRejectedValueOnce(new Error('WebKit could not add the child.'));
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  await act(async () => {
+    root.render(<BrowserView tab={tab} />);
+  });
+
+  await act(async () => {
+    host.querySelector<HTMLButtonElement>('button[aria-label="Reload"]')?.click();
+  });
+
+  expect(host.textContent).toContain('Browse, research, and build');
+  await act(async () => {
+    host.querySelector<HTMLButtonElement>('button[aria-label="Reload"]')?.click();
+  });
+
+  expect(mocks.browserCreate).toHaveBeenCalledTimes(2);
+  expect(mocks.browserCreate).toHaveBeenLastCalledWith(tab.webviewLabel, tab.url, expect.any(Object));
+});
+
+test('an inactive browser pane releases its native page and restores its saved address', async () => {
+  await act(async () => {
+    root.render(<BrowserView tab={tab} />);
+  });
+
+  await leavePane();
+
+  expect(mocks.browserRelease).toHaveBeenCalledWith(tab.webviewLabel);
+
+  await act(async () => {
+    root.render(<BrowserView tab={tab} />);
+  });
+
+  expect(mocks.browserCreate).toHaveBeenLastCalledWith(
+    tab.webviewLabel,
+    tab.url,
+    expect.any(Object),
+  );
+});
+
+test('a failed native page release is reported while native cleanup retries', async () => {
+  const error = new Error('WebKit refused to close');
+  const report = vi.spyOn(console, 'error').mockImplementation(() => {});
+  mocks.browserRelease.mockRejectedValueOnce(error);
+
+  await act(async () => {
+    root.render(<BrowserView tab={tab} />);
+  });
+  await leavePane();
+
+  expect(report).toHaveBeenCalledWith(
+    '[browser] failed to release native page; native cleanup will retry:',
+    error,
+  );
+  report.mockRestore();
+});
+
+test('a pane released before creation completes never leaves a hidden native page behind', async () => {
+  let finishCreate: (() => void) | undefined;
+  mocks.browserCreate.mockImplementationOnce(() => new Promise<void>((resolve) => {
+    finishCreate = resolve;
+  }));
+
+  await act(async () => {
+    root.render(<BrowserView tab={tab} />);
+  });
+  await leavePane();
+  await act(async () => {
+    finishCreate?.();
+  });
+
+  expect(mocks.browserRelease).toHaveBeenCalledTimes(2);
+  expect(mocks.browserRelease).toHaveBeenLastCalledWith(tab.webviewLabel);
+  expect(mocks.browserSetVisible).not.toHaveBeenCalledWith(tab.webviewLabel, true);
+});
+
+test('an agent-owned pane stays hidden while its bounded native lease is active', async () => {
+  await act(async () => {
+    root.render(<BrowserView tab={{ ...tab, agentOwned: true }} />);
+  });
+  await leavePane();
+
+  expect(mocks.browserRelease).not.toHaveBeenCalled();
+  expect(mocks.browserSetVisible).toHaveBeenLastCalledWith(tab.webviewLabel, false);
+});
+
+test('an ended agent lease releases its page when the pane later unmounts', async () => {
+  await act(async () => {
+    root.render(<BrowserView tab={{ ...tab, agentOwned: true }} />);
+  });
+  // This prop change models the session-ended ownership event in the workspace.
+  await act(async () => {
+    root.render(<BrowserView tab={tab} />);
+  });
+  expect(mocks.browserSetVisible).toHaveBeenLastCalledWith(tab.webviewLabel, true);
+  await leavePane();
+
+  expect(mocks.browserRelease).toHaveBeenLastCalledWith(tab.webviewLabel);
 });
 
 test('the start page offers no page-only tools', async () => {

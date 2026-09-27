@@ -17,25 +17,35 @@ export function browserWebviewLabel(tabId: string): string {
 }
 
 /**
- * Build a fresh, blank browser tab.
+ * Build a fresh browser tab.
  *
  * Minting the tab is separate from placing it so a caller can learn the new
  * tab's id before committing it to state - the browser opens as a right split,
  * and the split has to target the tab by id outside the state updater, which
- * must stay pure. A tab starts with no address: one the person opens shows the
- * start page until they go somewhere, and one an agent opens (it carries an MCP
- * request) stays blank until the agent navigates it, so the agent never reads a
- * page it did not ask for.
+ * must stay pure. A tab with no address shows the start page until the person
+ * goes somewhere.
  */
-export function newBrowserTab(mcpOpenRequestId?: string, initialUrl?: string): BrowserWorkspaceTab {
-  const id = createWorkspaceTabId('browser');
+export function newBrowserTab(initialUrl?: string): BrowserWorkspaceTab {
+  return browserTab(createWorkspaceTabId('browser'), initialUrl);
+}
+
+/**
+ * The tab for a page an agent already opened. Its id was minted natively in the
+ * same format, so its label still derives from its id; a payload that breaks
+ * that is refused rather than bound to the wrong page.
+ */
+export function agentBrowserTab(tabId: string, label: string, url: string): BrowserWorkspaceTab | null {
+  if (!tabId.startsWith('browser:') || browserWebviewLabel(tabId) !== label) return null;
+  return { ...browserTab(tabId, url), agentOwned: true };
+}
+
+function browserTab(id: string, initialUrl?: string): BrowserWorkspaceTab {
   return {
     id,
     kind: 'browser',
     title: initialUrl || NEW_BROWSER_TAB_TITLE,
     webviewLabel: browserWebviewLabel(id),
     url: initialUrl || '',
-    ...(mcpOpenRequestId ? { mcpOpenRequestId } : {}),
   };
 }
 

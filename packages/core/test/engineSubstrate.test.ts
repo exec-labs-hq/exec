@@ -10,13 +10,19 @@ import assert from 'node:assert/strict';
 import { EngineSubstrate, type EngineLike } from '../src/voice/realtime/engineSubstrate.js';
 
 function fakeEngine() {
-  let frameCb: ((pcm: Buffer) => void) | undefined;
-  let eventCb: ((ev: { kind: 'speech_start' | 'speech_end' | 'turn_end' }) => void) | undefined;
+  const frameCallbacks = new Set<(pcm: Buffer) => void>();
+  const eventCallbacks = new Set<(ev: { kind: 'speech_start' | 'speech_end' | 'turn_end' }) => void>();
   const plays: Array<{ id: number; format: string; chunks: Buffer[]; done: boolean }> = [];
   let flushes = 0;
   const engine: EngineLike = {
-    onFrame: (cb) => (frameCb = cb),
-    onEvent: (cb) => (eventCb = cb),
+    onFrame: (cb) => {
+      frameCallbacks.add(cb);
+      return () => frameCallbacks.delete(cb);
+    },
+    onEvent: (cb) => {
+      eventCallbacks.add(cb);
+      return () => eventCallbacks.delete(cb);
+    },
     async play(id, chunks, format) {
       const rec = { id, format, chunks: [] as Buffer[], done: false };
       plays.push(rec);
@@ -28,8 +34,8 @@ function fakeEngine() {
   return {
     engine, plays,
     get flushes() { return flushes; },
-    mic: (b: Buffer) => frameCb?.(b),
-    speechStart: () => eventCb?.({ kind: 'speech_start' }),
+    mic: (b: Buffer) => frameCallbacks.forEach((callback) => callback(b)),
+    speechStart: () => eventCallbacks.forEach((callback) => callback({ kind: 'speech_start' })),
   };
 }
 
@@ -38,9 +44,16 @@ test('mic frames and speech-start cross the seam', () => {
   const sub = new EngineSubstrate(f.engine);
   const frames: Buffer[] = [];
   let started = 0;
-  sub.onFrame((p) => frames.push(p));
-  sub.onSpeechStart(() => (started += 1));
+  const stopFrames = sub.onFrame((p) => frames.push(p));
+  const stopSpeech = sub.onSpeechStart(() => (started += 1));
   f.mic(Buffer.from([1]));
+  f.speechStart();
+  assert.deepEqual(frames, [Buffer.from([1])]);
+  assert.equal(started, 1);
+
+  stopFrames();
+  stopSpeech();
+  f.mic(Buffer.from([2]));
   f.speechStart();
   assert.deepEqual(frames, [Buffer.from([1])]);
   assert.equal(started, 1);

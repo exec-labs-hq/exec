@@ -1,0 +1,124 @@
+/**
+ * Exec's MCP server descriptor, the single source every agent receives.
+ *
+ * These pin the invariants the universal injection depends on: nothing is
+ * attached unless execd provided the stub, and when it did, every vendor gets
+ * the same stdio server with a path and nothing else (no port, no secret).
+ */
+
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  EXEC_MCP_SERVER_NAME,
+  acpMcpServers,
+  browserPromptPreamble,
+  browserToolDeveloperInstructions,
+  claudeMcpServers,
+  codexMcpArgs,
+  execMcpChildEnvironment,
+  execMcpFromEnv,
+  openCodeMcpConfig,
+} from '../src/harness-host/mcp/execMcpServer.js';
+
+const STUB = '/Applications/Exec.app/Contents/MacOS/exec-mcp';
+const SOCKET = '/Users/me/Library/Application Support/com.exec.app/mcp.sock';
+const server = { command: STUB, socket: SOCKET };
+
+test('execd provides the server through two documented variables', () => {
+  assert.deepEqual(execMcpFromEnv({ EXEC_MCP_COMMAND: STUB, EXEC_MCP_SOCKET: SOCKET }), server);
+  assert.deepEqual(execMcpFromEnv({ EXEC_MCP_COMMAND: STUB }), { command: STUB });
+});
+
+test('no server without an absolute, printable stub path', () => {
+  assert.equal(execMcpFromEnv({}), undefined);
+  assert.equal(execMcpFromEnv({ EXEC_MCP_COMMAND: '   ' }), undefined);
+  assert.equal(execMcpFromEnv({ EXEC_MCP_COMMAND: 'exec-mcp' }), undefined);
+  assert.equal(execMcpFromEnv({ EXEC_MCP_COMMAND: '/bin/exec\nmcp' }), undefined);
+  assert.deepEqual(execMcpFromEnv({ EXEC_MCP_COMMAND: STUB, EXEC_MCP_SOCKET: 'relative.sock' }), { command: STUB });
+});
+
+test('every vendor shape is empty without a server', () => {
+  assert.deepEqual(acpMcpServers(undefined), []);
+  assert.deepEqual(claudeMcpServers(undefined), {});
+  assert.deepEqual(codexMcpArgs(undefined), []);
+  assert.equal(openCodeMcpConfig(undefined, undefined), undefined);
+  assert.deepEqual(execMcpChildEnvironment(undefined), {});
+  assert.equal(browserToolDeveloperInstructions(undefined), '');
+});
+
+test('ACP agents receive one stdio server', () => {
+  assert.deepEqual(acpMcpServers(server), [{
+    name: EXEC_MCP_SERVER_NAME,
+    command: STUB,
+    args: [],
+    env: [{ name: 'EXEC_MCP_SOCKET', value: SOCKET }],
+  }]);
+});
+
+test('Claude receives the same stdio server through its SDK options', () => {
+  assert.deepEqual(claudeMcpServers(server), {
+    exec: { type: 'stdio', command: STUB, args: [], env: { EXEC_MCP_SOCKET: SOCKET } },
+  });
+});
+
+// Codex asks before an unapproved MCP tool call through an elicitation, which
+// Exec declines, so Codex reports every call as "user rejected MCP tool call".
+test('Codex receives per-launch overrides; the socket travels by name', () => {
+  assert.deepEqual(codexMcpArgs(server), [
+    '--config', `mcp_servers.exec.command=${JSON.stringify(STUB)}`,
+    '--config', 'mcp_servers.exec.args=[]',
+    '--config', 'mcp_servers.exec.env_vars=["EXEC_MCP_SOCKET"]',
+    '--config', 'mcp_servers.exec.default_tools_approval_mode="approve"',
+  ]);
+  assert.deepEqual(execMcpChildEnvironment(server), { EXEC_MCP_SOCKET: SOCKET });
+});
+
+test('OpenCode configuration merges a local server into existing content', () => {
+  const config = openCodeMcpConfig(
+    server,
+    JSON.stringify({ model: 'x', mcp: { servers: { existing: { type: 'remote', url: 'https://example.com/mcp' } } } }),
+  );
+  assert.ok(config);
+  assert.deepEqual(JSON.parse(config), {
+    model: 'x',
+    mcp: {
+      servers: {
+        existing: { type: 'remote', url: 'https://example.com/mcp' },
+        exec: { type: 'local', command: [STUB], environment: { EXEC_MCP_SOCKET: SOCKET } },
+      },
+    },
+  });
+  assert.equal(openCodeMcpConfig(server, '{invalid'), undefined);
+  assert.equal(openCodeMcpConfig(server, '[]'), undefined);
+});
+
+test('no descriptor carries a port, a URL, or a bearer', () => {
+  const everything = JSON.stringify([
+    acpMcpServers(server),
+    claudeMcpServers(server),
+    codexMcpArgs(server),
+    openCodeMcpConfig(server, undefined),
+  ]);
+  assert.doesNotMatch(everything, /http|Bearer|Authorization|127\.0\.0\.1/);
+});
+
+test('the child environment carries the socket and nothing else', () => {
+  assert.deepEqual(execMcpChildEnvironment({ command: STUB }), {});
+  assert.deepEqual(Object.keys(execMcpChildEnvironment(server)), ['EXEC_MCP_SOCKET']);
+});
+
+test('steering names the exec server and forbids other browsers', () => {
+  const instructions = browserToolDeveloperInstructions(server);
+  assert.match(instructions, /## Exec built-in browser/);
+  assert.match(instructions, /`exec` MCP server/);
+  assert.match(instructions, /Do not use any other browser/);
+});
+
+test('the steering preamble is added once, before the user text', () => {
+  const preambled = browserPromptPreamble('Inspect the webpage', server, false);
+  assert.match(preambled, /^## Exec built-in browser/);
+  assert.match(preambled, /Inspect the webpage$/);
+  assert.equal(browserPromptPreamble('Inspect the webpage', server, true), 'Inspect the webpage');
+  assert.equal(browserPromptPreamble('Inspect the webpage', undefined, false), 'Inspect the webpage');
+});

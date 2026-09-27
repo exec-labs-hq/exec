@@ -391,6 +391,40 @@ test('Claude Code V2 preserves stable tool identity, exact input, and exact outp
   await harness.adapter.close(ready.session);
 });
 
+test('Claude Code releases tool snapshots after the result and session close', async () => {
+  const events: Recorded[] = [];
+  const harness = setup(undefined, recordingV2Sink(events));
+  const ready = await harness.adapter.create({
+    sessionId: 'conversation-tool-retention',
+    bindingGeneration: 1,
+    threadId: 'thread-1',
+    worktreePath: WORKTREE,
+    transcriptProtocol: 'v2',
+  });
+  const native = ready.session as AdapterSession & { toolSnapshots: Map<string, unknown> };
+
+  harness.query.emit(message({
+    type: 'assistant',
+    uuid: 'assistant-tool-retention',
+    message: { content: [{ type: 'tool_use', id: 'tool-completed', name: 'Read', input: { path: 'a.ts' } }] },
+  }));
+  harness.query.emit(message({
+    type: 'user',
+    message: { content: [{ type: 'tool_result', tool_use_id: 'tool-completed', content: 'done' }] },
+  }));
+  await flush();
+  assert.equal(native.toolSnapshots.size, 0, 'completed tools must release their input snapshot');
+
+  harness.query.emit(message({
+    type: 'assistant',
+    uuid: 'assistant-tool-open',
+    message: { content: [{ type: 'tool_use', id: 'tool-open', name: 'Edit', input: { path: 'b.ts' } }] },
+  }));
+  await flush();
+  await harness.adapter.close(ready.session);
+  assert.equal(native.toolSnapshots.size, 0, 'session close must release unfinished tool snapshots');
+});
+
 test('Claude Code V2 stops reading the native stream while a durable item is backpressured', async () => {
   const durable: AdapterEvent[] = [];
   let release!: () => void;
@@ -620,33 +654,33 @@ test('Claude detection does not inspect credentials and reports a missing comman
   assert.equal(error.code, 'unknown_session');
 });
 
-test('Claude Agent appends browser instructions to systemPrompt preset when browser MCP is active', async () => {
-  const previousUrl = process.env.EXEC_BROWSER_MCP_URL;
-  const previousToken = process.env.EXEC_BROWSER_MCP_TOKEN;
+test('Claude Agent appends browser instructions to systemPrompt preset when the exec MCP server is attached', async () => {
+  const previousCommand = process.env.EXEC_MCP_COMMAND;
+  const previousSocket = process.env.EXEC_MCP_SOCKET;
   try {
-    process.env.EXEC_BROWSER_MCP_URL = 'http://127.0.0.1:44444/mcp';
-    process.env.EXEC_BROWSER_MCP_TOKEN = 'test-token';
+    process.env.EXEC_MCP_COMMAND = '/Applications/Exec.app/Contents/MacOS/exec-mcp';
+    process.env.EXEC_MCP_SOCKET = '/tmp/exec-test/mcp.sock';
     const harness = setup();
     const ready = await open(harness);
     const systemPrompt = harness.sdkOptions?.systemPrompt as { type: string; preset: string; append?: string } | undefined;
     assert.equal(systemPrompt?.type, 'preset');
     assert.equal(systemPrompt?.preset, 'claude_code');
-    assert.match(systemPrompt?.append ?? '', /exec-browser/);
+    assert.match(systemPrompt?.append ?? '', /Exec built-in browser/);
     await harness.adapter.close(ready.session);
   } finally {
-    if (previousUrl !== undefined) process.env.EXEC_BROWSER_MCP_URL = previousUrl;
-    else delete process.env.EXEC_BROWSER_MCP_URL;
-    if (previousToken !== undefined) process.env.EXEC_BROWSER_MCP_TOKEN = previousToken;
-    else delete process.env.EXEC_BROWSER_MCP_TOKEN;
+    if (previousCommand !== undefined) process.env.EXEC_MCP_COMMAND = previousCommand;
+    else delete process.env.EXEC_MCP_COMMAND;
+    if (previousSocket !== undefined) process.env.EXEC_MCP_SOCKET = previousSocket;
+    else delete process.env.EXEC_MCP_SOCKET;
   }
 });
 
-test('Claude Agent omits append from systemPrompt preset when browser MCP is inactive', async () => {
-  const previousUrl = process.env.EXEC_BROWSER_MCP_URL;
-  const previousToken = process.env.EXEC_BROWSER_MCP_TOKEN;
+test('Claude Agent omits append from systemPrompt preset when the exec MCP server is absent', async () => {
+  const previousCommand = process.env.EXEC_MCP_COMMAND;
+  const previousSocket = process.env.EXEC_MCP_SOCKET;
   try {
-    delete process.env.EXEC_BROWSER_MCP_URL;
-    delete process.env.EXEC_BROWSER_MCP_TOKEN;
+    delete process.env.EXEC_MCP_COMMAND;
+    delete process.env.EXEC_MCP_SOCKET;
     const harness = setup();
     const ready = await open(harness);
     const systemPrompt = harness.sdkOptions?.systemPrompt as { type: string; preset: string; append?: string } | undefined;
@@ -655,10 +689,10 @@ test('Claude Agent omits append from systemPrompt preset when browser MCP is ina
     assert.equal(systemPrompt?.append, undefined);
     await harness.adapter.close(ready.session);
   } finally {
-    if (previousUrl !== undefined) process.env.EXEC_BROWSER_MCP_URL = previousUrl;
-    else delete process.env.EXEC_BROWSER_MCP_URL;
-    if (previousToken !== undefined) process.env.EXEC_BROWSER_MCP_TOKEN = previousToken;
-    else delete process.env.EXEC_BROWSER_MCP_TOKEN;
+    if (previousCommand !== undefined) process.env.EXEC_MCP_COMMAND = previousCommand;
+    else delete process.env.EXEC_MCP_COMMAND;
+    if (previousSocket !== undefined) process.env.EXEC_MCP_SOCKET = previousSocket;
+    else delete process.env.EXEC_MCP_SOCKET;
   }
 });
 

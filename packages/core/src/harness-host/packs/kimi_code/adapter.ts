@@ -10,10 +10,10 @@ import * as acp from '@agentclientprotocol/sdk';
 
 import { AdapterError } from '../../adapter.js';
 import {
-  browserMcpEndpointFromEnv,
-  browserMcpServers,
+  execMcpFromEnv,
+  acpMcpServers,
   browserPromptPreamble,
-} from '../../mcp/browserMcpServers.js';
+} from '../../mcp/execMcpServer.js';
 import { newEventEpoch } from '../../eventEpoch.js';
 import { noteUnknownVendorEvent } from '../../unknownVendorEvent.js';
 import type {
@@ -42,6 +42,7 @@ import {
   createAcpTranscriptState,
   type AcpTranscriptState,
 } from '../acp/transcriptMapper.js';
+import { queuePendingPrebindEvent, type PendingPrebindEvent } from '../acp/prebindEvents.js';
 import { TranscriptEmitter, type ArtifactContentClient } from '../../transcriptV2.js';
 import { KIMI_CODE_CAPABILITIES } from './capabilities.js';
 import { KIMI_CODE_ADAPTER_VERSION, KIMI_CODE_HARNESS_ID, KIMI_ACP_COMMAND } from './protocol.js';
@@ -63,12 +64,7 @@ interface KimiSession extends AdapterSession {
   readonly toolLabels: Map<string, string>;
   readonly transcriptState: AcpTranscriptState;
   readonly pendingPermissions: Map<string, PendingPermission>;
-  readonly pendingEvents: Array<{
-    eventId: string;
-    event: HarnessEvent;
-    runtime?: AdapterEvent['runtime'];
-    bindingExit?: AdapterEvent['bindingExit'];
-  }>;
+  readonly pendingEvents: PendingPrebindEvent[];
   readyForEvents: boolean;
   activeTurnId: string | null;
   activeExecTurnId: string | null;
@@ -232,7 +228,7 @@ export class KimiCodeAdapter implements HarnessAdapter {
   ): Promise<acp.SessionConfigOption[]> {
     const result = await session.connection?.client.newSession({
       cwd: request.worktreePath,
-      mcpServers: browserMcpServers(),
+      mcpServers: acpMcpServers(),
     });
     if (!result) throw new AcpTransportError('Kimi Code did not create a conversation.');
     session.nativeSessionId = result.sessionId;
@@ -247,7 +243,7 @@ export class KimiCodeAdapter implements HarnessAdapter {
     const result = await session.connection?.client.resumeSession({
       sessionId: nativeSessionId,
       cwd: request.worktreePath,
-      mcpServers: browserMcpServers(),
+      mcpServers: acpMcpServers(),
     });
     if (!result) throw new AcpTransportError('Kimi Code did not reopen this conversation.');
     return result.configOptions ?? [];
@@ -418,7 +414,7 @@ export class KimiCodeAdapter implements HarnessAdapter {
       throw error;
     }
     this.emit(session, this.nextEventId(session, 'phase-working'), { kind: 'phase_changed', phase: 'working' });
-    const text = browserPromptPreamble(exactText, browserMcpEndpointFromEnv(), session.steered);
+    const text = browserPromptPreamble(exactText, execMcpFromEnv(), session.steered);
     session.steered = true;
     void session.connection.client.prompt({
       sessionId: session.nativeSessionId,
@@ -499,11 +495,17 @@ export class KimiCodeAdapter implements HarnessAdapter {
       case 'tool_call':
         session.toolLabels.set(update.toolCallId, update.title);
         this.emitToolActivity(session, update.toolCallId, update.title, update.status);
+        if (update.status === 'completed' || update.status === 'failed') {
+          session.toolLabels.delete(update.toolCallId);
+        }
         return;
       case 'tool_call_update': {
         const label = update.title ?? session.toolLabels.get(update.toolCallId) ?? 'Kimi Code tool';
         session.toolLabels.set(update.toolCallId, label);
         this.emitToolActivity(session, update.toolCallId, label, update.status ?? undefined);
+        if (update.status === 'completed' || update.status === 'failed') {
+          session.toolLabels.delete(update.toolCallId);
+        }
         return;
       }
       case 'available_commands_update': {
@@ -646,7 +648,7 @@ export class KimiCodeAdapter implements HarnessAdapter {
     bindingExit?: AdapterEvent['bindingExit'],
   ): void {
     if (!session.readyForEvents) {
-      session.pendingEvents.push({ eventId, event, runtime, bindingExit });
+      queuePendingPrebindEvent(session.pendingEvents, { eventId, event, runtime, bindingExit });
       return;
     }
     const adapterEvent = {

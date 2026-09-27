@@ -8,7 +8,6 @@ use super::display::{ComputerDisplayManager, DisplayGeometry};
 pub struct ComputerState {
     taken_over: AtomicBool,
     target_app: Mutex<Option<String>>,
-    controller: Mutex<Option<String>>,
     display_manager: ComputerDisplayManager,
 }
 
@@ -17,7 +16,6 @@ impl Default for ComputerState {
         Self {
             taken_over: AtomicBool::new(false),
             target_app: Mutex::new(None),
-            controller: Mutex::new(None),
             display_manager: ComputerDisplayManager::new(),
         }
     }
@@ -46,16 +44,6 @@ impl ComputerState {
         self.target_app.lock().ok().and_then(|t| t.clone())
     }
 
-    pub fn set_controller(&self, controller: Option<String>) {
-        if let Ok(mut current) = self.controller.lock() {
-            *current = controller;
-        }
-    }
-
-    pub fn controller(&self) -> Option<String> {
-        self.controller.lock().ok().and_then(|c| c.clone())
-    }
-
     pub fn display_geometry(&self) -> DisplayGeometry {
         self.display_manager.geometry()
     }
@@ -70,7 +58,7 @@ impl ComputerState {
         self.display_manager.release();
     }
 
-    /// A session exists from `/computer/open` until the person closes the mirror.
+    /// A session exists from `computer_open` until the person closes the mirror.
     pub fn is_active(&self) -> bool {
         self.target_app().is_some()
     }
@@ -79,7 +67,6 @@ impl ComputerState {
     pub fn end_session(&self) {
         self.reset();
         self.set_target_app(None);
-        self.set_controller(None);
     }
 
     /// Why agent input must be refused right now, if it must.
@@ -124,7 +111,6 @@ mod tests {
         assert!(state.input_refusal().is_some(), "no session was opened");
 
         state.set_target_app(Some("Calculator".into()));
-        state.set_controller(Some("Codex".into()));
         assert_eq!(state.input_refusal(), None);
 
         state.take_over();
@@ -133,19 +119,9 @@ mod tests {
         state.end_session();
         assert!(!state.is_active());
         assert!(!state.is_taken_over());
-        assert_eq!(state.controller(), None);
-        assert!(state.input_refusal().is_some(), "the person closed the mirror");
-    }
-
-    #[test]
-    fn test_controller_tracking() {
-        let state = ComputerState::default();
-        assert_eq!(state.controller(), None);
-        state.set_controller(Some("Antigravity".into()));
-        assert_eq!(state.controller(), Some("Antigravity".into()));
-        state.set_controller(None);
-        assert_eq!(state.controller(), None);
+        assert!(
+            state.input_refusal().is_some(),
+            "the person closed the mirror"
+        );
     }
 }
-
-

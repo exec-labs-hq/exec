@@ -1,6 +1,7 @@
 //! Lifecycle of one already-authenticated connection.
 
 use std::io;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -12,7 +13,7 @@ use crate::transport::connection::model::{
     AuthenticatedConnection, ConnectionAccess, ConnectionControls, ConnectionIo, FrameContext,
 };
 use crate::transport::connection::outbound::{
-    channels, flush_outbound, send_control, spawn_event_writer,
+    channels, flush_outbound, send_control, spawn_event_writer, OutboundChannels,
 };
 use crate::transport::stream::StreamRequests;
 use crate::wire::ServerTransportFrame;
@@ -75,9 +76,19 @@ pub(crate) fn serve_authenticated<I: ConnectionIo>(
     io.set_write_timeout(Some(WRITE_TIMEOUT))?;
     let connection_id = authenticated.connection_id.clone();
     let subscriber = services.subscribers.register(&authenticated.subscriber_id);
-    let (controls_tx, controls_rx, events_tx, events_rx) = channels();
+    let OutboundChannels {
+        session_ends_tx,
+        session_ends_rx,
+        controls_tx,
+        controls_rx,
+        events_tx,
+        events_rx,
+    } = channels();
+    let terminal_delivery_failed = Arc::new(AtomicBool::new(false));
     let controls: Arc<dyn SessionControl> = Arc::new(ConnectionControls {
         controls: controls_tx.clone(),
+        session_ends: session_ends_tx.clone(),
+        terminal_delivery_failed: terminal_delivery_failed.clone(),
     });
     send_control(
         &controls_tx,
@@ -113,6 +124,8 @@ pub(crate) fn serve_authenticated<I: ConnectionIo>(
 
     let context = FrameContext {
         controls: &controls_tx,
+        session_ends: &session_ends_tx,
+        terminal_delivery_failed: terminal_delivery_failed.clone(),
         jobs: &jobs,
         services: &services,
         connection_id: &connection_id,
@@ -127,15 +140,18 @@ pub(crate) fn serve_authenticated<I: ConnectionIo>(
     let result = serve_frames(
         &mut io,
         &context,
+        &session_ends_rx,
         &controls_rx,
         &events_rx,
         subscription.as_ref(),
+        terminal_delivery_failed.as_ref(),
     );
 
     drop(jobs);
     if is_native_shell {
         services.session.unbind(&connection_id);
     }
+    services.app_tools.detach(&connection_id);
     services
         .subscribers
         .unregister_if_same(&authenticated.subscriber_id, &subscriber);
@@ -146,13 +162,21 @@ pub(crate) fn serve_authenticated<I: ConnectionIo>(
 fn serve_frames<I: ConnectionIo>(
     io: &mut I,
     context: &FrameContext<'_>,
+    session_ends: &mpsc::Receiver<super::model::OutboundFrame>,
     controls: &mpsc::Receiver<super::model::OutboundFrame>,
     events: &mpsc::Receiver<super::model::OutboundFrame>,
     subscription: &SubscriptionState,
+    terminal_delivery_failed: &AtomicBool,
 ) -> io::Result<()> {
     let mut stream_ready = false;
     while !context.shutdown.is_requested() {
-        flush_outbound(io, controls, events)?;
+        flush_outbound(io, session_ends, controls, events)?;
+        if terminal_delivery_failed.load(Ordering::Acquire) {
+            return Err(io::Error::new(
+                io::ErrorKind::BrokenPipe,
+                "terminal agent-session release could not be delivered",
+            ));
+        }
         match io.read_value() {
             Ok(Some(frame)) => {
                 stream_ready = super::frames::handle(frame, context, stream_ready, subscription)?;
@@ -166,7 +190,7 @@ fn serve_frames<I: ConnectionIo>(
             Err(error) => return Err(error),
         }
     }
-    flush_outbound(io, controls, events)
+    flush_outbound(io, session_ends, controls, events)
 }
 
 /// Drains the daemon after a listener stops accepting new connections.

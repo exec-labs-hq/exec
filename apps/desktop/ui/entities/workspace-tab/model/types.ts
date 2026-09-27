@@ -221,8 +221,8 @@ export interface BrowserWorkspaceTab extends WorkspaceTabBase<'browser'> {
   webviewLabel: string;
   /** Last-known address shown in the URL bar. Live state comes from events. */
   url: string;
-  /** Present only while native MCP waits for this webview to be created. */
-  mcpOpenRequestId?: string;
+  /** An active agent owns this page while it remains in the native tab budget. */
+  agentOwned?: boolean;
   /** True while the page lives in its own window; the tab keeps its place. */
   detached?: boolean;
 }

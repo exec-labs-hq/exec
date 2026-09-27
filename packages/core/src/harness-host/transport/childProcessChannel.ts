@@ -77,6 +77,9 @@ const INHERITED_ENV_KEYS = [
   'XDG_CONFIG_HOME',
 ] as const;
 
+/** A JSONL peer that withholds LF must not make the host retain unlimited data. */
+const MAX_UNTERMINATED_LF_RECORD_BYTES = 1_048_576;
+
 export function allowlistedEnvironment(
   source: Readonly<Record<string, string | undefined>> = process.env,
 ): Record<string, string> {
@@ -130,10 +133,14 @@ export class ChildProcessChannel implements JsonRpcChannel {
     if (this.child.stderr) {
       // stderr is diagnostics, not protocol, but keeping the same splitter
       // avoids a second subtly different stream implementation.
-      readLfDelimited(this.child.stderr, (line) => {
-        this.stderrTail.push(line);
-        this.log(`stderr: ${redactDiagnosticText(line, options.cwd)}`);
-      });
+      readLfDelimited(
+        this.child.stderr,
+        (line) => {
+          this.stderrTail.push(line);
+          this.log(`stderr: ${redactDiagnosticText(line, options.cwd)}`);
+        },
+        () => this.failEventIngestion(),
+      );
     }
 
     this.child.on('error', (error) => {
@@ -257,8 +264,14 @@ function readLfDelimited(
     while (delimiter !== -1) {
       const record = buffered.slice(0, delimiter);
       buffered = buffered.slice(delimiter + 1);
+      if (Buffer.byteLength(record, 'utf8') > MAX_UNTERMINATED_LF_RECORD_BYTES) {
+        throw new Error('native protocol record exceeded its maximum size');
+      }
       await onLine(record.endsWith('\r') ? record.slice(0, -1) : record);
       delimiter = buffered.indexOf('\n');
+    }
+    if (Buffer.byteLength(buffered, 'utf8') > MAX_UNTERMINATED_LF_RECORD_BYTES) {
+      throw new Error('native protocol record exceeded its maximum size');
     }
   };
 

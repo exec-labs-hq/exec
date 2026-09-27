@@ -5534,7 +5534,9 @@ mod tests {
             ("orchestration_queued_requests", "exec_task_id"),
         ] {
             let query = format!("SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name=?1");
-            let count: i64 = connection.query_row(&query, [column], |row| row.get(0)).unwrap();
+            let count: i64 = connection
+                .query_row(&query, [column], |row| row.get(0))
+                .unwrap();
             assert_eq!(count, 0, "{table}.{column} must be retired");
         }
         for table in [

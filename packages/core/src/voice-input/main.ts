@@ -52,6 +52,7 @@ interface Runtime {
   credentials: RealtimeCredentials;
   engineOk: boolean;
   noiseReduction: NoiseReduction;
+  unsubscribeEngineEvents(): void;
 }
 
 let runtime: Runtime | null = null;
@@ -334,7 +335,8 @@ async function boot(): Promise<Runtime> {
   const cfg = applyEnv(loadConfig());
   const engine = new EngineClient();
   let noiseReduction: NoiseReduction = 'near_field';
-  engine.onDevices(({ output }) => {
+  const engineUnsubscribers: Array<() => void> = [];
+  engineUnsubscribers.push(engine.onDevices(({ output }) => {
     const next = noiseReductionForOutputDevice(output);
     if (next === noiseReduction) return;
     noiseReduction = next;
@@ -342,8 +344,8 @@ async function boot(): Promise<Runtime> {
       runtime.noiseReduction = next;
       if (voiceBinding) void bindConversation(runtime, voiceBinding.conversationId);
     }
-  });
-  engine.onError((error) => diag(`audio engine: ${error.message}`));
+  }));
+  engineUnsubscribers.push(engine.onError((error) => diag(`audio engine: ${error.message}`)));
   engine.config({
     ship_all: false,
     vad_confidence: cfg.sileroVadConfidence,
@@ -354,13 +356,13 @@ async function boot(): Promise<Runtime> {
   });
 
   let lastLevelAt = 0;
-  engine.onFrame((pcm) => {
+  engineUnsubscribers.push(engine.onFrame((pcm) => {
     if (shuttingDown || !runtime) return;
     const now = Date.now();
     if (now - lastLevelAt < 33) return;
     lastLevelAt = now;
     send({ t: 'level', v: frameRms(pcm) });
-  });
+  }));
 
   let engineOk = true;
   try {
@@ -380,6 +382,9 @@ async function boot(): Promise<Runtime> {
     }),
     engineOk,
     noiseReduction,
+    unsubscribeEngineEvents: () => {
+      for (const unsubscribe of engineUnsubscribers.splice(0)) unsubscribe();
+    },
   };
   applyCaptureGate(active, false);
   send({
@@ -408,6 +413,7 @@ async function shutdown(active: Runtime): Promise<void> {
   try {
     await voiceSession?.stop();
     voiceSession = null;
+    active.unsubscribeEngineEvents();
     await active.engine.stop();
   } catch (error) {
     diag(`shutdown error (${errorMessage(error)})`);

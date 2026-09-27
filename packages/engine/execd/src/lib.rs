@@ -14,7 +14,14 @@ pub mod daemon;
 mod decode;
 mod detect;
 mod duplex;
+mod output;
+mod playback;
 mod protocol;
 mod replay;
 mod resample;
 mod ring;
+
+#[cfg(test)]
+mod output_pump_tests;
+#[cfg(test)]
+mod ring_tests;

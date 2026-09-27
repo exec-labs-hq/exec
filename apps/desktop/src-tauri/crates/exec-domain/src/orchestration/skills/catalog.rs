@@ -62,6 +62,14 @@ pub fn computer_use_skill() -> Skill {
     super::computer_use::computer_use_skill()
 }
 
+/// Files an older Exec published for `skill` and this one no longer declares.
+pub(super) fn retired_files(skill: &str) -> &'static [&'static str] {
+    match skill {
+        "exec-computer-use" => super::computer_use::RETIRED_FILES,
+        _ => &[],
+    }
+}
+
 pub fn planning_skill() -> Skill {
     super::planning::planning_skill()
 }

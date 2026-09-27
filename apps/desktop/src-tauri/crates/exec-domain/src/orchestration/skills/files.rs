@@ -1,17 +1,19 @@
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
-use super::catalog::{Skill, SkillFile, MANAGED_MARKER};
+use super::catalog::{retired_files, Skill, SkillFile, MANAGED_MARKER};
 
 const ENTRYPOINT: &str = "SKILL.md";
 
 /// The `skills` roots Exec publishes into, when their parent exists.
+///
+/// Codex is served by `~/.agents/skills`, which it reads alongside its own
+/// home; a second copy there would list every Exec skill twice.
 pub fn destinations(home: &Path) -> Vec<(String, PathBuf)> {
     let mut roots = Vec::new();
     for (label, parent) in [
         ("agents", home.join(".agents")),
         ("claude", home.join(".claude")),
-        ("codex", home.join(".codex")),
         (
             "gemini",
             home.join(".gemini").join("antigravity-cli").join("builtin"),
@@ -69,7 +71,8 @@ fn is_skill_matching(directory: &Path, skill: &Skill) -> bool {
     true
 }
 
-/// Write only catalog-declared files. Unknown files are never removed or read.
+/// Write only catalog-declared files. Unknown files are never removed or read;
+/// a file the catalog names as retired is removed after the new entrypoint.
 ///
 /// Support documents precede `SKILL.md`, so an agent can never observe the
 /// entrypoint before the files it names are durable.
@@ -92,7 +95,24 @@ pub fn write_skill(directory: &Path, skill: &Skill) -> io::Result<()> {
             )
         })?;
     write_declared_file(directory, entrypoint)?;
+    remove_retired_files(directory, skill)?;
     let _ = std::fs::remove_file(directory.join(MANAGED_MARKER));
+    Ok(())
+}
+
+/// Remove files an older Exec published, so a retired script cannot outlive
+/// the entrypoint that described it. Only regular files: a link or directory
+/// with that name is not Exec's and is left alone.
+fn remove_retired_files(directory: &Path, skill: &Skill) -> io::Result<()> {
+    for name in retired_files(skill.name) {
+        let path = declared_path(directory, name)?;
+        match path.symlink_metadata() {
+            Ok(metadata) if metadata.file_type().is_file() => std::fs::remove_file(&path)?,
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+    }
     Ok(())
 }
 

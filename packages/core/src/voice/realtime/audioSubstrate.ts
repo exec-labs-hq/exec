@@ -6,9 +6,9 @@
  */
 export interface AudioSubstrate {
   /** Echo-cancelled, VAD-gated microphone frames. */
-  onFrame(cb: (pcm: Buffer) => void): void;
+  onFrame(cb: (pcm: Buffer) => void): () => void;
   /** The user began speaking, so any currently playing response should stop. */
-  onSpeechStart(cb: () => void): void;
+  onSpeechStart(cb: () => void): () => void;
   /** Play provider PCM through the local audio engine. */
   play(pcm: Buffer): void;
   /** Drop queued and currently playing output immediately. */

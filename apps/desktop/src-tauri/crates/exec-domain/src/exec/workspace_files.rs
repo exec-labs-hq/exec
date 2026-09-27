@@ -13,7 +13,10 @@ pub fn ensure_ignore_rule(root: &Path, rule: &str) -> io::Result<bool> {
     let existing = match read_bounded(&path, MAX_EXEC_GITIGNORE_BYTES) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            let mut file = OpenOptions::new().write(true).create_new(true).open(&path)?;
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)?;
             file.write_all(format!("{rule}\n").as_bytes())?;
             file.sync_all()?;
             fsync_dir(&exec_root)?;

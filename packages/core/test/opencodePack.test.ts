@@ -314,12 +314,12 @@ test('OpenCode detection does not inspect credentials and exposes only safe sett
   assert.equal(item.capabilities.modelSelection, 'new_session');
 });
 
-test('OpenCode steers browser tool on first prompt only when browser MCP is active', async () => {
-  const previousUrl = process.env.EXEC_BROWSER_MCP_URL;
-  const previousToken = process.env.EXEC_BROWSER_MCP_TOKEN;
+test('OpenCode steers browser tool on first prompt only when the exec MCP server is attached', async () => {
+  const previousCommand = process.env.EXEC_MCP_COMMAND;
+  const previousSocket = process.env.EXEC_MCP_SOCKET;
   try {
-    process.env.EXEC_BROWSER_MCP_URL = 'http://127.0.0.1:44444/mcp';
-    process.env.EXEC_BROWSER_MCP_TOKEN = 'test-token';
+    process.env.EXEC_MCP_COMMAND = '/Applications/Exec.app/Contents/MacOS/exec-mcp';
+    process.env.EXEC_MCP_SOCKET = '/tmp/exec-test/mcp.sock';
     const harness = setup();
     const ready = await harness.adapter.create({
       sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
@@ -329,7 +329,7 @@ test('OpenCode steers browser tool on first prompt only when browser MCP is acti
     await harness.adapter.send(ready.session, 'First prompt');
     assert.equal(harness.prompts.length, 1);
     const firstText = (harness.prompts[0]?.body.parts[0] as { text: string }).text;
-    assert.match(firstText, /exec-browser/);
+    assert.match(firstText, /Exec built-in browser/);
     assert.match(firstText, /First prompt$/);
 
     // Complete the first turn so a second turn can start
@@ -340,13 +340,13 @@ test('OpenCode steers browser tool on first prompt only when browser MCP is acti
     assert.equal(harness.prompts.length, 2);
     const secondText = (harness.prompts[1]?.body.parts[0] as { text: string }).text;
     assert.equal(secondText, 'Second prompt');
-    assert.doesNotMatch(secondText, /exec-browser/);
+    assert.doesNotMatch(secondText, /Exec built-in browser/);
 
     await harness.adapter.close(ready.session);
   } finally {
-    if (previousUrl !== undefined) process.env.EXEC_BROWSER_MCP_URL = previousUrl;
-    else delete process.env.EXEC_BROWSER_MCP_URL;
-    if (previousToken !== undefined) process.env.EXEC_BROWSER_MCP_TOKEN = previousToken;
-    else delete process.env.EXEC_BROWSER_MCP_TOKEN;
+    if (previousCommand !== undefined) process.env.EXEC_MCP_COMMAND = previousCommand;
+    else delete process.env.EXEC_MCP_COMMAND;
+    if (previousSocket !== undefined) process.env.EXEC_MCP_SOCKET = previousSocket;
+    else delete process.env.EXEC_MCP_SOCKET;
   }
 });

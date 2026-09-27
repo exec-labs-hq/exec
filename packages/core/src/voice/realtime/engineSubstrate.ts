@@ -30,8 +30,8 @@ import type { PlayFormat } from '../../protocol/engine.js';
 /** The slice of EngineClient the substrate needs. EngineClient satisfies it
  * structurally; tests inject a fake with no real audio device. */
 export interface EngineLike {
-  onFrame(cb: (pcm: Buffer) => void): void;
-  onEvent(cb: (ev: { kind: 'speech_start' | 'speech_end' | 'turn_end' }) => void): void;
+  onFrame(cb: (pcm: Buffer) => void): () => void;
+  onEvent(cb: (ev: { kind: 'speech_start' | 'speech_end' | 'turn_end' }) => void): () => void;
   play(id: number, chunks: AsyncIterable<Buffer>, format: PlayFormat): Promise<void>;
   flush(): void;
 }
@@ -50,12 +50,12 @@ export class EngineSubstrate implements AudioSubstrate {
     this.format = format;
   }
 
-  onFrame(cb: (pcm: Buffer) => void): void {
-    this.engine.onFrame(cb);
+  onFrame(cb: (pcm: Buffer) => void): () => void {
+    return this.engine.onFrame(cb);
   }
 
-  onSpeechStart(cb: () => void): void {
-    this.engine.onEvent((ev) => {
+  onSpeechStart(cb: () => void): () => void {
+    return this.engine.onEvent((ev) => {
       if (ev.kind === 'speech_start') cb();
     });
   }

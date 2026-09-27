@@ -94,22 +94,9 @@ impl PtyLaunch {
     }
 
     /// Build the command line. Program plus literal argv, never a shell string.
-    pub(crate) fn into_command(
-        self,
-        cwd: PathBuf,
-    ) -> Result<
-        (
-            CommandBuilder,
-            Option<super::browser_mcp::BrowserMcpTeardown>,
-        ),
-        ServiceError,
-    > {
-        let (mut cmd, teardown) = match self {
-            Self::Shell => {
-                let mut cmd = CommandBuilder::new(preferred_shell());
-                remove_browser_mcp_environment(&mut cmd);
-                (cmd, None)
-            }
+    pub(crate) fn into_command(self, cwd: PathBuf) -> Result<CommandBuilder, ServiceError> {
+        let mut cmd = match self {
+            Self::Shell => CommandBuilder::new(preferred_shell()),
             Self::Agent {
                 program,
                 args,
@@ -123,10 +110,6 @@ impl PtyLaunch {
                 for (name, value) in environment.child_variables() {
                     cmd.env(name, value);
                 }
-                // The login-shell snapshot is process-derived and can include
-                // execd's bearer. Strip it after the snapshot, then add it
-                // back only for verified terminal agent routes below.
-                remove_browser_mcp_environment(&mut cmd);
                 let mut child_path = environment.child_path();
                 if let Some(delegation) = delegation {
                     cmd.env("EXEC_DELEGATION_CAP", delegation.capability);
@@ -153,30 +136,11 @@ impl PtyLaunch {
                         .unwrap_or(child_path);
                     }
                 }
-                let teardown = if let Some(mut browser_mcp) =
-                    super::browser_mcp::TerminalBrowserMcp::prepare(&program, &cwd).map_err(
-                        |_| {
-                            pty_error(
-                                "browser_control_unavailable",
-                                "Browser control could not be prepared for this terminal agent.",
-                                false,
-                            )
-                        },
-                    )? {
-                    let teardown = browser_mcp.take_teardown();
-                    browser_mcp.apply(&mut cmd, child_path).map_err(|_| {
-                        pty_error(
-                            "browser_control_unavailable",
-                            "Browser control could not be prepared for this terminal agent.",
-                            false,
-                        )
-                    })?;
-                    teardown
-                } else {
-                    cmd.env("PATH", child_path);
-                    None
-                };
-                (cmd, teardown)
+                match super::browser_mcp::TerminalMcp::prepare(&program, &cwd) {
+                    Some(exec_mcp) => exec_mcp.apply(&mut cmd, child_path),
+                    None => cmd.env("PATH", child_path),
+                }
+                cmd
             }
         };
         cmd.cwd(cwd);
@@ -186,7 +150,7 @@ impl PtyLaunch {
             cmd.env("COLORTERM", "truecolor");
             cmd.env("PROMPT_EOL_MARK", "");
         }
-        Ok((cmd, teardown))
+        Ok(cmd)
     }
 
     pub(crate) fn spawn_failure(&self) -> ServiceError {
@@ -202,18 +166,5 @@ impl PtyLaunch {
                 true,
             ),
         }
-    }
-}
-
-/// `CommandBuilder` starts with the daemon process environment. Browser access
-/// is intentionally opt-in per terminal route, never inherited by a shell or
-/// an unsupported terminal agent.
-fn remove_browser_mcp_environment(command: &mut CommandBuilder) {
-    for name in [
-        "EXEC_BROWSER_MCP_URL",
-        "EXEC_BROWSER_MCP_TOKEN",
-        "EXEC_BROWSER_MCP_BRIDGE_DIR",
-    ] {
-        command.env_remove(name);
     }
 }

@@ -74,17 +74,22 @@ export class VoiceInputSession {
 
   async start(): Promise<void> {
     this.runtime.start();
-    await this.manager.start({
-      ...this.runtime.handlers(),
-      onTranscript: (role, text, final) => this.handleTranscript(role, text, final),
-      onUsage: (usage) => this.handleUsage(usage),
-      onStateChange: (state) => {
-        if ((state === 'closed' || state === 'error') && !this.stopped) {
-          void this.recover(state === 'error' ? 'transport_lost' : 'secret_expiry');
-        }
-      },
-    });
-    this.runtime.setHost(this.manager.host);
+    try {
+      await this.manager.start({
+        ...this.runtime.handlers(),
+        onTranscript: (role, text, final) => this.handleTranscript(role, text, final),
+        onUsage: (usage) => this.handleUsage(usage),
+        onStateChange: (state) => {
+          if ((state === 'closed' || state === 'error') && !this.stopped) {
+            void this.recover(state === 'error' ? 'transport_lost' : 'secret_expiry');
+          }
+        },
+      });
+      this.runtime.setHost(this.manager.host);
+    } catch (error) {
+      this.runtime.stop();
+      throw error;
+    }
   }
 
   async stop(): Promise<void> {

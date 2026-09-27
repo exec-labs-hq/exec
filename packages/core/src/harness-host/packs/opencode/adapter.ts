@@ -36,11 +36,11 @@ import {
 } from '../../transport/opencode.js';
 import { delegationEnvironmentForChild } from '../../transport/delegationEnvironment.js';
 import {
-  browserMcpChildEnvironment,
-  browserMcpEndpointFromEnv,
+  execMcpChildEnvironment,
+  execMcpFromEnv,
   browserPromptPreamble,
-  openCodeBrowserMcpConfig,
-} from '../../mcp/browserMcpServers.js';
+  openCodeMcpConfig,
+} from '../../mcp/execMcpServer.js';
 import { TranscriptEmitter, type ArtifactContentClient } from '../../transcriptV2.js';
 import { OPENCODE_CAPABILITIES } from './capabilities.js';
 import { OPENCODE_ADAPTER_VERSION, OPENCODE_HARNESS_ID } from './protocol.js';
@@ -212,7 +212,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
   ): Promise<void> {
     const bound = this.require(session);
     await this.startTurn(bound, context, async (connection, nativeSessionId, execTurnId) => {
-      const text = browserPromptPreamble(exactText, browserMcpEndpointFromEnv(), bound.steered);
+      const text = browserPromptPreamble(exactText, execMcpFromEnv(), bound.steered);
       bound.steered = true;
       await connection.prompt(nativeSessionId, {
         ...(execTurnId ? { messageID: openCodeMessageId(execTurnId) } : {}),
@@ -296,14 +296,14 @@ export class OpenCodeAdapter implements HarnessAdapter {
 
   private async openConnection(request: CreateSessionRequest, onClosed: () => void): Promise<OpenCodeConnection> {
     if (this.options.connectionFactory) return this.options.connectionFactory(request, onClosed);
-    const browserMcp = browserMcpEndpointFromEnv();
-    const config = openCodeBrowserMcpConfig(browserMcp, globalThis.process.env.OPENCODE_CONFIG_CONTENT);
+    const execMcp = execMcpFromEnv();
+    const config = openCodeMcpConfig(execMcp, globalThis.process.env.OPENCODE_CONFIG_CONTENT);
     return OpenCodeServer.start({
       command: this.options.executablePath ?? 'opencode',
       cwd: request.worktreePath,
       env: {
         ...delegationEnvironmentForChild(request.delegationEnvironment, globalThis.process.env.PATH),
-        ...browserMcpChildEnvironment(browserMcp),
+        ...execMcpChildEnvironment(execMcp),
         ...(config ? { OPENCODE_CONFIG_CONTENT: config } : {}),
       },
       logTag: OPENCODE_HARNESS_ID,

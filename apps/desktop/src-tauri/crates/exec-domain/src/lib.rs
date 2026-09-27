@@ -14,6 +14,7 @@ pub mod fs;
 pub mod git;
 pub mod goal;
 pub mod harness_host;
+pub mod mcp_registration;
 pub mod notifications;
 pub mod operation;
 pub mod orchestration;

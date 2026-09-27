@@ -41,12 +41,13 @@
 // Hide the console window on Windows release builds; harmless elsewhere.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod agent_tools;
 mod auth;
 // Native child-webview surface behind the built-in Browser tab.
 mod browser;
 // Computer Use mirror surface, screen capture, and telemetry.
-mod computer;
 mod cloud_api;
+mod computer;
 mod context;
 mod daemon_supervisor;
 mod diagnostics;
@@ -387,13 +388,15 @@ fn main() {
         // Per-tab navigation state for the built-in browser, shared by every
         // browser_* command. See src/browser/mod.rs.
         .manage(browser::BrowserState::default())
-        .manage(Arc::new(browser::mcp::BrowserMcpState::default()))
         .manage(computer::ComputerState::default())
         // Serves document bytes from an open descriptor, addressed only by an
         // opaque capability. See src/doc/protocol.rs.
         .register_uri_scheme_protocol(doc::protocol::SCHEME, move |_app, request| {
             doc::protocol::handle(&registry_for_protocol, &request)
         })
+        // The Computer use mirror's live frame, for the Console webview only.
+        // See src/computer/frame.rs.
+        .register_asynchronous_uri_scheme_protocol(computer::frame::SCHEME, computer::frame::handle)
         // Autostart via launch agent; actual enable/disable is a console setting later.
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
@@ -455,6 +458,7 @@ fn main() {
             browser::browser_snapshot,
             browser::browser_set_frozen,
             browser::browser_close,
+            browser::browser_release,
             browser::browser_eval,
             browser::browser_open_devtools,
             browser::browser_detach,
@@ -478,7 +482,7 @@ fn main() {
             browser::browser_profile_sync,
             browser::browser_profile_delete,
             browser::mcp::browser_mcp_status,
-            browser::mcp::browser_mcp_open_ack,
+            browser::mcp::browser_agent_tabs,
             computer::computer_take_over,
             computer::computer_return_to_sandbox,
             computer::computer_close,
@@ -537,9 +541,6 @@ fn main() {
                         // Blocks ≤2 s (bridge shutdown grace) — exit path only.
                         bridge.shutdown();
                     }
-                }
-                if let Some(state) = app_handle.try_state::<Arc<browser::mcp::BrowserMcpState>>() {
-                    browser::mcp::shutdown(&state);
                 }
                 sentinel_context.publish("desktop.shutdown");
                 if sentinel_context.shutdown() {
@@ -719,16 +720,6 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(browser::BrowserProfile::open(&data_root));
     browser::resume_removals(app.handle().clone());
 
-    // The browser endpoint must be live before execd starts so its URL and
-    // app-run token can cross the existing app -> daemon -> harness seams.
-    let browser_mcp_state = app
-        .state::<Arc<browser::mcp::BrowserMcpState>>()
-        .inner()
-        .clone();
-    if let Err(error) = browser::mcp::start(app.handle(), browser_mcp_state.clone()) {
-        eprintln!("[browser-mcp] browser tools are unavailable: {error}");
-    }
-
     // Clerk remains in the desktop because it owns the webview session. The
     // client presents its public principal to execd and answers short-lived
     // credential requests on the authenticated reverse channel.
@@ -736,12 +727,9 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     if !app.manage(auth_service.clone()) {
         return Err("authentication state was already initialized".into());
     }
-    let supervisor = daemon_supervisor::DaemonSupervisor::new(
-        app.handle().clone(),
-        auth_service,
-        browser::mcp::child_environment(&browser_mcp_state),
-    )
-    .map_err(|_| std::io::Error::other("Exec could not prepare its local engine."))?;
+    let supervisor =
+        daemon_supervisor::DaemonSupervisor::new(app.handle().clone(), auth_service)
+            .map_err(|_| std::io::Error::other("Exec could not prepare its local engine."))?;
     app.manage(supervisor.clone());
     supervisor.start_in_background();
 

@@ -41,6 +41,6 @@ test('Tauri declares every staged executable input', async () => {
   assert.deepEqual(config.bundle.externalBin, [
     'binaries/execd',
     'binaries/execctl',
-    'binaries/exec-browser-mcp',
+    'binaries/exec-mcp',
   ]);
 });

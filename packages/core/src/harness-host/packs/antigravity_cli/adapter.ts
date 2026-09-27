@@ -35,10 +35,10 @@ import {
   type ProcessBatchTurn,
 } from '../process_batch/index.js';
 import {
-  browserMcpChildEnvironment,
-  browserMcpEndpointFromEnv,
+  execMcpChildEnvironment,
+  execMcpFromEnv,
   browserToolDeveloperInstructions,
-} from '../../mcp/browserMcpServers.js';
+} from '../../mcp/execMcpServer.js';
 import { ANTIGRAVITY_CLI_CAPABILITIES } from './capabilities.js';
 import {
   ANTIGRAVITY_CLI_ADAPTER_VERSION,
@@ -241,15 +241,15 @@ export class AntigravityCliAdapter implements HarnessAdapter {
     transcriptTurn: ProcessBatchTurn | null,
   ): Promise<void> {
     let result: ProcessResult | undefined;
-    const endpoint = browserMcpEndpointFromEnv();
-    const preamble = browserToolDeveloperInstructions(endpoint);
+    const execMcp = execMcpFromEnv();
+    const preamble = browserToolDeveloperInstructions(execMcp);
     const promptText = preamble ? `${preamble}\n\n---\n\n${exactText}` : exactText;
     try {
       result = await (this.options.runBatch ?? runBatchProcess)({
         command: this.options.executablePath ?? 'agy',
         args: [ANTIGRAVITY_CLI_PROMPT_FLAG, promptText],
         cwd: session.worktreePath,
-        env: browserMcpChildEnvironment(endpoint),
+        env: execMcpChildEnvironment(execMcp),
         signal: abort.signal,
         policy: BATCH_POLICY,
         ...(transcriptTurn ? {

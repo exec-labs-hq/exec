@@ -1,4 +1,4 @@
-//! Engine protocol v1 — framing codec + control message types.
+//! Engine protocol v3 — framing codec + control message types.
 //!
 //! What: encodes/decodes every byte that crosses the stdin/stdout pipe
 //! between the TypeScript core and this engine. The TypeScript mirror of
@@ -12,7 +12,8 @@
 //! `[u32 len][u8 type][payload]` where `len = 1 + payload length`.
 //! Type 0x01 = UTF-8 JSON control object (both directions, discriminant "t").
 //! Type 0x02 = engine→core mic audio: 20 ms of 24 kHz mono s16le (960 bytes).
-//! Type 0x03 = core→engine playback audio: `[u32 utterance id][audio bytes]`.
+//! Type 0x03 = core→engine playback audio:
+//! `[u32 utterance id][u64 play generation][audio bytes]`.
 //!
 //! Plain English: think of the pipe as a conveyor belt of parcels. Each
 //! parcel starts with a 4-byte label saying how big it is, then 1 byte
@@ -27,7 +28,7 @@ use std::io::Read;
 // --- protocol constants -------------------------------------------------
 
 /// Protocol version spoken by this engine. The core's `hello` must match.
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
 
 /// Internal AEC and Silero VAD PCM is 16 kHz mono signed 16-bit little-endian.
 /// The engine owns conversion to/from the physical devices and the 24 kHz
@@ -74,6 +75,31 @@ pub enum PlayFormat {
     /// 2026-07-27): the model emits 24 kHz PCM, exec-audiod owns the resample.
     #[serde(rename = "pcm24k")]
     Pcm24k,
+}
+
+/// Identifies one playback lifecycle. `id` is caller supplied and may be
+/// reused; `generation` is allocated by Core for every play and fences delayed
+/// cancellation or terminal output from a previous use of that numeric id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct PlayIdentity {
+    /// Caller-visible utterance id.
+    pub id: u32,
+    /// Core-assigned, never-reused generation for this engine client.
+    pub generation: u64,
+}
+
+#[cfg(test)]
+impl From<u32> for PlayIdentity {
+    fn from(id: u32) -> Self {
+        Self { id, generation: 1 }
+    }
+}
+
+#[cfg(test)]
+impl PartialEq<u32> for PlayIdentity {
+    fn eq(&self, id: &u32) -> bool {
+        self.id == *id
+    }
 }
 
 /// Partial runtime configuration sent by the core. Every field is optional:
@@ -154,19 +180,21 @@ pub enum ControlIn {
     Flush,
     /// Clean exit request; the engine flushes and terminates.
     Shutdown,
-    /// Announces a new utterance: audio chunks with this `id` follow as
+    /// Announces a new utterance: audio chunks with this identity follow as
     /// type 0x03 messages, encoded per `format`.
     PlayBegin {
-        /// Utterance id chosen by the core; echoed back in `played`.
-        id: u32,
+        /// Identity echoed by every terminal result.
+        #[serde(flatten)]
+        play: PlayIdentity,
         /// Audio encoding of the chunks that follow.
         format: PlayFormat,
     },
     /// Marks the end of an utterance's chunks (its audio may still be
     /// playing out of the speaker at this point).
     PlayEnd {
-        /// Utterance id from the matching `play_begin`.
-        id: u32,
+        /// Identity from the matching `play_begin`.
+        #[serde(flatten)]
+        play: PlayIdentity,
     },
 }
 
@@ -246,11 +274,13 @@ pub enum ControlOut {
         /// Echo-cancellation backend compiled into this binary.
         aec: AecKind,
     },
-    /// The utterance's final sample left the ring for the device. Never
-    /// sent for utterances killed by `flush`.
+    /// The final sample of a fully retained utterance left the ring for the
+    /// device. Never sent for utterances killed by `flush` or truncated by
+    /// output-ring capacity.
     Played {
-        /// Utterance id from the matching `play_begin`.
-        id: u32,
+        /// Identity from the matching `play_begin`.
+        #[serde(flatten)]
+        play: PlayIdentity,
     },
     /// Names of the audio devices actually opened, sent after `ready`.
     Devices {
@@ -260,10 +290,16 @@ pub enum ControlOut {
         output: String,
     },
     /// Something went wrong; `message` is human-readable. The engine keeps
-    /// running when the error is recoverable and exits when it is not.
+    /// running when the error is recoverable and exits when it is not. An
+    /// A play identity makes this a terminal playback failure; its absence
+    /// preserves an engine-wide advisory error.
     Error {
         /// Human-readable description of the failure.
         message: String,
+        /// Playback identity when this is terminal. Both fields are omitted
+        /// together for a generic advisory error.
+        #[serde(flatten, skip_serializing_if = "Option::is_none")]
+        play: Option<PlayIdentity>,
     },
     /// Periodic health counters (roughly every 5 s while capturing).
     Metrics(Metrics),
@@ -293,8 +329,8 @@ pub enum WireIn {
     /// A playback audio chunk for utterance `id`, encoded per its
     /// `play_begin` format.
     PlayChunk {
-        /// Utterance id the chunk belongs to.
-        id: u32,
+        /// Identity the chunk belongs to.
+        play: PlayIdentity,
         /// Encoded PCM audio bytes per `play_begin`.
         audio: Vec<u8>,
     },
@@ -371,13 +407,17 @@ pub fn parse_wire_in(msg_type: u8, payload: &[u8]) -> Result<WireIn, String> {
             Ok(WireIn::Control(msg))
         }
         MSG_PLAY_CHUNK => {
-            if payload.len() < 4 {
-                return Err("play chunk shorter than its 4-byte utterance id".into());
+            if payload.len() < 12 {
+                return Err("play chunk shorter than its playback identity".into());
             }
             let id = u32::from_le_bytes([payload[0], payload[1], payload[2], payload[3]]);
+            let generation_bytes: [u8; 8] = payload[4..12]
+                .try_into()
+                .map_err(|_| "play chunk generation has invalid length")?;
+            let generation = u64::from_le_bytes(generation_bytes);
             Ok(WireIn::PlayChunk {
-                id,
-                audio: payload[4..].to_vec(),
+                play: PlayIdentity { id, generation },
+                audio: payload[12..].to_vec(),
             })
         }
         other => Err(format!("unknown message type 0x{other:02x}")),
@@ -397,9 +437,10 @@ mod tests {
         encode_msg(MSG_CONTROL, &serde_json::to_vec(msg).unwrap())
     }
 
-    fn encode_play_chunk(id: u32, audio: &[u8]) -> Vec<u8> {
-        let mut payload = Vec::with_capacity(4 + audio.len());
-        payload.extend_from_slice(&id.to_le_bytes());
+    fn encode_play_chunk(play: PlayIdentity, audio: &[u8]) -> Vec<u8> {
+        let mut payload = Vec::with_capacity(12 + audio.len());
+        payload.extend_from_slice(&play.id.to_le_bytes());
+        payload.extend_from_slice(&play.generation.to_le_bytes());
         payload.extend_from_slice(audio);
         encode_msg(MSG_PLAY_CHUNK, &payload)
     }
@@ -426,14 +467,25 @@ mod tests {
         roundtrip_in(ControlIn::Flush);
         roundtrip_in(ControlIn::Shutdown);
         roundtrip_in(ControlIn::PlayBegin {
-            id: 7,
+            play: PlayIdentity {
+                id: 7,
+                generation: 1,
+            },
             format: PlayFormat::Pcm24k,
         });
         roundtrip_in(ControlIn::PlayBegin {
-            id: 8,
+            play: PlayIdentity {
+                id: 8,
+                generation: 2,
+            },
             format: PlayFormat::Pcm16k,
         });
-        roundtrip_in(ControlIn::PlayEnd { id: 7 });
+        roundtrip_in(ControlIn::PlayEnd {
+            play: PlayIdentity {
+                id: 7,
+                generation: 1,
+            },
+        });
     }
 
     #[test]
@@ -443,13 +495,19 @@ mod tests {
                 v: PROTOCOL_VERSION,
                 aec: AecKind::Webrtc,
             },
-            ControlOut::Played { id: 42 },
+            ControlOut::Played {
+                play: PlayIdentity {
+                    id: 42,
+                    generation: 3,
+                },
+            },
             ControlOut::Devices {
                 input: "MacBook Pro Microphone".into(),
                 output: "MacBook Pro Speakers".into(),
             },
             ControlOut::Error {
                 message: "boom".into(),
+                play: None,
             },
             ControlOut::Metrics(Metrics {
                 frames_captured: 10,
@@ -504,12 +562,33 @@ mod tests {
         let hello: ControlIn = serde_json::from_str(r#"{"t":"hello","v":1}"#).unwrap();
         assert_eq!(hello, ControlIn::Hello { v: 1 });
         let begin: ControlIn =
-            serde_json::from_str(r#"{"t":"play_begin","id":3,"format":"pcm16k"}"#).unwrap();
+            serde_json::from_str(r#"{"t":"play_begin","id":3,"generation":4,"format":"pcm16k"}"#)
+                .unwrap();
         assert_eq!(
             begin,
             ControlIn::PlayBegin {
-                id: 3,
+                play: PlayIdentity {
+                    id: 3,
+                    generation: 4
+                },
                 format: PlayFormat::Pcm16k
+            }
+        );
+    }
+
+    #[test]
+    fn v2_playback_messages_are_rejected_while_idless_errors_stay_advisory() {
+        let old_begin = br#"{"t":"play_begin","id":3,"format":"pcm16k"}"#;
+        assert!(serde_json::from_slice::<ControlIn>(old_begin).is_err());
+        assert!(parse_wire_in(MSG_PLAY_CHUNK, &3_u32.to_le_bytes()).is_err());
+
+        let generic: ControlOut =
+            serde_json::from_str(r#"{"t":"error","message":"engine-wide advisory"}"#).unwrap();
+        assert_eq!(
+            generic,
+            ControlOut::Error {
+                message: "engine-wide advisory".into(),
+                play: None,
             }
         );
     }
@@ -527,12 +606,19 @@ mod tests {
     #[test]
     fn play_chunk_roundtrip() {
         let audio = vec![9u8; 100];
-        let bytes = encode_play_chunk(123456, &audio);
+        let play = PlayIdentity {
+            id: 123456,
+            generation: 99,
+        };
+        let bytes = encode_play_chunk(play, &audio);
         let mut cur = Cursor::new(bytes);
         let (t, payload) = read_msg(&mut cur).unwrap().unwrap();
         match parse_wire_in(t, &payload).unwrap() {
-            WireIn::PlayChunk { id, audio: got } => {
-                assert_eq!(id, 123456);
+            WireIn::PlayChunk {
+                play: got_play,
+                audio: got,
+            } => {
+                assert_eq!(got_play, play);
                 assert_eq!(got, audio);
             }
             other => panic!("expected play chunk, got {other:?}"),
@@ -564,7 +650,12 @@ mod tests {
         let mut empty = Cursor::new(Vec::<u8>::new());
         assert!(read_msg(&mut empty).unwrap().is_none());
 
-        let full = encode_control_out(&ControlOut::Played { id: 1 });
+        let full = encode_control_out(&ControlOut::Played {
+            play: PlayIdentity {
+                id: 1,
+                generation: 1,
+            },
+        });
         let mut torn = Cursor::new(full[..full.len() - 2].to_vec());
         assert!(read_msg(&mut torn).is_err());
     }

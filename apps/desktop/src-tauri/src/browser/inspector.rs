@@ -22,12 +22,8 @@ pub(crate) fn keep_detached(webview: &tauri::Webview) {
     use objc2::runtime::AnyObject;
     use objc2::{class, msg_send, sel};
 
-    let _ = webview.with_webview(|platform_webview| unsafe {
-        let view = platform_webview.inner() as *mut AnyObject;
-        if view.is_null() {
-            return;
-        }
-        let view = &*view;
+    let _ = super::native_view::with_native_view(webview, |view| unsafe {
+        let view: &AnyObject = view.as_ref();
         let can_get: bool = msg_send![view, respondsToSelector: sel!(_inspectorAttachmentView)];
         let can_set: bool = msg_send![view, respondsToSelector: sel!(_setInspectorAttachmentView:)];
         if !can_get || !can_set {

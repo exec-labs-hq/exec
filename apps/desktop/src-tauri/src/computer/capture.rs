@@ -1,158 +1,217 @@
 //! macOS native display capture using CoreGraphics and ImageIO.
 //!
-//! Captures the on-screen display framebuffer and encodes directly to JPEG
-//! in-memory via macOS ImageIO framework, bypassing third-party image crates.
-
-#[cfg(target_os = "macos")]
-use std::ptr;
-
-#[cfg(target_os = "macos")]
-use core_foundation::base::TCFType;
-#[cfg(target_os = "macos")]
-use core_foundation::data::CFData;
-#[cfg(target_os = "macos")]
-use core_foundation::string::CFString;
-#[cfg(target_os = "macos")]
-use core_graphics::display::CGRect;
-
-#[cfg(target_os = "macos")]
-type CGImageRef = *mut std::ffi::c_void;
-#[cfg(target_os = "macos")]
-type CGImageDestinationRef = *mut std::ffi::c_void;
-#[cfg(target_os = "macos")]
-type CFMutableDataRef = *mut std::ffi::c_void;
-
-#[cfg(target_os = "macos")]
-#[link(name = "CoreFoundation", kind = "framework")]
-extern "C" {
-    fn CFDataCreateMutable(allocator: *const std::ffi::c_void, capacity: isize) -> CFMutableDataRef;
-}
-
-#[cfg(target_os = "macos")]
-#[link(name = "CoreGraphics", kind = "framework")]
-extern "C" {
-    fn CGMainDisplayID() -> u32;
-    fn CGDisplayBounds(display: u32) -> CGRect;
-    fn CGWindowListCreateImage(
-        screen_bounds: CGRect,
-        list_options: u32,
-        window_id: u32,
-        image_options: u32,
-    ) -> CGImageRef;
-    fn CGImageRelease(image: CGImageRef);
-}
-
-#[cfg(target_os = "macos")]
-#[link(name = "ImageIO", kind = "framework")]
-extern "C" {
-    fn CGImageDestinationCreateWithData(
-        data: CFMutableDataRef,
-        type_: core_foundation::string::CFStringRef,
-        count: usize,
-        options: *const std::ffi::c_void,
-    ) -> CGImageDestinationRef;
-    fn CGImageDestinationAddImage(
-        dest: CGImageDestinationRef,
-        image: CGImageRef,
-        properties: *const std::ffi::c_void,
-    );
-    fn CGImageDestinationFinalize(dest: CGImageDestinationRef) -> bool;
-    fn CFRelease(cf: *mut std::ffi::c_void);
-}
-
-#[cfg(target_os = "macos")]
-const K_CG_WINDOW_LIST_OPTION_ON_SCREEN_ONLY: u32 = 1;
-#[cfg(target_os = "macos")]
-const K_CG_WINDOW_IMAGE_DEFAULT: u32 = 0;
-#[cfg(target_os = "macos")]
-const K_CG_NULL_WINDOW_ID: u32 = 0;
+//! Captures one display's framebuffer and encodes it to JPEG in memory with
+//! the ImageIO framework, without third-party image crates.
 
 use super::display::DisplayGeometry;
 
-/// Capture the current primary desktop framebuffer as compressed JPEG bytes.
 #[cfg(target_os = "macos")]
-pub fn capture_desktop_jpeg(geometry: Option<DisplayGeometry>) -> Option<Vec<u8>> {
-    let bounds = match geometry {
-        Some(geom) => {
-            let mut b = unsafe { CGDisplayBounds(geom.display_id) };
-            if b.size.width <= 0.0 || b.size.height <= 0.0 {
-                b.origin.x = geom.offset_x;
-                b.origin.y = geom.offset_y;
-                b.size.width = geom.width;
-                b.size.height = geom.height;
-            }
-            b
+mod native {
+    use std::ffi::c_void;
+    use std::ptr;
+
+    use core_foundation::base::TCFType;
+    use core_foundation::data::CFData;
+    use core_foundation::dictionary::CFDictionary;
+    use core_foundation::number::CFNumber;
+    use core_foundation::string::{CFString, CFStringRef};
+    use core_graphics::display::CGRect;
+
+    use super::DisplayGeometry;
+
+    type CGImageRef = *mut c_void;
+    type CGImageDestinationRef = *mut c_void;
+    type CFMutableDataRef = *mut c_void;
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        fn CFDataCreateMutable(allocator: *const c_void, capacity: isize) -> CFMutableDataRef;
+        fn CFRelease(cf: *mut c_void);
+    }
+
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        fn CGDisplayBounds(display: u32) -> CGRect;
+        fn CGWindowListCreateImage(
+            screen_bounds: CGRect,
+            list_options: u32,
+            window_id: u32,
+            image_options: u32,
+        ) -> CGImageRef;
+        fn CGImageRelease(image: CGImageRef);
+    }
+
+    #[link(name = "ImageIO", kind = "framework")]
+    extern "C" {
+        static kCGImageDestinationLossyCompressionQuality: CFStringRef;
+        fn CGImageDestinationCreateWithData(
+            data: CFMutableDataRef,
+            type_: CFStringRef,
+            count: usize,
+            options: *const c_void,
+        ) -> CGImageDestinationRef;
+        fn CGImageDestinationAddImage(
+            dest: CGImageDestinationRef,
+            image: CGImageRef,
+            properties: *const c_void,
+        );
+        fn CGImageDestinationFinalize(dest: CGImageDestinationRef) -> bool;
+    }
+
+    const K_CG_WINDOW_LIST_OPTION_ON_SCREEN_ONLY: u32 = 1;
+    const K_CG_WINDOW_IMAGE_DEFAULT: u32 = 0;
+    const K_CG_NULL_WINDOW_ID: u32 = 0;
+
+    /// One captured frame. Owns its image and releases it on drop.
+    pub struct Frame(CGImageRef);
+
+    // SAFETY: a CGImage is immutable once created and CoreGraphics documents
+    // it as safe to use from any thread.
+    unsafe impl Send for Frame {}
+
+    impl Drop for Frame {
+        fn drop(&mut self) {
+            // SAFETY: `self.0` is a non-null image this frame owns (see `capture`).
+            unsafe { CGImageRelease(self.0) };
         }
-        None => unsafe { CGDisplayBounds(CGMainDisplayID()) },
-    };
-
-    let cg_image = unsafe {
-        CGWindowListCreateImage(
-            bounds,
-            K_CG_WINDOW_LIST_OPTION_ON_SCREEN_ONLY,
-            K_CG_NULL_WINDOW_ID,
-            K_CG_WINDOW_IMAGE_DEFAULT,
-        )
-    };
-
-    if cg_image.is_null() {
-        return None;
     }
 
-    let jpeg_uti = CFString::new("public.jpeg");
-    let mutable_data = unsafe { CFDataCreateMutable(ptr::null(), 0) };
-    if mutable_data.is_null() {
-        unsafe { CGImageRelease(cg_image) };
-        return None;
-    }
-
-    let dest = unsafe {
-        CGImageDestinationCreateWithData(
-            mutable_data,
-            jpeg_uti.as_concrete_TypeRef(),
-            1,
-            ptr::null(),
-        )
-    };
-
-    if dest.is_null() {
-        unsafe {
-            CFRelease(mutable_data);
-            CGImageRelease(cg_image);
+    pub fn capture(geometry: &DisplayGeometry) -> Option<Frame> {
+        // SAFETY: CGDisplayBounds accepts any display id and returns an empty
+        // rectangle for one that does not exist.
+        let mut bounds = unsafe { CGDisplayBounds(geometry.display_id) };
+        if bounds.size.width <= 0.0 || bounds.size.height <= 0.0 {
+            bounds.origin.x = geometry.offset_x;
+            bounds.origin.y = geometry.offset_y;
+            bounds.size.width = geometry.width;
+            bounds.size.height = geometry.height;
+        }
+        // SAFETY: plain value arguments; a null result is handled below.
+        let image = unsafe {
+            CGWindowListCreateImage(
+                bounds,
+                K_CG_WINDOW_LIST_OPTION_ON_SCREEN_ONLY,
+                K_CG_NULL_WINDOW_ID,
+                K_CG_WINDOW_IMAGE_DEFAULT,
+            )
         };
-        return None;
+        (!image.is_null()).then_some(Frame(image))
     }
 
-    let success = unsafe {
-        CGImageDestinationAddImage(dest, cg_image, ptr::null());
-        let finalized = CGImageDestinationFinalize(dest);
-        CFRelease(dest);
-        CGImageRelease(cg_image);
-        finalized
-    };
-
-    if !success {
-        unsafe { CFRelease(mutable_data) };
-        return None;
+    impl Frame {
+        /// Encode as JPEG at `quality`, from 0.0 (smallest) to 1.0 (best).
+        pub fn jpeg(&self, quality: f64) -> Option<Vec<u8>> {
+            // SAFETY: the key is an immutable CFString constant exported by ImageIO.
+            let key = unsafe {
+                CFString::wrap_under_get_rule(kCGImageDestinationLossyCompressionQuality)
+            };
+            let options = CFDictionary::from_CFType_pairs(&[(
+                key.as_CFType(),
+                CFNumber::from(quality.clamp(0.0, 1.0)).as_CFType(),
+            )]);
+            let jpeg_type = CFString::new("public.jpeg");
+            // SAFETY: a null allocator selects the default one.
+            let buffer = unsafe { CFDataCreateMutable(ptr::null(), 0) };
+            if buffer.is_null() {
+                return None;
+            }
+            // SAFETY: `buffer` is a live mutable CFData, and `jpeg_type`,
+            // `options`, and `self.0` outlive every call. The destination is
+            // released exactly once; `buffer` is either released here or
+            // handed to `CFData`, which releases it.
+            unsafe {
+                let destination = CGImageDestinationCreateWithData(
+                    buffer,
+                    jpeg_type.as_concrete_TypeRef(),
+                    1,
+                    ptr::null(),
+                );
+                if destination.is_null() {
+                    CFRelease(buffer);
+                    return None;
+                }
+                CGImageDestinationAddImage(
+                    destination,
+                    self.0,
+                    options.as_concrete_TypeRef().cast(),
+                );
+                let finalized = CGImageDestinationFinalize(destination);
+                CFRelease(destination);
+                if !finalized {
+                    CFRelease(buffer);
+                    return None;
+                }
+                Some(CFData::wrap_under_create_rule(buffer.cast()).to_vec())
+            }
+        }
     }
 
-    let cf_data = unsafe { CFData::wrap_under_create_rule(mutable_data as _) };
-    Some(cf_data.to_vec())
+    /// Encoding only. Capturing the real screen goes through the system's
+    /// screen-capture service, which can stall a test under load; capture is
+    /// covered end to end instead.
+    #[cfg(test)]
+    mod tests {
+        use core_graphics::base::kCGImageAlphaPremultipliedLast;
+        use core_graphics::color_space::CGColorSpace;
+        use core_graphics::context::CGContext;
+        use core_graphics::display::{CGPoint, CGSize};
+        use foreign_types::ForeignType;
+
+        use super::*;
+
+        /// A detailed image drawn in memory: a grid of varied colors, so a
+        /// lower quality visibly shrinks it.
+        fn detailed_frame() -> Frame {
+            let context = CGContext::create_bitmap_context(
+                None,
+                256,
+                256,
+                8,
+                0,
+                &CGColorSpace::create_device_rgb(),
+                kCGImageAlphaPremultipliedLast,
+            );
+            for cell in 0..(64 * 64) {
+                let (x, y) = (f64::from(cell % 64), f64::from(cell / 64));
+                let shade = |seed: u32| f64::from((cell * seed + 17) % 251) / 251.0;
+                context.set_rgb_fill_color(shade(31), shade(57), shade(97), 1.0);
+                context.fill_rect(CGRect::new(
+                    &CGPoint::new(x * 4.0, y * 4.0),
+                    &CGSize::new(4.0, 4.0),
+                ));
+            }
+            let image = context.create_image().expect("an image from the context");
+            let raw = image.as_ptr().cast::<c_void>();
+            // The frame takes over the created reference and releases it.
+            std::mem::forget(image);
+            Frame(raw)
+        }
+
+        #[test]
+        fn a_frame_encodes_to_jpeg_and_quality_bounds_its_size() {
+            let frame = detailed_frame();
+            let best = frame.jpeg(1.0).expect("encodes at full quality");
+            let small = frame.jpeg(0.1).expect("encodes at low quality");
+            assert_eq!(&best[..2], &[0xFF, 0xD8], "a JPEG starts with SOI");
+            assert!(small.len() < best.len());
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub use native::capture;
+
+#[cfg(not(target_os = "macos"))]
+pub struct Frame;
+
+#[cfg(not(target_os = "macos"))]
+impl Frame {
+    pub fn jpeg(&self, _quality: f64) -> Option<Vec<u8>> {
+        None
+    }
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn capture_desktop_jpeg(_geometry: Option<DisplayGeometry>) -> Option<Vec<u8>> {
+pub fn capture(_geometry: &DisplayGeometry) -> Option<Frame> {
     None
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    #[cfg(target_os = "macos")]
-    fn capture_does_not_panic() {
-        let res = capture_desktop_jpeg(None);
-        assert!(res.is_some(), "desktop capture should succeed on macOS");
-    }
 }

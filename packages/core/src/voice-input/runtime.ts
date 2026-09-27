@@ -15,6 +15,7 @@ export interface VoiceInputRuntimeDeps {
 export class VoiceInputRuntime {
   private currentHost: RealtimeHost | null = null;
   private started = false;
+  private readonly unsubscribers: Array<() => void> = [];
 
   constructor(private readonly deps: VoiceInputRuntimeDeps) {}
 
@@ -31,13 +32,16 @@ export class VoiceInputRuntime {
   start(): void {
     if (this.started) return;
     this.started = true;
-    this.deps.substrate.onFrame((pcm) => this.currentHost?.sendAudio(pcm));
-    this.deps.substrate.onSpeechStart(() => this.bargeIn());
+    this.unsubscribers.push(
+      this.deps.substrate.onFrame((pcm) => this.currentHost?.sendAudio(pcm)),
+      this.deps.substrate.onSpeechStart(() => this.bargeIn()),
+    );
   }
 
   stop(): void {
     this.started = false;
     this.currentHost = null;
+    for (const unsubscribe of this.unsubscribers.splice(0)) unsubscribe();
   }
 
   bargeIn(): void {

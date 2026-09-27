@@ -12,9 +12,9 @@ interface UseWorkspaceTabDismissalOptions {
 
 /** Dismisses tab views while preserving their underlying Harness conversations. */
 export function useWorkspaceTabDismissal({ workspaceTabs }: UseWorkspaceTabDismissalOptions): {
-  dismissWorkspaceTabs: (ids: readonly string[]) => boolean;
+  dismissWorkspaceTabs: (ids: readonly string[]) => Promise<boolean>;
 } {
-  const dismissWorkspaceTabs = useCallback((ids: readonly string[]): boolean => {
+  const dismissWorkspaceTabs = useCallback(async (ids: readonly string[]): Promise<boolean> => {
     const idSet = new Set(ids);
     const tabs = workspaceTabs.tabs.filter((tab) => idSet.has(tab.id));
     const dirty = tabs.filter(
@@ -25,12 +25,18 @@ export function useWorkspaceTabDismissal({ workspaceTabs }: UseWorkspaceTabDismi
       const subject = dirty.length === 1 ? dirty[0]!.title : `${dirty.length} files`;
       if (!window.confirm(`Discard unsaved changes to ${subject}?`)) return false;
     }
+    for (const tab of tabs) {
+      if (tab.kind !== 'browser') continue;
+      try {
+        await browserClose(tab.webviewLabel);
+      } catch {
+        // The retained workspace tab is the recovery owner for the native
+        // label. Its close control can safely request another bounded attempt.
+        return false;
+      }
+    }
     if (idSet.has(workspaceTabs.activeId)) void releaseVoiceInput();
     for (const tab of tabs) {
-      if (tab.kind === 'browser') {
-        void browserClose(tab.webviewLabel).catch(() => {});
-        continue;
-      }
       if (tab.kind === 'computer') {
         // The mirror is the only surface for the agent session; closing it ends the session.
         void computerClose().catch(() => {});

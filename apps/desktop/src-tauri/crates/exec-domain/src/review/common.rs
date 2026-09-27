@@ -17,7 +17,6 @@ pub(super) use crate::harness_host::runtime::{
 pub(super) use crate::paths::allocate_review_batch_paths;
 pub(super) use crate::reliability::ServiceError;
 pub(super) use crate::store::reviews::{
-    AdmissionClaim, ReviewScope, RunRecord, WorkspaceReviewAdmission,
-    WorkspaceReviewCommentInput,
+    AdmissionClaim, ReviewScope, RunRecord, WorkspaceReviewAdmission, WorkspaceReviewCommentInput,
 };
 pub(super) use crate::store::Store;

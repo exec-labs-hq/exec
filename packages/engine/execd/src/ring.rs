@@ -13,17 +13,31 @@
 //! lock so only one thread rummages in it at a time (never an audio-hardware
 //! thread — those use separate lock-free buffers). The decoder drops labelled
 //! batches of sound in the back; the playback pump takes sound out the front.
-//! Each label is an utterance id. When the last drop of an utterance leaves
-//! the line, its id goes on a "finished" list the pump collects, which is how
+//! Each label is a playback identity. When the last drop of an utterance leaves
+//! the line, its identity goes on a "finished" list the pump collects, which is how
 //! the core eventually hears "played". Flush empties the whole line on the
 //! spot, and anything emptied that way is never reported as finished.
 
-use std::collections::{HashMap, VecDeque};
+use crate::protocol::{PlayIdentity, SAMPLE_RATE};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Mutex;
+
+/// Maximum decoded PCM retained for playback: two seconds of 16 kHz mono
+/// audio (64 KiB). Keeping the cap here makes memory and added playback
+/// latency independent of decoder speed.
+const MAX_OUTPUT_SAMPLES: usize = SAMPLE_RATE as usize * 2;
+
+/// Result of attempting to append one decoded PCM chunk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PushOutcome {
+    Queued,
+    Truncated,
+    Ignored,
+}
 
 /// One contiguous run of PCM belonging to a single utterance.
 struct Segment {
-    id: u32,
+    play: PlayIdentity,
     data: Vec<i16>,
     /// Read position inside `data`; samples before it are already pulled.
     pos: usize,
@@ -36,13 +50,21 @@ struct Inner {
     segs: VecDeque<Segment>,
     /// Per-utterance samples still queued in `segs`. An entry exists from
     /// `begin` until the utterance completes or is flushed.
-    queued: HashMap<u32, usize>,
+    queued: HashMap<PlayIdentity, usize>,
     /// Utterance ids whose `finish` (play_end) has been seen.
-    ended: HashMap<u32, ()>,
+    ended: HashMap<PlayIdentity, ()>,
     /// Ids fully pulled AND ended — awaiting `take_finished`.
-    done: Vec<u32>,
+    done: Vec<PlayIdentity>,
+    /// Terminal failures whose PCM metadata is fully retired. The output pump
+    /// releases their active-play slot after observing this queue.
+    retired: Vec<PlayIdentity>,
+    /// Utterances whose tail was discarded after the ring reached capacity.
+    /// They can play their retained prefix, but never become `done`.
+    truncated: HashSet<PlayIdentity>,
     /// Total samples queued (fast depth for metrics / pacing).
     total: usize,
+    /// Samples discarded because the playback queue was already full.
+    dropped: u64,
 }
 
 /// Thread-safe flushable queue of utterance-tagged PCM. See module docs.
@@ -65,61 +87,121 @@ impl OutputRing {
                 queued: HashMap::new(),
                 ended: HashMap::new(),
                 done: Vec::new(),
+                retired: Vec::new(),
+                truncated: HashSet::new(),
                 total: 0,
+                dropped: 0,
             }),
         }
     }
 
     /// Register an utterance (on `play_begin`). Makes a zero-chunk utterance
     /// still complete correctly: begin + finish with no audio → `played`.
-    pub fn begin(&self, id: u32) {
+    pub fn begin(&self, play: impl Into<PlayIdentity>) {
+        let play = play.into();
         let mut g = self.inner.lock().unwrap();
-        g.queued.entry(id).or_insert(0);
+        g.queued.entry(play).or_insert(0);
     }
 
     /// Append decoded PCM for `id`. Order of calls is play order. Only ids
     /// currently registered (via `begin`, not yet completed or flushed) may
-    /// queue audio.
-    pub fn push(&self, id: u32, pcm: &[i16]) {
+    /// queue audio. On overflow, retain the oldest accepted audio and drop
+    /// the new tail so playback stays bounded and the decoder never waits.
+    pub fn push(&self, play: impl Into<PlayIdentity>, pcm: &[i16]) -> PushOutcome {
+        let play = play.into();
         if pcm.is_empty() {
-            return;
+            return PushOutcome::Queued;
         }
         let mut g = self.inner.lock().unwrap();
         // Audio after play_end is a protocol violation — drop it rather than
         // let it corrupt the finished bookkeeping.
-        if g.ended.contains_key(&id) {
-            return;
+        if g.ended.contains_key(&play) {
+            return PushOutcome::Ignored;
         }
         // Unregistered id = the utterance was flushed (or never begun): a
         // decoder that already had this chunk in hand when the flush landed
         // must not resurrect it, or 20 ms of stale speech would survive
         // barge-in. Dropping here is what makes `flush` race-free.
-        let Some(queued) = g.queued.get_mut(&id) else {
-            return;
-        };
-        *queued += pcm.len();
-        g.total += pcm.len();
-        g.segs.push_back(Segment {
-            id,
-            data: pcm.to_vec(),
-            pos: 0,
-        });
+        if !g.queued.contains_key(&play) {
+            return PushOutcome::Ignored;
+        }
+        if g.truncated.contains(&play) {
+            g.dropped = g.dropped.saturating_add(pcm.len() as u64);
+            return PushOutcome::Truncated;
+        }
+        let accepted = pcm.len().min(MAX_OUTPUT_SAMPLES.saturating_sub(g.total));
+        let dropped = pcm.len() - accepted;
+        g.dropped = g.dropped.saturating_add(dropped as u64);
+        if dropped > 0 {
+            g.truncated.insert(play);
+        }
+        if accepted > 0 {
+            let Some(queued) = g.queued.get_mut(&play) else {
+                return PushOutcome::Ignored;
+            };
+            *queued += accepted;
+            g.total += accepted;
+            g.segs.push_back(Segment {
+                play,
+                data: pcm[..accepted].to_vec(),
+                pos: 0,
+            });
+        }
+        if dropped > 0 {
+            PushOutcome::Truncated
+        } else {
+            PushOutcome::Queued
+        }
     }
 
     /// Mark that no more PCM will arrive for `id` (decoder saw play_end).
-    /// If everything already left the ring, the id completes immediately.
-    pub fn finish(&self, id: u32) {
+    /// A fully retained utterance completes once its queued PCM drains; a
+    /// truncated utterance only cleans up its retained state.
+    pub fn finish(&self, play: impl Into<PlayIdentity>) {
+        let play = play.into();
         let mut g = self.inner.lock().unwrap();
-        match g.queued.get(&id) {
+        match g.queued.get(&play).copied() {
             // Unknown id: flushed already — never report it finished.
             None => {}
+            Some(0) if g.truncated.remove(&play) => {
+                g.queued.remove(&play);
+                g.ended.remove(&play);
+                g.retired.push(play);
+            }
             Some(0) => {
-                g.queued.remove(&id);
-                g.done.push(id);
+                g.queued.remove(&play);
+                g.done.push(play);
             }
             Some(_) => {
-                g.ended.insert(id, ());
+                g.ended.insert(play, ());
             }
+        }
+    }
+
+    /// Abandon one utterance whose source became incomplete. Any prefix still
+    /// queued is dropped and the id can never become `played`.
+    pub fn abort(&self, play: impl Into<PlayIdentity>) {
+        let play = play.into();
+        let mut g = self.inner.lock().unwrap();
+        let known = g.queued.contains_key(&play)
+            || g.ended.contains_key(&play)
+            || g.truncated.contains(&play)
+            || g.done.contains(&play);
+        let mut removed = 0;
+        g.segs.retain(|segment| {
+            if segment.play != play {
+                return true;
+            }
+            removed += segment.data.len() - segment.pos;
+            false
+        });
+        g.total = g.total.saturating_sub(removed);
+        g.queued.remove(&play);
+        g.ended.remove(&play);
+        g.truncated.remove(&play);
+        g.done.retain(|done| *done != play);
+        if known {
+            g.retired.push(play);
         }
     }
 
@@ -135,18 +217,22 @@ impl OutputRing {
             buf[written..written + take].copy_from_slice(&seg.data[seg.pos..seg.pos + take]);
             seg.pos += take;
             written += take;
-            let id = seg.id;
+            let play = seg.play;
             let seg_empty = seg.pos == seg.data.len();
             if seg_empty {
                 g.segs.pop_front();
             }
             g.total -= take;
-            if let Some(remaining) = g.queued.get_mut(&id) {
+            if let Some(remaining) = g.queued.get_mut(&play) {
                 *remaining -= take;
-                if *remaining == 0 && g.ended.contains_key(&id) {
-                    g.queued.remove(&id);
-                    g.ended.remove(&id);
-                    g.done.push(id);
+                if *remaining == 0 && g.ended.contains_key(&play) {
+                    g.queued.remove(&play);
+                    g.ended.remove(&play);
+                    if !g.truncated.remove(&play) {
+                        g.done.push(play);
+                    } else {
+                        g.retired.push(play);
+                    }
                 }
             }
         }
@@ -156,9 +242,16 @@ impl OutputRing {
     /// Collect ids whose final sample has been pulled since the last call.
     /// The output pump turns these into `played` messages once the samples
     /// have actually left to the device (see duplex.rs deadline logic).
-    pub fn take_finished(&self) -> Vec<u32> {
+    pub fn take_finished(&self) -> Vec<PlayIdentity> {
         let mut g = self.inner.lock().unwrap();
         std::mem::take(&mut g.done)
+    }
+
+    /// Collect identities whose terminal failure was emitted and whose output
+    /// ring metadata is now gone.
+    pub fn take_retired(&self) -> Vec<PlayIdentity> {
+        let mut g = self.inner.lock().unwrap();
+        std::mem::take(&mut g.retired)
     }
 
     /// Barge-in: drop every queued sample and forget every in-flight
@@ -170,6 +263,8 @@ impl OutputRing {
         g.queued.clear();
         g.ended.clear();
         g.done.clear();
+        g.retired.clear();
+        g.truncated.clear();
         g.total = 0;
     }
 
@@ -177,110 +272,18 @@ impl OutputRing {
     pub fn depth_samples(&self) -> usize {
         self.inner.lock().unwrap().total
     }
-}
 
-// --- tests ----------------------------------------------------------------
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn pull_is_fifo_across_utterances() {
-        let ring = OutputRing::new();
-        ring.begin(1);
-        ring.push(1, &[1, 2, 3]);
-        ring.begin(2);
-        ring.push(2, &[4, 5]);
-        let mut buf = [0i16; 8];
-        let n = ring.pull(&mut buf);
-        assert_eq!(n, 5);
-        assert_eq!(&buf[..5], &[1, 2, 3, 4, 5]);
+    /// Total decoded samples dropped at the bounded playback queue since the
+    /// ring was created. This survives `flush` for regression coverage.
+    #[cfg(test)]
+    pub fn dropped_samples(&self) -> u64 {
+        self.inner.lock().unwrap().dropped
     }
 
-    #[test]
-    fn finished_only_after_last_sample_pulled_and_ended() {
-        let ring = OutputRing::new();
-        ring.begin(9);
-        ring.push(9, &[1, 2, 3, 4]);
-        let mut buf = [0i16; 2];
-        ring.pull(&mut buf);
-        assert!(ring.take_finished().is_empty(), "half-pulled: not finished");
-        ring.finish(9);
-        assert!(ring.take_finished().is_empty(), "ended but audio queued");
-        ring.pull(&mut buf);
-        assert_eq!(ring.take_finished(), vec![9]);
-        assert!(ring.take_finished().is_empty(), "reported once only");
-    }
-
-    #[test]
-    fn finish_after_everything_pulled_completes_immediately() {
-        let ring = OutputRing::new();
-        ring.begin(3);
-        ring.push(3, &[7, 7]);
-        let mut buf = [0i16; 4];
-        assert_eq!(ring.pull(&mut buf), 2);
-        ring.finish(3); // play_end arrives after audio already drained
-        assert_eq!(ring.take_finished(), vec![3]);
-    }
-
-    #[test]
-    fn zero_chunk_utterance_completes() {
-        let ring = OutputRing::new();
-        ring.begin(5);
-        ring.finish(5);
-        assert_eq!(ring.take_finished(), vec![5]);
-    }
-
-    #[test]
-    fn flush_drops_audio_and_kills_pending_utterances() {
-        let ring = OutputRing::new();
-        ring.begin(1);
-        ring.push(1, &[1; 100]);
-        ring.finish(1); // fully ended, but audio still queued → still killable
-        ring.begin(2);
-        ring.push(2, &[2; 50]);
-        ring.flush();
-        assert_eq!(ring.depth_samples(), 0);
-        let mut buf = [0i16; 16];
-        assert_eq!(ring.pull(&mut buf), 0, "flushed ring plays nothing");
-        assert!(ring.take_finished().is_empty(), "killed → never played");
-        // The ring keeps working after a flush: a fresh utterance (even one
-        // reusing a killed id) plays and completes normally.
-        ring.begin(1);
-        ring.push(1, &[9; 10]);
-        ring.finish(1);
-        let mut rest = [0i16; 10];
-        assert_eq!(ring.pull(&mut rest), 10);
-        assert_eq!(ring.take_finished(), vec![1]);
-    }
-
-    /// A push racing a flush (decoder already held the chunk) must be
-    /// dropped — otherwise stale audio survives barge-in. This is the
-    /// race `decode_pcm` can hit between receiving a chunk and pushing it.
-    #[test]
-    fn push_after_flush_without_begin_is_dropped() {
-        let ring = OutputRing::new();
-        ring.begin(4);
-        ring.push(4, &[1; 32]);
-        ring.flush();
-        ring.push(4, &[2; 32]); // late chunk from a flushed utterance
-        assert_eq!(ring.depth_samples(), 0, "flushed id cannot resurrect");
-        ring.finish(4);
-        assert!(ring.take_finished().is_empty());
-        // Never-begun ids are dropped too.
-        ring.push(99, &[3; 8]);
-        assert_eq!(ring.depth_samples(), 0);
-    }
-
-    #[test]
-    fn depth_tracks_push_and_pull() {
-        let ring = OutputRing::new();
-        ring.begin(1);
-        ring.push(1, &[0; 320]);
-        assert_eq!(ring.depth_samples(), 320);
-        let mut buf = [0i16; 100];
-        ring.pull(&mut buf);
-        assert_eq!(ring.depth_samples(), 220);
+    /// Number of utterances with state retained by the ring. Test-only so
+    /// admission regressions can prove rejected work leaves no metadata.
+    #[cfg(test)]
+    pub fn tracked_utterance_count(&self) -> usize {
+        self.inner.lock().unwrap().queued.len()
     }
 }

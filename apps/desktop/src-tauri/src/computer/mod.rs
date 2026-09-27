@@ -1,18 +1,22 @@
-//! Native Computer Use mirror surface, screen capture, and telemetry bridge.
+//! Computer use: one desktop application on a separate agent display, driven
+//! by agent tools (`tools.rs`) and mirrored live in the Console (`frame.rs`).
 
+mod agent;
 pub mod capture;
 pub mod display;
+mod focus;
+pub mod frame;
+mod input;
 pub mod lifecycle;
-pub mod routes;
 pub mod state;
+pub mod tools;
 pub mod window;
 
 #[allow(unused_imports)]
 pub use display::{ComputerDisplayManager, DisplayGeometry};
 
-use std::sync::Arc;
 use serde_json::json;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, State};
 
 pub use state::ComputerState;
 
@@ -40,12 +44,8 @@ pub fn computer_close(app: AppHandle, state: State<'_, ComputerState>) -> Result
 /// Tauri command invoked when the human clicks "Take Over" in the Console UI.
 /// Moves the application window from the virtual display to the primary screen.
 #[tauri::command]
-pub fn computer_take_over(
-    app: AppHandle,
-    state: State<'_, ComputerState>,
-) -> Result<(), String> {
+pub fn computer_take_over(app: AppHandle, state: State<'_, ComputerState>) -> Result<(), String> {
     state.take_over();
-    state.set_controller(Some("You".into()));
     let target_app = state.target_app();
 
     if let Some(ref app_name) = target_app {
@@ -95,7 +95,6 @@ pub fn computer_return_to_sandbox(
         .output();
 
     state.reset();
-    state.set_controller(None);
     let _ = app.emit(
         "computer://taken-over",
         json!({
@@ -112,20 +111,13 @@ pub fn broadcast_open(
     app: &AppHandle,
     target_app: Option<String>,
     agent_name: Option<String>,
-    mut stream_url: Option<String>,
 ) -> Result<(), String> {
-    if stream_url.is_none() {
-        if let Some(mcp) = app.try_state::<Arc<crate::browser::mcp::BrowserMcpState>>() {
-            stream_url = crate::browser::mcp::endpoint_url(&mcp)
-                .map(|url| url.replace("/mcp", "/computer/stream"));
-        }
-    }
     app.emit(
         "computer://open-request",
         json!({
             "targetApp": target_app,
             "agentName": agent_name,
-            "streamUrl": stream_url
+            "streamUrl": frame::FRAME_URL
         }),
     )
     .map_err(|e| e.to_string())
@@ -136,4 +128,3 @@ pub fn broadcast_action(app: &AppHandle, payload: serde_json::Value) -> Result<(
     app.emit("computer://action", payload)
         .map_err(|e| e.to_string())
 }
-

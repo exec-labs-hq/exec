@@ -1,10 +1,17 @@
 import assert from 'node:assert/strict';
 import { execFile as execFileCallback, spawn } from 'node:child_process';
-import { access, lstat, mkdtemp, rm } from 'node:fs/promises';
 import { once } from 'node:events';
+import { access, lstat, mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+
+import {
+  verifyStagedCoreEngineHandshake,
+  verifyStagedVoiceInputRuntime,
+} from './verify-staged-voice-runtime.mjs';
+
+export { verifyStagedCoreEngineHandshake, verifyStagedVoiceInputRuntime };
 
 const execFile = promisify(execFileCallback);
 const START_TIMEOUT_MS = 15_000;
@@ -48,17 +55,27 @@ export function packagePaths(app, mainExecutable) {
   const contents = path.join(app, 'Contents');
   const macos = path.join(contents, 'MacOS');
   const harness = path.join(contents, 'Resources', 'exec-harness');
+  const harnessCore = path.join(harness, 'core');
+  const engine = path.join(harness, 'engine', 'target', 'release', 'exec-audiod');
   return {
     daemon: path.join(macos, 'execd'),
+    harnessCore,
+    node: path.join(harness, 'node'),
+    engine,
     executables: [
       path.join(macos, mainExecutable),
       path.join(macos, 'execd'),
       path.join(macos, 'execctl'),
-      path.join(macos, 'exec-browser-mcp'),
+      path.join(macos, 'exec-mcp'),
       path.join(harness, 'node'),
+      engine,
     ],
-    harnessEntrypoint: path.join(harness, 'core', 'dist', 'harness-host', 'main.js'),
-    harnessDependencies: path.join(harness, 'core', 'node_modules'),
+    harnessEntrypoint: path.join(harnessCore, 'dist', 'harness-host', 'main.js'),
+    voiceInputEntrypoint: path.join(harnessCore, 'dist', 'voice-input', 'main.js'),
+    voiceInputProtocol: path.join(harnessCore, 'dist', 'voice-input', 'protocol.generated.js'),
+    engineClient: path.join(harnessCore, 'dist', 'audio', 'engineClient.js'),
+    engineProtocol: path.join(harnessCore, 'dist', 'protocol', 'engine.js'),
+    harnessDependencies: path.join(harnessCore, 'node_modules'),
   };
 }
 
@@ -136,24 +153,15 @@ async function waitForExit(child) {
   ]);
 }
 
-export async function verifyPackage({ app, architecture, requireSignature }) {
-  const paths = packagePaths(app, await bundleMainExecutable(app));
-  for (const executable of paths.executables) {
-    await assertRegularExecutable(executable);
-    await verifyArchitecture(executable, architecture);
-    if (requireSignature) await verifySignature(executable);
-  }
-  await assertRegularFile(paths.harnessEntrypoint);
-  await assertDirectory(paths.harnessDependencies);
-
+export async function verifyDaemonLifecycle(daemon, { waitForReady = waitForSocket } = {}) {
   const dataRoot = await mkdtemp(path.join(os.tmpdir(), 'execd-package-'));
   const homeRoot = path.join(dataRoot, 'home');
-  const child = spawn(paths.daemon, ['--data-root', dataRoot, '--home-root', homeRoot], {
+  const child = spawn(daemon, ['--data-root', dataRoot, '--home-root', homeRoot], {
     env: { HOME: homeRoot, PATH: process.env.PATH ?? '' },
     stdio: 'ignore',
   });
   try {
-    await waitForSocket(path.join(dataRoot, 'execd.sock'), child);
+    await waitForReady(path.join(dataRoot, 'execd.sock'), child);
     assert.ok(child.kill('SIGTERM'), 'Packaged execd could not receive SIGTERM.');
     await waitForExit(child);
   } finally {
@@ -165,9 +173,27 @@ export async function verifyPackage({ app, architecture, requireSignature }) {
   }
 }
 
+export async function verifyPackage({ app, architecture, requireSignature }) {
+  const paths = packagePaths(app, await bundleMainExecutable(app));
+  for (const executable of paths.executables) {
+    await assertRegularExecutable(executable);
+    await verifyArchitecture(executable, architecture);
+    if (requireSignature) await verifySignature(executable);
+  }
+  await assertRegularFile(paths.harnessEntrypoint);
+  await assertRegularFile(paths.voiceInputEntrypoint);
+  await assertRegularFile(paths.voiceInputProtocol);
+  await assertRegularFile(paths.engineClient);
+  await assertRegularFile(paths.engineProtocol);
+  await assertDirectory(paths.harnessDependencies);
+  await verifyStagedVoiceInputRuntime(paths, START_TIMEOUT_MS);
+  await verifyStagedCoreEngineHandshake(paths, START_TIMEOUT_MS, EXIT_TIMEOUT_MS);
+  await verifyDaemonLifecycle(paths.daemon);
+}
+
 async function main() {
   await verifyPackage(parseArguments(process.argv.slice(2)));
-  console.log('Verified the packaged Exec sidecars, Harness Host runtime, and daemon lifecycle.');
+  console.log('Verified packaged sidecars, staged Core and exec-audiod pairing, and daemon lifecycle.');
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)) {

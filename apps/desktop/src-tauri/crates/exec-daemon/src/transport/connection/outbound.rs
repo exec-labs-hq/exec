@@ -4,12 +4,26 @@ use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::sync::Arc;
 use std::thread;
 
+use exec_mcp_protocol::limits::MAX_SESSIONS;
+
 use crate::subscribers::Subscriber;
 use crate::transport::connection::model::{ConnectionIo, OutboundFrame};
 use crate::wire::WireEventFrame;
 
 pub(super) const MAX_CONTROL_FRAMES: usize = 128;
 pub(super) const MAX_EVENT_FRAMES: usize = 512;
+/// Every live MCP session can end once. If this lane cannot admit a release,
+/// the owning connection is closed and the shell reconciles all sessions.
+pub(super) const MAX_SESSION_END_FRAMES: usize = MAX_SESSIONS;
+
+pub(super) struct OutboundChannels {
+    pub(super) session_ends_tx: SyncSender<OutboundFrame>,
+    pub(super) session_ends_rx: Receiver<OutboundFrame>,
+    pub(super) controls_tx: SyncSender<OutboundFrame>,
+    pub(super) controls_rx: Receiver<OutboundFrame>,
+    pub(super) events_tx: SyncSender<OutboundFrame>,
+    pub(super) events_rx: Receiver<OutboundFrame>,
+}
 
 pub(super) fn send_control<T: serde::Serialize>(
     controls: &SyncSender<OutboundFrame>,
@@ -64,13 +78,20 @@ pub(super) fn spawn_event_writer(
     })
 }
 
-/// Flushes control first, then at most one event. A read poll invokes this on
-/// every iteration, giving response traffic priority without starving streams.
+/// Flushes terminal releases first, then ordinary control and at most one
+/// event. One bounded terminal burst prevents ordinary control starvation.
 pub(super) fn flush_outbound<I: ConnectionIo>(
     io: &mut I,
+    session_ends: &Receiver<OutboundFrame>,
     controls: &Receiver<OutboundFrame>,
     events: &Receiver<OutboundFrame>,
 ) -> std::io::Result<()> {
+    for _ in 0..MAX_SESSION_END_FRAMES {
+        let Ok(frame) = session_ends.try_recv() else {
+            break;
+        };
+        write_outbound(io, frame)?;
+    }
     while let Ok(frame) = controls.try_recv() {
         write_outbound(io, frame)?;
     }
@@ -91,22 +112,32 @@ fn write_outbound<I: ConnectionIo>(io: &mut I, frame: OutboundFrame) -> std::io:
     io.write_value(&value)
 }
 
-pub(super) fn channels() -> (
-    SyncSender<OutboundFrame>,
-    Receiver<OutboundFrame>,
-    SyncSender<OutboundFrame>,
-    Receiver<OutboundFrame>,
-) {
+pub(super) fn channels() -> OutboundChannels {
+    let (session_ends_tx, session_ends_rx) = mpsc::sync_channel(MAX_SESSION_END_FRAMES);
     let (controls_tx, controls_rx) = mpsc::sync_channel(MAX_CONTROL_FRAMES);
     let (events_tx, events_rx) = mpsc::sync_channel(MAX_EVENT_FRAMES);
-    (controls_tx, controls_rx, events_tx, events_rx)
+    OutboundChannels {
+        session_ends_tx,
+        session_ends_rx,
+        controls_tx,
+        controls_rx,
+        events_tx,
+        events_rx,
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
     use std::time::Duration;
 
-    use super::{channels, flush_outbound, OutboundFrame};
+    use super::{
+        channels, flush_outbound, OutboundChannels, OutboundFrame, MAX_CONTROL_FRAMES,
+        MAX_SESSION_END_FRAMES,
+    };
+    use crate::mcp::AppChannel;
+    use crate::transport::connection::model::ConnectionControls;
     use crate::transport::connection::ConnectionIo;
 
     struct RecordingIo(Vec<serde_json::Value>);
@@ -132,7 +163,14 @@ mod tests {
 
     #[test]
     fn response_control_frames_precede_a_queued_stream_event() {
-        let (controls_tx, controls_rx, events_tx, events_rx) = channels();
+        let OutboundChannels {
+            session_ends_rx,
+            controls_tx,
+            controls_rx,
+            events_tx,
+            events_rx,
+            ..
+        } = channels();
         events_tx
             .send(OutboundFrame::Event(crate::wire::WireEventFrame::new(
                 "subscription".to_owned(),
@@ -150,9 +188,67 @@ mod tests {
             .unwrap();
         let mut io = RecordingIo(Vec::new());
 
-        flush_outbound(&mut io, &controls_rx, &events_rx).unwrap();
+        flush_outbound(&mut io, &session_ends_rx, &controls_rx, &events_rx).unwrap();
 
         assert_eq!(io.0[0]["t"], "response");
         assert_eq!(io.0[1]["t"], "event");
+    }
+
+    #[test]
+    fn terminal_session_end_bypasses_a_full_ordinary_control_queue_exactly_once() {
+        let OutboundChannels {
+            session_ends_tx,
+            session_ends_rx,
+            controls_tx,
+            controls_rx,
+            events_rx,
+            ..
+        } = channels();
+        let app = ConnectionControls {
+            controls: controls_tx.clone(),
+            session_ends: session_ends_tx,
+            terminal_delivery_failed: Arc::new(AtomicBool::new(false)),
+        };
+        for index in 0..MAX_CONTROL_FRAMES {
+            controls_tx
+                .send(OutboundFrame::Control(
+                    serde_json::json!({ "t": "ordinary", "index": index }),
+                ))
+                .unwrap();
+        }
+
+        assert!(app.send_session_ended("session-1".into()));
+        let mut io = RecordingIo(Vec::new());
+        flush_outbound(&mut io, &session_ends_rx, &controls_rx, &events_rx).unwrap();
+
+        assert_eq!(
+            io.0.iter()
+                .filter(|frame| frame["t"] == "tool_session_ended")
+                .count(),
+            1
+        );
+        assert_eq!(io.0[0]["session"], "session-1");
+    }
+
+    #[test]
+    fn a_full_terminal_lane_requests_connection_reconciliation() {
+        let OutboundChannels {
+            session_ends_tx,
+            session_ends_rx: _session_ends_rx,
+            controls_tx,
+            ..
+        } = channels();
+        let terminal_delivery_failed = Arc::new(AtomicBool::new(false));
+        let app = ConnectionControls {
+            controls: controls_tx,
+            session_ends: session_ends_tx,
+            terminal_delivery_failed: terminal_delivery_failed.clone(),
+        };
+        for index in 0..MAX_SESSION_END_FRAMES {
+            assert!(app.send_session_ended(format!("session-{index}")));
+        }
+
+        assert!(!app.send_session_ended("overflow".into()));
+        assert!(terminal_delivery_failed.load(std::sync::atomic::Ordering::Acquire));
     }
 }

@@ -9,7 +9,7 @@ use exec_protocol::TerminalErrorCode;
 use tauri::Emitter;
 
 use super::{
-    browser_mcp_bridge_directory, current_principal, daemon_binary, effects, engine_unavailable,
+    current_principal, daemon_binary, effects, engine_unavailable, exec_mcp_path,
     incompatible_engine, DaemonSupervisor, NativeCredentials, CONNECT_RETRY, CONNECT_TIMEOUT,
 };
 
@@ -82,6 +82,10 @@ impl DaemonSupervisor {
     }
 
     fn connect_live(self: &Arc<Self>) -> Result<(), ConnectionFailure> {
+        // Release the previous provider before this connection publishes its
+        // catalog. A reconnect must never replace a provider that still owns
+        // browser pages from its terminal sessions.
+        self.clear_client();
         let token =
             ChannelToken::read(&self.data_root).map_err(|_| ConnectionFailure::Unavailable)?;
         let client = connect_with(
@@ -99,6 +103,9 @@ impl DaemonSupervisor {
                 shell_effect_responder: Some(Arc::new(effects::DesktopEffects::new(
                     self.app.clone(),
                 ))),
+                tool_provider: Some(Arc::new(crate::agent_tools::AgentTools::new(
+                    self.app.clone(),
+                ))),
             },
         )
         .map_err(classify_connection_error)?;
@@ -107,13 +114,10 @@ impl DaemonSupervisor {
             .map_err(classify_connection_error)?;
         let client = Arc::new(client);
         self.start_event_pump(&client);
-        let mut current = self
+        *self
             .client
             .lock()
-            .map_err(|_| ConnectionFailure::Unavailable)?;
-        if let Some(previous) = current.replace(client) {
-            previous.close();
-        }
+            .map_err(|_| ConnectionFailure::Unavailable)? = Some(client);
         Ok(())
     }
 
@@ -139,7 +143,8 @@ impl DaemonSupervisor {
             return Ok(());
         }
         let binary = daemon_binary()?;
-        let browser_mcp_bridge_directory = browser_mcp_bridge_directory(&binary);
+        let exec_mcp = exec_mcp_path(&binary);
+        let mcp_socket = self.data_root.join(exec_daemon::mcp::SOCKET_NAME);
         let mut command = Command::new(binary);
         command
             .arg("--data-root")
@@ -153,17 +158,13 @@ impl DaemonSupervisor {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        if let Some((url, token)) = &self.browser_mcp_environment {
-            command.env("EXEC_BROWSER_MCP_URL", url);
-            command.env("EXEC_BROWSER_MCP_TOKEN", token);
+        // execd hands both to every agent it launches (`exec_domain::mcp_registration`).
+        if let Some(exec_mcp) = exec_mcp {
+            command.env(exec_domain::mcp_registration::COMMAND_ENV, exec_mcp);
+            command.env("EXEC_MCP_SOCKET", mcp_socket);
         } else {
-            command.env_remove("EXEC_BROWSER_MCP_URL");
-            command.env_remove("EXEC_BROWSER_MCP_TOKEN");
-        }
-        if let Some(directory) = browser_mcp_bridge_directory {
-            command.env("EXEC_BROWSER_MCP_BRIDGE_DIR", directory);
-        } else {
-            command.env_remove("EXEC_BROWSER_MCP_BRIDGE_DIR");
+            command.env_remove(exec_domain::mcp_registration::COMMAND_ENV);
+            command.env_remove("EXEC_MCP_SOCKET");
         }
         let child = command.spawn().map_err(|_| engine_unavailable())?;
         *self.child.lock().map_err(|_| engine_unavailable())? = Some(child);

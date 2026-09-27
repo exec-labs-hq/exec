@@ -13,6 +13,8 @@ mod pending;
 #[cfg(feature = "remote-test-harness")]
 mod remote;
 mod stream;
+mod teardown;
+mod tools;
 
 use std::io::{BufReader, BufWriter, Write};
 use std::net::Shutdown;
@@ -24,8 +26,11 @@ use std::thread::JoinHandle;
 
 use exec_protocol::TerminalError;
 
+use exec_mcp_protocol::tool::{ToolDescriptor, ToolOutcome};
+
 use crate::wire::{WireCredential, WireShellEffect, WireShellEffectResult};
 use pending::{PendingRegistry, StreamPendingRegistry, SubscriptionRegistry};
+use teardown::ConnectionTeardown;
 
 pub use connect::{connect, connect_delegated, connect_with, ConnectionOptions};
 #[cfg(feature = "remote-test-harness")]
@@ -53,6 +58,31 @@ pub enum CredentialResult {
 /// they must not interpret renderer-controlled operation names or paths.
 pub trait ShellEffectResponder: Send + Sync + 'static {
     fn execute(&self, effect: WireShellEffect) -> WireShellEffectResult;
+}
+
+/// A native-shell capability: tools agents reach through execd's MCP hub.
+/// `call` runs on a bounded worker thread, never on the socket reader, and
+/// should return within `timeout`; execd stops waiting at that point anyway.
+/// `session` identifies the calling agent session; see
+/// `exec_mcp_hub::ToolCall::session`.
+pub trait ToolProvider: Send + Sync + 'static {
+    fn catalog(&self) -> Vec<ToolDescriptor>;
+    fn instructions(&self) -> Option<String>;
+    fn call(
+        &self,
+        session: &str,
+        tool: &str,
+        arguments: serde_json::Value,
+        timeout: std::time::Duration,
+    ) -> ToolOutcome;
+
+    /// `session` ended. Runs on the socket reader, so it must return at once.
+    fn session_ended(&self, _session: &str) {}
+
+    /// This client reached a terminal connection state. Implementations must
+    /// release ownership atomically and hand any native cleanup to a bounded
+    /// worker; this can run on the socket reader or a reconnect worker.
+    fn connection_ended(&self) {}
 }
 
 /// A locked socket writer so the caller thread and any future writer never
@@ -89,6 +119,7 @@ pub struct DaemonClient {
     // the reader thread. Its contents never cross a Tauri command boundary.
     _credential_responder: Option<Arc<dyn CredentialResponder>>,
     _shell_effect_responder: Option<Arc<dyn ShellEffectResponder>>,
+    teardown: ConnectionTeardown,
     _reader: JoinHandle<()>,
 }
 
@@ -137,7 +168,17 @@ impl DaemonClient {
         self.pending.clear();
         self.stream_pending.clear();
         self.subscriptions.clear();
+        self.teardown.run();
         self.writer.close();
+    }
+}
+
+impl Drop for DaemonClient {
+    /// A post-connect setup error can drop a client before the supervisor has
+    /// stored it. Treat that as terminal too, so a published provider cannot
+    /// retain native resources until a later reconnect.
+    fn drop(&mut self) {
+        self.close();
     }
 }
 
@@ -241,5 +282,55 @@ impl SharedReader {
                 let _ = stream.get_ref().get_ref().set_read_timeout(timeout);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod teardown_tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    use exec_mcp_protocol::tool::{ToolDescriptor, ToolOutcome};
+
+    use super::{ConnectionTeardown, ToolProvider};
+
+    #[derive(Default)]
+    struct RecordingProvider {
+        ended: AtomicUsize,
+    }
+
+    impl ToolProvider for RecordingProvider {
+        fn catalog(&self) -> Vec<ToolDescriptor> {
+            Vec::new()
+        }
+
+        fn instructions(&self) -> Option<String> {
+            None
+        }
+
+        fn call(
+            &self,
+            _session: &str,
+            _tool: &str,
+            _arguments: serde_json::Value,
+            _timeout: std::time::Duration,
+        ) -> ToolOutcome {
+            Ok(serde_json::Value::Null.into())
+        }
+
+        fn connection_ended(&self) {
+            self.ended.fetch_add(1, Ordering::AcqRel);
+        }
+    }
+
+    #[test]
+    fn terminal_connection_teardown_notifies_its_provider_once() {
+        let provider = Arc::new(RecordingProvider::default());
+        let teardown = ConnectionTeardown::new(Some(provider.clone()));
+
+        teardown.run();
+        teardown.run();
+
+        assert_eq!(provider.ended.load(Ordering::Acquire), 1);
     }
 }

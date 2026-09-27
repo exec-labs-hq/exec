@@ -65,17 +65,47 @@ impl Store {
             objective,
             request.now_ms,
         )?;
-        let existing: Option<(String, i64)> = transaction
+        let existing: Option<(String, i64, bool)> = transaction
             .query_row(
-                "SELECT id,current_generation FROM orchestration_workers
-                 WHERE run_id=?1 AND parent_worker_id IS NULL AND role='orchestrator'",
+                "SELECT worker.id,worker.current_generation,
+                        EXISTS(SELECT 1 FROM orchestration_worker_attempts AS attempt
+                               WHERE attempt.worker_id=worker.id
+                                 AND attempt.generation=worker.current_generation
+                                 AND attempt.state IN ('admitting','running'))
+                 FROM orchestration_workers AS worker
+                 WHERE worker.run_id=?1 AND worker.parent_worker_id IS NULL
+                   AND worker.role='orchestrator'",
                 [&run.id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .optional()
             .map_err(db_error)?;
         let (worker_id, generation) = match existing {
-            Some(root) => root,
+            Some((worker_id, generation, true)) => (worker_id, generation),
+            // The daemon that owned this root's attempt is gone (startup
+            // settles it as stopped). Resuming the chat starts the same root's
+            // next generation, so the file channel accepts it again.
+            Some((worker_id, generation, false)) => {
+                let next = generation + 1;
+                transaction
+                    .execute(
+                        "UPDATE orchestration_workers
+                         SET current_generation=?2, state='active', status_state=NULL,
+                             status_headline=NULL, status_updated_at_ms=NULL, updated_at_ms=?3
+                         WHERE id=?1",
+                        params![worker_id, next, request.now_ms],
+                    )
+                    .map_err(db_error)?;
+                start_root_attempt(
+                    &transaction,
+                    &worker_id,
+                    next,
+                    &harness_id,
+                    request.conversation_id,
+                    request.now_ms,
+                )?;
+                (worker_id, next)
+            }
             None => {
                 let worker_id = format!("control_{}", uuid::Uuid::new_v4());
                 transaction
@@ -89,28 +119,14 @@ impl Store {
                         params![worker_id, run.id, objective, request.now_ms],
                     )
                     .map_err(db_error)?;
-                transaction
-                    .execute(
-                        "INSERT INTO orchestration_worker_attempts(
-                           worker_id,generation,candidate_position,interface_mode,harness_id,
-                           child_conversation_id,state,may_have_mutated,started_at_ms
-                         ) VALUES(?1,1,0,'managed',?2,?3,'running',0,?4)",
-                        params![
-                            worker_id,
-                            harness_id,
-                            request.conversation_id,
-                            request.now_ms
-                        ],
-                    )
-                    .map_err(db_error)?;
-                transaction
-                    .execute(
-                        "INSERT INTO orchestration_worker_observations(
-                           worker_id,generation,sequence,observed_at_ms,phase,activity_text,reason_code
-                         ) VALUES(?1,1,1,?2,'working',NULL,NULL)",
-                        params![worker_id, request.now_ms],
-                    )
-                    .map_err(db_error)?;
+                start_root_attempt(
+                    &transaction,
+                    &worker_id,
+                    1,
+                    &harness_id,
+                    request.conversation_id,
+                    request.now_ms,
+                )?;
                 (worker_id, 1)
             }
         };
@@ -196,4 +212,33 @@ impl Store {
         self.stop_goal_run(user_id, &run_id, version, now_ms)?;
         Ok(())
     }
+}
+
+/// Record `generation` of a root orchestrator as running in `conversation_id`.
+fn start_root_attempt(
+    transaction: &rusqlite::Transaction<'_>,
+    worker_id: &str,
+    generation: i64,
+    harness_id: &str,
+    conversation_id: &str,
+    now_ms: i64,
+) -> Result<(), String> {
+    transaction
+        .execute(
+            "INSERT INTO orchestration_worker_attempts(
+               worker_id,generation,candidate_position,interface_mode,harness_id,
+               child_conversation_id,state,may_have_mutated,started_at_ms
+             ) VALUES(?1,?2,0,'managed',?3,?4,'running',0,?5)",
+            params![worker_id, generation, harness_id, conversation_id, now_ms],
+        )
+        .map_err(db_error)?;
+    transaction
+        .execute(
+            "INSERT INTO orchestration_worker_observations(
+               worker_id,generation,sequence,observed_at_ms,phase,activity_text,reason_code
+             ) VALUES(?1,?2,1,?3,'working',NULL,NULL)",
+            params![worker_id, generation, now_ms],
+        )
+        .map_err(db_error)?;
+    Ok(())
 }

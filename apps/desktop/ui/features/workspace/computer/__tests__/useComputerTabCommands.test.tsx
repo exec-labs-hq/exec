@@ -58,10 +58,10 @@ const computerTabs = () => seen.tabs!.tabs.filter((tab) => tab.kind === 'compute
 test('an agent open request shows the mirror in the right split and keeps the left pane active', async () => {
   await act(async () => root.render(<Harness />));
 
-  await act(async () => mocks.open?.({ targetApp: 'Notes', agentName: 'Codex', streamUrl: 'http://127.0.0.1:1/computer/stream' }));
+  await act(async () => mocks.open?.({ targetApp: 'Notes', agentName: 'Codex', streamUrl: 'exec-computer://localhost/frame' }));
 
   const [mirror] = computerTabs();
-  expect(mirror).toMatchObject({ targetApp: 'Notes', agentName: 'Codex', streamUrl: 'http://127.0.0.1:1/computer/stream' });
+  expect(mirror).toMatchObject({ targetApp: 'Notes', agentName: 'Codex', streamUrl: 'exec-computer://localhost/frame' });
   expect(seen.split).toEqual({ tabId: mirror!.id, side: 'right' });
   expect(seen.tabs!.activeId).toBe(chat.id);
   expect(seen.route).toBe('live');
@@ -70,9 +70,9 @@ test('an agent open request shows the mirror in the right split and keeps the le
 test('a later open request retargets the one mirror instead of stacking tabs', async () => {
   await act(async () => root.render(<Harness />));
 
-  await act(async () => mocks.open?.({ targetApp: 'Notes', agentName: 'Codex', streamUrl: 'http://127.0.0.1:1/computer/stream' }));
+  await act(async () => mocks.open?.({ targetApp: 'Notes', agentName: 'Codex', streamUrl: 'exec-computer://localhost/frame' }));
   const firstId = computerTabs()[0]!.id;
-  await act(async () => mocks.open?.({ targetApp: 'Conductor', agentName: 'Antigravity', streamUrl: 'http://127.0.0.1:1/computer/stream' }));
+  await act(async () => mocks.open?.({ targetApp: 'Conductor', agentName: 'Antigravity', streamUrl: 'exec-computer://localhost/frame' }));
 
   expect(computerTabs()).toHaveLength(1);
   expect(computerTabs()[0]).toMatchObject({ id: firstId, targetApp: 'Conductor', agentName: 'Antigravity' });

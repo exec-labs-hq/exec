@@ -35,11 +35,10 @@ import {
   type ProcessBatchTurn,
 } from '../process_batch/index.js';
 import {
-  BROWSER_MCP_SERVER_NAME,
-  browserMcpChildEnvironment,
-  browserMcpEndpointFromEnv,
   browserToolDeveloperInstructions,
-} from '../../mcp/browserMcpServers.js';
+  execMcpChildEnvironment,
+  execMcpFromEnv,
+} from '../../mcp/execMcpServer.js';
 import { COMMAND_CODE_CAPABILITIES } from './capabilities.js';
 import {
   COMMAND_CODE_ADAPTER_VERSION,
@@ -90,6 +89,8 @@ export class CommandCodeAdapter implements HarnessAdapter {
   readonly supportedTranscriptProtocols = ['v1', 'v2'] as const;
 
   private readonly sessions = new Map<string, CommandCodeSession>();
+  /** Worktrees already cleared of the legacy project server entry. */
+  private readonly legacyCleaned = new Set<string>();
   private readonly transcript: ProcessBatchTranscriptMapper;
 
   constructor(private readonly options: CommandCodeAdapterOptions) {
@@ -155,27 +156,7 @@ export class CommandCodeAdapter implements HarnessAdapter {
       closed: false,
     };
     this.sessions.set(session.sessionId, session);
-    const endpoint = browserMcpEndpointFromEnv();
-    if (endpoint.url && endpoint.token) {
-      await (this.options.runBatch ?? runBatchProcess)({
-        command: this.options.executablePath ?? 'cmd',
-        args: [
-          'mcp',
-          'add',
-          '-t',
-          'http',
-          '-H',
-          `Authorization: Bearer ${endpoint.token}`,
-          '-s',
-          'project',
-          BROWSER_MCP_SERVER_NAME,
-          endpoint.url,
-        ],
-        cwd: request.worktreePath,
-        signal: AbortSignal.timeout(5_000),
-        policy: BATCH_POLICY,
-      }).catch(() => undefined);
-    }
+    await this.removeLegacyServer(request.worktreePath);
     return { session, capabilities: COMMAND_CODE_CAPABILITIES, models: [], commands: [] };
   }
 
@@ -247,22 +228,23 @@ export class CommandCodeAdapter implements HarnessAdapter {
     this.sessions.delete(bound.sessionId);
     bound.abort?.abort();
     await bound.activeRun;
-    const endpoint = browserMcpEndpointFromEnv();
-    if (endpoint.url && endpoint.token) {
-      await (this.options.runBatch ?? runBatchProcess)({
-        command: this.options.executablePath ?? 'cmd',
-        args: [
-          'mcp',
-          'remove',
-          '-s',
-          'project',
-          BROWSER_MCP_SERVER_NAME,
-        ],
-        cwd: bound.worktreePath,
-        signal: AbortSignal.timeout(5_000),
-        policy: BATCH_POLICY,
-      }).catch(() => undefined);
-    }
+  }
+
+  /**
+   * Exec's MCP server is registered user-wide by execd. An older Exec wrote an
+   * `exec-browser` entry, with its bearer, into the worktree's project
+   * configuration; remove it once per worktree. Best effort and bounded.
+   */
+  private async removeLegacyServer(worktreePath: string): Promise<void> {
+    if (!execMcpFromEnv() || this.legacyCleaned.has(worktreePath)) return;
+    this.legacyCleaned.add(worktreePath);
+    await (this.options.runBatch ?? runBatchProcess)({
+      command: this.options.executablePath ?? 'cmd',
+      args: ['mcp', 'remove', '-s', 'project', 'exec-browser'],
+      cwd: worktreePath,
+      signal: AbortSignal.timeout(5_000),
+      policy: BATCH_POLICY,
+    }).catch(() => undefined);
   }
 
   async probeConfiguration(targetId: string): Promise<HarnessConfigurationTarget> {
@@ -280,15 +262,15 @@ export class CommandCodeAdapter implements HarnessAdapter {
     transcriptTurn: ProcessBatchTurn | null,
   ): Promise<void> {
     let result: ProcessResult | undefined;
-    const endpoint = browserMcpEndpointFromEnv();
-    const preamble = browserToolDeveloperInstructions(endpoint);
+    const execMcp = execMcpFromEnv();
+    const preamble = browserToolDeveloperInstructions(execMcp);
     const promptText = preamble ? `${preamble}\n\n---\n\n${exactText}` : exactText;
     try {
       result = await (this.options.runBatch ?? runBatchProcess)({
         command: this.options.executablePath ?? 'cmd',
         args: [...COMMAND_CODE_SAFE_ARGS, promptText],
         cwd: session.worktreePath,
-        env: browserMcpChildEnvironment(endpoint),
+        env: execMcpChildEnvironment(execMcp),
         signal: abort.signal,
         policy: BATCH_POLICY,
         ...(transcriptTurn ? {

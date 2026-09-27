@@ -13,7 +13,6 @@ import { useBrowserSurface } from './runtime/useBrowserSurface.js';
 import {
   browserDetach,
   browserEval,
-  browserMcpOpenAck,
   browserOpenDevTools,
   browserReattach,
 } from '../../../platform/tauri/browser.js';
@@ -40,17 +39,8 @@ export function BrowserView(props: BrowserViewProps): React.JSX.Element {
     : <AttachedBrowserView {...props} />;
 }
 
-/**
- * The pane of a tab whose page is in its own window. The webview still exists,
- * so a pending agent open request is acknowledged here rather than stalling.
- */
+/** The pane of a tab whose page is in its own window. */
 function DetachedBrowserView({ tab }: { tab: BrowserWorkspaceTab }): React.JSX.Element {
-  useEffect(() => {
-    if (tab.mcpOpenRequestId) {
-      void browserMcpOpenAck(tab.mcpOpenRequestId, tab.webviewLabel).catch(() => {});
-    }
-  }, [tab.mcpOpenRequestId, tab.webviewLabel]);
-
   return (
     <BrowserDetachedPane
       url={tab.url}
@@ -70,7 +60,7 @@ function AttachedBrowserView({
   onPageChange,
   isStandalone = false,
 }: BrowserViewProps): React.JSX.Element {
-  const surface = useBrowserSurface(tab.webviewLabel, tab.url, tab.mcpOpenRequestId);
+  const surface = useBrowserSurface(tab.webviewLabel, tab.url, tab.agentOwned === true);
   const profiles = useBrowserProfiles();
   const [inspectorActive, setInspectorActive] = useState(false);
   const [viewportPreset, setViewportPreset] = useState<ViewportPreset>('responsive');

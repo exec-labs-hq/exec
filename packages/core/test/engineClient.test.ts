@@ -11,12 +11,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   decodePlayChunk,
+  encodeMessage,
   encodeEngineControl,
   encodeMicFrame,
   parseCoreControl,
   parseEngineControl,
   WireFrameDecoder,
   FRAME_BYTES,
+  MAX_ACTIVE_PLAYS,
   PROTOCOL_VERSION,
   MSG_CONTROL,
   MSG_PLAY_CHUNK,
@@ -34,7 +36,8 @@ import {
 // --- fake engine ------------------------------------------------------------
 
 type Received =
-  { kind: 'control'; msg: CoreToEngineControl } | { kind: 'chunk'; id: number; audio: Buffer };
+  | { kind: 'control'; msg: CoreToEngineControl }
+  | { kind: 'chunk'; id: number; generation: number; audio: Buffer };
 
 /** Minimal stand-in for a spawned exec-audiod process. */
 class FakeChild implements EngineChildLike {
@@ -119,8 +122,8 @@ class FakeEngine {
     this.child.onWrite = (data) => {
       for (const frame of this.decoder.push(data)) {
         if (frame.type === MSG_PLAY_CHUNK) {
-          const { id, audio } = decodePlayChunk(frame.payload);
-          this.received.push({ kind: 'chunk', id, audio });
+          const { id, generation, audio } = decodePlayChunk(frame.payload);
+          this.received.push({ kind: 'chunk', id, generation, audio });
           continue;
         }
         assert.equal(frame.type, MSG_CONTROL, 'client only writes control + play chunks');
@@ -131,7 +134,7 @@ class FakeEngine {
           this.send(opts.readyReply);
         }
         if (msg.t === 'play_end' && opts.autoPlayed) {
-          this.send({ t: 'played', id: msg.id });
+          this.send({ t: 'played', id: msg.id, generation: msg.generation });
         }
       }
     };
@@ -195,16 +198,16 @@ test('engine protocol: control messages roundtrip through the codec', () => {
     { t: 'config', ship_all: false, vad_confidence: 0.6, silero_model: '/m.onnx' },
     { t: 'flush' },
     { t: 'shutdown' },
-    { t: 'play_begin', id: 9, format: 'pcm24k' },
-    { t: 'play_begin', id: 10, format: 'pcm16k' },
-    { t: 'play_end', id: 9 },
+    { t: 'play_begin', id: 9, generation: 1, format: 'pcm24k' },
+    { t: 'play_begin', id: 10, generation: 2, format: 'pcm16k' },
+    { t: 'play_end', id: 9, generation: 1 },
   ];
   for (const msg of coreMsgs) {
     assert.deepEqual(parseCoreControl(JSON.parse(JSON.stringify(msg))), msg);
   }
   const engineMsgs: EngineToCoreControl[] = [
     { t: 'ready', v: PROTOCOL_VERSION, aec: 'webrtc' },
-    { t: 'played', id: 4 },
+    { t: 'played', id: 4, generation: 1 },
     { t: 'devices', input: 'Mic', output: 'Speakers' },
     { t: 'error', message: 'boom' },
     { t: 'metrics', frames_captured: 3, ring_ms: 80 },
@@ -224,6 +227,17 @@ test('engine protocol: control messages roundtrip through the codec', () => {
   // Unknown discriminants are rejected, not guessed at.
   assert.equal(parseEngineControl({ t: 'mystery' }), null);
   assert.equal(parseCoreControl({ t: 'mystery' }), null);
+  // v3 is intentionally a hard protocol bump: id-only v2 playback traffic
+  // cannot alias a later reuse of the same numeric id. Generic id-less errors
+  // remain advisory for engine-wide failures.
+  assert.equal(parseCoreControl({ t: 'play_begin', id: 9, format: 'pcm24k' }), null);
+  assert.equal(parseCoreControl({ t: 'play_end', id: 9 }), null);
+  assert.equal(parseEngineControl({ t: 'played', id: 4 }), null);
+  assert.equal(parseEngineControl({ t: 'error', message: 'old', id: 4 }), null);
+  assert.deepEqual(parseEngineControl({ t: 'error', message: 'engine-wide advisory' }), {
+    t: 'error',
+    message: 'engine-wide advisory',
+  });
   // Constants the whole audio stack hangs off.
   assert.equal(SAMPLE_RATE, 16_000);
   assert.equal(UPLINK_SAMPLE_RATE, 24_000);
@@ -236,7 +250,7 @@ test('engine protocol: decoder reassembles messages split at any byte', () => {
   const stream = Buffer.concat([
     encodeEngineControl(READY),
     encodeMicFrame(pcm),
-    encodeEngineControl({ t: 'played', id: 3 }),
+    encodeEngineControl({ t: 'played', id: 3, generation: 1 }),
   ]);
   // Worst case: one byte at a time.
   const decoder = new WireFrameDecoder();
@@ -322,6 +336,20 @@ test('engine client: mic frames reach onFrame intact, even split across chunks',
   await client.stop();
 });
 
+test('engine client: subscriptions can be removed after a runtime stops', async () => {
+  const { client, engines } = clientWith(() => new FakeEngine({ readyReply: READY }));
+  const frames: Buffer[] = [];
+  const unsubscribe = client.onFrame((pcm) => frames.push(pcm));
+  await client.start();
+
+  engines[0].child.emitStdout(encodeMicFrame(Buffer.alloc(FRAME_BYTES, 1)));
+  unsubscribe();
+  engines[0].child.emitStdout(encodeMicFrame(Buffer.alloc(FRAME_BYTES, 2)));
+
+  assert.equal(frames.length, 1);
+  await client.stop();
+});
+
 // --- play lifecycle ------------------------------------------------------------
 
 test('engine client: sustained outbound drops surface one degradation signal', async () => {
@@ -358,10 +386,171 @@ test('engine client: play streams begin/chunks/end and resolves on played', asyn
   const beginMsg = seq[begin];
   assert.ok(beginMsg.kind === 'control' && beginMsg.msg.t === 'play_begin');
   assert.equal(beginMsg.msg.format, 'pcm16k');
-  assert.deepEqual(seq[begin + 1], { kind: 'chunk', id: 42, audio: c1 });
-  assert.deepEqual(seq[begin + 2], { kind: 'chunk', id: 42, audio: c2 });
-  assert.deepEqual(seq[begin + 3], { kind: 'control', msg: { t: 'play_end', id: 42 } });
+  assert.equal(beginMsg.msg.generation, 1);
+  assert.deepEqual(seq[begin + 1], { kind: 'chunk', id: 42, generation: 1, audio: c1 });
+  assert.deepEqual(seq[begin + 2], { kind: 'chunk', id: 42, generation: 1, audio: c2 });
+  assert.deepEqual(seq[begin + 3], {
+    kind: 'control',
+    msg: { t: 'play_end', id: 42, generation: 1 },
+  });
   await client.stop();
+});
+
+test('engine client: correlated terminal errors settle buffer failures before the watchdog', async () => {
+  for (const [id, message] of [
+    [81, 'utterance 81 exceeded the playback buffer'],
+    [82, 'utterance 82 input pipe saturated'],
+  ] as const) {
+    const { client, engines } = clientWith(() => new FakeEngine({ readyReply: READY }), {
+      playedTimeoutMs: 2_000,
+    });
+    await client.start();
+
+    async function* chunks(): AsyncGenerator<Buffer> {
+      yield Buffer.alloc(16);
+    }
+
+    const playing = client.play(id, chunks(), 'pcm16k');
+    await until(() => engines[0].controls().some((m) => m.t === 'play_end' && m.id === id));
+    engines[0].child.emitStdout(
+      encodeMessage(
+        MSG_CONTROL,
+        Buffer.from(JSON.stringify({ t: 'error', id, generation: 1, message }), 'utf8'),
+      ),
+    );
+
+    try {
+      await assert.rejects(
+        Promise.race([
+          playing,
+          wait(50).then(() => {
+            throw new Error(`utterance ${id} remained pending after its terminal error`);
+          }),
+        ]),
+        new RegExp(message),
+      );
+    } finally {
+      await client.stop();
+      await playing.catch(() => undefined);
+    }
+  }
+});
+
+test('engine client: id-less engine errors remain advisory to an active play', async () => {
+  const { client, engines } = clientWith(() => new FakeEngine({ readyReply: READY }), {
+    playedTimeoutMs: 2_000,
+  });
+  const errors: Error[] = [];
+  client.onError((error) => errors.push(error));
+  await client.start();
+
+  async function* chunks(): AsyncGenerator<Buffer> {
+    yield Buffer.alloc(16);
+  }
+
+  const playing = client.play(83, chunks(), 'pcm16k');
+  await until(() => engines[0].controls().some((msg) => msg.t === 'play_end' && msg.id === 83));
+  let settled = false;
+  void playing.then(
+    () => { settled = true; },
+    () => { settled = true; },
+  );
+
+  try {
+    engines[0].child.emitStdout(
+      encodeEngineControl({ t: 'error', message: 'engine-wide advisory' }),
+    );
+    await wait(10);
+    assert.equal(settled, false);
+    assert.match(errors.at(-1)?.message ?? '', /engine-wide advisory/);
+
+    engines[0].child.emitStdout(encodeEngineControl({ t: 'played', id: 83, generation: 1 }));
+    await playing;
+  } finally {
+    await client.stop();
+    await playing.catch(() => undefined);
+  }
+});
+
+test('engine client: stale terminal results cannot settle a reused numeric utterance id', async () => {
+  const { client, engines } = clientWith(() => new FakeEngine({ readyReply: READY }), {
+    playedTimeoutMs: 2_000,
+  });
+  await client.start();
+
+  async function* chunks(): AsyncGenerator<Buffer> {
+    yield Buffer.alloc(16);
+  }
+
+  const first = client.play(91, chunks(), 'pcm16k');
+  await until(() => engines[0].controls().some((m) => m.t === 'play_end' && m.id === 91));
+  client.flush();
+  await assert.rejects(() => first, EngineFlushedError);
+
+  const second = client.play(91, chunks(), 'pcm16k');
+  await until(
+    () => engines[0].controls().filter((m) => m.t === 'play_end' && m.id === 91).length === 2,
+  );
+  let secondSettled = false;
+  void second.then(
+    () => { secondSettled = true; },
+    () => { secondSettled = true; },
+  );
+
+  try {
+    // The first play's terminal result arrives after the second has reused its
+    // numeric id. Its generation must fence it away from the live play.
+    engines[0].child.emitStdout(
+      encodeMessage(
+        MSG_CONTROL,
+        Buffer.from(JSON.stringify({ t: 'error', id: 91, generation: 1, message: 'old failure' })),
+      ),
+    );
+    await wait(10);
+    assert.equal(secondSettled, false, 'a stale error must not reject the later play');
+
+    engines[0].child.emitStdout(
+      encodeMessage(MSG_CONTROL, Buffer.from(JSON.stringify({ t: 'played', id: 91, generation: 1 }))),
+    );
+    await wait(10);
+    assert.equal(secondSettled, false, 'a stale receipt must not resolve the later play');
+
+    engines[0].child.emitStdout(
+      encodeMessage(MSG_CONTROL, Buffer.from(JSON.stringify({ t: 'played', id: 91, generation: 2 }))),
+    );
+    await second;
+  } finally {
+    await client.stop();
+    await second.catch(() => undefined);
+  }
+});
+
+test('engine client: active-play capacity rejects a seventeenth zero-audio lifecycle', async () => {
+  const { client, engines } = clientWith(() => new FakeEngine({ readyReply: READY }));
+  await client.start();
+
+  async function* noAudio(): AsyncGenerator<Buffer> {
+    // `play_begin` + `play_end` still consumes a lifecycle slot until the
+    // engine sends a terminal result.
+  }
+
+  const active = Array.from({ length: MAX_ACTIVE_PLAYS }, (_, id) =>
+    client.play(id, noAudio(), 'pcm16k'),
+  );
+  await until(
+    () => engines[0].controls().filter((msg) => msg.t === 'play_end').length === MAX_ACTIVE_PLAYS,
+  );
+
+  try {
+    await assert.rejects(
+      () => client.play(99, noAudio(), 'pcm16k'),
+      /playback capacity reached/,
+    );
+  } finally {
+    client.flush();
+    await Promise.all(active.map((play) => play.catch(() => undefined)));
+    await client.stop();
+  }
 });
 
 test('engine client: flush rejects the in-flight play with EngineFlushedError', async () => {
@@ -408,10 +597,10 @@ test('engine client: stdin backpressure pauses chunk production until drain', as
 });
 
 test('engine client: missing health heartbeat terminates and respawns engine', async () => {
-  const { client, engines } = clientWith(
-    () => new FakeEngine({ readyReply: READY }),
-    { engineIdleTimeoutMs: 25, respawnDelaysMs: [5] },
-  );
+  const { client, engines } = clientWith(() => new FakeEngine({ readyReply: READY }), {
+    engineIdleTimeoutMs: 25,
+    respawnDelaysMs: [5],
+  });
   await client.start();
   await until(() => engines.length >= 2);
   assert.equal(engines[0]!.child.killedWith, 'SIGKILL');
@@ -420,13 +609,15 @@ test('engine client: missing health heartbeat terminates and respawns engine', a
 
 test('engine client: missing played acknowledgement terminates and respawns engine', async () => {
   const errors: string[] = [];
-  const { client, engines } = clientWith(
-    () => new FakeEngine({ readyReply: READY }),
-    { playedTimeoutMs: 25, respawnDelaysMs: [5] },
-  );
+  const { client, engines } = clientWith(() => new FakeEngine({ readyReply: READY }), {
+    playedTimeoutMs: 25,
+    respawnDelaysMs: [5],
+  });
   client.onError((error) => errors.push(error.message));
   await client.start();
-  async function* chunks(): AsyncGenerator<Buffer> { yield Buffer.alloc(16); }
+  async function* chunks(): AsyncGenerator<Buffer> {
+    yield Buffer.alloc(16);
+  }
   await assert.rejects(() => client.play(71, chunks(), 'pcm16k'), /acknowledgement timed out/);
   await until(() => engines.length >= 2);
   assert.ok(errors.some((message) => /stopped responding/.test(message)));
@@ -434,13 +625,15 @@ test('engine client: missing played acknowledgement terminates and respawns engi
 });
 
 test('engine client: write timeout rejects playback and recovers the process', async () => {
-  const { client, engines } = clientWith(
-    () => new FakeEngine({ readyReply: READY }),
-    { writeTimeoutMs: 20, respawnDelaysMs: [5] },
-  );
+  const { client, engines } = clientWith(() => new FakeEngine({ readyReply: READY }), {
+    writeTimeoutMs: 20,
+    respawnDelaysMs: [5],
+  });
   await client.start();
   engines[0]!.child.acceptWrites = false;
-  async function* chunks(): AsyncGenerator<Buffer> { yield Buffer.alloc(16); }
+  async function* chunks(): AsyncGenerator<Buffer> {
+    yield Buffer.alloc(16);
+  }
   await assert.rejects(() => client.play(72, chunks(), 'pcm16k'), /stopped accepting data/);
   // The play call owns its terminal error; config-style writes additionally
   // route through the advisory health callback and process recovery.
@@ -504,7 +697,9 @@ test('engine client records typed child lifecycle transitions without touching a
   const exits: Array<{ code: number | null; signal: string | null }> = [];
   const engine = new FakeEngine({ readyReply: READY });
   const client = new EngineClient({
-    binaryPath: 'fake-exec-audiod', spawnFn: () => engine.child, respawnDelaysMs: [1_000],
+    binaryPath: 'fake-exec-audiod',
+    spawnFn: () => engine.child,
+    respawnDelaysMs: [1_000],
     diagnostics: {
       childStarted: (name, pid, generation = 1) => starts.push({ name, pid, generation }),
       childRestarted: () => undefined,

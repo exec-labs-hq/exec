@@ -9,7 +9,6 @@ pub(in crate::pty) struct PtyInstance {
     pub(in crate::pty) owner: SubscriberId,
     pub(in crate::pty) user_id: String,
     pub(in crate::pty) thread_id: String,
-    pub(in crate::pty) _browser_teardown: Option<super::browser_mcp::BrowserMcpTeardown>,
 }
 
 /// App-owned PTY instances.
