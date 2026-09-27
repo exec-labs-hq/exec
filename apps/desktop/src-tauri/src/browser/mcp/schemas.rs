@@ -10,7 +10,7 @@ pub(super) fn schemas() -> Value {
     json!([
         {
             "name": "browser_open",
-            "description": "Open a web address in a new tab of the built-in browser, owned by this chat, and return its tab number. Open several tabs to work on several pages in parallel.",
+            "description": "Open a web address in a new tab of the built-in browser, owned by this chat, and return its tab number. Open several tabs to work on several pages in parallel. Capacity is bounded; if opening fails because it is full, use browser_tabs and browser_close before retrying.",
             "inputSchema": {
                 "type": "object",
                 "properties": { "url": { "type": "string", "description": "HTTP or HTTPS address." } },
@@ -20,7 +20,7 @@ pub(super) fn schemas() -> Value {
         },
         {
             "name": "browser_tabs",
-            "description": "List this chat's open browser tabs: number, address, and title.",
+            "description": "List this chat's open browser tabs: number, address, and title. The additive capacity field reports active and maximum tabs for this chat and all chats.",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
         },
         tab_tool("browser_close", "Close one of this chat's browser tabs.", json!({}), &[]),

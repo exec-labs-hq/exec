@@ -40,13 +40,17 @@ fn failure(message: &str) -> Value {
 }
 
 fn error_result(error: &ToolError) -> Value {
+    let mut structured_content = json!({
+        "code": error.code,
+        "retryable": error.code.retryable(),
+        "message": error.message,
+    });
+    if let Some(details) = &error.details {
+        structured_content["details"] = details.clone();
+    }
     json!({
         "content": [{ "type": "text", "text": error.message }],
-        "structuredContent": {
-            "code": error.code,
-            "retryable": error.code.retryable(),
-            "message": error.message,
-        },
+        "structuredContent": structured_content,
         "isError": true,
     })
 }

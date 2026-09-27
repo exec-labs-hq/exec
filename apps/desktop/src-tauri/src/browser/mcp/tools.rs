@@ -6,9 +6,35 @@
 use serde_json::{Map, Value};
 use tauri::AppHandle;
 
+use exec_mcp_protocol::tool::{ErrorCode, ToolError};
+
+use super::capacity::CapacityExceeded;
 use super::schemas::arguments_of;
 use super::sessions::AgentTabs;
 use super::{bridge, tabs};
+
+/// A browser-call failure classified before it reaches the shared MCP provider.
+pub(super) enum BrowserToolError {
+    Busy(CapacityExceeded),
+    Failed(String),
+}
+
+impl BrowserToolError {
+    pub(super) fn into_tool_error(self) -> ToolError {
+        match self {
+            Self::Busy(error) => {
+                ToolError::new(ErrorCode::Busy, error.message()).with_details(error.details())
+            }
+            Self::Failed(message) => ToolError::new(ErrorCode::ToolFailed, message),
+        }
+    }
+}
+
+impl From<String> for BrowserToolError {
+    fn from(message: String) -> Self {
+        Self::Failed(message)
+    }
+}
 
 pub(super) fn call(
     app: &AppHandle,
@@ -16,22 +42,27 @@ pub(super) fn call(
     session: &str,
     name: &str,
     arguments: Value,
-) -> Result<Value, String> {
+) -> Result<Value, BrowserToolError> {
     let Some(arguments) = arguments.as_object() else {
-        return Err("Tool arguments must be an object.".to_owned());
+        return Err("Tool arguments must be an object.".to_owned().into());
     };
     reject_extra_arguments(name, arguments)?;
     match name {
-        "browser_open" => tabs::open(app, agent_tabs, session, required_string(arguments, "url")?),
+        "browser_open" => tabs::open(app, agent_tabs, session, required_string(arguments, "url")?)
+            .map_err(|error| match error {
+                tabs::OpenError::Capacity(error) => BrowserToolError::Busy(error),
+                tabs::OpenError::Failed(message) => BrowserToolError::Failed(message),
+            }),
         "browser_tabs" => Ok(tabs::list(app, agent_tabs, session)),
         _ => {
             let number = tab_number(arguments)?;
             let tab = agent_tabs.get(session, number, |label| tabs::is_open(app, label))?;
             if name == "browser_close" {
-                return tabs::close(app, agent_tabs, session, number, &tab);
+                return tabs::close(app, agent_tabs, session, number, &tab)
+                    .map_err(BrowserToolError::from);
             }
             let _turn = tab.take_turn();
-            on_page(app, &tab.label, name, arguments)
+            on_page(app, &tab.label, name, arguments).map_err(BrowserToolError::from)
         }
     }
 }
@@ -146,7 +177,33 @@ fn reject_extra_arguments(name: &str, arguments: &Map<String, Value>) -> Result<
 mod tests {
     use serde_json::json;
 
-    use super::{reject_extra_arguments, tab_number};
+    use exec_mcp_protocol::tool::ErrorCode;
+
+    use super::super::capacity::{BrowserTabCapacity, CapacityExceeded};
+    use super::{reject_extra_arguments, tab_number, BrowserToolError};
+
+    #[test]
+    fn capacity_refusals_are_retryable_busy_errors() {
+        let error = BrowserToolError::Busy(CapacityExceeded::Session {
+            capacity: BrowserTabCapacity::new(8, 24),
+            tabs: vec![1, 2],
+        })
+        .into_tool_error();
+
+        assert_eq!(error.code, ErrorCode::Busy);
+        assert!(error.code.retryable());
+        assert_eq!(
+            error.details,
+            Some(json!({
+                "resource": "browser_tab",
+                "scope": "session",
+                "session": { "active": 8, "limit": 8 },
+                "global": { "active": 24, "limit": 24 },
+                "tabs": [1, 2],
+                "close": { "tool": "browser_close", "argument": "tab" },
+            }))
+        );
+    }
 
     #[test]
     fn tool_arguments_reject_unknown_fields() {

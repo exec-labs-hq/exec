@@ -4,6 +4,7 @@
 //! the ImageIO framework, without third-party image crates.
 
 use super::display::DisplayGeometry;
+use super::window::TargetWindow;
 
 #[cfg(target_os = "macos")]
 mod native {
@@ -17,7 +18,8 @@ mod native {
     use core_foundation::string::{CFString, CFStringRef};
     use core_graphics::display::CGRect;
 
-    use super::DisplayGeometry;
+    use super::{DisplayGeometry, TargetWindow};
+    use crate::computer::window;
 
     type CGImageRef = *mut c_void;
     type CGImageDestinationRef = *mut c_void;
@@ -59,8 +61,16 @@ mod native {
     }
 
     const K_CG_WINDOW_LIST_OPTION_ON_SCREEN_ONLY: u32 = 1;
+    #[allow(dead_code)] // Used only by the opt-in C0 target-window capture.
+    const K_CG_WINDOW_LIST_OPTION_INCLUDING_WINDOW: u32 = 1 << 3;
     const K_CG_WINDOW_IMAGE_DEFAULT: u32 = 0;
     const K_CG_NULL_WINDOW_ID: u32 = 0;
+
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        #[allow(dead_code)] // Used only by the opt-in C0 target-window capture.
+        static CGRectNull: CGRect;
+    }
 
     /// One captured frame. Owns its image and releases it on drop.
     pub struct Frame(CGImageRef);
@@ -92,6 +102,29 @@ mod native {
                 bounds,
                 K_CG_WINDOW_LIST_OPTION_ON_SCREEN_ONLY,
                 K_CG_NULL_WINDOW_ID,
+                K_CG_WINDOW_IMAGE_DEFAULT,
+            )
+        };
+        (!image.is_null()).then_some(Frame(image))
+    }
+
+    /// Capture exactly one revalidated target window for C0 experiments.
+    ///
+    /// This avoids exposing the complete desktop to a directed-input probe.
+    /// It is deliberately unconnected to the live Computer Use frame path.
+    #[allow(dead_code)] // Called only by the opt-in C0 native probe.
+    pub fn capture_target(target: TargetWindow) -> Option<Frame> {
+        if !window::is_current_target(target) {
+            return None;
+        }
+        // SAFETY: CGRectNull asks CoreGraphics to use the target window's
+        // bounds. The target window ID was validated immediately above, and a
+        // null image is handled below if WindowServer changes concurrently.
+        let image = unsafe {
+            CGWindowListCreateImage(
+                CGRectNull,
+                K_CG_WINDOW_LIST_OPTION_INCLUDING_WINDOW,
+                target.window_id(),
                 K_CG_WINDOW_IMAGE_DEFAULT,
             )
         };
@@ -199,7 +232,8 @@ mod native {
 }
 
 #[cfg(target_os = "macos")]
-pub use native::capture;
+#[allow(unused_imports)] // C0 helpers are intentionally not wired to product paths.
+pub use native::{capture, capture_target};
 
 #[cfg(not(target_os = "macos"))]
 pub struct Frame;
@@ -213,5 +247,10 @@ impl Frame {
 
 #[cfg(not(target_os = "macos"))]
 pub fn capture(_geometry: &DisplayGeometry) -> Option<Frame> {
+    None
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn capture_target(_target: TargetWindow) -> Option<Frame> {
     None
 }

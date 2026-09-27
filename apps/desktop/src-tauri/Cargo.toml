@@ -119,11 +119,11 @@ libc = "0.2"
 # whole event stream through its own callback model and adds an unmaintained
 # dependency for what is ~80 lines of tap code here).
 [target.'cfg(target_os = "macos")'.dependencies]
-core-graphics = "0.24"
+core-graphics = { version = "0.24", features = ["elcapitan"] }
 core-foundation = "0.10"
 objc2 = "0.6"
 block2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["NSPasteboard", "NSRunningApplication", "NSWorkspace"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSPasteboard", "NSRunningApplication", "NSWorkspace", "libc"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSArray", "NSDate", "NSDictionary", "NSError", "NSFileManager", "NSHTTPCookie", "NSString", "NSURL", "NSUUID"] }
 # Built-in browser (src/browser/passwords/page.rs): each tab gets a WebKit
 # configuration carrying the saved-password script in an isolated script world,

@@ -113,6 +113,7 @@ test('steering names the exec server and forbids other browsers', () => {
   assert.match(instructions, /## Exec built-in browser/);
   assert.match(instructions, /`exec` MCP server/);
   assert.match(instructions, /Do not use any other browser/);
+  assert.match(instructions, /capacity is reached/);
 });
 
 test('the steering preamble is added once, before the user text', () => {

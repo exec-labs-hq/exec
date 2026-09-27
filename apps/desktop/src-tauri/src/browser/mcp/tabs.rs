@@ -17,6 +17,7 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
 use uuid::Uuid;
 
+use super::capacity::CapacityExceeded;
 use super::sessions::{AgentTab, AgentTabs};
 use crate::browser::closing::close_tab;
 use crate::browser::main_thread::on_main_and_wait;
@@ -28,6 +29,18 @@ const MAIN_THREAD_WAIT: Duration = Duration::from_secs(5);
 const OPENED_EVENT: &str = "browser://agent-tab-opened";
 const CLOSED_EVENT: &str = "browser://agent-tab-closed";
 pub(super) const RELEASED_EVENT: &str = "browser://agent-tab-released";
+
+/// A browser-open failure that preserves quota exhaustion for MCP error mapping.
+pub(super) enum OpenError {
+    Capacity(CapacityExceeded),
+    Failed(String),
+}
+
+impl From<String> for OpenError {
+    fn from(message: String) -> Self {
+        Self::Failed(message)
+    }
+}
 
 fn send_open_result(
     done: SyncSender<Result<(), String>>,
@@ -71,12 +84,14 @@ pub(super) fn open(
     tabs: &AgentTabs,
     session: &str,
     url: &str,
-) -> Result<Value, String> {
+) -> Result<Value, OpenError> {
     let id = Uuid::new_v4();
     // The Console's own ids: tab `browser:<uuid>`, its webview `browser-<uuid>`.
     let tab_id = format!("browser:{id}");
     let label = format!("browser-{id}");
-    let number = tabs.reserve(session, &label, |label| is_open(app, label))?;
+    let number = tabs
+        .reserve(session, &label, |label| is_open(app, label))
+        .map_err(OpenError::Capacity)?;
 
     // If the wait gives up first, the page must not outlive it unowned.
     let abandoned = Arc::new(AtomicBool::new(false));
@@ -104,11 +119,13 @@ pub(super) fn open(
     if let Err(error) = created {
         abandoned.store(true, Ordering::Release);
         tabs.forget(session, number);
-        return Err(error);
+        return Err(error.into());
     }
     if !tabs.opened(session, number) {
         close_on_main(app, &label)?;
-        return Err("The browser session ended before the tab was ready.".to_owned());
+        return Err("The browser session ended before the tab was ready."
+            .to_owned()
+            .into());
     }
     let _ = app.emit(
         OPENED_EVENT,
@@ -119,10 +136,11 @@ pub(super) fn open(
 
 /// `session`'s open tabs, with their address and title.
 pub(super) fn list(app: &AppHandle, tabs: &AgentTabs, session: &str) -> Value {
-    let open = tabs.list(session, |label| is_open(app, label));
+    let inventory = tabs.inventory(session, |label| is_open(app, label));
     let browser = app.state::<BrowserState>();
     let pages = browser.tabs.lock().ok();
-    let listed: Vec<Value> = open
+    let listed: Vec<Value> = inventory
+        .tabs
         .into_iter()
         .map(|(number, label)| {
             let page = pages.as_ref().and_then(|pages| pages.get(&label));
@@ -133,7 +151,7 @@ pub(super) fn list(app: &AppHandle, tabs: &AgentTabs, session: &str) -> Value {
             })
         })
         .collect();
-    json!({ "tabs": listed })
+    json!({ "tabs": listed, "capacity": inventory.capacity.as_json() })
 }
 
 /// Close `session`'s tab `tab` once its running calls finish.

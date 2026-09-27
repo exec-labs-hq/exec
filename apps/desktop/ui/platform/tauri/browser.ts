@@ -2,6 +2,9 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 
 import { invokeFinite } from './client.js';
 import { isBrowserPreview } from './runtime.js';
+import { parseAgentToolCapacity, type AgentToolCapacity } from './agent-tool-capacity.js';
+
+export type { AgentToolCapacity } from './agent-tool-capacity.js';
 
 export interface BrowserRect {
   x: number;
@@ -52,6 +55,12 @@ export interface BrowserImportSource {
 export interface BrowserMcpStatus {
   available: boolean;
   terminalCursorAvailable: boolean;
+}
+
+/** Aggregate, privacy-safe browser-tab capacity for the local Console. */
+export function browserAgentCapacity(): Promise<AgentToolCapacity | null> {
+  if (isBrowserPreview) return Promise.resolve(null);
+  return invokeFinite<unknown>('browser_agent_capacity').then(parseAgentToolCapacity);
 }
 
 /** Create the tab's webview in the calling window, or re-place it if it lives here. */

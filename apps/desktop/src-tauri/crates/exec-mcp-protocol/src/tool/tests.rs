@@ -51,6 +51,20 @@ fn failures_are_results_the_model_can_see() {
     assert_eq!(result["content"][0]["text"], "Try again.");
 }
 
+#[test]
+fn failures_include_bounded_recovery_details() {
+    let result = call_result(&Err(ToolError::new(
+        ErrorCode::Busy,
+        "Browser tab limit reached.",
+    )
+    .with_details(json!({ "active": 8, "limit": 8, "resource": "browser_tab" }))));
+    assert_eq!(result["structuredContent"]["details"]["active"], 8);
+
+    let oversized = ToolError::new(ErrorCode::Busy, "Browser tab limit reached.")
+        .with_details(json!({ "tabs": "x".repeat(8 * 1024) }));
+    assert!(oversized.details.is_none());
+}
+
 fn ok(value: Value) -> ToolOutcome {
     Ok(value.into())
 }

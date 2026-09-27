@@ -12,13 +12,15 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard};
 
+use super::capacity::{BrowserTabCapacity, CapacityExceeded, MAX_AGENT_TABS, MAX_TABS_PER_SESSION};
 pub(super) use super::session::AgentTab;
 use super::session::Session;
 
-/// Tabs one chat may keep open at once.
-pub(super) const MAX_TABS_PER_SESSION: usize = 8;
-/// Agent tabs open at once across every chat.
-pub(super) const MAX_AGENT_TABS: usize = 24;
+/// One chat's reachable tabs and a capacity snapshot from the same lock.
+pub(super) struct TabInventory {
+    pub(super) tabs: Vec<(u32, String)>,
+    pub(super) capacity: BrowserTabCapacity,
+}
 
 #[derive(Default)]
 pub(super) struct AgentTabs {
@@ -35,24 +37,36 @@ impl AgentTabs {
         session: &str,
         label: &str,
         is_open: impl Fn(&str) -> bool,
-    ) -> Result<u32, String> {
+    ) -> Result<u32, CapacityExceeded> {
         let mut sessions = self.lock();
-        for tabs in sessions.values_mut() {
-            tabs.prune(&is_open);
-        }
+        prune(&mut sessions, &is_open);
         let total: usize = sessions.values().map(|session| session.tabs.len()).sum();
-        let mine = sessions.entry(session.to_owned()).or_default();
-        if mine.tabs.len() >= MAX_TABS_PER_SESSION {
-            return Err(format!(
-                "This chat already has {MAX_TABS_PER_SESSION} browser tabs open. Close one \
-                 with browser_close first."
-            ));
+        let (session_active, handles) = sessions
+            .get(session)
+            .map(|mine| {
+                let handles = mine
+                    .tabs
+                    .iter()
+                    .filter(|(_, tab)| !tab.opening)
+                    .map(|(number, _)| *number)
+                    .collect();
+                (mine.tabs.len(), handles)
+            })
+            .unwrap_or_default();
+        let capacity = BrowserTabCapacity::new(session_active, total);
+        if session_active >= MAX_TABS_PER_SESSION {
+            return Err(CapacityExceeded::Session {
+                capacity,
+                tabs: handles,
+            });
         }
         if total >= MAX_AGENT_TABS {
-            return Err("Agents have too many browser tabs open. Close one with \
-                 browser_close first."
-                .to_owned());
+            return Err(CapacityExceeded::Global {
+                capacity,
+                tabs: handles,
+            });
         }
+        let mine = sessions.entry(session.to_owned()).or_default();
         mine.next += 1;
         let tab = AgentTab::opening(label);
         mine.tabs.insert(mine.next, tab);
@@ -103,18 +117,27 @@ impl AgentTabs {
         })
     }
 
-    /// `session`'s open tabs, by number.
-    pub(super) fn list(&self, session: &str, is_open: impl Fn(&str) -> bool) -> Vec<(u32, String)> {
+    /// `session`'s open tabs and the quota state for this exact ledger snapshot.
+    pub(super) fn inventory(&self, session: &str, is_open: impl Fn(&str) -> bool) -> TabInventory {
         let mut sessions = self.lock();
-        let Some(mine) = sessions.get_mut(session) else {
-            return Vec::new();
+        prune(&mut sessions, &is_open);
+        let global_active = sessions.values().map(|session| session.tabs.len()).sum();
+        let Some(mine) = sessions.get(session) else {
+            return TabInventory {
+                tabs: Vec::new(),
+                capacity: BrowserTabCapacity::new(0, global_active),
+            };
         };
-        mine.prune(&is_open);
-        mine.tabs
+        let tabs = mine
+            .tabs
             .iter()
             .filter(|(_, tab)| !tab.opening)
             .map(|(number, tab)| (*number, tab.label.clone()))
-            .collect()
+            .collect();
+        TabInventory {
+            tabs,
+            capacity: BrowserTabCapacity::new(mine.tabs.len(), global_active),
+        }
     }
 
     /// Stop tracking `session`'s tab number `tab` (it was closed, or never opened).
@@ -150,131 +173,12 @@ impl AgentTabs {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn open(_: &str) -> bool {
-        true
-    }
-
-    /// Reserve and confirm, as a successful `browser_open` does.
-    fn add(tabs: &AgentTabs, session: &str, label: &str) -> u32 {
-        let number = tabs.reserve(session, label, open).unwrap();
-        tabs.opened(session, number);
-        number
-    }
-
-    #[test]
-    fn each_chat_numbers_and_reaches_only_its_own_tabs() {
-        let tabs = AgentTabs::default();
-        assert_eq!(add(&tabs, "a", "browser-1"), 1);
-        assert_eq!(add(&tabs, "a", "browser-2"), 2);
-        assert_eq!(add(&tabs, "b", "browser-3"), 1);
-        assert_eq!(tabs.get("a", 2, open).unwrap().label, "browser-2");
-        assert_eq!(tabs.get("b", 1, open).unwrap().label, "browser-3");
-        assert!(tabs.get("b", 2, open).is_err(), "b never opened a tab 2");
-        assert_eq!(
-            tabs.list("a", open),
-            [(1, "browser-1".to_owned()), (2, "browser-2".to_owned())]
-        );
-    }
-
-    #[test]
-    fn numbers_are_never_reused_within_a_chat() {
-        let tabs = AgentTabs::default();
-        add(&tabs, "a", "browser-1");
-        tabs.forget("a", 1);
-        assert_eq!(add(&tabs, "a", "browser-2"), 2);
-        assert!(tabs.get("a", 1, open).is_err());
-    }
-
-    #[test]
-    fn a_tab_the_person_closed_is_gone_and_frees_its_slot() {
-        let tabs = AgentTabs::default();
-        for n in 0..MAX_TABS_PER_SESSION {
-            add(&tabs, "a", &format!("browser-{n}"));
-        }
-        assert!(tabs.reserve("a", "browser-extra", open).is_err());
-        let all_but_first = |label: &str| label != "browser-0";
-        assert!(tabs.get("a", 1, all_but_first).is_err());
-        assert!(tabs.reserve("a", "browser-extra", all_but_first).is_ok());
-    }
-
-    #[test]
-    fn the_total_across_chats_is_bounded() {
-        let tabs = AgentTabs::default();
-        for n in 0..MAX_AGENT_TABS {
-            let session = format!("s{}", n / MAX_TABS_PER_SESSION);
-            add(&tabs, &session, &format!("browser-{n}"));
-        }
-        assert!(tabs.reserve("fresh", "browser-extra", open).is_err());
-    }
-
-    #[test]
-    fn an_ended_chat_can_no_longer_reach_its_tabs() {
-        let tabs = AgentTabs::default();
-        add(&tabs, "a", "browser-1");
-        tabs.end("a");
-        assert!(tabs.get("a", 1, open).is_err());
-        assert!(tabs.list("a", open).is_empty());
-    }
-
-    #[test]
-    fn ending_a_chat_returns_its_open_pages_and_frees_the_agent_cap() {
-        let tabs = AgentTabs::default();
-        for n in 0..MAX_AGENT_TABS {
-            let session = format!("s{}", n / MAX_TABS_PER_SESSION);
-            add(&tabs, &session, &format!("browser-{n}"));
-        }
-
-        let released = tabs.end("s0");
-
-        assert_eq!(
-            released,
-            (0..MAX_TABS_PER_SESSION)
-                .map(|n| format!("browser-{n}"))
-                .collect::<Vec<_>>()
-        );
-        assert!(tabs.reserve("fresh", "browser-extra", open).is_ok());
-    }
-
-    #[test]
-    fn ending_a_chat_returns_an_opening_reservation() {
-        let tabs = AgentTabs::default();
-        let number = tabs.reserve("a", "browser-opening", open).unwrap();
-
-        assert_eq!(tabs.end("a"), ["browser-opening"]);
-        assert!(!tabs.opened("a", number));
-    }
-
-    #[test]
-    fn ending_every_chat_drains_each_retained_label_once() {
-        let tabs = AgentTabs::default();
-        add(&tabs, "a", "browser-1");
-        add(&tabs, "a", "browser-2");
-        add(&tabs, "b", "browser-3");
-
-        let mut released = tabs.end_all();
-        released.sort();
-
-        assert_eq!(released, ["browser-1", "browser-2", "browser-3"]);
-        assert!(tabs.end_all().is_empty());
-    }
-
-    #[test]
-    fn a_tab_still_opening_survives_a_parallel_open_and_is_not_yet_reachable() {
-        let tabs = AgentTabs::default();
-        let nothing_open = |_: &str| false;
-        let first = tabs.reserve("a", "browser-1", nothing_open).unwrap();
-        let second = tabs.reserve("a", "browser-2", nothing_open).unwrap();
-        assert!(
-            tabs.get("a", first, open).is_err(),
-            "not usable until opened"
-        );
-        tabs.opened("a", first);
-        tabs.opened("a", second);
-        assert_eq!(tabs.get("a", first, open).unwrap().label, "browser-1");
-        assert_eq!(tabs.list("a", open).len(), 2);
+fn prune(sessions: &mut HashMap<String, Session>, is_open: &impl Fn(&str) -> bool) {
+    for tabs in sessions.values_mut() {
+        tabs.prune(is_open);
     }
 }
+
+#[cfg(test)]
+#[path = "sessions_tests.rs"]
+mod tests;

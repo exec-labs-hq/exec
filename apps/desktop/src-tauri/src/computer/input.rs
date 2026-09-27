@@ -47,6 +47,7 @@ mod native {
     use core_graphics::geometry::CGPoint;
 
     use super::{thread, KEY_STEP, MOUSE_STEP};
+    use crate::computer::window::{self, TargetWindow};
 
     #[link(name = "CoreGraphics", kind = "framework")]
     extern "C" {
@@ -56,6 +57,8 @@ mod native {
     const NOT_PERMITTED: &str = "Exec needs Accessibility permission to operate apps. Turn it on \
         in System Settings > Privacy & Security > Accessibility, then try again.";
     const NOT_POSTED: &str = "The input could not be sent.";
+    #[allow(dead_code)] // Used only by the opt-in C0 directed-input helpers.
+    const TARGET_CHANGED: &str = "The target application or window changed.";
 
     fn source() -> Result<CGEventSource, &'static str> {
         // SAFETY: CGPreflightPostEventAccess has no preconditions and never prompts.
@@ -115,10 +118,84 @@ mod native {
         }
         Ok(())
     }
+
+    #[allow(dead_code)] // Called only by the opt-in C0 directed-input helpers.
+    fn current_target(target: TargetWindow) -> Result<(), &'static str> {
+        window::is_current_target(target)
+            .then_some(())
+            .ok_or(TARGET_CHANGED)
+    }
+
+    #[allow(dead_code)] // Called only by the opt-in C0 directed-input helpers.
+    fn post_to_target(event: &CGEvent, target: TargetWindow) -> Result<(), &'static str> {
+        current_target(target)?;
+        event.post_to_pid(target.pid());
+        Ok(())
+    }
+
+    /// Post a mouse click to one revalidated process without entering the
+    /// global HID event stream. C0 only: production calls still use `click`.
+    #[allow(dead_code)] // Called only by the opt-in C0 native probe.
+    pub fn click_target(target: TargetWindow, x: f64, y: f64) -> Result<(), &'static str> {
+        let source = source()?;
+        let point = CGPoint::new(x, y);
+        for kind in [
+            CGEventType::MouseMoved,
+            CGEventType::LeftMouseDown,
+            CGEventType::LeftMouseUp,
+        ] {
+            let event = CGEvent::new_mouse_event(source.clone(), kind, point, CGMouseButton::Left)
+                .map_err(|()| NOT_POSTED)?;
+            post_to_target(&event, target)?;
+            thread::sleep(MOUSE_STEP);
+        }
+        Ok(())
+    }
+
+    /// Type text into one revalidated process without relying on foreground
+    /// focus. C0 only: production calls still use `type_text`.
+    #[allow(dead_code)] // Called only by the opt-in C0 native probe.
+    pub fn type_text_target(
+        target: TargetWindow,
+        text: &str,
+        stop: impl Fn() -> Option<&'static str>,
+    ) -> Result<(), &'static str> {
+        let source = source()?;
+        let mut buffer = [0_u8; 4];
+        for character in text.chars() {
+            if let Some(reason) = stop() {
+                return Err(reason);
+            }
+            let character: &str = character.encode_utf8(&mut buffer);
+            for down in [true, false] {
+                let event = CGEvent::new_keyboard_event(source.clone(), 0, down)
+                    .map_err(|()| NOT_POSTED)?;
+                event.set_string(character);
+                post_to_target(&event, target)?;
+                thread::sleep(KEY_STEP);
+            }
+        }
+        Ok(())
+    }
+
+    /// Press a named key in one revalidated process without relying on
+    /// foreground focus. C0 only: production calls still use `press`.
+    #[allow(dead_code)] // Called only by the opt-in C0 native probe.
+    pub fn press_target(target: TargetWindow, code: u16) -> Result<(), &'static str> {
+        let source = source()?;
+        for down in [true, false] {
+            let event =
+                CGEvent::new_keyboard_event(source.clone(), code, down).map_err(|()| NOT_POSTED)?;
+            post_to_target(&event, target)?;
+            thread::sleep(KEY_STEP);
+        }
+        Ok(())
+    }
 }
 
 #[cfg(target_os = "macos")]
-pub use native::{click, press, type_text};
+#[allow(unused_imports)] // C0 helpers are intentionally not wired to product paths.
+pub use native::{click, click_target, press, press_target, type_text, type_text_target};
 
 #[cfg(not(target_os = "macos"))]
 const UNSUPPORTED: &str = "Computer use is available on macOS only.";
@@ -138,6 +215,32 @@ pub fn type_text(
 
 #[cfg(not(target_os = "macos"))]
 pub fn press(_code: u16) -> Result<(), &'static str> {
+    Err(UNSUPPORTED)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn click_target(
+    _target: crate::computer::window::TargetWindow,
+    _x: f64,
+    _y: f64,
+) -> Result<(), &'static str> {
+    Err(UNSUPPORTED)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn type_text_target(
+    _target: crate::computer::window::TargetWindow,
+    _text: &str,
+    _stop: impl Fn() -> Option<&'static str>,
+) -> Result<(), &'static str> {
+    Err(UNSUPPORTED)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn press_target(
+    _target: crate::computer::window::TargetWindow,
+    _code: u16,
+) -> Result<(), &'static str> {
     Err(UNSUPPORTED)
 }
 

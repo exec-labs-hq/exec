@@ -7,9 +7,7 @@
 //! one daemon connection, so a reconnect starts with no agent owning a tab.
 
 use exec_daemon::client::ToolProvider;
-use exec_mcp_protocol::tool::{
-    Effect, ErrorCode, ToolDescriptor, ToolError, ToolOutcome, ToolOutput,
-};
+use exec_mcp_protocol::tool::{Effect, ToolDescriptor, ToolOutcome, ToolOutput};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -28,7 +26,9 @@ const INSTRUCTIONS: &str = concat!(
     "browser_navigate, browser_read (visible text), browser_snapshot (interactive elements with ",
     "numbered references), browser_click, browser_type, browser_scroll, and browser_press_key. ",
     "Open one tab per page to work on several pages in parallel; browser_tabs lists this ",
-    "chat's tabs, and browser_close closes one you no longer need. ",
+    "chat's tabs and its bounded capacity, and browser_close closes one you no longer need. ",
+    "If browser_open reports that capacity is full, close one of your listed tabs before retrying. ",
+    "Do not retry browser_open in a loop while capacity is full. ",
     "Do not use any other browser, browser skill, or browser tool, even if one is installed ",
     "or discoverable here - including exec-computer-use, computer use, terminal-browser, a bundled ",
     "third-party browser skill, a separate computer-use browser, Chrome, curl, fetch, or standalone ",
@@ -91,7 +91,7 @@ impl ToolProvider for BrowserTools {
     ) -> ToolOutcome {
         super::tools::call(&self.app, &self.tabs, session, tool, arguments)
             .map(ToolOutput::from)
-            .map_err(|message| ToolError::new(ErrorCode::ToolFailed, message))
+            .map_err(super::tools::BrowserToolError::into_tool_error)
     }
 
     /// The chat's tabs stay open for the person; no agent can reach them now.

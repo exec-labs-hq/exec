@@ -5,6 +5,10 @@ use std::sync::Mutex;
 
 use super::display::{ComputerDisplayManager, DisplayGeometry};
 
+/// The current global-input implementation supports one active computer
+/// surface. This remains explicit until C0 validates isolated native input.
+pub const MAX_COMPUTER_SURFACES: usize = 1;
+
 pub struct ComputerState {
     taken_over: AtomicBool,
     target_app: Mutex<Option<String>>,
@@ -61,6 +65,10 @@ impl ComputerState {
     /// A session exists from `computer_open` until the person closes the mirror.
     pub fn is_active(&self) -> bool {
         self.target_app().is_some()
+    }
+
+    pub fn active_surface_count(&self) -> usize {
+        usize::from(self.is_active())
     }
 
     /// End the session so no further agent input or frame is served.
@@ -123,5 +131,15 @@ mod tests {
             state.input_refusal().is_some(),
             "the person closed the mirror"
         );
+    }
+
+    #[test]
+    fn active_surface_count_is_bounded_by_the_current_single_surface_model() {
+        let state = ComputerState::default();
+        assert_eq!(state.active_surface_count(), 0);
+        assert_eq!(MAX_COMPUTER_SURFACES, 1);
+
+        state.set_target_app(Some("Calculator".into()));
+        assert_eq!(state.active_surface_count(), 1);
     }
 }

@@ -6,6 +6,7 @@
 //! page through `tools.rs`, `bridge.rs`, and `script.rs`.
 
 mod bridge;
+mod capacity;
 mod provider;
 mod schemas;
 mod script;
@@ -39,6 +40,25 @@ pub fn browser_agent_tabs(
     state: State<'_, BrowserState>,
 ) -> Result<Vec<AgentBrowserTabSnapshot>, String> {
     state.agent_tab_snapshots()
+}
+
+#[derive(serde::Serialize)]
+pub struct BrowserAgentCapacity {
+    active: usize,
+    limit: usize,
+}
+
+/// Return aggregate capacity only. It intentionally omits every tab's URL,
+/// title, label, session, and ownership information.
+#[tauri::command]
+pub fn browser_agent_capacity(
+    state: State<'_, BrowserState>,
+) -> Result<BrowserAgentCapacity, String> {
+    let active = state.agent_tab_snapshots()?.len();
+    Ok(BrowserAgentCapacity {
+        active,
+        limit: capacity::MAX_AGENT_TABS,
+    })
 }
 
 #[derive(serde::Serialize)]

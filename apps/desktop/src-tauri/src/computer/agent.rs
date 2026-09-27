@@ -56,6 +56,20 @@ fn failed(message: impl Into<String>) -> ToolError {
     ToolError::new(ErrorCode::ToolFailed, message)
 }
 
+fn at_capacity() -> ToolError {
+    ToolError::new(
+        ErrorCode::Busy,
+        "Computer Use limit reached: 1 of 1 active sessions. Ask the person to close the active Computer Use tab before opening another.",
+    )
+    .with_details(json!({
+        "resource": "computer_surface",
+        "scope": "global",
+        "active": 1,
+        "limit": 1,
+        "recovery": "Ask the person to close the active Computer Use tab before retrying computer_open.",
+    }))
+}
+
 fn state(app: &AppHandle) -> Result<tauri::State<'_, ComputerState>, ToolError> {
     app.try_state::<ComputerState>()
         .ok_or_else(|| ToolError::new(ErrorCode::ProviderUnavailable, "Computer use is not ready."))
@@ -90,10 +104,13 @@ pub(super) fn open(app: &AppHandle, target_app: &str) -> Outcome {
         ));
     }
     exclusively(|| {
+        let state = state(app)?;
+        if state.is_active() {
+            return Err(at_capacity());
+        }
         if !window::launch(target_app) {
             return Err(failed(format!("{target_app} could not be opened.")));
         }
-        let state = state(app)?;
         let geometry = lifecycle::acquire_display(app)
             .ok_or_else(|| failed("The agent display is not ready. Try again."))?;
         state.reset();
@@ -261,7 +278,10 @@ fn announce(app: &AppHandle, mut action: Value) {
 
 #[cfg(test)]
 mod tests {
-    use super::is_refused_app;
+    use exec_mcp_protocol::tool::ErrorCode;
+    use serde_json::json;
+
+    use super::{at_capacity, is_refused_app};
 
     #[test]
     fn exec_terminals_and_credential_stores_are_refused() {
@@ -277,5 +297,24 @@ mod tests {
         for name in ["Calculator", "Notes", "Keynote", "Slack"] {
             assert!(!is_refused_app(name), "{name}");
         }
+    }
+
+    #[test]
+    fn a_second_computer_open_gets_safe_capacity_recovery() {
+        let error = at_capacity();
+
+        assert_eq!(error.code, ErrorCode::Busy);
+        assert!(error.code.retryable());
+        assert_eq!(
+            error.details,
+            Some(json!({
+                "resource": "computer_surface",
+                "scope": "global",
+                "active": 1,
+                "limit": 1,
+                "recovery": "Ask the person to close the active Computer Use tab before retrying computer_open.",
+            }))
+        );
+        assert!(!error.message.contains("Calculator"));
     }
 }

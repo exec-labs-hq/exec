@@ -2,6 +2,9 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 
 import { invokeFinite } from './client.js';
 import { isBrowserPreview } from './runtime.js';
+import { parseAgentToolCapacity, type AgentToolCapacity } from './agent-tool-capacity.js';
+
+export type { AgentToolCapacity } from './agent-tool-capacity.js';
 
 export interface ComputerActionPayload {
   type: 'move' | 'click' | 'type' | 'scroll' | 'key';
@@ -25,6 +28,12 @@ export interface ComputerTakenOverPayload {
   takenOver: boolean;
   targetApp?: string;
   controller?: string;
+}
+
+/** Aggregate, privacy-safe Computer Use capacity for the local Console. */
+export function computerAgentCapacity(): Promise<AgentToolCapacity | null> {
+  if (isBrowserPreview) return Promise.resolve(null);
+  return invokeFinite<unknown>('computer_agent_capacity').then(parseAgentToolCapacity);
 }
 
 /** Listen for open requests when Computer Use starts. */
@@ -74,4 +83,3 @@ export function computerReturnToSandbox(): Promise<void> {
   if (isBrowserPreview) return Promise.resolve();
   return invokeFinite('computer_return_to_sandbox');
 }
-

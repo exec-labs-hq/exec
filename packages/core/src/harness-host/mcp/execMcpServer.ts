@@ -138,6 +138,7 @@ export function browserToolDeveloperInstructions(server: ExecMcpServer | undefin
     `You are running inside Exec. The \`${EXEC_MCP_SERVER_NAME}\` MCP server provides Exec's own built-in browser, shown to the user on screen.`,
     'When the `browser_*` tools are available, prefer them for all web browsing. `browser_open` opens a web address in a new tab that belongs to this chat and returns its tab number; pass that number as `tab` to `browser_navigate`, `browser_read` (title, URL, and visible text), `browser_snapshot` (interactive elements with numbered references), `browser_click`, `browser_type`, `browser_scroll`, and `browser_press_key`.',
     'Open one tab per page to work on several pages in parallel; `browser_tabs` lists this chat\'s tabs, and `browser_close` closes one you no longer need.',
+    'If `browser_open` reports that capacity is reached, call `browser_tabs`, close an unneeded tab you own with `browser_close`, then open only the needed tab. Do not repeatedly retry until capacity changes.',
     '',
     'Do not use any other browser, browser skill, or browser tool, even if one is installed or discoverable on this machine.',
     'That includes `exec-computer-use`, computer use, `terminal-browser`, any bundled third-party browser skill, a separate computer-use or automation browser, Chrome, curl, fetch, wget, a Node script, or standalone Playwright.',

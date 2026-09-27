@@ -20,6 +20,22 @@ use tauri::{AppHandle, Emitter, State};
 
 pub use state::ComputerState;
 
+#[derive(serde::Serialize)]
+pub struct ComputerAgentCapacity {
+    active: usize,
+    limit: usize,
+}
+
+/// Return aggregate capacity only. It intentionally contains no other chat's
+/// application name, activity, or ownership information.
+#[tauri::command]
+pub fn computer_agent_capacity(state: State<'_, ComputerState>) -> ComputerAgentCapacity {
+    ComputerAgentCapacity {
+        active: state.active_surface_count(),
+        limit: state::MAX_COMPUTER_SURFACES,
+    }
+}
+
 fn is_safe_app_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 128

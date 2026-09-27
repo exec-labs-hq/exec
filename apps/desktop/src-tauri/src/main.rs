@@ -483,9 +483,11 @@ fn main() {
             browser::browser_profile_delete,
             browser::mcp::browser_mcp_status,
             browser::mcp::browser_agent_tabs,
+            browser::mcp::browser_agent_capacity,
             computer::computer_take_over,
             computer::computer_return_to_sandbox,
             computer::computer_close,
+            computer::computer_agent_capacity,
         ]);
 
     builder
