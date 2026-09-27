@@ -14,6 +14,10 @@ pub enum UsageSourceKind {
     ClaudeCodeJsonl,
     PiJsonl,
     OpenCodeDatabase,
+    Antigravity,
+    CopilotDatabase,
+    HermesDatabase,
+    CommandCodeJsonl,
     Unsupported,
 }
 

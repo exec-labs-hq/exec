@@ -16,3 +16,7 @@ test('usage runtime scopes project commands to the current bounded report', () =
   expect(source).toContain('reportForPeriod?.repositories.find');
   expect(source).toContain("openUsage({ kind: 'project', projectId, projectName: project.repositoryName });");
 });
+
+test('usage opens with a historical range so retained local activity is visible', () => {
+  expect(source).toContain("useState<UsagePeriod>('30d')");
+});

@@ -2,7 +2,7 @@ import type { CodingHarnessUsageCoverage } from './contracts.js';
 import type { UsageSourceStatus } from './view.js';
 
 export function usageCoverage(coverage: CodingHarnessUsageCoverage): UsageSourceStatus {
-  const state = coverage.state === 'ready'
+  const state = coverage.state === 'ready' || coverage.state === 'no_recent_activity'
     ? 'complete'
     : coverage.state === 'partial' || coverage.state === 'limited' || coverage.state === 'timed_out'
       ? 'partial'
@@ -21,6 +21,8 @@ function usageCoverageCopy(state: CodingHarnessUsageCoverage['state']): string {
       return 'Activity found.';
     case 'no_local_history':
       return 'No activity found.';
+    case 'no_recent_activity':
+      return 'Older activity may be outside this period.';
     case 'no_matching_project':
       return 'No activity for this project.';
     case 'unsupported_history':

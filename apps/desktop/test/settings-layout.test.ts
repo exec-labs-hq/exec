@@ -311,5 +311,5 @@ test('the final Settings port exposes the active surface and route helpers', () 
   assert.match(settingsPublic, /SettingsOverlay/);
   assert.match(settingsPublic, /routeForSettingsTab, settingsTabForRoute/);
   assert.match(settingsPage, /<SettingsNavigation activeTab=\{activeTab\} onTabChange=\{onTabChange\} \/>/);
-  assert.match(settingsPage, /<SettingsSectionContent activeTab=\{activeTab\} usage=\{usage\} onOpenNotification=\{handleOpenNotification\} \/>/);
+  assert.match(settingsPage, /<SettingsSectionContent activeTab=\{activeTab\} route=\{route\} usage=\{usage\} onOpenNotification=\{handleOpenNotification\} \/>/);
 });

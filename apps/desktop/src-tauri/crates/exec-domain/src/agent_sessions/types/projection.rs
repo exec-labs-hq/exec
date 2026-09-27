@@ -52,6 +52,7 @@ pub enum CatalogStatus {
 pub enum CoverageState {
     Ready,
     NoLocalHistory,
+    NoRecentActivity,
     NoMatchingProject,
     UnsupportedHistory,
     UnsupportedVersion,

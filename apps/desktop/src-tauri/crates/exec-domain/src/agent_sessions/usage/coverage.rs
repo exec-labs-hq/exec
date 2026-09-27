@@ -14,6 +14,9 @@ pub struct ScanAcceptance {
     /// source working directory.
     pub unattributed_records: u64,
     pub unattributed_sessions: u64,
+    /// A dated provider source existed before this report window. The scanner
+    /// deliberately did not read its records after the mtime cutoff.
+    pub has_out_of_window_history: bool,
 }
 
 pub fn coverage_from_scan(
@@ -28,6 +31,8 @@ pub fn coverage_from_scan(
                 CoverageState::Ready
             } else if acceptance.records_examined > 0 || acceptance.unmatched_sessions > 0 {
                 CoverageState::NoMatchingProject
+            } else if acceptance.has_out_of_window_history {
+                CoverageState::NoRecentActivity
             } else {
                 CoverageState::NoLocalHistory
             }
@@ -85,7 +90,7 @@ pub fn daily(days: BTreeMap<String, UsageAccumulator>) -> Vec<DailyUsage> {
 
 pub fn format_model_display_name(model: &str) -> String {
     let clean = model.trim();
-    if clean.is_empty() {
+    if clean.is_empty() || clean.eq_ignore_ascii_case("unknown") {
         return "Unknown Model".to_string();
     }
     let after_slash = clean.split('/').next_back().unwrap_or(clean);

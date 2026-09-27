@@ -16,6 +16,8 @@ export function coverageCopy(
       return 'Activity found.';
     case 'no_local_history':
       return 'No activity found.';
+    case 'no_recent_activity':
+      return 'No activity in this period.';
     case 'no_matching_project':
       return 'No activity for this project.';
     case 'unsupported_history':

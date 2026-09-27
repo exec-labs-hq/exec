@@ -47,7 +47,18 @@ pub fn scan_integration(
                 cutoff_timestamp,
             ),
         )),
+        UsageSourceKind::CommandCodeJsonl => Some((
+            spec,
+            scan_jsonl_provider(
+                home.join(".commandcode/projects"),
+                JsonlProvider::CommandCode,
+                cutoff_timestamp,
+            ),
+        )),
         UsageSourceKind::OpenCodeDatabase => Some((spec, scan_opencode(home, cutoff_timestamp))),
+        UsageSourceKind::Antigravity => Some((spec, scan_antigravity(home, cutoff_timestamp))),
+        UsageSourceKind::CopilotDatabase => Some((spec, scan_copilot(home, cutoff_timestamp))),
+        UsageSourceKind::HermesDatabase => Some((spec, scan_hermes(home, cutoff_timestamp))),
         UsageSourceKind::Unsupported => None,
     }
 }

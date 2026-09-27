@@ -102,6 +102,10 @@
   --chart-harness-pi: #9969d9;
   --chart-harness-opencode: #34a87a;
   --chart-harness-acp: #3898b3;
+  --chart-harness-antigravity: #4285f4;
+  --chart-harness-copilot: #2ea043;
+  --chart-harness-hermes: #e06c75;
+  --chart-harness-commandcode: #e85d75;
   --chart-harness-fallback: #78716c;
 
   --font-sans-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable', sans-serif;
@@ -252,6 +256,10 @@
   --chart-harness-pi: #784eb8;
   --chart-harness-opencode: #238255;
   --chart-harness-acp: #27788e;
+  --chart-harness-antigravity: #1a73e8;
+  --chart-harness-copilot: #1a7f37;
+  --chart-harness-hermes: #be5046;
+  --chart-harness-commandcode: #c73852;
   --chart-harness-fallback: #64748b;
 
   /* 4.60:1 against the light card surface. The distinct mix is intentional:
@@ -320,6 +328,10 @@
   --color-chart-pi: var(--chart-harness-pi);
   --color-chart-opencode: var(--chart-harness-opencode);
   --color-chart-acp: var(--chart-harness-acp);
+  --color-chart-antigravity: var(--chart-harness-antigravity);
+  --color-chart-copilot: var(--chart-harness-copilot);
+  --color-chart-hermes: var(--chart-harness-hermes);
+  --color-chart-commandcode: var(--chart-harness-commandcode);
   --color-chart-fallback: var(--chart-harness-fallback);
 
   --font-sans: var(--font-sans-family);

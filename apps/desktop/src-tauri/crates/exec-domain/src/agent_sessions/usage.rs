@@ -22,7 +22,6 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, Local, Utc};
 use rusqlite::{params, Connection, Error, ErrorCode, OpenFlags};
 use serde::Serialize;
-use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use super::integrations::{EnabledIntegration, UsageSourceKind};
@@ -50,18 +49,41 @@ const MAX_LOOKBACK_DAYS: u16 = 365;
 const MIN_USABLE_UNIX_SECONDS: i64 = 946_684_800; // 2000-01-01 UTC.
 const MAX_DATABASE_DIRECTORY_BYTES: usize = 4_096;
 const MAX_DATABASE_SESSION_ID_BYTES: usize = 128;
+const MAX_MODEL_IDENTIFIER_BYTES: usize = 4_096;
+const MAX_DATABASE_TIMESTAMP_BYTES: usize = 128;
 
 // The public façade keeps the established module path stable while each
 // bounded component owns one part of the read-only projection.
+mod antigravity;
+mod antigravity_metadata;
+mod antigravity_records;
+#[cfg(test)]
+mod antigravity_regression_tests;
+mod copilot;
+#[cfg(test)]
+mod copilot_provider_tests;
 mod coverage;
+mod hermes;
+#[cfg(test)]
+mod hermes_regression_tests;
 mod jsonl_parse;
+mod jsonl_projection;
 mod jsonl_records;
 mod jsonl_walk;
+#[cfg(test)]
+mod live_usage_probe_tests;
 mod models;
 mod normalise;
 mod opencode;
+mod opencode_sql;
+#[cfg(test)]
+mod projection_regression_tests;
+#[cfg(test)]
+mod provider_tests;
 mod report;
 mod scan_types;
+#[cfg(test)]
+mod session_count_regression_tests;
 mod summary;
 mod support;
 mod targets;
@@ -75,8 +97,12 @@ pub use models::{
 pub use normalise::valid_lookback_days;
 pub use support::{CodingHarnessUsageService, UsageProjectionScope};
 
+use antigravity::*;
+use copilot::*;
 use coverage::*;
+use hermes::*;
 use jsonl_parse::*;
+use jsonl_projection::*;
 use jsonl_records::*;
 use jsonl_walk::*;
 use normalise::*;

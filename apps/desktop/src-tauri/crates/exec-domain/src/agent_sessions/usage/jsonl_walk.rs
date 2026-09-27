@@ -137,5 +137,10 @@ pub fn is_candidate(provider: JsonlProvider, file_name: &str) -> bool {
                 && !file_name.ends_with(".tmp")
                 && !file_name.ends_with(".bak")
         }
+        JsonlProvider::CommandCode => {
+            file_name.ends_with(".jsonl")
+                && !file_name.contains(".checkpoints.")
+                && !file_name.contains(".meta.")
+        }
     }
 }

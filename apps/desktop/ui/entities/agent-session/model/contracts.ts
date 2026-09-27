@@ -30,6 +30,7 @@ export type AgentSessionStatus =
 export type IntegrationCoverageState =
   | 'ready'
   | 'no_local_history'
+  | 'no_recent_activity'
   | 'no_matching_project'
   | 'unsupported_history'
   | 'unsupported_version'
@@ -89,4 +90,3 @@ export interface AgentSessionResumeOutcome {
 export type AgentSessionContinueOutcome =
   | { kind: 'managed'; harnessId: string; ticketId: string; displayText: string }
   | { kind: 'terminal'; agentId: string; agentName: string; icon: string; ticketId: string };
-

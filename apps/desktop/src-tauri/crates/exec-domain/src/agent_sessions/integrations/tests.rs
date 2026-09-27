@@ -29,6 +29,27 @@ fn unreviewed_integration_has_visibility_without_a_parser() {
         capabilities("future_agent"),
         (SessionSourceKind::Unsupported, UsageSourceKind::Unsupported)
     );
+    assert_eq!(
+        capabilities("copilot"),
+        (
+            SessionSourceKind::Unsupported,
+            UsageSourceKind::CopilotDatabase
+        )
+    );
+    assert_eq!(
+        capabilities("hermes"),
+        (
+            SessionSourceKind::Unsupported,
+            UsageSourceKind::HermesDatabase
+        )
+    );
+    assert_eq!(
+        capabilities("command_code"),
+        (
+            SessionSourceKind::Unsupported,
+            UsageSourceKind::CommandCodeJsonl
+        )
+    );
 }
 
 #[test]

@@ -61,6 +61,7 @@ export interface CodingHarnessUsageCoverage {
   state:
     | 'ready'
     | 'no_local_history'
+    | 'no_recent_activity'
     | 'no_matching_project'
     | 'unsupported_history'
     | 'unsupported_version'

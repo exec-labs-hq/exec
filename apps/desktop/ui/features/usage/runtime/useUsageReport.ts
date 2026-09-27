@@ -17,7 +17,7 @@ export interface UseUsageReportOptions {
 
 /** Owns usage scope, report freshness, and the bounded native-report refresh lifecycle. */
 export function useUsageReport({ isSettingsUsageRoute }: UseUsageReportOptions) {
-  const [period, setPeriod] = useState<UsagePeriod>('today');
+  const [period, setPeriod] = useState<UsagePeriod>('30d');
   const [metric, setMetric] = useState<UsageMetric>('tokens');
   const [scope, setScope] = useState<UsageScope | null>(null);
   const [report, setReport] = useState<CodingHarnessUsageReport | null>(null);

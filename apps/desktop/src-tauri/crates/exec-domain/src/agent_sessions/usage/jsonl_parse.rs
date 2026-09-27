@@ -118,16 +118,26 @@ pub fn parse_jsonl_usage(
                 });
             }
         }
-        let Ok(record) = serde_json::from_slice::<Value>(&record) else {
+        let Ok(record) = serde_json::from_slice::<JsonlRecordProjection>(&record) else {
             status = JsonlFileStatus::Partial;
             continue;
         };
-        match provider {
+        if record.record_type.invalid {
+            status = JsonlFileStatus::Partial;
+            continue;
+        }
+        let record_complete = match provider {
             JsonlProvider::Codex => parse_codex_record(&record, &mut file_usage, cutoff_timestamp),
             JsonlProvider::ClaudeCode => {
                 parse_claude_record(&record, &mut file_usage, cutoff_timestamp)
             }
             JsonlProvider::Pi => parse_pi_record(&record, &mut file_usage, cutoff_timestamp),
+            JsonlProvider::CommandCode => {
+                parse_command_code_record(&record, &mut file_usage, cutoff_timestamp)
+            }
+        };
+        if !record_complete {
+            status = JsonlFileStatus::Partial;
         }
     }
     Some(JsonlFileParse {

@@ -1,6 +1,7 @@
 //! Internal component of the usage projection.
 
 use super::super::providers::opencode;
+use super::opencode_sql::PROJECTION_QUERY;
 use super::*;
 
 pub fn scan_opencode(home: &Path, cutoff_timestamp: i64) -> ProviderScan {
@@ -58,16 +59,7 @@ pub fn scan_opencode(home: &Path, cutoff_timestamp: i64) -> ProviderScan {
     // deadline must govern both, otherwise a pathological sort can hold the
     // refresh worker past the product's finite-scan contract.
     connection.progress_handler(10_000, Some(move || Instant::now() >= deadline));
-    let mut statement = match connection.prepare(
-        "SELECT directory, session_id, time_created, data FROM ( \
-           SELECT CASE WHEN length(s.directory) BETWEEN 1 AND ?1 THEN s.directory END AS directory, \
-                  CASE WHEN length(p.session_id) BETWEEN 1 AND ?2 THEN p.session_id END AS session_id, \
-                  p.time_created AS time_created, \
-                  CASE WHEN length(p.data) <= ?3 THEN p.data END AS data \
-           FROM part AS p JOIN session AS s ON s.id=p.session_id \
-           ORDER BY p.time_created DESC LIMIT ?4 \
-         ) ORDER BY time_created ASC",
-    ) {
+    let mut statement = match connection.prepare(PROJECTION_QUERY) {
         Ok(statement) => statement,
         Err(error) => {
             return ProviderScan {
@@ -85,14 +77,26 @@ pub fn scan_opencode(home: &Path, cutoff_timestamp: i64) -> ProviderScan {
             MAX_DATABASE_DIRECTORY_BYTES as i64,
             MAX_DATABASE_SESSION_ID_BYTES as i64,
             MAX_DATABASE_PART_BYTES as i64,
-            MAX_FILES_PER_PROVIDER as i64 + 1
+            MAX_MODEL_IDENTIFIER_BYTES as i64,
+            cutoff_timestamp.saturating_mul(1_000),
+            MAX_FILES_PER_PROVIDER as i64 + 1,
         ],
         |row| {
             Ok((
                 row.get::<_, Option<String>>(0)?,
                 row.get::<_, Option<String>>(1)?,
                 row.get::<_, Option<i64>>(2)?,
-                row.get::<_, Option<String>>(3)?,
+                row.get::<_, i64>(3)?,
+                row.get::<_, i64>(4)?,
+                row.get::<_, i64>(5)?,
+                row.get::<_, Option<String>>(6)?,
+                row.get::<_, Option<i64>>(7)?,
+                row.get::<_, Option<i64>>(8)?,
+                row.get::<_, Option<i64>>(9)?,
+                row.get::<_, Option<i64>>(10)?,
+                row.get::<_, Option<i64>>(11)?,
+                row.get::<_, Option<i64>>(12)?,
+                row.get::<_, Option<f64>>(13)?,
             ))
         },
     ) {
@@ -124,10 +128,53 @@ pub fn scan_opencode(home: &Path, cutoff_timestamp: i64) -> ProviderScan {
             scan.status = UsageSourceStatus::Limited;
             break;
         }
-        let (directory, session_id, created_ms, data) = match row {
-            Ok((Some(directory), Some(session_id), Some(created_ms), Some(data))) => {
-                (directory, session_id, created_ms, data)
-            }
+        let (
+            directory,
+            session_id,
+            created_ms,
+            data_valid,
+            usage_shape,
+            projection_valid,
+            model,
+            input,
+            output,
+            cache_read,
+            cache_write,
+            reasoning,
+            total,
+            cost,
+        ) = match row {
+            Ok((
+                Some(directory),
+                Some(session_id),
+                Some(created_ms),
+                data_valid,
+                usage_shape,
+                projection_valid,
+                model,
+                input,
+                output,
+                cache_read,
+                cache_write,
+                reasoning,
+                total,
+                cost,
+            )) => (
+                directory,
+                session_id,
+                created_ms,
+                data_valid,
+                usage_shape,
+                projection_valid,
+                model,
+                input,
+                output,
+                cache_read,
+                cache_write,
+                reasoning,
+                total,
+                cost,
+            ),
             Ok(_) => {
                 scan.status = UsageSourceStatus::Partial;
                 continue;
@@ -150,13 +197,21 @@ pub fn scan_opencode(home: &Path, cutoff_timestamp: i64) -> ProviderScan {
             scan.status = UsageSourceStatus::Partial;
             continue;
         }
-        let Ok(part) = serde_json::from_str::<Value>(&data) else {
+        if data_valid == 0 {
             scan.status = UsageSourceStatus::Partial;
             continue;
-        };
-        let Some(tokens) = part.get("tokens") else {
+        }
+        if usage_shape == 0 {
             continue;
-        };
+        }
+        if usage_shape != 1 {
+            scan.status = UsageSourceStatus::Partial;
+            continue;
+        }
+        if projection_valid == 0 {
+            scan.status = UsageSourceStatus::Partial;
+            continue;
+        }
         let timestamp = created_ms.div_euclid(1_000);
         if !has_usable_usage_timestamp(timestamp) {
             scan.status = UsageSourceStatus::Partial;
@@ -165,24 +220,18 @@ pub fn scan_opencode(home: &Path, cutoff_timestamp: i64) -> ProviderScan {
         if timestamp < cutoff_timestamp {
             continue;
         }
-        let input = number(tokens, "input");
-        let output = number(tokens, "output");
-        let cache_read = tokens
-            .get("cache")
-            .map(|cache| number(cache, "read"))
-            .unwrap_or(0);
-        let cache_write = tokens
-            .get("cache")
-            .map(|cache| number(cache, "write"))
-            .unwrap_or(0);
-        let cost = cost_microusd(part.get("cost"));
+        if cost.is_some() && cost_microusd(cost).is_none() {
+            scan.status = UsageSourceStatus::Partial;
+            continue;
+        }
+        let cost = cost_microusd(cost);
         let parsed = ParsedUsage::from_fields(
-            input,
-            output,
-            cache_read,
-            cache_write,
-            number(tokens, "reasoning"),
-            number_optional(tokens, "total"),
+            input.unwrap_or(0).max(0) as u64,
+            output.unwrap_or(0).max(0) as u64,
+            cache_read.unwrap_or(0).max(0) as u64,
+            cache_write.unwrap_or(0).max(0) as u64,
+            reasoning.unwrap_or(0).max(0) as u64,
+            total.and_then(|value| u64::try_from(value).ok()),
             cost,
         );
         let key = session_id.to_string();
@@ -200,12 +249,7 @@ pub fn scan_opencode(home: &Path, cutoff_timestamp: i64) -> ProviderScan {
         let Some(file) = sessions.get_mut(&key) else {
             continue;
         };
-        record_model(
-            file,
-            part.get("model")
-                .or_else(|| part.get("modelID"))
-                .and_then(Value::as_str),
-        );
+        record_model(file, model.as_deref());
         file.record(timestamp, cutoff_timestamp, parsed);
     }
     scan.records_read = sessions.values().map(FileUsage::observed_events).sum();

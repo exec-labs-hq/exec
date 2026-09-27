@@ -2,8 +2,7 @@
 
 use super::*;
 
-pub fn absolute_path(value: Option<&Value>) -> Option<PathBuf> {
-    let value = value?.as_str()?;
+pub fn absolute_path(value: &str) -> Option<PathBuf> {
     if value.is_empty() || value.len() > MAX_DATABASE_DIRECTORY_BYTES {
         return None;
     }
@@ -13,11 +12,11 @@ pub fn absolute_path(value: Option<&Value>) -> Option<PathBuf> {
 
 /// A source file names one session.  Accepting a later directory would let a
 /// malformed record re-attribute earlier numeric usage to another project.
-pub fn record_working_directory(file: &mut FileUsage, raw: Option<&Value>) {
-    let Some(raw) = raw else {
+pub fn record_working_directory(file: &mut FileUsage, raw: &ProjectedText) {
+    if !raw.invalid && raw.value.is_none() {
         return;
-    };
-    let Some(directory) = absolute_path(Some(raw)) else {
+    }
+    let Some(directory) = raw.value.as_deref().and_then(absolute_path) else {
         file.project_binding_invalid = true;
         return;
     };
@@ -39,8 +38,8 @@ pub fn record_model(file: &mut FileUsage, model: Option<&str>) {
     file.current_model = Some(model);
 }
 
-pub fn timestamp(record: &Value) -> Option<i64> {
-    let value = record.get("timestamp")?.as_str()?;
+pub fn timestamp(record: &JsonlRecordProjection) -> Option<i64> {
+    let value = record.timestamp.value.as_deref()?;
     DateTime::parse_from_rfc3339(value)
         .ok()
         .map(|timestamp| timestamp.timestamp())
@@ -58,22 +57,13 @@ pub fn day(timestamp: i64) -> Option<String> {
         .map(|time| time.with_timezone(&Local).date_naive().to_string())
 }
 
-pub fn number(record: &Value, key: &str) -> u64 {
-    number_optional(record, key).unwrap_or(0)
+pub fn number(value: Option<u64>) -> u64 {
+    value.unwrap_or(0)
 }
 
-pub fn number_optional(record: &Value, key: &str) -> Option<u64> {
-    record.get(key).and_then(Value::as_u64).or_else(|| {
-        record
-            .get(key)
-            .and_then(Value::as_i64)
-            .and_then(|value| u64::try_from(value).ok())
-    })
-}
-
-pub fn cost_microusd(value: Option<&Value>) -> Option<u64> {
+pub fn cost_microusd(value: Option<f64>) -> Option<u64> {
     pub const MAX_COST_USD: f64 = 1_000_000.0;
-    let value = value?.as_f64()?;
+    let value = value?;
     (value.is_finite() && (0.0..=MAX_COST_USD).contains(&value))
         .then(|| (value * 1_000_000.0).round() as u64)
 }

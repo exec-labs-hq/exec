@@ -28,6 +28,7 @@ impl ReportAccumulator {
         };
         let mut sessions = HashSet::new();
         for mut file in files {
+            acceptance.has_out_of_window_history |= file.has_out_of_window_history;
             if cost_incomplete {
                 file.mark_cost_incomplete();
             }
@@ -68,7 +69,12 @@ impl ReportAccumulator {
                     .saturating_add(file.observed_events());
                 continue;
             };
-            acceptance.admitted_sessions = acceptance.admitted_sessions.saturating_add(1);
+            if !file.session_count_unknown {
+                acceptance.admitted_sessions = acceptance.admitted_sessions.saturating_add(1);
+            } else {
+                acceptance.unattributed_sessions =
+                    acceptance.unattributed_sessions.saturating_add(1);
+            }
             acceptance.admitted_records = acceptance
                 .admitted_records
                 .saturating_add(file.total.events);
@@ -89,7 +95,9 @@ impl ReportAccumulator {
                 .harnesses
                 .entry(spec.id.clone())
                 .or_insert_with(|| HarnessAccumulator::new(spec.clone()));
-            harness.sessions.insert(file.source_key);
+            if !file.session_count_unknown {
+                harness.sessions.insert(file.source_key);
+            }
             harness.total.merge(&file.total);
             for (day, total) in file.daily {
                 harness.daily.entry(day).or_default().merge(&total);
@@ -106,13 +114,17 @@ impl ReportAccumulator {
                             total: UsageAccumulator::default(),
                         });
                 model_entry.harnesses.insert(spec.display_name.clone());
-                model_entry
-                    .sessions
-                    .insert((spec.id.clone(), file.source_key));
+                if !file.session_count_unknown {
+                    model_entry
+                        .sessions
+                        .insert((spec.id.clone(), file.source_key));
+                }
                 model_entry.total.merge(&acc);
             }
 
-            sessions.insert(file.source_key);
+            if !file.session_count_unknown {
+                sessions.insert(file.source_key);
+            }
         }
         self.sources.push(HarnessUsageSource {
             harness_id: spec.id,

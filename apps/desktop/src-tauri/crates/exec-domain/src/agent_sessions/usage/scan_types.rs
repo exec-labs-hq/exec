@@ -25,6 +25,12 @@ pub struct FileUsage {
     /// A source session supplied an invalid or conflicting working directory.
     /// Its observations cannot be attributed to any project.
     pub project_binding_invalid: bool,
+    /// The provider row did not contain a bounded stable session identity.
+    /// Its usage may remain aggregateable, but must not become a session count.
+    pub session_count_unknown: bool,
+    /// A dated provider source was found before the requested report window.
+    /// Its records remain unread so a short report preserves its finite scan.
+    pub has_out_of_window_history: bool,
     /// Valid in-window numeric events seen before source working-directory
     /// evidence, or after that evidence became invalid.
     pub unattributed_events: u64,
@@ -32,6 +38,12 @@ pub struct FileUsage {
     pub total: UsageAccumulator,
     pub daily: BTreeMap<String, UsageAccumulator>,
     pub models: HashMap<String, UsageAccumulator>,
+}
+
+#[derive(Eq, Hash, PartialEq)]
+pub enum SessionGroupKey {
+    Known(String),
+    Unattributed(PathBuf),
 }
 
 impl FileUsage {
@@ -114,6 +126,7 @@ pub enum JsonlProvider {
     Codex,
     ClaudeCode,
     Pi,
+    CommandCode,
 }
 
 impl JsonlProvider {
@@ -121,14 +134,14 @@ impl JsonlProvider {
     ///
     /// Codex writes usage in a dedicated `token_usage_record` that holds only a
     /// few integers, so a record big enough to exceed the per-record cap is
-    /// always non-numeric content and skipping it loses no usage. Claude Code
-    /// and Pi embed usage inside the assistant message alongside its full text,
-    /// so an oversized record there may carry usage and must mark the file
-    /// partial rather than claim a complete numeric total.
+    /// always non-numeric content and skipping it loses no usage. Claude Code,
+    /// Pi, and Command Code embed usage inside the assistant message alongside
+    /// its full text, so an oversized record there may carry usage and must mark
+    /// the file partial rather than claim a complete numeric total.
     pub fn usage_can_be_oversized(self) -> bool {
         match self {
             JsonlProvider::Codex => false,
-            JsonlProvider::ClaudeCode | JsonlProvider::Pi => true,
+            JsonlProvider::ClaudeCode | JsonlProvider::Pi | JsonlProvider::CommandCode => true,
         }
     }
 }

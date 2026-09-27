@@ -3,8 +3,15 @@
 use super::*;
 use std::fs;
 
-fn value(source: &str) -> Value {
+fn record(source: &str) -> JsonlRecordProjection {
     serde_json::from_str(source).expect("fixture parses")
+}
+
+fn text(value: &str) -> ProjectedText {
+    ProjectedText {
+        value: Some(value.to_string()),
+        invalid: false,
+    }
 }
 
 fn temporary_directory(label: &str) -> PathBuf {
@@ -47,14 +54,14 @@ fn codex_uses_incremental_usage_not_cumulative_snapshots() {
         ..FileUsage::default()
     };
     parse_codex_record(
-        &value(
+        &record(
             r#"{"type":"token_usage_record","timestamp":"2026-09-08T12:10:00Z","payload":{"usage":{"input_tokens":10,"cached_input_tokens":2,"cache_write_input_tokens":3,"output_tokens":4,"reasoning_output_tokens":1,"total_tokens":14},"thread_token_usage":{"input_tokens":10,"output_tokens":4,"total_tokens":14}}}"#,
         ),
         &mut file,
         0,
     );
     parse_codex_record(
-        &value(
+        &record(
             r#"{"type":"token_usage_record","timestamp":"2026-09-08T12:11:00Z","payload":{"usage":{"input_tokens":5,"cached_input_tokens":4,"cache_write_input_tokens":1,"output_tokens":2,"reasoning_output_tokens":0,"total_tokens":7},"thread_token_usage":{"input_tokens":15,"output_tokens":6,"total_tokens":21}}}"#,
         ),
         &mut file,
@@ -74,7 +81,7 @@ fn usage_before_workspace_evidence_is_not_retroactively_attributed() {
         0,
         ParsedUsage::from_fields(10, 5, 0, 0, 0, Some(15), None),
     );
-    record_working_directory(&mut file, Some(&value(r#""/tmp/project""#)));
+    record_working_directory(&mut file, &text("/tmp/project"));
 
     assert_eq!(file.total.total_tokens, 0);
     assert!(!has_usable_usage_timestamp(
@@ -86,13 +93,13 @@ fn usage_before_workspace_evidence_is_not_retroactively_attributed() {
 fn conflicting_workspace_evidence_drops_the_entire_usage_session() {
     let timestamp = Utc::now().timestamp();
     let mut file = FileUsage::default();
-    record_working_directory(&mut file, Some(&value(r#""/tmp/first""#)));
+    record_working_directory(&mut file, &text("/tmp/first"));
     file.record(
         timestamp,
         0,
         ParsedUsage::from_fields(10, 5, 0, 0, 0, Some(15), None),
     );
-    record_working_directory(&mut file, Some(&value(r#""/tmp/second""#)));
+    record_working_directory(&mut file, &text("/tmp/second"));
 
     let mut accumulator = ReportAccumulator::new(Vec::new(), 7, timestamp, false);
     let acceptance = accumulator.add_scan(
@@ -118,12 +125,12 @@ fn conflicting_workspace_evidence_drops_the_entire_usage_session() {
 fn pi_preserves_reported_cost_and_cache_fields() {
     let mut file = FileUsage::default();
     parse_pi_record(
-        &value(r#"{"type":"session","version":3,"cwd":"/tmp/project"}"#),
+        &record(r#"{"type":"session","version":3,"cwd":"/tmp/project"}"#),
         &mut file,
         0,
     );
     parse_pi_record(
-        &value(
+        &record(
             r#"{"type":"message","timestamp":"2026-09-08T12:10:00Z","message":{"role":"assistant","model":"pi-model"},"usage":{"input":10,"output":4,"cacheRead":2,"cacheWrite":3,"reasoning":1,"totalTokens":17,"cost":{"total":0.0123456}}}"#,
         ),
         &mut file,
@@ -143,7 +150,7 @@ fn pi_preserves_reported_cost_and_cache_fields() {
 fn claude_records_tokens_without_inferred_cost() {
     let mut file = FileUsage::default();
     parse_claude_record(
-        &value(
+        &record(
             r#"{"type":"assistant","cwd":"/tmp/project","timestamp":"2026-09-08T12:10:00Z","message":{"model":"claude-3-5-sonnet","usage":{"input_tokens":100000,"output_tokens":20000,"cache_read_input_tokens":50000,"cache_creation_input_tokens":10000}}}"#,
         ),
         &mut file,
@@ -314,7 +321,7 @@ fn report_reads_opencode_cost_from_the_read_only_local_database() {
                 params![
                     "ses_1",
                     Utc::now().timestamp_millis(),
-                    r#"{"type":"step-finish","model":"openai/gpt-5","tokens":{"total":17,"input":10,"output":4,"reasoning":1,"cache":{"read":2,"write":3}},"cost":0.0125}"#
+                    r#"{"type":"step-finish","model":"openai/gpt-5","tokens":{"total":17,"input":10,"output":4,"reasoning":1,"cache":{"read":2,"write":3}},"cost":0.0125,"message":{"content":"private prompt"},"tool_args":{"secret":"private argument"}}"#
                 ],
             )
             .expect("part");
@@ -450,12 +457,12 @@ fn unsupported_enabled_usage_is_explicit_coverage() {
         Path::new("/not-used"),
         "user-1",
         Vec::new(),
-        enabled(&["antigravity"]),
+        enabled(&["droid"]),
         7,
         UsageProjectionScope::AllProjects,
     );
-    let coverage = report.coverage.first().expect("Antigravity coverage");
-    assert_eq!(coverage.integration_id, "antigravity");
+    let coverage = report.coverage.first().expect("Droid coverage");
+    assert_eq!(coverage.integration_id, "droid");
     assert_eq!(coverage.state, CoverageState::UnsupportedHistory);
     assert!(report.sources.is_empty());
 }

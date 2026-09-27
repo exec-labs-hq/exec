@@ -47,7 +47,19 @@ pub fn capabilities(id: &str) -> (SessionSourceKind, UsageSourceKind) {
         ),
         "antigravity" => (
             SessionSourceKind::AntigravitySummaryDatabase,
-            UsageSourceKind::Unsupported,
+            UsageSourceKind::Antigravity,
+        ),
+        "copilot" => (
+            SessionSourceKind::Unsupported,
+            UsageSourceKind::CopilotDatabase,
+        ),
+        "hermes" => (
+            SessionSourceKind::Unsupported,
+            UsageSourceKind::HermesDatabase,
+        ),
+        "command_code" => (
+            SessionSourceKind::Unsupported,
+            UsageSourceKind::CommandCodeJsonl,
         ),
         _ => (SessionSourceKind::Unsupported, UsageSourceKind::Unsupported),
     }

@@ -49,6 +49,40 @@ export function harnessColorTokens(harnessId: string): HarnessColorTokens {
         dot: 'bg-chart-acp',
         badge: 'bg-chart-acp/10 text-chart-acp border-chart-acp/20',
       };
+    case 'antigravity':
+    case 'antigravity_cli':
+      return {
+        bg: 'bg-chart-antigravity',
+        text: 'text-chart-antigravity',
+        border: 'border-chart-antigravity',
+        dot: 'bg-chart-antigravity',
+        badge: 'bg-chart-antigravity/10 text-chart-antigravity border-chart-antigravity/20',
+      };
+    case 'copilot':
+      return {
+        bg: 'bg-chart-copilot',
+        text: 'text-chart-copilot',
+        border: 'border-chart-copilot',
+        dot: 'bg-chart-copilot',
+        badge: 'bg-chart-copilot/10 text-chart-copilot border-chart-copilot/20',
+      };
+    case 'hermes':
+      return {
+        bg: 'bg-chart-hermes',
+        text: 'text-chart-hermes',
+        border: 'border-chart-hermes',
+        dot: 'bg-chart-hermes',
+        badge: 'bg-chart-hermes/10 text-chart-hermes border-chart-hermes/20',
+      };
+    case 'command_code':
+    case 'command-code':
+      return {
+        bg: 'bg-chart-commandcode',
+        text: 'text-chart-commandcode',
+        border: 'border-chart-commandcode',
+        dot: 'bg-chart-commandcode',
+        badge: 'bg-chart-commandcode/10 text-chart-commandcode border-chart-commandcode/20',
+      };
     default:
       return {
         bg: 'bg-chart-fallback',
