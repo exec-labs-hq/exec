@@ -1,4 +1,4 @@
-import { ExecWordmark } from '../../../components/ExecWordmark.js';
+import { AnimatedExecWordmark } from './AnimatedExecWordmark.js';
 
 interface ExecBrandHeaderProps {
   onOpenProfile: () => void;
@@ -9,7 +9,7 @@ interface ExecBrandHeaderProps {
 export function ExecBrandHeader({ onOpenProfile, className = '' }: ExecBrandHeaderProps): React.JSX.Element {
   return (
     <header className={`flex flex-col items-start ${className}`}>
-      <ExecWordmark />
+      <AnimatedExecWordmark />
       <div className="mt-1 flex items-center gap-2 pl-1 text-[12.5px] text-muted-foreground">
         <span>Free Plan</span>
         <span aria-hidden="true">·</span>
