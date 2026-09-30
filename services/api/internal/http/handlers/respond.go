@@ -25,15 +25,25 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 func writeError(w http.ResponseWriter, r *http.Request, status int, code, msg string) {
+	writeErrorRetryable(w, status, code, msg, status == http.StatusTooManyRequests || status >= 500)
+}
+
+// writeErrorRetryable is writeError for callers that know retryability better
+// than the status does, for example a 503 that retrying cannot fix.
+func writeErrorRetryable(w http.ResponseWriter, status int, code, msg string, retryable bool) {
+	writeJSON(w, status, newAPIError(w, code, msg, retryable))
+}
+
+func newAPIError(w http.ResponseWriter, code, msg string, retryable bool) apiError {
 	var e apiError
 	e.Error.Code = code
 	e.Error.Message = msg
 	e.Error.RequestID = w.Header().Get("X-Request-ID")
-	e.Error.Retryable = status == http.StatusTooManyRequests || status >= 500
-	if e.Error.Retryable {
+	e.Error.Retryable = retryable
+	if retryable {
 		e.Error.Action = map[string]any{"kind": "retry", "label": "Try again"}
 	}
-	writeJSON(w, status, e)
+	return e
 }
 
 // defaultRequestBytes bounds an ordinary request body. Endpoints that legitimately

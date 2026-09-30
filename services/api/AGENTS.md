@@ -23,13 +23,17 @@ services/api/
 │   ├── clerkorg/             # Clerk organization and member synchronization
 │   ├── clerkwebhooks/        # Clerk webhook signature verification and routing
 │   ├── goals/                # Goal and Run projection domain
+│   ├── inference/            # Provider-neutral model gateway (Chatter, Decider, Catalog, Policy)
+│   │   ├── inferencetest/    # In-memory fake provider and usage recorder for tests
+│   │   └── providers/        # One adapter package per vendor; only place an SDK is imported
+│   │       └── openrouter/   # OpenRouter Go SDK adapter (chat, Jev decisions, catalog)
 │   ├── loops/                # Loop domain (execution lifecycle, streaming)
 │   ├── orchestration/        # Cross-agent workflow scheduling & states
-│   ├── usage/                # Token usage recording and quota aggregation
+│   ├── usage/                # Metering ledger (per-user limits, settlement) and usage summaries
 │   ├── realtime/             # Realtime WebSocket channels & relays
 │   └── users/                # User profile and account state
 ├── migrations/               # Numbered forward/backward SQL migrations
-│   ├── 000001_users.sql ... 000018_retire_plans.sql
+│   ├── 000001_users.sql ... 000025_inference_idempotency_unknown.sql
 │   └── roundtrip_test.go     # Migration up/down integrity verification
 └── go.mod                    # Go module definition
 ```
@@ -43,9 +47,15 @@ services/api/
 2. **Database Schema Changes:**
    - Add the next numbered migration in `migrations/` using the established goose Up/Down format.
    - Verify with `make migrate` and `go test ./migrations/...`.
-3. **HTTP Middleware:**
+3. **New Model Provider:**
+   - Add `internal/inference/providers/<vendor>/` implementing the `inference` capability interfaces it supports.
+   - Translate every vendor error into `*inference.Error`; never let SDK types or provider text leave the package.
+   - Register it explicitly in `newInference` in `cmd/api/main.go`.
+   - Never retry a paid call inside the adapter; only idempotent reads may retry.
+4. **HTTP Middleware:**
    - Place in `internal/http/`.
-4. **Unit Tests:**
+   - A response-writer wrapper must implement `Unwrap() http.ResponseWriter`; streaming routes need per-write deadlines through it and fail closed without them.
+5. **Unit Tests:**
    - Collocate test files in the same package (`<file>_test.go`).
 
 ## Security & Authorization Rules

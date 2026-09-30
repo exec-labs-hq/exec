@@ -308,7 +308,7 @@ func TestOrganizationUsageIsStampedAndReadableWithinTheActiveWorkspace(t *testin
 
 	var organizationID, epoch string
 	if err := harness.pool.QueryRow(context.Background(),
-		`SELECT organization_id,ownership_epoch FROM inference_requests WHERE request_id=$1`, requestID).
+		`SELECT organization_id,ownership_epoch FROM inference_requests WHERE provider_request_id=$1`, requestID).
 		Scan(&organizationID, &epoch); err != nil {
 		t.Fatal(err)
 	}
@@ -446,7 +446,7 @@ func TestUsageForAPreviouslyActiveWorkspaceIsStillAccepted(t *testing.T) {
 
 	var organizationID string
 	if err := harness.pool.QueryRow(context.Background(),
-		`SELECT organization_id FROM inference_requests WHERE request_id=$1`, requestID).Scan(&organizationID); err != nil {
+		`SELECT organization_id FROM inference_requests WHERE provider_request_id=$1`, requestID).Scan(&organizationID); err != nil {
 		t.Fatal(err)
 	}
 	if organizationID != harness.organizationID {

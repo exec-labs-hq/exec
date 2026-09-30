@@ -4,6 +4,8 @@ package config
 import (
 	"errors"
 	"os"
+	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -17,7 +19,46 @@ type Inference struct {
 	// and is used only to mint ephemeral client secrets.
 	OpenAIAPIKey, RealtimeModel, RealtimeVoice   string
 	RealtimeAllowedModels, RealtimeAllowedVoices []string
+	Gateway                                      Gateway
 }
+
+// Gateway configures the server-side inference gateway (internal/inference).
+// It is enabled when at least one provider has credentials.
+type Gateway struct {
+	OpenRouter OpenRouter
+	// DefaultProvider serves model references without a provider prefix.
+	DefaultProvider string
+	// Aliases map client-facing names to "<provider>:<model>" references.
+	Aliases map[string]string
+	// AllowedModels are reference patterns; a trailing '*' matches a suffix.
+	AllowedModels []string
+	// Per-user spend controls on the server key; zero disables each one.
+	MaxConcurrentPerUser, MaxRequestsPerMinute int
+	// DailyBudgetUSD is a decimal string, for example "5"; "0" disables it.
+	DailyBudgetUSD string
+	// MaxOutputTokens caps max_tokens on every chat call.
+	MaxOutputTokens int64
+	// aliasErrors and limitErrors hold malformed entries for Validate to report.
+	aliasErrors, limitErrors []string
+}
+
+// OpenRouter holds the OpenRouter provider settings. The key is server-only.
+type OpenRouter struct {
+	APIKey, BaseURL, AppURL, AppTitle string
+}
+
+// Enabled reports whether any inference provider is configured.
+func (g Gateway) Enabled() bool { return g.OpenRouter.APIKey != "" }
+
+const (
+	defaultInferenceAliases = "fast=openrouter:~anthropic/claude-haiku-latest," +
+		"smart=openrouter:~anthropic/claude-sonnet-latest," +
+		"decide=openrouter:typesafe/jev-1.13"
+	// Model families, not whole vendors: every alias target plus the general
+	// chat families, excluding vendor lines priced far above them.
+	defaultInferenceAllowedModels = "openrouter:anthropic/claude-*,openrouter:openai/gpt-*," +
+		"openrouter:google/gemini-*,openrouter:typesafe/*"
+)
 
 type Config struct {
 	Addr, DatabaseURL, Env, DiagnosticsDirectory, DiagnosticsLevel, LogLevel string
@@ -48,11 +89,69 @@ func Load() Config {
 			RealtimeVoice:         stringValue("EXEC_REALTIME_VOICE", "ash"),
 			RealtimeAllowedModels: csvValue("EXEC_REALTIME_ALLOWED_MODELS", stringValue("EXEC_REALTIME_MODEL", "gpt-realtime")),
 			RealtimeAllowedVoices: csvValue("EXEC_REALTIME_ALLOWED_VOICES", stringValue("EXEC_REALTIME_VOICE", "ash")),
+			Gateway:               loadGateway(),
 		}, Auth: Auth{
 			ClerkSecretKey:            os.Getenv("CLERK_SECRET_KEY"),
 			ClerkWebhookSigningSecret: os.Getenv("CLERK_WEBHOOK_SIGNING_SECRET"),
 			ClerkAuthorizedParties:    csvValue("CLERK_AUTHORIZED_PARTIES", "tauri://localhost,http://tauri.localhost,http://localhost:5173"),
 		}}
+}
+
+func loadGateway() Gateway {
+	aliases, aliasErrors := mapValue("EXEC_INFERENCE_ALIASES", defaultInferenceAliases)
+	var limitErrors []string
+	number := func(key string, fallback int64) int64 {
+		value, err := strconv.ParseInt(stringValue(key, strconv.FormatInt(fallback, 10)), 10, 64)
+		if err != nil || value < 0 {
+			limitErrors = append(limitErrors, key)
+			return 0
+		}
+		return value
+	}
+	budget := stringValue("EXEC_INFERENCE_DAILY_BUDGET_USD", "5")
+	if !usdAmount.MatchString(budget) {
+		limitErrors = append(limitErrors, "EXEC_INFERENCE_DAILY_BUDGET_USD")
+	}
+	if strings.Trim(budget, "0.") == "" {
+		budget = "" // zero disables the budget
+	}
+	return Gateway{
+		MaxConcurrentPerUser: int(number("EXEC_INFERENCE_MAX_CONCURRENT_PER_USER", 4)),
+		MaxRequestsPerMinute: int(number("EXEC_INFERENCE_MAX_REQUESTS_PER_MINUTE", 30)),
+		DailyBudgetUSD:       budget,
+		MaxOutputTokens:      number("EXEC_INFERENCE_MAX_OUTPUT_TOKENS", 8192),
+		limitErrors:          limitErrors,
+		OpenRouter: OpenRouter{
+			APIKey:   os.Getenv("OPENROUTER_API_KEY"),
+			BaseURL:  os.Getenv("OPENROUTER_BASE_URL"),
+			AppURL:   os.Getenv("OPENROUTER_APP_URL"),
+			AppTitle: stringValue("OPENROUTER_APP_TITLE", "Exec"),
+		},
+		DefaultProvider: stringValue("EXEC_INFERENCE_DEFAULT_PROVIDER", "openrouter"),
+		Aliases:         aliases,
+		AllowedModels:   csvValue("EXEC_INFERENCE_ALLOWED_MODELS", defaultInferenceAllowedModels),
+		aliasErrors:     aliasErrors,
+	}
+}
+
+// usdAmount is a budget the ledger can compare exactly: numeric(24,12).
+var usdAmount = regexp.MustCompile(`^[0-9]{1,12}(\.[0-9]{1,12})?$`)
+
+// mapValue parses "name=value,name=value". Malformed entries are returned
+// separately so Validate can refuse to start instead of silently dropping them.
+func mapValue(key, fallback string) (map[string]string, []string) {
+	out := map[string]string{}
+	var malformed []string
+	for _, entry := range csvValue(key, fallback) {
+		name, value, found := strings.Cut(entry, "=")
+		name, value = strings.TrimSpace(name), strings.TrimSpace(value)
+		if !found || name == "" || value == "" {
+			malformed = append(malformed, entry)
+			continue
+		}
+		out[name] = value
+	}
+	return out, malformed
 }
 
 func stringValue(key, fallback string) string {
@@ -77,6 +176,12 @@ func csvValue(key, fallback string) []string {
 func (c Config) AuthConfigured() bool { return c.Auth.ClerkSecretKey != "" }
 
 func (c Config) Validate() error {
+	if len(c.Inference.Gateway.aliasErrors) > 0 {
+		return errors.New("EXEC_INFERENCE_ALIASES has malformed entries; use name=provider:model")
+	}
+	if errs := c.Inference.Gateway.limitErrors; len(errs) > 0 {
+		return errors.New("inference limits are malformed (use non-negative numbers): " + strings.Join(errs, ", "))
+	}
 	if c.Env != "development" && !c.AuthConfigured() {
 		return errors.New("authentication configuration is required")
 	}

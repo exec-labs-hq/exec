@@ -37,6 +37,11 @@ func (w *trackedWriter) Write(body []byte) (int, error) {
 	w.wroteHeader = true
 	return w.ResponseWriter.Write(body)
 }
+
+// Unwrap exposes the connection's writer to http.ResponseController, which
+// streaming handlers use for per-write deadlines.
+func (w *trackedWriter) Unwrap() nethttp.ResponseWriter { return w.ResponseWriter }
+
 func (w *trackedWriter) Flush() {
 	w.wroteHeader = true
 	if flusher, ok := w.ResponseWriter.(nethttp.Flusher); ok {

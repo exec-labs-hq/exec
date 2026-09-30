@@ -54,6 +54,11 @@ func (w *responseWriter) WriteHeader(status int) {
 	w.ResponseWriter.WriteHeader(status)
 }
 func (w *responseWriter) Write(body []byte) (int, error) { return w.ResponseWriter.Write(body) }
+
+// Unwrap exposes the connection's writer to http.ResponseController, which
+// streaming handlers use for per-write deadlines.
+func (w *responseWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
 func (w *responseWriter) Flush() {
 	if value, ok := w.ResponseWriter.(http.Flusher); ok {
 		value.Flush()

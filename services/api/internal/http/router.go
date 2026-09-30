@@ -21,6 +21,7 @@ type Dependencies struct {
 	Loops             *handlers.Loops
 	Goals             *handlers.Goals
 	Orchestration     *handlers.Orchestration
+	Inference         *handlers.Inference
 	// OrganizationMemberships authorizes routes that act on a user's own data
 	// inside an organization they belong to but may not have active.
 	OrganizationMemberships authmw.OrganizationMembership
@@ -71,7 +72,16 @@ func NewRouter(o ...Dependencies) nethttp.Handler {
 		if d.Orchestration != nil {
 			mountOrchestration(p, d.Orchestration)
 		}
+		if d.Inference != nil {
+			p.Post("/v1/inference/decisions", d.Inference.Decide)
+			p.Get("/v1/inference/models", d.Inference.Models)
+		}
 	})
+	if d.Inference != nil {
+		// Chat is authenticated but outside finiteRequest: a model may take
+		// longer than 15s, so the handler owns its own deadlines.
+		r.With(d.Authenticate).Post("/v1/inference/chat", d.Inference.Chat)
+	}
 	return r
 }
 

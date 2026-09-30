@@ -28,6 +28,20 @@ func migrationDB(t *testing.T) *sql.DB {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
+	// Every test starts from an empty schema. A reused database accumulates
+	// state across runs: Postgres never reuses a dropped column's slot, so
+	// repeated down/up cycles would eventually exhaust a table's 1600 columns.
+	if _, err := db.Exec(`DO $$
+		DECLARE name text;
+		BEGIN
+			FOR name IN SELECT nspname FROM pg_namespace
+				WHERE nspname NOT LIKE 'pg\_%' AND nspname <> 'information_schema' LOOP
+				EXECUTE format('DROP SCHEMA %I CASCADE', name);
+			END LOOP;
+			CREATE SCHEMA public;
+		END $$`); err != nil {
+		t.Fatal(err)
+	}
 	goose.SetBaseFS(migrations.Files)
 	if err := goose.SetDialect("postgres"); err != nil {
 		t.Fatal(err)
@@ -39,6 +53,23 @@ func migrate(t *testing.T, db *sql.DB, command string) {
 	t.Helper()
 	if err := goose.RunContext(context.Background(), command, db, "."); err != nil {
 		t.Fatalf("goose %s: %v", command, err)
+	}
+}
+
+// migrateDownTo rolls back to an explicit version. A relative "down" silently
+// targets a different migration each time a newer one lands.
+func migrateDownTo(t *testing.T, db *sql.DB, version int64) {
+	t.Helper()
+	if err := goose.DownToContext(context.Background(), db, ".", version); err != nil {
+		t.Fatalf("goose down-to %d: %v", version, err)
+	}
+}
+
+// migrateUpTo applies migrations up to an explicit version.
+func migrateUpTo(t *testing.T, db *sql.DB, version int64) {
+	t.Helper()
+	if err := goose.UpToContext(context.Background(), db, ".", version); err != nil {
+		t.Fatalf("goose up-to %d: %v", version, err)
 	}
 }
 
@@ -73,33 +104,34 @@ func triggerExists(t *testing.T, db *sql.DB, table, trigger string) bool {
 func TestPlanRetirementPreservesGoalAndRunHistoryAcrossRollback(t *testing.T) {
 	db := migrationDB(t)
 	migrate(t, db, "up")
-	migrate(t, db, "down")
+	// Just before 000018_retire_plans, the migration under test.
+	migrateDownTo(t, db, 17)
 
 	t.Cleanup(func() {
 		migrate(t, db, "up")
 		exec(t, db, `DELETE FROM retired_plans.goal_plan_links WHERE goal_id='goal_retirement_rt'`)
-		exec(t, db, `DELETE FROM organizations WHERE id='org_retirement_rt'`)
-		exec(t, db, `DELETE FROM users WHERE id='user_retirement_rt'`)
+		exec(t, db, `DELETE FROM organizations WHERE id='org_retirementrt'`)
+		exec(t, db, `DELETE FROM users WHERE id='user_retirementrt'`)
 	})
 
 	exec(t, db, `INSERT INTO users(id,email,email_verified,display_name,given_name)
-		VALUES('user_retirement_rt','retirement@example.test',true,'Retirement','Plan')`)
+		VALUES('user_retirementrt','retirement@example.test',true,'Retirement','Plan')`)
 	exec(t, db, `INSERT INTO organizations(id,name,slug,created_by_user_id)
-		VALUES('org_retirement_rt','Retirement','retirement','user_retirement_rt')`)
+		VALUES('org_retirementrt','Retirement','retirement','user_retirementrt')`)
 	exec(t, db, `INSERT INTO cloud_repositories(id,organization_id,canonical_remote,origin,display_name)
-		VALUES('repo_retirement_rt','org_retirement_rt','github.com/acme/retirement','remote','retirement')`)
+		VALUES('repo_retirement_rt','org_retirementrt','github.com/acme/retirement','remote','retirement')`)
 	exec(t, db, `INSERT INTO plans(id,organization_id,cloud_repository_id,owner_user_id,title,slug,status,branch)
-		VALUES('plan_retirement_rt','org_retirement_rt','repo_retirement_rt','user_retirement_rt','Retirement','retirement','planning','main')`)
+		VALUES('plan_retirement_rt','org_retirementrt','repo_retirement_rt','user_retirementrt','Retirement','retirement','planning','main')`)
 	exec(t, db, `INSERT INTO goals(
 		id,organization_id,cloud_repository_id,owner_user_id,goal_key,slug,title,objective,origin,plan_id,priority,version
 	) VALUES(
-		'goal_retirement_rt','org_retirement_rt','repo_retirement_rt','user_retirement_rt',
+		'goal_retirement_rt','org_retirementrt','repo_retirement_rt','user_retirementrt',
 		'EXE-1','retire-plans','Retire Plans','Keep Goal history','plan','plan_retirement_rt','none',1
 	)`)
 	exec(t, db, `INSERT INTO goal_runs(
 		id,organization_id,goal_id,goal_version,attempt_no,trigger,phase,version
 	) VALUES(
-		'run_retirement_rt','org_retirement_rt','goal_retirement_rt',1,1,'plan','planning',1
+		'run_retirement_rt','org_retirementrt','goal_retirement_rt',1,1,'plan','planning',1
 	)`)
 
 	migrate(t, db, "up")
@@ -151,7 +183,7 @@ func TestPlanRetirementPreservesGoalAndRunHistoryAcrossRollback(t *testing.T) {
 		}
 	}
 
-	migrate(t, db, "down")
+	migrateDownTo(t, db, 17)
 
 	var restoredPlanID, restoredOrigin, restoredTrigger string
 	if err := db.QueryRow(`SELECT plan_id, origin FROM goals WHERE id='goal_retirement_rt'`).Scan(&restoredPlanID, &restoredOrigin); err != nil {

@@ -4,9 +4,9 @@ package usage
 import (
 	"context"
 	"errors"
-	"strconv"
 	"time"
 
+	"github.com/exec/api/internal/inference"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -25,8 +25,10 @@ type RealtimeEvent struct {
 	TotalTokens       int64  `json:"totalTokens"`
 	AudioInputMS      int64  `json:"audioInputMs"`
 	AudioOutputMS     int64  `json:"audioOutputMs"`
-	TotalCostUSD      string `json:"totalCostUsd"`
-	CreatedAt         int64  `json:"createdAt"`
+	// TotalCostUSD is validated but not stored: the desktop cannot see what a
+	// realtime session cost and always sends a placeholder "0".
+	TotalCostUSD string `json:"totalCostUsd"`
+	CreatedAt    int64  `json:"createdAt"`
 }
 
 type Totals struct {
@@ -95,123 +97,44 @@ func (r *Repository) recordRealtime(ctx context.Context, userID, organizationID 
 		owner = organizationID
 	}
 	for _, event := range events {
-		createdAt := time.UnixMilli(event.CreatedAt).UTC()
-		_, err = tx.Exec(ctx, `INSERT INTO inference_requests(
-			id,request_id,user_id,organization_id,ownership_epoch,capability,path,provider,
-			model_requested,model_resolved,status,
-			cost_status,input_tokens,output_tokens,cached_read_tokens,audio_input_tokens,
-			audio_output_tokens,total_tokens,audio_input_ms,audio_output_ms,total_cost_usd,created_at
-		) VALUES($1,$2,$3,$17,$18,'realtime','direct',$4,$5,$6,'ok','unavailable',$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
-		ON CONFLICT(request_id) DO NOTHING`,
-			uuid.New(), event.RequestID, userID, event.Provider, event.ModelRequested,
-			event.ModelResolved, event.InputTokens, event.OutputTokens, event.CachedReadTokens,
-			event.AudioInputTokens, event.AudioOutputTokens, event.TotalTokens,
-			event.AudioInputMS, event.AudioOutputMS, event.TotalCostUSD, createdAt,
-			owner, epoch)
+		// The provider's request ID is the idempotency key: a replayed outbox
+		// batch inserts nothing, so usage can never be double-counted. The
+		// desktop cannot see what a realtime session cost (it reports "0" with
+		// cost status "unavailable"), so the charge is recorded as unknown,
+		// never as that placeholder zero.
+		var requestID uuid.UUID
+		err = tx.QueryRow(ctx, `
+			INSERT INTO inference_requests(
+				id, user_id, organization_id, ownership_epoch, capability, provider, provider_request_id,
+				model_requested, model_resolved, status, cost_state, completed_at, created_at
+			) VALUES ($1, $2, $3, $4, 'realtime', $5, $6, $7, $8, 'ok', 'unknown', $9, $9)
+				ON CONFLICT (user_id, provider, provider_request_id) WHERE provider_request_id IS NOT NULL DO NOTHING
+			RETURNING id`,
+			uuid.New(), userID, owner, epoch, event.Provider, event.RequestID,
+			event.ModelRequested, event.ModelResolved, time.UnixMilli(event.CreatedAt).UTC(),
+		).Scan(&requestID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
 		if err != nil {
+			return err
+		}
+		if err := insertMeters(ctx, tx, requestID, event.meters()); err != nil {
 			return err
 		}
 	}
 	return tx.Commit(ctx)
 }
 
-// Scope bounds a usage query. Exactly one ownership dimension is required so a
-// query can never accidentally read across tenants.
-type Scope struct {
-	// UserID restricts to one person. Required for the legacy user-only route
-	// and for a member reading their own usage.
-	UserID string
-	// OrganizationID restricts to one organization. Required for every
-	// organization-scoped route.
-	OrganizationID string
-	ThreadID       *uuid.UUID
-}
-
-func (s Scope) valid() bool { return s.UserID != "" || s.OrganizationID != "" }
-
-// where renders the ownership predicate and its arguments. Values are always
-// bound as parameters; no identifier or value is ever interpolated.
-func (s Scope) where(from, to time.Time) (string, []any) {
-	arguments := []any{from, to, s.ThreadID}
-	clause := "created_at >= $1 AND created_at < $2 AND ($3::uuid IS NULL OR thread_id=$3)"
-	if s.OrganizationID != "" {
-		arguments = append(arguments, s.OrganizationID)
-		clause += " AND organization_id=$" + strconv.Itoa(len(arguments))
-	}
-	if s.UserID != "" {
-		arguments = append(arguments, s.UserID)
-		clause += " AND user_id=$" + strconv.Itoa(len(arguments))
-	}
-	return clause, arguments
-}
-
-// Summary reads the legacy user-scoped ledger.
-func (r *Repository) Summary(ctx context.Context, userID string, from, to time.Time, groupBy string, threadID *uuid.UUID) (Summary, error) {
-	return r.SummaryFor(ctx, Scope{UserID: userID, ThreadID: threadID}, from, to, groupBy)
-}
-
-// SummaryFor aggregates the ledger for one explicit ownership scope.
-func (r *Repository) SummaryFor(ctx context.Context, scope Scope, from, to time.Time, groupBy string) (Summary, error) {
-	if !scope.valid() {
-		return Summary{}, errors.New("usage scope required")
-	}
-	if !to.After(from) || to.Sub(from) > 366*24*time.Hour {
-		return Summary{}, errors.New("invalid usage range")
-	}
-	expr, ok := groupExpression(groupBy)
-	if !ok {
-		return Summary{}, errors.New("invalid group_by")
-	}
-	predicate, arguments := scope.where(from, to)
-	out := Summary{From: from, To: to, GroupBy: groupBy, ThreadID: scope.ThreadID, Groups: []Group{}}
-	row := r.pool.QueryRow(ctx, `SELECT `+totalsProjection+` FROM inference_requests WHERE `+predicate, arguments...)
-	if err := scanTotals(row, &out.Totals); err != nil {
-		return Summary{}, err
-	}
-	if expr == "" {
-		return out, nil
-	}
-	rows, err := r.pool.Query(ctx, `SELECT `+expr+` AS key,`+totalsProjection+
-		` FROM inference_requests WHERE `+predicate+` GROUP BY key ORDER BY key`, arguments...)
-	if err != nil {
-		return Summary{}, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var g Group
-		if err := rows.Scan(&g.Key, &g.Requests, &g.InputTokens, &g.OutputTokens, &g.ReasoningTokens, &g.CachedReadTokens, &g.CachedWriteTokens, &g.TotalTokens, &g.AudioInputMS, &g.AudioOutputMS, &g.TotalCostUSD, &g.PendingCostRequests); err != nil {
-			return Summary{}, err
-		}
-		out.Groups = append(out.Groups, g)
-	}
-	return out, rows.Err()
-}
-
-const totalsProjection = `count(*),COALESCE(sum(input_tokens),0),COALESCE(sum(output_tokens),0),` +
-	`COALESCE(sum(reasoning_tokens),0),COALESCE(sum(cached_read_tokens),0),COALESCE(sum(cached_write_tokens),0),` +
-	`COALESCE(sum(total_tokens),0),COALESCE(sum(audio_input_ms),0),COALESCE(sum(audio_output_ms),0),` +
-	`COALESCE(sum(total_cost_usd),0)::text,count(*) FILTER (WHERE cost_status='pending')`
-
-type rowScanner interface{ Scan(...any) error }
-
-func scanTotals(row rowScanner, t *Totals) error {
-	return row.Scan(&t.Requests, &t.InputTokens, &t.OutputTokens, &t.ReasoningTokens, &t.CachedReadTokens, &t.CachedWriteTokens, &t.TotalTokens, &t.AudioInputMS, &t.AudioOutputMS, &t.TotalCostUSD, &t.PendingCostRequests)
-}
-func groupExpression(v string) (string, bool) {
-	switch v {
-	case "":
-		return "", true
-	case "day":
-		return `to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD')`, true
-	case "provider":
-		return "provider", true
-	case "model":
-		return "COALESCE(NULLIF(model_resolved,''),model_requested)", true
-	case "capability":
-		return "capability", true
-	case "thread":
-		return "COALESCE(thread_id::text,'')", true
-	default:
-		return "", false
-	}
+// meters converts the desktop's realtime report into meter lines.
+func (e RealtimeEvent) meters() []inference.Meter {
+	var usage inference.Usage
+	usage.Add(inference.MeterInputTokens, inference.UnitToken, e.InputTokens, "")
+	usage.Add(inference.MeterOutputTokens, inference.UnitToken, e.OutputTokens, "")
+	usage.Add(inference.MeterCachedReadTokens, inference.UnitToken, e.CachedReadTokens, "")
+	usage.Add(inference.MeterInputAudioTokens, inference.UnitToken, e.AudioInputTokens, "")
+	usage.Add(inference.MeterOutputAudioTokens, inference.UnitToken, e.AudioOutputTokens, "")
+	usage.Add(inference.MeterInputAudioMS, inference.UnitMillisecond, e.AudioInputMS, "")
+	usage.Add(inference.MeterOutputAudioMS, inference.UnitMillisecond, e.AudioOutputMS, "")
+	return usage.Meters
 }

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	authmw "github.com/exec/api/internal/http/middleware"
 	"github.com/exec/api/internal/usage"
@@ -13,7 +14,12 @@ import (
 
 type Usage struct{ Repository *usage.Repository }
 
-const maxUsageEvents = 100
+const (
+	maxUsageEvents = 100
+	// 9999-12-31T23:59:59.999Z is far beyond any real offline event and safely
+	// within PostgreSQL's timestamptz range. Larger values poison a whole batch.
+	maxUsageCreatedAtUnixMS = 253402300799999
+)
 
 type usageEventsRequest struct {
 	Events []usage.RealtimeEvent `json:"events"`
@@ -59,8 +65,18 @@ func validRealtimeUsageEvent(event usage.RealtimeEvent) bool {
 		len(event.ModelRequested) <= 255 && len(event.ModelResolved) <= 255 &&
 		event.InputTokens >= 0 && event.OutputTokens >= 0 && event.CachedReadTokens >= 0 &&
 		event.AudioInputTokens >= 0 && event.AudioOutputTokens >= 0 && event.TotalTokens >= 0 &&
-		event.AudioInputMS >= 0 && event.AudioOutputMS >= 0 && event.CreatedAt > 0 &&
-		validNonnegativeDecimal(event.TotalCostUSD)
+		event.AudioInputMS >= 0 && event.AudioOutputMS >= 0 &&
+		event.CreatedAt > 0 && event.CreatedAt <= maxUsageCreatedAtUnixMS &&
+		validNonnegativeDecimal(event.TotalCostUSD) &&
+		storableText(event.RequestID) && storableText(event.Provider) &&
+		storableText(event.ModelRequested) && storableText(event.ModelResolved)
+}
+
+// storableText rejects text Postgres cannot store (NUL bytes, invalid UTF-8).
+// Refusing it here makes a bad event a 400 the outbox can set aside, instead of
+// a database error that fails the same batch on every retry.
+func storableText(value string) bool {
+	return utf8.ValidString(value) && !strings.ContainsRune(value, 0)
 }
 
 func validNonnegativeDecimal(value string) bool {

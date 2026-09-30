@@ -26,6 +26,9 @@ func TestUsageRecordRejectsInvalidEventsBeforeRepositoryAccess(t *testing.T) {
 		`{"events":[]}`,
 		`{"events":[{"requestId":"request-1","provider":"openai","totalCostUsd":"-1","createdAt":1}]}`,
 		`{"events":[{"requestId":"request-1","provider":"openai","totalCostUsd":"0","createdAt":1}],"unknown":true}`,
+		`{"events":[{"requestId":"request-1","provider":"openai","totalCostUsd":"0","createdAt":9223372036854775807}]}`,
+		`{"events":[{"requestId":"valid","provider":"openai","totalCostUsd":"0","createdAt":1},` +
+			`{"requestId":"invalid","provider":"openai","totalCostUsd":"0","createdAt":9223372036854775807}]}`,
 	} {
 		req := httptest.NewRequest(http.MethodPost, "/v1/usage/events", strings.NewReader(body))
 		authorizeTestRequest(req)

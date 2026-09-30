@@ -19,6 +19,8 @@ import (
 	apihttp "github.com/exec/api/internal/http"
 	"github.com/exec/api/internal/http/handlers"
 	authmw "github.com/exec/api/internal/http/middleware"
+	"github.com/exec/api/internal/inference"
+	"github.com/exec/api/internal/inference/providers/openrouter"
 	"github.com/exec/api/internal/loops"
 	"github.com/exec/api/internal/observability"
 	"github.com/exec/api/internal/orchestration"
@@ -29,6 +31,11 @@ import (
 )
 
 const shutdownTimeout = 10 * time.Second
+
+// inferenceDrainGrace is how long in-flight inference may keep running after
+// shutdown starts. Then it is stopped, so each call settles its usage (within
+// its 5s ledger bound) before shutdownTimeout ends the process.
+const inferenceDrainGrace = 3 * time.Second
 
 var (
 	buildVersion = "0.0.1"
@@ -41,6 +48,7 @@ func main() {
 
 	cfg := config.Load()
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: logLevel(cfg.LogLevel)}))
+	slog.SetDefault(logger)
 	if err := cfg.Validate(); err != nil {
 		logger.Error("invalid configuration", "error", err)
 		os.Exit(1)
@@ -71,6 +79,7 @@ func main() {
 		ForceAttemptHTTP2: true,
 	}
 	httpDeps := apihttp.Dependencies{Diagnostics: diagnostics}
+	var inferenceGateway *inference.Gateway
 	if cfg.AuthConfigured() {
 		clerk.SetKey(cfg.Auth.ClerkSecretKey)
 		userRepo := users.NewRepository(dbHandles.Pool)
@@ -104,6 +113,15 @@ func main() {
 		httpDeps.Orchestration = &handlers.Orchestration{
 			Service: orchestration.NewService(orchestration.NewRepository(dbHandles.Pool)),
 		}
+		if cfg.Inference.Gateway.Enabled() {
+			var err error
+			inferenceGateway, err = newInference(cfg.Inference.Gateway, transport, usageRepo, logger)
+			if err != nil {
+				logger.Error("inference gateway configuration failed", "error", err)
+				os.Exit(1)
+			}
+			httpDeps.Inference = &handlers.Inference{Gateway: inferenceGateway, Logger: logger}
+		}
 		if cfg.Inference.OpenAIAPIKey != "" {
 			httpDeps.Realtime = &handlers.Realtime{Minter: &realtime.Minter{
 				APIKey: cfg.Inference.OpenAIAPIKey, Model: cfg.Inference.RealtimeModel,
@@ -125,6 +143,15 @@ func main() {
 		// Streaming routes own phase and idle deadlines; a global WriteTimeout
 		// would terminate healthy SSE/audio/WebSocket responses mid-stream.
 		WriteTimeout: 0,
+	}
+
+	if inferenceGateway != nil {
+		// Streams run for minutes; without a drain they would outlive the
+		// shutdown timeout and be killed with their usage still pending.
+		server.RegisterOnShutdown(func() {
+			time.Sleep(inferenceDrainGrace)
+			inferenceGateway.Stop()
+		})
 	}
 
 	errCh := make(chan error, 1)
@@ -150,6 +177,50 @@ func main() {
 		os.Exit(1)
 	}
 	logger.Info("exec api stopped")
+}
+
+// newInference wires the provider-neutral gateway. Each configured provider is
+// registered here explicitly; adding one is a new adapter plus a few lines.
+func newInference(cfg config.Gateway, shared *http.Transport, repo *usage.Repository, logger *slog.Logger) (*inference.Gateway, error) {
+	// Models can take far longer than the shared pool's 10s response-header
+	// limit to send a first byte, so inference gets its own pool. Deadlines
+	// come from each request's context instead.
+	modelTransport := shared.Clone()
+	modelTransport.ResponseHeaderTimeout = 0
+	modelHTTP := &http.Client{Transport: modelTransport}
+
+	var providers []inference.Provider
+	if cfg.OpenRouter.APIKey != "" {
+		client, err := openrouter.New(openrouter.Config{
+			APIKey: cfg.OpenRouter.APIKey, BaseURL: cfg.OpenRouter.BaseURL,
+			AppURL: cfg.OpenRouter.AppURL, AppTitle: cfg.OpenRouter.AppTitle, HTTPClient: modelHTTP,
+		})
+		if err != nil {
+			return nil, err
+		}
+		providers = append(providers, client.Provider())
+	}
+	registry, err := inference.NewRegistry(providers...)
+	if err != nil {
+		return nil, err
+	}
+	gateway, err := inference.NewGateway(inference.GatewayConfig{
+		Registry: registry,
+		Policy: inference.Policy{
+			DefaultProvider: cfg.DefaultProvider, Aliases: cfg.Aliases, Allowed: cfg.AllowedModels,
+			MaxOutputTokens: cfg.MaxOutputTokens,
+		},
+		Limits: inference.Limits{
+			MaxConcurrent: cfg.MaxConcurrentPerUser, MaxPerMinute: cfg.MaxRequestsPerMinute,
+			DailyBudgetUSD: cfg.DailyBudgetUSD,
+		},
+		Ledger: repo, Idempotency: repo,
+		Logger: logger,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return gateway, nil
 }
 
 func logLevel(value string) slog.Level {

@@ -152,6 +152,22 @@ ordered deployment step:
 4. Require a successful exit before rolling out `/exec-api` instances.
 5. Run health/smoke checks, then complete the rollout.
 
+### Breaking releases: migrations 000019 to 000025
+
+The inference gateway and usage-ledger redesign is **not** expand/contract compatible with the previous API binary.
+Migration 000022 drops and renames `inference_requests` columns (`request_id`, `path`, `cost_status`, the token and cost columns, `provider_usage`) that the previous binary's realtime usage writer and usage summaries still name.
+Against the new schema, an old instance fails every usage write and read, and rolling the binary back after the migration leaves usage broken until the new binary returns.
+So this release must not use the ordinary migration-first rolling rollout above.
+Use a drain-and-migrate release instead:
+
+1. Take the backup, then stop every old API instance (or route traffic away from them).
+2. Run `/exec-migrate up`, and require a successful exit.
+3. Start the new instances and run the smoke checks.
+4. Rollback is restoring the backup, not running `down` and not redeploying the old binary. The 000019 to 000023 `down` migrations refuse to run while gateway rows exist, on purpose.
+
+If this release must reach a database that live traffic is using, do not ship it as is.
+Split 000022 into an expand release that keeps the old columns writable and readable next to the new ones, and a later contract release that drops them, with database tests that run the previous binary's SQL against the new schema.
+
 Write production schema changes using expand/contract compatibility: add new
 nullable/defaulted structures first, deploy code that can tolerate old and new
 rows, backfill separately when needed, and remove obsolete structures in a

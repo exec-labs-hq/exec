@@ -34,8 +34,14 @@ func TestSummaryIsScopedToUser(t *testing.T) {
 	}
 	threads := []uuid.UUID{uuid.New(), uuid.New()}
 	for i, u := range []string{u1, u2} {
-		_, err = pool.Exec(ctx, `INSERT INTO inference_requests(id,request_id,user_id,thread_id,capability,path,provider,status,input_tokens,total_tokens,total_cost_usd,created_at) VALUES($1,$2,$3,$4,'completion','direct','anthropic','ok',$5,$5,$6,$7)`, uuid.New(), uuid.NewString(), u, threads[i], int64(10+i), "0.25", now)
+		id := uuid.New()
+		_, err = pool.Exec(ctx, `INSERT INTO inference_requests(id,user_id,thread_id,capability,provider,status,cost_state,cost_usd,created_at)
+			VALUES($1,$2,$3,'completion','anthropic','ok','reported',$4,$5)`, id, u, threads[i], "0.25", now)
 		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = pool.Exec(ctx, `INSERT INTO inference_usage(request_id,meter,unit,quantity) VALUES($1,'input_tokens','token',$2)`,
+			id, int64(10+i)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -43,7 +49,7 @@ func TestSummaryIsScopedToUser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Totals.Requests != 1 || got.Totals.InputTokens != 10 || got.Totals.TotalCostUSD != "0.25000000" || len(got.Groups) != 1 {
+	if got.Totals.Requests != 1 || got.Totals.InputTokens != 10 || got.Totals.TotalCostUSD != "0.25" || len(got.Groups) != 1 {
 		t.Fatalf("summary=%#v", got)
 	}
 	filtered, err := NewRepository(pool).Summary(ctx, u1, now.Add(-time.Minute), now.Add(time.Minute), "", &threads[0])
@@ -92,11 +98,50 @@ func TestRecordRealtimeIsIdempotentAndUserScoped(t *testing.T) {
 		t.Fatal(err)
 	}
 	var count int
-	var storedUser string
-	if err := pool.QueryRow(ctx, `SELECT count(*),min(user_id) FROM inference_requests WHERE request_id=$1`, event.RequestID).Scan(&count, &storedUser); err != nil {
+	var storedUser, requestID, costState string
+	if err := pool.QueryRow(ctx, `SELECT count(*),min(user_id),min(id::text),min(cost_state) FROM inference_requests
+		WHERE provider='openai' AND provider_request_id=$1`, event.RequestID).Scan(&count, &storedUser, &requestID, &costState); err != nil {
 		t.Fatal(err)
 	}
-	if count != 1 || storedUser != userID {
-		t.Fatalf("stored count=%d user=%q", count, storedUser)
+	// The desktop cannot see realtime cost; its placeholder "0" is not a charge.
+	if count != 1 || storedUser != userID || costState != "unknown" {
+		t.Fatalf("stored count=%d user=%q cost_state=%q", count, storedUser, costState)
+	}
+	var lines string
+	if err := pool.QueryRow(ctx, `SELECT string_agg(meter||'='||quantity, ' ' ORDER BY meter) FROM inference_usage
+		WHERE request_id=$1`, requestID).Scan(&lines); err != nil {
+		t.Fatal(err)
+	}
+	if want := "input_audio_tokens=4 input_tokens=10 output_audio_tokens=8 output_tokens=20"; lines != want {
+		t.Fatalf("realtime meters = %q, want %q (replay must not duplicate them)", lines, want)
+	}
+}
+
+func TestRealtimeDeduplicationDoesNotCrossUsers(t *testing.T) {
+	ctx, pool, firstUser, _ := ledgerFixture(t)
+	secondUser := "user_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	if _, err := pool.Exec(ctx, `INSERT INTO users(id) VALUES($1)`, secondUser); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = pool.Exec(ctx, `DELETE FROM users WHERE id=$1`, secondUser) })
+
+	event := RealtimeEvent{
+		RequestID: "response_" + uuid.NewString(), Provider: "openai",
+		ModelRequested: "gpt-realtime", ModelResolved: "gpt-realtime",
+		InputTokens: 7, TotalCostUSD: "0", CreatedAt: time.Now().UnixMilli(),
+	}
+	repository := NewRepository(pool)
+	for _, userID := range []string{firstUser, secondUser} {
+		if err := repository.RecordRealtime(ctx, userID, []RealtimeEvent{event}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var owners int
+	if err := pool.QueryRow(ctx, `SELECT count(DISTINCT user_id) FROM inference_requests
+		WHERE provider=$1 AND provider_request_id=$2`, event.Provider, event.RequestID).Scan(&owners); err != nil {
+		t.Fatal(err)
+	}
+	if owners != 2 {
+		t.Fatalf("one user's request ID suppressed another user's usage: got %d owners, want 2", owners)
 	}
 }
