@@ -1223,6 +1223,9 @@
           "$ref": "#/definitions/SessionCloseRequest"
         },
         {
+          "$ref": "#/definitions/SessionOutputRequest"
+        },
+        {
           "$ref": "#/definitions/ConfigurationProbeRequest"
         }
       ]
@@ -1263,6 +1266,9 @@
         },
         {
           "$ref": "#/definitions/AcknowledgedResult"
+        },
+        {
+          "$ref": "#/definitions/SessionOutputResult"
         },
         {
           "$ref": "#/definitions/ConfigurationProbeResult"
@@ -1905,6 +1911,11 @@
         "sessionId": {
           "type": "string"
         },
+        "sessionMode": {
+          "const": "tool_free_output",
+          "description": "A short-lived writer with no model tools; final text is read by the host.",
+          "type": "string"
+        },
         "threadId": {
           "type": "string"
         },
@@ -1997,6 +2008,46 @@
         "execTurnId",
         "commandId",
         "commandSlash"
+      ],
+      "type": "object"
+    },
+    "SessionOutputRequest": {
+      "additionalProperties": false,
+      "description": "Read the completed assistant text of a tool-free writer turn before close.",
+      "properties": {
+        "op": {
+          "const": "session.output.get",
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "sessionId"
+      ],
+      "type": "object"
+    },
+    "SessionOutputResult": {
+      "additionalProperties": false,
+      "description": "Bounded authoritative text from one successfully completed writer turn.",
+      "properties": {
+        "op": {
+          "const": "session.output",
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "sessionId",
+        "text"
       ],
       "type": "object"
     },
@@ -2387,6 +2438,6 @@
     "harnessHostToHost"
   ],
   "type": "object",
-  "x-protocol-hash": "9e2cd0c8ec1975c7739e3579229cdb4d5a071747bd97d98e8fc70b18e8872ae9",
-  "x-protocol-version": 2653737160
+  "x-protocol-hash": "eededa33e34ebb90b7c70a0bd351ee08fe966b5195c24bf2cff8e5f2f29618f5",
+  "x-protocol-version": 4007582259
 }

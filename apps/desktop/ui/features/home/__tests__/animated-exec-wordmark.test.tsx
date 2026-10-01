@@ -97,9 +97,10 @@ test('hover motion lives on chunks, the intro on cells, so they never fight', ()
   expect(cell).not.toContain('transition');
   const chunk = rule('.exec-wordmark-chunk');
   expect(chunk).toContain('var(--return-delay)');
-  const hovered = rule('.exec-wordmark-letter:hover .exec-wordmark-chunk');
+  const hovered = rule('.exec-wordmark-chunk.is-scattered');
   expect(hovered).toContain('translate(var(--fly-x), var(--fly-y))');
   expect(hovered).toContain('var(--dissolve-delay)');
+  expect(hovered).not.toContain('opacity');
 });
 
 test('idle wave never lowers per-pixel opacity (overlapping pixels would show grid lines)', () => {

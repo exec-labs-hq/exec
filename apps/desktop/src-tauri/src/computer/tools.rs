@@ -43,10 +43,16 @@ impl ComputerTools {
 
 impl ToolProvider for ComputerTools {
     fn catalog(&self) -> Vec<ToolDescriptor> {
+        if crate::qa::isolated() {
+            return Vec::new();
+        }
         descriptors()
     }
 
     fn instructions(&self) -> Option<String> {
+        if crate::qa::isolated() {
+            return None;
+        }
         Some(INSTRUCTIONS.to_owned())
     }
 
@@ -58,6 +64,12 @@ impl ToolProvider for ComputerTools {
         arguments: Value,
         _timeout: Duration,
     ) -> ToolOutcome {
+        if crate::qa::isolated() {
+            return Err(ToolError::new(
+                ErrorCode::NotAllowed,
+                "Computer use is unavailable during isolated desktop QA.",
+            ));
+        }
         let arguments = arguments.as_object().cloned().unwrap_or_default();
         match tool {
             "computer_open" => agent::open(&self.app, text(&arguments, "app")?),

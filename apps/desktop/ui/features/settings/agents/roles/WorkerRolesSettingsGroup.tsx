@@ -11,7 +11,7 @@ import { DRAFT_ROLE_ID, availableWorkerAgents, roleErrorMessage, sortRoles, type
 export function WorkerRolesSettingsGroup(): React.JSX.Element {
   const [roles, setRoles] = useState<Role[]>([]);
   const [skills, setSkills] = useState<Skill[]>([]);
-  const [agents, setAgents] = useState<AvailableAgent[]>(() => availableWorkerAgents([], []));
+  const [agents, setAgents] = useState<AvailableAgent[]>(() => availableWorkerAgents());
   const [expandedRoleId, setExpandedRoleId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = async (): Promise<void> => {
@@ -35,7 +35,7 @@ export function WorkerRolesSettingsGroup(): React.JSX.Element {
     void load();
     Promise.all([getHarnessInventory(), getTerminalAgentCatalog()])
       .then(([inventory, terminalAgents]) => setAgents(availableWorkerAgents(inventory.items, terminalAgents.items)))
-      .catch(() => setAgents(availableWorkerAgents([], [])));
+      .catch(() => setAgents(availableWorkerAgents()));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -85,7 +85,7 @@ export function WorkerRolesSettingsGroup(): React.JSX.Element {
   return (
     <>
       {error && <SettingsError message={error} />}
-      <SettingsGroup title="Worker roles" labelledBy="roles-heading" action={<SettingsButton label="New worker role" variant="quiet" onClick={() => openDraft()} />}>
+      <SettingsGroup title="Worker roles" labelledBy="roles-heading" overflowVisible={true} action={<SettingsButton label="New worker role" variant="quiet" onClick={() => openDraft()} />}>
         {roles.length === 0 ? (
           <div className="px-3.5 py-4"><p className="type-caption font-medium text-foreground">No worker roles yet.</p><p className="mt-1 type-hint normal-case tracking-normal text-muted-foreground">Create a worker role to give a delegated worker a job and an ordered list of coding agents.</p></div>
         ) : roles.map((role) => (

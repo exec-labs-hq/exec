@@ -36,7 +36,7 @@ function assertInOrder(source: string, markers: readonly string[], label: string
 }
 
 test('the console mount and signed-in provider tree preserve their exact order', () => {
-  const mount = section(entrySource, '<ThemeProvider>', '</ThemeProvider>');
+  const mount = section(entrySource.slice(entrySource.lastIndexOf('<ThemeProvider>')), '<ThemeProvider>', '</ThemeProvider>');
   assertInOrder(mount, [
     '<ThemeProvider>',
     '<ConsoleFallback>',

@@ -42,14 +42,16 @@ export function SettingsGroup({
   children,
   labelledBy,
   action,
+  overflowVisible = false,
 }: {
   title?: string;
   note?: string;
   children: React.ReactNode;
   labelledBy?: string;
   action?: React.ReactNode;
+  overflowVisible?: boolean;
 }): React.JSX.Element {
-  const labelId = title && labelledBy ? labelledBy : undefined;
+  const labelId = title && labelledBy ? labelIdHelper(title, labelledBy) : undefined;
   return (
     <section className="mt-6" {...(labelId ? { 'aria-labelledby': labelId } : {})}>
       {(title || note || action) && (
@@ -59,9 +61,14 @@ export function SettingsGroup({
           {action && <span className="shrink-0">{action}</span>}
         </div>
       )}
-      <div className="overflow-hidden rounded-card border border-border bg-card/60 shadow-inset-hairline divide-y divide-border">
+      <div className={`${overflowVisible ? 'overflow-visible' : 'overflow-hidden'} rounded-card border border-border bg-card/60 shadow-inset-hairline divide-y divide-border`}>
         {children}
       </div>
     </section>
   );
 }
+
+function labelIdHelper(title?: string, labelledBy?: string): string | undefined {
+  return title && labelledBy ? labelledBy : undefined;
+}
+

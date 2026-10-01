@@ -17,6 +17,10 @@ pub(crate) use goals::{pump_scheduled_run_jobs, write_terminal_run_reports};
 mod harness;
 mod harness_effects;
 pub(crate) mod harness_stream;
+mod memory;
+mod memory_args;
+mod memory_candidates;
+mod memory_sources;
 mod notifications;
 mod operation;
 pub(crate) mod orchestration;
@@ -81,6 +85,7 @@ const AREAS: &[(AreaSupports, AreaDispatch)] = &[
     (storage::supports, storage::dispatch),
     (tasks::supports, tasks::dispatch),
     (workspace_paths::supports, workspace_paths::dispatch),
+    (memory::supports, memory::dispatch),
 ];
 
 /// Dispatches one unary operation to the brain and returns its JSON result.

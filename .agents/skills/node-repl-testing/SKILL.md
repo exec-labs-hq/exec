@@ -57,33 +57,8 @@ For a bug fix, follow the repository rule: prove the regression test fails befor
 - Respect each package's `package.json` and Node engine requirement.
 - Use `node --import tsx` for direct TypeScript imports when `tsx` is already installed.
 - Do not use a REPL probe in place of desktop native QA, Rust tests, process-level harness tests, SQLite evidence, or reliability fault injection.
+- When investigation requires clicking through the real Exec app, use [isolated-desktop-qa](../isolated-desktop-qa/SKILL.md) after its same-login QA runtime passes the input-isolation gate. Keep pure Node probes local and disposable.
 - Run the gates in `docs/architecture/testing.md` after converting a finding into a code change.
-
-## Safely closing a local Exec instance
-
-Closing Exec is a process-lifecycle operation, not a Node REPL probe.
-Use the Computer Use skill for a normal application Quit and process-level checks for final proof.
-
-1. Identify candidates without changing state.
-   Run `/usr/bin/pgrep -x app-native`, then inspect every returned PID with `/bin/ps -p <pid> -o pid=,ppid=,comm=,args=`.
-2. Validate the complete executable path before closing anything.
-   An Exec development bundle normally ends in `apps/desktop/src-tauri/target/debug/bundle/macos/Exec.app/Contents/MacOS/app-native` or the corresponding release path.
-   Do not act on a name match alone.
-3. Prefer the owner of the lifecycle.
-   If the agent started `make dev`, `tauri dev`, or another supervised command and still owns its execution session, send Ctrl-C to that session and let the supervisor stop its children.
-   Do not terminate only the leaf application while leaving an owning supervisor able to restart it.
-4. For a standalone verified `.app` process, use Computer Use against the exact bundle path.
-   Call `get_app_state` once to bind the exact application, then send `super+q`.
-5. Verify shutdown with `/bin/ps -p <original-pid> -o pid=,ppid=,comm=,args=`.
-   Do not call `get_app_state` after quitting because Computer Use may relaunch an application that is no longer running.
-6. If normal Quit is blocked by a crash-recovery dialog and the same PID still resolves to the same validated executable, send `SIGTERM` to that exact PID.
-   Re-run the exact PID check afterward.
-7. Use `SIGKILL` only after the same identity survives `SIGTERM`, safer shutdown paths are exhausted, and the user explicitly approves a forced close.
-8. Finish with `/usr/bin/pgrep -x app-native` and validate any returned PID individually.
-   An empty result is the expected proof that no Exec application instance remains.
-
-Never use `killall`, broad `pkill`, an unvalidated process-name match, a path glob, or an unresolved variable for this workflow.
-Do not stop Vite, the Go API, Postgres, or other development services unless the user also asked to stop them or they belong to the supervised session being closed.
 
 ## Handoff format
 

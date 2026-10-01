@@ -262,7 +262,10 @@ export class CommandCodeAdapter implements HarnessAdapter {
     transcriptTurn: ProcessBatchTurn | null,
   ): Promise<void> {
     let result: ProcessResult | undefined;
-    const execMcp = execMcpFromEnv();
+    const execMcp = execMcpFromEnv(process.env, {
+      workspacePath: session.worktreePath,
+      harnessId: COMMAND_CODE_HARNESS_ID,
+    });
     const preamble = browserToolDeveloperInstructions(execMcp);
     const promptText = preamble ? `${preamble}\n\n---\n\n${exactText}` : exactText;
     try {

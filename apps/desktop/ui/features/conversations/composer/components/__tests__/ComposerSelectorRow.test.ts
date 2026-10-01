@@ -13,7 +13,7 @@ const controller = read('../../hooks/useHarnessComposerController.ts');
 const presentation = read('../../hooks/useComposerPresentationState.ts');
 
 test('the final selector row retains ordering and Home or Docked layout classes', () => {
-  expect(row).toContain("layout === 'home' ? 'flex-wrap py-1' : 'h-9 border-b border-border/70 px-3'");
+  expect(row).toContain("layout === 'home' ? 'py-1' : 'border-b border-border/70 px-3'");
   expect(row.indexOf('<ComposerRepositoryPicker')).toBeLessThan(row.indexOf('<HarnessModelPicker'));
   expect(row.indexOf('<HarnessModelPicker')).toBeLessThan(row.indexOf('<PromptDestinationPicker'));
   expect(row.indexOf('<PromptDestinationPicker')).toBeLessThan(row.indexOf('<ComposerContextChips'));

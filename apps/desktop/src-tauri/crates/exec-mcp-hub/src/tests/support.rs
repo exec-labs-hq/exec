@@ -3,20 +3,51 @@
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use exec_mcp_protocol::tool::{Effect, ErrorCode, ToolDescriptor, ToolError, ToolOutcome};
 use serde_json::{json, Value};
 
 use crate::{Hub, Principal, Provider, ToolCall};
 
+type StartedSession = (String, Option<String>, Option<String>);
+
+#[derive(Default)]
+pub(super) struct StartedSessions {
+    entries: Mutex<Vec<StartedSession>>,
+    ready: Condvar,
+}
+
+impl StartedSessions {
+    pub(super) fn record(&self, session: StartedSession) {
+        self.entries.lock().unwrap().push(session);
+        self.ready.notify_all();
+    }
+
+    pub(super) fn first(&self) -> StartedSession {
+        let deadline = Instant::now() + Duration::from_secs(1);
+        let mut entries = self.entries.lock().unwrap();
+        while entries.is_empty() {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            let (next, timeout) = self.ready.wait_timeout(entries, remaining).unwrap();
+            entries = next;
+            assert!(
+                !timeout.timed_out() || !entries.is_empty(),
+                "provider did not receive session_started within one second"
+            );
+        }
+        entries[0].clone()
+    }
+}
+
 #[derive(Default)]
 pub(super) struct TestProvider {
     pub(super) cancelled: Mutex<Vec<String>>,
     pub(super) calls: AtomicUsize,
     pub(super) ended: Mutex<Vec<String>>,
+    pub(super) started: StartedSessions,
 }
 
 pub(super) fn tool(
@@ -70,6 +101,20 @@ impl Provider for TestProvider {
 
     fn cancel(&self, call_id: &str) {
         self.cancelled.lock().unwrap().push(call_id.to_owned());
+    }
+
+    fn session_started(
+        &self,
+        session: &str,
+        project_id: Option<&str>,
+        workspace_path: Option<&str>,
+        _harness_id: Option<&str>,
+    ) {
+        self.started.record((
+            session.to_owned(),
+            project_id.map(str::to_owned),
+            workspace_path.map(str::to_owned),
+        ));
     }
 
     fn session_ended(&self, session: &str) {

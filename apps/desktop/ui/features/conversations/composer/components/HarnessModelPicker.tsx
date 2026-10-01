@@ -59,7 +59,7 @@ export function HarnessModelPicker({
   const currentEffortLabel = efforts.length > 0 && currentEffortRung ? modelEffortLabel(currentEffortRung.id) : null;
 
   return (
-    <>
+    <div className="flex items-center gap-1 min-w-0 shrink-0">
       <div className="relative min-w-0">
         <button
           type="button"
@@ -100,7 +100,7 @@ export function HarnessModelPicker({
           />
         )}
       </div>
-      {modelSelectionAvailable && (
+      {modelSelectionAvailable ? (
         <div className="relative min-w-0">
           <button
             type="button"
@@ -163,12 +163,25 @@ export function HarnessModelPicker({
             )
           )}
         </div>
-      )}
+      ) : terminalAgent !== null ? (
+        <div className="relative min-w-0">
+          <button
+            type="button"
+            disabled
+            className="flex h-6 min-w-0 max-w-[220px] shrink items-center gap-1 rounded-sm px-1.5 type-caption text-muted-foreground opacity-80 cursor-default"
+            aria-label="Terminal agent uses default model"
+            title="Terminal agents manage their own model"
+          >
+            <span className="truncate font-medium">Default model</span>
+            <Icon icon={ChevronDownGlyph} size="xsm" color="secondary" />
+          </button>
+        </div>
+      ) : null}
       {!terminalAgent && harness?.tier === 'B' && (
         <span className="hidden md:inline-block max-w-[120px] truncate type-hint normal-case tracking-normal text-muted-foreground" title="Compatibility mode: this agent has a reduced native integration.">
           Compatibility mode
         </span>
       )}
-    </>
+    </div>
   );
 }

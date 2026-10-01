@@ -10,6 +10,18 @@ pub async fn send_scoped_session_text(
     session_id: &str,
     text: String,
 ) -> Result<(), ServiceError> {
+    send_scoped_session_text_with_effort(runtime, user_id, owner_id, session_id, text, None).await
+}
+
+/// Preserve the route's selected effort for a short-lived scoped turn.
+pub async fn send_scoped_session_text_with_effort(
+    runtime: Arc<HarnessHostRuntime>,
+    user_id: String,
+    owner_id: &str,
+    session_id: &str,
+    text: String,
+    effort: Option<String>,
+) -> Result<(), ServiceError> {
     runtime.require_scoped_session(&user_id, owner_id, session_id)?;
     match runtime
         .request(
@@ -19,12 +31,47 @@ pub async fn send_scoped_session_text(
                 op: "session.send".into(),
                 session_id: session_id.to_owned(),
                 text,
-                effort: None,
+                effort,
             }),
         )
         .await?
     {
         HarnessResponse::AcknowledgedResult(_) => Ok(()),
+        _ => Err(unexpected_response()),
+    }
+}
+
+/// Return only a completed tool-free lesson writer's bounded final text.
+pub async fn read_scoped_session_output(
+    runtime: Arc<HarnessHostRuntime>,
+    user_id: &str,
+    owner_id: &str,
+    session_id: &str,
+) -> Result<String, ServiceError> {
+    let owner = runtime.require_scoped_session(user_id, owner_id, session_id)?;
+    if owner.kind != ScopedSessionKind::MemoryLesson {
+        return Err(ServiceError::new(
+            "unsupported_capability",
+            "This scoped session has no private output.",
+            false,
+        ));
+    }
+    match runtime
+        .clone()
+        .request(
+            user_id.to_owned(),
+            HarnessRequest::SessionOutputRequest(SessionOutputRequest {
+                op: "session.output.get".into(),
+                session_id: session_id.to_owned(),
+            }),
+        )
+        .await?
+    {
+        HarnessResponse::SessionOutputResult(output)
+            if output.session_id == session_id && output.text.len() <= 16 * 1024 =>
+        {
+            Ok(output.text)
+        }
         _ => Err(unexpected_response()),
     }
 }

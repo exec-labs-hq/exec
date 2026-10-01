@@ -122,7 +122,7 @@ test("the Home mode selector is visible before repository selection and Plan mod
   assert.match(homeRegionSource, /<HomeComposer[\s\S]*?selectedRepositoryId=\{root\.homeDraft\.homeRepositoryId\}[\s\S]*?focusRequest=\{root\.homeDraft\.homeComposerFocusRequest\}/);
   assert.match(homeEntryFlowSource, /const selectedRepositoryId = options\.some\(\(repository\) => repository\.id === selectedRepositoryIdInput\)/);
   assert.match(homeComposerSource, /<TaskComposer[\s\S]*?scopeId=\{scopeId\}[\s\S]*?layout="home"[\s\S]*?reuseActiveConversation=\{false\}[\s\S]*?homeEntry=\{homeEntry\}/);
-  assert.match(homeEntryFlowSource, /if \(workMode === 'plan'\) \{[\s\S]*planningModePrompt\(text\)[\s\S]*onStartFreeFlow\(/);
+  assert.match(homeEntryFlowSource, /if \(workMode === 'plan'\) \{[\s\S]*?composeGoalObjective\(text, pastedText\)[\s\S]*?onStartFreeFlow\([\s\S]*?planningModePrompt\(composed\.objective\)/);
   assert.match(homeEntryFlowSource, /if \(repositoryId !== selectedRepositoryId && !homeTerminalAgent\) setHomeWorkMode\('plan'\);/);
   assert.match(taskComposerSource, /const capturesRepositoryWork = homeEntry\?\.selectedRepositoryId != null;/);
   assert.match(taskComposerSource, /\(!scopeId && !capturesRepositoryWork\) \|\| storageStalled/);

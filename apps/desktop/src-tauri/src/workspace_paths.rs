@@ -8,7 +8,7 @@ pub use exec_domain::paths::{PrivateRoots, VisibleRoots};
 /// Resolves the visible root from the desktop host, then delegates all path
 /// construction to `exec-domain`.
 pub fn visible_roots(app: &AppHandle) -> Result<VisibleRoots, ServiceError> {
-    let home = app.path().home_dir().map_err(|_| root_error())?;
+    let home = crate::qa::home_root(app).map_err(|_| root_error())?;
     Ok(VisibleRoots::from_home(&home))
 }
 
@@ -16,7 +16,7 @@ pub fn visible_roots(app: &AppHandle) -> Result<VisibleRoots, ServiceError> {
 /// overlap with the visible repository tree.
 pub fn private_roots(app: &AppHandle) -> Result<PrivateRoots, ServiceError> {
     let app_data = app.path().app_data_dir().map_err(|_| root_error())?;
-    let home = app.path().home_dir().map_err(|_| root_error())?;
+    let home = crate::qa::home_root(app).map_err(|_| root_error())?;
     let visible = VisibleRoots::from_home(&home);
     let private = PrivateRoots::from_app_data(&app_data);
     if private

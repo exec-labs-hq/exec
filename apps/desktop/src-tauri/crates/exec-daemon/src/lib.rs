@@ -16,6 +16,7 @@ pub mod dispatch;
 pub mod file_signing;
 pub mod lock;
 pub mod mcp;
+pub mod memory;
 pub mod operations;
 pub mod protocol_io;
 pub mod services;
@@ -69,6 +70,7 @@ fn boot_config_from_args() -> boot::DaemonBootConfig {
     let mut args = std::env::args().skip(1);
     let mut data_root = None;
     let mut home_root = None;
+    let mut isolated_qa = false;
     while let Some(arg) = args.next() {
         if arg == "--data-root" {
             if let Some(path) = args.next() {
@@ -78,6 +80,8 @@ fn boot_config_from_args() -> boot::DaemonBootConfig {
             if let Some(path) = args.next() {
                 home_root = Some(PathBuf::from(path));
             }
+        } else if arg == "--isolated-qa" {
+            isolated_qa = true;
         }
     }
     let data_root = data_root
@@ -86,7 +90,9 @@ fn boot_config_from_args() -> boot::DaemonBootConfig {
     let home_root = home_root
         .or_else(|| std::env::var("EXECD_HOME_ROOT").ok().map(PathBuf::from))
         .unwrap_or_else(|| data_root.join("home"));
-    boot::DaemonBootConfig::new(data_root, home_root)
+    let mut config = boot::DaemonBootConfig::new(data_root, home_root);
+    config.isolated_qa = isolated_qa;
+    config
 }
 
 /// Whether the daemon should exit when its owning process does. Opt-in so a
@@ -107,5 +113,6 @@ mod tests {
         let config = boot::DaemonBootConfig::temporary(&data);
         assert_eq!(config.data_root, data);
         assert_eq!(config.home_root, PathBuf::from("/tmp/execd-test/home"));
+        assert!(!config.isolated_qa);
     }
 }

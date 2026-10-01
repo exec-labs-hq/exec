@@ -25,6 +25,8 @@ exec-domain = { path = "../exec-domain" }
 exec-protocol = { path = "../exec-protocol" }
 exec-mcp-hub = { path = "../exec-mcp-hub" }
 exec-mcp-protocol = { path = "../exec-mcp-protocol" }
+exec-memory-protocol = { path = "../exec-memory-protocol" }
+exec-memoryd = { path = "../exec-memoryd" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
@@ -40,3 +42,4 @@ rustls = { version = "0.23", optional = true, default-features = false, features
 
 [dev-dependencies]
 exec-domain = { path = "../exec-domain", features = ["test-support"] }
+tempfile = "3"

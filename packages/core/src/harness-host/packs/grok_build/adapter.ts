@@ -193,14 +193,21 @@ export class GrokBuildAdapter implements HarnessAdapter {
     try {
       const connection = await this.openConnection(request, callbacks);
       session.connection = connection;
+      const execMcp = execMcpFromEnv(process.env, {
+        workspacePath: request.worktreePath,
+        harnessId: GROK_BUILD_HARNESS_ID,
+      });
       if (nativeSessionId === null) {
-        const result = await connection.client.newSession({ cwd: request.worktreePath, mcpServers: acpMcpServers() });
+        const result = await connection.client.newSession({
+          cwd: request.worktreePath,
+          mcpServers: acpMcpServers(execMcp),
+        });
         session.nativeSessionId = result.sessionId;
       } else {
         const result = await connection.client.resumeSession({
           sessionId: nativeSessionId,
           cwd: request.worktreePath,
-          mcpServers: acpMcpServers(),
+          mcpServers: acpMcpServers(execMcp),
         });
         if (!result) throw new AcpTransportError('Grok Build did not reopen this conversation.');
       }

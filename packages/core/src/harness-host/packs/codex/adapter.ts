@@ -249,6 +249,9 @@ export class CodexAdapter implements HarnessAdapter {
   }
 
   async create(request: CreateSessionRequest): Promise<AdapterSessionReady> {
+    if (request.sessionMode === 'tool_free_output') {
+      throw new AdapterError('unsupported_capability', 'Codex cannot run a private lesson writer.');
+    }
     return this.open(request, null);
   }
 
@@ -334,7 +337,10 @@ export class CodexAdapter implements HarnessAdapter {
 
   private openChannel(request: CreateSessionRequest): JsonRpcChannel {
     if (this.options.channelFactory) return this.options.channelFactory(request);
-    const execMcp = execMcpFromEnv();
+    const execMcp = execMcpFromEnv(process.env, {
+      workspacePath: request.worktreePath,
+      harnessId: CODEX_HARNESS_ID,
+    });
     return new ChildProcessChannel({
       command: this.options.executablePath ?? 'codex',
       args: [...CODEX_APP_SERVER_ARGS, ...codexMcpArgs(execMcp)],

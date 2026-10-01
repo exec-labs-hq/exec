@@ -287,7 +287,7 @@ Related rules for anything the pointer can press:
 - Extract the focus or collapse rule into a pure function so the invariant is testable without a DOM.
 
 Source: `apps/desktop/ui/console/composer-focus.ts`, `apps/desktop/ui/console/HarnessComposer.tsx`, `apps/desktop/test/composer-focus.test.ts`.
-Debugging procedure: `skills/webview-ui-debugging/SKILL.md`.
+Debugging procedure: `.agents/skills/isolated-desktop-qa/SKILL.md`.
 
 ## Pattern: A Generated Projection Beside An Authoritative File
 

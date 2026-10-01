@@ -20,7 +20,7 @@ Use when investigating, reproducing, fixing, and verifying bug reports.
 
 ### 1. Reproduce Through the Real Path
 - Reproduce user-reported behavior through the closest real application path, not through speculative code inspection alone.
-- If a UI interaction fails only in the desktop app, use `.agents/skills/webview-ui-debugging/SKILL.md`.
+- If a UI interaction fails only in the desktop app, use `.agents/skills/isolated-desktop-qa/SKILL.md`.
 - If pure JS/TS parsing or behavior is uncertain, use `.agents/skills/node-repl-testing/SKILL.md`.
 
 ### 2. State the Violated Invariant

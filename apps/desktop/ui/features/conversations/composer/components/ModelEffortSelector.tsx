@@ -4,6 +4,7 @@ import { ChevronRightGlyph } from '../../../../components/icons/index.js';
 import type { HarnessModelEffort } from '../../../../../../../packages/core/src/harness-host/protocol.js';
 import { modelEffortLabel } from '../model/model-effort.js';
 import { EffortMeter } from './EffortMeter.js';
+import { useFloatingPosition } from './useFloatingPosition.js';
 
 export interface ModelEffortSelectorProps {
   efforts: readonly HarnessModelEffort[];
@@ -82,21 +83,32 @@ export function ModelEffortSelector({
     }
   };
 
+  const { placement: resolvedPlacement, alignRight, maxHeight } = useFloatingPosition({
+    targetRef: containerRef,
+    preferredPlacement: placement,
+    offset: 8,
+    maxAllowedHeight: 280,
+    menuWidth: 248,
+  });
+
   if (!isOpen) return null;
 
-  const positionClass = placement === 'bottom'
-    ? 'top-[calc(100%+8px)] left-0'
-    : 'bottom-[calc(100%+8px)] left-0';
+  const positionClass = resolvedPlacement === 'bottom'
+    ? 'top-[calc(100%+8px)]'
+    : 'bottom-[calc(100%+8px)]';
+  const alignClass = alignRight ? 'right-0' : 'left-0';
 
   return (
     <div
       ref={containerRef}
       role="dialog"
       aria-label={ariaLabel ?? 'Reasoning effort'}
+      style={maxHeight ? { maxHeight: `${maxHeight}px` } : undefined}
       className={
-        `absolute ${positionClass} z-50 w-[248px] rounded-card border border-border-strong bg-card p-3 shadow-floating outline-none select-none`
+        `absolute ${positionClass} ${alignClass} z-50 w-[248px] overflow-y-auto rounded-card border border-border-strong bg-card p-3 shadow-floating outline-none select-none`
       }
     >
+
       {/* Popover Header: Clicking switches to Model Selector */}
       <button
         type="button"

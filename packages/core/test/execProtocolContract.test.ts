@@ -8,6 +8,7 @@ import { verifyExecProtocolContract } from '../../../scripts/protocol/check-exec
 const commandInventoryUrl = new URL('../src/exec-protocol/command-inventory.generated.json', import.meta.url);
 const eventInventoryUrl = new URL('../src/exec-protocol/event-inventory.generated.json', import.meta.url);
 const schemaUrl = new URL('../src/exec-protocol/protocol.schema.json', import.meta.url);
+const operationsContractUrl = new URL('../src/exec-protocol/operations.contract.json', import.meta.url);
 const generatedTsUrl = new URL('../src/exec-protocol/protocol.generated.ts', import.meta.url);
 const generatedRustVersionUrl = new URL(
   '../../../apps/desktop/src-tauri/crates/exec-protocol/src/protocol_version.generated.rs',
@@ -27,11 +28,11 @@ test('the derived command inventory matches the authored operations contract', a
     }>;
   };
 
-  assert.equal(inventory.command_count, 204);
-  assert.equal(inventory.core_command_count, 167);
-  assert.equal(inventory.shell_command_count, 37);
+  assert.equal(inventory.command_count, 278);
+  assert.equal(inventory.core_command_count, 201);
+  assert.equal(inventory.shell_command_count, 77);
   assert.equal(new Set(inventory.commands.map((command) => command.name)).size, inventory.command_count);
-  assert.equal(inventory.commands.filter((command) => command.scope === 'core').length, 167);
+  assert.equal(inventory.commands.filter((command) => command.scope === 'core').length, 201);
   assert.equal(inventory.commands.filter((command) => command.lane === 'stream').length, 18);
   assert.equal(inventory.commands.filter((command) => command.area === 'harness').length, 29);
   assert.deepEqual(
@@ -78,18 +79,30 @@ test('the derived event inventory matches the authored events contract and prese
 });
 
 test('execd generated bindings have one schema identity and reject a mismatch', async () => {
-  const [schemaText, generatedTs, generatedRustVersion] = await Promise.all([
+  const [schemaText, generatedTs, generatedRustVersion, operationsContractText] = await Promise.all([
     readFile(schemaUrl, 'utf8'),
     readFile(generatedTsUrl, 'utf8'),
     readFile(generatedRustVersionUrl, 'utf8'),
+    readFile(operationsContractUrl, 'utf8'),
   ]);
   const schema = JSON.parse(schemaText);
-  verifyExecProtocolContract({ schema, generatedTs, generatedRustVersion });
+  const operationsContract = JSON.parse(operationsContractText);
+  verifyExecProtocolContract({ schema, generatedTs, generatedRustVersion, operationsContract });
   assert.equal(schema.definitions.StreamEvent.properties.sequence.type, 'string');
   assert.equal(schema.definitions.StreamEvent.properties.name.$ref, '#/definitions/CoreEventName');
   assert.ok(schema.definitions.StreamSnapshot, 'durable state requires a snapshot frame');
   assert.ok(schema.definitions.StreamSubscribed.properties.snapshot_required);
-  assert.equal(schema.definitions.UnaryOperationName.enum.length, 149);
+
+  const expectedUnaryNames = operationsContract.operations
+    .filter((op: { scope: string; lane: string }) => op.scope === 'core' && op.lane === 'unary')
+    .map((op: { name: string }) => op.name);
+  const schemaUnaryNames = schema.definitions.UnaryOperationName.enum;
+  assert.equal(new Set(schemaUnaryNames).size, schemaUnaryNames.length, 'UnaryOperationName enum must contain no duplicates');
+  assert.deepEqual(
+    new Set(schemaUnaryNames),
+    new Set(expectedUnaryNames),
+    'every unary operation in operations.contract.json must appear once in schema UnaryOperationName, and no extra schema operation may exist',
+  );
   assert.equal(schema.definitions.StreamOperationName.enum.length, 18);
   const missingIdempotencyKey = structuredClone(schema);
   delete missingIdempotencyKey.definitions.UnaryRequest.properties.idempotency_key;

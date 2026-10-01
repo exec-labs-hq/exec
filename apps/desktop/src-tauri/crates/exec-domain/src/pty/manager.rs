@@ -1,6 +1,7 @@
 //! In-memory PTY ownership and lookup.
 
 use super::*;
+use crate::memory_hint::{noop_completion_sink, MemoryCompletionSink};
 
 pub(in crate::pty) struct PtyInstance {
     pub(in crate::pty) writer: Arc<Mutex<Box<dyn Write + Send>>>,
@@ -14,13 +15,30 @@ pub(in crate::pty) struct PtyInstance {
 /// App-owned PTY instances.
 pub struct PtyManager {
     pub(in crate::pty) ptys: Mutex<HashMap<String, PtyInstance>>,
+    memory_completion_sink: Mutex<Arc<dyn MemoryCompletionSink>>,
 }
 
 impl PtyManager {
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
             ptys: Mutex::new(HashMap::new()),
+            memory_completion_sink: Mutex::new(noop_completion_sink()),
         })
+    }
+
+    pub fn set_memory_completion_sink(&self, sink: Arc<dyn MemoryCompletionSink>) {
+        let mut current = self
+            .memory_completion_sink
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        *current = sink;
+    }
+
+    pub(crate) fn memory_completion_sink(&self) -> Arc<dyn MemoryCompletionSink> {
+        self.memory_completion_sink
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone()
     }
 
     /// Whether one PTY id names a process this manager still owns.

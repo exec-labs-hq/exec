@@ -65,6 +65,7 @@ mod ndjson;
 mod operation;
 // macOS privacy-grant deep links + screen-grant detection.
 mod permissions;
+mod qa;
 pub mod reliability;
 #[cfg(target_os = "windows")]
 mod windows_shell;
@@ -515,6 +516,10 @@ fn main() {
         .setup(move |app| {
             app.manage(fatal_recorder.clone());
             app.manage(sentinel_context_for_setup.clone());
+            qa::validate_profile(app.handle()).map_err(std::io::Error::other)?;
+            if qa::enabled() {
+                std::fs::create_dir_all(qa::home_root(app.handle())?)?;
+            }
             if let (Ok(visible), Ok(private)) = (
                 workspace_paths::visible_roots(app.handle()),
                 workspace_paths::private_roots(app.handle()),
@@ -748,6 +753,14 @@ fn finish_application_setup(
     for label in ["console", "auth"] {
         create_configured_window(app, label)?;
     }
+    if qa::enabled() {
+        slot.boot_finished();
+        qa::start(app).map_err(std::io::Error::other)?;
+        return Ok(());
+    }
+    if qa::dev_attach_enabled() {
+        qa::start(app).map_err(std::io::Error::other)?;
+    }
     let callback_app = app.clone();
     app.deep_link().on_open_url(move |event| {
         for url in event.urls() {
@@ -803,7 +816,9 @@ fn finish_application_setup(
 
     // Clerk restores any existing browser session after the auth window loads.
     // Its session bridge then opens the console and hides this window.
-    show_auth_window(app);
+    if !qa::isolated() {
+        show_auth_window(app);
+    }
 
     Ok(())
 }
@@ -920,6 +935,9 @@ fn active_regular_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
 
 #[cfg(target_os = "macos")]
 fn foreground_app_for_window(app: &AppHandle) {
+    if qa::isolated() {
+        return;
+    }
     let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
     let _ = app.show();
 }
@@ -929,6 +947,10 @@ fn foreground_app_for_window(_app: &AppHandle) {}
 
 #[cfg(target_os = "macos")]
 fn sync_activation_policy(app: &AppHandle) {
+    if qa::isolated() {
+        let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+        return;
+    }
     let regular_window_visible = ["console", "auth"]
         .iter()
         .filter_map(|label| app.get_webview_window(label))
@@ -986,9 +1008,14 @@ fn show_auth_window(app: &AppHandle) -> bool {
         eprintln!("[auth] returning-user window missing");
         return false;
     };
+    if !qa::windows_ready() {
+        return true;
+    }
     foreground_app_for_window(app);
     let _ = win.show();
-    let _ = win.set_focus();
+    if !qa::isolated() {
+        let _ = win.set_focus();
+    }
     true
 }
 
@@ -1409,9 +1436,12 @@ fn show_exec_console_window(app: &AppHandle, page: Option<String>, focus: bool) 
         eprintln!("[main] console window missing; cannot show");
         return false;
     };
+    if !qa::windows_ready() {
+        return true;
+    }
     foreground_app_for_window(app);
     let _ = console.show();
-    if focus {
+    if focus && !qa::isolated() {
         let _ = console.set_focus();
     }
     if let Some(page) = page {

@@ -182,6 +182,9 @@ fn select(
 }
 
 fn entry(id: &str) -> Result<keyring::Entry, String> {
+    if crate::qa::enabled() {
+        return Err("Saved passwords are unavailable in isolated QA.".into());
+    }
     keyring::Entry::new(KEYCHAIN_SERVICE, id).map_err(|_| KEYCHAIN_ERROR.to_owned())
 }
 

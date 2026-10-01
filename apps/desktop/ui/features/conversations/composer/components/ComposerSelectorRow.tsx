@@ -95,7 +95,7 @@ export function ComposerSelectorRow({
   return (
     <div
       ref={selectorRef}
-      className={'flex w-full min-h-9 shrink-0 items-center gap-1 ' + (layout === 'home' ? 'flex-wrap py-1' : 'h-9 border-b border-border/70 px-3')}
+      className={'flex w-full h-9 shrink-0 items-center gap-1.5 min-w-0 ' + (layout === 'home' ? 'py-1' : 'border-b border-border/70 px-3')}
     >
       {showRepositorySelector && (
         <ComposerRepositoryPicker

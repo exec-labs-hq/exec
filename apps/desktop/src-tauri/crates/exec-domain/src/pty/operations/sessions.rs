@@ -49,6 +49,7 @@ pub async fn create_agent(
             thread_id.clone(),
             id.clone(),
             agent_id.clone(),
+            manager.memory_completion_sink(),
         );
 
         spawn_pty(

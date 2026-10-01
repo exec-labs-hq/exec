@@ -3,11 +3,16 @@ import { isLoopsRoute } from '../../loops/public.js';
 import { isGoalsRoute } from '../../goals/public.js';
 import {
   LoopGlyph,
+  MemoryGlyph,
   NewGlyph,
   TargetGlyph,
   SearchRowGlyph,
 } from '../../../components/icons/index.js';
 import { ACTION_ROW } from './model.js';
+
+function isMemoryRoute(page: string): boolean {
+  return page === 'memory' || page.startsWith('memory:');
+}
 
 function RailCount({ count, noun }: { count: number; noun: string }): React.JSX.Element {
   return (
@@ -25,12 +30,14 @@ function RailCount({ count, noun }: { count: number; noun: string }): React.JSX.
 export function SidebarPrimaryActions({
   activePage,
   attentionCount,
+  memoryAttentionCount = 0,
   onNavigate,
   onOpenSearch,
   searchOpen,
 }: {
   activePage: string;
   attentionCount: number;
+  memoryAttentionCount?: number;
   onNavigate: (target: string) => void;
   onOpenSearch: () => void;
   searchOpen: boolean;
@@ -49,6 +56,22 @@ export function SidebarPrimaryActions({
       >
         <Icon icon={SearchRowGlyph} size="sm" color="inherit" />
         Search
+      </button>
+      <button
+        className={`${ACTION_ROW} ${isMemoryRoute(activePage) ? 'bg-accent text-foreground' : ''}`}
+        onClick={() => onNavigate('memory')}
+      >
+        <Icon icon={MemoryGlyph} size="sm" color="inherit" />
+        Memory
+        {memoryAttentionCount > 0 && (
+          <span
+            className="ml-auto rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-foreground"
+            aria-live="polite"
+            aria-label={`${memoryAttentionCount} memory proposals need review`}
+          >
+            {memoryAttentionCount}
+          </span>
+        )}
       </button>
       <button className={`${ACTION_ROW} ${isGoalsRoute(activePage) ? 'bg-accent text-foreground' : ''}`} onClick={() => onNavigate('goals')}>
         <Icon icon={TargetGlyph} size="sm" color="inherit" />

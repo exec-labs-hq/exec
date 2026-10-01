@@ -55,6 +55,7 @@ pub struct Daemon {
 pub struct DaemonBootConfig {
     pub data_root: PathBuf,
     pub home_root: PathBuf,
+    pub isolated_qa: bool,
 }
 
 impl DaemonBootConfig {
@@ -62,6 +63,7 @@ impl DaemonBootConfig {
         Self {
             data_root,
             home_root,
+            isolated_qa: false,
         }
     }
 
@@ -165,14 +167,21 @@ pub fn boot_with_config(config: &DaemonBootConfig) -> Result<Daemon, Box<dyn std
     // Conversation artifacts have always lived under this private root. A
     // parallel `artifacts/` directory silently lost history on every restart.
     let artifact_root = private.conversations.clone();
+    // Without this the Harness Host records nothing: execd's stderr is not kept,
+    // so a vendor process that exits during startup would leave no evidence.
+    let channel = diagnostic_channel();
     let harness = Arc::new(HarnessHostRuntime::with_capabilities(
         store.clone(),
         artifact_root,
-        None,
-        "development".to_owned(),
+        Some(harness_diagnostics_directory(&config.data_root, channel)),
+        channel.to_owned(),
         HarnessRuntimeCapabilities {
             events: events.clone() as Arc<dyn EventSink>,
-            secrets: Arc::new(DaemonHarnessSecrets),
+            secrets: if config.isolated_qa {
+                Arc::new(crate::capabilities::QaHarnessSecrets)
+            } else {
+                Arc::new(DaemonHarnessSecrets)
+            },
             request_diagnostics: Arc::new(DaemonRequestDiagnostics),
             worker_capability_revoker: delegations.clone(),
         },
@@ -205,6 +214,25 @@ pub fn boot_with_config(config: &DaemonBootConfig) -> Result<Daemon, Box<dyn std
     let background = build_background_runtime();
     let mcp = exec_mcp_hub::Hub::new();
 
+    let memory = Arc::new(
+        crate::memory::MemorySupervisor::new(&private.root).map_err(|e| boxed(e.message))?,
+    );
+    if let Err(error) = background.block_on(memory.start()) {
+        eprintln!("[execd] memory service startup deferred: {}", error.message);
+    }
+    let completion_hints = {
+        let _runtime = background.enter();
+        crate::memory::hints::MemoryCompletionHints::start(memory.manager().clone())
+    };
+    ptys.set_memory_completion_sink(completion_hints);
+    let judge_executor = crate::memory::judge_exec::JudgeExecutor::new(cloud.clone());
+    let memory_provider = crate::memory::MemoryProvider::new(
+        memory.manager().clone(),
+        background.handle().clone(),
+        Some(judge_executor.clone()),
+    );
+    mcp.registry().register(memory_provider).map_err(boxed)?;
+
     let services = Services {
         store: store.clone(),
         ptys,
@@ -221,6 +249,7 @@ pub fn boot_with_config(config: &DaemonBootConfig) -> Result<Daemon, Box<dyn std
         delegations,
         app_tools: crate::mcp::AppTools::new(mcp.clone()),
         mcp,
+        memory,
         private_roots: private.clone(),
         visible_roots: visible.clone(),
         home_root: home.clone(),
@@ -234,7 +263,7 @@ pub fn boot_with_config(config: &DaemonBootConfig) -> Result<Daemon, Box<dyn std
     // daemon holds for its lifetime. These are the loops the M6 work order says
     // execd must own; on the temporary root they tick and no-op while signed
     // out, exactly as the desktop does.
-    start_background_loops(&background, &services);
+    start_background_loops(&background, &services, judge_executor);
 
     Ok(Daemon {
         services,
@@ -286,7 +315,11 @@ fn build_background_runtime() -> tokio::runtime::Runtime {
         .expect("build background runtime")
 }
 
-fn start_background_loops(runtime: &tokio::runtime::Runtime, services: &Services) {
+fn start_background_loops(
+    runtime: &tokio::runtime::Runtime,
+    services: &Services,
+    judge_executor: Arc<crate::memory::judge_exec::JudgeExecutor>,
+) {
     let host = Arc::new(GoalScheduleHost {
         runtime: services.loop_runtime.clone(),
         store: services.store.clone(),
@@ -312,6 +345,22 @@ fn start_background_loops(runtime: &tokio::runtime::Runtime, services: &Services
         services.store.clone(),
         services.visible_roots.clone(),
         services.private_roots.clone(),
+    ));
+    let outbox_store = services.store.clone();
+    let outbox_mgr = services.memory.manager().clone();
+    runtime.spawn(crate::memory::run_outbox_forwarder(
+        outbox_store,
+        outbox_mgr,
+        std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    ));
+    runtime.spawn(crate::memory::curation_driver::run_curation_driver(
+        services.memory.manager().clone(),
+        judge_executor,
+        Arc::new(crate::memory::writer_exec::WriterExecutor::new(
+            services.harness.clone(),
+            services.session.clone(),
+            &services.private_roots.root,
+        )),
     ));
     let queue_services = services.clone();
     std::thread::Builder::new()
@@ -409,13 +458,36 @@ const WAKE_SCHEDULER_TICK: std::time::Duration = std::time::Duration::from_secs(
 const GOAL_RUN_ENGINE_TICK: std::time::Duration = std::time::Duration::from_secs(1);
 const GOAL_REPORT_WRITER_TICK: std::time::Duration = std::time::Duration::from_secs(1);
 
+/// Development and packaged evidence stay apart, matching the desktop recorder.
+fn diagnostic_channel() -> &'static str {
+    if cfg!(debug_assertions) {
+        "development"
+    } else {
+        "packaged"
+    }
+}
+
+/// Bounded runtime event segments live beside the desktop's own diagnostics.
+fn harness_diagnostics_directory(data_root: &Path, channel: &str) -> PathBuf {
+    data_root.join("diagnostics").join(channel).join("events")
+}
+
 fn boxed(message: String) -> Box<dyn std::error::Error> {
     Box::<dyn std::error::Error>::from(message)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::packaged_execctl_directory_from;
+    use super::{harness_diagnostics_directory, packaged_execctl_directory_from};
+
+    #[test]
+    fn harness_diagnostics_are_kept_under_the_data_root() {
+        let root = std::path::Path::new("/data/com.exec.app");
+        assert_eq!(
+            harness_diagnostics_directory(root, "development"),
+            root.join("diagnostics/development/events")
+        );
+    }
 
     #[test]
     fn packaged_execctl_must_be_an_executable_sibling_of_execd() {

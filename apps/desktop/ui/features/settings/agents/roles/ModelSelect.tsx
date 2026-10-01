@@ -8,6 +8,7 @@ import {
   ModelPickerMenu,
   defaultModelEffort,
   modelEffortLabel,
+  rememberHarnessModels,
   useRememberedHarnessModels,
 } from '../../../conversations/public.js';
 import { orchestrationKnownModels, orchestrationWorkerModels } from '../../../orchestration/public.js';
@@ -47,7 +48,14 @@ export function ModelSelect({
     Promise.allSettled([orchestrationWorkerModels(harnessId), orchestrationKnownModels(harnessId)])
       .then(([catalog, known]) => {
         if (!live) return;
-        setLiveModels(catalog.status === 'fulfilled' ? catalog.value.models : []);
+        if (catalog.status === 'fulfilled') {
+          setLiveModels(catalog.value.models);
+          if (catalog.value.models.length > 0) {
+            rememberHarnessModels(harnessId, catalog.value.models);
+          }
+        } else {
+          setLiveModels([]);
+        }
         setKnownModels(known.status === 'fulfilled'
           ? known.value.map((model) => ({
             id: model.modelId,
@@ -78,31 +86,39 @@ export function ModelSelect({
       ? rememberedModels
       : knownModels;
   const hasValue = value != null && value.length > 0;
-  const selected = terminalOnly ? null : models.find((model) => model.id === value) ?? null;
-  const hasEfforts = Boolean(selected?.efforts && selected.efforts.length > 0);
+  const defaultModel = models.find((m) => m.isDefault) ?? models[0] ?? null;
+  const effectiveModel = terminalOnly
+    ? null
+    : (models.find((model) => model.id === value) ?? (hasValue ? null : defaultModel));
+  const hasEfforts = Boolean(effectiveModel?.efforts && effectiveModel.efforts.length > 0);
   const effectiveEffort = hasEfforts
-    ? (selected?.efforts?.some((rung) => rung.id === effort)
+    ? (effectiveModel?.efforts?.some((rung) => rung.id === effort)
       ? effort ?? null
-      : defaultModelEffort(selected))
+      : defaultModelEffort(effectiveModel))
     : (effort ?? null);
 
   useEffect(() => {
     // Only sanitize or auto-default when the model actually reported an efforts ladder.
     // Preserves configured effort while models or catalogs are loading asynchronously.
-    if (terminalOnly || !value || !selected || !hasEfforts || effectiveEffort === (effort ?? null)) return;
+    if (terminalOnly || !value || !effectiveModel || !hasEfforts || effectiveEffort === (effort ?? null)) return;
     onChange({ modelId: value, modelEffort: effectiveEffort });
-  }, [effort, effectiveEffort, hasEfforts, onChange, selected, terminalOnly, value]);
+  }, [effort, effectiveEffort, effectiveModel, hasEfforts, onChange, terminalOnly, value]);
 
-  const displayName = selected?.displayName ?? (hasValue ? value : 'Default model');
-  const currentEffortRung = selected?.efforts?.find((r) => r.id === effectiveEffort);
+  const displayName = !hasValue
+    ? 'Default model'
+    : (effectiveModel?.displayName ?? value);
+  const currentEffortRung = effectiveModel?.efforts?.find((r) => r.id === effectiveEffort);
   const currentEffortLabel = effectiveEffort
     ? (currentEffortRung ? modelEffortLabel(currentEffortRung.id) : modelEffortLabel(effectiveEffort))
     : null;
 
-  const modelsForMenu = [
-    { id: '', displayName: 'Default model', isDefault: true },
-    ...models.map((m) => ({ id: m.id, displayName: m.displayName, isDefault: m.isDefault })),
-  ];
+  const modelsWithCurrent = (hasValue && !models.some((m) => m.id === value))
+    ? [{ id: value, displayName: value, isDefault: false }, ...models]
+    : models;
+  const modelsForMenu = modelsWithCurrent.length > 0
+    ? modelsWithCurrent
+    : [{ id: '', displayName: 'Default model', isDefault: true }];
+  const effectiveModelId = value ?? defaultModel?.id ?? '';
 
   return (
     <div className="flex min-w-0 items-center rounded-sm border border-border bg-card pr-1 focus-within:border-border-strong">
@@ -136,12 +152,12 @@ export function ModelSelect({
         {menuOpen && !terminalOnly && (
           view === 'effort' && hasEfforts ? (
             <ModelEffortSelector
-              efforts={selected?.efforts ?? []}
+              efforts={effectiveModel?.efforts ?? []}
               effort={effectiveEffort}
               ariaLabel={`Model effort for agent ${index + 1}`}
               onEffortChange={(modelEffort) => onChange({ modelId: value, modelEffort })}
               modelName={displayName}
-              defaultEffort={defaultModelEffort(selected)}
+              defaultEffort={defaultModelEffort(effectiveModel)}
               open={true}
               onOpenChange={(open) => { if (!open) setMenuOpen(false); }}
               onOpenModels={() => setView('models')}
@@ -149,7 +165,7 @@ export function ModelSelect({
             />
           ) : (
             <ModelPickerMenu
-              effectiveModelId={value ?? ''}
+              effectiveModelId={effectiveModelId}
               modelsForMenu={modelsForMenu}
               modelsLoadFailed={false}
               modelsLoading={false}
@@ -161,7 +177,8 @@ export function ModelSelect({
                     ? (effort ?? null)
                     : defaultModelEffort(nextModel))
                   : null;
-                onChange({ modelId: modelId || null, modelEffort: nextEffort });
+                const isDefaultModel = nextModel?.isDefault || modelId === defaultModel?.id;
+                onChange({ modelId: isDefaultModel ? null : (modelId || null), modelEffort: nextEffort });
                 if (nextHasEfforts) {
                   setView('effort');
                 } else {

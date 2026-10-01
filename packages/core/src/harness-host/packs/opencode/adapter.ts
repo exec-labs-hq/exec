@@ -130,7 +130,12 @@ export class OpenCodeAdapter implements HarnessAdapter {
     return { ...base, detected: true, ...(detection.version ? { version: detection.version } : {}), readiness: 'ready', models: [] };
   }
 
-  create(request: CreateSessionRequest): Promise<AdapterSessionReady> { return this.open(request, null); }
+  create(request: CreateSessionRequest): Promise<AdapterSessionReady> {
+    if (request.sessionMode === 'tool_free_output') {
+      throw new AdapterError('unsupported_capability', 'OpenCode cannot run a private lesson writer.');
+    }
+    return this.open(request, null);
+  }
   resume(request: ResumeSessionRequest): Promise<AdapterSessionReady> { return this.open(request, request.nativeSessionId); }
 
   private async open(request: CreateSessionRequest, resumeId: string | null): Promise<AdapterSessionReady> {
@@ -296,7 +301,10 @@ export class OpenCodeAdapter implements HarnessAdapter {
 
   private async openConnection(request: CreateSessionRequest, onClosed: () => void): Promise<OpenCodeConnection> {
     if (this.options.connectionFactory) return this.options.connectionFactory(request, onClosed);
-    const execMcp = execMcpFromEnv();
+    const execMcp = execMcpFromEnv(process.env, {
+      workspacePath: request.worktreePath,
+      harnessId: OPENCODE_HARNESS_ID,
+    });
     const config = openCodeMcpConfig(execMcp, globalThis.process.env.OPENCODE_CONFIG_CONTENT);
     return OpenCodeServer.start({
       command: this.options.executablePath ?? 'opencode',

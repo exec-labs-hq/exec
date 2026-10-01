@@ -10,11 +10,16 @@ import {
   GoalsRouteScreen,
   type GoalsRouteScreenProps,
 } from '../../../features/goals/public.js';
+import {
+  MemoryRouteScreen,
+  type MemoryRouteScreenProps,
+} from '../../../features/memory/public.js';
 
 export interface ConsoleRouteContentProps {
   loops: LoopsRouteScreenProps;
   notifications: NotificationsRouteScreenProps;
   goals: GoalsRouteScreenProps;
+  memory: MemoryRouteScreenProps;
   placeholder?: {
     visible: boolean;
     render: () => React.ReactNode;
@@ -26,6 +31,7 @@ export function ConsoleRouteContent({
   loops,
   notifications,
   goals,
+  memory,
   placeholder,
 }: ConsoleRouteContentProps): React.JSX.Element {
   return (
@@ -33,6 +39,7 @@ export function ConsoleRouteContent({
       <LoopsRouteScreen {...loops} />
       <NotificationsRouteScreen {...notifications} />
       <GoalsRouteScreen {...goals} />
+      <MemoryRouteScreen {...memory} />
       {placeholder?.visible ? (
         <div hidden={!placeholder?.visible} className="px-6 py-4">
           {placeholder.render()}

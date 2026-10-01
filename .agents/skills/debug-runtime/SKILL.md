@@ -14,6 +14,6 @@ Use when diagnosing runtime failures, unhandled promise rejections, IPC timeouts
 2. **IPC Watchdog Timeouts:**
    If an IPC call fails with a 45-second timeout, inspect the Rust handler in `src-tauri/src/` for blocked sync calls or deadlocks on `Arc<RwLock<...>>`.
 3. **WKWebView Probing:**
-   If the failure is visual or event-dispatch related in the desktop app, use `.agents/skills/webview-ui-debugging/SKILL.md`.
+   If the failure is visual or event-dispatch related in the desktop app, use `.agents/skills/isolated-desktop-qa/SKILL.md`.
 4. **Isolated Node Probing:**
    If a TypeScript parser or data transformer fails, isolate and verify in `.agents/skills/node-repl-testing/SKILL.md`.

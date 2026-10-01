@@ -1147,6 +1147,7 @@ async fn the_real_host_process_handshakes_answers_and_shuts_down() {
                 worktree_path: core_root.to_string_lossy().into_owned(),
                 model_id: None,
                 transcript_protocol: None,
+                session_mode: None,
                 delegation_environment: None,
             },
         ))

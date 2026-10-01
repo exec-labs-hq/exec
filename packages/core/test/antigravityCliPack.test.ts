@@ -147,6 +147,9 @@ test('Antigravity prepends browser steering instructions and gives the child the
     assert.match(request.args[1] ?? '', /## Exec built-in browser/);
     assert.match(request.args[1] ?? '', /---\n\nTest browser task/);
     assert.equal(request.env?.EXEC_MCP_SOCKET, '/tmp/exec-test/mcp.sock');
+    assert.equal(request.env?.EXEC_WORKSPACE_PATH, '/tmp/exec-worktree');
+    assert.equal(request.env?.EXEC_MCP_WORKSPACE_PATH, '/tmp/exec-worktree');
+    assert.equal(request.env?.EXEC_PROJECT_ID, undefined);
     harness.run.resolve(result({ stdout: 'Done' }));
   } finally {
     if (previousCommand !== undefined) process.env.EXEC_MCP_COMMAND = previousCommand;
@@ -154,4 +157,25 @@ test('Antigravity prepends browser steering instructions and gives the child the
     if (previousSocket !== undefined) process.env.EXEC_MCP_SOCKET = previousSocket;
     else delete process.env.EXEC_MCP_SOCKET;
   }
+});
+
+test('Antigravity catches MCP permission auto-denial and surfaces clear user guidance', async () => {
+  const harness = setup();
+  const ready = await harness.adapter.create({
+    sessionId: 'conversation-denial', threadId: 'thread-denial', worktreePath: '/tmp/exec-worktree',
+  });
+  await harness.adapter.send(ready.session, 'Test memory search');
+  harness.run.resolve(result({
+    terminalState: 'failed',
+    exitCode: 1,
+    stdout: '',
+    stderr: 'Permission denied: MCP tool call auto-denied pending mcp permission.',
+  }));
+  await new Promise((resolve) => setImmediate(resolve));
+  const errEv = harness.events.find((e) => e.event.kind === 'error');
+  assert.ok(errEv);
+  assert.match(
+    (errEv.event as { failure: { message: string } }).failure.message,
+    /Antigravity auto-denied MCP tools.*Run 'agy' interactively/i,
+  );
 });

@@ -6,7 +6,7 @@ const REQUEST_SCHEMA: &str = "exec.request/1";
 const STATUS_SCHEMA: &str = "exec.worker.status/1";
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub(super) struct RequestEnvelope {
     schema: String,
     pub(super) id: String,
@@ -66,12 +66,14 @@ impl RequestEnvelope {
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub(super) struct StatusFile {
     schema: String,
+    #[serde(rename = "workerId")]
     pub(super) worker_id: String,
     pub(super) generation: i64,
     #[allow(dead_code)]
+    #[serde(rename = "updatedAt")]
     updated_at: String,
     state: String,
     pub(super) headline: String,

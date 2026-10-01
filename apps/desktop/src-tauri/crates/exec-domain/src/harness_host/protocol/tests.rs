@@ -130,6 +130,7 @@ fn every_frame_round_trips_through_the_wire_format() {
                 worktree_path: "/Users/example/exec/worktrees/repo/wt-1".into(),
                 model_id: Some("gpt-5-codex".into()),
                 transcript_protocol: None,
+                session_mode: None,
                 delegation_environment: None,
             }),
         ),

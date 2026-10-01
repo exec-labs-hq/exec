@@ -3,6 +3,7 @@ import { Icon } from '@astryxdesign/core/Icon';
 import { PickerMenuSkeleton } from '../../../../components/skeletons/index.js';
 import { HarnessIcon } from '../../../agents/public.js';
 import type { HarnessModelPickerProps } from '../model/harness-model-picker.js';
+import { useFloatingPosition } from './useFloatingPosition.js';
 
 type HarnessMenuProps = Pick<
   HarnessModelPickerProps,
@@ -27,10 +28,26 @@ export function HarnessPickerMenu({
   onTerminalAgentChange,
   terminalAgent,
   terminalAgents = [],
-}: HarnessMenuProps): React.JSX.Element {
+  placement: preferredPlacement = 'top',
+}: HarnessMenuProps & { placement?: 'top' | 'bottom' }): React.JSX.Element {
+  const { floatingRef, placement, alignRight, maxHeight } = useFloatingPosition({
+    preferredPlacement,
+    maxAllowedHeight: 280,
+    menuWidth: 240,
+  });
   const showsSections = inventory.length > 0 && terminalAgents.length > 0;
+  const positionClass = placement === 'bottom' ? 'top-[calc(100%+6px)]' : 'bottom-[calc(100%+6px)]';
+  const alignClass = alignRight ? 'right-0' : 'left-0';
+
   return (
-    <div role="listbox" aria-label="Choose coding agent" className="absolute bottom-[calc(100%+6px)] left-0 z-40 max-h-56 w-60 overflow-y-auto rounded-card border border-border-strong bg-card p-1.5 shadow-floating">
+    <div
+      ref={floatingRef}
+      role="listbox"
+      aria-label="Choose coding agent"
+      style={maxHeight ? { maxHeight: `${maxHeight}px` } : undefined}
+      className={`absolute ${positionClass} ${alignClass} z-40 flex w-60 flex-col overflow-hidden rounded-card border border-border-strong bg-card shadow-floating`}
+    >
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5 [mask-image:linear-gradient(to_bottom,transparent,black_6px,black_calc(100%-6px),transparent)]">
       {inventoryLoading && inventory.length === 0 && terminalAgents.length === 0 ? (
         <PickerMenuSkeleton count={3} />
       ) : (
@@ -67,11 +84,12 @@ export function HarnessPickerMenu({
           ))}
         </>
       )}
-      <div className="mt-1 border-t border-border px-1 pt-1">
+      </div>
+      <div className="shrink-0 border-t border-border p-1">
         <button
           type="button"
           onClick={() => { onPickerChange(null); onOpenAgentSettings(); }}
-          className="flex w-full rounded-sm px-2 py-1.5 text-left type-caption text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
+          className="flex h-7 w-full items-center rounded-sm px-2 text-left type-caption text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
         >
           Manage agents
         </button>
@@ -88,7 +106,7 @@ export function ModelPickerMenu({
   onModelChange,
   onPickerChange,
   onRetryModels,
-  placement = 'top',
+  placement: preferredPlacement = 'top',
   onBack,
 }: Pick<
   HarnessModelPickerProps,
@@ -99,11 +117,24 @@ export function ModelPickerMenu({
   placement?: 'top' | 'bottom';
   onBack?: () => void;
 }): React.JSX.Element {
+  const { floatingRef, placement, alignRight, maxHeight } = useFloatingPosition({
+    preferredPlacement,
+    maxAllowedHeight: 340,
+    menuWidth: 256,
+  });
   const hasExplicitDefault = modelsForMenu.some((m) => m.isDefault);
-  const positionClass = placement === 'bottom' ? 'top-[calc(100%+6px)] left-0' : 'bottom-[calc(100%+6px)] left-0';
+  const positionClass = placement === 'bottom' ? 'top-[calc(100%+6px)]' : 'bottom-[calc(100%+6px)]';
+  const alignClass = alignRight ? 'right-0' : 'left-0';
 
   return (
-    <div role="listbox" aria-label="Choose model" className={`absolute ${positionClass} z-40 max-h-72 w-64 overflow-y-auto rounded-card border border-border-strong bg-card p-1.5 shadow-floating select-none`}>
+    <div
+      ref={floatingRef}
+      role="listbox"
+      aria-label="Choose model"
+      style={maxHeight ? { maxHeight: `${maxHeight}px` } : undefined}
+      className={`absolute ${positionClass} ${alignClass} z-40 flex w-64 flex-col overflow-hidden rounded-card border border-border-strong bg-card shadow-floating select-none`}
+    >
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5 [mask-image:linear-gradient(to_bottom,transparent,black_6px,black_calc(100%-6px),transparent)]">
       {onBack && (
         <div className="flex items-center px-2 pt-1 pb-1.5 type-hint font-medium">
           <button type="button" onClick={onBack} className="flex items-center gap-1 rounded-sm text-primary hover:opacity-85">
@@ -114,9 +145,10 @@ export function ModelPickerMenu({
       {modelsForMenu.map((model, idx) => {
         const isSelected = model.id === effectiveModelId;
         const isDefault = Boolean(model.isDefault || model.id === 'default' || (!hasExplicitDefault && idx === 0));
+        const title = model.displayName || (isDefault ? 'Default' : model.id);
         return (
           <button
-            key={model.id}
+            key={model.id || `empty-model-${idx}`}
             type="button"
             role="option"
             aria-selected={isSelected}
@@ -124,8 +156,17 @@ export function ModelPickerMenu({
             className={'group flex w-full items-center justify-between rounded-sm px-2 py-1.5 text-left type-caption transition-colors duration-(--duration-fast) ' + (isSelected ? 'bg-accent text-foreground' : 'text-foreground hover:bg-muted')}
           >
             <div className="min-w-0 flex-1">
-              <div className="truncate font-medium leading-snug">{isDefault ? 'Default' : model.displayName}</div>
-              {isDefault && <div className="truncate type-hint normal-case tracking-normal text-muted-foreground leading-tight">Recommended set of models</div>}
+              <div className="truncate font-medium leading-snug">
+                {title}
+                {isDefault && model.id !== '' && model.id !== 'default' && (
+                  <span className="ml-1.5 type-hint normal-case tracking-normal font-normal text-muted-foreground">(Default)</span>
+                )}
+              </div>
+              {isDefault && (
+                <div className="truncate type-hint normal-case tracking-normal text-muted-foreground leading-tight">
+                  Recommended model
+                </div>
+              )}
             </div>
             {isSelected && <span className="shrink-0 pl-2 text-foreground"><Icon icon={CheckGlyph} size="xsm" color="inherit" /></span>}
           </button>
@@ -144,6 +185,7 @@ export function ModelPickerMenu({
           </button>
         </div>
       )}
+      </div>
     </div>
   );
 }

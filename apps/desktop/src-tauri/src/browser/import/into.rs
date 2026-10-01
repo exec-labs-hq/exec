@@ -117,6 +117,9 @@ pub(super) fn record_sync(
 /// use stays in use.
 #[tauri::command]
 pub async fn browser_profile_sync(app: AppHandle, id: String) -> Result<ImportResult, String> {
+    if crate::qa::enabled() {
+        return Err("Browser profile sync is unavailable in isolated QA.".into());
+    }
     blocking(move || {
         let profiles = profiles_of(&app)?;
         profiles.syncs().run(&id, || sync(&app, &profiles, &id))

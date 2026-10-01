@@ -33,7 +33,7 @@ export function RoleRow({ role, agents, skills, expanded, onToggle, onSave, onDe
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2">
             <span className="truncate type-caption font-medium text-foreground">{role.name}</span>
-            {role.builtIn && <span className="rounded-pill bg-muted px-1.5 py-0.5 type-hint normal-case tracking-normal text-muted-foreground">Built-in</span>}
+            {role.builtIn && <span className="rounded-sm bg-muted px-1.5 py-0.5 type-hint normal-case tracking-normal text-muted-foreground">Built-in</span>}
           </span>
           {role.summary && <span className="mt-0.5 block truncate type-hint normal-case tracking-normal text-muted-foreground">{role.summary}</span>}
         </span>

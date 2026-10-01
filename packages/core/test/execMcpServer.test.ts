@@ -108,6 +108,45 @@ test('the child environment carries the socket and nothing else', () => {
   assert.deepEqual(Object.keys(execMcpChildEnvironment(server)), ['EXEC_MCP_SOCKET']);
 });
 
+test('the child environment carries projectId when provided', () => {
+  const serverWithProj = { ...server, projectId: 'proj-123' };
+  assert.deepEqual(execMcpChildEnvironment(serverWithProj), {
+    EXEC_MCP_SOCKET: SOCKET,
+    EXEC_PROJECT_ID: 'proj-123',
+    EXEC_MCP_PROJECT_ID: 'proj-123',
+  });
+  const fromEnv = execMcpFromEnv({ EXEC_MCP_COMMAND: STUB, EXEC_MCP_SOCKET: SOCKET, EXEC_PROJECT_ID: 'proj-abc' });
+  assert.equal(fromEnv?.projectId, 'proj-abc');
+});
+
+test('the child environment carries workspacePath without overloading projectId', () => {
+  const serverWithWs = { ...server, workspacePath: '/path/to/worktree' };
+  assert.deepEqual(execMcpChildEnvironment(serverWithWs), {
+    EXEC_MCP_SOCKET: SOCKET,
+    EXEC_WORKSPACE_PATH: '/path/to/worktree',
+    EXEC_MCP_WORKSPACE_PATH: '/path/to/worktree',
+  });
+  const fromEnv = execMcpFromEnv(
+    { EXEC_MCP_COMMAND: STUB, EXEC_MCP_SOCKET: SOCKET },
+    { workspacePath: '/path/to/worktree' },
+  );
+  assert.equal(fromEnv?.workspacePath, '/path/to/worktree');
+  assert.equal(fromEnv?.projectId, undefined);
+});
+
+test('the child environment carries a stable harness id', () => {
+  const serverWithHarness = { ...server, harnessId: 'codex' };
+  assert.deepEqual(execMcpChildEnvironment(serverWithHarness), {
+    EXEC_MCP_SOCKET: SOCKET,
+    EXEC_HARNESS_ID: 'codex',
+  });
+  const fromEnv = execMcpFromEnv(
+    { EXEC_MCP_COMMAND: STUB, EXEC_MCP_SOCKET: SOCKET },
+    { harnessId: 'claude_code' },
+  );
+  assert.equal(fromEnv?.harnessId, 'claude_code');
+});
+
 test('steering names the exec server and forbids other browsers', () => {
   const instructions = browserToolDeveloperInstructions(server);
   assert.match(instructions, /## Exec built-in browser/);

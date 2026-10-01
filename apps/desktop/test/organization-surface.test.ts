@@ -19,14 +19,12 @@ const generalPage = read('../ui/features/settings/general/GeneralSettingsPage.ts
 const workspaceGeneral = read('../ui/features/settings/general/components/WorkspaceGeneralSection.tsx');
 const workspaceInvitations = read('../ui/features/settings/general/components/WorkspaceInvitationsSection.tsx');
 const workspaceMembers = read('../ui/features/settings/general/components/WorkspaceMembersSection.tsx');
-const teamLoops = read('../ui/features/settings/general/components/TeamLoopsSection.tsx');
 const workspaceSettingsModel = read('../ui/features/settings/general/model/organization.ts');
 const workspaceSettings = [
   generalPage,
   workspaceGeneral,
   workspaceInvitations,
   workspaceMembers,
-  teamLoops,
   workspaceSettingsModel,
 ].join('\n');
 const switcher = read('../ui/features/navigation/sidebar/SidebarAccountButton.tsx');
@@ -238,9 +236,10 @@ test('the organization provider uses its feature API and typed auth client direc
   assert.doesNotMatch(provider, /shared\/ipc\.js/);
 });
 
-test('General settings uses organization and Loops feature APIs directly', () => {
+test('General settings uses the organization feature API directly', () => {
   assert.match(workspaceSettings, /from ['"][^'"]*organizations\/public\.js['"]/);
-  assert.match(workspaceSettings, /from ['"][^'"]*loops\/public\.js['"]/);
+  // Team Loops moved out of General settings with the unified goal engine, so it must not come back here.
+  assert.doesNotMatch(workspaceSettings, /loops\/public\.js/);
   assert.doesNotMatch(workspaceSettings, /shared\/ipc\.js/);
 });
 

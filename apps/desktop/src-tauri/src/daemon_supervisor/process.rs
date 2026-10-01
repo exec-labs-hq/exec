@@ -158,6 +158,9 @@ impl DaemonSupervisor {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
+        if crate::qa::enabled() {
+            command.arg("--isolated-qa");
+        }
         // execd hands both to every agent it launches (`exec_domain::mcp_registration`).
         if let Some(exec_mcp) = exec_mcp {
             command.env(exec_domain::mcp_registration::COMMAND_ENV, exec_mcp);

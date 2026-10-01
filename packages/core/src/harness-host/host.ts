@@ -70,6 +70,7 @@ import {
 } from './runtimeEvent.js';
 import type { HarnessRuntimeEventDraft } from './runtimeEvent.js';
 import { HarnessTextLane } from './textLane.js';
+import { RestrictedOutput } from './restrictedOutput.js';
 import {
   MAX_ACTIVE_HARNESS_SESSIONS,
   type CoalescedStateKey,
@@ -132,6 +133,7 @@ interface BoundSession {
    * host can synthesize a settlement event without threading the id through the
    * settlement call sites. */
   readonly externalSessionId: string;
+  readonly restrictedOutput: RestrictedOutput | null;
 }
 
 interface DurableDeliveryLane {
@@ -456,8 +458,16 @@ export class HarnessHost {
       case 'session.create': {
         this.requireNoLiveBindingForCreate(request);
         this.requireSessionCapacity();
+        if (request.sessionMode === 'tool_free_output' && request.delegationEnvironment !== undefined) {
+          throw new AdapterError('invalid_request', 'Private lesson writers cannot receive worker capabilities.');
+        }
         const adapter = this.requireAdapter(request.harnessId);
         this.requireTranscriptProtocol(adapter, request.transcriptProtocol);
+        if (request.sessionMode === 'tool_free_output' && (
+          adapter.supportsToolFreeOutput !== true || (request.transcriptProtocol ?? 'v1') !== 'v1'
+        )) {
+          throw new AdapterError('unsupported_capability', 'This coding agent cannot run a private lesson writer.');
+        }
         const generation = this.nextBindingGeneration(request.sessionId);
         const ready = await adapter.create({
           sessionId: request.sessionId,
@@ -467,6 +477,7 @@ export class HarnessHost {
           modelId: request.modelId,
           transcriptProtocol: request.transcriptProtocol ?? 'v1',
           delegationEnvironment: request.delegationEnvironment,
+          sessionMode: request.sessionMode,
         });
         return await this.bind(
           adapter,
@@ -475,6 +486,7 @@ export class HarnessHost {
           generation,
           ready,
           identityFromCreate(request, ready.session.nativeSessionId),
+          request.sessionMode,
         );
       }
 
@@ -578,6 +590,9 @@ export class HarnessHost {
 
       case 'session.invoke_command': {
         const bound = this.requireSession(request.sessionId);
+        if (bound.restrictedOutput) {
+          throw new AdapterError('unsupported_capability', 'Private lesson writers cannot run commands.');
+        }
         const command = bound.commands.find((candidate) => candidate.id === request.commandId);
         if (!command) {
           throw new AdapterError(
@@ -612,6 +627,9 @@ export class HarnessHost {
 
       case 'session.respond': {
         const bound = this.requireSession(request.sessionId);
+        if (bound.restrictedOutput) {
+          throw new AdapterError('unsupported_capability', 'Private lesson writers cannot answer tool requests.');
+        }
         await bound.adapter.respond(bound.session, request.nativeRequestId, request.response);
         if (bound.activeTurn) resumeAfterUserInput(bound.activeTurn, this.now());
         return { op: 'acknowledged', sessionId: request.sessionId };
@@ -627,6 +645,9 @@ export class HarnessHost {
 
       case 'session.reconcile': {
         const bound = this.requireSession(request.sessionId);
+        if (bound.restrictedOutput) {
+          throw new AdapterError('unsupported_capability', 'Private lesson writers cannot restore history.');
+        }
         if (
           bound.capabilities.nativeReconciliation === 'none'
           || !bound.adapter.reconcile
@@ -682,6 +703,15 @@ export class HarnessHost {
         return { op: 'acknowledged', sessionId: request.sessionId };
       }
 
+      case 'session.output.get': {
+        const bound = this.requireSession(request.sessionId);
+        const text = bound.restrictedOutput?.read();
+        if (text === null || text === undefined) {
+          throw new AdapterError('invalid_request', 'Private lesson output is not available.');
+        }
+        return { op: 'session.output', sessionId: request.sessionId, text };
+      }
+
       case 'configuration.probe': {
         const adapter = this.requireAdapter(request.harnessId);
         return {
@@ -722,6 +752,7 @@ export class HarnessHost {
     bindingGeneration: number,
     ready: Awaited<ReturnType<HarnessAdapter['create']>>,
     requestedIdentity: LiveBindingIdentity,
+    sessionMode?: 'tool_free_output',
   ): Promise<Extract<HarnessResponse, { op: 'session.ready' }>> {
     if (this.sessions.has(externalSessionId)) {
       // Callers must admit before creating a native session. Keep this assertion
@@ -749,7 +780,7 @@ export class HarnessHost {
       requestedIdentity,
       threadId,
       bindingGeneration,
-      commands: ready.commands,
+      commands: sessionMode === 'tool_free_output' ? [] : ready.commands,
       capabilities: ready.capabilities,
       models: ready.models,
       phase: 'ready',
@@ -757,6 +788,7 @@ export class HarnessHost {
       settlingTurn: null,
       reconcileTurnId: null,
       externalSessionId,
+      restrictedOutput: sessionMode === 'tool_free_output' ? new RestrictedOutput() : null,
     };
     this.sessions.set(externalSessionId, bound);
     adapter.bound?.(ready.session);
@@ -933,6 +965,7 @@ export class HarnessHost {
       throw new AdapterError('invalid_request', 'This coding conversation is already working.');
     }
     bound.activeTurn = beginTurnState(execTurnId, this.now());
+    bound.restrictedOutput?.begin();
     bound.phase = 'working';
   }
 
@@ -1236,7 +1269,7 @@ export class HarnessHost {
       return null;
     }
     if (bound && adapterEvent.event.kind === 'commands_changed') {
-      bound.commands = adapterEvent.event.commands;
+      bound.commands = bound.restrictedOutput ? [] : adapterEvent.event.commands;
     }
     if (bound && adapterEvent.event.kind === 'models_changed') {
       bound.models = adapterEvent.event.models;
@@ -1258,6 +1291,7 @@ export class HarnessHost {
       this.diagnose(`ignored late terminal for settled session ${sessionId}`);
       return null;
     }
+    bound?.restrictedOutput?.observe(adapterEvent.event, bound.activeTurn !== null);
     const execTurnId = bound && eventOwnsTurn(adapterEvent.event)
       ? this.resolveEventTurnId(bound, adapterEvent)
       : undefined;
@@ -1612,6 +1646,7 @@ function requestChainKey(request: HarnessRequest): string | null {
     case 'session.invoke_command':
     case 'session.respond':
     case 'session.reconcile':
+    case 'session.output.get':
       return `session:${request.sessionId}`;
     case 'inventory.refresh':
     case 'session.interrupt':

@@ -170,5 +170,50 @@ describe('ModelSelect component', () => {
       modelEffort: 'high',
     });
   });
+
+  it('renders exact number of catalog models in the picker menu without duplicating the default model', async () => {
+    const catalogModels = [
+      { id: 'claude-3-7-sonnet', displayName: 'Claude 3.7 Sonnet', isDefault: true },
+      { id: 'claude-3-5-sonnet', displayName: 'Claude 3.5 Sonnet', isDefault: false },
+      { id: 'claude-3-5-haiku', displayName: 'Claude 3.5 Haiku', isDefault: false },
+      { id: 'claude-3-opus', displayName: 'Claude 3 Opus', isDefault: false },
+    ];
+    mocks.orchestrationKnownModels.mockResolvedValue([]);
+    mocks.orchestrationWorkerModels.mockResolvedValue({
+      op: 'models.list',
+      harness_id: 'claude_code',
+      models: catalogModels,
+    });
+
+    const onChange = vi.fn();
+
+    await act(async () => {
+      root.render(
+        <ModelSelect
+          harnessId="claude_code"
+          value={null}
+          effort={null}
+          index={0}
+          onChange={onChange}
+        />,
+      );
+    });
+
+    // Open model picker
+    const button = host.querySelector('button');
+    expect(button).not.toBeNull();
+    await act(async () => {
+      button?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    // The options in the menu
+    const options = host.querySelectorAll('[role="option"]');
+    // Exactly matches the catalog length (4), not 4 + 1
+    expect(options.length).toBe(4);
+
+    // Only one option should be labeled Default
+    const defaultLabels = Array.from(options).filter((el) => el.textContent?.includes('Default'));
+    expect(defaultLabels.length).toBe(1);
+  });
 });
 

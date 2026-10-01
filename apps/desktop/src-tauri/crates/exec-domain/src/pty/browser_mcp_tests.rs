@@ -28,6 +28,8 @@ fn a_terminal_agent_finds_the_stub_and_the_socket() {
     let route = TerminalMcp {
         stub_directory: PathBuf::from("/Applications/Exec.app/Contents/MacOS"),
         socket: Some(OsString::from("/data/mcp.sock")),
+        cwd: PathBuf::from("/project"),
+        harness_id: "cursor",
     };
     let mut command = CommandBuilder::new("cursor-agent");
     route.apply(&mut command, OsString::from("/usr/local/bin"));
@@ -39,7 +41,11 @@ fn a_terminal_agent_finds_the_stub_and_the_socket() {
             PathBuf::from("/usr/local/bin")
         ]
     );
-    assert_eq!(command.get_env("EXEC_MCP_SOCKET"), Some("/data/mcp.sock".as_ref()));
+    assert_eq!(
+        command.get_env("EXEC_MCP_SOCKET"),
+        Some("/data/mcp.sock".as_ref())
+    );
+    assert_eq!(command.get_env("EXEC_HARNESS_ID"), Some("cursor".as_ref()));
 }
 
 #[test]
@@ -59,6 +65,10 @@ fn agent_detection_recognizes_all_curated_terminal_agents() {
         ("bash", None),
     ];
     for (name, expected) in cases {
-        assert_eq!(detect_agent(&Path::new("/bin").join(name)), expected, "{name}");
+        assert_eq!(
+            detect_agent(&Path::new("/bin").join(name)),
+            expected,
+            "{name}"
+        );
     }
 }

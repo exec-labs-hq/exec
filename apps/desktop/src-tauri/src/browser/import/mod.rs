@@ -90,6 +90,9 @@ pub struct ImportResult {
 /// List the browsers and profiles Exec can import from.
 #[tauri::command]
 pub fn browser_import_sources() -> Result<Vec<ImportBrowser>, String> {
+    if crate::qa::enabled() {
+        return Ok(Vec::new());
+    }
     Ok(vec![chrome::describe_source(), safari_placeholder()])
 }
 
@@ -113,6 +116,9 @@ pub async fn browser_import(
     app: AppHandle,
     request: ImportRequest,
 ) -> Result<ImportResult, String> {
+    if crate::qa::enabled() {
+        return Err("Browser import is unavailable in isolated QA.".into());
+    }
     blocking(move || import_blocking(&app, &request)).await
 }
 

@@ -52,6 +52,7 @@ const REQUEST_OPS = [
   'session.interrupt',
   'session.reconcile',
   'session.close',
+  'session.output.get',
   'configuration.probe',
 ] as const;
 
@@ -60,6 +61,7 @@ const RESPONSE_OPS = [
   'models.list',
   'session.ready',
   'acknowledged',
+  'session.output',
   'configuration.probe',
 ] as const;
 
@@ -260,7 +262,9 @@ function validateRequestShape(op: string, payload: Record<string, unknown>): str
     case 'models.list':
       return requireStrings(payload, ['harnessId', 'threadId', 'worktreePath']);
     case 'session.create':
-      return requireStrings(payload, ['sessionId', 'threadId', 'harnessId', 'worktreePath']);
+      return requireStrings(payload, ['sessionId', 'threadId', 'harnessId', 'worktreePath'])
+        ?? (payload.sessionMode === undefined || payload.sessionMode === 'tool_free_output'
+          ? null : 'session.create.sessionMode is invalid');
     case 'session.resume':
       return requireStrings(payload, [
         'sessionId',
@@ -268,7 +272,7 @@ function validateRequestShape(op: string, payload: Record<string, unknown>): str
         'harnessId',
         'worktreePath',
         'nativeSessionId',
-      ]);
+      ]) ?? (payload.sessionMode === undefined ? null : 'session.resume.sessionMode is invalid');
     case 'session.send':
       // Empty text is refused: an empty task is never something the user meant.
       return requireStrings(payload, ['sessionId', 'execTurnId', 'text']);
@@ -280,6 +284,7 @@ function validateRequestShape(op: string, payload: Record<string, unknown>): str
     }
     case 'session.interrupt':
     case 'session.close':
+    case 'session.output.get':
       return requireStrings(payload, ['sessionId']);
     case 'session.reconcile': {
       const missing = requireStrings(payload, ['sessionId', 'execTurnId', 'reason']);

@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { GLYPH_GAP, GLYPH_WIDTH, WORDMARK_COLUMNS, WORDMARK_GLYPHS, WORDMARK_ROWS, wordmarkCells } from '../model/execWordmarkGrid.js';
 import { dissolveChunks } from '../model/execWordmarkDissolve.js';
 import './AnimatedExecWordmark.css';
@@ -9,14 +9,16 @@ const JITTER_MS = 14;
 const CURSOR_CLIP_ID = 'exec-wordmark-cursor-clip';
 /** Pixels overlap by this much so no hairline shows between them mid-motion. */
 const BLEED = 0.15;
+/** Distance in viewBox units around the cursor that gets pixelated on hover. */
+const HOVER_RADIUS = 6.5;
 
 const LETTERS = WORDMARK_GLYPHS.map((_, letter) => ({
   letter,
-  // Hover target spans the glyph plus half of each neighbouring gap, so the
-  // letter stays hovered while its own pixels fly out from under the cursor.
   hitX: letter * (GLYPH_WIDTH + GLYPH_GAP) - GLYPH_GAP / 2,
   chunks: dissolveChunks(wordmarkCells().filter((cell) => cell.letter === letter)).map((chunk) => ({
     key: chunk.key,
+    cx: chunk.cells.reduce((sum, cell) => sum + cell.x + 0.5, 0) / chunk.cells.length,
+    cy: chunk.cells.reduce((sum, cell) => sum + cell.y + 0.5, 0) / chunk.cells.length,
     style: {
       '--fly-x': `${chunk.dx}px`,
       '--fly-y': `${chunk.dy}px`,
@@ -35,6 +37,8 @@ const LETTERS = WORDMARK_GLYPHS.map((_, letter) => ({
   })),
 }));
 
+const ALL_CHUNKS = LETTERS.flatMap((item) => item.chunks);
+
 interface AnimatedExecWordmarkProps {
   className?: string;
 }
@@ -43,9 +47,35 @@ interface AnimatedExecWordmarkProps {
  * The Exec wordmark drawn pixel by pixel, same footprint as `ExecWordmark`.
  * On mount a block cursor types the word out and the pixels decode in behind
  * it; afterwards a faint wave passes through the letters now and then.
- * Hovering a letter bursts it into flying 2x2 chunks; leaving snaps it back.
+ * Hovering scatters 2x2 pixel chunks in the hovered space; leaving snaps them back.
  */
 export function AnimatedExecWordmark({ className = '' }: AnimatedExecWordmarkProps): React.JSX.Element {
+  const [scattered, setScattered] = useState<ReadonlySet<string>>(() => new Set());
+
+  const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>): void => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return;
+    const px = ((e.clientX - rect.left) / rect.width) * WORDMARK_COLUMNS;
+    const py = ((e.clientY - rect.top) / rect.height) * WORDMARK_ROWS;
+
+    const next = new Set<string>();
+    for (const chunk of ALL_CHUNKS) {
+      if (Math.hypot(chunk.cx - px, chunk.cy - py) <= HOVER_RADIUS) {
+        next.add(chunk.key);
+      }
+    }
+
+    if (next.size !== scattered.size || [...next].some((key) => !scattered.has(key))) {
+      setScattered(next);
+    }
+  };
+
+  const handlePointerLeave = (): void => {
+    if (scattered.size > 0) {
+      setScattered(new Set());
+    }
+  };
+
   return (
     <div className={`relative flex h-7 w-20 items-center justify-center ${className}`.trim()}>
       <svg
@@ -57,6 +87,8 @@ export function AnimatedExecWordmark({ className = '' }: AnimatedExecWordmarkPro
         viewBox={`0 0 ${WORDMARK_COLUMNS} ${WORDMARK_ROWS}`}
         overflow="visible"
         shapeRendering="crispEdges"
+        onPointerMove={handlePointerMove}
+        onPointerLeave={handlePointerLeave}
       >
         <defs>
           <clipPath id={CURSOR_CLIP_ID}>
@@ -67,7 +99,11 @@ export function AnimatedExecWordmark({ className = '' }: AnimatedExecWordmarkPro
           <g key={letter} className="exec-wordmark-letter" fill="currentColor">
             <rect className="exec-wordmark-hit" x={hitX} y={0} width={GLYPH_WIDTH + GLYPH_GAP} height={WORDMARK_ROWS} fill="none" />
             {chunks.map((chunk) => (
-              <g key={chunk.key} className="exec-wordmark-chunk" style={chunk.style}>
+              <g
+                key={chunk.key}
+                className={`exec-wordmark-chunk ${scattered.has(chunk.key) ? 'is-scattered' : ''}`.trim()}
+                style={chunk.style}
+              >
                 {chunk.cells.map(({ key, x, y, style }) => (
                   <rect key={key} className="exec-wordmark-cell" x={x - BLEED} y={y - BLEED} width={1 + 2 * BLEED} height={1 + 2 * BLEED} style={style} />
                 ))}

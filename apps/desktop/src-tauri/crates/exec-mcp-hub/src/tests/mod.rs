@@ -234,3 +234,16 @@ fn a_duplicate_or_foreign_tool_name_is_refused_whole() {
     assert!(hub.registry().register(Arc::new(Other)).is_err());
     assert!(hub.registry().resolve("other_ok").is_none());
 }
+
+#[test]
+fn session_started_delivers_project_id_from_hello() {
+    let (hub, provider) = hub_with_provider();
+    let mut agent = Agent::connect(&hub);
+    agent.send(
+        json!({"t":"hello","v":1,"project_id":"project-omega","workspace_path":"/tmp/omega"}),
+    );
+    assert_eq!(agent.receive()["t"], "welcome");
+    let started = provider.started.first();
+    assert_eq!(started.1.as_deref(), Some("project-omega"));
+    assert_eq!(started.2.as_deref(), Some("/tmp/omega"));
+}

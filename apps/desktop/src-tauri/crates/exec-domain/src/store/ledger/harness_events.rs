@@ -34,11 +34,20 @@ impl Store {
             transaction.commit()?;
             return Ok(());
         }
-        let user_id: String = transaction
+        let (user_id, harness_id, native_session_id, project_id): (
+            String,
+            String,
+            Option<String>,
+            Option<String>,
+        ) = transaction
             .query_row(
-                "SELECT user_id FROM conversations WHERE id = ?1 AND deleted_at IS NULL",
+                "SELECT conv.user_id, conv.harness_id, conv.native_session_id, repo.path \
+                 FROM conversations conv \
+                 JOIN threads thread ON thread.id = conv.thread_id \
+                 JOIN repositories repo ON repo.id = thread.repository_id \
+                 WHERE conv.id = ?1 AND conv.deleted_at IS NULL",
                 params![conversation_id],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )
             .optional()?
             .ok_or(LedgerError::UnknownConversation)?;
@@ -224,6 +233,18 @@ impl Store {
                 recompute_output_disposition(&transaction, turn_id)?;
             }
         }
+        enqueue_harness_event_outbox(
+            &transaction,
+            envelope,
+            kind,
+            text_content,
+            outcome.sequence(),
+            &harness_id,
+            native_session_id.as_deref(),
+            project_id.as_deref(),
+            conversation_id,
+            now,
+        )?;
         transaction.commit()?;
         Ok(())
     }

@@ -127,7 +127,7 @@ pub(crate) struct DaemonSupervisor {
 impl DaemonSupervisor {
     pub(crate) fn new(app: AppHandle, auth: Arc<AuthService>) -> Result<Arc<Self>, ServiceError> {
         let data_root = app.path().app_data_dir().map_err(|_| root_error())?;
-        let home_root = app.path().home_dir().map_err(|_| root_error())?;
+        let home_root = crate::qa::home_root(&app).map_err(|_| root_error())?;
         Ok(Arc::new(Self {
             app,
             auth,

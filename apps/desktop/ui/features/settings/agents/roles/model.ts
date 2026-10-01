@@ -19,21 +19,24 @@ export const CERTIFIED_MANAGED_WORKER_AGENTS: readonly AvailableAgent[] = [
 ];
 
 /**
- * Managed worker launch profiles are certified, so all supported managed harnesses
- * are always selectable in Settings role configuration. Real-time installation and
- * readiness are evaluated at launch/dispatch time with automatic fallback.
+ * Filter available worker agents matching the Settings enablement state:
+ * offers all managed and terminal harnesses that are enabled in Settings.
  */
 export function availableWorkerAgents(
-  inventory: readonly HarnessInventoryItem[] = [],
+  inventory?: readonly HarnessInventoryItem[],
   terminalAgents: readonly TerminalAgentCatalogItem[] = [],
 ): AvailableAgent[] {
-  const inventoryMap = new Map(inventory.map((item) => [item.harnessId, item.displayName]));
-  const managed = CERTIFIED_MANAGED_WORKER_AGENTS.map((agent) => ({
-    ...agent,
-    displayName: inventoryMap.get(agent.harnessId) ?? agent.displayName,
-  }));
+  const managed: AvailableAgent[] = inventory === undefined
+    ? CERTIFIED_MANAGED_WORKER_AGENTS.map((agent) => ({ ...agent }))
+    : inventory
+      .filter((item) => item.enabled === true)
+      .map((item) => ({
+        harnessId: item.harnessId,
+        displayName: item.displayName,
+        interfaceMode: 'managed' as const,
+      }));
   const terminal = terminalAgents
-    .filter((item) => item.acceptsLaunchPrompt)
+    .filter((item) => item.enabled === true)
     .map((item) => ({ harnessId: item.id, displayName: item.displayName, interfaceMode: 'terminal' as const }));
   return [...managed, ...terminal];
 }

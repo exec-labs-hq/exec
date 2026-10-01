@@ -54,6 +54,16 @@ pub trait Provider: Send + Sync {
     /// The agent cancelled `call_id` or its deadline passed. Best effort.
     fn cancel(&self, _call_id: &str) {}
 
+    /// `session` started with an optional authenticated project id and workspace path.
+    fn session_started(
+        &self,
+        _session: &str,
+        _project_id: Option<&str>,
+        _workspace_path: Option<&str>,
+        _harness_id: Option<&str>,
+    ) {
+    }
+
     /// `session` ended; it makes no further calls. Runs on the session's own
     /// thread as it finishes, so it must only enqueue, never block.
     fn session_ended(&self, _session: &str) {}

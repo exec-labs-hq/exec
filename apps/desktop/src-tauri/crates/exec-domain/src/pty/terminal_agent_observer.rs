@@ -13,6 +13,7 @@
 use std::sync::Arc;
 
 use crate::event_sink::EventSink;
+use crate::memory_hint::{CompletionHint, MemoryCompletionSink};
 use crate::orchestration::events::notify_goal_run_changed;
 use crate::orchestration::terminal::{classify, settlement_from_exit, Activity, ScreenTail};
 use crate::store::Store;
@@ -33,6 +34,7 @@ pub struct TerminalAgentObserver {
     // session keeps running: for a user-present agent, a stale card is a far
     // better failure than killing the work in front of them.
     tracking_disabled: bool,
+    completion_sink: Arc<dyn MemoryCompletionSink>,
 }
 
 impl TerminalAgentObserver {
@@ -43,6 +45,7 @@ impl TerminalAgentObserver {
         thread_id: String,
         terminal_slot_id: String,
         harness_id: String,
+        completion_sink: Arc<dyn MemoryCompletionSink>,
     ) -> Self {
         Self {
             store,
@@ -54,6 +57,7 @@ impl TerminalAgentObserver {
             screen: ScreenTail::default(),
             last_phase: None,
             tracking_disabled: false,
+            completion_sink,
         }
     }
 
@@ -114,5 +118,59 @@ impl PtyObserver for TerminalAgentObserver {
             _ => "failed",
         };
         self.transition("settled", Some(outcome), observed_at_ms);
+        let project_id = self
+            .store
+            .thread(&self.user_id, &self.thread_id)
+            .ok()
+            .flatten()
+            .and_then(|thread| thread.repository_id);
+        self.completion_sink.session_completed(CompletionHint {
+            harness_id: self.harness_id.clone(),
+            // A terminal slot is Exec's PTY identity, not the harness's vendor
+            // session id. Omit it so memoryd takes only its unique project match.
+            native_session_id: None,
+            project_id,
+            at_ms: observed_at_ms,
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use super::*;
+    use crate::event_sink::NullEventSink;
+    use crate::pty::PtyObserver;
+    use crate::store::tests::store_with_conversation;
+
+    #[derive(Default)]
+    struct RecordingCompletionSink(Mutex<Vec<CompletionHint>>);
+
+    impl MemoryCompletionSink for RecordingCompletionSink {
+        fn session_completed(&self, hint: CompletionHint) {
+            self.0.lock().unwrap().push(hint);
+        }
+    }
+
+    #[test]
+    fn terminal_exit_does_not_present_a_terminal_slot_as_a_vendor_session() {
+        let completions = Arc::new(RecordingCompletionSink::default());
+        let mut observer = TerminalAgentObserver::new(
+            Arc::new(store_with_conversation()),
+            Arc::new(NullEventSink),
+            "user-1".into(),
+            "thread-1".into(),
+            "terminal-slot-1".into(),
+            "codex".into(),
+            completions.clone(),
+        );
+
+        observer.on_exit(Some(0), 1_000);
+
+        let hints = completions.0.lock().unwrap();
+        assert_eq!(hints.len(), 1);
+        assert_eq!(hints[0].native_session_id, None);
+        assert_eq!(hints[0].project_id.as_deref(), Some("repository-1"));
     }
 }

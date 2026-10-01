@@ -80,6 +80,8 @@ pub async fn open_scoped_session(
                 thread_id: scope_id,
                 worktree_path: working_directory,
                 transcript_protocol: Some(SessionCreateRequestTranscriptProtocol::V1),
+                session_mode: (kind == ScopedSessionKind::MemoryLesson)
+                    .then(|| "tool_free_output".into()),
                 delegation_environment: None,
             }),
         )

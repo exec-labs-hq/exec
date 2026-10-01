@@ -139,7 +139,7 @@ wait_for_postgres() {
 run_preflight() {
   load_environment
   require_command docker
-  if ! docker info >/dev/null 2>&1; then
+  if ! "${BOUNDED[@]}" --timeout-ms 5000 -- docker info >/dev/null 2>&1; then
     die "[dev] Docker daemon is not running"
   fi
   wait_for_postgres

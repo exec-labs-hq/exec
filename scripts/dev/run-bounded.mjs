@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
+import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 export function runBounded({
@@ -90,7 +91,16 @@ async function main() {
   return result.code;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+const isEntrypoint = () => {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return process.argv[1] === fileURLToPath(import.meta.url);
+  }
+};
+
+if (isEntrypoint()) {
   main().then((code) => { process.exitCode = code; }, (error) => {
     console.error(`[bounded] ${error.message}`);
     process.exitCode = 2;

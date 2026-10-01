@@ -39,6 +39,222 @@
       "area": "shell"
     },
     {
+      "name": "browser_agent_capacity",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
+      "name": "browser_agent_tabs",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
+      "name": "browser_back",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
+      "name": "browser_clear_data",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
+      "name": "browser_close",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
+      "name": "browser_create",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
+      "name": "browser_detach",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
+      "name": "browser_eval",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
+      "name": "browser_forward",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
+      "name": "browser_history_clear",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
+      "name": "browser_history_delete",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
+      "name": "browser_history_icons",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
+      "name": "browser_history_list",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
+      "name": "browser_history_suggest",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
+      "name": "browser_import",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
+      "name": "browser_import_sources",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
+      "name": "browser_mcp_status",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
+      "name": "browser_navigate",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
+      "name": "browser_open_devtools",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
+      "name": "browser_password_answer",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
+      "name": "browser_password_delete",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
+      "name": "browser_password_fill",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
+      "name": "browser_passwords_for_tab",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
+      "name": "browser_passwords_list",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
+      "name": "browser_profile_create",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
+      "name": "browser_profile_delete",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
+      "name": "browser_profile_switch",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
+      "name": "browser_profile_sync",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
+      "name": "browser_profiles",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
+      "name": "browser_reattach",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
+      "name": "browser_release",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
+      "name": "browser_reload",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
+      "name": "browser_set_bounds",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
+      "name": "browser_set_frozen",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
+      "name": "browser_set_visible",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
+      "name": "browser_snapshot",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
       "name": "cancel",
       "scope": "shell",
       "lane": "shell",
@@ -127,6 +343,30 @@
       "scope": "core",
       "lane": "unary",
       "area": "store"
+    },
+    {
+      "name": "computer_agent_capacity",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "computer"
+    },
+    {
+      "name": "computer_close",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "computer"
+    },
+    {
+      "name": "computer_return_to_sandbox",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "computer"
+    },
+    {
+      "name": "computer_take_over",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "computer"
     },
     {
       "name": "copy_workspace_entry",
@@ -493,6 +733,210 @@
       "scope": "shell",
       "lane": "shell",
       "area": "shell"
+    },
+    {
+      "name": "memory_archive",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_candidate_approve",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_candidate_dismiss",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_candidate_get",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_candidate_list",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_candidate_update",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_feedback",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_get",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_import_cancel",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_import_start",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_import_status",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_list",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_overview",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_project_list",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_reindex_start",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_restore",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_search",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_settings_get",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_settings_update",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_processing_status",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_processing_retry",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_processing_dismiss",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_source_configure",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_source_data_delete",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_source_list",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_source_mcp_configure",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_source_refresh",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_sync_cancel",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_sync_start",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_sync_status",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_trajectory_get",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_trajectory_process",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_trajectory_list",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_update",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
     },
     {
       "name": "open_document",

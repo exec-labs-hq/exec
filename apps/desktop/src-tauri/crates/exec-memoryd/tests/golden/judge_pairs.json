@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "pairs": [
+    {"id":"same-pnpm","expected":"active_same","draft":"Use pnpm instead of npm for this repository.","existing":"Prefer pnpm over npm for this repository."},
+    {"id":"same-node","expected":"active_same","draft":"Run this application with Node.js 20 or newer.","existing":"Use Node 20 or later when working on this application."},
+    {"id":"same-rustfmt","expected":"active_same","draft":"Run cargo fmt before committing Rust changes.","existing":"Format Rust changes with cargo fmt before commit."},
+    {"id":"same-sqlite","expected":"active_same","draft":"Enable SQLite foreign key enforcement for every connection.","existing":"Every SQLite connection must turn on foreign_keys."},
+    {"id":"same-tests","expected":"active_same","draft":"Run the focused regression test before the full suite.","existing":"Start verification with the focused regression test, then run all tests."},
+    {"id":"same-secrets","expected":"active_same","draft":"Do not commit API credentials to the repository.","existing":"Keep credentials out of source control."},
+    {"id":"same-cargo","expected":"active_same","draft":"Use cargo clippy with warnings denied before merging.","existing":"Run cargo clippy -- -D warnings before merge."},
+    {"id":"same-json","expected":"active_same","draft":"Keep IPC JSON fields backward compatible when extending a request.","existing":"New IPC request fields must preserve backward compatibility."},
+
+    {"id":"replace-node","expected":"active_replaces","draft":"This project now requires Node.js 22 or newer.","existing":"This project requires Node 18 or newer."},
+    {"id":"replace-package-manager","expected":"active_replaces","draft":"The repository moved from yarn to pnpm for package installs.","existing":"Use yarn to install project dependencies."},
+    {"id":"replace-test-command","expected":"active_replaces","draft":"Use npm run test:unit for the test suite now.","existing":"Use npm test to run the test suite."},
+    {"id":"replace-database","expected":"active_replaces","draft":"The service now stores state in Postgres instead of MySQL.","existing":"The service stores state in MySQL."},
+    {"id":"replace-format","expected":"active_replaces","draft":"The formatter is biome, not prettier, for this codebase.","existing":"Use prettier to format this codebase."},
+    {"id":"replace-runtime","expected":"active_replaces","draft":"The background worker now runs on Tokio rather than a thread pool.","existing":"The background worker runs on a fixed thread pool."},
+
+    {"id":"unrelated-accessibility","expected":"unrelated","draft":"Use descriptive labels for accessibility controls.","existing":"Run database migrations before starting the API."},
+    {"id":"unrelated-cache","expected":"unrelated","draft":"Invalidate the browser cache after publishing static assets.","existing":"Keep Rust modules below three hundred lines."},
+    {"id":"unrelated-release","expected":"unrelated","draft":"Tag each release with its semantic version.","existing":"Use a transaction for multi-row SQLite updates."},
+    {"id":"unrelated-design","expected":"unrelated","draft":"Use design tokens for all interface colors.","existing":"Sort API responses by updated timestamp."},
+    {"id":"unrelated-logs","expected":"unrelated","draft":"Redact personal details from diagnostic logs.","existing":"Use pnpm for JavaScript dependency installation."},
+    {"id":"unrelated-network","expected":"unrelated","draft":"Give outbound network calls a finite timeout.","existing":"Keep shell command arguments in a discrete array."},
+    {"id":"unrelated-commit","expected":"unrelated","draft":"Write a concise commit message describing the change.","existing":"Retry temporary cloud failures with bounded backoff."},
+    {"id":"unrelated-layout","expected":"unrelated","draft":"Keep mobile layouts usable at narrow widths.","existing":"Use foreign keys for relational integrity."},
+
+    {"id":"archived-token","expected":"archived_same","draft":"Never put access tokens in source files.","existing":"Do not commit access tokens to source files."},
+    {"id":"archived-npm","expected":"archived_same","draft":"Use npm for dependency management in this legacy project.","existing":"Install dependencies with npm in this legacy project."},
+    {"id":"archived-node","expected":"archived_same","draft":"Use Node 16 for this retired service.","existing":"This retired service runs on Node.js 16."},
+    {"id":"archived-format","expected":"archived_same","draft":"Format the old client with prettier before commit.","existing":"Use prettier for formatting the old client."},
+    {"id":"archived-db","expected":"archived_same","draft":"Use MySQL for the retired billing service.","existing":"The retired billing service uses MySQL."},
+    {"id":"archived-yarn","expected":"archived_same","draft":"Install legacy UI packages with yarn.","existing":"The legacy UI uses yarn for packages."},
+    {"id":"archived-test","expected":"archived_same","draft":"Run npm test for the archived web app.","existing":"The archived web app test command is npm test."},
+    {"id":"archived-eslint","expected":"archived_same","draft":"Use eslint for linting the retired frontend.","existing":"The retired frontend uses eslint for linting."}
+  ]
+}

@@ -1,0 +1,33 @@
+[package]
+name = "exec-memoryd"
+version = "0.1.0"
+edition = "2021"
+description = "Local agent memory daemon and hook ingest client for Exec"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "exec-memoryd"
+path = "src/main.rs"
+
+[[bin]]
+name = "exec-memory-ingest"
+path = "src/bin/exec-memory-ingest.rs"
+
+[dependencies]
+exec-memory-protocol = { path = "../exec-memory-protocol" }
+exec-agent-sources = { path = "../exec-agent-sources" }
+rusqlite = { version = "0.32", features = ["bundled"] }
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
+sha2 = "0.10"
+uuid = { version = "1", features = ["v4"] }
+thiserror = "2.0"
+regex = "1"
+unicode-normalization = "0.1"
+
+[dev-dependencies]
+tempfile = "3"

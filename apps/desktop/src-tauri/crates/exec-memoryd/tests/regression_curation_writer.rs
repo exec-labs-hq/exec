@@ -1,0 +1,290 @@
+//! L5 writer output must become a review candidate or an exact-match outcome.
+
+use exec_memory_protocol::{
+    Actor, AgentDecision, DecisionAction, DraftedLesson, MemoryDraft, MemoryScopeKind, RawDraft,
+    Stage, StageResult, Via,
+};
+use exec_memoryd::curation::writer::commit_drafted_lesson;
+use exec_memoryd::curation::{checkpoint, curation_report, CurationGates};
+use exec_memoryd::db::queries_events::count_blocked_attempts;
+use exec_memoryd::db::queries_memory::insert_memory;
+use exec_memoryd::db::queries_memory_state::archive_memory;
+use exec_memoryd::db::queries_trajectory::{insert_or_get_trajectory, insert_trajectory_event};
+use exec_memoryd::queue::job::enqueue_curation;
+use serde_json::json;
+
+#[path = "support/memory_v2.rs"]
+mod memory_v2;
+
+fn seeded_job() -> (rusqlite::Connection, String, String, String) {
+    let mut conn = memory_v2::migrated_database();
+    let trajectory = insert_or_get_trajectory(
+        &mut conn,
+        "user",
+        "codex",
+        "writer-regression",
+        Some("proj_writer"),
+        "workspace",
+        1,
+        "full_auto",
+        "Writer regression",
+    )
+    .unwrap();
+    let event_id = insert_trajectory_event(
+        &mut conn,
+        &trajectory.id,
+        "event-key",
+        "event-revision",
+        0,
+        1,
+        "message",
+        Some("agent"),
+        None,
+        Some("The build passed after adding the missing dependency."),
+        None,
+        "event-hash",
+        false,
+        true,
+    )
+    .unwrap();
+    let job_id = enqueue_curation(&mut conn, &trajectory.id, 10).unwrap();
+    conn.execute(
+        "UPDATE sync_queue SET chat_fingerprint = 'chat-fingerprint' WHERE id = ?1",
+        [&job_id],
+    )
+    .unwrap();
+    (conn, job_id, trajectory.id, event_id)
+}
+
+fn lesson(evidence_event_ids: Vec<String>) -> DraftedLesson {
+    DraftedLesson {
+        lesson: Some(RawDraft {
+            title: "Add the missing dependency before building".into(),
+            lines: vec![
+                "Add the dependency before running the build.".into(),
+                "The build passed after the missing dependency was added.".into(),
+            ],
+            labels: vec!["build".into(), "dependency".into()],
+            applies_when: Some("when the build reports a missing dependency".into()),
+            refs: vec![],
+            scope_kind: MemoryScopeKind::Project,
+            scope_id: Some("proj_writer".into()),
+        }),
+        evidence_event_ids,
+        decision: None,
+        reason: "The successful build is reusable.".into(),
+        writer_harness_id: "codex".into(),
+    }
+}
+
+#[test]
+fn lesson_candidate_evidence_and_terminal_state_commit_together() {
+    let (mut conn, job_id, trajectory_id, event_id) = seeded_job();
+    conn.execute(
+        "UPDATE sync_queue SET status = 'running', stage = 'l4', lease_owner = 'curation',
+         lease_expiry = unixepoch() + 60, report_token = 'writer-report' WHERE id = ?1",
+        [&job_id],
+    )
+    .unwrap();
+
+    curation_report(
+        &mut conn,
+        &CurationGates::default(),
+        &job_id,
+        Stage::L4,
+        "writer-report",
+        StageResult::Write(Ok(lesson(vec![event_id.clone()]))),
+    )
+    .unwrap();
+    let candidate_id: String = conn
+        .query_row("SELECT id FROM memory_candidates", [], |row| row.get(0))
+        .unwrap();
+    let (origin, source_trajectory_id, relation, writer_harness_id): (
+        String,
+        String,
+        String,
+        String,
+    ) = conn
+        .query_row(
+            "SELECT origin, source_trajectory_id, relation, writer_harness_id
+             FROM memory_candidates WHERE id = ?1",
+            [candidate_id.as_str()],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .unwrap();
+    assert_eq!(origin, "scan");
+    assert_eq!(source_trajectory_id, trajectory_id);
+    assert_eq!(relation, "new");
+    assert_eq!(writer_harness_id, "codex");
+    let evidence_count: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM memory_evidence WHERE candidate_id = ?1 AND event_id = ?2",
+            [candidate_id.as_str(), event_id.as_str()],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(evidence_count, 1);
+    let (status, stage): (String, String) = conn
+        .query_row(
+            "SELECT status, stage FROM sync_queue WHERE id = ?1",
+            [&job_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!((status.as_str(), stage.as_str()), ("complete", "l5"));
+    let judged: (String, Option<i64>) = conn
+        .query_row(
+            "SELECT judged_fingerprint, judged_at FROM trajectories WHERE id = ?1",
+            [&trajectory_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(judged.0, "chat-fingerprint");
+    assert!(judged.1.is_some());
+}
+
+#[test]
+fn lesson_candidate_retains_only_l1_triage_scores() {
+    let (mut conn, job_id, _, event_id) = seeded_job();
+    checkpoint::save(
+        &conn,
+        &job_id,
+        "chat-fingerprint",
+        "l4",
+        &json!({
+            "triage": {
+                "reusable": 0.91,
+                "evidence": 0.83,
+                "sensitive": 0.04,
+                "scope": "project",
+                "domain": "build"
+            },
+            "answers": { "contains": "unretained payload" },
+            "story": { "events": [{ "text": "unretained story text" }] }
+        }),
+    )
+    .unwrap();
+
+    commit_drafted_lesson(&mut conn, &job_id, &lesson(vec![event_id]), 42).unwrap();
+
+    let scores: Option<String> = conn
+        .query_row("SELECT scores_json FROM memory_candidates", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(
+        scores,
+        Some("{\"evidence\":0.83,\"reusable\":0.91,\"sensitive\":0.04}".into())
+    );
+}
+
+#[test]
+fn skipped_lesson_creates_no_candidate() {
+    let (mut conn, job_id, _, event_id) = seeded_job();
+    let mut skipped = lesson(vec![event_id]);
+    skipped.decision = Some(AgentDecision {
+        action: DecisionAction::Skip,
+        target_id: None,
+    });
+
+    commit_drafted_lesson(&mut conn, &job_id, &skipped, 42).unwrap();
+
+    let candidates: i64 = conn
+        .query_row("SELECT COUNT(*) FROM memory_candidates", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(candidates, 0);
+}
+
+#[test]
+fn invalid_evidence_leaves_no_candidate_or_terminal_state() {
+    let (mut conn, job_id, trajectory_id, _) = seeded_job();
+
+    let error = commit_drafted_lesson(&mut conn, &job_id, &lesson(vec!["other-chat".into()]), 42)
+        .unwrap_err();
+    assert!(error.to_string().contains("outside this chat"));
+    let candidate_count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM memory_candidates", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(candidate_count, 0);
+    let status: String = conn
+        .query_row(
+            "SELECT status FROM sync_queue WHERE id = ?1",
+            [&job_id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(status, "queued");
+    let judged_at: Option<i64> = conn
+        .query_row(
+            "SELECT judged_at FROM trajectories WHERE id = ?1",
+            [&trajectory_id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(judged_at, None);
+}
+
+#[test]
+fn duplicate_active_lesson_confirms_without_a_candidate() {
+    let (mut conn, job_id, _, event_id) = seeded_job();
+    let lesson = lesson(vec![event_id]);
+    let draft = MemoryDraft::tidy(lesson.lesson.clone().unwrap()).unwrap();
+    let memory = insert_memory(&mut conn, &draft, &Actor::user(), Via::Ui, None).unwrap();
+
+    commit_drafted_lesson(&mut conn, &job_id, &lesson, 42).unwrap();
+
+    let candidate_count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM memory_candidates", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    let confirmed_count: i64 = conn
+        .query_row(
+            "SELECT confirmed_count FROM memories WHERE id = ?1",
+            [&memory.id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let confirmation_events: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM memory_events
+             WHERE memory_id = ?1 AND action = 'confirmed' AND via = 'scan_review'",
+            [&memory.id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(candidate_count, 0);
+    assert_eq!(confirmed_count, 1);
+    assert_eq!(confirmation_events, 1);
+}
+
+#[test]
+fn archived_duplicate_lesson_blocks_without_a_candidate() {
+    let (mut conn, job_id, _, event_id) = seeded_job();
+    let lesson = lesson(vec![event_id]);
+    let draft = MemoryDraft::tidy(lesson.lesson.clone().unwrap()).unwrap();
+    let memory = insert_memory(&mut conn, &draft, &Actor::user(), Via::Ui, None).unwrap();
+    archive_memory(&mut conn, &memory.id, &Actor::user(), Via::Ui).unwrap();
+
+    commit_drafted_lesson(&mut conn, &job_id, &lesson, 42).unwrap();
+
+    let candidate_count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM memory_candidates", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    let status: String = conn
+        .query_row(
+            "SELECT status FROM memories WHERE id = ?1",
+            [&memory.id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(candidate_count, 0);
+    assert_eq!(status, "archived");
+    assert_eq!(count_blocked_attempts(&conn, &memory.id).unwrap(), 1);
+}

@@ -51,6 +51,9 @@ fn is_safe_app_name(name: &str) -> bool {
 /// to the person's screens. The app keeps running: it may hold their work.
 #[tauri::command]
 pub fn computer_close(app: AppHandle, state: State<'_, ComputerState>) -> Result<(), String> {
+    if crate::qa::isolated() {
+        return Err("QA display must remain attached.".into());
+    }
     state.end_session();
     lifecycle::release_display(&app)?;
     eprintln!("[computer-use] Session closed by the person.");
@@ -61,6 +64,9 @@ pub fn computer_close(app: AppHandle, state: State<'_, ComputerState>) -> Result
 /// Moves the application window from the virtual display to the primary screen.
 #[tauri::command]
 pub fn computer_take_over(app: AppHandle, state: State<'_, ComputerState>) -> Result<(), String> {
+    if crate::qa::isolated() {
+        return Err("QA app cannot take over the primary desktop.".into());
+    }
     state.take_over();
     let target_app = state.target_app();
 
@@ -98,6 +104,9 @@ pub fn computer_return_to_sandbox(
     app: AppHandle,
     state: State<'_, ComputerState>,
 ) -> Result<(), String> {
+    if crate::qa::isolated() {
+        return Err("QA app remains on its isolated display.".into());
+    }
     let target_app = state.target_app();
     let (ox, oy) = window::sandbox_origin(&state.display_geometry());
 

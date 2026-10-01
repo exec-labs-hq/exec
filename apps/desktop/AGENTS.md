@@ -194,7 +194,7 @@ Strictly adhere to [`docs/architecture/modularity.md`](../../docs/architecture/m
 
 1. **Design System:** Never use raw hex (`#fff`), raw `rgba()`, raw pixel shadows, or arbitrary border radii (`rounded-xl`). Use Astryx tokens (`rounded-card`, `rounded-sm`, `shadow-floating`, `shadow-panel`, `bg-card`, `text-card-foreground`).
 2. **Error UX & Copy:** Never use internal jargon in user copy (`sidecar`, `bridge`, `IPC rejected`, `transport`, `handshake`). Never use em dashes (`—`); use a plain dash (`-`). See [`docs/architecture/error-ux.md`](../../docs/architecture/error-ux.md).
-3. **Webview Engine:** WebKit WKWebView on macOS. For click/focus/hover debugging, activate [`.agents/skills/webview-ui-debugging/SKILL.md`](../../.agents/skills/webview-ui-debugging/SKILL.md).
+3. **Webview Engine:** WebKit WKWebView on macOS. For click/focus/hover debugging, activate [`.agents/skills/isolated-desktop-qa/SKILL.md`](../../.agents/skills/isolated-desktop-qa/SKILL.md).
 
 ---
 

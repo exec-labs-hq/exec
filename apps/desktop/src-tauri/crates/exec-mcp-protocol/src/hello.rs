@@ -24,6 +24,12 @@ pub enum HelloFrame {
         token: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         client: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        project_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        workspace_path: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        harness_id: Option<String>,
     },
     Welcome {
         v: u32,
@@ -46,10 +52,37 @@ mod tests {
             v: HELLO_VERSION,
             token: None,
             client: Some("exec-mcp/0.1.0".into()),
+            project_id: None,
+            workspace_path: None,
+            harness_id: None,
         };
         assert_eq!(
             serde_json::to_value(&hello).unwrap(),
             json!({"t":"hello","v":1,"client":"exec-mcp/0.1.0"})
+        );
+        let hello_with_proj = HelloFrame::Hello {
+            v: HELLO_VERSION,
+            token: None,
+            client: Some("exec-mcp/0.1.0".into()),
+            project_id: Some("proj_123".into()),
+            workspace_path: None,
+            harness_id: None,
+        };
+        assert_eq!(
+            serde_json::to_value(&hello_with_proj).unwrap(),
+            json!({"t":"hello","v":1,"client":"exec-mcp/0.1.0","project_id":"proj_123"})
+        );
+        let hello_with_ws = HelloFrame::Hello {
+            v: HELLO_VERSION,
+            token: None,
+            client: Some("exec-mcp/0.1.0".into()),
+            project_id: None,
+            workspace_path: Some("/Users/test/workspace".into()),
+            harness_id: Some("codex".into()),
+        };
+        assert_eq!(
+            serde_json::to_value(&hello_with_ws).unwrap(),
+            json!({"t":"hello","v":1,"client":"exec-mcp/0.1.0","workspace_path":"/Users/test/workspace","harness_id":"codex"})
         );
         let welcome: HelloFrame = serde_json::from_value(json!({"t":"welcome","v":1})).unwrap();
         assert_eq!(welcome, HelloFrame::Welcome { v: 1 });

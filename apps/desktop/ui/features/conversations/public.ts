@@ -17,7 +17,7 @@ export { HarnessComposer } from './composer/components/HarnessComposer.js';
 export { ModelEffortSelector } from './composer/components/ModelEffortSelector.js';
 export { ModelPickerMenu } from './composer/components/HarnessModelPickerMenus.js';
 export { defaultModelEffort, modelEffortLabel } from './composer/model/model-effort.js';
-export { useRememberedHarnessModels } from './composer/runtime/harness-model-cache.js';
+export { rememberHarnessModels, useRememberedHarnessModels } from './composer/runtime/harness-model-cache.js';
 export type { HarnessComposerProps } from './composer/model/contracts.js';
 export { PromptDestinationPicker } from './composer/components/PromptDestinationPicker.js';
 export { showsPromptDestinationPicker } from './composer/model/prompt-destination.js';

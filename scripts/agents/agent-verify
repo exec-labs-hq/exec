@@ -27,6 +27,7 @@ run_gate() {
 
 # 1. Line budget check
 run_gate "Line Budget (<300L)" node scripts/agents/check-line-counts.mjs
+run_gate "Line Budget Inventory Regression" node --test scripts/agents/check-line-counts.test.mjs
 
 # 2. Agent context validation
 run_gate "Agent Context Map Validation" node scripts/agents/validate-agent-context.mjs

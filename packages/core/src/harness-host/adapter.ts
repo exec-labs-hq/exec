@@ -54,6 +54,7 @@ export interface CreateSessionRequest {
   readonly worktreePath: string;
   readonly modelId?: string;
   readonly transcriptProtocol?: 'v1' | 'v2';
+  readonly sessionMode?: 'tool_free_output';
   /** Fixed daemon-issued process controls. Never an arbitrary environment map. */
   readonly delegationEnvironment?: WorkerDelegationEnvironment;
 }
@@ -170,6 +171,8 @@ export interface HarnessAdapter {
   /** Build identity of this adapter, recorded on every binding for pinning. */
   readonly adapterVersion: string;
   readonly supportedTranscriptProtocols?: readonly ('v1' | 'v2')[];
+  /** True only when tool invocation is disabled by the vendor API, not by prompt. */
+  readonly supportsToolFreeOutput?: true;
   /** Is it installed, signed in, and version-compatible? Never throws. */
   detect(request: DetectRequest): Promise<HarnessInventoryItem>;
 

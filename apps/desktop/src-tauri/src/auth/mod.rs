@@ -396,8 +396,11 @@ pub async fn ensure_or_request_refresh(
 }
 
 #[tauri::command]
-pub fn clerk_oauth_callback_url() -> &'static str {
-    browser::callback_url()
+pub fn clerk_oauth_callback_url() -> Result<&'static str, String> {
+    if crate::qa::enabled() {
+        return Err("Sign-in requires a dedicated QA account and backend.".into());
+    }
+    Ok(browser::callback_url())
 }
 
 #[derive(Deserialize)]
@@ -657,6 +660,9 @@ pub fn get_clerk_client_token(
     key: String,
 ) -> Result<Option<String>, String> {
     validate_client_token_input(&key, None)?;
+    if crate::qa::enabled() {
+        return service.client_token();
+    }
     load_client_token_with(&service, || {
         let entry = clerk_client_token_entry().map_err(|_| ())?;
         match entry.get_password() {
@@ -674,6 +680,9 @@ pub fn save_clerk_client_token(
     value: String,
 ) -> Result<(), String> {
     validate_client_token_input(&key, Some(&value))?;
+    if crate::qa::enabled() {
+        return service.remember_client_token(value);
+    }
     save_client_token_with(&service, value, |value| {
         clerk_client_token_entry()
             .map_err(|_| ())?
@@ -689,6 +698,9 @@ pub fn clear_clerk_client_token(
 ) -> Result<(), String> {
     validate_client_token_input(&key, None)?;
     service.forget_client_token()?;
+    if crate::qa::enabled() {
+        return Ok(());
+    }
     let Ok(entry) = clerk_client_token_entry() else {
         eprintln!("[auth] Clerk client-token persistence is unavailable; cleared memory only");
         return Ok(());
@@ -752,9 +764,13 @@ pub fn sync_clerk_session(
         // session, so the Console renders Home instead of the signed-out
         // placeholder. Reloading the initiating window is idempotent.
         let _ = app.emit(crate::ipc::EV_AUTH_SESSION_CHANGED, ());
-        if let Some(console) = app.get_webview_window("console") {
-            let _ = console.show();
-            let _ = console.set_focus();
+        if crate::qa::windows_ready() {
+            if let Some(console) = app.get_webview_window("console") {
+                let _ = console.show();
+                if !crate::qa::isolated() {
+                    let _ = console.set_focus();
+                }
+            }
         }
         if let Some(auth) = app.get_webview_window("auth") {
             let _ = auth.hide();
@@ -800,9 +816,13 @@ pub fn clear_clerk_session(
         if let Some(console) = app.get_webview_window("console") {
             let _ = console.hide();
         }
-        if let Some(auth) = app.get_webview_window("auth") {
-            let _ = auth.show();
-            let _ = auth.set_focus();
+        if crate::qa::windows_ready() {
+            if let Some(auth) = app.get_webview_window("auth") {
+                let _ = auth.show();
+                if !crate::qa::isolated() {
+                    let _ = auth.set_focus();
+                }
+            }
         }
     }
     Ok(())

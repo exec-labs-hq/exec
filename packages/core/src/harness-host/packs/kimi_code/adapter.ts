@@ -226,9 +226,13 @@ export class KimiCodeAdapter implements HarnessAdapter {
     session: KimiSession,
     request: CreateSessionRequest,
   ): Promise<acp.SessionConfigOption[]> {
+    const execMcp = execMcpFromEnv(process.env, {
+      workspacePath: request.worktreePath,
+      harnessId: KIMI_CODE_HARNESS_ID,
+    });
     const result = await session.connection?.client.newSession({
       cwd: request.worktreePath,
-      mcpServers: acpMcpServers(),
+      mcpServers: acpMcpServers(execMcp),
     });
     if (!result) throw new AcpTransportError('Kimi Code did not create a conversation.');
     session.nativeSessionId = result.sessionId;
@@ -240,10 +244,14 @@ export class KimiCodeAdapter implements HarnessAdapter {
     request: CreateSessionRequest,
     nativeSessionId: string,
   ): Promise<acp.SessionConfigOption[]> {
+    const execMcp = execMcpFromEnv(process.env, {
+      workspacePath: request.worktreePath,
+      harnessId: KIMI_CODE_HARNESS_ID,
+    });
     const result = await session.connection?.client.resumeSession({
       sessionId: nativeSessionId,
       cwd: request.worktreePath,
-      mcpServers: acpMcpServers(),
+      mcpServers: acpMcpServers(execMcp),
     });
     if (!result) throw new AcpTransportError('Kimi Code did not reopen this conversation.');
     return result.configOptions ?? [];

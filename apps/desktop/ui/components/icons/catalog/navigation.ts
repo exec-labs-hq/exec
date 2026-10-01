@@ -12,6 +12,7 @@ import {
   Clock,
   Copy,
   Database,
+  DatabaseZap,
   ExternalLink,
   Info,
   Minimize2,
@@ -37,6 +38,7 @@ export const AgentSettingsGlyph: IconType = Terminal;
 export const OrchestrationGlyph: IconType = Workflow;
 
 export const SkillsGlyph: IconType = Sparkles;
+export const MemoryGlyph: IconType = DatabaseZap;
 export const SettingsGlyph: IconType = Settings;
 export const NotificationGlyph: IconType = Bell;
 export const UsageGlyph: IconType = ChartNoAxesCombined;

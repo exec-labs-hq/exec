@@ -1,0 +1,233 @@
+//! Unary dispatch for local agent memory operations.
+
+use exec_domain::reliability::ServiceError;
+use exec_memory_protocol::*;
+use serde_json::json;
+
+use super::memory_args::*;
+use super::support::{decode, to_json, unsupported};
+use crate::dispatch::RequestContext;
+use crate::services::Services;
+
+pub(super) fn supports(name: &str) -> bool {
+    matches!(
+        name,
+        "memory_overview"
+            | "memory_search"
+            | "memory_project_list"
+            | "memory_get"
+            | "memory_update"
+            | "memory_archive"
+            | "memory_restore"
+            | "memory_list"
+            | "memory_settings_get"
+            | "memory_settings_update"
+            | "memory_processing_status"
+            | "memory_processing_retry"
+            | "memory_processing_dismiss"
+            | "memory_trajectory_process"
+            | "memory_feedback"
+            | "memory_candidate_list"
+            | "memory_candidate_get"
+            | "memory_candidate_update"
+            | "memory_candidate_approve"
+            | "memory_candidate_dismiss"
+            | "memory_trajectory_list"
+            | "memory_trajectory_get"
+            | "memory_source_list"
+            | "memory_source_configure"
+            | "memory_source_refresh"
+            | "memory_source_data_delete"
+            | "memory_source_mcp_configure"
+            | "memory_sync_start"
+            | "memory_sync_cancel"
+            | "memory_sync_status"
+            | "memory_import_start"
+            | "memory_import_cancel"
+            | "memory_import_status"
+            | "memory_reindex_start"
+    )
+}
+
+pub(super) fn dispatch(
+    services: &Services,
+    _context: &RequestContext,
+    name: &str,
+    payload: serde_json::Value,
+) -> Result<serde_json::Value, ServiceError> {
+    let mgr = services.memory.manager();
+    let rt = &services.runtime;
+
+    if name.starts_with("memory_candidate_") {
+        return super::memory_candidates::dispatch_candidate(mgr, rt, name, payload);
+    }
+    if name.starts_with("memory_source_")
+        || name.starts_with("memory_sync_")
+        || name.starts_with("memory_import_")
+        || name == "memory_reindex_start"
+    {
+        return super::memory_sources::dispatch_source_sync(mgr, rt, name, payload);
+    }
+
+    match name {
+        "memory_overview" => match rt.block_on(mgr.query(MemoryOp::Overview))? {
+            MemoryResult::Overview(o) => to_json(&o),
+            _ => Err(ServiceError::internal()),
+        },
+        "memory_search" => {
+            let a: SearchArgs = decode(payload)?;
+            let op = MemoryOp::Search {
+                query: a.query.unwrap_or_default(),
+                task: a.task,
+                project_id: a.project_id,
+                labels: a.labels.unwrap_or_default(),
+                status: a.status,
+                include_global: a.include_global.unwrap_or(true),
+                limit: a.limit.map(|limit| limit.clamp(1, 20)),
+                judge_model: None,
+            };
+            match rt.block_on(mgr.query(op))? {
+                MemoryResult::Search(p) => to_json(&p),
+                _ => Err(ServiceError::internal()),
+            }
+        }
+        "memory_project_list" => match rt.block_on(mgr.query(MemoryOp::ListProjects))? {
+            MemoryResult::Projects(projects) => to_json(&projects),
+            _ => Err(ServiceError::internal()),
+        },
+        "memory_get" => {
+            let a: IdArg = decode(payload)?;
+            match rt.block_on(mgr.query(MemoryOp::GetMemory {
+                memory_id: a.memory_id,
+                project_id: a.project_id,
+            }))? {
+                MemoryResult::GetMemory(d) => to_json(&d),
+                _ => Err(ServiceError::internal()),
+            }
+        }
+        "memory_update" => {
+            let a: PatchArgs = decode(payload)?;
+            let (memory_id, draft) = a.into_draft();
+            let op = MemoryOp::UpdateMemory { memory_id, draft };
+            match rt.block_on(mgr.query(op))? {
+                MemoryResult::UpdateMemory(r) => to_json(&r),
+                _ => Err(ServiceError::internal()),
+            }
+        }
+        "memory_archive" => {
+            let a: ArchiveArgs = decode(payload)?;
+            match rt.block_on(mgr.query(MemoryOp::ArchiveMemory {
+                memory_id: a.memory_id,
+            }))? {
+                MemoryResult::ArchiveMemory(memory) => to_json(&memory),
+                _ => Err(ServiceError::internal()),
+            }
+        }
+        "memory_restore" => {
+            let a: ArchiveArgs = decode(payload)?;
+            match rt.block_on(mgr.query(MemoryOp::RestoreMemory {
+                memory_id: a.memory_id,
+            }))? {
+                MemoryResult::RestoreMemory(memory) => to_json(&memory),
+                _ => Err(ServiceError::internal()),
+            }
+        }
+        "memory_list" => {
+            let a: ListArgs = decode(payload)?;
+            let op = MemoryOp::ListMemories {
+                status: a.status,
+                query: a.query,
+                project_id: a.project_id,
+                limit: a.limit.map(|limit| limit.clamp(1, 100)),
+                cursor: a.cursor,
+            };
+            match rt.block_on(mgr.query(op))? {
+                MemoryResult::ListMemories(page) => to_json(&page),
+                _ => Err(ServiceError::internal()),
+            }
+        }
+        "memory_feedback" => {
+            let a: FeedbackArgs = decode(payload)?;
+            let op = MemoryOp::SubmitFeedback {
+                memory_id: a.memory_id,
+                rating: a.rating,
+                note: a.note,
+                authority: MemoryMutationAuthority::Person,
+            };
+            rt.block_on(mgr.query(op))?;
+            to_json(&json!({ "recorded": true }))
+        }
+        "memory_settings_get" => match rt.block_on(mgr.query(MemoryOp::GetMemorySettings))? {
+            MemoryResult::MemorySettings(settings) => to_json(&settings),
+            _ => Err(ServiceError::internal()),
+        },
+        "memory_settings_update" => {
+            let a: SettingsPatchArgs = decode(payload)?;
+            match rt.block_on(mgr.query(MemoryOp::UpdateMemorySettings { patch: a.patch }))? {
+                MemoryResult::MemorySettings(settings) => to_json(&settings),
+                _ => Err(ServiceError::internal()),
+            }
+        }
+        "memory_processing_status" => {
+            let args: ProcessingStatusArgs = decode(payload)?;
+            match rt.block_on(mgr.query(MemoryOp::GetProcessingStatus {
+                project_id: args.project_id,
+            }))? {
+                MemoryResult::ProcessingStatus(status) => to_json(&status),
+                _ => Err(ServiceError::internal()),
+            }
+        }
+        "memory_processing_retry" => {
+            let args: RetryProcessingArgs = decode(payload)?;
+            match rt.block_on(mgr.query(MemoryOp::RetryProcessing {
+                job_id: args.job_id,
+            }))? {
+                MemoryResult::Ack => to_json(&json!({ "accepted": true })),
+                _ => Err(ServiceError::internal()),
+            }
+        }
+        "memory_processing_dismiss" => {
+            let args: ProcessingJobArgs = decode(payload)?;
+            match rt.block_on(mgr.query(MemoryOp::DismissJob {
+                job_id: args.job_id,
+            }))? {
+                MemoryResult::Ack => to_json(&json!({ "accepted": true })),
+                _ => Err(ServiceError::internal()),
+            }
+        }
+        "memory_trajectory_process" => {
+            let args: TrajectoryIdArg = decode(payload)?;
+            match rt.block_on(mgr.query(MemoryOp::ProcessChat {
+                trajectory_id: args.trajectory_id,
+            }))? {
+                MemoryResult::Ack => to_json(&json!({ "accepted": true })),
+                _ => Err(ServiceError::internal()),
+            }
+        }
+        "memory_trajectory_list" => {
+            let a: TrajectoryListArgs = decode(payload)?;
+            let op = MemoryOp::ListTrajectories {
+                project_id: a.project_id,
+                harness_id: a.harness_id,
+                outcome: a.outcome,
+                limit: a.limit,
+                cursor: a.cursor,
+            };
+            match rt.block_on(mgr.query(op))? {
+                MemoryResult::ListTrajectories(p) => to_json(&p),
+                _ => Err(ServiceError::internal()),
+            }
+        }
+        "memory_trajectory_get" => {
+            let a: TrajectoryIdArg = decode(payload)?;
+            let op = MemoryOp::GetTrajectory {
+                trajectory_id: a.trajectory_id,
+            };
+            match rt.block_on(mgr.query(op))? {
+                MemoryResult::GetTrajectory(d) => to_json(&d),
+                _ => Err(ServiceError::internal()),
+            }
+        }
+        other => Err(unsupported(other)),
+    }
+}

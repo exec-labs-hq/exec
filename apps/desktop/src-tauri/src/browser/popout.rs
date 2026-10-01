@@ -56,6 +56,9 @@ pub async fn browser_detach(
     state: State<'_, BrowserState>,
     label: String,
 ) -> Result<(), String> {
+    if crate::qa::isolated() {
+        return Err("Browser popouts are unavailable in isolated QA.".into());
+    }
     let url = state
         .tabs
         .lock()
@@ -69,7 +72,9 @@ pub async fn browser_detach(
     let window_label = popout_window_label(&label);
     if let Some(existing) = app.get_webview_window(&window_label) {
         let _ = existing.show();
-        let _ = existing.set_focus();
+        if !crate::qa::isolated() {
+            let _ = existing.set_focus();
+        }
         return Ok(());
     }
 
@@ -140,7 +145,9 @@ pub fn return_to_console(app: &AppHandle, label: &str) -> Result<(), String> {
     );
     if let Some(console) = app.get_webview_window(CONSOLE_WINDOW_LABEL) {
         let _ = console.show();
-        let _ = console.set_focus();
+        if !crate::qa::isolated() {
+            let _ = console.set_focus();
+        }
     }
     if let Some(popout) = app.get_window(&window_label) {
         popout.destroy().map_err(|e| e.to_string())?;

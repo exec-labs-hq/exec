@@ -1,0 +1,56 @@
+import type { ReactNode } from 'react';
+import { Icon } from '@astryxdesign/core/Icon';
+import { SearchGlyph, XGlyph } from '../../../components/icons/index.js';
+import type { MemoryListCounts, MemoryListStatus } from '../model/types.js';
+import { MemoryStatusFilter } from './MemoryStatusFilter.js';
+
+export interface MemoryListToolbarProps {
+  projectSelector?: ReactNode;
+  query: string;
+  onQueryChange: (query: string) => void;
+  status: MemoryListStatus;
+  counts?: MemoryListCounts | null;
+  onStatusChange: (status: MemoryListStatus) => void;
+}
+
+export function MemoryListToolbar({
+  projectSelector,
+  query,
+  onQueryChange,
+  status,
+  counts,
+  onStatusChange,
+}: MemoryListToolbarProps): React.JSX.Element {
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {projectSelector}
+        <MemoryStatusFilter value={status} counts={counts} onChange={onStatusChange} />
+      </div>
+      <div className="relative flex min-w-0 flex-1 items-center">
+        <span className="pointer-events-none absolute left-3 text-muted-foreground">
+          <Icon icon={SearchGlyph} size="xsm" color="inherit" />
+        </span>
+        <input
+          type="search"
+          aria-label="Search memories"
+          value={query}
+          onChange={(event) => onQueryChange(event.target.value)}
+          placeholder="Search errors, files, commands, or tools..."
+          spellCheck={false}
+          className="h-9 w-full appearance-none rounded-sm border border-border bg-card pl-9 pr-8 [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden type-caption text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        />
+        {query && (
+          <button
+            type="button"
+            aria-label="Clear search"
+            onClick={() => onQueryChange('')}
+            className="absolute right-2 rounded-sm p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Icon icon={XGlyph} size="xsm" color="inherit" />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

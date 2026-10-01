@@ -142,7 +142,7 @@ test('unknown semantic content projects to a safe generic fallback without raw J
   assert.equal(JSON.stringify(fallback).includes('/private/worktree'), false);
 });
 
-test('known tool content remains inspectable while unknown bodies remain contained', () => {
+test('known tool content and unknown inline content are inspectable while remote artifacts remain contained', () => {
   const known = {
     id: 'block-known',
     blockKey: 'input',
@@ -160,7 +160,20 @@ test('known tool content remains inspectable while unknown bodies remain contain
     byteCount: 22,
   };
   assert.equal(inspectableContent(known), '{\n  "command": "npm test"\n}');
-  assert.equal(inspectableContent({ ...known, semanticType: 'vendor.private.v9' }), null);
+  // An unrecognized semantic type is forwarded: agents change event shapes without notice.
+  assert.equal(
+    inspectableContent({ ...known, semanticType: 'vendor.private.v9' }),
+    '{\n  "command": "npm test"\n}',
+  );
+  // Only a remote artifact stays contained, because its bytes are streamed by the viewer.
+  assert.equal(
+    inspectableContent({
+      ...known,
+      semanticType: 'vendor.private.v9',
+      storage: { kind: 'artifact' as const, artifactId: 'art_1' },
+    }),
+    null,
+  );
 });
 
 test('every mapper-owned visible semantic family remains inspectable', () => {

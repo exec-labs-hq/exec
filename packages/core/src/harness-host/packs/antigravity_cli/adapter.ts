@@ -241,7 +241,10 @@ export class AntigravityCliAdapter implements HarnessAdapter {
     transcriptTurn: ProcessBatchTurn | null,
   ): Promise<void> {
     let result: ProcessResult | undefined;
-    const execMcp = execMcpFromEnv();
+    const execMcp = execMcpFromEnv(process.env, {
+      workspacePath: session.worktreePath,
+      harnessId: ANTIGRAVITY_CLI_HARNESS_ID,
+    });
     const preamble = browserToolDeveloperInstructions(execMcp);
     const promptText = preamble ? `${preamble}\n\n---\n\n${exactText}` : exactText;
     try {
@@ -268,6 +271,22 @@ export class AntigravityCliAdapter implements HarnessAdapter {
 
   private finishRun(session: AntigravityCliSession, turnId: string, result: ProcessResult): void {
     if (session.closed) return;
+    const combinedOutput = `${result.stdout}\n${result.stderr}`.toLowerCase();
+    const isMcpDenied =
+      combinedOutput.includes('auto-denied') ||
+      (combinedOutput.includes('permission') && combinedOutput.includes('denied') && combinedOutput.includes('mcp')) ||
+      combinedOutput.includes('pending mcp permission');
+
+    if (isMcpDenied && (result.terminalState === 'failed' || !visibleOutput(result.stdout))) {
+      this.failRun(
+        session,
+        turnId,
+        "Antigravity auto-denied MCP tools under its safe permission policy. Run 'agy' interactively to approve MCP permissions for 'exec', or configure permissions in Antigravity settings.",
+        'native_protocol_error',
+      );
+      return;
+    }
+
     if (result.terminalState === 'succeeded') {
       const output = visibleOutput(result.stdout);
       if (output) {

@@ -25,6 +25,8 @@ test('package verification uses only the signed bundle locations', () => {
     '/Applications/Exec.app/Contents/MacOS/execd',
     '/Applications/Exec.app/Contents/MacOS/execctl',
     '/Applications/Exec.app/Contents/MacOS/exec-mcp',
+    '/Applications/Exec.app/Contents/MacOS/exec-memoryd',
+    '/Applications/Exec.app/Contents/MacOS/exec-memory-ingest',
     '/Applications/Exec.app/Contents/Resources/exec-harness/node',
     '/Applications/Exec.app/Contents/Resources/exec-harness/engine/target/release/exec-audiod',
   ]);

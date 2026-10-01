@@ -67,6 +67,8 @@ export function packagePaths(app, mainExecutable) {
       path.join(macos, 'execd'),
       path.join(macos, 'execctl'),
       path.join(macos, 'exec-mcp'),
+      path.join(macos, 'exec-memoryd'),
+      path.join(macos, 'exec-memory-ingest'),
       path.join(harness, 'node'),
       engine,
     ],

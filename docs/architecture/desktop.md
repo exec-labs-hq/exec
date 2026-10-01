@@ -248,7 +248,7 @@ Strict adherence to [`docs/architecture/modularity.md`](modularity.md) is mandat
    - NEVER use em dash (`—`); use a plain dash (`-`).
 4. **macOS WebKit Runtime:**
    - Webview is WKWebView, not Chromium.
-   - If UI click, hover, or focus interactions work in browser but fail in desktop, activate [`.agents/skills/webview-ui-debugging/SKILL.md`](../../.agents/skills/webview-ui-debugging/SKILL.md).
+   - If UI click, hover, or focus interactions work in browser but fail in desktop, activate [`.agents/skills/isolated-desktop-qa/SKILL.md`](../../.agents/skills/isolated-desktop-qa/SKILL.md).
 
 ---
 

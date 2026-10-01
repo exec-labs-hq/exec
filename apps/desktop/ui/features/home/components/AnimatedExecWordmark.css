@@ -1,4 +1,4 @@
-/* Animated Exec wordmark (home only).
+/* Animated Exec wordmark (universal).
    1. Boot: a block cursor sweeps left to right and each pixel decodes in just
       behind it (per-cell --cell-delay). Fill mode is `backwards` so, once
       done, the animation stops holding transform/opacity on the cells.
@@ -7,11 +7,10 @@
       rather than lowering opacity, so the slightly overlapping pixels never
       darken into grid lines.
    3. Hover: the hovered letter bursts into 2x2 chunks. Each chunk flies to
-      (--fly-x, --fly-y) and fades late in its flight; the middle breaks
-      first (--dissolve-delay). Leaving snaps chunks back on the mirrored
-      schedule (--return-delay). Transitions live on the chunk groups, the
-      intro on the cells, so they never fight; a quick in-and-out reverses
-      smoothly from wherever it is.
+      (--fly-x, --fly-y); the middle breaks first (--dissolve-delay).
+      Leaving snaps chunks back on the mirrored schedule (--return-delay).
+      Transitions live on the chunk groups, the intro on the cells, so they
+      never fight; a quick in-and-out reverses smoothly from wherever it is.
    Under reduced motion the wordmark is simply there. */
 
 @keyframes exec-wordmark-cell-in {
@@ -62,19 +61,13 @@
   pointer-events: none;
   transform-box: fill-box;
   transform-origin: center;
-  transition:
-    transform 380ms cubic-bezier(0.34, 1.4, 0.64, 1) var(--return-delay),
-    opacity 120ms cubic-bezier(0.16, 1, 0.3, 1) var(--return-delay);
+  transition: transform 380ms cubic-bezier(0.34, 1.4, 0.64, 1) var(--return-delay);
 }
 
-/* Burst: a fast launch that glides to a stop; chunks stay solid, then fade
-   over the last part of the flight. */
-.exec-wordmark-letter:hover .exec-wordmark-chunk {
-  opacity: 0;
+/* Burst: a fast launch that glides to a stop; chunks stay solid in their scattered positions. */
+.exec-wordmark-chunk.is-scattered {
   transform: translate(var(--fly-x), var(--fly-y)) scale(0.9);
-  transition:
-    transform 500ms cubic-bezier(0.22, 1, 0.36, 1) var(--dissolve-delay),
-    opacity 220ms cubic-bezier(0.55, 0, 1, 0.45) calc(var(--dissolve-delay) + 280ms);
+  transition: transform 500ms cubic-bezier(0.22, 1, 0.36, 1) var(--dissolve-delay);
 }
 
 .exec-wordmark-cursor {
@@ -87,8 +80,7 @@
   .exec-wordmark-cell {
     animation: none;
   }
-  .exec-wordmark-letter:hover .exec-wordmark-chunk {
-    opacity: 1;
+  .exec-wordmark-chunk.is-scattered {
     transform: none;
   }
   .exec-wordmark-cursor {

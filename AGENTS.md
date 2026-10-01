@@ -103,7 +103,7 @@ Operational skills follow the open Agent Skills specification (catalog: [`.agent
 - **Planned Feature Protocol:** [`.agents/skills/feature-development/SKILL.md`](.agents/skills/feature-development/SKILL.md)
 - **Monolith Refactoring:** [`.agents/skills/refactoring-giant-files/SKILL.md`](.agents/skills/refactoring-giant-files/SKILL.md)
 - **Interactive Probing:** [`.agents/skills/node-repl-testing/SKILL.md`](.agents/skills/node-repl-testing/SKILL.md)
-- **Desktop WebKit Debugging:** [`.agents/skills/webview-ui-debugging/SKILL.md`](.agents/skills/webview-ui-debugging/SKILL.md)
+- **Isolated Desktop QA and WebKit Debugging:** [`.agents/skills/isolated-desktop-qa/SKILL.md`](.agents/skills/isolated-desktop-qa/SKILL.md)
 - **Visual UI Preview QA:** [`.agents/skills/workspace-ui-preview/SKILL.md`](.agents/skills/workspace-ui-preview/SKILL.md)
 
 ## Specialist Subagents & Review Roles (`.claude/agents/`)

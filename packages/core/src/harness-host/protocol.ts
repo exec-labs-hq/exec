@@ -297,6 +297,8 @@ export interface SessionCreateRequest {
   modelId?: string;
   /** Persisted per conversation. V2 is selected only by an independent release gate. */
   transcriptProtocol?: 'v1' | 'v2';
+  /** A short-lived writer with no model tools; final text is read by the host. */
+  sessionMode?: 'tool_free_output';
   /** Fixed, daemon-issued controls for this child process only. */
   delegationEnvironment?: WorkerDelegationEnvironment;
 }
@@ -419,6 +421,12 @@ export interface SessionCloseRequest {
   sessionId: string;
 }
 
+/** Read the completed assistant text of a tool-free writer turn before close. */
+export interface SessionOutputRequest {
+  op: 'session.output.get';
+  sessionId: string;
+}
+
 /**
  * Re-check one configuration target's health.
  *
@@ -442,6 +450,7 @@ export type HarnessRequest =
   | SessionInterruptRequest
   | SessionReconcileRequest
   | SessionCloseRequest
+  | SessionOutputRequest
   | ConfigurationProbeRequest;
 
 /** Rust's correlated reply to a Host-owned local artifact operation. */
@@ -595,6 +604,13 @@ export interface AcknowledgedResult {
   sessionId?: string;
 }
 
+/** Bounded authoritative text from one successfully completed writer turn. */
+export interface SessionOutputResult {
+  op: 'session.output';
+  sessionId: string;
+  text: string;
+}
+
 /** Result of `configuration.probe`. */
 export interface ConfigurationProbeResult {
   op: 'configuration.probe';
@@ -628,6 +644,7 @@ export type HarnessResponse =
   | ModelsListResult
   | SessionReadyResult
   | AcknowledgedResult
+  | SessionOutputResult
   | ConfigurationProbeResult;
 
 /**

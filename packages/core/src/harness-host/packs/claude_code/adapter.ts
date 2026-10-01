@@ -50,10 +50,11 @@ import type {
 import { allowlistedEnvironment, type SpawnFn } from '../../transport/childProcessChannel.js';
 import {
   execMcpChildEnvironment,
+  execMcpFromEnv,
   browserToolDeveloperInstructions,
   claudeMcpServers,
 } from '../../mcp/execMcpServer.js';
-import { CLAUDE_CODE_CAPABILITIES } from './capabilities.js';
+import { CLAUDE_CODE_CAPABILITIES, CLAUDE_CODE_TOOL_FREE_CAPABILITIES } from './capabilities.js';
 import {
   CLAUDE_CODE_ADAPTER_VERSION,
   CLAUDE_CODE_HARNESS_ID,
@@ -116,13 +117,15 @@ interface ClaudeCodeSession extends AdapterSession {
   modelId: string | null;
   /** The effort this session is on, so an unchanged choice costs no round trip. */
   effort: string | null;
-  /** Resolves only after the SDK has confirmed the persisted native session. */
+  /** Resolves after the SDK confirms a native session, including ephemeral ones. */
   readonly nativeSessionReady: Deferred<string>;
   closed: boolean;
   readonly transcriptProtocol: 'v1' | 'v2';
+  readonly toolFree: boolean;
 }
 
 export class ClaudeCodeAdapter implements HarnessAdapter {
+  readonly supportsToolFreeOutput = true as const;
   readonly harnessId = CLAUDE_CODE_HARNESS_ID;
   readonly adapterVersion = CLAUDE_CODE_ADAPTER_VERSION;
   readonly supportedTranscriptProtocols = ['v1', 'v2'] as const;
@@ -197,6 +200,9 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     // zone binding or accidentally being allowed.
     const sessionRef: { current: ClaudeCodeSession | null } = { current: null };
     const canUseTool: CanUseTool = (toolName, toolInput, permission) => {
+      if (request.sessionMode === 'tool_free_output') {
+        return Promise.resolve(denyPermission('Private lesson writers have no tools.'));
+      }
       const active = sessionRef.current;
       return active
         ? this.onPermissionRequest(active, toolName, toolInput, permission)
@@ -225,6 +231,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       nativeSessionReady,
       closed: false,
       transcriptProtocol: request.transcriptProtocol ?? 'v1',
+      toolFree: request.sessionMode === 'tool_free_output',
     };
     sessionRef.current = session;
 
@@ -237,8 +244,8 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       const initialization = await query.initializationResult();
       const [models, commands, nativeSessionId] = await Promise.all([
         Promise.resolve(mapModels(initialization.models, await persistedEffortLevel())),
-        Promise.resolve(mapCommands(initialization.commands)),
-        nativeSessionReady.wait(15_000, 'Claude Code did not confirm a persistent session.'),
+        Promise.resolve(request.sessionMode === 'tool_free_output' ? [] : mapCommands(initialization.commands)),
+        nativeSessionReady.wait(15_000, 'Claude Code did not confirm a session.'),
       ]);
       if (resumeSessionId !== null && nativeSessionId !== resumeSessionId) {
         throw new AdapterError(
@@ -247,13 +254,20 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
         );
       }
 
-      session.nativeSessionId = nativeSessionId;
+      session.nativeSessionId = request.sessionMode === 'tool_free_output' ? null : nativeSessionId;
       if (request.modelId === undefined && session.modelId === null) {
         session.modelId = models.find((model) => model.isDefault)?.id ?? null;
       }
       for (const command of commands) session.commands.set(command.id, command);
       this.sessions.set(session.sessionId, session);
-      return { session, capabilities: CLAUDE_CODE_CAPABILITIES, models, commands };
+      return {
+        session,
+        capabilities: request.sessionMode === 'tool_free_output'
+          ? CLAUDE_CODE_TOOL_FREE_CAPABILITIES
+          : CLAUDE_CODE_CAPABILITIES,
+        models,
+        commands,
+      };
     } catch (error) {
       session.closed = true;
       input.close();
@@ -273,31 +287,55 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     executablePath: string,
     canUseTool: CanUseTool,
   ): Options {
-    const instructions = browserToolDeveloperInstructions();
+    const restricted = request.sessionMode === 'tool_free_output';
+    const execMcp = restricted ? undefined : execMcpFromEnv(process.env, {
+      workspacePath: request.worktreePath,
+      harnessId: CLAUDE_CODE_HARNESS_ID,
+    });
+    const instructions = restricted ? null : browserToolDeveloperInstructions(execMcp);
     return {
       cwd: request.worktreePath,
       ...(request.modelId ? { model: request.modelId } : {}),
       ...(resumeSessionId ? { resume: resumeSessionId } : {}),
-      persistSession: true,
+      persistSession: !restricted,
       includePartialMessages: true,
-      permissionMode: 'default',
+      permissionMode: restricted ? 'dontAsk' : 'default',
       canUseTool,
+      ...(restricted ? {
+        tools: [],
+        allowedTools: [],
+        mcpServers: {},
+        strictMcpConfig: true,
+        settingSources: [],
+        skills: [],
+        plugins: [],
+        agents: {},
+      } : {}),
       pathToClaudeCodeExecutable: executablePath,
       // Preserve Claude Code's own coding behavior. When browser MCP is active,
       // append browser tool instructions to the preset.
-      systemPrompt: instructions
-        ? { type: 'preset', preset: 'claude_code', append: instructions }
-        : { type: 'preset', preset: 'claude_code' },
-      mcpServers: claudeMcpServers(),
+      systemPrompt: restricted
+        ? 'You are a tool-free assistant. Return only the requested answer.'
+        : instructions
+          ? { type: 'preset', preset: 'claude_code', append: instructions }
+          : { type: 'preset', preset: 'claude_code' },
+      ...(restricted ? {} : { mcpServers: claudeMcpServers(execMcp) }),
       // The SDK otherwise inherits the entire desktop environment. Keeping an
       // explicit base prevents unrelated desktop secrets from crossing into a
       // vendor child. T7 will inject a selected API key from the OS keychain.
-      env: this.sdkEnvironment(),
+      env: {
+        ...this.sdkEnvironment(restricted),
+        ...(restricted ? {} : execMcpChildEnvironment(execMcp)),
+      },
       spawnClaudeCodeProcess: (spawnOptions) => {
         const spawnFn = this.options.spawnFn ?? spawn;
         return spawnFn(spawnOptions.command, spawnOptions.args, {
           cwd: spawnOptions.cwd,
-          env: { ...this.sdkEnvironment(), ...(spawnOptions.env ?? {}) },
+          env: {
+            ...this.sdkEnvironment(restricted),
+            ...(restricted ? {} : execMcpChildEnvironment(execMcp)),
+            ...(spawnOptions.env ?? {}),
+          },
           stdio: ['pipe', 'pipe', 'pipe'],
           detached: false,
         }) as ReturnType<NonNullable<Options['spawnClaudeCodeProcess']>>;
@@ -306,10 +344,10 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
   }
 
   /** The API key reaches only Claude Code's child, never a sibling harness. */
-  private sdkEnvironment(): Record<string, string> {
+  private sdkEnvironment(restricted: boolean): Record<string, string> {
     const environment = {
       ...allowlistedEnvironment(),
-      ...execMcpChildEnvironment(),
+      ...(restricted ? {} : execMcpChildEnvironment()),
     };
     if (this.options.apiKey) environment.ANTHROPIC_API_KEY = this.options.apiKey;
     return environment;
@@ -347,6 +385,9 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     context?: TurnDispatchContext,
   ): Promise<void> {
     const bound = this.require(session);
+    if (bound.toolFree) {
+      throw new AdapterError('unsupported_capability', 'Private lesson writers cannot run commands.');
+    }
     const native = bound.commands.get(command.id);
     if (!native || native.executable !== true) {
       throw new AdapterError(
@@ -482,6 +523,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
         system.subtype === CLAUDE_SYSTEM_EVENT.commandsChanged &&
         Array.isArray(system.commands)
       ) {
+        if (session.toolFree) return;
         handled = true;
         const commands = mapCommands(system.commands as SlashCommand[]);
         session.commands.clear();

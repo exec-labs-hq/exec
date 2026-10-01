@@ -121,6 +121,8 @@ pub struct ConversationAttachmentKey {
 pub enum ScopedSessionKind {
     WorkspaceReview,
     Document,
+    /// A short-lived, private writer run for a background memory lesson.
+    MemoryLesson,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -182,7 +184,7 @@ pub const RETIRED_REVIEW_SESSIONS: usize = 64;
 /// from leaking into review lifecycle code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReviewSessionSignal {
-    /// The turn finished. Whether it produced valid output is a disk question.
+    /// The turn finished. Callers must validate its output separately.
     TurnCompleted,
     /// The turn ended without completing, or the adapter reported an error.
     TurnFailed,

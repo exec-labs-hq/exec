@@ -83,6 +83,7 @@ dependencies = [
  "aes",
  "base64 0.22.1",
  "block2",
+ "cc",
  "chrono",
  "chrono-tz",
  "core-foundation 0.10.1",
@@ -1228,6 +1229,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "exec-agent-sources"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "exec-memory-protocol",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror 2.0.18",
+ "uuid",
+]
+
+[[package]]
 name = "exec-cli"
 version = "0.1.0"
 dependencies = [
@@ -1251,6 +1267,8 @@ dependencies = [
  "exec-domain",
  "exec-mcp-hub",
  "exec-mcp-protocol",
+ "exec-memory-protocol",
+ "exec-memoryd",
  "exec-protocol",
  "keyring",
  "libc",
@@ -1259,6 +1277,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "tempfile",
  "tokio",
  "uuid",
  "zeroize",
@@ -1281,6 +1300,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "syn 2.0.118",
+ "tempfile",
  "tokio",
  "typify",
  "unicode-segmentation",
@@ -1320,6 +1340,36 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "exec-memory-protocol"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.18",
+ "tokio",
+ "unicode-normalization",
+]
+
+[[package]]
+name = "exec-memoryd"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "exec-agent-sources",
+ "exec-memory-protocol",
+ "regex",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tokio",
+ "unicode-normalization",
+ "uuid",
 ]
 
 [[package]]
@@ -4927,6 +4977,7 @@ dependencies = [
  "bytes",
  "libc",
  "mio",
+ "parking_lot",
  "pin-project-lite",
  "signal-hook-registry",
  "socket2",
@@ -5308,6 +5359,15 @@ name = "unicode-ident"
 version = "1.0.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e6e4313cd5fcd3dad5cafa179702e2b244f760991f45397d14d4ebf38247da75"
+
+[[package]]
+name = "unicode-normalization"
+version = "0.1.25"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5fd4f6878c9cb28d874b009da9e8d183b5abc80117c40bbd187a1fde336be6e8"
+dependencies = [
+ "tinyvec",
+]
 
 [[package]]
 name = "unicode-segmentation"

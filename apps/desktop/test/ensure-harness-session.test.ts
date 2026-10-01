@@ -14,7 +14,7 @@ const ensureSource = readFileSync(
 
 test('workspace session ensuring resolves one immutable target before seeding its tab', () => {
   assert.match(composerRuntimeSource, /useEnsureHarnessSession/);
-  assert.match(composerRuntimeSource, /const \{ ensureHarnessSession \} = useEnsureHarnessSession\(\{[\s\S]*?activeThread: workspace\.activeThread,[\s\S]*?composerOwnerTab: conversation\.composerOwnerTab,[\s\S]*?harnessReadyByConversation: root\.harnessReadyByConversation,[\s\S]*?resumeManagedConversation: conversation\.resumeManagedConversation,[\s\S]*?setRestoredConversationSnapshots: root\.setRestoredConversationSnapshots,[\s\S]*?setWorkspaceTabs: workspace\.setWorkspaceTabs,[\s\S]*?\}\)/);
+  assert.match(composerRuntimeSource, /const \{ ensureHarnessSession, startFreshHarnessSession \} = useEnsureHarnessSession\(\{[\s\S]*?activeThread: workspace\.activeThread,[\s\S]*?composerOwnerTab: conversation\.composerOwnerTab,[\s\S]*?harnessReadyByConversation: root\.harnessReadyByConversation,[\s\S]*?resumeManagedConversation: conversation\.resumeManagedConversation,[\s\S]*?setRestoredConversationSnapshots: root\.setRestoredConversationSnapshots,[\s\S]*?setWorkspaceTabs: workspace\.setWorkspaceTabs,[\s\S]*?\}\)/);
   assert.match(publicPortSource, /useEnsureHarnessSession.*workspace\/useEnsureHarnessSession/);
   assert.match(ensureSource, /from '\.\.\/\.\.\/\.\.\/platform\/tauri\/harness\/sessions\.js'/);
   assert.doesNotMatch(ensureSource, /console\/session-target|shared\/ipc|sendHarnessText/);

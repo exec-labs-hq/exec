@@ -11,7 +11,6 @@ All AI coding agents (Claude, Codex, Antigravity, Cursor, Copilot) discover reus
 │   ├── cross-service-change/
 │   ├── contract-change/
 │   ├── debug-runtime/
-│   ├── add-harness/
 │   ├── desktop-architecture/
 │   ├── repo-map/
 │   ├── verify/
@@ -19,7 +18,7 @@ All AI coding agents (Claude, Codex, Antigravity, Cursor, Copilot) discover reus
 │   ├── feature-development/
 │   ├── refactoring-giant-files/
 │   ├── node-repl-testing/
-│   ├── webview-ui-debugging/
+│   ├── isolated-desktop-qa/
 │   └── workspace-ui-preview/
 ├── rules/            # Symlink to docs/architecture/ (backward compatibility)
 └── README.md

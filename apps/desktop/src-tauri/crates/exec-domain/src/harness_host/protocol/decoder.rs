@@ -28,6 +28,7 @@ pub(super) const RESPONSE_OPS: &[&str] = &[
     "models.list",
     "session.ready",
     "acknowledged",
+    "session.output",
     "configuration.probe",
 ];
 

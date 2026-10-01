@@ -158,7 +158,8 @@ test('clicking the model row already marked Selected continues the conversation'
   const view = await mountOnOpenChat(null);
 
   click(view.container, 'Selected model');
-  click(view.container, 'big-pickle', '[role="option"]');
+  // With no stored model the row marked Selected is the agent default.
+  click(view.container, 'Default', '[role="option"]');
 
   assert.equal(
     control(view.container, 'New chat'),

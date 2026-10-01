@@ -23,7 +23,7 @@ export function SettingsStatus({
 }): React.JSX.Element {
   return (
     <span
-      className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-pill px-2.5 py-0.5 type-hint font-medium normal-case tracking-normal select-none transition-colors ${STATUS_TONE[tone]}`}
+      className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-sm px-2 py-0.5 type-hint font-medium normal-case tracking-normal select-none transition-colors ${STATUS_TONE[tone]}`}
     >
       {icon && <Icon icon={icon} size="xsm" color="inherit" />}
       {label}
@@ -36,7 +36,7 @@ export function SettingsTokenList({ items }: { items: readonly string[] }): Reac
   return (
     <div className="flex flex-wrap gap-1 px-3.5 py-3">
       {items.map((item) => (
-        <span key={item} className="rounded-pill bg-muted px-1.5 py-0.5 type-hint normal-case tracking-normal text-muted-foreground">
+        <span key={item} className="rounded-sm bg-muted px-1.5 py-0.5 type-hint normal-case tracking-normal text-muted-foreground">
           {item}
         </span>
       ))}

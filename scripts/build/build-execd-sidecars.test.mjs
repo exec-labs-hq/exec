@@ -42,5 +42,7 @@ test('Tauri declares every staged executable input', async () => {
     'binaries/execd',
     'binaries/execctl',
     'binaries/exec-mcp',
+    'binaries/exec-memoryd',
+    'binaries/exec-memory-ingest',
   ]);
 });

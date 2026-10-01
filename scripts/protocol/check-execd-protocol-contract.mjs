@@ -20,6 +20,10 @@ const daemonDispatchPath = join(
   repoRoot,
   'apps/desktop/src-tauri/crates/exec-daemon/src/dispatch',
 );
+const operationsContractPath = join(
+  repoRoot,
+  'packages/core/src/exec-protocol/operations.contract.json',
+);
 const intentionalNestedCamelCaseInputs = new Set([
   'loops/support.rs:LoopDefinitionInput',
   'notifications.rs:OpenCondition',
@@ -59,7 +63,7 @@ export async function verifyDaemonRequestCasing() {
   );
 }
 
-export function verifyExecProtocolContract({ schema, generatedTs, generatedRustVersion }) {
+export function verifyExecProtocolContract({ schema, generatedTs, generatedRustVersion, operationsContract }) {
   const hash = schema['x-protocol-hash'];
   const version = schema['x-protocol-version'];
   assert.match(hash, /^[a-f0-9]{64}$/u, 'schema must carry its SHA-256 hash');
@@ -112,18 +116,37 @@ export function verifyExecProtocolContract({ schema, generatedTs, generatedRustV
     '#/definitions/CoreEventName',
     'stream events must use the generated event vocabulary',
   );
+
+  if (operationsContract) {
+    const expectedUnaryNames = operationsContract.operations
+      .filter((op) => op.scope === 'core' && op.lane === 'unary')
+      .map((op) => op.name);
+    const schemaUnaryNames = schema.definitions.UnaryOperationName.enum;
+    assert.equal(
+      new Set(schemaUnaryNames).size,
+      schemaUnaryNames.length,
+      'UnaryOperationName enum must contain no duplicates',
+    );
+    assert.deepEqual(
+      new Set(schemaUnaryNames),
+      new Set(expectedUnaryNames),
+      'every unary operation in operations.contract.json must appear once in schema UnaryOperationName, and no extra schema operation may exist',
+    );
+  }
 }
 
 async function main() {
-  const [schemaText, generatedTs, generatedRustVersion] = await Promise.all([
+  const [schemaText, generatedTs, generatedRustVersion, operationsContractText] = await Promise.all([
     readFile(schemaPath, 'utf8'),
     readFile(generatedTsPath, 'utf8'),
     readFile(generatedRustVersionPath, 'utf8'),
+    readFile(operationsContractPath, 'utf8'),
   ]);
   verifyExecProtocolContract({
     schema: JSON.parse(schemaText),
     generatedTs,
     generatedRustVersion,
+    operationsContract: JSON.parse(operationsContractText),
   });
   await verifyDaemonRequestCasing();
   console.log('execd protocol contract passed: schema, TypeScript, and Rust versions agree');

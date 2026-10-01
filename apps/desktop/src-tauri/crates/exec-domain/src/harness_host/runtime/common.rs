@@ -49,7 +49,7 @@ pub(super) use super::super::protocol::{
     HarnessConfigurationTargetKind, HarnessEventEnvelope, HarnessId, HarnessModel, HarnessRequest,
     HarnessResponse, InventoryRefreshRequest, InventoryResult, ModelsListRequest, ModelsListResult,
     SessionCloseRequest, SessionCreateRequest, SessionCreateRequestTranscriptProtocol,
-    SessionInterruptRequest, SessionInvokeCommandRequest, SessionReadyResult,
+    SessionInterruptRequest, SessionInvokeCommandRequest, SessionOutputRequest, SessionReadyResult,
     SessionReconcileRequest, SessionReconcileRequestReason, SessionRespondRequest,
     SessionResumeRequest, SessionResumeRequestTranscriptProtocol, SessionSendRequest,
     StringUnknownRecord,

@@ -1,0 +1,191 @@
+/**
+ * Typed Tauri IPC client wrappers for the 23 unary memory operations.
+ */
+
+import { invokeFinite } from '../../../platform/tauri/client.js';
+import type {
+  AggregateSyncStatus,
+  CandidateDetail,
+  CandidateApprovalRelation,
+  CandidatePage,
+  CandidateStatus,
+  ContentLevel,
+  FeedbackRating,
+  ImportStatus,
+  MemoryCandidateRecord,
+  MemoryDetail,
+  MemoryStatus,
+  MemoryOverview,
+  MemoryPage,
+  MemoryRecord,
+  MemoryScopeKind,
+  MemorySearchPage,
+  ProjectSummary,
+  SourceDescriptor,
+  SourceMcpConfigResult,
+  TrajectoryDetail,
+  TrajectoryPage,
+} from '../model/types.js';
+import type { MemorySettings, MemorySettingsPatch } from '../model/settings.js';
+import type { ProcessingStatus } from '../model/processing.js';
+
+export const fetchMemoryOverview = (): Promise<MemoryOverview> =>
+  invokeFinite<MemoryOverview>('memory_overview', {});
+
+export const searchMemories = (args: {
+  query: string;
+  task?: string | null;
+  project_id?: string | null;
+  labels?: string[];
+  status?: MemoryStatus;
+  include_global?: boolean;
+  limit?: number;
+}): Promise<MemorySearchPage> =>
+  invokeFinite<MemorySearchPage>('memory_search', args);
+
+export const getMemory = (memoryId: string, projectId?: string | null): Promise<MemoryDetail> =>
+  invokeFinite<MemoryDetail>(
+    'memory_get',
+    projectId ? { memory_id: memoryId, project_id: projectId } : { memory_id: memoryId },
+  );
+
+export const updateMemory = (args: {
+  memory_id: string;
+  title: string;
+  body: string;
+  labels?: string[];
+  applies_when?: string | null;
+  refs?: string[];
+  scope_kind: MemoryScopeKind;
+  scope_id?: string | null;
+}): Promise<MemoryRecord> =>
+  invokeFinite<MemoryRecord>('memory_update', args);
+
+export const archiveMemory = (memoryId: string): Promise<MemoryRecord> =>
+  invokeFinite<MemoryRecord>('memory_archive', { memory_id: memoryId });
+
+export const restoreMemory = (memoryId: string): Promise<MemoryRecord> =>
+  invokeFinite<MemoryRecord>('memory_restore', { memory_id: memoryId });
+
+export const listMemories = (args?: {
+  status?: MemoryStatus;
+  query?: string | null;
+  project_id?: string | null;
+  limit?: number;
+  cursor?: string | null;
+}): Promise<MemoryPage> =>
+  invokeFinite<MemoryPage>('memory_list', args ?? {});
+
+export const submitMemoryFeedback = (args: {
+  memory_id: string;
+  rating: FeedbackRating;
+  note?: string | null;
+}): Promise<{ recorded: boolean }> =>
+  invokeFinite<{ recorded: boolean }>('memory_feedback', args);
+
+export const listCandidates = (args?: {
+  status?: CandidateStatus;
+  project_id?: string | null;
+  limit?: number;
+  cursor?: string | null;
+}): Promise<CandidatePage> =>
+  invokeFinite<CandidatePage>('memory_candidate_list', args ?? {});
+
+export const listProjects = (): Promise<ProjectSummary[]> =>
+  invokeFinite<ProjectSummary[]>('memory_project_list', {});
+
+export const getCandidate = (candidateId: string): Promise<CandidateDetail> =>
+  invokeFinite<CandidateDetail>('memory_candidate_get', { candidate_id: candidateId });
+
+export const updateCandidate = (args: {
+  candidate_id: string;
+  title: string;
+  body: string;
+  scope_kind: MemoryScopeKind;
+  scope_id?: string | null;
+}): Promise<MemoryCandidateRecord> =>
+  invokeFinite<MemoryCandidateRecord>('memory_candidate_update', args);
+
+export const approveCandidate = (args: {
+  candidate_id: string;
+  title?: string;
+  body?: string;
+  scope_kind?: MemoryScopeKind;
+  scope_id?: string | null;
+  relation?: CandidateApprovalRelation;
+  target_memory_id?: string;
+}): Promise<MemoryRecord> =>
+  invokeFinite<MemoryRecord>('memory_candidate_approve', args);
+
+export const dismissCandidate = (candidateId: string): Promise<{ dismissed: boolean }> =>
+  invokeFinite<{ dismissed: boolean }>('memory_candidate_dismiss', { candidate_id: candidateId });
+
+export const listTrajectories = (args?: {
+  project_id?: string | null;
+  harness_id?: string | null;
+  outcome?: string | null;
+  limit?: number;
+  cursor?: string | null;
+}): Promise<TrajectoryPage> =>
+  invokeFinite<TrajectoryPage>('memory_trajectory_list', args ?? {});
+
+export const getTrajectory = (trajectoryId: string): Promise<TrajectoryDetail> =>
+  invokeFinite<TrajectoryDetail>('memory_trajectory_get', { trajectory_id: trajectoryId });
+
+export const listSources = (): Promise<SourceDescriptor[]> =>
+  invokeFinite<SourceDescriptor[]>('memory_source_list', {});
+
+export const configureSource = (args: {
+  source_id: string;
+  enabled?: boolean;
+  content_level?: ContentLevel;
+}): Promise<SourceDescriptor> =>
+  invokeFinite<SourceDescriptor>('memory_source_configure', args);
+
+export const refreshSource = (sourceId: string): Promise<SourceDescriptor> =>
+  invokeFinite<SourceDescriptor>('memory_source_refresh', { source_id: sourceId });
+
+export const deleteSourceData = (sourceId: string): Promise<{ purged: boolean }> =>
+  invokeFinite<{ purged: boolean }>('memory_source_data_delete', { source_id: sourceId });
+
+export const configureSourceMcp = (sourceId: string): Promise<SourceMcpConfigResult> =>
+  invokeFinite<SourceMcpConfigResult>('memory_source_mcp_configure', { source_id: sourceId });
+
+export const startImport = (sourceId: string): Promise<ImportStatus> =>
+  invokeFinite<ImportStatus>('memory_import_start', { source_id: sourceId });
+
+export const cancelImport = (sourceId: string): Promise<ImportStatus> =>
+  invokeFinite<ImportStatus>('memory_import_cancel', { source_id: sourceId });
+
+export const getImportStatus = (sourceId: string): Promise<ImportStatus> =>
+  invokeFinite<ImportStatus>('memory_import_status', { source_id: sourceId });
+
+export const startReindex = (): Promise<{ reindexing: boolean }> =>
+  invokeFinite<{ reindexing: boolean }>('memory_reindex_start', {});
+
+export const startSync = (sourceId?: string | null): Promise<AggregateSyncStatus> =>
+  invokeFinite<AggregateSyncStatus>('memory_sync_start', { source_id: sourceId ?? null });
+
+export const cancelSync = (sourceId?: string | null): Promise<AggregateSyncStatus> =>
+  invokeFinite<AggregateSyncStatus>('memory_sync_cancel', { source_id: sourceId ?? null });
+
+export const getSyncStatus = (): Promise<AggregateSyncStatus> =>
+  invokeFinite<AggregateSyncStatus>('memory_sync_status', {});
+
+export const getMemorySettings = (): Promise<MemorySettings> =>
+  invokeFinite<MemorySettings>('memory_settings_get', {});
+
+export const updateMemorySettings = (patch: MemorySettingsPatch): Promise<MemorySettings> =>
+  invokeFinite<MemorySettings>('memory_settings_update', { patch });
+
+export const getProcessingStatus = (projectId?: string | null): Promise<ProcessingStatus> =>
+  invokeFinite<ProcessingStatus>('memory_processing_status', { project_id: projectId ?? null });
+
+export const retryProcessing = (jobId?: string | null): Promise<void> =>
+  invokeFinite<void>('memory_processing_retry', { job_id: jobId ?? null });
+
+export const dismissProcessing = (jobId: string): Promise<void> =>
+  invokeFinite<void>('memory_processing_dismiss', { job_id: jobId });
+
+export const processTrajectory = (trajectoryId: string): Promise<void> =>
+  invokeFinite<void>('memory_trajectory_process', { trajectory_id: trajectoryId });

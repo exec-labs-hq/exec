@@ -140,6 +140,30 @@ impl Registry {
             .collect()
     }
 
+    /// Tell every provider `session` started. The lock is released first, and a
+    /// provider that panics is contained, so neither can stall the others.
+    pub(crate) fn session_started(
+        &self,
+        session: &str,
+        project_id: Option<&str>,
+        workspace_path: Option<&str>,
+        harness_id: Option<&str>,
+    ) {
+        let providers: Vec<Arc<dyn Provider>> = self
+            .state
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .providers
+            .values()
+            .map(|entry| entry.provider.clone())
+            .collect();
+        for provider in providers {
+            let _ = catch_unwind(AssertUnwindSafe(|| {
+                provider.session_started(session, project_id, workspace_path, harness_id)
+            }));
+        }
+    }
+
     /// Tell every provider `session` ended. The lock is released first, and a
     /// provider that panics is contained, so neither can stall the others.
     pub(crate) fn session_ended(&self, session: &str) {

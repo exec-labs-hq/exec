@@ -303,6 +303,9 @@ fn loopback_request(target: &str) -> Option<LoopbackRequest> {
 }
 
 fn foreground_auth_window(app: &AppHandle) {
+    if crate::qa::isolated() {
+        return;
+    }
     if let Some(auth) = app.get_webview_window("auth") {
         let _ = auth.show();
         let _ = auth.set_focus();
@@ -314,6 +317,9 @@ fn foreground_auth_window(app: &AppHandle) {
 /// live window and the auth window is hidden, so foregrounding auth would strand
 /// the user behind a second, empty window. Follow the session instead.
 fn foreground_active_window(app: &AppHandle) {
+    if crate::qa::isolated() {
+        return;
+    }
     let signed_in = app
         .try_state::<Arc<AuthService>>()
         .is_some_and(|service| service.current_user_id().is_some());

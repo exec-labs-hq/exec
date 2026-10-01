@@ -534,16 +534,25 @@ fn diagnostic_root(channel: &str) -> Option<PathBuf> {
         "development" | "packaged" | "test" => channel,
         _ => "unknown",
     };
+    let app_id =
+        if cfg!(debug_assertions) && std::env::var("EXEC_ISOLATED_QA").as_deref() == Ok("1") {
+            "com.exec.app.qa"
+        } else {
+            "com.exec.app"
+        };
     if let Ok(home) = std::env::var("HOME") {
         return Some(
             PathBuf::from(home)
-                .join("Library/Application Support/com.exec.app/diagnostics")
+                .join("Library/Application Support")
+                .join(app_id)
+                .join("diagnostics")
                 .join(safe_channel),
         );
     }
     std::env::var_os("TMPDIR").map(|tmp| {
         PathBuf::from(tmp)
-            .join("com.exec.app/diagnostics")
+            .join(app_id)
+            .join("diagnostics")
             .join(safe_channel)
     })
 }

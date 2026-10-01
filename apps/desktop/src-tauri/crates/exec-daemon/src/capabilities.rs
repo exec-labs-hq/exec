@@ -27,6 +27,28 @@ const KEYCHAIN_SERVICE: &str = "com.exec.app";
 
 pub struct DaemonHarnessSecrets;
 
+/// QA must never query the person's Keychain, even when an agent asks for a key.
+pub struct QaHarnessSecrets;
+
+impl HarnessSecrets for QaHarnessSecrets {
+    fn harness_api_key(&self, _user_id: &str, _harness_id: &str) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+
+    fn set_harness_api_key(
+        &self,
+        _user_id: &str,
+        _harness_id: &str,
+        _api_key: Option<&str>,
+    ) -> Result<(), ServiceError> {
+        Err(ServiceError::new(
+            "qa_credentials_unavailable",
+            "Credentials are unavailable in isolated QA.",
+            false,
+        ))
+    }
+}
+
 impl DaemonHarnessSecrets {
     fn account(user_id: &str, harness_id: &str) -> String {
         format!("harness-api-key:{user_id}:{harness_id}")
@@ -446,6 +468,16 @@ mod tests {
     use std::sync::mpsc;
 
     use super::*;
+
+    #[test]
+    fn isolated_qa_secrets_never_consult_a_credential_store() {
+        let secrets = QaHarnessSecrets;
+        assert_eq!(secrets.harness_api_key("user", "harness"), Ok(None));
+        let error = secrets
+            .set_harness_api_key("user", "harness", Some("test-key"))
+            .expect_err("QA must refuse credential persistence");
+        assert_eq!(error.code, "qa_credentials_unavailable");
+    }
 
     struct Controls {
         sent: mpsc::SyncSender<(String, u64, i64)>,

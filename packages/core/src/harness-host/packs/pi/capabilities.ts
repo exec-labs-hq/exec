@@ -25,3 +25,12 @@ export const PI_CAPABILITIES: HarnessCapabilities = {
   // ledger items and violate idempotency. Protected by Brief #1 fallback.
   nativeReconciliation: 'none',
 };
+
+/** The ephemeral RPC process launched solely to return a lesson answer. */
+export const PI_TOOL_FREE_CAPABILITIES: HarnessCapabilities = {
+  ...PI_CAPABILITIES,
+  commandDiscovery: 'none',
+  executableCommands: false,
+  persistentSessions: false,
+  pluginsOrExtensions: false,
+};

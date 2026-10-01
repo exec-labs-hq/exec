@@ -25,6 +25,11 @@ describe('parseConsoleRoute', () => {
     ['loops:project:project_1', { kind: 'loops', key: 'loops:project:project_1' }],
     ['thread:thread_1', { kind: 'thread', threadId: 'thread_1' }],
     ['session:session_1', { kind: 'session', sessionId: 'session_1' }],
+    ['memory', { kind: 'memory', key: 'memory' }],
+    ['memory:review', { kind: 'memory', key: 'memory:review' }],
+    ['memory:trajectories', { kind: 'memory', key: 'memory:trajectories' }],
+    ['memory:sources', { kind: 'memory', key: 'memory:sources' }],
+    ['memory:first-run', { kind: 'memory', key: 'memory:first-run' }],
   ])('preserves the legacy %s route', (legacyRoute, expected) => {
     expect(parseConsoleRoute(legacyRoute)).toEqual(expected);
   });
@@ -55,5 +60,13 @@ describe('parseConsoleRoute', () => {
     });
     expect(selectConsoleRoute('workspace', pages).isSettingsRoute).toBe(false);
     expect(selectConsoleRoute('profile', pages).pageSpec).toEqual({ title: 'Profile' });
+    expect(selectConsoleRoute('memory', pages)).toMatchObject({
+      isMemoryRoute: true,
+      memoryRoute: { kind: 'memory', key: 'memory' },
+    });
+    expect(selectConsoleRoute('memory:review', pages)).toMatchObject({
+      isMemoryRoute: true,
+      memoryRoute: { kind: 'memory', key: 'memory:review' },
+    });
   });
 });

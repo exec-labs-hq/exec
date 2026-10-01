@@ -16,7 +16,6 @@ const sources: Record<string, string> = {
   sidebarRepositoryPanel: read('features/navigation/sidebar/SidebarRepositoryPanel.tsx'),
   sidebarRepositoryGroup: read('features/navigation/sidebar/SidebarRepositoryGroup.tsx'),
   sidebarTasksPanel: read('features/navigation/sidebar/SidebarTasksPanel.tsx'),
-  sidebarThreadLeaf: read('features/navigation/sidebar/SidebarThreadLeaf.tsx'),
   workspaceTabs: [
     read('features/workspace/tabs/WorkspaceTabStripList.tsx'),
     read('features/workspace/tabs/WorkspaceTabStripMenus.tsx'),
@@ -51,7 +50,6 @@ test('icon-only buttons use the Astryx Tooltip without a hover indication', () =
     ['workspaceFileSearchControls', '<Tooltip content="Toggle search details" hasHoverIndication={false}>'],
     ['sidebarTasksPanel', '<Tooltip content="New task" hasHoverIndication={false}>'],
     ['sidebarRepositoryPanel', '<Tooltip content="Add Project" hasHoverIndication={false}>'],
-    ['sidebarThreadLeaf', '<Tooltip content="Archive" hasHoverIndication={false}>'],
     ['sidebarTasksPanel', '<Tooltip content="Archive" hasHoverIndication={false}>'],
     ['sidebarRepositoryGroup', '<Tooltip content="Delete" hasHoverIndication={false}>'],
     ['sidebarRepositoryGroup', '<Tooltip content="New workspace" hasHoverIndication={false}>'],
@@ -74,7 +72,6 @@ test('tooltips stay short: no label runs past four words', () => {
   // short static label or a bounded count phrase, never a name or path.
   const longStatic: Array<[keyof typeof sources, string]> = [
     ['attachmentChips', 'content={`Remove'],
-    ['sidebarThreadLeaf', 'content={`Archive'],
     ['sidebarRepositoryGroup', 'content={`Delete'],
     ['sidebarRepositoryGroup', 'content={`New workspace in'],
     ['workspaceTabs', 'content={`Close'],

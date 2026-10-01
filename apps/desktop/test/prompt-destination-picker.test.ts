@@ -174,7 +174,7 @@ test('the destination selector is right-aligned immediately before attached cont
   const contextItemsPosition = composerSelectorRowSource.indexOf('<ComposerContextChips');
 
   assert.match(composerControllerSource, /const pickerDestination = layout === 'docked'/);
-  assert.match(composerSelectorRowSource, /className="ml-auto flex min-w-0 items-center gap-1"/);
+  assert.match(composerSelectorRowSource, /className="ml-auto flex min-w-0[^"]*items-center gap-1[^"]*"/);
   assert.ok(harnessPickerPosition < destinationPickerPosition);
   assert.ok(destinationPickerPosition < contextItemsPosition);
   assert.match(pickerSource, /bottom-\[calc\(100%\+6px\)\] right-0/);

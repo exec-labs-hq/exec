@@ -64,7 +64,7 @@ export function useComposerTarget({
   const [pendingSwitch, setPendingSwitch] = useState<ComposerTargetSwitch | null>(null);
   const [armedSwitch, setArmedSwitch] = useState<ComposerTargetSwitch | null>(null);
   const boundConversation = activeConversationId !== null;
-  const offeredTerminalAgents = layout === 'home' && selectedRepositoryId === null ? [] : terminalAgents;
+  const offeredTerminalAgents = terminalAgents;
   const terminalAgent = pickedTerminalAgentId
     ? offeredTerminalAgents.find((agent) => agent.id === pickedTerminalAgentId) ?? null
     : null;

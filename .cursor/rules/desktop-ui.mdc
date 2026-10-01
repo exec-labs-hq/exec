@@ -16,4 +16,4 @@ alwaysApply: false
    - Target < 300 lines. Extract custom hooks (`useFeatureState.ts`) and child components.
    - See `.agent/rules/modularity.md`.
 5. Desktop runs inside WKWebView (WebKit), not Chromium.
-   - For UI click/focus issues, see `.agent/skills/webview-ui-debugging/SKILL.md`.
+   - For UI click/focus issues, see `.agents/skills/isolated-desktop-qa/SKILL.md`.

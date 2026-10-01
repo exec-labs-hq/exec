@@ -122,10 +122,29 @@ fn handshake(
     stream
         .set_read_timeout(Some(HELLO_TIMEOUT))
         .map_err(unreachable)?;
+    let project_id = std::env::var("EXEC_PROJECT_ID")
+        .ok()
+        .or_else(|| std::env::var("EXEC_MCP_PROJECT_ID").ok())
+        .filter(|s| !s.trim().is_empty());
+    let workspace_path = std::env::var("EXEC_WORKSPACE_PATH")
+        .ok()
+        .or_else(|| std::env::var("EXEC_MCP_WORKSPACE_PATH").ok())
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            std::env::current_dir()
+                .ok()
+                .and_then(|p| p.to_str().map(String::from))
+        });
+    let harness_id = std::env::var("EXEC_HARNESS_ID")
+        .ok()
+        .filter(|id| !id.trim().is_empty());
     let hello = HelloFrame::Hello {
         v: HELLO_VERSION,
         token: None,
         client: Some(concat!("exec-mcp/", env!("CARGO_PKG_VERSION")).to_owned()),
+        project_id,
+        workspace_path,
+        harness_id,
     };
     write_line(&mut &*stream, &hello).map_err(unreachable)?;
     let Line::Message(reply) = lines.read(input).map_err(unreachable)? else {

@@ -160,8 +160,11 @@ async function mount(options: {
     assert.ok(banner, `"${name}" needs an error to act on`);
     const button = [...banner.querySelectorAll('button')].find((candidate) => {
       const element = candidate as unknown as HTMLElement;
+      // Astryx names a dismiss control "Dismiss {title}", so match the label's leading words.
+      const label = element.getAttribute('aria-label') ?? '';
       return (element.textContent ?? '').includes(name)
-        || element.getAttribute('aria-label') === name;
+        || label === name
+        || label.startsWith(`${name} `);
     });
     assert.ok(button, `the error offers ${name}`);
     await act(async () => {

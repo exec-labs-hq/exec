@@ -67,6 +67,40 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'harness_transcript_integrity', area: 'harness', lane: 'unary' },
   { name: 'load_tasks', area: 'tasks', lane: 'unary' },
   { name: 'load_workspace', area: 'store', lane: 'unary' },
+  { name: 'memory_archive', area: 'memory', lane: 'unary' },
+  { name: 'memory_candidate_approve', area: 'memory', lane: 'unary' },
+  { name: 'memory_candidate_dismiss', area: 'memory', lane: 'unary' },
+  { name: 'memory_candidate_get', area: 'memory', lane: 'unary' },
+  { name: 'memory_candidate_list', area: 'memory', lane: 'unary' },
+  { name: 'memory_candidate_update', area: 'memory', lane: 'unary' },
+  { name: 'memory_feedback', area: 'memory', lane: 'unary' },
+  { name: 'memory_get', area: 'memory', lane: 'unary' },
+  { name: 'memory_import_cancel', area: 'memory', lane: 'unary' },
+  { name: 'memory_import_start', area: 'memory', lane: 'unary' },
+  { name: 'memory_import_status', area: 'memory', lane: 'unary' },
+  { name: 'memory_list', area: 'memory', lane: 'unary' },
+  { name: 'memory_overview', area: 'memory', lane: 'unary' },
+  { name: 'memory_processing_dismiss', area: 'memory', lane: 'unary' },
+  { name: 'memory_processing_retry', area: 'memory', lane: 'unary' },
+  { name: 'memory_processing_status', area: 'memory', lane: 'unary' },
+  { name: 'memory_project_list', area: 'memory', lane: 'unary' },
+  { name: 'memory_reindex_start', area: 'memory', lane: 'unary' },
+  { name: 'memory_restore', area: 'memory', lane: 'unary' },
+  { name: 'memory_search', area: 'memory', lane: 'unary' },
+  { name: 'memory_settings_get', area: 'memory', lane: 'unary' },
+  { name: 'memory_settings_update', area: 'memory', lane: 'unary' },
+  { name: 'memory_source_configure', area: 'memory', lane: 'unary' },
+  { name: 'memory_source_data_delete', area: 'memory', lane: 'unary' },
+  { name: 'memory_source_list', area: 'memory', lane: 'unary' },
+  { name: 'memory_source_mcp_configure', area: 'memory', lane: 'unary' },
+  { name: 'memory_source_refresh', area: 'memory', lane: 'unary' },
+  { name: 'memory_sync_cancel', area: 'memory', lane: 'unary' },
+  { name: 'memory_sync_start', area: 'memory', lane: 'unary' },
+  { name: 'memory_sync_status', area: 'memory', lane: 'unary' },
+  { name: 'memory_trajectory_get', area: 'memory', lane: 'unary' },
+  { name: 'memory_trajectory_list', area: 'memory', lane: 'unary' },
+  { name: 'memory_trajectory_process', area: 'memory', lane: 'unary' },
+  { name: 'memory_update', area: 'memory', lane: 'unary' },
   { name: 'orchestration_ask_parent', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_builtin_roles', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_delegation_catalog', area: 'orchestration', lane: 'unary' },
@@ -237,6 +271,40 @@ export type CoreOperationName =
   | 'harness_transcript_integrity'
   | 'load_tasks'
   | 'load_workspace'
+  | 'memory_archive'
+  | 'memory_candidate_approve'
+  | 'memory_candidate_dismiss'
+  | 'memory_candidate_get'
+  | 'memory_candidate_list'
+  | 'memory_candidate_update'
+  | 'memory_feedback'
+  | 'memory_get'
+  | 'memory_import_cancel'
+  | 'memory_import_start'
+  | 'memory_import_status'
+  | 'memory_list'
+  | 'memory_overview'
+  | 'memory_processing_dismiss'
+  | 'memory_processing_retry'
+  | 'memory_processing_status'
+  | 'memory_project_list'
+  | 'memory_reindex_start'
+  | 'memory_restore'
+  | 'memory_search'
+  | 'memory_settings_get'
+  | 'memory_settings_update'
+  | 'memory_source_configure'
+  | 'memory_source_data_delete'
+  | 'memory_source_list'
+  | 'memory_source_mcp_configure'
+  | 'memory_source_refresh'
+  | 'memory_sync_cancel'
+  | 'memory_sync_start'
+  | 'memory_sync_status'
+  | 'memory_trajectory_get'
+  | 'memory_trajectory_list'
+  | 'memory_trajectory_process'
+  | 'memory_update'
   | 'orchestration_ask_parent'
   | 'orchestration_builtin_roles'
   | 'orchestration_delegation_catalog'
@@ -397,6 +465,40 @@ export type UnaryOperationName =
   | 'harness_transcript_integrity'
   | 'load_tasks'
   | 'load_workspace'
+  | 'memory_archive'
+  | 'memory_candidate_approve'
+  | 'memory_candidate_dismiss'
+  | 'memory_candidate_get'
+  | 'memory_candidate_list'
+  | 'memory_candidate_update'
+  | 'memory_feedback'
+  | 'memory_get'
+  | 'memory_import_cancel'
+  | 'memory_import_start'
+  | 'memory_import_status'
+  | 'memory_list'
+  | 'memory_overview'
+  | 'memory_processing_dismiss'
+  | 'memory_processing_retry'
+  | 'memory_processing_status'
+  | 'memory_project_list'
+  | 'memory_reindex_start'
+  | 'memory_restore'
+  | 'memory_search'
+  | 'memory_settings_get'
+  | 'memory_settings_update'
+  | 'memory_source_configure'
+  | 'memory_source_data_delete'
+  | 'memory_source_list'
+  | 'memory_source_mcp_configure'
+  | 'memory_source_refresh'
+  | 'memory_sync_cancel'
+  | 'memory_sync_start'
+  | 'memory_sync_status'
+  | 'memory_trajectory_get'
+  | 'memory_trajectory_list'
+  | 'memory_trajectory_process'
+  | 'memory_update'
   | 'orchestration_ask_parent'
   | 'orchestration_builtin_roles'
   | 'orchestration_delegation_catalog'

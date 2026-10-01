@@ -159,7 +159,7 @@ test('the final Workspace rail owns its shell, destination header, and Changes b
   assert.doesNotMatch(workspaceRightPanelHostSource, /WorkspaceRightPanelPlans|PlanInspector/);
   assert.match(workspaceRightPanelChangesSource, /onOpenReviewPath=\{\(\) => onRequestReview\(\)\}/);
   assert.match(workspaceRightPanelChangesSource, /<WorkspaceChangesActionBar onReview=\{onRequestReview\} \/>/);
-  assert.match(workspaceRailShellSource, /Math\.min\(640, Math\.max\(260, window\.innerWidth - moveEvent\.clientX\)\)/);
+  assert.match(workspaceRailShellSource, /Math\.min\((?:640|clampedMax), Math\.max\(260, window\.innerWidth - moveEvent\.clientX\)\)/);
   assert.match(workspaceRailShellSource, /root\.dataset\.resizing = 'true';[\s\S]*?delete root\.dataset\.resizing;/);
   assert.match(workspaceRailShellSource, /window\.removeEventListener\('pointermove', onMove\);[\s\S]*?document\.body\.style\.cursor = ''/);
 });

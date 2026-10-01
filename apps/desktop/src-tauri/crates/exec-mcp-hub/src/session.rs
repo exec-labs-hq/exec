@@ -31,9 +31,10 @@ pub(crate) fn serve<R: Read, W: Write + Send + 'static>(
 ) -> io::Result<()> {
     let mut input = BufReader::new(reader);
     let mut lines = LineReader::default();
-    if let Err(rejection) = read_hello(&mut input, &mut lines, stopping) {
-        return reject(&mut writer, rejection);
-    }
+    let hello = match read_hello(&mut input, &mut lines, stopping) {
+        Ok(h) => h,
+        Err(rejection) => return reject(&mut writer, rejection),
+    };
     let Some(_seat) = hub.take_seat() else {
         let message = "Exec is serving too many agent sessions. Try again shortly.";
         return reject(&mut writer, (ErrorCode::Busy, message));
@@ -44,12 +45,27 @@ pub(crate) fn serve<R: Read, W: Write + Send + 'static>(
     hub.registry.watch(&outbox);
     let session = format!("session-{}", NEXT_SESSION.fetch_add(1, Ordering::Relaxed));
     let calls = Calls::new(
-        session,
+        session.clone(),
         hub.registry.clone(),
         hub.gate.clone(),
         principal,
         outbox.clone(),
     );
+    let (project_id, workspace_path, harness_id) = match &hello {
+        HelloFrame::Hello {
+            project_id,
+            workspace_path,
+            harness_id,
+            ..
+        } => (
+            project_id.as_deref(),
+            workspace_path.as_deref(),
+            harness_id.as_deref(),
+        ),
+        _ => (None, None, None),
+    };
+    hub.registry
+        .session_started(&session, project_id, workspace_path, harness_id);
     let result = run(hub, &mut input, &mut lines, &calls, stopping);
     calls.cancel_all();
     outbox.close();
@@ -149,7 +165,7 @@ fn read_hello(
     input: &mut impl io::BufRead,
     lines: &mut LineReader,
     stopping: &dyn Fn() -> bool,
-) -> Result<(), Rejection> {
+) -> Result<HelloFrame, Rejection> {
     const MALFORMED: Rejection = (ErrorCode::InvalidArguments, "Expected a hello.");
     let started = Instant::now();
     let bytes = loop {
@@ -174,7 +190,7 @@ fn read_hello(
             ErrorCode::NotAllowed,
             "This Exec does not accept session tokens yet.",
         )),
-        Ok(HelloFrame::Hello { .. }) => Ok(()),
+        Ok(hello @ HelloFrame::Hello { .. }) => Ok(hello),
         _ => Err(MALFORMED),
     }
 }

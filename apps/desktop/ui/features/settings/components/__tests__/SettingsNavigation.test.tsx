@@ -55,3 +55,18 @@ test('places Orchestration directly after Agents and supports the full keyboard 
   expect(onTabChange).toHaveBeenNthCalledWith(2, 'general');
   expect(onTabChange).toHaveBeenNthCalledWith(3, 'privacy');
 });
+
+test('places Memory after Skills in the Settings rail', async () => {
+  await act(async () => root.render(<SettingsNavigation activeTab="memory" onTabChange={vi.fn()} />));
+
+  const tabs = Array.from(host.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+  const names = tabs.map((tab) => tab.textContent);
+  const skillsIndex = names.indexOf('Skills');
+  const memoryIndex = names.indexOf('Memory');
+  const usageIndex = names.indexOf('Usage');
+
+  expect(memoryIndex).toBe(skillsIndex + 1);
+  expect(usageIndex).toBe(memoryIndex + 1);
+  expect(tabs[memoryIndex]?.id).toBe('settings-tab-memory');
+  expect(tabs[memoryIndex]?.getAttribute('aria-selected')).toBe('true');
+});

@@ -23,3 +23,13 @@ export const CLAUDE_CODE_CAPABILITIES: HarnessCapabilities = {
   // Turn faults are contained safely by the universal Brief #1 fallback.
   nativeReconciliation: 'none',
 };
+
+/** The ephemeral, tool-free SDK query used only for a bounded answer. */
+export const CLAUDE_CODE_TOOL_FREE_CAPABILITIES: HarnessCapabilities = {
+  ...CLAUDE_CODE_CAPABILITIES,
+  commandDiscovery: 'none',
+  executableCommands: false,
+  approvals: 'none',
+  persistentSessions: false,
+  pluginsOrExtensions: false,
+};

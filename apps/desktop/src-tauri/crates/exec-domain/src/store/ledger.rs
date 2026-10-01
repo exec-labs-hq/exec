@@ -33,6 +33,7 @@ mod current_item_insert;
 mod current_item_upsert;
 mod current_item_validation;
 mod domain;
+mod harness_event_outbox;
 mod harness_events;
 mod hash;
 mod item_upserts;
@@ -52,6 +53,8 @@ mod turns;
 mod validation;
 
 #[cfg(test)]
+mod harness_event_outbox_tests;
+#[cfg(test)]
 mod schema_contract_tests;
 #[cfg(test)]
 mod writer_tests;
@@ -61,6 +64,7 @@ pub use content_blocks::LedgerContentBlock;
 use content_blocks::{BlockUpsertResult, LedgerContentBlockStorage};
 pub use content_blocks::{ContentBlockMutation, ContentBlockStorage, SafeTarget};
 pub use domain::*;
+pub(crate) use harness_event_outbox::enqueue_harness_event_outbox;
 pub(crate) use hash::content_hash;
 pub use records::*;
 pub use requests::*;

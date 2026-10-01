@@ -65,7 +65,9 @@ test("Terminal Agent Settings uses final ports with its existing native behavior
 
 test("Settings status pill has Apple-quality styling supporting light and dark modes", () => {
   assert.match(settingsPrimitivesSource, /bg-success\/12 text-success border border-success\/20 dark:bg-success\/20 dark:border-success\/30/);
-  assert.match(settingsPrimitivesSource, /rounded-pill/);
+  // Radii come from design tokens: the status chip uses rounded-sm, never a raw or pill radius.
+  assert.match(settingsPrimitivesSource, /rounded-sm/);
+  assert.doesNotMatch(settingsPrimitivesSource, /rounded-\[|rounded-pill|rounded-full/);
 });
 
 test("Prompt input box uses Settings as source of truth without PLAN_HARNESS_IDS filter", () => {

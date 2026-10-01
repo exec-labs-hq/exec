@@ -248,6 +248,7 @@ pub async fn create_thread_conversation_with_id(
                 thread_id,
                 worktree_path: scope.working_directory,
                 transcript_protocol: Some(SessionCreateRequestTranscriptProtocol::V2),
+                session_mode: None,
                 delegation_environment: delegation_environment.map(delegation_for_host),
             }),
         )

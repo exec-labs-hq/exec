@@ -24,7 +24,7 @@ export PATH := $(HOME)/.cargo/bin:$(PATH)
 MACOS_CLANG_RUNTIME := $(shell if [ "$$(uname -s)" = "Darwin" ] && command -v xcrun >/dev/null 2>&1; then clang_bin="$$(xcrun --find clang 2>/dev/null)"; if [ -n "$$clang_bin" ]; then clang_usr="$$(dirname "$$(dirname "$$clang_bin")")"; find "$$clang_usr/lib/clang" -path '*/lib/darwin/libclang_rt.osx.a' -print 2>/dev/null | sort | tail -n 1 | xargs dirname 2>/dev/null; fi; fi)
 export LIBRARY_PATH := $(if $(MACOS_CLANG_RUNTIME),$(MACOS_CLANG_RUNTIME)$(if $(LIBRARY_PATH),:$(LIBRARY_PATH)),$(LIBRARY_PATH))
 
-.PHONY: help install dev dev-smoke run api migrate migrate-status env-check ui voice-input-smoke \
+.PHONY: help install dev qa-dev dev-smoke run api migrate migrate-status env-check ui voice-input-smoke \
         harness-check harness-map \
         sqlite-db sqlite-db-path sqlite-db-snapshot sqlite-db-check \
         transcript-scale transcript-soak \
@@ -42,6 +42,7 @@ help:
 	@echo "  make infra         Start local pgvector Postgres for API/dev work."
 	@echo "  make stop          Stop local Exec development, then remove API containers and images."
 	@echo "  make dev           Start the full local stack in this terminal with labeled diagnostics."
+	@echo "  make qa-dev        Start a separate Exec QA window on a same-login virtual display."
 	@echo "  make dev-smoke     Bounded API startup verification."
 	@echo "  make run           Alias for make dev."
 	@echo "  make api           Apply migrations, then run only the local Go API."
@@ -81,35 +82,10 @@ install:
 	npm --prefix $(DESKTOP) install
 
 infra:
-	@if ! command -v docker >/dev/null 2>&1; then \
-		echo "Docker is required for local infra."; \
-		exit 127; \
-	fi
-	cd $(API) && docker compose $(DOCKER_COMPOSE_ENV) up -d postgres
+	@"$(ROOT)/scripts/dev/ensure-infra.sh"
 
 infra-check:
-	@if ! command -v docker >/dev/null 2>&1; then \
-		echo "Docker is required for local infra."; \
-		echo "Install/start Docker, then run: make infra"; \
-		exit 127; \
-	fi
-	@if ! docker info >/dev/null 2>&1; then \
-		echo "Docker daemon is not running."; \
-		echo "Start Docker, then run: make infra"; \
-		exit 1; \
-	fi
-	@cid="$$(cd $(API) && docker compose $(DOCKER_COMPOSE_ENV) ps -q postgres 2>/dev/null)"; \
-	if [ -z "$$cid" ]; then \
-		echo "Local pgvector Postgres is not running."; \
-		echo "Run: make infra"; \
-		exit 1; \
-	fi; \
-	status="$$(docker inspect --format '{{.State.Health.Status}}' $$cid 2>/dev/null || true)"; \
-	if [ "$$status" != "healthy" ]; then \
-		echo "Local pgvector Postgres is not healthy (status: $${status:-unknown})."; \
-		echo "Run: make infra"; \
-		exit 1; \
-	fi
+	@"$(ROOT)/scripts/dev/ensure-infra.sh" --check-only
 
 stop:
 	@node "$(ROOT)/scripts/dev/stop-dev-supervisors.mjs" --root "$(ROOT)"
@@ -180,6 +156,9 @@ api: migrate
 dev: env-check infra engine
 	@node "$(ROOT)/scripts/dev/stop-dev-supervisors.mjs" --root "$(ROOT)"
 	@"$(ROOT)/scripts/dev/dev-stack.sh"
+
+qa-dev:
+	@node "$(ROOT)/scripts/qa/start-qa.mjs"
 
 dev-smoke: env-check infra engine
 	@node "$(ROOT)/scripts/dev/stop-dev-supervisors.mjs" --root "$(ROOT)"

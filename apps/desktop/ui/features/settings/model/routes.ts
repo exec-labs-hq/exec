@@ -6,6 +6,7 @@ export const SETTINGS_TAB_IDS = [
   'browser',
   'notifications',
   'skills',
+  'memory',
   'usage',
   'voice',
   'permissions',

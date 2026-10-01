@@ -38,7 +38,7 @@ import {
   type JsonlObject,
 } from '../../transport/jsonlRpc.js';
 import type { JsonRpcChannel } from '../../transport/jsonRpc.js';
-import { PI_CAPABILITIES } from './capabilities.js';
+import { PI_CAPABILITIES, PI_TOOL_FREE_CAPABILITIES } from './capabilities.js';
 import {
   PI_ADAPTER_PROTOCOL_VERSION,
   PI_COMMAND,
@@ -108,12 +108,15 @@ interface PiSession extends AdapterSession {
   closed: boolean;
   readonly transcriptProtocol: 'v1' | 'v2';
   readonly toolSnapshots: Map<string, { name: string; input: unknown }>;
+  readonly toolFree: boolean;
+  restrictedViolation: boolean;
 }
 
 export class PiAdapter implements HarnessAdapter {
   readonly harnessId = PI_HARNESS_ID;
   readonly adapterVersion = PI_ADAPTER_VERSION;
   readonly supportedTranscriptProtocols = ['v1', 'v2'] as const;
+  readonly supportsToolFreeOutput = true;
 
   private readonly sessions = new Map<string, PiSession>();
 
@@ -186,6 +189,8 @@ export class PiAdapter implements HarnessAdapter {
       closed: false,
       transcriptProtocol: request.transcriptProtocol ?? 'v1',
       toolSnapshots: new Map(),
+      toolFree: request.sessionMode === 'tool_free_output',
+      restrictedViolation: false,
     };
     const client = new JsonlRpcClient({
       channel,
@@ -211,23 +216,28 @@ export class PiAdapter implements HarnessAdapter {
       if (request.modelId) await this.setModel(client, request.modelId);
       const state = await this.getState(client);
       const sessionFile = state.sessionFile;
-      if (typeof sessionFile !== 'string' || sessionFile === '') {
+      if (!session.toolFree && (typeof sessionFile !== 'string' || sessionFile === '')) {
         throw new AdapterError('native_protocol_error', 'Pi did not return a persistent session.');
       }
-      session.nativeSessionId = sessionFile;
+      session.nativeSessionId = session.toolFree ? null : sessionFile as string;
       session.isStreaming = state.isStreaming === true;
       session.thinkingLevel = typeof state.thinkingLevel === 'string' ? state.thinkingLevel : null;
       Object.assign(session, { modelId: modelId(state.model) ?? request.modelId ?? null });
 
       const [models, commands] = await Promise.all([
         this.listModels(client, state.model, state.thinkingLevel),
-        this.listCommands(client),
+        session.toolFree ? Promise.resolve([]) : this.listCommands(client),
       ]);
       session.commandFingerprint = fingerprintCommands(commands);
       for (const command of commands) session.commands.set(command.id, command);
       this.sessions.set(request.sessionId, session);
 
-      return { session, capabilities: PI_CAPABILITIES, models, commands };
+      return {
+        session,
+        capabilities: session.toolFree ? PI_TOOL_FREE_CAPABILITIES : PI_CAPABILITIES,
+        models,
+        commands,
+      };
     } catch (error) {
       client.close('the Pi session could not be started');
       await this.closeChannel(channel);
@@ -239,7 +249,14 @@ export class PiAdapter implements HarnessAdapter {
     if (this.options.channelFactory) return this.options.channelFactory(request);
     return new ChildProcessChannel({
       command: this.options.executablePath ?? 'pi',
-      args: ['--mode', 'rpc'],
+      args: request.sessionMode === 'tool_free_output'
+        ? [
+            '--mode', 'rpc', '--no-tools', '--no-extensions', '--no-skills',
+            '--no-prompt-templates', '--no-context-files', '--no-approve', '--no-session',
+            '--system-prompt', 'You are a tool-free assistant. Return only the requested answer.',
+            '--append-system-prompt', '',
+          ]
+        : ['--mode', 'rpc'],
       cwd: request.worktreePath,
       env: delegationEnvironmentForChild(request.delegationEnvironment, globalThis.process.env.PATH),
       logTag: PI_HARNESS_ID,
@@ -253,6 +270,9 @@ export class PiAdapter implements HarnessAdapter {
     context?: TurnDispatchContext,
   ): Promise<void> {
     const bound = this.require(session);
+    if (bound.restrictedViolation) {
+      throw new AdapterError('unsupported_capability', 'The private lesson writer could not continue.');
+    }
     await this.applyThinkingLevel(bound, context?.effort);
     this.beginTask(bound, context);
     try {
@@ -275,6 +295,9 @@ export class PiAdapter implements HarnessAdapter {
     context?: TurnDispatchContext,
   ): Promise<void> {
     const bound = this.require(session);
+    if (bound.toolFree) {
+      throw new AdapterError('unsupported_capability', 'Private lesson writers cannot run commands.');
+    }
     const native = bound.commands.get(command.id);
     if (!native || native.executable !== true) {
       throw new AdapterError('unsupported_capability', 'That Pi command is no longer available.');
@@ -436,6 +459,12 @@ export class PiAdapter implements HarnessAdapter {
 
   private async onEvent(session: PiSession, event: JsonlObject): Promise<void> {
     const type = typeof event.type === 'string' ? event.type : '';
+    if (session.toolFree && (
+      type.startsWith('tool_execution_') || type === PI_EVENT.extensionUiRequest
+    )) {
+      await this.rejectUnexpectedTool(session);
+      return;
+    }
     switch (type) {
       case PI_EVENT.agentStart:
         session.isStreaming = true;
@@ -468,7 +497,7 @@ export class PiAdapter implements HarnessAdapter {
         // No live item outlives its task, however the task ended.
         session.activeMessageId = null;
         const task = session.activeTask;
-        const terminalStatus = task?.terminalStatus ?? null;
+        const terminalStatus = session.restrictedViolation ? 'failed' : task?.terminalStatus ?? null;
         if (task) {
           if (!task.started) {
             task.started = true;
@@ -581,6 +610,12 @@ export class PiAdapter implements HarnessAdapter {
   private async onMessageEnd(session: PiSession, event: JsonlObject): Promise<void> {
     const message = asAssistantMessage(event.message);
     if (message?.role !== 'assistant') return;
+    if (session.toolFree && Array.isArray(message.content) && message.content.some(
+      (part) => asObject(part)?.type === 'toolCall',
+    )) {
+      await this.rejectUnexpectedTool(session);
+      return;
+    }
     const usage = piUsageEvent(message);
     // The open item wins over anything derivable from this frame, so the stored
     // message always lands on the id the live text was shown under.
@@ -693,6 +728,16 @@ export class PiAdapter implements HarnessAdapter {
     }
   }
 
+  private async rejectUnexpectedTool(session: PiSession): Promise<void> {
+    if (session.restrictedViolation) return;
+    session.restrictedViolation = true;
+    await this.emitDurable(session, this.nextEventId(session, 'unexpected-tool'), {
+      kind: 'activity', itemId: `unexpected-tool:${session.eventEpoch}`,
+      label: 'Unexpected tool use', status: 'failed',
+    });
+    void session.client.request({ type: PI_COMMAND.abort }).catch(() => undefined);
+  }
+
   /**
    * T5 deliberately does not expose Pi extension dialogs yet. Answering a
    * dialog as cancelled is the only safe outcome: silence would deadlock the
@@ -709,7 +754,7 @@ export class PiAdapter implements HarnessAdapter {
   }
 
   private async refreshCommands(session: PiSession): Promise<void> {
-    if (session.closed) return;
+    if (session.closed || session.toolFree) return;
     const commands = await this.listCommands(session.client);
     if (session.closed) return;
     const fingerprint = fingerprintCommands(commands);

@@ -97,6 +97,8 @@ pub fn watch_parent_exit() {}
 pub fn drain(services: &Services) {
     eprintln!("[execd] draining: cancelling operations");
     services.operations.cancel_all();
+    eprintln!("[execd] draining: stopping memory service");
+    services.memory.stop();
     eprintln!("[execd] draining: quiescing harness host");
     services.harness.shutdown();
     eprintln!("[execd] draining: closing terminals");

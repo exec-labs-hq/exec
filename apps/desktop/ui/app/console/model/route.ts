@@ -15,6 +15,13 @@ type SettingsRouteKey =
 
 type GoalsRouteKey = 'goals' | 'plans' | 'kanban' | 'artifacts';
 type LoopsRouteKey = 'loops' | 'loop-new' | 'loop-templates' | `loops:project:${string}` | `loop:${string}`;
+export type MemoryRouteKey =
+  | 'memory'
+  | 'memory:review'
+  | 'memory:trajectories'
+  | 'memory:sources'
+  | 'memory:first-run'
+  | `memory:${string}`;
 
 export type ConsoleRoute =
   | { kind: 'home'; key: 'home' }
@@ -25,16 +32,22 @@ export type ConsoleRoute =
   | { kind: 'session'; sessionId: string }
   | { kind: 'settings'; key: SettingsRouteKey }
   | { kind: 'goals'; key: GoalsRouteKey }
-  | { kind: 'loops'; key: LoopsRouteKey };
+  | { kind: 'loops'; key: LoopsRouteKey }
+  | { kind: 'memory'; key: MemoryRouteKey };
 
 /** The generic Goal board surface consumed by the route composition boundary. */
 export type ConsoleGoalsRoute = { kind: 'goals' } | null;
 
+/** The memory route surface consumed by the route composition boundary. */
+export type ConsoleMemoryRoute = { kind: 'memory'; key: MemoryRouteKey } | null;
+
 /** Render-safe route projections owned by Console navigation. */
 export interface ConsoleRouteSelection<PageSpec> {
   goalsRoute: ConsoleGoalsRoute;
+  memoryRoute: ConsoleMemoryRoute;
   isHome: boolean;
   isLive: boolean;
+  isMemoryRoute: boolean;
   isSettingsRoute: boolean;
   isSettingsUsageRoute: boolean;
   pageSpec: PageSpec | undefined;
@@ -62,6 +75,11 @@ const STATIC_ROUTES = new Map<string, ConsoleRoute>([
   ['loops', { kind: 'loops', key: 'loops' }],
   ['loop-new', { kind: 'loops', key: 'loop-new' }],
   ['loop-templates', { kind: 'loops', key: 'loop-templates' }],
+  ['memory', { kind: 'memory', key: 'memory' }],
+  ['memory:review', { kind: 'memory', key: 'memory:review' }],
+  ['memory:trajectories', { kind: 'memory', key: 'memory:trajectories' }],
+  ['memory:sources', { kind: 'memory', key: 'memory:sources' }],
+  ['memory:first-run', { kind: 'memory', key: 'memory:first-run' }],
 ]);
 
 /**
@@ -94,6 +112,10 @@ export function parseConsoleRoute(value: unknown): ConsoleRoute {
     const loopId = value.slice('loop:'.length);
     return loopId ? { kind: 'loops', key: value as `loop:${string}` } : HOME_ROUTE;
   }
+  if (value.startsWith('memory:')) {
+    const memoryKey = value.slice('memory:'.length);
+    return memoryKey ? { kind: 'memory', key: value as `memory:${string}` } : { kind: 'memory', key: 'memory' };
+  }
   return HOME_ROUTE;
 }
 
@@ -114,6 +136,7 @@ export function selectConsoleRoute<PageSpec>(
 ): ConsoleRouteSelection<PageSpec> {
   const parsed = parseConsoleRoute(route);
   const goalsRoute: ConsoleGoalsRoute = parsed.kind === 'goals' ? { kind: 'goals' } : null;
+  const memoryRoute: ConsoleMemoryRoute = parsed.kind === 'memory' ? parsed : null;
   const isSettingsRoute = route === 'settings'
     || route === 'skills'
     || route === 'voice'
@@ -123,8 +146,10 @@ export function selectConsoleRoute<PageSpec>(
 
   return {
     goalsRoute,
+    memoryRoute,
     isHome: route === 'home',
     isLive: route === 'live',
+    isMemoryRoute: parsed.kind === 'memory',
     isSettingsRoute,
     isSettingsUsageRoute: route === 'settings:usage',
     pageSpec: pages[route],

@@ -26,23 +26,59 @@ export const EXEC_MCP_SERVER_NAME = 'exec';
 export const EXEC_MCP_COMMAND_ENV = 'EXEC_MCP_COMMAND';
 /** The hub's socket, provided by execd; the stub falls back to Exec's data directory. */
 export const EXEC_MCP_SOCKET_ENV = 'EXEC_MCP_SOCKET';
+export const EXEC_HARNESS_ID_ENV = 'EXEC_HARNESS_ID';
 
 const MAX_PATH_LENGTH = 4096;
+
+export interface ExecMcpServerOptions {
+  readonly projectId?: string | undefined;
+  readonly workspacePath?: string | undefined;
+  readonly harnessId?: string | undefined;
+}
 
 /** How to launch Exec's MCP server. */
 export interface ExecMcpServer {
   readonly command: string;
   readonly socket?: string | undefined;
+  readonly projectId?: string | undefined;
+  readonly workspacePath?: string | undefined;
+  readonly harnessId?: string | undefined;
 }
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
 /** The server execd provided to this process, or `undefined` when it provided none. */
-export function execMcpFromEnv(env: Environment = process.env): ExecMcpServer | undefined {
+export function execMcpFromEnv(
+  env: Environment = process.env,
+  options?: ExecMcpServerOptions | string,
+): ExecMcpServer | undefined {
   const command = validPath(env[EXEC_MCP_COMMAND_ENV]);
   if (!command) return undefined;
   const socket = validPath(env[EXEC_MCP_SOCKET_ENV]);
-  return socket ? { command, socket } : { command };
+  let pid: string | undefined;
+  let wsPath: string | undefined;
+  let harnessId: string | undefined;
+  if (typeof options === 'string') {
+    if (isAbsolute(options)) {
+      wsPath = options;
+    } else {
+      pid = options;
+    }
+  } else if (options) {
+    pid = options.projectId;
+    wsPath = options.workspacePath;
+    harnessId = options.harnessId;
+  }
+  pid = pid ?? env['EXEC_PROJECT_ID'] ?? env['EXEC_MCP_PROJECT_ID'];
+  wsPath = wsPath ?? env['EXEC_WORKSPACE_PATH'] ?? env['EXEC_MCP_WORKSPACE_PATH'];
+  harnessId = harnessId ?? env[EXEC_HARNESS_ID_ENV];
+  return {
+    command,
+    ...(socket ? { socket } : {}),
+    ...(pid ? { projectId: pid } : {}),
+    ...(wsPath ? { workspacePath: wsPath } : {}),
+    ...(harnessId?.trim() ? { harnessId } : {}),
+  };
 }
 
 /** ACP `newSession` / `resumeSession` servers. Stdio is the transport every ACP agent must support. */
@@ -161,7 +197,22 @@ export function browserPromptPreamble(
 }
 
 function socketEnvironment(server: ExecMcpServer): Record<string, string> {
-  return server.socket ? { [EXEC_MCP_SOCKET_ENV]: server.socket } : {};
+  const env: Record<string, string> = {};
+  if (server.socket) {
+    env[EXEC_MCP_SOCKET_ENV] = server.socket;
+  }
+  if (server.projectId) {
+    env['EXEC_PROJECT_ID'] = server.projectId;
+    env['EXEC_MCP_PROJECT_ID'] = server.projectId;
+  }
+  if (server.workspacePath) {
+    env['EXEC_WORKSPACE_PATH'] = server.workspacePath;
+    env['EXEC_MCP_WORKSPACE_PATH'] = server.workspacePath;
+  }
+  if (server.harnessId) {
+    env[EXEC_HARNESS_ID_ENV] = server.harnessId;
+  }
+  return env;
 }
 
 function validPath(value: string | undefined): string | undefined {

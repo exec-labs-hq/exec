@@ -74,7 +74,7 @@ test('Home defaults to Plan mode, which starts one run-bound planning conversati
   // No repository means the send is an ordinary task, so nothing blocks it and
   // only managed agents are offered.
   assert.doesNotMatch(composerSource, /planRequiresRepository/);
-  assert.match(composerTargetSource, /const offeredTerminalAgents = layout === 'home' && selectedRepositoryId === null \? \[\] : terminalAgents;/);
+  assert.match(composerTargetSource, /const offeredTerminalAgents = terminalAgents;/);
   assert.match(composerSelectorRowSource, /<ModeToggle/);
   assert.match(composerControllerSource, /const chooseHomeWorkMode = \(nextMode: HomeWorkMode\): void =>/);
 });

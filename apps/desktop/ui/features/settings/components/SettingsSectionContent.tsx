@@ -1,6 +1,7 @@
 import { AgentSettingsPage } from '../agents/public.js';
 import { OrchestrationSettingsPage } from '../orchestration/public.js';
 import { SkillsSettingsPage } from '../skills/public.js';
+import { MemorySettingsPage } from '../memory/public.js';
 import { NotificationsPage } from '../../notifications/public.js';
 import { GeneralSettingsPage } from '../general/public.js';
 import { PermissionsSettingsPage } from './PermissionsSettingsPage.js';
@@ -66,6 +67,7 @@ export function SettingsSectionContent({
     case 'agents': return <AgentSettingsPage />;
     case 'orchestration': return <OrchestrationSettingsPage />;
     case 'skills': return <SkillsSettingsPage />;
+    case 'memory': return <MemorySettingsPage />;
     case 'usage': return <UsageSettingsPage {...usage} />;
     case 'permissions': return <PermissionsSettingsPage />;
     case 'browser':

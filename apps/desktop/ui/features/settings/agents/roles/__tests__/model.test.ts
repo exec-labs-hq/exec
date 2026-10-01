@@ -13,26 +13,37 @@ import {
 } from '../model.js';
 
 describe('availableWorkerAgents', () => {
-  it('always offers all certified managed worker harnesses regardless of installation readiness', () => {
-    // Inventory with unready and uninstalled states (fresh install scenario)
-    const agents = availableWorkerAgents([
-      { harnessId: 'codex', displayName: 'Codex Custom', enabled: true, readiness: 'not_installed' },
-      { harnessId: 'antigravity', displayName: 'Antigravity', enabled: true, readiness: 'ready' },
-      { harnessId: 'pi', displayName: 'Pi', enabled: false, readiness: 'needs_setup' },
-      { harnessId: 'opencode', displayName: 'OpenCode', enabled: false, readiness: 'needs_sign_in' },
-    ] as never);
+  it('offers all enabled managed and terminal agents and excludes disabled ones', () => {
+    const agents = availableWorkerAgents(
+      [
+        { harnessId: 'codex', displayName: 'Codex Custom', enabled: true, readiness: 'ready' },
+        { harnessId: 'claude_code', displayName: 'Claude Code', enabled: false, readiness: 'ready' },
+        { harnessId: 'pi', displayName: 'Pi', enabled: true, readiness: 'needs_setup' },
+        { harnessId: 'opencode', displayName: 'OpenCode', enabled: true, readiness: 'ready' },
+      ] as never,
+      [
+        { id: 'terminal:curated:copilot', displayName: 'Copilot', enabled: true, acceptsLaunchPrompt: false },
+        { id: 'terminal:curated:antigravity', displayName: 'Antigravity', enabled: true, acceptsLaunchPrompt: true },
+        { id: 'terminal:curated:prime_agent', displayName: 'Prime Agent', enabled: false, acceptsLaunchPrompt: false },
+      ] as never,
+    );
 
     const managedIds = agents.filter((a) => a.interfaceMode === 'managed').map((a) => a.harnessId);
-    expect(managedIds).toContain('opencode');
-    expect(managedIds).toContain('codex');
-    expect(managedIds).toContain('claude_code');
-    expect(managedIds).toContain('pi');
-    // Display name enrichment from inventory
-    expect(agents.find((a) => a.harnessId === 'codex')?.displayName).toBe('Codex Custom');
+    expect(managedIds).toEqual(['codex', 'pi', 'opencode']);
+    expect(managedIds).not.toContain('claude_code');
+
+    const terminalIds = agents.filter((a) => a.interfaceMode === 'terminal').map((a) => a.harnessId);
+    expect(terminalIds).toEqual(['terminal:curated:copilot', 'terminal:curated:antigravity']);
+    expect(terminalIds).not.toContain('terminal:curated:prime_agent');
   });
 
-  it('returns all certified managed harnesses even when inventory is empty', () => {
+  it('returns empty list when inventory and terminal agents are provided but none are enabled', () => {
     const agents = availableWorkerAgents([], []);
+    expect(agents).toEqual([]);
+  });
+
+  it('returns all certified managed harnesses when inventory is undefined (unit test fallback)', () => {
+    const agents = availableWorkerAgents(undefined, []);
     const managedIds = agents.filter((a) => a.interfaceMode === 'managed').map((a) => a.harnessId);
     expect(managedIds).toEqual(['opencode', 'codex', 'claude_code', 'pi']);
   });

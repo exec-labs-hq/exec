@@ -1,0 +1,15 @@
+{
+  "identifier": "com.exec.app.qa",
+  "productName": "Exec QA",
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["exec-qa"]
+      }
+    }
+  },
+  "build": {
+    "beforeDevCommand": "",
+    "devUrl": "http://127.0.0.1:5174"
+  }
+}

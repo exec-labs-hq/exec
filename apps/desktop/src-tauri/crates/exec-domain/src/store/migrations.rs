@@ -3261,6 +3261,27 @@ DROP TABLE IF EXISTS plan_worktree_bindings;
 DROP TABLE IF EXISTS legacy_plan_scopes_v18;
 "#;
 
+const MIGRATION_V56: &str = r#"
+CREATE TABLE memory_ingest_outbox(
+  id TEXT PRIMARY KEY,
+  harness_id TEXT NOT NULL,
+  native_session_id TEXT NOT NULL,
+  event_kind TEXT NOT NULL,
+  payload_json TEXT NOT NULL,
+  enqueued_at INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending'
+);
+CREATE INDEX memory_ingest_outbox_pending_idx
+  ON memory_ingest_outbox(status, enqueued_at ASC);
+"#;
+
+// V56 shipped without a project column and is already applied on existing
+// databases. Editing it in place left them with an outbox the writer could not
+// insert into, which refused every harness event. The column arrives here.
+const MIGRATION_V57: &str = r#"
+ALTER TABLE memory_ingest_outbox ADD COLUMN project_id TEXT;
+"#;
+
 const V39_VERSION: i64 = 39;
 const V41_VERSION: i64 = 41;
 
@@ -3634,6 +3655,16 @@ const MIGRATIONS: &[Migration] = &[
         version: 55,
         sql: MIGRATION_V55,
         suspends_foreign_keys: true,
+    },
+    Migration {
+        version: 56,
+        sql: MIGRATION_V56,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 57,
+        sql: MIGRATION_V57,
+        suspends_foreign_keys: false,
     },
 ];
 
@@ -4315,6 +4346,8 @@ mod tests {
         (53, "823d1568066ca34b"),
         (54, "7f8a3bdaff713e51"),
         (55, "8dd69ba585825271"),
+        (56, "15f92b4d45ff78b7"),
+        (57, "f495215607d3b403"),
     ];
 
     fn fresh() -> Connection {
@@ -5569,6 +5602,41 @@ mod tests {
             .unwrap();
         assert_eq!(workspace_batches, 1);
         assert_eq!(plan_batches, 0);
+    }
+
+    #[test]
+    fn v57_adds_project_id_to_an_outbox_that_already_exists() {
+        let connection = fresh();
+        run_through(&connection, 56).unwrap();
+        let before: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_table_info('memory_ingest_outbox') WHERE name='project_id'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(before, 0, "V56 must stay as originally applied");
+        run_through(&connection, 57).unwrap();
+        connection
+            .execute(
+                "INSERT INTO memory_ingest_outbox (id, harness_id, native_session_id, project_id, event_kind, payload_json, enqueued_at) VALUES ('a','pi','s','p','e','{}',1)",
+                [],
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn v56_creates_memory_ingest_outbox_table() {
+        let connection = fresh();
+        run_through(&connection, 56).unwrap();
+        let count: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='memory_ingest_outbox'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 1, "memory_ingest_outbox table must exist after v56");
     }
 
     #[test]

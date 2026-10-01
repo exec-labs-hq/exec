@@ -53,7 +53,10 @@ pub use events::{
     classify_session_persistence_fault, is_fatal_session_persistence_fault,
     is_session_persistence_fault, is_turn_local_persistence_fault, SessionFaultScope,
 };
-pub use plan_control::{close_scoped_session, interrupt_scoped_session, send_scoped_session_text};
+pub use plan_control::{
+    close_scoped_session, interrupt_scoped_session, read_scoped_session_output,
+    send_scoped_session_text, send_scoped_session_text_with_effort,
+};
 pub use plan_open::open_scoped_session;
 pub use reconciliation::{schedule_native_reconciliation, text_with_pasted_attachment_paths};
 pub use resume::{

@@ -2,10 +2,12 @@ import { useUser } from '@clerk/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useOrchestration } from '../../orchestration/public.js';
 import { useNotifications } from '../../notifications/public.js';
+import { useMemoryOverview } from '../../memory/public.js';
 import { DEFAULT_PANELS, type SidebarPanels, type SidebarProps } from './model.js';
 
 export interface SidebarController {
   attentionCount: number;
+  memoryAttentionCount: number;
   openRepositoryTarget: (target: string) => void;
   orchestrationAgents: Map<string, string[]>;
   orchestrationRuns: ReturnType<typeof useOrchestration>['runsByThread'];
@@ -33,6 +35,7 @@ export function useSidebarController({
 >): SidebarController {
   const { runsByThread: orchestrationRuns, agentsByThread: orchestrationAgents } = useOrchestration();
   const { summary: notifications } = useNotifications();
+  const { overview: memoryOverview } = useMemoryOverview();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [repositoryMenuOpen, setRepositoryMenuOpen] = useState(false);
   const repositoryMenuAnchor = useRef<HTMLButtonElement>(null);
@@ -115,6 +118,7 @@ export function useSidebarController({
 
   return {
     attentionCount: notifications.openBySource.loops ?? 0,
+    memoryAttentionCount: memoryOverview?.pending_candidate_count ?? 0,
     openRepositoryTarget,
     orchestrationAgents,
     orchestrationRuns,

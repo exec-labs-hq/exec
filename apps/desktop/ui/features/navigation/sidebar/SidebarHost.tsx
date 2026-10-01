@@ -16,6 +16,7 @@ export function SidebarHost(props: SidebarProps): React.JSX.Element {
         <SidebarPrimaryActions
           activePage={props.activePage}
           attentionCount={controller.attentionCount}
+          memoryAttentionCount={controller.memoryAttentionCount}
           onNavigate={props.onNavigate}
           onOpenSearch={() => controller.setPaletteOpen(true)}
           searchOpen={controller.paletteOpen}

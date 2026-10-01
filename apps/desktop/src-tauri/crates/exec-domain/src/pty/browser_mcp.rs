@@ -14,6 +14,7 @@ use portable_pty::CommandBuilder;
 use crate::mcp_registration::{self, Cli};
 
 const SOCKET_ENV: &str = "EXEC_MCP_SOCKET";
+const HARNESS_ENV: &str = "EXEC_HARNESS_ID";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum TerminalAgentKind {
@@ -62,10 +63,27 @@ fn registration_for(agent: TerminalAgentKind) -> Option<Cli> {
     }
 }
 
+fn harness_id(agent: TerminalAgentKind) -> &'static str {
+    match agent {
+        TerminalAgentKind::Cursor => "cursor",
+        TerminalAgentKind::Copilot => "copilot",
+        TerminalAgentKind::QwenCode => "qwen_code",
+        TerminalAgentKind::GrokBuild => "grok_build",
+        TerminalAgentKind::CommandCode => "command_code",
+        TerminalAgentKind::Antigravity => "antigravity_cli",
+        TerminalAgentKind::Droid => "droid",
+        TerminalAgentKind::Hermes => "hermes",
+        TerminalAgentKind::PrimeAgent => "prime_agent",
+        TerminalAgentKind::KimiCode => "kimi_code",
+    }
+}
+
 /// Exec's MCP server, prepared for one terminal agent launch.
 pub(super) struct TerminalMcp {
     stub_directory: PathBuf,
     socket: Option<OsString>,
+    cwd: PathBuf,
+    harness_id: &'static str,
 }
 
 impl TerminalMcp {
@@ -86,6 +104,8 @@ impl TerminalMcp {
         Some(Self {
             stub_directory: stub.parent()?.to_path_buf(),
             socket: std::env::var_os(SOCKET_ENV),
+            cwd: cwd.to_path_buf(),
+            harness_id: harness_id(agent),
         })
     }
 
@@ -99,5 +119,13 @@ impl TerminalMcp {
         if let Some(socket) = &self.socket {
             command.env(SOCKET_ENV, socket);
         }
+        let project_id = self.cwd.to_string_lossy().to_string();
+        command.env("EXEC_PROJECT_ID", &project_id);
+        command.env("EXEC_MCP_PROJECT_ID", &project_id);
+        command.env(HARNESS_ENV, self.harness_id);
     }
 }
+
+#[cfg(test)]
+#[path = "browser_mcp_tests.rs"]
+mod browser_mcp_tests;
