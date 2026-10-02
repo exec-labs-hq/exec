@@ -10,11 +10,11 @@
  * adapter happens to do.
  */
 
-import assert from 'node:assert/strict';
+import { strict as assert } from 'node:assert';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import test from 'node:test';
+import { test, type TestContext } from 'node:test';
 import type { SpawnFn } from '../src/harness-host/transport/childProcessChannel.js';
 
 import {
@@ -208,12 +208,14 @@ test('creating a session performs the real Codex handshake in the given worktree
     'the handshake order Codex documents must be followed exactly',
   );
   const initialize = harness.channel.requestsFor('initialize')[0];
+  assert(initialize, 'initialize request must be sent');
   assert.deepEqual((initialize.params as Record<string, unknown>).clientInfo, {
     name: 'exec',
     title: 'Exec',
     version: CODEX_ADAPTER_VERSION,
   });
   const start = harness.channel.requestsFor('thread/start')[0];
+  assert(start, 'thread/start request must be sent');
   assert.deepEqual(start.params, { cwd: WORKTREE }, 'the agent runs only in the validated worktree');
   assert.equal(ready.session.nativeSessionId, THREAD_ID);
   assert.equal(ready.session.worktreePath, WORKTREE);
@@ -229,7 +231,7 @@ test('initialized is sent as a notification, never as a request', async () => {
   await open(harness);
 
   const initialized = harness.channel.sent.find((frame) => frame.method === 'initialized');
-  assert.ok(initialized, 'initialized must be sent');
+  assert(initialized, 'initialized must be sent');
   assert.ok(!('id' in initialized), 'initialized must carry no id');
 });
 
@@ -350,6 +352,7 @@ test('the model Codex actually chose is recorded, not the one Exec asked for', a
     "provenance must reflect Codex's answer, not Exec's request",
   );
   const start = harness.channel.requestsFor('thread/start')[0];
+  assert(start, 'thread/start request must be sent');
   assert.equal((start.params as Record<string, unknown>).model, 'gpt-5.6-sol');
 });
 
@@ -359,9 +362,9 @@ test('the model catalog comes from Codex and hides what Codex hides', async () =
   const ready = await open(harness);
 
   assert.ok(ready.models.length >= 1);
-  assert.equal(ready.models[0].id, 'gpt-5.6-sol');
-  assert.equal(ready.models[0].displayName, 'GPT-5.6-Sol');
-  assert.equal(ready.models[0].isDefault, true);
+  assert.equal(ready.models[0]?.id, 'gpt-5.6-sol');
+  assert.equal(ready.models[0]?.displayName, 'GPT-5.6-Sol');
+  assert.equal(ready.models[0]?.isDefault, true);
 });
 
 /**
@@ -488,6 +491,7 @@ test('resume reattaches to the recorded vendor thread id', async () => {
   });
 
   const resume = harness.channel.requestsFor('thread/resume')[0];
+  assert(resume, 'thread/resume request must be sent');
   assert.equal((resume.params as Record<string, unknown>).threadId, THREAD_ID);
   assert.equal(ready.session.nativeSessionId, THREAD_ID);
 });
@@ -503,6 +507,7 @@ test('the user text reaches turn/start byte for byte', async () => {
   await harness.adapter.send(ready.session, exact);
 
   const turn = harness.channel.requestsFor('turn/start')[0];
+  assert(turn, 'turn/start request must be sent');
   const params = turn.params as { threadId: string; input: Array<{ type: string; text: string }> };
   assert.equal(params.threadId, THREAD_ID);
   assert.deepEqual(params.input, [{ type: 'text', text: exact }]);
@@ -522,8 +527,12 @@ test('browser MCP steering preamble is prepended on the first turn when the exec
     await harness.adapter.send(ready.session, 'read title');
 
     const turns = harness.channel.requestsFor('turn/start');
-    const firstInput = (turns[0]?.params as { input: Array<{ text: string }> }).input[0].text;
-    const secondInput = (turns[1]?.params as { input: Array<{ text: string }> }).input[0].text;
+    const firstTurn = turns[0];
+    const secondTurn = turns[1];
+    assert(firstTurn?.params && secondTurn?.params);
+    const firstInput = (firstTurn.params as { input: Array<{ text: string }> }).input[0]?.text;
+    const secondInput = (secondTurn.params as { input: Array<{ text: string }> }).input[0]?.text;
+    assert(firstInput && secondInput);
 
     assert.ok(firstInput.includes('## Exec built-in browser'));
     assert.ok(firstInput.endsWith('open https://example.com'));
@@ -726,9 +735,10 @@ test('Codex V2 maps a recorded native item to one stable current-state revision'
     },
   }));
   await new Promise((resolve) => setImmediate(resolve));
-  const command = events.find((entry) => entry.event.kind === 'item_upsert')?.event;
-  assert.equal(command?.kind, 'item_upsert');
-  if (command?.kind !== 'item_upsert') assert.fail('expected a command item upsert');
+  const commandEntry = events.find((entry) => entry.event.kind === 'item_upsert');
+  assert(commandEntry, 'expected a command item upsert event');
+  const command = commandEntry.event;
+  if (command.kind !== 'item_upsert') throw new Error('expected a command item upsert');
   assert.deepEqual(command.blocks.map((block) => block.storage), [
     { kind: 'inline_json', value: ['npm', 'test'] },
     { kind: 'inline_text', text: '307 passed' },
@@ -939,10 +949,10 @@ test('tool activity is labelled in Codex own vocabulary', async () => {
     activities.map((activity) => activity.label),
     ['Ran npm test', 'Ran npm run lint', 'Edited files', 'Called read_wiki', 'Searched the web'],
   );
-  assert.equal(activities[1].status, 'failed');
-  assert.equal(activities[1].detail, 'exit 1');
-  assert.equal(activities[2].detail, '2 files');
-  assert.equal(activities[3].detail, 'via deepwiki');
+  assert.equal(activities[1]?.status, 'failed');
+  assert.equal(activities[1]?.detail, 'exit 1');
+  assert.equal(activities[2]?.detail, '2 files');
+  assert.equal(activities[3]?.detail, 'via deepwiki');
 });
 
 /** A newer Codex adding an item type must not produce a silent gap. */
@@ -963,6 +973,7 @@ test('an unknown item type is named plainly rather than dropped', async () => {
   );
 
   assert.equal(harness.events.length, 1);
+  assert(harness.events[0]);
   assert.equal((harness.events[0].event as { label: string }).label, 'Performed quantum entanglement');
 });
 
@@ -988,6 +999,7 @@ test("a Codex error notification keeps Codex own words", async () => {
     JSON.stringify({ method: 'error', params: { message: 'Your usage limit was reached.' } }),
   );
 
+  assert(harness.events[0]);
   const failure = harness.events[0].event as { failure: { message: string; retryable: boolean } };
   assert.equal(failure.failure.message, 'Your usage limit was reached.');
   assert.equal(failure.failure.retryable, true);
@@ -1008,6 +1020,7 @@ test('a blocking approval request becomes an approval card', async () => {
     }),
   );
 
+  assert(harness.events[0]);
   const event = harness.events[0].event as {
     kind: string;
     nativeRequestId: string;
@@ -1187,6 +1200,7 @@ test('interrupt targets the turn Codex said it started', async () => {
   await harness.adapter.interrupt(ready.session);
 
   const interrupt = harness.channel.requestsFor('turn/interrupt')[0];
+  assert(interrupt, 'turn/interrupt request must be sent');
   assert.deepEqual(interrupt.params, { threadId: THREAD_ID, turnId: 'turn-live' });
 });
 
@@ -1206,7 +1220,7 @@ test('interrupt with nothing running succeeds quietly', async () => {
  * until Codex confirms a terminal outcome, otherwise a late completion races a
  * newly admitted turn and can be written to the wrong transcript.
  */
-test('an interrupt timeout retains the native turn until its confirmed terminal arrives', async (t) => {
+test('an interrupt timeout retains the native turn until its confirmed terminal arrives', async (t: TestContext) => {
   const harness = setup();
   const ready = await open(harness);
   await harness.adapter.send(ready.session, 'delegate carefully', { execTurnId: 'exec-parent-turn' });
@@ -1639,6 +1653,7 @@ test('an unexpected process exit reports a failure and a terminal phase', async 
   harness.channel.exit('the agent process stopped (SIGKILL)');
 
   assert.deepEqual(kinds(harness.events), ['error', 'phase_changed']);
+  assert(harness.events[0] && harness.events[1]);
   const failure = harness.events[0].event as { failure: { message: string; retryable: boolean } };
   assert.match(failure.failure.message, /Codex stopped unexpectedly/);
   assert.equal(failure.failure.retryable, true);
@@ -1663,6 +1678,7 @@ test('an unexpected process exit while a turn is active settles the turn as fail
     ['turn', 'error', 'phase_changed'],
     'the turn terminal must precede the phase so the host settles before the UI goes idle',
   );
+  assert(harness.events[0] && harness.events[2]);
   assert.equal((harness.events[0].event as { status: string }).status, 'failed');
   assert.equal((harness.events[2].event as { phase: string }).phase, 'failed');
 });
@@ -1703,6 +1719,7 @@ test('two conversations get independent Codex processes and event streams', asyn
     bindingGeneration: 1,
   });
   events.length = 0;
+  assert(channels[0]);
   channels[0].replay(
     JSON.stringify({ method: 'error', params: { message: 'only the first conversation' } }),
   );
@@ -1844,6 +1861,7 @@ test('native reconciliation projects completed items as durable recovered upsert
       .map((e) => e.event as Extract<HarnessEvent, { kind: 'item_upsert' }>);
 
     assert.equal(upserts.length, 2);
+    assert(upserts[0] && upserts[1]);
     assert.equal(upserts[0].canonicalKey, 'turn/turn-recovery-1/item/item-msg-1');
     assert.equal(upserts[0].recovered, true);
     assert.equal(upserts[0].semanticType, 'assistant.message');
