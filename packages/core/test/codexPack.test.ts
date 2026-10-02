@@ -168,7 +168,7 @@ function setup(
 }
 
 async function open(harness: ReturnType<typeof setup>, sessionId = 'conversation-1') {
-  return harness.adapter.create({ sessionId, threadId: 'thread-1', worktreePath: WORKTREE });
+  return harness.adapter.create({ sessionId, threadId: 'thread-1', worktreePath: WORKTREE, bindingGeneration: 1 });
 }
 
 function recordingV2Sink(events: Recorded[]): FlowControlledAdapterEventSink {
@@ -340,6 +340,7 @@ test('the model Codex actually chose is recorded, not the one Exec asked for', a
     threadId: 'thread-1',
     worktreePath: WORKTREE,
     modelId: 'gpt-5.6-sol',
+    bindingGeneration: 1,
   });
 
   // The recorded thread/start reply says gpt-5.6-terra.
@@ -417,6 +418,7 @@ test('a session whose model catalog fails is still usable', async () => {
     sessionId: 'conversation-1',
     threadId: 'thread-1',
     worktreePath: WORKTREE,
+    bindingGeneration: 1,
   });
 
   assert.deepEqual(ready.models, [], 'an empty selector beats refusing to open the session');
@@ -429,7 +431,7 @@ test('a failed handshake surfaces user-safe copy and leaves no session behind', 
   const adapter = new CodexAdapter({ emit: () => {}, channelFactory: () => probe });
 
   const error = await adapter
-    .create({ sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: WORKTREE })
+    .create({ sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: WORKTREE, bindingGeneration: 1 })
     .then(
       () => assert.fail('must reject'),
       (reason: unknown) => reason as AdapterError,
@@ -458,6 +460,7 @@ test('a resume Codex rejects fails instead of silently starting a new thread', a
       threadId: 'thread-1',
       worktreePath: WORKTREE,
       nativeSessionId: 'forgotten-thread',
+      bindingGeneration: 1,
     })
     .then(
       () => assert.fail('must reject'),
@@ -481,6 +484,7 @@ test('resume reattaches to the recorded vendor thread id', async () => {
     threadId: 'thread-1',
     worktreePath: WORKTREE,
     nativeSessionId: THREAD_ID,
+    bindingGeneration: 1,
   });
 
   const resume = harness.channel.requestsFor('thread/resume')[0];
@@ -1136,7 +1140,7 @@ test('an unknown tool call surfaces its arguments as input and its result as out
     somethingNew: { unforeseen: true },
   } as unknown as CodexThreadItem;
 
-  const blocks = codexItemBlocks(item, 1, true).map((prepared) => prepared.block);
+  const blocks = codexItemBlocks(item, 1, true).flatMap((prepared) => (prepared.block ? [prepared.block] : []));
   const bySemantic = (semantic: string) =>
     blocks.find((block) => block.semanticType === semantic)?.storage as
       | { kind: string; value?: unknown; text?: string }
@@ -1160,7 +1164,7 @@ test('a known command item is not given an extra details block', () => {
     exitCode: 0,
   } as unknown as CodexThreadItem;
 
-  const blocks = codexItemBlocks(item, 1, true).map((prepared) => prepared.block);
+  const blocks = codexItemBlocks(item, 1, true).flatMap((prepared) => (prepared.block ? [prepared.block] : []));
   assert.equal(
     blocks.find((block) => block.semanticType === 'tool.details'),
     undefined,
@@ -1690,11 +1694,13 @@ test('two conversations get independent Codex processes and event streams', asyn
     sessionId: 'conversation-1',
     threadId: 'thread-1',
     worktreePath: WORKTREE,
+    bindingGeneration: 1,
   });
   const second = await adapter.create({
     sessionId: 'conversation-2',
     threadId: 'thread-1',
     worktreePath: WORKTREE,
+    bindingGeneration: 1,
   });
   events.length = 0;
   channels[0].replay(
@@ -1787,6 +1793,7 @@ test('native reconciliation projects completed items as durable recovered upsert
     threadId: 'thread-1',
     worktreePath: WORKTREE,
     transcriptProtocol: 'v2',
+    bindingGeneration: 1,
   });
   const tempCodexHome = join(tmpdir(), `exec-test-codex-${Date.now()}`);
   const sessionsDir = join(tempCodexHome, 'sessions', '2026', '07', '20');
@@ -1896,6 +1903,7 @@ test('a private lesson writer is an ephemeral, read-only, approval-free thread',
     threadId: 'memory-lesson:1',
     worktreePath: WORKTREE,
     sessionMode: 'tool_free_output',
+    bindingGeneration: 1,
   });
   const start = harness.channel.requestsFor('thread/start')[0];
   const params = start?.params as Record<string, unknown>;
@@ -1919,7 +1927,11 @@ test('an ordinary Codex thread keeps its normal sandbox and history', async () =
 test('a private lesson writer reports a refused request, so the host discards its answer', async () => {
   const harness = setup();
   await harness.adapter.create({
-    sessionId: 'writer-1', threadId: 'memory-lesson:1', worktreePath: WORKTREE, sessionMode: 'tool_free_output',
+    sessionId: 'writer-1',
+    threadId: 'memory-lesson:1',
+    worktreePath: WORKTREE,
+    sessionMode: 'tool_free_output',
+    bindingGeneration: 1,
   });
   harness.events.length = 0;
   harness.channel.replay(JSON.stringify({ id: 9, method: 'item/tool/requestUserInput', params: {} }));
@@ -1941,7 +1953,11 @@ test('a private lesson writer launches with no Exec tools even when the daemon o
     const launch = async (sessionMode?: 'tool_free_output') => {
       const adapter = new CodexAdapter({ emit: () => undefined, spawnFn });
       await adapter.create({
-        sessionId: 's', threadId: 't', worktreePath: WORKTREE, ...(sessionMode ? { sessionMode } : {}),
+        sessionId: 's',
+        threadId: 't',
+        worktreePath: WORKTREE,
+        bindingGeneration: 1,
+        ...(sessionMode ? { sessionMode } : {}),
       }).catch(() => undefined);
       return launches.at(-1)!;
     };

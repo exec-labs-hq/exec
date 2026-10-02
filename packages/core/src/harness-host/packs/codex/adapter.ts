@@ -482,7 +482,12 @@ export class CodexAdapter implements HarnessAdapter {
    * through a correctly-behaving host. It stays explicit rather than throwing a
    * generic error, because "unsupported" and "broken" must not look alike.
    */
-  async invokeCommand(): Promise<void> {
+  async invokeCommand(
+    _session: AdapterSession,
+    _command: HarnessCommand,
+    _argumentText?: string,
+    _context?: TurnDispatchContext,
+  ): Promise<void> {
     throw new AdapterError(
       'unsupported_capability',
       'Codex does not offer slash commands through Exec.',
