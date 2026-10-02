@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  canSaveAgent,
+  canWriteLessons,
   createFallbackCandidate,
   DEFAULT_WRITER_HARNESS,
   hasDuplicateFallback,
@@ -11,8 +13,8 @@ import {
 import type { MemoryWriterRouteCandidate } from '../../../memory/public.js';
 
 describe('Memory settings model', () => {
-  it('defaults to opencode as default writer harness', () => {
-    expect(DEFAULT_WRITER_HARNESS).toBe('opencode');
+  it('defaults to pi as default writer harness', () => {
+    expect(DEFAULT_WRITER_HARNESS).toBe('pi');
   });
 
   it('detects duplicate fallback candidates correctly', () => {
@@ -108,5 +110,37 @@ describe('Memory settings model', () => {
         ],
       },
     });
+  });
+
+  it('never picks an agent that cannot write lessons as the fallback', () => {
+    const primary: MemoryWriterRouteCandidate = {
+      interface_mode: 'managed',
+      harness_id: 'pi',
+      model_id: null,
+      model_effort: null,
+    };
+    const agents = [
+      { harnessId: 'pi', displayName: 'Pi', interfaceMode: 'managed' as const },
+      { harnessId: 'terminal:curated:prime_agent', displayName: 'Prime Agent', interfaceMode: 'terminal' as const, canWriteLessons: false },
+      { harnessId: 'terminal:curated:antigravity', displayName: 'Antigravity', interfaceMode: 'terminal' as const, canWriteLessons: true },
+    ];
+    expect(createFallbackCandidate(primary, agents).harness_id).toBe('terminal:curated:antigravity');
+    expect(canWriteLessons(agents[1]!)).toBe(false);
+    expect(canWriteLessons(agents[0]!)).toBe(true);
+  });
+
+  it('blocks saving a terminal agent the loaded catalog no longer lists', () => {
+    const terminal: MemoryWriterRouteCandidate = {
+      interface_mode: 'terminal',
+      harness_id: 'terminal:curated:gone',
+      model_id: null,
+      model_effort: null,
+    };
+    const managed: MemoryWriterRouteCandidate = { ...terminal, interface_mode: 'managed', harness_id: 'pi' };
+    const listed = [{ harnessId: 'terminal:curated:gone', displayName: 'Gone', interfaceMode: 'terminal' as const, canWriteLessons: false }];
+    expect(canSaveAgent(terminal, [], true)).toBe(false);
+    expect(canSaveAgent(terminal, [], false)).toBe(true);
+    expect(canSaveAgent(terminal, listed, true)).toBe(false);
+    expect(canSaveAgent(managed, [], true)).toBe(true);
   });
 });

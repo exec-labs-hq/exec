@@ -1,18 +1,23 @@
-//! Bounded, private harness execution for a curation lesson writer.
+//! Bounded, private execution of a curation lesson writer.
+//!
+//! A route names one coding agent. A managed agent answers through a private
+//! harness-host session; a terminal agent answers through its own one-shot
+//! command. Both return text, so parsing, the single repair attempt and the
+//! failure reasons are shared and cannot drift between the two paths.
+
+mod managed;
+mod terminal;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use exec_domain::harness_host::runtime::{
-    close_scoped_session, interrupt_scoped_session, open_scoped_session,
-    read_scoped_session_output, send_scoped_session_text_with_effort, HarnessHostRuntime,
-    ReviewSessionSignal, ScopedSessionKind,
+use exec_domain::harness_host::runtime::HarnessHostRuntime;
+use exec_memory_protocol::{
+    DraftedLesson, WriterCandidate, WriterError, WriterRequest, WriterUnavailable,
+    TERMINAL_ID_PREFIX,
 };
-use exec_domain::reliability::ServiceError;
-use exec_memory_protocol::{DraftedLesson, WriterCandidate, WriterError, WriterRequest};
 use serde_json::Value;
-use tokio::sync::mpsc::UnboundedReceiver;
 use uuid::Uuid;
 
 use crate::capabilities::SessionAuthority;
@@ -21,12 +26,38 @@ use super::writer_output::parse_output;
 use super::writer_prompt::build_prompt;
 use super::writer_route::run_with_fallback;
 
+pub use terminal::TerminalWriter;
+
+/// How long one writer attempt may take, whichever kind of agent runs it.
 const WRITER_DEADLINE: Duration = Duration::from_secs(120);
+
+/// How much of a parse error the one repair attempt is told about.
+const REPAIR_DETAIL_CHARS: usize = 240;
+
+/// First answer, or the single retry after an unparseable one. The retry is a
+/// fresh session, never a continuation, so the agent has no history to repeat.
+#[derive(Clone, Copy)]
+enum Attempt {
+    First,
+    Repair,
+}
+
+impl Attempt {
+    const fn owner_prefix(self) -> &'static str {
+        match self {
+            Self::First => "memory-lesson",
+            Self::Repair => "memory-lesson-repair",
+        }
+    }
+}
 
 pub struct WriterExecutor {
     runtime: Arc<HarnessHostRuntime>,
     session: Arc<SessionAuthority>,
     runs_root: PathBuf,
+    /// Present once terminal agents can be launched. Without it a terminal
+    /// route reports `Unsupported`, so tests and embedders opt in explicitly.
+    terminal: Option<TerminalWriter>,
 }
 
 impl WriterExecutor {
@@ -39,14 +70,30 @@ impl WriterExecutor {
             runtime,
             session,
             runs_root: private_root.join("memory").join("writer-runs"),
+            terminal: None,
         }
+    }
+
+    #[must_use]
+    pub fn with_terminal_agents(mut self, terminal: TerminalWriter) -> Self {
+        self.terminal = Some(terminal);
+        self
+    }
+
+    /// Removes run directories a crash left behind. Every run deletes its own
+    /// directory, so anything present at startup belongs to a dead process.
+    pub async fn remove_abandoned_runs(&self) {
+        let root = self.runs_root.clone();
+        let _ = tokio::task::spawn_blocking(move || std::fs::remove_dir_all(root)).await;
     }
 
     pub async fn run(&self, request: WriterRequest) -> Result<DraftedLesson, WriterError> {
         if request.route.is_empty() {
             return Err(WriterError::NoRoute);
         }
-        let user_id = self.current_user_id().ok_or(WriterError::Unavailable)?;
+        let user_id = self
+            .current_user_id()
+            .ok_or(WriterError::Unavailable(WriterUnavailable::AccountChanged))?;
         let run_directory = self.runs_root.join(Uuid::new_v4().to_string());
         let story = story_with_similar(&request)?;
         let prompt = build_prompt(&story, None)?;
@@ -62,7 +109,7 @@ impl WriterExecutor {
         if self.is_current_account(&user_id) {
             result
         } else {
-            Err(WriterError::Unavailable)
+            Err(WriterError::Unavailable(WriterUnavailable::AccountChanged))
         }
     }
 
@@ -97,148 +144,106 @@ impl WriterExecutor {
         prompt: &str,
         candidate: WriterCandidate,
     ) -> Result<DraftedLesson, WriterError> {
-        if !self.is_current_account(user_id) {
-            return Err(WriterError::Unavailable);
-        }
-        let owner_id = format!("memory-lesson:{}", request.job_id);
-        let mut watcher = None;
-        let session = open_scoped_session(
-            self.runtime.clone(),
-            user_id.to_owned(),
-            owner_id.clone(),
-            format!("memory-lesson:{}", Uuid::new_v4()),
-            run_directory.to_string_lossy().into_owned(),
-            candidate.harness_id.clone(),
-            candidate.model_id.clone(),
-            ScopedSessionKind::MemoryLesson,
-            Some(&mut watcher),
+        let first = self
+            .answer(
+                user_id,
+                run_directory,
+                request,
+                &candidate,
+                prompt,
+                Attempt::First,
+            )
+            .await;
+        let candidate = &candidate;
+        settle_with_one_repair(
+            first,
+            story,
+            &candidate.harness_id,
+            |repair_prompt| async move {
+                self.answer(
+                    user_id,
+                    run_directory,
+                    request,
+                    candidate,
+                    &repair_prompt,
+                    Attempt::Repair,
+                )
+                .await
+            },
         )
         .await
-        .map_err(|_| WriterError::Unavailable)?;
-        let session_id = session.binding.session_id;
-        if !self.is_current_account(user_id) {
-            let _ = close_scoped_session(self.runtime.clone(), user_id, &session_id).await;
-            return Err(WriterError::Unavailable);
-        }
-        let sent = send_scoped_session_text_with_effort(
-            self.runtime.clone(),
-            user_id.to_owned(),
-            &owner_id,
-            &session_id,
-            prompt.to_owned(),
-            candidate.model_effort.clone(),
-        )
-        .await;
-        let completed = sent.is_ok() && wait_for_writer_turn(watcher).await;
-        let account_active = self.is_current_account(user_id);
-        if !completed || !account_active {
-            interrupt_scoped_session(self.runtime.clone(), user_id, &session_id).await;
-        }
-        let output = if completed && account_active {
-            read_scoped_session_output(self.runtime.clone(), user_id, &owner_id, &session_id)
-                .await
-                .map_err(writer_output_failure)
-        } else {
-            Err(WriterError::Unavailable)
-        };
-        if close_scoped_session(self.runtime.clone(), user_id, &session_id)
-            .await
-            .is_err()
-        {
-            return Err(WriterError::Unavailable);
-        }
-        if !completed || !self.is_current_account(user_id) {
-            return Err(WriterError::Unavailable);
-        }
-        let parsed =
-            output.and_then(|text| parse_output(text.as_bytes(), story, &candidate.harness_id));
-        match parsed {
-            Ok(lesson) => Ok(lesson),
-            Err(error @ WriterError::BadOutput(_)) => {
-                self.repair_once(user_id, run_directory, request, story, &candidate, &error)
-                    .await
-            }
-            Err(error) => Err(error),
-        }
     }
 
-    async fn repair_once(
+    /// One round trip with the chosen agent, returning its raw text.
+    ///
+    /// The account is checked on both sides: a run that began for one person
+    /// must never hand its answer to another.
+    async fn answer(
         &self,
         user_id: &str,
         run_directory: &Path,
         request: &WriterRequest,
-        story: &Value,
         candidate: &WriterCandidate,
-        error: &WriterError,
-    ) -> Result<DraftedLesson, WriterError> {
+        prompt: &str,
+        attempt: Attempt,
+    ) -> Result<String, WriterError> {
+        let changed = || WriterError::Unavailable(WriterUnavailable::AccountChanged);
         if !self.is_current_account(user_id) {
-            return Err(WriterError::Unavailable);
+            return Err(changed());
         }
-        let detail = match error {
-            WriterError::BadOutput(message) => message.chars().take(240).collect::<String>(),
-            _ => return Err(WriterError::BadOutput("lesson output was invalid".into())),
-        };
-        let prompt = build_prompt(story, Some(&detail))?;
-        let owner_id = format!("memory-lesson-repair:{}", request.job_id);
-        let mut watcher = None;
-        let session = open_scoped_session(
-            self.runtime.clone(),
-            user_id.to_owned(),
-            owner_id.clone(),
-            format!("memory-lesson-repair:{}", Uuid::new_v4()),
-            run_directory.to_string_lossy().into_owned(),
-            candidate.harness_id.clone(),
-            candidate.model_id.clone(),
-            ScopedSessionKind::MemoryLesson,
-            Some(&mut watcher),
-        )
-        .await
-        .map_err(|_| WriterError::Unavailable)?;
-        let session_id = session.binding.session_id;
-        if !self.is_current_account(user_id) {
-            let _ = close_scoped_session(self.runtime.clone(), user_id, &session_id).await;
-            return Err(WriterError::Unavailable);
-        }
-        let sent = send_scoped_session_text_with_effort(
-            self.runtime.clone(),
-            user_id.to_owned(),
-            &owner_id,
-            &session_id,
-            prompt,
-            candidate.model_effort.clone(),
-        )
-        .await;
-        let completed = sent.is_ok() && wait_for_writer_turn(watcher).await;
-        let account_active = self.is_current_account(user_id);
-        if !completed || !account_active {
-            interrupt_scoped_session(self.runtime.clone(), user_id, &session_id).await;
-        }
-        let output = if completed && account_active {
-            read_scoped_session_output(self.runtime.clone(), user_id, &owner_id, &session_id)
+        let text = if candidate.harness_id.starts_with(TERMINAL_ID_PREFIX) {
+            let terminal = self
+                .terminal
+                .as_ref()
+                .ok_or(WriterError::Unavailable(WriterUnavailable::Unsupported))?;
+            terminal
+                .answer(
+                    user_id,
+                    run_directory,
+                    &candidate.harness_id,
+                    prompt,
+                    || self.is_current_account(user_id),
+                )
                 .await
-                .map_err(writer_output_failure)
+                .map_err(WriterError::Unavailable)
         } else {
-            Err(WriterError::Unavailable)
+            self.managed_answer(user_id, run_directory, request, candidate, prompt, attempt)
+                .await
         };
-        if close_scoped_session(self.runtime.clone(), user_id, &session_id)
-            .await
-            .is_err()
-        {
-            return Err(WriterError::Unavailable);
-        }
         if !self.is_current_account(user_id) {
-            return Err(WriterError::Unavailable);
+            return Err(changed());
         }
-        parse_output(output?.as_bytes(), story, &candidate.harness_id)
+        text
     }
 }
 
-fn writer_output_failure(error: ServiceError) -> WriterError {
-    if error.retryable {
-        WriterError::Unavailable
-    } else {
-        WriterError::BadOutput("writer answer was unavailable".into())
-    }
+/// Turns a first answer into a lesson, asking once more when it was unusable.
+///
+/// Unusable means text that does not parse, or no text at all. Anything else
+/// (an unavailable agent, a changed account) ends the attempt, because asking
+/// again would not help and must not reach another agent.
+async fn settle_with_one_repair<Again, Fut>(
+    first: Result<String, WriterError>,
+    story: &Value,
+    harness_id: &str,
+    ask_again: Again,
+) -> Result<DraftedLesson, WriterError>
+where
+    Again: FnOnce(String) -> Fut,
+    Fut: std::future::Future<Output = Result<String, WriterError>>,
+{
+    let detail = match first {
+        Ok(text) => match parse_output(text.as_bytes(), story, harness_id) {
+            Err(WriterError::BadOutput(detail)) => detail,
+            settled => return settled,
+        },
+        Err(WriterError::BadOutput(detail)) => detail,
+        Err(other) => return Err(other),
+    };
+    let detail: String = detail.chars().take(REPAIR_DETAIL_CHARS).collect();
+    let repair_prompt = build_prompt(story, Some(&detail))?;
+    let second = ask_again(repair_prompt).await?;
+    parse_output(second.as_bytes(), story, harness_id)
 }
 
 fn story_with_similar(request: &WriterRequest) -> Result<Value, WriterError> {
@@ -254,30 +259,23 @@ fn story_with_similar(request: &WriterRequest) -> Result<Value, WriterError> {
 
 async fn prepare_run(run_directory: &Path) -> Result<(), WriterError> {
     let directory = run_directory.to_owned();
+    let failed = || WriterError::Unavailable(WriterUnavailable::Failed);
     tokio::task::spawn_blocking(move || {
-        std::fs::create_dir_all(&directory).map_err(|_| WriterError::Unavailable)?;
+        std::fs::create_dir_all(&directory).map_err(|_| failed())?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700))
-                .map_err(|_| WriterError::Unavailable)?;
+                .map_err(|_| failed())?;
         }
         Ok(())
     })
     .await
-    .map_err(|_| WriterError::Unavailable)?
+    .map_err(|_| failed())?
 }
 
-async fn wait_for_writer_turn(mut watcher: Option<UnboundedReceiver<ReviewSessionSignal>>) -> bool {
-    let Some(watcher) = watcher.as_mut() else {
-        return false;
-    };
-    matches!(
-        tokio::time::timeout(WRITER_DEADLINE, watcher.recv()).await,
-        Ok(Some(ReviewSessionSignal::TurnCompleted))
-    )
-}
-
+#[cfg(test)]
+mod terminal_tests;
 #[cfg(test)]
 #[path = "writer_exec_tests.rs"]
 mod tests;

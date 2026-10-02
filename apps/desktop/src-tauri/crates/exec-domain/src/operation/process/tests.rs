@@ -212,3 +212,37 @@ async fn cancellation_terminates_term_ignoring_process_group() {
         "descendant process {descendant_id} survived cancellation"
     );
 }
+
+#[tokio::test]
+async fn timeout_kills_a_descendant_that_outlives_its_exiting_leader() {
+    // The leader dies on SIGTERM at once, but its child ignores it. Returning
+    // when the leader exits would leave that child running after the failure.
+    let pid_file = std::env::temp_dir().join(format!("exec-orphan-{}.pid", Uuid::new_v4()));
+    let script = format!(
+        "(trap '' TERM; while :; do sleep 1; done) & echo $! > '{}'; wait",
+        pid_file.display()
+    );
+    let failure = run(
+        shell(
+            &script,
+            test_policy(Duration::from_millis(300), Duration::from_secs(3)),
+        ),
+        None,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(failure.kind, ProcessFailureKind::InactivityTimeout);
+
+    let descendant_id = std::fs::read_to_string(&pid_file)
+        .unwrap()
+        .trim()
+        .parse::<i32>()
+        .unwrap();
+    let _ = std::fs::remove_file(pid_file);
+    time::sleep(Duration::from_millis(50)).await;
+    let alive = unsafe { libc::kill(descendant_id, 0) } == 0;
+    assert!(
+        !alive,
+        "descendant process {descendant_id} survived the timeout"
+    );
+}

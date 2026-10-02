@@ -29,12 +29,13 @@ pub fn parse_output(
     story: &Value,
     harness_id: &str,
 ) -> Result<DraftedLesson, WriterError> {
-    if bytes.len() > MAX_OUTPUT_BYTES as usize {
+    let (output, answer_bytes) = first_answer(bytes)
+        .map_err(|error| WriterError::BadOutput(format!("writer answer is not valid: {error}")))?;
+    // The limit is on the answer itself. A terminal agent's banner or chatter
+    // around a small answer is bounded by the runner, not by this check.
+    if answer_bytes > MAX_OUTPUT_BYTES as usize {
         return Err(WriterError::BadOutput("writer answer is too large".into()));
     }
-    let payload = clean_json_bytes(bytes);
-    let output: WriterOutput = serde_json::from_slice(payload)
-        .map_err(|error| WriterError::BadOutput(format!("writer answer is not valid: {error}")))?;
     let lesson = match output.lesson {
         Some(lesson) => {
             if !(1..=10).contains(&lesson.lines.len()) || !(2..=4).contains(&lesson.labels.len()) {
@@ -102,17 +103,39 @@ fn story_event_ids(story: &Value) -> Vec<&str> {
         .collect()
 }
 
-fn clean_json_bytes(bytes: &[u8]) -> &[u8] {
-    let Ok(text) = std::str::from_utf8(bytes) else {
-        return bytes;
-    };
-    let trimmed = text.trim();
-    if let (Some(start), Some(end)) = (trimmed.find('{'), trimmed.rfind('}')) {
-        if start <= end {
-            return &trimmed.as_bytes()[start..=end];
+/// The first JSON object in the agent's text that is a complete answer.
+///
+/// Agents wrap the answer in chatter, code fences, or a second object, so the
+/// text is scanned for an opening brace and each one is tried in turn. A
+/// stricter reading (the whole text must be the object) would send correct
+/// answers back for repair; a looser one (first brace to last brace) breaks on
+/// any trailing braces. The error reported is the first attempt's, which is
+/// the one about the object the agent most plausibly meant.
+fn first_answer(bytes: &[u8]) -> Result<(WriterOutput, usize), serde_json::Error> {
+    // Bounds the work on text with many braces; an answer is near the start.
+    const MAX_START_POSITIONS: usize = 64;
+    let mut first_error = None;
+    for (position, _) in bytes
+        .iter()
+        .enumerate()
+        .filter(|(_, byte)| **byte == b'{')
+        .take(MAX_START_POSITIONS)
+    {
+        let mut stream =
+            serde_json::Deserializer::from_slice(&bytes[position..]).into_iter::<WriterOutput>();
+        match stream.next() {
+            Some(Ok(output)) => return Ok((output, stream.byte_offset())),
+            Some(Err(error)) => {
+                first_error.get_or_insert(error);
+            }
+            None => {}
         }
     }
-    bytes
+    match first_error {
+        Some(error) => Err(error),
+        // No object at all: let serde produce its standard message.
+        None => serde_json::from_slice::<WriterOutput>(bytes).map(|output| (output, bytes.len())),
+    }
 }
 
 #[cfg(test)]
@@ -162,11 +185,25 @@ mod tests {
     }
 
     #[test]
-    fn rejects_an_oversized_text_answer_before_parsing() {
+    fn rejects_an_oversized_answer() {
         let story = serde_json::json!({"scope_kind": "user_global", "events": []});
-        let bytes = vec![b'x'; MAX_OUTPUT_BYTES as usize + 1];
-        let error = parse_output(&bytes, &story, "claude_code").unwrap_err();
+        let reason = "x".repeat(MAX_OUTPUT_BYTES as usize);
+        let answer = format!(
+            r#"{{"lesson":null,"evidence_event_ids":[],"decision":null,"reason":"{reason}"}}"#
+        );
+        let error = parse_output(answer.as_bytes(), &story, "claude_code").unwrap_err();
         assert!(matches!(error, WriterError::BadOutput(message) if message.contains("too large")));
+    }
+
+    #[test]
+    fn a_long_banner_around_a_small_answer_is_not_too_large() {
+        let story = serde_json::json!({"scope_kind": "user_global", "events": []});
+        let banner = "agent starting up\n".repeat(2_000);
+        let text = format!(
+            r#"{banner}{{"lesson":null,"evidence_event_ids":[],"decision":null,"reason":"x"}}"#
+        );
+        assert!(text.len() > MAX_OUTPUT_BYTES as usize);
+        assert!(parse_output(text.as_bytes(), &story, "agent").is_ok());
     }
 
     #[test]
@@ -178,5 +215,39 @@ mod tests {
         let drafted = parse_output(answer, &story, "claude_code").unwrap();
         assert_eq!(drafted.evidence_event_ids, ["e1"]);
         assert_eq!(drafted.lesson.unwrap().title, "Verify build");
+    }
+
+    const ANSWER: &str = r#"{"lesson":null,"evidence_event_ids":[],"decision":null,"reason":"x"}"#;
+
+    fn story() -> Value {
+        serde_json::json!({ "scope_kind": "project", "scope_id": "p1", "events": [] })
+    }
+
+    #[test]
+    fn reads_the_answer_when_text_with_braces_follows_it() {
+        for text in [
+            format!("{ANSWER}\n{{\"type\":\"result\"}}"),
+            format!("{ANSWER}\nDone {{ok}}."),
+            format!("Here you go {{as asked}}:\n{ANSWER}"),
+            format!("```json\n{ANSWER}\n```"),
+        ] {
+            assert!(
+                parse_output(text.as_bytes(), &story(), "agent").is_ok(),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn reports_text_with_no_answer_as_a_bad_answer() {
+        for text in ["no json here", "{\"unrelated\":true}", "{ unclosed"] {
+            assert!(
+                matches!(
+                    parse_output(text.as_bytes(), &story(), "agent"),
+                    Err(WriterError::BadOutput(_))
+                ),
+                "{text}"
+            );
+        }
     }
 }

@@ -15,6 +15,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import type { SpawnFn } from '../src/harness-host/transport/childProcessChannel.js';
 
 import {
   CodexAdapter,
@@ -1885,5 +1886,72 @@ test('Codex rollout streaming retains only the target turn while reading a large
     assert.deepEqual(seen, ['target-item']);
   } finally {
     rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('a private lesson writer is an ephemeral, read-only, approval-free thread', async () => {
+  const harness = setup();
+  await harness.adapter.create({
+    sessionId: 'writer-1',
+    threadId: 'memory-lesson:1',
+    worktreePath: WORKTREE,
+    sessionMode: 'tool_free_output',
+  });
+  const start = harness.channel.requestsFor('thread/start')[0];
+  const params = start?.params as Record<string, unknown>;
+  assert.equal(harness.adapter.supportsToolFreeOutput, true);
+  assert.equal(params.ephemeral, true);
+  assert.equal(params.sandbox, 'read-only');
+  assert.equal(params.approvalPolicy, 'never');
+  // No Exec delegation or browser steering is given to a writer.
+  assert.equal(params.developerInstructions, undefined);
+});
+
+test('an ordinary Codex thread keeps its normal sandbox and history', async () => {
+  const harness = setup();
+  await open(harness);
+  const params = harness.channel.requestsFor('thread/start')[0]?.params as Record<string, unknown>;
+  assert.equal(params.ephemeral, undefined);
+  assert.equal(params.sandbox, undefined);
+  assert.equal(params.approvalPolicy, undefined);
+});
+
+test('a private lesson writer reports a refused request, so the host discards its answer', async () => {
+  const harness = setup();
+  await harness.adapter.create({
+    sessionId: 'writer-1', threadId: 'memory-lesson:1', worktreePath: WORKTREE, sessionMode: 'tool_free_output',
+  });
+  harness.events.length = 0;
+  harness.channel.replay(JSON.stringify({ id: 9, method: 'item/tool/requestUserInput', params: {} }));
+  assert.deepEqual(harness.events.map((entry) => entry.event.kind), ['question']);
+});
+
+test('a private lesson writer launches with no Exec tools even when the daemon offers them', async () => {
+  // An explicit `undefined` used to fall back to the environment default and
+  // quietly re-attached the tools.
+  const previous = { command: process.env.EXEC_MCP_COMMAND, socket: process.env.EXEC_MCP_SOCKET };
+  process.env.EXEC_MCP_COMMAND = '/Applications/Exec.app/Contents/MacOS/exec-mcp';
+  process.env.EXEC_MCP_SOCKET = '/tmp/exec-test/mcp.sock';
+  try {
+    const launches: Array<{ args: string[]; env: Record<string, string | undefined> }> = [];
+    const spawnFn = ((_command: string, args: string[], options: { env: Record<string, string | undefined> }) => {
+      launches.push({ args, env: options.env });
+      throw new Error('stop after recording the launch');
+    }) as unknown as SpawnFn;
+    const launch = async (sessionMode?: 'tool_free_output') => {
+      const adapter = new CodexAdapter({ emit: () => undefined, spawnFn });
+      await adapter.create({
+        sessionId: 's', threadId: 't', worktreePath: WORKTREE, ...(sessionMode ? { sessionMode } : {}),
+      }).catch(() => undefined);
+      return launches.at(-1)!;
+    };
+    const writer = await launch('tool_free_output');
+    assert.equal(writer.args.some((arg) => arg.includes('mcp_servers')), false);
+    assert.equal(writer.env.EXEC_MCP_SOCKET, undefined);
+    const chat = await launch();
+    assert.equal(chat.args.some((arg) => arg.includes('mcp_servers')), true);
+  } finally {
+    if (previous.command === undefined) delete process.env.EXEC_MCP_COMMAND; else process.env.EXEC_MCP_COMMAND = previous.command;
+    if (previous.socket === undefined) delete process.env.EXEC_MCP_SOCKET; else process.env.EXEC_MCP_SOCKET = previous.socket;
   }
 });

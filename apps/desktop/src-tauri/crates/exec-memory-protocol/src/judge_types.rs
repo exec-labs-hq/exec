@@ -102,7 +102,60 @@ pub struct DraftedLesson {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "error", content = "detail", rename_all = "snake_case")]
 pub enum WriterError {
-    Unavailable,
+    /// The chosen coding agent could not produce an answer. The reason is a
+    /// closed set so the Memory page can show a short, specific label.
+    Unavailable(WriterUnavailable),
     NoRoute,
     BadOutput(String),
+}
+
+/// Why a lesson writer could not run. Stored as `code()` on the queue job and
+/// mapped to short copy by the UI, so a code never changes meaning.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WriterUnavailable {
+    NotInstalled,
+    Disabled,
+    SignedOut,
+    NoCredits,
+    TimedOut,
+    /// The agent started and failed for a reason Exec cannot name.
+    #[default]
+    Failed,
+    /// The agent has no reviewed way to answer one prompt and exit.
+    Unsupported,
+    /// The person signed out or switched account while the writer ran.
+    AccountChanged,
+}
+
+impl WriterUnavailable {
+    /// Queue `blocked_reason` for this failure.
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::NotInstalled => "writer_not_installed",
+            Self::Disabled => "writer_disabled",
+            Self::SignedOut => "writer_signed_out",
+            Self::NoCredits => "writer_no_credits",
+            Self::TimedOut => "writer_timed_out",
+            Self::Failed => "writer_unavailable",
+            Self::Unsupported => "writer_unsupported",
+            Self::AccountChanged => "writer_account_changed",
+        }
+    }
+
+    /// Inverse of `code()`; `None` for any other stored reason.
+    pub fn from_code(code: &str) -> Option<Self> {
+        [
+            Self::NotInstalled,
+            Self::Disabled,
+            Self::SignedOut,
+            Self::NoCredits,
+            Self::TimedOut,
+            Self::Failed,
+            Self::Unsupported,
+            Self::AccountChanged,
+        ]
+        .into_iter()
+        .find(|reason| reason.code() == code)
+    }
 }

@@ -77,6 +77,34 @@ pub struct TerminalPromptProfile {
     pub args: &'static [PromptArg],
 }
 
+/// How one curated agent answers a single prompt and exits.
+///
+/// This is the opposite of `TerminalPromptProfile`: it is the vendor's
+/// documented print or one-shot mode, used only where Exec needs one answer
+/// from an agent with no person at the keyboard (the Memory lesson writer). The
+/// agent is run with no input stream, so a profile must never rely on one.
+///
+/// Verified against the vendor's own `--help` and must be re-verified before
+/// any release that changes this table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TerminalHeadlessProfile {
+    pub args: &'static [PromptArg],
+}
+
+/// The longest prompt a one-shot run may carry on its command line.
+///
+/// Under Linux's 128 KiB limit for a single argument, and above the largest
+/// lesson story plus its instructions.
+pub const MAX_HEADLESS_PROMPT_BYTES: usize = 100 * 1024;
+
+/// Whether a prompt can be one command-line argument of a one-shot run.
+/// The same leading-dash rule as `launch_prompt_is_deliverable` applies, for
+/// the same reason.
+pub fn headless_prompt_is_deliverable(prompt: &str) -> bool {
+    let trimmed = prompt.trim();
+    !trimmed.is_empty() && trimmed.len() <= MAX_HEADLESS_PROMPT_BYTES && !trimmed.starts_with('-')
+}
+
 /// The longest initial prompt that may be placed on a command line.
 ///
 /// Well inside every platform's argument limit, and large enough for a plan
@@ -184,4 +212,7 @@ pub struct CuratedTerminalAgent {
     /// it takes one at all. `None` means a first message to this agent is typed
     /// into its interface instead.
     pub prompt: Option<TerminalPromptProfile>,
+    /// How this vendor answers one prompt and exits, when it documents that.
+    /// `None` means the agent cannot be used where no person is present.
+    pub headless: Option<TerminalHeadlessProfile>,
 }

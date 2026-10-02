@@ -170,11 +170,14 @@ export interface CodexSession extends AdapterSession {
   /** Unique per opened session, so counter-numbered ids never repeat across runs. */
   readonly eventEpoch: string;
   steered: boolean;
+  /** A private lesson writer: no Exec tools, no browser steering, no writes. */
+  readonly toolFree: boolean;
 }
 
 export class CodexAdapter implements HarnessAdapter {
   readonly harnessId = CODEX_HARNESS_ID;
   readonly adapterVersion = CODEX_ADAPTER_VERSION;
+  readonly supportsToolFreeOutput = true as const;
   readonly supportedTranscriptProtocols = ['v1', 'v2'] as const;
 
   private readonly sessions = new Map<string, CodexSession>();
@@ -249,9 +252,6 @@ export class CodexAdapter implements HarnessAdapter {
   }
 
   async create(request: CreateSessionRequest): Promise<AdapterSessionReady> {
-    if (request.sessionMode === 'tool_free_output') {
-      throw new AdapterError('unsupported_capability', 'Codex cannot run a private lesson writer.');
-    }
     return this.open(request, null);
   }
 
@@ -289,6 +289,7 @@ export class CodexAdapter implements HarnessAdapter {
       transcriptProtocol: request.transcriptProtocol ?? 'v1',
       eventEpoch: newEventEpoch(),
       steered: false,
+      toolFree: request.sessionMode === 'tool_free_output',
     };
     const client = new JsonRpcClient({
       channel,
@@ -337,7 +338,8 @@ export class CodexAdapter implements HarnessAdapter {
 
   private openChannel(request: CreateSessionRequest): JsonRpcChannel {
     if (this.options.channelFactory) return this.options.channelFactory(request);
-    const execMcp = execMcpFromEnv(process.env, {
+    // A lesson writer gets no Exec tools: nothing it reads may reach one.
+    const execMcp = request.sessionMode === 'tool_free_output' ? null : execMcpFromEnv(process.env, {
       workspacePath: request.worktreePath,
       harnessId: CODEX_HARNESS_ID,
     });
@@ -360,7 +362,8 @@ export class CodexAdapter implements HarnessAdapter {
     request: CreateSessionRequest,
     resumeThreadId: string | null,
   ): Promise<CodexThreadResult> {
-    const developerInstructions = [
+    const toolFree = request.sessionMode === 'tool_free_output';
+    const developerInstructions = toolFree ? '' : [
       managedDelegationInstructions(request.delegationEnvironment),
       browserToolDeveloperInstructions(),
     ]
@@ -369,6 +372,9 @@ export class CodexAdapter implements HarnessAdapter {
     const params: JsonObject = {
       cwd: request.worktreePath,
       ...(developerInstructions ? { developerInstructions } : {}),
+      // A writer leaves no history, cannot change files, and is never asked to
+      // approve anything: a request for approval would wait for no one.
+      ...(toolFree ? { ephemeral: true, sandbox: 'read-only', approvalPolicy: 'never' } : {}),
     };
     if (request.modelId) params.model = request.modelId;
 
@@ -446,7 +452,9 @@ export class CodexAdapter implements HarnessAdapter {
     const bound = this.require(session);
     bound.activeExecTurnId = context?.execTurnId ?? null;
     try {
-      const text = browserPromptPreamble(exactText, execMcpFromEnv(), bound.steered);
+      const text = bound.toolFree
+        ? exactText
+        : browserPromptPreamble(exactText, execMcpFromEnv(), bound.steered);
       bound.steered = true;
       const result = (await bound.client.request(CODEX_METHOD.turnStart, {
         threadId: this.requireThreadId(bound),
@@ -803,6 +811,13 @@ export class CodexAdapter implements HarnessAdapter {
       // Includes experimental user-input and MCP elicitation requests. Exec does
       // not claim those capabilities, so it declines rather than stalls.
       session.client.respondError(request.id, -32_601, 'Exec does not support that request');
+      if (session.toolFree) {
+        // The agent tried to ask something. Whatever it answers next was shaped
+        // by a refused request, so the writer's output must be discarded.
+        this.emit(session, `unsupported-${String(request.id)}`, {
+          kind: 'question', nativeRequestId: `unsupported-${String(request.id)}`, prompt: 'The writer asked for input.',
+        });
+      }
       return;
     }
     if (session.closed) {

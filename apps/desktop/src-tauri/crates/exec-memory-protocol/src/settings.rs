@@ -4,8 +4,15 @@ use serde::{Deserialize, Serialize};
 
 pub const SETTINGS_VERSION: u32 = 1;
 
-/// These adapters currently enforce tool-free output for lesson sessions.
+/// Ids of terminal coding agents all begin with this prefix
+/// (`terminal:curated:<id>` or `terminal:custom:<id>`); managed ids never do.
+pub const TERMINAL_ID_PREFIX: &str = "terminal:";
+
+/// Managed coding agents whose sessions can be run as a private lesson writer.
 pub const CERTIFIED_WRITER_AGENTS: &[&str] = &["opencode", "claude_code", "codex", "pi"];
+
+/// The writer used until the user picks one.
+pub const DEFAULT_WRITER_AGENT: &str = "pi";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WriterRouteCandidate {
@@ -38,7 +45,7 @@ impl Default for MemorySettings {
             writer_route: WriterRoute {
                 candidates: vec![WriterRouteCandidate {
                     interface_mode: "managed".into(),
-                    harness_id: "opencode".into(),
+                    harness_id: DEFAULT_WRITER_AGENT.into(),
                     model_id: None,
                     model_effort: None,
                 }],
@@ -75,6 +82,20 @@ impl SettingsPatch {
     }
 }
 
+/// `terminal:<curated|custom>:<name>`, so a route that cannot name an agent is
+/// refused when saved rather than failing when a lesson is written.
+fn is_well_formed_terminal_id(id: &str) -> bool {
+    let Some(rest) = id.strip_prefix(TERMINAL_ID_PREFIX) else {
+        return false;
+    };
+    let Some((kind, name)) = rest.split_once(':') else {
+        return false;
+    };
+    matches!(kind, "curated" | "custom")
+        && !name.is_empty()
+        && !name.contains(|c: char| c == ':' || c.is_whitespace())
+}
+
 fn validate_route(route: &WriterRoute) -> Result<(), String> {
     let count = route.candidates.len();
     if count == 0 {
@@ -86,6 +107,15 @@ fn validate_route(route: &WriterRoute) -> Result<(), String> {
     for candidate in &route.candidates {
         if candidate.interface_mode != "managed" && candidate.interface_mode != "terminal" {
             return Err("the lesson writer must be a managed or terminal coding agent".into());
+        }
+        // The id says which launcher runs it, so a route whose mode disagrees
+        // with its id could only ever fail at write time.
+        let is_terminal_id = candidate.harness_id.starts_with(TERMINAL_ID_PREFIX);
+        if (candidate.interface_mode == "terminal") != is_terminal_id {
+            return Err("the lesson writer's mode does not match its coding agent".into());
+        }
+        if is_terminal_id && !is_well_formed_terminal_id(&candidate.harness_id) {
+            return Err("choose a coding agent from the list".into());
         }
         if candidate.interface_mode == "managed"
             && !CERTIFIED_WRITER_AGENTS.contains(&candidate.harness_id.as_str())
@@ -183,7 +213,7 @@ mod tests {
         let terminal = WriterRoute {
             candidates: vec![WriterRouteCandidate {
                 interface_mode: "terminal".into(),
-                harness_id: "copilot".into(),
+                harness_id: "terminal:curated:copilot".into(),
                 model_id: None,
                 model_effort: None,
             }],
@@ -244,5 +274,36 @@ mod tests {
         }
         .validate()
         .is_ok());
+    }
+
+    #[test]
+    fn a_route_mode_must_match_the_kind_of_its_agent_id() {
+        let candidate = |mode: &str, id: &str| WriterRoute {
+            candidates: vec![WriterRouteCandidate {
+                interface_mode: mode.into(),
+                harness_id: id.into(),
+                model_id: None,
+                model_effort: None,
+            }],
+        };
+        for (mode, id) in [
+            ("terminal", "pi"),
+            ("managed", "terminal:curated:antigravity"),
+            ("terminal", "terminal:"),
+            ("terminal", "terminal:curated:"),
+            ("terminal", "terminal:bogus:agy"),
+            ("terminal", "terminal:curated:a b"),
+            ("terminal", "terminal:curated:a:b"),
+        ] {
+            assert!(
+                SettingsPatch {
+                    writer_route: Some(candidate(mode, id)),
+                    ..Default::default()
+                }
+                .validate()
+                .is_err(),
+                "{mode} with {id}"
+            );
+        }
     }
 }

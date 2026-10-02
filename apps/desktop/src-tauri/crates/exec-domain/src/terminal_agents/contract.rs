@@ -106,6 +106,8 @@ pub const REASON_DISABLED: &str = "disabled";
 pub const REASON_NOT_VERIFIED: &str = "not_verified";
 pub const REASON_INVALID: &str = "invalid";
 pub const REASON_INTERNAL: &str = "internal";
+/// The agent has no reviewed way to answer one prompt and exit.
+pub const REASON_NO_HEADLESS: &str = "no_headless_mode";
 
 /// Build a user-safe error whose `code` *is* the reason.
 ///

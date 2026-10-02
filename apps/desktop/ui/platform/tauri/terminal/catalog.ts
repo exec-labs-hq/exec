@@ -47,6 +47,8 @@ export interface TerminalAgentCatalogItem {
   version: string | null;
   installationUrl: string | null;
   acceptsLaunchPrompt: boolean;
+  /** Can answer one prompt and exit, which the Memory lesson writer needs. */
+  canWriteLessons: boolean;
   terminal: TerminalAgentDetail;
 }
 

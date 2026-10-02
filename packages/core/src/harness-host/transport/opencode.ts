@@ -34,6 +34,8 @@ export interface OpenCodeConnection {
   health(): Promise<{ healthy: boolean; version?: string }>;
   createSession(): Promise<OpenCodeSession>;
   getSession(sessionId: string): Promise<OpenCodeSession>;
+  /** Removes a conversation and its stored messages. */
+  deleteSession(sessionId: string): Promise<void>;
   listMessages(sessionId: string, limit?: number): Promise<OpenCodeMessage[]>;
   listCommands(): Promise<OpenCodeCommand[]>;
   listModels(): Promise<OpenCodeModelCatalog>;
@@ -171,6 +173,7 @@ export class OpenCodeServer implements OpenCodeConnection {
   health(): Promise<{ healthy: boolean; version?: string }> { return this.client.health(); }
   createSession(): Promise<OpenCodeSession> { return this.client.createSession(); }
   getSession(sessionId: string): Promise<OpenCodeSession> { return this.client.getSession(sessionId); }
+  deleteSession(sessionId: string): Promise<void> { return this.client.deleteSession(sessionId); }
   listMessages(sessionId: string, limit?: number): Promise<OpenCodeMessage[]> {
     return this.client.listMessages(sessionId, limit);
   }
@@ -259,6 +262,10 @@ export class OpenCodeHttpClient implements OpenCodeConnection {
 
   async getSession(sessionId: string): Promise<OpenCodeSession> {
     return this.request(`/session/${encodeURIComponent(sessionId)}`, { method: 'GET' });
+  }
+
+  async deleteSession(sessionId: string): Promise<void> {
+    await this.request(`/session/${encodeURIComponent(sessionId)}`, { method: 'DELETE' });
   }
 
   async listMessages(sessionId: string, limit = 100): Promise<OpenCodeMessage[]> {

@@ -65,7 +65,10 @@ pub fn lease_next_job(
     if let Some(mut job) = job_opt {
         let expiry = now + lease_secs;
         conn.execute(
-            "UPDATE sync_queue SET status = 'leased', lease_owner = ?1, lease_expiry = ?2, updated_at = ?3 WHERE id = ?4",
+            // A job leaving `blocked` no longer has that reason; keeping it
+            // would mislabel whatever happens on this attempt.
+            "UPDATE sync_queue SET status = 'leased', blocked_reason = NULL, lease_owner = ?1,
+                    lease_expiry = ?2, updated_at = ?3 WHERE id = ?4",
             params![worker_id, expiry, now, job.id],
         )
         .map_err(|e| MemoryProtocolError::Internal(e.to_string()))?;

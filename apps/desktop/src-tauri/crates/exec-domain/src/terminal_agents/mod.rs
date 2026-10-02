@@ -69,14 +69,15 @@ pub use contract::{
     AgentId, AgentReadiness, CHAT_PREFIX, CURATED_TERMINAL_PREFIX, CUSTOM_TERMINAL_PREFIX,
     REASON_DEFINITION_UNAVAILABLE, REASON_DISABLED, REASON_INTERNAL, REASON_INVALID,
     REASON_NON_ZERO_EXIT, REASON_NOT_EXECUTABLE, REASON_NOT_FOUND, REASON_NOT_VERIFIED,
-    REASON_TIMED_OUT, REASON_UNSUPPORTED_PLATFORM, TERMINAL_AGENT_ERROR_PREFIX,
+    REASON_NO_HEADLESS, REASON_TIMED_OUT, REASON_UNSUPPORTED_PLATFORM, TERMINAL_AGENT_ERROR_PREFIX,
 };
 #[allow(unused_imports)]
 pub use curated_catalog::{curated_agent, CURATED_TERMINAL_AGENTS};
 #[allow(unused_imports)]
 pub use curated_types::{
-    launch_prompt_is_deliverable, CuratedTerminalAgent, Platform, PromptArg, ResumeArg,
-    TerminalPromptProfile, TerminalResumeProfile, MAX_LAUNCH_PROMPT_BYTES,
+    headless_prompt_is_deliverable, launch_prompt_is_deliverable, CuratedTerminalAgent, Platform,
+    PromptArg, ResumeArg, TerminalHeadlessProfile, TerminalPromptProfile, TerminalResumeProfile,
+    MAX_HEADLESS_PROMPT_BYTES, MAX_LAUNCH_PROMPT_BYTES,
 };
 #[allow(unused_imports)]
 pub use definitions::{CustomTerminalAgent, ResolvedLaunch, TerminalAgentDraft};
@@ -93,7 +94,7 @@ use contract::{
     DEFINITION_SCHEMA_VERSION, MAX_ARGS, MAX_ARG_CHARS, MAX_DESCRIPTION_CHARS, MAX_LABEL_CHARS,
     MAX_PROGRAM_CHARS, PROBE_CACHE_TTL_SECONDS, PROBE_MAX_OUTPUT_BYTES, PROBE_TIMEOUT,
 };
-use curated_catalog::prompt_args;
+use curated_catalog::{headless_args, prompt_args};
 use curated_types::{current_platform, managed_session_resume_profile};
 use definitions::ValidatedDraft;
 use executable::{binary_identity, canonical_executable};

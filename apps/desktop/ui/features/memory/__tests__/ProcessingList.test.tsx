@@ -86,7 +86,7 @@ describe('ProcessingList', () => {
     expect(host.textContent).toContain('Working now');
     expect(host.textContent).toContain('Up next');
     expect(host.textContent).toContain('Needs attention');
-    expect(host.textContent).toContain("Your lesson writer isn't available. Trying again shortly.");
+    expect(host.textContent).toContain('Writer failed');
     expect(host.textContent).toContain('4 older chats are still being checked.');
     expect(host.textContent).toContain('Lessons are written by Claude Code (latest).');
 

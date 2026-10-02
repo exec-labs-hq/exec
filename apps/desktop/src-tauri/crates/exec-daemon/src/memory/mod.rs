@@ -17,6 +17,7 @@ mod provider_inputs;
 mod provider_search;
 mod search_driver;
 pub mod writer_exec;
+mod writer_failure;
 mod writer_output;
 mod writer_prompt;
 mod writer_route;

@@ -47,6 +47,13 @@ export interface ExecMcpServer {
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
+/**
+ * Every helper below takes `server`. `undefined` means "use the server execd
+ * gave this process"; `null` means "attach none". A caller that must not offer
+ * tools (the private lesson writer) passes `null`, because an explicit
+ * `undefined` falls through to the environment default.
+ */
+
 /** The server execd provided to this process, or `undefined` when it provided none. */
 export function execMcpFromEnv(
   env: Environment = process.env,
@@ -82,7 +89,7 @@ export function execMcpFromEnv(
 }
 
 /** ACP `newSession` / `resumeSession` servers. Stdio is the transport every ACP agent must support. */
-export function acpMcpServers(server: ExecMcpServer | undefined = execMcpFromEnv()): acp.McpServer[] {
+export function acpMcpServers(server: ExecMcpServer | null | undefined = execMcpFromEnv()): acp.McpServer[] {
   if (!server) return [];
   return [{
     name: EXEC_MCP_SERVER_NAME,
@@ -94,7 +101,7 @@ export function acpMcpServers(server: ExecMcpServer | undefined = execMcpFromEnv
 
 /** Claude Agent SDK `mcpServers`. */
 export function claudeMcpServers(
-  server: ExecMcpServer | undefined = execMcpFromEnv(),
+  server: ExecMcpServer | null | undefined = execMcpFromEnv(),
 ): Record<string, { type: 'stdio'; command: string; args: string[]; env: Record<string, string> }> {
   if (!server) return {};
   return {
@@ -108,7 +115,7 @@ export function claudeMcpServers(
  * Exec owns these tools and enforces its own guards, and it cannot answer
  * Codex's approval elicitation, so the server's tools are pre-approved.
  */
-export function codexMcpArgs(server: ExecMcpServer | undefined = execMcpFromEnv()): string[] {
+export function codexMcpArgs(server: ExecMcpServer | null | undefined = execMcpFromEnv()): string[] {
   if (!server) return [];
   const key = `mcp_servers.${EXEC_MCP_SERVER_NAME}`;
   return [
@@ -125,7 +132,7 @@ export function codexMcpArgs(server: ExecMcpServer | undefined = execMcpFromEnv(
  * content cannot be merged safely.
  */
 export function openCodeMcpConfig(
-  server: ExecMcpServer | undefined = execMcpFromEnv(),
+  server: ExecMcpServer | null | undefined = execMcpFromEnv(),
   existing?: string | undefined,
 ): string | undefined {
   if (!server) return undefined;
@@ -155,7 +162,7 @@ export function openCodeMcpConfig(
  * this makes that boundary explicit.
  */
 export function execMcpChildEnvironment(
-  server: ExecMcpServer | undefined = execMcpFromEnv(),
+  server: ExecMcpServer | null | undefined = execMcpFromEnv(),
 ): Record<string, string> {
   return server ? socketEnvironment(server) : {};
 }
@@ -166,7 +173,7 @@ export function execMcpChildEnvironment(
  * skill will reach for it. Asserted only when the server is attached, so the
  * instruction never claims a tool the turn lacks.
  */
-export function browserToolDeveloperInstructions(server: ExecMcpServer | undefined = execMcpFromEnv()): string {
+export function browserToolDeveloperInstructions(server: ExecMcpServer | null | undefined = execMcpFromEnv()): string {
   if (!server) return '';
   return [
     '## Exec built-in browser',
@@ -187,7 +194,7 @@ export function browserToolDeveloperInstructions(server: ExecMcpServer | undefin
 /** Prepend the browser steering to a session's first prompt, once. */
 export function browserPromptPreamble(
   userText: string,
-  server: ExecMcpServer | undefined = execMcpFromEnv(),
+  server: ExecMcpServer | null | undefined = execMcpFromEnv(),
   alreadySteered: boolean = false,
 ): string {
   if (alreadySteered) return userText;

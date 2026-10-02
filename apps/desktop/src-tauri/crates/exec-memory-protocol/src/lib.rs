@@ -29,7 +29,7 @@ pub use outcomes::*;
 pub use processing::*;
 pub use requests::{MemoryMutationAuthority, MemoryOp, MemoryRequest};
 pub use responses::{MemoryResponse, MemoryResult};
-pub use settings::{MemorySettings, SettingsPatch};
+pub use settings::{MemorySettings, SettingsPatch, TERMINAL_ID_PREFIX};
 pub use steps::*;
 pub use types::*;
 pub use version::{is_compatible, MEMORY_PROTOCOL_VERSION};

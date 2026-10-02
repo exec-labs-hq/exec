@@ -5,7 +5,7 @@ use exec_domain::store::{PublicUser, Store};
 use exec_domain::VerifiedPrincipal;
 use tempfile::TempDir;
 
-struct NoopControl;
+pub(super) struct NoopControl;
 
 impl SessionControl for NoopControl {
     fn request_credential(&self, _: String, _: u64, _: i64) -> bool {
@@ -17,7 +17,7 @@ impl SessionControl for NoopControl {
     }
 }
 
-fn principal(user_id: &str) -> VerifiedPrincipal {
+pub(super) fn principal(user_id: &str) -> VerifiedPrincipal {
     VerifiedPrincipal {
         user_id: user_id.to_owned(),
         organization_id: None,
@@ -25,7 +25,7 @@ fn principal(user_id: &str) -> VerifiedPrincipal {
     }
 }
 
-fn seed_user(store: &Store, user_id: &str) {
+pub(super) fn seed_user(store: &Store, user_id: &str) {
     store
         .upsert_user(&PublicUser {
             id: user_id.to_owned(),
@@ -39,7 +39,7 @@ fn seed_user(store: &Store, user_id: &str) {
         .expect("seed user");
 }
 
-fn fixture() -> (WriterExecutor, Arc<SessionAuthority>, TempDir) {
+pub(super) fn fixture() -> (WriterExecutor, Arc<SessionAuthority>, TempDir) {
     let directory = tempfile::tempdir().expect("temporary root");
     let store = Arc::new(Store::open_in_memory().expect("in-memory store"));
     seed_user(&store, "user-a");
@@ -111,22 +111,10 @@ async fn switched_account_cannot_open_fallback_writer_session() {
             candidate,
         )
         .await;
-    assert!(matches!(result, Err(WriterError::Unavailable)));
-}
-
-#[test]
-fn retryable_output_failure_keeps_fallback_available() {
-    let error = ServiceError::new("harness_request_timeout", "timed out", true);
-    assert_eq!(writer_output_failure(error), WriterError::Unavailable);
-}
-
-#[test]
-fn missing_answer_uses_the_one_repair_attempt() {
-    let error = ServiceError::new("harness_request_failed", "missing answer", false);
-    assert!(matches!(
-        writer_output_failure(error),
-        WriterError::BadOutput(_)
-    ));
+    assert_eq!(
+        result,
+        Err(WriterError::Unavailable(WriterUnavailable::AccountChanged))
+    );
 }
 
 #[tokio::test]
@@ -136,4 +124,66 @@ async fn writer_run_directory_contains_no_story_file() {
     let entries = std::fs::read_dir(&directory).unwrap().count();
     std::fs::remove_dir_all(&directory).unwrap();
     assert_eq!(entries, 0);
+}
+
+mod repair {
+    use super::*;
+    use std::cell::Cell;
+
+    const GOOD: &str = r#"{"lesson":null,"evidence_event_ids":[],"decision":null,"reason":"x"}"#;
+
+    fn story() -> Value {
+        serde_json::json!({ "scope_kind": "project", "scope_id": "p1", "events": [] })
+    }
+
+    /// Runs the repair flow, returning its result and how many times the agent
+    /// was asked again.
+    async fn settle(
+        first: Result<String, WriterError>,
+        second: Result<String, WriterError>,
+    ) -> (Result<DraftedLesson, WriterError>, u32) {
+        let asked = Cell::new(0);
+        let result = settle_with_one_repair(first, &story(), "agent", |_| {
+            asked.set(asked.get() + 1);
+            std::future::ready(second)
+        })
+        .await;
+        (result, asked.get())
+    }
+
+    #[tokio::test]
+    async fn a_good_first_answer_is_never_repaired() {
+        let (result, asked) = settle(Ok(GOOD.into()), Ok(GOOD.into())).await;
+        assert!(result.is_ok());
+        assert_eq!(asked, 0);
+    }
+
+    #[tokio::test]
+    async fn unparseable_text_and_missing_text_each_get_one_more_try() {
+        for first in [
+            Ok("not json".to_owned()),
+            Err(WriterError::BadOutput(
+                "writer answer was unavailable".into(),
+            )),
+        ] {
+            let (result, asked) = settle(first, Ok(GOOD.into())).await;
+            assert!(result.is_ok());
+            assert_eq!(asked, 1);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_second_bad_answer_is_final() {
+        let (result, asked) = settle(Ok("nope".into()), Ok("still nope".into())).await;
+        assert!(matches!(result, Err(WriterError::BadOutput(_))));
+        assert_eq!(asked, 1);
+    }
+
+    #[tokio::test]
+    async fn an_unavailable_agent_is_not_asked_again() {
+        let unavailable = WriterError::Unavailable(WriterUnavailable::SignedOut);
+        let (result, asked) = settle(Err(unavailable.clone()), Ok(GOOD.into())).await;
+        assert_eq!(result, Err(unavailable));
+        assert_eq!(asked, 0);
+    }
 }

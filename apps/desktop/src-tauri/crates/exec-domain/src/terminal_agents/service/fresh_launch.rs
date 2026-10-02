@@ -20,10 +20,6 @@ impl TerminalAgentService {
         prompt: Option<&str>,
     ) -> Result<ResolvedLaunch, ServiceError> {
         let parsed = AgentId::parse(agent_id)?;
-        let enabled_ids = store
-            .enabled_harness_ids(user_id)
-            .map_err(|_| ServiceError::internal())?;
-
         match parsed {
             // Chat agents are conversations, not processes. Refusing here means
             // a renderer bug cannot turn a chat harness into an unreviewed
@@ -31,25 +27,7 @@ impl TerminalAgentService {
             AgentId::Chat(_) => Err(agent_error(REASON_DEFINITION_UNAVAILABLE)),
 
             AgentId::CuratedTerminal(id) => {
-                let descriptor =
-                    curated_agent(&id).ok_or_else(|| agent_error(REASON_DEFINITION_UNAVAILABLE))?;
-                if !descriptor.platforms.contains(&current_platform()) {
-                    return Err(agent_error(REASON_UNSUPPORTED_PLATFORM));
-                }
-                if !curated_is_enabled(&enabled_ids, &curated_qualified_id(&id)) {
-                    return Err(agent_error(REASON_DISABLED));
-                }
-                let overrides = store
-                    .harness_executable_paths(user_id)
-                    .map_err(|_| ServiceError::internal())?;
-                // Resolved now, not read from a cache. A curated agent is
-                // deliberately not required to hold a stored verification:
-                // its argv is compiled and reviewed, and demanding a fresh probe
-                // would let a routine `brew upgrade` brick a working agent
-                // behind "please test again".
-                let program = self
-                    .discover_curated(descriptor, &overrides)
-                    .ok_or_else(|| agent_error(REASON_NOT_FOUND))?;
+                let (descriptor, program) = self.launchable_curated(store, user_id, &id)?;
                 let mut args: Vec<String> = descriptor
                     .launch_args
                     .iter()
@@ -98,5 +76,69 @@ impl TerminalAgentService {
                 })
             }
         }
+    }
+
+    /// Resolve an agent into the program and argv for one prompt, one answer,
+    /// and exit, for work that runs with no person present.
+    ///
+    /// Only a curated agent with a reviewed one-shot form qualifies. A custom
+    /// agent is a program Exec knows nothing about, so it is never handed a
+    /// prompt and reports `no_headless_mode`. The same enablement, platform and
+    /// discovery rules as an interactive launch apply.
+    pub fn resolve_headless_launch(
+        &self,
+        store: &Store,
+        user_id: &str,
+        agent_id: &str,
+        prompt: &str,
+    ) -> Result<ResolvedLaunch, ServiceError> {
+        match AgentId::parse(agent_id)? {
+            AgentId::Chat(_) | AgentId::CustomTerminal(_) => Err(agent_error(REASON_NO_HEADLESS)),
+            AgentId::CuratedTerminal(id) => {
+                // Asked first so a person is told "not supported" rather than
+                // "not installed" for an agent that could never answer anyway.
+                if curated_agent(&id).is_some_and(|descriptor| descriptor.headless.is_none()) {
+                    return Err(agent_error(REASON_NO_HEADLESS));
+                }
+                let (descriptor, program) = self.launchable_curated(store, user_id, &id)?;
+                Ok(ResolvedLaunch {
+                    program,
+                    args: headless_args(descriptor, prompt)?,
+                    display_name: descriptor.display_name.to_string(),
+                })
+            }
+        }
+    }
+
+    /// A curated descriptor that is supported here, enabled, and installed,
+    /// with its program resolved now rather than read from a cache.
+    ///
+    /// Deliberately not required to hold a stored verification: its argv is
+    /// compiled and reviewed, and demanding a fresh probe would let a routine
+    /// `brew upgrade` brick a working agent behind "please test again".
+    fn launchable_curated(
+        &self,
+        store: &Store,
+        user_id: &str,
+        curated_id: &str,
+    ) -> Result<(&'static CuratedTerminalAgent, PathBuf), ServiceError> {
+        let descriptor =
+            curated_agent(curated_id).ok_or_else(|| agent_error(REASON_DEFINITION_UNAVAILABLE))?;
+        if !descriptor.platforms.contains(&current_platform()) {
+            return Err(agent_error(REASON_UNSUPPORTED_PLATFORM));
+        }
+        let enabled_ids = store
+            .enabled_harness_ids(user_id)
+            .map_err(|_| ServiceError::internal())?;
+        if !curated_is_enabled(&enabled_ids, &curated_qualified_id(curated_id)) {
+            return Err(agent_error(REASON_DISABLED));
+        }
+        let overrides = store
+            .harness_executable_paths(user_id)
+            .map_err(|_| ServiceError::internal())?;
+        let program = self
+            .discover_curated(descriptor, &overrides)
+            .ok_or_else(|| agent_error(REASON_NOT_FOUND))?;
+        Ok((descriptor, program))
     }
 }

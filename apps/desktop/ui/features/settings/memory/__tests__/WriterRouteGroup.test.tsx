@@ -63,6 +63,19 @@ describe('WriterRouteGroup', () => {
     expect(html).toContain('aria-label="Model for agent 1"');
   });
 
+  it('keeps a saved Claude Code writer instead of switching it to the default', () => {
+    const claude: MemorySettings = {
+      ...mockSettings,
+      writer_route: {
+        candidates: [{ interface_mode: 'managed', harness_id: 'claude_code', model_id: null, model_effort: null }],
+      },
+    };
+    const html = renderToStaticMarkup(
+      createElement(WriterRouteGroup, { settings: claude, onSave: async () => {} }),
+    );
+    expect(html).toMatch(/<option[^>]*value="claude_code"[^>]*selected|<option[^>]*selected[^>]*value="claude_code"/);
+  });
+
   it('keeps a duplicate fallback visibly invalid and unsaveable', () => {
     const html = renderToStaticMarkup(
       createElement(WriterRouteGroup, { settings: duplicateRoute, onSave: async () => {} }),

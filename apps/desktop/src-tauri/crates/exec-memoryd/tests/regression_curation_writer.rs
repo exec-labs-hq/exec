@@ -2,7 +2,7 @@
 
 use exec_memory_protocol::{
     Actor, AgentDecision, DecisionAction, DraftedLesson, MemoryDraft, MemoryScopeKind, RawDraft,
-    Stage, StageResult, Via,
+    Stage, StageResult, Via, WriterError, WriterUnavailable,
 };
 use exec_memoryd::curation::writer::commit_drafted_lesson;
 use exec_memoryd::curation::{checkpoint, curation_report, CurationGates};
@@ -11,6 +11,7 @@ use exec_memoryd::db::queries_memory::insert_memory;
 use exec_memoryd::db::queries_memory_state::archive_memory;
 use exec_memoryd::db::queries_trajectory::{insert_or_get_trajectory, insert_trajectory_event};
 use exec_memoryd::queue::job::enqueue_curation;
+use exec_memoryd::queue::lease::{lease_next_job, QueueLane};
 use serde_json::json;
 
 #[path = "support/memory_v2.rs"]
@@ -287,4 +288,111 @@ fn archived_duplicate_lesson_blocks_without_a_candidate() {
     assert_eq!(candidate_count, 0);
     assert_eq!(status, "archived");
     assert_eq!(count_blocked_attempts(&conn, &memory.id).unwrap(), 1);
+}
+
+fn running_writer_job() -> (rusqlite::Connection, String) {
+    let (conn, job_id, _, _) = seeded_job();
+    conn.execute(
+        "UPDATE sync_queue SET status = 'running', stage = 'l4', lease_owner = 'curation',
+         lease_expiry = unixepoch() + 60, report_token = 'writer-report' WHERE id = ?1",
+        [&job_id],
+    )
+    .unwrap();
+    (conn, job_id)
+}
+
+fn report_writer_error(
+    conn: &mut rusqlite::Connection,
+    gates: &CurationGates,
+    job_id: &str,
+    error: WriterError,
+) {
+    curation_report(
+        conn,
+        gates,
+        job_id,
+        Stage::L4,
+        "writer-report",
+        StageResult::Write(Err(error)),
+    )
+    .unwrap();
+}
+
+#[test]
+fn an_unavailable_writer_blocks_the_job_with_its_own_short_reason() {
+    for reason in [
+        WriterUnavailable::NotInstalled,
+        WriterUnavailable::Disabled,
+        WriterUnavailable::SignedOut,
+        WriterUnavailable::NoCredits,
+        WriterUnavailable::TimedOut,
+        WriterUnavailable::Unsupported,
+    ] {
+        let (mut conn, job_id) = running_writer_job();
+        let gates = CurationGates::default();
+
+        report_writer_error(&mut conn, &gates, &job_id, WriterError::Unavailable(reason));
+
+        let (status, blocked_reason): (String, String) = conn
+            .query_row(
+                "SELECT status, blocked_reason FROM sync_queue WHERE id = ?1",
+                [&job_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(status, "blocked");
+        assert_eq!(blocked_reason, reason.code());
+        // Jobs that wait on the closed gate report the same reason.
+        assert_eq!(gates.writer_reason(), reason);
+    }
+}
+
+#[test]
+fn a_bad_answer_is_recorded_as_a_code_and_never_as_the_agents_text() {
+    let (mut conn, job_id) = running_writer_job();
+
+    report_writer_error(
+        &mut conn,
+        &CurationGates::default(),
+        &job_id,
+        WriterError::BadOutput("writer answer is not valid: secret-token-123".into()),
+    );
+
+    let diagnostic: String = conn
+        .query_row(
+            "SELECT diagnostic_code FROM sync_queue WHERE id = ?1",
+            [&job_id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(diagnostic, "bad_output");
+}
+
+#[test]
+fn a_retried_job_does_not_keep_the_reason_it_was_blocked_for() {
+    let (mut conn, job_id) = running_writer_job();
+    report_writer_error(
+        &mut conn,
+        &CurationGates::default(),
+        &job_id,
+        WriterError::Unavailable(WriterUnavailable::SignedOut),
+    );
+    conn.execute(
+        "UPDATE sync_queue SET not_before = 0 WHERE id = ?1",
+        [&job_id],
+    )
+    .unwrap();
+
+    let leased = lease_next_job(&mut conn, "curation", 60, QueueLane::Curation).unwrap();
+    assert_eq!(leased.map(|job| job.id), Some(job_id.clone()));
+
+    // The writer is back but answers badly: the row must say so, not "signed out".
+    let reason: Option<String> = conn
+        .query_row(
+            "SELECT blocked_reason FROM sync_queue WHERE id = ?1",
+            [&job_id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(reason, None);
 }

@@ -353,15 +353,29 @@ fn start_background_loops(
         outbox_mgr,
         std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
     ));
-    runtime.spawn(crate::memory::curation_driver::run_curation_driver(
-        services.memory.manager().clone(),
-        judge_executor,
-        Arc::new(crate::memory::writer_exec::WriterExecutor::new(
+    let lesson_writer = Arc::new(
+        crate::memory::writer_exec::WriterExecutor::new(
             services.harness.clone(),
             services.session.clone(),
             &services.private_roots.root,
+        )
+        .with_terminal_agents(crate::memory::writer_exec::TerminalWriter::new(
+            services.terminal_agents.clone(),
+            services.store.clone(),
         )),
-    ));
+    );
+    let curation_memory = services.memory.manager().clone();
+    // The sweep finishes before the driver can start a run, so it can never
+    // remove the directory of a run that is in progress.
+    runtime.spawn(async move {
+        lesson_writer.remove_abandoned_runs().await;
+        crate::memory::curation_driver::run_curation_driver(
+            curation_memory,
+            judge_executor,
+            lesson_writer,
+        )
+        .await
+    });
     let queue_services = services.clone();
     std::thread::Builder::new()
         .name("exec-queue-drain".to_string())

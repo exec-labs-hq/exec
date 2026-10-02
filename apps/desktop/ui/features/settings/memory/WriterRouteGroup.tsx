@@ -7,6 +7,7 @@ import { getTerminalAgentCatalog } from '../../../platform/tauri/terminal/catalo
 import { SettingsButton, SettingsGroup } from '../primitives/public.js';
 import { CandidateRow } from './CandidateRow.js';
 import {
+  canSaveAgent,
   createFallbackCandidate,
   DEFAULT_WRITER_HARNESS,
   hasDuplicateFallback,
@@ -22,6 +23,8 @@ interface WriterRouteGroupProps {
 
 export function WriterRouteGroup({ settings, onSave }: WriterRouteGroupProps): React.JSX.Element {
   const [agents, setAgents] = useState<AvailableAgent[]>(() => availableWorkerAgents());
+  // Until the catalog has loaded, an agent missing from `agents` is unknown, not gone.
+  const [catalogLoaded, setCatalogLoaded] = useState(false);
   const resolveCandidates = (input: MemoryWriterRouteCandidate[]): MemoryWriterRouteCandidate[] => {
     if (input.length === 0) {
       return [
@@ -32,9 +35,6 @@ export function WriterRouteGroup({ settings, onSave }: WriterRouteGroupProps): R
           model_effort: null,
         },
       ];
-    }
-    if (input[0]?.harness_id === 'claude_code') {
-      return [{ ...input[0], harness_id: DEFAULT_WRITER_HARNESS, model_id: null, model_effort: null }, ...input.slice(1)];
     }
     return input;
   };
@@ -51,7 +51,9 @@ export function WriterRouteGroup({ settings, onSave }: WriterRouteGroupProps): R
     let live = true;
     Promise.all([getHarnessInventory(), getTerminalAgentCatalog()])
       .then(([inventory, terminalAgents]) => {
-        if (live) setAgents(availableWorkerAgents(inventory.items, terminalAgents.items));
+        if (!live) return;
+        setAgents(availableWorkerAgents(inventory.items, terminalAgents.items));
+        setCatalogLoaded(true);
       })
       .catch(() => {
         if (live) setAgents(availableWorkerAgents());
@@ -129,7 +131,9 @@ export function WriterRouteGroup({ settings, onSave }: WriterRouteGroupProps): R
         ? 'Keep one primary coding agent and one fallback.'
         : hasDuplicateFallback(candidates)
           ? 'Choose a different coding agent or model for the fallback.'
-          : null;
+          : candidates.some((candidate) => !canSaveAgent(candidate, agents, catalogLoaded))
+            ? 'Choose a coding agent that can write lessons.'
+            : null;
 
   const save = async (): Promise<void> => {
     if (routeError) return;

@@ -2,6 +2,7 @@ import { Icon } from '@astryxdesign/core/Icon';
 import { ChevronDownGlyph } from '../../../components/icons/index.js';
 import { HarnessIcon } from '../../agents/public.js';
 import type { MemoryWriterRouteCandidate } from '../../memory/public.js';
+import { canWriteLessons } from './model.js';
 import { ModelSelect, isTerminalWorkerCandidate, workerAgentName, type AvailableAgent } from '../agents/public.js';
 
 interface CandidateRowProps {
@@ -83,8 +84,8 @@ export function CandidateRow({
             <option value={candidate.harness_id}>{workerAgentName(candidate.harness_id, agents)} (unavailable)</option>
           )}
           {agents.map((agent) => (
-            <option key={agent.harnessId} value={agent.harnessId}>
-              {agent.displayName}
+            <option key={agent.harnessId} value={agent.harnessId} disabled={!canWriteLessons(agent)}>
+              {canWriteLessons(agent) ? agent.displayName : `${agent.displayName} (not supported)`}
             </option>
           ))}
         </select>

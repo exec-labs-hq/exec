@@ -48,6 +48,7 @@ pub fn unreadable_custom_row(stored: &StoredTerminalAgent, order: u16) -> AgentC
         version: None,
         installation_url: None,
         accepts_launch_prompt: false,
+        can_write_lessons: false,
         terminal: TerminalAgentDetail {
             starts_as: String::new(),
             found: false,

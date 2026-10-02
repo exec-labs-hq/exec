@@ -17,16 +17,10 @@ pub fn get_settings(conn: &Connection) -> Result<MemorySettings, MemoryProtocolE
         )
         .optional()
         .map_err(storage_error)?;
-    let mut settings = stored
+    Ok(stored
         .as_deref()
         .and_then(parse_settings)
-        .unwrap_or_default();
-    if let Some(candidate) = settings.writer_route.candidates.first_mut() {
-        if candidate.harness_id == "claude_code" && candidate.model_id.is_none() {
-            candidate.harness_id = "opencode".into();
-        }
-    }
-    Ok(settings)
+        .unwrap_or_default())
 }
 
 /// Validates and atomically persists the requested fields over the current

@@ -171,7 +171,14 @@ export interface HarnessAdapter {
   /** Build identity of this adapter, recorded on every binding for pinning. */
   readonly adapterVersion: string;
   readonly supportedTranscriptProtocols?: readonly ('v1' | 'v2')[];
-  /** True only when tool invocation is disabled by the vendor API, not by prompt. */
+  /**
+   * True when this adapter can run a private lesson writer: no Exec tools, no
+   * persisted history, and nothing it does is trusted. Where the vendor offers
+   * a switch that disables tools, the adapter uses it. Where it does not, the
+   * prompt forbids tools and Harness Host fails closed: any tool activity,
+   * approval or question during the turn discards the answer
+   * (`RestrictedOutput`), so a tool that ran can never be what is stored.
+   */
   readonly supportsToolFreeOutput?: true;
   /** Is it installed, signed in, and version-compatible? Never throws. */
   detect(request: DetectRequest): Promise<HarnessInventoryItem>;

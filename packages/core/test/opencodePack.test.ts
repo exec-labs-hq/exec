@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import type { SpawnFn } from '../src/harness-host/transport/childProcessChannel.js';
 
 import type { AdapterEvent } from '../src/harness-host/adapter.js';
 import { OpenCodeAdapter } from '../src/harness-host/packs/opencode/index.js';
@@ -38,6 +39,7 @@ function setup(v2 = false) {
   const prompts: Array<{ sessionId: string; body: OpenCodePrompt }> = [];
   const commands: Array<{ sessionId: string; body: OpenCodeCommandRequest }> = [];
   const aborts: string[] = [];
+  const deleted: string[] = [];
   const permissions: Array<{ sessionId: string; permissionId: string; response: OpenCodePermissionResponse }> = [];
   const streamDone = deferred<void>();
   let emitEvent!: (event: unknown) => void | Promise<void>;
@@ -47,6 +49,7 @@ function setup(v2 = false) {
     health: async () => ({ healthy: true, version: '1.2.3' }),
     createSession: async () => ({ id: 'opencode-native-1' }),
     getSession: async (id) => ({ id }),
+    deleteSession: async (id) => { deleted.push(id); },
     listMessages: async () => messages,
     listCommands: async () => [{ name: 'review', description: 'Review the patch' }],
     listModels: async () => ({
@@ -90,7 +93,7 @@ function setup(v2 = false) {
     },
   });
   return {
-    adapter, events, prompts, commands, aborts, permissions,
+    adapter, events, prompts, commands, aborts, permissions, deleted,
     emitEvent: () => emitEvent,
     setMessages: (value: typeof messages) => { messages = value; },
     onClosed: () => onClosed,
@@ -348,5 +351,76 @@ test('OpenCode steers browser tool on first prompt only when the exec MCP server
     else delete process.env.EXEC_MCP_COMMAND;
     if (previousSocket !== undefined) process.env.EXEC_MCP_SOCKET = previousSocket;
     else delete process.env.EXEC_MCP_SOCKET;
+  }
+});
+
+test('OpenCode private writer keeps the whole text of a part that arrives without a delta', async () => {
+  // OpenCode 1.18 streams text as `message.part.delta` and then sends the
+  // finished part with its whole text and no delta. A writer's only output is
+  // that text, so dropping it left every lesson run with "no output".
+  const harness = setup();
+  const ready = await harness.adapter.create({
+    sessionId: 'writer-1', threadId: 'memory-lesson:1', worktreePath: '/tmp/exec-writer',
+    sessionMode: 'tool_free_output',
+  });
+  harness.adapter.bound(ready.session);
+  await harness.adapter.send(ready.session, 'return the JSON');
+
+  harness.emitEvent()({ type: 'message.updated', properties: { info: { id: 'assistant-1', role: 'assistant' } } });
+  harness.emitEvent()({
+    type: 'message.part.updated',
+    properties: {
+      part: { id: 'part-1', sessionID: 'opencode-native-1', messageID: 'assistant-1', type: 'text', text: '{"ok":true}' },
+    },
+  });
+  harness.emitEvent()({ type: 'session.idle', properties: { sessionID: 'opencode-native-1' } });
+  await new Promise((resolve) => setImmediate(resolve));
+
+  const completed = harness.events.filter((entry) => entry.event.kind === 'message_completed');
+  assert.deepEqual(completed.map((entry) => (entry.event as { text: string }).text), ['{"ok":true}']);
+});
+
+test('OpenCode deletes a private writer conversation when it closes, and leaves a normal one alone', async () => {
+  const writer = setup();
+  const writing = await writer.adapter.create({
+    sessionId: 'writer-1', threadId: 'memory-lesson:1', worktreePath: '/tmp/exec-writer',
+    sessionMode: 'tool_free_output',
+  });
+  await writer.adapter.close(writing.session);
+  assert.deepEqual(writer.deleted, ['opencode-native-1']);
+
+  const chat = setup();
+  const chatting = await chat.adapter.create({ sessionId: 'chat-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree' });
+  await chat.adapter.close(chatting.session);
+  assert.deepEqual(chat.deleted, []);
+});
+
+test('OpenCode private writer launches with no Exec tools even when the daemon offers them', async () => {
+  // An explicit `undefined` used to fall back to the environment default and
+  // quietly re-attached the tools.
+  const previous = { command: process.env.EXEC_MCP_COMMAND, socket: process.env.EXEC_MCP_SOCKET };
+  process.env.EXEC_MCP_COMMAND = '/Applications/Exec.app/Contents/MacOS/exec-mcp';
+  process.env.EXEC_MCP_SOCKET = '/tmp/exec-test/mcp.sock';
+  try {
+    const launches: Array<{ command: string; env: Record<string, string | undefined> }> = [];
+    const spawnFn = ((command: string, _args: string[], options: { env: Record<string, string | undefined> }) => {
+      launches.push({ command, env: options.env });
+      throw new Error('stop after recording the launch');
+    }) as unknown as SpawnFn;
+    const launch = async (sessionMode?: 'tool_free_output') => {
+      const adapter = new OpenCodeAdapter({ emit: () => undefined, spawnFn });
+      await adapter.create({
+        sessionId: 's', threadId: 't', worktreePath: '/tmp/exec-writer', ...(sessionMode ? { sessionMode } : {}),
+      }).catch(() => undefined);
+      return launches.at(-1)!.env;
+    };
+    const writerEnv = await launch('tool_free_output');
+    assert.equal(writerEnv.EXEC_MCP_SOCKET, undefined);
+    assert.equal(writerEnv.OPENCODE_CONFIG_CONTENT, undefined);
+    const chatEnv = await launch();
+    assert.equal(chatEnv.EXEC_MCP_SOCKET, '/tmp/exec-test/mcp.sock');
+  } finally {
+    if (previous.command === undefined) delete process.env.EXEC_MCP_COMMAND; else process.env.EXEC_MCP_COMMAND = previous.command;
+    if (previous.socket === undefined) delete process.env.EXEC_MCP_SOCKET; else process.env.EXEC_MCP_SOCKET = previous.socket;
   }
 });

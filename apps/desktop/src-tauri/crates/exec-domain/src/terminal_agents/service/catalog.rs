@@ -55,6 +55,7 @@ impl TerminalAgentService {
                 version: cached.and_then(|entry| entry.version),
                 installation_url: Some(descriptor.installation_url.to_string()),
                 accepts_launch_prompt: descriptor.prompt.is_some(),
+                can_write_lessons: descriptor.headless.is_some(),
                 terminal: TerminalAgentDetail {
                     starts_as: std::iter::once(descriptor.program_candidates[0])
                         .chain(descriptor.launch_args.iter().copied())
@@ -129,6 +130,7 @@ impl TerminalAgentService {
                 // A custom program's argument parsing is unknown to Exec, so a
                 // first message to one is typed, never placed on its argv.
                 accepts_launch_prompt: false,
+                can_write_lessons: false,
                 terminal: TerminalAgentDetail {
                     starts_as: file_name_of(&definition.program).unwrap_or_default(),
                     found: program.is_some(),

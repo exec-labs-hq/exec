@@ -50,6 +50,10 @@ pub struct AgentCatalogItem {
     /// into the agent's interface, which is a heuristic. Answered by native
     /// code because the reviewed form lives here.
     pub accepts_launch_prompt: bool,
+    /// Whether this agent can answer one prompt and exit, which is what the
+    /// Memory lesson writer needs. Answered by native code because the
+    /// reviewed one-shot form lives here.
+    pub can_write_lessons: bool,
     pub terminal: TerminalAgentDetail,
 }
 

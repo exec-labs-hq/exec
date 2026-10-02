@@ -100,17 +100,17 @@ pub fn curation_report(
         StageResult::Write(Err(error)) => {
             use exec_memory_protocol::WriterError;
             match error {
-                WriterError::BadOutput(message) => {
-                    let _ = fail_or_requeue(conn, job_id, &message)?;
+                // The detail is not stored: it can quote the model's answer.
+                WriterError::BadOutput(_) => {
+                    let _ = fail_or_requeue(conn, job_id, "bad_output")?;
                     Ok(())
                 }
-                WriterError::Unavailable | WriterError::NoRoute => {
-                    let reason = if matches!(error, WriterError::NoRoute) {
-                        "no_writer"
-                    } else {
-                        "writer_unavailable"
-                    };
-                    set_blocked(conn, job_id, reason, gates.writer_failed(now, None))
+                WriterError::Unavailable(reason) => {
+                    gates.set_writer_reason(reason);
+                    set_blocked(conn, job_id, reason.code(), gates.writer_failed(now, None))
+                }
+                WriterError::NoRoute => {
+                    set_blocked(conn, job_id, "no_writer", gates.writer_failed(now, None))
                 }
             }
         }

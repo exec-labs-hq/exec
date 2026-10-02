@@ -9,6 +9,11 @@ export interface AvailableAgent {
   harnessId: string;
   displayName: string;
   interfaceMode: 'managed' | 'terminal';
+  /**
+   * Whether this agent can answer one prompt and exit, which the Memory lesson
+   * writer needs. Absent means it can: every managed agent can.
+   */
+  canWriteLessons?: boolean;
 }
 
 export const CERTIFIED_MANAGED_WORKER_AGENTS: readonly AvailableAgent[] = [
@@ -37,7 +42,12 @@ export function availableWorkerAgents(
       }));
   const terminal = terminalAgents
     .filter((item) => item.enabled === true)
-    .map((item) => ({ harnessId: item.id, displayName: item.displayName, interfaceMode: 'terminal' as const }));
+    .map((item) => ({
+      harnessId: item.id,
+      displayName: item.displayName,
+      interfaceMode: 'terminal' as const,
+      canWriteLessons: item.canWriteLessons,
+    }));
   return [...managed, ...terminal];
 }
 

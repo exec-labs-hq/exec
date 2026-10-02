@@ -1,6 +1,9 @@
 //! In-memory dependency backoff for curation network stages.
 
 use std::sync::atomic::{AtomicI64, AtomicU8, Ordering};
+use std::sync::Mutex;
+
+use exec_memory_protocol::WriterUnavailable;
 
 const BACKOFF_SECS: [i64; 5] = [60, 120, 300, 900, 3600];
 
@@ -10,6 +13,9 @@ pub struct CurationGates {
     classifier_level: AtomicU8,
     writer_until: AtomicI64,
     writer_level: AtomicU8,
+    /// Why the writer gate is closed, so a job that waits on the gate shows the
+    /// same short reason as the run that closed it.
+    writer_reason: Mutex<WriterUnavailable>,
 }
 
 impl CurationGates {
@@ -44,6 +50,21 @@ impl CurationGates {
 
     pub fn writer_until(&self) -> i64 {
         self.writer_until.load(Ordering::Relaxed)
+    }
+
+    /// Records the reason the writer just failed, before `writer_failed`.
+    pub fn set_writer_reason(&self, reason: WriterUnavailable) {
+        *self
+            .writer_reason
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = reason;
+    }
+
+    pub fn writer_reason(&self) -> WriterUnavailable {
+        *self
+            .writer_reason
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     pub fn writer_ok(&self) {

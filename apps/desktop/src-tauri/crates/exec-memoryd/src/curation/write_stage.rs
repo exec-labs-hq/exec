@@ -78,7 +78,7 @@ pub fn request_l4(
         crate::queue::lifecycle::set_blocked(
             conn,
             job_id,
-            "writer_unavailable",
+            gates.writer_reason().code(),
             gates.writer_until(),
         )?;
         return Ok(CurationStep::Idle { retry_in_ms: 250 });

@@ -181,3 +181,83 @@ fn draft_validation_keeps_shell_metacharacters_as_literal_tokens() {
         .expect("literal tokens are valid");
     assert_eq!(validated.launch_args, vec!["--filter", "a && b"]);
 }
+
+#[test]
+fn a_one_shot_run_uses_only_a_reviewed_headless_form() {
+    // Verified from each vendor's own `--help`; Exec never invents a flag.
+    let form = |id: &str| {
+        curated_agent(id)
+            .expect(id)
+            .headless
+            .map(|profile| profile.args.to_vec())
+    };
+    assert_eq!(
+        form("antigravity"),
+        Some(vec![PromptArg::Literal("-p"), PromptArg::Prompt])
+    );
+    assert_eq!(
+        form("cursor"),
+        Some(vec![
+            PromptArg::Literal("-p"),
+            PromptArg::Literal("--trust"),
+            PromptArg::Prompt
+        ])
+    );
+    assert_eq!(
+        form("droid"),
+        Some(vec![PromptArg::Literal("exec"), PromptArg::Prompt])
+    );
+    // No documented one-prompt mode is known, so it cannot write lessons.
+    assert_eq!(form("prime_agent"), None);
+}
+
+#[test]
+fn every_headless_form_places_the_prompt_exactly_once_and_never_first() {
+    for descriptor in CURATED_TERMINAL_AGENTS {
+        let Some(profile) = descriptor.headless else {
+            continue;
+        };
+        let prompts = profile
+            .args
+            .iter()
+            .filter(|arg| matches!(arg, PromptArg::Prompt))
+            .count();
+        assert_eq!(prompts, 1, "{} must place the prompt once", descriptor.id);
+        // A literal always precedes it, so a prompt can never be read as the
+        // program's own subcommand or flag.
+        assert!(
+            matches!(profile.args.first(), Some(PromptArg::Literal(_))),
+            "{} must start with its documented flag",
+            descriptor.id
+        );
+        for arg in profile.args {
+            if let PromptArg::Literal(value) = arg {
+                assert!(
+                    !value.contains("yolo")
+                        && !value.contains("skip-permissions")
+                        && !value.contains("force")
+                        && !value.contains("allow-all"),
+                    "{} must not bypass the vendor's approvals: {value}",
+                    descriptor.id
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_headless_prompt_is_placed_only_when_it_can_be_an_argument() {
+    let antigravity = curated_agent("antigravity").expect("antigravity");
+    assert_eq!(
+        headless_args(antigravity, "  write a lesson ").unwrap(),
+        vec!["-p", "write a lesson"]
+    );
+    assert!(headless_args(antigravity, "--yolo").is_err());
+    assert!(headless_args(antigravity, "   ").is_err());
+    assert!(headless_args(antigravity, &"x".repeat(MAX_HEADLESS_PROMPT_BYTES + 1)).is_err());
+    let no_headless = curated_agent("prime_agent").expect("prime");
+    let error = headless_args(no_headless, "hello").unwrap_err();
+    assert_eq!(error.code, "terminal_agent.no_headless_mode");
+    assert!(headless_prompt_is_deliverable("hello"));
+    assert!(!headless_prompt_is_deliverable("-p hello"));
+}

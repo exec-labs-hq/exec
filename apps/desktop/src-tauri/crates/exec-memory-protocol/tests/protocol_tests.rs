@@ -156,7 +156,7 @@ fn test_new_shared_types_roundtrip() {
 
 #[test]
 fn test_protocol_version_and_limits_for_memory_v2() {
-    assert_eq!(exec_memory_protocol::MEMORY_PROTOCOL_VERSION, 10);
+    assert_eq!(exec_memory_protocol::MEMORY_PROTOCOL_VERSION, 11);
     assert_eq!(exec_memory_protocol::MAX_SEARCH_RESULTS, 20);
     assert_eq!(exec_memory_protocol::MAX_SEARCH_RESPONSE_BYTES, 32 * 1024);
 }
@@ -202,5 +202,32 @@ fn curation_availability_roundtrips() {
     assert_eq!(
         serde_json::from_str::<MemoryResponse>(&json).unwrap(),
         response
+    );
+}
+
+#[test]
+fn every_writer_unavailable_reason_round_trips_through_its_stored_code() {
+    use exec_memory_protocol::WriterUnavailable::*;
+    let all = [
+        NotInstalled,
+        Disabled,
+        SignedOut,
+        NoCredits,
+        TimedOut,
+        Failed,
+        Unsupported,
+        AccountChanged,
+    ];
+    let mut codes = std::collections::HashSet::new();
+    for reason in all {
+        assert_eq!(
+            exec_memory_protocol::WriterUnavailable::from_code(reason.code()),
+            Some(reason)
+        );
+        assert!(codes.insert(reason.code()), "codes are unique");
+    }
+    assert_eq!(
+        exec_memory_protocol::WriterUnavailable::from_code("bad_output"),
+        None
     );
 }

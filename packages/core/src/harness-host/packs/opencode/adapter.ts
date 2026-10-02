@@ -34,6 +34,7 @@ import {
   type OpenCodeConnection,
   type OpenCodeModelCatalog,
 } from '../../transport/opencode.js';
+import type { SpawnFn } from '../../transport/childProcessChannel.js';
 import { delegationEnvironmentForChild } from '../../transport/delegationEnvironment.js';
 import {
   execMcpChildEnvironment,
@@ -77,6 +78,8 @@ interface OpenCodeSession extends AdapterSession {
   readonly eventEpoch: string;
   prompting: boolean;
   steered: boolean;
+  /** A private lesson writer: no Exec tools, no browser steering. */
+  readonly toolFree: boolean;
   closed: boolean;
 }
 
@@ -85,6 +88,8 @@ export interface OpenCodeAdapterOptions {
   readonly emitV2?: FlowControlledAdapterEventSink;
   readonly content?: ArtifactContentClient;
   readonly executablePath?: string;
+  /** Replaces `child_process.spawn` for the server process. Used by launch tests. */
+  readonly spawnFn?: SpawnFn;
   readonly detectFn?: (request: DetectRequest) => Promise<OpenCodeDetection>;
   readonly connectionFactory?: (
     request: CreateSessionRequest,
@@ -95,6 +100,7 @@ export interface OpenCodeAdapterOptions {
 export class OpenCodeAdapter implements HarnessAdapter {
   readonly harnessId = OPENCODE_HARNESS_ID;
   readonly adapterVersion = OPENCODE_ADAPTER_VERSION;
+  readonly supportsToolFreeOutput = true as const;
   readonly supportedTranscriptProtocols = ['v1', 'v2'] as const;
 
   private readonly sessions = new Map<string, OpenCodeSession>();
@@ -131,9 +137,6 @@ export class OpenCodeAdapter implements HarnessAdapter {
   }
 
   create(request: CreateSessionRequest): Promise<AdapterSessionReady> {
-    if (request.sessionMode === 'tool_free_output') {
-      throw new AdapterError('unsupported_capability', 'OpenCode cannot run a private lesson writer.');
-    }
     return this.open(request, null);
   }
   resume(request: ResumeSessionRequest): Promise<AdapterSessionReady> { return this.open(request, request.nativeSessionId); }
@@ -161,6 +164,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
       eventEpoch: newEventEpoch(),
       prompting: false,
       steered: false,
+      toolFree: request.sessionMode === 'tool_free_output',
       closed: false,
     };
     try {
@@ -217,10 +221,12 @@ export class OpenCodeAdapter implements HarnessAdapter {
   ): Promise<void> {
     const bound = this.require(session);
     await this.startTurn(bound, context, async (connection, nativeSessionId, execTurnId) => {
-      const text = browserPromptPreamble(exactText, execMcpFromEnv(), bound.steered);
+      const text = bound.toolFree
+        ? exactText
+        : browserPromptPreamble(exactText, execMcpFromEnv(), bound.steered);
       bound.steered = true;
       await connection.prompt(nativeSessionId, {
-        ...(execTurnId ? { messageID: openCodeMessageId(execTurnId) } : {}),
+        ...(execTurnId && bound.transcriptProtocol === 'v2' ? { messageID: openCodeMessageId(execTurnId) } : {}),
         parts: [{ type: 'text', text }],
         ...(toOpenCodeModel(bound.modelId) ? { model: toOpenCodeModel(bound.modelId) } : {}),
         // The variant name the model itself advertised, handed straight back.
@@ -301,7 +307,8 @@ export class OpenCodeAdapter implements HarnessAdapter {
 
   private async openConnection(request: CreateSessionRequest, onClosed: () => void): Promise<OpenCodeConnection> {
     if (this.options.connectionFactory) return this.options.connectionFactory(request, onClosed);
-    const execMcp = execMcpFromEnv(process.env, {
+    // A lesson writer gets no Exec tools: nothing it reads may reach one.
+    const execMcp = request.sessionMode === 'tool_free_output' ? null : execMcpFromEnv(process.env, {
       workspacePath: request.worktreePath,
       harnessId: OPENCODE_HARNESS_ID,
     });
@@ -315,6 +322,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
         ...(config ? { OPENCODE_CONFIG_CONTENT: config } : {}),
       },
       logTag: OPENCODE_HARNESS_ID,
+      ...(this.options.spawnFn ? { spawnFn: this.options.spawnFn } : {}),
       onClosed,
     });
   }
@@ -437,10 +445,17 @@ export class OpenCodeAdapter implements HarnessAdapter {
   private onPartUpdate(session: OpenCodeSession, properties: Record<string, unknown>): void {
     const part = object(properties.part);
     if (!part || string(part.sessionID) !== session.nativeSessionId || !string(part.id)) return;
-    if (part.type === 'text' && typeof properties.delta === 'string' && session.assistantMessageIds.has(string(part.messageID) ?? '')) {
+    if (part.type === 'text' && session.assistantMessageIds.has(string(part.messageID) ?? '')) {
       const itemId = string(part.id)!;
-      session.assistantText.set(itemId, `${session.assistantText.get(itemId) ?? ''}${properties.delta}`);
-      this.emit(session, this.nextEventId(session, `delta:${itemId}`), { kind: 'message_delta', itemId, text: properties.delta });
+      if (typeof properties.delta === 'string') {
+        session.assistantText.set(itemId, `${session.assistantText.get(itemId) ?? ''}${properties.delta}`);
+        this.emit(session, this.nextEventId(session, `delta:${itemId}`), { kind: 'message_delta', itemId, text: properties.delta });
+      } else if (typeof part.text === 'string') {
+        // Newer OpenCode streams text as `message.part.delta` and then sends the
+        // finished part here with its whole text. The finished text is the
+        // vendor's own record, so it replaces whatever deltas accumulated.
+        session.assistantText.set(itemId, part.text);
+      }
       return;
     }
     if (part.type !== 'tool') return;
@@ -573,6 +588,11 @@ export class OpenCodeAdapter implements HarnessAdapter {
     session.eventAbort.abort();
     const connection = session.connection;
     session.connection = null;
+    if (session.toolFree && session.nativeSessionId) {
+      // A lesson writer's story must not outlive its run in OpenCode's own
+      // history. Best effort: the server is shut down right after.
+      await connection?.deleteSession(session.nativeSessionId).catch(() => undefined);
+    }
     await connection?.close();
   }
 

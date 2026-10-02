@@ -26,22 +26,52 @@ pub(super) async fn terminate_process_tree(
 
     terminate_group(process_id, false);
     let grace_deadline = Instant::now() + grace;
+    // The leader exiting is not enough: a descendant may ignore SIGTERM and keep
+    // running. The group is done only when it has no members left.
+    let mut leader_exit = None;
     loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
+        if leader_exit.is_none() {
+            match child.try_wait() {
+                Ok(Some(status)) => leader_exit = Some(status.code()),
+                Ok(None) => {}
+                Err(_) => return unsafe_termination_result(),
+            }
+        }
+        if let Some(exit_code) = leader_exit {
+            if !group_is_alive(process_id) {
                 return TerminationResult {
-                    exit_code: status.code(),
+                    exit_code,
                     error: None,
                 };
             }
-            Ok(None) if Instant::now() < grace_deadline => time::sleep(EXIT_POLL_INTERVAL).await,
-            Ok(None) => break,
-            Err(_) => return unsafe_termination_result(),
         }
+        if Instant::now() >= grace_deadline {
+            break;
+        }
+        time::sleep(EXIT_POLL_INTERVAL).await;
     }
 
     terminate_group(process_id, true);
-    reap_with_timeout(child).await
+    match leader_exit {
+        Some(exit_code) => reap_group(process_id, exit_code).await,
+        None => reap_with_timeout(child).await,
+    }
+}
+
+/// Wait briefly for a SIGKILLed group, whose leader is already reaped, to empty.
+#[cfg(unix)]
+async fn reap_group(process_id: u32, exit_code: Option<i32>) -> TerminationResult {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while group_is_alive(process_id) {
+        if Instant::now() >= deadline {
+            return unsafe_termination_result();
+        }
+        time::sleep(EXIT_POLL_INTERVAL).await;
+    }
+    TerminationResult {
+        exit_code,
+        error: None,
+    }
 }
 
 #[cfg(windows)]
