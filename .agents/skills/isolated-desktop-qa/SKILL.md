@@ -27,6 +27,8 @@ Signed-in mode has real project, Memory, agent, and backend writes. The separate
 
 If the coding agent's own chat cannot start or run a trivial shell command, that is an agent/runtime failure before this skill runs. In particular, a Pi managed chat that says `Task could not finish` before any `control.py` call has **not** tested the QA bridge. Report that separately; do not silently switch agent types when the user named Pi.
 
+For managed Codex QA, try GPT 6 Luna with Medium effort. When using the Pi coding agent, try Claude Sonnet 5.5. For terminal-agent QA, use only AGY (Antigravity). If a task requests another terminal agent, report the conflict before starting an agent session.
+
 For a requested managed or terminal agent flow, navigate to the requested project and worktree in Exec's sidebar, open the requested agent from the worktree's new-tab menu, and visually verify its harness, model, and effort before sending a task. Use a second **new** session for retrieval checks; answers in the original session may come from chat history. Do not substitute a different harness or project merely because it starts more easily.
 
 ## Capture, inspect, act, verify
